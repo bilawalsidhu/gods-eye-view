@@ -30,21 +30,18 @@
   "… PLAYING SHOT": "… שוט בנגינה",
   "(+{minutes} min late)": "(+{minutes} דק׳ איחור)",
   "(by upload date)": "(לפי תאריך העלאה)",
-  "{accepted} of {raw} records accepted": "התקבלו {accepted} מתוך {raw} רשומות",
   "{acres} ac": {
     "one": "{acres} אקר",
     "two": "{acres} אקר",
     "other": "{acres} אקר"
   },
   "{action} {target} radio station": "{action} את תחנת הרדיו {target}",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "{ahead} לוויינים עוברים מעל ב-{hoursAhead} השעות הבאות; {back} עברו ב-{hoursBack} השעות האחרונות",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · מהלך תואם",
   "{aircraftClass} · CURRENT": "{aircraftClass} · נוכחי",
   "{area} · perimeter {length}": "{area} · היקף {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} אחוזים, {after} {right} אחוזים",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "אומתו {bytes} בייטים בחבילה. הקבצים נשארים בזיכרון להפעלה הזאת. ייבא מחדש את החבילה אחרי טעינה מחדש של האפליקציה.",
   "{category} BAND": "פס {category}",
   "{cause} cause": "סיבה {cause}",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · HDG {heading} · FOV {fov} · טווח {range} מ׳ · {projection}{calBadge} · {provider}{status}",
@@ -79,7 +76,6 @@
     "two": "{count} מצלמות נטענו · הפעל CCTV להפעלה",
     "other": "{count} מצלמות נטענו · הפעל CCTV להפעלה"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "{count} מצלמות במצב המתנה · לא נבחרה מצלמה · לחץ על מצלמה להפעלה",
   "{count} CelesTrak groups unavailable": {
     "one": "{count} קבוצת CelesTrak אינה זמינה",
     "two": "{count} קבוצות CelesTrak אינן זמינות",
@@ -300,14 +296,11 @@
     "two": "{count} תחנות",
     "other": "{count} תחנות"
   },
-  "{count} still": "{count} סטילס",
   "{count} tile layers": {
     "one": "{count} שכבת אריחים",
     "two": "{count} שכבות אריחים",
     "other": "{count} שכבות אריחים"
   },
-  "{count} unknown": "{count} מסוג לא ידוע",
-  "{count} video": "{count} וידאו",
   "{count} wrecks": {
     "one": "{count} ספינה טרופה",
     "two": "{count} ספינות טרופות",
@@ -423,7 +416,6 @@
     "two": "נסרקו {n} אחזורים",
     "other": "נסרקו {n} אחזורים"
   },
-  "{n} acres": "{n} אקר",
   "{n} air quality": {
     "one": "{n} תחנת איכות אוויר",
     "two": "{n} תחנות איכות אוויר",
@@ -524,7 +516,6 @@
   "{n} min": "{n} דק׳",
   "{n} min ago": "לפני {n} דק׳",
   "{n} mm": "{n} מ״מ",
-  "{n} more in range, farther out": "עוד {n} בטווח, במרחק רב יותר",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "one": "{n} מתוך {count} סיפור",
@@ -543,8 +534,6 @@
     "two": "{n} לוויינים",
     "other": "{n} לוויינים"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} לוויינים ללא נתוני חיישן הושמטו; האפשרות \"הצג הכול\" מציגה אותם.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} לוויינים מגיעים למקום רק בקצה הטווח, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; האפשרות \"הצג הכול\" מציגה אותם.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} רצף בתצוגה · לחץ על קו לתמונתו הקרובה",
     "two": "{n} רצפים בתצוגה · לחץ על קו לתמונתו הקרובה",
@@ -604,7 +593,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}: מכסת הבקשות נוצלה; הנתונים השמורים יעודכנו מאוחר יותר",
   "{network}: showing cached data": "{network}: מוצגים נתונים שמורים",
   "{origin} to {destination}": "מ-{origin} אל {destination}",
-  "{pack} serves {served} of its {available} cameras.": "החבילה {pack} מציגה {served} מתוך {available} המצלמות שלה.",
   "{pct}% cloud": "{pct}% עננות",
   "{percent}% cloud": "{percent}% עננות",
   "{percent}% contained": "{percent}% בהכלה",
@@ -645,7 +633,6 @@
   "{seconds} s": "{seconds} שנ׳",
   "{severity} and above": "{severity} ומעלה",
   "{severity} only": "{severity} בלבד",
-  "{shown} of {total} days shown": "ימים מוצגים: {shown} מתוך {total}",
   "Max cloud {max}%": "עננות מרבית {max}%",
   "{shown} of {total} shown": "{shown} מתוך {total} מוצגים",
   "{side} {angle}": "{side} {angle}",
@@ -653,7 +640,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · מהמטמון {age}",
-  "{source} · LAST {hours} H": "{source} · {hours} השעות האחרונות",
   "{source} at {place}": "{source}: {place}",
   "{source} at the view centre": "{source} במרכז התצוגה",
   "{source} at this spot": "{source} במקום הזה",
@@ -732,7 +718,6 @@
   "↺ REPLAY": "↺ נגן שוב",
   "↺ REPLAY CINEMATIC": "↺ נגן שוב במצב קולנועי",
   "+ CAPTURE SHOT": "+ לכידת שוט",
-  "+{count} additional payload records": "+{count} רשומות מטען נוספות",
   "+/− ZOOM": "+/− זום",
   "< 2%": "פחות מ-2%",
   "<1 H OLD": "לפני פחות משעה",
@@ -1170,7 +1155,6 @@
   "Camera unavailable — exit cockpit first": "המצלמה אינה זמינה — צא קודם מתא הטייס",
   "Camera view": "תצוגת המצלמה",
   "Cameras": "מצלמות",
-  "Cameras list|{n} loaded": "נטענו: {n}",
   "Cameras off": "המצלמות כבויות",
   "Cameras off · last frame": "המצלמות כבויות · פריים אחרון",
   "Show all": "הצג הכול",
@@ -1290,7 +1274,6 @@
   "Clear selected data layers": "ניקוי שכבות נתונים נבחרות",
   "Clear spotlight": "ניקוי הדגשה",
   "Clear the search to see the camera tools.": "נקה את החיפוש כדי לראות את כלי המצלמה.",
-  "Cleared {count}": "נוקו: {count}",
   "Cleared {count} data layers": {
     "one": "נוקתה {count} שכבת נתונים",
     "two": "נוקו {count} שכבות נתונים",
@@ -1498,9 +1481,7 @@
   "Couldn't find that quake on its layer": "לא נמצאה רעידת האדמה הזו בשכבה שלה",
   "Couldn't find that storm on its layer": "לא נמצאה הסופה הזו בשכבה שלה",
   "Count near {place}": "ספירה ליד {place}",
-  "counted {returned} of {total} loaded records": "נספרו {returned} מתוך {total} רשומות טעונות",
   "counted over the bounding box of {area}, not its outline": "נספר לפי תיבת ההקפה של {area}, לא לפי קו המתאר שלה",
-  "counted the first {returned} loaded records": "נספרו {returned} הרשומות הראשונות הטעונות",
   "Country": "קאנטרי",
   "Country view": "תצוגת מדינה",
   "County": "מחוז",
@@ -2382,7 +2363,6 @@
   "in progress": "בעבודה",
   "In reach · {deg}° off nadir · {km} km from its track": "בטווח · {deg}° מהנדיר · {km} ק\"מ מהמסלול",
   "In reach, in the dark · sun {sun}°": "בטווח, בחושך · שמש {sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "ב-{hoursAhead} השעות הבאות המקום ברצועת הצילום של {swath} לוויינים ו-{reach} יכולים לכוון אליו; {back} יכלו ב-{hoursBack} השעות האחרונות",
   "in view": "בתצוגה",
   "In view": "בתצוגה",
   "In view · nearest first": "בתצוגה · הקרובים ביותר תחילה",
@@ -2527,7 +2507,6 @@
     "two": "{hours} שע׳ אחרונות",
     "other": "{hours} שע׳ אחרונות"
   },
-  "Last {n} min": "{n} דק׳ לאחור",
   "LAST 10 YEARS": "10 השנים האחרונות",
   "LAST 2 YEARS": "השנתיים האחרונות",
   "last 24 h": "24 השעות האחרונות",
@@ -2969,7 +2948,6 @@
   "New Zealand": "ניו זילנד",
   "Newest": "החדשים ביותר",
   "newest clear day": "היום הבהיר החדש ביותר",
-  "newest clear day · {days} days ago": "היום הבהיר החדש ביותר · לפני {days} ימים",
   "Newest daily overview for this box": "הסקירה היומית החדשה ביותר לתיבה הזאת",
   "newest day (cloudy)": "היום החדש ביותר (מעונן)",
   "newest day (partial coverage)": "היום החדש ביותר (כיסוי חלקי)",
@@ -3034,8 +3012,6 @@
   "NO CALLSIGN": "אין אות קריאה",
   "No cameras available in catalog.": "אין מצלמות זמינות בקטלוג.",
   "No cameras found": "לא נמצאו מצלמות",
-  "no clear day in {days} days · newest shown": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר, {percent}% עננות",
   "No coverage in view": "אין כיסוי בתצוגה",
   "No days to show for this box": "אין ימים להצגה לתיבה הזאת",
   "No feed": "אין שידור",
@@ -3069,7 +3045,6 @@
   "No military within {radius} of the current view": "אין טיסות צבאיות בטווח {radius} מהתצוגה הנוכחית",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "אין משימות זמינות בחלון 30 הימים הנוכחי",
   "No nearby aircraft": "אין כלי טיס בקרבת מקום",
-  "NO NEWS IN THE LAST {hours} H": "אין חדשות ב-{hours} השעות האחרונות",
   "No news matches these filters in the last {hours} h": {
     "one": "אין חדשות התואמות למסננים אלה בחלון של {hours} שע׳",
     "two": "אין חדשות התואמות למסננים אלה ב-{hours} השעות האחרונות",
@@ -3080,8 +3055,6 @@
   "No other layers are on": "אין שכבות אחרות פעילות",
   "no Panoramax photos here match the filters": "אין תמונות Panoramax כאן שתואמות את המסננים",
   "no Panoramax photos in view": "אין תמונות Panoramax בתצוגה",
-  "No pass above {deg}° in the next {hours} hours.": "אין מעבר מעל {deg}° ב-{hours} השעות הקרובות.",
-  "No pass in the next {hours} hours": "אין מעבר ב-{hours} השעות הקרובות",
   "No photo available": "אין תמונה זמינה",
   "No physical event": "ללא אירוע פיזי",
   "No place found for {place}.": "לא נמצא מקום עבור {place}.",
@@ -3119,8 +3092,6 @@
   "No usable measurement.": "אין מדידה שניתן להשתמש בה.",
   "No value at the centre of the view": "אין ערך במרכז התצוגה",
   "No vessels within {radius} of the current view": "אין אוניות בטווח {radius} מהתצוגה הנוכחית",
-  "No visible pass above {deg}° in the next {hours} hours.": "אין מעבר נראה לעין מעל {deg}° ב-{hours} השעות הקרובות.",
-  "No visible pass in the next {hours} hours": "אין מעבר נראה לעין ב-{hours} השעות הקרובות",
   "No weather reading here.": "אין כאן נתוני מזג אוויר.",
   "NOAA GFS surface forecast": "תחזית פני הקרקע NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "הדי הרדאר של NOAA MRMS מציינים דפוסי משקעים, לא קצב גשם, אזהרת סערה או תחזית לעתיד. רזולוציית המקור כ-1 ק\"מ; התצוגה מוגבלת לרמה 6. השקופיות משתמשות בזמני התצפית המדויקים שפורסמו.",
@@ -3146,7 +3117,6 @@
   "North America": "אמריקה הצפונית",
   "North America · infrared imagery": "אמריקה הצפונית · צילומי אינפרא-אדום",
   "North lock": "נעילת צפון",
-  "North lock. Current heading {heading} degrees": "נעילת צפון. הכיוון הנוכחי {heading} מעלות",
   "North locked": "צפון נעול",
   "North locked · click to unlock": "צפון נעול · לחץ לשחרור",
   "North offset": "היסט צפונה",
@@ -3358,7 +3328,6 @@
   "Overhead range": "טווח מעבר מעל המיקום",
   "Overhead within {n} km": "מעל המיקום בטווח {n} ק\"מ",
   "Overlap": "חפיפה",
-  "OVERLAP {count} cams": "חפיפה: {count} מצלמות",
   "Overlay": "שכבת-על",
   "Overpass could not complete the query": "Overpass לא השלים את השאילתה",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "OVERPASS לא השלים את השאילתה",
@@ -3802,7 +3771,6 @@
   "Reset cockpit to full globe view": "איפוס תא הטייס אל תצוגת הגלובוס המלאה",
   "Reset map bearing to north": "איפוס כיוון המפה לצפון",
   "Reset map to north up": "איפוס המפה אל צפון מעלה",
-  "Reset map to north up. Current heading {heading} degrees": "איפוס המפה אל צפון מעלה. הכיוון הנוכחי {heading} מעלות",
   "Reset to default": "איפוס לברירת המחדל",
   "Reset to full globe view": "איפוס לתצוגת הגלובוס המלאה",
   "Reset to globe view": "איפוס לתצוגת הגלובוס",
@@ -4180,7 +4148,6 @@
   "Showing cached locations": "מציג מיקומים מהמטמון",
   "Showing cached mapped sites": "מציג אתרים ממופים מהמטמון",
   "Showing the full Starlink shell — click for the core catalog only": "מציג את מעטפת Starlink המלאה — לחץ לקטלוג הליבה בלבד",
-  "Showing the nearest {returned} of {total} cameras.": "מוצגות {returned} המצלמות הקרובות ביותר מתוך {total}.",
   "shown": "מוצג",
   "shown {seconds} s behind": "מוצג באיחור של {seconds} שנ׳",
   "Shown at street level · depth not in the feed": "מוצג בגובה הרחוב · המפלס אינו כלול בפיד",
@@ -4442,7 +4409,6 @@
   "Switching map": "מחליף מפה",
   "Switching to {mode}…": "עובר אל {mode}…",
   "Syabru Besi Passage": "מעבר Syabru Besi",
-  "syncing {count} city feeds...": "מסנכרן {count} פידי ערים...",
   "Syncing flow · Roads: {source}": "מסנכרן זרימה · כבישים: {source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "מסנכרן זרימה · כבישים: OpenStreetMap · זרימה: TomTom · בלתי מתואמים: מדומים",
   "syncing road network": "מסנכרן את רשת הכבישים",
@@ -4492,11 +4458,9 @@
   "That FeatureCollection has no features list.": "ב-FeatureCollection אין רשימת אובייקטים.",
   "That file could not be read.": "את הקובץ לא ניתן לקרוא.",
   "That file creates more than {limit} map objects (the limit).": "הקובץ יוצר יותר מ-{limit} אובייקטי מפה (המגבלה).",
-  "That file has {count} map objects; the limit is {limit}.": "הקובץ מכיל {count} אובייקטי מפה; המגבלה {limit}.",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "הקובץ מכיל תמונה שלא ניתן לקרוא או חורג ממגבלת 16 מגה-פיקסל.",
   "That file has invalid point coordinates.": "הקובץ מכיל קואורדינטות נקודה בלתי תקינות.",
   "That file has more than {limit} features (the limit).": "הקובץ מכיל יותר מ-{limit} אובייקטים (המגבלה).",
-  "That file has more than {limit} points (the limit) across {features} features.": "הקובץ מכיל יותר מ-{limit} נקודות (המגבלה) על פני {features} אובייקטים.",
   "That file has more than {limit} points (the limit).": "הקובץ מכיל יותר מ-{limit} נקודות (המגבלה).",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "הקובץ מכיל יותר מ-{limit} הגדרות סגנון וקישורי תמונה לאחר הניקוי (המגבלה).",
   "That file has nothing to draw.": "אין בקובץ מה לצייר.",
@@ -5128,7 +5092,6 @@
     "two": "להסיר {n} הרצות?",
     "other": "להסיר {n} הרצות?"
   },
-  "{count} of {total} selected": "נבחרו: {count} מתוך {total}",
   "Select {name}": "בחירת {name}",
   "Pictures": "תמונות",
   "List": "רשימה",
@@ -5146,7 +5109,6 @@
   "Copied": "הועתק",
   "Runs here": "הרצות כאן",
   "Runs here · {n}": "הרצות כאן · {n}",
-  "{n} drawn": "שורטטו: {n}",
   "{count} files ({features})": {
     "one": "{count} קובץ ({features})",
     "two": "{count} קבצים ({features})",
@@ -5202,11 +5164,6 @@
     "two": "{count} המעברים הראשונים · עד {time}",
     "other": "{count} המעברים הראשונים · עד {time}"
   },
-  "Next {hours} hours · {count} passes": {
-    "one": "{hours} השעות הקרובות · מעבר אחד ({count})",
-    "two": "{hours} השעות הקרובות · {count} מעברים",
-    "other": "{hours} השעות הקרובות · {count} מעברים"
-  },
   "+{n} h": "+{n} שע׳",
   "Passes": "מעברים",
   "All passes in this window are over": "כל המעברים בחלון זה הסתיימו",
@@ -5216,25 +5173,10 @@
     "two": "מעברים של {count} לוויינים תואמים, הקרובים קודם.",
     "other": "מעברים של {count} לוויינים תואמים, הקרובים קודם."
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "one": "{satellite} · מעבר אחד ({count}) ב-{hours} השעות הקרובות",
-    "two": "{satellite} · {count} מעברים ב-{hours} השעות הקרובות",
-    "other": "{satellite} · {count} מעברים ב-{hours} השעות הקרובות"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "one": "{satellite} · המעבר הראשון ({count}), עד {time}",
     "two": "{satellite} · {count} המעברים הראשונים, עד {time}",
     "other": "{satellite} · {count} המעברים הראשונים, עד {time}"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "one": "המעבר הראשון ({count}) של {m} לוויינים, עד {time}",
-    "two": "{count} המעברים הראשונים של {m} לוויינים, עד {time}",
-    "other": "{count} המעברים הראשונים של {m} לוויינים, עד {time}"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "one": "מעבר אחד ({count}) של {m} לוויינים ב-{hours} השעות הקרובות",
-    "two": "{count} מעברים של {m} לוויינים ב-{hours} השעות הקרובות",
-    "other": "{count} מעברים של {m} לוויינים ב-{hours} השעות הקרובות"
   },
   "Images it": "מצלם אותו",
   "Ground track": "מסלול קרקעי",
@@ -5253,7 +5195,6 @@
   "Closest": "הכי קרוב",
   "Imaged it": "צילם אותו",
   "Recent pass · {name}": "מעבר אחרון · {name}",
-  "Last {back} h and next {ahead} h": "{back} שע׳ אחורה ו-{ahead} שע׳ קדימה",
   "Next {hours} h": {
     "one": "{hours} שע׳ קרובה",
     "two": "{hours} שע׳ קרובות",
@@ -5411,11 +5352,7 @@
   "newest hour": "השעה החדשה ביותר",
   "Newest hour with a picture for this box": "השעה החדשה ביותר עם תמונה לתיבה הזאת",
   "No hours to show for this box": "אין שעות להצגה לתיבה הזאת",
-  "Searching the last {n} hours": "מחפש ב-{n} השעות האחרונות",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "{n} השעות האחרונות",
-  "Last {n} hours · today": "{n} השעות האחרונות · היום",
-  "Last {n} hours · {days}": "{n} השעות האחרונות · {days}",
   "Every {n} min · {from} → {to}": "כל {n} דק׳ · {from} ← {to}",
   "Time of the picture": "שעת התמונה",
   "{name} hour": "שעת {name}",
@@ -5433,5 +5370,248 @@
   "{from}–{to}, low": "{from}–{to}, נמוך",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "אין חדשות שתואמות למסננים האלה בטווח הזמן הזה",
+  "{n} ac": "{n} אקר",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "one": "הקובץ מכיל {count} אובייקט מפה; המגבלה {limit}.",
+    "two": "הקובץ מכיל {count} אובייקטי מפה; המגבלה {limit}.",
+    "other": "הקובץ מכיל {count} אובייקטי מפה; המגבלה {limit}."
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "one": "הקובץ מכיל יותר מ-{limit} נקודות (המגבלה) על פני {features} אובייקט.",
+    "two": "הקובץ מכיל יותר מ-{limit} נקודות (המגבלה) על פני {features} אובייקטים.",
+    "other": "הקובץ מכיל יותר מ-{limit} נקודות (המגבלה) על פני {features} אובייקטים."
+  },
+  "syncing {count} city feeds...": {
+    "one": "מסנכרן {count} פיד עיר...",
+    "two": "מסנכרן {count} פידי ערים...",
+    "other": "מסנכרן {count} פידי ערים..."
+  },
+  "{count} video": {
+    "one": "{count} וידאו",
+    "two": "{count} וידאו",
+    "other": "{count} וידאו"
+  },
+  "{count} still": {
+    "one": "{count} סטילס",
+    "two": "{count} סטילס",
+    "other": "{count} סטילס"
+  },
+  "{count} unknown": {
+    "one": "{count} מסוג לא ידוע",
+    "two": "{count} מסוג לא ידוע",
+    "other": "{count} מסוג לא ידוע"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "one": "{count} מצלמה במצב המתנה · לא נבחרה מצלמה · לחץ על מצלמה להפעלה",
+    "two": "{count} מצלמות במצב המתנה · לא נבחרה מצלמה · לחץ על מצלמה להפעלה",
+    "other": "{count} מצלמות במצב המתנה · לא נבחרה מצלמה · לחץ על מצלמה להפעלה"
+  },
+  "OVERLAP {count} cams": {
+    "one": "חפיפה עם {count} מצלמה",
+    "two": "חפיפה עם {count} מצלמות",
+    "other": "חפיפה עם {count} מצלמות"
+  },
+  "+{count} additional payload records": {
+    "one": "+{count} רשומת מטען נוספת",
+    "two": "+{count} רשומות מטען נוספות",
+    "other": "+{count} רשומות מטען נוספות"
+  },
+  "{shown} of {total} days shown": {
+    "one": "מוצג {shown} יום מתוך {total}",
+    "two": "מוצגים {shown} ימים מתוך {total}",
+    "other": "מוצגים {shown} ימים מתוך {total}"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "one": "אומת {bytes} בייט בחבילה. הקבצים נשארים בזיכרון להפעלה הזאת. ייבא מחדש את החבילה אחרי טעינה מחדש של האפליקציה.",
+    "two": "אומתו {bytes} בייטים בחבילה. הקבצים נשארים בזיכרון להפעלה הזאת. ייבא מחדש את החבילה אחרי טעינה מחדש של האפליקציה.",
+    "other": "אומתו {bytes} בייטים בחבילה. הקבצים נשארים בזיכרון להפעלה הזאת. ייבא מחדש את החבילה אחרי טעינה מחדש של האפליקציה."
+  },
+  "{source} · LAST {hours} H": {
+    "one": "{source} · {hours} שעה אחרונה",
+    "two": "{source} · {hours} השעות האחרונות",
+    "other": "{source} · {hours} השעות האחרונות"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "one": "אין חדשות בחלון של {hours} שעה",
+    "two": "אין חדשות ב-{hours} השעות האחרונות",
+    "other": "אין חדשות ב-{hours} השעות האחרונות"
+  },
+  "{accepted} of {raw} records accepted": {
+    "one": "התקבלה {accepted} רשומה מתוך {raw}",
+    "two": "התקבלו {accepted} רשומות מתוך {raw}",
+    "other": "התקבלו {accepted} רשומות מתוך {raw}"
+  },
+  "Searching the last {n} hours": {
+    "one": "מחפש {n} שעה אחורה",
+    "two": "מחפש ב-{n} השעות האחרונות",
+    "other": "מחפש ב-{n} השעות האחרונות"
+  },
+  "Last {n} hours": {
+    "one": "{n} שעה אחרונה",
+    "two": "{n} השעות האחרונות",
+    "other": "{n} השעות האחרונות"
+  },
+  "Last {n} hours · today": {
+    "one": "{n} שעה אחרונה · היום",
+    "two": "{n} השעות האחרונות · היום",
+    "other": "{n} השעות האחרונות · היום"
+  },
+  "Last {n} hours · {days}": {
+    "one": "{n} שעה אחרונה · {days}",
+    "two": "{n} השעות האחרונות · {days}",
+    "other": "{n} השעות האחרונות · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "one": "היום הבהיר החדש ביותר · לפני {days} יום",
+    "two": "היום הבהיר החדש ביותר · לפני {days} ימים",
+    "other": "היום הבהיר החדש ביותר · לפני {days} ימים"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "one": "אין יום בהיר בחלון של {days} יום · מוצג החדש ביותר, {percent}% עננות",
+    "two": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר, {percent}% עננות",
+    "other": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר, {percent}% עננות"
+  },
+  "no clear day in {days} days · newest shown": {
+    "one": "אין יום בהיר בחלון של {days} יום · מוצג החדש ביותר",
+    "two": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר",
+    "other": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר"
+  },
+  "Last {n} min": {
+    "one": "{n} דק׳ לאחור",
+    "two": "{n} דק׳ לאחור",
+    "other": "{n} דק׳ לאחור"
+  },
+  "{n} drawn": {
+    "one": "{n} אזור ששורטט",
+    "two": "{n} אזורים ששורטטו",
+    "other": "{n} אזורים ששורטטו"
+  },
+  "{n} cameras loaded": {
+    "one": "{n} מצלמה נטענה",
+    "two": "{n} מצלמות נטענו",
+    "other": "{n} מצלמות נטענו"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "one": "נעילת צפון. הכיוון הנוכחי {heading} מעלה",
+    "two": "נעילת צפון. הכיוון הנוכחי {heading} מעלות",
+    "other": "נעילת צפון. הכיוון הנוכחי {heading} מעלות"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "one": "איפוס המפה אל צפון מעלה. הכיוון הנוכחי {heading} מעלה",
+    "two": "איפוס המפה אל צפון מעלה. הכיוון הנוכחי {heading} מעלות",
+    "other": "איפוס המפה אל צפון מעלה. הכיוון הנוכחי {heading} מעלות"
+  },
+  "{n} more in range, farther out": {
+    "one": "עוד {n} בטווח, במרחק רב יותר",
+    "two": "עוד {n} בטווח, במרחק רב יותר",
+    "other": "עוד {n} בטווח, במרחק רב יותר"
+  },
+  "{count} of {total} selected": {
+    "one": "נבחרה {count} הרצה מתוך {total}",
+    "two": "נבחרו {count} הרצות מתוך {total}",
+    "other": "נבחרו {count} הרצות מתוך {total}"
+  },
+  "Cleared {count}": {
+    "one": "נוקה {count} סימון",
+    "two": "נוקו {count} סימונים",
+    "other": "נוקו {count} סימונים"
+  },
+  "counted the first {returned} loaded records": {
+    "one": "נספרה {returned} רשומה טעונה, הראשונה",
+    "two": "נספרו {returned} הרשומות הטעונות הראשונות",
+    "other": "נספרו {returned} הרשומות הטעונות הראשונות"
+  },
+  "counted {returned} of {total} loaded records": {
+    "one": "נספרה {returned} רשומה טעונה מתוך {total}",
+    "two": "נספרו {returned} רשומות טעונות מתוך {total}",
+    "other": "נספרו {returned} רשומות טעונות מתוך {total}"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "one": "מוצגת {returned} מצלמה, הקרובה ביותר מתוך {total}.",
+    "two": "מוצגות {returned} המצלמות הקרובות ביותר מתוך {total}.",
+    "other": "מוצגות {returned} המצלמות הקרובות ביותר מתוך {total}."
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "one": "החבילה {pack} מציגה {served} מצלמה מתוך {available} שיש בה.",
+    "two": "החבילה {pack} מציגה {served} מצלמות מתוך {available} שיש בה.",
+    "other": "החבילה {pack} מציגה {served} מצלמות מתוך {available} שיש בה."
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "one": "אין מעבר נראה לעין מעל {deg}° בתוך {hours} שעה.",
+    "two": "אין מעבר נראה לעין מעל {deg}° ב-{hours} השעות הקרובות.",
+    "other": "אין מעבר נראה לעין מעל {deg}° ב-{hours} השעות הקרובות."
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "one": "אין מעבר מעל {deg}° בתוך {hours} שעה.",
+    "two": "אין מעבר מעל {deg}° ב-{hours} השעות הקרובות.",
+    "other": "אין מעבר מעל {deg}° ב-{hours} השעות הקרובות."
+  },
+  "No visible pass in the next {hours} hours": {
+    "one": "אין מעבר נראה לעין בתוך {hours} שעה",
+    "two": "אין מעבר נראה לעין ב-{hours} השעות הקרובות",
+    "other": "אין מעבר נראה לעין ב-{hours} השעות הקרובות"
+  },
+  "No pass in the next {hours} hours": {
+    "one": "אין מעבר בתוך {hours} שעה",
+    "two": "אין מעבר ב-{hours} השעות הקרובות",
+    "other": "אין מעבר ב-{hours} השעות הקרובות"
+  },
+  "in the next {hours} hours": {
+    "one": "בתוך {hours} שעה",
+    "two": "ב-{hours} השעות הקרובות",
+    "other": "ב-{hours} השעות הקרובות"
+  },
+  "of {m} satellites": {
+    "one": "של {m} לוויין",
+    "two": "של {m} לוויינים",
+    "other": "של {m} לוויינים"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {passes} {window}",
+  "{passes} {satellites}, until {time}": "{passes} {satellites}, עד {time}",
+  "First {count} passes": {
+    "one": "המעבר הראשון ({count})",
+    "two": "{count} המעברים הראשונים",
+    "other": "{count} המעברים הראשונים"
+  },
+  "{passes} {satellites} {window}": "{passes} {satellites} {window}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "one": "{n} לוויין ללא נתוני חיישן הושמט; האפשרות \"הצג הכול\" מציגה אותו.",
+    "two": "{n} לוויינים ללא נתוני חיישן הושמטו; האפשרות \"הצג הכול\" מציגה אותם.",
+    "other": "{n} לוויינים ללא נתוני חיישן הושמטו; האפשרות \"הצג הכול\" מציגה אותם."
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "one": "{n} לוויין מגיע למקום רק בקצה הטווח, מעבר לזוויות שהמפעיל שלו משתמש בהן בדרך כלל; האפשרות \"הצג הכול\" מציגה אותו.",
+    "two": "{n} לוויינים מגיעים למקום רק בקצה הטווח, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; האפשרות \"הצג הכול\" מציגה אותם.",
+    "other": "{n} לוויינים מגיעים למקום רק בקצה הטווח, מעבר לזוויות שהמפעילים שלהם משתמשים בהן בדרך כלל; האפשרות \"הצג הכול\" מציגה אותם."
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}; {recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "one": "{ahead} לוויין עובר מעל בחלון של {hoursAhead} שע׳ קדימה",
+    "two": "{ahead} לוויינים עוברים מעל בחלון של {hoursAhead} שע׳ קדימה",
+    "other": "{ahead} לוויינים עוברים מעל בחלון של {hoursAhead} שע׳ קדימה"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "one": "{back} עבר בחלון של {hoursBack} שע׳ אחורה",
+    "two": "{back} עברו בחלון של {hoursBack} שע׳ אחורה",
+    "other": "{back} עברו בחלון של {hoursBack} שע׳ אחורה"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath} ו-{inReach}; {recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "one": "בחלון של {hoursAhead} שע׳ קדימה המקום ברצועת הצילום של {swath} לוויין",
+    "two": "בחלון של {hoursAhead} שע׳ קדימה המקום ברצועת הצילום של {swath} לוויינים",
+    "other": "בחלון של {hoursAhead} שע׳ קדימה המקום ברצועת הצילום של {swath} לוויינים"
+  },
+  "{reach} can point or look at it": {
+    "one": "{reach} יכול לכוון אליו",
+    "two": "{reach} יכולים לכוון אליו",
+    "other": "{reach} יכולים לכוון אליו"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "one": "{back} יכול היה בחלון של {hoursBack} שע׳ אחורה",
+    "two": "{back} יכלו בחלון של {hoursBack} שע׳ אחורה",
+    "other": "{back} יכלו בחלון של {hoursBack} שע׳ אחורה"
+  },
   "Show {count} more": "הצג עוד {count}"
 }

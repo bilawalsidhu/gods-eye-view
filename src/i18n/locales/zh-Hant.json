@@ -28,19 +28,16 @@
   "… PLAYING SHOT": "… 鏡頭播放中",
   "(+{minutes} min late)": "（晚點 {minutes} 分鐘）",
   "(by upload date)": "（按上傳日期）",
-  "{accepted} of {raw} records accepted": "已接受 {accepted} / {raw} 條記錄",
   "{acres} ac": {
     "other": "{acres} 英畝"
   },
   "{action} {target} radio station": "{action}{target}電臺",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "未來 {hoursAhead} 小時有 {ahead} 顆衛星過境；過去 {hoursBack} 小時有 {back} 顆過境",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · 航向對準",
   "{aircraftClass} · CURRENT": "{aircraftClass} · 當前",
   "{area} · perimeter {length}": "{area} · 周長 {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left}%，{after} {right}%",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "已校驗打包內容 {bytes} 字節。文件僅保留在本次會話的內存中。重新加載應用後請再次導入資源包。",
   "{category} BAND": "{category} 頻段",
   "{cause} cause": "起火原因：{cause}",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · HDG {heading} · FOV {fov} · 範圍 {range} m · {projection}{calBadge} · {provider}{status}",
@@ -65,7 +62,6 @@
   "{count} cameras loaded · enable CCTV to activate": {
     "other": "已加載 {count} 個攝像頭 · 啟用 CCTV 以激活"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "{count} 個攝像頭待命 · 未選擇攝像頭 · 點擊攝像頭以激活",
   "{count} CelesTrak groups unavailable": {
     "other": "{count} 個 CelesTrak 分組不可用"
   },
@@ -198,12 +194,9 @@
   "{count} stations": {
     "other": "{count} 個站點"
   },
-  "{count} still": "{count} 路靜圖",
   "{count} tile layers": {
     "other": "{count} 個瓦片圖層"
   },
-  "{count} unknown": "{count} 路未知",
-  "{count} video": "{count} 路視頻",
   "{count} wrecks": {
     "other": "{count} 艘沉船"
   },
@@ -307,7 +300,6 @@
   "{n} acquisitions searched": {
     "other": "已搜索影像：{n} 景"
   },
-  "{n} acres": "{n} 英畝",
   "{n} air quality": {
     "other": "{n} 個空氣質量站點"
   },
@@ -376,7 +368,6 @@
   "{n} min": "{n} 分鐘",
   "{n} min ago": "{n} 分鐘前",
   "{n} mm": "{n} mm",
-  "{n} more in range, farther out": "範圍內更遠處還有 {n} 個",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "other": "顯示 {n} 個，共 {count} 個故事"
@@ -389,8 +380,6 @@
   "{n} satellites": {
     "other": "{n} 顆衛星"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} 顆沒有傳感器數據的衛星未列出；開啟“顯示全部”可列出它們。",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} 顆衛星只能在指向範圍邊緣、超出其運營方常用角度時覆蓋該地；開啟“顯示全部”可列出它們。",
   "{n} sequences in view · click a line for its nearest photo": {
     "other": "視野內共 {n} 條序列 · 點擊線段查看距其最近的照片"
   },
@@ -442,7 +431,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}：已達到請求額度，緩存數據將在稍後刷新",
   "{network}: showing cached data": "{network}：顯示緩存數據",
   "{origin} to {destination}": "{origin} 至 {destination}",
-  "{pack} serves {served} of its {available} cameras.": "{pack} 提供其 {available} 個攝像頭中的 {served} 個。",
   "{pct}% cloud": "雲量 {pct}%",
   "{percent}% cloud": "雲量 {percent}%",
   "{percent}% contained": "已控制 {percent}%",
@@ -479,7 +467,6 @@
   "{seconds} s": "{seconds} 秒前",
   "{severity} and above": "{severity}及以上",
   "{severity} only": "僅{severity}",
-  "{shown} of {total} days shown": "顯示 {shown}/{total} 天",
   "Max cloud {max}%": "最大雲量 {max}%",
   "{shown} of {total} shown": "顯示 {shown} / {total}",
   "{side} {angle}": "{side} {angle}",
@@ -487,7 +474,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · 緩存 {age}",
-  "{source} · LAST {hours} H": "{source} · 過去 {hours} 小時",
   "{source} at {place}": "{place} 的 {source}",
   "{source} at the view centre": "視圖中心的 {source}",
   "{source} at this spot": "此處的 {source}",
@@ -564,7 +550,6 @@
   "↺ REPLAY": "↺ 重播",
   "↺ REPLAY CINEMATIC": "↺ 重播運鏡",
   "+ CAPTURE SHOT": "+ 保存鏡頭",
-  "+{count} additional payload records": "另有 {count} 條有效載荷記錄",
   "+/− ZOOM": "+/− 縮放",
   "< 2%": "< 2%",
   "<1 H OLD": "不到 1 小時前",
@@ -998,7 +983,6 @@
   "Camera unavailable — exit cockpit first": "相機不可用——請先退出座艙",
   "Camera view": "攝像頭視圖",
   "Cameras": "攝像頭",
-  "Cameras list|{n} loaded": "已加載 {n} 個",
   "Cameras off": "攝像頭已關閉",
   "Cameras off · last frame": "攝像頭已關閉 · 最後一幀",
   "Show all": "顯示全部",
@@ -1118,7 +1102,6 @@
   "Clear selected data layers": "清除已選數據圖層",
   "Clear spotlight": "清除高亮",
   "Clear the search to see the camera tools.": "清除搜索以查看攝像頭工具。",
-  "Cleared {count}": "已清除 {count} 項",
   "Cleared {count} data layers": {
     "other": "已清除 {count} 個數據圖層"
   },
@@ -1320,9 +1303,7 @@
   "Couldn't find that quake on its layer": "在其圖層上找不到該地震",
   "Couldn't find that storm on its layer": "在其圖層上找不到該風暴",
   "Count near {place}": "統計 {place} 附近的數量",
-  "counted {returned} of {total} loaded records": "已統計 {total} 條已加載記錄中的 {returned} 條",
   "counted over the bounding box of {area}, not its outline": "按 {area} 的外接矩形計數，而非其輪廓",
-  "counted the first {returned} loaded records": "已統計最先加載的 {returned} 條記錄",
   "Country": "鄉村",
   "Country view": "國家視圖",
   "County": "縣",
@@ -2194,7 +2175,6 @@
   "in progress": "進行中",
   "In reach · {deg}° off nadir · {km} km from its track": "可指向 · 偏離天底 {deg}° · 距星下點軌跡 {km} km",
   "In reach, in the dark · sun {sun}°": "可指向，夜間 · 太陽 {sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "未來 {hoursAhead} 小時內，該地位於 {swath} 顆衛星的幅寬內，{reach} 顆可指向或側視該地；過去 {hoursBack} 小時內有 {back} 顆可覆蓋該地",
   "in view": "視野內",
   "In view": "視野內",
   "In view · nearest first": "視野內 · 最近優先",
@@ -2335,7 +2315,6 @@
   "Last {hours} h": {
     "other": "最近 {hours} 小時"
   },
-  "Last {n} min": "最近 {n} 分鐘",
   "LAST 10 YEARS": "最近 10 年",
   "LAST 2 YEARS": "最近 2 年",
   "last 24 h": "過去 24 小時",
@@ -2773,7 +2752,6 @@
   "New Zealand": "新西蘭",
   "Newest": "最新",
   "newest clear day": "最近少雲日期",
-  "newest clear day · {days} days ago": "最近少雲日期 · {days} 天前",
   "Newest daily overview for this box": "此框選的最新每日概覽",
   "newest day (cloudy)": "最新一天（多雲）",
   "newest day (partial coverage)": "最新一天（部分覆蓋）",
@@ -2834,8 +2812,6 @@
   "NO CALLSIGN": "無呼號",
   "No cameras available in catalog.": "目錄中沒有可用攝像頭。",
   "No cameras found": "未找到攝像頭",
-  "no clear day in {days} days · newest shown": "{days} 天內無少雲日期 · 顯示最近一天",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "{days} 天內無少雲日期 · 顯示最近一天，雲量 {percent}%",
   "No coverage in view": "視野內無覆蓋範圍",
   "No days to show for this box": "此框選沒有可顯示的日期",
   "No feed": "無信號",
@@ -2867,7 +2843,6 @@
   "No military within {radius} of the current view": "當前視野 {radius} 範圍內沒有軍用航班",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "當前 30 天窗口內沒有可用任務",
   "No nearby aircraft": "附近沒有飛機",
-  "NO NEWS IN THE LAST {hours} H": "過去 {hours} 小時無新聞",
   "No news matches these filters in the last {hours} h": {
     "other": "最近 {hours} 小時沒有符合這些篩選條件的新聞"
   },
@@ -2876,8 +2851,6 @@
   "No other layers are on": "沒有其他已啟用的圖層",
   "no Panoramax photos here match the filters": "此處沒有符合篩選條件的 Panoramax 照片",
   "no Panoramax photos in view": "視野內沒有 Panoramax 照片",
-  "No pass above {deg}° in the next {hours} hours.": "未來 {hours} 小時內沒有高於 {deg}° 的過境。",
-  "No pass in the next {hours} hours": "未來 {hours} 小時內沒有過境",
   "No photo available": "沒有可用的照片",
   "No physical event": "無實際事件",
   "No place found for {place}.": "未找到與 {place} 對應的地點。",
@@ -2915,8 +2888,6 @@
   "No usable measurement.": "沒有可用的測量值。",
   "No value at the centre of the view": "視圖中心沒有數值",
   "No vessels within {radius} of the current view": "當前視野 {radius} 範圍內沒有船舶",
-  "No visible pass above {deg}° in the next {hours} hours.": "未來 {hours} 小時內沒有高於 {deg}° 的可見過境。",
-  "No visible pass in the next {hours} hours": "未來 {hours} 小時內沒有可見過境",
   "No weather reading here.": "此處沒有天氣數據。",
   "NOAA GFS surface forecast": "NOAA GFS 地面預報",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "NOAA MRMS 雷達回波反映降水形態，不代表降雨強度、風暴警報或未來預報。原始數據分辨率約 1 km；顯示僅限縮放級別 6。各幀使用數據源公布的精確觀測時間。",
@@ -2942,7 +2913,6 @@
   "North America": "北美洲",
   "North America · infrared imagery": "北美洲 · 紅外影像",
   "North lock": "鎖定正北",
-  "North lock. Current heading {heading} degrees": "鎖定正北。當前方位 {heading} 度",
   "North locked": "已鎖定正北",
   "North locked · click to unlock": "已鎖定正北 · 點擊解鎖",
   "North offset": "向北偏移",
@@ -3152,7 +3122,6 @@
   "Overhead range": "上空範圍",
   "Overhead within {n} km": "{n} km 內的上空",
   "Overlap": "重疊",
-  "OVERLAP {count} cams": "重疊 {count} 個攝像頭",
   "Overlay": "疊加層",
   "Overpass could not complete the query": "Overpass 無法完成查詢",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "Overpass 無法完成查詢",
@@ -3594,7 +3563,6 @@
   "Reset cockpit to full globe view": "將座艙重置為完整地球視圖",
   "Reset map bearing to north": "重置地圖方位為正北",
   "Reset map to north up": "將地圖重置為正北朝上",
-  "Reset map to north up. Current heading {heading} degrees": "將地圖重置為正北朝上。當前方位 {heading} 度",
   "Reset to default": "恢復默認",
   "Reset to full globe view": "重置為完整地球視圖",
   "Reset to globe view": "重置為地球視圖",
@@ -3964,7 +3932,6 @@
   "Showing cached locations": "當前顯示的是緩存位置",
   "Showing cached mapped sites": "正在顯示緩存的地圖標註設施",
   "Showing the full Starlink shell — click for the core catalog only": "正在顯示完整的 Starlink 星座——點擊僅顯示核心目錄",
-  "Showing the nearest {returned} of {total} cameras.": "顯示最近的 {returned} 個攝像頭（共 {total} 個）。",
   "shown": "顯示中",
   "shown {seconds} s behind": "顯示滯後 {seconds} 秒",
   "Shown at street level · depth not in the feed": "按地面高度顯示 · 數據源未提供深度",
@@ -4226,7 +4193,6 @@
   "Switching map": "正在切換地圖",
   "Switching to {mode}…": "正在切換到 {mode}…",
   "Syabru Besi Passage": "Syabru Besi 通道",
-  "syncing {count} city feeds...": "正在同步 {count} 個城市數據源…",
   "Syncing flow · Roads: {source}": "正在同步路況 · 道路：{source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "正在同步路況 · 道路：OpenStreetMap · 路況：TomTom · 未匹配：模擬",
   "syncing road network": "正在同步路網",
@@ -4276,11 +4242,9 @@
   "That FeatureCollection has no features list.": "該 FeatureCollection 沒有 features 列表。",
   "That file could not be read.": "無法讀取該文件。",
   "That file creates more than {limit} map objects (the limit).": "該文件生成的地圖對象超過上限 {limit} 個。",
-  "That file has {count} map objects; the limit is {limit}.": "該文件有 {count} 個地圖對象，上限為 {limit} 個。",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "該文件包含無法讀取的圖像，或圖像超過 1600 萬像素上限。",
   "That file has invalid point coordinates.": "該文件的點座標無效。",
   "That file has more than {limit} features (the limit).": "該文件的要素超過上限 {limit} 個。",
-  "That file has more than {limit} points (the limit) across {features} features.": "該文件的點數超過上限 {limit} 個（共 {features} 個要素）。",
   "That file has more than {limit} points (the limit).": "該文件的點數超過上限 {limit} 個。",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "清理後，該文件的樣式定義和圖像鏈接仍超過上限 {limit} 個。",
   "That file has nothing to draw.": "該文件沒有可在地圖上繪製的內容。",
@@ -4904,7 +4868,6 @@
   "Remove {n} runs?": {
     "other": "移除 {n} 條運行記錄？"
   },
-  "{count} of {total} selected": "已選擇 {count}/{total}",
   "Select {name}": "選擇 {name}",
   "Pictures": "圖片",
   "List": "列表",
@@ -4922,7 +4885,6 @@
   "Copied": "已複製",
   "Runs here": "此區域的運行記錄",
   "Runs here · {n}": "此區域的運行記錄 · {n}",
-  "{n} drawn": "已繪製 {n} 個",
   "{count} files ({features})": {
     "other": "{count} 個文件（{features}）"
   },
@@ -4968,9 +4930,6 @@
   "First {count} passes · until {time}": {
     "other": "前 {count} 次過境 · 至 {time}"
   },
-  "Next {hours} hours · {count} passes": {
-    "other": "未來 {hours} 小時 · {count} 次過境"
-  },
   "+{n} h": "+{n} 小時",
   "Passes": "過境列表",
   "All passes in this window are over": "此時段內的過境均已結束",
@@ -4978,17 +4937,8 @@
   "Passes of {count} matching satellites, soonest first.": {
     "other": "{count} 顆匹配衛星的過境，最早的在前。"
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "other": "{satellite} · 未來 {hours} 小時內 {count} 次過境"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "other": "{satellite} · 前 {count} 次過境，至 {time}"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "other": "{m} 顆衛星的前 {count} 次過境，至 {time}"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "other": "未來 {hours} 小時內 {m} 顆衛星共 {count} 次過境"
   },
   "Images it": "成像時間",
   "Ground track": "星下點軌跡",
@@ -5005,7 +4955,6 @@
   "Closest": "最接近",
   "Imaged it": "已成像",
   "Recent pass · {name}": "近期過境 · {name}",
-  "Last {back} h and next {ahead} h": "過去 {back} 小時和未來 {ahead} 小時",
   "Next {hours} h": {
     "other": "未來 {hours} 小時"
   },
@@ -5145,11 +5094,7 @@
   "newest hour": "最新一小時",
   "Newest hour with a picture for this box": "此框選有圖像的最新一小時",
   "No hours to show for this box": "此框選沒有可顯示的小時",
-  "Searching the last {n} hours": "正在搜索最近 {n} 小時",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "最近 {n} 小時",
-  "Last {n} hours · today": "最近 {n} 小時 · 今天",
-  "Last {n} hours · {days}": "最近 {n} 小時 · {days}",
   "Every {n} min · {from} → {to}": "每 {n} 分鐘 · {from} → {to}",
   "Time of the picture": "圖像時間",
   "{name} hour": "{name} 小時",
@@ -5167,5 +5112,154 @@
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此時間段內沒有符合這些篩選條件的新聞",
+  "{n} ac": "{n} 英畝",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "other": "該文件有 {count} 個地圖對象，上限為 {limit} 個。"
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "other": "該文件的點數超過上限 {limit} 個（共 {features} 個要素）。"
+  },
+  "syncing {count} city feeds...": {
+    "other": "正在同步 {count} 個城市數據源…"
+  },
+  "{count} video": {
+    "other": "{count} 路視頻"
+  },
+  "{count} still": {
+    "other": "{count} 路靜圖"
+  },
+  "{count} unknown": {
+    "other": "{count} 路未知"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "other": "{count} 個攝像頭待命 · 未選擇攝像頭 · 點擊攝像頭以激活"
+  },
+  "OVERLAP {count} cams": {
+    "other": "重疊 {count} 個攝像頭"
+  },
+  "+{count} additional payload records": {
+    "other": "另有 {count} 條有效載荷記錄"
+  },
+  "{shown} of {total} days shown": {
+    "other": "顯示 {shown}/{total} 天"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "other": "已校驗打包內容 {bytes} 字節。文件僅保留在本次會話的內存中。重新加載應用後請再次導入資源包。"
+  },
+  "{source} · LAST {hours} H": {
+    "other": "{source} · 過去 {hours} 小時"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "other": "過去 {hours} 小時無新聞"
+  },
+  "{accepted} of {raw} records accepted": {
+    "other": "{raw} 條記錄中已接受 {accepted} 條"
+  },
+  "Searching the last {n} hours": {
+    "other": "正在搜索最近 {n} 小時"
+  },
+  "Last {n} hours": {
+    "other": "最近 {n} 小時"
+  },
+  "Last {n} hours · today": {
+    "other": "最近 {n} 小時 · 今天"
+  },
+  "Last {n} hours · {days}": {
+    "other": "最近 {n} 小時 · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "other": "最近少雲日期 · {days} 天前"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "other": "{days} 天內無少雲日期 · 顯示最近一天，雲量 {percent}%"
+  },
+  "no clear day in {days} days · newest shown": {
+    "other": "{days} 天內無少雲日期 · 顯示最近一天"
+  },
+  "Last {n} min": {
+    "other": "最近 {n} 分鐘"
+  },
+  "{n} drawn": {
+    "other": "已繪製 {n} 個"
+  },
+  "{n} cameras loaded": {
+    "other": "已加載 {n} 個攝像頭"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "other": "鎖定正北。當前方位 {heading} 度"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "other": "將地圖重置為正北朝上。當前方位 {heading} 度"
+  },
+  "{n} more in range, farther out": {
+    "other": "範圍內更遠處還有 {n} 個"
+  },
+  "{count} of {total} selected": {
+    "other": "已選擇 {count}/{total}"
+  },
+  "Cleared {count}": {
+    "other": "已清除 {count} 項"
+  },
+  "counted the first {returned} loaded records": {
+    "other": "已統計最先加載的 {returned} 條記錄"
+  },
+  "counted {returned} of {total} loaded records": {
+    "other": "已統計 {total} 條已加載記錄中的 {returned} 條"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "other": "顯示最近的 {returned} 個攝像頭（共 {total} 個）。"
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "other": "{pack} 提供其 {available} 個攝像頭中的 {served} 個。"
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "other": "未來 {hours} 小時內沒有高於 {deg}° 的可見過境。"
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "other": "未來 {hours} 小時內沒有高於 {deg}° 的過境。"
+  },
+  "No visible pass in the next {hours} hours": {
+    "other": "未來 {hours} 小時內沒有可見過境"
+  },
+  "No pass in the next {hours} hours": {
+    "other": "未來 {hours} 小時內沒有過境"
+  },
+  "in the next {hours} hours": {
+    "other": "未來 {hours} 小時內"
+  },
+  "of {m} satellites": {
+    "other": "{m} 顆衛星"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {window} {passes}",
+  "{passes} {satellites}, until {time}": "{satellites}的{passes}，至 {time}",
+  "First {count} passes": {
+    "other": "前 {count} 次過境"
+  },
+  "{passes} {satellites} {window}": "{window} {satellites}共 {passes}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "other": "{n} 顆沒有傳感器數據的衛星未列出；開啟“顯示全部”可列出它們。"
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "other": "{n} 顆衛星只能在指向範圍邊緣、超出其運營方常用角度時覆蓋該地；開啟“顯示全部”可列出它們。"
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}；{recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "other": "未來 {hoursAhead} 小時有 {ahead} 顆衛星過境"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "other": "過去 {hoursBack} 小時有 {back} 顆過境"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath}，{inReach}；{recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "other": "未來 {hoursAhead} 小時內，該地位於 {swath} 顆衛星的幅寬內"
+  },
+  "{reach} can point or look at it": {
+    "other": "{reach} 顆可指向或側視該地"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "other": "過去 {hoursBack} 小時內有 {back} 顆可覆蓋該地"
+  },
   "Show {count} more": "再顯示 {count} 個"
 }

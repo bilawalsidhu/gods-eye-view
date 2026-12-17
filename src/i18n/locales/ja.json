@@ -28,19 +28,16 @@
   "… PLAYING SHOT": "… ショット再生中",
   "(+{minutes} min late)": "（{minutes}分遅れ）",
   "(by upload date)": "（アップロード日基準）",
-  "{accepted} of {raw} records accepted": "{raw}件中{accepted}件のレコードを採用",
   "{acres} ac": {
     "other": "{acres}エーカー"
   },
   "{action} {target} radio station": "{target}ラジオ局を{action}",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "今後{hoursAhead}時間に{ahead}基の衛星が上空を通過し、過去{hoursBack}時間に{back}基が通過",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · 針路一致",
   "{aircraftClass} · CURRENT": "{aircraftClass} · 追跡中",
   "{area} · perimeter {length}": "{area} · 周囲長 {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left}%、{after} {right}%",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "バンドルされた{bytes}バイトを検証しました。ファイルはこのセッションの間だけメモリーに保持されます。アプリを再読み込みした後は、バンドルを再インポートしてください。",
   "{category} BAND": "{category}バンド",
   "{cause} cause": "原因：{cause}",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · HDG {heading} · FOV {fov} · 距離 {range}m · {projection}{calBadge} · {provider}{status}",
@@ -65,7 +62,6 @@
   "{count} cameras loaded · enable CCTV to activate": {
     "other": "カメラ {count}台を読込済み · CCTVを有効にして使用"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "{count}台のカメラが待機中 · カメラ未選択 · カメラをクリックして有効化",
   "{count} CelesTrak groups unavailable": {
     "other": "CelesTrakの{count}グループを利用できません"
   },
@@ -198,12 +194,9 @@
   "{count} stations": {
     "other": "{count}局"
   },
-  "{count} still": "静止画 {count}台",
   "{count} tile layers": {
     "other": "{count}件のタイルレイヤー"
   },
-  "{count} unknown": "不明 {count}台",
-  "{count} video": "動画 {count}台",
   "{count} wrecks": {
     "other": "難破船 {count}隻"
   },
@@ -307,7 +300,6 @@
   "{n} acquisitions searched": {
     "other": "検索した画像：{n}件"
   },
-  "{n} acres": "{n}エーカー",
   "{n} air quality": {
     "other": "大気質の観測局{n}局"
   },
@@ -376,7 +368,6 @@
   "{n} min": "{n}分",
   "{n} min ago": "{n}分前",
   "{n} mm": "{n} mm",
-  "{n} more in range, farther out": "範囲内のさらに遠い場所にあと{n}件",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "other": "{count}件中{n}件のストーリー"
@@ -389,8 +380,6 @@
   "{n} satellites": {
     "other": "衛星{n}基"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "センサーデータのない{n}基の衛星は除外しています。［すべて表示］で一覧できます。",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n}基の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。［すべて表示］で一覧できます。",
   "{n} sequences in view · click a line for its nearest photo": {
     "other": "表示範囲内のシーケンス {n}件 · 線をクリックで最寄りの写真を表示"
   },
@@ -442,7 +431,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}：リクエスト上限に達しました。キャッシュされたデータは後で更新されます",
   "{network}: showing cached data": "{network}：キャッシュされたデータを表示中",
   "{origin} to {destination}": "{origin}発{destination}行き",
-  "{pack} serves {served} of its {available} cameras.": "{pack}は{available}台のカメラのうち{served}台を提供しています。",
   "{pct}% cloud": "雲量 {pct}%",
   "{percent}% cloud": "雲量 {percent}%",
   "{percent}% contained": "封じ込め率 {percent}%",
@@ -479,7 +467,6 @@
   "{seconds} s": "{seconds}秒",
   "{severity} and above": "{severity}以上",
   "{severity} only": "{severity}のみ",
-  "{shown} of {total} days shown": "{total}日中{shown}日を表示",
   "Max cloud {max}%": "雲量の上限 {max}%",
   "{shown} of {total} shown": "{total}件中{shown}件を表示",
   "{side} {angle}": "{side} {angle}",
@@ -487,7 +474,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · キャッシュ {age}",
-  "{source} · LAST {hours} H": "{source} · 過去{hours}時間",
   "{source} at {place}": "{place}の{source}",
   "{source} at the view centre": "表示中心の{source}",
   "{source} at this spot": "この地点の{source}",
@@ -564,7 +550,6 @@
   "↺ REPLAY": "↺ リプレイ",
   "↺ REPLAY CINEMATIC": "↺ シネマティックを再生",
   "+ CAPTURE SHOT": "+ ショット取得",
-  "+{count} additional payload records": "追加のペイロード記録 +{count}件",
   "+/− ZOOM": "+/−でズーム",
   "< 2%": "< 2%",
   "<1 H OLD": "1時間以内",
@@ -998,7 +983,6 @@
   "Camera unavailable — exit cockpit first": "カメラを使用できません：先にコックピットを終了してください",
   "Camera view": "カメラ映像",
   "Cameras": "カメラ",
-  "Cameras list|{n} loaded": "読み込み済み {n}台",
   "Cameras off": "カメラ オフ",
   "Cameras off · last frame": "カメラ オフ · 最後のフレーム",
   "Show all": "すべて表示",
@@ -1118,7 +1102,6 @@
   "Clear selected data layers": "選択中のデータレイヤーを解除",
   "Clear spotlight": "強調表示を解除",
   "Clear the search to see the camera tools.": "カメラツールを表示するには検索をクリアしてください。",
-  "Cleared {count}": "{count}件を消去",
   "Cleared {count} data layers": {
     "other": "データレイヤーを{count}件解除しました"
   },
@@ -1320,9 +1303,7 @@
   "Couldn't find that quake on its layer": "その地震がレイヤー上に見つかりませんでした",
   "Couldn't find that storm on its layer": "そのサイクロンがレイヤー上に見つかりませんでした",
   "Count near {place}": "{place}周辺の件数を数える",
-  "counted {returned} of {total} loaded records": "読み込み済みの{total}件のうち{returned}件を集計しました",
   "counted over the bounding box of {area}, not its outline": "{area}の輪郭ではなく外接矩形の範囲で数えています",
-  "counted the first {returned} loaded records": "最初に読み込まれた{returned}件を集計しました",
   "Country": "カントリー",
   "Country view": "国ビュー",
   "County": "郡",
@@ -2194,7 +2175,6 @@
   "in progress": "処理中",
   "In reach · {deg}° off nadir · {km} km from its track": "指向可能 · 直下から{deg}° · 軌跡から{km} km",
   "In reach, in the dark · sun {sun}°": "指向可能、夜間 · 太陽{sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "今後{hoursAhead}時間に、この場所が観測幅に入る衛星は{swath}基、指向できる衛星は{reach}基。過去{hoursBack}時間では{back}基",
   "in view": "表示範囲内",
   "In view": "表示範囲内",
   "In view · nearest first": "表示範囲内 · 近い順",
@@ -2335,7 +2315,6 @@
   "Last {hours} h": {
     "other": "直近{hours}時間"
   },
-  "Last {n} min": "過去{n}分",
   "LAST 10 YEARS": "過去10年",
   "LAST 2 YEARS": "過去2年",
   "last 24 h": "過去24時間",
@@ -2773,7 +2752,6 @@
   "New Zealand": "ニュージーランド",
   "Newest": "新しい順",
   "newest clear day": "雲の少ない最新の日",
-  "newest clear day · {days} days ago": "雲の少ない最新の日 · {days}日前",
   "Newest daily overview for this box": "この範囲の最新の日次概観",
   "newest day (cloudy)": "最新の日（曇り）",
   "newest day (partial coverage)": "最新の日（一部カバー）",
@@ -2834,8 +2812,6 @@
   "NO CALLSIGN": "コールサインなし",
   "No cameras available in catalog.": "カタログに利用できるカメラがありません。",
   "No cameras found": "カメラが見つかりませんでした",
-  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "{days}日間に雲の少ない日なし · 最新を表示、雲量 {percent}%",
   "No coverage in view": "表示範囲内にカバー範囲がありません",
   "No days to show for this box": "この範囲で表示できる日がありません",
   "No feed": "フィードなし",
@@ -2867,7 +2843,6 @@
   "No military within {radius} of the current view": "現在のビューから{radius}以内に軍用機はありません",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "現在の30日間に該当するミッションはありません",
   "No nearby aircraft": "周辺に航空機はありません",
-  "NO NEWS IN THE LAST {hours} H": "過去{hours}時間のニュースなし",
   "No news matches these filters in the last {hours} h": {
     "other": "直近{hours}時間で条件に合うニュースはありません"
   },
@@ -2876,8 +2851,6 @@
   "No other layers are on": "他にオンになっているレイヤーはありません",
   "no Panoramax photos here match the filters": "この場所にフィルターに一致するPanoramaxの写真はありません",
   "no Panoramax photos in view": "表示範囲内にPanoramaxの写真はありません",
-  "No pass above {deg}° in the next {hours} hours.": "今後{hours}時間以内に仰角{deg}°を超える通過はありません。",
-  "No pass in the next {hours} hours": "今後{hours}時間以内に通過はありません",
   "No photo available": "写真はありません",
   "No physical event": "物理的な事象なし",
   "No place found for {place}.": "{place}に該当する場所が見つかりません。",
@@ -2915,8 +2888,6 @@
   "No usable measurement.": "使用可能な測定値がありません。",
   "No value at the centre of the view": "表示の中心に値がありません",
   "No vessels within {radius} of the current view": "現在のビューから{radius}以内に船舶はありません",
-  "No visible pass above {deg}° in the next {hours} hours.": "今後{hours}時間以内に、仰角{deg}°を超え、肉眼で見える通過はありません。",
-  "No visible pass in the next {hours} hours": "今後{hours}時間以内に肉眼で見える通過はありません",
   "No weather reading here.": "この場所の気象データはありません。",
   "NOAA GFS surface forecast": "NOAA GFS地上予報",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "NOAA MRMSのレーダーエコーは降水のパターンを示すもので、降水強度、嵐の警報、将来の予報ではありません。元データの解像度は約1 km、表示はズームレベル6までです。各フレームは公表された正確な観測時刻を使用します。",
@@ -2942,7 +2913,6 @@
   "North America": "北米",
   "North America · infrared imagery": "北米 · 赤外画像",
   "North lock": "北固定",
-  "North lock. Current heading {heading} degrees": "北固定。現在の方位 {heading}度",
   "North locked": "北を上に固定しました",
   "North locked · click to unlock": "北を上に固定中 · クリックで解除",
   "North offset": "北方向のずれ",
@@ -3152,7 +3122,6 @@
   "Overhead range": "上空の範囲",
   "Overhead within {n} km": "上空 · {n} km以内",
   "Overlap": "重なり",
-  "OVERLAP {count} cams": "重複 {count}台",
   "Overlay": "オーバーレイ",
   "Overpass could not complete the query": "Overpassがクエリを完了できませんでした",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "Overpassがクエリを完了できません",
@@ -3594,7 +3563,6 @@
   "Reset cockpit to full globe view": "コックピットを地球全体ビューに戻す",
   "Reset map bearing to north": "地図の方位を北にリセット",
   "Reset map to north up": "地図を北が上になるようにリセット",
-  "Reset map to north up. Current heading {heading} degrees": "地図を北が上になるようにリセット。現在の方位 {heading}度",
   "Reset to default": "既定に戻す",
   "Reset to full globe view": "地球全体ビューに戻す",
   "Reset to globe view": "地球全体ビューに戻して",
@@ -3964,7 +3932,6 @@
   "Showing cached locations": "キャッシュの位置を表示中",
   "Showing cached mapped sites": "キャッシュのマップ済み施設を表示中",
   "Showing the full Starlink shell — click for the core catalog only": "Starlinkシェル全体を表示中：クリックでコアカタログのみに戻す",
-  "Showing the nearest {returned} of {total} cameras.": "{total}台のうち、最も近い{returned}台のカメラを表示しています。",
   "shown": "表示中",
   "shown {seconds} s behind": "{seconds}秒遅れで表示",
   "Shown at street level · depth not in the feed": "地表の高さで表示 · フィードに深さ情報なし",
@@ -4226,7 +4193,6 @@
   "Switching map": "地図を切り替え中",
   "Switching to {mode}…": "{mode}に切り替え中…",
   "Syabru Besi Passage": "Syabru Besiの通過",
-  "syncing {count} city feeds...": "{count}都市のフィードを同期中…",
   "Syncing flow · Roads: {source}": "交通流を同期中 · 道路：{source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "交通流を同期中 · 道路：OpenStreetMap · 交通流：TomTom · 未一致：シミュレーション",
   "syncing road network": "道路網を同期中",
@@ -4276,11 +4242,9 @@
   "That FeatureCollection has no features list.": "このFeatureCollectionにはfeaturesリストがありません。",
   "That file could not be read.": "ファイルを読み取れませんでした。",
   "That file creates more than {limit} map objects (the limit).": "このファイルから作成される地図オブジェクトが上限の{limit}個を超えています。",
-  "That file has {count} map objects; the limit is {limit}.": "このファイルの地図オブジェクトは{count}個です。上限は{limit}個です。",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "このファイルには読み取れない画像があるか、画像が1,600万画素の上限を超えています。",
   "That file has invalid point coordinates.": "このファイルには無効な点座標があります。",
   "That file has more than {limit} features (the limit).": "このファイルのフィーチャーが上限の{limit}個を超えています。",
-  "That file has more than {limit} points (the limit) across {features} features.": "このファイルの点が上限の{limit}個を超えています（フィーチャー数：{features}）。",
   "That file has more than {limit} points (the limit).": "このファイルの点が上限の{limit}個を超えています。",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "このファイルは、クリーンアップ後もスタイル定義と画像リンクが上限の{limit}個を超えています。",
   "That file has nothing to draw.": "このファイルには描画できる内容がありません。",
@@ -4904,7 +4868,6 @@
   "Remove {n} runs?": {
     "other": "実行{n}件を削除しますか？"
   },
-  "{count} of {total} selected": "{total}件中{count}件を選択",
   "Select {name}": "{name}を選択",
   "Pictures": "画像",
   "List": "リスト",
@@ -4922,7 +4885,6 @@
   "Copied": "コピーしました",
   "Runs here": "ここでの実行",
   "Runs here · {n}": "ここでの実行 · {n}",
-  "{n} drawn": "描いた図形 {n}",
   "{count} files ({features})": {
     "other": "ファイル{count}個（地物{features}件）"
   },
@@ -4968,9 +4930,6 @@
   "First {count} passes · until {time}": {
     "other": "最初の{count}回 · {time}まで"
   },
-  "Next {hours} hours · {count} passes": {
-    "other": "今後{hours}時間 · 通過{count}回"
-  },
   "+{n} h": "+{n}時間",
   "Passes": "通過一覧",
   "All passes in this window are over": "この期間の通過はすべて終わりました",
@@ -4978,17 +4937,8 @@
   "Passes of {count} matching satellites, soonest first.": {
     "other": "該当する衛星{count}基の通過、早い順。"
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "other": "{satellite} · 今後{hours}時間に通過{count}回"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "other": "{satellite} · 最初の通過{count}回、{time}まで"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "other": "衛星{m}基の最初の通過{count}回、{time}まで"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "other": "今後{hours}時間に衛星{m}基の通過{count}回"
   },
   "Images it": "撮影時刻",
   "Ground track": "地上軌跡",
@@ -5005,7 +4955,6 @@
   "Closest": "最接近",
   "Imaged it": "撮影済み",
   "Recent pass · {name}": "最近の通過 · {name}",
-  "Last {back} h and next {ahead} h": "直近{back}時間と今後{ahead}時間",
   "Next {hours} h": {
     "other": "今後{hours}時間"
   },
@@ -5145,11 +5094,7 @@
   "newest hour": "最新の時刻",
   "Newest hour with a picture for this box": "この範囲で画像がある最新の時刻",
   "No hours to show for this box": "この範囲に表示できる時刻はありません",
-  "Searching the last {n} hours": "過去{n}時間を検索中",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "過去{n}時間",
-  "Last {n} hours · today": "過去{n}時間 · 今日",
-  "Last {n} hours · {days}": "過去{n}時間 · {days}",
   "Every {n} min · {from} → {to}": "{n}分ごと · {from} → {to}",
   "Time of the picture": "画像の時刻",
   "{name} hour": "{name}の時刻",
@@ -5167,5 +5112,154 @@
   "{from}–{to}, low": "{from}–{to}、低空",
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
+  "{n} ac": "{n}エーカー",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "other": "このファイルの地図オブジェクトは{count}個です。上限は{limit}個です。"
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "other": "このファイルの点は、{features}個のフィーチャー全体で上限の{limit}個を超えています。"
+  },
+  "syncing {count} city feeds...": {
+    "other": "{count}都市のフィードを同期中…"
+  },
+  "{count} video": {
+    "other": "動画 {count}台"
+  },
+  "{count} still": {
+    "other": "静止画 {count}台"
+  },
+  "{count} unknown": {
+    "other": "不明 {count}台"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "other": "{count}台のカメラが待機中 · カメラ未選択 · カメラをクリックして有効化"
+  },
+  "OVERLAP {count} cams": {
+    "other": "重複 {count}台"
+  },
+  "+{count} additional payload records": {
+    "other": "ほかにペイロード記録{count}件"
+  },
+  "{shown} of {total} days shown": {
+    "other": "{total}日中{shown}日を表示"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "other": "バンドルされた{bytes}バイトを検証しました。ファイルはこのセッションの間だけメモリーに保持されます。アプリを再読み込みした後は、バンドルを再インポートしてください。"
+  },
+  "{source} · LAST {hours} H": {
+    "other": "{source} · 過去{hours}時間"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "other": "過去{hours}時間のニュースなし"
+  },
+  "{accepted} of {raw} records accepted": {
+    "other": "{raw}件中{accepted}件のレコードを採用"
+  },
+  "Searching the last {n} hours": {
+    "other": "過去{n}時間を検索中"
+  },
+  "Last {n} hours": {
+    "other": "過去{n}時間"
+  },
+  "Last {n} hours · today": {
+    "other": "過去{n}時間 · 今日"
+  },
+  "Last {n} hours · {days}": {
+    "other": "過去{n}時間 · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "other": "雲の少ない最新の日 · {days}日前"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "other": "{days}日間に雲の少ない日なし · 最新を表示、雲量 {percent}%"
+  },
+  "no clear day in {days} days · newest shown": {
+    "other": "{days}日間に雲の少ない日なし · 最新を表示"
+  },
+  "Last {n} min": {
+    "other": "過去{n}分"
+  },
+  "{n} drawn": {
+    "other": "描いたエリア{n}個"
+  },
+  "{n} cameras loaded": {
+    "other": "カメラ{n}台を読み込み済み"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "other": "北固定。現在の方位は{heading}度"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "other": "地図を北が上になるようにリセット。現在の方位は{heading}度"
+  },
+  "{n} more in range, farther out": {
+    "other": "範囲内のさらに遠い場所にあと{n}件"
+  },
+  "{count} of {total} selected": {
+    "other": "{total}件中{count}件を選択"
+  },
+  "Cleared {count}": {
+    "other": "{count}件を消去"
+  },
+  "counted the first {returned} loaded records": {
+    "other": "最初に読み込まれた{returned}件を集計しました"
+  },
+  "counted {returned} of {total} loaded records": {
+    "other": "読み込み済みの{total}件のうち{returned}件を集計しました"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "other": "{total}台のうち、最も近い{returned}台のカメラを表示しています。"
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "other": "{pack}は{available}台のカメラのうち{served}台を提供しています。"
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "other": "今後{hours}時間以内に、仰角{deg}°を超え、肉眼で見える通過はありません。"
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "other": "今後{hours}時間以内に仰角{deg}°を超える通過はありません。"
+  },
+  "No visible pass in the next {hours} hours": {
+    "other": "今後{hours}時間以内に肉眼で見える通過はありません"
+  },
+  "No pass in the next {hours} hours": {
+    "other": "今後{hours}時間以内に通過はありません"
+  },
+  "in the next {hours} hours": {
+    "other": "今後{hours}時間に"
+  },
+  "of {m} satellites": {
+    "other": "衛星{m}基の"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {window}{passes}",
+  "{passes} {satellites}, until {time}": "{satellites}{passes}、{time}まで",
+  "First {count} passes": {
+    "other": "最初の通過{count}回"
+  },
+  "{passes} {satellites} {window}": "{window}{satellites}{passes}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "other": "センサーデータのない{n}基の衛星は除外しています。［すべて表示］で一覧できます。"
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "other": "{n}基の衛星は、運用者が通常使う角度を超えた指向範囲の端でしかこの場所に届きません。［すべて表示］で一覧できます。"
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}、{recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "other": "今後{hoursAhead}時間に上空を通過する衛星は{ahead}基"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "other": "過去{hoursBack}時間に通過した衛星は{back}基"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath}、{inReach}。{recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "other": "今後{hoursAhead}時間に、この場所が観測幅に入る衛星は{swath}基"
+  },
+  "{reach} can point or look at it": {
+    "other": "指向できる衛星は{reach}基"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "other": "過去{hoursBack}時間では{back}基"
+  },
   "Show {count} more": "さらに {count} 件を表示"
 }

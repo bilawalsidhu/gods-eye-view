@@ -29,20 +29,17 @@
   "… PLAYING SHOT": "… SPELAR TAGNING",
   "(+{minutes} min late)": "(+{minutes} min försening)",
   "(by upload date)": "(efter uppladdningsdatum)",
-  "{accepted} of {raw} records accepted": "{accepted} av {raw} poster godtogs",
   "{acres} ac": {
     "one": "{acres} acre",
     "other": "{acres} acre"
   },
   "{action} {target} radio station": "{action}: {target} radiostation",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "{ahead} satelliter passerar över de närmaste {hoursAhead} h; {back} passerade de senaste {hoursBack} h",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · I KURSRIKTNING",
   "{aircraftClass} · CURRENT": "{aircraftClass} · AKTUELL",
   "{area} · perimeter {length}": "{area} · omkrets {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} procent, {after} {right} procent",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "{bytes} byte i paketet verifierade. Filerna finns kvar i minnet under den här sessionen. Importera paketet igen när appen har laddats om.",
   "{category} BAND": "SKALA · {category}",
   "{cause} cause": "{cause} orsak",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · HDG {heading} · FOV {fov} · RÄCKV. {range} m · {projection}{calBadge} · {provider}{status}",
@@ -72,7 +69,6 @@
     "one": "{count} kamera laddad · aktivera CCTV för att använda den",
     "other": "{count} kameror laddade · aktivera CCTV för att använda dem"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "KAMEROR I BEREDSKAP: {count} · INGEN KAMERA VALD · KLICKA PÅ EN KAMERA FÖR ATT AKTIVERA DEN",
   "{count} CelesTrak groups unavailable": {
     "one": "{count} CelesTrak-grupp otillgänglig",
     "other": "{count} CelesTrak-grupper otillgängliga"
@@ -249,13 +245,10 @@
     "one": "{count} station",
     "other": "{count} stationer"
   },
-  "{count} still": "{count} med stillbild",
   "{count} tile layers": {
     "one": "{count} kartrutelager",
     "other": "{count} kartrutelager"
   },
-  "{count} unknown": "{count} av okänd typ",
-  "{count} video": "{count} video",
   "{count} wrecks": {
     "one": "{count} vrak",
     "other": "{count} vrak"
@@ -365,7 +358,6 @@
     "one": "{n} upptagning genomsökt",
     "other": "{n} upptagningar genomsökta"
   },
-  "{n} acres": "{n} acres",
   "{n} air quality": {
     "one": "{n} luftkvalitetsstation",
     "other": "{n} luftkvalitetsstationer"
@@ -450,7 +442,6 @@
   "{n} min": "{n} min",
   "{n} min ago": "för {n} min sedan",
   "{n} mm": "{n} mm",
-  "{n} more in range, farther out": "{n} till inom räckvidd, längre bort",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "one": "{n} av {count} berättelse",
@@ -466,8 +457,6 @@
     "one": "{n} satellit",
     "other": "{n} satelliter"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} satelliter utan sensordata är utelämnade; ”Visa alla” listar dem.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} satelliter når platsen bara vid gränsen, bortom de vinklar deras operatörer brukar använda; ”Visa alla” listar dem.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} sekvens i vyn · klicka på en linje för närmaste foto",
     "other": "{n} sekvenser i vyn · klicka på en linje för närmaste foto"
@@ -523,7 +512,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}: anropsgränsen har nåtts; cachade data uppdateras senare",
   "{network}: showing cached data": "{network}: visar cachade data",
   "{origin} to {destination}": "{origin} till {destination}",
-  "{pack} serves {served} of its {available} cameras.": "{pack} visar {served} av sina {available} kameror.",
   "{pct}% cloud": "{pct} % molnighet",
   "{percent}% cloud": "{percent} % moln",
   "{percent}% contained": "{percent} % under kontroll",
@@ -562,7 +550,6 @@
   "{seconds} s": "{seconds} s",
   "{severity} and above": "{severity} och uppåt",
   "{severity} only": "Endast ”{severity}”",
-  "{shown} of {total} days shown": "Visade dagar: {shown} av {total}",
   "Max cloud {max}%": "Max moln {max} %",
   "{shown} of {total} shown": "{shown} av {total} visas",
   "{side} {angle}": "{side} {angle}",
@@ -570,7 +557,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · CACHAT {age}",
-  "{source} · LAST {hours} H": "{source} · SENASTE {hours} H",
   "{source} at {place}": "{source} vid {place}",
   "{source} at the view centre": "{source} i vyns mitt",
   "{source} at this spot": "{source} på den här platsen",
@@ -648,7 +634,6 @@
   "↺ REPLAY": "↺ SPELA IGEN",
   "↺ REPLAY CINEMATIC": "↺ SPELA FILMLÄGET IGEN",
   "+ CAPTURE SHOT": "+ SPARA TAGNING",
-  "+{count} additional payload records": "Ytterligare nyttolastposter: +{count}",
   "+/− ZOOM": "+/− ZOOMAR",
   "< 2%": "< 2 %",
   "<1 H OLD": "<1 H GAMMAL",
@@ -1084,7 +1069,6 @@
   "Camera unavailable — exit cockpit first": "Kameran är otillgänglig – lämna cockpit först",
   "Camera view": "Kameravy",
   "Cameras": "Kameror",
-  "Cameras list|{n} loaded": "Inlästa: {n}",
   "Cameras off": "Kameror av",
   "Cameras off · last frame": "Kameror av · senaste bild",
   "Show all": "Visa alla",
@@ -1204,7 +1188,6 @@
   "Clear selected data layers": "Stäng av valda datalager",
   "Clear spotlight": "Rensa framhävning",
   "Clear the search to see the camera tools.": "Rensa sökningen för att se kameraverktygen.",
-  "Cleared {count}": "Rensade: {count}",
   "Cleared {count} data layers": {
     "one": "Stängde av {count} datalager",
     "other": "Stängde av {count} datalager"
@@ -1409,9 +1392,7 @@
   "Couldn't find that quake on its layer": "Jordbävningen hittades inte i lagret",
   "Couldn't find that storm on its layer": "Stormen hittades inte i lagret",
   "Count near {place}": "Räkna nära {place}",
-  "counted {returned} of {total} loaded records": "räknade {returned} av {total} laddade poster",
   "counted over the bounding box of {area}, not its outline": "räknat inom den omslutande rektangeln för {area}, inte dess kontur",
-  "counted the first {returned} loaded records": "räknade de första {returned} laddade posterna",
   "Country": "Country",
   "Country view": "Landsvy",
   "County": "County",
@@ -2288,7 +2269,6 @@
   "in progress": "pågår",
   "In reach · {deg}° off nadir · {km} km from its track": "Inom räckhåll · {deg}° från nadir · {km} km från banan",
   "In reach, in the dark · sun {sun}°": "Inom räckhåll, i mörker · sol {sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "De närmaste {hoursAhead} h har {swath} satelliter platsen i sitt stråk och {reach} kan rikta in sig på den; {back} kunde de senaste {hoursBack} h",
   "in view": "i vyn",
   "In view": "I vyn",
   "In view · nearest first": "I vyn · närmast först",
@@ -2431,7 +2411,6 @@
     "one": "Senaste {hours} h",
     "other": "Senaste {hours} h"
   },
-  "Last {n} min": "Senaste {n} min",
   "LAST 10 YEARS": "SENASTE 10 ÅREN",
   "LAST 2 YEARS": "SENASTE 2 ÅREN",
   "last 24 h": "senaste 24 h",
@@ -2871,7 +2850,6 @@
   "New Zealand": "Nya Zeeland",
   "Newest": "Nyaste",
   "newest clear day": "senaste klara dag",
-  "newest clear day · {days} days ago": "senaste klara dag · för {days} dagar sedan",
   "Newest daily overview for this box": "Senaste dagliga översikt för området",
   "newest day (cloudy)": "senaste dag (molnig)",
   "newest day (partial coverage)": "senaste dag (delvis täckning)",
@@ -2934,8 +2912,6 @@
   "NO CALLSIGN": "INGEN ANROPSSIGNAL",
   "No cameras available in catalog.": "Inga kameror finns i katalogen.",
   "No cameras found": "Inga kameror hittades",
-  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "ingen klar dag på {days} dagar · senaste visas, {percent} % moln",
   "No coverage in view": "Ingen täckning i vyn",
   "No days to show for this box": "Inga dagar att visa för området",
   "No feed": "Inget flöde",
@@ -2968,7 +2944,6 @@
   "No military within {radius} of the current view": "Inget militärflyg inom {radius} från aktuell vy",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "INGA UPPDRAG I AKTUELLT 30-DAGARSFÖNSTER",
   "No nearby aircraft": "Inga flygplan i närheten",
-  "NO NEWS IN THE LAST {hours} H": "INGA NYHETER SENASTE {hours} H",
   "No news matches these filters in the last {hours} h": {
     "one": "Inga nyheter matchar filtren senaste {hours} h",
     "other": "Inga nyheter matchar filtren senaste {hours} h"
@@ -2978,8 +2953,6 @@
   "No other layers are on": "Inga andra lager är på",
   "no Panoramax photos here match the filters": "inga Panoramax-foton här matchar filtren",
   "no Panoramax photos in view": "inga Panoramax-foton i vyn",
-  "No pass above {deg}° in the next {hours} hours.": "Ingen passage över {deg}° inom {hours} h.",
-  "No pass in the next {hours} hours": "Ingen passage inom {hours} h",
   "No photo available": "Inget foto tillgängligt",
   "No physical event": "Ingen fysisk händelse",
   "No place found for {place}.": "Ingen plats hittades för {place}.",
@@ -3017,8 +2990,6 @@
   "No usable measurement.": "Ingen användbar mätning.",
   "No value at the centre of the view": "Inget värde i vyns mitt",
   "No vessels within {radius} of the current view": "Inga fartyg inom {radius} från aktuell vy",
-  "No visible pass above {deg}° in the next {hours} hours.": "Ingen synlig passage över {deg}° inom {hours} h.",
-  "No visible pass in the next {hours} hours": "Ingen synlig passage inom {hours} h",
   "No weather reading here.": "Ingen väderdata här.",
   "NOAA GFS surface forecast": "Markprognos från NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Radarekon från NOAA MRMS visar nederbördsmönster, inte regnintensitet, ovädersvarning eller prognos. Källans egen upplösning är ungefär 1 km; visningen är begränsad till nivå 6. Bildrutorna använder exakt angivna observationstider.",
@@ -3044,7 +3015,6 @@
   "North America": "Nordamerika",
   "North America · infrared imagery": "Nordamerika · infraröda bilder",
   "North lock": "Norrlås",
-  "North lock. Current heading {heading} degrees": "Norrlås. Aktuell kurs {heading} grader",
   "North locked": "Norr låst",
   "North locked · click to unlock": "Norr låst · klicka för att låsa upp",
   "North offset": "Förskjutning norrut",
@@ -3255,7 +3225,6 @@
   "Overhead range": "Radie för överflygning",
   "Overhead within {n} km": "Överflygning inom {n} km",
   "Overlap": "Överlapp",
-  "OVERLAP {count} cams": "ÖVERLAPP {count} kam.",
   "Overlay": "Överlägg",
   "Overpass could not complete the query": "Overpass kunde inte slutföra frågan",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "OVERPASS KUNDE INTE SLUTFÖRA FRÅGAN",
@@ -3698,7 +3667,6 @@
   "Reset cockpit to full globe view": "Återställ cockpit till vy över hela globen",
   "Reset map bearing to north": "Återställ kartans bäring till norr",
   "Reset map to north up": "Återställ kartan med norr uppåt",
-  "Reset map to north up. Current heading {heading} degrees": "Återställ kartan med norr uppåt. Aktuell kurs {heading} grader",
   "Reset to default": "Återställ till standard",
   "Reset to full globe view": "Återställ till vy över hela globen",
   "Reset to globe view": "Återgå till globvy",
@@ -4072,7 +4040,6 @@
   "Showing cached locations": "Visar cachade platser",
   "Showing cached mapped sites": "Visar kartlagda platser från cachen",
   "Showing the full Starlink shell — click for the core catalog only": "Visar hela Starlink-skalet – klicka för att bara visa kärnkatalogen",
-  "Showing the nearest {returned} of {total} cameras.": "Visar de närmaste kamerorna: {returned} av {total}.",
   "shown": "visas",
   "shown {seconds} s behind": "visas med {seconds} s fördröjning",
   "Shown at street level · depth not in the feed": "Visas på gatunivå · djup saknas i flödet",
@@ -4334,7 +4301,6 @@
   "Switching map": "Byter karta",
   "Switching to {mode}…": "Byter till {mode} …",
   "Syabru Besi Passage": "Passagen vid Syabru Besi",
-  "syncing {count} city feeds...": "synkar stadsflöden: {count} …",
   "Syncing flow · Roads: {source}": "Synkar trafikflöde · Vägar: {source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "Synkar trafikflöde · Vägar: OpenStreetMap · Flöde: TomTom · Utan matchning: simulerat",
   "syncing road network": "synkroniserar vägnätet",
@@ -4384,11 +4350,9 @@
   "That FeatureCollection has no features list.": "Denna FeatureCollection saknar en features-lista.",
   "That file could not be read.": "Filen kunde inte läsas.",
   "That file creates more than {limit} map objects (the limit).": "Filen skapar fler än tillåtna {limit} kartobjekt.",
-  "That file has {count} map objects; the limit is {limit}.": "Filen har {count} kartobjekt; gränsen är {limit}.",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "Filen har en oläsbar bild eller överskrider bildgränsen på 16 megapixel.",
   "That file has invalid point coordinates.": "Filen har ogiltiga punktkoordinater.",
   "That file has more than {limit} features (the limit).": "Filen har fler än tillåtna {limit} objekt.",
-  "That file has more than {limit} points (the limit) across {features} features.": "Filen har fler än tillåtna {limit} punkter fördelade på {features} objekt.",
   "That file has more than {limit} points (the limit).": "Filen har fler än tillåtna {limit} punkter.",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "Filen har efter rensning fler än tillåtna {limit} stildefinitioner och bildlänkar.",
   "That file has nothing to draw.": "Filen innehåller inget att rita.",
@@ -5016,7 +4980,6 @@
     "one": "Ta bort {n} körning?",
     "other": "Ta bort {n} körningar?"
   },
-  "{count} of {total} selected": "{count} av {total} valda",
   "Select {name}": "Välj {name}",
   "Pictures": "Bilder",
   "List": "Lista",
@@ -5034,7 +4997,6 @@
   "Copied": "Kopierat",
   "Runs here": "Körningar här",
   "Runs here · {n}": "Körningar här · {n}",
-  "{n} drawn": "Ritade: {n}",
   "{count} files ({features})": {
     "one": "{count} fil ({features})",
     "other": "{count} filer ({features})"
@@ -5085,10 +5047,6 @@
     "one": "Första passagen ({count}) · till {time}",
     "other": "Första {count} passagerna · till {time}"
   },
-  "Next {hours} hours · {count} passes": {
-    "one": "Närmaste {hours} h · {count} passage",
-    "other": "Närmaste {hours} h · {count} passager"
-  },
   "+{n} h": "+{n} h",
   "Passes": "Passager",
   "All passes in this window are over": "Alla passager i det här tidsfönstret är över",
@@ -5097,21 +5055,9 @@
     "one": "Passager för {count} matchande satellit, de närmaste först.",
     "other": "Passager för {count} matchande satelliter, de närmaste först."
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "one": "{satellite} · {count} passage inom {hours} h",
-    "other": "{satellite} · {count} passager inom {hours} h"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "one": "{satellite} · första passagen ({count}), till {time}",
     "other": "{satellite} · första {count} passagerna, till {time}"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "one": "Första passagen ({count}) av {m} satelliter, till {time}",
-    "other": "Första {count} passagerna av {m} satelliter, till {time}"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "one": "{count} passage av {m} satelliter inom {hours} h",
-    "other": "{count} passager av {m} satelliter inom {hours} h"
   },
   "Images it": "Avbildar den",
   "Ground track": "Markspår",
@@ -5129,7 +5075,6 @@
   "Closest": "Närmast",
   "Imaged it": "Avbildade den",
   "Recent pass · {name}": "Senaste passage · {name}",
-  "Last {back} h and next {ahead} h": "Senaste {back} h och närmaste {ahead} h",
   "Next {hours} h": {
     "one": "Närmaste {hours} h",
     "other": "Närmaste {hours} h"
@@ -5278,11 +5223,7 @@
   "newest hour": "senaste timme",
   "Newest hour with a picture for this box": "Senaste timme med bild för området",
   "No hours to show for this box": "Inga timmar att visa för området",
-  "Searching the last {n} hours": "Söker i de senaste {n} timmarna",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "Senaste {n} timmarna",
-  "Last {n} hours · today": "Senaste {n} timmarna · i dag",
-  "Last {n} hours · {days}": "Senaste {n} timmarna · {days}",
   "Every {n} min · {from} → {to}": "Var {n}:e min · {from} → {to}",
   "Time of the picture": "Bildens tid",
   "{name} hour": "{name} · timme",
@@ -5300,5 +5241,201 @@
   "{from}–{to}, low": "{from}–{to}, lågt",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Inga nyheter i det här tidsintervallet matchar filtren",
+  "{n} ac": "{n} acre",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "one": "Filen har {count} kartobjekt; gränsen är {limit}.",
+    "other": "Filen har {count} kartobjekt; gränsen är {limit}."
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "one": "Filen har fler än tillåtna {limit} punkter fördelade på {features} objekt.",
+    "other": "Filen har fler än tillåtna {limit} punkter fördelade på {features} objekt."
+  },
+  "syncing {count} city feeds...": {
+    "one": "synkar {count} stadsflöde …",
+    "other": "synkar {count} stadsflöden …"
+  },
+  "{count} video": {
+    "one": "{count} med video",
+    "other": "{count} med video"
+  },
+  "{count} still": {
+    "one": "{count} med stillbild",
+    "other": "{count} med stillbild"
+  },
+  "{count} unknown": {
+    "one": "{count} av okänd typ",
+    "other": "{count} av okänd typ"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "one": "{count} KAMERA I BEREDSKAP · INGEN KAMERA VALD · KLICKA PÅ EN KAMERA FÖR ATT AKTIVERA DEN",
+    "other": "{count} KAMEROR I BEREDSKAP · INGEN KAMERA VALD · KLICKA PÅ EN KAMERA FÖR ATT AKTIVERA DEN"
+  },
+  "OVERLAP {count} cams": {
+    "one": "ÖVERLAPP {count} kam.",
+    "other": "ÖVERLAPP {count} kam."
+  },
+  "+{count} additional payload records": {
+    "one": "+{count} ytterligare nyttolastpost",
+    "other": "+{count} ytterligare nyttolastposter"
+  },
+  "{shown} of {total} days shown": {
+    "one": "{shown} dag av {total} visas",
+    "other": "{shown} dagar av {total} visas"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "one": "{bytes} byte i paketet verifierad. Filerna finns kvar i minnet under den här sessionen. Importera paketet igen när appen har laddats om.",
+    "other": "{bytes} byte i paketet verifierade. Filerna finns kvar i minnet under den här sessionen. Importera paketet igen när appen har laddats om."
+  },
+  "{source} · LAST {hours} H": {
+    "one": "{source} · SENASTE {hours} H",
+    "other": "{source} · SENASTE {hours} H"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "one": "INGA NYHETER SENASTE {hours} H",
+    "other": "INGA NYHETER SENASTE {hours} H"
+  },
+  "{accepted} of {raw} records accepted": {
+    "one": "{accepted} post av {raw} godtogs",
+    "other": "{accepted} poster av {raw} godtogs"
+  },
+  "Searching the last {n} hours": {
+    "one": "Söker i den senaste {n} timmen",
+    "other": "Söker i de senaste {n} timmarna"
+  },
+  "Last {n} hours": {
+    "one": "Senaste {n} timmen",
+    "other": "Senaste {n} timmarna"
+  },
+  "Last {n} hours · today": {
+    "one": "Senaste {n} timmen · i dag",
+    "other": "Senaste {n} timmarna · i dag"
+  },
+  "Last {n} hours · {days}": {
+    "one": "Senaste {n} timmen · {days}",
+    "other": "Senaste {n} timmarna · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "one": "senaste klara dag · för {days} dag sedan",
+    "other": "senaste klara dag · för {days} dagar sedan"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "one": "ingen klar dag på {days} dag · senaste visas, {percent} % moln",
+    "other": "ingen klar dag på {days} dagar · senaste visas, {percent} % moln"
+  },
+  "no clear day in {days} days · newest shown": {
+    "one": "ingen klar dag på {days} dag · senaste visas",
+    "other": "ingen klar dag på {days} dagar · senaste visas"
+  },
+  "Last {n} min": {
+    "one": "Senaste {n} min",
+    "other": "Senaste {n} min"
+  },
+  "{n} drawn": {
+    "one": "{n} ritat område",
+    "other": "{n} ritade områden"
+  },
+  "{n} cameras loaded": {
+    "one": "{n} kamera laddad",
+    "other": "{n} kameror laddade"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "one": "Norrlås. Aktuell kurs {heading} grad",
+    "other": "Norrlås. Aktuell kurs {heading} grader"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "one": "Återställ kartan med norr uppåt. Aktuell kurs {heading} grad",
+    "other": "Återställ kartan med norr uppåt. Aktuell kurs {heading} grader"
+  },
+  "{n} more in range, farther out": {
+    "one": "{n} till inom räckvidd, längre bort",
+    "other": "{n} till inom räckvidd, längre bort"
+  },
+  "{count} of {total} selected": {
+    "one": "{count} vald av {total}",
+    "other": "{count} valda av {total}"
+  },
+  "Cleared {count}": {
+    "one": "Rensade {count} markering",
+    "other": "Rensade {count} markeringar"
+  },
+  "counted the first {returned} loaded records": {
+    "one": "räknade den första {returned} laddade posten",
+    "other": "räknade de första {returned} laddade posterna"
+  },
+  "counted {returned} of {total} loaded records": {
+    "one": "räknade {returned} laddad post av {total}",
+    "other": "räknade {returned} laddade poster av {total}"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "one": "Visar den närmaste {returned} kameran av {total}.",
+    "other": "Visar de närmaste {returned} kamerorna av {total}."
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "one": "{pack} visar {served} kamera av sina {available}.",
+    "other": "{pack} visar {served} kameror av sina {available}."
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "one": "Ingen synlig passage över {deg}° inom {hours} h.",
+    "other": "Ingen synlig passage över {deg}° inom {hours} h."
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "one": "Ingen passage över {deg}° inom {hours} h.",
+    "other": "Ingen passage över {deg}° inom {hours} h."
+  },
+  "No visible pass in the next {hours} hours": {
+    "one": "Ingen synlig passage inom {hours} h",
+    "other": "Ingen synlig passage inom {hours} h"
+  },
+  "No pass in the next {hours} hours": {
+    "one": "Ingen passage inom {hours} h",
+    "other": "Ingen passage inom {hours} h"
+  },
+  "in the next {hours} hours": {
+    "one": "inom {hours} h",
+    "other": "inom {hours} h"
+  },
+  "of {m} satellites": {
+    "one": "av {m} satellit",
+    "other": "av {m} satelliter"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {passes} {window}",
+  "{passes} {satellites}, until {time}": "{passes} {satellites}, till {time}",
+  "First {count} passes": {
+    "one": "Första {count} passagen",
+    "other": "Första {count} passagerna"
+  },
+  "{passes} {satellites} {window}": "{passes} {satellites} {window}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "one": "{n} satellit utan sensordata är utelämnad; ”Visa alla” listar den.",
+    "other": "{n} satelliter utan sensordata är utelämnade; ”Visa alla” listar dem."
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "one": "{n} satellit når platsen bara vid gränsen, bortom de vinklar dess operatör brukar använda; ”Visa alla” listar den.",
+    "other": "{n} satelliter når platsen bara vid gränsen, bortom de vinklar deras operatörer brukar använda; ”Visa alla” listar dem."
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}; {recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "one": "{ahead} satellit passerar över de närmaste {hoursAhead} h",
+    "other": "{ahead} satelliter passerar över de närmaste {hoursAhead} h"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "one": "{back} passerade de senaste {hoursBack} h",
+    "other": "{back} passerade de senaste {hoursBack} h"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath} och {inReach}; {recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "one": "De närmaste {hoursAhead} h har {swath} satellit platsen i sitt stråk",
+    "other": "De närmaste {hoursAhead} h har {swath} satelliter platsen i sitt stråk"
+  },
+  "{reach} can point or look at it": {
+    "one": "{reach} kan rikta in sig på den",
+    "other": "{reach} kan rikta in sig på den"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "one": "{back} kunde de senaste {hoursBack} h",
+    "other": "{back} kunde de senaste {hoursBack} h"
+  },
   "Show {count} more": "Visa {count} till"
 }

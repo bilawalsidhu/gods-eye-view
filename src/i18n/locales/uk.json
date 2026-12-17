@@ -31,7 +31,6 @@
   "… PLAYING SHOT": "… ЙДЕ КАДР",
   "(+{minutes} min late)": "(+{minutes} хв запізнення)",
   "(by upload date)": "(за датою завантаження)",
-  "{accepted} of {raw} records accepted": "прийнято записів: {accepted} з {raw}",
   "{acres} ac": {
     "one": "{acres} акр",
     "few": "{acres} акри",
@@ -39,14 +38,12 @@
     "other": "{acres} акра"
   },
   "{action} {target} radio station": "{action}: {target} радіостанція",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "Супутників, що пролетять над місцем у найближчі {hoursAhead} год: {ahead}; що пролетіли за останні {hoursBack} год: {back}",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · КАМЕРА ЗА КУРСОМ",
   "{aircraftClass} · CURRENT": "{aircraftClass} · ПОТОЧНИЙ",
   "{area} · perimeter {length}": "{area} · периметр {length}",
   "{before} {left} percent, {after} {right} percent": "{before}: {left}%, {after}: {right}%",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "Перевірено байтів в архіві: {bytes}. Файли зберігаються в памʼяті лише протягом цього сеансу. Після перезавантаження застосунку імпортуйте архів знову.",
   "{category} BAND": "ДІАПАЗОН: {category}",
   "{cause} cause": "причина: {cause}",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · КУРС {heading} · ОГЛЯД {fov} · ДАЛЬН. {range} м · {projection}{calBadge} · {provider}{status}",
@@ -86,7 +83,6 @@
     "many": "{count} камер завантажено · увімкніть CCTV, щоб активувати",
     "other": "{count} камери завантажено · увімкніть CCTV, щоб активувати"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "КАМЕР У ГОТОВНОСТІ: {count} · КАМЕРУ НЕ ВИБРАНО · КЛАЦНІТЬ КАМЕРУ ДЛЯ АКТИВАЦІЇ",
   "{count} CelesTrak groups unavailable": {
     "one": "{count} група CelesTrak недоступна",
     "few": "{count} групи CelesTrak недоступні",
@@ -351,15 +347,12 @@
     "many": "{count} станцій",
     "other": "{count} станції"
   },
-  "{count} still": "камери зі знімками: {count}",
   "{count} tile layers": {
     "one": "{count} шар тайлів",
     "few": "{count} шари тайлів",
     "many": "{count} шарів тайлів",
     "other": "{count} шару тайлів"
   },
-  "{count} unknown": "невідомо: {count}",
-  "{count} video": "{count} відео",
   "{count} wrecks": {
     "one": "{count} затонуле судно",
     "few": "{count} затонулі судна",
@@ -481,7 +474,6 @@
     "one": "Переглянуто знімків: {n}",
     "other": "Переглянуто знімків: {n}"
   },
-  "{n} acres": "акрів: {n}",
   "{n} air quality": {
     "one": "{n} станція якості повітря",
     "few": "{n} станції якості повітря",
@@ -598,7 +590,6 @@
   "{n} min": "{n} хв",
   "{n} min ago": "{n} хв тому",
   "{n} mm": "{n} мм",
-  "{n} more in range, farther out": "Ще {n} у радіусі, далі від центру",
   "{n} MW": "{n} МВт",
   "{n} of {count} stories": {
     "one": "{n} з {count} історії",
@@ -620,8 +611,6 @@
     "many": "{n} супутників",
     "other": "{n} супутника"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "Пропущено супутників без даних про датчик: {n}; їх покаже «Показати всі».",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "Супутників, що дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори: {n}; їх покаже «Показати всі».",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} послідовність у кадрі · клацніть лінію, щоб відкрити найближче фото",
     "few": "{n} послідовності в кадрі · клацніть лінію, щоб відкрити найближче фото",
@@ -685,7 +674,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}: досягнуто ліміту запитів; кешовані дані оновляться пізніше",
   "{network}: showing cached data": "{network}: показано кешовані дані",
   "{origin} to {destination}": "{origin} → {destination}",
-  "{pack} serves {served} of its {available} cameras.": "{pack} показує камер: {served} з {available}.",
   "{pct}% cloud": "Хмарність {pct}%",
   "{percent}% cloud": "хмарність {percent}%",
   "{percent}% contained": "локалізовано на {percent}%",
@@ -728,7 +716,6 @@
   "{seconds} s": "{seconds} с",
   "{severity} and above": "{severity} і вище",
   "{severity} only": "Лише {severity}",
-  "{shown} of {total} days shown": "Показано днів: {shown} з {total}",
   "Max cloud {max}%": "Макс. хмарність {max}%",
   "{shown} of {total} shown": "Показано {shown} з {total}",
   "{side} {angle}": "{side} {angle}",
@@ -736,7 +723,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · КЕШ {age}",
-  "{source} · LAST {hours} H": "{source} · ЗА {hours} ГОД",
   "{source} at {place}": "{source}: {place}",
   "{source} at the view centre": "{source} у центрі карти",
   "{source} at this spot": "{source} у цьому місці",
@@ -816,7 +802,6 @@
   "↺ REPLAY": "↺ ПОВТОРИТИ",
   "↺ REPLAY CINEMATIC": "↺ ПОВТОРИТИ КІНОРЕЖИМ",
   "+ CAPTURE SHOT": "+ ЗНЯТИ КАДР",
-  "+{count} additional payload records": "Додаткові записи корисного навантаження: +{count}",
   "+/− ZOOM": "+/− МАСШТАБ",
   "< 2%": "< 2%",
   "<1 H OLD": "<1 ГОД ТОМУ",
@@ -1256,7 +1241,6 @@
   "Camera unavailable — exit cockpit first": "Камера недоступна — спершу вийдіть із кабіни",
   "Camera view": "Вигляд із камери",
   "Cameras": "Камери",
-  "Cameras list|{n} loaded": "завантажено: {n}",
   "Cameras off": "Камери вимкнено",
   "Cameras off · last frame": "Камери вимкнено · останній кадр",
   "Show all": "Показати всі",
@@ -1376,7 +1360,6 @@
   "Clear selected data layers": "Очистити вибрані шари даних",
   "Clear spotlight": "Зняти виділення",
   "Clear the search to see the camera tools.": "Очистьте пошук, щоб побачити інструменти камери.",
-  "Cleared {count}": "Очищено: {count}",
   "Cleared {count} data layers": {
     "one": "Очищено {count} шар даних",
     "few": "Очищено {count} шари даних",
@@ -1587,9 +1570,7 @@
   "Couldn't find that quake on its layer": "Не вдалося знайти цей землетрус на його шарі",
   "Couldn't find that storm on its layer": "Не вдалося знайти цей шторм на його шарі",
   "Count near {place}": "Порахувати поблизу: {place}",
-  "counted {returned} of {total} loaded records": "враховано завантажених записів: {returned} з {total}",
   "counted over the bounding box of {area}, not its outline": "підраховано за обмежувальним прямокутником ({area}), а не за контуром",
-  "counted the first {returned} loaded records": "враховано лише перші завантажені записи: {returned}",
   "Country": "Кантрі",
   "Country view": "Вигляд країни",
   "County": "Округ",
@@ -2476,7 +2457,6 @@
   "in progress": "виконується",
   "In reach · {deg}° off nadir · {km} km from its track": "У зоні досяжності · {deg}° від надиру · {km} км від траси",
   "In reach, in the dark · sun {sun}°": "У зоні досяжності, у темряві · сонце {sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "У найближчі {hoursAhead} год супутників, у смугу знімання яких потрапляє місце: {swath}; здатних навестися на нього: {reach}; за останні {hoursBack} год таких було: {back}",
   "in view": "у кадрі",
   "In view": "У кадрі",
   "In view · nearest first": "У кадрі · спершу найближчі",
@@ -2623,7 +2603,6 @@
     "many": "За {hours} год",
     "other": "За {hours} год"
   },
-  "Last {n} min": "За {n} хв",
   "LAST 10 YEARS": "ЗА 10 РОКІВ",
   "LAST 2 YEARS": "ЗА 2 РОКИ",
   "last 24 h": "за останні 24 год",
@@ -3067,7 +3046,6 @@
   "New Zealand": "Нова Зеландія",
   "Newest": "Найновіші",
   "newest clear day": "останній ясний день",
-  "newest clear day · {days} days ago": "останній ясний день · {days} дн. тому",
   "Newest daily overview for this box": "Останній щоденний огляд для цієї області",
   "newest day (cloudy)": "останній день (хмарно)",
   "newest day (partial coverage)": "останній день (часткове покриття)",
@@ -3134,8 +3112,6 @@
   "NO CALLSIGN": "БЕЗ ПОЗИВНОГО",
   "No cameras available in catalog.": "У каталозі немає доступних камер.",
   "No cameras found": "Камер не знайдено",
-  "no clear day in {days} days · newest shown": "немає ясних днів за {days} днів · показано останній",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "немає ясних днів за {days} днів · показано останній, хмарність {percent}%",
   "No coverage in view": "У кадрі немає покриття",
   "No days to show for this box": "Для цієї області немає чого показати",
   "No feed": "Немає трансляції",
@@ -3170,7 +3146,6 @@
   "No military within {radius} of the current view": "У радіусі {radius} від центру карти немає військових рейсів",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "НЕМАЄ МІСІЙ У ПОТОЧНОМУ 30-ДЕННОМУ ВІКНІ",
   "No nearby aircraft": "Поблизу немає літаків",
-  "NO NEWS IN THE LAST {hours} H": "НЕМАЄ НОВИН ЗА {hours} ГОД",
   "No news matches these filters in the last {hours} h": {
     "one": "За останню {hours} год немає новин за цими фільтрами",
     "few": "За останні {hours} год немає новин за цими фільтрами",
@@ -3182,8 +3157,6 @@
   "No other layers are on": "Інших увімкнених шарів немає",
   "no Panoramax photos here match the filters": "тут немає фото Panoramax, що відповідають фільтрам",
   "no Panoramax photos in view": "фото Panoramax у кадрі немає",
-  "No pass above {deg}° in the next {hours} hours.": "Немає прольотів вище {deg}° у найближчі {hours} год.",
-  "No pass in the next {hours} hours": "Немає прольотів у найближчі {hours} год",
   "No photo available": "Фото немає",
   "No physical event": "Без фізичної події",
   "No place found for {place}.": "Місце не знайдено: {place}.",
@@ -3221,8 +3194,6 @@
   "No usable measurement.": "Немає придатного вимірювання.",
   "No value at the centre of the view": "Немає значення в центрі карти",
   "No vessels within {radius} of the current view": "У радіусі {radius} від центру карти немає суден",
-  "No visible pass above {deg}° in the next {hours} hours.": "Немає видимих прольотів вище {deg}° у найближчі {hours} год.",
-  "No visible pass in the next {hours} hours": "Немає видимих прольотів у найближчі {hours} год",
   "No weather reading here.": "Тут немає даних про погоду.",
   "NOAA GFS surface forecast": "Приземний прогноз NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Радіолокаційні відлуння NOAA MRMS показують картину опадів, а не їхню інтенсивність, штормове попередження чи прогноз. Вихідна роздільна здатність близько 1 км; показ обмежено рівнем 6. Для кадрів використано точний заявлений час спостережень.",
@@ -3248,7 +3219,6 @@
   "North America": "Північна Америка",
   "North America · infrared imagery": "Північна Америка · ІЧ-знімки",
   "North lock": "Фіксація півночі",
-  "North lock. Current heading {heading} degrees": "Фіксація півночі. Поточний азимут: {heading}°",
   "North locked": "Північ зафіксовано",
   "North locked · click to unlock": "Північ зафіксовано · клацніть, щоб розблокувати",
   "North offset": "Зсув на північ",
@@ -3461,7 +3431,6 @@
   "Overhead range": "Радіус прольоту",
   "Overhead within {n} km": "Проліт у радіусі {n} км",
   "Overlap": "Перекриття",
-  "OVERLAP {count} cams": "ПЕРЕКРИТТЯ {count} КАМ.",
   "Overlay": "Накладка",
   "Overpass could not complete the query": "Overpass не зміг завершити запит",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "OVERPASS: НЕ ВДАЛОСЯ ЗАВЕРШИТИ ЗАПИТ",
@@ -3906,7 +3875,6 @@
   "Reset cockpit to full globe view": "Скинути кабіну до вигляду всього глобуса",
   "Reset map bearing to north": "Скинути азимут карти на північ",
   "Reset map to north up": "Повернути карту північчю вгору",
-  "Reset map to north up. Current heading {heading} degrees": "Повернути карту північчю вгору. Поточний азимут: {heading}°",
   "Reset to default": "Скинути до типових",
   "Reset to full globe view": "Скинути до вигляду всього глобуса",
   "Reset to globe view": "Поверни вигляд глобуса",
@@ -4288,7 +4256,6 @@
   "Showing cached locations": "Показано місця з кешу",
   "Showing cached mapped sites": "Показано кешовані нанесені обʼєкти",
   "Showing the full Starlink shell — click for the core catalog only": "Показано повну оболонку Starlink — клацніть, щоб лишити лише основний каталог",
-  "Showing the nearest {returned} of {total} cameras.": "Показано найближчі камери: {returned} з {total}.",
   "shown": "показано",
   "shown {seconds} s behind": "показ відстає на {seconds} с",
   "Shown at street level · depth not in the feed": "Показано на рівні вулиці · глибини в потоці немає",
@@ -4550,7 +4517,6 @@
   "Switching map": "Перемикання карти",
   "Switching to {mode}…": "Перемикання на {mode}…",
   "Syabru Besi Passage": "Проходження через Syabru Besi",
-  "syncing {count} city feeds...": "синхронізація міських потоків: {count}...",
   "Syncing flow · Roads: {source}": "Синхронізація потоку · Дороги: {source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "Синхронізація потоку · Дороги: OpenStreetMap · Потік: TomTom · Без збігів: імітація",
   "syncing road network": "синхронізація дорожньої мережі",
@@ -4600,11 +4566,9 @@
   "That FeatureCollection has no features list.": "У цій FeatureCollection немає списку features.",
   "That file could not be read.": "Не вдалося прочитати цей файл.",
   "That file creates more than {limit} map objects (the limit).": "Файл створює більше обʼєктів на карті, ніж дозволяє ліміт: {limit}.",
-  "That file has {count} map objects; the limit is {limit}.": "Обʼєктів на карті у файлі: {count}; ліміт: {limit}.",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "У файлі є непридатне для читання зображення або зображення, більше за ліміт 16 мегапікселів.",
   "That file has invalid point coordinates.": "У файлі некоректні координати точок.",
   "That file has more than {limit} features (the limit).": "У файлі більше обʼєктів, ніж дозволяє ліміт: {limit}.",
-  "That file has more than {limit} points (the limit) across {features} features.": "У файлі більше точок, ніж дозволяє ліміт: {limit} (обʼєктів: {features}).",
   "That file has more than {limit} points (the limit).": "У файлі більше точок, ніж дозволяє ліміт: {limit}.",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "Після очищення у файлі більше стилів і посилань на зображення, ніж дозволяє ліміт: {limit}.",
   "That file has nothing to draw.": "У файлі немає нічого для показу на карті.",
@@ -5240,7 +5204,6 @@
     "many": "Видалити {n} запусків?",
     "other": "Видалити {n} запуску?"
   },
-  "{count} of {total} selected": "Вибрано {count} з {total}",
   "Select {name}": "Вибрати: {name}",
   "Pictures": "Знімки",
   "List": "Список",
@@ -5258,7 +5221,6 @@
   "Copied": "Скопійовано",
   "Runs here": "Запуски тут",
   "Runs here · {n}": "Запуски тут · {n}",
-  "{n} drawn": "Намальовано: {n}",
   "{count} files ({features})": {
     "one": "{count} файл ({features})",
     "few": "{count} файли ({features})",
@@ -5319,12 +5281,6 @@
     "many": "Перші {count} прольотів · до {time}",
     "other": "Перші {count} прольоту · до {time}"
   },
-  "Next {hours} hours · {count} passes": {
-    "one": "Найближчі {hours} год · {count} проліт",
-    "few": "Найближчі {hours} год · {count} прольоти",
-    "many": "Найближчі {hours} год · {count} прольотів",
-    "other": "Найближчі {hours} год · {count} прольоту"
-  },
   "+{n} h": "+{n} год",
   "Passes": "Прольоти",
   "All passes in this window are over": "Усі прольоти в цьому вікні вже минули",
@@ -5335,29 +5291,11 @@
     "many": "Прольоти {count} відповідних супутників, спершу найближчі.",
     "other": "Прольоти {count} відповідного супутника, спершу найближчі."
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "one": "{satellite} · {count} проліт у найближчі {hours} год",
-    "few": "{satellite} · {count} прольоти в найближчі {hours} год",
-    "many": "{satellite} · {count} прольотів у найближчі {hours} год",
-    "other": "{satellite} · {count} прольоту в найближчі {hours} год"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "one": "{satellite} · перші {count} проліт, до {time}",
     "few": "{satellite} · перші {count} прольоти, до {time}",
     "many": "{satellite} · перші {count} прольотів, до {time}",
     "other": "{satellite} · перші {count} прольоту, до {time}"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "one": "Перші {count} проліт (супутників: {m}), до {time}",
-    "few": "Перші {count} прольоти (супутників: {m}), до {time}",
-    "many": "Перші {count} прольотів (супутників: {m}), до {time}",
-    "other": "Перші {count} прольоту (супутників: {m}), до {time}"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "one": "{count} проліт (супутників: {m}) у найближчі {hours} год",
-    "few": "{count} прольоти (супутників: {m}) у найближчі {hours} год",
-    "many": "{count} прольотів (супутників: {m}) у найближчі {hours} год",
-    "other": "{count} прольоту (супутників: {m}) у найближчі {hours} год"
   },
   "Images it": "Зніме",
   "Ground track": "Наземна траса",
@@ -5377,7 +5315,6 @@
   "Closest": "Найближче",
   "Imaged it": "Зняв",
   "Recent pass · {name}": "Нещодавній проліт · {name}",
-  "Last {back} h and next {ahead} h": "Останні {back} год і найближчі {ahead} год",
   "Next {hours} h": {
     "one": "На {hours} год уперед",
     "few": "На {hours} год уперед",
@@ -5544,11 +5481,7 @@
   "newest hour": "остання година",
   "Newest hour with a picture for this box": "Остання година зі знімком для цієї області",
   "No hours to show for this box": "Немає годин для цієї області",
-  "Searching the last {n} hours": "Пошук за останні {n} год",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "Останні {n} год",
-  "Last {n} hours · today": "Останні {n} год · сьогодні",
-  "Last {n} hours · {days}": "Останні {n} год · {days}",
   "Every {n} min · {from} → {to}": "Кожні {n} хв · {from} → {to}",
   "Time of the picture": "Час знімка",
   "{name} hour": "{name}: година",
@@ -5566,5 +5499,295 @@
   "{from}–{to}, low": "{from}–{to}, низько",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "За цей проміжок немає новин за цими фільтрами",
+  "{n} ac": "{n} акр.",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "one": "У файлі {count} обʼєкт на карті; ліміт — {limit}.",
+    "few": "У файлі {count} обʼєкти на карті; ліміт — {limit}.",
+    "many": "У файлі {count} обʼєктів на карті; ліміт — {limit}.",
+    "other": "У файлі {count} обʼєктів на карті; ліміт — {limit}."
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "one": "У {features} обʼєкті файлу більше точок, ніж дозволяє ліміт ({limit}).",
+    "few": "У {features} обʼєктах файлу більше точок, ніж дозволяє ліміт ({limit}).",
+    "many": "У {features} обʼєктах файлу більше точок, ніж дозволяє ліміт ({limit}).",
+    "other": "У {features} обʼєктах файлу більше точок, ніж дозволяє ліміт ({limit})."
+  },
+  "syncing {count} city feeds...": {
+    "one": "синхронізація {count} міського потоку...",
+    "few": "синхронізація {count} міських потоків...",
+    "many": "синхронізація {count} міських потоків...",
+    "other": "синхронізація {count} міських потоків..."
+  },
+  "{count} video": {
+    "one": "{count} відео",
+    "few": "{count} відео",
+    "many": "{count} відео",
+    "other": "{count} відео"
+  },
+  "{count} still": {
+    "one": "{count} камера зі знімками",
+    "few": "{count} камери зі знімками",
+    "many": "{count} камер зі знімками",
+    "other": "{count} камер зі знімками"
+  },
+  "{count} unknown": {
+    "one": "{count} невідома",
+    "few": "{count} невідомі",
+    "many": "{count} невідомих",
+    "other": "{count} невідомих"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "one": "{count} КАМЕРА В ГОТОВНОСТІ · КАМЕРУ НЕ ВИБРАНО · КЛАЦНІТЬ КАМЕРУ ДЛЯ АКТИВАЦІЇ",
+    "few": "{count} КАМЕРИ В ГОТОВНОСТІ · КАМЕРУ НЕ ВИБРАНО · КЛАЦНІТЬ КАМЕРУ ДЛЯ АКТИВАЦІЇ",
+    "many": "{count} КАМЕР У ГОТОВНОСТІ · КАМЕРУ НЕ ВИБРАНО · КЛАЦНІТЬ КАМЕРУ ДЛЯ АКТИВАЦІЇ",
+    "other": "{count} КАМЕР У ГОТОВНОСТІ · КАМЕРУ НЕ ВИБРАНО · КЛАЦНІТЬ КАМЕРУ ДЛЯ АКТИВАЦІЇ"
+  },
+  "OVERLAP {count} cams": {
+    "one": "ПЕРЕКРИТТЯ З {count} КАМЕРОЮ",
+    "few": "ПЕРЕКРИТТЯ З {count} КАМЕРАМИ",
+    "many": "ПЕРЕКРИТТЯ З {count} КАМЕРАМИ",
+    "other": "ПЕРЕКРИТТЯ З {count} КАМЕРАМИ"
+  },
+  "+{count} additional payload records": {
+    "one": "+{count} додатковий запис корисного навантаження",
+    "few": "+{count} додаткові записи корисного навантаження",
+    "many": "+{count} додаткових записів корисного навантаження",
+    "other": "+{count} додаткових записів корисного навантаження"
+  },
+  "{shown} of {total} days shown": {
+    "one": "Показано {shown} день з {total}",
+    "few": "Показано {shown} дні з {total}",
+    "many": "Показано {shown} днів з {total}",
+    "other": "Показано {shown} днів з {total}"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "one": "Перевірено {bytes} байт архіву. Файли зберігаються в памʼяті лише протягом цього сеансу. Після перезавантаження застосунку імпортуйте архів знову.",
+    "few": "Перевірено {bytes} байти архіву. Файли зберігаються в памʼяті лише протягом цього сеансу. Після перезавантаження застосунку імпортуйте архів знову.",
+    "many": "Перевірено {bytes} байтів архіву. Файли зберігаються в памʼяті лише протягом цього сеансу. Після перезавантаження застосунку імпортуйте архів знову.",
+    "other": "Перевірено {bytes} байтів архіву. Файли зберігаються в памʼяті лише протягом цього сеансу. Після перезавантаження застосунку імпортуйте архів знову."
+  },
+  "{source} · LAST {hours} H": {
+    "one": "{source} · ЗА {hours} ГОД",
+    "few": "{source} · ЗА {hours} ГОД",
+    "many": "{source} · ЗА {hours} ГОД",
+    "other": "{source} · ЗА {hours} ГОД"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "one": "НЕМАЄ НОВИН ЗА {hours} ГОД",
+    "few": "НЕМАЄ НОВИН ЗА {hours} ГОД",
+    "many": "НЕМАЄ НОВИН ЗА {hours} ГОД",
+    "other": "НЕМАЄ НОВИН ЗА {hours} ГОД"
+  },
+  "{accepted} of {raw} records accepted": {
+    "one": "прийнято {accepted} запис з {raw}",
+    "few": "прийнято {accepted} записи з {raw}",
+    "many": "прийнято {accepted} записів з {raw}",
+    "other": "прийнято {accepted} записів з {raw}"
+  },
+  "Searching the last {n} hours": {
+    "one": "Пошук за останню {n} годину",
+    "few": "Пошук за останні {n} години",
+    "many": "Пошук за останні {n} годин",
+    "other": "Пошук за останні {n} годин"
+  },
+  "Last {n} hours": {
+    "one": "Остання {n} година",
+    "few": "Останні {n} години",
+    "many": "Останні {n} годин",
+    "other": "Останні {n} годин"
+  },
+  "Last {n} hours · today": {
+    "one": "Остання {n} година · сьогодні",
+    "few": "Останні {n} години · сьогодні",
+    "many": "Останні {n} годин · сьогодні",
+    "other": "Останні {n} годин · сьогодні"
+  },
+  "Last {n} hours · {days}": {
+    "one": "Остання {n} година · {days}",
+    "few": "Останні {n} години · {days}",
+    "many": "Останні {n} годин · {days}",
+    "other": "Останні {n} годин · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "one": "останній ясний день · {days} день тому",
+    "few": "останній ясний день · {days} дні тому",
+    "many": "останній ясний день · {days} днів тому",
+    "other": "останній ясний день · {days} днів тому"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "one": "немає ясних днів за {days} день · показано останній, хмарність {percent}%",
+    "few": "немає ясних днів за {days} дні · показано останній, хмарність {percent}%",
+    "many": "немає ясних днів за {days} днів · показано останній, хмарність {percent}%",
+    "other": "немає ясних днів за {days} днів · показано останній, хмарність {percent}%"
+  },
+  "no clear day in {days} days · newest shown": {
+    "one": "немає ясних днів за {days} день · показано останній",
+    "few": "немає ясних днів за {days} дні · показано останній",
+    "many": "немає ясних днів за {days} днів · показано останній",
+    "other": "немає ясних днів за {days} днів · показано останній"
+  },
+  "Last {n} min": {
+    "one": "За {n} хв",
+    "few": "За {n} хв",
+    "many": "За {n} хв",
+    "other": "За {n} хв"
+  },
+  "{n} drawn": {
+    "one": "{n} намальована",
+    "few": "{n} намальовані",
+    "many": "{n} намальованих",
+    "other": "{n} намальованих"
+  },
+  "{n} cameras loaded": {
+    "one": "завантажено {n} камеру",
+    "few": "завантажено {n} камери",
+    "many": "завантажено {n} камер",
+    "other": "завантажено {n} камер"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "one": "Фіксація півночі. Поточний азимут {heading} градус",
+    "few": "Фіксація півночі. Поточний азимут {heading} градуси",
+    "many": "Фіксація півночі. Поточний азимут {heading} градусів",
+    "other": "Фіксація півночі. Поточний азимут {heading} градусів"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "one": "Повернути карту північчю вгору. Поточний азимут {heading} градус",
+    "few": "Повернути карту північчю вгору. Поточний азимут {heading} градуси",
+    "many": "Повернути карту північчю вгору. Поточний азимут {heading} градусів",
+    "other": "Повернути карту північчю вгору. Поточний азимут {heading} градусів"
+  },
+  "{n} more in range, farther out": {
+    "one": "Ще {n} у радіусі, далі від центру",
+    "few": "Ще {n} у радіусі, далі від центру",
+    "many": "Ще {n} у радіусі, далі від центру",
+    "other": "Ще {n} у радіусі, далі від центру"
+  },
+  "{count} of {total} selected": {
+    "one": "Вибрано {count} з {total}",
+    "few": "Вибрано {count} з {total}",
+    "many": "Вибрано {count} з {total}",
+    "other": "Вибрано {count} з {total}"
+  },
+  "Cleared {count}": {
+    "one": "Очищено {count} позначку",
+    "few": "Очищено {count} позначки",
+    "many": "Очищено {count} позначок",
+    "other": "Очищено {count} позначок"
+  },
+  "counted the first {returned} loaded records": {
+    "one": "враховано лише перший {returned} завантажений запис",
+    "few": "враховано лише перші {returned} завантажені записи",
+    "many": "враховано лише перші {returned} завантажених записів",
+    "other": "враховано лише перші {returned} завантажених записів"
+  },
+  "counted {returned} of {total} loaded records": {
+    "one": "враховано {returned} завантажений запис з {total}",
+    "few": "враховано {returned} завантажені записи з {total}",
+    "many": "враховано {returned} завантажених записів з {total}",
+    "other": "враховано {returned} завантажених записів з {total}"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "one": "Показано {returned} найближчу камеру з {total}.",
+    "few": "Показано {returned} найближчі камери з {total}.",
+    "many": "Показано {returned} найближчих камер з {total}.",
+    "other": "Показано {returned} найближчих камер з {total}."
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "one": "{pack} показує {served} камеру зі своїх {available}.",
+    "few": "{pack} показує {served} камери зі своїх {available}.",
+    "many": "{pack} показує {served} камер зі своїх {available}.",
+    "other": "{pack} показує {served} камер зі своїх {available}."
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "one": "Немає видимих прольотів вище {deg}° у найближчу {hours} годину.",
+    "few": "Немає видимих прольотів вище {deg}° у найближчі {hours} години.",
+    "many": "Немає видимих прольотів вище {deg}° у найближчі {hours} годин.",
+    "other": "Немає видимих прольотів вище {deg}° у найближчі {hours} годин."
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "one": "Немає прольотів вище {deg}° у найближчу {hours} годину.",
+    "few": "Немає прольотів вище {deg}° у найближчі {hours} години.",
+    "many": "Немає прольотів вище {deg}° у найближчі {hours} годин.",
+    "other": "Немає прольотів вище {deg}° у найближчі {hours} годин."
+  },
+  "No visible pass in the next {hours} hours": {
+    "one": "Немає видимих прольотів у найближчу {hours} годину",
+    "few": "Немає видимих прольотів у найближчі {hours} години",
+    "many": "Немає видимих прольотів у найближчі {hours} годин",
+    "other": "Немає видимих прольотів у найближчі {hours} годин"
+  },
+  "No pass in the next {hours} hours": {
+    "one": "Немає прольотів у найближчу {hours} годину",
+    "few": "Немає прольотів у найближчі {hours} години",
+    "many": "Немає прольотів у найближчі {hours} годин",
+    "other": "Немає прольотів у найближчі {hours} годин"
+  },
+  "in the next {hours} hours": {
+    "one": "у найближчу {hours} годину",
+    "few": "у найближчі {hours} години",
+    "many": "у найближчі {hours} годин",
+    "other": "у найближчі {hours} годин"
+  },
+  "of {m} satellites": {
+    "one": "{m} супутника",
+    "few": "{m} супутників",
+    "many": "{m} супутників",
+    "other": "{m} супутників"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {passes} {window}",
+  "{passes} {satellites}, until {time}": "{passes} {satellites}, до {time}",
+  "First {count} passes": {
+    "one": "Перший {count} проліт",
+    "few": "Перші {count} прольоти",
+    "many": "Перші {count} прольотів",
+    "other": "Перші {count} прольотів"
+  },
+  "{passes} {satellites} {window}": "{passes} {satellites} {window}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "one": "Пропущено {n} супутник без даних про датчик; повний список покаже «Показати всі».",
+    "few": "Пропущено {n} супутники без даних про датчик; їх покаже «Показати всі».",
+    "many": "Пропущено {n} супутників без даних про датчик; їх покаже «Показати всі».",
+    "other": "Пропущено {n} супутників без даних про датчик; їх покаже «Показати всі»."
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "one": "{n} супутник дістає до місця лише на краю, поза кутами, які зазвичай використовує його оператор; повний список покаже «Показати всі».",
+    "few": "{n} супутники дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори; їх покаже «Показати всі».",
+    "many": "{n} супутників дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори; їх покаже «Показати всі».",
+    "other": "{n} супутників дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори; їх покаже «Показати всі»."
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}; {recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "one": "{ahead} супутник пролетить над місцем у найближчі {hoursAhead} год",
+    "few": "{ahead} супутники пролетять над місцем у найближчі {hoursAhead} год",
+    "many": "{ahead} супутників пролетять над місцем у найближчі {hoursAhead} год",
+    "other": "{ahead} супутників пролетять над місцем у найближчі {hoursAhead} год"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "one": "{back} пролетів за останні {hoursBack} год",
+    "few": "{back} пролетіли за останні {hoursBack} год",
+    "many": "{back} пролетіли за останні {hoursBack} год",
+    "other": "{back} пролетіли за останні {hoursBack} год"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath}, і {inReach}; {recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "one": "У найближчі {hoursAhead} год місце буде в смузі знімання {swath} супутника",
+    "few": "У найближчі {hoursAhead} год місце буде в смузі знімання {swath} супутників",
+    "many": "У найближчі {hoursAhead} год місце буде в смузі знімання {swath} супутників",
+    "other": "У найближчі {hoursAhead} год місце буде в смузі знімання {swath} супутників"
+  },
+  "{reach} can point or look at it": {
+    "one": "{reach} зможе навестися на нього або оглянути його",
+    "few": "{reach} зможуть навестися на нього або оглянути його",
+    "many": "{reach} зможуть навестися на нього або оглянути його",
+    "other": "{reach} зможуть навестися на нього або оглянути його"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "one": "за останні {hoursBack} год це міг {back}",
+    "few": "за останні {hoursBack} год це могли {back}",
+    "many": "за останні {hoursBack} год це могли {back}",
+    "other": "за останні {hoursBack} год це могли {back}"
+  },
   "Show {count} more": "Показати ще {count}"
 }

@@ -969,8 +969,7 @@ export function formatFact(
     if (/Pct$/.test(field)) return figure(number, 0, msg('{n}%'), '{n}%');
     if (/Kt$/.test(field)) return figure(number, 0, msg('{n} kt'), '{n} kt');
     if (/Hpa$/.test(field)) return figure(number, 0, msg('{n} hPa'), '{n} hPa');
-    if (field === 'acres')
-      return figure(number, 0, msg('{n} acres'), '{n} acres');
+    if (field === 'acres') return figure(number, 0, msg('{n} ac'), '{n} ac');
     if (/Km$/.test(field)) return figure(number, 1, msg('{n} km'), '{n} km');
     if (field === 'depthM') {
       const digits = number < 10 ? 1 : 0;

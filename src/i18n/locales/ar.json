@@ -33,7 +33,6 @@
   "… PLAYING SHOT": "… جارٍ تشغيل اللقطة",
   "(+{minutes} min late)": "(تأخير {minutes} د)",
   "(by upload date)": "(حسب تاريخ الرفع)",
-  "{accepted} of {raw} records accepted": "السجلات المقبولة: {accepted} من {raw}",
   "{acres} ac": {
     "zero": "{acres} آكر",
     "one": "{acres} آكر",
@@ -43,14 +42,12 @@
     "other": "{acres} آكر"
   },
   "{action} {target} radio station": "{action}: محطة الراديو {target}",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "الأقمار الصناعية التي تمر فوق المكان خلال {hoursAhead} س القادمة: {ahead}؛ والتي مرّت فوقه خلال آخر {hoursBack} س: {back}",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · بمحاذاة المسار",
   "{aircraftClass} · CURRENT": "{aircraftClass} · الحالية",
   "{area} · perimeter {length}": "{area} · المحيط {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left}%، {after} {right}%",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "تم التحقق من {bytes} بايت في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
   "{category} BAND": "نطاق {category}",
   "{cause} cause": "السبب: {cause}",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · HDG {heading} · FOV {fov} · المدى {range} م · {projection}{calBadge} · {provider}{status}",
@@ -100,7 +97,6 @@
     "many": "{count} كاميرا محمّلة · فعّل CCTV للتفعيل",
     "other": "{count} كاميرا محمّلة · فعّل CCTV للتفعيل"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "الكاميرات في وضع الاستعداد: {count} · لم تُحدَّد كاميرا · انقر على كاميرا لتفعيلها",
   "{count} CelesTrak groups unavailable": {
     "zero": "{count} مجموعة CelesTrak غير متاحة",
     "one": "مجموعة CelesTrak واحدة غير متاحة ({count})",
@@ -453,7 +449,6 @@
     "many": "{count} محطة",
     "other": "{count} محطة"
   },
-  "{count} still": "{count} ثابتة",
   "{count} tile layers": {
     "zero": "{count} طبقة بلاطات",
     "one": "طبقة بلاطات واحدة ({count})",
@@ -462,8 +457,6 @@
     "many": "{count} طبقة بلاطات",
     "other": "{count} طبقة بلاطات"
   },
-  "{count} unknown": "{count} غير معروفة",
-  "{count} video": "{count} فيديو",
   "{count} wrecks": {
     "zero": "{count} سفينة غارقة",
     "one": "سفينة غارقة واحدة ({count})",
@@ -597,7 +590,6 @@
     "many": "الصور المفحوصة: {n}",
     "other": "الصور المفحوصة: {n}"
   },
-  "{n} acres": "{n} آكر",
   "{n} air quality": {
     "zero": "{n} محطة جودة هواء",
     "one": "محطة جودة هواء واحدة ({n})",
@@ -746,7 +738,6 @@
   "{n} min": "{n} د",
   "{n} min ago": "قبل {n} د",
   "{n} mm": "{n} مم",
-  "{n} more in range, farther out": "عناصر أبعد ضمن النطاق: {n}",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "zero": "{n} من {count} قصة",
@@ -774,8 +765,6 @@
     "many": "{n} قمرًا صناعيًا",
     "other": "{n} قمر صناعي"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "الأقمار المستبعدة لعدم توفر بيانات مستشعر لها: {n}؛ يعرضها «عرض الكل».",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "الأقمار التي لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً: {n}؛ يعرضها «عرض الكل».",
   "{n} sequences in view · click a line for its nearest photo": {
     "zero": "{n} تسلسل في نطاق العرض · انقر على خط لأقرب صورة له",
     "one": "تسلسل واحد ({n}) في نطاق العرض · انقر على خط لأقرب صورة له",
@@ -847,7 +836,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}: تم بلوغ حد الطلبات؛ ستُحدَّث البيانات المخزّنة لاحقًا",
   "{network}: showing cached data": "{network}: عرض البيانات المخزّنة",
   "{origin} to {destination}": "{origin} ← {destination}",
-  "{pack} serves {served} of its {available} cameras.": "تعرض الحزمة {pack} من كاميراتها {served} من أصل {available}.",
   "{pct}% cloud": "الغيوم {pct}%",
   "{percent}% cloud": "غيوم {percent}%",
   "{percent}% contained": "الاحتواء: {percent}%",
@@ -894,7 +882,6 @@
   "{seconds} s": "{seconds} ث",
   "{severity} and above": "{severity} فأعلى",
   "{severity} only": "{severity} فقط",
-  "{shown} of {total} days shown": "الأيام المعروضة: {shown} من {total}",
   "Max cloud {max}%": "أقصى نسبة غيوم {max}%",
   "{shown} of {total} shown": "المعروضة: {shown} من {total}",
   "{side} {angle}": "{side} {angle}",
@@ -902,7 +889,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · مخزّنة {age}",
-  "{source} · LAST {hours} H": "{source} · آخر {hours} س",
   "{source} at {place}": "{source} في {place}",
   "{source} at the view centre": "{source} في مركز العرض",
   "{source} at this spot": "{source} في هذا الموضع",
@@ -984,7 +970,6 @@
   "↺ REPLAY": "↺ إعادة",
   "↺ REPLAY CINEMATIC": "↺ إعادة العرض السينمائي",
   "+ CAPTURE SHOT": "+ التقاط لقطة",
-  "+{count} additional payload records": "سجلات حمولة إضافية: +{count}",
   "+/− ZOOM": "+/− للتكبير",
   "< 2%": "أقل من 2%",
   "<1 H OLD": "قبل أقل من ساعة",
@@ -1428,7 +1413,6 @@
   "Camera unavailable — exit cockpit first": "الكاميرا غير متاحة — اخرج من قمرة القيادة أولًا",
   "Camera view": "عرض الكاميرا",
   "Cameras": "الكاميرات",
-  "Cameras list|{n} loaded": "المحمّلة: {n}",
   "Cameras off": "الكاميرات متوقفة",
   "Cameras off · last frame": "الكاميرات متوقفة · آخر إطار",
   "Show all": "عرض الكل",
@@ -1548,7 +1532,6 @@
   "Clear selected data layers": "مسح طبقات البيانات المحددة",
   "Clear spotlight": "مسح الإبراز",
   "Clear the search to see the camera tools.": "امسح البحث لرؤية أدوات الكاميرا.",
-  "Cleared {count}": "تم مسح {count}",
   "Cleared {count} data layers": {
     "zero": "لم تُمسح أي طبقة بيانات ({count})",
     "one": "تم مسح طبقة بيانات واحدة ({count})",
@@ -1765,9 +1748,7 @@
   "Couldn't find that quake on its layer": "تعذّر العثور على هذا الزلزال في طبقته",
   "Couldn't find that storm on its layer": "تعذّر العثور على هذه العاصفة في طبقتها",
   "Count near {place}": "العدّ بالقرب من {place}",
-  "counted {returned} of {total} loaded records": "احتُسب {returned} من أصل {total} من السجلات المحمّلة",
   "counted over the bounding box of {area}, not its outline": "جرى العدّ ضمن المستطيل المحيط بمنطقة {area}، لا ضمن حدودها الفعلية",
-  "counted the first {returned} loaded records": "احتُسبت أول {returned} من السجلات المحمّلة",
   "Country": "كانتري",
   "Country view": "عرض الدولة",
   "County": "المقاطعة",
@@ -2664,7 +2645,6 @@
   "in progress": "قيد التنفيذ",
   "In reach · {deg}° off nadir · {km} km from its track": "في متناوله · بانحراف {deg}° عن النظير · على بعد {km} كم من مساره",
   "In reach, in the dark · sun {sun}°": "في متناوله، في الظلام · الشمس {sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "خلال {hoursAhead} س القادمة، الأقمار التي يقع المكان ضمن نطاق مسحها: {swath}، والتي يمكنها توجيه مستشعرها إليه: {reach}؛ والتي أمكنها ذلك خلال آخر {hoursBack} س: {back}",
   "in view": "في نطاق العرض",
   "In view": "في نطاق العرض",
   "In view · nearest first": "في نطاق العرض · الأقرب أولًا",
@@ -2815,7 +2795,6 @@
     "many": "آخر {hours} ساعة",
     "other": "آخر {hours} ساعة"
   },
-  "Last {n} min": "آخر {n} د",
   "LAST 10 YEARS": "آخر 10 سنوات",
   "LAST 2 YEARS": "آخر سنتين",
   "last 24 h": "آخر 24 س",
@@ -3263,7 +3242,6 @@
   "New Zealand": "نيوزيلندا",
   "Newest": "الأحدث",
   "newest clear day": "أحدث يوم صافٍ",
-  "newest clear day · {days} days ago": "أحدث يوم صافٍ · منذ {days} يومًا",
   "Newest daily overview for this box": "أحدث نظرة عامة يومية لهذه المنطقة",
   "newest day (cloudy)": "أحدث يوم (غائم)",
   "newest day (partial coverage)": "أحدث يوم (تغطية جزئية)",
@@ -3334,8 +3312,6 @@
   "NO CALLSIGN": "بلا رمز نداء",
   "No cameras available in catalog.": "لا توجد كاميرات متاحة في الفهرس.",
   "No cameras found": "لم يُعثر على كاميرات",
-  "no clear day in {days} days · newest shown": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث، غيوم {percent}%",
   "No coverage in view": "لا تغطية في نطاق العرض",
   "No days to show for this box": "لا أيام لعرضها لهذه المنطقة",
   "No feed": "لا بث",
@@ -3372,7 +3348,6 @@
   "No military within {radius} of the current view": "لا توجد رحلات عسكرية ضمن {radius} من العرض الحالي",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "لا توجد مهام متاحة في نافذة الـ30 يومًا الحالية",
   "No nearby aircraft": "لا توجد طائرات قريبة",
-  "NO NEWS IN THE LAST {hours} H": "لا أخبار خلال آخر {hours} س",
   "No news matches these filters in the last {hours} h": {
     "zero": "لا أخبار تطابق هذه المرشحات في آخر {hours} ساعة",
     "one": "لا أخبار تطابق هذه المرشحات في آخر ساعة ({hours})",
@@ -3386,8 +3361,6 @@
   "No other layers are on": "لا توجد طبقات أخرى مفعّلة",
   "no Panoramax photos here match the filters": "لا توجد صور Panoramax هنا تطابق المرشحات",
   "no Panoramax photos in view": "لا توجد صور Panoramax في نطاق العرض",
-  "No pass above {deg}° in the next {hours} hours.": "لا يوجد مرور فوق {deg}° في غضون {hours} س.",
-  "No pass in the next {hours} hours": "لا يوجد مرور في غضون {hours} س",
   "No photo available": "لا تتوفر صورة",
   "No physical event": "لا حدث ميداني",
   "No place found for {place}.": "لم يُعثر على مكان باسم {place}.",
@@ -3425,8 +3398,6 @@
   "No usable measurement.": "لا يوجد قياس صالح للاستخدام.",
   "No value at the centre of the view": "لا قيمة في مركز العرض",
   "No vessels within {radius} of the current view": "لا توجد سفن ضمن {radius} من العرض الحالي",
-  "No visible pass above {deg}° in the next {hours} hours.": "لا يوجد مرور مرئي فوق {deg}° في غضون {hours} س.",
-  "No visible pass in the next {hours} hours": "لا يوجد مرور مرئي في غضون {hours} س",
   "No weather reading here.": "لا توجد قراءة للطقس هنا.",
   "NOAA GFS surface forecast": "توقع سطحي من NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "تشير أصداء رادار NOAA MRMS إلى أنماط الهطول، لا إلى معدل المطر ولا إلى تحذير من عاصفة ولا إلى توقع مستقبلي. دقة المصدر الأصلية نحو 1 كم؛ والعرض محدود بالمستوى 6. تستخدم الإطارات أوقات الرصد المعلنة بدقة.",
@@ -3452,7 +3423,6 @@
   "North America": "أمريكا الشمالية",
   "North America · infrared imagery": "أمريكا الشمالية · صور بالأشعة تحت الحمراء",
   "North lock": "قفل الشمال",
-  "North lock. Current heading {heading} degrees": "قفل الشمال. الاتجاه الحالي بالدرجات: {heading}",
   "North locked": "تم قفل الشمال",
   "North locked · click to unlock": "الشمال مقفل · انقر لإلغاء القفل",
   "North offset": "الإزاحة شمالًا",
@@ -3667,7 +3637,6 @@
   "Overhead range": "نطاق المرور فوق الموقع",
   "Overhead within {n} km": "فوق الموقع ضمن {n} كم",
   "Overlap": "التداخل",
-  "OVERLAP {count} cams": "الكاميرات المتداخلة: {count}",
   "Overlay": "التراكب",
   "Overpass could not complete the query": "تعذّر على Overpass إكمال الاستعلام",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "تعذّر على OVERPASS إكمال الاستعلام",
@@ -4114,7 +4083,6 @@
   "Reset cockpit to full globe view": "إعادة القمرة إلى عرض الكرة الأرضية كاملة",
   "Reset map bearing to north": "إعادة اتجاه الخريطة إلى الشمال",
   "Reset map to north up": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى",
-  "Reset map to north up. Current heading {heading} degrees": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي بالدرجات: {heading}",
   "Reset to default": "إعادة التعيين إلى الافتراضي",
   "Reset to full globe view": "العودة إلى عرض الكرة الأرضية كاملة",
   "Reset to globe view": "ارجع إلى عرض الكرة الأرضية",
@@ -4504,7 +4472,6 @@
   "Showing cached locations": "عرض المواقع المخزّنة",
   "Showing cached mapped sites": "عرض المواقع المرسومة المخزّنة",
   "Showing the full Starlink shell — click for the core catalog only": "يُعرض غلاف Starlink كاملًا — انقر للعودة إلى الفهرس الأساسي فقط",
-  "Showing the nearest {returned} of {total} cameras.": "عرض أقرب الكاميرات: {returned} من {total}.",
   "shown": "معروض",
   "shown {seconds} s behind": "معروض بتأخير {seconds} ث",
   "Shown at street level · depth not in the feed": "معروضة على مستوى الشارع · العمق غير متوفر في المصدر",
@@ -4766,7 +4733,6 @@
   "Switching map": "جارٍ تبديل الخريطة",
   "Switching to {mode}…": "جارٍ التبديل إلى {mode}…",
   "Syabru Besi Passage": "العبور عند Syabru Besi",
-  "syncing {count} city feeds...": "جارٍ مزامنة {count} من مصادر المدن…",
   "Syncing flow · Roads: {source}": "جارٍ مزامنة التدفق · الطرق: {source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "جارٍ مزامنة التدفق · الطرق: OpenStreetMap · التدفق: TomTom · غير المطابق: محاكى",
   "syncing road network": "جارٍ مزامنة شبكة الطرق",
@@ -4816,11 +4782,9 @@
   "That FeatureCollection has no features list.": "لا تحتوي FeatureCollection هذه على قائمة features.",
   "That file could not be read.": "تعذّرت قراءة هذا الملف.",
   "That file creates more than {limit} map objects (the limit).": "ينشئ هذا الملف عناصر على الخريطة تتجاوز الحد المسموح ({limit}).",
-  "That file has {count} map objects; the limit is {limit}.": "عدد عناصر الخريطة في هذا الملف {count}، والحد المسموح {limit}.",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "يحتوي هذا الملف على صورة غير قابلة للقراءة أو تتجاوز حد 16 ميغابكسل.",
   "That file has invalid point coordinates.": "يحتوي هذا الملف على إحداثيات نقاط غير صالحة.",
   "That file has more than {limit} features (the limit).": "يحتوي هذا الملف على عناصر تتجاوز الحد المسموح ({limit}).",
-  "That file has more than {limit} points (the limit) across {features} features.": "يحتوي هذا الملف على نقاط تتجاوز الحد المسموح ({limit})؛ عدد العناصر: {features}.",
   "That file has more than {limit} points (the limit).": "يحتوي هذا الملف على نقاط تتجاوز الحد المسموح ({limit}).",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "بعد التنظيف، يحتوي هذا الملف على تعريفات أنماط وروابط صور تتجاوز الحد المسموح ({limit}).",
   "That file has nothing to draw.": "لا يحتوي هذا الملف على ما يمكن رسمه.",
@@ -5464,7 +5428,6 @@
     "many": "إزالة {n} تشغيلًا؟",
     "other": "إزالة {n} تشغيل؟"
   },
-  "{count} of {total} selected": "تم تحديد {count} من {total}",
   "Select {name}": "تحديد {name}",
   "Pictures": "صور",
   "List": "قائمة",
@@ -5482,7 +5445,6 @@
   "Copied": "تم النسخ",
   "Runs here": "عمليات التشغيل هنا",
   "Runs here · {n}": "عمليات التشغيل هنا · {n}",
-  "{n} drawn": "المرسومة: {n}",
   "{count} files ({features})": {
     "zero": "الملفات: {count} ({features})",
     "one": "الملفات: {count} ({features})",
@@ -5553,14 +5515,6 @@
     "many": "أول {count} مرورًا · حتى {time}",
     "other": "أول {count} مرور · حتى {time}"
   },
-  "Next {hours} hours · {count} passes": {
-    "zero": "في غضون {hours} س · {count} مرور",
-    "one": "في غضون {hours} س · مرور واحد ({count})",
-    "two": "في غضون {hours} س · مروران ({count})",
-    "few": "في غضون {hours} س · {count} مرورات",
-    "many": "في غضون {hours} س · {count} مرورًا",
-    "other": "في غضون {hours} س · {count} مرور"
-  },
   "+{n} h": "+{n} س",
   "Passes": "المرورات",
   "All passes in this window are over": "انتهت كل المرورات في هذه النافذة",
@@ -5573,14 +5527,6 @@
     "many": "مرورات {count} قمرًا صناعيًا مطابقًا، الأقرب أولًا.",
     "other": "مرورات {count} قمر صناعي مطابق، الأقرب أولًا."
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "zero": "{satellite} · {count} مرور في غضون {hours} س",
-    "one": "{satellite} · مرور واحد ({count}) في غضون {hours} س",
-    "two": "{satellite} · مروران ({count}) في غضون {hours} س",
-    "few": "{satellite} · {count} مرورات في غضون {hours} س",
-    "many": "{satellite} · {count} مرورًا في غضون {hours} س",
-    "other": "{satellite} · {count} مرور في غضون {hours} س"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "zero": "{satellite} · أول {count} مرور، حتى {time}",
     "one": "{satellite} · أول مرور ({count})، حتى {time}",
@@ -5588,22 +5534,6 @@
     "few": "{satellite} · أول {count} مرورات، حتى {time}",
     "many": "{satellite} · أول {count} مرورًا، حتى {time}",
     "other": "{satellite} · أول {count} مرور، حتى {time}"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "zero": "أول {count} مرور لـ{m} من الأقمار الصناعية، حتى {time}",
-    "one": "أول مرور ({count}) لـ{m} من الأقمار الصناعية، حتى {time}",
-    "two": "أول مرورين ({count}) لـ{m} من الأقمار الصناعية، حتى {time}",
-    "few": "أول {count} مرورات لـ{m} من الأقمار الصناعية، حتى {time}",
-    "many": "أول {count} مرورًا لـ{m} من الأقمار الصناعية، حتى {time}",
-    "other": "أول {count} مرور لـ{m} من الأقمار الصناعية، حتى {time}"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "zero": "{count} مرور لـ{m} من الأقمار الصناعية في غضون {hours} س",
-    "one": "مرور واحد ({count}) لـ{m} من الأقمار الصناعية في غضون {hours} س",
-    "two": "مروران ({count}) لـ{m} من الأقمار الصناعية في غضون {hours} س",
-    "few": "{count} مرورات لـ{m} من الأقمار الصناعية في غضون {hours} س",
-    "many": "{count} مرورًا لـ{m} من الأقمار الصناعية في غضون {hours} س",
-    "other": "{count} مرور لـ{m} من الأقمار الصناعية في غضون {hours} س"
   },
   "Images it": "يصوّره",
   "Ground track": "المسار الأرضي",
@@ -5625,7 +5555,6 @@
   "Closest": "الأقرب",
   "Imaged it": "صوّره",
   "Recent pass · {name}": "مرور حديث · {name}",
-  "Last {back} h and next {ahead} h": "آخر {back} س والـ{ahead} س القادمة",
   "Next {hours} h": {
     "zero": "الـ{hours} ساعة القادمة",
     "one": "الساعة القادمة ({hours})",
@@ -5810,11 +5739,7 @@
   "newest hour": "أحدث ساعة",
   "Newest hour with a picture for this box": "أحدث ساعة فيها صورة لهذه المنطقة",
   "No hours to show for this box": "لا ساعات لعرضها لهذه المنطقة",
-  "Searching the last {n} hours": "جارٍ البحث في آخر {n} س",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "آخر {n} س",
-  "Last {n} hours · today": "آخر {n} س · اليوم",
-  "Last {n} hours · {days}": "آخر {n} س · {days}",
   "Every {n} min · {from} → {to}": "كل {n} د · {from} ← {to}",
   "Time of the picture": "وقت الصورة",
   "{name} hour": "ساعة {name}",
@@ -5832,5 +5757,389 @@
   "{from}–{to}, low": "{from}–{to}، منخفض",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
+  "{n} ac": "{n} آكر",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "zero": "يحتوي هذا الملف على {count} عنصر خريطة، والحد المسموح {limit}.",
+    "one": "يحتوي هذا الملف على عنصر خريطة واحد ({count})، والحد المسموح {limit}.",
+    "two": "يحتوي هذا الملف على عنصرَي خريطة ({count})، والحد المسموح {limit}.",
+    "few": "يحتوي هذا الملف على {count} عناصر خريطة، والحد المسموح {limit}.",
+    "many": "يحتوي هذا الملف على {count} عنصر خريطة، والحد المسموح {limit}.",
+    "other": "يحتوي هذا الملف على {count} عنصر خريطة، والحد المسموح {limit}."
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "zero": "يحتوي هذا الملف على أكثر من {limit} نقطة (الحد المسموح) ضمن {features} عنصر.",
+    "one": "يحتوي هذا الملف على أكثر من {limit} نقطة (الحد المسموح) ضمن عنصر واحد ({features}).",
+    "two": "يحتوي هذا الملف على أكثر من {limit} نقطة (الحد المسموح) ضمن عنصرين ({features}).",
+    "few": "يحتوي هذا الملف على أكثر من {limit} نقطة (الحد المسموح) ضمن {features} عناصر.",
+    "many": "يحتوي هذا الملف على أكثر من {limit} نقطة (الحد المسموح) ضمن {features} عنصرًا.",
+    "other": "يحتوي هذا الملف على أكثر من {limit} نقطة (الحد المسموح) ضمن {features} عنصر."
+  },
+  "syncing {count} city feeds...": {
+    "zero": "جارٍ مزامنة مصادر {count} مدينة…",
+    "one": "جارٍ مزامنة مصدر مدينة واحدة ({count})…",
+    "two": "جارٍ مزامنة مصادر مدينتين ({count})…",
+    "few": "جارٍ مزامنة مصادر {count} مدن…",
+    "many": "جارٍ مزامنة مصادر {count} مدينة…",
+    "other": "جارٍ مزامنة مصادر {count} مدينة…"
+  },
+  "{count} video": {
+    "zero": "{count} بالفيديو",
+    "one": "واحدة بالفيديو ({count})",
+    "two": "اثنتان بالفيديو ({count})",
+    "few": "{count} بالفيديو",
+    "many": "{count} بالفيديو",
+    "other": "{count} بالفيديو"
+  },
+  "{count} still": {
+    "zero": "{count} ثابتة",
+    "one": "واحدة ثابتة ({count})",
+    "two": "اثنتان ثابتتان ({count})",
+    "few": "{count} ثابتة",
+    "many": "{count} ثابتة",
+    "other": "{count} ثابتة"
+  },
+  "{count} unknown": {
+    "zero": "{count} غير معروفة",
+    "one": "واحدة غير معروفة ({count})",
+    "two": "اثنتان غير معروفتين ({count})",
+    "few": "{count} غير معروفة",
+    "many": "{count} غير معروفة",
+    "other": "{count} غير معروفة"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "zero": "{count} كاميرا في وضع الاستعداد · لم تُحدَّد كاميرا · انقر على كاميرا لتفعيلها",
+    "one": "كاميرا واحدة في وضع الاستعداد ({count}) · لم تُحدَّد كاميرا · انقر عليها لتفعيلها",
+    "two": "كاميرتان في وضع الاستعداد ({count}) · لم تُحدَّد كاميرا · انقر على كاميرا لتفعيلها",
+    "few": "{count} كاميرات في وضع الاستعداد · لم تُحدَّد كاميرا · انقر على كاميرا لتفعيلها",
+    "many": "{count} كاميرا في وضع الاستعداد · لم تُحدَّد كاميرا · انقر على كاميرا لتفعيلها",
+    "other": "{count} كاميرا في وضع الاستعداد · لم تُحدَّد كاميرا · انقر على كاميرا لتفعيلها"
+  },
+  "OVERLAP {count} cams": {
+    "zero": "تداخل مع {count} كاميرا",
+    "one": "تداخل مع كاميرا واحدة ({count})",
+    "two": "تداخل مع كاميرتين ({count})",
+    "few": "تداخل مع {count} كاميرات",
+    "many": "تداخل مع {count} كاميرا",
+    "other": "تداخل مع {count} كاميرا"
+  },
+  "+{count} additional payload records": {
+    "zero": "{count} سجل حمولة إضافي",
+    "one": "سجل حمولة إضافي واحد ({count})",
+    "two": "سجلا حمولة إضافيان ({count})",
+    "few": "{count} سجلات حمولة إضافية",
+    "many": "{count} سجل حمولة إضافيًا",
+    "other": "{count} سجل حمولة إضافي"
+  },
+  "{shown} of {total} days shown": {
+    "zero": "لا يُعرض أي يوم ({shown} من أصل {total})",
+    "one": "يُعرض يوم واحد ({shown}) من أصل {total}",
+    "two": "يُعرض يومان ({shown}) من أصل {total}",
+    "few": "تُعرض {shown} أيام من أصل {total}",
+    "many": "يُعرض {shown} يومًا من أصل {total}",
+    "other": "يُعرض {shown} يوم من أصل {total}"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "zero": "تم التحقق من {bytes} بايت في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
+    "one": "تم التحقق من بايت واحد ({bytes}) في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
+    "two": "تم التحقق من بايتين ({bytes}) في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
+    "few": "تم التحقق من {bytes} بايتات في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
+    "many": "تم التحقق من {bytes} بايتًا في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
+    "other": "تم التحقق من {bytes} بايت في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق."
+  },
+  "{source} · LAST {hours} H": {
+    "zero": "{source} · آخر {hours} ساعة",
+    "one": "{source} · آخر ساعة ({hours})",
+    "two": "{source} · آخر ساعتين ({hours})",
+    "few": "{source} · آخر {hours} ساعات",
+    "many": "{source} · آخر {hours} ساعة",
+    "other": "{source} · آخر {hours} ساعة"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "zero": "لا أخبار خلال آخر {hours} ساعة",
+    "one": "لا أخبار خلال آخر ساعة ({hours})",
+    "two": "لا أخبار خلال آخر ساعتين ({hours})",
+    "few": "لا أخبار خلال آخر {hours} ساعات",
+    "many": "لا أخبار خلال آخر {hours} ساعة",
+    "other": "لا أخبار خلال آخر {hours} ساعة"
+  },
+  "{accepted} of {raw} records accepted": {
+    "zero": "لم يُقبل أي سجل ({accepted} من أصل {raw})",
+    "one": "قُبل سجل واحد ({accepted}) من أصل {raw}",
+    "two": "قُبل سجلان ({accepted}) من أصل {raw}",
+    "few": "قُبلت {accepted} سجلات من أصل {raw}",
+    "many": "قُبل {accepted} سجلًا من أصل {raw}",
+    "other": "قُبل {accepted} سجل من أصل {raw}"
+  },
+  "Searching the last {n} hours": {
+    "zero": "جارٍ البحث في آخر {n} ساعة",
+    "one": "جارٍ البحث في آخر ساعة ({n})",
+    "two": "جارٍ البحث في آخر ساعتين ({n})",
+    "few": "جارٍ البحث في آخر {n} ساعات",
+    "many": "جارٍ البحث في آخر {n} ساعة",
+    "other": "جارٍ البحث في آخر {n} ساعة"
+  },
+  "Last {n} hours": {
+    "zero": "آخر {n} ساعة",
+    "one": "آخر ساعة ({n})",
+    "two": "آخر ساعتين ({n})",
+    "few": "آخر {n} ساعات",
+    "many": "آخر {n} ساعة",
+    "other": "آخر {n} ساعة"
+  },
+  "Last {n} hours · today": {
+    "zero": "آخر {n} ساعة · اليوم",
+    "one": "آخر ساعة ({n}) · اليوم",
+    "two": "آخر ساعتين ({n}) · اليوم",
+    "few": "آخر {n} ساعات · اليوم",
+    "many": "آخر {n} ساعة · اليوم",
+    "other": "آخر {n} ساعة · اليوم"
+  },
+  "Last {n} hours · {days}": {
+    "zero": "آخر {n} ساعة · {days}",
+    "one": "آخر ساعة ({n}) · {days}",
+    "two": "آخر ساعتين ({n}) · {days}",
+    "few": "آخر {n} ساعات · {days}",
+    "many": "آخر {n} ساعة · {days}",
+    "other": "آخر {n} ساعة · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "zero": "أحدث يوم صافٍ · منذ {days} يوم",
+    "one": "أحدث يوم صافٍ · منذ يوم واحد ({days})",
+    "two": "أحدث يوم صافٍ · منذ يومين ({days})",
+    "few": "أحدث يوم صافٍ · منذ {days} أيام",
+    "many": "أحدث يوم صافٍ · منذ {days} يومًا",
+    "other": "أحدث يوم صافٍ · منذ {days} يوم"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "zero": "لا يوم صافيًا خلال {days} يوم · يُعرض الأحدث، غيوم {percent}%",
+    "one": "لا يوم صافيًا خلال يوم واحد ({days}) · يُعرض الأحدث، غيوم {percent}%",
+    "two": "لا يوم صافيًا خلال يومين ({days}) · يُعرض الأحدث، غيوم {percent}%",
+    "few": "لا يوم صافيًا خلال {days} أيام · يُعرض الأحدث، غيوم {percent}%",
+    "many": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث، غيوم {percent}%",
+    "other": "لا يوم صافيًا خلال {days} يوم · يُعرض الأحدث، غيوم {percent}%"
+  },
+  "no clear day in {days} days · newest shown": {
+    "zero": "لا يوم صافيًا خلال {days} يوم · يُعرض الأحدث",
+    "one": "لا يوم صافيًا خلال يوم واحد ({days}) · يُعرض الأحدث",
+    "two": "لا يوم صافيًا خلال يومين ({days}) · يُعرض الأحدث",
+    "few": "لا يوم صافيًا خلال {days} أيام · يُعرض الأحدث",
+    "many": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث",
+    "other": "لا يوم صافيًا خلال {days} يوم · يُعرض الأحدث"
+  },
+  "Last {n} min": {
+    "zero": "آخر {n} دقيقة",
+    "one": "آخر دقيقة ({n})",
+    "two": "آخر دقيقتين ({n})",
+    "few": "آخر {n} دقائق",
+    "many": "آخر {n} دقيقة",
+    "other": "آخر {n} دقيقة"
+  },
+  "{n} drawn": {
+    "zero": "{n} منطقة مرسومة",
+    "one": "منطقة واحدة مرسومة ({n})",
+    "two": "منطقتان مرسومتان ({n})",
+    "few": "{n} مناطق مرسومة",
+    "many": "{n} منطقة مرسومة",
+    "other": "{n} منطقة مرسومة"
+  },
+  "{n} cameras loaded": {
+    "zero": "لا كاميرات محمّلة ({n})",
+    "one": "كاميرا واحدة محمّلة ({n})",
+    "two": "كاميرتان محمّلتان ({n})",
+    "few": "{n} كاميرات محمّلة",
+    "many": "{n} كاميرا محمّلة",
+    "other": "{n} كاميرا محمّلة"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "zero": "قفل الشمال. الاتجاه الحالي {heading} درجة",
+    "one": "قفل الشمال. الاتجاه الحالي درجة واحدة ({heading})",
+    "two": "قفل الشمال. الاتجاه الحالي درجتان ({heading})",
+    "few": "قفل الشمال. الاتجاه الحالي {heading} درجات",
+    "many": "قفل الشمال. الاتجاه الحالي {heading} درجة",
+    "other": "قفل الشمال. الاتجاه الحالي {heading} درجة"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "zero": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي {heading} درجة",
+    "one": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي درجة واحدة ({heading})",
+    "two": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي درجتان ({heading})",
+    "few": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي {heading} درجات",
+    "many": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي {heading} درجة",
+    "other": "إعادة توجيه الخريطة بحيث يكون الشمال للأعلى. الاتجاه الحالي {heading} درجة"
+  },
+  "{n} more in range, farther out": {
+    "zero": "{n} عنصر آخر أبعد ضمن النطاق",
+    "one": "عنصر آخر أبعد ضمن النطاق ({n})",
+    "two": "عنصران آخران أبعد ضمن النطاق ({n})",
+    "few": "{n} عناصر أخرى أبعد ضمن النطاق",
+    "many": "{n} عنصرًا آخر أبعد ضمن النطاق",
+    "other": "{n} عنصر آخر أبعد ضمن النطاق"
+  },
+  "{count} of {total} selected": {
+    "zero": "تم تحديد {count} من أصل {total}",
+    "one": "تم تحديد {count} من أصل {total}",
+    "two": "تم تحديد {count} من أصل {total}",
+    "few": "تم تحديد {count} من أصل {total}",
+    "many": "تم تحديد {count} من أصل {total}",
+    "other": "تم تحديد {count} من أصل {total}"
+  },
+  "Cleared {count}": {
+    "zero": "تم مسح {count} علامة",
+    "one": "تم مسح علامة واحدة ({count})",
+    "two": "تم مسح علامتين ({count})",
+    "few": "تم مسح {count} علامات",
+    "many": "تم مسح {count} علامة",
+    "other": "تم مسح {count} علامة"
+  },
+  "counted the first {returned} loaded records": {
+    "zero": "احتُسب أول {returned} سجل محمّل",
+    "one": "احتُسب أول سجل محمّل ({returned})",
+    "two": "احتُسب أول سجلين محمّلين ({returned})",
+    "few": "احتُسبت أول {returned} سجلات محمّلة",
+    "many": "احتُسب أول {returned} سجلًا محمّلًا",
+    "other": "احتُسب أول {returned} سجل محمّل"
+  },
+  "counted {returned} of {total} loaded records": {
+    "zero": "احتُسب {returned} سجل محمّل من أصل {total}",
+    "one": "احتُسب سجل محمّل واحد ({returned}) من أصل {total}",
+    "two": "احتُسب سجلان محمّلان ({returned}) من أصل {total}",
+    "few": "احتُسبت {returned} سجلات محمّلة من أصل {total}",
+    "many": "احتُسب {returned} سجلًا محمّلًا من أصل {total}",
+    "other": "احتُسب {returned} سجل محمّل من أصل {total}"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "zero": "تُعرض أقرب {returned} كاميرا من أصل {total}.",
+    "one": "تُعرض أقرب كاميرا ({returned}) من أصل {total}.",
+    "two": "تُعرض أقرب كاميرتين ({returned}) من أصل {total}.",
+    "few": "تُعرض أقرب {returned} كاميرات من أصل {total}.",
+    "many": "تُعرض أقرب {returned} كاميرا من أصل {total}.",
+    "other": "تُعرض أقرب {returned} كاميرا من أصل {total}."
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "zero": "الحزمة {pack} تعرض {served} كاميرا من أصل {available}.",
+    "one": "الحزمة {pack} تعرض كاميرا واحدة ({served}) من أصل {available}.",
+    "two": "الحزمة {pack} تعرض كاميرتين ({served}) من أصل {available}.",
+    "few": "الحزمة {pack} تعرض {served} كاميرات من أصل {available}.",
+    "many": "الحزمة {pack} تعرض {served} كاميرا من أصل {available}.",
+    "other": "الحزمة {pack} تعرض {served} كاميرا من أصل {available}."
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "zero": "لا يوجد مرور مرئي فوق {deg}° في غضون {hours} ساعة.",
+    "one": "لا يوجد مرور مرئي فوق {deg}° في غضون ساعة واحدة ({hours}).",
+    "two": "لا يوجد مرور مرئي فوق {deg}° في غضون ساعتين ({hours}).",
+    "few": "لا يوجد مرور مرئي فوق {deg}° في غضون {hours} ساعات.",
+    "many": "لا يوجد مرور مرئي فوق {deg}° في غضون {hours} ساعة.",
+    "other": "لا يوجد مرور مرئي فوق {deg}° في غضون {hours} ساعة."
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "zero": "لا يوجد مرور فوق {deg}° في غضون {hours} ساعة.",
+    "one": "لا يوجد مرور فوق {deg}° في غضون ساعة واحدة ({hours}).",
+    "two": "لا يوجد مرور فوق {deg}° في غضون ساعتين ({hours}).",
+    "few": "لا يوجد مرور فوق {deg}° في غضون {hours} ساعات.",
+    "many": "لا يوجد مرور فوق {deg}° في غضون {hours} ساعة.",
+    "other": "لا يوجد مرور فوق {deg}° في غضون {hours} ساعة."
+  },
+  "No visible pass in the next {hours} hours": {
+    "zero": "لا يوجد مرور مرئي في غضون {hours} ساعة",
+    "one": "لا يوجد مرور مرئي في غضون ساعة واحدة ({hours})",
+    "two": "لا يوجد مرور مرئي في غضون ساعتين ({hours})",
+    "few": "لا يوجد مرور مرئي في غضون {hours} ساعات",
+    "many": "لا يوجد مرور مرئي في غضون {hours} ساعة",
+    "other": "لا يوجد مرور مرئي في غضون {hours} ساعة"
+  },
+  "No pass in the next {hours} hours": {
+    "zero": "لا يوجد مرور في غضون {hours} ساعة",
+    "one": "لا يوجد مرور في غضون ساعة واحدة ({hours})",
+    "two": "لا يوجد مرور في غضون ساعتين ({hours})",
+    "few": "لا يوجد مرور في غضون {hours} ساعات",
+    "many": "لا يوجد مرور في غضون {hours} ساعة",
+    "other": "لا يوجد مرور في غضون {hours} ساعة"
+  },
+  "in the next {hours} hours": {
+    "zero": "في غضون {hours} ساعة",
+    "one": "في غضون ساعة واحدة ({hours})",
+    "two": "في غضون ساعتين ({hours})",
+    "few": "في غضون {hours} ساعات",
+    "many": "في غضون {hours} ساعة",
+    "other": "في غضون {hours} ساعة"
+  },
+  "of {m} satellites": {
+    "zero": "لـ{m} قمر صناعي",
+    "one": "لقمر صناعي واحد ({m})",
+    "two": "لقمرين صناعيين ({m})",
+    "few": "لـ{m} أقمار صناعية",
+    "many": "لـ{m} قمرًا صناعيًا",
+    "other": "لـ{m} قمر صناعي"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {passes} {window}",
+  "{passes} {satellites}, until {time}": "{passes} {satellites}، حتى {time}",
+  "First {count} passes": {
+    "zero": "أول {count} مرور",
+    "one": "أول مرور ({count})",
+    "two": "أول مرورين ({count})",
+    "few": "أول {count} مرورات",
+    "many": "أول {count} مرورًا",
+    "other": "أول {count} مرور"
+  },
+  "{passes} {satellites} {window}": "{passes} {satellites} {window}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "zero": "استُبعد {n} قمر صناعي لعدم توفر بيانات مستشعر لها؛ يعرضها «عرض الكل».",
+    "one": "استُبعد قمر صناعي واحد ({n}) لعدم توفر بيانات مستشعر له؛ يعرضه «عرض الكل».",
+    "two": "استُبعد قمران صناعيان ({n}) لعدم توفر بيانات مستشعر لهما؛ يعرضهما «عرض الكل».",
+    "few": "استُبعدت {n} أقمار صناعية لعدم توفر بيانات مستشعر لها؛ يعرضها «عرض الكل».",
+    "many": "استُبعد {n} قمرًا صناعيًا لعدم توفر بيانات مستشعر لها؛ يعرضها «عرض الكل».",
+    "other": "استُبعد {n} قمر صناعي لعدم توفر بيانات مستشعر لها؛ يعرضها «عرض الكل»."
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "zero": "{n} قمر صناعي لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها «عرض الكل».",
+    "one": "قمر صناعي واحد ({n}) لا يبلغ المكان إلا عند حافة متناوله، بزاوية أبعد مما يستخدمه مشغّله عادةً؛ يعرضه «عرض الكل».",
+    "two": "قمران صناعيان ({n}) لا يبلغان المكان إلا عند حافة متناولهما، بزوايا أبعد مما يستخدمه مشغّلوهما عادةً؛ يعرضهما «عرض الكل».",
+    "few": "{n} أقمار صناعية لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها «عرض الكل».",
+    "many": "{n} قمرًا صناعيًا لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها «عرض الكل».",
+    "other": "{n} قمر صناعي لا تبلغ المكان إلا عند حافة متناولها، بزوايا أبعد مما يستخدمه مشغّلوها عادةً؛ يعرضها «عرض الكل»."
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}؛ و{recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "zero": "لا أقمار صناعية ({ahead}) تمر فوق المكان خلال {hoursAhead} س القادمة",
+    "one": "يمر قمر صناعي واحد ({ahead}) فوق المكان خلال {hoursAhead} س القادمة",
+    "two": "يمر قمران صناعيان ({ahead}) فوق المكان خلال {hoursAhead} س القادمة",
+    "few": "تمر {ahead} أقمار صناعية فوق المكان خلال {hoursAhead} س القادمة",
+    "many": "يمر {ahead} قمرًا صناعيًا فوق المكان خلال {hoursAhead} س القادمة",
+    "other": "يمر {ahead} قمر صناعي فوق المكان خلال {hoursAhead} س القادمة"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "zero": "لم يمر فوقه أي قمر ({back}) خلال آخر {hoursBack} س",
+    "one": "مرّ فوقه قمر واحد ({back}) خلال آخر {hoursBack} س",
+    "two": "مرّ فوقه قمران ({back}) خلال آخر {hoursBack} س",
+    "few": "مرّت فوقه {back} أقمار خلال آخر {hoursBack} س",
+    "many": "مرّ فوقه {back} قمرًا خلال آخر {hoursBack} س",
+    "other": "مرّ فوقه {back} قمر خلال آخر {hoursBack} س"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath}، و{inReach}؛ و{recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "zero": "خلال {hoursAhead} س القادمة، لا يقع المكان ضمن نطاق مسح أي قمر صناعي ({swath})",
+    "one": "خلال {hoursAhead} س القادمة، يقع المكان ضمن نطاق مسح قمر صناعي واحد ({swath})",
+    "two": "خلال {hoursAhead} س القادمة، يقع المكان ضمن نطاق مسح قمرين صناعيين ({swath})",
+    "few": "خلال {hoursAhead} س القادمة، يقع المكان ضمن نطاق مسح {swath} أقمار صناعية",
+    "many": "خلال {hoursAhead} س القادمة، يقع المكان ضمن نطاق مسح {swath} قمرًا صناعيًا",
+    "other": "خلال {hoursAhead} س القادمة، يقع المكان ضمن نطاق مسح {swath} قمر صناعي"
+  },
+  "{reach} can point or look at it": {
+    "zero": "لا يمكن لأي قمر ({reach}) توجيه مستشعره إليه",
+    "one": "يمكن لقمر واحد ({reach}) توجيه مستشعره إليه",
+    "two": "يمكن لقمرين ({reach}) توجيه مستشعريهما إليه",
+    "few": "يمكن لـ{reach} أقمار توجيه مستشعراتها إليه",
+    "many": "يمكن لـ{reach} قمرًا توجيه مستشعراتها إليه",
+    "other": "يمكن لـ{reach} قمر توجيه مستشعراتها إليه"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "zero": "لم يمكن ذلك لأي قمر ({back}) خلال آخر {hoursBack} س",
+    "one": "أمكن ذلك لقمر واحد ({back}) خلال آخر {hoursBack} س",
+    "two": "أمكن ذلك لقمرين ({back}) خلال آخر {hoursBack} س",
+    "few": "أمكن ذلك لـ{back} أقمار خلال آخر {hoursBack} س",
+    "many": "أمكن ذلك لـ{back} قمرًا خلال آخر {hoursBack} س",
+    "other": "أمكن ذلك لـ{back} قمر خلال آخر {hoursBack} س"
+  },
   "Show {count} more": "إظهار {count} أخرى"
 }

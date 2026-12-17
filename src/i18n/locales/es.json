@@ -30,21 +30,18 @@
   "… PLAYING SHOT": "… REPRODUCIENDO PLANO",
   "(+{minutes} min late)": "(+{minutes} min de retraso)",
   "(by upload date)": "(por fecha de subida)",
-  "{accepted} of {raw} records accepted": "{accepted} de {raw} registros aceptados",
   "{acres} ac": {
     "one": "{acres} acre",
     "many": "{acres} de acres",
     "other": "{acres} acres"
   },
   "{action} {target} radio station": "{action} la emisora de radio {target}",
-  "{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h": "{ahead} satélites pasan por encima en las próximas {hoursAhead} h; {back} pasaron en las últimas {hoursBack} h",
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · RUMBO ALINEADO",
   "{aircraftClass} · CURRENT": "{aircraftClass} · ACTUAL",
   "{area} · perimeter {length}": "{area} · perímetro {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} por ciento, {after} {right} por ciento",
-  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "{bytes} bytes empaquetados verificados. Los archivos permanecen en memoria durante esta sesión. Vuelve a importar el paquete después de recargar la app.",
   "{category} BAND": "BANDA {category}",
   "{cause} cause": "causa: {cause}",
   "{city} · HDG {heading} · FOV {fov} · RANGE {range}m · {projection}{calBadge} · {provider}{status}": "{city} · HDG {heading} · FOV {fov} · RANGE {range} m · {projection}{calBadge} · {provider}{status}",
@@ -79,7 +76,6 @@
     "many": "{count} de cámaras cargadas · activa CCTV para activarlas",
     "other": "{count} cámaras cargadas · activa CCTV para activarlas"
   },
-  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": "{count} CÁMARAS EN ESPERA · NINGUNA CÁMARA SELECCIONADA · CLIC EN UNA CÁMARA PARA ACTIVARLA",
   "{count} CelesTrak groups unavailable": {
     "one": "{count} grupo de CelesTrak no disponible",
     "many": "{count} de grupos de CelesTrak no disponibles",
@@ -300,14 +296,11 @@
     "many": "{count} de estaciones",
     "other": "{count} estaciones"
   },
-  "{count} still": "{count} de imagen fija",
   "{count} tile layers": {
     "one": "{count} capa de teselas",
     "many": "{count} de capas de teselas",
     "other": "{count} capas de teselas"
   },
-  "{count} unknown": "{count} de tipo desconocido",
-  "{count} video": "{count} de vídeo",
   "{count} wrecks": {
     "one": "{count} naufragio",
     "many": "{count} de naufragios",
@@ -423,7 +416,6 @@
     "one": "Adquisiciones revisadas: {n}",
     "other": "Adquisiciones revisadas: {n}"
   },
-  "{n} acres": "{n} acres",
   "{n} air quality": {
     "one": "{n} estación de calidad del aire",
     "many": "{n} de estaciones de calidad del aire",
@@ -524,7 +516,6 @@
   "{n} min": "{n} min",
   "{n} min ago": "hace {n} min",
   "{n} mm": "{n} mm",
-  "{n} more in range, farther out": "{n} más dentro del rango, más lejos",
   "{n} MW": "{n} MW",
   "{n} of {count} stories": {
     "one": "{n} de {count} historia",
@@ -543,8 +534,6 @@
     "many": "{n} de satélites",
     "other": "{n} satélites"
   },
-  "{n} satellites have no sensor data and are left out; Show all lists them.": "{n} satélites sin datos de sensor quedan fuera; \"Mostrar todos\" los incluye.",
-  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": "{n} satélites solo alcanzan el lugar al límite, más allá de los ángulos que sus operadores suelen usar; \"Mostrar todos\" los incluye.",
   "{n} sequences in view · click a line for its nearest photo": {
     "one": "{n} secuencia a la vista · haz clic en una línea para su foto más cercana",
     "many": "{n} secuencias a la vista · haz clic en una línea para su foto más cercana",
@@ -604,7 +593,6 @@
   "{network}: request budget reached; cached data will refresh later": "{network}: se alcanzó el límite de solicitudes; los datos en caché se actualizarán más tarde",
   "{network}: showing cached data": "{network}: datos en caché",
   "{origin} to {destination}": "De {origin} a {destination}",
-  "{pack} serves {served} of its {available} cameras.": "{pack} ofrece {served} de sus {available} cámaras.",
   "{pct}% cloud": "{pct}% de nubes",
   "{percent}% cloud": "{percent}% de nubes",
   "{percent}% contained": "contenido al {percent}%",
@@ -645,7 +633,6 @@
   "{seconds} s": "{seconds} s",
   "{severity} and above": "{severity} o superior",
   "{severity} only": "Solo {severity}",
-  "{shown} of {total} days shown": "Días mostrados: {shown} de {total}",
   "Max cloud {max}%": "Nubes máx. {max} %",
   "{shown} of {total} shown": "Mostrando {shown} de {total}",
   "{side} {angle}": "{side} {angle}",
@@ -653,7 +640,6 @@
   "{source} · {ago}": "{source} · {ago}",
   "{source} · {loadingLabel}": "{source} · {loadingLabel}",
   "{source} · CACHED {age}": "{source} · EN CACHÉ {age}",
-  "{source} · LAST {hours} H": "{source} · ÚLTIMAS {hours} H",
   "{source} at {place}": "{source} en {place}",
   "{source} at the view centre": "{source} en el centro de la vista",
   "{source} at this spot": "{source} en este punto",
@@ -732,7 +718,6 @@
   "↺ REPLAY": "↺ REPETIR",
   "↺ REPLAY CINEMATIC": "↺ REPETIR CINEMÁTICA",
   "+ CAPTURE SHOT": "+ CAPTURAR PLANO",
-  "+{count} additional payload records": "+{count} registros de carga útil adicionales",
   "+/− ZOOM": "+/− ACERCAR/ALEJAR",
   "< 2%": "< 2%",
   "<1 H OLD": "HACE <1 H",
@@ -1170,7 +1155,6 @@
   "Camera unavailable — exit cockpit first": "Cámara no disponible — sal primero de la cabina",
   "Camera view": "Vista de la cámara",
   "Cameras": "Cámaras",
-  "Cameras list|{n} loaded": "Cargadas: {n}",
   "Cameras off": "Cámaras desactivadas",
   "Cameras off · last frame": "Cámaras desactivadas · último fotograma",
   "Show all": "Mostrar todos",
@@ -1290,7 +1274,6 @@
   "Clear selected data layers": "Limpiar las capas de datos seleccionadas",
   "Clear spotlight": "Quitar resaltado",
   "Clear the search to see the camera tools.": "Borra la búsqueda para ver las herramientas de la cámara.",
-  "Cleared {count}": "Borradas: {count}",
   "Cleared {count} data layers": {
     "one": "Se limpió {count} capa de datos",
     "many": "Se limpiaron {count} de capas de datos",
@@ -1498,9 +1481,7 @@
   "Couldn't find that quake on its layer": "No se encontró ese terremoto en su capa",
   "Couldn't find that storm on its layer": "No se encontró esa tormenta en su capa",
   "Count near {place}": "Contar cerca de {place}",
-  "counted {returned} of {total} loaded records": "se contaron {returned} de {total} registros cargados",
   "counted over the bounding box of {area}, not its outline": "se contó en el rectángulo que abarca {area}, no dentro de su contorno",
-  "counted the first {returned} loaded records": "se contaron los primeros {returned} registros cargados",
   "Country": "Country",
   "Country view": "Vista de país",
   "County": "Condado",
@@ -2382,7 +2363,6 @@
   "in progress": "en curso",
   "In reach · {deg}° off nadir · {km} km from its track": "A su alcance · {deg}° fuera del nadir · a {km} km de su traza",
   "In reach, in the dark · sun {sun}°": "A su alcance, de noche · sol {sun}°",
-  "In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h": "En las próximas {hoursAhead} h {swath} satélites tienen el lugar en su franja y {reach} pueden apuntar hacia él; {back} pudieron hacerlo en las últimas {hoursBack} h",
   "in view": "a la vista",
   "In view": "A la vista",
   "In view · nearest first": "A la vista · más cercanos primero",
@@ -2527,7 +2507,6 @@
     "many": "Últimas {hours} h",
     "other": "Últimas {hours} h"
   },
-  "Last {n} min": "Desde hace {n} min",
   "LAST 10 YEARS": "ÚLTIMOS 10 AÑOS",
   "LAST 2 YEARS": "ÚLTIMOS 2 AÑOS",
   "last 24 h": "últimas 24 h",
@@ -2969,7 +2948,6 @@
   "New Zealand": "Nueva Zelanda",
   "Newest": "Más recientes",
   "newest clear day": "día despejado más reciente",
-  "newest clear day · {days} days ago": "día despejado más reciente · hace {days} días",
   "Newest daily overview for this box": "Vista general diaria más reciente para este recuadro",
   "newest day (cloudy)": "día más reciente (nublado)",
   "newest day (partial coverage)": "día más reciente (cobertura parcial)",
@@ -3034,8 +3012,6 @@
   "NO CALLSIGN": "SIN INDICATIVO",
   "No cameras available in catalog.": "No hay cámaras disponibles en el catálogo.",
   "No cameras found": "No se encontraron cámaras",
-  "no clear day in {days} days · newest shown": "ningún día despejado en {days} días · se muestra el más reciente",
-  "no clear day in {days} days · newest shown, {percent}% cloud": "ningún día despejado en {days} días · se muestra el más reciente, {percent}% de nubes",
   "No coverage in view": "No hay cobertura a la vista",
   "No days to show for this box": "No hay días que mostrar para este recuadro",
   "No feed": "Sin señal",
@@ -3069,7 +3045,6 @@
   "No military within {radius} of the current view": "No hay vuelos militares en un radio de {radius} de la vista actual",
   "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": "SIN MISIONES DISPONIBLES EN LA VENTANA ACTUAL DE 30 DÍAS",
   "No nearby aircraft": "No hay aeronaves cerca",
-  "NO NEWS IN THE LAST {hours} H": "SIN NOTICIAS EN LAS ÚLTIMAS {hours} H",
   "No news matches these filters in the last {hours} h": {
     "one": "En la última {hours} h no hay noticias que coincidan con estos filtros",
     "many": "En las últimas {hours} h no hay noticias que coincidan con estos filtros",
@@ -3080,8 +3055,6 @@
   "No other layers are on": "No hay otras capas activas",
   "no Panoramax photos here match the filters": "aquí no hay fotos de Panoramax que cumplan los filtros",
   "no Panoramax photos in view": "no hay fotos de Panoramax a la vista",
-  "No pass above {deg}° in the next {hours} hours.": "Ningún paso por encima de {deg}° en las próximas {hours} horas.",
-  "No pass in the next {hours} hours": "Ningún paso en las próximas {hours} horas",
   "No photo available": "No hay foto disponible",
   "No physical event": "Sin hecho físico",
   "No place found for {place}.": "No se encontró ningún lugar para {place}.",
@@ -3119,8 +3092,6 @@
   "No usable measurement.": "No hay una medición utilizable.",
   "No value at the centre of the view": "Sin valor en el centro de la vista",
   "No vessels within {radius} of the current view": "No hay buques en un radio de {radius} de la vista actual",
-  "No visible pass above {deg}° in the next {hours} hours.": "Ningún paso visible por encima de {deg}° en las próximas {hours} horas.",
-  "No visible pass in the next {hours} hours": "Ningún paso visible en las próximas {hours} horas",
   "No weather reading here.": "No hay datos del tiempo aquí.",
   "NOAA GFS surface forecast": "Pronóstico de superficie NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Los ecos de radar NOAA MRMS indican patrones de precipitación, no la intensidad de lluvia, ni un aviso de tormenta, ni un pronóstico futuro. Fuente nativa de aproximadamente 1 km; la visualización se limita al nivel 6. Los fotogramas usan las horas de observación exactas anunciadas.",
@@ -3146,7 +3117,6 @@
   "North America": "Norteamérica",
   "North America · infrared imagery": "Norteamérica · imágenes infrarrojas",
   "North lock": "Bloqueo al norte",
-  "North lock. Current heading {heading} degrees": "Bloqueo al norte. Rumbo actual: {heading} grados",
   "North locked": "Norte bloqueado",
   "North locked · click to unlock": "Norte bloqueado · clic para desbloquear",
   "North offset": "Desplazamiento norte",
@@ -3358,7 +3328,6 @@
   "Overhead range": "Radio de paso por encima",
   "Overhead within {n} km": "Por encima, a menos de {n} km",
   "Overlap": "Solapamiento",
-  "OVERLAP {count} cams": "SOLAPE {count} cám.",
   "Overlay": "Superposición",
   "Overpass could not complete the query": "Overpass no pudo completar la consulta",
   "OVERPASS COULD NOT COMPLETE THE QUERY": "OVERPASS NO PUDO COMPLETAR LA CONSULTA",
@@ -3802,7 +3771,6 @@
   "Reset cockpit to full globe view": "Restablecer la cabina a la vista de globo completo",
   "Reset map bearing to north": "Restablecer la orientación del mapa al norte",
   "Reset map to north up": "Orientar el mapa al norte",
-  "Reset map to north up. Current heading {heading} degrees": "Orientar el mapa al norte. Rumbo actual: {heading} grados",
   "Reset to default": "Restablecer valores predeterminados",
   "Reset to full globe view": "Restablecer la vista del globo completo",
   "Reset to globe view": "Vuelve a la vista del globo",
@@ -4180,7 +4148,6 @@
   "Showing cached locations": "Mostrando ubicaciones en caché",
   "Showing cached mapped sites": "Mostrando sitios mapeados en caché",
   "Showing the full Starlink shell — click for the core catalog only": "Mostrando la capa completa de Starlink — clic para ver solo el catálogo principal",
-  "Showing the nearest {returned} of {total} cameras.": "Se muestran las {returned} cámaras más cercanas de {total}.",
   "shown": "mostrado",
   "shown {seconds} s behind": "se muestra con {seconds} s de retraso",
   "Shown at street level · depth not in the feed": "Se muestra a nivel de calle · la fuente no indica la profundidad",
@@ -4442,7 +4409,6 @@
   "Switching map": "Cambiando de mapa",
   "Switching to {mode}…": "Cambiando a {mode}…",
   "Syabru Besi Passage": "Paso por Syabru Besi",
-  "syncing {count} city feeds...": "sincronizando {count} fuentes de ciudades...",
   "Syncing flow · Roads: {source}": "Sincronizando flujo · Vías: {source}",
   "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": "Sincronizando flujo · Vías: OpenStreetMap · Flujo: TomTom · Sin coincidencia: simulado",
   "syncing road network": "sincronizando la red vial",
@@ -4492,11 +4458,9 @@
   "That FeatureCollection has no features list.": "Esa FeatureCollection no tiene lista de features.",
   "That file could not be read.": "No se pudo leer ese archivo.",
   "That file creates more than {limit} map objects (the limit).": "Ese archivo crea más de {limit} objetos en el mapa (el límite).",
-  "That file has {count} map objects; the limit is {limit}.": "Ese archivo tiene {count} objetos en el mapa; el límite es {limit}.",
   "That file has an unreadable image or exceeds the 16-megapixel image limit.": "Ese archivo tiene una imagen ilegible o supera el límite de imagen de 16 megapíxeles.",
   "That file has invalid point coordinates.": "Ese archivo tiene coordenadas de puntos no válidas.",
   "That file has more than {limit} features (the limit).": "Ese archivo tiene más de {limit} elementos (el límite).",
-  "That file has more than {limit} points (the limit) across {features} features.": "Ese archivo tiene más de {limit} puntos (el límite) en {features} elementos.",
   "That file has more than {limit} points (the limit).": "Ese archivo tiene más de {limit} puntos (el límite).",
   "That file has more than {limit} style definitions and image links after cleanup (the limit).": "Tras la limpieza, ese archivo tiene más de {limit} definiciones de estilo y enlaces a imágenes (el límite).",
   "That file has nothing to draw.": "Ese archivo no tiene nada que dibujar.",
@@ -5128,7 +5092,6 @@
     "many": "¿Quitar {n} de ejecuciones?",
     "other": "¿Quitar {n} ejecuciones?"
   },
-  "{count} of {total} selected": "{count} de {total} seleccionadas",
   "Select {name}": "Seleccionar {name}",
   "Pictures": "Imágenes",
   "List": "Lista",
@@ -5146,7 +5109,6 @@
   "Copied": "Copiado",
   "Runs here": "Ejecuciones aquí",
   "Runs here · {n}": "Ejecuciones aquí · {n}",
-  "{n} drawn": "Dibujos: {n}",
   "{count} files ({features})": {
     "one": "{count} archivo ({features})",
     "many": "{count} de archivos ({features})",
@@ -5202,11 +5164,6 @@
     "many": "Primeros {count} de pasos · hasta {time}",
     "other": "Primeros {count} pasos · hasta {time}"
   },
-  "Next {hours} hours · {count} passes": {
-    "one": "Próximas {hours} horas · {count} paso",
-    "many": "Próximas {hours} horas · {count} de pasos",
-    "other": "Próximas {hours} horas · {count} pasos"
-  },
   "+{n} h": "+{n} h",
   "Passes": "Pasos",
   "All passes in this window are over": "Todos los pasos de esta ventana han terminado",
@@ -5216,25 +5173,10 @@
     "many": "Pasos de {count} de satélites coincidentes, primero los más próximos.",
     "other": "Pasos de {count} satélites coincidentes, primero los más próximos."
   },
-  "{satellite} · {count} passes in the next {hours} hours": {
-    "one": "{satellite} · {count} paso en las próximas {hours} horas",
-    "many": "{satellite} · {count} de pasos en las próximas {hours} horas",
-    "other": "{satellite} · {count} pasos en las próximas {hours} horas"
-  },
   "{satellite} · first {count} passes, until {time}": {
     "one": "{satellite} · primer paso ({count}), hasta {time}",
     "many": "{satellite} · primeros {count} de pasos, hasta {time}",
     "other": "{satellite} · primeros {count} pasos, hasta {time}"
-  },
-  "First {count} passes of {m} satellites, until {time}": {
-    "one": "Primer paso ({count}) de {m} satélites, hasta {time}",
-    "many": "Primeros {count} de pasos de {m} satélites, hasta {time}",
-    "other": "Primeros {count} pasos de {m} satélites, hasta {time}"
-  },
-  "{count} passes of {m} satellites in the next {hours} hours": {
-    "one": "{count} paso de {m} satélites en las próximas {hours} horas",
-    "many": "{count} de pasos de {m} satélites en las próximas {hours} horas",
-    "other": "{count} pasos de {m} satélites en las próximas {hours} horas"
   },
   "Images it": "Lo capta",
   "Ground track": "Traza en tierra",
@@ -5253,7 +5195,6 @@
   "Closest": "Más cerca",
   "Imaged it": "Lo captó",
   "Recent pass · {name}": "Paso reciente · {name}",
-  "Last {back} h and next {ahead} h": "Desde hace {back} h hasta dentro de {ahead} h",
   "Next {hours} h": {
     "one": "Próxima {hours} h",
     "many": "Próximas {hours} h",
@@ -5411,11 +5352,7 @@
   "newest hour": "hora más reciente",
   "Newest hour with a picture for this box": "Hora más reciente con imagen para este recuadro",
   "No hours to show for this box": "No hay horas que mostrar para este recuadro",
-  "Searching the last {n} hours": "Buscando en las últimas {n} horas",
   "{time} UTC": "{time} UTC",
-  "Last {n} hours": "Últimas {n} horas",
-  "Last {n} hours · today": "Últimas {n} horas · hoy",
-  "Last {n} hours · {days}": "Últimas {n} horas · {days}",
   "Every {n} min · {from} → {to}": "Cada {n} min · {from} → {to}",
   "Time of the picture": "Hora de la imagen",
   "{name} hour": "Hora de {name}",
@@ -5433,5 +5370,248 @@
   "{from}–{to}, low": "{from}–{to}, bajo",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "Ninguna noticia de este intervalo coincide con estos filtros",
+  "{n} ac": "{n} ac",
+  "That file has {count} map objects; the limit is {limit}.": {
+    "one": "Ese archivo tiene {count} objeto en el mapa; el límite es {limit}.",
+    "many": "Ese archivo tiene {count} de objetos en el mapa; el límite es {limit}.",
+    "other": "Ese archivo tiene {count} objetos en el mapa; el límite es {limit}."
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "one": "Ese archivo tiene más de {limit} puntos (el límite) en {features} elemento.",
+    "many": "Ese archivo tiene más de {limit} puntos (el límite) en {features} de elementos.",
+    "other": "Ese archivo tiene más de {limit} puntos (el límite) en {features} elementos."
+  },
+  "syncing {count} city feeds...": {
+    "one": "sincronizando {count} fuente de ciudad...",
+    "many": "sincronizando {count} de fuentes de ciudades...",
+    "other": "sincronizando {count} fuentes de ciudades..."
+  },
+  "{count} video": {
+    "one": "{count} de vídeo",
+    "many": "{count} de vídeo",
+    "other": "{count} de vídeo"
+  },
+  "{count} still": {
+    "one": "{count} de imagen fija",
+    "many": "{count} de imagen fija",
+    "other": "{count} de imagen fija"
+  },
+  "{count} unknown": {
+    "one": "{count} de tipo desconocido",
+    "many": "{count} de tipo desconocido",
+    "other": "{count} de tipo desconocido"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "one": "{count} CÁMARA EN ESPERA · NINGUNA CÁMARA SELECCIONADA · CLIC EN UNA CÁMARA PARA ACTIVARLA",
+    "many": "{count} DE CÁMARAS EN ESPERA · NINGUNA CÁMARA SELECCIONADA · CLIC EN UNA CÁMARA PARA ACTIVARLA",
+    "other": "{count} CÁMARAS EN ESPERA · NINGUNA CÁMARA SELECCIONADA · CLIC EN UNA CÁMARA PARA ACTIVARLA"
+  },
+  "OVERLAP {count} cams": {
+    "one": "SOLAPE {count} cám.",
+    "many": "SOLAPE {count} de cám.",
+    "other": "SOLAPE {count} cám."
+  },
+  "+{count} additional payload records": {
+    "one": "+{count} registro de carga útil adicional",
+    "many": "+{count} de registros de carga útil adicionales",
+    "other": "+{count} registros de carga útil adicionales"
+  },
+  "{shown} of {total} days shown": {
+    "one": "{shown} día mostrado de {total}",
+    "many": "{shown} de días mostrados de {total}",
+    "other": "{shown} días mostrados de {total}"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "one": "{bytes} byte empaquetado verificado. Los archivos permanecen en memoria durante esta sesión. Vuelve a importar el paquete después de recargar la app.",
+    "many": "{bytes} de bytes empaquetados verificados. Los archivos permanecen en memoria durante esta sesión. Vuelve a importar el paquete después de recargar la app.",
+    "other": "{bytes} bytes empaquetados verificados. Los archivos permanecen en memoria durante esta sesión. Vuelve a importar el paquete después de recargar la app."
+  },
+  "{source} · LAST {hours} H": {
+    "one": "{source} · ÚLTIMA {hours} H",
+    "many": "{source} · ÚLTIMAS {hours} H",
+    "other": "{source} · ÚLTIMAS {hours} H"
+  },
+  "NO NEWS IN THE LAST {hours} H": {
+    "one": "SIN NOTICIAS EN LA ÚLTIMA {hours} H",
+    "many": "SIN NOTICIAS EN LAS ÚLTIMAS {hours} H",
+    "other": "SIN NOTICIAS EN LAS ÚLTIMAS {hours} H"
+  },
+  "{accepted} of {raw} records accepted": {
+    "one": "{accepted} registro aceptado de {raw}",
+    "many": "{accepted} de registros aceptados de {raw}",
+    "other": "{accepted} registros aceptados de {raw}"
+  },
+  "Searching the last {n} hours": {
+    "one": "Buscando en la última {n} hora",
+    "many": "Buscando en las últimas {n} de horas",
+    "other": "Buscando en las últimas {n} horas"
+  },
+  "Last {n} hours": {
+    "one": "Última {n} hora",
+    "many": "Últimas {n} de horas",
+    "other": "Últimas {n} horas"
+  },
+  "Last {n} hours · today": {
+    "one": "Última {n} hora · hoy",
+    "many": "Últimas {n} de horas · hoy",
+    "other": "Últimas {n} horas · hoy"
+  },
+  "Last {n} hours · {days}": {
+    "one": "Última {n} hora · {days}",
+    "many": "Últimas {n} de horas · {days}",
+    "other": "Últimas {n} horas · {days}"
+  },
+  "newest clear day · {days} days ago": {
+    "one": "día despejado más reciente · hace {days} día",
+    "many": "día despejado más reciente · hace {days} de días",
+    "other": "día despejado más reciente · hace {days} días"
+  },
+  "no clear day in {days} days · newest shown, {percent}% cloud": {
+    "one": "ningún día despejado en {days} día · se muestra el más reciente, {percent}% de nubes",
+    "many": "ningún día despejado en {days} de días · se muestra el más reciente, {percent}% de nubes",
+    "other": "ningún día despejado en {days} días · se muestra el más reciente, {percent}% de nubes"
+  },
+  "no clear day in {days} days · newest shown": {
+    "one": "ningún día despejado en {days} día · se muestra el más reciente",
+    "many": "ningún día despejado en {days} de días · se muestra el más reciente",
+    "other": "ningún día despejado en {days} días · se muestra el más reciente"
+  },
+  "Last {n} min": {
+    "one": "Desde hace {n} min",
+    "many": "Desde hace {n} min",
+    "other": "Desde hace {n} min"
+  },
+  "{n} drawn": {
+    "one": "{n} área dibujada",
+    "many": "{n} de áreas dibujadas",
+    "other": "{n} áreas dibujadas"
+  },
+  "{n} cameras loaded": {
+    "one": "{n} cámara cargada",
+    "many": "{n} de cámaras cargadas",
+    "other": "{n} cámaras cargadas"
+  },
+  "North lock. Current heading {heading} degrees": {
+    "one": "Bloqueo al norte. Rumbo actual: {heading} grado",
+    "many": "Bloqueo al norte. Rumbo actual: {heading} de grados",
+    "other": "Bloqueo al norte. Rumbo actual: {heading} grados"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "one": "Orientar el mapa al norte. Rumbo actual: {heading} grado",
+    "many": "Orientar el mapa al norte. Rumbo actual: {heading} de grados",
+    "other": "Orientar el mapa al norte. Rumbo actual: {heading} grados"
+  },
+  "{n} more in range, farther out": {
+    "one": "{n} más dentro del rango, más lejos",
+    "many": "{n} más dentro del rango, más lejos",
+    "other": "{n} más dentro del rango, más lejos"
+  },
+  "{count} of {total} selected": {
+    "one": "{count} de {total} seleccionada",
+    "many": "{count} de {total} seleccionadas",
+    "other": "{count} de {total} seleccionadas"
+  },
+  "Cleared {count}": {
+    "one": "{count} anotación borrada",
+    "many": "{count} de anotaciones borradas",
+    "other": "{count} anotaciones borradas"
+  },
+  "counted the first {returned} loaded records": {
+    "one": "se contó {returned} registro cargado, el primero",
+    "many": "se contaron los primeros {returned} de registros cargados",
+    "other": "se contaron los primeros {returned} registros cargados"
+  },
+  "counted {returned} of {total} loaded records": {
+    "one": "se contó {returned} registro cargado de {total}",
+    "many": "se contaron {returned} de registros cargados de {total}",
+    "other": "se contaron {returned} registros cargados de {total}"
+  },
+  "Showing the nearest {returned} of {total} cameras.": {
+    "one": "Se muestra {returned} cámara, la más cercana de {total}.",
+    "many": "Se muestran las {returned} de cámaras más cercanas de {total}.",
+    "other": "Se muestran las {returned} cámaras más cercanas de {total}."
+  },
+  "{pack} serves {served} of its {available} cameras.": {
+    "one": "{pack} ofrece {served} cámara de sus {available}.",
+    "many": "{pack} ofrece {served} de cámaras de sus {available}.",
+    "other": "{pack} ofrece {served} cámaras de sus {available}."
+  },
+  "No visible pass above {deg}° in the next {hours} hours.": {
+    "one": "Ningún paso visible por encima de {deg}° en la próxima {hours} hora.",
+    "many": "Ningún paso visible por encima de {deg}° en las próximas {hours} de horas.",
+    "other": "Ningún paso visible por encima de {deg}° en las próximas {hours} horas."
+  },
+  "No pass above {deg}° in the next {hours} hours.": {
+    "one": "Ningún paso por encima de {deg}° en la próxima {hours} hora.",
+    "many": "Ningún paso por encima de {deg}° en las próximas {hours} de horas.",
+    "other": "Ningún paso por encima de {deg}° en las próximas {hours} horas."
+  },
+  "No visible pass in the next {hours} hours": {
+    "one": "Ningún paso visible en la próxima {hours} hora",
+    "many": "Ningún paso visible en las próximas {hours} de horas",
+    "other": "Ningún paso visible en las próximas {hours} horas"
+  },
+  "No pass in the next {hours} hours": {
+    "one": "Ningún paso en la próxima {hours} hora",
+    "many": "Ningún paso en las próximas {hours} de horas",
+    "other": "Ningún paso en las próximas {hours} horas"
+  },
+  "in the next {hours} hours": {
+    "one": "en la próxima {hours} hora",
+    "many": "en las próximas {hours} de horas",
+    "other": "en las próximas {hours} horas"
+  },
+  "of {m} satellites": {
+    "one": "de {m} satélite",
+    "many": "de {m} de satélites",
+    "other": "de {m} satélites"
+  },
+  "{satellite} · {passes} {window}": "{satellite} · {passes} {window}",
+  "{passes} {satellites}, until {time}": "{passes} {satellites}, hasta {time}",
+  "First {count} passes": {
+    "one": "Primer paso ({count})",
+    "many": "Primeros {count} de pasos",
+    "other": "Primeros {count} pasos"
+  },
+  "{passes} {satellites} {window}": "{passes} {satellites} {window}",
+  "{n} satellites have no sensor data and are left out; Show all lists them.": {
+    "one": "{n} satélite sin datos de sensor queda fuera; \"Mostrar todos\" lo incluye.",
+    "many": "{n} de satélites sin datos de sensor quedan fuera; \"Mostrar todos\" los incluye.",
+    "other": "{n} satélites sin datos de sensor quedan fuera; \"Mostrar todos\" los incluye."
+  },
+  "{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.": {
+    "one": "{n} satélite solo alcanza el lugar al límite, más allá de los ángulos que su operador suele usar; \"Mostrar todos\" lo incluye.",
+    "many": "{n} de satélites solo alcanzan el lugar al límite, más allá de los ángulos que sus operadores suelen usar; \"Mostrar todos\" los incluye.",
+    "other": "{n} satélites solo alcanzan el lugar al límite, más allá de los ángulos que sus operadores suelen usar; \"Mostrar todos\" los incluye."
+  },
+  "{last} · {next}": "{last} · {next}",
+  "{window} · {passes}": "{window} · {passes}",
+  "{upcoming}; {recent}": "{upcoming}; {recent}",
+  "{ahead} satellites pass over in the next {hoursAhead} h": {
+    "one": "{ahead} satélite pasa por encima en las próximas {hoursAhead} h",
+    "many": "{ahead} de satélites pasan por encima en las próximas {hoursAhead} h",
+    "other": "{ahead} satélites pasan por encima en las próximas {hoursAhead} h"
+  },
+  "{back} passed in the last {hoursBack} h": {
+    "one": "{back} pasó en las últimas {hoursBack} h",
+    "many": "{back} pasaron en las últimas {hoursBack} h",
+    "other": "{back} pasaron en las últimas {hoursBack} h"
+  },
+  "{inSwath} and {inReach}; {recent}": "{inSwath} y {inReach}; {recent}",
+  "In the next {hoursAhead} h {swath} satellites have the place in their swath": {
+    "one": "En las próximas {hoursAhead} h {swath} satélite tiene el lugar en su franja",
+    "many": "En las próximas {hoursAhead} h {swath} de satélites tienen el lugar en su franja",
+    "other": "En las próximas {hoursAhead} h {swath} satélites tienen el lugar en su franja"
+  },
+  "{reach} can point or look at it": {
+    "one": "{reach} puede apuntar hacia él",
+    "many": "{reach} pueden apuntar hacia él",
+    "other": "{reach} pueden apuntar hacia él"
+  },
+  "{back} could in the last {hoursBack} h": {
+    "one": "{back} pudo hacerlo en las últimas {hoursBack} h",
+    "many": "{back} pudieron hacerlo en las últimas {hoursBack} h",
+    "other": "{back} pudieron hacerlo en las últimas {hoursBack} h"
+  },
   "Show {count} more": "Mostrar {count} más"
 }

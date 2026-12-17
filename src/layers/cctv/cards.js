@@ -349,13 +349,17 @@ export function createCards({
         );
         title =
           cluster.videoCount > 0
-            ? `${countLabel} · ${t('{count} video', { count: cluster.videoCount })}`
+            ? `${countLabel} · ${tn(cluster.videoCount, '{count} video', '{count} video')}`
             : countLabel;
         const partsLine = [];
         if (cluster.stillCount > 0)
-          partsLine.push(t('{count} still', { count: cluster.stillCount }));
+          partsLine.push(
+            tn(cluster.stillCount, '{count} still', '{count} still'),
+          );
         if (cluster.unknownCount > 0)
-          partsLine.push(t('{count} unknown', { count: cluster.unknownCount }));
+          partsLine.push(
+            tn(cluster.unknownCount, '{count} unknown', '{count} unknown'),
+          );
         if (partsLine.length) details.push(partsLine.join(' · '));
         details.push(t('Click to zoom in'));
       } else {
