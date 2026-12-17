@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import * as Cesium from 'cesium';
 import {
   atEndOfTick,
   billboardLoadError,
@@ -13,12 +14,15 @@ import {
   creditDisplayContents,
   customShaderTexture,
   defaultView,
+  dropFailedBuildError,
+  failedBuildIn,
   forgetWheelMovements,
   globeTilesDrawn,
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
   onEngineWorkCompleted,
+  orderedGroundLayers,
   pickOffscreenView,
   renderPending,
   stopCameraCoasts,
@@ -90,6 +94,16 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTilesToStyle'],
     [ENGINE, 'Scene/Cesium3DTileset.js', '_emptyTiles'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
+    [ENGINE, 'Scene/Primitive.js', '_state'],
+    [ENGINE, 'Scene/Primitive.js', '_error'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheres'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheresCV'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheresKeys'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheres'],
+    [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/OrderedGroundPrimitiveCollection.js', '_collectionsArray'],
     [ENGINE, 'Core/TaskProcessor.js', '_workerPath'],
     [ENGINE, 'Scene/ScreenSpaceCameraController.js', '_aggregator'],
     [
@@ -170,6 +184,21 @@ test('every private field the app reaches is still declared by the installed Ces
     /new TaskProcessor\("createGeometry"\)/,
   );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
+  // A failed worker task raises its error, a done one nothing
+  // (`onEngineTask`).
+  assert.match(
+    read('Core/TaskProcessor.js'),
+    /taskCompletedEvent\.raiseEvent\(error\);\s*reject\(error\);\s*\} else \{\s*taskCompletedEvent\.raiseEvent\(\);/,
+    'TaskProcessor raises the error of a failed task',
+  );
+  // A failed build's error is thrown before the FAILED state returns early,
+  // so dropping the error leaves a FAILED Primitive drawing nothing
+  // (`failedBuildIn`, `dropFailedBuildError`).
+  assert.match(
+    read('Scene/Primitive.js'),
+    /if \(defined\(this\._error\)\) \{\s*throw this\._error;\s*\}[\s\S]{0,300}?if \(this\._state === PrimitiveState\.FAILED\) \{\s*return;\s*\}/,
+    'Primitive#update throws a failed build error, then returns for FAILED',
+  );
   assert.match(
     read('Scene/Cesium3DTileContentState.js'),
     /UNLOADED: 0,[^\n]*\n\s*LOADING: 1,[^\n]*\n\s*PROCESSING: 2,[^\n]*\n\s*READY: 3,[^\n]*\n\s*EXPIRED: 4,[^\n]*\n\s*FAILED: 5,/,
@@ -540,6 +569,39 @@ test('Cesium keeps nested tilesets for good, and reloads a tile put back as befo
     tileset,
     /Cesium3DTileset\.prototype\.prePassesUpdate = function \(frameState\)/,
   );
+});
+
+test('failedBuildIn finds a failed build holding an error, inner ones too, and dropFailedBuildError clears it', () => {
+  const error = { statusCode: undefined };
+  const { FAILED, CREATING } = Cesium.PrimitiveState;
+  const failed = new Cesium.Primitive();
+  failed._state = FAILED;
+  failed._error = error;
+  assert.equal(failedBuildIn(failed, Cesium), failed);
+  assert.equal(failedBuildIn({ _primitive: failed }, Cesium), failed);
+  assert.equal(
+    failedBuildIn({ _primitive: { _primitive: failed } }, Cesium),
+    failed,
+  );
+  assert.equal(
+    failedBuildIn({ _state: FAILED, _error: undefined }, Cesium),
+    null,
+  );
+  assert.equal(
+    failedBuildIn({ _state: CREATING, _error: error }, Cesium),
+    null,
+  );
+  assert.equal(failedBuildIn(undefined, Cesium), null);
+  assert.equal(dropFailedBuildError(failed), error);
+  assert.equal(failed._error, undefined);
+  assert.equal(failed._state, FAILED);
+});
+
+test('orderedGroundLayers lists the collections of an ordered ground collection', () => {
+  const layers = [{}, {}];
+  assert.equal(orderedGroundLayers({ _collectionsArray: layers }), layers);
+  assert.deepEqual(orderedGroundLayers({}), []);
+  assert.deepEqual(orderedGroundLayers(undefined), []);
 });
 
 test('camera coasts stop, and wheel movements are forgotten for every modifier', () => {

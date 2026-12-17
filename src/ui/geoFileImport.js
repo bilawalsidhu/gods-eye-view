@@ -363,10 +363,12 @@ export function initGeoFileImport({
           ok: false,
           error:
             error instanceof GeoImportError || error?.name === 'GeoImportError'
-              ? t(
-                  error.template || error.message,
-                  localizedValues(error.values),
-                )
+              ? typeof error.template === 'function'
+                ? error.template(localizedValues(error.values))
+                : t(
+                    error.template || error.message,
+                    localizedValues(error.values),
+                  )
               : t('That file could not be read.'),
         });
         continue;

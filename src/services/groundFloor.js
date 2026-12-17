@@ -451,7 +451,6 @@ export function createGroundFloor({
    *  there and mesh heights would float. Kept current by meshFloorSampler's
    *  'gev:map-stack-changed' listener. Photoreal is the boot default. */
   let _meshPreferred = true;
-
   /** @param {boolean} preferred - google-3d regime active. */
   function setMeshFloorPreferred(preferred) {
     if (_meshPreferred !== !!preferred) _meshRevision++;
@@ -512,8 +511,10 @@ export function createGroundFloor({
     const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
     if (_trackingMesh) _meshChanged.add(key);
-    _meshRevision++;
+    // Counted only when a reading is kept or lowered: a ground snap reports
+    // the same spot again and again.
     if (!readings) {
+      _meshRevision++;
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
       return true;
     }
@@ -523,8 +524,12 @@ export function createGroundFloor({
         Math.abs(r.lon - lon) < MESH_READING_SAME_SPOT_DEG,
     );
     if (same) {
-      if (heightM < same.h) same.h = heightM;
+      if (heightM < same.h) {
+        _meshRevision++;
+        same.h = heightM;
+      }
     } else if (readings.length < MESH_READINGS_PER_CELL) {
+      _meshRevision++;
       readings.push({ lat, lon, h: heightM });
     }
     return true;
@@ -693,6 +698,25 @@ export function createGroundFloor({
       meshCellKey(latIndex, lonIndex),
       groundByKey ? cellKeyAt(latIndex, lonIndex) : null,
     );
+  }
+
+  /**
+   * Keep the terrain cell `readFloorPoint` reads for `point` however cold
+   * (the terrain cache's `pinKey`), until `unpinFloorPoint`; false where
+   * the terrain cache pins nothing (its cells are then kept by reading).
+   * @param {FloorPoint} point
+   * @returns {boolean} Whether it was pinned.
+   */
+  function pinFloorPoint(point) {
+    if (!groundByKey || typeof terrain.pinKey !== 'function') return false;
+    terrain.pinKey(point.terrainKey);
+    return true;
+  }
+
+  /** Let go of a pin of `pinFloorPoint`. */
+  function unpinFloorPoint(point) {
+    if (!groundByKey || typeof terrain.unpinKey !== 'function') return;
+    terrain.unpinKey(point.terrainKey);
   }
 
   /**
@@ -894,8 +918,15 @@ export function createGroundFloor({
     return _meshRevision + (terrain.cacheRevision?.() ?? 0);
   }
 
+  /**
+   * How long a cell whose read fell back (the terrain service down) waits
+   * before a resolve asks for it again: asked sooner, it is not asked at all.
+   */
+  const FLOOR_RETRY_MS = terrain.FALLBACK_RETRY_MS ?? 60_000;
+
   return {
     floorRevision,
+    FLOOR_RETRY_MS,
     GROUND_FLOOR_LIFT_M,
     MESH_FLOOR_BELOW_PRIOR_M,
     MESH_FLOOR_ABOVE_PRIOR_M,
@@ -922,6 +953,8 @@ export function createGroundFloor({
     cachedGroundFloor,
     floorPoint,
     readFloorPoint,
+    pinFloorPoint,
+    unpinFloorPoint,
     takeFloorChanges,
     importFloorChanges,
     floorReader,

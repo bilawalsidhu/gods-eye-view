@@ -3,6 +3,7 @@ import * as terrain from './terrainHeights.js';
 const groundFloor = createGroundFloor({ terrain });
 export const {
   floorRevision,
+  FLOOR_RETRY_MS,
   GROUND_FLOOR_LIFT_M,
   coarseFloorCoord,
   floorAltitudeM,
@@ -26,6 +27,8 @@ export const {
   cachedGroundFloor,
   floorPoint,
   readFloorPoint,
+  pinFloorPoint,
+  unpinFloorPoint,
   takeFloorChanges,
   importFloorChanges,
   floorReader,

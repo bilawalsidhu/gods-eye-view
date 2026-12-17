@@ -30,6 +30,7 @@ import {
   passEntries,
   passFacts,
   passFigure,
+  passCountText,
   perSatellite,
   satelliteLine,
   satelliteTime,
@@ -120,27 +121,23 @@ const hours = computed(() => Math.round((Date.parse(searched.value.to) - Date.pa
 // When the run was, for a window that also looks back (Imaging passes).
 const runMs = computed(() => Date.parse(searched.value.now ?? searched.value.from));
 const isoAt = (ms) => new Date(ms).toISOString();
+// tn(), not t(): "Last"/"Next" agree with the hour count in some languages (as the news footer).
+const nextH = (h) => tn(h, 'Next {hours} h', 'Next {hours} h', { hours: formatNumber(h) });
 const windowLabel = computed(() => {
   const n = entries.value.length;
   if (bySatellite.value) {
     const back = Math.round((runMs.value - Date.parse(searched.value.from)) / 3_600_000);
     const ahead = Math.round((Date.parse(searched.value.to) - runMs.value) / 3_600_000);
-    if (back > 0 && ahead > 0)
-      return t('Last {back} h and next {ahead} h', { back: formatNumber(back), ahead: formatNumber(ahead) });
-    // As the news feed's window: every hour count a plural.
-    return back > 0
-      ? tn(back, 'Last {hours} h', 'Last {hours} h', { hours: formatNumber(back) })
-      : tn(ahead, 'Next {hours} h', 'Next {hours} h', { hours: formatNumber(ahead) });
+    const last = tn(back, 'Last {hours} h', 'Last {hours} h', { hours: formatNumber(back) });
+    if (back > 0 && ahead > 0) return t('{last} · {next}', { last, next: nextH(ahead) });
+    return back > 0 ? last : nextH(ahead);
   }
   return capped.value
     ? tn(n, 'First {count} pass · until {time}', 'First {count} passes · until {time}', {
         count: formatNumber(n),
         time: listedUntil(entries.value.at(-1)?.item.window.from, searched.value.from),
       })
-    : tn(n, 'Next {hours} hours · {count} pass', 'Next {hours} hours · {count} passes', {
-        count: formatNumber(n),
-        hours: formatNumber(hours.value),
-      });
+    : t('{window} · {passes}', { window: nextH(hours.value), passes: passCountText(n) });
 });
 const ticks = computed(() => barTicks(entries.value, bounds.value));
 const past = computed(() => {

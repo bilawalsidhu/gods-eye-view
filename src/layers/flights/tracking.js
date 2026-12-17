@@ -1,5 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
-import { selectedGroundPoints } from './placed.js';
+import * as ownPlaced from './placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -85,6 +85,7 @@ import {
   trailOnGroundAt,
 } from '../../data/trailFloor.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { heightsArePressure } from '../../data/flightLevelRule.js';
 import {
   createTrackingRestore,
   emitWindowEvent,
@@ -108,13 +109,22 @@ function altitudeFeet(altitudeM) {
   return Number.isFinite(altitudeM) ? Math.round(altitudeM * 3.28084) : null;
 }
 
+/**
+ * The layer's tracking: the selected contact, its trail and its camera.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ */
 export function createTracking({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { selectedGroundPoints } = placed;
   const {
     selectTrackedSubjectContext,
     clearTrackedSubjectContext,
@@ -137,6 +147,11 @@ export function createTracking({
   const trackedIcon = createTrackedAircraftIcon({
     viewer: () => flightState._viewer,
     setPrefix: 'flights',
+    // Re-posed, and dissolved, on update frames only, as the fleet moves.
+    isUpdateFrame: () => services.render?.isUpdateFrame?.('flights') ?? true,
+    updateFrameTime: services.render?.updateFrameTime
+      ? () => services.render.updateFrameTime('flights')
+      : null,
   });
 
   /** The camera's pose, or null without a camera to ask. */
@@ -147,6 +162,18 @@ export function createTracking({
     } catch {
       return null;
     }
+  }
+
+  /** Where the camera is, for the trail's floor (`nearCamera`), or null
+   *  without a camera to ask. */
+  function _eye() {
+    const pose = _pose();
+    if (!Number.isFinite(pose?.lat) || !Number.isFinite(pose?.lon)) return null;
+    return {
+      lat: pose.lat,
+      lon: pose.lon,
+      heightKm: Number.isFinite(pose.height) ? pose.height / 1000 : 0,
+    };
   }
 
   function _publishTrackedSelection(icao24, origin = 'programmatic') {
@@ -583,6 +610,8 @@ export function createTracking({
   /** Each drawn frame, before it draws: the trail moved on, then the live
    *  head where the aircraft is now. */
   function _drawTrailHead() {
+    // On update frames only, as the fleet moves (renderGovernor.js).
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     _trailTick();
     flightState._trail?.setHead(_trailHeadPositions());
   }
@@ -773,6 +802,7 @@ export function createTracking({
       publish: (floor) => {
         flightState._trailFloor = floor;
       },
+      eye: _eye,
     });
   }
 
@@ -794,6 +824,7 @@ export function createTracking({
       points,
       viewerLat,
       viewerLon,
+      _eye(),
     );
   }
 
@@ -1084,7 +1115,7 @@ export function createTracking({
       ? t('On the ground')
       : altFt === null
         ? t('Alt unknown')
-        : altFt >= 18000
+        : altFt >= 18000 && heightsArePressure()
           ? `FL${Math.round(altFt / 100)}`
           : quantity(altFt, 'ft');
     const spd = info.velocity

@@ -167,7 +167,7 @@ test('the line and its list follow the locale', () => {
     assert.equal(expand.textContent, 'Attribution des données');
     assert.equal(
       document.getElementById('gev-credits-panel-title').textContent,
-      'Sources cartographiques et données',
+      'Sources des cartes et des données',
     );
     assert.equal(
       close.getAttribute('aria-label'),
