@@ -69,9 +69,9 @@ export function createViewFrameRate({
 
   const token = store.connect({
     /** The slider's stop: a rate, or UNLIMITED_STOP. */
-    setFrameRate(stop) {
+    setFrameRate(stop, { reset = false } = {}) {
       const next = frameRateOf(stop);
-      if (next === null || next === fps) return;
+      if (next === null || (!reset && next === fps)) return;
       fps = next;
       apply(fps);
       try {

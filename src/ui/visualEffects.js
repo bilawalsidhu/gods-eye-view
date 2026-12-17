@@ -62,6 +62,7 @@ export class VisualEffects {
     effects = null,
     viewer,
     sky = null,
+    getMilkyWay = null,
     requestRender,
     holdRender,
     releaseRender,
@@ -72,6 +73,7 @@ export class VisualEffects {
     this.effects = effects;
     this.viewer = viewer;
     this.sky = sky;
+    this.getMilkyWay = getMilkyWay;
     this.requestRender = requestRender;
     this.holdRender = holdRender;
     this.releaseRender = releaseRender;
@@ -180,7 +182,10 @@ export class VisualEffects {
     stage.enabled = value > OFF;
     // Anime's bands turn the faint Milky Way into blotches, and depth cannot
     // tell the sky from far geometry, so the glow fades with the style.
-    if (stage === this.stages.anime) this.sky?.()?.set({ milkyWay: 1 - value });
+    if (stage === this.stages.anime)
+      this.sky?.()?.set({
+        milkyWay: (this.getMilkyWay?.() ?? 1) * (1 - value),
+      });
     this.requestRender('style-stage');
   }
 

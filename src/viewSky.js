@@ -48,20 +48,30 @@ export function createViewSky(
   { store, storage = globalThis.localStorage },
 ) {
   const sky = findGlobe(viewer)?.sky ?? null;
-  if (!sky) {
-    store.publishSky(null);
-    return { destroy() {} };
-  }
+  const defaults = sky
+    ? Object.fromEntries(
+        Object.entries(sky.get()).filter(([key]) =>
+          [...SKY_SWITCHES, 'milkyWay'].includes(key),
+        ),
+      )
+    : null;
   const choice = readSaved(storage);
-  if (Object.keys(choice).length) sky.set(choice);
+  if (Object.keys(choice).length) sky?.set(choice);
+
+  // The renderer's current brightness can include a temporary Anime fade.
+  const getSkyMilkyWay = () => choice.milkyWay ?? defaults?.milkyWay;
 
   function publish() {
-    const shown = sky.get();
+    const shown = sky?.get();
+    if (!shown) {
+      store.publishSky(null);
+      return;
+    }
     store.publishSky({
       switches: Object.fromEntries(
         SKY_SWITCHES.map((key) => [key, Boolean(shown[key])]),
       ),
-      milkyWay: Math.round((shown.milkyWay ?? 0) * 100),
+      milkyWay: Math.round((getSkyMilkyWay() ?? 0) * 100),
     });
   }
 
@@ -74,6 +84,7 @@ export function createViewSky(
   }
 
   function apply(change) {
+    if (!sky) return;
     Object.assign(choice, change);
     sky.set(change);
     save();
@@ -81,6 +92,21 @@ export function createViewSky(
   }
 
   const token = store.connect({
+    getSkyMilkyWay,
+    resetSky(milkyWayVisibility = 1) {
+      for (const key of Object.keys(choice)) delete choice[key];
+      save();
+      if (defaults) {
+        const { milkyWay, ...switches } = defaults;
+        sky.set({
+          ...switches,
+          ...(Number.isFinite(milkyWay) && {
+            milkyWay: milkyWay * milkyWayVisibility,
+          }),
+        });
+      }
+      publish();
+    },
     setSkySwitch(key, on) {
       if (!SKY_SWITCHES.includes(key)) return;
       apply({ [key]: Boolean(on) });

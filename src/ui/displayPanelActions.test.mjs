@@ -6,6 +6,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia, getActivePinia } from 'pinia';
+import { bindRenderer } from '../render/rendererOf.js';
+import { createStubRenderer } from '../render/stub/index.js';
+import { memoryStorage } from '../testSupport/memoryStorage.mjs';
+import { createViewFrameRate } from '../viewFrameRate.js';
+import { createViewQuality } from '../viewQuality.js';
+import { createViewSky } from '../viewSky.js';
+import { TRANSITION_DURATION_MS } from './visualPresets.js';
 import { useAreasStore } from './stores/areas.js';
 import { useDisplayStore } from './stores/display.js';
 import { DisplayBindings } from './displayBindings.js';
@@ -319,17 +326,26 @@ test('the Visual panel’s scope opacity, reset and presets call their actions',
   );
 });
 
-test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {
+function resetFixture(t, readAnimeIntensity = () => 0) {
   const store = mount(t);
   const calls = [];
+  const settings = { sonar: {} };
+  store.connect({
+    resetQualityPreset: () => calls.push(['resetQualityPreset']),
+    setFrameRate: (value) => (settings.fps = value),
+    resetSky: (milkyWayVisibility) =>
+      calls.push(['resetSky', milkyWayVisibility]),
+  });
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => true, cycleDetectionMode: () => {} },
     operations: {
       setStyle: (style, options) => calls.push(['style', style, options]),
       _resetStyleParams: () => calls.push(['styleParams']),
-      _applyGlobalPostDefaults: (options) =>
-        calls.push(['postDefaults', options]),
+      _setHudStyle: (value) => (settings.hudStyle = value),
+      _setCyberSonarEnabled: (value) => (settings.sonar.enabled = value),
+      _setCyberSonarSetting: (key, value) => (settings.sonar[key] = value),
+      _applyGlobalPostDefaults: () => calls.push(['postDefaults']),
       _setDetectionAllocation: (value) => calls.push(['allocation', value]),
       _setScope: (scope) => calls.push(['scope', scope]),
       _setModels3dEnabled: (on) => calls.push(['models3d', on]),
@@ -339,6 +355,7 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
       _adoptDetectionAsRestore: () => calls.push(['adoptDetection']),
     },
     readState: () => ({
+      animeIntensity: readAnimeIntensity(),
       shareLinkManager: {
         claimRestoreLane: (lane) => calls.push(['claim', lane]),
       },
@@ -349,6 +366,11 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   bindings._initUI();
   t.after(() => bindings.destroy());
   calls.length = 0;
+  return { bindings, store, calls, settings };
+}
+
+test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {
+  const { calls, settings } = resetFixture(t);
   input($('scope-opacity-slider'), 65);
   assert.deepEqual(calls, [
     ['claim', 'visual'],
@@ -357,11 +379,25 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   ]);
   calls.length = 0;
   document.querySelector('#pp-toggles .pp-reset-btn').click();
+  assert.deepEqual(settings, {
+    hudStyle: 'dual-reg',
+    fps: 60,
+    sonar: {
+      enabled: false,
+      rings: 8,
+      range: 100,
+      intensity: 70,
+      opacity: 84,
+      sector: 24,
+    },
+  });
   assert.deepEqual(calls, [
     ['claim', 'visual'],
     ['style', 'normal', undefined],
     ['styleParams'],
-    ['postDefaults', { keepHudVariant: true }],
+    ['postDefaults'],
+    ['resetQualityPreset'],
+    ['resetSky', 1],
     ['allocation', 'WEIGHTED'],
     ['scope', { enabled: true, featherPct: 100, opacityPct: 100 }],
     ['models3d', true],
@@ -371,6 +407,114 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     ['adoptDetection'],
     ['share'],
   ]);
+});
+
+test('Visual reset persists Auto and 60 even if another tab changed storage', (t) => {
+  const { store } = resetFixture(t);
+  const storage = memoryStorage();
+  const quality = createViewQuality({ store, storage, quality: { set() {} } });
+  const rate = createViewFrameRate({ store, storage, apply() {} });
+  t.after(() => {
+    quality.destroy();
+    rate.destroy();
+  });
+  const keys = ['godsEyeView.qualityPreset', 'godsEyeView.frameRate'];
+  storage.setItem(keys[0], 'low');
+  storage.setItem(keys[1], '120');
+  store.act('setQualityPreset', 'auto');
+  store.act('setFrameRate', 60);
+  assert.deepEqual(keys.map(storage.getItem), ['low', '120']);
+  store.act('resetVisual');
+  assert.deepEqual(keys.map(storage.getItem), ['auto', '60']);
+});
+
+test('Visual reset restores the HUD layout and fades the Milky Way back without a flash', (t) => {
+  let owner;
+  const { bindings, store } = resetFixture(
+    t,
+    () => owner?.stages.anime?.uniforms.intensity ?? 0,
+  );
+  const viewer = {};
+  const renderer = createStubRenderer();
+  const unbind = bindRenderer(viewer, renderer);
+  const sky = renderer.globe.sky;
+  const boot = sky.get().milkyWay;
+  const view = createViewSky(viewer, { store, storage: memoryStorage() });
+  const hud = {
+    variant: 'minimal',
+    style: 'vault',
+    visible: false,
+    getVariant() {
+      return this.variant;
+    },
+    setVariant(value) {
+      this.variant = value;
+    },
+    getHudStyle() {
+      return this.style;
+    },
+    setHudStyle(value) {
+      this.style = value;
+    },
+    setMode(value) {
+      this.visible = value === 'on';
+    },
+  };
+  owner = new VisualSettings({
+    viewer,
+    store,
+    readHud: () => hud,
+    operations: {
+      _layoutRightPanels() {},
+      _setDetectionAllocation() {},
+      _setDetectionDensity() {},
+      _setDetectionFade() {},
+      _setDetectionMode() {},
+      _scheduleAdaptivePanelLayout() {},
+      _syncShareState() {},
+      setCelestialRingEnabled() {},
+    },
+    services: {
+      governorRequestRender() {},
+      holdContinuousRender() {},
+      releaseContinuousRender() {},
+    },
+  });
+  t.after(() => {
+    owner.destroy();
+    view.destroy();
+    unbind();
+    renderer.destroy();
+  });
+  owner._initStages();
+  const effects = owner._visualEffects;
+  let now = 0;
+  let frame;
+  effects.now = () => now;
+  effects.requestFrame = (callback) => (frame = callback);
+  effects.cancelFrame = () => {};
+  store.act('setSkyMilkyWay', 20);
+  owner._setStageIntensity(owner.stages.anime, 1);
+  bindings.setStyle = () => owner._startTransition('anime', 1, 0);
+  bindings._applyGlobalPostDefaults = () => owner._applyGlobalPostDefaults();
+  bindings._setHudStyle = (value) => owner._setHudStyle(value);
+  owner._syncHudControls();
+  assert.equal(store.view.hud.variant, 'minimal');
+  store.act('resetVisual');
+  assert.equal(sky.get().milkyWay, 0);
+  assert.equal(hud.variant, 'tactical');
+  assert.equal(hud.style, 'dual-reg');
+  assert.equal(store.view.hud.variant, 'tactical');
+  assert.equal(store.view.hud.style, 'dual-reg');
+  now = TRANSITION_DURATION_MS / 2;
+  frame();
+  const halfway = sky.get().milkyWay;
+  store.act('setSkySwitch', 'stars', false);
+  now = TRANSITION_DURATION_MS;
+  frame();
+  assert.equal(sky.get().milkyWay, boot);
+  assert.equal(halfway, boot / 2);
+  assert.equal(store.sky.milkyWay, boot * 100);
 });
 
 test('a reset inside Contacts makes the shown detection what leaving puts back', () => {

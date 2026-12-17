@@ -1,4 +1,5 @@
 /** Graphics quality in the Display panel. Auto resolves once per renderer boot. */
+const DEFAULT_QUALITY_PRESET = 'auto';
 const STORAGE_KEY = 'godsEyeView.qualityPreset';
 const PRESETS = {
   low: {
@@ -103,7 +104,7 @@ function broadcastQuality(preset, resolved) {
  * @param {Storage} [options.storage]
  */
 export function createViewQuality({ quality, store, storage }) {
-  let preset = 'auto';
+  let preset = DEFAULT_QUALITY_PRESET;
   try {
     storage ??= globalThis.localStorage;
     const saved = storage?.getItem(STORAGE_KEY);
@@ -138,12 +139,30 @@ export function createViewQuality({ quality, store, storage }) {
   const auto =
     tier === 'high' && highPixels > AUTO_HIGH_MAX_PIXELS ? 'balanced' : tier;
   const knobs = probe?.knobs ?? quality?.knobs?.();
-  let available = typeof quality?.set === 'function';
+  const canSet = typeof quality?.set === 'function';
+  let available = canSet;
 
-  function apply() {
+  // Some presets set more than Auto does. Restore only those extra settings
+  // on reset, leaving independent controls such as targetFps alone.
+  const resetDetails = {};
+  const boot = quality?.get?.();
+  for (const tier of Object.values(PRESETS)) {
+    for (const key of Object.keys(tier)) {
+      if (Object.hasOwn(PRESETS[auto], key)) continue;
+      const value =
+        boot?.[key] ?? knobs?.find((knob) => knob.key === key)?.default;
+      if (value !== undefined) resetDetails[key] = value;
+    }
+  }
+
+  function apply(reset = false) {
     const resolved = preset === 'auto' ? auto : preset;
     const { dprCap, ...details } = PRESETS[resolved];
-    const patch = { pixelRatio: Math.min(nativeDpr, dprCap), ...details };
+    const patch = {
+      pixelRatio: Math.min(nativeDpr, dprCap),
+      ...details,
+      ...(reset && resetDetails),
+    };
     if (knobs) {
       for (const key of Object.keys(patch)) {
         const knob = knobs.find((item) => item.key === key);
@@ -156,7 +175,7 @@ export function createViewQuality({ quality, store, storage }) {
       }
     }
     const keys = Object.keys(patch);
-    if (available && keys.length) {
+    if (canSet && keys.length) {
       const ignored = quality.set(patch) ?? [];
       available = keys.some((key) => !ignored.includes(key));
     } else available = false;
@@ -164,16 +183,23 @@ export function createViewQuality({ quality, store, storage }) {
     broadcastQuality(preset, resolved);
   }
 
+  function choosePreset(next, reset = false) {
+    if (!reset && preset === next) return;
+    preset = next;
+    apply(reset);
+    try {
+      storage?.setItem(STORAGE_KEY, preset);
+    } catch {
+      // The choice lasts this visit.
+    }
+  }
+
   const token = store.connect({
     setQualityPreset(next) {
-      if (!available || !isPreset(next) || preset === next) return;
-      preset = next;
-      apply();
-      try {
-        storage?.setItem(STORAGE_KEY, preset);
-      } catch {
-        // The choice lasts this visit.
-      }
+      if (available && isPreset(next)) choosePreset(next);
+    },
+    resetQualityPreset() {
+      choosePreset(DEFAULT_QUALITY_PRESET, true);
     },
   });
   apply();
