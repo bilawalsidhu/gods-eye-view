@@ -41,11 +41,12 @@ function parseArgs(argv) {
       const value = argv[++i] ?? '';
       const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
       if (!match || Number(match[1]) > Number(match[2])) {
-        throw new Error(`--shard takes <index>/<total>, index 1 to total: got ${value || 'nothing'}`);
+        throw new Error(
+          `--shard takes <index>/<total>, index 1 to total: got ${value || 'nothing'}`,
+        );
       }
       args.shard = { index: Number(match[1]), total: Number(match[2]) };
-    }
-    else throw new Error(`Unknown argument: ${arg}`);
+    } else throw new Error(`Unknown argument: ${arg}`);
   }
   return args;
 }
@@ -105,6 +106,9 @@ async function run(args) {
   console.log(
     `cesium: ${report.passed} passed, ${report.failed} failed, ${report.skipped} skipped`,
   );
+  // The slowest checks, to see where a run's time goes.
+  for (const result of report.slowest ?? [])
+    console.log(`slow\t${result.id}\t${result.ms} ms`);
   const problems = [];
   for (const failure of report.failures) {
     console.error(`fail\t${failure.id}\t${failure.detail ?? ''}`);
@@ -116,8 +120,10 @@ async function run(args) {
     if (!expected) problems.push(`${skip.id} skipped`);
   }
   // A share can be skips only; the whole run cannot.
-  if (!args.only && !args.shard && report.passed === 0) problems.push('nothing passed');
-  if (args.shard && report.passed + report.failed + report.skipped === 0) problems.push('this share ran nothing');
+  if (!args.only && !args.shard && report.passed === 0)
+    problems.push('nothing passed');
+  if (args.shard && report.passed + report.failed + report.skipped === 0)
+    problems.push('this share ran nothing');
   if (problems.length) {
     console.error(`FAIL: ${problems.join('; ')}`);
     process.exitCode = 1;
