@@ -14,6 +14,7 @@ import { assertSameNode } from '../testSupport/domAssert.mjs';
 import assert from 'node:assert/strict';
 import { useCctvStore } from './stores/cctv.js';
 import { useLiveStore } from './stores/live.js';
+import { useWorldTimeStore } from './stores/worldTime.js';
 import { useStationStore } from './stores/station.js';
 import { LiveControls } from './liveControls.js';
 import { createPinia, setActivePinia } from 'pinia';
@@ -27,6 +28,7 @@ import {
 } from 'vue';
 import ContextView from './views/ContextView.vue';
 import Omnibar from './views/panels/Omnibar.vue';
+import WorldTimeline from './views/panels/WorldTimeline.vue';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import LayerPanelsView from './views/LayerPanelsView.vue';
 import PhoneTabBar from './views/panels/PhoneTabBar.vue';
@@ -1914,6 +1916,16 @@ test('a worldwide count is visible before the local sample index settles', async
   });
   await nextTick();
   assert.doesNotMatch(block.textContent, /Last known/);
+  // In replay the worldwide total is current, so it says Live.
+  t.after(() => worldClock.goLive());
+  assert.doesNotMatch(block.getAttribute('aria-label'), /Total · Live/);
+  worldClock.pause();
+  worldClock.seek(Date.now() - 3_600_000);
+  await nextTick();
+  assert.match(block.getAttribute('aria-label'), /Total · Live/);
+  worldClock.goLive();
+  await nextTick();
+  assert.doesNotMatch(block.getAttribute('aria-label'), /Total · Live/);
 
   t.mock.method(cards, 'inspectorGroups', () => [
     { layerId: 'flights', readFailed: true, count: null, items: [] },
@@ -2205,7 +2217,7 @@ test('data that only stopped updating reads in the usual colour; a failed refres
   assert.ok(!line().classList.contains('view-context__problem--quiet'));
 });
 
-test('playback re-words an age counted to the scene time at once, following the clock once', async (t) => {
+test('playback re-words an age counted to the scene time at once; the header clock and age watch subscribe once each', async (t) => {
   const T = Date.UTC(2026, 5, 1, 12);
   pageWorldClock.follow('weather-radar');
   pageWorldClock.seek(T);
@@ -2232,6 +2244,8 @@ test('playback re-words an age counted to the scene time at once, following the 
   await nextTick();
   const line = () => $('.view-context__problem').textContent;
   assert.match(line(), /Updated 3 min ago/);
+  // The header clock and the age watch each subscribe once.
+  assert.equal(subscribed, 2);
   pageWorldClock.seek(T + 2 * 60_000);
   await nextTick();
   assert.match(line(), /Updated 5 min ago/);
@@ -2240,7 +2254,7 @@ test('playback re-words an age counted to the scene time at once, following the 
     await nextTick();
   }
   assert.match(line(), /Updated 5 min ago/);
-  assert.equal(subscribed, 1);
+  assert.equal(subscribed, 2);
 });
 
 test('cached GNSS shows its source and age without printing regional coverage metadata', async (t) => {
@@ -7792,7 +7806,7 @@ test('with nothing on, display-only tiles show what free layers would show, worl
             { layerId: 'cctv', count: 7350, at: Date.now() - 60_000 },
             { layerId: 'flights', count: 600, at: Date.now() - 60_000 },
             { layerId: 'traffic', count: 99, at: Date.now() },
-            { layerId: 'local-firms', count: 38, at: Date.now() },
+            { layerId: 'local-firms', count: 38, at: null },
           ],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -7827,6 +7841,25 @@ test('with nothing on, display-only tiles show what free layers would show, worl
     'an old count is marked by its age, not a sign',
   );
   assert.match(tiles()[0].textContent, /2 h(?! ago)/);
+  // In replay a worldwide count is current, so it says Live.
+  t.after(() => worldClock.goLive());
+  worldClock.pause();
+  worldClock.seek(Date.now() - 3_600_000);
+  await nextTick();
+  assert.match(
+    tiles()[0].querySelector('.view-context__tile-age').textContent,
+    /\bLive · 2 h\b/,
+  );
+  assert.equal(tiles()[1].querySelector('strong').textContent, '38');
+  assert.match(
+    tiles()[1].textContent,
+    /\bLive\b/,
+    'an undated worldwide count says Live too',
+  );
+  worldClock.goLive();
+  await nextTick();
+  assert.doesNotMatch(tiles()[0].textContent, /Live/);
+  assert.doesNotMatch(tiles()[1].textContent, /Live/);
   // These layers are off: each says Off.
   assert.match(tiles()[0].textContent, /\bOff\b/);
   assert.equal(
@@ -7876,6 +7909,30 @@ test('with nothing on, display-only tiles show what free layers would show, worl
     1,
     'no second ask',
   );
+});
+
+test('a count placeholder beside a remembered count never says Live in replay', async (t) => {
+  t.after(() => worldClock.goLive());
+  const { $, cards, notifyLayers } = fixture(
+    t,
+    [
+      { id: 'flights', name: 'Flights', enabled: false },
+      { id: 'military', name: 'Military Flights', enabled: false },
+    ],
+    { useInspector: true, getCounts: async () => ({ counts: [] }) },
+  );
+  const now = Date.now();
+  lastLoadedCounts.set('military', { count: 265, at: now, seenAt: now });
+  notifyLayers();
+  cards.setView({ center: HERE, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  worldClock.pause();
+  worldClock.seek(now - 3_600_000);
+  await nextTick();
+  assert.match($('[data-count-layer="military"]').textContent, /265.*Loaded/);
+  const flights = $('[data-count-layer="flights"]');
+  assert.equal(flights.querySelector('strong').textContent, '—');
+  assert.doesNotMatch(flights.textContent, /\bLive\b/);
 });
 
 test('a Satellites layer that is on gets no worldwide summary tile', async (t) => {
@@ -10565,6 +10622,308 @@ async function settleWeather(t) {
   await turn();
   await nextTick();
 }
+
+test('while the timeline replays, the header reads its time and a weather reading says it is live', async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.UTC(2026, 8, 20, 16, 25),
+  });
+  t.after(() => worldClock.goLive());
+  const brief = async () => ({
+    weather: {
+      temperatureC: 18,
+      apparentTemperatureC: 17,
+      weatherCode: 2,
+      source: 'open-meteo',
+      observedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    },
+  });
+  const { $, point } = fixture(t, [flightsOn([])], { brief });
+  point(HERE);
+  await settleWeather(t);
+  const header = () => $('.view-context__region').textContent;
+  const weather = () => $('.view-context__weather').textContent;
+  assert.match(weather(), /18 °C/);
+  assert.doesNotMatch(weather(), /Live/);
+  worldClock.pause();
+  worldClock.seek(Date.UTC(2026, 0, 2, 4, 8, 30));
+  await nextTick();
+  assert.match(header(), /04:08 UTC$/);
+  const row = $('.spot-conditions__weather-now');
+  assert.match(row.textContent, /Partly cloudy · feels 17°/);
+  assert.doesNotMatch(row.textContent, /Live|Updated/);
+  const note = row.nextElementSibling;
+  assert.match(note.textContent, /Live · Updated 1 h ago/);
+  const css = styleFixture(
+    t,
+    ['spot-conditions', 'entity-card'],
+    row.parentElement.outerHTML,
+  );
+  const style = css('.spot-conditions__weather-now + *');
+  assert.equal(style.overflowWrap, 'anywhere');
+  assert.notEqual(style.whiteSpace, 'nowrap');
+  assert.notEqual(style.textOverflow, 'ellipsis');
+  worldClock.goLive();
+  await nextTick();
+  assert.doesNotMatch(weather(), /Live/);
+  assert.match(weather(), /Updated 1 h ago/);
+});
+
+function daylight() {
+  return [
+    ...document.querySelectorAll(
+      '.view-context__tiles--facts .view-context__tile',
+    ),
+  ]
+    .find((tile) => /Daylight/.test(tile.textContent))
+    ?.querySelector('strong').textContent;
+}
+
+test('the local clock and daylight follow the replay season and return to live', async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.UTC(2026, 8, 20, 16, 25, 59),
+  });
+  t.after(() => worldClock.goLive());
+  const brief = async () => ({
+    weather: { temperatureC: 18, timeZone: 'America/Chicago' },
+  });
+  const { $, point } = fixture(t, [], { brief });
+  point({ lat: 41.88, lon: -87.63 });
+  await settleWeather(t);
+  const header = () => $('.view-context__region').textContent;
+  const weatherTile = () => $('[data-context-section="weather"]').textContent;
+  const liveDaylight = daylight();
+  assert.match(header(), /11:25 local, 16:25 UTC$/);
+  assert.doesNotMatch(weatherTile(), /Live/);
+  worldClock.pause();
+  worldClock.seek(Date.UTC(2026, 0, 15, 18));
+  await nextTick();
+  assert.match(header(), /12:00 local, 18:00 UTC$/);
+  assert.match(daylight(), /^9h /);
+  assert.match(weatherTile(), /18 °C.*Live/);
+  worldClock.seek(Date.UTC(2026, 6, 25, 18));
+  await nextTick();
+  assert.match(header(), /13:00 local, 18:00 UTC$/);
+  assert.match(daylight(), /^14h /);
+  t.mock.timers.tick(1000);
+  worldClock.goLive();
+  await nextTick();
+  assert.match(header(), /11:26 local, 16:26 UTC$/);
+  assert.equal(daylight(), liveDaylight);
+  assert.doesNotMatch(weatherTile(), /Live/);
+});
+
+test('replay ignores the current weather offset for the clock and daylight', async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.UTC(2026, 8, 20, 16, 25),
+  });
+  t.after(() => worldClock.goLive());
+  const brief = async () => ({
+    weather: { temperatureC: 18, utcOffsetSeconds: -18_000 },
+  });
+  const { $, point } = fixture(t, [], { brief });
+  point({ lat: 41.88, lon: -87.63 });
+  await settleWeather(t);
+  const clock = () =>
+    $('.view-context__region--clock span:last-child').textContent;
+  assert.equal(clock(), '11:25 local, 16:25 UTC');
+  worldClock.pause();
+  worldClock.seek(Date.UTC(2026, 0, 15, 18));
+  await nextTick();
+  const winterClock = clock();
+  // At 05:30 UTC, solar time is still on the 14th but UTC−05 is on the 15th.
+  worldClock.seek(Date.UTC(2026, 0, 15, 5, 30));
+  await nextTick();
+  assert.deepEqual([winterClock, daylight()], ['18:00 UTC', '9h 27m']);
+  worldClock.goLive();
+  await nextTick();
+  assert.equal(clock(), '11:25 local, 16:25 UTC');
+});
+
+test('replay ignores a signed offset supplied as a zone name', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => worldClock.goLive());
+  // Intl accepts a Unicode minus sign in a numeric offset.
+  const brief = async () => ({
+    weather: { temperatureC: 18, timeZone: '−05:00' },
+  });
+  const { $, point } = fixture(t, [], { brief });
+  point({ lat: 41.88, lon: -87.63 });
+  await settleWeather(t);
+  worldClock.pause();
+  worldClock.seek(Date.UTC(2026, 0, 15, 5, 30));
+  await nextTick();
+  const clock = $('.view-context__region--clock span:last-child').textContent;
+  assert.deepEqual([clock, daylight()], ['05:30 UTC', '9h 27m']);
+});
+
+async function playFor(t, ms, play) {
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  play();
+  elapsed = ms;
+  await new Promise((resolve) => {
+    t.after(worldClock.subscribe(resolve));
+  });
+  await nextTick();
+  assert.equal(worldClock.isPlaying(), true);
+}
+
+test('replay crosses local midnight within one UTC minute on a seek and during playback', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => worldClock.goLive());
+  const brief = async () => ({
+    weather: { temperatureC: 18, timeZone: 'Africa/Monrovia' },
+  });
+  const { $, point } = fixture(t, [], { brief });
+  point({ lat: 6.3, lon: -10.8 });
+  await settleWeather(t);
+  const clock = () =>
+    $('.view-context__region--clock span:last-child').textContent;
+  // Monrovia was 44 minutes and 30 seconds behind UTC.
+  worldClock.seek(Date.UTC(1971, 2, 21, 0, 44, 45));
+  await nextTick();
+  assert.deepEqual([clock(), daylight()], ['00:00 local, 00:44 UTC', '12h 7m']);
+  worldClock.seek(Date.UTC(1971, 2, 21, 0, 44, 15));
+  await nextTick();
+  assert.deepEqual([clock(), daylight()], ['23:59 local, 00:44 UTC', '12h 6m']);
+
+  await playFor(t, 15_000, () => worldClock.play({ continuous: true }));
+  assert.deepEqual([clock(), daylight()], ['00:00 local, 00:44 UTC', '12h 7m']);
+});
+
+test('with Satellites on, Timeline playback updates daylight at solar midnight within one UTC minute', async (t) => {
+  const at = Date.UTC(2026, 2, 20, 23, 17);
+  t.mock.timers.enable({ apis: ['Date'], now: at + 3_600_000 });
+  t.after(() => worldClock.goLive());
+  const satellites = { id: 'satellites', name: 'Satellites', enabled: true };
+  const { cards, pinia, notifyLayers } = fixture(t, [satellites]);
+  const span = { start: at - 3_600_000, end: at + 7_200_000 };
+  t.after(worldClock.hold(satellites.id));
+  t.after(
+    worldClock.register({
+      id: satellites.id,
+      coverage: () => (satellites.enabled ? span : null),
+    }),
+  );
+  const timeline = useWorldTimeStore(pinia);
+  t.after(() => timeline.$dispose());
+  assert.ok(timeline.time.supported && timeline.time.span);
+  cards.setView({ center: { lat: 70, lon: 10.51 }, heightM: 40_000 });
+  timeline.scrub(at);
+  await nextTick();
+  const scrubbed = daylight();
+  await playFor(t, 57_600, timeline.togglePlay);
+  assert.deepEqual([scrubbed, daylight()], ['12h 19m', '12h 27m']);
+  satellites.enabled = false;
+  notifyLayers();
+  worldClock.coverageChanged();
+  await nextTick();
+  assert.equal(timeline.time.span, null);
+  assert.equal(daylight(), '12h 27m');
+});
+
+test('Context can return to live after Satellites goes off and only Live Flights remains', async (t) => {
+  const now = Date.UTC(2026, 2, 21, 14);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  t.after(() => worldClock.goLive());
+  const satellites = { id: 'satellites', name: 'Satellites', enabled: true };
+  const flights = flightsOn([]);
+  const { $, cards, point, pinia, notifyLayers } = fixture(
+    t,
+    [satellites, flights],
+    {
+      brief: async () => ({ weather: { temperatureC: 18 } }),
+    },
+  );
+  point({ lat: 70, lon: 10.51 });
+  await settleWeather(t);
+  t.after(worldClock.hold(satellites.id));
+  t.after(
+    worldClock.register({
+      id: satellites.id,
+      coverage: () =>
+        satellites.enabled ? { start: now - 2 * 86_400_000, end: now } : null,
+    }),
+  );
+  const app = createApp(WorldTimeline).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    useWorldTimeStore(pinia).$dispose();
+  });
+  const scrub = (at) => {
+    const input = $('#world-timeline input[type=range]');
+    input.value = String(at);
+    input.dispatchEvent(new Event('input'));
+  };
+  scrub(Date.UTC(2026, 2, 20, 13, 25));
+  await nextTick();
+  const back = () => $('.view-context button[aria-label="Back to live"]');
+  assert.equal(back(), null);
+  satellites.enabled = false;
+  notifyLayers();
+  worldClock.coverageChanged();
+  await nextTick();
+  assert.equal($('#world-timeline'), null);
+  assert.match($('.view-context__region').textContent, /13:25 UTC$/);
+  assert.equal(daylight(), '12h 19m');
+  assert.match($('.view-context__weather').textContent, /18 °C.*Live/);
+  const section = $('.view-context');
+  const focusSpy = t.mock.method(section, 'focus');
+  const button = back();
+  assert.ok(button);
+  button.focus();
+  assertSameNode(document.activeElement, button);
+  button.click();
+  await nextTick();
+  assert.equal(worldClock.isLive(), true);
+  assert.match($('.view-context__region').textContent, /14:00 UTC$/);
+  assert.equal(daylight(), undefined);
+  assert.doesNotMatch($('.view-context__weather').textContent, /Live/);
+  assert.equal(back(), null);
+  assertSameNode(document.activeElement, section);
+  assert.deepEqual(focusSpy.mock.calls.at(-1)?.arguments, [
+    { preventScroll: true },
+  ]);
+
+  // At globe scale, turning off the last layer keeps the replay clock visible
+  // alongside the no-layers message and restores focus on return to live.
+  flights.enabled = false;
+  satellites.enabled = true;
+  cards.setView({ center: { lat: 70, lon: 10.51 }, heightM: 20_000_000 });
+  notifyLayers();
+  worldClock.coverageChanged();
+  await nextTick();
+  scrub(Date.UTC(2026, 2, 20, 13, 25));
+  await nextTick();
+  assert.match($('.view-context__region').textContent, /13:25 UTC/);
+  assert.equal(back(), null);
+  satellites.enabled = false;
+  notifyLayers();
+  worldClock.coverageChanged();
+  await nextTick();
+  assert.equal($('#world-timeline'), null);
+  assert.match(
+    $('.view-context__region').textContent,
+    /13:25 UTC.*No layers on/,
+  );
+  const globeBack = back();
+  assert.ok(globeBack);
+  globeBack.focus();
+  assertSameNode(document.activeElement, globeBack);
+  globeBack.click();
+  await nextTick();
+  assert.equal(worldClock.isLive(), true);
+  assert.equal($('.view-context__region').textContent, 'No layers on');
+  assert.equal(back(), null);
+  assertSameNode(document.activeElement, section);
+  assert.deepEqual(focusSpy.mock.calls.at(-1)?.arguments, [
+    { preventScroll: true },
+  ]);
+});
 
 test('a failed read at a new point drops the local time loading hint', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

@@ -129,6 +129,11 @@ function sunDeclination(now) {
   return lowPrecisionSun(now).declinationRad;
 }
 
+/** Solar date at a longitude, in days since 1970-01-01. */
+export function solarDay(now, lon) {
+  return Math.floor((now + (lon / 360) * DAY_MS) / DAY_MS);
+}
+
 /**
  * Approximate daylight on the spot's date, using one declination sample
  * for that date and the usual 0.833° sunrise/sunset threshold.
@@ -138,10 +143,9 @@ export function dayLengthMinutes(
   now = Date.now(),
   { lon = 0, zone = null } = {},
 ) {
-  const offsetMs = Number.isFinite(zone?.utcOffsetSeconds)
-    ? zone.utcOffsetSeconds * 1000
-    : (lon / 360) * DAY_MS;
-  let day = Math.floor((now + offsetMs) / DAY_MS);
+  let day = Number.isFinite(zone?.utcOffsetSeconds)
+    ? Math.floor((now + zone.utcOffsetSeconds * 1000) / DAY_MS)
+    : solarDay(now, lon);
   if (zone?.timeZone) {
     try {
       const { year, month, day: date } = zonedParts(now, zone.timeZone);
