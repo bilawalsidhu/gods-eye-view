@@ -310,3 +310,32 @@ test('an eye set near the ground before the camera ever moved uses the height fo
   assert.equal(kept._globeHeight, own._globeHeight);
   assert.equal(kept.reads, own.reads);
 });
+
+test('an eye above the ceiling for a frame Cesium never marked keeps the read from below', () => {
+  // Set above the ceiling and back between frames, the mark clear while it
+  // was up there: the read from below serves on as before.
+  for (const [ground, back, reads, underground] of [
+    // No ground loaded at the read: none over the eye at 200 m either.
+    [undefined, 200, 1, false],
+    // Ground at the read, back where it was: the read serves.
+    [0, 99_999, 1, false],
+  ]) {
+    const scene = followingScene({ height: 99_999, ground });
+    let t = 0;
+    reuseEyeGroundHeight(scene, () => t);
+    scene.frame(1);
+    assert.equal(scene.reads, 1);
+    // Up past the ceiling between frames, the mark clear.
+    scene.camera.positionCartographic.height = 100_001;
+    t += 16;
+    Cesium.Scene.prototype.initializeFrame.call(scene);
+    // Cesium marks the move; the eye is set back down before the next frame.
+    scene._globeHeightDirty = true;
+    scene.ground = 500;
+    scene.camera.positionCartographic.height = back;
+    t += 16;
+    Cesium.Scene.prototype.initializeFrame.call(scene);
+    assert.equal(scene.reads, reads, `ground ${ground}`);
+    assert.equal(scene._cameraUnderground, underground, `ground ${ground}`);
+  }
+});
