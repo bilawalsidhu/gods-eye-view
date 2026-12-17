@@ -291,7 +291,7 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
     assert.equal(performance.getEntriesByName('traffic:stale:mark').length, 0);
     assert.equal(performance.getEntriesByName('traffic:stale:measure').length, 0);
 
-    // Real Cesium ordering: changed arms the 320 ms debounce, its load fires,
+    // Real Cesium ordering: changed arms the 160 ms debounce, its load fires,
     // and moveEnd arrives only after cameraEventWaitTime (~500 ms).
     setLongitude(-97.72);
     changed.raise();

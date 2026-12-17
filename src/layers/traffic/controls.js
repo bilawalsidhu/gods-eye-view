@@ -46,6 +46,9 @@ const VEHICLE_BRACKET_MIN_HALF_W_PX = 7;
 const VEHICLE_BRACKET_MAX_HALF_PX = 44;
 /** Consistent landscape rectangle proportion matching vehicle icons without heading wobble. */
 const VEHICLE_FRAME_ASPECT = 1.32;
+const VEHICLE_BRACKET_MAX_HALF_H_PX = Math.floor(
+  VEHICLE_BRACKET_MAX_HALF_PX / VEHICLE_FRAME_ASPECT,
+);
 
 /**
  * Smoothly taper vehicle reticle opacity with camera altitude (AGL) while
@@ -467,7 +470,7 @@ export function createControls({ state: layerState, parts, source }) {
             halfH = Math.max(
               VEHICLE_BRACKET_MIN_HALF_H_PX,
               Math.min(
-                VEHICLE_BRACKET_MAX_HALF_PX,
+                VEHICLE_BRACKET_MAX_HALF_H_PX,
                 Math.round(drawnPx * 0.38) + 2,
               ),
             );

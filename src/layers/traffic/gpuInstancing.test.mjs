@@ -455,13 +455,26 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and emits non
     `expected crisp landscape frame (${near.bracketHalfWidth} > ${near.bracketHalfHeight})`,
   );
 
-  // Aspect ratio stays invariant across headings (no tall/thin wobble on N-S roads).
+  // Aspect ratio stays invariant across headings (no tall/thin wobble on N-S roads)
+  // and even at ultra-close zoom (20 m AGL / 90 deg top-down) where max half-width caps.
   const wEast = near.bracketHalfWidth;
   const hEast = near.bracketHalfHeight;
   dot.course = 0; // due north
   const northFrame = f.parts.controls.methods.getDetectableObjects()[0];
   assert.equal(northFrame.bracketHalfWidth, wEast);
   assert.equal(northFrame.bracketHalfHeight, hEast);
+
+  camAgl = 20;
+  camElevDeg = 90;
+  const ultraClose = f.parts.controls.methods.getDetectableObjects()[0];
+  assert.equal(ultraClose.bracketHalfHeight, 33);
+  assert.equal(ultraClose.bracketHalfWidth, 44);
+  assert.ok(
+    ultraClose.bracketHalfWidth / ultraClose.bracketHalfHeight >= 1.3,
+    `ultra-close frame preserves landscape aspect (${ultraClose.bracketHalfWidth}/${ultraClose.bracketHalfHeight})`,
+  );
+  camAgl = 160;
+  camElevDeg = 35;
 
   // Under NVG/FLIR/CRT presets, bracketCasing remains false and frame shape stays set.
   f.state._stylePreset = 'nvg';

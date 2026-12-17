@@ -4557,3 +4557,71 @@ test('viewport-clipped aircraft edge sliver preserves narrow horizontal extent w
     env.cleanup();
   }
 });
+
+test('non-square aircraft exclusion footprint preserves vertically clear vessel labels', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  env.viewer.camera.positionCartographic.height = 500;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    // Aircraft 162x92 centered at (500, 400): vertical footprint ends at y=492 (+6 pad = 498).
+    // Vessel at (500, 540) has its label safely below y=507 (>15 px vertical clearance).
+    const aircraft = {
+      sourceId: 'air-rect',
+      id: 'RECT1',
+      metric: 'FL050',
+      type: 'AIR',
+      position: posAt(500, 400),
+      bracketHalfWidth: 162,
+      bracketHalfHeight: 92,
+    };
+    const vessel = {
+      sourceId: 'v-below',
+      id: 'MV BELOW',
+      metric: '12 kt',
+      type: 'SEA',
+      position: posAt(500, 540),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'ais-live-vessels', getDetectableObjects: () => [vessel] },
+        { id: 'flights', getDetectableObjects: () => [aircraft] },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+    env.advance(16);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+    assert.ok(
+      getDetectionDiagnostics().calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-below',
+      ),
+      'rectangular 162x92 aircraft must not square its vertical extent to suppress vessel label below it',
+    );
+    // Also verify cached non-solve frame preserves the rectangular exclusion bounds.
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(
+      getDetectionDiagnostics().calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-below',
+      ),
+      'non-solve cached frame must also preserve rectangular aircraft exclusion bounds',
+    );
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});

@@ -679,18 +679,19 @@ let _vesselAirTop = new Float64Array(128);
 let _vesselAirRight = new Float64Array(128);
 let _vesselAirBottom = new Float64Array(128);
 let _vesselAirCount = 0;
-const _vesselAirArgs = new Float64Array(5);
+const _vesselAirArgs = new Float64Array(6);
 
 function _recordVesselAir() {
   const sx = _vesselAirArgs[0];
   const sy = _vesselAirArgs[1];
-  const r = _vesselAirArgs[2];
-  const width = _vesselAirArgs[3];
-  const height = _vesselAirArgs[4];
-  const left = sx - r;
-  const top = sy - r;
-  const right = sx + r;
-  const bottom = sy + r;
+  const hw = _vesselAirArgs[2];
+  const hh = _vesselAirArgs[3];
+  const width = _vesselAirArgs[4];
+  const height = _vesselAirArgs[5];
+  const left = sx - hw;
+  const top = sy - hh;
+  const right = sx + hw;
+  const bottom = sy + hh;
   if (right <= 0 || bottom <= 0 || left >= width || top >= height) return;
   const cLeft = left < 0 ? 0 : left;
   const cTop = top < 0 ? 0 : top;
@@ -758,9 +759,10 @@ function _recordPipLodVesselAir(
   ) {
     _vesselAirArgs[0] = screen.x;
     _vesselAirArgs[1] = screen.y;
-    _vesselAirArgs[2] = Math.max(6.5, pw, ph);
-    _vesselAirArgs[3] = width;
-    _vesselAirArgs[4] = height;
+    _vesselAirArgs[2] = Math.max(6.5, pw);
+    _vesselAirArgs[3] = Math.max(6.5, ph);
+    _vesselAirArgs[4] = width;
+    _vesselAirArgs[5] = height;
     _recordVesselAir();
   }
 }
@@ -7613,9 +7615,10 @@ function _drawOverlay(frame) {
         } else if (trackVesselAir && type === 'AIR') {
           _vesselAirArgs[0] = sx;
           _vesselAirArgs[1] = sy;
-          _vesselAirArgs[2] = Math.max(6.5, halfW, halfH);
-          _vesselAirArgs[3] = width;
-          _vesselAirArgs[4] = height;
+          _vesselAirArgs[2] = Math.max(6.5, halfW);
+          _vesselAirArgs[3] = Math.max(6.5, halfH);
+          _vesselAirArgs[4] = width;
+          _vesselAirArgs[5] = height;
           _recordVesselAir();
           if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
         }
@@ -8882,9 +8885,10 @@ function _solveOverlay(pass) {
           if (trackVesselAir) {
             _vesselAirArgs[0] = sx;
             _vesselAirArgs[1] = sy;
-            _vesselAirArgs[2] = Math.max(6.5, pw, ph);
-            _vesselAirArgs[3] = pass.width;
-            _vesselAirArgs[4] = pass.height;
+            _vesselAirArgs[2] = Math.max(6.5, pw);
+            _vesselAirArgs[3] = Math.max(6.5, ph);
+            _vesselAirArgs[4] = pass.width;
+            _vesselAirArgs[5] = pass.height;
             _recordVesselAir();
           }
         }
@@ -8942,9 +8946,10 @@ function _solveOverlay(pass) {
       if (trackVesselAir) {
         _vesselAirArgs[0] = sx;
         _vesselAirArgs[1] = sy;
-        _vesselAirArgs[2] = Math.max(6.5, halfW, halfH);
-        _vesselAirArgs[3] = pass.width;
-        _vesselAirArgs[4] = pass.height;
+        _vesselAirArgs[2] = Math.max(6.5, halfW);
+        _vesselAirArgs[3] = Math.max(6.5, halfH);
+        _vesselAirArgs[4] = pass.width;
+        _vesselAirArgs[5] = pass.height;
         _recordVesselAir();
       }
     }
