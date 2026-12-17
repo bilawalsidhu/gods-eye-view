@@ -176,8 +176,11 @@ export function createQueries({
     return null;
   }
 
-  /** Each vessel's detection object, reused while its record is. */
-  const detectionObjects = new WeakMap();
+  /**
+   * Each vessel's detection object, reused while its record is (made anew
+   * when the layer is switched off, `forgetDetection`).
+   */
+  let detectionObjects = new WeakMap();
 
   /** Camera pose and viewport height for true-size bracket sizing, read once per sweep. */
   const view = { pose: null, viewportHeight: 0 };
@@ -1241,7 +1244,18 @@ export function createQueries({
     },
   };
 
+  /**
+   * Let go of what is kept for detection (the vessels' objects and the last
+   * list handed it): off, the layer is never asked, and the next ask once it
+   * is on makes them again.
+   */
+  function forgetDetection() {
+    detectionObjects = new WeakMap();
+    if (state._detectionResult) state._detectionResult.length = 0;
+  }
+
   return {
+    forgetDetection,
     deriveAisFeedError,
     classifyAisFeedSnapshot,
     mapAnalystRecord,
