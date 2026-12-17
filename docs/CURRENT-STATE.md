@@ -53,8 +53,9 @@ frame) when it needs more than the highest of those under the Frame rate.
 Street Traffic's Low and Balanced quality tiers keep it at 15 and 20. A pass
 that runs on a wall-clock wait rather than on update frames runs at most
 `PACE_WORK_MAX_HZ` (30) times a second, whatever the Frame rate: live vessels
-are placed, and Wind's particles (drawn without the GPU) painted, that often,
-and the frames between draw them where they were. No hold lowers the map's frame rate: held
+are placed that often, and the frames between draw them where they were.
+Wind's particles (drawn without the GPU) are painted at most 30 times a
+second too, and on each frame the camera moves, so they stay on the globe. No hold lowers the map's frame rate: held
 or not, the loop draws at the Display panel's Frame rate (60 by default, the display's own rate when
 unlimited). Each owner that holds with a rate has its own update frames at
 that rate (`isUpdateFrame(owner)`), and does its own work on them only;

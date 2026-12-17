@@ -23,8 +23,8 @@ export const PACE_STEP_PX = 0.5;
 export const PACE_MIN_HZ = 3;
 /**
  * The most often a layer's own CPU pass runs on a wall-clock wait (a pass
- * that is not paced by update frames, such as the vessels' placement or
- * Wind's particle paint), a second, whatever the Display panel's Frame rate:
+ * that is not paced by update frames, such as the vessels' placement), a
+ * second, whatever the Display panel's Frame rate:
  * the map draws every frame at that rate, and such a pass leaves what it drew
  * as it is on the frames between.
  */

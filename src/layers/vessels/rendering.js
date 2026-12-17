@@ -2348,7 +2348,8 @@ export function createRendering({
     const regularPass =
       force || now - state.lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
     const focusPass =
-      focusPassIsNeeded(focusTarget, state.activeFocusCount) &&
+      (focusPassIsNeeded(focusTarget, state.activeFocusCount) ||
+        state.focusTransitioning) &&
       (force || now - state.lastFocusUpdate >= FOCUS_UPDATE_MS);
     // The pose is read only when a pass runs or a moved camera could still
     // need its trailing pass: most frames fall inside the cadence with one
@@ -2399,6 +2400,7 @@ export function createRendering({
       }
       if (focusPass) {
         state.activeFocusCount = 0;
+        state.focusTransitioning = false;
         releaseContinuousRender('ais-vessels');
       }
       return;
@@ -2764,6 +2766,7 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
+      state.focusTransitioning = result.transitioning;
       // Updated while emphasis changes, at the rate fades update elsewhere;
       // the map still draws every frame.
       if (result.activeCount > 0 || result.transitioning)

@@ -227,6 +227,21 @@ test('a focus pass reads the camera pose even with a trailing frame waiting', ()
   assert.ok(reads > 0, 'the focus pass needs the eye');
 });
 
+test('a focus whose emphasis was still changing when it cleared lets its hold go', () => {
+  const { layer, holds, advance, frame } = setup({
+    focusPassIsNeeded: () => false,
+  });
+  // The last focus pass saw an emphasis still changing (its first sample,
+  // nothing dimmed yet) and held; then the focus cleared.
+  layer.testing.vesselState.state.feed.enabled = true;
+  layer.testing.vesselState.state.focusTransitioning = true;
+  holds.add('ais-vessels');
+  advance(1_000);
+  frame();
+  assert.equal(holds.has('ais-vessels'), false);
+  assert.equal(layer.testing.vesselState.state.focusTransitioning, false);
+});
+
 test('a placement that places nothing asks for no frames; one that places a drawn vessel moves it in place', (t) => {
   let mono = 0;
   t.mock.method(performance, 'now', () => mono);
