@@ -1941,7 +1941,10 @@ Inclination appears in a figure tile when known.
 More details lists the orbit class under Orbit. The globe, model and cockpit view are drawn by the renderer through its `cardPreviews`
 application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
-the fleet set loaded at startup, so opening a card fetches no model.
+the fleet set loaded at startup, so opening a card fetches no model. A
+route globe that has flown in, and a still model under reduced motion with no
+glTF animation, stop drawing once nothing on them is loading or changing, and
+draw again when the craft moves, the route changes or the tile is resized.
 
 The selected item's Nearby control draws a dashed amber ring at the same
 radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). The

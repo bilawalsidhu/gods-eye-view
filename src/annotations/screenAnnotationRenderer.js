@@ -89,23 +89,24 @@ function readThemeVars() {
   const key = resolveOverlayThemeKey(styleName);
   const plate = nativeCardPlateForTheme(key);
   const plateSelected = plate.replace(/[\d.]+\)$/, '0.94)');
+  // Frozen: boards share it by reference and compare it by identity.
   if (key === 'noir') {
-    return {
+    return Object.freeze({
       '--gev-anno-plate': plate,
       '--gev-anno-plate-selected': plateSelected,
       '--gev-anno-border': 'rgba(220, 220, 226, 0.2)',
       '--gev-anno-text': 'rgba(232, 232, 236, 0.96)',
-    };
+    });
   }
   const theme = DETECTION_THEME_MAP[key] || DETECTION_THEME_MAP._default;
   const border = theme?.cardBorder || WORLD_OVERLAY_STYLE.border;
   const text = theme?.label || WORLD_OVERLAY_STYLE.title;
-  return {
+  return Object.freeze({
     '--gev-anno-plate': plate,
     '--gev-anno-plate-selected': plateSelected,
     '--gev-anno-border': border,
     '--gev-anno-text': text,
-  };
+  });
 }
 
 function markScale(h) {
@@ -148,8 +149,7 @@ export function createScreenAnnotationRenderer(
   const leaving = new Map(); // key -> a removed mark's record while it fades out
   const byKey = new Map(); // key -> record, live or fading
   const timers = new Set();
-  const owner = {};
-  let published = '';
+  const owner = Object.freeze({});
   // Only the renderer whose board the store shows may change or remove it.
   const shown = () => store.board?.owner === owner;
   // Per-point ground height cache. Marks must sit on the real surface, not at
@@ -989,11 +989,8 @@ export function createScreenAnnotationRenderer(
   function publish({ force = false } = {}) {
     if (!shown()) return;
     const board = boardView();
-    const signature = JSON.stringify(board, (name, value) =>
-      name === 'owner' ? undefined : value,
-    );
-    if (!force && signature === published) return;
-    published = signature;
+    // The board shown is this renderer's last one (`shown()`).
+    if (!force && sameView(board, store.board)) return;
     store.publish(board);
   }
 
@@ -1032,8 +1029,11 @@ export function createScreenAnnotationRenderer(
     const rec = records.get(anno.id);
     if (!rec) return;
     // The fading mark keeps the look it had; it leaves the board after 360 ms.
-    rec.view = { ...boardView().marks.find((mark) => mark.key === rec.key) };
-    rec.view.className = 'gev-anno gev-out';
+    // Each board holds this same view, so it is frozen.
+    rec.view = frozen({
+      ...boardView().marks.find((mark) => mark.key === rec.key),
+      className: 'gev-anno gev-out',
+    });
     leaving.set(rec.key, rec);
     let timer;
     try {
@@ -1112,6 +1112,32 @@ export function createScreenAnnotationRenderer(
  */
 function svgPart(tag, attrs) {
   return { tag, attrs, set: {}, display: '' };
+}
+
+/**
+ * Whether two boards render the same. Boards hold only plain records,
+ * arrays and strings, built afresh each time; the values one board passes to
+ * the next (the owner, the theme, a fading mark's view) are frozen, so the
+ * same one is the same value and is not walked.
+ */
+function sameView(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys)
+    if (!Object.hasOwn(b, key) || !sameView(a[key], b[key])) return false;
+  return true;
+}
+
+/** Freeze a value and everything in it. */
+function frozen(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) frozen(inner);
+  }
+  return value;
 }
 
 /** A mark's parts in document order, as the view renders them. */
