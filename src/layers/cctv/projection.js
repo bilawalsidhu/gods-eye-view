@@ -910,9 +910,16 @@ export function createProjection({
     if (due === stillTimerAt && stillTimer) return;
     clearStillTimer();
     if (!(due < Infinity)) return;
+    // The timer counts from the clock as it is armed, not from `now`: the
+    // pass's own drawing is not waited out twice. Work that fell due during
+    // the pass is served on the next frame.
+    const left = due - Date.now();
+    if (left <= 0) {
+      serviceFrame = requestAnimationFrame(serveOnFrame);
+      return;
+    }
     stillTimerAt = due;
-    // `due` is after `now` (`nextStillWorkAt`): never a zero-delay timer.
-    stillTimer = setTimeout(stillDue, due - now);
+    stillTimer = setTimeout(stillDue, left);
   }
 
   /** The still's next work is due: serve it on the next frame. */

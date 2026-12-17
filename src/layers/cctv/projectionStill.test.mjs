@@ -29,10 +29,13 @@ function pixelsOf(content) {
  * not a reference: 'blank' once cleared, 'placeholder' once its text is
  * painted, `image:<src>` once an image is drawn, and a copy of another
  * canvas takes that canvas's name as it is then. Each copy of a canvas onto
- * another (a texture swap) is logged, with its time (`copies`).
+ * another (a texture swap) is logged, with its time (`copies`). Painting
+ * the placeholder or drawing an image calls `onPaint`, once, with
+ * 'placeholder' or 'image' (a test's drawing time).
  */
 function createMockCanvasTracker() {
   const copies = [];
+  const tracker = { copies, onPaint: null };
   const contextFor = (canvas) =>
     new Proxy(
       {},
@@ -40,7 +43,11 @@ function createMockCanvasTracker() {
         get: (_, key) => {
           switch (key) {
             case 'createLinearGradient':
-              return () => ({ addColorStop() {} });
+              // Only the placeholder paints a gradient: its paint begins.
+              return () => {
+                tracker.onPaint?.('placeholder');
+                return { addColorStop() {} };
+              };
             case 'getImageData':
               return () => ({ data: pixelsOf(canvas.content) });
             case 'measureText':
@@ -61,6 +68,7 @@ function createMockCanvasTracker() {
               return (from) => {
                 if (!from?.isMockCanvas) {
                   canvas.content = `image:${from?.src ?? ''}`;
+                  tracker.onPaint?.('image');
                   return;
                 }
                 canvas.content = from.content;
@@ -74,8 +82,7 @@ function createMockCanvasTracker() {
         set: () => true,
       },
     );
-  return {
-    copies,
+  return Object.assign(tracker, {
     makeCanvas() {
       const canvas = {
         isMockCanvas: true,
@@ -88,7 +95,7 @@ function createMockCanvasTracker() {
       canvas.getContext = () => ctx;
       return canvas;
     },
-  };
+  });
 }
 
 function makeFakeVideo() {
@@ -311,6 +318,14 @@ async function stillsLayer(t, { count = 1 } = {}) {
   // No timer runs unless the test says so (init's ground-prior wait, the
   // still's refresh timer).
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  /** How long painting each kind takes (ms): the clock moves on by it. */
+  const paintMs = { placeholder: 0, image: 0 };
+  tracker.onPaint = (kind) => {
+    const ms = paintMs[kind];
+    if (!ms) return;
+    fakeNow += ms;
+    t.mock.timers.tick(ms);
+  };
 
   const viewer = {
     isDestroyed: () => false,
@@ -452,6 +467,7 @@ async function stillsLayer(t, { count = 1 } = {}) {
     advance,
     frame,
     pendingFrames: () => frames.size,
+    paintMs,
     answer,
     answerUnchanged,
     fail,
@@ -499,7 +515,11 @@ test('a still decoded before the first frame after its activation is on its firs
 
   h.frame();
   sources.push(h.planeOf('still-1').source.canvas);
-  assert.equal(planeShows(h, 'still-1'), 'image', 'the first swap is the frame');
+  assert.equal(
+    planeShows(h, 'still-1'),
+    'image',
+    'the first swap is the frame',
+  );
   assert.equal(h.pendingFrames(), 0, 'one frame, then its events');
   h.advance(1_000);
   assert.equal(h.planeOf('still-1').source.canvas, sources[0], 'and stays');
@@ -583,6 +603,32 @@ test('a still decoded between a deadline and the next frame is drawn and swapped
   h.frame();
   assert.equal(planeShows(h, 'still-0'), 'image', 'that frame swaps the still');
   assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_011]);
+});
+
+test('a placeholder repaint that takes time leaves its swap deadline where it was: the still decoded after it waits out the cooldown, as the tick did', async (t) => {
+  const h = await stillsLayer(t);
+  const T0 = h.now();
+  h.layer.setActiveCamera('still-0');
+  h.frame();
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  // Its repaint at 750 ms takes 8 ms; the swap is due at 1 s all the same.
+  h.paintMs.placeholder = 8;
+  h.advance(750);
+  assert.equal(h.now() - T0, 758);
+  h.tick(242);
+  h.frame();
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_000], 'swapped at 1 s');
+  // A still decoded just after waits for the next swap, at 2 s.
+  h.tick(2);
+  (await h.answer('still-0')).onload();
+  h.tick(14);
+  h.frame();
+  assert.equal(planeShows(h, 'still-0'), 'placeholder', 'in its cooldown');
+  h.advance(983);
+  assert.equal(planeShows(h, 'still-0'), 'placeholder', 'not before 2 s');
+  h.advance(1);
+  assert.equal(planeShows(h, 'still-0'), 'image');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_000, 2_000]);
 });
 
 test('a still decoded, another camera picked before the next frame, and a failed refresh back on it leave the placeholder, as the tick did', async (t) => {
@@ -1383,7 +1429,13 @@ test('drawn frames read no camera pose: an overdue refresh off screen reads the 
   const point = { x: 0, y: 0, z: 0 };
   const record = {
     camera: { id: 'cam-1', name: 'Cam', lat: 30, lon: -97 },
-    frustumPositions: { mount: point, tl: point, tr: point, br: point, bl: point },
+    frustumPositions: {
+      mount: point,
+      tl: point,
+      tr: point,
+      br: point,
+      bl: point,
+    },
     projection: {
       mode: 'image',
       video: null,
