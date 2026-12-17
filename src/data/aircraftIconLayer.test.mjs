@@ -90,7 +90,8 @@ test('following the world clock, contacts draw at the world’s time on the scen
 test("the icons move on the live clock at the render governor's last update frame", () => {
   const viewer = {};
   const { draw } = bindFakeDraw(viewer);
-  const updateFrameTime = () => WORLD_MS;
+  const asked = [];
+  const updateFrameTime = (owner) => (asked.push(owner), WORLD_MS);
   const icons = createAircraftIcons({
     state: { _viewer: viewer, now: () => Date.now() },
     services: {
@@ -106,12 +107,10 @@ test("the icons move on the live clock at the render governor's last update fram
   });
   icons._createIcons(viewer);
   const set = draw.find('flights-icons:');
-  assert.deepEqual(set.spec.motionClock, {
-    kind: 'live',
-    delayMs: 30_000,
-    frames: 'owner',
-    at: updateFrameTime,
-  });
+  const { at, ...clock } = set.spec.motionClock;
+  assert.deepEqual(clock, { kind: 'live', delayMs: 30_000, frames: 'owner' });
+  assert.equal(at(), WORLD_MS);
+  assert.deepEqual(asked, ['flights'], "the flights' own update frames");
   icons._disposeIcons();
 });
 

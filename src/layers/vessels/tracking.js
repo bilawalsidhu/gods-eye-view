@@ -82,7 +82,12 @@ export function createTracking({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { geoidHeight } = services.geoid;
   const { createTrail } = services.trails;
-  const { governorRequestRender, isUpdateFrame = () => true } = services.render;
+  const { governorRequestRender, isUpdateFrame: isUpdateFrameOf = null } =
+    services.render;
+  // The vessels' own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('ais-vessels')
+    : () => true;
 
   /**
    * Geoid undulation N at (lat, lon), or null until the grid has loaded.

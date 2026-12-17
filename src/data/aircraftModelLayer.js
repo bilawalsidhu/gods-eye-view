@@ -194,7 +194,9 @@ export function createAircraftModels({
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
   // The map draws every frame at the user's rate; the fleet's own work runs
   // on the render governor's update frames only (its pace's rate).
-  const updateFrame = services.render?.isUpdateFrame ?? (() => true);
+  const updateFrame = services.render?.isUpdateFrame
+    ? () => services.render.isUpdateFrame(setPrefix)
+    : () => true;
   const screenSpeed = createScreenSpeed();
   // Each icon's position now and a span on, as the pace reads them, and the
   // two times they are read at, in kept clocks (MotionClock): a time worked

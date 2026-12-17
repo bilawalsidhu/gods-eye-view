@@ -86,9 +86,17 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
-    isUpdateFrame = () => true,
-    updateFrameTime = null,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
   } = services.render;
+  // The layer's own update frames (renderGovernor.js): every frame while it
+  // holds with no rate.
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('transit')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('transit')
+    : null;
   // The application's rendered-mesh sampler. Optional so a layer built on a
   // bare floor stub still runs; the application always supplies it.
   const sampleMeshFloorCells = services.mesh?.sampleMeshFloorCells || null;

@@ -89,7 +89,10 @@ test('fast marks hold the loop at a rate the display divides, up to every frame 
   // Faster than 30 under a Frame rate of 60: every frame, no rate.
   pace.set(500);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
-  assert.equal(pace.state().hz, 60, 'up to the Frame rate');
+  assert.ok(
+    Math.abs(pace.state().hz - 33) < 1e-9,
+    'kept just above 30: every frame past it',
+  );
   pace.set(Infinity);
   assert.equal(pace.state().heldFps, 0);
   // The same rate again asks the governor for nothing.
@@ -102,7 +105,7 @@ test('fast marks hold the loop at a rate the display divides, up to every frame 
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 60]);
   pace.set(500);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
-  assert.equal(pace.state().hz, 144);
+  assert.ok(Math.abs(pace.state().hz - 66) < 1e-9, 'kept just above 60');
 });
 
 test('unlimited, a pace rises to every frame and still falls back as marks slow', () => {
@@ -110,8 +113,12 @@ test('unlimited, a pace rises to every frame and still falls back as marks slow'
   pace.start();
   pace.set(Infinity);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
-  assert.equal(pace.state().hz, paceCeilingHz(0));
-  for (let i = 0; i < 60; i++) pace.set(25);
+  assert.ok(
+    Math.abs(pace.state().hz - 66) < 1e-9,
+    'kept just above 60, not 240',
+  );
+  // Down from there as soon as from an old peak of 30: ten readings.
+  for (let i = 0; i < 10; i++) pace.set(25);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 30], 'down to its need');
 });
 

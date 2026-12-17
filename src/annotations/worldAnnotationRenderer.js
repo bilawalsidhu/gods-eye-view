@@ -3,6 +3,9 @@ import { ringCentroid } from '../sources/featureGeometry.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { drawOf, frameOf } from '../render/rendererOf.js';
 import { updateFrameNow } from '../renderGovernor.js';
+
+/** The annotations' flowing dashes run on their own update frames. */
+const annotationsFlowNow = () => updateFrameNow('annotations');
 import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
 import {
@@ -312,7 +315,7 @@ export function createWorldAnnotationRenderer(viewer) {
         show: !anno.hidden,
         // A route's dashes flow on update frames only, at the annotations'
         // hold rate, while the map draws every frame.
-        ...(kind === 'lines' ? { flowClock: updateFrameNow } : {}),
+        ...(kind === 'lines' ? { flowClock: annotationsFlowNow } : {}),
       });
     }
     return sets[kind];

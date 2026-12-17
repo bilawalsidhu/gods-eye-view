@@ -51,24 +51,21 @@ it holds the loop and says it updates 15, 20, 30 or 60 times a second
 (`holdContinuousRender(owner, { updateFps })`), or holds with no rate (every
 frame) when it needs more than the highest of those under the Frame rate.
 Street Traffic's Low and Balanced quality tiers keep it at 15 and 20; live
-vessels are placed at most once a frame. Rail, transit, Local ADS-B, rocket
-launches and flowing routes and Directions hold with no rate while they
-move: every frame. No hold lowers
-the map's frame rate: held or not, the loop draws at the Display panel's Frame
-rate (60 by default, the display's own rate when unlimited). While every hold
-says an update rate, the frames at the highest of them are update frames
-(`isUpdateFrame()`), and those owners do their own work on them only, so each
-of them changes, and costs, what it did when the loop itself ran at that
-rate: flights and military flights (the fleet pass, the tracked model, the
-tracked icon and trail head), satellites, Street Traffic, vessels and their
-selected trail, rail, transit, Local ADS-B, rocket launches, and the flowing
-dashes of routes and Directions (these last six on every frame while they
-move, as they hold with no rate). Marks moved on the GPU move on update frames
-too: a draw set's motion clock may give its own time (`at`), and those owners
-give the render governor's `updateFrameTime()`. As soon as one holder says no
-update rate (a camera move, following anything, world-time playback, an
-animated style, a playing CCTV video beside another hold) or nothing holds,
-every frame is an update frame. Draw
+vessels are placed at most once a frame, and Wind's particles (drawn without
+the GPU) are painted every frame. No hold lowers the map's frame rate: held
+or not, the loop draws at the Display panel's Frame rate (60 by default, the display's own rate when
+unlimited). Each owner that holds with a rate has its own update frames at
+that rate (`isUpdateFrame(owner)`), and does its own work on them only;
+another owner's hold, rated or not, never changes them: flights and military
+flights (the fleet pass, the tracked model, the tracked icon and trail head),
+satellites, Street Traffic, and vessels and their selected trail while their
+focus fades. Rail, transit, Local ADS-B, rocket launches and the flowing
+dashes of routes and Directions hold with no rate while they move: every
+frame. Marks moved on the GPU move on their owner's update frames too: a draw
+set's motion clock may give its own time (`at`), and those owners give the
+render governor's `updateFrameTime(owner)` (a line set's flowing dashes,
+`flowClock`, `updateFrameNow(owner)`). While the camera moves, a followed
+target is tracked or the world clock plays, every frame is an update frame. Draw
 sets whose motion clock says `frames: 'owner'` ask for no frames for moving
 rows or rows written in place; their owner's pace does. Placed flights replan
 spread over time (near ones about every second, far or off-screen ones about

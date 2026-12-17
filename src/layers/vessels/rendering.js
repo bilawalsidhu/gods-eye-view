@@ -865,10 +865,18 @@ export function createRendering({
     holdContinuousRender,
     releaseContinuousRender,
     governorRequestRender,
-    isUpdateFrame = () => true,
-    updateFrameTime = null,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
     frameRateCap = () => DEFAULT_PLACEMENT_CAP,
   } = services.render;
+  // The vessels' own update frames: their focus hold's rate (VESSEL_FOCUS_FPS)
+  // while it changes, every frame otherwise (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('ais-vessels')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('ais-vessels')
+    : null;
 
   function renderRowLimit() {
     const configured = Number(options.maxRows);

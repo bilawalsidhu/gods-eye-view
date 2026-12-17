@@ -68,7 +68,9 @@ function launchPadZoneImage() {
 
 export function createLaunchPad({ state: layerState, services = {}, parts }) {
   // Its frame work runs on update frames only (renderGovernor.js).
-  const isUpdateFrame = services.render?.isUpdateFrame ?? (() => true);
+  const isUpdateFrame = services.render?.isUpdateFrame
+    ? () => services.render.isUpdateFrame('rocket-launches')
+    : () => true;
   function zoneSet() {
     return layerState._missionSets?.pad ?? null;
   }

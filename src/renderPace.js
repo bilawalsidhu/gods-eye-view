@@ -143,6 +143,16 @@ export function paceHzForSpeed(pxPerSec) {
   return pxPerSec / PACE_STEP_PX;
 }
 
+/** How far above the highest held rate a pace's need is kept (set). */
+const PACE_TOP_MARGIN = 1.1;
+
+/** The highest held rate below `ceilingHz`, or 0. */
+function topHeldRate(ceilingHz) {
+  let top = 0;
+  for (const rate of HELD_RATES) if (rate < ceilingHz) top = rate;
+  return top;
+}
+
 /**
  * The held update rate for a need of `hz` updates a second under a ceiling
  * of `ceilingHz` (the Frame rate): the slowest held rate that meets it and
@@ -177,7 +187,9 @@ export function createRenderPace({
   const hold = render?.holdContinuousRender ?? (() => {});
   const release = render?.releaseContinuousRender ?? (() => {});
   const request = render?.governorRequestRender ?? (() => {});
-  const updateFrame = render?.isUpdateFrame ?? (() => true);
+  const updateFrame = render?.isUpdateFrame
+    ? () => render.isUpdateFrame(owner)
+    : () => true;
   const frameRateCap = render?.frameRateCap ?? (() => PACE_DEFAULT_CAP);
   const sharedIdle =
     schedule === globalThis.setTimeout &&
@@ -233,8 +245,12 @@ export function createRenderPace({
       needHz >= PACE_MIN_HZ ? needHz : PACE_MIN_HZ,
     );
     // Up at once, down gently: the fastest mark leaving the view is no
-    // reason to step the next one.
+    // reason to step the next one. Past the highest held rate under the
+    // ceiling it is every frame however much more it needs, so it is kept
+    // just above that rate and comes down as soon as an old peak of 30 did.
     hz = clamped >= hz ? clamped : Math.max(clamped, hz * 0.9);
+    const topHz = topHeldRate(ceilingHz) * PACE_TOP_MARGIN;
+    if (hz > topHz && topHz >= PACE_HOLD_HZ) hz = topHz;
     const wantHold = held ? hz >= PACE_RELEASE_HZ : hz >= PACE_HOLD_HZ;
     if (wantHold) {
       const updateFps = heldRateFor(hz, ceilingHz);

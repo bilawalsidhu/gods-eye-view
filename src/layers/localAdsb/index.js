@@ -138,8 +138,12 @@ export function createLocalAdsbLayer({
     governorRequestRender,
     holdContinuousRender = () => {},
     releaseContinuousRender = () => {},
-    isUpdateFrame = () => true,
+    isUpdateFrame: isUpdateFrameOf = null,
   } = services.render;
+  // Its own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf(RENDER_HOLD_ID)
+    : () => true;
   const {
     registerEntityContext,
     selectEntityContext,

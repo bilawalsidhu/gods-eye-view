@@ -134,7 +134,12 @@ test("a route's dashes flow at the render governor's last update frame", (t) => 
   const [route] = marks();
   renderer.add(route);
   const lines = setsOf(draw, route).find((record) => record.kind === 'lines');
-  assert.equal(lines.spec.flowClock, updateFrameNow);
+  assert.equal(typeof lines.spec.flowClock, 'function');
+  assert.ok(
+    Number.isNaN(lines.spec.flowClock()),
+    "no governor: the renderer's own clock",
+  );
+  assert.ok(Number.isNaN(updateFrameNow('annotations')));
 });
 
 test('a fading or selected mark takes its new colours in place without pulsing', (t) => {

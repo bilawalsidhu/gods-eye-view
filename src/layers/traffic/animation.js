@@ -700,7 +700,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     // The map draws every frame; the dots move, and their pace is read, on
     // update frames only, as their pace holds them (renderGovernor.js
     // isUpdateFrame).
-    if (services.render?.isUpdateFrame?.() === false) return;
+    if (services.render?.isUpdateFrame?.('traffic') === false) return;
     syncRenderDemand();
     if (!layerState._renderHeld) return;
     const now = Date.now();

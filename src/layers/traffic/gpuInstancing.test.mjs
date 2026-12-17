@@ -192,7 +192,8 @@ test('the dots on the GPU move at the time of the last update frame', () => {
     camera: { on: () => () => {}, pose: () => ({ height: 500 }) },
   });
   const state = createState({ source: {} });
-  const updateFrameTime = () => 1234;
+  const asked = [];
+  const updateFrameTime = (owner) => (asked.push(owner), 1234);
   const lifecycle = createLifecycle({
     state,
     services: { render: { updateFrameTime } },
@@ -209,10 +210,8 @@ test('the dots on the GPU move at the time of the last update frame', () => {
     source: { resetFlowTileCache() {} },
   });
   lifecycle.methods.init(viewer);
-  assert.equal(
-    draw.set(state._dotSet.id).spec.motionClock.at,
-    updateFrameTime,
-  );
+  assert.equal(draw.set(state._dotSet.id).spec.motionClock.at(), 1234);
+  assert.deepEqual(asked, ['traffic'], "traffic's own update frames");
   lifecycle.methods.destroy(viewer);
 });
 

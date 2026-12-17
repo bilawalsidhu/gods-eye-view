@@ -239,7 +239,7 @@ export function createScreenAnnotationRenderer(
   // marks stay glued to the world. postRender runs after the camera/tiles
   // update, so positions are exact.
   const onPostRender = () => {
-    if (isUpdateFrame()) projectAll();
+    if (isUpdateFrame('annotations')) projectAll();
   };
   const removePostRender = findFrame(viewer)?.on('postRender', onPostRender);
   const onStyleChange = () => {

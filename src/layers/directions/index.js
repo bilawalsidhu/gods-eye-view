@@ -1633,7 +1633,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
         route: draw.lines({
           id: `${prefix}:route`,
           ...(services.render.updateFrameNow
-            ? { flowClock: services.render.updateFrameNow }
+            ? { flowClock: () => services.render.updateFrameNow('directions') }
             : {}),
         }),
       };

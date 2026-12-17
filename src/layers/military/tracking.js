@@ -139,8 +139,10 @@ export function createTracking({
     viewer: () => flightState._viewer,
     setPrefix: 'military',
     // Re-posed, and dissolved, on update frames only, as the fleet moves.
-    isUpdateFrame: services.render?.isUpdateFrame,
-    updateFrameTime: services.render?.updateFrameTime,
+    isUpdateFrame: () => services.render?.isUpdateFrame?.('military') ?? true,
+    updateFrameTime: services.render?.updateFrameTime
+      ? () => services.render.updateFrameTime('military')
+      : null,
   });
 
   /** The camera's pose, or null without a camera to ask. */
@@ -879,7 +881,7 @@ export function createTracking({
    *  head where the aircraft is now. */
   function _drawTrailHead() {
     // On update frames only, as the fleet moves (renderGovernor.js).
-    if (services.render?.isUpdateFrame?.() === false) return;
+    if (services.render?.isUpdateFrame?.('military') === false) return;
     _trailTick();
     flightState._trail?.setHead(_trailHeadPositions());
   }

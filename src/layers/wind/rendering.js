@@ -672,11 +672,10 @@ export function createWindRendering({
       if (resized) cameraChanged = true;
       const elapsed =
         lastTime === null ? 1 / 60 : Math.max(0, (time - lastTime) / 1000);
-      // Limit full particle paints to 30 Hz while preserving elapsed-time motion/fading.
-      if (lastTime === null || elapsed >= 0.032 || cameraChanged) {
-        paint(viewer, Math.min(0.1, elapsed), false, elapsed);
-        lastTime = time;
-      }
+      // A full particle paint every frame: the particles move on every frame
+      // drawn, at the Display Frame rate.
+      paint(viewer, Math.min(0.1, elapsed), false, elapsed);
+      lastTime = time;
     } catch (error) {
       if (!warned) {
         console.warn('[Data:Wind] frame failed:', error?.message || error);

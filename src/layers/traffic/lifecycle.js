@@ -57,7 +57,7 @@ export function createLifecycle({
               frames: 'owner',
               // Moved on update frames only, as the pace holds them.
               ...(services.render?.updateFrameTime
-                ? { at: services.render.updateFrameTime }
+                ? { at: () => services.render.updateFrameTime('traffic') }
                 : {}),
             },
             show: false,

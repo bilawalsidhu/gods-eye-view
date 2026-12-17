@@ -331,59 +331,76 @@ test('no hold lowers the frame rate: held or not, the loop draws at the cap', ()
   }
 });
 
-/** Which of `ticks` ticks, `dt` seconds apart from 0, are update frames. */
-function updateFrames(frame, ticks, dt) {
+/** Which of `ticks` ticks, `dt` seconds apart from `from` ms, are `owner`'s
+ *  update frames. */
+function updateFramesOf(frame, owner, ticks, dt, from = 0) {
   const seen = [];
   for (let i = 0; i < ticks; i++) {
-    frame.tick({ now: i * dt * 1000, dt });
-    seen.push(isUpdateFrame());
+    frame.tick({ now: from + i * dt * 1000, dt });
+    seen.push(isUpdateFrame(owner));
   }
   return seen;
 }
 
-test('held only by rated owners, update frames come at the highest rate asked, the map every frame', () => {
+test('each rated owner updates at its own rate, whatever else holds, the map every frame', () => {
   const { viewer, scene } = makeViewer();
   const frame = framePortFor(viewer.scene);
   installRenderGovernor(frame);
   holdContinuousRender('satellites', { updateFps: 15 });
   holdContinuousRender('flights', { updateFps: 30 });
   assert.equal(scene.targetFps, DEFAULT_FRAME_RATE);
-  // At 60 frames a second, 30 updates is every other frame; at 120, 20 is
-  // every sixth.
-  assert.deepEqual(
-    updateFrames(frame, 6, 1 / 60),
-    [true, false, true, false, true, false],
-  );
+  const flights = [];
+  const satellites = [];
+  for (let i = 0; i < 8; i++) {
+    frame.tick({ now: (i * 1000) / 60, dt: 1 / 60 });
+    flights.push(isUpdateFrame('flights'));
+    satellites.push(isUpdateFrame('satellites'));
+  }
+  // At 60 frames a second, 30 updates is every other frame and 15 every
+  // fourth: one owner's rate never lifts another's.
+  assert.deepEqual(flights, [true, false, true, false, true, false, true, false]);
+  assert.deepEqual(satellites, [true, false, false, false, true, false, false, false]);
+  // A layer holding with no rate (a moving transit fleet) changes neither.
+  holdContinuousRender('transit');
+  const before = updateFramesOf(frame, 'satellites', 4, 1 / 60, 1000);
+  assert.equal(before.filter(Boolean).length, 1);
+  assert.equal(isUpdateFrame('transit'), true, 'its own: every frame');
+  releaseContinuousRender('transit');
+  // At 120, 20 a second is every sixth frame.
   holdContinuousRender('flights', { updateFps: 20 });
   assert.deepEqual(
-    updateFrames(frame, 9, 1 / 120),
+    updateFramesOf(frame, 'flights', 9, 1 / 120, 2000),
     [true, false, false, false, false, false, true, false, false],
   );
   // At 144, 30 a second: one in about five, never two in a row.
   holdContinuousRender('flights', { updateFps: 30 });
-  const at144 = updateFrames(frame, 144, 1 / 144);
+  const at144 = updateFramesOf(frame, 'flights', 144, 1 / 144, 3000);
   assert.equal(at144.filter(Boolean).length, 30);
   assert.ok(!at144.some((shown, i) => shown && at144[i + 1]));
 });
 
-test('every frame is an update frame while a holder asks no rate, or nothing holds', () => {
+test('every frame is an update frame while the camera moves, a target is followed or the clock plays', () => {
   const { viewer } = makeViewer();
   const frame = framePortFor(viewer.scene);
   installRenderGovernor(frame);
-  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
+  assert.equal(isUpdateFrame('flights'), true, 'no hold: every frame');
   holdContinuousRender('flights', { updateFps: 30 });
   frame.tick({ now: 0, dt: 1 / 60 });
   frame.tick({ now: 16, dt: 1 / 60 });
-  assert.equal(isUpdateFrame(), false);
-  holdContinuousRender('camera');
-  assert.equal(isUpdateFrame(), true, 'from the hold on, not the next tick');
-  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
-  releaseContinuousRender('camera');
+  assert.equal(isUpdateFrame('flights'), false);
+  for (const owner of ['camera', 'tracked-entity', 'world-time']) {
+    holdContinuousRender(owner);
+    assert.equal(isUpdateFrame('flights'), true, `${owner}: from the hold on`);
+    assert.ok(Number.isNaN(updateFrameTime('flights')), "the renderer's time");
+    releaseContinuousRender(owner);
+    assert.equal(isUpdateFrame('flights'), false, `${owner} let go`);
+  }
+  // The renderer's own holds (animated styles) change nothing.
   const release = frame.holdContinuous('effects:animated');
-  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
+  assert.equal(isUpdateFrame('flights'), false);
   release();
   releaseContinuousRender('flights');
-  assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
+  assert.equal(isUpdateFrame('flights'), true, 'no rate: every frame');
 });
 
 test('a hold with a rate taken part way through a tick reads the time now', () => {
@@ -399,32 +416,28 @@ test('a hold with a rate taken part way through a tick reads the time now', () =
   wall = 5_000;
   page = 4_010;
   holdContinuousRender('flights', { updateFps: 30 });
-  assert.equal(isUpdateFrame(), true);
-  assert.equal(updateFrameTime(), 5_000);
-  assert.equal(updateFrameNow(), 4_010);
+  assert.equal(isUpdateFrame('flights'), true);
+  assert.equal(updateFrameTime('flights'), 5_000);
+  assert.equal(updateFrameNow('flights'), 4_010);
 });
 
-test("update frame time is the wall time of the last update frame, while only rated owners hold", () => {
+test("an owner's update frame time is the wall time of its last update frame, while it has a rate", () => {
   let wall = 1_000;
   const { viewer } = makeViewer();
   const frame = framePortFor(viewer.scene);
   installRenderGovernor(frame, { wallClock: () => wall });
   holdContinuousRender('flights', { updateFps: 30 });
   frame.tick({ now: 0, dt: 1 / 60 });
-  assert.equal(updateFrameTime(), 1_000);
+  assert.equal(updateFrameTime('flights'), 1_000);
   wall = 1_016;
   frame.tick({ now: 16, dt: 1 / 60 });
-  assert.equal(updateFrameTime(), 1_000, 'held still between update frames');
+  assert.equal(updateFrameTime('flights'), 1_000, 'held still between them');
   wall = 1_033;
   frame.tick({ now: 33, dt: 1 / 60 });
-  assert.equal(updateFrameTime(), 1_033);
+  assert.equal(updateFrameTime('flights'), 1_033);
+  assert.ok(Number.isNaN(updateFrameTime('transit')), 'an owner with no rate');
   releaseContinuousRender('flights');
-  wall = 1_050;
-  frame.tick({ now: 50, dt: 1 / 60 });
-  assert.ok(
-    Number.isNaN(updateFrameTime()),
-    "every frame an update frame: the renderer's own time",
-  );
+  assert.ok(Number.isNaN(updateFrameTime('flights')), "the renderer's own time");
 });
 
 for (const [cap, expected, label] of [

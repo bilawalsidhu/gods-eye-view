@@ -301,11 +301,12 @@ test('the tracked billboard is re-posed on update frames only, as its fleet move
   const port = framePortFor(scene);
   installRenderGovernor(port);
   holdContinuousRender('flights', { updateFps: 30 });
+  const flightsFrameTime = () => updateFrameTime('flights');
   const icon = createTrackedAircraftIcon({
     viewer: () => viewer,
     setPrefix: 'flights',
-    isUpdateFrame,
-    updateFrameTime,
+    isUpdateFrame: () => isUpdateFrame('flights'),
+    updateFrameTime: flightsFrameTime,
   });
   let pos = { x: 1, y: 2, z: 3 };
   icon.show({
@@ -317,7 +318,7 @@ test('the tracked billboard is re-posed on update frames only, as its fleet move
     color: () => [0, 1, 1, 1],
   });
   const set = draw.find('flights-tracked-icon:');
-  assert.equal(set.spec.motionClock.at, updateFrameTime, 'its dissolve too');
+  assert.equal(set.spec.motionClock.at, flightsFrameTime, 'its dissolve too');
   port.tick({ now: 0, dt: 1 / 60 });
   tick();
   assert.deepEqual(set.items.get('abc123').pos, { x: 1, y: 2, z: 3 });

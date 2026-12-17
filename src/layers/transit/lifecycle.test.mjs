@@ -1068,7 +1068,7 @@ test('the render hold follows real motion, and is released when everything settl
   );
   assert.equal(app.viewer.scene.requestRenderMode, true);
 });
-test('moving, the vehicles update on every frame, and between update frames only under another rated hold', async (t) => {
+test('moving, the vehicles update on every frame, whatever rate another owner holds at', async (t) => {
   const app = harness(t);
   const start = Date.now();
   serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
@@ -1093,16 +1093,17 @@ test('moving, the vehicles update on every frame, and between update frames only
   app.advance(16);
   app.frame();
   assert.notEqual(lat(bus), first, 'it moves on the next frame');
-  // The gate still runs: a frame that is not an update frame moves nothing.
-  releaseContinuousRender('transit');
+  // Flights updating 30 times a second leave it as it is: on a frame that is
+  // not theirs it still moves.
   holdContinuousRender('flights', { updateFps: 30 });
   port.tick({ now: 1000, dt: 1 / 60 });
   app.frame();
   const updated = lat(bus);
   port.tick({ now: 1016, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('flights'), false);
   app.advance(500);
   app.frame();
-  assert.equal(lat(bus), updated, 'between update frames it holds still');
+  assert.notEqual(lat(bus), updated, "it moves on the flights' off frame");
   releaseContinuousRender('flights');
 });
 

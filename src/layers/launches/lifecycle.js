@@ -170,8 +170,12 @@ export function createLifecycle({ state: layerState, services, parts }) {
   const {
     holdContinuousRender,
     releaseContinuousRender,
-    isUpdateFrame = () => true,
+    isUpdateFrame: isUpdateFrameOf = null,
   } = services.render;
+  // The mission's own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('rocket-launches')
+    : () => true;
   let renderHeld = false;
   const missionAnimating = () => {
     if (!layerState._enabled) return false;

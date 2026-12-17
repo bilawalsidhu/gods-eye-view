@@ -708,7 +708,9 @@ export function createAircraftIcons({
    * last update frame, so they move on those only, as the fleet's own work
    * does, while the map draws every frame.
    */
-  const updateFrameTime = services.render?.updateFrameTime ?? null;
+  const updateFrameTime = services.render?.updateFrameTime
+    ? () => services.render.updateFrameTime(layerId)
+    : null;
   /** The motion clock for whether the layer follows the world clock. */
   const motionClock = (scene) =>
     scene
