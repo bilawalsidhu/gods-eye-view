@@ -116,6 +116,25 @@
   visibility: visible;
 }
 
+/* In a desktop window 640px tall or less the HUD's corners would leave an
+   open left panel a row or two between them, so the HUD is not displayed
+   there and IntelHUD rests. The HUD setting is left as it is and applies
+   again in a taller window. The phone shell, Cockpit, Story playback, clean
+   view and recording lay the HUD out themselves. Important to win over the
+   Omnibar layout's `display: grid` (omnibar-dock.css). */
+@media (max-height: 640px) {
+  body:not(
+      .cockpit-mode,
+      .mobile-shell,
+      .scene-playback-mode,
+      .ui-clean-view,
+      .recording-mode
+    )
+    #intel-hud {
+    display: none !important;
+  }
+}
+
 #intel-hud * {
   font-family: var(--font-mono);
   color: var(--hud-color);

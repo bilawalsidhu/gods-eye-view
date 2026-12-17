@@ -181,19 +181,21 @@ export function initMobileShell({
   };
 
   // A phone keyboard covers the bottom of the layout viewport, where the dock
-  // is: while a field has focus, the part the visual viewport leaves out
-  // below it is the keyboard's.
+  // is. Pinch zoom also shrinks the visual viewport, even with a field focused.
   const editing = () =>
     documentRef.activeElement?.matches?.(
       'input, textarea, [contenteditable]:not([contenteditable="false"])',
     ) ?? false;
   const measureKeyboard = () => {
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
+    // Undo pinch zoom only to detect a keyboard. Position the dock at the
+    // actual visual bottom in layout pixels, including any pan.
+    const height = globalThis.innerHeight || 0;
     const covered =
-      visualViewport && editing()
-        ? (globalThis.innerHeight || 0) -
-          visualViewport.height -
-          visualViewport.offsetTop
+      visualViewport &&
+      editing() &&
+      height - visualViewport.height * (visualViewport.scale ?? 1) > 1
+        ? height - visualViewport.height - visualViewport.offsetTop
         : 0;
     const inset = Math.max(0, Math.round(covered));
     writeVar('--mobile-keyboard-inset', `${inset}px`);

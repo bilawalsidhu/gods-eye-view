@@ -23,6 +23,12 @@ const START_SIDE = '#left-panel-stack > *, #data-panel';
 // The intelligence HUD's bottom readouts, which a docked panel sits above.
 const HUD_READOUTS =
   '#intel-hud .hud-bottom-left, #intel-hud .hud-bottom-right, #intel-hud .hud-bottom-bar';
+// The globe actions, which a docked panel stays below while that leaves it
+// MIN_ROOM: the chat's header, status and composer and a few lines between.
+const TOP_ACTIONS = '#top-center-actions';
+const RESET_ACTION = '#reset-globe-view';
+const MIN_ROOM = 240;
+const MIN_WIDTH = 280;
 
 function readOffset(storage) {
   try {
@@ -226,16 +232,28 @@ function layOut({ ui, name, placement = null, handle = null }) {
     }
     return top;
   };
+  const actionsBottom = (left, right) => {
+    const element = doc.querySelector?.(TOP_ACTIONS);
+    const rect = element ? onScreen(element) : null;
+    return rect && overlaps(left, right, rect.left, rect.right)
+      ? rect.bottom
+      : 0;
+  };
   const place = () => {
     const minimized = Boolean(panel.dataset.minimized);
     const mobile = isMobile();
     const floating = !mobile && Boolean(placement?.offset);
+    const expanded = doc.body.classList.contains('context-docked');
+    const actionsEl = doc.querySelector?.(TOP_ACTIONS);
+    const actionsShift = actionsEl?.style?.getPropertyValue('translate') ?? '';
     // The height animation resizes the panel every frame. While it runs and
     // nothing it was placed for has changed, leave the placement as it is;
     // it is placed again when the animation finishes.
     const inputs = [
       minimized,
       mobile,
+      expanded,
+      actionsShift,
       panel.hidden,
       root.dataset?.chatOpen,
       root.dataset?.assistantMode,
@@ -273,8 +291,43 @@ function layOut({ ui, name, placement = null, handle = null }) {
     if (mobile && !minimized) panel.style.width = `${w - 16}px`;
     else panel.style.removeProperty('width');
     const before = snapNext ? panel.getBoundingClientRect() : null;
-    const rect = panel.getBoundingClientRect();
     const base = Math.min(dockRect?.top ?? Infinity, box.top);
+    const rtl = !mobile && isRtl();
+    const docked = !mobile && !floating;
+    const dockOrigin = docked ? dockStart(rtl, w) : 0;
+    const column = docked && expanded && context && onScreen(context);
+    const columnLimit = column ? (rtl ? w - column.right : column.left) : w;
+    // When contextDockTop shifts the globe actions beside expanded Context in a
+    // short window, keep Reset clear horizontally if the panel rises across it.
+    const resetEl =
+      column && actionsShift && onScreen(actionsEl)
+        ? actionsEl.querySelector?.(RESET_ACTION)
+        : null;
+    const reset = resetEl ? onScreen(resetEl) : null;
+    const reserveReset =
+      Boolean(reset) &&
+      Math.min(
+        base,
+        readoutsTop(
+          rtl ? w - columnLimit : dockOrigin,
+          rtl ? w - dockOrigin : columnLimit,
+        ),
+      ) -
+        GAP -
+        (reset.bottom + GAP) <
+        MIN_ROOM;
+    const limit = reserveReset
+      ? Math.min(columnLimit, rtl ? w - reset.right : reset.left)
+      : columnLimit;
+    const origin = column
+      ? Math.min(dockOrigin, Math.max(EDGE, limit - EDGE - MIN_WIDTH))
+      : dockOrigin;
+    // Size before measuring: a narrower chat can wrap onto more lines.
+    if (column)
+      panel.style.maxWidth = `${Math.max(0, limit - origin - EDGE)}px`;
+    else panel.style.removeProperty('max-width');
+    const rect = panel.getBoundingClientRect();
+    let height = rect.height;
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();
@@ -292,7 +345,6 @@ function layOut({ ui, name, placement = null, handle = null }) {
       y = Math.max(EDGE + above, Math.min(ceiling, h - rect.height - EDGE));
       panel.style.removeProperty('--gev-assistant-room');
     } else {
-      const rtl = isRtl();
       const toX = (start) => (rtl ? w - start - rect.width : start);
       if (floating) {
         // Where it was dragged, kept inside the viewport as it resizes.
@@ -307,7 +359,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       } else {
         // Docked: the bottom-start corner, above the dock's top edge and
         // the HUD readouts under it, beside any drawer open on that side.
-        let start = dockStart(rtl, w);
+        let start = origin;
         let floor = Math.min(
           base,
           readoutsTop(toX(start), toX(start) + rect.width),
@@ -317,7 +369,10 @@ function layOut({ ui, name, placement = null, handle = null }) {
         // drawers beside it too.
         const end = startSideEnd(rtl, w, top - above, floor);
         if (end + EDGE > start) {
+          // When both drawers cannot fit, overlap the start-side drawer.
+          // The expanded Context column stacks above the assistant.
           start = end + 12;
+          if (column) start = Math.min(start, limit - rect.width - EDGE);
           floor = Math.min(
             base,
             readoutsTop(toX(start), toX(start) + rect.width),
@@ -325,17 +380,29 @@ function layOut({ ui, name, placement = null, handle = null }) {
           top = floor - rect.height - GAP;
         }
         x = clamp(toX(start), EDGE, w - rect.width - EDGE);
-        y = Math.max(EDGE + above, Math.min(top, h - rect.height - EDGE));
-        // The height it may take without covering what it sits above.
-        panel.style.setProperty(
-          '--gev-assistant-room',
-          `${Math.max(120, Math.round(floor - GAP - EDGE))}px`,
-        );
+        // Below the globe actions where they lie over it, else the edge;
+        // in a window too low for both, it rises over them to the edge.
+        const actions = actionsBottom(x, x + rect.width);
+        const ceiling =
+          actions && floor - GAP - (actions + GAP) >= MIN_ROOM
+            ? actions + GAP
+            : EDGE;
+        // The height it may take without covering what it sits above or
+        // rising into the actions.
+        const room = Math.max(0, Math.floor(floor - GAP - ceiling));
+        panel.style.setProperty('--gev-assistant-room', `${room}px`);
+        // Chat and its Settings may still measure at the previous height.
+        if (
+          !minimized &&
+          (name === 'chatPanel' || panel.dataset.context === 'chat')
+        )
+          height = Math.min(height, room);
+        y = Math.max(ceiling + above, Math.min(top, h - height - EDGE));
       }
     }
     panel.style.left = `${x - anchor.left}px`;
     panel.style.top = 'auto';
-    panel.style.bottom = `${anchorBottom - (y + rect.height)}px`;
+    panel.style.bottom = `${anchorBottom - (y + height)}px`;
     panel.style.transform = 'none';
     if (before) {
       snapNext = false;
@@ -345,7 +412,6 @@ function layOut({ ui, name, placement = null, handle = null }) {
     // panel's last height when its view changes. A running animation is
     // mid-flight, so its frames are not recorded as the panel's height.
     if (heightAnimation?.playState === 'running' && !animateNext) return;
-    const height = rect.height;
     const previous = handoffs.get(root);
     const from = minimized
       ? 0
@@ -374,6 +440,8 @@ function layOut({ ui, name, placement = null, handle = null }) {
   const resize = new ResizeObserver(schedule);
   resize.observe(panel);
   resize.observe(root);
+  const context = doc.getElementById?.('right-context-rail');
+  if (context) resize.observe(context);
   if (floatingReply) resize.observe(floatingReply);
   // Show, hide, minimize and view changes place at once; only resizes wait
   // for a frame. A view change animates from the old height.
@@ -394,6 +462,16 @@ function layOut({ ui, name, placement = null, handle = null }) {
   // A drawer opening on the start side, or the HUD turning on, moves the
   // docked panel beside or above it.
   const surroundings = new MutationObserver(schedule);
+  surroundings.observe(doc.body, {
+    attributes: true,
+    attributeFilter: ['class'],
+  });
+  // The timeline class and --credit-line-height move the dock without
+  // resizing it or its voice control.
+  surroundings.observe(doc.documentElement, {
+    attributes: true,
+    attributeFilter: ['class', 'style', 'dir'],
+  });
   const stack = doc.getElementById?.('left-panel-stack');
   if (stack) {
     surroundings.observe(stack, {
@@ -409,6 +487,12 @@ function layOut({ ui, name, placement = null, handle = null }) {
     surroundings.observe(hud, {
       attributes: true,
       attributeFilter: ['class', 'data-variant'],
+    });
+  const topActions = doc.querySelector?.(TOP_ACTIONS);
+  if (topActions)
+    surroundings.observe(topActions, {
+      attributes: true,
+      attributeFilter: ['style', 'hidden'],
     });
   const offPlacement = placement?.subscribe(({ snap }) => {
     if (snap) snapNext = true;

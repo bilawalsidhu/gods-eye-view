@@ -716,7 +716,8 @@ test("a place card's line, figures and lists take the full width of the phone ca
     new URL('./styles/mobile-shell.css', import.meta.url),
     'utf8',
   ).replace(/\s+/g, ' ');
-  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const selector =
+    'body.mobile-shell #entity-card > .place-details--ordered > * {';
   const start = css.indexOf(selector);
   assert.notEqual(start, -1, 'missing rule for the place card wrappers');
   const block = css.slice(start, css.indexOf('}', start));
@@ -941,7 +942,7 @@ test('the phone tab bar routes Space Missions through Context', () => {
   );
 });
 
-test('a phone keyboard lifts the dock by the height it covers', () => {
+test('a phone keyboard lifts the dock but pinch zoom with a focused field does not', () => {
   const viewport = new EventTarget();
   Object.assign(viewport, { height: 844, offsetTop: 0 });
   const innerHeight = globalThis.innerHeight;
@@ -955,7 +956,22 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
     assert.equal(inset(), '0px');
     field.focus();
     document.dispatchEvent(new Event('focusin'));
-    viewport.height = 500;
+    Object.assign(viewport, { height: 422, scale: 2 });
+    viewport.dispatchEvent(new Event('resize'));
+    assert.equal(inset(), '0px');
+    assert.equal(
+      document.body.classList.contains('mobile-keyboard-open'),
+      false,
+    );
+    // The keyboard opens at 2× zoom, then closes without zooming out.
+    viewport.height = 250;
+    viewport.dispatchEvent(new Event('resize'));
+    assert.equal(inset(), '594px');
+    assert.ok(document.body.classList.contains('mobile-keyboard-open'));
+    viewport.height = 422;
+    viewport.dispatchEvent(new Event('resize'));
+    assert.equal(inset(), '0px');
+    Object.assign(viewport, { height: 500, scale: 1 });
     viewport.dispatchEvent(new Event('resize'));
     assert.equal(inset(), '344px');
     assert.equal(
@@ -966,6 +982,10 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
     viewport.offsetTop = 40;
     viewport.dispatchEvent(new Event('scroll'));
     assert.equal(inset(), '304px');
+    // Pinching with the keyboard still open keeps the dock in view.
+    Object.assign(viewport, { height: 250, scale: 2 });
+    viewport.dispatchEvent(new Event('resize'));
+    assert.equal(inset(), '554px');
     // Without a field in focus (a pinch zoom), nothing is covered.
     field.blur();
     document.dispatchEvent(new Event('focusout'));

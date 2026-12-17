@@ -16,7 +16,7 @@ import {
 import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
   CONTEXT_SHOW_VIEW_EVENT,
   DRAW_MARK_DETAILS_EVENT,
 } from './contextEvents.js';
@@ -2245,7 +2245,7 @@ export function installEntityContext({
       Boolean(target.closest?.('canvas, .cesium-widget'));
     if (!onMap) return;
     if (doc?.body?.hasAttribute?.('data-mobile-sheet')) return;
-    if (doc?.querySelector?.(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     if (mission) store.escapeMission();
     else store.clear();

@@ -37,5 +37,19 @@ export const CAMERA_SETTINGS_EVENT = 'gev:camera-settings';
  * the map leave Esc alone. A popup that takes its own Esc is marked
  * data-owns-escape (a camera's enlarged view, CctvPreview.vue).
  */
-export const ESCAPE_OWNING_DIALOGS =
+const ESCAPE_OWNING_DIALOGS =
   'dialog[open], [aria-modal="true"], [role="dialog"][data-owns-escape]';
+
+/**
+ * Whether a visible dialog handles Escape ahead of Context or a guide.
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+export function escapeOwningDialogOpen(doc) {
+  const dialogs = doc?.querySelectorAll?.(ESCAPE_OWNING_DIALOGS) ?? [];
+  return [...dialogs].some(
+    (dialog) =>
+      !dialog.closest('[hidden]') &&
+      dialog.checkVisibility?.({ visibilityProperty: true }) !== false,
+  );
+}

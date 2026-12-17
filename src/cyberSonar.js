@@ -323,24 +323,10 @@ export function setCyberSonarEnabled(
  * is the HUD's visibility from its owner, which a caller acting on it in the
  * same turn passes; otherwise the rendered `#intel-hud` class answers.
  */
-export function isCyberSonarActive({
-  root = globalThis.document?.documentElement,
-  body = globalThis.document?.body,
-  hud,
-  hudActive,
-  reducedMotion,
-} = {}) {
-  // Keep optional method calls in the body: production downleveling of nested
-  // parameter initializers can otherwise lose the method's receiver binding.
-  if (hud === undefined)
-    hud = globalThis.document?.getElementById?.('intel-hud');
-  if (reducedMotion === undefined)
-    reducedMotion = prefersReducedMotion(globalThis);
-  return !!(
-    isCyberSonarEnabled(root) &&
-    (hudActive ?? hud?.classList?.contains?.('active')) &&
-    !body?.classList?.contains?.('cockpit-mode') &&
-    !reducedMotion
+export function isCyberSonarActive(options = {}) {
+  return (
+    isCyberMapThemeActive(options) &&
+    !(options.reducedMotion ?? prefersReducedMotion(globalThis))
   );
 }
 
@@ -350,12 +336,16 @@ export function isCyberMapThemeActive({
   hud,
   hudActive,
 } = {}) {
+  // Keep optional method calls in the body: production downleveling of nested
+  // parameter initializers can otherwise lose the method's receiver binding.
   if (hud === undefined)
     hud = globalThis.document?.getElementById?.('intel-hud');
   return !!(
     isCyberSonarEnabled(root) &&
     (hudActive ?? hud?.classList?.contains?.('active')) &&
-    !body?.classList?.contains?.('cockpit-mode')
+    !body?.classList?.contains?.('cockpit-mode') &&
+    // Short desktop windows hide the HUD without changing its active state.
+    hud?.ownerDocument?.defaultView?.getComputedStyle(hud).display !== 'none'
   );
 }
 
