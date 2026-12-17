@@ -1,5 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   installRenderGovernor,
   holdContinuousRender,
@@ -9,7 +10,6 @@ import {
   _resetRenderGovernorForTest,
   uninstallRenderGovernor,
   DEFAULT_FRAME_RATE,
-  FOLLOW_FRAME_RATE,
   setFrameRateCap,
   frameRateCap,
 } from './renderGovernor.js';
@@ -343,63 +343,49 @@ test('the renderer holding the loop itself asks for no rate: the display rate', 
   assert.equal(scene.targetFps, 0);
 });
 
-test('a camera carried by a followed target draws at the follow rate unless a pointer steers it', () => {
-  // Unlimited: the rates the holds ask for, uncapped by the user's.
-  setFrameRateCap(0);
-  const previousWindow = globalThis.window;
-  const page = new EventTarget();
-  globalThis.window = page;
-  try {
+for (const [cap, expected, label] of [
+  [undefined, DEFAULT_FRAME_RATE, 'the default cap, 60'],
+  [60, 60, 'a cap of 60'],
+  [120, 120, 'a cap of 120'],
+  [0, 0, 'unlimited: no cap, the display rate'],
+]) {
+  test(`following draws at the user's frame rate, with no rate of its own: ${label}`, () => {
+    if (cap !== undefined) setFrameRateCap(cap);
     const { viewer, scene } = makeViewer();
     const camera = makeCamera();
     installRenderGovernor(framePortFor(viewer.scene), { camera });
+    // A moving layer paced at 30 and a camera carried along by the target.
+    holdContinuousRender('flights', { maxFps: 30 });
     camera.raise('moveStart');
-    assert.equal(scene.targetFps, 0, 'a camera move: the display rate');
-    holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
-    assert.equal(scene.targetFps, FOLLOW_FRAME_RATE, 'following');
-    page.dispatchEvent(new Event('pointerdown'));
-    assert.equal(scene.targetFps, 0, 'steering: the display rate');
-    page.dispatchEvent(new Event('pointerup'));
-    assert.equal(scene.targetFps, FOLLOW_FRAME_RATE);
-    releaseContinuousRender('tracked-entity');
-    assert.equal(scene.targetFps, 0, 'the camera moving on its own');
+    holdContinuousRender('tracked-entity');
+    assert.equal(scene.targetFps, expected, 'following');
     camera.raise('moveEnd');
-    assert.equal(scene.targetFps, 0);
-  } finally {
-    _resetRenderGovernorForTest();
-    if (previousWindow === undefined) delete globalThis.window;
-    else globalThis.window = previousWindow;
-  }
-});
-
-test('steering ends when the page loses focus, and a wheel moment ending never ends a drag', () => {
-  // Unlimited: the rates the holds ask for, uncapped by the user's.
-  setFrameRateCap(0);
-  const previousWindow = globalThis.window;
-  const page = new EventTarget();
-  globalThis.window = page;
-  try {
-    const timers = fakeTimers();
-    const { viewer, scene } = makeViewer();
-    installRenderGovernor(framePortFor(viewer.scene), timers);
-    holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
-    holdContinuousRender('camera');
-    page.dispatchEvent(new Event('pointerdown'));
-    assert.equal(scene.targetFps, 0, 'dragging: the display rate');
-    // Let go over another window: the page never hears the release.
-    page.dispatchEvent(new Event('blur'));
+    assert.equal(scene.targetFps, expected, 'following, camera at rest');
+    releaseContinuousRender('tracked-entity');
     assert.equal(
       scene.targetFps,
-      FOLLOW_FRAME_RATE,
-      'focus lost: steering ends',
+      cap === 0 ? 30 : Math.min(30, expected),
+      "no longer following: the layer's pace",
     );
-    // A wheel turn, then a drag begun before its moment ends.
-    page.dispatchEvent(new Event('wheel'));
+  });
+}
+
+test("pointer and wheel input leave a followed scene at the user's frame rate", () => {
+  const previousWindow = globalThis.window;
+  const page = new EventTarget();
+  globalThis.window = page;
+  try {
+    setFrameRateCap(120);
+    const { viewer, scene } = makeViewer();
+    installRenderGovernor(framePortFor(viewer.scene), fakeTimers());
+    holdContinuousRender('tracked-entity');
+    holdContinuousRender('camera');
+    assert.equal(scene.targetFps, 120);
     page.dispatchEvent(new Event('pointerdown'));
-    timers.run();
-    assert.equal(scene.targetFps, 0, 'the drag goes on at the display rate');
+    assert.equal(scene.targetFps, 120, 'steering');
     page.dispatchEvent(new Event('pointerup'));
-    assert.equal(scene.targetFps, FOLLOW_FRAME_RATE);
+    page.dispatchEvent(new Event('wheel'));
+    assert.equal(scene.targetFps, 120, 'released');
   } finally {
     _resetRenderGovernorForTest();
     if (previousWindow === undefined) delete globalThis.window;
@@ -407,37 +393,13 @@ test('steering ends when the page loses focus, and a wheel moment ending never e
   }
 });
 
-test('a pinch steers until its last finger lifts; an element losing focus is not the page losing it', () => {
-  // Unlimited: the rates the holds ask for, uncapped by the user's.
-  setFrameRateCap(0);
-  const previousWindow = globalThis.window;
-  const page = new EventTarget();
-  globalThis.window = page;
-  try {
-    const { viewer, scene } = makeViewer();
-    installRenderGovernor(framePortFor(viewer.scene), fakeTimers());
-    holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
-    holdContinuousRender('camera');
-    const pointer = (type, pointerId) =>
-      Object.assign(new Event(type), { pointerId });
-    page.dispatchEvent(pointer('pointerdown', 1));
-    page.dispatchEvent(pointer('pointerdown', 2));
-    page.dispatchEvent(pointer('pointerup', 1));
-    assert.equal(scene.targetFps, 0, 'one finger still down');
-    // The search box's blur reaches the window's capturing listener.
-    const field = new EventTarget();
-    field.addEventListener('blur', () => {});
-    const blur = new Event('blur');
-    Object.defineProperty(blur, 'target', { value: field });
-    page.dispatchEvent(blur);
-    assert.equal(scene.targetFps, 0, 'still steering');
-    page.dispatchEvent(pointer('pointerup', 2));
-    assert.equal(scene.targetFps, FOLLOW_FRAME_RATE);
-  } finally {
-    _resetRenderGovernorForTest();
-    if (previousWindow === undefined) delete globalThis.window;
-    else globalThis.window = previousWindow;
-  }
+test('the follow hold asks for no frame rate of its own', () => {
+  const tools = readFileSync(
+    new URL('./app/tools.js', import.meta.url),
+    'utf8',
+  );
+  const holds = tools.match(/holdContinuousRender\('tracked-entity'[^)]*\)/g);
+  assert.deepEqual(holds, ["holdContinuousRender('tracked-entity')"]);
 });
 
 test("the user's frame rate caps every rate, idle or held, 60 until set", () => {
