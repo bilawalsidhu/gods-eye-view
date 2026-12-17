@@ -5,7 +5,11 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import pickModel from '@cesium/engine/Source/Scene/Model/pickModel.js';
-import { keepStaticBufferReads } from './staticBufferReads.js';
+import {
+  KEPT_BYTES_CAP,
+  keepStaticBufferReads,
+  keptBufferReads,
+} from './staticBufferReads.js';
 
 const require = createRequire(import.meta.url);
 const ENGINE = path.join(
@@ -19,8 +23,22 @@ const ENGINE = path.join(
  */
 function fakeGl() {
   const bound = new Map();
+  const listeners = new Map();
   const gl = {
     reads: 0,
+    /** Lost: reads give nothing, as a lost context's do. */
+    lost: false,
+    isContextLost: () => gl.lost,
+    canvas: {
+      addEventListener(type, fn) {
+        listeners.set(type, [...(listeners.get(type) ?? []), fn]);
+      },
+    },
+    /** The canvas's `webglcontextlost` / `webglcontextrestored`. */
+    fire(type) {
+      gl.lost = type === 'webglcontextlost';
+      for (const fn of listeners.get(type) ?? []) fn({ type });
+    },
     createBuffer: () => ({ bytes: new Uint8Array(0) }),
     bindBuffer(target, buffer) {
       bound.set(target, buffer);
@@ -58,6 +76,7 @@ function fakeGl() {
       length = 0,
     ) {
       gl.reads += 1;
+      if (gl.lost) return;
       const size = view.BYTES_PER_ELEMENT ?? 1;
       const count = length || view.byteLength / size - destinationOffset;
       const from = bound.get(target).bytes;
@@ -299,16 +318,147 @@ test('dynamic and pixel buffers, and reads outside a buffer, go to WebGL every t
 test('a destroyed buffer keeps nothing', () => {
   keepStaticBufferReads(Cesium);
   const gl = fakeGl();
+  const before = keptBufferReads();
   const buffer = vertexBuffer(contextOf(gl), new Float32Array([1, 2]));
   buffer.getBufferData(new Float32Array(2));
+  assert.deepEqual(keptBufferReads(), {
+    buffers: before.buffers + 1,
+    bytes: before.bytes + 8,
+  });
   buffer.destroy();
   assert.equal(buffer.isDestroyed(), true);
+  assert.deepEqual(keptBufferReads(), before);
+});
+
+test('while its context is lost a buffer is read from WebGL and never copied, and loss and restore drop its copies', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const before = keptBufferReads();
+  const kept = vertexBuffer(contextOf(gl), new Float32Array([1, 2, 3, 4]));
+  const out = new Float32Array(4);
+  kept.getBufferData(out);
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+
+  // Lost: the copy goes, and no read is answered from one or makes one.
+  gl.fire('webglcontextlost');
+  assert.deepEqual(keptBufferReads(), before);
+  const other = vertexBuffer(contextOf(gl), new Float32Array([5, 6]));
+  const reads = gl.reads;
+  const empty = new Float32Array(4);
+  kept.getBufferData(empty);
+  other.getBufferData(new Float32Array(2));
+  other.getBufferData(new Float32Array(2));
+  assert.equal(gl.reads, reads + 3, 'each read goes to WebGL');
+  assert.deepEqual([...empty], [0, 0, 0, 0], "a lost context's answer");
+  assert.deepEqual(keptBufferReads(), before);
+
+  // A loss noticed only by asking: the copy is not used and goes.
+  gl.lost = false;
+  kept.getBufferData(out);
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+  gl.lost = true;
+  kept.getBufferData(empty);
+  assert.deepEqual(keptBufferReads(), before);
+
+  // Restored: anything copied between is dropped too.
+  gl.lost = false;
+  kept.getBufferData(out);
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+  gl.fire('webglcontextrestored');
+  assert.deepEqual(keptBufferReads(), before);
+  const after = gl.reads;
+  kept.getBufferData(out);
+  assert.equal(gl.reads, after + 1, 'read from the GPU again');
+});
+
+test("a read Cesium's checks refuse throws as it did, copy or not", () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const context = contextOf(gl);
+  const values = new Float32Array([1, 2, 3, 4]);
+  // A dynamic buffer is read by Cesium's own call: its errors are the reference.
+  const own = vertexBuffer(context, values, Cesium.BufferUsage.DYNAMIC_DRAW);
+  const kept = vertexBuffer(context, values);
+  kept.getBufferData(new Float32Array(4));
+  const refused = [
+    [undefined],
+    [new Float32Array(4), -4],
+    [new Float32Array(4), 0, 5],
+    [new Float32Array(4), 0, 0, 5],
+    [new Uint8Array(4), 20],
+  ];
+  for (const args of refused) {
+    let expected;
+    try {
+      own.getBufferData(...args);
+    } catch (error) {
+      expected = error;
+    }
+    assert.ok(expected, `Cesium refuses ${args.slice(1).join(', ')}`);
+    assert.throws(
+      () => kept.getBufferData(...args),
+      (error) =>
+        error.name === expected.name && error.message === expected.message,
+      `kept: ${args.slice(1).join(', ')}`,
+    );
+  }
+});
+
+test('the copies held stay under a bound over a long flight, and tiles the cache unloads take theirs', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const context = contextOf(gl);
+  const before = keptBufferReads();
+  // A flight over 400 tiles, each a 256 KiB vertex and a 64 KiB index
+  // buffer: the camera is over a new tile every 3 frames and casts at the
+  // tiles under it; the tile cache keeps the last 40 tiles loaded and
+  // destroys the rest, as Cesium unloads a tile's content.
+  const tileBytes = 256 * 1024 + 64 * 1024;
+  const loaded = [];
+  let most = 0;
+  for (let frame = 0; frame < 1200; frame++) {
+    if (frame % 3 === 0) {
+      loaded.push([
+        vertexBuffer(context, new Float32Array(64 * 1024)),
+        indexBuffer(context, new Uint16Array(32 * 1024)),
+      ]);
+      if (loaded.length > 40)
+        for (const buffer of loaded.shift()) buffer.destroy();
+    }
+    for (const [vertices, indices] of loaded.slice(-2)) {
+      vertices.getBufferData(new Float32Array(64 * 1024));
+      indices.getBufferData(new Uint16Array(32 * 1024));
+    }
+    most = Math.max(most, keptBufferReads().bytes - before.bytes);
+  }
+  assert.ok(most <= 40 * tileBytes, `${most} bytes at most`);
+  for (const tile of loaded) for (const buffer of tile) buffer.destroy();
+  assert.deepEqual(keptBufferReads(), before, 'all unloaded: none held');
+
+  // Tiles never unloaded: held up to the cap, the oldest copy dropped first.
+  const kept = [];
+  for (let i = 0; i < 160; i++) {
+    const buffer = vertexBuffer(context, new Float32Array(64 * 1024));
+    buffer.getBufferData(new Float32Array(64 * 1024));
+    kept.push(buffer);
+    assert.ok(keptBufferReads().bytes <= KEPT_BYTES_CAP);
+  }
+  const reads = gl.reads;
+  kept.at(-1).getBufferData(new Float32Array(64 * 1024));
+  assert.equal(gl.reads, reads, 'the latest is kept');
+  kept[0].getBufferData(new Float32Array(64 * 1024));
+  assert.equal(gl.reads, reads + 1, 'the oldest was dropped');
+  for (const buffer of kept) buffer.destroy();
+  // Filling the cap dropped the copies older tests left too.
+  assert.deepEqual(keptBufferReads(), { buffers: 0, bytes: 0 });
 });
 
 test('Cesium writes a buffer through its Buffer alone, and keeps the fields read here', () => {
   // A kept copy is the buffer's bytes only while every write goes through
-  // `Buffer`; checked against each Cesium installed.
-  const writes = /\.(bufferData|bufferSubData|copyBufferSubData)\(/;
+  // `Buffer`; checked against each Cesium installed. A transform feedback or
+  // a buffer bound to an indexed target is written by the GPU.
+  const writes =
+    /\.(bufferData|bufferSubData|copyBufferSubData|beginTransformFeedback|bindBufferBase|bindBufferRange)\(/;
   const writers = [];
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -328,7 +478,13 @@ test('Cesium writes a buffer through its Buffer alone, and keeps the fields read
     path.join(ENGINE, 'Renderer/Buffer.js'),
     'utf8',
   );
-  for (const field of ['_webgl2', '_usage', '_bufferTarget', '_sizeInBytes'])
+  for (const field of [
+    '_gl',
+    '_webgl2',
+    '_usage',
+    '_bufferTarget',
+    '_sizeInBytes',
+  ])
     assert.match(source, new RegExp(`this\\.${field}\\s*=`), field);
   for (const method of [
     'getBufferData',
@@ -341,4 +497,39 @@ test('Cesium writes a buffer through its Buffer alone, and keeps the fields read
       new RegExp(`Buffer\\.prototype\\.${method}\\s*=`),
       method,
     );
+});
+
+test("this app's own raw WebGL buffer writes are to buffers it made, never Cesium's", () => {
+  const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+  const writes =
+    /\.(bufferData|bufferSubData|copyBufferSubData|beginTransformFeedback|bindBufferBase|bindBufferRange)\(/;
+  // Each draws with a buffer of its own from `gl.createBuffer()`.
+  const OWN_BUFFERS = [
+    'src/cockpitCloudEffects.js',
+    'src/layers/streetLevel/panorama.js',
+    'src/render/occlusion/depthProbe.js',
+  ];
+  const writers = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (
+        /\.(js|vue)$/.test(entry.name) &&
+        writes.test(fs.readFileSync(file, 'utf8'))
+      )
+        writers.push(path.relative(ROOT, file).split(path.sep).join('/'));
+    }
+  };
+  walk(path.join(ROOT, 'src'));
+  assert.deepEqual(writers.sort(), OWN_BUFFERS);
+  for (const file of OWN_BUFFERS) {
+    const code = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    assert.match(code, /\.createBuffer\(\)/, `${file} makes its buffer`);
+    assert.doesNotMatch(
+      code,
+      /_getBuffer\(|\._buffer\b/,
+      `${file} reaches no Cesium buffer`,
+    );
+  }
 });
