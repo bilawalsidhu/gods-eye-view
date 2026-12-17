@@ -265,18 +265,28 @@ test('the IPv4 retry answering an invalid reason phrase rejects instead of crash
 // disabling the retry. A closed port refuses both loopback addresses; resolve
 // `localhost` to both here, since some hosts map it to 127.0.0.1 only.
 test('a real all-addresses connect failure is recognised as address selection', async (t) => {
-  const probe = net.createServer();
-  try {
-    await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '::1', resolve));
-  } catch {
-    t.skip('no IPv6 loopback on this host');
-    return;
+  // A port free on both loopbacks: one free on ::1 may be taken on
+  // 127.0.0.1 by another test process, so try again with another.
+  let port;
+  for (let attempt = 0; attempt < 10 && port === undefined; attempt++) {
+    const probe = net.createServer();
+    try {
+      await new Promise((resolve, reject) => probe.once('error', reject).listen(0, '::1', resolve));
+    } catch {
+      t.skip('no IPv6 loopback on this host');
+      return;
+    }
+    const candidate = probe.address().port;
+    await new Promise((resolve) => probe.close(resolve));
+    const v4 = net.createServer();
+    const free = await new Promise((resolve) =>
+      v4.once('error', () => resolve(false)).listen(candidate, '127.0.0.1', () => resolve(true)));
+    if (free) {
+      await new Promise((resolve) => v4.close(resolve));
+      port = candidate;
+    }
   }
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  const v4 = net.createServer();
-  await new Promise((resolve, reject) => v4.once('error', reject).listen(port, '127.0.0.1', resolve));
-  await new Promise((resolve) => v4.close(resolve));
+  assert.ok(port !== undefined, 'a port free on both loopbacks');
   const loopback = [{ address: '::1', family: 6 }, { address: '127.0.0.1', family: 4 }];
   const lookup = t.mock.method(dnsLookup, 'lookup', (_host, _options, callback) => callback(null, loopback));
   const err = await fetch(`http://localhost:${port}/`).then(() => null, (error) => error);
