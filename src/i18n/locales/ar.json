@@ -6165,5 +6165,17 @@
     "few": "القيمة غير معروفة لـ {count} سجلات مطابقة، لم تُحتسب",
     "many": "القيمة غير معروفة لـ {count} سجلًا مطابقًا، لم يُحتسب",
     "other": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب"
+  },
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
+  "{from}–{to}, low": "{from}–{to}، منخفض",
+  "No values high enough to show": "لا توجد قيم مرتفعة بما يكفي لعرضها",
+  "{count} cells": {
+    "zero": "{count} خلية",
+    "one": "{count} خلية",
+    "two": "{count} خلية",
+    "few": "{count} خلايا",
+    "many": "{count} خلية",
+    "other": "{count} خلية"
   }
 }

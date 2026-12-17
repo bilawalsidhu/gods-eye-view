@@ -5628,5 +5628,11 @@
     "one": "valor desconhecido em {count} registro correspondente, não contado",
     "many": "valor desconhecido em {count} de registros correspondentes, não contados",
     "other": "valor desconhecido em {count} registros correspondentes, não contados"
+  },
+  "No values high enough to show": "Nenhum valor alto o suficiente para mostrar",
+  "{count} cells": {
+    "one": "{count} célula",
+    "many": "{count} de células",
+    "other": "{count} células"
   }
 }

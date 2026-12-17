@@ -2,8 +2,8 @@
  * Layer modules for Data Library entries. A dataset renders through the same
  * GeoJSON layer as Datacenters and Dams; tiles drape through the renderer's
  * globe port on whichever imagery host the active map stack offers, as
- * Recent Imagery does; view-bounded datasets and coverage outlines draw
- * through the draw port.
+ * Recent Imagery does, and so does a grid dataset, as one image; view-bounded
+ * datasets and coverage outlines draw through the draw port.
  */
 import {
   createLocalGeoJsonLayer,
@@ -24,14 +24,19 @@ import {
 } from '../data/dataCredits.js';
 import { loadCountryOutlines, outlineRings } from './outlines.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../maps/imageryHost.js';
-import { msg, t } from '../i18n/index.js';
+import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { libraryLayerId } from './manifest.js';
 import { coverageExtent, featureExtent } from './extent.js';
+import { libraryGridRaster } from './gridRaster.js';
 import { RELIEF_CLASSES, metresPerPixel, terrariumToRelief } from './relief.js';
 
 const DEFAULT_DATASET_COLOR = '#8ad4ff';
 const TILE_ERROR_LIMIT = 24;
 const TILES_UNAVAILABLE = msg('tiles unavailable');
+/** The renderer would not take a grid's image. */
+const GRID_IMAGE_UNAVAILABLE = msg('Globe imagery unavailable');
+/** A grid loaded with no value at or above its threshold. */
+const GRID_NOTHING_TO_SHOW = msg('No values high enough to show');
 /** Imagery coverage outlines: a thin bright line that reads on photos. */
 const OUTLINE_COLOR = '#ffffff';
 const OUTLINE_WIDTH_PX = 2.5;
@@ -80,11 +85,16 @@ function libraryRowControls(getExtent, onZoom, onRemove, legend = []) {
 /**
  * The row legend: for `display.colorBy` one swatch per value, labelled from
  * `colorBy.labels` (else the value itself) and counted when counts are
- * given; otherwise the manifest's static `display.legend` (a tile layer's
+ * given; for a grid the `display.ramp` stops that carry a label, low to
+ * high; otherwise the manifest's static `display.legend` (a tile layer's
  * colour scale). Labels travel with the colours, so colour is never alone.
  */
 export function colorByLegend(display, counts = null) {
   const colorBy = display?.colorBy;
+  if (display?.ramp)
+    return display.ramp
+      .filter((stop) => stop.label)
+      .map(({ label, color }) => ({ label, color }));
   if (!colorBy)
     return (display?.legend || []).map(({ label, color }) => ({
       label,
@@ -662,6 +672,343 @@ export function createLibraryTileLayer(
         draped: Boolean(imagery),
         tileErrors,
         outlineRings: outlineCount,
+      };
+    },
+  };
+}
+
+/**
+ * Draw order of a grid's image among the globe port's imagery. A grid is a
+ * broad field, as the weather layers' scalar fields are, so it draws with
+ * them: over Active Fires' heat (0.5) and the air-quality model field and
+ * its inset (0.75, 0.8), under wind, clouds, radar and lightning (1–4),
+ * whose sparser marks stay readable over a field, and under aerial
+ * photography (LIBRARY_AERIAL_Z).
+ */
+export const LIBRARY_GRID_Z = 0.9;
+
+/** A page canvas for a grid's image, which the globe port drapes. */
+function gridCanvas(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+/**
+ * A grid entry (`source.format: grid`) as a manager layer: a dataset's live
+ * data, drawn as a tiles entry drapes. The grid loads on enable and again on
+ * the manager's tick once older than cacheSeconds, its request aborted on
+ * disable; a failed refresh keeps the image drawn. Nothing downloads while
+ * the map stack has nowhere to drape: a load due meanwhile waits for a
+ * surface to come back. The image (`libraryGridRaster`) is one
+ * `single-image` drape over the grid's box on whichever surface the map
+ * stack draws (`resolveImageryHost`), painted once there is one, on a new
+ * canvas for every load, so a drawn image never changes under the renderer.
+ * @param {object} entry Validated grid entry.
+ * @param {{ source: object, getTileset?: () => object|null, mapStackController?: object, requestRender?: (reason: string) => void, onZoom?: Function|null, onRemove?: Function|null, host?: typeof resolveImageryHost, createCanvas?: (width: number, height: number) => object }} options
+ */
+export function createLibraryGridLayer(
+  entry,
+  {
+    source,
+    getTileset = () => null,
+    mapStackController = null,
+    requestRender = () => {},
+    onZoom = null,
+    onRemove = null,
+    host: resolveHost = resolveImageryHost,
+    createCanvas = gridCanvas,
+  },
+) {
+  const id = libraryLayerId(entry.id);
+  const extent = coverageExtent(entry);
+  const legend = colorByLegend(entry.display);
+  // As a dataset's: a grid older than cacheSeconds loads again, on the next
+  // enable and on the manager's tick, its age counted from its request,
+  // with a little slack for the tick.
+  const maxAgeMs = entry.source.cacheSeconds * 1000;
+  const tickSlackMs = Math.min(5000, maxAgeMs / 10);
+  let viewer = null;
+  let enabled = false;
+  /** The last grid loaded, and when it was requested (0 before any). */
+  let grid = null;
+  let loadedAt = 0;
+  let lastUpdate = null;
+  /** The grid's painted image, `{ canvas, rectangle }`, kept while on. */
+  let image = null;
+  /** The globe port's layer while draped, and the host it drapes on. */
+  let imagery = null;
+  let drapedOn = null;
+  /** The image could not be painted, or the renderer would not take it. */
+  let refused = false;
+  /** Why the load on switching on failed, for the row. */
+  let error = null;
+  /** A load held back while there was nowhere to drape. */
+  let owed = false;
+  let controller = null;
+  let unsubscribeMap = null;
+
+  const render = () => requestRender(`library-grid:${entry.id}`);
+  const age = () => Date.now() - loadedAt;
+
+  function abort() {
+    controller?.abort();
+    controller = null;
+  }
+
+  function detach() {
+    imagery?.remove();
+    imagery = null;
+    drapedOn = null;
+  }
+
+  /** Whether the map stack has a surface to drape on. */
+  function canDrape() {
+    const host = resolveHost({ viewer, tileset: getTileset() });
+    return Boolean(host.collection && findGlobe(viewer));
+  }
+
+  /** The grid painted on a new canvas, or null if it cannot be. */
+  function paint() {
+    try {
+      const { width, height, rgba, rectangle } = libraryGridRaster(
+        grid,
+        entry.display,
+      );
+      const canvas = createCanvas(width, height);
+      canvas
+        .getContext('2d')
+        .putImageData(new ImageData(rgba, width, height), 0, 0);
+      return { canvas, rectangle };
+    } catch (caught) {
+      console.warn(`[Library] ${entry.id} grid image unavailable:`, caught);
+      return null;
+    }
+  }
+
+  /** Drape the grid on the map's current host, in place of any drape. */
+  function attach() {
+    detach();
+    refused = false;
+    if (!enabled || !grid?.above) return;
+    const tileset = getTileset();
+    const host = resolveHost({ viewer, tileset });
+    const globe = findGlobe(viewer);
+    if (!host.collection || !globe) return;
+    // Painted once a load has somewhere to go; a new host takes the same
+    // pixels.
+    image ??= paint();
+    if (!image) {
+      refused = true;
+      return;
+    }
+    // The globe port drapes on a tileset marked as a base.
+    if (host.kind === 'tileset') markBaseTileset(tileset);
+    try {
+      imagery = globe.imagery.add({
+        kind: 'single-image',
+        image: image.canvas,
+        rectangle: image.rectangle,
+        zOrder: LIBRARY_GRID_Z,
+      });
+      drapedOn = host.collection;
+    } catch (caught) {
+      console.warn(`[Library] ${entry.id} grid image refused:`, caught);
+      refused = true;
+    }
+  }
+
+  /** Load the grid and swap its image in; the drawn one stays until then. */
+  async function load() {
+    // Any load held back for a surface is this one now.
+    owed = false;
+    abort();
+    const current = new AbortController();
+    controller = current;
+    const requestedAt = Date.now();
+    try {
+      const next = await source.loadDataset(entry, { signal: current.signal });
+      if (!enabled || current.signal.aborted) return;
+      grid = next;
+      loadedAt = requestedAt;
+      lastUpdate = Date.now();
+      error = null;
+      // The drawn canvas goes with its drape; the new grid gets its own.
+      image = null;
+      attach();
+      render();
+    } catch (caught) {
+      // Switched off meanwhile: not a failure.
+      if (!enabled || current.signal.aborted) return;
+      throw caught;
+    } finally {
+      if (controller === current) controller = null;
+    }
+  }
+
+  /**
+   * The load on switching on, or once a surface to drape on is back: if it
+   * fails there is nothing to draw, and the row says why, as a dataset's
+   * first load does.
+   */
+  async function firstLoad() {
+    try {
+      await load();
+    } catch (caught) {
+      error = localDatasetError(caught);
+      console.warn(`[Library] ${entry.id} grid unavailable:`, caught);
+    }
+  }
+
+  /**
+   * Drape again when the map stack's surface has changed, and load a grid
+   * held back while there was none: the one drawn, if any, stays until it
+   * arrives.
+   */
+  function followMap() {
+    if (!enabled) return;
+    if (owed && !controller && canDrape()) {
+      if (!grid) {
+        void firstLoad();
+        return;
+      }
+      load().catch((caught) =>
+        console.warn(`[Library] ${entry.id} grid refresh failed:`, caught),
+      );
+    }
+    if (!grid?.above) return;
+    const host = resolveHost({ viewer, tileset: getTileset() });
+    if (imagery && host.collection === drapedOn) return;
+    attach();
+    render();
+  }
+
+  return {
+    id,
+    name: entry.title,
+    icon: entry.icon,
+    source: entry.provider,
+    libraryEntryId: entry.id,
+    updateInterval: maxAgeMs,
+    async init(nextViewer) {
+      viewer = nextViewer;
+    },
+    async enable(nextViewer) {
+      viewer = nextViewer || viewer;
+      enabled = true;
+      registerDynamicCredit(viewer, libraryCredit(entry));
+      unsubscribeMap?.();
+      const off = mapStackController?.subscribe?.(followMap);
+      unsubscribeMap = typeof off === 'function' ? off : null;
+      error = null;
+      if (grid && age() < maxAgeMs - tickSlackMs) {
+        // Not yet due: drawn again without a request.
+        attach();
+        render();
+        return;
+      }
+      // Due, as the tick that follows would find it (its slack included):
+      // never drawn again, as a dataset's cache past cacheSeconds, and
+      // loaded as on a first switch-on, which that tick does not retry, so
+      // a failed load leaves the layer on, saying why.
+      grid = null;
+      loadedAt = 0;
+      // Nowhere to drape: nothing to download until there is.
+      if (!canDrape()) {
+        owed = true;
+        return;
+      }
+      await firstLoad();
+    },
+    /**
+     * The manager's refresh tick: once the grid is due, load it again and
+     * swap its image in. A failed refresh keeps the drawn image and rejects,
+     * so the row reads the failure. Nothing to refresh before a first load
+     * has succeeded: the tick that follows enable() must not retry a failed
+     * load and fail the switch-on.
+     */
+    async update() {
+      if (!enabled || !loadedAt || controller) return;
+      if (age() < maxAgeMs - tickSlackMs) return;
+      // Nowhere to drape: no download; the load waits for a surface to
+      // come back (`followMap`).
+      if (!canDrape()) {
+        owed = true;
+        return;
+      }
+      await load();
+    },
+    async disable() {
+      enabled = false;
+      owed = false;
+      abort();
+      unsubscribeMap?.();
+      unsubscribeMap = null;
+      detach();
+      // The grid stays for a switch-on within cacheSeconds; its image, by
+      // far the larger, is painted again then.
+      image = null;
+      render();
+    },
+    async destroy() {
+      enabled = false;
+      owed = false;
+      abort();
+      unsubscribeMap?.();
+      unsubscribeMap = null;
+      detach();
+      image = null;
+      grid = null;
+      viewer = null;
+    },
+    getStats() {
+      if (!enabled) return { count: 0, lastUpdate };
+      if (error) return { count: 0, lastUpdate, error };
+      if (!grid)
+        return owed
+          ? {
+              count: 0,
+              lastUpdate,
+              status: 'idle',
+              statusMessage: NO_IMAGERY_HOST,
+            }
+          : { count: 0, lastUpdate };
+      if (!grid.above)
+        return {
+          count: 0,
+          lastUpdate,
+          status: 'empty',
+          statusMessage: GRID_NOTHING_TO_SHOW,
+        };
+      if (refused)
+        return { count: 0, lastUpdate, error: GRID_IMAGE_UNAVAILABLE };
+      if (!imagery)
+        return {
+          count: 0,
+          lastUpdate,
+          status: 'idle',
+          statusMessage: NO_IMAGERY_HOST,
+        };
+      // What the image draws: the cells at or above the threshold.
+      return {
+        count: grid.above,
+        countLabel: tn(grid.above, '{count} cell', '{count} cells', {
+          count: formatNumber(grid.above),
+        }),
+        lastUpdate,
+      };
+    },
+    /** The manifest's declared coverage (the world when global). */
+    getExtent: () => extent,
+    getRowControls: () =>
+      libraryRowControls(() => extent, onZoom, onRemove, legend),
+    /** QA/test view of the drape and the grid behind it. */
+    getDiagnostics() {
+      return {
+        draped: Boolean(imagery),
+        cells: grid?.cells ?? 0,
+        above: grid?.above ?? 0,
       };
     },
   };
