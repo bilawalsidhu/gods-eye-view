@@ -1,3 +1,5 @@
+import { countProblems, splitPoints } from './validate.js';
+
 const CHUNK = 5000;
 const COLUMNS = 'ts, id, layer, lat, lon, alt, heading, speed, source';
 
@@ -147,8 +149,9 @@ export function createPgStore(url, { loadPg = () => import('pg') } = {}) {
   }
 
   return {
-    insertMany: (points) =>
-      insertColumns(
+    async insertMany(points) {
+      const { valid, rejected } = splitPoints(points);
+      await insertColumns(
         'positions',
         [
           'ts',
@@ -172,9 +175,11 @@ export function createPgStore(url, { loadPg = () => import('pg') } = {}) {
           'float8',
           'text',
         ],
-        points,
+        valid,
         'ON CONFLICT (layer, id, ts) DO NOTHING',
-      ),
+      );
+      return { rejected: countProblems(rejected) };
+    },
     async upsertContacts(contacts) {
       for (let i = 0; i < contacts.length; i += CHUNK) {
         const part = contacts.slice(i, i + CHUNK);

@@ -1,3 +1,4 @@
+import { countProblems, splitPoints } from './validate.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -84,30 +85,45 @@ export function openHistoryStore(file, { createFolder = true } = {}) {
       CREATE UNIQUE INDEX positions_unique ON positions(layer, id, ts);`);
   }
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO positions(${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO positions(${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(layer, id, ts) DO NOTHING`,
   );
 
   return {
+    /**
+     * Writes the points that pass `pointProblem` and ignores only true repeats
+     * of (layer, id, ts). Returns what happened to each: written, repeats, and
+     * rejected (a count per reason), so nothing is lost without a trace.
+     */
     insertMany(points) {
+      const { valid, rejected } = splitPoints(points);
+      let written = 0;
       db.exec('BEGIN');
       try {
-        for (const p of points)
-          insert.run(
-            p.ts,
-            p.id,
-            p.layer,
-            p.lat,
-            p.lon,
-            p.alt,
-            p.heading,
-            p.speed,
-            p.source ?? null,
+        for (const p of valid)
+          written += Number(
+            insert.run(
+              p.ts,
+              p.id,
+              p.layer,
+              p.lat,
+              p.lon,
+              p.alt ?? null,
+              p.heading ?? null,
+              p.speed ?? null,
+              p.source ?? null,
+            ).changes,
           );
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
       }
+      return {
+        written,
+        repeats: valid.length - written,
+        rejected: countProblems(rejected),
+      };
     },
     /** Callsigns and ship names, so a contact can be found by what it is called. */
     upsertContacts(contacts) {

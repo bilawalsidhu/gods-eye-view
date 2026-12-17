@@ -36,6 +36,8 @@ export function createRecorder({
     since: Math.floor(now() / 1000),
     error: '',
     failures: 0,
+    // Points refused for being malformed, by reason, since the recorder started.
+    rejected: {},
   };
   let lastReopen = 0;
   const markFailed = (error) => {
@@ -71,7 +73,9 @@ export function createRecorder({
     const batch = buffer;
     buffer = [];
     try {
-      await store.insertMany(batch);
+      const result = await store.insertMany(batch);
+      for (const [reason, n] of Object.entries(result?.rejected ?? {}))
+        health.rejected[reason] = (health.rejected[reason] ?? 0) + n;
       markWorking();
     } catch (error) {
       buffer = batch.concat(buffer).slice(-MAX_BUFFER);
@@ -184,7 +188,11 @@ export function createRecorder({
       return store;
     },
     /** Whether writing works, since when, and how many points are waiting. */
-    health: () => ({ ...health, waiting: waiting() }),
+    health: () => ({
+      ...health,
+      rejected: { ...health.rejected },
+      waiting: waiting(),
+    }),
     /**
      * Moves recording to another store, which must already hold everything the
      * old one did. The old store is returned for the caller to close.
