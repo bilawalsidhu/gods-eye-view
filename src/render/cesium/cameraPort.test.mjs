@@ -365,6 +365,31 @@ test('visiblePoints is there only with its capability, and unknown outside 3D', 
   assert.equal(typeof ports.camera.visiblePoints(points, 200), 'boolean');
 });
 
+test('eyeHeight is there only with its capability, and is the pose height', (t) => {
+  const { scene, camera } = headlessCamera();
+  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
+    scene[name] = new Cesium.Event();
+  scene.primitives = { add() {}, remove() {} };
+  scene.requestRender = () => {};
+  const viewer = { scene, clock: { currentTime: Cesium.JulianDate.now() } };
+  const without = createCesiumPorts(viewer, { capabilities: new Set() });
+  assert.equal(without.camera.eyeHeight, undefined);
+  without.dispose();
+  const ports = createCesiumPorts(viewer, {
+    capabilities: new Set(['eyeHeight']),
+  });
+  t.after(() => ports.dispose());
+  camera.setView({ destination: Cesium.Cartesian3.fromDegrees(10, 20, 4321) });
+  const height = ports.camera.pose().height;
+  assert.ok(Math.abs(height - 4321) < 1e-3);
+  // Read without a pose of its own (`pose()` copies one for each caller).
+  const pose = t.mock.method(ports.camera, 'pose');
+  assert.equal(ports.camera.eyeHeight(), height);
+  camera.setView({ destination: Cesium.Cartesian3.fromDegrees(10, 20, 999) });
+  assert.ok(Math.abs(ports.camera.eyeHeight() - 999) < 1e-3, 'read anew');
+  assert.equal(pose.mock.callCount(), 0);
+});
+
 const point = (lon, lat, altitude = 20) =>
   Cesium.Cartesian3.fromDegrees(lon, lat, altitude);
 const down = Cesium.Cartesian3.negate(
