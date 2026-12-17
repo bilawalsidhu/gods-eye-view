@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLibraryHandler } from './proxy.js';
+import { createLibrarySource } from './source.js';
 import { libraryEntry } from './catalog.js';
 import {
   libraryViewBox,
@@ -253,4 +254,84 @@ test('a partitioned dataset reads its index from the given fetch, never builds o
   assert.deepEqual(await over.json(), { error: 'subrequest_limit' });
   // The index fetch and two upstream reads; the third read was refused.
   assert.equal(upstream.length, 2);
+});
+
+test('a proxied grid is read on the server and checked again by the page', async () => {
+  const { entries: grids, errors: gridErrors } = validateLibraryCatalog([
+    {
+      ...base,
+      id: 'proxied-grid',
+      kind: 'dataset',
+      family: 'weather',
+      title: 'Proxied grid',
+      source: {
+        format: 'grid',
+        url: 'https://data.example.org/grid.json',
+        fetch: 'proxied',
+        records: 'coordinates',
+        cellDegrees: 1,
+      },
+      display: {
+        threshold: 3,
+        ramp: [
+          { value: 3, color: '#2bd94f' },
+          { value: 90, color: '#e8453c' },
+        ],
+      },
+    },
+  ]);
+  assert.deepEqual(gridErrors, []);
+  const upstream = [];
+  const handle = createLibraryHandler({
+    entries: grids,
+    fetchImpl: async (url) => {
+      upstream.push(String(url));
+      return Response.json({
+        coordinates: [
+          [359, 60, 9],
+          [0, 60, 2],
+          [0, 61, null],
+          [1, 61, 40],
+        ],
+      });
+    },
+  });
+  const response = await get(handle, '/data/proxied-grid');
+  assert.equal(response.status, 200);
+  const { fetchedAt, ...sent } = await response.json();
+  assert.equal(typeof fetchedAt, 'number');
+  assert.deepEqual(sent, {
+    type: 'grid',
+    west: -1.5,
+    south: 59.5,
+    east: 1.5,
+    north: 61.5,
+    width: 3,
+    height: 2,
+    cellDegrees: [1, 1],
+    values: [null, null, 40, 9, 2, null],
+    cells: 3,
+    above: 2,
+    skipped: 1,
+  });
+  assert.deepEqual(upstream, ['https://data.example.org/grid.json']);
+
+  let answer = (request) => handle(request);
+  const page = createLibrarySource({
+    entries: grids,
+    storage: null,
+    fetchData: ({ url }) => answer(new Request(`https://app.example${url}`)),
+  });
+  const grid = await page.loadDataset(grids[0]);
+  assert.deepEqual(grid.values, [NaN, NaN, 40, 9, 2, NaN]);
+  assert.equal(grid.above, 2);
+  // A grid the page's manifest would refuse is never drawn.
+  answer = async () => Response.json({ ...sent, cellDegrees: [2, 2] });
+  await assert.rejects(
+    page.loadDataset(grids[0]),
+    /grid cell size is not source\.cellDegrees/,
+  );
+  answer = async () =>
+    Response.json({ type: 'FeatureCollection', features: [] });
+  await assert.rejects(page.loadDataset(grids[0]), /not a library grid/);
 });

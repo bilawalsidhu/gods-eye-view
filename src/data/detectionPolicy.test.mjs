@@ -333,3 +333,22 @@ test('flight subordination scales flight weights, callout caps, and bracket alph
   assert.equal(flightBracketAlphaScale(0.5), 0.5);
   assert.equal(flightBracketAlphaScale(1), 0);
 });
+
+test('detectionBracketAlpha reads its arguments as given, even when converting one calls it again', () => {
+  const reentrantOpacity = {
+    valueOf() {
+      detectionBracketAlpha('SAT', 0.9);
+      return 0;
+    },
+  };
+  assert.equal(detectionBracketAlpha('AIR', 0.2, reentrantOpacity), 0.2);
+  const reentrantType = {
+    toString() {
+      detectionBracketAlpha('SAT', 0.9, 1);
+      return 'AIR';
+    },
+  };
+  assert.equal(detectionBracketAlpha(reentrantType, 0.2, 0), 0.2);
+  // The outside opacity is read only for an AIR bracket that shows.
+  assert.equal(detectionBracketAlpha('SAT', 0.2, Symbol('outside')), 0.2);
+});

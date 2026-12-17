@@ -4,7 +4,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, defineComponent, h, nextTick } from 'vue';
 import { createPinia, getActivePinia } from 'pinia';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { usePinnedStore } from '../../stores/pinned.js';
@@ -15,6 +15,8 @@ import { importedScopeOf } from '../../areaList.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
+import { presentDrawMarks } from '../../../annotations/drawMarks.js';
+import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -487,6 +489,147 @@ test("an area's page counts what each layer has inside it now, in place of a but
   ]);
 });
 
+test("a layer row opens in place: a switch, bars, then the picked bar's items, five at a time", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const asked = [];
+  const items = Array.from({ length: 7 }, (_, index) => ({
+    key: `flights:f${index}`,
+    title: `F${index}`,
+    detail: index ? '' : 'Emirates',
+    value: `${index * 100} m`,
+    trend: index ? null : 'down',
+    trendLabel: index ? '' : 'Descending',
+    identity: { layerId: 'flights', id: `f${index}` },
+    record: { id: `f${index}` },
+    pin: 0,
+  }));
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'flights', name: 'Live Flights', count: 9 }] });
+  const given = { fields: [] };
+  useAreasStore(pinia).setLayerDetail((layerId) => (layerId === 'flights' ? given : null));
+  cards.detailInside = (layerId, geometry, pick, detail) => {
+    asked.push([layerId, pick]);
+    assert.equal(detail, given, "the application's detail for the layer");
+    const bucket = pick.bucket === 'low' ? 'low' : null;
+    return {
+      fields: [
+        { key: 'class', title: 'Class' },
+        { key: 'country', title: 'Country' },
+        { key: 'height', title: 'Height' },
+      ],
+      field: pick.field ?? 'height',
+      buckets: [
+        { key: 'low', label: 'Under 3 km', count: 7 },
+        { key: 'high', label: 'Over 9 km', count: 2 },
+      ],
+      bucket,
+      items: bucket ? items : [],
+    };
+  };
+  const selected = [];
+  const tabs = [];
+  cards.openInside = (identity, record, pin) => selected.push([identity.id, record?.id, pin]) > 0;
+  usePinnedStore(pinia).show = (tab) => tabs.push(tab);
+  await settle();
+  const toggle = $('[data-area-inside-layer="flights"] [data-area-inside-open]');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal($('[data-area-inside-detail]'), null, 'closed at first');
+  toggle.click();
+  await settle();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(
+    $$('[data-area-inside-field]').map((option) => option.textContent.trim()),
+    ['Class', 'Country', 'Height'],
+  );
+  assert.deepEqual(
+    $$('[data-area-inside-bucket]').map((bar) => [
+      bar.querySelector('.area-inside__name').textContent.trim(),
+      bar.querySelector('.area-inside__count').textContent.trim(),
+    ]),
+    [
+      ['Under 3 km', '7'],
+      ['Over 9 km', '2'],
+    ],
+  );
+  assert.equal($('[data-area-inside-item]'), null, 'no list before a bar is picked');
+  $('[data-area-inside-bucket="low"]').click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'height', bucket: 'low' }]);
+  assert.equal($('[data-area-inside-bucket="low"]').getAttribute('aria-pressed'), 'true');
+  assert.equal($('[data-area-inside-list-head]').textContent.trim(), 'Under 3 km · 7');
+  assert.equal($$('[data-area-inside-item]').length, 5);
+  const first = $('[data-area-inside-item="flights:f0"]');
+  assert.match(first.textContent, /F0\s*Emirates\s*0 m\s*↓/);
+  assert.equal(first.querySelector('.area-inside__trend').getAttribute('aria-label'), 'Descending');
+  assert.equal($('[data-area-inside-item="flights:f1"] .area-inside__trend'), null, 'no arrow without a trend');
+  assert.equal($('[data-area-inside-more]').textContent.trim(), 'Show 2 more');
+  $('[data-area-inside-more]').click();
+  await settle();
+  assert.equal($$('[data-area-inside-item]').length, 7);
+  assert.equal($('[data-area-inside-more]'), null);
+  first.click();
+  assert.deepEqual(selected, [['f0', 'f0', 0]], 'opened through the layer-aware open, at the pin inside');
+  assert.deepEqual(tabs, ['inspect']);
+  $$('[data-area-inside-field]')[2].click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'height', bucket: 'low' }], 'the way already picked keeps its bar');
+  assert.equal($$('[data-area-inside-item]').length, 7, 'and its pages');
+  $$('[data-area-inside-field]')[1].click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'country', bucket: null }], 'a new way drops the picked bar');
+  toggle.click();
+  await settle();
+  assert.equal($('[data-area-inside-detail]'), null, 'closes again');
+});
+
+test("an application's own component draws an opened layer row, with the records inside", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const seen = [];
+  const Own = defineComponent({
+    props: { records: Array, geometry: Object, area: Object, layerId: String },
+    setup(props) {
+      seen.push([props.layerId, props.records.length, props.geometry, props.area?.id, props.area?.title]);
+      return () => h('p', { 'data-own-detail': '' }, `${props.records.length} reports`);
+    },
+  });
+  useAreasStore(pinia).setLayerDetail(() => ({ component: Own }));
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'news', name: 'News', count: 2 }] });
+  cards.detailInside = () => ({ fields: [], field: null, buckets: [], bucket: null, items: [], records: [{}, {}], total: 2 });
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-own-detail]').textContent, '2 reports');
+  assert.deepEqual(seen.at(-1), ['news', 2, SQUARE, 'drawn:anno-2', 'Box']);
+  assert.equal($('[data-area-inside-bucket]'), null, 'no bars of its own');
+});
+
+test('with no application detail, an opened row lists the items, with no switch', async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'cameras', name: 'Cameras', count: 1 }] });
+  cards.detailInside = (layerId, geometry, pick, detail) => {
+    assert.equal(detail, null);
+    return {
+      fields: [],
+      field: null,
+      buckets: [],
+      bucket: null,
+      items: [{ key: 'cameras:c', title: 'Bridge', detail: '', value: '', trend: null, trendLabel: '', dot: '', identity: { layerId: 'cameras', id: 'c' } }],
+      records: [{}],
+      total: 1,
+    };
+  };
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-area-inside-field]'), null);
+  assert.equal($('[data-area-inside-list-head]'), null);
+  assert.equal($('[data-area-inside-item="cameras:c"] .area-inside__thing-title').textContent.trim(), 'Bridge');
+});
+
 test("What's inside now says why it lists nothing: no layers on, or nothing inside", async (t) => {
   mount(t, 'import:i1:0');
   const cards = useEntityCardStore(getActivePinia());
@@ -543,6 +686,25 @@ test('Copy gives a drawn shape as a GeoJSON Feature, with no run places at all',
     geometry: SQUARE,
   });
 });
+
+// Each kind of shape drawn in Colorado (lon -105) as the browser draws it;
+// a host with no run places at all.
+const COLORADO = [-105, 39.7];
+const WEST = {
+  pin: ['pin', [COLORADO]],
+  line: ['line', [COLORADO, [-104.9, 39.75], [-104.8, 39.68]]],
+  rectangle: ['rect', [COLORADO, [-104.9, 39.78]]],
+  polygon: ['area', [COLORADO, [-104.9, 39.7], [-104.88, 39.79], [-105.02, 39.77]]],
+  freehand: ['free', freehandStroke(COLORADO)],
+};
+for (const [kind, [shape, points]] of Object.entries(WEST))
+  test(`a ${kind} drawn west of Greenwich copies, with no date-line note`, async (t) => {
+    const [row] = presentDrawMarks([await drawMark(shape, points)]);
+    mount(t, `drawn:${row.id}`, { marks: [row], connect: false });
+    await settle();
+    assert.equal($('[data-area-action="copy"]').disabled, false);
+    assert.equal($('[data-area-copy-note]'), null);
+  });
 
 test('a run update while renaming keeps the typed name', async (t) => {
   const { store } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });

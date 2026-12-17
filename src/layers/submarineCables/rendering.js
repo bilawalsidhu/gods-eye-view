@@ -1,5 +1,10 @@
 import { claimSelection, releaseSelection } from '../../data/clickSelect.js';
-import { fromDegrees, fromRadians, toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  fromRadians,
+  fromRadiansInto,
+  toLonLatH,
+} from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { densifyRhumb } from '../../geo/rhumb.js';
 import { distance, toRadians } from '../../geo/vector.js';
@@ -121,6 +126,30 @@ function lonLat(coordinate) {
   const lat = Number(coordinate[1]);
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
   return { lon: toRadians(lon), lat: toRadians(lat) };
+}
+
+const scratchPoint = { x: 0, y: 0, z: 0 };
+
+/**
+ * A path's points along rhumb lines as ECEF x, y, z triples in one array,
+ * the way GeoJSON drew them: a cable line held as numbers, not a point
+ * object each.
+ */
+function rhumbPositions(coordinates, granularity = CABLE_LINE_GRANULARITY_M) {
+  const points = [];
+  for (const coordinate of coordinates ?? []) {
+    const point = lonLat(coordinate);
+    if (point) points.push(point);
+  }
+  const dense = densifyRhumb(points, granularity);
+  const flat = new Float64Array(dense.length * 3);
+  for (let i = 0; i < dense.length; i++) {
+    fromRadiansInto(dense[i].lon, dense[i].lat, 0, scratchPoint);
+    flat[i * 3] = scratchPoint.x;
+    flat[i * 3 + 1] = scratchPoint.y;
+    flat[i * 3 + 2] = scratchPoint.z;
+  }
+  return flat;
 }
 
 /** A path's points along rhumb lines, as ECEF, the way GeoJSON drew them. */
@@ -257,8 +286,8 @@ export function createRendering({ state, terrain = null }) {
       const key = `${kind}:${index}`;
       const featurePins = [];
       parts.lines.forEach((coordinates, part) => {
-        const positions = rhumbPath(coordinates);
-        if (positions.length < 2) return;
+        const positions = rhumbPositions(coordinates);
+        if (positions.length < 6) return;
         const item = {
           id: `${key}:line:${part}`,
           positions,

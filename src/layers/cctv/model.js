@@ -119,7 +119,16 @@ function cctvRecordNeedsActivation(cameraId, activeCameraId, record) {
   return cameraId !== activeCameraId || record?.activationDone !== true;
 }
 
-export function createModel({ state: layerState, services, parts, source }) {
+export function createModel({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   const { focusPassIsNeeded, getFocusTarget } = services.focus;
 
   /**
@@ -177,6 +186,13 @@ export function createModel({ state: layerState, services, parts, source }) {
    * @param {Object} camera - Mutable camera record.
    */
 
+  /** The normalised default calibration, made once and frozen. */
+  let normalizedDefault = null;
+  const sharedDefault = () =>
+    (normalizedDefault ??= Object.freeze(
+      parts.calibration.normalizeCalibration(DEFAULT_CAMERA_CALIBRATION),
+    ));
+
   function ensureCameraPose(camera) {
     if (!camera) return;
     if (!camera.basePose) {
@@ -191,9 +207,14 @@ export function createModel({ state: layerState, services, parts, source }) {
       };
     }
 
-    const nextCalibration = parts.calibration.normalizeCalibration(
-      camera.calibration || DEFAULT_CAMERA_CALIBRATION,
-    );
+    // A camera with no calibration of its own shares one frozen default,
+    // the same values: a catalog of tens of thousands of cameras made one
+    // each, and again on every call.
+    const own = camera.calibration;
+    const nextCalibration =
+      !own || own === DEFAULT_CAMERA_CALIBRATION || own === sharedDefault()
+        ? sharedDefault()
+        : parts.calibration.normalizeCalibration(own);
     camera.calibration = nextCalibration;
 
     const base = camera.basePose;
@@ -366,7 +387,7 @@ export function createModel({ state: layerState, services, parts, source }) {
       return;
     const eyeHeight = eyePose()?.height;
     const allowAmbient =
-      !Number.isFinite(eyeHeight) || eyeHeight <= CCTV_AMBIENT_CARD_FADE_END_M;
+      !Number.isFinite(eyeHeight) || eyeHeight <= ambientFadeEndM;
     const allowActive =
       layerState._activeCameraCardEnabled &&
       Boolean(layerState._activeCameraId) &&

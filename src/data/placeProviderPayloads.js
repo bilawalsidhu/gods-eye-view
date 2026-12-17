@@ -1,6 +1,13 @@
-// Turn-by-turn steps for a route, as Core's own /api/route serves them with
-// steps=1; a hosted route proxy projects the same OSRM answer.
+// Routes and their turn-by-turn steps, as Core's own /api/route serves them
+// (steps=1), so a hosted route proxy projects the same Valhalla answer.
+// The OSRM step reader stays for hosts that still route through OSRM.
 export { normalizeOsrmSteps } from './routeSteps.js';
+export {
+  ROUTE_AVOID,
+  projectValhallaTrip,
+  valhallaRequest,
+  valhallaSteps,
+} from './valhallaRoute.js';
 import { approxDistanceKm } from './approxDistance.js';
 
 function placeContextPriority(types) {
