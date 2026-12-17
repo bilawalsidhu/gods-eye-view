@@ -168,6 +168,10 @@ export function createLifecycle({
      */
     disable(viewer) {
       flightState.timeline?.stop();
+      // Off, detection never asks for the aircraft: the objects made for it
+      // (and the last list handed) go now, not with the layer.
+      flightState._detectionObjects?.clear();
+      if (flightState._detectionResult) flightState._detectionResult.length = 0;
       parts.ingestion.abortAll();
       parts.tracking._cancelPendingTrackingRestore();
       if (flightState._icons) flightState._icons.show = false;
