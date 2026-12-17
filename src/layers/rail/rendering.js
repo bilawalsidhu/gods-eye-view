@@ -176,6 +176,7 @@ export function createRendering({ state, services, parts }) {
     holdContinuousRender,
     releaseContinuousRender,
     isUpdateFrame = () => true,
+    updateFrameTime = null,
   } = services.render;
   const {
     cachedGroundFloor,
@@ -227,6 +228,10 @@ export function createRendering({ state, services, parts }) {
       blend: 'translucent',
       show: false,
       drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     // On a renderer that draws view sheets a train with a course is the view
     // of one of its cars from where the eye is, not the round badge; zoomed

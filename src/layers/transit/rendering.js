@@ -87,6 +87,7 @@ export function createRendering({ state, services, parts }) {
     holdContinuousRender,
     releaseContinuousRender,
     isUpdateFrame = () => true,
+    updateFrameTime = null,
   } = services.render;
   // The application's rendered-mesh sampler. Optional so a layer built on a
   // bare floor stub still runs; the application always supplies it.
@@ -139,12 +140,20 @@ export function createRendering({ state, services, parts }) {
       blend: 'translucent',
       show: false,
       drawOrder: stillOrder,
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     state._movingIcons = draw.icons({
       id: `transit:${instance}:moving`,
       blend: 'translucent',
       show: false,
       drawOrder: services.sprites.spriteDrawOrder('transit-motion'),
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     // On a renderer that draws view sheets a vehicle with a course is the
     // view of its model from where the eye is, not the flat glyph.
