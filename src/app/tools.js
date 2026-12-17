@@ -65,7 +65,6 @@ import { installLayerReleaseTrim } from '../sceneCommandRelease.js';
 import {
   getRenderGovernorDiagnostics,
   governorRequestRender,
-  FOLLOW_FRAME_RATE,
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
@@ -509,10 +508,10 @@ export function createApplicationTools({
   defer(() => destroyScopeMask());
 
   // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation.
+  // every frame — tracking anything is a per-frame animation. It asks for no
+  // rate of its own: a followed scene draws at the Display panel's cap.
   const removeTrackingListener = onFollowChanged(viewer, (followed) => {
-    if (followed)
-      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
+    if (followed) holdContinuousRender('tracked-entity');
     else releaseContinuousRender('tracked-entity');
   });
 

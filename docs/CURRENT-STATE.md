@@ -47,8 +47,9 @@ Below 12 a second a layer asks for one frame at a time on a timer; from there
 it holds the loop at 15, 20 or 30. A hold may say the most frames a second it
 needs (`holdContinuousRender(owner, { maxFps })`); the loop draws at the
 highest rate its holders ask for, and at the display's own refresh rate as
-soon as one asks for none. Following a contact draws at 30. The person
-steering the camera (a pointer down, the wheel) gets the display's rate. Draw
+soon as one asks for none. Following anything asks for none, so a followed
+scene draws at the Display panel's Frame rate (60 by default, the display's
+own rate when unlimited), as a camera move does. Draw
 sets whose motion clock says `frames: 'owner'` ask for no frames for moving
 rows or rows written in place; their owner's pace does. Placed flights replan
 spread over time (near ones about every second, far or off-screen ones about
