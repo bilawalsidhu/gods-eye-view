@@ -74,6 +74,11 @@ export const useAreasStore = defineStore('gev-areas', () => {
   // `areaPageSection`), or null: called with `{element, area, signal}`.
   /** @type {import('vue').ShallowRef<Function | null>} */
   const pageSection = shallowRef(null);
+  // A host's splits for an opened layer row in What's inside now
+  // (createApplicationTools' `areaLayerDetail`), or null: called with a
+  // layer id, it gives `{fields?, row?, component?}` or null.
+  /** @type {import('vue').ShallowRef<Function | null>} */
+  const layerDetail = shallowRef(null);
   // Setup's "Select area…": the workflow (and the run an Edit changes)
   // whose Setup gets the area the person picks in the list, or null.
   /** @type {import('vue').Ref<{workflowId: string, editRunId?: string|null, label: string} | null>} */
@@ -202,6 +207,10 @@ export const useAreasStore = defineStore('gev-areas', () => {
   function setPageSection(section) {
     pageSection.value = typeof section === 'function' ? section : null;
   }
+  /** @param {Function | null} detail */
+  function setLayerDetail(detail) {
+    layerDetail.value = typeof detail === 'function' ? detail : null;
+  }
   /** Close the page of an area that is gone, and take it out of its group. */
   function reconcile(existingIds) {
     if (openId.value && !existingIds?.has(openId.value)) openId.value = null;
@@ -223,6 +232,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     revealRevision,
     attention,
     pageSection,
+    layerDetail,
     picking,
     show,
     leave,
@@ -241,6 +251,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     hostKeepsGroups,
     setAttention,
     setPageSection,
+    setLayerDetail,
     reconcile,
   };
 });

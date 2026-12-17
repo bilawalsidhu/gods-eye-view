@@ -5612,5 +5612,6 @@
     "one": "{back} pôde nas últimas {hoursBack} h",
     "many": "{back} puderam nas últimas {hoursBack} h",
     "other": "{back} puderam nas últimas {hoursBack} h"
-  }
+  },
+  "Show {count} more": "Mostrar mais {count}"
 }

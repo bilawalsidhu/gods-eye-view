@@ -5436,5 +5436,6 @@
   "{back} could in the last {hoursBack} h": {
     "one": "{back} kunde de senaste {hoursBack} h",
     "other": "{back} kunde de senaste {hoursBack} h"
-  }
+  },
+  "Show {count} more": "Visa {count} till"
 }

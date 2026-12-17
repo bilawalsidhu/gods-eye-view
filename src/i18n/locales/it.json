@@ -5612,5 +5612,6 @@
     "one": "{back} poteva nelle ultime {hoursBack} h",
     "many": "{back} potevano nelle ultime {hoursBack} h",
     "other": "{back} potevano nelle ultime {hoursBack} h"
-  }
+  },
+  "Show {count} more": "Mostra altri {count}"
 }

@@ -34,6 +34,9 @@ export function createLifecycle({
   source,
   presentation = null,
 }) {
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   const { activateCctvCameraFromWorldClick } = services.activation;
   const {
     resolvePickId,
@@ -100,7 +103,7 @@ export function createLifecycle({
     noteViewPose();
     if (layerState._cardIds.size > 0) {
       const height = findCamera(layerState._viewer)?.pose()?.height;
-      if (Number.isFinite(height) && height > CCTV_AMBIENT_CARD_FADE_END_M) {
+      if (Number.isFinite(height) && height > ambientFadeEndM) {
         parts.cards.refreshAmbientCards();
       }
     }

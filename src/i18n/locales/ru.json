@@ -5788,5 +5788,6 @@
     "few": "{back} могли за последние {hoursBack} ч",
     "many": "{back} могли за последние {hoursBack} ч",
     "other": "{back} могли за последние {hoursBack} ч"
-  }
+  },
+  "Show {count} more": "Показать ещё {count}"
 }

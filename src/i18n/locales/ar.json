@@ -6140,5 +6140,6 @@
     "few": "أمكن ذلك لـ{back} أقمار خلال آخر {hoursBack} س",
     "many": "أمكن ذلك لـ{back} قمرًا خلال آخر {hoursBack} س",
     "other": "أمكن ذلك لـ{back} قمر خلال آخر {hoursBack} س"
-  }
+  },
+  "Show {count} more": "إظهار {count} أخرى"
 }

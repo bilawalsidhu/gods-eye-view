@@ -5260,5 +5260,6 @@
   },
   "{back} could in the last {hoursBack} h": {
     "other": "過去{hoursBack}時間では{back}基"
-  }
+  },
+  "Show {count} more": "さらに {count} 件を表示"
 }

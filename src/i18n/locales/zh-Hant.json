@@ -5260,5 +5260,6 @@
   },
   "{back} could in the last {hoursBack} h": {
     "other": "過去 {hoursBack} 小時內有 {back} 顆可覆蓋該地"
-  }
+  },
+  "Show {count} more": "再顯示 {count} 個"
 }
