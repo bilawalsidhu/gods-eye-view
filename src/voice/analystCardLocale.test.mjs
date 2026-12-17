@@ -272,7 +272,7 @@ test('sv: external bidi controls are stripped from the title and scope line', ()
   }
 });
 
-test('ar: a scope line keeps the source outside the isolated name even when shortened', () => {
+test('ar: the title and the scope line keep the area name isolated, even when shortened', () => {
   setLocale('ar');
   try {
     for (const name of ['Kathmandu', 'Kathmandu'.repeat(10)]) {
@@ -285,6 +285,7 @@ test('ar: a scope line keeps the source outside the isolated name even when shor
       const [line] = view.result.lines;
       assert.match(line, /\u2068Kathmandu.*\u2069 · OpenStreetMap$/);
       assert.ok(line.length <= 80);
+      assert.match(view.result.title, /\u2068Kathmandu.*\u2069/);
     }
   } finally {
     setLocale('en');

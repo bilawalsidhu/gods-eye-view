@@ -57,6 +57,9 @@ const SOURCES = Object.freeze({
   marine: {
     url: `${NE_BASE}/ne_10m_geography_marine_polys.geojson`,
     sha256: '53f865e8ffa966cdd402145c82c5cd14ee7ce974cd0eb9a3f59f03a4cfd2d66c',
+    // The Inner Seas row carries the names of the narrower Sea of the Hebrides.
+    // Skip it so the card keeps the English name.
+    keep: (properties) => properties.NAME !== 'Inner Seas',
     english: ['NAME'],
   },
 });
@@ -85,6 +88,7 @@ const NE_FIELD = Object.freeze({
  */
 const OVERRIDES = Object.freeze({
   'bali sea': { ru: 'море Бали', uk: 'море Балі' },
+  'bass strait': { ar: 'مضيق باس' },
   'bight of benin': { ru: 'Бенинский залив', uk: 'Бенінська затока' },
   'bohol sea': { ru: 'море Бохоль' },
   // 裡海 is the usual Traditional name. TRANSLITERATION alone would give 里海.
@@ -104,6 +108,7 @@ const OVERRIDES = Object.freeze({
     ru: 'река Колумбия',
     uk: 'річка Колумбія',
   },
+  'cook strait': { ar: 'مضيق كوك' },
   'cumberland sound': { ru: 'залив Камберленд' },
   cyprus: { de: 'Zypern' },
   czechia: { es: 'Chequia', it: 'Cechia' },
@@ -115,16 +120,25 @@ const OVERRIDES = Object.freeze({
     uk: 'Федеративні Штати Мікронезії',
   },
   'foxe basin': { ru: 'бассейн Фокс', uk: 'басейн Фокс' },
+  'franklin bay': { fr: 'baie Franklin' },
+  'george vi sound': {
+    ar: 'مضيق جورج السادس',
+    it: 'George VI Sound',
+    pt: 'George VI Sound',
+    sv: 'George VI Sound',
+  },
   'golfo de tehuantepec': {
     ru: 'залив Теуантепек',
     uk: 'затока Теуантепек',
   },
+  'guba gusinaya': { fr: 'Guba Gusinaya' },
   'gulf of alaska': { uk: 'затока Аляска' },
   'gulf of boothia': { ru: 'залив Бутия', uk: 'затока Бутія' },
   'gulf of buli': { uk: 'затока Булі' },
   haiti: { ru: 'Гаити' },
   'inner sea': { fr: 'mer intérieure de Seto' },
   ireland: { ar: 'أيرلندا', pt: 'Irlanda' },
+  'korea strait': { ar: 'مضيق كوريا' },
   kosovo: { ja: 'コソボ', ru: 'Косово' },
   'leyte gulf': { ru: 'залив Лейте', uk: 'затока Лейте' },
   'long island sound': {

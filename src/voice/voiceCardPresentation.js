@@ -268,8 +268,8 @@ export function reduceVoiceCard(state, event) {
   }
 }
 
-// Lines keep the bidi isolates t() puts around values (U+2066–U+2069), so a
-// Latin name and its source stay apart in a right-to-left line.
+// The title and lines keep the bidi isolates t() puts around values (U+2066–U+2069),
+// so a Latin name keeps its order and stays apart from its source in RTL text.
 function cardLine(line, max) {
   const text = boundedLabel(
     String(line ?? '').replace(/(?:(?![\u2066-\u2069])[\p{Cc}\p{Cf}])+/gu, ' '),
@@ -328,7 +328,7 @@ export function formatResultCardView(resultState) {
   }));
   return {
     visible: Boolean(display?.title),
-    title: spokenLabel(display?.title || '', titleMax()),
+    title: cardLine(display?.title || '', titleMax()),
     chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
     lines: (display?.lines || [])
       .map((line) =>
