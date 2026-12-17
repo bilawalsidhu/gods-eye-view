@@ -64,9 +64,23 @@ export function openContextCard(item) {
   }
 }
 
-/** Close the Context card. */
-export function closeContextCard() {
-  connected?.clear();
+/**
+ * Close the Context card. When `match` is given (`{ layerId?, id? }`), only
+ * closes the card if the open card matches so a retiring layer never dismisses
+ * another layer's active card.
+ * @param {{ layerId?: string, id?: string|number }|null} [match]
+ * @returns {boolean} Whether a card was closed (or cleared unconditionally).
+ */
+export function closeContextCard(match) {
+  if (!connected) return false;
+  if (match && typeof match === 'object') {
+    const normalized = {
+      ...(match.layerId ? { layerId: String(match.layerId) } : {}),
+      ...(match.id != null ? { id: String(match.id) } : {}),
+    };
+    return connected.clear(normalized) !== false;
+  }
+  return connected.clear() !== false;
 }
 
 /**

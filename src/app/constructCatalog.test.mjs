@@ -9,6 +9,7 @@ import { createApplicationRail } from './layers/rail.js';
 import { createApplicationSatellites } from './layers/satellites.js';
 import { createApplicationMilitary } from './layers/militaryFlights.js';
 import { createApplicationBikeshare } from './layers/bikeshare.js';
+import { createApplicationTraffic } from './layers/traffic.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -488,6 +489,28 @@ test('a host builds the Bikeshare layer itself with the arguments the catalog wo
   assert.ok(seen.surface);
   assert.ok(Object.hasOwn(seen, 'placementProvider'));
   assert.equal(catalog.get('bikeshare')?.id, 'bikeshare');
+});
+
+test('a host builds the Traffic layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerFactories: {
+      traffic: (args) => {
+        seen = args;
+        return createApplicationTraffic(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.traffic);
+  assert.ok(seen.surface);
+  assert.ok(Object.hasOwn(seen, 'placementProvider'));
+  assert.equal(catalog.get('traffic')?.id, 'traffic');
 });
 
 test('a layer declares its provider as its source, never a feed state its row adds', async (t) => {
