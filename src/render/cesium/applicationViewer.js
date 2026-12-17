@@ -5,6 +5,7 @@ import { preloadImageryAhead } from './imageryLookAhead.js';
 import { capGeometryWorkers } from './internals.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { StarrySky } from './starrySky.js';
+import { keepStaticBufferReads } from './staticBufferReads.js';
 
 /**
  * At the farthest a hand can zoom out, the globe is this share of the
@@ -171,6 +172,9 @@ export function createApplicationViewer({
   // Before the first primitive: Cesium never stops a geometry worker it
   // has started.
   capGeometryWorkersOnce();
+  // A model's vertices read back for a ray (the ground under the camera over
+  // 3D tiles) wait for the GPU once per buffer, not on every frame.
+  keepStaticBufferReads(Cesium);
   const viewer = new Cesium.Viewer(
     container,
     applicationViewerOptions(creditContainer, {

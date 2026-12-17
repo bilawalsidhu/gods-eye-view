@@ -137,6 +137,31 @@ export function capGeometryWorkers({ TaskProcessor }, limit) {
   TaskProcessor.prototype.scheduleTask = scheduleWithinLimit;
 }
 
+/** WebGL's buffer targets and usage, as Cesium's `WebGLConstants` has them. */
+const ARRAY_BUFFER = 0x8892;
+const ELEMENT_ARRAY_BUFFER = 0x8893;
+const STATIC_DRAW = 0x88e4;
+
+/**
+ * The size of a Cesium `Buffer` whose contents change through the `Buffer`'s
+ * own writes alone (`copyFromArrayView`, `copyFromBuffer`): a WebGL 2 vertex
+ * or index buffer made `STATIC_DRAW`. A pixel buffer is written by the GPU
+ * itself. `staticBufferReads.js` keeps a copy of such a buffer's contents.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {number} Its size in bytes; 0 for any other buffer.
+ */
+export function staticBufferSize(buffer) {
+  const size = buffer?._sizeInBytes;
+  return buffer._webgl2 === true &&
+    buffer._usage === STATIC_DRAW &&
+    (buffer._bufferTarget === ARRAY_BUFFER ||
+      buffer._bufferTarget === ELEMENT_ARRAY_BUFFER) &&
+    Number.isInteger(size) &&
+    size > 0
+    ? size
+    : 0;
+}
+
 /**
  * Runs `fn` at the end of the scene's current tick, drawn or not: Cesium's
  * after-render queue, which every `Scene.render` empties after its draw (if
