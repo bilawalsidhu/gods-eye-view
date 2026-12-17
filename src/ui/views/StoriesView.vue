@@ -19,6 +19,7 @@ import {
 } from '../../stories/format.js';
 import { guardStoriesKeyboard } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
+import { followSelectorRootClass } from '../rail/rootClass.js';
 
 // The screens, their styles and the story data load with Stories (see
 // src/stories/boot.js); only the button, popup and toast load with GEV.
@@ -152,6 +153,32 @@ function markPopSeen() {
     /* storage off: the popup comes back next visit */
   }
 }
+// Tab can reach Context's header under the first-visit card (it overlays the rail): the card gives way.
+// While onboarding hides the card it keeps its unseen state (first-run.css).
+function onFocusIn(event) {
+  if (!popOpen.value) return;
+  const pop = rootEl.value?.querySelector('#hPop');
+  const target = event.target;
+  if (!pop || !(target instanceof Element) || pop.contains(target)) return;
+  if (target.closest('#first-run-launcher')) return;
+  const shown = pop.checkVisibility
+    ? pop.checkVisibility({ visibilityProperty: true })
+    : getComputedStyle(pop).visibility !== 'hidden';
+  if (!shown) return;
+  const a = pop.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  if (
+    b.left < a.right &&
+    b.right > a.left &&
+    b.top < a.bottom &&
+    b.bottom > a.top
+  )
+    markPopSeen();
+}
+function dismissPop() {
+  markPopSeen();
+  rootEl.value?.querySelector('#hStories')?.focus({ preventScroll: true });
+}
 async function openExplore() {
   // A refused open (Cockpit) leaves the announcement unread.
   if (await store.controller.open()) markPopSeen();
@@ -262,11 +289,23 @@ function onKey(e) {
   else store.controller.close();
 }
 
+// The entry and its popup wait while the page's loading screen shows
+// (stories-entry.css), through a class on the page root
+// (src/ui/rail/rootClass.js). The page owns the loading screen, so it is
+// followed wherever and whenever it comes and goes.
+let stopLoadingClass = null;
 onMounted(() => {
+  stopLoadingClass = followSelectorRootClass(
+    document,
+    'loading-screen-shown',
+    '#loading-screen:not(.hidden)',
+    '#loading-screen',
+  );
   watchCorner();
   addEventListener('resize', placeEntry);
   addEventListener('resize', placeCredit);
   addEventListener('keydown', onKey, true);
+  addEventListener('focusin', onFocusIn, true);
   unguardKeys = guardStoriesKeyboard({
     root: rootEl.value,
     // Until Close has put the view back, too (stories-mode stays till then).
@@ -278,6 +317,7 @@ onMounted(() => {
   watchCredit();
 });
 onBeforeUnmount(() => {
+  stopLoadingClass?.();
   clearTimeout(entryTimer);
   clearTimeout(openedTimer);
   cancelAnimationFrame(creditFrame);
@@ -289,6 +329,7 @@ onBeforeUnmount(() => {
   removeEventListener('resize', placeEntry);
   removeEventListener('resize', placeCredit);
   removeEventListener('keydown', onKey, true);
+  removeEventListener('focusin', onFocusIn, true);
   unguardKeys?.();
 });
 let returnFocus = null;
@@ -336,14 +377,15 @@ watch([mode, storyId], () => nextTick(watchCredit));
         class="h-pop gs-pop"
         role="region"
         aria-labelledby="hPopT"
-        :style="{ top: `${entry.top + 52}px`, right: `${Math.max(12, entry.right - 40)}px` }"
+        :style="{ top: `${entry.top + 52}px`, '--stories-pop-right': `${Math.max(12, entry.right - 40)}px` }"
+        @keydown.esc.stop.prevent="dismissPop"
       >
         <span class="k">{{ t('NEW') }}</span>
         <h2 id="hPopT">{{ t('GEV Stories') }}</h2>
         <p>{{ t('Curated, interactive views of what is happening on Earth. Play one, take over the map whenever you like, then pick the story back up.') }}</p>
         <div class="row">
           <UiButton class="tbtn solid" @click="openExplore">{{ t('Browse stories') }}</UiButton>
-          <UiButton class="tbtn" @click="markPopSeen">{{ t('Not now') }}</UiButton>
+          <UiButton class="tbtn" @click="dismissPop">{{ t('Not now') }}</UiButton>
         </div>
       </div>
       <div v-if="openedToast" id="hToast" class="h-toast glass gs-opened-toast" role="status">

@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRendering } from './rendering.js';
 import { createLifecycle } from './lifecycle.js';
+import { colorFor } from './model.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
-function harness() {
+function harness({ presentation = null } = {}) {
   const ring = [[-97, 30], [-96.99, 30], [-96.99, 30.01], [-97, 30]];
   const record = { id: 'base', latitude: 30, longitude: -97, name: 'Base', class: 'base', footprints: [[ring, ring.map(([x,y]) => [x+0.001,y+0.001])], [ring]] };
   let globeVisible = false;
@@ -14,12 +15,13 @@ function harness() {
   let listener, removed = 0;
   const noop = () => {};
   const services = { ground: { floorAltitudeM: () => 0, cachedGroundFloor: () => 0 }, anchors: {}, render: { governorRequestRender: noop }, context: { removeEntityContextsForLayer: noop, clearSelectedEntityContextForLayer: noop }, picking: { registerPickOwner: noop, unregisterPickOwner: noop }, maps: { subscribeMapStack(cb) { listener = cb; return () => { listener = null; removed++; }; } } };
-  const parts = { model: { colorFor: () => [1, 165 / 255, 0, 1], installationSourceLabel: () => 'OpenStreetMap' }, viewport: { clearUnavailableRetry: noop }, ingestion: { setInstallationStatus: noop } };
-  parts.rendering = createRendering({ state, services, parts });
+  const parts = { viewport: { clearUnavailableRetry: noop }, ingestion: { setInstallationStatus: noop } };
+  parts.rendering = createRendering({ state, services, parts, presentation });
   parts.rendering.attach(viewer);
   const lifecycle = createLifecycle({ state, services, parts, source: {} }).methods;
   const fills = () => [...draw.set(state.sets.fills.id).items.values()];
-  return { state, record, parts, lifecycle, draw, fills, showGlobe: (shown) => { globeVisible = shown; }, changeSurface: () => listener(), removed: () => removed };
+  const selectedOutlines = () => [...draw.set(state.sets.selectedOutlines.id).items.values()];
+  return { state, record, parts, lifecycle, draw, fills, selectedOutlines, showGlobe: (shown) => { globeVisible = shown; }, changeSurface: () => listener(), removed: () => removed };
 }
 
 test('selected multipart footprints drape on Google tiles with one constant translucent colour and holes', () => {
@@ -32,7 +34,7 @@ test('selected multipart footprints drape on Google tiles with one constant tran
     assert.equal(fill.clampTo, 'tiles');
     assert.equal(fill.height, 'clampGround');
     assert.equal(fill.extrudeHeight, undefined);
-    assert.deepEqual(fill.fill, [1, 165 / 255, 0, 0.22]);
+    assert.deepEqual(fill.fill, [...colorFor(h.record).slice(0, 3), 0.22]);
   }
   assert.equal(fills[0].geometry.rings.length, 2, 'the hole is a second ring');
   assert.equal(fills[0].fill, fills[1].fill);
@@ -84,4 +86,34 @@ test('geometry rebuild and canonical alias migration preserve shared selection b
     assert.deepEqual(cleared, [], 'no transient eviction can tear down the selected card or fill');
     rendering.clearRendered();
   } finally { if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; }
+});
+
+test('atlas badgeAccent tints selected footprint fill and draws 45% lightened perimeter outlines', () => {
+  const h = harness({
+    presentation: { markerStyle: 'badge', atlas: true, badgeAccent: '#9a7bff' },
+  });
+  h.parts.rendering.syncSelectionFill();
+  const fills = h.fills();
+  assert.equal(fills.length, 2);
+  for (const fill of fills) {
+    assert.ok(Math.abs(fill.fill[0] - 0x9a / 255) < 1e-3);
+    assert.ok(Math.abs(fill.fill[1] - 0x7b / 255) < 1e-3);
+    assert.ok(Math.abs(fill.fill[2] - 0xff / 255) < 1e-3);
+    assert.equal(fill.fill[3], 0.3);
+  }
+  const outlines = h.selectedOutlines();
+  assert.equal(outlines.length, 2);
+  const lighten = (c) => c + (1 - c) * 0.45;
+  for (const outline of outlines) {
+    assert.equal(outline.widthPx, 3);
+    assert.equal(outline.clampTo, 'tiles');
+    assert.ok(Math.abs(outline.style.color[0] - lighten(0x9a / 255)) < 1e-3);
+    assert.ok(Math.abs(outline.style.color[1] - lighten(0x7b / 255)) < 1e-3);
+    assert.ok(Math.abs(outline.style.color[2] - lighten(0xff / 255)) < 1e-3);
+    assert.equal(outline.style.color[3], 1);
+  }
+  h.state.selectedId = null;
+  h.parts.rendering.syncSelectionFill();
+  assert.equal(h.fills().length, 0);
+  assert.equal(h.selectedOutlines().length, 0);
 });

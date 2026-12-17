@@ -9,7 +9,12 @@
 // entity comes last.
 
 import { msg } from '../i18n/index.js';
+import {
+  resolveAirlineName,
+  resolveAirlinePrefixes,
+} from '../data/spotlight.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
+import { countsNear } from './contextNearby.js';
 
 /** Visual styles, by the words people use for them. */
 const STYLES = [
@@ -21,12 +26,23 @@ const STYLES = [
   [/\b(normal|default|plain) (style|view|look|colou?rs?)\b/, 'normal'],
 ];
 
+/** Words before "imagery" that ask for the Recent Imagery layer. */
+export const RECENT_WORDS = Object.freeze(['recent', 'latest', 'new']);
+
 /** Map stacks. */
 const STACKS = [
   [/\b(osm|openstreetmap|street map)\b/, 'osm'],
   [/\bbing( aerial)?\b/, 'bing-aerial'],
   [/\b(photo ?real(istic)?|3d tiles)\b/, 'photoreal'],
-  [/\b(esri|satellite imagery)\b/, 'esri-imagery'],
+  // "Recent satellite imagery" is the Recent Imagery layer, not this map.
+  // "esri imagery" takes "imagery" with it: left over, the word would be
+  // read as a place.
+  [
+    new RegExp(
+      String.raw`\b(esri( imagery)?|(?<!\b(${RECENT_WORDS.join('|')}) )satellite imagery)\b`,
+    ),
+    'esri-imagery',
+  ],
 ];
 
 /**
@@ -35,6 +51,81 @@ const STACKS = [
  */
 const CLEAR_ALL =
   /^(?:(?:(?:turn|switch) off|hide|clear|remove|disable|kill) (?:everything|(?:all|every)(?: the)?(?: data)?(?: layers?)?)|clear (?:the )?(?:layers|map)|no layers)$/;
+
+/**
+ * Semantic spotlight commands: "highlight all Delta flights", "spotlight
+ * United flights", "highlight Delta", "clear spotlight", "clear highlight".
+ */
+const CLEAR_SPOTLIGHT =
+  /^(?:(?:clear|remove|reset|dismiss|stop|disable|hide|(?:turn|switch) off)\s+(?:the\s+|active\s+|current\s+)?(?:spotlight|highlights?)|(?:spotlight|highlights?)\s+off|unhighlight(?:\s+(?:all|everything))?)$/;
+const SET_SPOTLIGHT = /^(?:highlight|spotlight)\s+(.+)$/;
+
+function spotlightLayerFromTarget(target, prefixes, matchLayers) {
+  if (/\bmilitary\b/.test(target)) return 'military';
+  if (/\b(?:ships?|vessels?|boats?|tankers?)\b/.test(target))
+    return 'ais-live-vessels';
+  if (/\b(?:satellites?|sats?)\b/.test(target)) return 'satellites';
+  if (/\b(?:earthquakes?|quakes?)\b/.test(target)) return 'earthquakes';
+  if (/\b(?:wildfires?|fires?)\b/.test(target)) return 'local-firms';
+  if (
+    /\b(?:flights?|planes?|aircraft|jets?|airliners?|widebod(?:y|ies)|helicopters?|bizjets?|turboprops?)\b/.test(
+      target,
+    ) ||
+    prefixes.length > 0
+  ) {
+    return 'flights';
+  }
+  const [layer] = matchLayers(tidy(target.replace(FILLER, ' ')));
+  return named(layer) ? layer.id : null;
+}
+
+function spotlightStepFromClause(clause, matchLayers = () => []) {
+  if (CLEAR_SPOTLIGHT.test(clause)) {
+    return { step: { kind: 'spotlight', action: 'clear' }, place: null };
+  }
+  const match = clause.match(SET_SPOTLIGHT);
+  if (!match) return null;
+  const rawBody = tidy(match[1]);
+  if (!rawBody) return null;
+  const where = rawBody.match(NEAR);
+  const place = where ? placeName(where[1]) : null;
+  const body = where ? tidy(rawBody.slice(0, where.index)) : rawBody;
+  const target = tidy(body.replace(/^(?:(?:all|every|only|the)\s+)+/, ''));
+  if (!target) return null;
+  const prefixes = resolveAirlinePrefixes(target);
+  const airlineName = resolveAirlineName(target);
+  const layer = spotlightLayerFromTarget(target, prefixes, matchLayers);
+  const label = airlineName
+    ? `${airlineName} ${layer === 'military' ? 'military flights' : 'flights'}`
+    : target[0].toUpperCase() + target.slice(1);
+  return {
+    step: {
+      kind: 'spotlight',
+      action: 'set',
+      query: target,
+      ...(layer ? { layer } : {}),
+      ...(airlineName ? { operator: airlineName } : {}),
+      ...(prefixes.length ? { callsignPrefixes: [...prefixes] } : {}),
+      label,
+    },
+    place,
+  };
+}
+
+/**
+ * Parse a standalone natural-language spotlight command (e.g.
+ * `"highlight all Delta flights"`, `"spotlight United flights"`,
+ * `"highlight Delta"`, `"clear spotlight"`, `"clear highlight"`), or `null`.
+ *
+ * @param {string} text
+ * @param {(term: string) => Array<object>} [matchLayers]
+ * @returns {object|null}
+ */
+export function parseSpotlightIntent(text, matchLayers = () => []) {
+  const clause = tidy(lowerEach(String(text || '').trim()));
+  if (!clause) return null;
+  return spotlightStepFromClause(clause, matchLayers)?.step || null;
+}
 
 /** Camera moves, as globe actions or runner actions. */
 const CAMERA = [
@@ -74,24 +165,49 @@ const PANEL_NAMES = [
     'data-panel',
     msg('Data layers'),
   ],
+  // TOOLS, once named Utilities: its old name still opens it.
   [
-    /utilities( panel)?|tools panel/,
+    /utilities( panel)?|tools( panel)?|analysis( panel)?|workflows( panel)?/,
     'left',
     'utilities-panel',
-    msg('Utilities'),
+    msg('Tools'),
   ],
   [/authoring( panel)?|scenes? panel/, 'left', 'scene-panel', msg('Authoring')],
   [/display( panel)?|visual( panel)?/, 'left', 'pp-toggles', msg('Visual')],
-  [/cctv panel|cameras? panel/, 'right', 'cctv-panel', msg('CCTV')],
-  [/street ?level panel/, 'right', 'street-level-panel', msg('Street Level')],
+  // The CCTV and Street Level panels are retired: cameras' cards open in
+  // Context, and their tools are its Camera settings tab (the runner shows
+  // it while a camera's card is open; RETIRED_PANEL_TARGETS). Street Level
+  // opens the card of a photo its viewer has accepted in Context, or
+  // otherwise its row in Data Layers, where its filters and OPEN are
+  // (the runner's set_panel_open).
+  // Space Missions is listed in Inspect. The runner turns the layer on
+  // if needed and shows it (RETIRED_PANEL_TARGETS).
+  [/cctv panel|cameras? panel/, 'right', 'cctv', msg('Cameras')],
+  [
+    /camera (settings|tools)/,
+    'right',
+    'camera-settings',
+    msg('Camera settings'),
+  ],
+  [/street ?(level|view) panel/, 'right', 'street-level', msg('Street Level')],
   [
     /(space )?missions? panel/,
     'right',
-    'space-missions-panel',
+    'space-missions',
     msg('Space Missions'),
   ],
   [/context( panel)?/, 'right', 'global-context-panel', msg('Context')],
 ];
+/**
+ * Retired panels whose names the action runner routes (set_panel_open): the
+ * omnibar names the step, the runner decides where it lands in Context.
+ */
+export const RETIRED_PANEL_TARGETS = Object.freeze({
+  cctv: 'cctv-panel',
+  'camera-settings': 'camera-settings',
+  'street-level': 'street-level-panel',
+  'space-missions': 'space-missions-panel',
+});
 const CLOSE = /\b(collapse|close|hide|minimi[sz]e|dismiss|shut|fold)\b/;
 const OPEN = /\b(open|expand|show|reveal)\b/;
 
@@ -313,6 +429,7 @@ export function normalizeLine(text, { isRequest = isPlainRequest } = {}) {
   // "clear" takes the whole map: "clear flights" would read as a place.
   const lower = bare.toLowerCase();
   return CLEAR_ALL.test(lower) ||
+    CLEAR_SPOTLIGHT.test(lower) ||
     /^clear (?:everything|all(?: the)?(?: other)?(?: layers?)?|every layer) (?:except|but|other than|apart from|besides|save for)\b/.test(
       lower,
     )
@@ -343,7 +460,7 @@ export function hasActionVerb(text) {
  * ends at a space or the line's end ("Hide-A-Way Lake" names a lake).
  */
 export const ACTION_VERB =
-  /^(?:please\s+|now\s+|also\s+)?(?:show|hide|turn|switch|toggle|enable|disable|add|remove|display(?=\s+\S)|play|start|close|open|enter|listen|tune|mute|unmute|follow|track|draw|measure|share|copy|reset|kill(?=\s+(?:the\s+)?(?:radio|music|sound)\b)|silence|pause|face(?=\s+(?:north|south|east|west)\b)|go to|fly to|take me to|head to|jump to|goto|(?:find |select )?nearest|zoom(?=$|\s+(?:in|out|to)\b)|tilt(?=$|\s+(?:the\s+)?(?:camera|view|map|up|down)\b)|orbit(?=$|\s+(?:the\s+)?(?:camera|view|map|it|here|around)\b)|stop(?=$|\s+(?:the\s+)?(?:radio|camera|orbit|orbiting|moving|rotating|music|following)\b)|clear(?=$|\s+(?:the\s+)?(?:map|layers?|everything|all|it)\b))(?=\s|$)|^\S+\s+(?:on|off)$/;
+  /^(?:please\s+|now\s+|also\s+)?(?:show|hide|turn|switch|toggle|enable|disable|add|remove|display(?=\s+\S)|highlight(?=\s+\S)|spotlight(?=\s+\S)|unhighlight(?=\s|$)|play|start|close|open|enter|listen|tune|mute|unmute|follow|track|draw|measure|share|copy|reset|kill(?=\s+(?:the\s+)?(?:radio|music|sound)\b)|silence|pause|face(?=\s+(?:north|south|east|west)\b)|go to|fly to|take me to|head to|jump to|goto|(?:find |select )?nearest|zoom(?=$|\s+(?:in|out|to)\b)|tilt(?=$|\s+(?:the\s+)?(?:camera|view|map|up|down)\b)|orbit(?=$|\s+(?:the\s+)?(?:camera|view|map|it|here|around)\b)|stop(?=$|\s+(?:the\s+)?(?:radio|camera|orbit|orbiting|moving|rotating|music|following|spotlight|highlights?)\b)|clear(?=$|\s+(?:the\s+)?(?:map|layers?|everything|all|it|spotlight|highlights?)\b))(?=\s|$)|^\S+\s+(?:on|off)$/;
 /**
  * The cockpit only with a verb, and only as the end of its clause ("enter
  * the cockpit", "open cockpit view"): "Cockpit Country" is a place.
@@ -373,6 +490,9 @@ const SWITCH_ONLY =
 /** Words beside a layer that say more about it, never a place. */
 const NOT_A_PLACE =
   /^(?:stations?|feeds?|data|layers?|live|now|here|map|overlay|tracker|tracking|updates?|info|status|positions?|activity|today|tonight)$/;
+/** A mission number or product after a sensor's name ("Landsat 9",
+ * "Sentinel 1", "Sentinel Hub") is part of the name. */
+const MISSION_WORD = /^(?:\d{1,2}[a-z]?(?:\/\d{1,2})?|hub)$/;
 /** A camera move turned off: orbiting stops; clearing stays a clear. */
 const cameraOff = (move) =>
   move.act === 'clear'
@@ -495,22 +615,194 @@ function takeFirst(clause, table) {
   return null;
 }
 
+/** A flight's callsign or a hex transponder code, as typed. */
+export const CALLSIGN =
+  /^(?:[a-z]{2,3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}|[0-9a-f]{6})$/i;
+
+// The words after the preposition (or after a filler such as "in the air
+// near") are one place name; they never become commands (Clear Lake, Show
+// Low). "right now", "now", "currently" or "at the moment" after the place
+// are dropped. A tail that names no place (the asker, the view, orbit, a
+// vessel status such as "at anchor", a callsign) or that carries a time, a
+// measure, a floor, a year, a route or condition ("to Dallas", "on the
+// ground") or another clause leaves the line to the usual reading and Ask GEV.
+const COUNT_NEAR =
+  /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+)$/i;
+const COUNT_FILLER =
+  /^(?:the air|the sky|orbit|space)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
+// What names no place: a whole tail, or a qualifier before an inner
+// preposition ("anchor near Rotterdam").
+const NO_PLACE_WORDS = String.raw`me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now`;
+const NO_QUALIFIER = new RegExp(`^(?:${NO_PLACE_WORDS})$`, 'i');
+// A whole tail only: before an inner preposition these name the place ("the
+// airport in Austin").
+const NO_PLACE = new RegExp(
+  String.raw`^(?:${NO_PLACE_WORDS}|home|downtown|(?:the )?(?:selected|chosen|current|nearest|closest)\b.*|the (?:airport|station|port|harbou?r|city|town|coast|border|base))$`,
+  'i',
+);
+const MEASURE =
+  /^\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)$/i;
+// Words after the place that change nothing for a count of the current data.
+const NOW_AFTER = /\s+(?:right now|now|currently|at the moment|at present)$/i;
+const UNITS = String.raw`(?:seconds?|minutes?|hours?|days?|nights?|weeks?|weekends?|months?|years?|seasons?|morning|afternoon|evening)`;
+const MONTHS = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
+// A time (of day, weekday, month, a recent span), a measure, a floor, a
+// condition (on the ground, at low altitude) or a year anywhere in the tail:
+// no place name.
+const NOT_A_NAME = new RegExp(
+  [
+    String.raw`\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)\b`,
+    String.raw`\b(?:above|over|below|under|more than|less than|at least|at most|(?:larger|greater|bigger|stronger|higher|lower|smaller|weaker|faster|slower) than)\s+\d`,
+    String.raw`\b(?:today|tonight|tomorrow|yesterday|now|currently|ago|lately|recently)\b`,
+    String.raw`\b(?:this|last|past|next)\s+(?:(?:\d+|few|couple(?:\s+of)?|several)\s+)?${UNITS}\b`,
+    String.raw`\bat\s+(?:night|noon|midnight|dawn|dusk|\d)`,
+    String.raw`^\d[\d,.]*$`,
+    String.raw`\b\d+\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?)\b`,
+    String.raw`\b(?:in|during|since|before|after)\s+(?:19|20)\d\d\b`,
+    String.raw`\b(?:in|during|over|for)\s+the\s+(?:morning|afternoon|evening|night|day|week|weekend|month|year)\b`,
+    String.raw`\b(?:on|over|at)\s+(?:the\s+)?weekends?\b`,
+    String.raw`\bon\s+(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b`,
+    String.raw`\b(?:in|during|since|before|after|until|by)\s+${MONTHS}\b`,
+    String.raw`\b\d{1,2}(?::\d\d)?\s*(?:am|pm)\b`,
+    String.raw`\bat\s+(?:low|high|cruising)\s+altitudes?\b`,
+    String.raw`\bon\s+the\s+ground\b`,
+  ].join('|'),
+  'i',
+);
+// A word of another clause after the first word of the place ("Austin and is
+// my flight delayed"). Not "and" (Trinidad and Tobago), "am" (Frankfurt am
+// Main), "may" (Cape May), "in" (Burton in Kendal) or "do" (Rio Grande do
+// Sul).
+const CLAUSE_WORD =
+  /^(?:then|since|when|while|because|but|that|which|who|whom|whose|is|are|was|were|be|been|my|your|our|their|his|her|its|what|why|how|if|so|or|does|did|will|would|can|could|should|has|have|had|we|you|they|he|she|it|me|us|them|please)$/;
+// A route, a cargo or a heading after the first word of the place ("Austin to
+// Dallas", "Rotterdam with cargo").
+const ROUTE_WORD = /^(?:to|from|with|without|heading|towards?|during|via)$/;
+// A qualifier before an inner preposition ("anchor near Rotterdam").
+const INNER = /^(.+?) (?:near|around|above|over|in|at) /i;
+/** The fire question's only floor, in MW. */
+const FIRE_FLOOR_MW = 20;
+
+/**
+ * The place a count question's tail names: `{place, point?}` (`point` for
+ * coordinates), or null when it names none.
+ */
+function countPlace(tail) {
+  const place = tail
+    .trim()
+    .replace(COUNT_FILLER, '$1')
+    .trim()
+    .replace(NOW_AFTER, '')
+    .trim();
+  const point = parseCoordinateQuery(place);
+  if (point) return { place, point: { lat: point.lat, lon: point.lon } };
+  const inner = INNER.exec(place);
+  const later = lowerEach(place)
+    .split(/\s+/)
+    .slice(1)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''));
+  if (
+    NO_PLACE.test(place) ||
+    MEASURE.test(place) ||
+    NOT_A_NAME.test(place) ||
+    (inner && NO_QUALIFIER.test(inner[1])) ||
+    later.some((word) => CLAUSE_WORD.test(word) || ROUTE_WORD.test(word)) ||
+    CALLSIGN.test(place.replace(/\s+/g, ''))
+  )
+    return null;
+  return { place };
+}
+
+function countNearIntent(raw, matchLayers) {
+  const line = tidy(raw).replace(/[?？؟]+$/, '');
+  // A place that fits in a name: not too long, no question mark, a letter or digit.
+  const placeFits = (place) =>
+    raw.length <= 200 &&
+    place.split(' ').length <= placeWordLimit(place) &&
+    !/[?？؟]/.test(place) &&
+    /[\p{L}\p{N}]/u.test(place);
+  const camera =
+    /^(?:can you )?open (?:the )?(?:public )?(?:camera|cctv) list near (.+)$/i.exec(
+      line,
+    );
+  const fire =
+    /^show only high-confidence fire detections above 20 mw near (.+)$/i.exec(
+      line,
+    );
+  if (camera || fire) {
+    const id = camera ? 'cctv' : 'local-firms';
+    const layer = matchLayers(camera ? 'cctv' : 'fire').find(
+      (match) => match.id === id,
+    );
+    const where = countPlace(camera ? camera[1] : fire[1]);
+    if (!layer || !where || !placeFits(where.place)) return null;
+    return {
+      layer,
+      ...where,
+      enable: true,
+      ...(camera ? { cameraList: true } : { minFrp: FIRE_FLOOR_MW }),
+    };
+  }
+  const match = COUNT_NEAR.exec(line);
+  if (!match) return null;
+  const [, verb, what, tail] = match;
+  const subject = lowerEach(what.replace(/^the | (?:are|is)$/gi, ''));
+  const [layer] = matchLayers(subject);
+  const terms = subject.split(/\s+and\s+/);
+  const layers = named(layer)
+    ? [layer]
+    : terms.length === 2
+      ? terms.map((term) => matchLayers(term.replace(/^the /, ''))[0])
+      : [];
+  if (!layers.length || !layers.every(named)) return null;
+  if (layers.length === 2 && layers[0].id === layers[1].id) return null;
+  // Only layers whose loaded data can certify a count; others stay questions.
+  if (!layers.every((each) => countsNear(each.id))) return null;
+  // "quakes above M5 in Japan" is a magnitude floor (magnitudeFloor), not a count.
+  if (
+    layers.some((each) => MAGNITUDE_LAYERS.test(String(each.id))) &&
+    MAGNITUDE.test(line)
+  )
+    return null;
+  const where = countPlace(tail);
+  if (!where) return null;
+  return {
+    layer: layers[0],
+    ...(layers.length === 2 && { layers }),
+    ...where,
+    place: placeFits(where.place) ? where.place : null,
+    enable: verb.toLowerCase() === 'count',
+  };
+}
+
 /**
  * Read one line into a plan.
  * @param {string} text What was typed.
  * @param {(term: string) => Array<{id: string, shown: string, enabled: boolean, score: number}>} matchLayers
- * @returns {{steps: Array<object>, question: boolean}}
+ * @param {{isEntity?: (text: string) => boolean, countNear?: boolean}} [options]
+ *   `countNear: false` skips the count question ("how many X near Y").
+ * @returns {{steps: Array<object>, question: boolean, countNear?: {layer: object, layers?: Array<object>, place: ?string, point?: {lat: number, lon: number}, enable: boolean, cameraList?: true, minFrp?: number}}}
+ *   `countNear.place` is null for a place too long to look up.
  */
 export function parseOmnibar(
   text,
   matchLayers,
-  { isEntity = () => false } = {},
+  { isEntity = () => false, countNear: readsCount = true } = {},
 ) {
   const raw = String(text || '').trim();
   const line = tidy(lowerEach(raw)).replace(
     /\b(black[- ]and[- ]white|b ?& ?w)\b/g,
     'noir',
   );
+  const countNear = readsCount ? countNearIntent(raw, matchLayers) : null;
+  if (countNear)
+    return {
+      steps: [],
+      question: true,
+      asks: false,
+      asked: new Set(),
+      countNear,
+    };
   // `asks`: a real question, which Ask GEV may answer by default. Small talk
   // ("hi", "help") also goes to GEV, but only when picked.
   // A comma line without "?" is a place ("Why, Arizona"), not a question.
@@ -709,14 +1001,33 @@ export function parseOmnibar(
       add(panel);
       continue;
     }
+    const spotlight = spotlightStepFromClause(clause, matchLayers);
+    if (spotlight) {
+      if (spotlight.place) {
+        addPlace(spotlight.place);
+        placeFrom ??= 'near';
+      }
+      add(spotlight.step, true);
+      continue;
+    }
     const follow = clause.match(FOLLOW);
     if (follow) {
       // "track flights near austin" shows a layer there; "follow AAL123"
       // follows a craft, and "track it over texas" still goes to Texas.
       const where = follow[2].match(NEAR);
       const target = where ? tidy(follow[2].slice(0, where.index)) : follow[2];
-      const [layer] = matchLayers(target.replace(FILLER, ' ').trim());
-      if (named(layer)) {
+      const term = target.replace(FILLER, ' ').trim();
+      const [layer] = matchLayers(term);
+      // "track Sentinel-2" follows the satellite when only a layer synonym
+      // matches that identifier.
+      const synonymOnly =
+        layer &&
+        ![layer.shown, layer.name].some((name) =>
+          String(name ?? '')
+            .toLowerCase()
+            .includes(term.toLowerCase()),
+        );
+      if (named(layer) && !(synonymOnly && FOLLOWABLE.test(target))) {
         add({ kind: 'layer', layer, enabled: true });
         previousLayerEnabled = true;
         if (where) addPlace(placeName(where[1]));
@@ -839,6 +1150,14 @@ export function parseOmnibar(
     ) {
       const words = subject.split(' ');
       let pair = null;
+      // Before "here", "now" or "live", try the other words as one layer
+      // first: "show rain radar here" is Rain radar, not "rain" plus the
+      // place "radar here".
+      const [beforeWord] = NOT_A_PLACE.test(words.at(-1))
+        ? matchLayers(words.slice(0, -1).join(' '))
+        : [];
+      if (named(beforeWord))
+        pair = { layer: beforeWord, place: words.at(-1), layerFirst: true };
       // Only a whole layer name or synonym counts here.
       for (let cut = 1; cut < words.length && !pair; cut++) {
         const head = words.slice(0, cut).join(' ');
@@ -847,8 +1166,16 @@ export function parseOmnibar(
         const [headLayer] = matchLayers(head);
         if (named(tailLayer))
           pair = { layer: tailLayer, place: head, layerFirst: false };
-        else if (named(headLayer))
-          pair = { layer: headLayer, place: tail, layerFirst: true };
+        else if (named(headLayer)) {
+          // A sensor keeps its mission number ("landsat 8 kyiv" is Kyiv);
+          // after another layer it is read as a place ("show flights 2").
+          const [first, ...rest] = words.slice(cut);
+          const place =
+            headLayer.id === 'recent-imagery' && MISSION_WORD.test(first)
+              ? rest.join(' ')
+              : tail;
+          if (place) pair = { layer: headLayer, place, layerFirst: true };
+        }
       }
       // "show radio stations", "flights here": a word about the layer, not
       // a place.
@@ -971,8 +1298,12 @@ export function parseOmnibar(
     steps.unshift(step);
   }
   steps.verb = LAYER_OFF.test(line) || LAYER_ON.test(line) || GO.test(line);
-  // Following happens once the camera has settled on the new view.
-  steps.sort((a, b) => (a.kind === 'follow') - (b.kind === 'follow'));
+  // Following and spotlighting happen once the camera has settled on the new view.
+  steps.sort(
+    (a, b) =>
+      (a.kind === 'follow' || a.kind === 'spotlight') -
+      (b.kind === 'follow' || b.kind === 'spotlight'),
+  );
   return {
     steps,
     question,
@@ -1008,9 +1339,9 @@ export function magnitudeFloor(text, matchLayers) {
   const match = raw.match(MAGNITUDE);
   if (!match) return { text: raw, minMagnitude: null };
   const plain = tidy(raw.replace(match[0], ' '));
-  const layer = parseOmnibar(plain, matchLayers).steps.find(
-    (step) => step.kind === 'layer',
-  )?.layer;
+  const layer = parseOmnibar(plain, matchLayers, {
+    countNear: false,
+  }).steps.find((step) => step.kind === 'layer')?.layer;
   return layer && MAGNITUDE_LAYERS.test(String(layer.id))
     ? { text: plain, minMagnitude: Number(match[1]) }
     : { text: raw, minMagnitude: null };

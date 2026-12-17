@@ -25,6 +25,7 @@ import {
   describeCall,
   PHOTO_LINE,
   PHOTO_SEQUENCE_ID,
+  THUMB_HOST,
   photoImages,
 } from './fixtures/street-level/mapillaryGraph.mjs';
 import {
@@ -45,6 +46,8 @@ import {
 const VIEWPORT = { width: 1440, height: 900 };
 /** Over downtown Sacramento, above the fixture photo line, looking down. */
 const PARK = { lon: PHOTO_LINE.lon, lat: 38.5816, height: 900, pitch: -1.3 };
+/** One overview cell on the photo line, so the overview names Sacramento (Q18013). */
+const OVERVIEW_CELL = [PHOTO_LINE.lon, 38.585, 40];
 const DAY_MS = 86_400_000;
 /** A Sacramento street with Street View, for the sl=google link step. */
 const STREET_VIEW_STREET = Object.freeze({ lon: -121.49372, lat: 38.57986 });
@@ -134,6 +137,28 @@ const KEYLESS_HOSTS = [
  * server's real status route answer.
  */
 async function serveFixtures(page, fixture) {
+  const record = (phase, detail) => {
+    fixture.events.push({ at: Date.now(), phase, ...detail });
+    if (fixture.events.length > 300) fixture.events.shift();
+  };
+  const providerPath = (method, address) => {
+    return KEYLESS_HOSTS.some(({ host }) => host.test(address.hostname))
+      ? `${method} ${address.hostname}${address.pathname}`
+      : null;
+  };
+  for (const phase of ['request', 'requestfinished', 'requestfailed']) {
+    page.on(phase, (request) => {
+      const path = providerPath(request.method(), new URL(request.url()));
+      if (path)
+        record(phase, {
+          path,
+          status: request.response()?.status() ?? null,
+          ...(phase === 'requestfailed'
+            ? { failure: request.failure()?.errorText }
+            : {}),
+        });
+    });
+  }
   // CDP Fetch on just these URLs: page-wide interception stalls Cesium workers.
   const cdp = await page.createCDPSession();
   await cdp.send('Fetch.enable', {
@@ -152,6 +177,11 @@ async function serveFixtures(page, fixture) {
     contentType: 'application/json',
     body: JSON.stringify(payload),
   });
+  const rejectedToken = () =>
+    json(403, {
+      error: 'Mapillary rejected the access token',
+      keyRejected: true,
+    });
   const answerFor = (method, address) => {
     if (/(^|\.)mapillary\.com$/.test(address.hostname)) {
       const call = describeCall(method, address);
@@ -178,24 +208,51 @@ async function serveFixtures(page, fixture) {
       return fixture.configured === undefined
         ? null
         : json(200, { configured: fixture.configured });
+    if (address.pathname === '/api/mapillary/overview') {
+      // The real route answers only GET.
+      if (method !== 'GET') {
+        fixture.unknown.push(`${method} /api/mapillary/overview`);
+        return json(405, { error: 'Method not allowed' });
+      }
+      fixture.calls.add('GET /api/mapillary/overview');
+      if (fixture.configured === false)
+        return json(200, { configured: false, cells: [] });
+      if (fixture.rejected) return rejectedToken();
+      return json(200, {
+        configured: true,
+        zoom: 3,
+        cellDeg: 0.25,
+        cells: [OVERVIEW_CELL],
+        partial: false,
+      });
+    }
     const tile = address.pathname.match(
       /^\/api\/mapillary\/tiles\/coverage\/(\d+)\/(\d+)\/(\d+)$/,
     );
-    if (!tile) return null;
+    if (!tile) {
+      // A new server route fails the "answered from a fixture" step.
+      if (address.pathname.startsWith('/api/mapillary/'))
+        fixture.unknown.push(`${method} ${address.pathname}`);
+      return null;
+    }
     if (fixture.configured === false)
       return json(503, { error: 'no_key', keyRequired: true });
-    if (fixture.rejected)
-      return json(403, {
-        error: 'Mapillary rejected the access token',
-        keyRejected: true,
-      });
+    if (fixture.rejected) return rejectedToken();
     const bytes = fixtureTile(...tile.slice(1).map(Number));
     return bytes.length
       ? { status: 200, contentType: 'application/x-protobuf', body: bytes }
       : { status: 204, body: '' };
   };
   cdp.on('Fetch.requestPaused', ({ requestId, request }) => {
-    const answer = answerFor(request.method, new URL(request.url));
+    const address = new URL(request.url);
+    const answer = answerFor(request.method, address);
+    const path = providerPath(request.method, address);
+    if (path)
+      record('intercepted', {
+        requestId,
+        path,
+        status: answer?.status ?? null,
+      });
     const done = answer
       ? cdp.send('Fetch.fulfillRequest', {
           requestId,
@@ -210,7 +267,23 @@ async function serveFixtures(page, fixture) {
         })
       : cdp.send('Fetch.continueRequest', { requestId });
     // A page that navigated or closed meanwhile has no request to answer.
-    done.catch(() => {});
+    done
+      .then(() => {
+        if (path)
+          record('answered', {
+            requestId,
+            path,
+            status: answer?.status ?? null,
+          });
+      })
+      .catch((error) => {
+        if (path)
+          record('interception-ended', {
+            requestId,
+            path,
+            error: String(error.message).replace(/https?:\/\/\S+/g, '[url]'),
+          });
+      });
   });
 }
 
@@ -221,22 +294,20 @@ function newFixture(overrides = {}) {
     images: photoImages(),
     calls: new Set(),
     unknown: [],
+    events: [],
     ...overrides,
   };
 }
 
-/** Load the app and dismiss the first-run dialog. */
+/** Load without the opening so its flight cannot move the camera during
+ * the gate's own moves, with the welcome dialog disabled through the app. */
 async function boot(page, url) {
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const address = new URL(url);
+  address.searchParams.set('intro', '0');
+  address.searchParams.set('welcome', '0');
+  await page.goto(address.href, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(window.__godsEyeView?.dataManager), {
     timeout: 150_000,
-  });
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => {
-    for (const el of document.querySelectorAll(
-      '#first-run-launcher, [class*=first-run]',
-    ))
-      el.remove();
   });
 }
 
@@ -281,12 +352,108 @@ const getUI = (page) =>
       .module.getUIState(),
   );
 
-const statusIs = (page, text) =>
-  page.waitForFunction(
-    (want) => document.getElementById('sl-status').textContent === want,
-    { timeout: 30_000 },
-    text,
+const LAYER_ROW = '[data-layer-id="street-level"]';
+const LAYER_TOGGLE = `${LAYER_ROW} .data-toggle-btn`;
+const CONTEXT_PANEL = '#global-context-panel';
+const PHOTO_CARD = '#entity-card[data-layer="street-level"]';
+const PHOTO_VIEW = `${CONTEXT_PANEL}:not(.collapsed) ${PHOTO_CARD} #sl-viewer-wrap`;
+const PHOTO_CLOSE = `${PHOTO_CARD} .entity-card__close`;
+
+// The Data Layers row shows status and provider errors.
+const statusIs = async (page, status) => {
+  await uiUntil(
+    page,
+    (u, want) => {
+      if (want === 'KEY REQUIRED') return u.keyRequired;
+      if (want === 'KEY REJECTED') return u.keyRejected;
+      if (want === 'OFF') return !u.enabled;
+      return (
+        u.enabled && !u.keyRequired && !u.keyRejected && !u.coverage.loading
+      );
+    },
+    status,
   );
+  // The row publishes on the next animation frame; a settled provider alone
+  // does not prove its visible controls have caught up.
+  await page.waitForFunction(
+    (want) => {
+      const row = document.querySelector('[data-layer-id="street-level"]');
+      const button = row?.querySelector('.data-toggle-btn');
+      if (!button || button.getAttribute('aria-busy') === 'true') return false;
+      const filters = [
+        ...row.querySelectorAll('[data-segmented-id="sl-pano"] button'),
+      ];
+      const info = row.querySelector('.data-toggle-controls-info');
+      const alert = row.querySelector(
+        '.data-toggle-controls-alert[role="status"]',
+      );
+      if (want === 'OFF')
+        return (
+          !button.classList.contains('active') &&
+          (!info || info.hidden || !info.textContent) &&
+          !alert?.textContent
+        );
+      if (!button.classList.contains('active') || !filters.length) return false;
+      if (want === 'KEY REJECTED')
+        return (
+          filters.every((item) => item.disabled) &&
+          /rejected MAPILLARY_CLIENT_TOKEN/.test(alert?.textContent || '')
+        );
+      if (want === 'KEY REQUIRED')
+        return (
+          filters.every((item) => item.disabled) &&
+          /MAPILLARY_CLIENT_TOKEN/.test(
+            row.textContent +
+              [...row.querySelectorAll('[data-chip-id]')]
+                .map((item) => item.title)
+                .join(' '),
+          )
+        );
+      return filters.every((item) => !item.disabled);
+    },
+    { timeout: 30_000 },
+    status,
+  );
+};
+
+const panoIs = async (page, value) => {
+  await uiUntil(page, (u, want) => u.filter.pano === want, value);
+  await page.waitForFunction(
+    (want) => {
+      const button = document.querySelector(
+        `[data-layer-id="street-level"] [data-chip-id="sl-pano-${want}"]`,
+      );
+      return (
+        button?.getAttribute('aria-checked') === 'true' &&
+        document.activeElement === button
+      );
+    },
+    { timeout: 10_000 },
+    value,
+  );
+};
+
+const readLayerControls = (page) =>
+  page.$eval(LAYER_ROW, (row) => {
+    const filters = [
+      ...row.querySelectorAll('[data-segmented-id="sl-pano"] button'),
+    ];
+    const alert = row.querySelector(
+      '.data-toggle-controls-alert[role="status"]',
+    );
+    return {
+      active: row
+        .querySelector('.data-toggle-btn')
+        .classList.contains('active'),
+      filtersPresent: filters.length > 0,
+      filtersDisabled:
+        filters.length > 0 && filters.every((button) => button.disabled),
+      error: alert?.textContent || '',
+      providerTitles: [
+        ...row.querySelectorAll('[data-chip-id^="sl-provider-"]'),
+      ].map((button) => button.title),
+    };
+  });
 
 const waitForCoverage = (page) =>
   uiUntil(
@@ -307,21 +474,13 @@ const waitForCoverage = (page) =>
 const press = (page, selector) =>
   page.$eval(selector, (control) => control.click());
 
-/** Expand the strip; a panel state stored by an earlier page may have done so. */
-async function expandPanel(page) {
-  const collapsed = await page.$eval('#street-level-panel', (node) =>
+/** Open Data Layers and wait for the Street Level toggle. */
+async function openStreetLevelRow(page) {
+  const collapsed = await page.$eval('#data-panel', (node) =>
     node.classList.contains('collapsed'),
   );
-  if (collapsed)
-    await press(
-      page,
-      '.panel-collapse-btn[data-collapse-target="street-level-panel"]',
-    );
-  await page.waitForFunction(
-    () =>
-      getComputedStyle(document.getElementById('sl-body')).display === 'flex',
-    { timeout: 10_000 },
-  );
+  if (collapsed) await press(page, '[data-rail-item="data-panel"]');
+  await page.waitForSelector(LAYER_TOGGLE, { visible: true, timeout: 10_000 });
 }
 
 /** A keyless bundle opens on the first keyless source with live controls. */
@@ -332,12 +491,10 @@ async function assertKeylessDefault(page) {
     }),
   );
   await uiUntil(page, litAlone, 'kartaview');
-  const shown = await page.evaluate(() => ({
-    status: document.getElementById('sl-status').textContent,
-    disabled: document.getElementById('sl-controls').disabled,
-  }));
-  assert.notEqual(shown.status, 'KEY REQUIRED');
-  assert.equal(shown.disabled, false, 'controls stay live');
+  const shown = await readLayerControls(page);
+  assert.equal(shown.active, true);
+  assert.equal(shown.filtersPresent, true, 'row filters are present');
+  assert.equal(shown.filtersDisabled, false, 'row filters stay live');
 }
 
 async function assertKeyRequired(page) {
@@ -347,14 +504,13 @@ async function assertKeyRequired(page) {
     }),
   );
   await statusIs(page, 'KEY REQUIRED');
-  const shown = await page.evaluate(() => ({
-    disabled: document.getElementById('sl-controls').disabled,
-    hint: document.getElementById('sl-error').hidden
-      ? ''
-      : document.getElementById('sl-error').textContent,
-  }));
-  assert.equal(shown.disabled, true, 'controls are gated');
-  assert.match(shown.hint, /MAPILLARY_CLIENT_TOKEN/, 'names the key to add');
+  const shown = await readLayerControls(page);
+  assert.equal(shown.filtersDisabled, true, 'row filters are gated');
+  assert.match(
+    `${shown.error} ${shown.providerTitles.join(' ')}`,
+    /MAPILLARY_CLIENT_TOKEN/,
+    'names the key to add',
+  );
 }
 
 /**
@@ -362,9 +518,13 @@ async function assertKeyRequired(page) {
  * `prefix`, scanning `box` ({x, y, w, h} in canvas pixels; default: a row
  * across the middle) every `step` px; null when nothing matches.
  */
-const findPick = (page, prefix, { box = null, step = 3 } = {}) =>
+const findPick = (
+  page,
+  prefix,
+  { box = null, step = 3, exclude = null } = {},
+) =>
   page.evaluate(
-    (want, area, stride) => {
+    (want, area, stride, excluded) => {
       const { scene } = window.__godsEyeView.viewer;
       const rect = scene.canvas.getBoundingClientRect();
       const { x, y, w, h } = area || {
@@ -378,7 +538,7 @@ const findPick = (page, prefix, { box = null, step = 3 } = {}) =>
           // A drawn item's pick id names its draw set and its own id.
           const picked = scene.pick({ x: px, y: py })?.id;
           const id = typeof picked === 'string' ? picked : picked?.id;
-          if (typeof id === 'string' && id.startsWith(want))
+          if (typeof id === 'string' && id.startsWith(want) && id !== excluded)
             return {
               x: rect.left + px,
               y: rect.top + py,
@@ -391,6 +551,7 @@ const findPick = (page, prefix, { box = null, step = 3 } = {}) =>
     prefix,
     box,
     step,
+    exclude,
   );
 
 /**
@@ -401,11 +562,11 @@ const findPick = (page, prefix, { box = null, step = 3 } = {}) =>
 async function findPickUntil(
   page,
   prefix,
-  { timeout = 30_000, box = null, step } = {},
+  { timeout = 30_000, box = null, step, exclude = null } = {},
 ) {
   const deadline = Date.now() + timeout;
   for (;;) {
-    const hit = await findPick(page, prefix, { box, step });
+    const hit = await findPick(page, prefix, { box, step, exclude });
     if (hit || Date.now() >= deadline) return hit;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -450,7 +611,10 @@ async function main() {
       (await puppeteer.executablePath()),
     defaultViewport: VIEWPORT,
     protocolTimeout: 300_000,
-    args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader'],
+    args:
+      process.platform === 'linux'
+        ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader']
+        : [],
   });
   let count = 0;
   const skips = [];
@@ -480,8 +644,35 @@ async function main() {
       }),
     );
     await hookRenderErrors(page);
+    // Keep the Street Level browser gate isolated from Smart Layers so parking
+    // at 900 m does not auto-enable Flights, CCTV, and Street Traffic on SwiftShader.
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('gev:smart-layers:v1', '0');
+      } catch {
+        // storage is unavailable on about:blank before navigating to the app origin
+      }
+    });
     if (fixture) await serveFixtures(page, fixture);
     await boot(page, url);
+    const renderer = await page.evaluate(() => {
+      const gl = window.__godsEyeView.viewer.scene.context._gl;
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        name: gl.getParameter(
+          debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER,
+        ),
+        lost: gl.isContextLost(),
+      };
+    });
+    console.log(`  renderer (${name}): ${JSON.stringify(renderer)}`);
+    assert.equal(renderer.lost, false, 'WebGL context remains live');
+    if (process.platform === 'darwin')
+      assert.doesNotMatch(
+        renderer.name,
+        /swiftshader|llvmpipe|software/i,
+        'macOS QA uses the native GPU',
+      );
     return page;
   };
   const collectRenderErrors = async (page, name) =>
@@ -506,11 +697,11 @@ async function main() {
     check,
   }) =>
     step(
-      `${name}: its chip draws keyless coverage and its credit, a line opens its photo, × closes it`,
+      `${name}: its chip draws keyless coverage and its credit, a line opens its photo, closing its Context card closes it`,
       async ({ skipped }) => {
         reset();
         await park(page, at);
-        await press(page, `#sl-provider-chips [data-chip-id="${id}"]`);
+        await press(page, `${LAYER_ROW} [data-chip-id="sl-provider-${id}"]`);
         await uiUntil(page, litAlone, id);
         await waitForCoverage(page);
         await page.waitForFunction(
@@ -541,13 +732,57 @@ async function main() {
           return skipped(`no ${name} photo near the line`);
         assert.equal(street.error, null, `viewer error: ${street.error}`);
         assert.equal(street.providerId, id);
+        await page.waitForSelector(PHOTO_VIEW, {
+          visible: true,
+          timeout: 10_000,
+        });
+        assert.ok(
+          (await page.$eval(
+            '#sl-viewer',
+            (node) => node.getBoundingClientRect().width,
+          )) > 200,
+          'photo is visible in its Context card',
+        );
         assert.equal(
           await page.$eval('#sl-viewer-wrap', (node) => node.hidden),
           false,
         );
         if (fixtures)
           check(street, line.id.slice(linePrefix.length).split('~')[0]);
-        await press(page, '#sl-viewer-close');
+        if (fixtures && id === 'panoramax') {
+          const photo = panoramaxPictures().find(
+            (item) => item.id === street.imageId,
+          );
+          assert.ok(photo, 'the open image is in the fixture sequence');
+          const delta = photo.index + 1 < photo.count ? 1 : -1;
+          const target = panoramaxPictures().find(
+            (item) =>
+              item.sequenceId === photo.sequenceId &&
+              item.index === photo.index + delta,
+          );
+          assert.ok(target, 'the photo has an adjacent fixture image');
+          await page.click('#sl-viewer-expand');
+          const expanded = '#sl-viewer-wrap:popover-open';
+          await page.waitForSelector(expanded, { visible: true });
+          await page.click(
+            delta === 1 ? '.sl-photo-step-next' : '.sl-photo-step-prev',
+          );
+          await uiUntil(
+            page,
+            (u, wanted) => u.street.imageId === wanted && !u.street.loading,
+            target.id,
+          );
+          assert.ok(await page.$(expanded), 'stepping keeps the popover open');
+          await page.keyboard.press('Escape');
+          await page.waitForSelector(expanded, { hidden: true });
+          await page.waitForSelector(PHOTO_VIEW, { visible: true });
+          assert.equal(
+            (await getUI(page)).street.open,
+            true,
+            'shrinking the photo keeps it open on its card',
+          );
+        }
+        await press(page, PHOTO_CLOSE);
         await uiUntil(
           page,
           (u) => !u.street.open && u.sequence.selectedId === null,
@@ -559,9 +794,9 @@ async function main() {
       },
     );
   let page = null;
+  const fixture = newFixture();
 
   try {
-    const fixture = newFixture();
     page = await open('main', fixtures && fixture);
     const { configured } = await page.evaluate(() =>
       fetch('/api/mapillary/status').then((res) => res.json()),
@@ -573,7 +808,7 @@ async function main() {
         'fixture runs need a server started with MAPILLARY_CLIENT_TOKEN (CI uses a dummy one)',
       );
 
-    await expandPanel(page);
+    await openStreetLevelRow(page);
     if (!configured && litAlone(await getUI(page), 'mapillary')) {
       // A keyed bundle behind a server without the token keeps Mapillary.
       await step('keyless server: KEY REQUIRED gates the controls', () =>
@@ -587,7 +822,10 @@ async function main() {
       await step(
         'keyless server: the MAPILLARY chip explains its key instead of switching',
         async () => {
-          await press(page, '#sl-provider-chips [data-chip-id="mapillary"]');
+          await press(
+            page,
+            `${LAYER_ROW} [data-chip-id="sl-provider-mapillary"]`,
+          );
           await new Promise((resolve) => setTimeout(resolve, 500));
           assert.ok(litAlone(await getUI(page), 'kartaview'));
         },
@@ -605,10 +843,7 @@ async function main() {
           );
           await waitForCoverage(page);
           await statusIs(page, 'ON');
-          assert.equal(
-            await page.$eval('#sl-controls', (node) => node.disabled),
-            false,
-          );
+          assert.equal((await readLayerControls(page)).filtersDisabled, false);
           await page.waitForFunction(
             () =>
               document.body.innerHTML.includes('Mapillary</a> contributors'),
@@ -618,33 +853,25 @@ async function main() {
       );
 
       await fixtureStep(
-        'a rejected key reads KEY REJECTED and clears when switched off',
+        'a rejected key names its fix, gates filters and clears when switched off',
         async () => {
           fixture.rejected = true;
-          await press(page, '#sl-status');
+          await press(page, LAYER_TOGGLE);
           await statusIs(page, 'OFF');
-          await press(page, '#sl-status');
+          await press(page, LAYER_TOGGLE);
           await statusIs(page, 'KEY REJECTED');
-          const shown = await page.evaluate(() => ({
-            error: document.getElementById('sl-error').textContent,
-            hidden: document.getElementById('sl-error').hidden,
-            disabled: document.getElementById('sl-controls').disabled,
-          }));
+          const shown = await readLayerControls(page);
           assert.match(shown.error, /rejected MAPILLARY_CLIENT_TOKEN/);
-          assert.equal(shown.hidden, false);
-          assert.equal(shown.disabled, true);
-          await press(page, '#sl-status');
+          assert.equal(shown.filtersDisabled, true);
+          await press(page, LAYER_TOGGLE);
           await statusIs(page, 'OFF');
           assert.equal(
-            await page.$eval(
-              '#sl-error',
-              (node) => node.hidden || !node.textContent,
-            ),
-            true,
+            (await readLayerControls(page)).error,
+            '',
             'no stale error while off',
           );
           fixture.rejected = false;
-          await press(page, '#sl-status');
+          await press(page, LAYER_TOGGLE);
           await waitForCoverage(page);
           await statusIs(page, 'ON');
         },
@@ -653,8 +880,14 @@ async function main() {
       await park(page);
       await waitForCoverage(page);
       await step(
-        'a line selects its sequence, and a cone opens its photo with a caption',
+        'a line selects its sequence and a cone opens its photo in Context',
         async () => {
+          const collapsed = await page.$eval(CONTEXT_PANEL, (node) =>
+            node.classList.contains('collapsed'),
+          );
+          if (!collapsed)
+            await press(page, '[data-rail-item="global-context-panel"]');
+          await page.waitForSelector(`${CONTEXT_PANEL}.collapsed`);
           // Fixtures answer lookups for the photo sequence only.
           const line = await findPickUntil(
             page,
@@ -664,11 +897,20 @@ async function main() {
           await page.mouse.click(line.x, line.y);
           await uiUntil(
             page,
-            (u) => u.sequence.selectedId && !u.sequence.loading,
+            (u) =>
+              u.sequence.selectedId &&
+              !u.sequence.loading &&
+              u.street.open &&
+              !u.street.loading,
+            null,
+            90_000,
           );
+          const lineImageId = (await getUI(page)).street.imageId;
+          assert.ok(lineImageId, 'the line opened a photo');
           // Cones clamp to the ground: on a slow GPU (CI's SwiftShader) they
           // can take a few frames after the selection to become pickable.
           const cone = await findPickUntil(page, 'mly:img:', {
+            exclude: `mly:img:${lineImageId}`,
             box: {
               x: Math.max(0, line.local.x - 150),
               y: Math.max(0, line.local.y - 150),
@@ -677,12 +919,18 @@ async function main() {
             },
             step: 8,
           });
-          assert.ok(cone, 'an image cone near the selected line');
+          assert.ok(
+            cone,
+            'a cone for a different photo near the selected line',
+          );
+          const coneImageId = cone.id.slice('mly:img:'.length);
+          assert.notEqual(coneImageId, lineImageId);
           await page.mouse.click(cone.x, cone.y);
           await uiUntil(
             page,
-            (u) => (u.street.imageId && !u.street.loading) || u.street.error,
-            null,
+            (u, id) =>
+              (u.street.imageId === id && !u.street.loading) || u.street.error,
+            coneImageId,
             90_000,
           );
           const { street } = await getUI(page);
@@ -690,21 +938,15 @@ async function main() {
           await page.waitForSelector('#sl-viewer .mapillary-dom', {
             timeout: 60_000,
           });
-          await page.waitForFunction(
-            () =>
-              document.getElementById('sl-image-when').textContent.trim()
-                .length > 0,
-            { timeout: 30_000 },
+          assert.equal(street.open, true);
+          await page.waitForSelector(PHOTO_CARD, { visible: true });
+          assert.equal(
+            await page.$eval(CONTEXT_PANEL, (node) =>
+              node.classList.contains('collapsed'),
+            ),
+            false,
+            'a map photo opens Context on its card',
           );
-          const view = await page.evaluate(() => ({
-            hidden: document.getElementById('sl-viewer-wrap').hidden,
-            width: document.getElementById('sl-viewer').getBoundingClientRect()
-              .width,
-            link: document.getElementById('sl-image-link').href,
-          }));
-          assert.equal(view.hidden, false);
-          assert.ok(view.width > 200, `viewer width ${view.width}`);
-          assert.match(view.link, /mapillary\.com\/app\/\?pKey=/);
           if (fixtures) {
             assert.ok(
               fixture.images.some((image) => image.id === street.imageId),
@@ -721,9 +963,131 @@ async function main() {
       );
 
       await step(
+        'explicitly opening Street Level brings a settled photo back from Pinned',
+        async () => {
+          const imageId = (await getUI(page)).street.imageId;
+          const pin = `${PHOTO_CARD} .entity-card__action--pin`;
+          const addedPin = await page.$eval(
+            pin,
+            (node) => node.getAttribute('aria-pressed') !== 'true',
+          );
+          if (addedPin) await press(page, pin);
+          const viewer = await page.$('#sl-viewer .mapillary-dom');
+          assert.ok(viewer, 'the settled provider viewer remains mounted');
+          const requestCount = (await getUI(page)).photoRequests;
+          const photoRequests = [];
+          const watchPhoto = (request) => {
+            const url = new URL(request.url());
+            const method = request.method();
+            if (url.hostname === 'graph.mapillary.com') {
+              // Reattaching the same viewer can resize it. MapillaryJS may
+              // request a tile manifest for the displayed photo as it refits.
+              const currentPhotoTiles =
+                url.pathname === `/${encodeURIComponent(imageId)}/tiles` &&
+                (method === 'GET' || method === 'OPTIONS');
+              if (!currentPhotoTiles)
+                photoRequests.push(`${method} ${url.pathname}`);
+            } else if (
+              url.hostname === THUMB_HOST &&
+              url.pathname.startsWith('/thumb/')
+            ) {
+              photoRequests.push(`${method} ${url.pathname}`);
+            }
+          };
+          page.on('request', watchPhoto);
+          try {
+            await press(page, '#context-tab-pinned');
+            await page.waitForSelector(
+              '#context-tab-pinned[aria-selected="true"]',
+            );
+            await page.waitForSelector(PHOTO_VIEW, { hidden: true });
+            const result = await page.evaluate(() =>
+              window.__godsEyeView.voiceCommands.runner('set_panel_open', {
+                panelId: 'street-level-panel',
+                open: true,
+              }),
+            );
+            assert.equal(result.ok, true, result.error);
+            assert.equal(result.panelId, 'global-context-panel');
+            // The hidden viewer home also has a width and a loaded provider node.
+            // Wait for the real viewer to be placed on the visible photo card.
+            await page.waitForSelector(
+              '#context-tab-inspect[aria-selected="true"]',
+            );
+            await page.waitForSelector(`${PHOTO_VIEW} #sl-viewer`, {
+              visible: true,
+              timeout: 30_000,
+            });
+            if (fixtures) {
+              const capture = fixture.images.find(
+                (image) => image.id === imageId,
+              )?.capturedAt;
+              assert.ok(
+                Number.isFinite(capture),
+                'the fixture photo has a capture date',
+              );
+              await page.waitForFunction(
+                (selector, timestamp) => {
+                  const date = new Intl.DateTimeFormat(
+                    document.documentElement.lang || 'en',
+                    {
+                      year: 'numeric',
+                      month: 'short',
+                      day: 'numeric',
+                      timeZone: 'UTC',
+                    },
+                  ).format(timestamp);
+                  return document
+                    .querySelector(selector)
+                    ?.textContent.includes(date);
+                },
+                { timeout: 30_000 },
+                `${PHOTO_CARD} .entity-card__source-line`,
+                capture,
+              );
+            }
+            const view = await page.$eval(PHOTO_VIEW, (node) => ({
+              hidden: node.hidden,
+              width: node.querySelector('#sl-viewer').getBoundingClientRect()
+                .width,
+              link: node.querySelector('#sl-image-link').href,
+            }));
+            assert.equal(view.hidden, false);
+            assert.ok(view.width > 200, `viewer width ${view.width}`);
+            assert.match(view.link, /mapillary\.com\/app\/\?pKey=/);
+            const reopened = await getUI(page);
+            assert.equal(reopened.street.imageId, imageId);
+            assert.equal(
+              reopened.photoRequests,
+              requestCount,
+              'reopening does not start a new Street Level photo request',
+            );
+            assert.ok(
+              await viewer.evaluate(
+                (node) =>
+                  node === document.querySelector('#sl-viewer .mapillary-dom'),
+              ),
+              'the same provider viewer returned',
+            );
+            assert.deepEqual(
+              photoRequests,
+              [],
+              'reopening a settled photo makes no new photo lookup or fixture image request',
+            );
+          } finally {
+            page.off('request', watchPhoto);
+            await viewer.dispose();
+          }
+          if (addedPin) await press(page, pin);
+        },
+      );
+
+      await step(
         'FIT/FILL keeps native selection, keyboard focus and persistence with a photo open',
         async () => {
-          await page.click('[data-sl-render="fill"]');
+          const fill = `${PHOTO_VIEW} [data-sl-render="fill"]`;
+          await page.waitForSelector(fill, { visible: true });
+          await page.click(fill);
           await uiUntil(page, (u) => u.street.renderMode === 'fill');
           assert.equal(
             await page.evaluate(() =>
@@ -734,11 +1098,14 @@ async function main() {
           await page.keyboard.press('Home');
           await uiUntil(page, (u) => u.street.renderMode === 'letterbox');
           assert.deepEqual(
-            await page.$eval('[data-sl-render="letterbox"]', (node) => ({
-              selected: node.getAttribute('aria-checked'),
-              tabIndex: node.tabIndex,
-              focused: document.activeElement === node,
-            })),
+            await page.$eval(
+              `${PHOTO_VIEW} [data-sl-render="letterbox"]`,
+              (node) => ({
+                selected: node.getAttribute('aria-checked'),
+                tabIndex: node.tabIndex,
+                focused: document.activeElement === node,
+              }),
+            ),
             { selected: 'true', tabIndex: 0, focused: true },
           );
           await page.keyboard.press('End');
@@ -746,29 +1113,57 @@ async function main() {
         },
       );
 
-      await step('× closes the photo and deselects its sequence', async () => {
-        await press(page, '#sl-viewer-close');
-        await uiUntil(
-          page,
-          (u) => !u.street.open && u.sequence.selectedId === null,
-        );
-        assert.equal(
-          await page.$eval('#sl-viewer-wrap', (node) => node.hidden),
-          true,
-        );
-      });
+      await step(
+        'closing the Context card closes the photo and deselects its sequence',
+        async () => {
+          await press(page, PHOTO_CLOSE);
+          await uiUntil(
+            page,
+            (u) => !u.street.open && u.sequence.selectedId === null,
+          );
+          assert.equal(
+            await page.$eval('#sl-viewer-wrap', (node) => node.hidden),
+            true,
+          );
+        },
+      );
 
       await step(
-        'panorama segments keep native arrow and Home navigation',
+        'panorama row segments keep arrow navigation, wrapping and focus',
         async () => {
-          await page.click('[data-sl-pano="flat"]');
-          await uiUntil(page, (u) => u.filter.pano === 'flat');
+          await openStreetLevelRow(page);
+          const flat = `${LAYER_ROW} [data-chip-id="sl-pano-flat"]:enabled`;
+          await page.waitForSelector(flat, { visible: true });
+          // The rail can still move after the photo card closes. Begin the
+          // keyboard drill on the enabled control without aiming at a moving row.
+          await page.focus(flat);
+          await page.keyboard.press('Space');
+          await panoIs(page, 'flat');
+          // The arrows move from the option holding focus. The photo closed
+          // just before can still move focus while its card settles, so the
+          // keys start from a focused option.
+          await page.focus(flat);
+          await page.waitForFunction(
+            (selector) =>
+              document.activeElement === document.querySelector(selector),
+            { timeout: 5_000 },
+            flat,
+          );
           await page.keyboard.press('ArrowRight');
-          await uiUntil(page, (u) => u.filter.pano === 'all');
-          await page.keyboard.press('End');
-          await uiUntil(page, (u) => u.filter.pano === 'flat');
-          await page.keyboard.press('Home');
-          await uiUntil(page, (u) => u.filter.pano === 'all');
+          await panoIs(page, 'all');
+          await page.keyboard.press('ArrowLeft');
+          await panoIs(page, 'flat');
+          await page.keyboard.press('ArrowRight');
+          await panoIs(page, 'all');
+          assert.equal(
+            await page.$eval(
+              `${LAYER_ROW} [data-chip-id="sl-pano-all"]`,
+              (node) =>
+                node === document.activeElement &&
+                node.getAttribute('aria-checked') === 'true',
+            ),
+            true,
+          );
           await waitForCoverage(page);
         },
       );
@@ -806,7 +1201,7 @@ async function main() {
         },
       });
       // Back to Mapillary, where the next page and a reload expect it.
-      await press(page, '#sl-provider-chips [data-chip-id="mapillary"]');
+      await press(page, `${LAYER_ROW} [data-chip-id="sl-provider-mapillary"]`);
       await uiUntil(page, litAlone, 'mapillary');
       await park(page);
 
@@ -970,7 +1365,6 @@ async function main() {
               null,
               90_000,
             );
-            const beforePress = googleRequests.length;
             const waiting = await getUI(page);
             assert.equal(
               waiting.street.open,
@@ -983,13 +1377,14 @@ async function main() {
               { lat: point.lat, lon: point.lon },
               'armed at the link point',
             );
+            await openStreetLevelRow(page);
+            const beforePress = googleRequests.length;
             assert.equal(
               beforePress,
               0,
               'no Street View request before the press',
             );
-            await expandPanel(page);
-            await press(page, '#sl-nearest-btn');
+            await press(page, `${LAYER_ROW} [data-chip-id="sl-open-nearest"]`);
             await uiUntil(
               page,
               (u) => (u.street.imageId && !u.street.loading) || u.street.error,
@@ -1000,7 +1395,7 @@ async function main() {
             assert.equal(street.error, null, `viewer error: ${street.error}`);
             assert.equal(street.providerId, 'google');
             assert.ok(
-              googleRequests.length >= 1,
+              googleRequests.length > beforePress,
               'the press made the Street View request',
             );
             const metres = Math.hypot(
@@ -1015,11 +1410,131 @@ async function main() {
             );
             // Back to Mapillary: the keyless page restores the saved layer
             // and expects its KEY REQUIRED.
-            await press(page, '#sl-provider-chips [data-chip-id="mapillary"]');
+            await press(
+              page,
+              `${LAYER_ROW} [data-chip-id="sl-provider-mapillary"]`,
+            );
             await uiUntil(page, litAlone, 'mapillary');
           } finally {
             page.off('request', onRequest);
           }
+        },
+      );
+
+      await fixtureStep(
+        'the Mapillary overview marks its city at globe height, and a click on it flies in',
+        async () => {
+          // The sl=google step boots a link, which can leave the layer off.
+          await page.evaluate(() =>
+            window.__godsEyeView.dataManager.setEnabled('street-level', true, {
+              origin: 'user',
+            }),
+          );
+          if (!litAlone(await getUI(page), 'mapillary')) {
+            await press(
+              page,
+              `${LAYER_ROW} [data-chip-id="sl-provider-mapillary"]`,
+            );
+            await uiUntil(page, litAlone, 'mapillary');
+          }
+          await park(page, {
+            lon: OVERVIEW_CELL[0],
+            lat: OVERVIEW_CELL[1],
+            height: 8_000_000,
+            pitch: -Math.PI / 2,
+          });
+          const { height, width } = await page.evaluate(() => {
+            const { height, width } =
+              window.__godsEyeView.viewer.scene.canvas.getBoundingClientRect();
+            return { height, width };
+          });
+          const city = await findPickUntil(page, 'sl:city:', {
+            box: {
+              x: Math.round(width / 2) - 40,
+              y: Math.round(height / 2) - 40,
+              w: 80,
+              h: 80,
+            },
+            step: 2,
+          });
+          assert.equal(
+            city?.id,
+            'sl:city:Q18013',
+            'the overview city is marked',
+          );
+          assert.ok(
+            fixture.calls.has('GET /api/mapillary/overview'),
+            'the overview was read with GET',
+          );
+          await page.mouse.click(city.x, city.y);
+          await page.waitForFunction(
+            () =>
+              window.__godsEyeView.viewer.camera.positionCartographic.height <
+              20_000,
+            { timeout: 30_000 },
+          );
+          // The flight has ended once two reads 500 ms apart agree within 1 m.
+          const settledBy = Date.now() + 30_000;
+          let last = Number.NaN;
+          for (;;) {
+            const now = await page.evaluate(
+              () =>
+                window.__godsEyeView.viewer.camera.positionCartographic.height,
+            );
+            if (Math.abs(now - last) < 1) break;
+            assert.ok(Date.now() < settledBy, 'the fly-in settles');
+            last = now;
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+          const landed = await page.evaluate(
+            ([lon, lat]) => {
+              const v = window.__godsEyeView.viewer;
+              const C = v.camera.positionCartographic.constructor;
+              const world = v.scene.globe.ellipsoid.cartographicToCartesian(
+                C.fromDegrees(lon, lat, 0),
+              );
+              const win = v.scene.cartesianToCanvasCoordinates(world);
+              // Where the view's centre ray meets the globe: the antipode also projects
+              // into the canvas, but this point is then half a world from the cell.
+              const centre =
+                win &&
+                v.camera.pickEllipsoid(
+                  new win.constructor(
+                    v.scene.canvas.clientWidth / 2,
+                    v.scene.canvas.clientHeight / 2,
+                  ),
+                  v.scene.globe.ellipsoid,
+                );
+              return {
+                x: win?.x,
+                y: win?.y,
+                width: v.scene.canvas.clientWidth,
+                height: v.scene.canvas.clientHeight,
+                cameraHeight: v.camera.positionCartographic.height,
+                centreKm: centre
+                  ? world.constructor.distance(centre, world) / 1000
+                  : null,
+              };
+            },
+            [OVERVIEW_CELL[0], OVERVIEW_CELL[1]],
+          );
+          assert.ok(
+            Number.isFinite(landed.x) &&
+              Number.isFinite(landed.y) &&
+              landed.x >= 0 &&
+              landed.x <= landed.width &&
+              landed.y >= 0 &&
+              landed.y <= landed.height,
+            `the overview cell is in view after the fly-in: ${JSON.stringify(landed)}`,
+          );
+          assert.ok(
+            Number.isFinite(landed.centreKm) && landed.centreKm <= 100,
+            `the view is centred near the overview cell, not across the globe: ${JSON.stringify(landed)}`,
+          );
+          assert.ok(
+            landed.cameraHeight <= 6_000,
+            `the flight ends at the detail height: ${landed.cameraHeight}`,
+          );
         },
       );
 
@@ -1032,7 +1547,7 @@ async function main() {
             'keyless',
             newFixture({ configured: false }),
           );
-          await expandPanel(keyless);
+          await openStreetLevelRow(keyless);
           await assertKeyRequired(keyless);
           await collectRenderErrors(keyless, 'keyless');
           await keyless.close();
@@ -1063,8 +1578,12 @@ async function main() {
       `${count} steps: ${count - skips.length} ok, ${skips.length} skipped`,
     );
   } catch (error) {
+    if (fixtures)
+      console.error(
+        `Fixture requests at failure: ${JSON.stringify({ calls: [...fixture.calls], unknown: fixture.unknown, events: fixture.events })}`,
+      );
     const dir = await saveFailureArtifacts({
-      dir: 'qa-artifacts/street-level',
+      dir: process.env.QA_ARTIFACTS_DIR || 'qa-artifacts/street-level',
       browser,
       monitors,
       error,

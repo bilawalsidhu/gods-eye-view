@@ -1,4 +1,5 @@
 import { sunPositionFixed } from '../../geo/celestial.js';
+import { hypot2, hypot3 } from '../../geo/vector.js';
 
 /**
  * The ISS model's moving parts. NASA's file names its joints; the build keeps
@@ -112,7 +113,7 @@ export function issInShadow(positionEcef, sunEcef) {
     positionEcef[1] * sunEcef[1] +
     positionEcef[2] * sunEcef[2];
   if (along >= 0) return false;
-  const off = Math.hypot(
+  const off = hypot3(
     positionEcef[0] - along * sunEcef[0],
     positionEcef[1] - along * sunEcef[1],
     positionEcef[2] - along * sunEcef[2],
@@ -150,7 +151,7 @@ export function issJointTargets(
   const [sx, sy, sz] = sun;
   // Radiators: the panel normal, Y at rest, perpendicular to the Sun.
   const gamma =
-    Math.hypot(sx, sy) < MIN_STEER
+    hypot2(sx, sy) < MIN_STEER
       ? previous.gamma
       : nearestHalfTurn(Math.atan2(sy, sx), previous.gamma);
   if (!sunlit) {
@@ -162,7 +163,7 @@ export function issJointTargets(
   }
   // Alpha: the masts, ±Z at rest, perpendicular to the Sun.
   const alpha =
-    Math.hypot(sy, sz) < MIN_STEER
+    hypot2(sy, sz) < MIN_STEER
       ? previous.alpha
       : nearestHalfTurn(Math.atan2(sz, sy), previous.alpha);
   // The Sun as the arrays see it before the alpha turn.
@@ -399,7 +400,7 @@ export function issRelayDirections(
         GEOSTATIONARY_RADIUS_M * Math.sin(lon) - positionEcef[1],
         -positionEcef[2],
       ];
-      const length = Math.hypot(to[0], to[1], to[2]);
+      const length = hypot3(to[0], to[1], to[2]);
       return issSunInModelFrame(
         to.map((c) => c / length),
         axes,
@@ -473,7 +474,7 @@ export function issAimMatrix(pivot, direction, result) {
   // Y × direction
   const kx = direction[2];
   const kz = -direction[0];
-  const length = Math.hypot(kx, kz);
+  const length = hypot2(kx, kz);
   if (length < 1e-9)
     return issAxisMatrix(
       pivot,
@@ -505,9 +506,12 @@ export function createIssArticulation() {
   let lastLive = null;
   /** Whether the last update had the station in sunlight; null before one. */
   let lastSunlit = null;
-  /** Command panel state: the arm is being posed by hand, so the sway is off. */
-  /** The arm joints posed by hand (command panel); the rest keep swaying. */
-  const manualJoints = new Set();
+  /**
+   * The arm joints posed by hand (command panel), node name → the pivot,
+   * axis and angle each was set to; the rest keep swaying. Kept so a model
+   * bound after the slider moved (bind) still takes the pose.
+   */
+  const manualJoints = new Map();
   let armNodes = null;
   /** Command panel state: how far the arrays are rolled out, 0.05 to 1. */
   let deploy = 1;
@@ -540,11 +544,22 @@ export function createIssArticulation() {
     angles = null;
     dishes = null;
     armNodes = null;
+    // A joint set by hand before this model was bound takes its angle now.
+    for (const [name, joint] of manualJoints) {
+      const node = model.getNode(name);
+      if (node)
+        node.matrix = issAxisMatrix(
+          joint.pivot,
+          joint.axis,
+          joint.angle,
+          scratchMatrix,
+        );
+    }
   }
 
   function sunEcef(date) {
     const sun = sunPositionFixed(date.getTime());
-    const length = Math.hypot(sun.x, sun.y, sun.z) || 1;
+    const length = hypot3(sun.x, sun.y, sun.z) || 1;
     return [sun.x / length, sun.y / length, sun.z / length];
   }
 
@@ -721,14 +736,15 @@ export function createIssArticulation() {
   }
 
   /**
-   * Command panel: turn any named node about an axis through a pivot.
+   * Command panel: turn any named node about an axis through a pivot. With
+   * no model bound yet, the angle is applied when one is.
    * @param {string} name
    * @param {number[]} pivot
    * @param {number[]} axis Unit vector.
    * @param {number} angle Radians.
    */
   function setJoint(name, pivot, axis, angle) {
-    manualJoints.add(name);
+    manualJoints.set(name, { pivot, axis, angle });
     const node = boundModel?.getNode(name);
     if (node) node.matrix = issAxisMatrix(pivot, axis, angle, scratchMatrix);
   }
@@ -809,7 +825,7 @@ export function createIssArticulation() {
   function resumeArm() {
     // A joint the sway does not move would keep its manual angle: it goes
     // back to its filed pose. The swaying ones are posed again next update.
-    for (const name of manualJoints) {
+    for (const name of manualJoints.keys()) {
       if (ISS_SWAYING_NODES.has(name)) continue;
       const node = boundModel?.getNode(name);
       if (node) node.matrix = undefined;

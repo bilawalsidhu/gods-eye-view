@@ -30,11 +30,20 @@
  *   the widget, which reads the controller's own input; a camera command
  *   (`onCommand`) ends its easing. Without a widget whose scene has a
  *   controller, it only reads back.
+ * - On macOS, Command+drag on the widget's canvas runs the controller's
+ *   Ctrl+drag bindings (`commandDrag.js`), as Ctrl+click is a right click
+ *   there; wheels keep Ctrl, the trackpad pinch.
  */
 import * as Cesium from 'cesium';
+import {
+  configuredZoomEventTypes,
+  installAnchoredZoom,
+} from './anchoredZoom.js';
 import { acquireCameraInput } from './cameraInput.js';
+import { installCommandDrag } from './commandDrag.js';
 import { installTrackpadPinchRelay } from './ctrlWheelZoom.js';
 import { followZoomBase, setFollowZoomBase } from './follow.js';
+import { installNorthLockGuard } from './northLockGuard.js';
 import { installZoomOutGuard } from './zoomOutGuard.js';
 
 const HALF_PI = Math.PI / 2;
@@ -50,7 +59,7 @@ const ZOOM_BINDINGS = Object.freeze({
 });
 
 /** A Cesium zoom binding's contract name, or null when it has none. */
-export function zoomInputName(binding) {
+function zoomInputName(binding) {
   const type = binding?.eventType ?? binding;
   const modifier = binding?.modifier;
   if (modifier === undefined) {
@@ -63,7 +72,7 @@ export function zoomInputName(binding) {
 }
 
 /** Cesium's event-type setting, which may be one binding, as a list. */
-export const bindingList = (types) =>
+const bindingList = (types) =>
   Array.isArray(types) ? types : types === undefined ? [] : [types];
 
 /** Coast seconds as a Cesium inertia coefficient, and back. */
@@ -95,9 +104,10 @@ export const controllerDefaults = () => ({
  * @param {{scene: {screenSpaceCameraController?: object}, widget?: object,
  *   pinchRelay?: typeof installTrackpadPinchRelay,
  *   onCommand?: (cb: () => void) => () => void,
- *   zoomOutGuard?: typeof installZoomOutGuard}} options `widget`, the
- *   Viewer or CesiumWidget, takes the trackpad pinch relay and the zoom-out
- *   guard; without one `ctrlWheel` binds Ctrl+wheel alone. `onCommand`
+ *   zoomOutGuard?: typeof installZoomOutGuard,
+ *   commandDrag?: typeof installCommandDrag}} options `widget`, the
+ *   Viewer or CesiumWidget, takes the trackpad pinch relay, the zoom-out
+ *   guard and the macOS Command+drag; without one `ctrlWheel` binds Ctrl+wheel alone. `onCommand`
  *   subscribes to the camera port's commands.
  * @returns {{controls: import('../contract/camera').CameraControls,
  *   dispose: () => void}}
@@ -108,6 +118,9 @@ export function createCesiumControls({
   pinchRelay = installTrackpadPinchRelay,
   onCommand,
   zoomOutGuard = installZoomOutGuard,
+  northLockGuard = installNorthLockGuard,
+  commandDrag = installCommandDrag,
+  anchoredZoom = installAnchoredZoom,
 }) {
   const ownController = scene.screenSpaceCameraController;
   const controller = ownController ?? controllerDefaults();
@@ -138,10 +151,17 @@ export function createCesiumControls({
   // `keepEarthFramed`, and the guard's disposer while it is installed.
   let framed = false;
   let releaseGuard = null;
+  // `northLocked`, and its guard's disposer while it is installed.
+  let northLocked = false;
+  let releaseNorthLock = null;
+  // `zoomAnchor`, and the anchored zoom's disposer while it is installed.
+  let zoomAnchor = null;
+  let releaseAnchoredZoom = null;
   const guardable = () =>
     Boolean(
       ownController && widget?.camera && widget?.canvas && scene.preRender,
     );
+  const northLockGuardable = () => Boolean(guardable() && scene.postUpdate);
 
   const controls = {
     // Read without taking over `enableInputs`: once any user holds input,
@@ -242,7 +262,8 @@ export function createCesiumControls({
     },
     get zoomInputs() {
       const names = [];
-      for (const binding of bindingList(controller.zoomEventTypes)) {
+      // As set, also while an anchored wheel zoom holds Cesium's.
+      for (const binding of bindingList(configuredZoomEventTypes(controller))) {
         const name = zoomInputName(binding);
         if (name && !names.includes(name)) names.push(name);
       }
@@ -254,7 +275,7 @@ export function createCesiumControls({
       for (const name of value)
         if (!Object.hasOwn(ZOOM_BINDINGS, name))
           throw new TypeError(`no zoom input '${name}'`);
-      const kept = bindingList(controller.zoomEventTypes).filter(
+      const kept = bindingList(configuredZoomEventTypes(controller)).filter(
         (binding) => zoomInputName(binding) === null,
       );
       controller.zoomEventTypes = [
@@ -287,16 +308,63 @@ export function createCesiumControls({
         releaseGuard = null;
       }
     },
+    get zoomAnchor() {
+      return zoomAnchor;
+    },
+    set zoomAnchor(value) {
+      if (value !== null && typeof value !== 'function')
+        throw new TypeError('zoomAnchor must be a function or null');
+      zoomAnchor = value;
+      if (zoomAnchor && !releaseAnchoredZoom && !disposed && guardable())
+        releaseAnchoredZoom = anchoredZoom(widget, {
+          anchor: () => zoomAnchor?.() ?? null,
+          controller,
+          // A camera command takes the camera from an anchored gesture.
+          subscribeCameraHandoff: (listener) => onCommand?.(listener),
+        });
+      else if (!zoomAnchor && releaseAnchoredZoom) {
+        releaseAnchoredZoom();
+        releaseAnchoredZoom = null;
+      }
+    },
+    get northLocked() {
+      return northLocked;
+    },
+    set northLocked(value) {
+      northLocked = Boolean(value);
+      if (northLocked && !releaseNorthLock && !disposed && northLockGuardable())
+        releaseNorthLock = northLockGuard(widget, {
+          requestRender: () => scene.requestRender?.(),
+          // Every camera command (including programmatic setView) ends any
+          // gesture inertia and resnapshots the camera pose.
+          subscribeCameraHandoff: (listener) => onCommand?.(listener),
+          onPolarUnlock: () => {
+            controls.northLocked = false;
+          },
+        });
+      else if (!northLocked && releaseNorthLock) {
+        releaseNorthLock();
+        releaseNorthLock = null;
+      }
+    },
   };
   // A controller that already binds Ctrl+wheel relays pinches from the start.
   relayPinches(controls.zoomInputs.includes('ctrlWheel'));
+  // On macOS, Command+drag on the canvas counts as Ctrl+drag.
+  let releaseCommandDrag = widget?.canvas ? commandDrag(widget) : null;
 
   return {
     controls,
     dispose() {
       relayPinches(false);
+      releaseCommandDrag?.();
+      releaseCommandDrag = null;
       releaseGuard?.();
       releaseGuard = null;
+      releaseNorthLock?.();
+      releaseNorthLock = null;
+      releaseAnchoredZoom?.();
+      releaseAnchoredZoom = null;
       disposed = true;
       cameraInput?.release();
       cameraInput = null;

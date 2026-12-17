@@ -8,6 +8,7 @@
  * (src/ui/cockpitOrbitalView.js); its state lives on the orbital session, so
  * it ends with the session.
  */
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { inputFor } from '../input/dispatcher.js';
 import { isUnderOtherCard } from '../data/pickRegistry.js';
@@ -22,6 +23,7 @@ import {
   pointsInReach,
 } from '../cockpitOrbitalFocus.js';
 import { isPointerFree } from '../data/inputOwnership.js';
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 const NADIR_LOOK = Object.freeze({ yawDeg: 0, pitchDeg: 0 });
 
@@ -53,13 +55,6 @@ function reachGroundRangeM(altitudeM) {
   const central =
     sine >= 1 ? Math.acos(R / (R + h)) : Math.asin(sine) - REACH_CORNER_RAD;
   return Math.min(SITE_QUERY_MAX_RANGE_M, R * central * 1.05);
-}
-
-/** Whether the user asked for reduced motion: focus turns then cut. */
-function prefersReducedMotion() {
-  return Boolean(
-    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
-  );
 }
 
 function inOrbit(controller) {
@@ -164,11 +159,12 @@ function startFocus(site) {
   if (state.focusFrame && !focusInReach(look)) return false;
   state.focus = {
     key: String(site.id),
-    label: String(site.name || site.id),
     // Where the site is, kept while the layer reloads around it.
     site: {
       id: site.id,
       name: site.name,
+      originalName: site.originalName,
+      localNames: site.localNames,
       class: site.class,
       position: sitePosition(site),
     },
@@ -206,7 +202,7 @@ export function releaseOrbitalFocus({ handOver = false } = {}) {
     state.focusReleasing = false;
   } else {
     state.lookTarget = { ...NADIR_LOOK };
-    if (prefersReducedMotion()) {
+    if (prefersReducedMotion(globalThis)) {
       state.lookView = { ...NADIR_LOOK };
       state.focusReleasing = false;
     } else state.focusReleasing = true;
@@ -355,7 +351,7 @@ export function updateOrbitalFocus(
       releaseOrbitalFocus.call(this);
     } else {
       focus.look = look;
-      const reduced = prefersReducedMotion();
+      const reduced = prefersReducedMotion(globalThis);
       focus.remainder = focus.remainder
         ? easeFocusRemainder(focus.remainder, dtMs, { immediate: reduced })
         : reduced
@@ -412,7 +408,7 @@ export function orbitalFocusReadout() {
   if (!focus?.look) return null;
   return {
     key: focus.key,
-    label: focus.label,
+    label: installationDisplayName(focus.site) || focus.key,
     offNadirDeg: focus.look.offNadirDeg,
     yawDeg: focus.look.yawDeg,
     pitchDeg: focus.look.pitchDeg,

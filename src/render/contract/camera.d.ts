@@ -228,12 +228,57 @@ export interface CameraControls {
    * a camera command ends any turn under way. Off by default.
    */
   keepEarthFramed?: boolean;
+  /**
+   * `northLock`: hold heading north-up during Explore-mode user gestures
+   * (grab/pan, tilt/orbit, two-finger twist, turn keys and look-around) while
+   * allowing clean pitch/tilt and panning. Automatically yields in `lookAt` or
+   * follow frames, during flights and programmatic commands, and when user
+   * navigation enters the polar crossing region (unlocking to `false` so
+   * crossing a pole never snaps back). Off by default on raw controls.
+   */
+  northLocked?: boolean;
+  /**
+   * `zoomAnchor`: the selected thing a wheel zoom can head for. A wheel
+   * gesture that starts zooming in with the cursor on the point it answers
+   * zooms toward that point instead of the surface under the cursor, keeping
+   * it on the same pixel, and stops `render/camera/anchoredZoom.js`'s
+   * stand-off short of it (ten seconds of `speedMps`, that part at most
+   * 100 km, never under `minRangeM`), holding there when it starts inside
+   * it. The gesture stays on the thing it started on (`key`) until the wheel
+   * rests, and a camera command ends its moves. Answer null when nothing
+   * selected can be zoomed on. Null (the default) leaves the wheel as it is.
+   */
+  zoomAnchor?: (() => ZoomAnchor | null) | null;
+}
+
+/** What a wheel zoom on the selected thing heads for (`zoomAnchor`). */
+export interface ZoomAnchor {
+  /** Where the thing is drawn, ECEF metres. */
+  position: Ecef;
+  /**
+   * Which thing it is: a gesture that started on one never heads for
+   * another. Without it a changed selection is not told apart.
+   */
+  key?: string;
+  /** The closest the eye should come, metres (the follow minimum). */
+  minRangeM?: number;
+  /** How fast it moves on screen, metres per second (at the playback rate). */
+  speedMps?: number;
 }
 
 export type CameraEvent =
   'changed' | 'moveStart' | 'moveEnd' | 'followChanged' | 'flightEnd';
 
 export interface CameraPort {
+  /**
+   * Whether any of the ECEF points may be on screen: false only when their
+   * bounding sphere is outside the view or all of them are below the horizon
+   * of WGS84 shrunk by `horizonMarginM` metres; null when it cannot tell
+   * (not a 3D scene, an empty point set, or a non-finite point or camera
+   * vector), which callers treat as visible. Supply a finite, nonnegative
+   * margin smaller than the shortest WGS84 radius.
+   */
+  visiblePoints?(points: Ecef[], horizonMarginM: number): boolean | null;
   pose(): CameraPose;
   /**
    * Place the eye. A position with a `{direction, up}` orientation is placed

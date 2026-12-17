@@ -494,6 +494,78 @@ test('Cockpit places the eye at its aircraft as the Cesium maths did', async () 
   }
 });
 
+test('the Cockpit camera stays with its aircraft on a slow page and after a stall', async () => {
+  const Cesium = await import('cesium');
+  const env = environment();
+  const realNow = performance.now;
+  try {
+    const speed = 120;
+    const start = Cesium.Cartesian3.fromDegrees(-97.67, 30.19, 1200);
+    const enu = Cesium.Transforms.eastNorthUpToFixedFrame(start);
+    const along = (meters) =>
+      Cesium.Matrix4.multiplyByPoint(
+        enu,
+        new Cesium.Cartesian3(meters, 0, 0),
+        new Cesium.Cartesian3(),
+      );
+    const info = {
+      icao24: 'abc123',
+      layerId: 'flights',
+      track: 90,
+      velocityMps: speed,
+      latitude: 30.19,
+      longitude: -97.67,
+      onGround: false,
+      stale: false,
+    };
+    const { owner } = cockpitOver({ info, target: start });
+    owner.update();
+    const startMs = owner.lastFrameMs;
+    let now = startMs;
+    performance.now = () => now;
+    const behind = () =>
+      Cesium.Cartesian3.distance(
+        owner.cockpitAnchor,
+        along((speed * (now - startMs)) / 1000),
+      );
+    owner.trackedFollow.position = () =>
+      along((speed * (now - startMs)) / 1000);
+    // Six frames a second for a minute.
+    for (let i = 0; i < 360; i++) {
+      now += 1000 / 6;
+      owner.update();
+    }
+    assert.ok(behind() < 10, `${behind()} m behind`);
+    // Every rendered frame moves it, however soon after the last.
+    const before = Cesium.Cartesian3.clone(owner.cockpitAnchor);
+    now += 16;
+    owner.update();
+    assert.ok(Cesium.Cartesian3.distance(before, owner.cockpitAnchor) > 1);
+    // A late fix moves the target; no frame's length reads as a stall and
+    // jumps to it (31.251 ms and back rounds below itself).
+    const onTime = owner.trackedFollow.position;
+    owner.trackedFollow.position = () =>
+      along((speed * (now - startMs)) / 1000 + 500);
+    for (const at of [1000, 1031.251]) {
+      owner.lastFrameMs = at - 16;
+      now = at;
+      if (at === 1031.251) owner.lastFrameMs = 1000;
+      const from = Cesium.Cartesian3.clone(owner.cockpitAnchor);
+      owner.update();
+      assert.ok(Cesium.Cartesian3.distance(from, owner.cockpitAnchor) < 10);
+    }
+    owner.trackedFollow.position = onTime;
+    // A hidden tab draws nothing for a minute.
+    now += 60_000;
+    owner.update();
+    assert.ok(behind() < 1e-6, `${behind()} m behind`);
+    owner.dispose();
+  } finally {
+    performance.now = realNow;
+    env.restore();
+  }
+});
+
 test('a grounded Cockpit probes the mesh from the camera and keeps the eye above the floor', async () => {
   const Cesium = await import('cesium');
   const env = environment();

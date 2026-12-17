@@ -234,6 +234,10 @@ export function reduceVoiceCard(state, event) {
             shown.referents,
             MAX_DISPLAYED_REFERENTS,
           ),
+          totalCount: shown.totalCount ?? null,
+          complete: shown.complete !== false,
+          coverageStatus: shown.coverageStatus ?? null,
+          show: shown.show ?? null,
         },
         announce: spokenLabel(shown.display.title, titleMax()),
       });
@@ -264,10 +268,14 @@ export function reduceVoiceCard(state, event) {
   }
 }
 
-/** Derive element content from a card snapshot. */
-export function voiceCardView(state) {
-  const running = state.steps.some((step) => step.status === 'running');
-  const display = state.result?.display || null;
+/**
+ * Format one presented tool result (`presentResult` output or voice card
+ * `state.result`) into the structured card view shared by VoiceCard and
+ * ChatPanel, preserving canonical `{ layerId, id, lat, lon }` row identities
+ * and total/coverage metadata.
+ */
+export function formatResultCardView(resultState) {
+  const display = resultState?.display || null;
   const allNotes = [
     ...(display?.notes || []),
     ...(display?.sources || []).map((source) =>
@@ -292,6 +300,42 @@ export function voiceCardView(state) {
         ]
       : completeNotes
     : allNotes.map((note) => spokenLabel(note, 96)).slice(0, MAX_NOTES);
+  const rawReferents = resultState?.referents || [];
+  const normalized =
+    rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))
+      ? rawReferents.slice(0, MAX_DISPLAYED_REFERENTS)
+      : normalizeReferents(rawReferents, MAX_DISPLAYED_REFERENTS);
+  const referents = normalized.map((ref) => ({
+    n: ref.n,
+    label: spokenLabel(ref.label, 48),
+    layerId: ref.layerId ?? null,
+    id: ref.id ?? null,
+    lat: ref.lat ?? null,
+    lon: ref.lon ?? null,
+  }));
+  return {
+    visible: Boolean(display?.title),
+    title: spokenLabel(display?.title || '', titleMax()),
+    chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
+    lines: (display?.lines || [])
+      .map((line) =>
+        spokenLabel(line, resultState?.wholeLines ? Infinity : MAX_LINE),
+      )
+      .slice(0, MAX_LINES),
+    referents,
+    notes,
+    totalCount:
+      resultState?.totalCount !== undefined ? resultState.totalCount : null,
+    shownCount: referents.length,
+    complete: resultState?.complete !== false,
+    coverageStatus: resultState?.coverageStatus ?? null,
+    show: resultState?.show ?? null,
+  };
+}
+
+/** Derive element content from a card snapshot. */
+export function voiceCardView(state) {
+  const running = state.steps.some((step) => step.status === 'running');
   return {
     visible: Boolean(state.visible),
     busy: running,
@@ -318,20 +362,7 @@ export function voiceCardView(state) {
       statusText: STATUS_TEXT[step.status] ? t(STATUS_TEXT[step.status]) : '',
       detail: step.detail || '',
     })),
-    result: {
-      visible: Boolean(display?.title),
-      title: spokenLabel(display?.title || '', titleMax()),
-      chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
-      lines: (display?.lines || [])
-        .map((line) =>
-          spokenLabel(line, state.result?.wholeLines ? Infinity : MAX_LINE),
-        )
-        .slice(0, MAX_LINES),
-      referents: (state.result?.referents || [])
-        .slice(0, MAX_DISPLAYED_REFERENTS)
-        .map((ref) => ({ n: ref.n, label: spokenLabel(ref.label, 48) })),
-      notes,
-    },
+    result: formatResultCardView(state.result),
     announce: state.announce || '',
   };
 }

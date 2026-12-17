@@ -19,6 +19,7 @@
  */
 import * as Cesium from 'cesium';
 import { createCesiumInput } from './input.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCapabilities, createCesiumPorts } from './ports.js';
 
 export { toCartesian, toColor, toImage } from './ports.js';
@@ -60,7 +61,10 @@ export async function createCesiumSceneRenderer({
     maximumRenderTimeChange: Infinity,
     msaaSamples: msaa,
     creditContainer: credits,
-    contextOptions: { webgl: { preserveDrawingBuffer: true } },
+    scene3DOnly: true,
+    contextOptions: {
+      webgl: { preserveDrawingBuffer: true, antialias: false },
+    },
   });
   const scene = widget.scene;
   // A fixed time, so lighting is the same in every capture; `setTime`
@@ -84,6 +88,16 @@ export async function createCesiumSceneRenderer({
     ...(cameraController ? { cameraController } : {}),
     ...(now ? { now } : {}),
   });
+  if (
+    capabilities.has('northLock') &&
+    !(ports.camera.controls && 'northLocked' in ports.camera.controls)
+  )
+    capabilities.delete('northLock');
+  if (
+    capabilities.has('zoomAnchor') &&
+    !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
+  )
+    capabilities.delete('zoomAnchor');
   const input = createCesiumInput(widget, {
     query: ports.query,
     report: ports.report,
@@ -92,6 +106,7 @@ export async function createCesiumSceneRenderer({
     ...(now ? { now } : {}),
   });
   ports.attachInput?.(input.port);
+  const releaseFailedBuilds = guardFailedBuilds(scene);
 
   // --- Renderer --------------------------------------------------------------
 
@@ -121,6 +136,7 @@ export async function createCesiumSceneRenderer({
     resize: () => widget.resize(),
     on: ports.on,
     destroy() {
+      releaseFailedBuilds();
       input.dispose();
       ports.dispose();
       widget.destroy();

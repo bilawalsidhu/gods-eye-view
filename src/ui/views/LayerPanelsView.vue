@@ -1,4 +1,6 @@
 <script setup>
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useLayerFinderStore } from '../stores/layerFinder.js';
 import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
@@ -7,18 +9,26 @@ import { useSceneSharingStore } from '../stores/sceneSharing.js';
 import { useSceneStore } from '../stores/scenes.js';
 import { STORY_TAG_LIMIT, STORY_TAGS } from '../../scenes/storyTags.js';
 import { vClassToggle } from '../rail/classToggle.js';
+import { followRootClass } from '../rail/rootClass.js';
 import SceneDialog from './panels/SceneDialog.vue';
 import SceneOptions from './SceneOptions.vue';
 import SceneShotList from './SceneShotList.vue';
-import CctvPanel from './panels/CctvPanel.vue';
-import StreetLevelPanel from './panels/StreetLevelPanel.vue';
-import StreetLevelPhotoViewer from './panels/StreetLevelPhotoViewer.vue';
 import DrawControls from './panels/DrawControls.vue';
 import GeoImport from './panels/GeoImport.vue';
+import WorkflowsSection from './panels/WorkflowsSection.vue';
 import UiSelect from '../kit/UiSelect.js';
 import LayerSectionIndex from './panels/LayerSectionIndex.vue';
 import LayerFinder from './panels/LayerFinder.vue';
+import SmartLayersSwitch from './panels/SmartLayersSwitch.vue';
 import DataLibraryBrowse from './panels/DataLibraryBrowse.vue';
+
+const finder = useLayerFinderStore();
+const toggleList = ref(null);
+let detachFinderControls;
+onMounted(() => {
+  detachFinderControls = finder.attachControls(toggleList.value);
+});
+onBeforeUnmount(() => detachFinderControls?.());
 
 // Scene sharing (src/scenes/sharing.js) offers its authoring bar and presents
 // its dialog through this store; without this view, neither is drawn.
@@ -47,32 +57,63 @@ async function importChosen(event) {
   await scenes.act('importFile', file);
   if (scenes.attached) input.value = '';
 }
+// The Cockpit's pitch ladder gives way while a panel in the stack is open
+// (cockpit.css), through a class on the page root (src/ui/rail/rootClass.js).
+// Panels move in and out of the stack at run time, so its children are
+// followed as they come and go.
+const stack = ref(null);
+let stopOpenClass = null;
+onMounted(() => {
+  const el = stack.value;
+  stopOpenClass = followRootClass(
+    el.ownerDocument,
+    'left-panel-open',
+    () =>
+      el.isConnected &&
+      [...el.children].some((child) =>
+        child.matches('.panel-collapsible:not(.collapsed)'),
+      ),
+    (observer) => {
+      observer.observe(el, { childList: true });
+      for (const child of el.children)
+        observer.observe(child, { attributes: true, attributeFilter: ['class'] });
+    },
+  );
+});
+onBeforeUnmount(() => stopOpenClass?.());
 </script>
 
 <template>
-  <div id="left-panel-stack" class="ui-scroll">
+  <div id="left-panel-stack" ref="stack" class="ui-scroll">
   <!-- Data Layer Toggle Panel -->
   <RailPanel id="data-panel" start-collapsed class="active" :title="t('DATA LAYERS')">
     <template #actions><LayerFinder part="buttons" /></template>
+    <SmartLayersSwitch />
     <LayerFinder part="bar" />
-    <div id="data-toggles" class="data-toggle-list ui-scroll"></div>
+    <div id="data-toggles" ref="toggleList" class="data-toggle-list ui-scroll"></div>
     <LayerSectionIndex />
     <!-- Data Library: Browse and its dialog (src/ui/libraryBrowser.js). -->
     <DataLibraryBrowse />
   </RailPanel>
 
-  <!-- Utilities: Directions (LayerPanel renders its row here), Draw, Import -->
-  <RailPanel id="utilities-panel" start-collapsed :title="t('UTILITIES')" :hint="t('Directions, drawing and your own files')" scroll>
-    <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
-    <div class="utilities-tools"><DrawControls /><GeoImport /></div>
+  <!-- TOOLS (id kept from its old name, Utilities), in sections like Data
+       Layers: Vectors (Import, Draw and Directions; where no Directions
+       tool is installed, LayerPanel renders its layer row in the list below),
+       Imagery (Recent Imagery's workflow row), Workflows. -->
+  <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
+    <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
+      <div class="utilities-tools"><GeoImport /><DrawControls /></div>
+      <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
+    </section>
+    <section class="tools-section" data-section="imagery" :aria-label="t('Imagery')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Imagery') }}</h3>
+      <WorkflowsSection section="imagery" />
+      <div id="tools-imagery-toggles" class="data-toggle-list utilities-list"></div>
+    </section>
+    <WorkflowsSection />
   </RailPanel>
 
-  <!-- CCTV Coverage Panel -->
-  <CctvPanel />
-
-  <!-- Street Level Panel (moved into #right-context-rail at runtime) -->
-  <StreetLevelPanel />
-  <StreetLevelPhotoViewer />
 
   <!-- Scene Director Panel -->
   <RailPanel id="scene-panel" start-collapsed v-class-toggle="{ running: scene?.running, 'has-shots': scene?.hasShots }" :title="t('AUTHORING')" :hint="t('Create and edit scenes')" scroll>

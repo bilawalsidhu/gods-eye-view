@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createEarthquakesLayer } from './index.js';
 import { createUsgsEarthquakeSource } from './source.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
-import { EARTHQUAKE_MARK_MAGNITUDE, earthquakeMarkLabel } from './model.js';
+import { earthquakeMarkLabel } from './model.js';
 import { worldClock } from '../../time/worldClock.js';
 function harness(source) {
   const events = [];
@@ -143,16 +143,22 @@ test('two layers share one renderer, each with its own disc set', async () => {
   await a.update(viewer);
   await b.update(viewer);
   const live = [...draw.sets.values()].filter((set) => !set.disposed);
-  assert.equal(live.length, 2);
+  const liveDiscs = live.filter((set) => set.kind === 'shapes');
+  assert.equal(
+    live.length,
+    6,
+    'each layer owns isolated disc, stem, and marker sets',
+  );
+  assert.equal(liveDiscs.length, 2);
   assert.deepEqual(
-    live.map((set) => set.items.size),
+    liveDiscs.map((set) => set.items.size),
     [1, 0],
   );
   a.destroy();
   a.init(viewer);
   assert.equal(
     [...draw.sets.values()].filter((set) => !set.disposed).length,
-    2,
+    6,
     'destroyed, then started again',
   );
   a.destroy();
@@ -172,7 +178,6 @@ test('a viewer with nothing to draw with is refused at init, and init can be ret
 });
 
 test('the timeline marks only strong quakes, while the layer is on', async () => {
-  assert.equal(EARTHQUAKE_MARK_MAGNITUDE, 6);
   const rows = [
     { ...row, stableId: 'small', mag: 4.5, time: 1_000 },
     { ...row, stableId: 'strong', usgsId: 'us-strong', mag: 6, time: 5_000 },

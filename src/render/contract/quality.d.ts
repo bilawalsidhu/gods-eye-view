@@ -80,6 +80,8 @@ export interface ProbeResult {
   browser: {
     devicePixelRatio: number;
     screen: { width: number; height: number };
+    /** The window's inner and outer widths, to undo page zoom; absent in a frame. */
+    window?: { innerWidth: number; outerWidth: number };
     hardwareConcurrency?: number;
     deviceMemory?: number;
     touchOnly: boolean;

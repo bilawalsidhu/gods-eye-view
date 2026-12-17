@@ -7,9 +7,9 @@ import {
   kmlColor,
   parseDescriptionFields,
   wrapCardText,
-  ghostMapsEventDate,
+  ghostMapsEventTime,
   isGhostMapsEventExpired,
-  parseGhostMapsEventDate,
+  parseGhostMapsEventTime,
 } from './records.js';
 
 test('event dates parse ArcGIS calendar dates and timestamps consistently in UTC', () => {
@@ -24,7 +24,7 @@ test('event dates parse ArcGIS calendar dates and timestamps consistently in UTC
     ['2026-10-28T12:34:56.123-04:00', '2026-10-28T16:34:56.123Z'],
     ['2/29/2024', '2024-02-29T23:59:59.999Z'],
   ])
-    assert.equal(parseGhostMapsEventDate(value), Date.parse(iso), value);
+    assert.equal(parseGhostMapsEventTime(value)?.atMs, Date.parse(iso), value);
   for (const value of [
     '',
     '<Null>',
@@ -39,7 +39,7 @@ test('event dates parse ArcGIS calendar dates and timestamps consistently in UTC
     '2026-10-28T24:00:00Z',
     '2026-10-28T12:60:00Z',
   ]) {
-    assert.equal(parseGhostMapsEventDate(value), null, value);
+    assert.equal(parseGhostMapsEventTime(value), null, value);
   }
 });
 
@@ -52,20 +52,21 @@ test('event date fields take precedence over report dates and prose, even after 
     row('Date', '10/30/2026') +
     row('Date of Event', '10/28/2026')
   }</table></td></tr></table>`;
-  assert.equal(ghostMapsEventDate(html), Date.UTC(2026, 9, 29) - 1);
+  assert.equal(ghostMapsEventTime(html)?.atMs, Date.UTC(2026, 9, 29) - 1);
   assert.equal(
-    ghostMapsEventDate(
+    ghostMapsEventTime(
       `<table>${row('Date', '&lt;Null&gt;')}${row('Date Of Report', '11/2/2026')}</table>`,
     ),
     null,
   );
   assert.equal(
-    ghostMapsEventDate(`<table>${row('Date_Of_Event', '10/28/2026')}</table>`),
+    ghostMapsEventTime(`<table>${row('Date_Of_Event', '10/28/2026')}</table>`)
+      ?.atMs,
     Date.UTC(2026, 9, 29) - 1,
   );
-  assert.equal(ghostMapsEventDate('Occurred 10/28/2026'), null);
+  assert.equal(ghostMapsEventTime('Occurred 10/28/2026'), null);
   assert.equal(
-    ghostMapsEventDate(
+    ghostMapsEventTime(
       `<script><table>${row('Date', '1/1/2020')}</table></script>`,
     ),
     null,
@@ -186,4 +187,18 @@ test('CamelCase field labels read as words', () => {
   assert.equal(fieldLabel('OperationalStatus'), 'Operational Status');
   assert.equal(fieldLabel('Research1'), 'Research 1');
   assert.equal(fieldLabel('Kinetic_Activity'), 'Kinetic Activity');
+});
+
+test('an event time says whether the report gave a time of day', () => {
+  for (const value of ['11/3/2026', '2026-11-03'])
+    assert.deepEqual(parseGhostMapsEventTime(value), {
+      atMs: Date.UTC(2026, 10, 4) - 1,
+      dateOnly: true,
+    });
+  for (const value of ['11/3/2026 10:00 AM', '2026-11-03T10:00Z'])
+    assert.deepEqual(parseGhostMapsEventTime(value), {
+      atMs: Date.UTC(2026, 10, 3, 10),
+      dateOnly: false,
+    });
+  assert.equal(parseGhostMapsEventTime('Occurred 11/3/2026'), null);
 });

@@ -4,6 +4,7 @@ import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useLiveScreen } from '../../liveScreen.js';
+import ExternalMediaNotice from '../../privacy/ExternalMediaNotice.vue';
 
 // The Cockpit briefing's LIVE page: the LIVE section of Context, in the
 // card's measure, for the ridden subject's streams. The briefing renders it
@@ -25,6 +26,7 @@ const {
   loading,
   offline,
   unavailable,
+  consent,
   badgeText,
   statusText,
 } = useLiveScreen();
@@ -58,6 +60,7 @@ onBeforeUnmount(() => act('hideLive', 'cockpit'));
         <strong>{{ offline ? t('Stream is offline') : t('This stream cannot play here') }}</strong>
         <UiButton v-if="offline" id="cockpit-live-retry" @click="act('retryLive')">{{ t('Try again') }}</UiButton>
       </div>
+      <ExternalMediaNotice v-if="consent" provider="youtube" id-prefix="cockpit-live-consent" />
     </div>
     <p id="cockpit-live-status" class="cockpit-live-status" role="status" aria-live="polite">{{ statusText }}</p>
     <p class="cockpit-live-credit"><a :href="view.current.ownerUrl" target="_blank" rel="noopener noreferrer">{{ view.current.owner }}</a> · <a id="cockpit-live-watch-link" :href="view.current.watchUrl" target="_blank" rel="noopener noreferrer">{{ t('Open on YouTube') }}</a></p>

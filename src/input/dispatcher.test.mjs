@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 
 import { inputFor, pickAt } from './dispatcher.js';
 import { bindRenderer, findInput } from '../render/rendererOf.js';
@@ -668,12 +669,12 @@ test('a move carries its pick-buffer position, sensor-corrected as a click is', 
     height: 200,
   });
   const stage = { enabled: true, uniforms: { intensity: 1, pixelation: 4 } };
-  registerStyleStages(h.viewer.scene, { surveillance: stage });
+  registerStyleStages(h.viewer, { surveillance: stage });
   const seen = [];
   h.input.onPointer('move', (event) => seen.push(event));
   h.handler.fire(TYPES.MOUSE_MOVE, { endPosition: { x: 300, y: 50 } });
   const expected = sensorPickPosition(
-    h.viewer.scene,
+    h.viewer,
     { x: 300, y: 50 },
     h.viewer.scene.canvas,
   );
@@ -682,6 +683,24 @@ test('a move carries its pick-buffer position, sensor-corrected as a click is', 
     [expected.x, expected.y],
   );
   assert.deepEqual([seen[0].endPosition.x, seen[0].endPosition.y], [300, 50]);
+});
+
+test('a move with a modifier held reaches only the subscribers that asked for one', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  const plain = [];
+  const all = [];
+  h.input.onPointer('move', (event) => plain.push(event.endPosition.x));
+  h.input.onPointer('move', (event) => all.push(event.endPosition.x), {
+    modified: true,
+  });
+  h.handler.fire(TYPES.MOUSE_MOVE, { endPosition: { x: 1, y: 0 } });
+  h.handler.getInputAction(
+    TYPES.MOUSE_MOVE,
+    Cesium.KeyboardEventModifier.SHIFT,
+  )({ endPosition: { x: 2, y: 0 } });
+  assert.deepEqual(plain, [1]);
+  assert.deepEqual(all, [1, 2]);
 });
 
 test('the dispatcher is the package input export', async () => {
@@ -854,4 +873,35 @@ test('point-and-ask: nothing but the map is no hit; a failing pick is none', (t)
   };
   assert.equal(pickAt(viewer, 0, 0), null);
   assert.equal(pickAt(null, 0, 0), null);
+});
+
+test('a trail drawn over its contact never hides it: the click is the contact', (t) => {
+  registerPickOwner('trails', (id) => String(id).startsWith('gev-trail:'));
+  registerPickOwner('test-owner', (id) => id === 'a2b45b');
+  t.after(() => {
+    unregisterPickOwner('trails');
+    unregisterPickOwner('test-owner');
+  });
+  const trail = { id: { set: 'trail:1', id: 'gev-trail:1:head' } };
+  const plane = { id: { set: 'flights:icons', id: 'a2b45b' } };
+  const h = harness({ pick: () => trail, drillPick: () => [trail, plane] });
+  t.after(() => h.input.destroy());
+  const seen = [];
+  h.input.onClick((event) =>
+    seen.push([event.id, event.ownerId, event.drawHit?.set]),
+  );
+  h.click();
+  assert.deepEqual(seen, [['a2b45b', 'test-owner', 'flights:icons']]);
+});
+
+test('a trail over open ground is still the trail', (t) => {
+  registerPickOwner('trails', (id) => String(id).startsWith('gev-trail:'));
+  t.after(() => unregisterPickOwner('trails'));
+  const trail = { id: { set: 'trail:1', id: 'gev-trail:1' } };
+  const h = harness({ pick: () => trail, drillPick: () => [trail] });
+  t.after(() => h.input.destroy());
+  const seen = [];
+  h.input.onClick((event) => seen.push([event.id, event.surface]));
+  h.click();
+  assert.deepEqual(seen, [['gev-trail:1', false]]);
 });

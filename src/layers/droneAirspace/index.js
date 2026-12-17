@@ -1,24 +1,32 @@
+import {
+  CONTEXT_AREA,
+  CONTEXT_LINES,
+  contextLine,
+} from '../../data/contextGeometry.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf } from '../../render/rendererOf.js';
-import { cssColor } from '../../render/color.js';
+import { cssColor, withAlpha } from '../../render/color.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
+import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.js';
 import { msg, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import {
   DRONE_AIRSPACE_OVERLAY_SOURCE_ID,
   droneAirspaceAnchorDegrees,
   buildDroneAirspaceCard,
   droneAirspaceAccent,
 } from './cards.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { fnv1a } from '../../data/fnv1a.js';
 export { normalizeDroneAirspaceSnapshot } from './records.js';
 export { createDroneAirspaceSource } from './source.js';
 export * from './cards.js';
 
 /** Fill/line colour for a zone by TYPE_CODE, as a renderer colour `[r, g, b, a]`. */
-export function droneAirspaceColor(typeCode) {
+function droneAirspaceColor(typeCode) {
   return cssColor(droneAirspaceAccent(typeCode));
 }
 
-const withAlpha = ([r, g, b], alpha) => [r, g, b, alpha];
 const ringDegrees = (ring) => ring.map(([lon, lat]) => ({ lon, lat }));
 
 /**
@@ -26,7 +34,7 @@ const ringDegrees = (ring) => ring.map(([lon, lat]) => ({ lon, lat }));
  * own (`drone-airspace:1:fills`, …), so several can share a renderer. Picks
  * name them as `Hit.set`.
  */
-export const DRONE_AIRSPACE_SET_PREFIX = 'drone-airspace';
+const DRONE_AIRSPACE_SET_PREFIX = 'drone-airspace';
 let instances = 0;
 
 /**
@@ -34,21 +42,10 @@ let instances = 0;
  * boundary change with unchanged attributes still alters the refresh signature.
  */
 function geometryHash(polygons) {
-  const text = JSON.stringify(polygons);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
+  return fnv1a(JSON.stringify(polygons)).toString(36);
 }
 
 const PICK_PREFIX = 'drone-airspace:';
-const CARD_HOST_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
-  moving: false,
-});
 
 /**
  * Own one drone-restriction display, its refresh lifecycle, and click selection.
@@ -63,6 +60,7 @@ export function createDroneAirspaceLayer({
   overlayHost = null,
   inputFor = defaultInputFor,
   picking = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Drone airspace requires a snapshot source');
@@ -94,7 +92,7 @@ export function createDroneAirspaceLayer({
       overlayHost.setEntries(
         DRONE_AIRSPACE_OVERLAY_SOURCE_ID,
         [],
-        CARD_HOST_OPTIONS,
+        SELECTED_CARD_SOURCE_OPTIONS,
       );
       return;
     }
@@ -106,7 +104,7 @@ export function createDroneAirspaceLayer({
     overlayHost.setEntries(
       DRONE_AIRSPACE_OVERLAY_SOURCE_ID,
       [card],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
   }
 
@@ -134,12 +132,15 @@ export function createDroneAirspaceLayer({
       // click so every layer agrees: this area's shapes are background to
       // another layer's card or label painted over them, and a click on our
       // own card leaves the selection as it is.
-      if (picking.clickCard?.(event)) return;
+      if (picking.clickCard(event)) return;
       const picked = event.topHit;
       const zoneId = picked ? pickedZoneId(event.drawHit) : null;
       if (zoneId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         _selectedId = zoneId;
         publishSelectedCard();
+        openContextCard?.({ layerId: layer.id, id: zoneId });
         return;
       }
       if (picked) {
@@ -163,7 +164,7 @@ export function createDroneAirspaceLayer({
     _selectedCardId = null;
     if (overlayHost) {
       overlayHost.clearSource(DRONE_AIRSPACE_OVERLAY_SOURCE_ID);
-      overlayHost.setVisible?.(DRONE_AIRSPACE_OVERLAY_SOURCE_ID, false);
+      overlayHost.setVisible(DRONE_AIRSPACE_OVERLAY_SOURCE_ID, false);
     }
   }
 
@@ -191,18 +192,13 @@ export function createDroneAirspaceLayer({
       });
       _setIds = new Set([_fills.id, _lines.id]);
       _viewer = viewer;
-      _count = 0;
-      _lastUpdate = null;
-      _lastError = null;
-      _stale = false;
-      _enabled = false;
       console.log('[Data:DroneAirspace] Initialized');
     },
 
     enable() {
       _enabled = true;
       if (_fills) _fills.show = _lines.show = true;
-      overlayHost?.setVisible?.(DRONE_AIRSPACE_OVERLAY_SOURCE_ID, true);
+      overlayHost?.setVisible(DRONE_AIRSPACE_OVERLAY_SOURCE_ID, true);
       installClickHandler();
     },
 
@@ -221,12 +217,7 @@ export function createDroneAirspaceLayer({
       const request = new AbortController();
       _request = request;
       try {
-        // The source contract is getSnapshot; a source that can also say how
-        // fresh its rows are (the FAA proxy) offers getSnapshotDetail.
-        const snapshot =
-          typeof source.getSnapshotDetail === 'function'
-            ? await source.getSnapshotDetail({ signal: request.signal })
-            : { rows: await source.getSnapshot({ signal: request.signal }) };
+        const snapshot = await source.getSnapshot({ signal: request.signal });
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
         const { rows } = snapshot;
@@ -258,12 +249,15 @@ export function createDroneAirspaceLayer({
         _rowById.clear();
         for (const row of rows) {
           const color = droneAirspaceColor(row.typeCode);
+          const contextPaths = [];
           for (const [index, rings] of row.polygons.entries()) {
             const id = `${PICK_PREFIX}${row.stableId}:${index}`;
+            const degrees = rings.map(ringDegrees);
+            contextPaths.push(contextLine(degrees[0]));
             // Each exterior keeps its own holes.
             nextFills.push({
               id,
-              geometry: { kind: 'polygon', rings: rings.map(ringDegrees) },
+              geometry: { kind: 'polygon', rings: degrees },
               fill: withAlpha(color, 0.25),
               height: 'clampGround',
             });
@@ -281,6 +275,8 @@ export function createDroneAirspaceLayer({
           _rowById.set(row.stableId, {
             ...facts,
             anchor: droneAirspaceAnchorDegrees(polygons),
+            contextPaths,
+            contextArea: polygons,
           });
         }
 
@@ -328,21 +324,45 @@ export function createDroneAirspaceLayer({
       _stale = false;
     },
 
+    /**
+     * Select a zone picked elsewhere (a Context row), as a click on it does:
+     * its outline lit and its label on the map. Whether it is selected.
+     */
+    selectById(id) {
+      const key = String(id ?? '');
+      if (!_rowById.has(key)) return false;
+      _selectedId = key;
+      publishSelectedCard();
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id ?? '');
+    },
+    clearSelection() {
+      if (!_selectedId) return;
+      _selectedId = null;
+      publishSelectedCard();
+    },
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     getAnalystRecords(maxCount = 2000) {
       if (!_fills || !_fills.show) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const row of _rowById.values()) {
         if (result.length >= limit) break;
-        const { anchor, stableId, ...facts } = row;
-        result.push({
+        const { anchor, stableId, contextPaths, contextArea, ...facts } = row;
+        const record = {
           id: stableId,
           ...facts,
           lat: anchor.lat,
           lon: anchor.lon,
-        });
+        };
+        Object.defineProperty(record, CONTEXT_LINES, { value: contextPaths });
+        Object.defineProperty(record, CONTEXT_AREA, { value: contextArea });
+        result.push(record);
       }
       return result;
     },

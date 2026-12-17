@@ -7,8 +7,8 @@ import {
   TERRAIN_RETRY_MAX_MS,
   TERRAIN_RETRY_SPREAD_MS,
   createTerrainRetryPolicy,
-  parseRetryAfter,
 } from './terrainRetry.js';
+import { parseRetryAfterMs } from '../sources/retryAfter.js';
 import {
   KEYLESS_TERRAIN_URL,
   createKeylessTerrainResource,
@@ -33,17 +33,20 @@ const fakeClock = () => {
 
 const throttled = (headers) => ({ statusCode: 429, responseHeaders: headers });
 
-test('parseRetryAfter reads delay-seconds and HTTP dates, ignores garbage', () => {
-  assert.equal(parseRetryAfter(undefined, START), null);
-  assert.equal(parseRetryAfter('', START), null);
-  assert.equal(parseRetryAfter('soon', START), null);
-  assert.equal(parseRetryAfter('2', START), 2000);
-  assert.equal(parseRetryAfter(' 7 ', START), 7000);
+test('parseRetryAfterMs reads delay-seconds and HTTP dates, ignores garbage', () => {
+  assert.equal(parseRetryAfterMs(undefined, START), 0);
+  assert.equal(parseRetryAfterMs('', START), 0);
+  assert.equal(parseRetryAfterMs('soon', START), 0);
+  assert.equal(parseRetryAfterMs('2', START), 2000);
+  assert.equal(parseRetryAfterMs(' 7 ', START), 7000);
   assert.equal(
-    parseRetryAfter(new Date(START + 4000).toUTCString(), START),
+    parseRetryAfterMs(new Date(START + 4000).toUTCString(), START),
     4000,
   );
-  assert.equal(parseRetryAfter(new Date(START - 4000).toUTCString(), START), 0);
+  assert.equal(
+    parseRetryAfterMs(new Date(START - 4000).toUTCString(), START),
+    0,
+  );
 });
 
 test('only throttled and gateway replies retry; everything else fails fast', async () => {

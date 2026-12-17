@@ -1,6 +1,5 @@
 import { LayerBindings } from './ui/layerBindings.js';
 import { readShellSource, shellMethod } from './testSupport/readShellSource.mjs';
-import { readLayerSource } from './testSupport/readLayerSource.mjs';
 import { enter as cockpitEnter, navigateContext } from './ui/cockpitTrackingController.js';
 import { CockpitViewController } from './ui/cockpitController.js';
 import assert from 'node:assert/strict';
@@ -11,8 +10,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ui = readShellSource();
-const firms = readLayerSource(path.join(ROOT, 'src', 'data', 'firmsHeatmap.js'));
-const vessels = readLayerSource(path.join(ROOT, 'src', 'data', 'aisLiveVessels.js'));
 const voice = fs.readFileSync(path.join(ROOT, 'src', 'voice', 'gevActions.js'), 'utf8');
 const cameraVerbs = fs.readFileSync(path.join(ROOT, 'src', 'cameraVerbs.js'), 'utf8');
 const cockpitTracking = fs.readFileSync(path.join(ROOT, 'src', 'cockpitTracking.js'), 'utf8');
@@ -271,7 +268,7 @@ test('deferred search releases only after its final authority check', () => {
   assert.match(ui, /begin: \(\) => this\._beginDeferredNavigation\('location'\)/);
   assert.match(ui, /beforeFly: \(generation\) => this\._reassertNavigationHandoff\(generation\)/);
   assert.match(ui, /isCurrent: \(generation\) =>\s*!this\._disposed && generation === this\._navigationGeneration/);
-  assert.match(ui, /change\.type === 'settled'\)\s*this\._settleLocationSearchUi\(change\.generation, \{\s*keepQuery: state\.status === 'missing' \|\| state\.status === 'failed',?\s*\}\)/);
+  assert.match(ui, /change\.type === 'settled'\)\s*this\._settleLocationSearchUi\(change\.generation\)/);
   assert.doesNotMatch(search.slice(0, search.indexOf('await this.search')), /_releaseFollowCamera/);
 });
 
@@ -363,7 +360,7 @@ test('teardown refuses deferred location work before geocoding begins', () => {
     'if (!query || this.destroyed) return;',
     'const authority = this.begin();',
     'if (authority === false)',
-    'this.input?.blur();',
+    'this.setSearching(false);',
     'this.onStart?.(authority);',
     'await this.search(query',
   ], 'disposed search refusal');
@@ -385,44 +382,56 @@ test('refused canned destinations commit no location or POI state', () => {
 });
 
 test('world-focus listener lifecycle is symmetric and idempotent', () => {
-  assert.match(ui, /registerWorldFocusRequestListener\(\s*window,/);
+  assert.match(ui, /registerFocusRequestListener\(\s*window,\s*WORLD_FOCUS_REQUEST_EVENT,/);
   assert.match(ui, /routeWorldFocusRequest\(/);
   assert.match(ui, /flyToWorldTarget\(this\.viewer, detail\)/);
   assert.match(ui, /this\._removeWorldRequestFocusListener\?\.\(\);/);
   assert.match(ui, /this\._removeWorldRequestFocusListener = null;/);
 });
 
-test('vessel and fire layers announce valid clicks and never fly cameras', () => {
-  for (const source of [vessels, firms]) {
-    assert.match(source, /requestWorldFocus\(\{/);
-    assert.doesNotMatch(source, /camera\.flyTo/);
-  }
-  const vesselClick = body(
-    vessels,
-    /inputFor\(viewer\)\.onClick\(\(event\) => \{([\s\S]*?)\n    \}\);/,
-    'vessel click',
-  );
-  ordered(vesselClick, [
-    'clickCard?.(event)',
-    'selectAndFocusVessel(carded)',
-    "isOwnedByOtherLayer('ais-live-vessels', pickedId)",
-    'selectAndFocusVessel(record)',
-  ], 'vessel card on top, then sibling ownership');
-  const vesselFocus = body(
-    vessels,
-    /function selectAndFocusVessel\(record\) \{([\s\S]*?)\n  \}/,
-    'vessel focus helper',
-  );
-  assert.match(vesselFocus, /requestWorldFocus\(\{/);
-  const fireClick = body(
-    firms,
-    /input\.onClick\(\(event\) => \{([\s\S]*?)\n    \}\);/,
-    'fire click',
-  );
-  ordered(fireClick, [
-    'clickCard?.(event)',
-    'selectAndFocusFire(carded)',
-    'isOwnedByOtherLayer(id, pickedId)',
-    'clearFireSelection()',
-  ], 'fire card on top, then sibling ownership');
+test('clearing a camera during enable leaves the selection and view alone', async () => {
+  let enabled = false;
+  let activeCameraId = 'camera-a';
+  const effects = [];
+  const visibilityRequests = [];
+  const enabling = Promise.withResolvers();
+  const shell = {
+    services: {
+      cctvLayer: {
+        focusNearest() {
+          effects.push('reselect');
+          return 'camera-b';
+        },
+        focusCamera() {
+          effects.push('fly');
+        },
+      },
+    },
+    _dataManager: {
+      layers: new Map([['cctv', {}]]),
+      isEnabled: () => enabled,
+      setEnabled: (...args) => {
+        visibilityRequests.push(args);
+        return enabling.promise;
+      },
+    },
+    _cctvControls: { getState: () => ({ activeCameraId }) },
+    _runExplicitCctvFocus(activate, fly) {
+      fly(activate());
+    },
+  };
+  let finished = false;
+  const toggle = shellMethod('_toggleCctvEnabled').call(shell, true).then((result) => {
+    finished = true;
+    return result;
+  });
+  assert.deepEqual(visibilityRequests, [['cctv', true, { origin: 'user' }]]);
+  await Promise.resolve();
+  assert.equal(finished, false, 'toggle must wait for the layer to enable');
+
+  activeCameraId = null;
+  enabled = true;
+  enabling.resolve();
+  assert.equal(await toggle, true);
+  assert.deepEqual(effects, []);
 });
