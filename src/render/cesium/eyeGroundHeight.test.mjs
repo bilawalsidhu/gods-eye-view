@@ -205,7 +205,7 @@ function followingScene(options) {
   return scene;
 }
 
-test('Cesium itself reads the ground again on every tile loaded under its last read', () => {
+test('Cesium itself reads the ground again on every tile loaded under the eye', () => {
   const scene = followingScene({ height: 1_500_000, ground: 0 });
   scene.frame(1);
   assert.equal(scene.reads, 1);
@@ -274,7 +274,7 @@ test('an eye carried below the ceiling between frames reads there before Cesium 
   reuseEyeGroundHeight(kept, () => 0);
   for (const scene of [own, kept]) {
     scene.frame(1);
-    // Higher ground loads under the point of the last read.
+    // Higher ground loads under the eye.
     scene.ground = 500;
     scene.tileLoads();
     scene.camera.positionCartographic.height = 300;

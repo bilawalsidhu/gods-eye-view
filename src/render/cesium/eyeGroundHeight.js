@@ -18,8 +18,8 @@
  * Above `GROUND_CEILING_M` no ground can be over the eye, so the eye is not
  * underground whatever a read finds: nothing is read there at all, and the
  * first frame below it reads afresh. Nor is the height refreshed there as
- * tiles load: Cesium follows the ground under the point of its last read,
- * reading it again after each frame that selects a new tile over that point
+ * tiles load: after each read Cesium follows the ground under the eye,
+ * reading it again after each frame that selects a new tile under it
  * (`Scene#updateHeight`), and nothing above the ceiling uses that height
  * before the fresh read below it replaces it. That follow is dropped above
  * the ceiling, and the fresh read registers a new one.
