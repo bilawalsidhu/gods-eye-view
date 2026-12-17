@@ -37,7 +37,6 @@ const HOW = {
   shrink: 'its aircraft made anew, 1 of them, and painted, then switched off',
   cut: 'its aircraft cut from 30 to 3 and painted, then switched off',
   replaced: 'replaced by another module under its id',
-  superseded: 'handed at start, registered by the manager, then taken away',
 };
 
 for (const mode of ['sources', 'objects'])

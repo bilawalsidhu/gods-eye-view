@@ -161,3 +161,89 @@ test('two layers handing objects under one id: the first switched off, the secon
   for (let f = CALL_AT + 1; f < FRAMES; f++)
     assert.equal(frames[f].diagnostics?.contactCount, 15, `frame ${f}`);
 });
+
+/**
+ * One run of two layers: `twin('twin', ...)`'s source and another's, the
+ * first switched off at CALL_AT; `sameId` puts both under one id.
+ */
+async function runAir(sameId) {
+  const record = { enabled: true };
+  const first = { ...twin('twin', 'a', 6.2), _record: record };
+  const second = twin(sameId ? 'twin' : 'other', 'b', 7.4);
+  const { frames } = await runScene(`detectionTwinLayers:air:${sameId}`, {
+    scene: {
+      camera: { lon: 7, lat: 48.5, height: 900_000 },
+      posed: true,
+      density: 100,
+      mode: 'DENSE',
+      frames: FRAMES,
+      dtMs: 50,
+      probeLane: true,
+      build: () => [],
+      step(f, world) {
+        if (f !== CALL_AT) return;
+        record.enabled = false;
+        world.core.detection.markDetectionSourcesChanged('twin');
+      },
+    },
+    variant: {
+      afterInit({ core, viewer }) {
+        const { detection } = core;
+        detection.initDetection(viewer, [first, second], () => {});
+        detection.setDetectionTuning({ densityPct: 100 });
+        detection.setMode('DENSE');
+      },
+    },
+  });
+  return frames;
+}
+
+test("two layers under one id, the first switched off: the second's aircraft still keep the live contacts' places, as under an id of its own", async () => {
+  const own = await runAir(false);
+  const shared = await runAir(true);
+  // The places live aircraft hold (the paint lanes' live-contact test).
+  const live = (f) => f.overlay.probe.live;
+  assert.ok(
+    own.slice(CALL_AT).some((f) => live(f).includes('1')),
+    "the second's aircraft hold places",
+  );
+  for (let f = CALL_AT; f < FRAMES; f++)
+    assert.equal(live(shared[f]), live(own[f]), `frame ${f}`);
+});
+
+test('a module registered under another id leaves its first: it is under one id only, collected once, and nothing fails', async () => {
+  const first = packedTwin('a', 'a', 6.2);
+  const second = packedTwin('b', 'b', 7.4);
+  let seen = null;
+  const { frames } = await runScene('detectionTwinLayers:moved', {
+    scene: {
+      camera: { lon: 7, lat: 48.5, height: 900_000 },
+      posed: true,
+      density: 100,
+      mode: 'DENSE',
+      frames: FRAMES,
+      dtMs: 50,
+      build: () => [],
+      step(f, world) {
+        if (f !== CALL_AT) return;
+        seen = world.core.detection.getDetectionDiagnostics()?.contactCount;
+        // The second module registered in the first's place.
+        world.core.detection.registerDetectionLayers([
+          { id: 'a', module: second },
+        ]);
+      },
+    },
+    variant: {
+      afterInit({ core }) {
+        core.detection.registerDetectionLayers([
+          { id: 'a', module: first },
+          { id: 'b', module: second },
+        ]);
+      },
+    },
+  });
+  assert.equal(seen, 30, 'both seen');
+  // Painted on: the second's 15 aircraft, once each.
+  for (let f = CALL_AT + 1; f < FRAMES; f++)
+    assert.equal(frames[f].diagnostics?.contactCount, 15, `frame ${f}`);
+});

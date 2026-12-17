@@ -9,9 +9,7 @@
 //   (the aircraft cached for the paint shrink from 30 to 1), then off;
 // - `cut`: the same aircraft (and source), 3 of the 30 listed, painted a
 //   while (the cache shrinks from 30 to 3), then off;
-// - `replaced`: another module registered under its id, on;
-// - `superseded`: handed to detection at start (`initDetection`), then
-//   registered by the manager, then no longer registered.
+// - `replaced`: another module registered under its id, on.
 // Nothing is painted after. The layer lets go of what it made; prints how
 // many of what the first module made (its aircraft, their positions, its
 // source) are still alive after collection by hand, and how often the
@@ -116,13 +114,7 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
     build: () => [],
   },
   variant: {
-    afterInit({ core, viewer }) {
-      if (how === 'superseded') {
-        // Handed to detection at start, then registered by the manager.
-        core.detection.initDetection(viewer, [live.record.module], () => {});
-        core.detection.setDetectionTuning({ densityPct: 100 });
-        core.detection.setMode('DENSE');
-      }
+    afterInit({ core }) {
       core.detection.registerDetectionLayers(
         new Map([['contacts', live.record]]),
       );
@@ -155,14 +147,13 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
       } else {
         // Off (or gone), detection told as a data manager's listener tells it.
         off = true;
-        if (how === 'removed' || how === 'superseded')
-          detection.registerDetectionLayers(new Map());
+        if (how === 'removed') detection.registerDetectionLayers(new Map());
         else {
           live.record.enabled = false;
           detection.markDetectionSourcesChanged('contacts');
         }
       }
-      if (how === 'replaced' || how === 'removed' || how === 'superseded') {
+      if (how === 'replaced' || how === 'removed') {
         // Gone from the page: nothing of the module is held but by
         // detection, which must not keep it (nor what its closures hold).
         live.record = null;

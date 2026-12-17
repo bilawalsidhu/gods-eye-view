@@ -464,12 +464,6 @@ const _everManagedIds = new Set();
  * @type {WeakSet<object>}
  */
 let _everManagedMods = new WeakSet();
-/**
- * Explicit layers (`initDetection`) a managed one superseded, let go of
- * from `_initLayers`, held weakly: still told apart as explicit ones.
- * @type {WeakSet<object>}
- */
-let _supersededInitMods = new WeakSet();
 /** @type {number} Monotonic frame counter for frame-skip gating and scanline animation */
 let _frameCount = 0;
 /** @type {number} Wall-clock ms spent in the last _drawOverlay call (used for adaptive throttling) */
@@ -2322,7 +2316,6 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   _calloutLane?.unregister?.();
   _releaseKeptPaintState();
   _initLayers = Array.isArray(layers) ? layers.slice() : [];
-  _supersededInitMods = new WeakSet();
   _rebuildActiveLayers();
   _dropOffLayers();
   _onModeChange = onModeChange;
@@ -2438,26 +2431,15 @@ function _rebuildActiveLayers() {
     managedMods.add(entry._module ?? entry);
   }
   const next = [];
-  // An explicit layer a managed one supersedes is never active again: it is
-  // let go of (only noted, weakly), so a module the manager later takes away
-  // is not kept here.
-  let kept = 0;
   for (let i = 0; i < _initLayers.length; i++) {
     const entry = _initLayers[i];
     if (!entry) continue;
     const mod = entry._module ?? entry;
-    if (
-      managedMods.has(mod) ||
-      _everManagedMods.has(mod) ||
-      (entry.id && (managedIds.has(entry.id) || _everManagedIds.has(entry.id)))
-    ) {
-      if (mod && typeof mod === 'object') _supersededInitMods.add(mod);
+    if (managedMods.has(mod) || _everManagedMods.has(mod)) continue;
+    if (entry.id && (managedIds.has(entry.id) || _everManagedIds.has(entry.id)))
       continue;
-    }
-    _initLayers[kept++] = entry;
     next.push(entry);
   }
-  _initLayers.length = kept;
   for (let i = 0; i < _managedLayers.length; i++) {
     next.push(_managedLayers[i]);
   }
@@ -2547,7 +2529,6 @@ export function registerDetectionLayers(layers) {
       if (!existing) continue;
       prevMods.add(existing._module ?? existing);
     }
-    const wasInit = (mod) => prevMods.has(mod) || _supersededInitMods.has(mod);
     for (let i = 0; i < _managedLayers.length; i++) {
       const existing = _managedLayers[i];
       const mod = existing._module ?? existing;
@@ -2573,7 +2554,7 @@ export function registerDetectionLayers(layers) {
       if (resolvedId) seenIds.add(resolvedId);
       seenMods.add(mod);
       const prevMod = resolvedId ? prevById.get(resolvedId) : undefined;
-      if (prevMod !== mod && !wasInit(mod)) {
+      if (prevMod !== mod && !prevMods.has(mod)) {
         added++;
         changed = true;
       } else if (prevMod !== undefined && prevMod !== mod) {
@@ -2619,6 +2600,8 @@ export function registerDetectionLayers(layers) {
   }
 
   let added = 0;
+  // A module taken from another id (`modIndex`), whatever comes of it.
+  let moved = false;
   for (const raw of entries) {
     let explicitId;
     let mod;
@@ -2633,23 +2616,25 @@ export function registerDetectionLayers(layers) {
     if (!_isDetectableModule(mod)) continue;
     const resolvedId = explicitId || mod.id;
     let matchedIndex = -1;
-    let sameMod = false;
+    let modIndex = -1;
     for (let i = 0; i < _managedLayers.length; i++) {
       const existing = _managedLayers[i];
-      const existingMod = existing._module ?? existing;
-      if (existingMod === mod) {
-        sameMod = true;
-        break;
-      }
-      if (resolvedId && existing.id === resolvedId) {
+      if ((existing._module ?? existing) === mod) modIndex = i;
+      else if (resolvedId && existing.id === resolvedId && matchedIndex < 0)
         matchedIndex = i;
-        break;
-      }
     }
-    if (sameMod) continue;
+    if (modIndex >= 0) {
+      // Registered already: under this id, nothing changes; under another,
+      // the later registration wins (a module is under one id only: two
+      // would share its packed columns).
+      if (!resolvedId || _managedLayers[modIndex].id === resolvedId) continue;
+      _managedLayers.splice(modIndex, 1);
+      moved = true;
+      if (matchedIndex > modIndex) matchedIndex--;
+    }
     if (matchedIndex < 0) {
-      let inInit = _supersededInitMods.has(mod);
-      for (let i = 0; !inInit && i < _initLayers.length; i++) {
+      let inInit = false;
+      for (let i = 0; i < _initLayers.length; i++) {
         const existing = _initLayers[i];
         if ((existing?._module ?? existing) === mod) {
           inInit = true;
@@ -2666,7 +2651,7 @@ export function registerDetectionLayers(layers) {
     }
     added++;
   }
-  if (added > 0) {
+  if (added > 0 || moved) {
     _rebuildActiveLayers();
     _dropOffLayers();
     _labelSolveDirty = true;
@@ -2828,7 +2813,6 @@ export function destroyDetection() {
   _packedByMod.clear();
   _everManagedIds.clear();
   _everManagedMods = new WeakSet();
-  _supersededInitMods = new WeakSet();
   _layers = [];
   _onModeChange = null;
   _hostCanvas = null;
@@ -8651,18 +8635,17 @@ function _drawOverlay(frame) {
     (groupBrackets || Boolean(frame.hasSurfaceMarkers))
   ) {
     let cachedLayerId = '';
+    let cachedLayerMod = null;
     let cachedLayerEnabled = true;
     for (let i = 0; i < _airCacheCount; i++) {
       const layerId = _airCacheLayerIds[i];
-      if (layerId !== cachedLayerId) {
+      // Judged by the layer it was cached from (`_airCacheMods`): another
+      // layer under its id switched off leaves it be.
+      const mod = _airCacheMods[i] ?? null;
+      if (i === 0 || layerId !== cachedLayerId || mod !== cachedLayerMod) {
         cachedLayerId = layerId;
-        cachedLayerEnabled = false;
-        for (let l = 0; l < _layers.length; l++) {
-          if (_layers[l].id === layerId) {
-            cachedLayerEnabled = _layers[l]._record?.enabled !== false;
-            break;
-          }
-        }
+        cachedLayerMod = mod;
+        cachedLayerEnabled = _layerOn(layerId, mod ?? undefined);
       }
       if (!cachedLayerEnabled) continue;
       let pos = _airCachePositions[i];
