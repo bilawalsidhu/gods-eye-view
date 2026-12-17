@@ -193,7 +193,7 @@ export function createAtlas() {
       entries.push(entry);
       if (!bySize) slotsOfUrl.set(url, (bySize = new Map()));
       bySize.set(sizePx, slot);
-      if (source) placeLoaded(entry, source);
+      if (source) placeLoaded(entry, source, true);
       else load(entry);
       return slot;
     },
@@ -311,14 +311,21 @@ export function createAtlas() {
     return true;
   }
 
-  /** Pack an entry's loaded image, or leave its slot empty when it does not fit. */
-  function placeLoaded(entry, image) {
+  /**
+   * Pack an entry's loaded image, or leave its slot empty when it does not fit.
+   * A source the caller gave (`capture`) is drawn into the canvas at once, as
+   * it is now: the caller may paint over it (a keyed canvas) before the canvas
+   * is next read. An image the atlas loaded never changes, so its draw waits
+   * for that read with the rest of a burst.
+   */
+  function placeLoaded(entry, image, capture = false) {
     entry.image = image;
     // Node: nothing to pack into.
     if (!canDraw()) return;
     if (append(entry) || layoutAll()) {
       released = false;
       changed();
+      if (capture) drawn();
     } else {
       entry.image = null; // does not fit: leave its slot empty, keep the rest
       entry.failed = true;

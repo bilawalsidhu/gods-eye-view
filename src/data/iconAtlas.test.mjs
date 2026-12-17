@@ -100,7 +100,10 @@ test('growing the atlas zeroes its replaced backing canvas, and releaseCanvas/en
   }
 });
 
-/** A canvas that records what is drawn where: `x,y` → `{ image, size }`. */
+/**
+ * A canvas that records what is drawn where: `x,y` → `{ image, paint, size }`,
+ * `paint` being the image's `paint` as it was when drawn (its pixels then).
+ */
 function recordingCanvas(log) {
   return class {
     constructor(width, height) {
@@ -118,7 +121,11 @@ function recordingCanvas(log) {
         drawImage: (image, x, y, w, h) => {
           log.draws += 1;
           assert.equal(w, h);
-          this.contents.set(`${x},${y}`, { image, size: w });
+          this.contents.set(`${x},${y}`, {
+            image,
+            paint: image.paint,
+            size: w,
+          });
         },
       };
     }
@@ -280,12 +287,17 @@ test('a burst of loads draws the canvas once when read: one clear, one draw an i
     },
     () => {
       const atlas = createAtlas();
-      const source = {};
-      const gl = uploads(atlas, () => source);
+      for (let i = 0; i < 150; i++)
+        assert.equal(atlas.slot(`burst-${i}.png`, 32), i);
+      const images = pending.splice(0);
+      const gl = uploads(atlas, (slot) => images[slot]);
+      let told = 0;
+      atlas.onChange(() => told++);
       for (let i = 0; i < 100; i++) {
-        assert.equal(atlas.slot(`burst-${i}.png`, 32, source), i);
+        images[i].onload();
         assert.equal(atlas.ready(i), true, 'ready as soon as placed');
       }
+      assert.equal(told, 100, 'every load is told');
       assert.equal(atlas.version, 1, 'one version for the burst');
       assert.equal(log.draws, 0, 'nothing drawn before the canvas is read');
       gl.sync('a');
@@ -293,24 +305,74 @@ test('a burst of loads draws the canvas once when read: one clear, one draw an i
       assert.equal(gl.made.count, 1);
 
       // More images: drawn after those already there, nothing cleared.
-      for (let i = 100; i < 150; i++) atlas.slot(`burst-${i}.png`, 32, source);
+      for (let i = 100; i < 150; i++) images[i].onload();
       assert.equal(atlas.version, 2);
       gl.sync('a');
       assert.deepEqual(log, { canvases: 1, clears: 1, draws: 150 });
       assert.equal(gl.made.count, 2);
+    },
+  );
+});
 
-      // Loads arriving one by one coalesce the same way.
-      const loaded = createAtlas();
-      for (let i = 0; i < 20; i++) loaded.slot(`async-${i}.png`, 24);
-      const images = pending.splice(0);
-      const glLoaded = uploads(loaded, (slot) => images[slot]);
-      let told = 0;
-      loaded.onChange(() => told++);
-      for (const image of images) image.onload();
-      assert.equal(told, 20, 'every load is told');
-      assert.equal(loaded.version, 1);
-      glLoaded.sync('a');
-      assert.deepEqual(log, { canvases: 2, clears: 2, draws: 170 });
+test('a source the caller gives is drawn as it is when given: painting over it after does not change the atlas', () => {
+  const log = { canvases: 0, clears: 0, draws: 0 };
+  const pending = [];
+  withGlobals(
+    {
+      OffscreenCanvas: recordingCanvas(log),
+      Image: deferredImages(pending),
+    },
+    () => {
+      const atlas = createAtlas();
+      const sources = [];
+      const gl = uploads(atlas, (slot) => sources[slot]);
+      // A keyed canvas painted red, given, then cleared before any frame.
+      const canvas = { paint: 'red' };
+      sources[0] = canvas;
+      atlas.slot('keyed:glyph', 32, canvas);
+      assert.equal(log.draws, 1, 'drawn when given');
+      canvas.paint = 'clear';
+      const at = (slot) => {
+        const o = slot * 4;
+        const drawnIn = atlas.ensureCanvas();
+        return drawnIn.contents.get(
+          `${atlas.rects[o] * drawnIn.width},${atlas.rects[o + 1] * drawnIn.width}`,
+        );
+      };
+      assert.equal(at(0).paint, 'red', 'the pixels it had when given');
+      gl.sync('a');
+
+      // Given in a burst, each is drawn when given and keeps its pixels;
+      // the renderer still uploads once.
+      const made = gl.made.count;
+      for (let i = 1; i <= 20; i++) {
+        sources[i] = { paint: `glyph-${i}` };
+        atlas.slot(`keyed:${i}`, 24, sources[i]);
+        sources[i].paint = 'repainted';
+      }
+      assert.equal(log.clears, 1, 'drawn after the last, nothing cleared');
+      for (let i = 1; i <= 20; i++) assert.equal(at(i).paint, `glyph-${i}`);
+      gl.sync('a');
+      assert.equal(gl.made.count, made + 1);
+
+      // An image loading meanwhile still waits for the read, and a source
+      // given after it draws it too: one draw each, and one version for both,
+      // bumped by the load before either is drawn.
+      atlas.slot('loaded.png', 24);
+      const [loaded] = pending.splice(0);
+      sources[21] = loaded;
+      const before = atlas.version;
+      loaded.onload();
+      assert.equal(atlas.version, before + 1);
+      const draws = log.draws;
+      const version = atlas.version;
+      sources[22] = { paint: 'late' };
+      atlas.slot('keyed:late', 24, sources[22]);
+      sources[22].paint = 'repainted';
+      assert.equal(log.draws - draws, 2);
+      assert.equal(atlas.version, version);
+      assert.equal(at(22).paint, 'late');
+      gl.sync('a');
     },
   );
 });
