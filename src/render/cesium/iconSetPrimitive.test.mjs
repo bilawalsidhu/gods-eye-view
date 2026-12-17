@@ -806,9 +806,22 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   assert.ok(extrasTex3 && !extrasTex3.isDestroyed());
   assert.ok(vao3 && !vao3.isDestroyed());
 
+  // 6b. Forty images placed between frames make one atlas texture.
+  const texturesBeforeBurst = createdTextures.length;
+  for (let i = 0; i < 40; i++) iconAtlas.slot(`atlas-burst-${i}.png`, 32, {});
+  primitive.update(makeFrameState([]));
+  assert.equal(
+    createdTextures.length - texturesBeforeBurst,
+    1,
+    'one atlas texture for the burst',
+  );
+  assert.equal(atlasTex5.isDestroyed(), true);
+  const atlasTex6 = primitive._texture;
+  assert.ok(atlasTex6 && !atlasTex6.isDestroyed());
+
   // 7. Destroy cleans up every GL texture, buffer, VAO, pickId, and backing canvas.
   primitive.destroy();
-  assert.equal(atlasTex5.isDestroyed(), true);
+  assert.equal(atlasTex6.isDestroyed(), true);
   assert.equal(extrasTex3.isDestroyed(), true);
   assert.equal(vao3.isDestroyed(), true);
   assert.equal(

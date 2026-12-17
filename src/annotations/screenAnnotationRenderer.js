@@ -90,23 +90,24 @@ function readThemeVars() {
   const key = resolveOverlayThemeKey(styleName);
   const plate = nativeCardPlateForTheme(key);
   const plateSelected = plate.replace(/[\d.]+\)$/, '0.94)');
+  // Frozen: boards share it by reference and compare it by identity.
   if (key === 'noir') {
-    return {
+    return Object.freeze({
       '--gev-anno-plate': plate,
       '--gev-anno-plate-selected': plateSelected,
       '--gev-anno-border': 'rgba(220, 220, 226, 0.2)',
       '--gev-anno-text': 'rgba(232, 232, 236, 0.96)',
-    };
+    });
   }
   const theme = DETECTION_THEME_MAP[key] || DETECTION_THEME_MAP._default;
   const border = theme?.cardBorder || WORLD_OVERLAY_STYLE.border;
   const text = theme?.label || WORLD_OVERLAY_STYLE.title;
-  return {
+  return Object.freeze({
     '--gev-anno-plate': plate,
     '--gev-anno-plate-selected': plateSelected,
     '--gev-anno-border': border,
     '--gev-anno-text': text,
-  };
+  });
 }
 
 function markScale(h) {
@@ -149,8 +150,7 @@ export function createScreenAnnotationRenderer(
   const leaving = new Map(); // key -> a removed mark's record while it fades out
   const byKey = new Map(); // key -> record, live or fading
   const timers = new Set();
-  const owner = {};
-  let published = '';
+  const owner = Object.freeze({});
   // Only the renderer whose board the store shows may change or remove it.
   const shown = () => store.board?.owner === owner;
   // Per-point ground height cache. Marks must sit on the real surface, not at
@@ -386,6 +386,157 @@ export function createScreenAnnotationRenderer(
     return h;
   }
 
+  // Clear and Undo change many marks at once (see batch()). Inside a batch
+  // add, remove and sync only record what changed; the board is projected
+  // and published once when the outermost batch ends, not once per mark.
+  let batchDepth = 0;
+  let batchProject = false; // a sync or an add asked for a projection
+  let batchForce = false; // an add: the board is published even if unchanged
+  let batchPublish = false; // a remove changed the board
+  let batchAdded = []; // records added in this batch, in order
+  let batchOnFailed = null;
+  // The keys the batch's one expiry timer takes off the board.
+  let leavingGroup = null;
+
+  /**
+   * Run `fn`, which adds, removes and syncs marks, and present the result
+   * once at the end. A mark whose add cannot be projected is unwound as a
+   * plain add() unwinds it, one mark at a time in the order added, and
+   * reported to `onFailed(anno, error)`; with no `onFailed` the first such
+   * error is thrown once every mark has had its turn.
+   * @template T
+   * @param {() => T} fn
+   * @param {(anno: object, error: unknown) => void} [onFailed]
+   * @returns {T}
+   */
+  function batch(fn, onFailed) {
+    if (batchDepth === 0) batchOnFailed = onFailed || null;
+    batchDepth += 1;
+    let finished = false;
+    try {
+      const value = fn();
+      finished = true;
+      return value;
+    } finally {
+      batchDepth -= 1;
+      if (batchDepth === 0) {
+        try {
+          endBatch();
+        } catch (error) {
+          // A throw from fn wins over one from presenting its result.
+          if (finished) throw error;
+        }
+      }
+    }
+  }
+
+  function endBatch() {
+    const added = batchAdded;
+    const project = batchProject;
+    const force = batchForce;
+    const changed = batchPublish;
+    const onFailed = batchOnFailed;
+    batchAdded = [];
+    batchProject = false;
+    batchForce = false;
+    batchPublish = false;
+    batchOnFailed = null;
+    leavingGroup = null;
+    let failure = null;
+    if (project) {
+      try {
+        projectAll({ force });
+      } catch (error) {
+        if (!added.length) throw error;
+        failure = replayAdds(added, onFailed);
+      }
+    } else if (changed) {
+      publish();
+    }
+    // Draw-on / fade-in on the next frame, as add() does for one mark.
+    const entering = added.filter((rec) => records.get(rec.anno.id) === rec);
+    if (entering.length) {
+      requestAnimationFrame(() => {
+        for (const rec of entering) rec.group.entered = true;
+        publish();
+      });
+    }
+    if (failure) throw failure.error;
+  }
+
+  /**
+   * The batch's projection failed: add its marks again one at a time, as
+   * add() would have, so each one that fails is unwound and reported alone.
+   */
+  function replayAdds(added, onFailed) {
+    const live = added.filter((rec) => records.get(rec.anno.id) === rec);
+    for (const rec of live) {
+      records.delete(rec.anno.id);
+      byKey.delete(rec.key);
+    }
+    let failure = null;
+    for (const rec of live) {
+      records.set(rec.anno.id, rec);
+      byKey.set(rec.key, rec);
+      try {
+        publish({ force: true });
+        projectAll();
+      } catch (error) {
+        records.delete(rec.anno.id);
+        byKey.delete(rec.key);
+        try {
+          publish({ force: true });
+        } catch {
+          /* the board is unreachable */
+        }
+        if (records.size === 0) clearHeights();
+        if (onFailed) onFailed(rec.anno, error);
+        else failure ||= { error };
+      }
+    }
+    return failure;
+  }
+
+  /** Take a removed mark off the board once its 360 ms fade has run. */
+  function leaveLater(key) {
+    // One timer takes a whole batch's marks: they all left together.
+    if (batchDepth > 0 && leavingGroup) {
+      leavingGroup.push(key);
+      return;
+    }
+    const keys = [key];
+    let timer;
+    try {
+      timer = window.setTimeout(() => {
+        timers.delete(timer);
+        for (const left of keys) {
+          leaving.delete(left);
+          byKey.delete(left);
+        }
+        publish();
+      }, 360);
+    } catch (error) {
+      leaving.delete(key);
+      throw error;
+    }
+    if (leaving.has(key)) timers.add(timer);
+    if (batchDepth > 0) leavingGroup = keys;
+  }
+
+  // Callout cards the view sizes together (every card an Undo brings back)
+  // share one projection, run once the view has attached them all.
+  let projectQueued = false;
+  function projectSoon() {
+    if (projectQueued) return;
+    projectQueued = true;
+    queueMicrotask(() => {
+      projectQueued = false;
+      if (!records.size) return;
+      projectAll();
+      findFrame(viewer)?.requestRender?.('annotations');
+    });
+  }
+
   function add(anno) {
     const c = color(anno);
     const group = { opacity: '0', display: '', entered: false };
@@ -466,6 +617,12 @@ export function createScreenAnnotationRenderer(
     const rec = { key: ++marks, anno, group, parts, drawn: false };
     records.set(anno.id, rec);
     byKey.set(rec.key, rec);
+    if (batchDepth > 0) {
+      batchAdded.push(rec);
+      batchProject = true;
+      batchForce = true;
+      return;
+    }
     try {
       publish({ force: true });
       // Trigger draw-on / fade-in on the next frame, once the view has the
@@ -684,11 +841,11 @@ export function createScreenAnnotationRenderer(
     };
   }
 
-  function projectAll() {
+  function projectAll({ force = false } = {}) {
     if (!records.size) {
       calloutHitCount = 0;
       publishCalloutRects?.(viewer, calloutRectPool, 0);
-      publish();
+      publish({ force });
       return;
     }
     heightReserved.clear();
@@ -880,7 +1037,7 @@ export function createScreenAnnotationRenderer(
     }
     publishCalloutRects?.(viewer, calloutRectPool, calloutHitCount);
 
-    publish();
+    publish({ force });
     // Tracked-entity z-order — measured once the view shows this frame's
     // geometry (still before the browser paints it).
     const fading = [...records.values()].some(
@@ -963,9 +1120,9 @@ export function createScreenAnnotationRenderer(
     if (stillFading) findFrame(viewer)?.requestRender?.('annotations');
   }
 
-  /** The board as its view renders it: one entry per live or fading mark. */
-  function boardView() {
-    const view = (rec, fading) => ({
+  /** One mark as its view renders it. */
+  function markView(rec, fading) {
+    return {
       key: rec.key,
       className: fading
         ? 'gev-anno gev-out'
@@ -976,7 +1133,11 @@ export function createScreenAnnotationRenderer(
       display: rec.group.display,
       drawn: rec.drawn,
       children: partViews(rec.parts),
-    });
+    };
+  }
+
+  /** The board as its view renders it: one entry per live or fading mark. */
+  function boardView() {
     return {
       owner,
       viewBox,
@@ -984,7 +1145,7 @@ export function createScreenAnnotationRenderer(
       markers: [...arrowMarkers].map(([key, fill]) => ({ key, fill })),
       // In the order the marks were added, fading ones where they were.
       marks: [
-        ...[...records.values()].map((rec) => view(rec, false)),
+        ...[...records.values()].map((rec) => markView(rec, false)),
         ...[...leaving.values()].map((rec) => rec.view),
       ].sort((a, b) => a.key - b.key),
     };
@@ -994,11 +1155,8 @@ export function createScreenAnnotationRenderer(
   function publish({ force = false } = {}) {
     if (!shown()) return;
     const board = boardView();
-    const signature = JSON.stringify(board, (name, value) =>
-      name === 'owner' ? undefined : value,
-    );
-    if (!force && signature === published) return;
-    published = signature;
+    // The board shown is this renderer's last one (`shown()`).
+    if (!force && sameView(board, store.board)) return;
     store.publish(board);
   }
 
@@ -1018,10 +1176,8 @@ export function createScreenAnnotationRenderer(
     } else if (kind === 'text' && rec.parts.label) {
       rec.parts.label.element = element;
       // Size the card to its text once the text is in the document.
-      if (element && sizeCallout(rec.parts.label) && records.has(rec.anno.id)) {
-        projectAll();
-        findFrame(viewer)?.requestRender?.('annotations');
-      }
+      if (element && sizeCallout(rec.parts.label) && records.has(rec.anno.id))
+        projectSoon();
     }
   }
 
@@ -1037,31 +1193,21 @@ export function createScreenAnnotationRenderer(
     const rec = records.get(anno.id);
     if (!rec) return;
     // The fading mark keeps the look it had; it leaves the board after 360 ms.
-    rec.view = { ...boardView().marks.find((mark) => mark.key === rec.key) };
-    rec.view.className = 'gev-anno gev-out';
+    // Each board holds this same view, so it is frozen.
+    rec.view = frozen(markView(rec, true));
     leaving.set(rec.key, rec);
-    let timer;
-    try {
-      timer = window.setTimeout(() => {
-        timers.delete(timer);
-        leaving.delete(rec.key);
-        byKey.delete(rec.key);
-        publish();
-      }, 360);
-    } catch (error) {
-      leaving.delete(rec.key);
-      throw error;
-    }
-    if (leaving.has(rec.key)) timers.add(timer);
+    leaveLater(rec.key);
     records.delete(anno.id);
-    publish();
+    if (batchDepth > 0) batchPublish = true;
+    else publish();
     // Board emptied → drop accumulated height samples (natural reset point).
     if (records.size === 0) clearHeights();
   }
 
   function sync() {
-    // Positioning is driven by the postRender loop; nothing to batch here.
-    projectAll();
+    // Positioning is driven by the postRender loop; a batch projects once.
+    if (batchDepth > 0) batchProject = true;
+    else projectAll();
   }
 
   function destroy() {
@@ -1089,6 +1235,8 @@ export function createScreenAnnotationRenderer(
       store.connect(null);
       store.publish(null);
     }
+    batchAdded = [];
+    leavingGroup = null;
     records.clear();
     leaving.clear();
     byKey.clear();
@@ -1106,7 +1254,7 @@ export function createScreenAnnotationRenderer(
     },
   });
 
-  return { add, update, remove, sync, destroy };
+  return { add, update, remove, sync, batch, destroy };
 }
 
 // --- SVG helpers ------------------------------------------------------------
@@ -1117,6 +1265,32 @@ export function createScreenAnnotationRenderer(
  */
 function svgPart(tag, attrs) {
   return { tag, attrs, set: {}, display: '' };
+}
+
+/**
+ * Whether two boards render the same. Boards hold only plain records,
+ * arrays and strings, built afresh each time; the values one board passes to
+ * the next (the owner, the theme, a fading mark's view) are frozen, so the
+ * same one is the same value and is not walked.
+ */
+function sameView(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys)
+    if (!Object.hasOwn(b, key) || !sameView(a[key], b[key])) return false;
+  return true;
+}
+
+/** Freeze a value and everything in it. */
+function frozen(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value)) frozen(inner);
+  }
+  return value;
 }
 
 /** A mark's parts in document order, as the view renders them. */

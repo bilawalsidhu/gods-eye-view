@@ -1785,6 +1785,18 @@ export function createAnnotationEngine({
     return n;
   }
 
+  /**
+   * Run `fn` as one renderer batch where the renderer has one (the board is
+   * presented once, not once per mark). `onFailed(id, error)` hears of each
+   * mark the renderer could not finish when the batch ended.
+   */
+  function runBatch(fn, onFailed) {
+    if (typeof renderer.batch !== 'function') return fn();
+    return renderer.batch(fn, (rendered, error) =>
+      onFailed?.(rendered?.id, error),
+    );
+  }
+
   function snapshotForUndo(marks) {
     const out = [];
     for (const anno of marks) {
@@ -1838,15 +1850,22 @@ export function createAnnotationEngine({
     for (const anno of keep ? doomed : annotations.values())
       anno.selected = false;
     let failure;
-    for (const anno of doomed) {
-      try {
-        removeRendered(anno);
-        annotations.delete(anno.id);
-      } catch (error) {
-        failure ||= error;
-      }
+    try {
+      runBatch(() => {
+        for (const anno of doomed) {
+          try {
+            removeRendered(anno);
+            annotations.delete(anno.id);
+          } catch (error) {
+            failure ||= error;
+          }
+        }
+        renderer.sync(annotations);
+      });
+    } catch (error) {
+      // The board still reports the marks that did go.
+      failure ||= error;
     }
-    renderer.sync(annotations);
     syncAnnotationHold();
     governorRequestRender('annotations');
     notifyChange();
@@ -1865,77 +1884,107 @@ export function createAnnotationEngine({
     const myGen = generation;
     const controller = new AbortController();
     let restored = 0;
-    for (const saved of snapshot) {
-      if (liveCount(null) >= MAX_LIVE_ANNOTATIONS) break;
-      const anno = {
-        ...saved,
-        alpha: 1,
-        bornAt: now - 260,
-        createdAt: now,
-        selected: false,
-        expiring: false,
-        fadeStart: null,
-        pendingOutline: false,
-      };
-      annotations.set(anno.id, anno);
-      try {
-        const ownership = installOptions(anno, controller, myGen);
-        const completion = renderer.add(anno, ownership);
-        if (completion?.then) {
-          anno.pendingOutline = true;
-          retainController(controller);
-          const record = beginBuildingInstall(anno);
-          Promise.resolve(completion)
-            .then((outcome) => {
-              if (!ownership.isCurrent())
-                throw new Error('Annotation superseded');
-              installedOutcome(anno, outcome);
-              record.accepted = true;
-              renderer.sync(annotations);
-              syncAnnotationHold();
-              governorRequestRender('annotations');
-              notifyChange();
-            })
-            .catch((error) => {
-              // i18n-ignore: structured annotation tool diagnostic, not UI text.
-              record.error = error?.message || 'Annotation installation failed';
-              anno.pendingOutline = false;
-              anno.outlineUnavailable = true;
-              const wasSelected = selectedId === anno.id;
-              if (wasSelected) selectedId = null;
-              try {
-                removeRendered(anno);
-                if (annotations.get(anno.id) === anno)
-                  annotations.delete(anno.id);
-              } catch {
-                /* keep failed cleanup addressable */
-              }
-              renderer.sync(annotations);
-              syncAnnotationHold();
-              governorRequestRender('annotations');
-              notifyChange();
-              if (wasSelected) {
-                dispatchBoardEvent('gev:annotation-deselected', {
-                  id: anno.id,
-                });
-              }
-            })
-            .finally(() => {
-              record.finish();
-              releaseController(controller);
-            });
-        }
-        restored += 1;
-      } catch {
-        rollbackRendererState(anno);
+    // The person's live marks, counted once and kept as marks come back
+    // (counting every mark again for each one restored is quadratic).
+    let live = liveCount(null);
+    const rollback = (anno) => {
+      rollbackRendererState(anno);
+      if (annotations.get(anno.id) === anno) {
         annotations.delete(anno.id);
+        live -= 1;
       }
+    };
+    let failure;
+    try {
+      runBatch(
+        () => {
+          for (const saved of snapshot) {
+            if (live >= MAX_LIVE_ANNOTATIONS) break;
+            const anno = {
+              ...saved,
+              alpha: 1,
+              bornAt: now - 260,
+              createdAt: now,
+              selected: false,
+              expiring: false,
+              fadeStart: null,
+              pendingOutline: false,
+            };
+            const replaced = annotations.get(anno.id);
+            annotations.set(anno.id, anno);
+            if (!replaced || replaced.owner) live += 1;
+            try {
+              const ownership = installOptions(anno, controller, myGen);
+              const completion = renderer.add(anno, ownership);
+              if (completion?.then) {
+                anno.pendingOutline = true;
+                retainController(controller);
+                const record = beginBuildingInstall(anno);
+                Promise.resolve(completion)
+                  .then((outcome) => {
+                    if (!ownership.isCurrent())
+                      throw new Error('Annotation superseded');
+                    installedOutcome(anno, outcome);
+                    record.accepted = true;
+                    renderer.sync(annotations);
+                    syncAnnotationHold();
+                    governorRequestRender('annotations');
+                    notifyChange();
+                  })
+                  .catch((error) => {
+                    record.error =
+                      // i18n-ignore: structured annotation tool diagnostic, not UI text.
+                      error?.message || 'Annotation installation failed';
+                    anno.pendingOutline = false;
+                    anno.outlineUnavailable = true;
+                    const wasSelected = selectedId === anno.id;
+                    if (wasSelected) selectedId = null;
+                    try {
+                      removeRendered(anno);
+                      if (annotations.get(anno.id) === anno)
+                        annotations.delete(anno.id);
+                    } catch {
+                      /* keep failed cleanup addressable */
+                    }
+                    renderer.sync(annotations);
+                    syncAnnotationHold();
+                    governorRequestRender('annotations');
+                    notifyChange();
+                    if (wasSelected) {
+                      dispatchBoardEvent('gev:annotation-deselected', {
+                        id: anno.id,
+                      });
+                    }
+                  })
+                  .finally(() => {
+                    record.finish();
+                    releaseController(controller);
+                  });
+              }
+              restored += 1;
+            } catch {
+              rollback(anno);
+            }
+          }
+          renderer.sync(annotations);
+        },
+        // A mark the board could not show once the batch ended goes, as
+        // one whose add threw goes.
+        (id) => {
+          const anno = annotations.get(id);
+          if (!anno || anno.owner) return;
+          rollback(anno);
+          restored -= 1;
+        },
+      );
+    } catch (error) {
+      failure = error;
     }
-    renderer.sync(annotations);
     syncAnnotationHold();
     governorRequestRender('annotations');
     ensureTicking();
     notifyChange();
+    if (failure) throw failure;
     return restored > 0;
   }
 

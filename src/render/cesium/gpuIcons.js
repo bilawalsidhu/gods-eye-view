@@ -156,17 +156,35 @@ const SURFACE_SAMPLES_PER_FRAME = 8;
 const GROUND_REFRESH_MS = 5000;
 
 /**
- * An image's atlas key: a URL itself, SVG as a data URL, a blob as its
- * object URL, a generated canvas by its key; else null.
+ * An image's atlas key and own raster size (`resolveImage`), written here: a
+ * URL itself, SVG as a data URL, a blob as its object URL, a generated canvas
+ * by its key.
  */
-function imageUrl(image) {
-  if (typeof image === 'string') return image;
-  if (typeof image?.svg === 'string')
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image.svg)}`;
-  if (image?.blob) return blobUrl(image.blob);
-  if (image?.canvas && typeof image.key === 'string')
-    return `\u0000key\u0000${image.key}`;
-  return null;
+const resolvedImage = { url: '', px: null };
+
+/**
+ * `image`'s atlas key and own raster size (px; null: none given) in
+ * `resolvedImage`, read at once (the next call rewrites it); else null.
+ */
+function resolveImage(image) {
+  if (typeof image === 'string') {
+    resolvedImage.url = image;
+    resolvedImage.px = svgRasterPx(image);
+    return resolvedImage;
+  }
+  let url = null;
+  let px = null;
+  if (typeof image?.svg === 'string') {
+    const svg = resolveSvg(image);
+    url = svg.url;
+    px = svg.px;
+  } else if (image?.blob) url = blobUrl(image.blob);
+  else if (image?.canvas && typeof image.key === 'string')
+    url = `\u0000key\u0000${image.key}`;
+  if (url === null) return null;
+  resolvedImage.url = url;
+  resolvedImage.px = px;
+  return resolvedImage;
 }
 
 /** What a row's segment and course easing are written from: copies, a
@@ -574,14 +592,89 @@ function sameLook(look, item) {
   );
 }
 
-/** SVG URLs' own raster sizes (px; null: none given), as parsed. */
-const svgSizes = new Map();
-const SVG_SIZES_KEPT = 128;
+/**
+ * A cache of at most `maxEntries` values and about `maxBytes` of what they
+ * hold (as their setter counts it), the least recently used let go first.
+ * A value larger than `maxBytes` is not kept.
+ */
+function createLru(maxEntries, maxBytes) {
+  const map = new Map();
+  let bytes = 0;
+  return {
+    get(key) {
+      const entry = map.get(key);
+      if (entry === undefined) return undefined;
+      map.delete(key);
+      map.set(key, entry);
+      return entry.value;
+    },
+    set(key, value, size) {
+      const known = map.get(key);
+      if (known !== undefined) {
+        bytes -= known.size;
+        map.delete(key);
+      }
+      if (size > maxBytes) return;
+      while (
+        map.size >= maxEntries ||
+        (map.size > 0 && bytes + size > maxBytes)
+      ) {
+        const [oldest, entry] = map.entries().next().value;
+        map.delete(oldest);
+        bytes -= entry.size;
+      }
+      map.set(key, { value, size });
+      bytes += size;
+    },
+  };
+}
+
+/** Entries each SVG cache keeps. */
+const SVG_CACHE_ENTRIES = 512;
+/**
+ * Bytes of strings each SVG cache keeps, counted two a character: the two
+ * caches together keep at most twice this.
+ */
+const SVG_CACHE_BYTES = 4 * 1024 * 1024;
+/** SVG data URLs' own raster sizes (px; null: none given), as parsed. */
+const svgSizes = createLru(SVG_CACHE_ENTRIES, SVG_CACHE_BYTES);
+/** SVG text's data URL and own raster size, by the text. */
+const svgTexts = createLru(SVG_CACHE_ENTRIES, SVG_CACHE_BYTES);
+/**
+ * An `{svg}` image's text when last resolved and what it resolved to, kept
+ * as long as the image object is: a layer writing the same objects again
+ * neither encodes nor hashes their text.
+ */
+const svgObjects = new WeakMap();
 /**
  * The largest an SVG is rasterised at its own size (px): past it, at this,
  * so an icon exported at 1024 px still packs.
  */
 const MAX_OWN_RASTER_PX = 256;
+const SVG_DATA_URL = /^data:image\/svg\+xml[;,]/i;
+const BASE64_HEADER = /;base64$/i;
+const XML_COMMENTS = /<!--[\s\S]*?-->/g;
+// The root tag, quoted values whole.
+const SVG_ROOT = /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+const SVG_WIDTH = /\swidth\s*=\s*["']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["']/i;
+const SVG_HEIGHT = /\sheight\s*=\s*["']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["']/i;
+
+/** SVG text's own raster size (as `svgRasterPx` gives it), or null. */
+function svgTextPx(text) {
+  const root = SVG_ROOT.exec(text.replace(XML_COMMENTS, ''))?.[0] ?? '';
+  const side = (pattern) => {
+    const m = pattern.exec(root);
+    return m ? Number(m[1]) : NaN;
+  };
+  const width = side(SVG_WIDTH);
+  const height = side(SVG_HEIGHT);
+  if (width > 0 && height > 0)
+    return Math.min(
+      MAX_OWN_RASTER_PX,
+      Math.max(1, Math.round(Math.max(width, height))),
+    );
+  return null;
+}
 
 /**
  * An SVG data URL's own raster size: the larger of its root's `width` and
@@ -589,46 +682,45 @@ const MAX_OWN_RASTER_PX = 256;
  * when it gives no such size.
  */
 export function svgRasterPx(url) {
-  if (!/^data:image\/svg\+xml[;,]/i.test(url)) return null;
+  if (!SVG_DATA_URL.test(url)) return null;
   let px = svgSizes.get(url);
   if (px !== undefined) return px;
   px = null;
   try {
     const comma = url.indexOf(',');
     const body = url.slice(comma + 1);
-    const text = /;base64$/i.test(url.slice(0, comma))
-      ? atob(body)
-      : decodeURIComponent(body);
-    // The root tag, comments aside, quoted values whole.
-    const root =
-      /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(
-        text.replace(/<!--[\s\S]*?-->/g, ''),
-      )?.[0] ?? '';
-    const side = (name) => {
-      const m = new RegExp(
-        `\\s${name}\\s*=\\s*["']\\s*([0-9]*\\.?[0-9]+)\\s*(px)?\\s*["']`,
-        'i',
-      ).exec(root);
-      return m ? Number(m[1]) : NaN;
-    };
-    const width = side('width');
-    const height = side('height');
-    if (width > 0 && height > 0)
-      px = Math.min(
-        MAX_OWN_RASTER_PX,
-        Math.max(1, Math.round(Math.max(width, height))),
-      );
+    px = svgTextPx(
+      BASE64_HEADER.test(url.slice(0, comma))
+        ? atob(body)
+        : decodeURIComponent(body),
+    );
   } catch {
     // Not decodable: drawn at the item's size.
   }
-  if (svgSizes.size >= SVG_SIZES_KEPT) svgSizes.clear();
-  svgSizes.set(url, px);
+  svgSizes.set(url, px, url.length * 2);
   return px;
 }
 
-/** The square raster size an image (its atlas URL) takes for an item. */
-function rasterPxOf(url, item) {
-  const own = url === null ? null : svgRasterPx(url);
+/**
+ * An `{svg}` image's data URL and own raster size (its text's, as its data
+ * URL decodes to that text).
+ */
+function resolveSvg(image) {
+  const svg = image.svg;
+  const known = svgObjects.get(image);
+  if (known !== undefined && known.svg === svg) return known.resolved;
+  let resolved = svgTexts.get(svg);
+  if (resolved === undefined) {
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    resolved = { url, px: svgTextPx(svg) };
+    svgTexts.set(svg, resolved, (svg.length + url.length) * 2);
+  }
+  svgObjects.set(image, { svg, resolved });
+  return resolved;
+}
+
+/** The square raster size an image of own size `own` takes for an item. */
+function rasterPxOf(own, item) {
   if (own !== null) return own;
   const [width = 0, height = 0] = item.size ?? [];
   return Math.max(1, Math.round(Math.max(width, height)));
@@ -757,13 +849,15 @@ export function createGpuIcons({
         // An atlas slot as what it holds now (none yet draws once it does).
         const image =
           typeof given?.atlas === 'string' ? peekImage(given) : given;
-        const url = image === undefined ? null : imageUrl(image);
-        if (image !== undefined && url === null)
+        if (image === undefined) continue;
+        const resolved = resolveImage(image);
+        if (resolved === null)
           throw new TypeError(
             'an image is a URL, SVG, blob, keyed canvas or atlas slot',
           );
-        const px = rasterPxOf(url, item);
-        if (url !== null && !iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
+        const url = resolved.url;
+        const px = rasterPxOf(resolved.px, item);
+        if (!iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
       }
     }
     // As many as this scene's context addresses (all of them on WebGL 2).
@@ -824,6 +918,21 @@ export function createGpuIcons({
         julianAt(wall, result),
         -(clock?.delayMs ?? 0) / 1000,
         result,
+      );
+    }
+    const clockGregorian = new Cesium.GregorianDate();
+    // Epoch ms of a Julian date, as `Cesium.JulianDate.toDate` gives it, with
+    // nothing allocated.
+    function msOf(julianDate) {
+      const g = Cesium.JulianDate.toGregorianDate(julianDate, clockGregorian);
+      return Date.UTC(
+        g.year,
+        g.month - 1,
+        g.day,
+        g.hour,
+        g.minute,
+        g.isLeapSecond ? g.second - 1 : g.second,
+        g.millisecond,
       );
     }
     // Its epoch starts at the clock, and the primitive keeps it near it;
@@ -899,7 +1008,7 @@ export function createGpuIcons({
     record.atlases ??= new Set();
     // Until when (epoch ms on the motion clock) a row may still move or turn.
     let movingUntil = -Infinity;
-    const clockMs = () => Cesium.JulianDate.toDate(clockTime()).getTime();
+    const clockMs = () => msOf(clockTime());
     // Rows drawn as part of a cluster, hidden.
     let clustered = new Set();
     // Active view-sheet slot (0 or 1) per row id, and live row counts per slot.
@@ -1099,9 +1208,12 @@ export function createGpuIcons({
     function slotOf(image, item) {
       const resolved = imageOf(record, image);
       if (resolved === undefined) return -1;
-      const url = imageUrl(resolved);
-      if (url !== null)
-        return iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      const key = resolveImage(resolved);
+      if (key !== null) {
+        const url = key.url;
+        const px = rasterPxOf(key.px, item);
+        return iconAtlas.slot(url, px, resolved?.canvas);
+      }
       throw new TypeError(
         'an image is a URL, SVG, blob, keyed canvas or atlas slot',
       );
@@ -1415,6 +1527,16 @@ export function createGpuIcons({
 
     // Clamped rows by id, those whose ground is still to sample, those never
     // sampled yet, and what each row's ground was last written from.
+    //
+    // `ground` stops walking the queue once the frame's surface samples run
+    // out and walks `unsampled` instead, which depends on this rule: every
+    // row in `unsampled` is also in `groundQueue`, in the same order. A row
+    // enters both together (in `writeGround`, new to the ground) and leaves
+    // both together (sampled, off the ground or removed); joining the queue
+    // again (a new span, a refresh, waiting for the surface) does not enter
+    // it in `unsampled`. After that early stop, queued rows whose row is
+    // gone or whose height mode is none are left for a later frame's walk to
+    // drop: only set membership waits, nothing drawn changes.
     const grounded = new Set();
     const groundQueue = new Set();
     const unsampled = new Set();
@@ -1470,13 +1592,71 @@ export function createGpuIcons({
       groundQueue.add(item.id);
     }
 
+    // A row's segment ends and ground heights as read, reused (sampling's
+    // apart from `onGround`'s, which a sampled frame could reach); and the
+    // rows taking the terrain for now, queued again after the frame's
+    // sampling.
+    const sampleEnds = [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ];
+    const sampleHeights = [0, 0];
+    const onEnds = [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ];
+    const onHeights = [0, 0];
+    const later = [];
+
+    /**
+     * Sample the ground under the row of `id` from `budget`, or leave it
+     * queued: whether its ground changed.
+     */
+    function groundRow(id, surface, budget) {
+      const row = set.row(id);
+      if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
+        groundQueue.delete(id);
+        grounded.delete(id);
+        unsampled.delete(id);
+        groundKeys.delete(id);
+        return false;
+      }
+      const from = set.groundSpan(row, sampleEnds)[0];
+      const to = sampleEnds[1];
+      const same = from.x === to.x && from.y === to.y && from.z === to.z;
+      const ends = same ? 1 : 2;
+      if (budget.ends < ends) return false;
+      const drawn = surface && budget.surface >= ends;
+      // Out of surface samples: a row never sampled takes the terrain
+      // for now and waits; the rest wait as they stand.
+      if (surface && !drawn && !unsampled.has(id)) return false;
+      groundQueue.delete(id);
+      if (surface && !drawn) later.push(id);
+      budget.ends -= ends;
+      if (drawn) budget.surface -= ends;
+      const h0 = groundHeight(from, drawn) ?? 0;
+      const h1 = same ? h0 : (groundHeight(to, drawn) ?? 0);
+      unsampled.delete(id);
+      set.groundHeights(row, sampleHeights);
+      if (
+        sampleHeights[0] === Math.fround(h0) &&
+        sampleHeights[1] === Math.fround(h1)
+      )
+        return false;
+      set.setGroundHeights(row, h0, h1);
+      return true;
+    }
+
     /**
      * `p` on a clamped row's ground, as its shader puts it: the ground
      * between the heights under its segment's ends, by how far along it is.
      */
     function onGround(row, p) {
-      const [from, to] = set.groundSpan(row);
-      const [g0, g1] = set.groundHeights(row);
+      const from = set.groundSpan(row, onEnds)[0];
+      const to = onEnds[1];
+      set.groundHeights(row, onHeights);
+      const g0 = onHeights[0];
+      const g1 = onHeights[1];
       const sx = to.x - from.x;
       const sy = to.y - from.y;
       const sz = to.z - from.z;
@@ -1796,39 +1976,22 @@ export function createGpuIcons({
         const surface =
           clampTo !== 'terrain' && scene.sampleHeightSupported === true;
         let changed = false;
-        const later = [];
+        // In the queue's order. Out of surface samples, the rows sampled
+        // before all wait, so only those never sampled are taken: they stand
+        // in the queue in `unsampled`'s order, and any before the row reached
+        // were taken (or wait for two ends where one is left, as they still
+        // do), so walking `unsampled` takes the rows the queue's rest would.
         for (const id of groundQueue) {
-          if (budget.ends < 1) break;
-          const row = set.row(id);
-          if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
-            groundQueue.delete(id);
-            grounded.delete(id);
-            unsampled.delete(id);
-            groundKeys.delete(id);
-            continue;
-          }
-          const [from, to] = set.groundSpan(row);
-          const same = from.x === to.x && from.y === to.y && from.z === to.z;
-          const ends = same ? 1 : 2;
-          if (budget.ends < ends) continue;
-          const drawn = surface && budget.surface >= ends;
-          // Out of surface samples: a row never sampled takes the terrain
-          // for now and waits; the rest wait as they stand.
-          if (surface && !drawn && !unsampled.has(id)) continue;
-          groundQueue.delete(id);
-          if (surface && !drawn) later.push(id);
-          budget.ends -= ends;
-          if (drawn) budget.surface -= ends;
-          const h0 = groundHeight(from, drawn) ?? 0;
-          const h1 = same ? h0 : (groundHeight(to, drawn) ?? 0);
-          unsampled.delete(id);
-          const [g0, g1] = set.groundHeights(row);
-          if (g0 !== Math.fround(h0) || g1 !== Math.fround(h1)) {
-            set.setGroundHeights(row, h0, h1);
-            changed = true;
-          }
+          if (budget.ends < 1 || (surface && budget.surface < 1)) break;
+          if (groundRow(id, surface, budget)) changed = true;
         }
+        if (surface && budget.surface < 1)
+          for (const id of unsampled) {
+            if (budget.ends < 1) break;
+            if (groundRow(id, surface, budget)) changed = true;
+          }
         for (const id of later) groundQueue.add(id);
+        later.length = 0;
         return changed;
       },
       /**
@@ -1884,11 +2047,7 @@ export function createGpuIcons({
       },
       /** Whether rows still move at the motion clock's time in `frameState`. */
       moving(frameState) {
-        return (
-          set.count > 0 &&
-          Cesium.JulianDate.toDate(clockTime(frameState)).getTime() <
-            movingUntil
-        );
+        return set.count > 0 && msOf(clockTime(frameState)) < movingUntil;
       },
       /** Whether a live-clock row is still moving: frames should keep coming. */
       animating() {
@@ -1955,9 +2114,11 @@ export function createGpuIcons({
     const warmOne = (image, item) => {
       const resolved = imageOf(record, image);
       if (resolved === undefined) return 'ready';
-      const url = imageUrl(resolved);
-      if (url === null) return 'ready';
-      const slot = iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      const key = resolveImage(resolved);
+      if (key === null) return 'ready';
+      const url = key.url;
+      const px = rasterPxOf(key.px, item);
+      const slot = iconAtlas.slot(url, px, resolved?.canvas);
       if (iconAtlas.failed(slot)) return 'failed';
       return iconAtlas.ready(slot) ? 'ready' : 'loading';
     };

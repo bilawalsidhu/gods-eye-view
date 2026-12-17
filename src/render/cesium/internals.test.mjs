@@ -15,6 +15,7 @@ import {
   customShaderTexture,
   defaultView,
   dropFailedBuildError,
+  environmentMapSettled,
   failedBuildIn,
   forgetWheelMovements,
   globeTilesDrawn,
@@ -128,6 +129,49 @@ test('every private field the app reaches is still declared by the installed Ces
     ],
     [ENGINE, 'Scene/CameraEventAggregator.js', '_lastMovement'],
     [ENGINE, 'Scene/CameraEventAggregator.js', '_update'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_shouldReset'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_radianceMapDirty'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_radianceCommandsDirty'],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_convolutionsCommandsDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceCommandDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceTextureDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_sphericalHarmonicCoefficientsDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_shouldRegenerateShaders',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_radianceMapComputeCommands',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_convolutionComputeCommands',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceComputeCommand',
+    ],
   ];
   const missing = fields.filter(
     ([root, file, field]) =>
@@ -249,6 +293,53 @@ test('the helpers read and write exactly those fields', () => {
   assert.equal(renderPending({ _renderRequested: true }), true);
   assert.equal(renderPending({ _hdrDirty: true }), true);
   assert.equal(renderPending({ _logDepthBufferDirty: true }), true);
+  const lighting = (fields = {}) => ({
+    enabled: true,
+    shouldUpdate: true,
+    _radianceMapComputeCommands: new Array(6),
+    _convolutionComputeCommands: new Array(36),
+    ...fields,
+  });
+  assert.equal(environmentMapSettled(lighting()), true);
+  for (const field of [
+    '_shouldReset',
+    '_radianceMapDirty',
+    '_radianceCommandsDirty',
+    '_convolutionsCommandsDirty',
+    '_irradianceCommandDirty',
+    '_irradianceTextureDirty',
+    '_sphericalHarmonicCoefficientsDirty',
+    '_shouldRegenerateShaders',
+  ])
+    assert.equal(
+      environmentMapSettled(lighting({ [field]: true })),
+      false,
+      field,
+    );
+  const queued = lighting();
+  queued._convolutionComputeCommands[7] = {};
+  assert.equal(environmentMapSettled(queued), false);
+  assert.equal(
+    environmentMapSettled(
+      lighting({ _radianceMapComputeCommands: [undefined, {}] }),
+    ),
+    false,
+  );
+  assert.equal(
+    environmentMapSettled(lighting({ _irradianceComputeCommand: {} })),
+    false,
+  );
+  // One that cannot update never changes the lighting again.
+  assert.equal(
+    environmentMapSettled(lighting({ enabled: false, _shouldReset: true })),
+    true,
+  );
+  assert.equal(
+    environmentMapSettled(
+      lighting({ shouldUpdate: false, _shouldReset: true }),
+    ),
+    true,
+  );
   const time = {};
   assert.equal(lastRenderTime({ _lastRenderTime: time }), time);
   const clone = {};
