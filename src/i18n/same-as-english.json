@@ -68,7 +68,8 @@
     "{utc} UTC",
     "▲ {frp} MW",
     "{n} MW",
-    "HUD"
+    "HUD",
+    "{area} · {span}"
   ],
   "de": [
     "1 min/s",
@@ -347,7 +348,8 @@
     "{time} UTC",
     "Phase",
     "{h} h {m} min",
-    "{n} min"
+    "{n} min",
+    "{area} · {span}"
   ],
   "es": [
     "1 min/s",
@@ -572,7 +574,8 @@
     "{name} − {km} km",
     "{time} UTC",
     "Visible",
-    "Visual"
+    "Visual",
+    "{area} · {span}"
   ],
   "fr": [
     "1 min/s",
@@ -881,7 +884,8 @@
     "Cockpit",
     "HUD",
     "Guide",
-    "Style"
+    "Style",
+    "{area} · {span}"
   ],
   "it": [
     "1 min/s",
@@ -1164,7 +1168,8 @@
     "Viewshed",
     "camera feed|Replay",
     "REPLAY",
-    "HUD"
+    "HUD",
+    "{area} · {span}"
   ],
   "ja": [
     "1090 MHz",
@@ -1272,7 +1277,8 @@
     "{time} UTC",
     "Wikidata",
     "Wikipedia",
-    "HUD"
+    "HUD",
+    "{area} · {span}"
   ],
   "pt": [
     "1 min/s",
@@ -1504,7 +1510,8 @@
     "Snapshot",
     "{fps} fps",
     "Status",
-    "HUD"
+    "HUD",
+    "{area} · {span}"
   ],
   "ru": [
     "1900–1945",
@@ -1562,7 +1569,8 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "KEYHOLE"
+    "KEYHOLE",
+    "{area} · {span}"
   ],
   "sv": [
     "1 min/s",
@@ -1786,7 +1794,8 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC"
+    "{time} UTC",
+    "{area} · {span}"
   ],
   "uk": [
     "1900–1945",
@@ -1828,6 +1837,7 @@
     "acartia.io ↗",
     "iNaturalist",
     "iNaturalist ↗",
+    "{area} · {span}",
     "{direction} {angle}°",
     "{direction} · {elevation}",
     "{division}, {country}",
@@ -1940,7 +1950,8 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "{area} · {span}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2043,7 +2054,8 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "{area} · {span}"
   ],
   "he": [
     "1090 MHz",
@@ -2144,6 +2156,7 @@
     "kts",
     "min",
     "mph",
+    "{area} · {span}",
     "{kind} {name}",
     "{layers} +{count}",
     "{n} MW",

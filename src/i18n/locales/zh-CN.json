@@ -5167,5 +5167,10 @@
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此时间段内没有符合这些筛选条件的新闻",
-  "Show {count} more": "再显示 {count} 个"
+  "Show {count} more": "再显示 {count} 个",
+  "news list|The area": "该区域",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "显示所有地区的新闻",
+  "Hotspot": "热点",
+  "All hotspots": "所有热点"
 }

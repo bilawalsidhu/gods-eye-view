@@ -5167,5 +5167,10 @@
   "{from}–{to}, low": "{from}–{to}、低空",
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
-  "Show {count} more": "さらに {count} 件を表示"
+  "Show {count} more": "さらに {count} 件を表示",
+  "news list|The area": "このエリア",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "すべての地域のニュースを表示",
+  "Hotspot": "ホットスポット",
+  "All hotspots": "すべてのホットスポット"
 }

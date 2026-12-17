@@ -5433,5 +5433,10 @@
   "{from}–{to}, low": "{from}–{to}, נמוך",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "אין חדשות שתואמות למסננים האלה בטווח הזמן הזה",
-  "Show {count} more": "הצג עוד {count}"
+  "Show {count} more": "הצג עוד {count}",
+  "news list|The area": "האזור",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "הצגת חדשות מכל מקום",
+  "Hotspot": "מוקד",
+  "All hotspots": "כל המוקדים"
 }

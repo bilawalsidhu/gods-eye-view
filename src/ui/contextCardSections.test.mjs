@@ -7,7 +7,7 @@ import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, markRaw, nextTick } from 'vue';
 import { normalizeMilitaryInstallations } from '../data/militaryInstallationData.js';
 import { createControls } from '../layers/installations/controls.js';
-import { addContextCardSection } from './contextCard.js';
+import { addContextCardSection, showContextList } from './contextCard.js';
 import { describePlace, placeIdentity } from './placeCard.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import EntityCard from './views/panels/EntityCard.vue';
@@ -148,4 +148,16 @@ test('a host section gets the name the card shows', async (t) => {
   const head = host.querySelector('.entity-card__name')?.textContent ?? '';
   assert.ok(head.includes('Picked spot'), 'the card shows Picked spot');
   assert.equal(seen.at(-1).label, 'Picked spot');
+});
+
+test('a host shows a list in Context through the view event the lists answer', () => {
+  const seen = [];
+  const hear = (event) => seen.push(event.detail);
+  globalThis.addEventListener('gev:context-show-view', hear);
+  try {
+    showContextList('news');
+  } finally {
+    globalThis.removeEventListener('gev:context-show-view', hear);
+  }
+  assert.deepEqual(seen, [{ list: 'news' }]);
 });

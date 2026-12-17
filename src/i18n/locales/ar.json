@@ -5832,5 +5832,10 @@
   "{from}–{to}, low": "{from}–{to}، منخفض",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
-  "Show {count} more": "إظهار {count} أخرى"
+  "Show {count} more": "إظهار {count} أخرى",
+  "news list|The area": "المنطقة",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "عرض الأخبار من كل مكان",
+  "Hotspot": "بؤرة ساخنة",
+  "All hotspots": "كل البؤر الساخنة"
 }
