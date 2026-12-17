@@ -5715,6 +5715,36 @@ test('a dashed depth-fail style dashes the parts behind the surface, in its colo
     set.dispose();
   }));
 
+test("flow lines with a clock of their own flow at its time, held between the owner's updates", () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw, frame } = drawOver(scene);
+    let at = 1_000;
+    const set = draw.lines({ id: 'owned-flow', flowClock: () => at });
+    const style = {
+      kind: 'flow',
+      color: [0.2, 0.8, 1, 0.95],
+      repeat: 64,
+      duty: 0.46,
+      speed: 0.5,
+    };
+    const positions = [
+      { lon: 0, lat: 0 },
+      { lon: 1, lat: 1 },
+    ];
+    set.set([{ id: 'route', positions, widthPx: 9, mode: '3d', style }]);
+    const first = scene.added[0].get(0);
+    const material = (first.get ? first.get(0) : first).material;
+    frame();
+    // 1 s at half a cell a second: half a cell, a second into the cell.
+    assert.equal(material.uniforms.time, 1);
+    frame();
+    assert.equal(material.uniforms.time, 1, 'the same time: held still');
+    at = 1_500;
+    frame();
+    assert.equal(material.uniforms.time, 1.5);
+  }));
+
 test('a draped flow line still drawing while its rebuilds build keeps flowing', () =>
   withImageClasses(() => {
     const { scene, draw, frame } = drawOver();
@@ -5804,6 +5834,8 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
           governorRequestRender: noop,
           holdContinuousRender: noop,
           releaseContinuousRender: noop,
+          // The render governor's last update frame: the dashes flow then.
+          updateFrameNow: () => 2_000,
         },
         sprites: {
           spriteDrawOrder: (layerId) => {
@@ -5858,6 +5890,10 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
       [flow.repeat, flow.duty, flow.speed, flow.color.alpha],
       [64, 0.46, 0.55, 0.95],
     );
+    // They flow at the last update frame's time, not the page's clock.
+    scene.preRender.raiseEvent(scene);
+    const cells = 2 * 0.55;
+    assert.equal(flow.time, (cells - Math.floor(cells)) / 0.55);
     // One maneuver dot, at its junction on the ground floor, at the
     // directions' draw order.
     const steps = hostOf(':steps');
