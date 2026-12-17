@@ -2239,3 +2239,115 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
     );
   });
 });
+
+test('radialBoundsPaddingPx and orbital auto-expansion track O(1) max orbital radius across lerp, hold, moveIcons and reset on clear or full rewrite', () => {
+  const { part, draw } = drawOver();
+  const orbital = draw.icons({
+    id: 'gpu:satellites-moving',
+    motionClock: { kind: 'scene' },
+    radialBoundsPaddingPx: 20,
+  });
+  const implicitOrbital = draw.icons({
+    id: 'gpu:satellites-implicit',
+    motionClock: { kind: 'scene' },
+  });
+  const surface = draw.icons({
+    id: 'gpu:surface-moving',
+    motionClock: { kind: 'scene' },
+  });
+
+  const t0 = BASE_NOON;
+  const ground = { x: 6_378_137, y: 0, z: 0 };
+  const leo = { x: 7_000_000, y: 0, z: 0 };
+  const geo = { x: -42_164_000, y: 0, z: 0 };
+  const heo = { x: 0, y: 90_000_000, z: 0 };
+
+  orbital.set([
+    icon('sat-geo', {
+      pos: leo,
+      motion: { kind: 'lerp', from: leo, to: geo, t0, t1: t0 + 2000 },
+    }),
+  ]);
+  implicitOrbital.set([
+    icon('sat-implicit-geo', {
+      pos: geo,
+      motion: { kind: 'hold' },
+    }),
+  ]);
+  surface.set([
+    icon('surf-flight', {
+      pos: ground,
+      motion: { kind: 'hold' },
+    }),
+  ]);
+
+  const orbitalHost = part.sets.get('gpu:satellites-moving').host;
+  const implicitHost = part.sets.get('gpu:satellites-implicit').host;
+  const surfaceHost = part.sets.get('gpu:surface-moving').host;
+
+  const camDist = 173_800_000 + 6_378_137;
+  const eye = new Cesium.Cartesian3(camDist, 0, 0);
+  const frame = {
+    camera: {
+      positionWC: eye,
+      getPixelSize(sphere, width, height) {
+        const dist = Math.max(
+          1,
+          Cesium.Cartesian3.distance(eye, sphere.center) - sphere.radius,
+        );
+        return (2 * dist * Math.tan(Math.PI / 6)) / Math.min(width, height);
+      },
+    },
+    context: { drawingBufferWidth: 1280, drawingBufferHeight: 800 },
+  };
+
+  // GEO lerp endpoint (`to`) expands the Earth-centred radial bound beyond 42,164 km.
+  const geoBounds = orbitalHost._drawBounds(frame);
+  assert.deepEqual(geoBounds.center, Cesium.Cartesian3.ZERO);
+  assert.ok(geoBounds.radius > 42_164_000);
+
+  // Orbital set without explicit radialBoundsPaddingPx also expands past GEO radius.
+  const implicitBounds = implicitHost._drawBounds(frame);
+  assert.deepEqual(implicitBounds.center, Cesium.Cartesian3.ZERO);
+  assert.ok(implicitBounds.radius > 42_164_000);
+
+  // Surface set without radialBoundsPaddingPx stays pinned to EARTH_BOUNDS (6,500 km).
+  assert.equal(surfaceHost._drawBounds(frame).radius, 6_500_000);
+
+  // An HEO moveIcons update expands the radial bound beyond 90,000 km in O(1).
+  orbital.upsert([icon('sat-heo', { pos: leo, motion: { kind: 'hold' } })]);
+  assert.equal(
+    orbital.moveIcons(1, () => ({
+      id: 'sat-heo',
+      pos: heo,
+      motion: { kind: 'lerp', from: leo, to: heo, t0, t1: t0 + 2000 },
+    })),
+    true,
+  );
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+
+  // Partial removal conservatively keeps the max without scanning.
+  orbital.remove(['sat-heo']);
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+
+  // Full rewrite (`set`) recomputes from the new items (back to LEO + guard).
+  orbital.set([icon('sat-leo', { pos: leo, motion: { kind: 'hold' } })]);
+  const leoRadius = orbitalHost._drawBounds(frame).radius;
+  assert.ok(leoRadius >= 7_000_000 && leoRadius < 42_164_000);
+
+  // Clearing restores the 6,500 km Earth floor.
+  orbital.clear();
+  assert.equal(orbitalHost._drawBounds(frame).radius, 6_500_000);
+  implicitOrbital.clear();
+  assert.equal(implicitHost._drawBounds(frame).radius, 6_500_000);
+
+  // Repopulating with HEO then removing the last row also resets to 6,500 km.
+  orbital.set([icon('sat-heo', { pos: heo, motion: { kind: 'hold' } })]);
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+  orbital.remove(['sat-heo']);
+  assert.equal(orbitalHost._drawBounds(frame).radius, 6_500_000);
+
+  orbital.dispose();
+  implicitOrbital.dispose();
+  surface.dispose();
+});
