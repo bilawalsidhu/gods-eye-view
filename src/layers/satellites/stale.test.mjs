@@ -21,6 +21,8 @@ import { createLifecycle } from './lifecycle.js';
 import { createInteraction } from './interaction.js';
 import { createIngestion } from './ingestion.js';
 import { layerFeedState } from '../../data/feedState.js';
+import { lastLoadedCounts, recordLoadedCounts } from '../../ui/contextLists.js';
+import { selectCountTiles } from '../../ui/layerCounts.js';
 
 const GROUPS = [
   'stations',
@@ -64,7 +66,8 @@ async function fixture(t) {
       held.emit('request', ++heldCount);
       return;
     }
-    res.writeHead(policy.status, {
+    const status = group === 'starlink' ? policy.starlinkStatus : null;
+    res.writeHead(status ?? policy.status, {
       'Content-Type': 'text/plain',
       'X-TLE-Cache': policy.stale.has(group) ? 'STALE-ERROR' : 'MISS',
     });
@@ -199,6 +202,36 @@ test('a stale duplicate cannot taint its earlier fresh winning record', async (t
   );
 });
 
+test('a stale group of duplicates keeps the last complete count', async (t) => {
+  const f = await fixture(t);
+  t.after(() => lastLoadedCounts.clear());
+  const record = () =>
+    recordLoadedCounts(
+      [{ id: 'satellites', enabled: true, stats: f.stats() }],
+      () => true,
+    );
+  f.policy.ids.visual = 25545;
+  await f.update();
+  record();
+  const complete = lastLoadedCounts.recent('satellites');
+  assert.equal(complete.count, CORE.length - 1);
+
+  // Visual's cached body repeats Stations; Weather freshly loses a point.
+  f.policy.stale.add('visual');
+  f.policy.ids.weather = 25545;
+  await f.update();
+  assert.equal(f.stats().count, CORE.length - 2);
+  assert.equal(f.stats().stale, false, 'the fresh winner stays live');
+  assert.equal(f.stats().countPending, true);
+  record();
+  assert.deepEqual(lastLoadedCounts.recent('satellites'), complete);
+
+  f.policy.stale.clear();
+  await f.update();
+  record();
+  assert.equal(lastLoadedCounts.recent('satellites').count, CORE.length - 2);
+});
+
 test('invalid stale orbital elements are not admitted as provenance', async (t) => {
   const f = await fixture(t);
   f.policy.stale.add('visual');
@@ -230,6 +263,196 @@ test('failed and aborted core refreshes keep provenance of retained records', as
   assert.equal(f.stats().stale, true);
   assert.equal(f.stats().lastUpdate, priorTime);
   assert.equal(f.state._activeUpdateControllers.size, 0);
+});
+
+test('only an unfinished dense catalog reports a pending count', () => {
+  const services = { overlays: {}, layerState: {} };
+  const state = createState({ services });
+  const { getStats } = createControls({ state, services }).methods;
+  state._params.catalog = 'dense';
+  state._denseStatus = 'loading';
+  assert.equal(getStats().countPending, true);
+  state._denseStatus = 'ready';
+  assert.equal(Object.hasOwn(getStats(), 'countPending'), false);
+  state._params.catalog = 'core';
+  state._denseStatus = 'idle';
+  assert.equal(Object.hasOwn(getStats(), 'countPending'), false);
+});
+
+test('a failed Starlink refresh keeps the previous dense count until a new core load', async (t) => {
+  const f = await fixture(t);
+  t.after(() => lastLoadedCounts.clear());
+  const record = () =>
+    recordLoadedCounts(
+      [{ id: 'satellites', enabled: true, stats: f.stats() }],
+      () => true,
+    );
+  f.state._params.catalog = 'dense';
+  await f.update();
+  assert.equal((await f.state._denseLoadPromise).status, 'ready');
+  record();
+  const dense = lastLoadedCounts.recent('satellites');
+  assert.equal(dense.count, CORE.length + 1);
+
+  f.policy.starlinkStatus = 503;
+  await f.update();
+  assert.equal((await f.state._denseLoadPromise).status, 'source-unavailable');
+  assert.equal(f.state._params.catalog, 'core');
+  assert.equal(f.state._denseStatus, 'failed');
+  assert.equal(f.stats().count, CORE.length);
+  record();
+  assert.deepEqual(lastLoadedCounts.recent('satellites'), dense);
+
+  await f.update();
+  record();
+  assert.equal(lastLoadedCounts.recent('satellites').count, CORE.length);
+});
+
+test('requesting core or turning off Starlink clears pending dense fallback unless core is incomplete', async (t) => {
+  t.after(() => lastLoadedCounts.clear());
+  for (const params of [
+    { catalog: 'core' },
+    { classes: { starlink: false } },
+  ]) {
+    await t.test(
+      `clears pending fallback via ${Object.keys(params)[0]}`,
+      async (st) => {
+        lastLoadedCounts.clear();
+        const f = await fixture(st);
+        const record = () =>
+          recordLoadedCounts(
+            [{ id: 'satellites', enabled: true, stats: f.stats() }],
+            () => true,
+          );
+        f.state._params.catalog = 'dense';
+        await f.update();
+        assert.equal((await f.state._denseLoadPromise).status, 'ready');
+        record();
+        const dense = lastLoadedCounts.recent('satellites');
+        assert.equal(dense.count, CORE.length + 1);
+
+        f.policy.starlinkStatus = 503;
+        await f.update();
+        assert.equal(
+          (await f.state._denseLoadPromise).status,
+          'source-unavailable',
+        );
+        assert.equal(f.state._params.catalog, 'core');
+        assert.equal(f.state._denseFallback, true);
+        assert.equal(f.stats().countPending, true);
+        record();
+        assert.deepEqual(lastLoadedCounts.recent('satellites'), dense);
+
+        assert.equal(f.parts.controls.methods.setParams(params), true);
+        assert.equal(f.state._denseFallback, false);
+        assert.equal(Object.hasOwn(f.stats(), 'countPending'), false);
+        record();
+        assert.equal(lastLoadedCounts.recent('satellites').count, CORE.length);
+      },
+    );
+  }
+
+  await t.test(
+    'keeps countPending when core catalog itself is incomplete',
+    async (st) => {
+      lastLoadedCounts.clear();
+      const fIncomplete = await fixture(st);
+      const recordIncomplete = () =>
+        recordLoadedCounts(
+          [{ id: 'satellites', enabled: true, stats: fIncomplete.stats() }],
+          () => true,
+        );
+      fIncomplete.state._params.catalog = 'dense';
+      await fIncomplete.update();
+      assert.equal((await fIncomplete.state._denseLoadPromise).status, 'ready');
+      recordIncomplete();
+      const prior = lastLoadedCounts.recent('satellites');
+      assert.equal(prior.count, CORE.length + 1);
+
+      fIncomplete.policy.stale.add('visual');
+      fIncomplete.policy.ids.weather = 25545;
+      fIncomplete.policy.starlinkStatus = 503;
+      await fIncomplete.update();
+      assert.equal(
+        (await fIncomplete.state._denseLoadPromise).status,
+        'source-unavailable',
+      );
+      assert.equal(fIncomplete.state._coreCountIncomplete, true);
+      assert.equal(fIncomplete.state._denseFallback, true);
+
+      assert.equal(
+        fIncomplete.parts.controls.methods.setParams({ catalog: 'core' }),
+        true,
+      );
+      assert.equal(fIncomplete.state._denseFallback, false);
+      assert.equal(fIncomplete.stats().countPending, true);
+      recordIncomplete();
+      assert.deepEqual(lastLoadedCounts.recent('satellites'), prior);
+    },
+  );
+});
+
+test('removing Starlink restores the core count only within its original week', (t) => {
+  t.after(() => lastLoadedCounts.clear());
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const services = {
+    overlays: {},
+    layerState: { isExplicitLayerStateOrigin: () => false },
+  };
+  const state = createState({ services });
+  const parts = {
+    rendering: {
+      _removePoint: (id) => state._points.delete(id),
+      _setPointShown() {},
+    },
+    labels: { _syncIssOverlay() {} },
+  };
+  parts.catalog = createCatalog({ state, services, parts });
+  const { getStats, setParams } = createControls({
+    state,
+    services,
+    parts,
+  }).methods;
+  state._lastUpdate = now;
+  const record = () =>
+    recordLoadedCounts(
+      [{ id: 'satellites', enabled: true, stats: getStats() }],
+      () => true,
+    );
+  const loadDense = () => {
+    now += 1000;
+    state._params.catalog = 'dense';
+    state._denseStatus = 'ready';
+    state._countCompletedAt = now;
+    state._denseIds = [3];
+    for (const id of [1, 2, 3]) state._points.set(id, {});
+    state._count = state._points.size;
+    record();
+    assert.equal(lastLoadedCounts.recent('satellites').count, 3);
+  };
+  loadDense();
+  now += 1000;
+  setParams({ classes: { starlink: false } });
+  record();
+  const kept = lastLoadedCounts.recent('satellites');
+  assert.equal(kept.count, 2);
+  assert.equal(kept.seenAt, state._lastUpdate);
+
+  loadDense();
+  now += 8 * 24 * 60 * 60_000;
+  assert.equal(lastLoadedCounts.recent('satellites'), null);
+  setParams({ classes: { starlink: false } });
+  assert.equal(getStats().count, 2);
+  record();
+  const [tile] = selectCountTiles([{ id: 'satellites', enabled: false }], {
+    worldwide: { satellites: { count: 4, at: now } },
+    recent: (id, time) => lastLoadedCounts.recent(id, time),
+    now,
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+  });
+  assert.equal(tile.count, 4);
 });
 
 test('dense provenance belongs to its admitted records and clears on removal', async (t) => {

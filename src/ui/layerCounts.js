@@ -1,4 +1,5 @@
 import { msg } from '../i18n/index.js';
+import { keepsFullLoad } from './contextNearby.js';
 
 /** The layers that get a count tile, in this order: feeds not billed per request. */
 export const COUNT_TILE_LAYERS = Object.freeze([
@@ -78,11 +79,14 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
     row.enabled ? ownWorldwideCount(id, tone, stats) : null,
     worldwide[id],
   );
-  const known =
-    worldwideCount?.count > 0 && !(row.enabled && usesLoadedCount(id, tone))
-      ? worldwideCount
-      : null;
-  const remembered = !known && !row.enabled ? recent(id, now) : null;
+  const kept = row.enabled ? null : recent(id, now);
+  // The summary covers only the core groups. Older versions also saved
+  // partial loads, so only a verified complete load outranks the summary.
+  const loadWins = row.enabled
+    ? usesLoadedCount(id, tone)
+    : keepsFullLoad(id) && kept?.complete === true;
+  const known = worldwideCount?.count > 0 && !loadWins ? worldwideCount : null;
+  const remembered = known ? null : kept;
   const live = row.enabled ? stats : null;
   const count = known?.count ?? remembered?.count ?? live?.count;
   if (

@@ -1,6 +1,9 @@
 /** Default rows on a page of a Context list. */
 export const LIST_PAGE_SIZE = 5;
 
+/** Whether a layer that is off prefers its last load over the worldwide summary. */
+export const keepsFullLoad = (id) => id === 'satellites';
+
 /**
  * Layers whose snapshot is worldwide when it reports no loadedCountArea.
  * Flights' regional ADS-B fallback is checked before this set (nearbyCountCoverage).

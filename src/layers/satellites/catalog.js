@@ -187,6 +187,8 @@ export function createCatalog({ state: layerState, services, parts, source }) {
       parts.rendering?._syncSpotlight?.();
       layerState.coverageChanged();
       layerState._denseStatus = 'ready';
+      layerState._countCompletedAt = Date.now();
+      layerState._denseFallback = false;
       console.log(
         `[Data:Satellites] Dense catalog: +${added} ${DENSE_GROUP_PATH} (points only)`,
       );
@@ -225,6 +227,9 @@ export function createCatalog({ state: layerState, services, parts, source }) {
   function _denseLoadFailed(token, reason) {
     // A newer load (or a mode flip) already owns the state — say nothing.
     if (token !== layerState._denseLoadToken) return;
+    // This core count is a fallback. The chip can keep its warning even
+    // after the next successful catalog load supplies a complete count.
+    layerState._denseFallback = true;
     layerState._params.catalog = 'core';
     _removeDenseCatalog();
     // Back on core, Starlink is off: hide the core catalog's own Starlink

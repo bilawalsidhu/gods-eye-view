@@ -411,6 +411,7 @@ export function createIngestion({
               allEntries.push({
                 ...e,
                 group: r.tag,
+                groupPath: r.path,
                 stale: r.stale,
                 source: r.source,
               });
@@ -428,6 +429,9 @@ export function createIngestion({
 
           // Deduplicate by NORAD ID — first (most specific) group tag wins
           const seen = new Set();
+          // A parsed group contributes to the count only if a valid element
+          // has a point, including one already added by an earlier group.
+          const missingGroups = new Set(results.map((r) => r.path));
           let coreStale = false;
 
           for (const entry of allEntries) {
@@ -435,7 +439,11 @@ export function createIngestion({
             if (!satrec || satrec.error !== 0) continue;
 
             const noradId = noradIdFromSatnum(satrec.satnum);
-            if (seen.has(noradId)) continue;
+            if (seen.has(noradId)) {
+              if (layerState._points.has(noradId))
+                missingGroups.delete(entry.groupPath);
+              continue;
+            }
             seen.add(noradId);
 
             // Store in catalog
@@ -522,6 +530,7 @@ export function createIngestion({
             coreStale ||= entry.stale;
 
             if (!initialPosition) continue;
+            missingGroups.delete(entry.groupPath);
 
             layerState._coreIds.push(noradId);
 
@@ -543,9 +552,15 @@ export function createIngestion({
           parts.tracking._reconcileTrackedMarks();
 
           layerState._coreStale = coreStale;
+          // A cached body may lack satellites the group now carries, even where
+          // its records only repeat fresh winners.
+          layerState._coreCountIncomplete =
+            missingGroups.size > 0 || results.some((r) => r.stale);
+          layerState._denseFallback = false;
           layerState._count = layerState._points.size;
           layerState._catalogRevision++;
           layerState._lastUpdate = Date.now();
+          layerState._countCompletedAt = layerState._lastUpdate;
           layerState._lastPropagation = Date.now();
           layerState._lastTrackingRefreshOutcome = {
             epoch: trackingRefreshEpoch,
