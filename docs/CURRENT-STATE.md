@@ -3166,18 +3166,18 @@ longer active is not drawn. Each drawn frame also serves it while a refresh
 held back off screen or above the prefetch ceiling waits. While the loop
 runs for a focus fade, its tick serves the still on each frame instead (one
 still presentation a frame, none while the page is hidden), and the tick
-that ends the loop serves it on its own frame. A hidden page
-asks for no frame and draws and swaps nothing: a still that lands meanwhile
+that ends the loop serves it on its own frame. A hidden page asks for no
+frame and draws and swaps nothing: a still that lands meanwhile
 reaches the plane on the first frame after the page shows, and the swap
-cooldown runs from there. On drawn frames the layer reads the eye's height
-through the camera port's `eyeHeight` (no pose copied), once a pass and
-only when a gate needs it. A still also draws while a recorded stream waits
-for its video. A frame request
-that a newer request or a teardown replaced changes nothing. The monitor
-plane's draw set (`src/render/cesium/drawQuads.js`) asks for the frames that
-bind a new still, and a shown, playing video quad for each next frame, waking
-on the video's play, playing, canplay, loadeddata and seeked; it walks only
-its shown quads each frame. While the active camera's video plays on a shown
+cooldown runs from there. The layer reads the eye's height through the
+camera port's `eyeHeight` (no pose copied), once in each still service
+pass, whether or not a gate then needs it. A still also draws while a
+recorded stream waits for its video. A frame request that a newer request
+or a teardown replaced changes nothing. The monitor plane's draw set
+(`src/render/cesium/drawQuads.js`) asks for the frames that bind a new
+still, and a shown, playing video quad for each next frame, waking on the
+video's play, playing, canplay, loadeddata and seeked; it walks only its
+shown quads each frame. While the active camera's video plays on a shown
 plane, the layer also holds continuous rendering (`cctv-projection`), so the
 scene draws at the Display frame rate even when another holder asks for
 less; the hold follows the video's own events, its plane, its stream and
