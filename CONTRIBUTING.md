@@ -32,7 +32,11 @@ Open `http://localhost:4173`. Before sending a PR run `npm run build`, `npm test
 ### Test prerequisites
 
 - **`npm test`** — unit tests. Runs standalone; no dev server or credentials
-  required. Exit code is the gate.
+  required. Exit code is the gate. CI runs it four ways
+  (`npm test -- --shard <index>/<total>`), sharing the files out by the times
+  in `scripts/unit-test-times.json`; a new test file counts as the median until
+  `npm test -- --record-times` measures every file again. Rerun that when the
+  CI shards drift apart.
 - **`npm run test:track`** — the 3D flight-tracking regression harness. It
   drives the **real app** in headless Chromium, so it **requires a running
   dev server** (default `http://localhost:4173`). To target another instance,
