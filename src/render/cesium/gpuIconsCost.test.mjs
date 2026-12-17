@@ -3,7 +3,9 @@ import * as Cesium from 'cesium';
 import test from 'node:test';
 import { createCesiumDraw } from './draw.js';
 import { svgRasterPx } from './gpuIcons.js';
+import { heightsFor } from './heights.js';
 import { iconAtlas } from '../../data/iconAtlas.js';
+import { ICON_GROUND_NONE } from '../../data/iconSet.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
 
 function drawOver(options = {}) {
@@ -299,4 +301,316 @@ test('a hidden set is still sampled, so its rows stand on the ground when shown'
   const { height } = spans(part, 'gpu:ground-hidden');
   assert.deepEqual(['h0', 'h1', 'h2', 'h3'].map(height), [30, 30, 30, 30]);
   hidden.dispose();
+});
+
+// The ground scan as origin/main had it (gpuIcons.js `ground`, before the
+// scan stopped at the end of the frame's surface samples): the reference the
+// scan is checked against. Its state is what main's would be, kept from the
+// set's own writes (`mainGroundState`).
+const GROUND_REFRESH_MS = 5000;
+
+/** Main's `groundHeight`. */
+function mainGroundHeight(scene, spec, p, surface) {
+  const carto = Cesium.Cartographic.fromCartesian(
+    new Cesium.Cartesian3(p.x, p.y, p.z),
+  );
+  if (!carto) return null;
+  const heights = heightsFor(scene);
+  if (surface) {
+    const h = heights.now(carto);
+    if (h !== null) return h;
+  }
+  if (spec.clampTo === 'tiles') return null;
+  return heights.now(carto, { against: 'terrain' });
+}
+
+/**
+ * Main's `ground(budget)`, line for line, over `ref`'s state (but for its
+ * ground keys, which decide only what is queued: the state is kept from that).
+ */
+function mainGround(ref, budget) {
+  const { set, scene, spec, state } = ref;
+  const { grounded, groundQueue, unsampled } = state;
+  if (grounded.size === 0) return false;
+  const loaded = scene.globe?.tilesLoaded === true;
+  const now = Date.now();
+  const clampTo = spec.clampTo ?? 'both';
+  if (
+    (loaded && !state.tilesWereLoaded) ||
+    (clampTo !== 'terrain' &&
+      now - state.groundRefreshedAt >= GROUND_REFRESH_MS)
+  ) {
+    for (const id of grounded) groundQueue.add(id);
+    state.groundRefreshedAt = now;
+  }
+  state.tilesWereLoaded = loaded;
+  const surface = clampTo !== 'terrain' && scene.sampleHeightSupported === true;
+  let changed = false;
+  const later = [];
+  for (const id of groundQueue) {
+    if (budget.ends < 1) break;
+    const row = set.row(id);
+    if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
+      groundQueue.delete(id);
+      grounded.delete(id);
+      unsampled.delete(id);
+      continue;
+    }
+    const [from, to] = set.groundSpan(row);
+    const same = from.x === to.x && from.y === to.y && from.z === to.z;
+    const ends = same ? 1 : 2;
+    if (budget.ends < ends) continue;
+    const drawn = surface && budget.surface >= ends;
+    // Out of surface samples: a row never sampled takes the terrain
+    // for now and waits; the rest wait as they stand.
+    if (surface && !drawn && !unsampled.has(id)) continue;
+    groundQueue.delete(id);
+    if (surface && !drawn) later.push(id);
+    budget.ends -= ends;
+    if (drawn) budget.surface -= ends;
+    const h0 = mainGroundHeight(scene, spec, from, drawn) ?? 0;
+    const h1 = same ? h0 : (mainGroundHeight(scene, spec, to, drawn) ?? 0);
+    unsampled.delete(id);
+    const [g0, g1] = set.groundHeights(row);
+    if (g0 !== Math.fround(h0) || g1 !== Math.fround(h1)) {
+      set.setGroundHeights(row, h0, h1);
+      changed = true;
+    }
+  }
+  for (const id of later) groundQueue.add(id);
+  return changed;
+}
+
+/**
+ * Main's ground state for a set's rows, kept as main's `writeGround` and
+ * `removeRowState` keep it: a row given a new ground is queued (and, new to
+ * the ground, never sampled); a row off the ground or removed leaves it all.
+ */
+function mainGroundState(set) {
+  const state = {
+    grounded: new Set(),
+    groundQueue: new Set(),
+    unsampled: new Set(),
+    groundRefreshedAt: -Infinity,
+    tilesWereLoaded: false,
+  };
+  const leave = (id) => {
+    state.grounded.delete(id);
+    state.groundQueue.delete(id);
+    state.unsampled.delete(id);
+  };
+  const setGround = set.setGround;
+  set.setGround = (row, mode, ...ends) => {
+    const id = set.idAt(row);
+    if (mode === ICON_GROUND_NONE) leave(id);
+    else {
+      if (!state.grounded.has(id)) {
+        state.grounded.add(id);
+        state.unsampled.add(id);
+      }
+      state.groundQueue.add(id);
+    }
+    return setGround.call(set, row, mode, ...ends);
+  };
+  const remove = set.remove;
+  set.remove = (id, ...rest) => {
+    leave(id);
+    return remove.call(set, id, ...rest);
+  };
+  return state;
+}
+
+/**
+ * A scene whose terrain and drawn surface are heights of where they are
+ * asked (the surface missing in places), each answer logged in `asked`.
+ */
+function loggingGroundScene(world, asked) {
+  const { scene, part, draw } = drawOver({ date: () => Date.now() });
+  const at = (carto) => [
+    Math.round(carto.longitude * 1e7),
+    Math.round(carto.latitude * 1e7),
+  ];
+  scene.globe = {
+    get tilesLoaded() {
+      return world.tilesLoaded;
+    },
+    getHeight: (carto) => {
+      const [lon] = at(carto);
+      asked.push(`t${at(carto)}`);
+      return (Math.abs(lon) % 97) + world.era;
+    },
+  };
+  Object.defineProperty(scene, 'sampleHeightSupported', {
+    get: () => world.surface,
+  });
+  scene.sampleHeight = (carto) => {
+    const [lon, lat] = at(carto);
+    asked.push(`s${at(carto)}`);
+    if (Math.abs(lon + lat) % 7 === 0) return undefined;
+    return (Math.abs(lat) % 89) + 1000 + world.era * 3;
+  };
+  return { scene, part, draw };
+}
+
+/** A seeded generator in [0, 1). */
+function random(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('the ground scan gives what main gave on random frames: heights, budgets left and the ground asked, in order', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
+  const specs = [
+    { id: 'gpu:scan-both' },
+    { id: 'gpu:scan-tiles', clampTo: 'tiles' },
+    { id: 'gpu:scan-terrain', clampTo: 'terrain' },
+    { id: 'gpu:scan-both-2', clampTo: 'both' },
+  ];
+  const heightModes = ['clampGround', 'relativeGround', undefined];
+  for (const seed of [11, 12, 13]) {
+    const next = random(seed);
+    const world = { tilesLoaded: false, surface: true, era: 0 };
+    const askedNew = [];
+    const askedMain = [];
+    const scan = loggingGroundScene(world, askedNew);
+    const main = loggingGroundScene(world, askedMain);
+    const setsNew = specs.map((spec) => scan.draw.icons({ ...spec }));
+    const setsMain = specs.map((spec) => main.draw.icons({ ...spec }));
+    // Each set starts with one clamped row, so its rows are on the GPU.
+    const items = specs.map(() => new Map());
+    const first = () =>
+      icon('first', { height: 'clampGround', motion: { kind: 'hold' } });
+    specs.forEach((spec, s) => {
+      items[s].set('first', first());
+      setsNew[s].set([first()]);
+      setsMain[s].set([first()]);
+    });
+    const refs = specs.map((spec) => {
+      const gpu = main.part.sets.get(spec.id).gpu;
+      const ref = { set: gpu.set, scene: main.scene, spec, gpu };
+      ref.state = mainGroundState(gpu.set);
+      // Its first row, as main's `writeGround` left it: new to the ground.
+      for (const key of ['grounded', 'groundQueue', 'unsampled'])
+        ref.state[key].add('first');
+      return ref;
+    });
+    const gone = specs.map(() => []);
+    let fresh = 0;
+    const make = (id) => {
+      const lon = 4 + next() * 2;
+      const lat = 51 + next() * 2;
+      const pos = ecef(Cesium.Cartesian3.fromDegrees(lon, lat, 5));
+      const height = heightModes[Math.floor(next() * heightModes.length)];
+      const r = next();
+      let motion = { kind: 'hold' };
+      if (r < 0.6) {
+        // Segments of mixed lengths, some with both ends the same.
+        const d = r < 0.15 ? 0 : next() * 0.05;
+        const to = ecef(Cesium.Cartesian3.fromDegrees(lon + d, lat + d, 5));
+        const t0 = Date.now() - Math.floor(next() * 3000);
+        const t1 = t0 + Math.floor(next() * 8000);
+        motion = { kind: 'lerp', from: pos, to, t0, t1 };
+      }
+      return { id, pos, image: 'ship.png', size: [32, 32], height, motion };
+    };
+    const copy = (item) => structuredClone(item);
+    for (let frame = 0; frame < 200; frame++) {
+      t.mock.timers.tick(Math.floor(next() * 1500));
+      if (next() < 0.03) world.era += 1;
+      if (next() < 0.04) world.tilesLoaded = !world.tilesLoaded;
+      if (next() < 0.03) world.surface = !world.surface;
+      for (let s = 0; s < specs.length; s++) {
+        const ups = [];
+        const removed = [];
+        const n = Math.floor(next() * (next() < 0.1 ? 60 : 6));
+        for (let k = 0; k < n; k++) {
+          const r = next();
+          const ids = [...items[s].keys()];
+          if (r < 0.3 || ids.length === 0) {
+            // New, or one removed before coming back.
+            const back = gone[s].length > 0 && next() < 0.4;
+            const id = back
+              ? gone[s].splice(Math.floor(next() * gone[s].length), 1)[0]
+              : `f${fresh++}`;
+            const item = make(id);
+            items[s].set(id, item);
+            ups.push(item);
+            continue;
+          }
+          const id = ids[Math.floor(next() * ids.length)];
+          if (r < 0.45) {
+            items[s].delete(id);
+            gone[s].push(id);
+            removed.push(id);
+          } else if (r < 0.6) {
+            // Only its height mode changes.
+            const item = {
+              ...items[s].get(id),
+              height: heightModes[Math.floor(next() * heightModes.length)],
+            };
+            items[s].set(id, item);
+            ups.push(item);
+          } else {
+            // Moved.
+            const item = make(id);
+            items[s].set(id, item);
+            ups.push(item);
+          }
+        }
+        const live = new Set(ups.map((item) => item.id));
+        const dropped = removed.filter((id) => !live.has(id));
+        const written = ups.filter((item) => items[s].get(item.id) === item);
+        if (dropped.length) {
+          setsNew[s].remove(dropped);
+          setsMain[s].remove(dropped);
+        }
+        if (written.length) {
+          setsNew[s].upsert(written.map(copy));
+          setsMain[s].upsert(written.map(copy));
+        }
+      }
+      // One budget shared by the sets, as after a frame: small ones run the
+      // surface samples (or every sample) out part way.
+      const ends = next() < 0.3 ? 256 : Math.floor(next() * 40);
+      const surface = next() < 0.3 ? 8 : Math.floor(next() * 6);
+      const budgetNew = { ends, surface };
+      const budgetMain = { ends, surface };
+      for (let s = 0; s < specs.length; s++) {
+        const gpu = scan.part.sets.get(specs[s].id).gpu;
+        const ref = refs[s];
+        assert.equal(main.part.sets.get(specs[s].id).gpu, ref.gpu);
+        assert.equal(ref.gpu.set, ref.set);
+        askedNew.length = 0;
+        askedMain.length = 0;
+        const changedNew = gpu.ground(budgetNew);
+        const changedMain = mainGround(ref, budgetMain);
+        const at = `seed ${seed} frame ${frame} set ${specs[s].id}`;
+        assert.equal(changedNew, changedMain, `${at}: changed`);
+        assert.deepEqual(budgetNew, budgetMain, `${at}: budget left`);
+        assert.deepEqual(askedNew, askedMain, `${at}: ground asked`);
+      }
+      for (let s = 0; s < specs.length; s++) {
+        const rowsNew = scan.part.sets.get(specs[s].id).gpu.set;
+        const rowsMain = refs[s].set;
+        for (const id of items[s].keys()) {
+          const a = rowsNew.row(id);
+          const b = rowsMain.row(id);
+          const at = `seed ${seed} frame ${frame} ${specs[s].id} ${id}`;
+          assert.equal(rowsNew.groundMode(a), rowsMain.groundMode(b), at);
+          assert.deepEqual(
+            rowsNew.groundHeights(a),
+            rowsMain.groundHeights(b),
+            at,
+          );
+        }
+      }
+    }
+    for (const set of [...setsNew, ...setsMain]) set.dispose();
+  }
 });
