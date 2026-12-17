@@ -2167,6 +2167,137 @@ function _lookupBoxState(obj, layerId, sourceId) {
   return state;
 }
 
+/**
+ * A source's slots whose ids a sweep reads in a set or a map by id (its
+ * layer's box states, its live labels), marked for that sweep: a row reads
+ * its slot, not the set by its id (looking up each of every row by id,
+ * most of them in none, cost the sweep more than the rest of its tests on
+ * such a row). Kept with the source, its arrays grown.
+ */
+class SlotMarks {
+  constructor() {
+    /** The sweep (`_slotMarkSweep`) each slot was marked in. */
+    this.sweep = new Uint32Array(0);
+    /** Each marked slot's value: its state (a map's), or true (a set's). */
+    this.value = [];
+    /** The slots marked, to let their values go at the next marking. */
+    this.marked = new Int32Array(0);
+    this.markedCount = 0;
+    /** The sweep and the map or set marked from last. */
+    this.at = 0;
+    this.of = null;
+  }
+}
+
+/** A source's marks: of its layer's box states, and of its live labels. */
+class SourceMarks {
+  constructor() {
+    this.boxes = new SlotMarks();
+    this.labels = new SlotMarks();
+  }
+}
+
+/** Each source's marks (`_slotMarks`), by its columns. */
+let _sourceMarksByCols = new WeakMap();
+/** The sweep the marks are for, counted: a slot of another is not marked. */
+let _slotMarkSweep = 0;
+
+/** A new sweep: no slot marked for it yet. */
+function _beginSlotMarks() {
+  _slotMarkSweep = (_slotMarkSweep + 1) >>> 0;
+  if (_slotMarkSweep === 0) {
+    // Past 2^32 − 1 it starts again at 1, every source's marks dropped.
+    _sourceMarksByCols = new WeakMap();
+    _slotMarkSweep = 1;
+  }
+}
+
+/**
+ * Source `cols`' marks of the ids in `ids` (a map's keys, each slot given
+ * its value, or a set's, each given true) this sweep: `labels` picks which
+ * of its two. Null when its rows are to be looked up by id: packed columns
+ * (slots by call, not by contact), or an id not where the source says.
+ * Neither a set nor a map is added to during a sweep; what one lets go of
+ * after its slots were marked, the caller tests (`_markedBoxState`).
+ */
+function _slotMarks(cols, ids, labels) {
+  if (cols.packed) return null;
+  let source = _sourceMarksByCols.get(cols);
+  if (source === undefined) {
+    source = new SourceMarks();
+    _sourceMarksByCols.set(cols, source);
+  }
+  const marks = labels ? source.labels : source.boxes;
+  if (marks.at === _slotMarkSweep && marks.of === ids) return marks;
+  const value = marks.value;
+  for (let k = 0; k < marks.markedCount; k++) {
+    const slot = marks.marked[k];
+    value[slot] = null;
+    marks.sweep[slot] = 0;
+  }
+  marks.markedCount = 0;
+  marks.at = 0;
+  marks.of = null;
+  if (marks.sweep.length < cols.capacity) {
+    const sweep = new Uint32Array(cols.capacity);
+    sweep.set(marks.sweep);
+    marks.sweep = sweep;
+  }
+  if (marks.marked.length < ids.size)
+    marks.marked = new Int32Array(ids.size * 2);
+  _marking.cols = cols;
+  _marking.marks = marks;
+  _marking.labels = labels;
+  _marking.lost = false;
+  // A callback of the module's: iterating by entries makes an array each.
+  ids.forEach(_markSlotOf);
+  const lost = _marking.lost;
+  _marking.cols = null;
+  _marking.marks = null;
+  if (lost) return null;
+  marks.at = _slotMarkSweep;
+  marks.of = ids;
+  return marks;
+}
+
+/** What `_markSlotOf` marks into: a source's columns and their marks. */
+const _marking = { cols: null, marks: null, labels: false, lost: false };
+
+/** Mark the slot of `id` (a map's key with its `value`, or a set's). */
+function _markSlotOf(value, id) {
+  if (_marking.lost) return;
+  const cols = _marking.cols;
+  const marks = _marking.marks;
+  const slot = cols.slotOf(id);
+  if (slot < 0) return;
+  if (cols.ids[slot] !== id) {
+    _marking.lost = true;
+    return;
+  }
+  marks.sweep[slot] = _slotMarkSweep;
+  marks.value[slot] = _marking.labels ? true : value;
+  marks.marked[marks.markedCount++] = slot;
+}
+
+/**
+ * The state box marks hold for a source row (`slot`, its `sourceId`), as
+ * its layer's states by id give it this sweep: undefined when none.
+ */
+function _markedBoxState(marks, slot, layerId, sourceId) {
+  if (marks.sweep[slot] !== _slotMarkSweep) return undefined;
+  const state = marks.value[slot];
+  return state.active &&
+    state.sourceId === sourceId &&
+    state.layerId === layerId
+    ? state
+    : undefined;
+}
+
+/** Whether label marks hold a source row's id this sweep. */
+function _markedLabel(marks, slot) {
+  return marks.sweep[slot] === _slotMarkSweep;
+}
+
 function _acquireBoxState(layerId, sourceId) {
   let bySource = _boxStatesByLayer.get(layerId);
   if (!bySource) {
@@ -5567,12 +5698,12 @@ function _rowHorizonHides(xyz) {
  */
 function _rowAboveHorizon(occluder, cols, slot, type, state) {
   _takeRowHorizon(occluder);
-  // A packed object, or a source slot's record where one was made.
-  const rec = cols.records[slot];
-  const protectedStamp =
-    rec === undefined ? undefined : rec._protectedPaintStamp;
   let above;
   if (typeof occluder.isPointVisibleAt !== 'function') {
+    // A packed object, or a source slot's record where one was made.
+    const rec = cols.records[slot];
+    const protectedStamp =
+      rec === undefined ? undefined : rec._protectedPaintStamp;
     let position = _candPos;
     if (cols.packed) position = rec.position;
     else {
@@ -5601,6 +5732,10 @@ function _rowAboveHorizon(occluder, cols, slot, type, state) {
   )
     above = true;
   else {
+    // Read only here: most rows are judged by the horizon alone.
+    const rec = cols.records[slot];
+    const protectedStamp =
+      rec === undefined ? undefined : rec._protectedPaintStamp;
     const previous = _paintFrameStamp - 1;
     if (state?.paintedStamp === previous || protectedStamp === previous)
       above = true;
@@ -7625,7 +7760,15 @@ function _drawOverlay(frame) {
       let cachedLayerId = '';
       let cachedBoxMap = null;
       let cachedRenderSet = null;
+      // The source its rows' states and labels are read by slot (`_slotMarks`).
+      let markedCols = null;
+      let marks = null;
+      let labelMarks = null;
+      _beginSlotMarks();
       let rangeIndex = 0;
+      // The range a source's row was last found in: its end, its layer.
+      let rangeEnd = 0;
+      let rangeLayer = null;
       for (let i = 0; i < rowCount; i++) {
         const cols = _rowCols[i];
         const slot = _rowSlot[i];
@@ -7662,9 +7805,12 @@ function _drawOverlay(frame) {
           }
         } else {
           if (reuseCollected) {
-            while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
-            if (_collectedRanges[rangeIndex].layer._record?.enabled === false)
-              continue;
+            if (i >= rangeEnd) {
+              while (i >= _collectedRanges[rangeIndex].end) rangeIndex++;
+              rangeEnd = _collectedRanges[rangeIndex].end;
+              rangeLayer = _collectedRanges[rangeIndex].layer;
+            }
+            if (rangeLayer._record?.enabled === false) continue;
           }
           // A slot let go, taken by another contact or hidden since it was
           // collected is passed over (its contact is gone, as a layer looked
@@ -7700,45 +7846,72 @@ function _drawOverlay(frame) {
         }
         let state = null;
         let liveForRender = false;
+        let inRenderSet = false;
         if (!isTracked) {
           if (layerId !== cachedLayerId) {
             cachedLayerId = layerId;
             cachedBoxMap = _boxStatesByLayer.get(layerId) || null;
             cachedRenderSet = renderIdentities.get(layerId) || null;
+            markedCols = null;
           }
-          const held = cols.records[slot];
-          const cached = held === undefined ? undefined : held._boxState;
-          if (
-            cached &&
-            cached.active &&
-            cached.gen === _boxStateGeneration &&
-            cached.layerId === layerId &&
-            cached.sourceId === sourceId
-          ) {
-            state = cached;
-          } else {
-            if (cached) held._boxState = null;
-            if (cachedBoxMap) {
-              state = cachedBoxMap.get(sourceId) || null;
-              if (state && held !== undefined) held._boxState = state;
+          if (cols !== markedCols) {
+            markedCols = cols;
+            marks =
+              cachedBoxMap === null
+                ? null
+                : _slotMarks(cols, cachedBoxMap, false);
+            labelMarks =
+              cachedRenderSet === null
+                ? null
+                : _slotMarks(cols, cachedRenderSet, true);
+          }
+          if (marks !== null) {
+            // Its state by its slot: its record (as a source's slot has, once
+            // on the screen) is not read for the state it last held.
+            state = _markedBoxState(marks, slot, layerId, sourceId) || null;
+          } else if (cachedBoxMap !== null || cols.packed) {
+            const held = cols.records[slot];
+            const cached = held === undefined ? undefined : held._boxState;
+            if (
+              cached &&
+              cached.active &&
+              cached.gen === _boxStateGeneration &&
+              cached.layerId === layerId &&
+              cached.sourceId === sourceId
+            ) {
+              state = cached;
+            } else {
+              if (cached) held._boxState = null;
+              if (cachedBoxMap) {
+                state = cachedBoxMap.get(sourceId) || null;
+                if (state && held !== undefined) held._boxState = state;
+              }
             }
           }
-          liveForRender =
-            (flags & (FLAG_SKIP_LABEL | FLAG_TRACKED)) === 0 &&
-            cachedRenderSet !== null &&
-            cachedRenderSet.has(sourceId);
-          // Satellites still project on non-solve frames so passing orbital icons
-          // update the 3D fly-over aperture smoothly at 60 fps. Visible aircraft
-          // also project when vessels are enabled so entering aircraft protect
-          // against overlapping vessel callouts on frame 1.
-          if (
-            !allGlyphs &&
-            !state &&
-            !liveForRender &&
-            type !== 'SAT' &&
-            !(trackVesselAir && type === 'AIR')
-          )
-            continue;
+          // Whether its label renders is read here only where it decides
+          // whether the row goes on: with every glyph drawn, once the row
+          // is on the screen (below), as nothing before reads it.
+          if (!allGlyphs) {
+            inRenderSet =
+              cachedRenderSet !== null &&
+              (labelMarks !== null
+                ? _markedLabel(labelMarks, slot)
+                : cachedRenderSet.has(sourceId));
+            liveForRender =
+              (flags & (FLAG_SKIP_LABEL | FLAG_TRACKED)) === 0 && inRenderSet;
+            // Satellites still project on non-solve frames so passing orbital
+            // icons update the 3D fly-over aperture smoothly at 60 fps.
+            // Visible aircraft also project when vessels are enabled so
+            // entering aircraft protect against overlapping vessel callouts
+            // on frame 1.
+            if (
+              !state &&
+              !liveForRender &&
+              type !== 'SAT' &&
+              !(trackVesselAir && type === 'AIR')
+            )
+              continue;
+          }
         } else {
           state = _lookupBoxState(_rowRecord(cols, slot), layerId, sourceId);
         }
@@ -7836,6 +8009,14 @@ function _drawOverlay(frame) {
             );
           continue;
         }
+        if (allGlyphs && !isTracked) {
+          inRenderSet =
+            cachedRenderSet !== null &&
+            (labelMarks !== null
+              ? _markedLabel(labelMarks, slot)
+              : cachedRenderSet.has(sourceId));
+          liveForRender = (flags & FLAG_SKIP_LABEL) === 0 && inRenderSet;
+        }
         if (type === 'SAT') {
           _orbitalArgs[0] = sx;
           _orbitalArgs[1] = sy;
@@ -7917,7 +8098,7 @@ function _drawOverlay(frame) {
               sourceId,
               color,
               bracketShape,
-              renderIdentities.get(layerId)?.has(sourceId),
+              inRenderSet,
             ) * PAINT_ROW_STRIDE;
           _paintRowNum[base + ROW_SX] = sx;
           _paintRowNum[base + ROW_SY] = sy;
@@ -9009,6 +9190,12 @@ function _solveOverlay(pass) {
   const trackVesselAir = _hasEnabledVesselLayer();
   let boxStateLayerId;
   let layerBoxStates;
+  // The source its rows' states and labels are read by slot (`_slotMarks`).
+  let markedCols = null;
+  let marks = null;
+  let layerLabels;
+  let labelMarks = null;
+  _beginSlotMarks();
   let prevSweepLayerId = '';
   let prevSweepLayerIdx = -1;
   let prevSweepLayerWeight = 1;
@@ -9035,10 +9222,28 @@ function _solveOverlay(pass) {
     if (layerId !== boxStateLayerId) {
       boxStateLayerId = layerId;
       layerBoxStates = _boxStatesByLayer.get(layerId);
+      layerLabels = pass.renderIdentities.get(layerId);
+      markedCols = null;
     }
-    const state = layerBoxStates?.get(sourceId);
-    const held = cols.records[slot];
-    if (held !== undefined && held._boxState !== state) held._boxState = state;
+    if (cols !== markedCols) {
+      markedCols = cols;
+      marks =
+        layerBoxStates === undefined
+          ? null
+          : _slotMarks(cols, layerBoxStates, false);
+      labelMarks =
+        layerLabels === undefined ? null : _slotMarks(cols, layerLabels, true);
+    }
+    const state =
+      marks !== null
+        ? _markedBoxState(marks, slot, layerId, sourceId)
+        : layerBoxStates?.get(sourceId);
+    if (marks === null) {
+      // Its record keeps the state it holds; one read by its slot is not.
+      const held = cols.records[slot];
+      if (held !== undefined && held._boxState !== state)
+        held._boxState = state;
+    }
     if (!_rowAboveHorizon(pass.occluder, cols, slot, type, state)) continue;
 
     const screen = _projectRowAt(
@@ -9196,7 +9401,10 @@ function _solveOverlay(pass) {
       const hidden = depthAlpha === 0;
       if (
         (hidden || _surfaceSuppressedKeys.size > 0) &&
-        pass.renderIdentities.get(layerId)?.has(sourceId)
+        layerLabels !== undefined &&
+        (labelMarks !== null
+          ? _markedLabel(labelMarks, slot)
+          : layerLabels.has(sourceId))
       ) {
         const key = _detectionKey(layerId, sourceId);
         if (hidden) {
@@ -9239,7 +9447,11 @@ function _solveOverlay(pass) {
       apertureAlpha,
       pass.floorsSuspended
         ? 0
-        : !obj.skipLabel && pass.renderIdentities.get(layerId)?.has(sourceId)
+        : !obj.skipLabel &&
+            layerLabels !== undefined &&
+            (labelMarks !== null
+              ? _markedLabel(labelMarks, slot)
+              : layerLabels.has(sourceId))
           ? CALLOUT_BRACKET_FLOOR
           : // A tracked contact's ambient box is let go as it is tracked
             // (below, and between solves), so its held floor is not its.
