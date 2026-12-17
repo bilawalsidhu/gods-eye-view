@@ -261,8 +261,7 @@ export function createAnnotationEngine({
         break;
       }
     }
-    // The dashes flow on every frame drawn, at the Display Frame rate.
-    if (continuous) holdContinuousRender('annotations');
+    if (continuous) holdContinuousRender('annotations', { maxFps: 30 });
     else releaseContinuousRender('annotations');
   }
 
