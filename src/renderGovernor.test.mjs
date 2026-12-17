@@ -13,6 +13,7 @@ import {
   setFrameRateCap,
   frameRateCap,
   isUpdateFrame,
+  updateFrameNow,
   updateFrameTime,
 } from './renderGovernor.js';
 import { framePortFor } from './testSupport/fakeFramePort.mjs';
@@ -347,7 +348,8 @@ test('held only by rated owners, update frames come at the highest rate asked, t
   holdContinuousRender('satellites', { updateFps: 15 });
   holdContinuousRender('flights', { updateFps: 30 });
   assert.equal(scene.targetFps, DEFAULT_FRAME_RATE);
-  // At 60 frames a second, every other frame; at 120, every fourth.
+  // At 60 frames a second, 30 updates is every other frame; at 120, 20 is
+  // every sixth.
   assert.deepEqual(
     updateFrames(frame, 6, 1 / 60),
     [true, false, true, false, true, false],
@@ -384,7 +386,25 @@ test('every frame is an update frame while a holder asks no rate, or nothing hol
   assert.deepEqual(updateFrames(frame, 3, 1 / 60), [true, true, true]);
 });
 
-test("update frame time is the wall time of the last update frame", () => {
+test('a hold with a rate taken part way through a tick reads the time now', () => {
+  let wall = 1_000;
+  let page = 10;
+  const { viewer } = makeViewer();
+  const frame = framePortFor(viewer.scene);
+  installRenderGovernor(frame, {
+    wallClock: () => wall,
+    pageClock: () => page,
+  });
+  frame.tick({ now: 0, dt: 1 / 60 });
+  wall = 5_000;
+  page = 4_010;
+  holdContinuousRender('flights', { updateFps: 30 });
+  assert.equal(isUpdateFrame(), true);
+  assert.equal(updateFrameTime(), 5_000);
+  assert.equal(updateFrameNow(), 4_010);
+});
+
+test("update frame time is the wall time of the last update frame, while only rated owners hold", () => {
   let wall = 1_000;
   const { viewer } = makeViewer();
   const frame = framePortFor(viewer.scene);
@@ -401,7 +421,10 @@ test("update frame time is the wall time of the last update frame", () => {
   releaseContinuousRender('flights');
   wall = 1_050;
   frame.tick({ now: 50, dt: 1 / 60 });
-  assert.equal(updateFrameTime(), 1_050, 'every frame while nothing is rated');
+  assert.ok(
+    Number.isNaN(updateFrameTime()),
+    "every frame an update frame: the renderer's own time",
+  );
 });
 
 for (const [cap, expected, label] of [

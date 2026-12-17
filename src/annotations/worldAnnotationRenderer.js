@@ -2,7 +2,7 @@ import { recordWorkSlice } from '../sources/phaseTiming.js';
 import { ringCentroid } from '../sources/featureGeometry.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { drawOf, frameOf } from '../render/rendererOf.js';
-import { updateFrameTime } from '../renderGovernor.js';
+import { updateFrameNow } from '../renderGovernor.js';
 import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
 import {
@@ -312,9 +312,7 @@ export function createWorldAnnotationRenderer(viewer) {
         show: !anno.hidden,
         // A route's dashes flow on update frames only, at the annotations'
         // hold rate, while the map draws every frame.
-        ...(kind === 'lines'
-          ? { motionClock: { kind: 'live', at: updateFrameTime } }
-          : {}),
+        ...(kind === 'lines' ? { flowClock: updateFrameNow } : {}),
       });
     }
     return sets[kind];

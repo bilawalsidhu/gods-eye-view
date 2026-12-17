@@ -697,11 +697,12 @@ export function createAnimation({ state: layerState, services, parts }) {
    * so 2D detection brackets stay pixel-locked between 125 ms label solves.
    */
   function animate() {
+    // The map draws every frame; the dots move, and their pace is read, on
+    // update frames only, as their pace holds them (renderGovernor.js
+    // isUpdateFrame).
+    if (services.render?.isUpdateFrame?.() === false) return;
     syncRenderDemand();
     if (!layerState._renderHeld) return;
-    // The map draws every frame; the dots move on update frames only, as
-    // their pace holds them (renderGovernor.js isUpdateFrame).
-    if (services.render?.isUpdateFrame?.() === false) return;
     const now = Date.now();
     const dt = layerState._lastAnimTime
       ? Math.min((now - layerState._lastAnimTime) / 1000, 0.1)

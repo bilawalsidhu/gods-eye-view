@@ -1628,16 +1628,11 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
           drawOrder: services.sprites.spriteDrawOrder('directions'),
         }),
         // The dashes flow on update frames only, at the hold's rate, while
-        // the map draws every frame (renderGovernor.js updateFrameTime).
+        // the map draws every frame (renderGovernor.js updateFrameNow).
         route: draw.lines({
           id: `${prefix}:route`,
-          ...(services.render.updateFrameTime
-            ? {
-                motionClock: {
-                  kind: 'live',
-                  at: services.render.updateFrameTime,
-                },
-              }
+          ...(services.render.updateFrameNow
+            ? { flowClock: services.render.updateFrameNow }
             : {}),
         }),
       };

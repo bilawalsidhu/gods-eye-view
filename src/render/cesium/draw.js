@@ -859,7 +859,7 @@ function checkBreaks(item) {
 
 /**
  * The `flow` lines' clock, seconds, for a line flowing at `speed` cells a
- * second at `ms` (the page's clock, or a set's live motion clock `at`):
+ * second at `ms` (the page's clock, or a set's own `flowClock`):
  * wrapped to one cell's time, which draws the same dashes, so the
  * single-precision uniform never runs out of digits over a long session.
  */
@@ -2145,15 +2145,15 @@ export function createCesiumDraw({
   }
 
   /**
-   * Each frame, before it draws: the flow lines' clock, the set's live
-   * motion clock `at` when it gives one (its owner's update frames).
+   * Each frame, before it draws: the flow lines' clock, the set's own
+   * (`flowClock`, its owner's update frames) when it gives a finite one.
    */
   function runFlows() {
     for (const record of sets.values()) {
       if (!record.flowMaterials?.length && !record.retiringFlows?.length)
         continue;
-      const clock = record.spec.motionClock;
-      const ms = clock?.kind === 'live' && clock.at ? clock.at() : undefined;
+      const own = record.spec.flowClock ? record.spec.flowClock() : Number.NaN;
+      const ms = Number.isFinite(own) ? own : undefined;
       for (const material of record.flowMaterials ?? [])
         material.uniforms.time = flowTime(material.uniforms.speed, ms);
       for (const material of record.retiringFlows ?? [])
@@ -2510,7 +2510,11 @@ export function createCesiumDraw({
         !record.dissolving?.size
       )
         continue;
-      if (!nowMs) nowMs = Date.now();
+      // On the set's own live clock (its owner's update frames) when it
+      // gives a finite time, else the wall clock.
+      const clock = record.spec.motionClock;
+      const own = clock?.kind === 'live' && clock.at ? clock.at() : Number.NaN;
+      nowMs = Number.isFinite(own) ? own : Date.now();
       const setAlpha = setAlphaOf(record);
       for (const id of record.dissolving) {
         const entry = record.billboards.get(id);
@@ -4048,10 +4052,9 @@ export function createCesiumDraw({
   /** The time a set's motion clock reads now, epoch ms. */
   function motionMs(record) {
     const clock = record.spec.motionClock;
-    if (clock?.at) {
-      const at = clock.at();
-      return clock.kind === 'scene' ? at : at - (clock.delayMs ?? 0);
-    }
+    const own = clock?.at ? clock.at() : Number.NaN;
+    if (Number.isFinite(own))
+      return clock.kind === 'scene' ? own : own - (clock.delayMs ?? 0);
     return clock?.kind === 'scene'
       ? Cesium.JulianDate.toDate(
           scene.frameState?.time ?? Cesium.JulianDate.now(),

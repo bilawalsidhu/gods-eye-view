@@ -92,8 +92,12 @@ let _updateFrame = true;
 let _nextUpdateMs = -Infinity;
 /** Wall time (epoch ms) at the last update frame (updateFrameTime). */
 let _updateWallMs = Date.now();
+/** The page's clock (ms) at the last update frame (updateFrameNow). */
+let _updatePageMs = 0;
 /** Reads wall time (epoch ms); injectable at install for tests. */
 let _wallClock = () => Date.now();
+/** Reads the page's clock (`performance.now()` ms); injectable for tests. */
+let _pageClock = () => globalThis.performance?.now() ?? Date.now();
 /** Stops hearing the installed port's ticks. */
 let _offTick = null;
 
@@ -104,6 +108,13 @@ function applyRate(held = (_frame?.diagnostics().holds.length ?? 0) > 0) {
   if (rate !== _updateRate) _nextUpdateMs = -Infinity;
   // Every frame is one from now, not from the next tick.
   if (!rate) _updateFrame = true;
+  // Rated from now (a pace may hold part way through a tick): this frame is
+  // an update frame, at the time now, never one left from long ago.
+  else if (!_updateRate) {
+    _updateFrame = true;
+    _updateWallMs = _wallClock();
+    _updatePageMs = _pageClock();
+  }
   _updateRate = rate;
   _frame.setTargetFps(_frameRateCap);
 }
@@ -118,7 +129,6 @@ function applyRate(held = (_frame?.diagnostics().holds.length ?? 0) > 0) {
 function onTick(t) {
   if (!_updateRate) {
     _updateFrame = true;
-    _updateWallMs = _wallClock();
     return;
   }
   const now = t.now;
@@ -129,6 +139,7 @@ function onTick(t) {
   }
   _updateFrame = true;
   _updateWallMs = _wallClock();
+  _updatePageMs = _pageClock();
   const period = 1000 / _updateRate;
   _nextUpdateMs =
     _nextUpdateMs + period > now ? _nextUpdateMs + period : now + period;
@@ -147,14 +158,26 @@ export function isUpdateFrame() {
 }
 
 /**
- * Wall time (epoch ms) of the last update frame: the time an owner's live
- * motion (a `live` motion clock's `at`) is drawn at, so marks moved on the
- * GPU also move on update frames only. Read on an update frame it is this
- * frame's.
+ * Wall time (epoch ms) of the last update frame, while only rated holders
+ * hold: the time an owner's live motion (a `live` motion clock's `at`) is
+ * drawn at, so marks moved on the GPU move on update frames only. NaN while
+ * every frame is an update frame (a holder asks no rate, nothing holds, or
+ * no governor is installed): the renderer draws them at its own time, as it
+ * always did. Read on an update frame it is this frame's.
  * @returns {number}
  */
 export function updateFrameTime() {
-  return _frame ? _updateWallMs : _wallClock();
+  return _frame && _updateRate ? _updateWallMs : Number.NaN;
+}
+
+/**
+ * The page's clock (`performance.now()` ms) at the last update frame, while
+ * only rated holders hold: the clock an owner's flowing dashes run on (a
+ * line set's `flowClock`). NaN otherwise, as `updateFrameTime`.
+ * @returns {number}
+ */
+export function updateFrameNow() {
+  return _frame && _updateRate ? _updatePageMs : Number.NaN;
 }
 
 /**
@@ -274,8 +297,9 @@ function watchCameraMotion(camera, { schedule, unschedule }) {
  * again watches the camera given then.
  * @param {FramePort} frame
  * @param {{camera?: CameraPort|null, setTimeout?: Function,
- *   clearTimeout?: Function, wallClock?: () => number}} [options] The
- *   renderer's camera port, and injectable timers and wall clock for tests.
+ *   clearTimeout?: Function, wallClock?: () => number,
+ *   pageClock?: () => number}} [options] The renderer's camera port, and
+ *   injectable timers, wall clock and page clock for tests.
  * @returns {void}
  */
 export function installRenderGovernor(
@@ -285,6 +309,7 @@ export function installRenderGovernor(
     setTimeout: schedule = globalThis.setTimeout,
     clearTimeout: unschedule = globalThis.clearTimeout,
     wallClock = () => Date.now(),
+    pageClock = () => globalThis.performance?.now() ?? Date.now(),
   } = {},
 ) {
   if (
@@ -295,6 +320,9 @@ export function installRenderGovernor(
   _removeCameraListeners?.();
   _removeCameraListeners = null;
   _wallClock = wallClock;
+  _pageClock = pageClock;
+  _updateWallMs = _wallClock();
+  _updatePageMs = _pageClock();
   releaseContinuousRender('camera');
   if (_frame !== frame) {
     if (_frame) releaseFrameHolds();
@@ -421,6 +449,7 @@ export function uninstallRenderGovernor(frame) {
   _updateFrame = true;
   _nextUpdateMs = -Infinity;
   _wallClock = () => Date.now();
+  _pageClock = () => globalThis.performance?.now() ?? Date.now();
   _recentRequests.length = 0;
 }
 
@@ -440,5 +469,6 @@ export function _resetRenderGovernorForTest() {
   _updateFrame = true;
   _nextUpdateMs = -Infinity;
   _wallClock = () => Date.now();
+  _pageClock = () => globalThis.performance?.now() ?? Date.now();
   _recentRequests.length = 0;
 }

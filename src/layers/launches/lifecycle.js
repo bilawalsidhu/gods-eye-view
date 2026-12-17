@@ -301,10 +301,16 @@ export function createLifecycle({ state: layerState, services, parts }) {
       // A postRender write is one frame late and can remain visibly stale when
       // request-on-demand rendering stops after a globe camera move.
       layerState._declutterHandler =
-        findFrame(viewer)?.on('preRender', () => {
+        findFrame(viewer)?.on('preRender', (t) => {
           // The map draws every frame; the mission moves on update frames
-          // only (renderGovernor.js isUpdateFrame).
-          if (isUpdateFrame()) parts.rendering.updateMissionFrame();
+          // only (renderGovernor.js isUpdateFrame), its orbit rings turned to
+          // the scene time of the last (`missionSceneMs`).
+          if (isUpdateFrame()) {
+            layerState._missionSceneMs = Number.isFinite(t?.time)
+              ? t.time
+              : Number.NaN;
+            parts.rendering.updateMissionFrame();
+          }
           syncRenderHold();
         }) ?? null;
       parts.launchPad.initLaunchPadZonePrimitive();

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { createWorldAnnotationRenderer } from './worldAnnotationRenderer.js';
-import { updateFrameTime } from '../renderGovernor.js';
+import { updateFrameNow } from '../renderGovernor.js';
 
 /**
  * A viewer with a fake draw port, frame and query bound; `emit()` runs the
@@ -134,10 +134,7 @@ test("a route's dashes flow at the render governor's last update frame", (t) => 
   const [route] = marks();
   renderer.add(route);
   const lines = setsOf(draw, route).find((record) => record.kind === 'lines');
-  assert.deepEqual(lines.spec.motionClock, {
-    kind: 'live',
-    at: updateFrameTime,
-  });
+  assert.equal(lines.spec.flowClock, updateFrameNow);
 });
 
 test('a fading or selected mark takes its new colours in place without pulsing', (t) => {

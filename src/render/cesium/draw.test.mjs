@@ -5715,15 +5715,12 @@ test('a dashed depth-fail style dashes the parts behind the surface, in its colo
     set.dispose();
   }));
 
-test("flow lines on a live clock with its own time flow at that time, held between the owner's updates", () =>
+test("flow lines with a clock of their own flow at its time, held between the owner's updates", () =>
   withImageClasses(() => {
     const scene = fakeScene();
     const { draw, frame } = drawOver(scene);
     let at = 1_000;
-    const set = draw.lines({
-      id: 'owned-flow',
-      motionClock: { kind: 'live', at: () => at },
-    });
+    const set = draw.lines({ id: 'owned-flow', flowClock: () => at });
     const style = {
       kind: 'flow',
       color: [0.2, 0.8, 1, 0.95],
@@ -5838,7 +5835,7 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
           holdContinuousRender: noop,
           releaseContinuousRender: noop,
           // The render governor's last update frame: the dashes flow then.
-          updateFrameTime: () => 2_000,
+          updateFrameNow: () => 2_000,
         },
         sprites: {
           spriteDrawOrder: (layerId) => {

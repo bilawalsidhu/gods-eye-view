@@ -947,11 +947,12 @@ export function createStubRenderer(options = {}) {
   /** The time a set's motion segments are evaluated at. */
   function motionTime(set) {
     const clockSpec = set.spec.motionClock;
-    if (clockSpec?.kind === 'scene' && clockSpec.at) return clockSpec.at();
-    return clockSpec?.kind === 'scene'
-      ? sceneTime
-      : (clockSpec?.at ? clockSpec.at() : wallTime()) -
-          (clockSpec?.delayMs ?? 0);
+    const own = clockSpec?.at ? clockSpec.at() : Number.NaN;
+    if (clockSpec?.kind === 'scene')
+      return Number.isFinite(own) ? own : sceneTime;
+    return (
+      (Number.isFinite(own) ? own : wallTime()) - (clockSpec?.delayMs ?? 0)
+    );
   }
 
   function itemPosition(set, item, aheadMs = 0) {
