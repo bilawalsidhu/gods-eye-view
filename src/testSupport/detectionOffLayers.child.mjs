@@ -175,4 +175,5 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
     },
   },
 });
-console.log(JSON.stringify(result));
+// Written directly: a fixture may stand in for console.log.
+process.stdout.write(`${JSON.stringify(result)}\n`);

@@ -247,3 +247,89 @@ test('a module registered under another id leaves its first: it is under one id 
   for (let f = CALL_AT + 1; f < FRAMES; f++)
     assert.equal(frames[f].diagnostics?.contactCount, 15, `frame ${f}`);
 });
+
+/**
+ * One run of a layer switched off and on again between two paints, its
+ * record flipped; `told` tells detection as a data manager's listener does
+ * (`markDetectionSourcesChanged`), else a registration that changes nothing
+ * lets go of what detection kept of it in between.
+ */
+async function runToggled(told) {
+  const record = { enabled: true };
+  const layer = { ...twin('twin', 'a', 6.6, 20), _record: record };
+  const { frames } = await runScene(`detectionTwinLayers:toggled:${told}`, {
+    scene: {
+      camera: { lon: 7, lat: 48.5, height: 900_000 },
+      posed: true,
+      density: 100,
+      mode: 'DENSE',
+      frames: FRAMES,
+      dtMs: 50,
+      build: () => [],
+      step(f, world) {
+        if (f !== CALL_AT) return;
+        const { detection } = world.core;
+        record.enabled = false;
+        if (told) detection.markDetectionSourcesChanged('twin');
+        else detection.registerDetectionLayers(new Map());
+        record.enabled = true;
+        if (told) detection.markDetectionSourcesChanged('twin');
+      },
+    },
+    variant: {
+      afterInit({ core, viewer }) {
+        const { detection } = core;
+        detection.initDetection(viewer, [layer], () => {});
+        detection.setDetectionTuning({ densityPct: 100 });
+        detection.setMode('DENSE');
+      },
+    },
+  });
+  return frames;
+}
+
+test('a layer switched off and on again between paints paints the same however detection let go of it', async () => {
+  const told = await runToggled(true);
+  const quiet = await runToggled(false);
+  for (let f = 0; f < FRAMES; f++)
+    assert.deepEqual(quiet[f].draw, told[f].draw, `frame ${f}: paint`);
+});
+
+test('a module registered under one id, then another, then as itself is registered once', async () => {
+  const module = packedTwin('a', 'a', 6.6);
+  const counts = [];
+  await runScene('detectionTwinLayers:movedBack', {
+    scene: {
+      camera: { lon: 7, lat: 48.5, height: 900_000 },
+      posed: true,
+      density: 100,
+      mode: 'DENSE',
+      frames: FRAMES,
+      dtMs: 50,
+      build: () => [],
+      step(f, world) {
+        if (f !== CALL_AT) return;
+        // Registered as itself (under its own id, `a`).
+        world.core.detection.registerDetectionLayers([module]);
+      },
+    },
+    variant: {
+      afterInit({ core, viewer }) {
+        const { detection } = core;
+        // Handed at start under its own id, then by the manager under `b`.
+        detection.initDetection(viewer, [module], () => {});
+        detection.setDetectionTuning({ densityPct: 100 });
+        detection.setMode('DENSE');
+        detection.registerDetectionLayers(
+          new Map([['b', { module, enabled: true }]]),
+        );
+      },
+      afterFrame({ core }) {
+        counts.push(core.detection.getDetectionDiagnostics()?.contactCount);
+      },
+    },
+  });
+  assert.equal(counts[CALL_AT - 1], 15, 'seen under b');
+  for (let f = CALL_AT + 1; f < FRAMES; f++)
+    assert.equal(counts[f], 15, `frame ${f}: seen once`);
+});

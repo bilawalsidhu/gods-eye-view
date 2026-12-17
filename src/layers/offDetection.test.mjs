@@ -14,6 +14,20 @@ import { UNIT_TEST_NODE_FLAGS } from '../../scripts/run-unit-tests.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * A child's counts: the last line of its output that is a JSON object.
+ * Fails with what it wrote when there is none (a child that wrote nothing,
+ * or only its own logging).
+ */
+function countsOf(child) {
+  const lines = `${child.stdout ?? ''}`.trim().split('\n');
+  for (let i = lines.length - 1; i >= 0; i--)
+    if (lines[i].startsWith('{')) return JSON.parse(lines[i]);
+  assert.fail(
+    `no counts from the child (status ${child.status}, signal ${child.signal})\nstdout:\n${child.stdout}\nstderr:\n${child.stderr}`,
+  );
+}
+
 for (const layer of ['vessels', 'firms', 'bikeshare', 'rail'])
   test(`${layer} switched off: none of the objects it handed detection is alive`, () => {
     const child = spawnSync(
@@ -27,7 +41,7 @@ for (const layer of ['vessels', 'firms', 'bikeshare', 'rail'])
       { encoding: 'utf8', cwd: path.resolve(here, '../..') },
     );
     assert.equal(child.status, 0, child.stderr);
-    const got = JSON.parse(child.stdout.trim().split('\n').pop());
+    const got = countsOf(child);
     assert.ok(got.made > 10, `${got.made} handed`);
     assert.equal(got.alive, 0, `${got.alive} of ${got.made} alive`);
   });

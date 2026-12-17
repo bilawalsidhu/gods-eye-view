@@ -1307,6 +1307,7 @@ function _clearAirCache() {
 function _dropOffLayers() {
   // The rows, a run (a layer's) at a time: a layer still on costs one
   // lookup, whatever its rows.
+  let dropped = false;
   let start = 0;
   for (let s = 0; s < _spanCount; s++) {
     const end = _spanEnds[s];
@@ -1327,6 +1328,7 @@ function _dropOffLayers() {
       _rowMod[i] = undefined;
     }
     _spanMods[s] = undefined;
+    dropped = true;
     start = end;
   }
   for (let r = 0; r < _collectedRanges.length; r++) {
@@ -1335,6 +1337,7 @@ function _dropOffLayers() {
     if (_layerOn(range.layer.id, range.layer._module ?? range.layer)) continue;
     range.layer = _OFF_LAYER;
     range.cols = _OFF_COLUMNS;
+    dropped = true;
   }
   // The cached aircraft, likewise a run at a time.
   start = 0;
@@ -1351,6 +1354,7 @@ function _dropOffLayers() {
       _airCacheMods[i] = null;
     }
     _airSpanMods[s] = undefined;
+    dropped = true;
     start = end;
   }
   for (const [mod, packed] of _packedByMod) {
@@ -1360,6 +1364,9 @@ function _dropOffLayers() {
     packed.trim();
     if (layer === null) _packedByMod.delete(mod);
   }
+  // What the last collection kept is no longer whole: the next paint
+  // solves and collects afresh, as a layer switched on or off makes it.
+  if (dropped) _labelSolveDirty = true;
 }
 
 /** The registered layer of module `mod`, or null. */
@@ -2641,7 +2648,8 @@ export function registerDetectionLayers(layers) {
           break;
         }
       }
-      if (inInit && !record) continue;
+      // Moved here from another id (`modIndex`), it is registered here.
+      if (inInit && !record && modIndex < 0) continue;
     }
     const entry = _makeDetectionLayerEntry(mod, resolvedId, record);
     if (matchedIndex >= 0) {
