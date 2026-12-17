@@ -4,17 +4,21 @@ import {
   DEFAULT_FOCUS_DEEMPHASIS_PARAMS,
   advanceFocusEvidenceNowMs,
   advanceSpriteFocus,
+  clearFocusTarget,
   focusNowMs,
   focusPassIsNeeded,
   focusTargetEmphasis,
   focusTargetMayReach,
   nearFarScalarValueAtDistance,
   onFocusTargetAppear,
+  onFocusTargetChange,
+  publishFocusTargetAt,
   setFocusEvidenceNowMs,
   smoothFocusEmphasis,
   spotlightSpriteAlpha,
   spotlightTargetEmphasis,
 } from './focusDeemphasis.js';
+import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import {
   buildSpotlightPredicate,
   clearSpotlight,
@@ -489,5 +493,70 @@ test('advanceSpriteFocus integrates multi-entity spotlight without breaking sing
   } finally {
     offAppear();
     clearSpotlight();
+  }
+});
+
+test('onFocusTargetChange fires on appear, retarget, and clear, but not on same-target rect updates', () => {
+  clearFocusTarget();
+  const viewer = {
+    camera: {
+      positionWC: { x: 0, y: 0, z: 0 },
+      heading: 0,
+      pitch: -1,
+      roll: 0,
+    },
+    scene: {},
+  };
+  const { query } = bindFakeCesiumScene(viewer);
+  let screen = { x: 50, y: 50 };
+  query.project = () => screen;
+
+  let changes = 0;
+  const off = onFocusTargetChange(() => {
+    changes += 1;
+  });
+  try {
+    // Appear (null -> target A)
+    publishFocusTargetAt({
+      ownerLayer: 'flights',
+      id: 'a',
+      viewer,
+      displayPosition: { x: 1000, y: 0, z: 0 },
+    });
+    assert.equal(changes, 1);
+
+    // Same target moving on screen -> no redundant change notification
+    screen = { x: 75, y: 60 };
+    publishFocusTargetAt({
+      ownerLayer: 'flights',
+      id: 'a',
+      viewer,
+      displayPosition: { x: 1000, y: 10, z: 0 },
+    });
+    assert.equal(changes, 1);
+
+    // Retarget (target A -> target B)
+    publishFocusTargetAt({
+      ownerLayer: 'flights',
+      id: 'b',
+      viewer,
+      displayPosition: { x: 1000, y: 10, z: 0 },
+    });
+    assert.equal(changes, 2);
+
+    // Non-matching owner clear -> ignored
+    clearFocusTarget('satellites', 'b');
+    assert.equal(changes, 2);
+
+    // Matching clear -> fires
+    clearFocusTarget('flights', 'b');
+    assert.equal(changes, 3);
+
+    // Redundant clear when already null -> ignored
+    clearFocusTarget();
+    assert.equal(changes, 3);
+  } finally {
+    off();
+    clearFocusTarget();
   }
 });

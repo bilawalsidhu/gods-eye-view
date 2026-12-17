@@ -456,6 +456,40 @@ export function isFixedMark(record) {
   return recordClass(record).fixed;
 }
 
+/** Whether two values are identical, treating NaN as equal to NaN. */
+const sameNumber = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+
+/** Whether two points (x, y, z) hold the same numbers. */
+const samePoint = (a, b) =>
+  sameNumber(a.x, b.x) && sameNumber(a.y, b.y) && sameNumber(a.z, b.z);
+
+/** Scratch for where a vessel a poll repeated would be drawn. */
+const _syncPosition = vec();
+const _syncWaterline = vec();
+
+/**
+ * Whether two icon items draw the same: equal members, plain objects and
+ * arrays member by member (an item's `motion` is made anew each time), any
+ * other object only as itself.
+ */
+function sameDrawn(a, b) {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number') return sameNumber(a, b);
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const plain = (value) => {
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === Array.prototype;
+  };
+  if (!plain(a) || !plain(b)) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key) || !sameDrawn(a[key], b[key])) return false;
+  }
+  return true;
+}
+
 export function createRendering({
   vesselState,
   services,
@@ -1365,6 +1399,61 @@ export function createRendering({
     visual.cullPosition = liftedForHorizon(visual.position);
   }
 
+  /**
+   * A live poll repeated a vessel's row (`visualChanged` false): do what
+   * prepareRecordVisual and syncRecordIcon do for it, but write its icon
+   * only when the item drawn would change. Where it is drawn and how high are
+   * worked out as they would be (with their asks for the ground, once a
+   * poll), so a moved placement, ground or water level that arrived, or any
+   * other change to the item is drawn as before.
+   * @param {Object} record - Vessel record whose row the poll repeated.
+   */
+  function syncLiveRecordIfChanged(record) {
+    const visual = visualRecords.get(record);
+    const drawnItem = visual?.position
+      ? state.icons?.item(visual.iconId)
+      : null;
+    if (
+      !drawnItem ||
+      !visual.waterline ||
+      followsClock(vesselState) ||
+      state.icons.expiresAt(visual.iconId) !== undefined ||
+      planFrom.has(visual.iconId)
+    ) {
+      prepareRecordVisual(record);
+      syncRecordIcon(record);
+      return;
+    }
+    const { lat, lon } = drawnAt(record);
+    fromDegreesInto(
+      lon,
+      lat,
+      anchorHeightM(lat, lon, VESSEL_LIFT_M, record),
+      _syncPosition,
+    );
+    fromDegreesInto(
+      lon,
+      lat,
+      anchorHeightM(lat, lon, 0, record),
+      _syncWaterline,
+    );
+    if (
+      !samePoint(_syncPosition, visual.position) ||
+      !samePoint(_syncWaterline, visual.waterline)
+    ) {
+      prepareRecordVisual(record);
+      syncRecordIcon(record);
+      return;
+    }
+    noteGround(record, visual, lat, lon);
+    visual.drawnLat = lat;
+    visual.drawnLon = lon;
+    visual.drawnAtMs = Number.NaN;
+    const item = iconItem(record, visual);
+    if (!sameDrawn(item, drawnItem)) putIcon(visual, item);
+    visual.cullPosition = liftedForHorizon(visual.position);
+  }
+
   /** Draw a vessel's icon item, with when its segment runs out while the
    * icons move on the renderer's clock. */
   function putIcon(visual, item) {
@@ -2005,7 +2094,6 @@ export function createRendering({
       return Number.NaN;
     }
   }
-  const sameNumber = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
   /** The camera's height above the ellipsoid (metres), NaN without one. */
   const poseHeightM = (pose) =>
@@ -2087,6 +2175,9 @@ export function createRendering({
     placementFrameDue = false;
     placedWallMs = wallMs;
     const motion = startMotionPass();
+    // Whether the placement placed a drawn vessel: one it holds still now
+    // may move on later with no new row (placementsStill).
+    let placedAny = false;
     placedIcons = [];
     try {
       // Drawn vessels only, as a sprite or a model: a hidden one is placed
@@ -2096,7 +2187,7 @@ export function createRendering({
         if (!visual?.position) continue;
         if (!drawnNow(record, visual)) continue;
         const placed = services.placement.place(record.id, nowMs);
-        if (placed) motion.moving = true;
+        if (placed) placedAny = true;
         const { lat, lon } = placed ?? record;
         // How fast it moves is measured over the time since it was last
         // placed.
@@ -2122,8 +2213,65 @@ export function createRendering({
       // suppress the draw set's own render request to avoid drawing twice.
       state.icons?.putMany(moved, { requestRender: false });
     }
-    askMotionFrame(motion);
+    // Placed vessels that all held still: their placement is looked at again
+    // when the next frame would have been, and that frame is drawn only if
+    // one of them moves (placementsStill).
+    if (!motion.moving && placedAny) askFrameIn(PLACEMENT_FRAME_MS, true);
+    else askMotionFrame(motion);
     noteClockStep(nowMs, motion);
+  }
+
+  // Reused by placementsStill: the drawn vessels it looked at, and which of
+  // them the placement placed.
+  const stillVisuals = [];
+  const stillPlaced = [];
+
+  /**
+   * At the time a frame for placed vessels that held still is due: whether
+   * every drawn vessel is still where it is drawn. If so, nothing a placement
+   * pass would move is drawn, so no frame is asked for: what that pass notes
+   * (when each was placed, the pass's wall time) is noted here instead, and
+   * the placement is looked at again a frame's wait later. If not, the frame
+   * is asked for, and its pass moves them as it would have.
+   * @returns {boolean} Whether they all held still.
+   */
+  function placementsStill() {
+    // A pass already due (new rows, a vessel in view) has its frame.
+    if (
+      !services.placement ||
+      !state.feed.enabled ||
+      placementDue ||
+      followsClock(vesselState)
+    )
+      return false;
+    const nowMs = vesselState._aisRuntime.now();
+    let still = true;
+    stillVisuals.length = 0;
+    stillPlaced.length = 0;
+    for (const record of state.records.all) {
+      const visual = visualRecords.get(record);
+      if (!visual?.position) continue;
+      if (!drawnNow(record, visual)) continue;
+      const placed = services.placement.place(record.id, nowMs);
+      const { lat, lon } = placed ?? record;
+      if (lat !== visual.drawnLat || lon !== visual.drawnLon) {
+        still = false;
+        break;
+      }
+      stillVisuals.push(visual);
+      stillPlaced.push(Boolean(placed));
+    }
+    if (still) {
+      placementFrameDue = false;
+      placedWallMs = performance.now();
+      startMotionPass();
+      for (let i = 0; i < stillVisuals.length; i += 1)
+        stillVisuals[i].placedAtMs = stillPlaced[i] ? nowMs : undefined;
+      clockStep.atMs = null;
+    }
+    stillVisuals.length = 0;
+    stillPlaced.length = 0;
+    return still;
   }
 
   /** Move live-placed vessels on the next frame however little they moved,
@@ -2228,6 +2376,9 @@ export function createRendering({
   let placementFrameTimer = null;
   let placementFrameDueMs = 0;
   let placementFrameDue = false;
+  /** Whether the frame asked for is only for placed vessels that held
+   * still (`askFrameIn`'s `stillCheck`). */
+  let placementFrameStillCheck = false;
   /**
    * While a drawn vessel moves, ask for the next frame when the fastest one
    * will have moved VESSEL_STEP_PX on screen at the speed this pass saw, and
@@ -2243,8 +2394,11 @@ export function createRendering({
   }
 
   /** Ask for a vessel frame `waitMs` from now; one already asked for no
-   * later stands. Low-rate waits coalesce onto the shared idle pace grid. */
-  function askFrameIn(waitMs) {
+   * later stands. Low-rate waits coalesce onto the shared idle pace grid.
+   * `stillCheck`: the frame is for placed vessels that held still, and is
+   * asked for only if one has moved by then (placementsStill); any other ask
+   * makes the frame due as it is. */
+  function askFrameIn(waitMs, stillCheck = false) {
     // A frame sooner than the next pass may come would move nothing, then
     // ask again: two frames a move.
     waitMs = Math.max(
@@ -2259,14 +2413,23 @@ export function createRendering({
     const alignedWaitMs = coalescedIdleDelayMs(waitMs, clockNow);
     const dueMs = clockNow + alignedWaitMs;
     if (placementFrameTimer !== null) {
-      if (placementFrameDueMs <= dueMs) return;
+      if (placementFrameDueMs <= dueMs) {
+        if (!stillCheck) placementFrameStillCheck = false;
+        return;
+      }
       placementFrameTimer();
       placementFrameTimer = null;
     }
     placementFrameDueMs = dueMs;
+    placementFrameStillCheck = stillCheck;
     placementFrameTimer = scheduleCoalescedIdle(
       () => {
         placementFrameTimer = null;
+        if (placementFrameStillCheck && placementsStill()) {
+          askFrameIn(PLACEMENT_FRAME_MS, true);
+          return;
+        }
+        placementFrameStillCheck = false;
         placementFrameDue = true;
         if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
       },
@@ -2288,6 +2451,7 @@ export function createRendering({
     forgetClockStep();
     placementDue = true;
     placementFrameDue = false;
+    placementFrameStillCheck = false;
     drawnBehind = false;
     hiddenFollowedAtWallMs = null;
     if (placementFrameTimer === null) return;
@@ -2322,9 +2486,15 @@ export function createRendering({
     const focusTarget = getFocusTarget();
     const regularPass =
       force || now - state.lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
+    const focusNeeded =
+      state.focusTransitioning ||
+      focusPassIsNeeded(
+        focusTarget,
+        state.activeFocusCount,
+        'ais-live-vessels',
+      );
     const focusPass =
-      focusPassIsNeeded(focusTarget, state.activeFocusCount) &&
-      (force || now - state.lastFocusUpdate >= FOCUS_UPDATE_MS);
+      focusNeeded && (force || now - state.lastFocusUpdate >= FOCUS_UPDATE_MS);
     // The pose is read only when a pass runs or a moved camera could still
     // need its trailing pass: most frames fall inside the cadence with one
     // already waiting.
@@ -2374,6 +2544,7 @@ export function createRendering({
       }
       if (focusPass) {
         state.activeFocusCount = 0;
+        state.focusTransitioning = false;
         releaseContinuousRender('ais-vessels');
       }
       return;
@@ -2733,17 +2904,44 @@ export function createRendering({
       const result = applyVesselFocusDeemphasis({
         records: state.records.all,
         target: focusTarget,
-        previousActiveCount: state.activeFocusCount,
+        previousActiveCount:
+          state.activeFocusCount || (state.focusTransitioning ? 1 : 0),
         nowMs: now,
         screenPositionFor: (position) => query.project(position),
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
-      // Drawn while emphasis changes, at the rate fades draw elsewhere.
-      if (result.activeCount > 0 || result.transitioning)
+      state.focusTransitioning = result.transitioning;
+      // Drawn while emphasis changes, at the rate fades draw elsewhere;
+      // settled dimmed sprites release the hold until focus changes again.
+      if (result.transitioning)
         holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
       else releaseContinuousRender('ais-vessels');
     }
+  }
+
+  /**
+   * The shared focus target appeared, changed or cleared: a layer whose
+   * emphasis had settled (and let go of its hold) gets the focus pass it
+   * would have had at its own cadence. Due now, one frame is asked for;
+   * not yet, the hold it had while emphasis could change is taken until the
+   * pass runs, which lets go again once nothing changes.
+   */
+  function wakeFocusPass() {
+    if (!state.feed.enabled) return;
+    if (
+      !state.focusTransitioning &&
+      !focusPassIsNeeded(
+        getFocusTarget(),
+        state.activeFocusCount,
+        'ais-live-vessels',
+      )
+    )
+      return;
+    const now = focusNowMs(performance.now());
+    if (now - state.lastFocusUpdate >= FOCUS_UPDATE_MS)
+      governorRequestRender('ais-vessels-focus');
+    else holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
   }
 
   /**
@@ -2827,8 +3025,16 @@ export function createRendering({
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
-      if (focusAlphaNeedsWrite(icons.focus(id), focus.factor, params)) {
-        icons.setFocus(id, focus.factor);
+      // Settled, it is drawn at exactly where it settled (`desired`): the
+      // pass that settles it may be the last until focus changes again, so
+      // no difference inside the write deadband is left on screen.
+      const factor = focus.transitioning ? focus.factor : focus.desired;
+      const currentFocus = icons.focus(id);
+      if (
+        focusAlphaNeedsWrite(currentFocus, factor, params) ||
+        (!focus.transitioning && currentFocus !== factor)
+      ) {
+        icons.setFocus(id, factor);
         writes += 1;
       }
     }
@@ -2990,6 +3196,7 @@ export function createRendering({
     disposeCollections,
     addRecordPrimitives,
     syncRecordIcon,
+    syncLiveRecordIfChanged,
     removeRecordPrimitives,
     categoryShown,
     categoryOf,
@@ -3005,6 +3212,7 @@ export function createRendering({
     sizeDetectionBracket,
     installRuntime,
     updateVisibility,
+    wakeFocusPass,
     cancelTrailingVisibilityPass,
     cancelPlacementFrame,
     followPlacements,

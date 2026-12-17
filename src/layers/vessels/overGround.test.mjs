@@ -1535,3 +1535,67 @@ test('a station hidden at the camera height asks for no ground in the visibility
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(ground.asked.length, 0, 'not from orbit');
 });
+
+test('a repeated poll asks for the ground cell two SAR aircraft share once, and nothing far from the camera', async (t) => {
+  let mono = 0;
+  t.mock.method(performance, 'now', () => mono);
+  const ground = scriptedGround();
+  // Each cell handed to the ground service, as it is handed.
+  const warmed = [];
+  const groundFloor = Object.create(ground.groundFloor);
+  groundFloor.warmGroundFloor = (points) => {
+    for (const point of points) warmed.push(`${point.lat},${point.lon}`);
+    return ground.groundFloor.warmGroundFloor(points);
+  };
+  const rows = () =>
+    parkedAircraft([
+      ['111232503', 54.5, 10.2],
+      ['111232504', 54.5, 10.2],
+    ]);
+  const camera = cameraOver(54.5, 10.2, 20_000);
+  const { layer, refresh } = await setupVesselLayer(rows(), {
+    groundFloor,
+    camera,
+  });
+  const rendering = layer.testing.parts.rendering;
+  const syncRepeated = rendering.syncLiveRecordIfChanged;
+  let repeated = 0;
+  rendering.syncLiveRecordIfChanged = (record) => {
+    repeated += 1;
+    return syncRepeated(record);
+  };
+
+  // Near the camera: the repeated rows ask for their one cell once.
+  warmed.length = 0;
+  await refresh(rows(), 500);
+  assert.equal(repeated, 2, 'both rows took the repeated-row path');
+  assert.deepEqual(warmed, ['54.5,10.2']);
+
+  // Far off: neither asks.
+  camera.lon = 5.7;
+  camera.heightM = 23_000_000;
+  mono += 1_000;
+  warmed.length = 0;
+  await refresh(rows(), 500);
+  assert.equal(repeated, 4);
+  assert.deepEqual(warmed, []);
+});
+
+test('a repeated poll draws a station whose ground arrived since, on it', async () => {
+  const ground = scriptedGround();
+  const rows = () => [
+    observation('002320001', { type: 'Coast Station', speedMps: 0 }),
+  ];
+  const { icons, refresh } = await setupVesselLayer(rows(), {
+    groundFloor: ground.groundFloor,
+  });
+  assert.equal(icons.item('002320001').show, false);
+  ground.set(54.5, 10.2, 85);
+  await refresh(rows(), 500);
+  assert.equal(icons.item('002320001').show, true);
+  near(
+    heightOf(icons.item('002320001').pos),
+    85 + VESSEL_LIFT_M,
+    'on its ground',
+  );
+});

@@ -73,11 +73,23 @@ export function createVesselSnapshotRenderer({
           rendering.prepareRecordVisual(record);
           rendering.addRecordPrimitives(record, occluder);
         },
-        updated(record) {
+        updated(record, change) {
           observe(record);
           const selected = record === state.selectedRecord;
-          rendering.prepareRecordVisual(record);
-          rendering.syncRecordIcon(record);
+          // A live row the poll repeated is written again only if what is
+          // drawn for it changed (the placement moved it, its ground came).
+          if (
+            !follow &&
+            !replace &&
+            !handover &&
+            change?.visualChanged === false &&
+            rendering.syncLiveRecordIfChanged
+          ) {
+            rendering.syncLiveRecordIfChanged(record);
+          } else {
+            rendering.prepareRecordVisual(record);
+            rendering.syncRecordIcon(record);
+          }
           if (record.id === state.trailId)
             tracking.appendSelectedVesselTrailFix(record);
           if (selected) {
