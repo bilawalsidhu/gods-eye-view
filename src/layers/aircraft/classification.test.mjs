@@ -120,3 +120,17 @@ test('disposing a registry fed directly by its layer also clears classification'
   registry.dispose();
   assert.equal(registry.isMilitaryIcao('abc123'), false);
 });
+
+test('an id asked in upper case, or not a string, is looked up lower-cased, as before', () => {
+  const registry = createMilitaryRegistry({ source: identitySource(() => {}) });
+  registry.registerMilitaryIcaos(['abc123', '12345']);
+  assert.equal(registry.isMilitaryIcao('abc123'), true);
+  assert.equal(registry.isMilitaryIcao('ABC123'), true);
+  assert.equal(registry.isMilitaryIcao('AbC123'), true);
+  // Not trimmed when asked (only when registered), as before.
+  assert.equal(registry.isMilitaryIcao(' abc123'), false);
+  assert.equal(registry.isMilitaryIcao(12345), true);
+  assert.equal(registry.isMilitaryIcao(''), false);
+  assert.equal(registry.isMilitaryIcao(null), false);
+  assert.equal(registry.isMilitaryIcao(undefined), false);
+});

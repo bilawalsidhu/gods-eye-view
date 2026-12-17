@@ -12772,9 +12772,9 @@ test('the Spotlight chip translates generated labels at render time and preserve
   });
   assert.equal(await chip(), 'Flights spotlight');
   await setLocale('es');
-  assert.equal(await chip(), 'Vuelos destacados');
+  assert.equal(await chip(), 'Vuelos resaltados');
   await runner('spotlight_entities', { operator: 'Delta' });
-  assert.equal(await chip(), 'Vuelos de Delta');
+  assert.equal(await chip(), 'Vuelos · Delta');
   await runner('spotlight_entities', {
     operator: 'Delta',
     label: 'Flights spotlight',
@@ -14304,7 +14304,7 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
   const frFire = getSpotlightState();
   assert.equal(
     sayWords(frFire.labelWords, frFire.label),
-    'Incendies · >100 MW',
+    'Feux actifs · >100 MW',
   );
 
   await runner.run('analyst_query', {
@@ -14314,7 +14314,10 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
     show: 'highlight',
   });
   const frTanker = getSpotlightState();
-  assert.equal(sayWords(frTanker.labelWords, frTanker.label), 'Pétroliers');
+  assert.equal(
+    sayWords(frTanker.labelWords, frTanker.label),
+    'Navires-citernes',
+  );
 
   await runner.run('spotlight_entities', {
     layer: 'ais-live-vessels',

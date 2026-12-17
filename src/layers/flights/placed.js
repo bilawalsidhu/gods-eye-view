@@ -9,7 +9,7 @@ import {
 } from '../../data/motionModel.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
 import { followsClock } from './policy.js';
-import { GROUND_FLOOR_WARM_MAX_ALT_M } from './recordPolicy.js';
+import { GROUND_FLOOR_WARM_MAX_ALT_M, floorNearEye } from './recordPolicy.js';
 
 /** How far from where it was read (km), and how long after (ms), the ground
  *  last known under an aircraft still keeps it up: the cells it crosses in
@@ -248,14 +248,20 @@ export function selectedGroundPoints(info, drawn) {
 /**
  * Ask for the ground under the tracked aircraft's new report on its own, one
  * request at a time: a poll that comes in while the last one is still out
- * asks nothing (its cell is in the poll's own batch as well).
+ * asks nothing (its cell is in the poll's own batch as well). Only ground
+ * near the camera, its height counted, is asked for (`floorNearEye`): from a
+ * whole-globe view none is.
  * @param {object} flightState The civil or military flight state.
  * @param {object} groundFloor The floor service.
  * @param {object|undefined} info The tracked aircraft's record.
+ * @param {{lat: number|null, lon: number|null, heightKm: number}} eye The
+ *   point under the camera and the camera's height.
  */
-export function askTrackedGround(flightState, groundFloor, info) {
+export function askTrackedGround(flightState, groundFloor, info, eye) {
   if (flightState._trackedGroundAsking) return;
-  const points = selectedGroundPoints(info, null);
+  const points = selectedGroundPoints(info, null).filter(({ lat, lon }) =>
+    floorNearEye(eye?.lat, eye?.lon, eye?.heightKm, lat, lon),
+  );
   const asking = points.length
     ? groundFloor.resolveGroundFloorCells?.(points)
     : null;

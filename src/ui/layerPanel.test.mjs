@@ -605,9 +605,9 @@ test('row text keeps a hyphenated code whole and never starts a line with the se
   assert.equal(text(name), 'Локальный ADS-B');
   assert.deepEqual(kept(name), ['ADS-B']);
 
-  const meta = rowTextRuns('UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED');
-  assert.equal(text(meta), 'UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED');
-  assert.deepEqual(kept(meta), [' ·', ' ·', ' ·']);
+  const meta = rowTextRuns('UNAVAILABLE · NASA FIRMS · KEY REQUIRED');
+  assert.equal(text(meta), 'UNAVAILABLE · NASA FIRMS · KEY REQUIRED');
+  assert.deepEqual(kept(meta), [' ·', ' ·']);
   assert.ok(
     meta.every((run) => !run.text.startsWith('·')),
     'the space before each dot is held to the piece it closes',

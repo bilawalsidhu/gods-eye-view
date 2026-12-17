@@ -192,6 +192,11 @@ export function createAircraftModels({
   // globe and hundreds from close by, so the rate follows the fastest icon
   // in view.
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
+  // The map draws every frame at the user's rate; the fleet's own work runs
+  // on the render governor's update frames only (its pace's rate).
+  const updateFrame = services.render?.isUpdateFrame
+    ? () => services.render.isUpdateFrame(setPrefix)
+    : () => true;
   const screenSpeed = createScreenSpeed();
   // Each icon's position now and a span on, as the pace reads them, and the
   // two times they are read at, in kept clocks (MotionClock): a time worked
@@ -1348,6 +1353,7 @@ export function createAircraftModels({
    *  Selecting a contact changes neither its colour nor its size or form. */
 
   function _updateTrackedModel() {
+    if (!updateFrame()) return;
     // A failed load is let go (the icon carries the contact); the budget
     // decides when, if ever, it is loaded again.
     if (state._trackedModel?.failedAt) _releaseTrackedModel();
@@ -1516,6 +1522,7 @@ export function createAircraftModels({
    */
 
   function _fleetTick() {
+    if (!updateFrame()) return;
     // Every frame, shown or not: the tracked label's stale cue follows the
     // clock. (The tracked trail moves on in its own pass before each frame.)
     if (state._viewer) parts.tracking._staleCueTick?.();

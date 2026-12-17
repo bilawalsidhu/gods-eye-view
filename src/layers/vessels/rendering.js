@@ -88,7 +88,7 @@ import { cssColor } from '../../render/color.js';
 
 import { KNOT_MPS } from '../../data/units.js';
 import {
-  PACE_MAX_HZ,
+  paceCeilingHz,
   PACE_MIN_HZ,
   PACE_STEP_PX,
   coalescedIdleDelayMs,
@@ -315,10 +315,12 @@ const VESSEL_STEP_PX = PACE_STEP_PX;
 /** A frame is asked for at least this often while any drawn vessel moves:
  * the floor every moving layer keeps (renderPace.js). */
 const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
-/** And at most this often: the most a moving layer draws (renderPace.js). */
-const PLACEMENT_MIN_WAIT_MS = 1000 / PACE_MAX_HZ;
-/** While vessels' emphasis changes for a focus, they are drawn this often. */
-const VESSEL_FOCUS_FPS = 20;
+/** And at most once a frame drawn at the Display panel's Frame rate `cap`
+ * (renderPace.js `paceCeilingHz`): half a frame's time, so a frame that
+ * comes a little early still moves them. */
+const placementMinWaitMs = (cap) => 500 / paceCeilingHz(cap);
+/** The Frame rate a layer built without the render governor's reads. */
+const DEFAULT_PLACEMENT_CAP = 60;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
@@ -612,14 +614,9 @@ export function createRendering({
       // for: from a whole-globe view none is drawn, so no terrain is fetched
       // for one. Coming down asks for them (`updateVisibility`).
       if (kind === 'station') {
-        if (!stationGroundHeld(record))
-          groundFloor.warmGroundFloor([{ lat, lon }]);
+        if (!stationGroundHeld(record)) askGround(lat, lon);
       } else if (aircraftGroundWanted(record, lat, lon)) {
-        groundFloor.warmGroundFloor([{ lat, lon }]);
-        // Asked: the visibility pass does not ask for this cell again while
-        // it stays near.
-        const visual = visualRecords.get(record);
-        if (visual) visual.groundAskedCell = stationCellKey(lat, lon);
+        askGround(lat, lon);
       }
       return airM;
     }
@@ -658,6 +655,50 @@ export function createRendering({
    *  reports frames after a call made before then is not counted. */
   let stationGroundGeneration = 0;
   const stationCellKey = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  /**
+   * A ground cell's key, as the ground service keys its cells (its
+   * `coarseFloorCoord` as numbers): -0.0001 and 0.0001 are one cell, "0",
+   * where their 3-decimal strings ("-0.000", "0.000") are two.
+   */
+  const groundCellKey = (lat, lon) =>
+    `${Number(lat.toFixed(3))},${Number(lon.toFixed(3))}`;
+  /** @type {Set<string>} Cells asked for since the last poll began, by
+   *  anyone in the layer (`askGround`). */
+  const groundAskedThisPoll = new Set();
+  /** The one point an ask hands the ground service, written in place. */
+  const groundAskPoint = { lat: 0, lon: 0 };
+  const groundAskPoints = [groundAskPoint];
+
+  /**
+   * Every ask for the ground under a station or a search-and-rescue
+   * aircraft. The rule: each ground cell is asked for at most once per poll
+   * by the whole layer, and a new poll (`newGroundPoll`) may ask it again,
+   * so a lookup that found nothing or failed is tried at the next poll. A
+   * cell whose ground is known is not asked for. With `points`, the ask is
+   * added there for one batch instead.
+   * @param {number} lat
+   * @param {number} lon
+   * @param {Array<{lat: number, lon: number}>} [points]
+   */
+  function askGround(lat, lon, points = null) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (Number.isFinite(groundFloor.cachedGroundFloor(lat, lon))) return;
+    const cell = groundCellKey(lat, lon);
+    if (groundAskedThisPoll.has(cell)) return;
+    groundAskedThisPoll.add(cell);
+    if (points) {
+      points.push({ lat, lon });
+      return;
+    }
+    groundAskPoint.lat = lat;
+    groundAskPoint.lon = lon;
+    groundFloor.warmGroundFloor(groundAskPoints);
+  }
+
+  /** A poll began: every ground cell may be asked for once more. */
+  function newGroundPoll() {
+    groundAskedThisPoll.clear();
+  }
 
   /**
    * Offer the drawn 3D tiles' sampler (`meshFloor`) the cells of the stations
@@ -676,8 +717,12 @@ export function createRendering({
     for (const record of state.records.all) {
       if (!onGround(record) || !categoryShown(record)) continue;
       const visual = getVisual(record);
-      const lat = visual.drawnLat ?? record.lat;
-      const lon = visual.drawnLon ?? record.lon;
+      // A row moved with no poll behind it has no drawn place (NaN).
+      const drawn =
+        Number.isFinite(visual.drawnLat) && Number.isFinite(visual.drawnLon);
+      const lat = drawn ? visual.drawnLat : record.lat;
+      const lon = drawn ? visual.drawnLon : record.lon;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       if (groundFloor.cachedMeshFloor(lat, lon) != null) continue;
       if (
         (stationFloorRefusals.get(stationCellKey(lat, lon)) ?? 0) >=
@@ -818,7 +863,18 @@ export function createRendering({
     holdContinuousRender,
     releaseContinuousRender,
     governorRequestRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
+    frameRateCap = () => DEFAULT_PLACEMENT_CAP,
   } = services.render;
+  // The vessels' own update frames: every frame, as they hold with no rate
+  // (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('ais-vessels')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('ais-vessels')
+    : null;
 
   function renderRowLimit() {
     const configured = Number(options.maxRows);
@@ -906,9 +962,19 @@ export function createRendering({
     return iconMotion && followsClock(vesselState);
   }
 
-  /** The set's motion clock: the scene's time while following the clock. */
+  /**
+   * The set's motion clock: the scene's time while following the clock; live,
+   * the render governor's last update frame, so the icons move on those
+   * only, as the rest of the layer does.
+   */
   const motionClock = (scene) =>
-    scene ? { kind: 'scene' } : { kind: 'live', delayMs: 0 };
+    scene
+      ? { kind: 'scene' }
+      : {
+          kind: 'live',
+          delayMs: 0,
+          ...(updateFrameTime ? { at: updateFrameTime } : {}),
+        };
 
   /**
    * The segment a vessel's icon moves along at world time `atMs`: the piece
@@ -1209,10 +1275,11 @@ export function createRendering({
       // A row moved with no poll behind it has no drawn place (NaN).
       const drawn =
         Number.isFinite(visual.drawnLat) && Number.isFinite(visual.drawnLon);
-      points.push({
-        lat: drawn ? visual.drawnLat : record.lat,
-        lon: drawn ? visual.drawnLon : record.lon,
-      });
+      askGround(
+        drawn ? visual.drawnLat : record.lat,
+        drawn ? visual.drawnLon : record.lon,
+        points,
+      );
     }
     if (points.length) groundFloor.warmGroundFloor(points);
   }
@@ -1696,6 +1763,9 @@ export function createRendering({
     if (state.preRenderRemover || !viewer) return;
     state.preRenderRemover =
       findFrame(viewer)?.on('preRender', () => {
+        // The map draws every frame; the vessels update on update frames
+        // only (renderGovernor.js isUpdateFrame).
+        if (!isUpdateFrame()) return;
         if (state.feed.enabled) {
           syncSegments();
           if (followsClock(vesselState)) followClock();
@@ -2011,16 +2081,15 @@ export function createRendering({
   function followPlacements() {
     const nowMs = vesselState._aisRuntime.now();
     const wallMs = performance.now();
-    // Never more often than a moving layer draws: a pass moving icons asks
-    // for a frame of its own, so without this a vessel close by moving
-    // over half a pixel a frame would draw every frame.
+    // Never more than once a frame drawn at the Frame rate: a pass moving
+    // icons asks for a frame of its own.
     const sinceMs = wallMs - placedWallMs;
-    if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
+    if (!placementDue && sinceMs < placementMinWaitMs(frameRateCap())) {
       // Intervening frames from other layers must not replace a longer pending
       // coalesced timer; only rearm if our own timer fired slightly early.
       if (placementFrameDue && placementFrameTimer === null) {
         placementFrameDue = false;
-        askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+        askFrameIn(placementMinWaitMs(frameRateCap()) - sinceMs);
       }
       return;
     }
@@ -2205,7 +2274,7 @@ export function createRendering({
     // ask again: two frames a move.
     waitMs = Math.max(
       waitMs,
-      PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
+      placementMinWaitMs(frameRateCap()) - (performance.now() - placedWallMs),
     );
     const runtime = vesselState._aisRuntime;
     const isDefaultRuntime = runtime === DEFAULT_AIS_RUNTIME;
@@ -2577,42 +2646,40 @@ export function createRendering({
             spotlightMatchedCount += 1;
           }
         }
-        // A search-and-rescue aircraft the camera came near asks for its
-        // ground once per cell (aircraftGroundWanted), again only after
-        // leaving and coming back; its cell arriving places it below. One
-        // moved with no poll behind it has no drawn place (NaN): its report's.
-        if (
-          visual.groundWatched &&
-          cls.kind === 'aircraft' &&
-          !Number.isFinite(visual.groundM)
-        ) {
+        if (visual.groundWatched) {
+          // Its ground is asked for and read where it is drawn; one moved
+          // with no poll behind it has no drawn place (NaN): at its report's.
           const drawn =
             Number.isFinite(visual.drawnLat) &&
             Number.isFinite(visual.drawnLon);
-          const askLat = drawn ? visual.drawnLat : record.lat;
-          const askLon = drawn ? visual.drawnLon : record.lon;
+          const groundLat = drawn ? visual.drawnLat : record.lat;
+          const groundLon = drawn ? visual.drawnLon : record.lon;
+          // Its ground not known yet is asked for (`askGround`: once a poll a
+          // cell), also for a row a partial poll kept without placing it
+          // again: a search-and-rescue aircraft the camera came near
+          // (aircraftGroundWanted), a station not hidden at this camera
+          // height (stationGroundHeld). Its cell arriving places it below.
           if (
-            Number.isFinite(askLat) &&
-            Number.isFinite(askLon) &&
-            aircraftGroundWanted(record, askLat, askLon)
+            !Number.isFinite(visual.groundM) &&
+            (cls.kind === 'aircraft'
+              ? aircraftGroundWanted(record, groundLat, groundLon)
+              : !stationGroundHeld(record))
+          )
+            askGround(groundLat, groundLon);
+          // The ground under it changed since it was placed (its cell
+          // arrived, or a reading of the drawn tiles replaced the bare
+          // earth), or it has no drawn place: it is placed again now, not at
+          // the next poll.
+          if (
+            (!drawn &&
+              Number.isFinite(groundLat) &&
+              Number.isFinite(groundLon)) ||
+            groundFloor.cachedGroundFloor(groundLat, groundLon) !==
+              visual.groundM
           ) {
-            const cell = stationCellKey(askLat, askLon);
-            if (visual.groundAskedCell !== cell) {
-              groundFloor.warmGroundFloor([{ lat: askLat, lon: askLon }]);
-              visual.groundAskedCell = cell;
-            }
-          } else visual.groundAskedCell = null;
-        }
-        // The ground under it changed since it was placed (its cell arrived,
-        // or a reading of the drawn tiles replaced the bare earth): it moves
-        // onto it now, not at the next poll.
-        if (
-          visual.groundWatched &&
-          groundFloor.cachedGroundFloor(visual.drawnLat, visual.drawnLon) !==
-            visual.groundM
-        ) {
-          prepareRecordVisual(record);
-          syncRecordIcon(record);
+            prepareRecordVisual(record);
+            syncRecordIcon(record);
+          }
         }
         const wasVisible = visual.visible;
         const aidHidden = isAidCulled(record, lastAidsHidden, cls);
@@ -2697,9 +2764,10 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
-      // Drawn while emphasis changes, at the rate fades draw elsewhere.
+      // Drawn while emphasis changes, every frame: the vessels' own pass
+      // (placement waits, VESSEL_STEP_PX) still decides when they move.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
+        holdContinuousRender('ais-vessels');
       else releaseContinuousRender('ais-vessels');
     }
   }
@@ -2955,6 +3023,7 @@ export function createRendering({
     overGround,
     trailVertexAt,
     sampleStationGround,
+    newGroundPoll,
     forgetStationGround,
     isAirborneMark: (record) => recordClass(record).kind === 'aircraft',
     isGroundStation: onGround,

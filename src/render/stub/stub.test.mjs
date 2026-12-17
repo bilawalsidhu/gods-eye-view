@@ -189,6 +189,34 @@ test('a draped rectangle across the antimeridian picks on both sides of it, turn
   r.destroy();
 });
 
+test("the stub draws a set's motion at its clock's own time, when it gives one", () => {
+  const r = createStubRenderer();
+  const t0 = r.frame.time();
+  const from = toEcef({ lon: -97.74, lat: 30.27, height: 1000 });
+  const to = toEcef({ lon: -97.7, lat: 30.27, height: 1000 });
+  const set = r.draw.icons({
+    id: 'held',
+    motionClock: { kind: 'scene', at: () => t0 },
+  });
+  set.set([
+    {
+      id: 'm',
+      pos: from,
+      image: 'data:,',
+      size: [16, 16],
+      motion: { kind: 'lerp', from, to, t0, t1: t0 + 60000 },
+    },
+  ]);
+  r.frame.setTime(t0 + 30000);
+  const at = (p) => [p.x, p.y, p.z];
+  assert.deepEqual(
+    at(r.testing.drawnPosition({ set: 'held', id: 'm' })),
+    at(from),
+    'at its own time, not the scene time',
+  );
+  r.destroy();
+});
+
 test('the stub says where it draws an item, for a camera that is not its own', () => {
   const r = createStubRenderer();
   const t0 = r.frame.time();

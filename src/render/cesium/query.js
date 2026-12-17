@@ -346,14 +346,44 @@ export function createCesiumQuery({
   const occluderEye = new Cesium.Cartesian3(NaN, NaN, NaN);
   const occludedPoint = new Cesium.Cartesian3();
   /**
-   * `isOccludedAt`'s horizon in numbers, worked out from the occluder's eye
-   * as Cesium's `EllipsoidalOccluder` works it out: the ellipsoid's inverse
-   * radii [0..2], the eye in its scaled space [3..5] and the squared
-   * distance to its limb there [6]. `occluderAt` is the occluder they were
-   * worked out for.
+   * `isOccludedAt`'s horizon in numbers, worked out from the eye as Cesium's
+   * `EllipsoidalOccluder` works it out: the ellipsoid's inverse radii
+   * [0..2], the eye in its scaled space [3..5] and the squared distance to
+   * its limb there [6].
    */
   const occluderNumbers = new Float64Array(7);
-  let occluderAt = null;
+  /** The eye and ellipsoid `occluderNumbers` were last worked out for. */
+  const numbersEye = new Cesium.Cartesian3(NaN, NaN, NaN);
+  let numbersEllipsoid = null;
+  /**
+   * `occluderNumbers` for the eye and ellipsoid now, worked out again when
+   * either has moved, as an `EllipsoidalOccluder` made for them works them
+   * out (none is made: a moving eye would make one each frame).
+   */
+  function horizonNumbers() {
+    const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+    const eye = camera.positionWC;
+    const h = occluderNumbers;
+    if (
+      numbersEllipsoid !== ellipsoid ||
+      !Cesium.Cartesian3.equals(numbersEye, eye)
+    ) {
+      numbersEllipsoid = ellipsoid;
+      Cesium.Cartesian3.clone(eye, numbersEye);
+      // As the occluder's `cameraPosition` does: the eye's components
+      // times the inverse radii, and that point's squared length less one.
+      const inverse = ellipsoid.oneOverRadii;
+      h[0] = inverse.x;
+      h[1] = inverse.y;
+      h[2] = inverse.z;
+      h[3] = numbersEye.x * h[0];
+      h[4] = numbersEye.y * h[1];
+      h[5] = numbersEye.z * h[2];
+      h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
+    }
+    return h;
+  }
+
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
@@ -528,31 +558,7 @@ export function createCesiumQuery({
      * @param {Float64Array} xyz
      */
     isOccludedAt(xyz) {
-      const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
-      const eye = camera.positionWC;
-      if (
-        !occluder ||
-        occluderEllipsoid !== ellipsoid ||
-        !Cesium.Cartesian3.equals(occluderEye, eye)
-      ) {
-        occluder = new Cesium.EllipsoidalOccluder(ellipsoid, eye);
-        occluderEllipsoid = ellipsoid;
-        Cesium.Cartesian3.clone(eye, occluderEye);
-      }
-      const h = occluderNumbers;
-      if (occluderAt !== occluder) {
-        // As the occluder's `cameraPosition` does: the eye's components
-        // times the inverse radii, and that point's squared length less one.
-        const inverse = ellipsoid.oneOverRadii;
-        h[0] = inverse.x;
-        h[1] = inverse.y;
-        h[2] = inverse.z;
-        h[3] = occluderEye.x * h[0];
-        h[4] = occluderEye.y * h[1];
-        h[5] = occluderEye.z * h[2];
-        h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
-        occluderAt = occluder;
-      }
+      const h = horizonNumbers();
       // `occluder.isPointVisible` of the point, the same sums in the same
       // order on numbers: Cesium's vector functions, shared by every caller
       // in the app, box each number they read from a point.
@@ -564,6 +570,19 @@ export function createCesiumQuery({
       return limb < 0
         ? dot > 0
         : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+    },
+    /**
+     * The seven numbers `isOccludedAt` tests a point with, for this eye,
+     * into `out[0..6]`: the ellipsoid's inverse radii, the eye in its scaled
+     * space and the squared distance to its limb there. A caller testing
+     * many points for one eye works `isOccludedAt`'s sums on them itself.
+     * @param {Float64Array} out
+     * @returns {true}
+     */
+    horizonInto(out) {
+      const h = horizonNumbers();
+      for (let i = 0; i < 7; i++) out[i] = h[i];
+      return true;
     },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.

@@ -213,7 +213,7 @@ test('no pass in the window leaves only the note', async (t) => {
 
 test('the window: its label, a tick per pass and rows by day', async (t) => {
   await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)] });
-  assert.equal(text($('[data-run-window-label]')), 'Next 24 hours · 3 passes');
+  assert.equal(text($('[data-run-window-label]')), 'Next 24 h · 3 passes');
   assert.equal($$('[data-run-window] .run-passes__tick').length, 3);
   assert.ok($$('[data-run-window] .run-passes__day-label').length >= 1);
   const rows = $$('[data-run-pass-row]');
@@ -320,7 +320,7 @@ test('an imaging pass: the card says when it images the place, how far its track
   assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '46° · daylight');
   assert.equal(text($('[data-run-pass-card] [data-fact="highest"] dd')), '86°');
   assert.equal(text($('[data-run-pass-card] [data-fact="sensor"] dd')), 'Sentinel-2A/B/C');
-  assert.equal(text($('[data-run-window-label]')), 'Next 72 hours · 2 passes');
+  assert.equal(text($('[data-run-window-label]')), 'Next 72 h · 2 passes');
   assert.deepEqual(
     $$('[data-run-pass-row] .nearby-lists__meta').map(text),
     ['50 km', '120 km'],
@@ -399,7 +399,7 @@ test('Imaging passes: a row per satellite, named first, with its time, distance 
     ],
   });
   assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · ICEYE-X66');
-  assert.equal(text($('[data-run-window-label]')), 'Last 24 h and next 24 h');
+  assert.equal(text($('[data-run-window-label]')), 'Last 24 h · Next 24 h');
   assert.deepEqual($$('[data-run-section-label]').map(text), ['Coming up · 2 satellites', 'Recent · 2 satellites']);
   const rows = $$('[data-run-pass-row]');
   assert.deepEqual(rows.map((row) => text(row.querySelector('.run-passes__name'))), [

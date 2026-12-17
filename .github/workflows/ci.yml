@@ -13,14 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Node ${{ matrix.node }}
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [24.22.2, 26.x]
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
@@ -33,7 +29,7 @@ jobs:
       - name: Use Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24.22.2
           cache: npm
 
       - name: Install locked dependencies
@@ -56,18 +52,83 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npm run library:check -- --base-ref origin/main
 
-      - name: Run unit tests
-        run: npm test
-
       - name: Build production bundle
         run: npm run build
 
+  unit-tests:
+    # The suite split four ways, by file, so each share takes about the same
+    # time (scripts/unit-test-times.json): one job ran it in 10-11 minutes,
+    # nearly all of it starting each file's process.
+    # A run is about ten jobs, so two runs fit in the account's twenty at once.
+    name: Unit tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # Some tests read the repository's history: all of it, without the
+          # contents of files no longer in the tree, which git fetches if asked.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Use Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.2
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run this share of the unit tests
+        run: npm test -- --shard ${{ matrix.shard }}/4
+
+  verify:
+    # The check the main branch requires: it passes only when the checks and
+    # every share of the unit tests passed.
+    name: Node 24.22.2
+    needs: [checks, unit-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The checks and every share of the unit tests passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+        run: |
+          echo "checks: $CHECKS, unit tests: $UNIT_TESTS"
+          [ "$CHECKS" = success ] && [ "$UNIT_TESTS" = success ]
+
   street-level-browser:
     # Hermetic: every Mapillary request is answered from fixtures, so the
-    # dummy token below never leaves the page.
-    name: Street Level browser gate
+    # dummy token below never leaves the page. Each check runs as its own job,
+    # and the renderer conformance checks two ways: one after another they took
+    # about 12 minutes.
+    name: Street Level browser gate (${{ matrix.check }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: Mapillary fixtures
+            preview: true
+            run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
+          - check: stub renderer, no Cesium
+            run: npm run qa:stub-boot -- --fixtures scripts/fixtures/stub-boot --json qa-artifacts/stub-boot.json
+          - check: Cesium conformance 1/2
+            run: npm run qa:conformance -- --shard 1/2 --json qa-artifacts/conformance.json
+          - check: Cesium conformance 2/2
+            run: npm run qa:conformance -- --shard 2/2 --json qa-artifacts/conformance.json
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -84,11 +145,13 @@ jobs:
         run: npm ci
 
       - name: Build production bundle with a dummy Mapillary token
+        if: matrix.preview
         env:
           MAPILLARY_CLIENT_TOKEN: 'MLY|0|qa-fixture'
         run: npm run build
 
       - name: Start the preview server
+        if: matrix.preview
         env:
           MAPILLARY_CLIENT_TOKEN: 'MLY|0|qa-fixture'
         run: |
@@ -100,28 +163,31 @@ jobs:
           cat preview.log
           exit 1
 
-      - name: Street Level gate with Mapillary fixtures
-        run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
-
-      - name: The whole application on the stub renderer, with no Cesium loaded
+      - name: ${{ matrix.check }}
         run: |
           mkdir -p qa-artifacts
-          npm run qa:stub-boot -- --json qa-artifacts/stub-boot.json
-
-      - name: The renderer contract's logic checks on Cesium, headless
-        run: |
-          mkdir -p qa-artifacts
-          npm run qa:conformance -- --json qa-artifacts/conformance.json
+          ${{ matrix.run }}
 
       - name: Preview server log
-        if: failure()
+        if: failure() && matrix.preview
         run: cat preview.log
+
+      - name: Upload the conformance report
+        # Each check's time, from which checkTimes.json is recorded
+        # (scripts/record-conformance-times.mjs).
+        if: always() && startsWith(matrix.check, 'Cesium conformance')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-gate-conformance-${{ strategy.job-index }}
+          path: qa-artifacts/conformance.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload gate evidence
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: browser-gate-evidence
+          name: browser-gate-evidence-${{ strategy.job-index }}
           path: qa-artifacts/
           if-no-files-found: ignore
           retention-days: 14

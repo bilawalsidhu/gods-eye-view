@@ -1,5 +1,28 @@
 /** Instance-owned military identity and active-layer classification.
  * Both aircraft layers share the same application-supplied registry. */
+
+/**
+ * `String(icao24 || '').toLowerCase()`, but a string with no upper-case or
+ * non-ASCII letter (as the feeds' ids are) is returned as it is: checked by
+ * its characters, which makes no new string. Asked per contact per frame.
+ * @param {unknown} icao24
+ * @returns {string}
+ */
+function lowerIcao(icao24) {
+  if (typeof icao24 === 'string') {
+    let lower = true;
+    for (let i = 0; i < icao24.length; i++) {
+      const c = icao24.charCodeAt(i);
+      if ((c >= 65 && c <= 90) || c > 127) {
+        lower = false;
+        break;
+      }
+    }
+    if (lower) return icao24;
+  }
+  return String(icao24 || '').toLowerCase();
+}
+
 export function createMilitaryRegistry({ source, now = Date.now } = {}) {
   const MIL_POLL_INTERVAL_MS = 60000;
 
@@ -127,7 +150,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
    * @returns {boolean}
    */
   function isMilitaryIcao(icao24) {
-    return _milIcaos.has(String(icao24 || '').toLowerCase());
+    return _milIcaos.has(lowerIcao(icao24));
   }
 
   /** Refresh known identities while the dedicated layer is disabled.
