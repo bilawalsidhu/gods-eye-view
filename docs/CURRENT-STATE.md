@@ -11564,7 +11564,7 @@ on it.
   road fragments are not stitched. Roads preserve bends and insert
   waypoints at most 150 m apart, splitting paths at 80 vertices. A cancellable
   preparation pass paints decoded tiles independently. Explicit enable starts
-  acquisition immediately; camera gestures retain the 320 ms settle debounce,
+  acquisition immediately; camera gestures retain the 160 ms settle debounce,
   but moveEnd starts the final view immediately. Detail acquisition runs alongside
   the major preview, using the same bounded tile cache. Once dots exist they stay
   alive until the detail snapshot replaces them, avoiding repeated preview picks.

@@ -252,8 +252,14 @@ test('two-way paired roads laterally separate opposing traffic and maintain equa
     (p.x - center.x) * rVec.x +
     (p.y - center.y) * rVec.y +
     (p.z - center.z) * rVec.z;
-  assert.ok(signedLateral(fwd[0].segStartPos) > 1.0, 'forward shifts right of travel');
-  assert.ok(signedLateral(rev[0].segStartPos) < -1.0, 'reverse shifts opposite side');
+  assert.ok(
+    signedLateral(fwd[0].segStartPos) > 1.0,
+    'forward shifts right of travel',
+  );
+  assert.ok(
+    signedLateral(rev[0].segStartPos) < -1.0,
+    'reverse shifts opposite side',
+  );
 
   // Same-lane vehicles share exact speed (no overtaking).
   const lane0 = fwd.filter((d) => d.lane === 0);
@@ -338,14 +344,26 @@ test('lifecycle initializes GPU icon set with pickable:false when renderer suppo
   lifecycle.methods.destroy(viewer);
 });
 
-test('Core default vehicleSprites renders 302-angle car view-sheet and scales brackets with camera zoom', (t) => {
+test('Core default vehicleSprites renders 302-angle car view-sheet and emits non-wobbly landscape frames across street and city altitudes', (t) => {
   const f = makeGpuFixture(t);
   f.state._viewSheets = true;
   f.state._iconTrueSize = true;
 
-  // Bind a mock camera + canvas on the fixture viewer so cssMetersPerPixel computes true zoom extent.
   const roadPos = f.road.waypoints[0];
-  let camDist = 1800;
+  const uLen = Math.hypot(roadPos.x, roadPos.y, roadPos.z);
+  const ux = roadPos.x / uLen;
+  const uy = roadPos.y / uLen;
+  const uz = roadPos.z / uLen;
+  const hLen = Math.hypot(roadPos.x, roadPos.y);
+  const ex = -roadPos.y / hLen;
+  const ey = roadPos.x / hLen;
+  const nx = -uz * ey;
+  const ny = uz * ex;
+  const nz = ux * ey - uy * ex;
+
+  let camAgl = 1800;
+  let camElevDeg = 35;
+  let camHeightOffset = 0;
   f.state._viewer = {};
   bindRenderer(f.state._viewer, {
     capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
@@ -353,17 +371,37 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and scales br
     frame: { on: () => () => {}, requestRender() {} },
     camera: {
       on: () => () => {},
-      pose: () => ({
-        position: { x: roadPos.x, y: roadPos.y, z: roadPos.z + camDist },
-        direction: { x: 0, y: 0, z: -1 },
-        height: camDist,
-        fovy: Math.PI / 3,
-      }),
+      pose: () => {
+        const elev = (camElevDeg * Math.PI) / 180;
+        const range = camAgl / Math.sin(elev);
+        const horiz = range * Math.cos(elev);
+        const px = roadPos.x + ux * camAgl - nx * horiz;
+        const py = roadPos.y + uy * camAgl - ny * horiz;
+        const pz = roadPos.z + uz * camAgl - nz * horiz;
+        const dx = roadPos.x - px;
+        const dy = roadPos.y - py;
+        const dz = roadPos.z - pz;
+        const dLen = Math.hypot(dx, dy, dz);
+        return {
+          position: { x: px, y: py, z: pz },
+          direction: { x: dx / dLen, y: dy / dLen, z: dz / dLen },
+          right: { x: ex, y: ey, z: 0 },
+          up: { x: ux, y: uy, z: uz },
+          height: camAgl + camHeightOffset,
+          fovy: Math.PI / 3,
+        };
+      },
     },
     canvas: { clientHeight: 960, clientWidth: 1536 },
   });
 
   f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.segIdx = 0;
+  dot.t = 0.5;
+  dot.direction = 1;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
   const icon = f.draw.set(f.state._dotSet.id).items.values().next().value;
   assert.equal(
     icon.image?.views,
@@ -380,50 +418,94 @@ test('Core default vehicleSprites renders 302-angle car view-sheet and scales br
     'view-sheet frames already encode oblique 3D perspective without flat ground-plane distortion',
   );
 
-  // Far city zoom (~1800 m): brackets stay compact and tapered to avoid freeway hash.
+  // Mid/city zoom (1,800 m AGL): frames stay immediately visible with crisp landscape proportions.
   const farDetected = f.parts.controls.methods.getDetectableObjects();
-  assert.equal(farDetected.length, 1);
-  assert.ok(
-    farDetected[0].bracketAlpha <= 0.4,
-    `expected city-zoom free-flow bracket alpha to taper (got ${farDetected[0].bracketAlpha})`,
+  assert.equal(
+    farDetected.length,
+    1,
+    'vehicle frames stay visible at city/mid-street altitudes so zoom-in is snappy',
   );
+  assert.equal(farDetected[0].bracketShape, 'frame');
   assert.equal(farDetected[0].bracketCasing, false);
-  const farHalfW = farDetected[0].bracketHalfWidth;
+  assert.ok(
+    farDetected[0].bracketHalfWidth > farDetected[0].bracketHalfHeight,
+    'mid-altitude frame keeps crisp landscape proportion',
+  );
+  assert.ok(
+    farDetected[0].bracketAlpha >= 0.58,
+    `mid-altitude free-flow frame stays visibly boxed (got ${farDetected[0].bracketAlpha})`,
+  );
 
-  // Close street zoom (~160 m): brackets expand smoothly, hold full contrast, and enable daylight casing.
-  camDist = 160;
+  // Close street zoom (~160 m AGL, 35 deg oblique): direct-anchored non-wobbly landscape frame.
+  camAgl = 160;
+  camElevDeg = 35;
   const nearDetected = f.parts.controls.methods.getDetectableObjects();
   assert.equal(nearDetected.length, 1);
-  assert.ok(nearDetected[0].bracketAlpha >= 0.9);
-  assert.equal(nearDetected[0].bracketCasing, true);
+  const near = nearDetected[0];
+  assert.equal(near.bracketShape, 'frame');
+  assert.equal(near.bracketCasing, false);
+  assert.equal(near.bracketAlpha, 0.92);
+  assert.equal(
+    near.position,
+    dot.point.pos,
+    'frame anchors directly to dot.point.pos for zero-drift 1:1 lockstep',
+  );
   assert.ok(
-    nearDetected[0].bracketHalfWidth > farHalfW + 4,
-    `expected close street bracket (${nearDetected[0].bracketHalfWidth}) to expand well beyond city zoom (${farHalfW})`,
+    near.bracketHalfWidth > near.bracketHalfHeight,
+    `expected crisp landscape frame (${near.bracketHalfWidth} > ${near.bracketHalfHeight})`,
   );
 
-  // Under NVG/FLIR/CRT presets, daylight dark casing stays off.
-  f.state._stylePreset = 'nvg';
-  assert.equal(
-    f.parts.controls.methods.getDetectableObjects()[0].bracketCasing,
-    false,
+  // Aspect ratio stays invariant across headings (no tall/thin wobble on N-S roads)
+  // and even at ultra-close zoom (20 m AGL / 90 deg top-down) where max half-width caps.
+  const wEast = near.bracketHalfWidth;
+  const hEast = near.bracketHalfHeight;
+  dot.course = 0; // due north
+  const northFrame = f.parts.controls.methods.getDetectableObjects()[0];
+  assert.equal(northFrame.bracketHalfWidth, wEast);
+  assert.equal(northFrame.bracketHalfHeight, hEast);
+
+  camAgl = 20;
+  camElevDeg = 90;
+  const ultraClose = f.parts.controls.methods.getDetectableObjects()[0];
+  assert.equal(ultraClose.bracketHalfHeight, 33);
+  assert.equal(ultraClose.bracketHalfWidth, 44);
+  assert.ok(
+    ultraClose.bracketHalfWidth / ultraClose.bracketHalfHeight >= 1.3,
+    `ultra-close frame preserves landscape aspect (${ultraClose.bracketHalfWidth}/${ultraClose.bracketHalfHeight})`,
   );
-  // Elevated cities (e.g. Denver 1600 m ground, camera at 1660 m ellipsoid = 60 m AGL)
-  // must still receive street-level casing and near-altitude alpha, not city-overview taper.
+  camAgl = 160;
+  camElevDeg = 35;
+
+  // Under NVG/FLIR/CRT presets, bracketCasing remains false and frame shape stays set.
+  f.state._stylePreset = 'nvg';
+  const nvgFrame = f.parts.controls.methods.getDetectableObjects()[0];
+  assert.equal(nvgFrame.bracketCasing, false);
+  assert.equal(nvgFrame.bracketShape, 'frame');
+
+  // Elevated cities (e.g. Denver 1,600 m ground, camera at 1,660 m ellipsoid = 60 m AGL)
+  // use AGL so street frames stay crisp and full-alpha without dark casing.
   f.state._stylePreset = 'normal';
   f.state._viewHeightEstimate = 1600;
-  camDist = 1660;
+  camHeightOffset = 1600;
+  camAgl = 60;
+  camElevDeg = 35;
   const denverStreet = f.parts.controls.methods.getDetectableObjects();
   assert.equal(denverStreet.length, 1);
-  assert.equal(denverStreet[0].bracketCasing, true);
-  assert.ok(denverStreet[0].bracketAlpha >= 0.9);
+  assert.equal(denverStreet[0].bracketShape, 'frame');
+  assert.equal(denverStreet[0].bracketCasing, false);
+  assert.equal(denverStreet[0].bracketAlpha, 0.92);
   f.state._viewHeightEstimate = 0;
 
-  // Jam brackets remain prominent even at city overview while free-flow tapers.
-  assert.ok(trafficBracketAlphaForAltitude('veh_jam', 1200) >= 0.85);
-  assert.ok(trafficBracketAlphaForAltitude('veh_free', 1200) <= 0.4);
+  // Altitude curve: full tier alpha <= 600 m, smooth taper 600..2400 m, crisp floor >= 2400 m.
+  assert.equal(trafficBracketAlphaForAltitude('veh_jam', 200), 1.0);
+  assert.equal(trafficBracketAlphaForAltitude('veh_slow', 200), 0.96);
+  assert.equal(trafficBracketAlphaForAltitude('veh_free', 200), 0.92);
+  assert.equal(trafficBracketAlphaForAltitude('veh_nodata', 200), 0.78);
+  assert.equal(trafficBracketAlphaForAltitude('veh_jam', 2400), 0.88);
+  assert.equal(trafficBracketAlphaForAltitude('veh_free', 3000), 0.58);
   assert.ok(
-    trafficBracketAlphaForAltitude('veh_free', 750) <
-      trafficBracketAlphaForAltitude('veh_free', 200),
+    trafficBracketAlphaForAltitude('veh_free', 1500) > 0.58 &&
+      trafficBracketAlphaForAltitude('veh_free', 1500) < 0.92,
   );
 });
 
@@ -546,7 +628,12 @@ test('HAL-1704: mobile maxDots cap bounds retention dot spawning and setVolumeCa
   );
 
   // Loosening the cap while an active fetch is in progress queues a post-fetch refresh.
-  f.state._lastBounds = { south: 30.25, west: -97.75, north: 30.27, east: -97.73 };
+  f.state._lastBounds = {
+    south: 30.25,
+    west: -97.75,
+    north: 30.27,
+    east: -97.73,
+  };
   f.state._fetching = true;
   lifecycle.methods.setVolumeCap(null);
   assert.equal(
@@ -554,4 +641,114 @@ test('HAL-1704: mobile maxDots cap bounds retention dot spawning and setVolumeCa
     true,
     'clearing volume cap mid-fetch schedules refresh once active load completes',
   );
+});
+
+test('vehicle detection frames stay locked 1:1 to moving vehicles across animation ticks without re-querying detection, and dot mode omits dark casing across altitudes', (t) => {
+  const f = makeGpuFixture(t);
+  f.state._enabled = true;
+  f.state._dotStyle = 'vehicles';
+  f.state._viewSheets = true;
+  f.state._iconTrueSize = true;
+  const roadPos = f.road.waypoints[0];
+  const rLen = Math.hypot(roadPos.x, roadPos.y, roadPos.z);
+  const ux = roadPos.x / rLen;
+  const uy = roadPos.y / rLen;
+  const uz = roadPos.z / rLen;
+  const hLen = Math.hypot(roadPos.x, roadPos.y);
+  const ex = -roadPos.y / hLen;
+  const ey = roadPos.x / hLen;
+  const nx = -uz * ey;
+  const ny = uz * ex;
+  const nz = ux * ey - uy * ex;
+
+  let camAgl = 160;
+  let camGroundOffset = 0;
+  f.state._viewer = {};
+  bindRenderer(f.state._viewer, {
+    capabilities: new Set(['motionSegments', 'iconTrueSize', 'viewSheets']),
+    draw: f.draw,
+    frame: { on: () => () => {}, requestRender() {} },
+    camera: {
+      on: () => () => {},
+      pose: () => {
+        const elev = (35 * Math.PI) / 180;
+        const range = camAgl / Math.sin(elev);
+        const horiz = range * Math.cos(elev);
+        const px = roadPos.x + ux * camAgl - nx * horiz;
+        const py = roadPos.y + uy * camAgl - ny * horiz;
+        const pz = roadPos.z + uz * camAgl - nz * horiz;
+        const dx = roadPos.x - px;
+        const dy = roadPos.y - py;
+        const dz = roadPos.z - pz;
+        const dLen = Math.hypot(dx, dy, dz);
+        return {
+          position: { x: px, y: py, z: pz },
+          direction: { x: dx / dLen, y: dy / dLen, z: dz / dLen },
+          right: { x: ex, y: ey, z: 0 },
+          up: { x: ux, y: uy, z: uz },
+          height: camAgl + camGroundOffset,
+          fovy: Math.PI / 3,
+        };
+      },
+    },
+    canvas: { clientHeight: 960, clientWidth: 1536 },
+  });
+
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 1);
+  const dot = f.state._dots[0];
+  dot.segIdx = 0;
+  dot.t = 0.25;
+  dot.direction = 1;
+  dot.dirty = true;
+  f.parts.animation.flushDirtyDots();
+
+  // Query detection once to acquire the live entry.position reference.
+  const entries = f.parts.controls.methods.getDetectableObjects();
+  const entry = entries.find((e) => e.sourceId === dot.id);
+  assert.ok(entry, 'expected detectable vehicle frame entry');
+  assert.equal(entry.bracketShape, 'frame');
+  assert.equal(entry.bracketCasing, false);
+  assert.equal(
+    entry.position,
+    dot.point.pos,
+    'vehicle frame references dot.point.pos directly',
+  );
+
+  const startDotPos = { ...dot.point.pos };
+
+  // Advance animation 112 ms WITHOUT calling getDetectableObjects() again.
+  for (let step = 0; step < 7; step++) {
+    f.advance(16);
+    f.parts.animation.animate();
+  }
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const vehicleTravel = dist(startDotPos, dot.point.pos);
+  const cachedFrameTravel = dist(startDotPos, entry.position);
+  assert.ok(
+    vehicleTravel > 0.5,
+    `expected vehicle to travel over 112 ms, got ${vehicleTravel} m`,
+  );
+  assert.ok(
+    Math.abs(cachedFrameTravel - vehicleTravel) < 1e-6,
+    `cached frame travel (${cachedFrameTravel} m) must match vehicle travel (${vehicleTravel} m) without re-querying detection`,
+  );
+
+  // Dot-mode keeps clean corner brackets with zero dark casing and crisp overview floor.
+  f.state._dotStyle = 'dots';
+  f.state._stylePreset = 'normal';
+  dot.bucket = 'free';
+  f.state._liveFlowMode = true;
+  const closeDots = f.parts.controls.methods.getDetectableObjects();
+  assert.ok(closeDots.length > 0, 'dot-mode returns detectable dots at 160 m');
+  assert.equal(closeDots[0].bracketShape, undefined);
+  assert.equal(closeDots[0].bracketCasing, false);
+  assert.equal(closeDots[0].bracketAlpha, 0.92);
+
+  // Far overview (2,400 m AGL) keeps exact 0.58 floor.
+  camAgl = 2400;
+  camGroundOffset = 0;
+  f.state._viewHeightEstimate = 0;
+  const farDots = f.parts.controls.methods.getDetectableObjects();
+  assert.ok(farDots.length > 0, 'dot-mode stays visible at 2,400 m');
+  assert.equal(farDots[0].bracketAlpha, 0.58);
 });

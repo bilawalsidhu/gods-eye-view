@@ -10,10 +10,12 @@ import {
 import {
   acquireAlpha,
   appendCornerBracket,
+  appendDetectionFrame,
   appendSnappedHalfBracket,
   appendTransitBracket,
   mixColorTowardWhite,
   paintDetectionBracket,
+  paintDetectionFrame,
   resolveTier,
   measureTrackLabel,
   nearFarScale,
@@ -297,6 +299,7 @@ const ECHO_ALPHA_STEPS = 8;
 const BRACKET_SHAPE_CORNER = 0;
 const BRACKET_SHAPE_TRANSIT = 1;
 const BRACKET_SHAPE_HALF = 2;
+const BRACKET_SHAPE_FRAME = 3;
 /** Explicit 3D altitude strata for back-to-front Z-layering & orbital fly-over compositing. */
 const STRATUM_SURFACE = 0;
 const STRATUM_MARITIME = 1;
@@ -664,6 +667,118 @@ const _airRectPool = [];
 let _airRectCount = 0;
 const _airCheckRect = new Rect();
 const _airCheckObj = { position: null };
+
+/**
+ * Dedicated viewport-clipped flat buffer of visible aircraft sprite footprints
+ * populated on every solve and non-solve paint (including viewport-entry
+ * aircraft between solves) so unselected vessel callouts yield cleanly to
+ * aircraft without altering flight grouping or allocating spatial-hash cells.
+ */
+let _vesselAirLeft = new Float64Array(128);
+let _vesselAirTop = new Float64Array(128);
+let _vesselAirRight = new Float64Array(128);
+let _vesselAirBottom = new Float64Array(128);
+let _vesselAirCount = 0;
+const _vesselAirArgs = new Float64Array(6);
+
+function _recordVesselAir() {
+  const sx = _vesselAirArgs[0];
+  const sy = _vesselAirArgs[1];
+  const hw = _vesselAirArgs[2];
+  const hh = _vesselAirArgs[3];
+  const width = _vesselAirArgs[4];
+  const height = _vesselAirArgs[5];
+  const left = sx - hw;
+  const top = sy - hh;
+  const right = sx + hw;
+  const bottom = sy + hh;
+  if (right <= 0 || bottom <= 0 || left >= width || top >= height) return;
+  const cLeft = left < 0 ? 0 : left;
+  const cTop = top < 0 ? 0 : top;
+  const cRight = right > width ? width : right;
+  const cBottom = bottom > height ? height : bottom;
+  const idx = _vesselAirCount++;
+  if (_vesselAirLeft.length < _vesselAirCount) {
+    let cap = _vesselAirLeft.length * 2;
+    while (cap < _vesselAirCount) cap *= 2;
+    const nl = new Float64Array(cap);
+    const nt = new Float64Array(cap);
+    const nr = new Float64Array(cap);
+    const nb = new Float64Array(cap);
+    nl.set(_vesselAirLeft);
+    nt.set(_vesselAirTop);
+    nr.set(_vesselAirRight);
+    nb.set(_vesselAirBottom);
+    _vesselAirLeft = nl;
+    _vesselAirTop = nt;
+    _vesselAirRight = nr;
+    _vesselAirBottom = nb;
+  }
+  _vesselAirLeft[idx] = cLeft;
+  _vesselAirTop[idx] = cTop;
+  _vesselAirRight[idx] = cRight;
+  _vesselAirBottom[idx] = cBottom;
+}
+
+function _recordPipLodVesselAir(
+  cols,
+  slot,
+  layerId,
+  sourceId,
+  occluder,
+  viewProjection,
+  camPos,
+  width,
+  height,
+  spotlightActive,
+) {
+  if (
+    _detectionSpotlightHidden(
+      spotlightActive,
+      false,
+      layerId,
+      sourceId,
+      spotlightActive ? _spotRecord(cols, slot) : null,
+    ) ||
+    !_rowAboveHorizon(occluder, cols, slot, 'AIR', null)
+  ) {
+    return;
+  }
+  const screen = _projectRowAt(cols, slot, viewProjection, width, height);
+  if (!screen || !_insideSensorAperture(screen.x, screen.y, width, height)) {
+    return;
+  }
+  _rowBaseHalfExtents(cols, slot, 'AIR', camPos, false, _extentScratch);
+  const pw = _extentScratch.halfW;
+  const ph = _extentScratch.halfH;
+  if (
+    screen.x >= -pw &&
+    screen.x <= width + pw &&
+    screen.y >= -ph &&
+    screen.y <= height + ph
+  ) {
+    _vesselAirArgs[0] = screen.x;
+    _vesselAirArgs[1] = screen.y;
+    _vesselAirArgs[2] = Math.max(6.5, pw);
+    _vesselAirArgs[3] = Math.max(6.5, ph);
+    _vesselAirArgs[4] = width;
+    _vesselAirArgs[5] = height;
+    _recordVesselAir();
+  }
+}
+
+function _rectHitsVesselAir(rect, pad) {
+  const rLeft = rect.x - pad;
+  const rTop = rect.y - pad;
+  const rRight = rect.x + rect.w + pad;
+  const rBottom = rect.y + rect.h + pad;
+  for (let i = 0; i < _vesselAirCount; i++) {
+    if (_vesselAirRight[i] <= rLeft || _vesselAirLeft[i] >= rRight) continue;
+    if (_vesselAirBottom[i] <= rTop || _vesselAirTop[i] >= rBottom) continue;
+    return true;
+  }
+  return false;
+}
 
 /** Pooled live aircraft refs from the latest solve for 60 fps non-solve reprojection. */
 const _airCacheLayerIds = [];
@@ -1767,6 +1882,7 @@ function _clearBoxStates() {
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.clear();
+  _vesselAirCount = 0;
   _airCacheCount = 0;
   _airCacheLayerIds.length = 0;
   _airCacheSourceIds.length = 0;
@@ -2355,6 +2471,7 @@ function _releaseKeptPaintState() {
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.clear();
+  _vesselAirCount = 0;
   _airCacheCount = 0;
   _airCacheLayerIds.length = 0;
   _airCacheSourceIds.length = 0;
@@ -3100,6 +3217,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
   _releaseRows();
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
+  const trackVesselAir = _hasEnabledVesselLayer();
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
@@ -3110,8 +3228,16 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       : _cappedQuery;
     // Satellites keep full collection on non-solve frames too (usually <= 840)
     // so every passing orbital satellite updates the 3D fly-over cutout buffer.
+    // Aircraft layers also keep full collection when vessels are enabled so
+    // newly entering aircraft protect against overlapping vessel callouts on
+    // frame 1 even at continental and globe altitudes.
+    const isAircraftLayer =
+      layerId === 'flights' ||
+      layerId === 'military' ||
+      isSubordinatedFlightLayer(layerId);
     const byId =
       layerId !== 'satellites' &&
+      !(trackVesselAir && isAircraftLayer) &&
       typeof layer.getDetectableObjectById === 'function';
     let source = null;
     try {
@@ -3621,8 +3747,9 @@ let _bracketMapKeyCount = 0;
 
 /**
  * Where a path map key is drawn among the others: 2 for the style's
- * emergency colour (on top), 1 for the spotlight match colour, 0 for the
- * rest. Cased keys go with their colour.
+ * emergency colour (on top), 1 for the spotlight match colour, 0 for regular
+ * brackets, and -4..-1 for vehicle frames (`sim -> free -> slow -> jam`) so
+ * red jam frames always sit on top of yellow slow and green free frames.
  */
 function _bracketKeyRank(key) {
   const emergency = _theme.tiers?.emergency;
@@ -3630,9 +3757,19 @@ function _bracketKeyRank(key) {
     return 2;
   if (
     key === SPOTLIGHT_MATCH_COLOR_CSS ||
-    key === _casedKey(SPOTLIGHT_MATCH_COLOR_CSS)
+    key === _casedKey(SPOTLIGHT_MATCH_COLOR_CSS) ||
+    key === _frameKey(SPOTLIGHT_MATCH_COLOR_CSS)
   )
     return 1;
+  if (key.endsWith('|frame')) {
+    const jam = _theme.tiers?.veh_jam;
+    if (jam && key === _frameKey(jam)) return -1;
+    const slow = _theme.tiers?.veh_slow;
+    if (slow && key === _frameKey(slow)) return -2;
+    const free = _theme.tiers?.veh_free;
+    if (free && key === _frameKey(free)) return -3;
+    return -4;
+  }
   return 0;
 }
 
@@ -3686,7 +3823,16 @@ function _paintBracketMap(ctx, map, coreWidth) {
     keys[k] = undefined;
     for (const entry of bands) {
       if (entry) {
-        if (entry.strongCasing) {
+        if (entry.isFrame) {
+          paintDetectionFrame(
+            ctx,
+            entry.path,
+            entry.color,
+            entry.alpha * _bracketPresentationAlpha,
+            entry.cornerPath,
+            coreWidth,
+          );
+        } else if (entry.strongCasing) {
           paintDetectionBracket(
             ctx,
             entry.path,
@@ -3750,6 +3896,17 @@ function _casedKey(color) {
   return key;
 }
 
+/** A closed frame colour's path map key, made once a colour. */
+const _frameKeys = new Map();
+function _frameKey(color) {
+  let key = _frameKeys.get(color);
+  if (key === undefined) {
+    key = `${color}|frame`;
+    _frameKeys.set(color, key);
+  }
+  return key;
+}
+
 function appendBandedBracket(
   map,
   color,
@@ -3764,7 +3921,12 @@ function appendBandedBracket(
   const halfH = _bandArgs[4];
   const band = bracketAlphaBand(alpha, steps);
   if (band === 0) return false;
-  const mapKey = strongCasing ? _casedKey(color) : color;
+  const isFrame = bracketShape === BRACKET_SHAPE_FRAME;
+  const mapKey = isFrame
+    ? _frameKey(color)
+    : strongCasing
+      ? _casedKey(color)
+      : color;
   let bands = map.get(mapKey);
   if (!bands) {
     bands = _bandArrayPool.pop() || new Array(BRACKET_ALPHA_STEPS + 1);
@@ -3772,10 +3934,19 @@ function appendBandedBracket(
   }
   let entry = bands[band];
   if (!entry) {
-    entry = { color, alpha: band / steps, strongCasing, path: new Path2D() };
+    entry = {
+      color,
+      alpha: band / steps,
+      strongCasing: isFrame ? false : strongCasing,
+      isFrame,
+      path: new Path2D(),
+      cornerPath: isFrame ? new Path2D() : null,
+    };
     bands[band] = entry;
   }
-  if (bracketShape === BRACKET_SHAPE_HALF) {
+  if (isFrame) {
+    appendDetectionFrame(entry.path, sx, sy, halfW, halfH, entry.cornerPath);
+  } else if (bracketShape === BRACKET_SHAPE_HALF) {
     appendSnappedHalfBracket(entry.path, sx, sy, halfW, halfH);
   } else {
     appendTransitBracket(entry.path, sx, sy, halfW, halfH);
@@ -4855,6 +5026,7 @@ function _projectGlyphAt(obj, vp, width, height) {
 }
 
 function _bracketShapeFor(obj) {
+  if (obj.bracketShape === 'frame') return BRACKET_SHAPE_FRAME;
   if (obj.bracketShape === 'half') return BRACKET_SHAPE_HALF;
   if (obj.tier?.startsWith('transit_') === true) return BRACKET_SHAPE_TRANSIT;
   const type = obj.type;
@@ -4888,7 +5060,14 @@ function _baseHalfExtents(obj, camPos, isProtected, out) {
       return;
     }
     const pad = isProtected ? 3 : 0;
-    const minH = type === 'SAT' ? (isProtected ? 11 : 8) : 6;
+    const minH =
+      obj.bracketShape === 'frame'
+        ? 3
+        : type === 'SAT'
+          ? isProtected
+            ? 11
+            : 8
+          : 6;
     out.halfW = Math.max(minH, obj.bracketHalfWidth + pad);
     out.halfH = Math.max(minH, obj.bracketHalfHeight + pad);
     return;
@@ -5284,8 +5463,9 @@ function _rowBaseHalfExtents(cols, slot, type, camPos, isProtected, out) {
       out.halfH = bh;
       return;
     }
+    const isFrame = cols.packed && cols.records[slot]?.bracketShape === 'frame';
     const pad = isProtected ? 3 : 0;
-    const minH = type === 'SAT' ? (isProtected ? 11 : 8) : 6;
+    const minH = isFrame ? 3 : type === 'SAT' ? (isProtected ? 11 : 8) : 6;
     out.halfW = Math.max(minH, bw + pad);
     out.halfH = Math.max(minH, bh + pad);
     return;
@@ -5670,6 +5850,7 @@ function _buildLabelPlacementsInto(
   layerId,
   sourceId,
   iconObstacles,
+  emphasis,
 ) {
   const sx = _placeArgs[PLACE_SX];
   const sy = _placeArgs[PLACE_SY];
@@ -5806,6 +5987,15 @@ function _buildLabelPlacementsInto(
       continue;
     }
     if (layerId === 'alpr-cameras' && _rectOverlapsPrevBadges(cardRect, 2)) {
+      continue;
+    }
+    if (
+      !isIncumbent &&
+      layerId === 'ais-live-vessels' &&
+      !emphasis &&
+      _vesselAirCount > 0 &&
+      _rectHitsVesselAir(cardRect, 6)
+    ) {
       continue;
     }
     let hitsNeighborIcon = false;
@@ -6027,6 +6217,17 @@ function _materializeCandidate(
   _placeArgs[PLACE_HEADING] =
     typeof heading === 'number' ? heading : Number.NaN;
   _placeArgs[PLACE_CAMERA_HEADING] = cameraHeadingRad;
+  const isSpotMatch =
+    precomputedSpotMatch !== undefined
+      ? precomputedSpotMatch
+      : _detectionSpotlightMatched(
+          isSpotlightActive(),
+          hasLayerSpotlight(layerId),
+          layerId,
+          sourceId,
+          obj,
+        );
+  const emphasis = obj.tier === 'emergency' || isSpotMatch;
   const placementCount = _buildLabelPlacementsInto(
     rec,
     keyhole,
@@ -6039,6 +6240,7 @@ function _materializeCandidate(
     layerId,
     sourceId,
     iconObstacles,
+    emphasis,
   );
   if (placementCount === 0) return null;
   let centerDistance = Number.POSITIVE_INFINITY;
@@ -6068,19 +6270,9 @@ function _materializeCandidate(
   if (isIncumbent) rec.keyholeAlpha = 1;
   else rec.keyholeAlpha = keyholeAlpha;
   rec.spreadRank = spreadRank;
-  const isSpotMatch =
-    precomputedSpotMatch !== undefined
-      ? precomputedSpotMatch
-      : _detectionSpotlightMatched(
-          isSpotlightActive(),
-          hasLayerSpotlight(layerId),
-          layerId,
-          sourceId,
-          obj,
-        );
   rec.color = _detectionSpotlightColor(isSpotMatch, obj, color);
   rec.spotlightMatch = isSpotMatch;
-  rec.emphasis = obj.tier === 'emergency' || isSpotMatch;
+  rec.emphasis = emphasis;
   rec.sonarFactor = sonarLabelFactor;
   // The sky's share behind it read from an array (a number returned is
   // boxed), its plate scaled by it (`_skyBehind`).
@@ -6756,6 +6948,25 @@ function _colorForTier(key) {
   return (_passTiers && _passTiers[key]) || _theme.line;
 }
 
+function _hasEnabledVesselLayer() {
+  for (let l = 0; l < _layers.length; l++) {
+    const layer = _layers[l];
+    if (layer.id === 'ais-live-vessels' && layer._record?.enabled !== false) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function _vesselOverlapsAir(rect, entry) {
+  return (
+    _vesselAirCount > 0 &&
+    entry.layerId === 'ais-live-vessels' &&
+    !entry.emphasis &&
+    _rectHitsVesselAir(rect, 6)
+  );
+}
+
 function _flightBracketMultFor(layerId, obj, matched) {
   return _passFlightSub > 0 &&
     isSubordinatedFlightLayer(layerId) &&
@@ -6776,6 +6987,7 @@ function _drawOverlay(frame) {
   _airScreenCount = 0;
   _airRectCount = 0;
   _airScreenHash.reset();
+  _vesselAirCount = 0;
   _protectedBracketByEntity.clear();
   _activeTrackedBracket = null;
   const { width, height } = frame;
@@ -7179,6 +7391,7 @@ function _drawOverlay(frame) {
     } else {
       // Above Regional, only refresh the bounded cohort between text solves.
       phaseBegin(PHASE_SWEEP);
+      const trackVesselAir = _hasEnabledVesselLayer();
       let cachedLayerId = '';
       let cachedBoxMap = null;
       let cachedRenderSet = null;
@@ -7238,7 +7451,23 @@ function _drawOverlay(frame) {
         const flags = cols.flags[slot];
         const type = cols.types[cols.type[slot]];
         const isTracked = (flags & FLAG_TRACKED) !== 0;
-        if (!allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) continue;
+        if (!allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) {
+          if (trackVesselAir && type === 'AIR') {
+            _recordPipLodVesselAir(
+              cols,
+              slot,
+              layerId,
+              sourceId,
+              occluder,
+              viewProjection,
+              camPos,
+              width,
+              height,
+              spotlightActive,
+            );
+          }
+          continue;
+        }
         let state = null;
         let liveForRender = false;
         if (!isTracked) {
@@ -7269,8 +7498,16 @@ function _drawOverlay(frame) {
             cachedRenderSet !== null &&
             cachedRenderSet.has(sourceId);
           // Satellites still project on non-solve frames so passing orbital icons
-          // update the 3D fly-over aperture smoothly at 60 fps.
-          if (!allGlyphs && !state && !liveForRender && type !== 'SAT')
+          // update the 3D fly-over aperture smoothly at 60 fps. Visible aircraft
+          // also project when vessels are enabled so entering aircraft protect
+          // against overlapping vessel callouts on frame 1.
+          if (
+            !allGlyphs &&
+            !state &&
+            !liveForRender &&
+            type !== 'SAT' &&
+            !(trackVesselAir && type === 'AIR')
+          )
             continue;
         } else {
           state = _lookupBoxState(_rowRecord(cols, slot), layerId, sourceId);
@@ -7375,6 +7612,15 @@ function _drawOverlay(frame) {
           _orbitalArgs[2] = Math.max(5.5, Math.min(halfW, halfH) * 0.65);
           _recordOrbitalScreen();
           if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
+        } else if (trackVesselAir && type === 'AIR') {
+          _vesselAirArgs[0] = sx;
+          _vesselAirArgs[1] = sy;
+          _vesselAirArgs[2] = Math.max(6.5, halfW);
+          _vesselAirArgs[3] = Math.max(6.5, halfH);
+          _vesselAirArgs[4] = width;
+          _vesselAirArgs[5] = height;
+          _recordVesselAir();
+          if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
         }
         // On the screen: read as an object from here.
         const obj = _rowObject(cols, slot);
@@ -7409,6 +7655,7 @@ function _drawOverlay(frame) {
           }
         }
 
+        const bracketShape = _bracketShapeFor(obj);
         const color = colorFor(resolveTier(obj));
         _alphaSlots[0] = sx;
         _alphaSlots[1] = sy;
@@ -7431,7 +7678,6 @@ function _drawOverlay(frame) {
                 ? heldBoxFloor
                 : 0,
         );
-        const bracketShape = _bracketShapeFor(obj);
         if (allGlyphs && !isTracked) {
           const base =
             _pushGlyphRow(
@@ -7780,6 +8026,7 @@ function _drawOverlay(frame) {
   _calloutCount = 0;
   const checkRect = _paintCheckRect;
   const rectHardBlocked = (rect, cand) => {
+    if (_vesselOverlapsAir(rect, cand)) return true;
     if (
       rect.x < 0 ||
       rect.y < 10 ||
@@ -8114,6 +8361,10 @@ function _drawOverlay(frame) {
     );
     checkRect.x = _clamp(checkRect.x, 0, width - row.w);
     checkRect.y = _clamp(checkRect.y, 0, height - row.h);
+    if (_vesselOverlapsAir(checkRect, row)) {
+      row.exitAlpha = 0;
+      continue;
+    }
     if (
       (rectIntersectsAny(checkRect, calloutOcclusionRects) ||
         _rectIntersectsAnnotationCallouts(checkRect, _frameAnnotationRects) ||
@@ -8524,6 +8775,7 @@ function _solveOverlay(pass) {
   _airCacheCount = 0;
   const trackAirAperture =
     pass.groupBrackets || Boolean(pass.frame.hasSurfaceMarkers);
+  const trackVesselAir = _hasEnabledVesselLayer();
   let boxStateLayerId;
   let layerBoxStates;
   let prevSweepLayerId = '';
@@ -8604,7 +8856,7 @@ function _solveOverlay(pass) {
       continue;
     }
     if (!pass.allGlyphs && (flags & FLAG_PIP_LOD) !== 0 && !isTracked) {
-      if (trackAirAperture && type === 'AIR') {
+      if ((trackAirAperture || trackVesselAir) && type === 'AIR') {
         _rowBaseHalfExtents(
           cols,
           slot,
@@ -8621,13 +8873,24 @@ function _solveOverlay(pass) {
           sy >= -ph &&
           sy <= pass.height + ph
         ) {
-          const airR = Math.max(6.5, Math.min(pw, ph) * 0.85);
-          _airArgs[0] = sx;
-          _airArgs[1] = sy;
-          _airArgs[2] = airR;
-          _recordAirScreen();
-          _airCacheArgs[0] = airR;
-          _recordAirCacheRow(layerId, sourceId, cols, slot);
+          if (trackAirAperture) {
+            const airR = Math.max(6.5, Math.min(pw, ph) * 0.85);
+            _airArgs[0] = sx;
+            _airArgs[1] = sy;
+            _airArgs[2] = airR;
+            _recordAirScreen();
+            _airCacheArgs[0] = airR;
+            _recordAirCacheRow(layerId, sourceId, cols, slot);
+          }
+          if (trackVesselAir) {
+            _vesselAirArgs[0] = sx;
+            _vesselAirArgs[1] = sy;
+            _vesselAirArgs[2] = Math.max(6.5, pw);
+            _vesselAirArgs[3] = Math.max(6.5, ph);
+            _vesselAirArgs[4] = pass.width;
+            _vesselAirArgs[5] = pass.height;
+            _recordVesselAir();
+          }
         }
       }
       continue;
@@ -8670,14 +8933,25 @@ function _solveOverlay(pass) {
     }
     // On the screen: read as an object from here.
     const obj = _rowObject(cols, slot);
-    if (trackAirAperture && type === 'AIR') {
-      const airR = Math.max(6.5, Math.min(halfW, halfH) * 0.85);
-      _airArgs[0] = sx;
-      _airArgs[1] = sy;
-      _airArgs[2] = airR;
-      _recordAirScreen();
-      _airCacheArgs[0] = airR;
-      _recordAirCacheRow(layerId, sourceId, cols, slot);
+    if (type === 'AIR') {
+      if (trackAirAperture) {
+        const airR = Math.max(6.5, Math.min(halfW, halfH) * 0.85);
+        _airArgs[0] = sx;
+        _airArgs[1] = sy;
+        _airArgs[2] = airR;
+        _recordAirScreen();
+        _airCacheArgs[0] = airR;
+        _recordAirCacheRow(layerId, sourceId, cols, slot);
+      }
+      if (trackVesselAir) {
+        _vesselAirArgs[0] = sx;
+        _vesselAirArgs[1] = sy;
+        _vesselAirArgs[2] = Math.max(6.5, halfW);
+        _vesselAirArgs[3] = Math.max(6.5, halfH);
+        _vesselAirArgs[4] = pass.width;
+        _vesselAirArgs[5] = pass.height;
+        _recordVesselAir();
+      }
     }
 
     let depthAlpha = 1;
@@ -8715,6 +8989,7 @@ function _solveOverlay(pass) {
       }
     }
 
+    const bracketShape = _bracketShapeFor(obj);
     const color = pass.colorFor(resolveTier(obj));
     _alphaSlots[0] = sx;
     _alphaSlots[1] = sy;
@@ -8744,7 +9019,6 @@ function _solveOverlay(pass) {
     const bracketAlpha =
       (pass.allGlyphs && isTracked ? 1 : admissionAlpha) * sonarFactor;
     const admissionBand = bracketAlphaBand(admissionAlpha, BRACKET_ALPHA_STEPS);
-    const bracketShape = _bracketShapeFor(obj);
     const isOrbitalSat = obj.type === 'SAT';
     if (isOrbitalSat) {
       _orbitalArgs[0] = sx;
