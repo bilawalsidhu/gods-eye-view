@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue';
 import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
-import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
@@ -11,7 +10,16 @@ import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
 import ShowPicker from './ShowPicker.vue';
+import SetupPicks from '../views/panels/SetupPicks.vue';
+import RecentImageryTimeStrip from './RecentImageryTimeStrip.vue';
 import { RI_BUTTON_LABELS } from './buttonLabels.js';
+import {
+  cloudHiddenWords,
+  dayView,
+  dayViewOptions,
+  pageWords as pageRange,
+  setDayView,
+} from './dayView.js';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -22,79 +30,36 @@ const props = defineProps({
   onOpenDetails: { type: Function, default: () => {} },
   onDrawArea: { type: Function, default: () => {} },
   onSetMode: { type: Function, default: () => {} },
-  // A satellite chip, by its name; '' is All.
-  onSetSatellite: { type: Function, default: () => {} },
+  // The ticked satellites' ids; none is Any.
+  onSetSatellites: { type: Function, default: () => {} },
   // The kind switch (Optical and any registered kind), by kind id.
   onSetKind: { type: Function, default: () => {} },
   // A SHOW preset, by id.
   onSetShow: { type: Function, default: () => {} },
+  // The time strip of an hour of frames: a step (hour key, minute), play.
+  onSetFrame: { type: Function, default: () => {} },
+  onSetPlaying: { type: Function, default: () => {} },
 });
-// Days as pictures or as a list, as a file browser's views; remembered.
-const DAY_VIEW_KEY = 'gev.recentImagery.dayView';
-function storedDayView() {
-  try {
-    return globalThis.localStorage?.getItem(DAY_VIEW_KEY) === 'list'
-      ? 'list'
-      : 'pictures';
-  } catch {
-    return 'pictures';
-  }
-}
-const dayView = ref(storedDayView());
 // In a run, the hint and details fold under Details, after On the map.
 const detailsOpen = ref(false);
 // "What am I seeing" under SHOW starts closed.
 const seeingOpen = ref(false);
-function setDayView(value) {
-  dayView.value = value;
-  try {
-    globalThis.localStorage?.setItem(DAY_VIEW_KEY, value);
-  } catch {
-    // Storage off: the choice lasts as long as the page.
-  }
-}
-const dayViewOptions = computed(() => [
-  {
-    value: 'pictures',
-    label: t('Pictures'),
-    icon: 'grid_view',
-    attrs: { 'data-view': 'pictures' },
-  },
-  {
-    value: 'list',
-    label: t('List'),
-    icon: 'view_list',
-    attrs: { 'data-view': 'list' },
-  },
-]);
+const dayViewChoices = computed(dayViewOptions);
 // While Max cloud hides whole days, the heading says how many of how many.
 const cloudHidden = computed(() => {
   const strip = props.view.strip;
   if (strip.state !== 'ready' && strip.state !== 'empty') return null;
-  if (strip.maxCloud == null) return null;
-  if (!(strip.cloudHiddenDays > 0)) return null;
-  // Its own line under DAYS and the switch; each part stays whole.
-  return [
-    t('{shown} of {total} shown', {
-      shown: formatNumber(strip.days),
-      total: formatNumber(strip.days + strip.cloudHiddenDays),
-    }),
-    t('Max cloud {max}%', { max: formatNumber(Number(strip.maxCloud)) }),
-  ];
+  // Its own line under DAYS and the switch.
+  return cloudHiddenWords(strip);
 });
 const daysLabel = computed(() =>
   props.view.strip.state === 'ready' && !cloudHidden.value
-    ? t('Days · {n}', { n: formatNumber(props.view.strip.days) })
-    : t('Days'),
+    ? (props.view.strip.heading ??
+      t('Days · {n}', { n: formatNumber(props.view.strip.days) }))
+    : (props.view.strip.headingIdle ?? t('Days')),
 );
-// The page of days, after the count: '1–6' when every picture is its own
-// day, '1–6 of 15' when two satellites share a day and the totals differ.
-function pageWords({ from, to, total }) {
-  const words = { from: formatNumber(from), to: formatNumber(to) };
-  return total === props.view.strip.days
-    ? t('{from}–{to}', words)
-    : t('{from}–{to} of {total}', { ...words, total: formatNumber(total) });
-}
+// The page of days, after the count (dayView.js).
+const pageWords = (pager) => pageRange(pager, props.view.strip.days);
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
     value: mode,
@@ -181,14 +146,16 @@ const modeOptions = computed(() =>
         /><p v-if="view.inRun && view.satellite" class="ri-label">{{
           t('Satellites')
         }}</p
-        ><CityFilterChips
+        ><SetupPicks
           v-if="view.satellite"
-          class="ri-satellites ri-satellites--wrap"
-          wrap
-          :cities="view.satellite.names"
-          :model-value="view.satellite.chosen"
-          :label="t('Satellite')"
-          @update:model-value="onSetSatellite"
+          id="ri-satellite-picks"
+          class="ri-satellites"
+          footer
+          :options="view.satellite.options"
+          :groups="view.satellite.groups"
+          :model-value="view.satellite.picked"
+          :label="t('Satellites')"
+          @update:model-value="onSetSatellites"
         /><div v-if="view.inRun" class="ri-days-head"
           ><p class="ri-label"
             >{{ daysLabel
@@ -199,7 +166,7 @@ const modeOptions = computed(() =>
             class="ri-day-view"
             keyboard="arrows"
             :label="t('Show days as')"
-            :options="dayViewOptions"
+            :options="dayViewChoices"
             :model-value="dayView"
             @update:model-value="setDayView" /><nav
             v-if="pager.paged"
@@ -248,7 +215,11 @@ const modeOptions = computed(() =>
           >{{ view.strip.narrow }}</div
         ></template
       ></ContextListCard
-    ><section
+    ><RecentImageryTimeStrip
+      v-if="view.time"
+      :time="view.time"
+      :on-set-frame="onSetFrame"
+      :on-set-playing="onSetPlaying" /><section
       v-if="view.show"
       id="ri-show"
       class="ri-block ri-show"

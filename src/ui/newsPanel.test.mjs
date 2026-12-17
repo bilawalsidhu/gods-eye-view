@@ -1,12 +1,13 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
 import { setLocale } from '../i18n/index.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { createNewsPanel } from './newsPanel.js';
 import { installFakeResizeObserver } from '../testSupport/fakeResizeObserver.mjs';
 import { flushPanelContent } from './rail/panelContent.js';
+import { addContextListSection } from './contextCard.js';
 import {
   resetContextLists,
   setContextListPresence,
@@ -819,4 +820,138 @@ test('Local News shows its own stale error with cached reports and a healthy emp
     panel.querySelector('.news-readout__empty').textContent,
     /Nothing reported/,
   );
+});
+
+const RANGE = {
+  from: Date.parse('2026-10-28T06:00:00Z'),
+  to: Date.parse('2026-10-28T09:00:00Z'),
+};
+const head = (panel) =>
+  panel.querySelector('[data-list-card="news"] .context-list-card__head');
+
+test('a time range heads the list with its span in UTC and the count of its reports', () => {
+  const { news, panel } = fixture();
+  news.update(view({ filters: normalizeFilters({ range: RANGE }) }));
+  assert.equal(
+    head(panel).querySelector('.view-context__block-name').textContent,
+    '06:00 – 09:00 UTC',
+  );
+  assert.equal(head(panel).querySelector('strong').textContent, '2');
+  // Not the live feed's dot: a span in the past.
+  assert.ok(
+    head(panel)
+      .querySelector('.view-context__dot')
+      .classList.contains('view-context__dot--paused'),
+  );
+  // Without one, the head reads Latest as before, on the live dot.
+  news.update(view());
+  assert.equal(
+    head(panel).querySelector('.view-context__block-name').textContent,
+    'Latest',
+  );
+  assert.ok(
+    head(panel)
+      .querySelector('.view-context__dot')
+      .classList.contains('view-context__dot--nominal'),
+  );
+  news.destroy();
+});
+
+test('a time range across midnight UTC heads the list with dates on both ends', () => {
+  const { news, panel } = fixture();
+  const name = () =>
+    head(panel).querySelector('.view-context__block-name').textContent;
+  news.update(
+    view({
+      filters: normalizeFilters({
+        range: {
+          from: Date.parse('2026-10-27T22:00:00Z'),
+          to: Date.parse('2026-10-28T02:00:00Z'),
+        },
+      }),
+    }),
+  );
+  assert.equal(name(), 'Oct 27, 22:00 – Oct 28, 02:00 UTC');
+  // The full day back, as the strip's "24 h" sets it.
+  news.update(
+    view({
+      filters: normalizeFilters({
+        range: {
+          from: Date.parse('2026-10-27T09:00:00Z'),
+          to: Date.parse('2026-10-28T09:00:00Z'),
+        },
+      }),
+    }),
+  );
+  assert.equal(name(), 'Oct 27, 09:00 – Oct 28, 09:00 UTC');
+  news.destroy();
+});
+
+test('a time range with no news in it says so', () => {
+  const { news, panel } = fixture();
+  news.update(
+    view({
+      filters: normalizeFilters({ range: RANGE }),
+      items: [],
+      hasMore: false,
+    }),
+  );
+  assert.match(
+    panel.textContent,
+    /No news matches these filters in this time range/,
+  );
+  news.destroy();
+});
+
+test("an app's section shows under Filters with the feed view, and acts through the layer", async () => {
+  const seen = [];
+  const Section = defineComponent({
+    props: { view: Object, onParams: Function },
+    setup(props) {
+      return () => {
+        seen.push(props.view);
+        return h(
+          'button',
+          {
+            class: 'app-section',
+            onClick: () => props.onParams({ filters: { range: null } }),
+          },
+          'Latest',
+        );
+      };
+    },
+  });
+  const { news, panel, calls } = fixture();
+  news.update(view());
+  assert.equal(panel.querySelector('.app-section'), null);
+  const remove = addContextListSection('news', Section);
+  try {
+    await nextTick();
+    const section = panel.querySelector('.app-section');
+    assert.ok(section, 'shown once added');
+    // Between the Filters row and the list.
+    const readout = panel.querySelector('.news-readout');
+    const order = [...readout.children];
+    const at = (el) => order.indexOf(el.closest('.news-readout > *'));
+    assert.ok(at(section) > at(panel.querySelector('.news-readout__filters')));
+    assert.ok(at(section) < at(panel.querySelector('[data-list-card="news"]')));
+    assert.equal(seen.at(-1).items.length, 2);
+    section.click();
+    assert.deepEqual(calls.at(-1)[1], { filters: { range: null } });
+    // Another list's sections are not News's.
+    const other = addContextListSection('cameras', Section);
+    await nextTick();
+    assert.equal(panel.querySelectorAll('.app-section').length, 1);
+    other();
+  } finally {
+    remove();
+  }
+  await nextTick();
+  assert.equal(panel.querySelector('.app-section'), null, 'gone once removed');
+  news.destroy();
+});
+
+test('a list section must be a component on a named list', () => {
+  assert.throws(() => addContextListSection('news', null), TypeError);
+  assert.throws(() => addContextListSection('', {}), TypeError);
 });

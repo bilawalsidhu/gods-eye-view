@@ -21,6 +21,7 @@ import {
 // AI tools (src/tools/queries/mobility.js) import this module, so no i18n here:
 // the card copy takes `t` from the caller (selection.js); without it, English.
 import { englishText, msg } from '../../i18n/marker.js';
+import { ageUnit } from '../../time/ageUnit.js';
 
 export const TRANSIT_SELECTED_OVERLAY_SOURCE_ID = 'transit-selected';
 export const TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS =
@@ -491,6 +492,8 @@ export function transitDetectionClass(mode, feed) {
  * @param {string} mode Resolved transit mode.
  * @param {number} [nowMs]
  * @param {object|null} [feed] Registry entry, for its own mode vocabulary.
+ * @param {(ms: number) => string} [ageChip] Words a fix's age ("3M AGO");
+ *   English by default, the page's language from the layer.
  * @returns {string}
  */
 export function transitDetectionMetric(
@@ -498,12 +501,21 @@ export function transitDetectionMetric(
   mode,
   nowMs = Date.now(),
   feed = null,
+  ageChip = englishAgeChip,
 ) {
   void mode;
   void feed;
   // Calm metric: a stopped bus or tram at a signal or stop is normal city
-  // traffic, so only stale fixes append status copy beside the route number.
+  // traffic, so only a fix too old to place the vehicle by appends status
+  // copy beside the route number: its age ("3M AGO"). The contact dims it
+  // (`metricDim`, see transit/queries.js).
   const state = displayMotion(entry, nowMs).word;
-  if (state === 'NO FIX') return 'STALE';
+  if (state === 'NO FIX') return ageChip(entry.sample.latestReportAgeMs);
   return '';
+}
+
+/** A fix's age as a chip says it in English: "3M AGO". */
+function englishAgeChip(ms) {
+  const age = ageUnit(ms);
+  return age ? `${age.count}${age.unit.toUpperCase()} AGO` : '';
 }

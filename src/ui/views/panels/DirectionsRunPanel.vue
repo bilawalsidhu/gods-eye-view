@@ -6,6 +6,7 @@
 import { storeToRefs } from 'pinia';
 import { computed, onMounted, onUpdated, ref } from 'vue';
 import { t } from '../../../i18n/index.js';
+import { directionsStepList } from '../../../layers/directions/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import { useDisplayStore } from '../../stores/display.js';
 
@@ -19,6 +20,24 @@ const { directions: view } = storeToRefs(display);
 const set = (params) => display.act('setDirectionsParams', params);
 // The layer's route is this run's only while the run holds the map.
 const holds = computed(() => props.run.liveOn && Boolean(view.value?.summary));
+
+// A kept run (restored after a reload, or one that has let go of the map) lists the turns
+// it kept, read-only: no FLY, and nothing asks the router or the layer.
+const kept = computed(() =>
+  !props.run.liveOn && props.run.kept && props.run.keptView?.turns
+    ? props.run.keptView
+    : null,
+);
+const keptSteps = computed(() =>
+  kept.value
+    ? directionsStepList({
+        route: {
+          steps: kept.value.turns,
+          stepsTruncated: kept.value.stepsTruncated === true,
+        },
+      })
+    : null,
+);
 
 // The turns scroll in their own box and follow the flight, but only when
 // the current turn changes, so a scroll the reader makes stays.
@@ -49,5 +68,12 @@ onUpdated(followCurrent);
     <div class="directions-card__actions">
       <UiButton variant="action" size="compact" data-directions-fly :title="view.fly.title" :disabled="view.fly.disabled" :pressed="view.fly.busy" pressed-class="active" @click="set(view.fly.params)">{{ view.fly.label }}</UiButton>
     </div>
+  </section>
+  <section v-else-if="keptSteps" class="directions-card directions-run directions-run--kept" data-directions-run data-context-section="directions" tabindex="-1" :aria-label="t('Directions')">
+    <ol class="directions-card__steps ui-scroll" :aria-label="keptSteps.ariaLabel">
+      <li v-for="step in keptSteps.items" :key="step.id">
+        <span class="directions-card__step is-note">{{ step.text }}</span>
+      </li>
+    </ol>
   </section>
 </template>

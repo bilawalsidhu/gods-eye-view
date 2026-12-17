@@ -1010,6 +1010,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         count: layerState._count,
         lastUpdate: layerState._lastUpdate,
         stale,
+        // A copy the proxy served past its life carries no time of its own,
+        // and lastUpdate is when it arrived: its age is unknown (Cached).
+        ...(stale && { dataAt: null }),
         degraded,
         status: unreachable
           ? 'unavailable'

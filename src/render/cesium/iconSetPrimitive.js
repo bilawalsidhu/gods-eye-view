@@ -960,6 +960,8 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
   Cesium.Cartesian3.ZERO,
   6_500_000,
 );
+const EARTH_BOUNDS_RADIUS_SQ = EARTH_BOUNDS.radius * EARTH_BOUNDS.radius;
+const DEFAULT_ORBITAL_RADIAL_PADDING_PX = 20;
 
 /**
  * Small log-depth bias subtracted from an over-depth surface icon's depth so it
@@ -978,6 +980,8 @@ export function overDepthBias(drawOrder = 0) {
  * @param {{ set: object, renderTime: (frameState: object) => Cesium.JulianDate,
  *   requestRender?: () => void, cull?: () => boolean,
  *   positionBoundsPaddingPx?: () => number|undefined,
+ *   radialBoundsPaddingPx?: () => number|undefined,
+ *   maxRadiusSquared?: () => number,
  *   translucent?: () => boolean, drawOrder?: () => number,
  *   pickObject?: (id: string, set: object, primitive: object) => object }} options
  *   `renderTime` gives the instant to draw at (the layer's delayed clock), from
@@ -995,6 +999,46 @@ export function overDepthBias(drawOrder = 0) {
  *   (`{image, layout}`, `layout` as `viewLayout` returns; null: none),
  *   the same object until the sheet changes.
  */
+/**
+ * A row as its pick sees it (`primitive`): its id, and whether it shows, read
+ * and written on the set by id. A class, so the accessors are shared: a set
+ * of tens of thousands of rows made a getter and a setter for each.
+ */
+class RowFacade {
+  constructor(set, id) {
+    this._iconSet = set;
+    this.id = id;
+  }
+
+  get show() {
+    const at = this._iconSet.row(this.id);
+    return at >= 0 && this._iconSet.shown(at);
+  }
+
+  set show(value) {
+    const at = this._iconSet.row(this.id);
+    if (at >= 0) this._iconSet.setShown(at, value);
+  }
+}
+
+/**
+ * A row's pick object when the set's owner gives none: its id, the set that
+ * drew it (ownership for layers whose row ids are upstream ids a sibling may
+ * share), its `meta` as the row now has it, and its row (`primitive`).
+ */
+class RowPick {
+  constructor(id, set, facade) {
+    this.id = id;
+    this.iconSet = set;
+    this.primitive = facade;
+  }
+
+  get meta() {
+    const at = this.iconSet.row(this.id);
+    return at >= 0 ? this.iconSet.metaAt(at) : undefined;
+  }
+}
+
 export class IconSetPrimitive {
   constructor({
     set,
@@ -1002,6 +1046,8 @@ export class IconSetPrimitive {
     requestRender,
     cull,
     positionBoundsPaddingPx,
+    radialBoundsPaddingPx,
+    maxRadiusSquared,
     recede,
     translucent,
     blend,
@@ -1040,7 +1086,13 @@ export class IconSetPrimitive {
     this._blank = null;
     this._cull = cull ?? (() => true);
     this._positionBoundsPaddingPx = positionBoundsPaddingPx;
+    this._radialBoundsPaddingPx = radialBoundsPaddingPx;
+    this._maxRadiusSquared = maxRadiusSquared;
     this._positionBounds = new Cesium.BoundingSphere();
+    this._radialBounds = new Cesium.BoundingSphere(
+      Cesium.Cartesian3.ZERO,
+      EARTH_BOUNDS.radius,
+    );
     this._rowBounds = new Cesium.BoundingSphere();
     // The set's `recede`, and the parameters last made from it.
     this._recede = recede ?? (() => null);
@@ -1226,27 +1278,66 @@ export class IconSetPrimitive {
   /** The volume Cesium culls and uses to assign this set to its depth frustums. */
   _drawBounds({ camera, context }) {
     const padding = this._positionBoundsPaddingPx?.();
-    if (!Number.isFinite(padding)) return EARTH_BOUNDS;
-    const row = this._rowBounds;
-    for (let i = 0; i < this.set.count; i++) {
-      this.set.position(i, this._tau, row.center);
-      row.radius = 0;
-      const mpp = camera.getPixelSize(
-        row,
-        context.drawingBufferWidth,
-        context.drawingBufferHeight,
-      );
-      // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
-      row.radius = 1 + mpp * Math.max(0, padding);
-      if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
-      else
-        Cesium.BoundingSphere.union(
-          this._positionBounds,
+    if (Number.isFinite(padding)) {
+      const row = this._rowBounds;
+      for (let i = 0; i < this.set.count; i++) {
+        this.set.position(i, this._tau, row.center);
+        row.radius = 0;
+        const mpp = camera.getPixelSize(
           row,
-          this._positionBounds,
+          context.drawingBufferWidth,
+          context.drawingBufferHeight,
         );
+        // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
+        row.radius = 1 + mpp * Math.max(0, padding);
+        if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
+        else
+          Cesium.BoundingSphere.union(
+            this._positionBounds,
+            row,
+            this._positionBounds,
+          );
+      }
+      return this._positionBounds;
     }
-    return this._positionBounds;
+    const radialPadding = this._radialBoundsPaddingPx?.();
+    const rawR2 = this._maxRadiusSquared?.() ?? 0;
+    const effectiveRadialPadding = Number.isFinite(radialPadding)
+      ? radialPadding
+      : rawR2 > EARTH_BOUNDS_RADIUS_SQ
+        ? DEFAULT_ORBITAL_RADIAL_PADDING_PX
+        : Number.NaN;
+    if (Number.isFinite(effectiveRadialPadding)) {
+      const maxR = Number.isFinite(rawR2) && rawR2 > 0 ? Math.sqrt(rawR2) : 0;
+      let guardM = 0;
+      if (maxR > 0 && camera?.getPixelSize && context) {
+        const probe = this._rowBounds;
+        const camPos = camera.positionWC ?? this._cameraPosition;
+        const camLen = Math.hypot(camPos.x, camPos.y, camPos.z);
+        if (camLen > 0) {
+          const scale = -maxR / camLen;
+          probe.center.x = camPos.x * scale;
+          probe.center.y = camPos.y * scale;
+          probe.center.z = camPos.z * scale;
+        } else {
+          probe.center.x = maxR;
+          probe.center.y = 0;
+          probe.center.z = 0;
+        }
+        probe.radius = 0;
+        const mpp = camera.getPixelSize(
+          probe,
+          context.drawingBufferWidth,
+          context.drawingBufferHeight,
+        );
+        if (Number.isFinite(mpp) && mpp > 0) {
+          guardM = 1 + mpp * Math.max(0, effectiveRadialPadding);
+        }
+      }
+      this._radialBounds.radius = Math.max(EARTH_BOUNDS.radius, maxR + guardM);
+      return this._radialBounds;
+    }
+    return EARTH_BOUNDS;
   }
 
   /**
@@ -1580,30 +1671,10 @@ export class IconSetPrimitive {
     let handle = set.handleAt(row);
     if (!handle) {
       const id = set.idAt(row);
-      const facade = {
-        id,
-        get show() {
-          const at = set.row(id);
-          return at >= 0 && set.shown(at);
-        },
-        set show(value) {
-          const at = set.row(id);
-          if (at >= 0) set.setShown(at, value);
-        },
-      };
+      const facade = new RowFacade(set, id);
       handle = {
         pickId: context.createPickId(
-          this._pickObject?.(id, set, facade) ?? {
-            id,
-            // Which set drew the pick: ownership for layers whose row ids are
-            // upstream ids a sibling may share.
-            iconSet: set,
-            get meta() {
-              const at = set.row(id);
-              return at >= 0 ? set.metaAt(at) : undefined;
-            },
-            primitive: facade,
-          },
+          this._pickObject?.(id, set, facade) ?? new RowPick(id, set, facade),
         ),
       };
       set.setHandle(row, handle);

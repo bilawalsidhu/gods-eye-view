@@ -36,6 +36,7 @@ import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { useAreasStore } from '../ui/stores/areas.js';
 import { installAreaHost } from './areaHost.js';
+import { installKeepHost } from './keepHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
 import { installWorkflows, viewOf } from './workflows.js';
@@ -66,7 +67,6 @@ import { installLayerReleaseTrim } from '../sceneCommandRelease.js';
 import {
   getRenderGovernorDiagnostics,
   governorRequestRender,
-  FOLLOW_FRAME_RATE,
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
@@ -87,6 +87,10 @@ import { overlayHost } from './layers/overlayHost.js';
  * `areaPageSection({ element, area, signal })` draws an application's own
  * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
  * returned `areas.setAttention(on)` puts a dot on the Areas tab.
+ * `areaLayerDetail(layerId)` says how a layer's row in What's inside now
+ * opens: its splits, rows or own component (see `./areaHost.js`). The
+ * returned `keep` lets a host keep the person's shapes, files, groups and
+ * ended runs across a reload (see `./keepHost.js`).
  */
 export function createApplicationTools({
   scene,
@@ -100,6 +104,7 @@ export function createApplicationTools({
   sceneDataPacks,
   drawMarkActions = [],
   areaPageSection = null,
+  areaLayerDetail = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -338,6 +343,7 @@ export function createApplicationTools({
   defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
+    layerDetail: areaLayerDetail,
   });
   defer(() => areaHost.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
@@ -352,6 +358,21 @@ export function createApplicationTools({
     connect: connectDisplay,
   });
   defer(() => geoFileImport?.destroy());
+  // What a host keeps across a reload: shapes, files, groups, ended runs.
+  const keepHost = installKeepHost({
+    annotations,
+    geoImport: geoFileImport,
+    runs: workflows?.runs ?? null,
+    areas: useAreasStore(applicationPinia()),
+    display: displayStore,
+    runsStore: useRunsStore(applicationPinia()),
+  });
+  defer(() => keepHost.destroy());
+  // The host's keep API for the live gate and for hosts that find it late.
+  window.__gevKeep = keepHost.api;
+  defer(() => {
+    if (window.__gevKeep === keepHost.api) delete window.__gevKeep;
+  });
   if (library !== false) {
     // DATA ▸ Library: entries register their layers only when a viewer adds
     // them, after the core catalog is sealed. The browser dialog and the
@@ -500,10 +521,10 @@ export function createApplicationTools({
   defer(() => destroyScopeMask());
 
   // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation.
+  // every frame — tracking anything is a per-frame animation. It asks for no
+  // rate of its own: a followed scene draws at the Display panel's cap.
   const removeTrackingListener = onFollowChanged(viewer, (followed) => {
-    if (followed)
-      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
+    if (followed) holdContinuousRender('tracked-entity');
     else releaseContinuousRender('tracked-entity');
   });
 
@@ -615,6 +636,7 @@ export function createApplicationTools({
     workflows,
     smartLayers: smartLayersController,
     areas: areaHost.api,
+    keep: keepHost.api,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

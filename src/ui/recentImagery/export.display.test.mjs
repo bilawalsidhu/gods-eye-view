@@ -27,7 +27,7 @@ afterEach(() => resetRecentImageryExtensionsForTests());
 
 const X1_DAY = 'X1:2026-09-20';
 
-function register() {
+function register(waterLayer = 'TEST_WATER_LAYER') {
   registerRecentImageryExtensions({
     products: {
       X1: {
@@ -95,7 +95,7 @@ function register() {
         kinds: ['test'],
         products: ['X1'],
         notes: 'Water notes.',
-        recipe: { type: 'layer', gibsLayer: 'TEST_WATER_LAYER' },
+        recipe: { type: 'layer', gibsLayer: waterLayer },
       },
     ],
   });
@@ -213,6 +213,15 @@ test('EXPORT of a layer preset asks Worldview for that layer, as served', async 
   assert.match(f.fetches.at(-1), /LAYERS=TEST_WATER_LAYER&/);
   assert.match(f.fetches.at(-1), /TIME=2026-09-20/);
   assert.deepEqual(f.recoloured, []);
+  assert.equal(f.downloads.at(-1), f.served);
+});
+
+test("EXPORT of a layer preset with a layer per product asks for the day's own", async (t) => {
+  register({ X1: 'X1_OWN_WATER' });
+  const f = await mount(t);
+  await showRadarDay(f, 'water');
+  assert.equal(await f.readout.exportImage('a'), true);
+  assert.match(f.fetches.at(-1), /LAYERS=X1_OWN_WATER&/);
   assert.equal(f.downloads.at(-1), f.served);
 });
 

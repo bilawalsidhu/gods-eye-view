@@ -79,6 +79,7 @@ function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
         pending = null;
       }
       if (params.mode) state.mode = params.mode;
+      if (params.avoid) state.avoid = params.avoid;
       notify();
       return true;
     },
@@ -150,10 +151,10 @@ function setup(t, layerOptions, { flyTo = null } = {}) {
     },
   });
   t.after(() => install?.destroy());
-  const start = (mode = 'car', places = { from: FROM, to: TO }) =>
+  const start = (mode = 'car', places = { from: FROM, to: TO }, more = {}) =>
     runs.start({
       workflowId: DIRECTIONS_WORKFLOW,
-      params: { ...places, mode },
+      params: { ...places, mode, ...more },
       scope: { kind: 'global', name: 'Reno → South Lake Tahoe' },
     });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -185,6 +186,21 @@ test('Directions is a workflow placed by From and To, with Travel, and its layer
       ['from', 'place'],
       ['to', 'place'],
       ['mode', 'select'],
+      ['avoid_motorways', 'toggle'],
+      ['avoid_tolls', 'toggle'],
+      ['avoid_ferries', 'toggle'],
+    ],
+  );
+  // Avoid is for a drive: its three ticks show only while Travel is Drive,
+  // under one heading, unticked to begin with.
+  const avoid = def.controls.slice(3);
+  assert.equal(avoid[0].heading, 'Avoid (Drive)');
+  assert.deepEqual(
+    avoid.map((control) => [control.label, control.default, control.when]),
+    [
+      ['Motorways (interstates)', false, { param: 'mode', value: 'car' }],
+      ['Toll roads', false, { param: 'mode', value: 'car' }],
+      ['Ferries', false, { param: 'mode', value: 'car' }],
     ],
   );
   assert.equal(def.controls[0].pickOnOpen, true);
@@ -273,6 +289,33 @@ test('the layer switched off elsewhere lets the run go', async (t) => {
   assert.equal(f.runs.get(run.runId).liveOn, false);
 });
 
+test('the layer switched off elsewhere keeps the run its route, cleared as the layer goes off', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  // The manager's switch-off clears the route before it reports (disable()).
+  await f.dataManager.setEnabled(LAYER, false, { origin: 'voice' });
+  const { keptView } = f.runs.get(run.runId);
+  assert.deepEqual(keptView?.route, ROUTE.geometry);
+  assert.equal(keptView.turns.length, 1);
+});
+
+test('a route changed after the run succeeded moves its readout on', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  f.runs.keptRecords();
+  const before = f.runs.get(run.runId).readoutRev;
+  // Travel changed on the layer: it routes again.
+  f.layer.state.route = { ...ROUTE, durationS: 6000 };
+  f.layer.setParams({});
+  assert.notEqual(f.runs.get(run.runId).readoutRev, before);
+});
+
 test('a newer run takes the map: the earlier one lets go', async (t) => {
   const f = setup(t);
   const first = f.start();
@@ -304,7 +347,7 @@ test('a run refused for a missing place takes the route it took over off the map
 });
 
 test('a long route is framed whole, and a run that fails after it began turns the layer off', async (t) => {
-  // A cross-continent drive: OSRM's full geometry runs past 100,000 points.
+  // A cross-continent drive: the router's full geometry runs past 100,000 points.
   const geometry = Array.from({ length: 200_000 }, (_, i) => [
     -120 + i / 10_000,
     39 + i / 100_000,
@@ -327,4 +370,81 @@ test('a long route is framed whole, and a run that fails after it began turns th
   await g.runs.done(broken.runId);
   assert.equal(g.runs.get(broken.runId).status, 'failed');
   assert.equal(g.layer.state.enabled, false);
+});
+
+test('a drive avoids what Setup ticks; a walk avoids nothing', async (t) => {
+  const f = setup(t);
+  const drive = f.start('car', undefined, { avoid_tolls: true, avoid_ferries: true });
+  await f.tick();
+  assert.deepEqual(f.layer.state.avoid, ['tolls', 'ferries']);
+  f.layer.finish('ready');
+  await f.runs.done(drive.runId);
+  const walk = f.start('foot', undefined, { avoid_tolls: true });
+  await f.tick();
+  assert.deepEqual(f.layer.state.avoid, [], 'Avoid hidden for a walk is not sent');
+  f.layer.finish('ready');
+  await f.runs.done(walk.runId);
+});
+
+test('keep returns plain data: the route line, its turns, totals and travel', async (t) => {
+  const f = setup(t);
+  const run = f.start('foot');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const live = f.registry.get(DIRECTIONS_WORKFLOW).live;
+  const view = structuredClone(live.keep(f.runs.get(run.runId)));
+  assert.deepEqual(view.route, ROUTE.geometry);
+  assert.equal(view.turns.length, 1);
+  assert.equal(view.distanceM, 94000);
+  assert.equal(view.durationS, 4800);
+  assert.equal(view.travel, 'foot');
+  const [track] = live.artifacts(view);
+  assert.equal(track.kind, 'track');
+  assert.deepEqual(track.positions[0], { lat: FROM.lat, lon: FROM.lon });
+});
+
+test('a kept run keeps its readout when the map is let go', async (t) => {
+  const f = setup(t);
+  const run = f.start('car');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const [kept] = f.runs.keptRecords();
+  assert.equal(kept.keptView.route.length, 2);
+});
+
+test('Show on a restored kept run draws its kept route line', async (t) => {
+  const f = setup(t);
+  const run = f.start('car');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const records = f.runs.keptRecords();
+  // After a reload: a new registry and runs, the record restored.
+  const drawn = [];
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: {
+      set: (runId, list) => drawn.push(['set', runId, list]),
+      show: () => 1,
+      hide() {},
+      clear() {},
+      shown: () => true,
+    },
+  });
+  const install = installDirectionsWorkflow({
+    workflows: { registry, runs },
+    dataManager: fakeManager(fakeLayer()),
+    publish() {},
+    connect: () => () => {},
+  });
+  t.after(() => install?.destroy());
+  runs.restore(records);
+  runs.showArtifacts(run.runId);
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0][2][0].kind, 'track');
+  assert.equal(drawn[0][2][0].positions.length, 2);
 });

@@ -22,7 +22,7 @@ import { gpuIconCapabilities } from './gpuIcons.js';
 import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
-import { browserMemoryClass, isConstrainedMemoryClass } from './google3d.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { createCesiumQuery, queryCapabilities } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
@@ -796,6 +796,8 @@ export function createCesiumPorts(
           () => false,
         );
         if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+        if (drawPart.buildFailed())
+          return { state: 'failed', blockers: ['draw'] };
         if (!drawn) break;
         if (modelSets().some((r) => r.host.failed > 0))
           return { state: 'failed', blockers: ['models'] };
@@ -816,6 +818,8 @@ export function createCesiumPorts(
         quiet = 0;
       }
       if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+      if (drawPart.buildFailed())
+        return { state: 'failed', blockers: ['draw'] };
       const blockers = [];
       if (!globeLoaded()) blockers.push('globe');
       if (!tilesLoaded()) blockers.push('tiles');
@@ -838,6 +842,7 @@ export function createCesiumPorts(
         tilesLoaded() &&
         icons === 'settled' &&
         !drawPart.building() &&
+        !drawPart.buildFailed() &&
         !modelSets().some((r) => r.host.loading > 0 || r.host.failed > 0)
       );
     }

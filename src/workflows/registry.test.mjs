@@ -40,6 +40,46 @@ test('a definition is validated and frozen, with its lists copied', () => {
   });
 });
 
+test('a workflow may add its own panel to Setup, with the params it sets', () => {
+  const panel = { name: 'PassPicker' };
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: panel, params: ['pass_id'] } }),
+  );
+  assert.equal(def.setupPanel.component, panel);
+  assert.deepEqual(def.setupPanel.params, ['pass_id']);
+  assert.ok(
+    Object.isFrozen(def.setupPanel) && Object.isFrozen(def.setupPanel.params),
+  );
+  assert.equal(defineWorkflow(cctv()).setupPanel, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ setupPanel: { params: ['pass_id'] } })),
+    /setupPanel needs a component/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(cctv({ setupPanel: { component: panel, params: [] } })),
+    /setupPanel must name its params/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({
+          controls: [{ param: 'pass_id', kind: 'text' }],
+          setupPanel: { component: panel, params: ['pass_id'] },
+        }),
+      ),
+    /pass_id is both a control and a setupPanel param/,
+  );
+  // Setup's own Buffer sends buffer_km; a panel never sets it.
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: panel, params: ['buffer_km'] } }),
+      ),
+    /buffer_km is Setup's own/,
+  );
+});
+
 test('a number default must be one the browser submits: in range and on the step grid from min', () => {
   const number = (control) =>
     defineWorkflow(
@@ -89,6 +129,19 @@ test('a control may show only while another control holds a value, and must name
     /when needs another control/,
   );
   assert.throws(() => withWhen('show'), /when needs another control/);
+});
+
+test('a control’s heading is text', () => {
+  const withHeading = (heading) =>
+    defineWorkflow(
+      cctv({ controls: [{ param: 'tolls', kind: 'toggle', heading }] }),
+    );
+  assert.equal(
+    withHeading('Avoid (Drive)').controls[0].heading,
+    'Avoid (Drive)',
+  );
+  for (const bad of ['', 7, {}])
+    assert.throws(() => withHeading(bad), /heading must be text/);
 });
 
 test('a scope fits a workflow by kind, drawn geometry, and whether a moving item will do', () => {
@@ -403,6 +456,18 @@ test('live.mapToggle must be a boolean when given', () => {
   );
 });
 
+test('live.badge must be a boolean when given', () => {
+  assert.equal(defineWorkflow(imagery()).live.badge, true, 'default');
+  assert.equal(
+    defineWorkflow(imagery({ live: liveHooks({ badge: false }) })).live.badge,
+    false,
+  );
+  assert.throws(
+    () => defineWorkflow(imagery({ live: liveHooks({ badge: 'no' }) })),
+    /badge must be true or false/,
+  );
+});
+
 test('a workflow has a tool or live, not both', () => {
   assert.throws(
     () => defineWorkflow(imagery({ tool: 'find_imagery' })),
@@ -560,5 +625,29 @@ test('a control label may name the context it is translated in', () => {
         }),
       ),
     /labelContext/,
+  );
+});
+
+test('a live workflow may name `artifacts`, the overlays Show draws for a kept run', () => {
+  const live = { start() {}, stop() {}, panel: { name: 'P' } };
+  const artifacts = () => [];
+  const def = defineWorkflow({
+    workflowId: 'live_one',
+    title: 'Live one',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: { ...live, artifacts },
+  });
+  assert.equal(def.live.artifacts, artifacts);
+  assert.throws(
+    () =>
+      defineWorkflow({
+        workflowId: 'live_two',
+        title: 'Live two',
+        group: 'monitor',
+        appliesTo: { scopes: ['aoi'] },
+        live: { ...live, artifacts: 'no' },
+      }),
+    /live\.artifacts must be a function/,
   );
 });
