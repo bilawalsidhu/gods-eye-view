@@ -1527,6 +1527,16 @@ export function createGpuIcons({
 
     // Clamped rows by id, those whose ground is still to sample, those never
     // sampled yet, and what each row's ground was last written from.
+    //
+    // `ground` stops walking the queue once the frame's surface samples run
+    // out and walks `unsampled` instead, which depends on this rule: every
+    // row in `unsampled` is also in `groundQueue`, in the same order. A row
+    // enters both together (in `writeGround`, new to the ground) and leaves
+    // both together (sampled, off the ground or removed); joining the queue
+    // again (a new span, a refresh, waiting for the surface) does not enter
+    // it in `unsampled`. After that early stop, queued rows whose row is
+    // gone or whose height mode is none are left for a later frame's walk to
+    // drop: only set membership waits, nothing drawn changes.
     const grounded = new Set();
     const groundQueue = new Set();
     const unsampled = new Set();
