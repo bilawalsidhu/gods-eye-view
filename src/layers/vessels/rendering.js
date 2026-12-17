@@ -88,8 +88,8 @@ import { cssColor } from '../../render/color.js';
 
 import { KNOT_MPS } from '../../data/units.js';
 import {
-  paceCeilingHz,
   PACE_MIN_HZ,
+  PACE_WORK_MAX_HZ,
   PACE_STEP_PX,
   coalescedIdleDelayMs,
   scheduleCoalescedIdle,
@@ -315,12 +315,12 @@ const VESSEL_STEP_PX = PACE_STEP_PX;
 /** A frame is asked for at least this often while any drawn vessel moves:
  * the floor every moving layer keeps (renderPace.js). */
 const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
-/** And at most once a frame drawn at the Display panel's Frame rate `cap`
- * (renderPace.js `paceCeilingHz`): half a frame's time, so a frame that
- * comes a little early still moves them. */
-const placementMinWaitMs = (cap) => 500 / paceCeilingHz(cap);
-/** The Frame rate a layer built without the render governor's reads. */
-const DEFAULT_PLACEMENT_CAP = 60;
+/** And at most this often (renderPace.js `PACE_WORK_MAX_HZ`), whatever the
+ * Display panel's Frame rate: the map draws every frame, and the vessels
+ * stay where the last pass put them on the frames between. */
+const PLACEMENT_MIN_WAIT_MS = 1000 / PACE_WORK_MAX_HZ;
+/** While vessels' emphasis changes for a focus, they update this often. */
+const VESSEL_FOCUS_FPS = 20;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
@@ -865,10 +865,9 @@ export function createRendering({
     governorRequestRender,
     isUpdateFrame: isUpdateFrameOf = null,
     updateFrameTime: updateFrameTimeOf = null,
-    frameRateCap = () => DEFAULT_PLACEMENT_CAP,
   } = services.render;
-  // The vessels' own update frames: every frame, as they hold with no rate
-  // (renderGovernor.js).
+  // The vessels' own update frames (renderGovernor.js): every frame, but
+  // VESSEL_FOCUS_FPS while their focus emphasis changes.
   const isUpdateFrame = isUpdateFrameOf
     ? () => isUpdateFrameOf('ais-vessels')
     : () => true;
@@ -2081,15 +2080,16 @@ export function createRendering({
   function followPlacements() {
     const nowMs = vesselState._aisRuntime.now();
     const wallMs = performance.now();
-    // Never more than once a frame drawn at the Frame rate: a pass moving
-    // icons asks for a frame of its own.
+    // Never more often than PACE_WORK_MAX_HZ, whatever the Frame rate: a
+    // pass moving icons asks for a frame of its own, and the map draws the
+    // frames between with the vessels where this pass put them.
     const sinceMs = wallMs - placedWallMs;
-    if (!placementDue && sinceMs < placementMinWaitMs(frameRateCap())) {
+    if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
       // Intervening frames from other layers must not replace a longer pending
       // coalesced timer; only rearm if our own timer fired slightly early.
       if (placementFrameDue && placementFrameTimer === null) {
         placementFrameDue = false;
-        askFrameIn(placementMinWaitMs(frameRateCap()) - sinceMs);
+        askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
       }
       return;
     }
@@ -2274,7 +2274,7 @@ export function createRendering({
     // ask again: two frames a move.
     waitMs = Math.max(
       waitMs,
-      placementMinWaitMs(frameRateCap()) - (performance.now() - placedWallMs),
+      PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
     );
     const runtime = vesselState._aisRuntime;
     const isDefaultRuntime = runtime === DEFAULT_AIS_RUNTIME;
@@ -2348,7 +2348,8 @@ export function createRendering({
     const regularPass =
       force || now - state.lastVisibilityUpdate >= VISIBILITY_UPDATE_MS;
     const focusPass =
-      focusPassIsNeeded(focusTarget, state.activeFocusCount) &&
+      (focusPassIsNeeded(focusTarget, state.activeFocusCount) ||
+        state.focusTransitioning) &&
       (force || now - state.lastFocusUpdate >= FOCUS_UPDATE_MS);
     // The pose is read only when a pass runs or a moved camera could still
     // need its trailing pass: most frames fall inside the cadence with one
@@ -2399,6 +2400,7 @@ export function createRendering({
       }
       if (focusPass) {
         state.activeFocusCount = 0;
+        state.focusTransitioning = false;
         releaseContinuousRender('ais-vessels');
       }
       return;
@@ -2764,10 +2766,11 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
-      // Drawn while emphasis changes, every frame: the vessels' own pass
-      // (placement waits, VESSEL_STEP_PX) still decides when they move.
+      state.focusTransitioning = result.transitioning;
+      // Updated while emphasis changes, at the rate fades update elsewhere;
+      // the map still draws every frame.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels');
+        holdContinuousRender('ais-vessels', { updateFps: VESSEL_FOCUS_FPS });
       else releaseContinuousRender('ais-vessels');
     }
   }

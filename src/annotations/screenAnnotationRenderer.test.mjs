@@ -1248,3 +1248,104 @@ test('provisional loading height resamples immediately when surface settles and 
   assert.equal(requested, 0, 'settled pin schedules zero retry wake-ups');
   renderer.destroy();
 });
+
+/** A pin on a sampling board, its first frame drawn. */
+function idlePin(t, pixel = { x: 100, y: 120 }) {
+  const store = samplingBoard(t);
+  projectTo(t, pixel);
+  const postRender = new Cesium.Event();
+  const renderer = samplingRenderer(store, sceneFor(cameraOver(0, 0), { postRender }));
+  t.after(() => renderer.destroy());
+  const anno = { id: 'pin', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Static' };
+  renderer.add(anno);
+  postRender.raiseEvent();
+  return { store, renderer, anno, frame: () => postRender.raiseEvent() };
+}
+
+const callout = (board) => board.marks[0].children.find((child) => child.key === 'callout');
+
+test('idle board projections neither stringify nor republish the board', (t) => {
+  const pixel = { x: 100, y: 120 };
+  const { store, frame } = idlePin(t, pixel);
+  const before = store.board;
+  const stringify = t.mock.method(JSON, 'stringify');
+  for (let i = 0; i < 600; i++) frame();
+  assert.equal(stringify.mock.calls.filter(({ arguments: [value] }) => value?.marks).length, 0);
+  assert.equal(store.board, before);
+  pixel.x += 50;
+  frame();
+  assert.notEqual(store.board, before, 'camera motion still moves the pin');
+});
+
+test('a theme change republishes the board; the same theme does not', (t) => {
+  const { store } = idlePin(t);
+  const root = document.documentElement;
+  const style = root.dataset.gevStyle;
+  t.after(() => {
+    if (style === undefined) delete root.dataset.gevStyle;
+    else root.dataset.gevStyle = style;
+  });
+  const before = store.board;
+  window.dispatchEvent(new Event('gev:style-change'));
+  assert.equal(store.board, before, 'an equal theme is not sent again');
+  root.dataset.gevStyle = 'noir';
+  window.dispatchEvent(new Event('gev:style-change'));
+  assert.notEqual(store.board, before);
+  assert.equal(store.board.themeVars['--gev-anno-text'], 'rgba(232, 232, 236, 0.96)');
+  // Shared by every later board, the theme cannot be changed in place.
+  assert.throws(() => {
+    store.board.themeVars['--gev-anno-text'] = 'red';
+  }, TypeError);
+});
+
+test('a removed mark fades on the board, frozen, then leaves it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, renderer, anno, frame } = idlePin(t);
+  renderer.remove(anno);
+  const fading = store.board;
+  assert.equal(fading.marks.length, 1);
+  assert.equal(fading.marks[0].className, 'gev-anno gev-out');
+  assert.ok(Object.isFrozen(fading.marks[0]));
+  assert.ok(Object.isFrozen(callout(fading)));
+  assert.throws(() => {
+    fading.marks[0].children[0].attrs.stroke = 'red';
+  }, TypeError);
+  frame();
+  assert.equal(store.board, fading, 'the same fading view is not sent again');
+  t.mock.timers.tick(360);
+  assert.equal(store.board.marks.length, 0);
+});
+
+test('callout changes republish the board', (t) => {
+  const { store, renderer, anno, frame } = idlePin(t);
+  const before = store.board;
+  assert.equal(callout(before).selected, false);
+  renderer.update({ ...anno, selected: true });
+  frame();
+  assert.notEqual(store.board, before);
+  assert.equal(callout(store.board).selected, true);
+  const selected = store.board;
+  renderer.update({ ...anno, selected: true, outlineUnavailable: true });
+  assert.notEqual(store.board, selected);
+  assert.equal(callout(store.board).text, 'Static · Detailed outline unavailable');
+});
+
+test('a renderer that takes the board publishes marks equal to the last owner', (t) => {
+  const store = samplingBoard(t);
+  projectTo(t, { x: 100, y: 120 });
+  const postRender = new Cesium.Event();
+  const scene = sceneFor(cameraOver(0, 0), { postRender });
+  const anno = { id: 'pin', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Static' };
+  const earlier = samplingRenderer(store, scene);
+  earlier.add(anno);
+  postRender.raiseEvent();
+  const earlierBoard = store.board;
+  const later = samplingRenderer(store, scene);
+  t.after(() => later.destroy());
+  t.after(() => earlier.destroy());
+  later.add(anno);
+  postRender.raiseEvent();
+  assert.notEqual(store.board.owner, earlierBoard.owner);
+  assert.equal(store.board.marks.length, 1);
+  assert.equal(callout(store.board).text, 'Static');
+});

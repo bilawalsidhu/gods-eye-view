@@ -38,7 +38,6 @@ function harness({
   getHost,
   eventTarget,
   shell = false,
-  frameRateCap,
 } = {}) {
   const shellScene = shell ? createShellScene() : null;
   const strokes = [];
@@ -250,7 +249,6 @@ function harness({
     onStatusChange,
     getHost,
     eventTarget,
-    ...(frameRateCap ? { frameRateCap } : {}),
   });
   return {
     rendering,
@@ -683,30 +681,6 @@ test('world-anchored wind glyphs remain readable at low FPS without accelerating
   );
   assert.deepEqual(paused[1], slow[1], 'pause does not advance the particle');
   assert.equal(h.pending.size, 0);
-  h.rendering.destroy();
-});
-
-test('particles paint at the Display Frame rate, whatever rate the browser animates at', () => {
-  let cap = 60;
-  const h = harness({ frameRateCap: () => cap });
-  h.rendering.attach();
-  h.rendering.setField(FIELD);
-  h.rendering.start();
-  /** Paints over a second of animation frames at `hz`, from `from` ms. */
-  const paintsOver = (hz, from) => {
-    let paints = 0;
-    for (let i = 0; i < hz; i++) {
-      h.strokes.length = 0;
-      h.erasures.length = 0;
-      h.callbacks.shift()(from + (i * 1000) / hz);
-      if (h.erasures.length || h.strokes.length) paints += 1;
-    }
-    return paints;
-  };
-  assert.equal(paintsOver(144, 0), 60, '60 a second on a 144 Hz display');
-  assert.equal(paintsOver(75, 2000), 60, 'and on a 75 Hz one');
-  cap = 0;
-  assert.equal(paintsOver(144, 4000), 144, 'unlimited: every frame');
   h.rendering.destroy();
 });
 
