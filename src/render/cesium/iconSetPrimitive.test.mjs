@@ -390,9 +390,15 @@ test('two view sheets: each row reads its own, a colour one’s views draw white
     .split('const FRAGMENT_SHADER')
     .map((shader) => shader.replace(/\/\/.*$/gm, ''));
   // The row's flag picks its sheet, its readiness and its layout.
-  assert.match(vertex, /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/);
+  assert.match(
+    vertex,
+    /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/,
+  );
   assert.match(vertex, /u_viewsReady\[viewSheet\]/);
-  assert.match(source, /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/);
+  assert.match(
+    source,
+    /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/,
+  );
   // A colour sheet's views take a white tint, and only they: the item's
   // tint stays on the row, so the fallback glyph a view fades with keeps it.
   assert.doesNotMatch(vertex, /tintRgb = vec3\(1\.0\)/);
@@ -414,7 +420,10 @@ test('two view sheets: each row reads its own, a colour one’s views draw white
     /if \(!tinted\) \{\s*color = czm_gammaCorrect\(color\);\s*color\.rgb \*= itemTint\.rgb;\s*\}\s*color\.a \*= itemTint\.a \* u_setAlpha;/,
   );
   // An upright fallback: no turn along the course, nor flattened on the ground.
-  assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);
+  assert.match(
+    vertex,
+    /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/,
+  );
   assert.equal(
     vertex.match(/!upright && dx \* dx \+ dy \* dy >= 6\.25e-8/g).length,
     2,
@@ -669,7 +678,11 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   assert.ok(slotB >= 0);
   const cmds2 = [];
   primitive.update(makeFrameState(cmds2));
-  assert.equal(atlasTex1.isDestroyed(), true, 'replaced atlas texture destroyed');
+  assert.equal(
+    atlasTex1.isDestroyed(),
+    true,
+    'replaced atlas texture destroyed',
+  );
   const atlasTex2 = primitive._texture;
   assert.notEqual(atlasTex2, atlasTex1);
   assert.equal(atlasTex2.isDestroyed(), false);
@@ -765,7 +778,11 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   const cmds4 = [];
   primitive.update(makeFrameState(cmds4));
   assert.equal(cmds4.length, 0);
-  assert.equal(atlasTex4.isDestroyed(), true, 'atlas texture released when empty');
+  assert.equal(
+    atlasTex4.isDestroyed(),
+    true,
+    'atlas texture released when empty',
+  );
   assert.equal(vao2.isDestroyed(), true, 'VAO released when empty');
   assert.equal(extrasTex2.isDestroyed(), true, 'extras released when empty');
   assert.equal(iconAtlas.canvas, null, 'backing canvas freed when empty');
@@ -810,4 +827,133 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
     'every pickId destroyed',
   );
   assert.equal(iconAtlas.canvas, null);
+});
+
+test('radialBoundsPaddingPx and orbital auto-expansion enclose GEO and HEO shells at tilted 173,800 km altitude and restore the Earth floor on reset', () => {
+  const set = createIconSet();
+  const row = set.add('geo');
+  let maxRadiusSq = 0;
+  const { primitive } = commandsOf({
+    set,
+    radialBoundsPaddingPx: () => 20,
+    maxRadiusSquared: () => maxRadiusSq,
+    translucent: () => true,
+  });
+  primitive._syncAtlas =
+    primitive._syncViews =
+    primitive._syncCamera =
+      () => {};
+  primitive._allocate = primitive._upload = () => {};
+  primitive._texture = {};
+
+  // An orbital set without explicit radialBoundsPaddingPx still auto-expands
+  // whenever rows exceed EARTH_BOUNDS (6,500 km), while surface rows keep EARTH_BOUNDS.
+  let autoMaxRadiusSq = 0;
+  const autoSet = createIconSet();
+  const autoRow = autoSet.add('auto-geo');
+  const { primitive: autoPrimitive } = commandsOf({
+    set: autoSet,
+    maxRadiusSquared: () => autoMaxRadiusSq,
+    translucent: () => true,
+  });
+  autoPrimitive._syncAtlas =
+    autoPrimitive._syncViews =
+    autoPrimitive._syncCamera =
+      () => {};
+  autoPrimitive._allocate = autoPrimitive._upload = () => {};
+  autoPrimitive._texture = {};
+
+  // Tilted camera at 173,800 km altitude (~180,178 km from Earth centre).
+  const camDist = 173_800_000 + 6_378_137;
+  const eye = new Cesium.Cartesian3(camDist, 0, 0);
+  // Tilted ~12 degrees off nadir toward the limb.
+  const direction = Cesium.Cartesian3.normalize(
+    new Cesium.Cartesian3(-Math.cos(0.21), Math.sin(0.21), 0),
+    new Cesium.Cartesian3(),
+  );
+  const camera = {
+    positionWC: eye,
+    getPixelSize(sphere, width, height) {
+      const dist = Math.max(
+        1,
+        Cesium.Cartesian3.distance(eye, sphere.center) - sphere.radius,
+      );
+      return (2 * dist * Math.tan(Math.PI / 6)) / Math.min(width, height);
+    },
+  };
+  const context = {
+    defaultTexture: {},
+    drawingBufferWidth: 1280,
+    drawingBufferHeight: 800,
+  };
+
+  for (const orbitalRadius of [42_164_000, 90_000_000]) {
+    const farPoint = new Cesium.Cartesian3(-orbitalRadius, 0, 0);
+    writeHoldSegment(set.segments, row, farPoint, 0);
+    writeHoldSegment(autoSet.segments, autoRow, farPoint, 0);
+    maxRadiusSq = orbitalRadius * orbitalRadius;
+    autoMaxRadiusSq = orbitalRadius * orbitalRadius;
+
+    for (const target of [primitive, autoPrimitive]) {
+      for (const pick of [false, true]) {
+        const commandList = [];
+        target.update({
+          context,
+          camera,
+          passes: { render: !pick, pick },
+          commandList,
+          useLogDepth: true,
+          mode: Cesium.SceneMode.SCENE3D,
+        });
+        assert.equal(commandList.length, 1);
+        const bounds = commandList[0].boundingVolume;
+        assert.deepEqual(bounds.center, Cesium.Cartesian3.ZERO);
+        assert.ok(
+          bounds.radius > orbitalRadius,
+          `radius ${bounds.radius} must exceed orbital shell ${orbitalRadius} (pick=${pick})`,
+        );
+        // Verify the far side of the orbital ring stays inside the depth interval.
+        const interval = bounds.computePlaneDistances(eye, direction);
+        const farDepth = Cesium.Cartesian3.dot(
+          Cesium.Cartesian3.subtract(farPoint, eye, new Cesium.Cartesian3()),
+          direction,
+        );
+        assert.ok(
+          farDepth < interval.stop,
+          `far orbital point depth ${farDepth} must be inside frustum stop ${interval.stop}`,
+        );
+      }
+    }
+  }
+
+  // Resetting maxRadiusSquared restores the 6,500 km Earth floor.
+  maxRadiusSq = 0;
+  const resetCommands = [];
+  primitive.update({
+    context,
+    camera,
+    passes: { render: true, pick: false },
+    commandList: resetCommands,
+    useLogDepth: true,
+    mode: Cesium.SceneMode.SCENE3D,
+  });
+  assert.equal(resetCommands.length, 1);
+  assert.equal(resetCommands[0].boundingVolume.radius, 6_500_000);
+
+  // Surface rows without radialBoundsPaddingPx stay on EARTH_BOUNDS (6,500 km).
+  autoMaxRadiusSq = 6_390_000 * 6_390_000;
+  const surfCommands = [];
+  autoPrimitive.update({
+    context,
+    camera,
+    passes: { render: true, pick: false },
+    commandList: surfCommands,
+    useLogDepth: true,
+    mode: Cesium.SceneMode.SCENE3D,
+  });
+  assert.equal(surfCommands.length, 1);
+  assert.equal(surfCommands[0].boundingVolume.radius, 6_500_000);
+
+  primitive.destroy();
+  autoPrimitive.destroy();
 });

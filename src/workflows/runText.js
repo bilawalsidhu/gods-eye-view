@@ -2,8 +2,8 @@
  * Words for runs in the page language. A run keeps its text as data (a
  * camera's name, as given) or as English source text with values,
  * `{text, values}`, which is translated here, where it is shown. A count
- * with its plural is written in the page language when the run ends (see
- * coreWorkflows.js), since the catalog check reads plurals only from tn().
+ * with its plural is kept as `msgn()` data, `{text, one, count, values}`,
+ * and worded here with tn().
  */
 import {
   formatDate,
@@ -11,6 +11,7 @@ import {
   getLocale,
   msg,
   t,
+  tn,
   translateKnown,
 } from '../i18n/index.js';
 
@@ -22,10 +23,11 @@ const TIME = {
 };
 
 /**
- * @param {string|{text: string, values?: object}|null|undefined} value A
- *   string is shown as given; `{text, values}` is translated. A number value
- *   is formatted, a `{time}` value (ISO) is shown as a local time, and a
- *   `{text}` value is translated in its turn (a compass code, `NNE`).
+ * @param {string|{text: string, values?: object, one?: string, count?: number}|null|undefined} value A
+ *   string is shown as given; `{text, values}` is translated, and
+ *   `{text, one, count, values}` (msgn()) is worded for its count with tn().
+ *   A number value is formatted, a `{time}` value (ISO) is shown as a local
+ *   time, and a `{text}` value is worded in its turn (a compass code, `NNE`).
  */
 export function runText(value) {
   if (value == null) return '';
@@ -40,7 +42,12 @@ export function runText(value) {
           : typeof item?.text === 'string'
             ? runText(item)
             : item;
-  return t(value.text, values);
+  return typeof value.one === 'string'
+    ? tn(value.count, value.one, value.text, {
+        count: formatNumber(value.count),
+        ...values,
+      })
+    : t(value.text, values);
 }
 
 /** An ISO time as a short local date and time; '' when it is not a time. */

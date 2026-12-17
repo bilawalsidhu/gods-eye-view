@@ -199,3 +199,21 @@ test('following the clock, a vessel whose next record carries no fixes is placed
   probe.reconcile([row('111', { lat: 3 })], { follow: true });
   assert.equal(probe.store.byId.get('111').fixes, null);
 });
+
+test('reset forgets every vessel, keyed or not, and new ones fold in afresh', () => {
+  const { store, reconcile } = setup();
+  reconcile([row('111'), row('', { name: 'unkeyed' })]);
+  assert.equal(store.byId.size, 1);
+  assert.equal(store.unkeyed.length, 1);
+  assert.equal(store.all.length, 2);
+  const kept = store.all;
+  store.reset();
+  assert.equal(store.byId.size, 0);
+  assert.equal(store.unkeyed.length, 0);
+  assert.equal(store.all.length, 0);
+  // A list handed out before stays as it was.
+  assert.equal(kept.length, 2);
+  reconcile([row('222')]);
+  assert.deepEqual([...store.byId.keys()], ['222']);
+  assert.equal(store.all.length, 1);
+});

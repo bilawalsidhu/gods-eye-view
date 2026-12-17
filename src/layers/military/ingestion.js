@@ -1,13 +1,20 @@
 import { createIngestion as createAircraftIngestion } from '../flights/ingestion.js';
 
+/** The reason the source gives for a snapshot (never only its age). */
+function snapshotReason(snapshot) {
+  return snapshot.reason || null;
+}
+
 /** The aircraft ingestion under the Military label, with the reason the
- *  source gives for a snapshot (never only its age) as its error. */
+ *  source gives for a snapshot as its error unless a `snapshotError` is
+ *  given. Every other option (`applyLive`, `countWorldwide`, ...) is the
+ *  aircraft ingestion's. */
 export function createIngestion(options) {
   return createAircraftIngestion({
     ...options,
     // i18n-ignore: names the feed in console lines and the abort error
     label: 'Military',
-    snapshotError: (snapshot) => snapshot.reason || null,
+    snapshotError: options.snapshotError ?? snapshotReason,
   });
 }
 

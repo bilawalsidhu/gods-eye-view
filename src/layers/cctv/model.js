@@ -119,7 +119,16 @@ function cctvRecordNeedsActivation(cameraId, activeCameraId, record) {
   return cameraId !== activeCameraId || record?.activationDone !== true;
 }
 
-export function createModel({ state: layerState, services, parts, source }) {
+export function createModel({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   const { focusPassIsNeeded, getFocusTarget } = services.focus;
 
   /**
@@ -378,7 +387,7 @@ export function createModel({ state: layerState, services, parts, source }) {
       return;
     const eyeHeight = eyePose()?.height;
     const allowAmbient =
-      !Number.isFinite(eyeHeight) || eyeHeight <= CCTV_AMBIENT_CARD_FADE_END_M;
+      !Number.isFinite(eyeHeight) || eyeHeight <= ambientFadeEndM;
     const allowActive =
       layerState._activeCameraCardEnabled &&
       Boolean(layerState._activeCameraId) &&

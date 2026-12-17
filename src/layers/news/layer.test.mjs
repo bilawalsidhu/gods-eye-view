@@ -320,11 +320,18 @@ test('opening the Hormuz feed after the list is read resets the other filters wi
   await layer.update();
   await settle();
   assert.equal(layer.hasHotspot('iran-hormuz'), true);
-  layer.setParams({ filters: { minSeverity: 3, category: 'strike' } });
+  layer.setParams({
+    filters: {
+      minSeverity: 3,
+      category: 'strike',
+      range: { from: Date.now() - 7_200_000, to: Date.now() - 3_600_000 },
+    },
+  });
   assert.equal(layer.openHotspot('iran-hormuz'), true);
   await settle();
   const { filters } = layer.getRowControls().feed;
   assert.equal(filters.hotspot, 'iran-hormuz');
+  assert.equal(filters.range, null);
   assert.equal(filters.category, 'all');
   assert.equal(filters.minSeverity, 2);
   assert.deepEqual(flights, []);
@@ -2007,4 +2014,339 @@ test('the selected report gives no place without a whole point', async (t) => {
     lat: 0,
     lon: 0,
   });
+});
+
+// Reports an hour apart, the newest at 09:30 (half an hour before NOW).
+const hourly = () => ({
+  getFeed: async (query) => ({
+    reports: ['09:30', '08:30', '07:30', '06:30', '05:30']
+      .map((time, index) =>
+        report(`at-${time}`, {
+          severity: index === 4 ? 1 : 2,
+          publishedAt: `2026-10-28T${time}:00.000Z`,
+          pins: [
+            { lat: 50 + index, lon: 36, place: 'Kharkiv', mappable: true },
+          ],
+        }),
+      )
+      .slice(0, query.limit),
+    nextBefore: null,
+  }),
+});
+const RANGE = {
+  from: Date.parse('2026-10-28T07:00:00Z'),
+  to: Date.parse('2026-10-28T09:00:00Z'),
+};
+
+test('a time range lists only the reports published in it, and Prev and Next step through those', async (t) => {
+  const { layer, calls } = fixture(t, { source: hourly(), reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const listed = () => layer.getRowControls().feed.items.map((item) => item.id);
+  const before = listed();
+  assert.deepEqual(before, ['at-09:30', 'at-08:30', 'at-07:30', 'at-06:30']);
+  const reads = calls.feed.length;
+  layer.setParams({ filters: { range: RANGE } });
+  // Kept by the filters and the list, read from what is already loaded.
+  assert.deepEqual(layer.getRowControls().feed.filters.range, RANGE);
+  assert.deepEqual(listed(), ['at-08:30', 'at-07:30']);
+  assert.equal(calls.feed.length, reads, 'a range reads nothing');
+  const chip = (id) =>
+    layer.getRowControls().chips.find((one) => one.id === id);
+  chip('next-report').onClick();
+  assert.equal(layer.getRowControls().feed.selected.id, 'at-08:30');
+  chip('next-report').onClick();
+  assert.equal(layer.getRowControls().feed.selected.id, 'at-07:30');
+  chip('next-report').onClick();
+  assert.equal(layer.getRowControls().feed.selected.id, 'at-08:30');
+  // The other filters still apply inside the range.
+  layer.setParams({
+    filters: {
+      minSeverity: 0,
+      range: { ...RANGE, from: Date.parse('2026-10-28T05:00:00Z') },
+    },
+  });
+  assert.deepEqual(listed(), ['at-08:30', 'at-07:30', 'at-06:30', 'at-05:30']);
+  // Cleared, the list is the whole window as before.
+  layer.setParams({ filters: { minSeverity: 2, range: null } });
+  assert.deepEqual(listed(), before);
+});
+
+test('the feed view gives the publication times the list holds before a range narrows it', async (t) => {
+  const { layer } = fixture(t, { source: hourly() });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const times = () => layer.getRowControls().feed.times;
+  const all = ['09:30', '08:30', '07:30', '06:30'].map((time) =>
+    Date.parse(`2026-10-28T${time}:00Z`),
+  );
+  assert.deepEqual(times(), all);
+  // Every older page is read: the times are whole for the window.
+  assert.equal(layer.getRowControls().feed.timesFrom, NOW - 24 * 3_600_000);
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(times(), all, 'the range does not narrow them');
+  // The other filters do.
+  layer.setParams({ filters: { minSeverity: 0 } });
+  assert.equal(times().length, 5);
+  layer.setParams({ filters: { minSeverity: 3 } });
+  assert.deepEqual(times(), []);
+});
+
+test('with older pages unread, the times are whole only from the oldest report loaded', async (t) => {
+  const { layer } = fixture(t, {
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('new', { publishedAt: '2026-10-28T09:30:00.000Z' }),
+          report('minor', {
+            severity: 0,
+            publishedAt: '2026-10-28T04:00:00.000Z',
+          }),
+        ],
+        nextBefore: '2026-10-28T04:00:00.000Z',
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const view = layer.getRowControls().feed;
+  assert.equal(view.hasMore, true);
+  // The oldest loaded, whether or not the filters list it.
+  assert.equal(view.timesFrom, Date.parse('2026-10-28T04:00:00Z'));
+});
+
+test('markers published outside a time range dim, and come back when it clears', async (t) => {
+  const { layer, items } = fixture(t, { source: hourly(), height: 500_000 });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const alphas = () =>
+    Object.fromEntries(
+      [...items('points'), ...items('icons')]
+        .filter((item) => /report:at-.*~0$/.test(String(item.id)))
+        .map((item) => [
+          String(item.id)
+            .replace(/^.*report:/, '')
+            .replace(/~0$/, ''),
+          item.alpha ?? item.color[3],
+        ]),
+    );
+  const before = alphas();
+  assert.deepEqual(Object.keys(before).sort(), [
+    'at-06:30',
+    'at-07:30',
+    'at-08:30',
+    'at-09:30',
+  ]);
+  layer.setParams({ filters: { range: RANGE } });
+  const ranged = alphas();
+  // Inside the range as before; outside, still drawn but faint.
+  assert.equal(ranged['at-08:30'], before['at-08:30']);
+  assert.equal(ranged['at-07:30'], before['at-07:30']);
+  for (const id of ['at-09:30', 'at-06:30']) {
+    assert.ok(ranged[id] < before[id] / 2, `${id} dims`);
+    assert.ok(ranged[id] > 0, `${id} still shows`);
+  }
+  // The map still counts every marker.
+  assert.equal(layer.getStats().count, 4);
+  layer.setParams({ filters: { range: null } });
+  assert.deepEqual(alphas(), before);
+});
+
+test("a host's picture cards keep to a time range, and come back when it clears", async (t) => {
+  const pictured = (id, time) =>
+    report(id, {
+      severity: 2,
+      publishedAt: `2026-10-28T${time}:00.000Z`,
+      event: {
+        size: 1,
+        lastAt: `2026-10-28T${time}:00.000Z`,
+        sides: [],
+        image: { url: `https://example.com/${id}.jpg`, publisher: 'Example' },
+      },
+    });
+  const reports = [pictured('new', '09:30'), pictured('mid', '08:30')];
+  const handed = [];
+  const { layer } = fixture(t, {
+    height: 500_000,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+    pictureCards: (cards) => handed.push(cards),
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const ids = () => handed.at(-1).map((card) => card.id);
+  assert.deepEqual(ids(), ['new', 'mid']);
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(ids(), ['mid'], 'a report outside the range has no card');
+  layer.setParams({ filters: { range: null } });
+  assert.deepEqual(ids(), ['new', 'mid']);
+});
+
+test('turning News off drops the time range', async (t) => {
+  const { layer } = fixture(t, { source: hourly() });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(layer.getRowControls().feed.filters.range, RANGE);
+  layer.disable();
+  layer.enable();
+  await layer.update();
+  await settle();
+  assert.equal(layer.getRowControls().feed.filters.range, null);
+  assert.equal(layer.getRowControls().feed.items.length, 4);
+});
+
+test('a country badge dims when none of its reports is in the time range', async (t) => {
+  const anchor = {
+    lat: 49,
+    lon: 36,
+    place: 'Ukraine',
+    precision: 'country',
+    mappable: true,
+  };
+  const { layer, items } = fixture(t, {
+    height: 1_000_000,
+    source: {
+      getFeed: async () => ({
+        reports: ['09:30', '09:15'].map((time) =>
+          report(`own-${time}`, {
+            relevance: 'minor',
+            publishedAt: `2026-10-28T${time}:00.000Z`,
+            pins: [anchor],
+          }),
+        ),
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  layer.setParams({ filters: { section: 'local' } });
+  await flush();
+  const badge = () =>
+    [...items('icons'), ...items('points')].find(
+      (item) => String(item.id) === 'news:country:Ukraine',
+    );
+  const alpha = (item) => item.alpha ?? item.color[3];
+  const before = alpha(badge());
+  layer.setParams({ filters: { range: RANGE } });
+  assert.ok(alpha(badge()) < before / 2, 'out of range: faint');
+  assert.ok(alpha(badge()) > 0, 'still there to click');
+  layer.setParams({
+    filters: {
+      range: {
+        from: Date.parse('2026-10-28T09:00:00Z'),
+        to: Date.parse('2026-10-28T10:00:00Z'),
+      },
+    },
+  });
+  assert.equal(alpha(badge()), before, 'one report in range: full');
+});
+
+test('the selected report keeps its full marker outside a time range', async (t) => {
+  const { layer, items } = fixture(t, { source: hourly(), height: 500_000 });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ reportId: 'at-09:30' });
+  layer.setParams({ filters: { range: RANGE } });
+  const marker = [...items('points'), ...items('icons')].find((item) =>
+    String(item.id).endsWith('report:at-09:30~0'),
+  );
+  assert.equal(marker.alpha ?? marker.color[3], 1);
+});
+
+test('its area records are the reports the map shows, newest first, kept to a time range', async (t) => {
+  const { layer } = fixture(t, { source: hourly(), reduced: true });
+  assert.deepEqual(layer.getAreaRecords(), [], 'off: none');
+  layer.enable();
+  await layer.update();
+  await settle();
+  const records = layer.getAreaRecords();
+  // The minor report is filtered out, as on the map.
+  assert.deepEqual(
+    records.map((record) => record.id),
+    ['at-09:30', 'at-08:30', 'at-07:30', 'at-06:30'].map(
+      (id) => `news-report:${id}`,
+    ),
+  );
+  assert.deepEqual(
+    { ...records[0], title: undefined },
+    {
+      id: 'news-report:at-09:30',
+      lat: 50,
+      lon: 36,
+      title: undefined,
+      place: 'Kharkiv',
+      category: records[0].category,
+      categoryLabel: records[0].categoryLabel,
+      newsSeverity: 2,
+      severityLabel: 'Significant',
+      color: '#ffb800',
+      age: records[0].age,
+      reportId: 'at-09:30',
+      publisher: records[0].publisher,
+      publishedAt: '2026-10-28T09:30:00.000Z',
+      positions: [{ lat: 50, lon: 36 }],
+    },
+  );
+  assert.ok(records[0].title);
+  assert.ok(records[0].categoryLabel);
+  layer.setParams({ filters: { range: RANGE } });
+  assert.deepEqual(
+    layer.getAreaRecords().map((record) => record.id),
+    ['news-report:at-08:30', 'news-report:at-07:30'],
+  );
+});
+
+test('a report picked inside an area opens as the News list opens it', async (t) => {
+  const { layer } = fixture(t, { source: hourly(), reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const [record] = layer.getAreaRecords();
+  assert.equal(layer.openAreaRecord(record, 0), true);
+  assert.equal(
+    layer.getSelectedFeedCard()?.id,
+    'at-09:30',
+    'selected on the map',
+  );
+  assert.equal(
+    layer.openAreaRecord({ ...record, reportId: 'gone' }),
+    false,
+    'left the feed',
+  );
+  layer.disable();
+  assert.equal(layer.openAreaRecord(record), false, 'off');
+});
+
+test('a report pinned at several places gives every place with its record', async (t) => {
+  const source = {
+    getFeed: async () => ({
+      reports: [
+        report('roundup', {
+          pins: [
+            { lat: 50, lon: 30.5, place: 'Kyiv', mappable: true },
+            { lat: 46.5, lon: 30.7, place: 'Odesa', mappable: true },
+          ],
+        }),
+      ],
+      nextBefore: null,
+    }),
+  };
+  const { layer } = fixture(t, { source, reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const [record] = layer.getAreaRecords();
+  assert.equal(record.place, 'Kyiv');
+  assert.deepEqual(record.positions, [
+    { lat: 50, lon: 30.5 },
+    { lat: 46.5, lon: 30.7 },
+  ]);
 });

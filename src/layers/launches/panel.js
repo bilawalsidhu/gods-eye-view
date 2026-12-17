@@ -8,6 +8,7 @@ import {
   isolate,
   onLocaleChange,
   t,
+  tn,
 } from '../../i18n/index.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import {
@@ -297,9 +298,11 @@ export function createPanel({ state: layerState, parts }) {
         .map((payload) => presentPayload(payload, launch)),
       payloadsMore:
         launch.payloads.length > 5
-          ? t('+{count} additional payload records', {
-              count: launch.payloads.length - 5,
-            })
+          ? tn(
+              launch.payloads.length - 5,
+              '+{count} additional payload record',
+              '+{count} additional payload records',
+            )
           : null,
       stages: launch.recoveryStages.map((stage) => presentStage(stage, launch)),
       replay: parts.replay.presentReplay(),

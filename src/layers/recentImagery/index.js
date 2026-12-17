@@ -66,7 +66,12 @@ import { imageryExtensions } from '../../data/imageryExtensions.js';
 import { defaultDisplay, displayFor, displaysFor } from './displays.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
+import {
+  READOUT_WORDS,
+  daysShown,
+  displayDay,
+  displayMetres,
+} from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { heightsOf } from '../../queries/heights.js';
@@ -1637,15 +1642,22 @@ export function createRecentImageryLayer({
     if (_pinSearches.has(key)) return;
     const { product, day, hour } = parseCandidateKey(key);
     const latency = PRODUCTS[product]?.frames?.latencyMinutes;
+    const wms = PRODUCTS[product]?.wms;
     // An hour is searched as of its end plus its latency: its own hour is
-    // then the newest, every step published.
+    // then the newest, every step published. A WMS day with a time of day is
+    // searched as of that instant plus the server's delay, when it is listed.
     const asOf =
       Number.isInteger(hour) && Number.isFinite(latency)
         ? new Date(
             Date.parse(`${day}T${String(hour).padStart(2, '0')}:59:59Z`) +
               latency * 60_000,
           )
-        : new Date(`${day}T23:59:59Z`);
+        : wms?.time
+          ? new Date(
+              Date.parse(`${day}T${wms.time}:00Z`) +
+                wms.latencyMinutes * 60_000,
+            )
+          : new Date(`${day}T23:59:59Z`);
     const abort = new AbortController();
     _pinSearches.set(key, abort);
     let result = null;
@@ -3150,10 +3162,10 @@ export function createRecentImageryLayer({
           params: (value) => ({ maxCloud: MAX_CLOUD_STEPS[Number(value)] }),
         },
         ...(_maxCloud !== null && {
-          info: t('{shown} of {total} days shown', {
-            shown: stripList().length,
-            total: withoutEmpty(_candidates.filter(sourceOn)).length,
-          }),
+          info: daysShown(
+            stripList().length,
+            withoutEmpty(_candidates.filter(sourceOn)).length,
+          ),
         }),
       };
     },

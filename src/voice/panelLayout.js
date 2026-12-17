@@ -313,7 +313,9 @@ function layOut({ ui, name, placement = null, handle = null }) {
           readoutsTop(toX(start), toX(start) + rect.width),
         );
         let top = floor - rect.height - GAP;
-        const end = startSideEnd(rtl, w, top, floor);
+        // A minimized chat's reply floats above it, so it must clear the
+        // drawers beside it too.
+        const end = startSideEnd(rtl, w, top - above, floor);
         if (end + EDGE > start) {
           start = end + 12;
           floor = Math.min(

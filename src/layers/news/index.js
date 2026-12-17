@@ -67,6 +67,7 @@ import {
   hotspotLabel,
   hotspotTrend,
   inPolygons,
+  inTimeRange,
   isPressing,
   markerStyle,
   mediaLabels,
@@ -79,6 +80,7 @@ import {
   reportMarkerPosition,
   reportSeverity,
   reportsInView,
+  severityLabel,
   severityStyle,
   shortTitle,
   sideLabel,
@@ -147,6 +149,9 @@ const DISPUTED_LABEL_SCALE = 0.75;
 // itself, a few times, so a strict severity floor still fills the list.
 const AUTO_PAGES = 3;
 const PULSE_MS = 1_600;
+// A marker published outside the chosen time range stays on the map, this
+// much as opaque as it would be.
+const OUT_OF_RANGE_ALPHA = 0.25;
 // Each layer's draw sets have ids of their own (`news:<n>:<part>`).
 let instances = 0;
 /** A CSS colour as the renderer's `[r, g, b, a]`, 0..1, at `alpha` when given. */
@@ -360,6 +365,13 @@ export function createNewsLayer({
       windowMs,
       inView.areaPolygons,
     );
+  // The Local list: the time range applies before its limit.
+  const localListed = () =>
+    filters.range
+      ? localReports(Infinity)
+          .filter((r) => inTimeRange(r, filters.range))
+          .slice(0, NEWS_LOCAL_LIMIT)
+      : localReports(NEWS_LOCAL_LIMIT);
   const shownWindowMs = () =>
     Math.min(maxWindowMs, (filters.hours ?? Infinity) * 3_600_000);
   // The hours to ask the hotspot counts for, when shorter than the server's.
@@ -628,6 +640,11 @@ export function createNewsLayer({
       // widely reported or major event also gets a static halo.
       const look = markerStyle(report, now());
       const css = severityStyle(report).color;
+      // Outside the chosen time range: faint, still there to click.
+      const dim =
+        !isSelected && !inTimeRange(report, filters.range)
+          ? OUT_OF_RANGE_ALPHA
+          : 1;
       const size = isSelected ? look.size + 4 : look.size;
       const sprite = markerSprite({ ...look, selected: isSelected });
       const pressing = isPressing(report, now());
@@ -639,8 +656,8 @@ export function createNewsLayer({
             pos: position,
             height: 'clampGround',
             pixelSize: look.size * 2.4,
-            color: rgba(css, 0.22),
-            outlineColor: rgba(css, 0.6),
+            color: rgba(css, 0.22 * dim),
+            outlineColor: rgba(css, 0.6 * dim),
             outlineWidth: 1,
             disableDepthTest: OVER_TERRAIN,
           });
@@ -655,7 +672,7 @@ export function createNewsLayer({
               Math.round(size * SPRITE_SCALE),
               Math.round(size * SPRITE_SCALE),
             ],
-            alpha: isSelected ? 1 : look.alpha,
+            alpha: isSelected ? 1 : look.alpha * dim,
             disableDepthTest: OVER_TERRAIN,
           });
         else
@@ -664,8 +681,12 @@ export function createNewsLayer({
             pos: position,
             height: 'clampGround',
             pixelSize: size,
-            color: rgba(css),
-            outlineColor: isSelected ? WHITE : BLACK_RIM,
+            color: dim < 1 ? rgba(css, dim) : rgba(css),
+            outlineColor: isSelected
+              ? WHITE
+              : dim < 1
+                ? rgba('#000', BLACK_RIM[3] * dim)
+                : BLACK_RIM,
             outlineWidth: isSelected ? 3 : 1.5,
             disableDepthTest: OVER_TERRAIN,
           });
@@ -689,11 +710,17 @@ export function createNewsLayer({
   // number of reports, in place of that many markers piled there.
   function renderCountryBadges(list, drawn, labels) {
     countryBadges = new Map();
-    const groups = countryGroups(
-      drawn.filter((r) => r.id !== selectedId && onMap(r)),
+    const shown = drawn.filter((r) => r.id !== selectedId && onMap(r));
+    const groups = countryGroups(shown);
+    // A badge none of whose reports is in the time range dims like a marker.
+    const inRangeKeys = new Set(
+      countryGroups(shown.filter((r) => inTimeRange(r, filters.range))).map(
+        (group) => group.key,
+      ),
     );
     for (const group of groups) {
       countryBadges.set(group.key, group);
+      const dim = inRangeKeys.has(group.key) ? 1 : OUT_OF_RANGE_ALPHA;
       const position = fromDegrees(group.lon, group.lat);
       const size = COUNTRY_BADGE_PX;
       const sprite = countSprite(group.count, size * scenePixelRatio());
@@ -707,6 +734,7 @@ export function createNewsLayer({
             Math.round(size * SPRITE_SCALE),
             Math.round(size * SPRITE_SCALE),
           ],
+          alpha: dim,
           disableDepthTest: OVER_TERRAIN,
         });
       else
@@ -714,8 +742,8 @@ export function createNewsLayer({
           id,
           pos: position,
           pixelSize: size,
-          color: rgba(DISPUTED_COLOR, 0.3),
-          outlineColor: rgba(DISPUTED_COLOR),
+          color: rgba(DISPUTED_COLOR, 0.3 * dim),
+          outlineColor: rgba(DISPUTED_COLOR, dim),
           outlineWidth: 2,
           disableDepthTest: OVER_TERRAIN,
         });
@@ -736,10 +764,13 @@ export function createNewsLayer({
 
   // The big events stand as picture cards over their marker, never two on
   // top of each other. The clicked event shows its picture card under its
-  // marker, with its text card above.
+  // marker, with its text card above. A report outside the time range has
+  // no card; its marker stays, faint.
   function pictureCards(drawn, current, labels) {
     const cardable = cardEvents(
-      drawn.filter((r) => r.id !== selectedId && onMap(r)),
+      drawn.filter(
+        (r) => r.id !== selectedId && onMap(r) && inTimeRange(r, filters.range),
+      ),
       now(),
     );
     const pictured =
@@ -813,11 +844,18 @@ export function createNewsLayer({
   // With a `pictureCards` function the host draws the picture cards: one per
   // event on the map with a picture (its most severe, then newest report),
   // most severe then newest first, at its marker. The host chooses which
-  // stand; a click on one calls setParams({ reportId, focus: true }).
+  // stand; a click on one calls setParams({ reportId, focus: true }). None
+  // for a report outside the time range.
   function hostCards(drawn) {
     const events = new Set();
     return drawn
-      .filter((r) => r.pins.length && onMap(r) && eventPicture(r))
+      .filter(
+        (r) =>
+          r.pins.length &&
+          onMap(r) &&
+          inTimeRange(r, filters.range) &&
+          eventPicture(r),
+      )
       .sort(
         (a, b) =>
           reportSeverity(b) - reportSeverity(a) ||
@@ -1518,10 +1556,36 @@ export function createNewsLayer({
 
   /** The reports the News list shows, in the feed's order. */
   function stepBase() {
-    const at = now();
-    return local()
-      ? localReports(NEWS_LOCAL_LIMIT)
-      : feed.items.filter((r) => passesFilters(r, filters, at, windowMs));
+    return local() ? localListed() : conflictsListed();
+  }
+  /** The Conflicts reports that pass the filters, before the time range. */
+  function conflictsPassing(at = now()) {
+    return feed.items.filter((r) => passesFilters(r, filters, at, windowMs));
+  }
+  function conflictsListed(at = now()) {
+    return conflictsPassing(at).filter((r) => inTimeRange(r, filters.range));
+  }
+  /**
+   * When the reports behind the list's times were published (ms, newest
+   * first, before the time range narrows them), and from when those times
+   * are whole: the window's start, or the oldest report loaded while older
+   * pages are unread (Local lists at most its limit). Null while the list
+   * shows nothing (Local zoomed out, or a key missing).
+   */
+  function listTimes(at, passing) {
+    const start = at - windowMs;
+    const timeOf = (r) => Date.parse(r.publishedAt);
+    if (local()) {
+      if (!inView.active || needs.local) return { times: null, from: null };
+      const all = localReports(Infinity);
+      return { times: all.map(timeOf), from: start };
+    }
+    if (needs.conflicts) return { times: null, from: null };
+    const oldest = feed.items.at(-1);
+    return {
+      times: passing.map(timeOf),
+      from: feed.nextBefore && oldest ? Math.max(start, timeOf(oldest)) : start,
+    };
   }
   const listKey = (list) => list.map((r) => r.id).join('\u0000');
   /** The reports Prev and Next step through: those the News list shows, in
@@ -1550,10 +1614,10 @@ export function createNewsLayer({
     const at = now();
     const report = selected();
     const total = hotspots.reduce((sum, h) => sum + h.last24h, 0);
-    const listed = feed.items.filter((r) =>
-      passesFilters(r, filters, at, windowMs),
-    );
-    const nearby = localReports(NEWS_LOCAL_LIMIT);
+    const passing = conflictsPassing(at);
+    const listed = passing.filter((r) => inTimeRange(r, filters.range));
+    const nearby = localListed();
+    const { times, from: timesFrom } = listTimes(at, passing);
     if (enabled) creditReports([...(local() ? nearby : listed), report]);
     return {
       filters,
@@ -1606,6 +1670,10 @@ export function createNewsLayer({
       lastRunAt,
       windowHours: windowMs / 3_600_000,
       windowChoices: newsWindowChoices(maxWindowMs / 3_600_000),
+      times,
+      timesFrom,
+      // The clock the times are read against, to the minute.
+      asOf: Math.floor(at / 60_000) * 60_000,
     };
   }
 
@@ -1756,6 +1824,9 @@ export function createNewsLayer({
       feed = emptyFeed();
       inView = emptyInView();
       needs = { conflicts: null, local: null };
+      // A time range belongs to this sitting: News turned on again later
+      // lists the latest, not hours that may have left the window.
+      filters = { ...filters, range: null };
       mapReports = [];
       if (sets)
         for (const kind of ['halos', 'points', 'icons', 'boxes']) {
@@ -1871,6 +1942,7 @@ export function createNewsLayer({
           minSeverity: null,
           hours: null,
           hotspot: id,
+          range: null,
         },
         { fly: false },
       );
@@ -1955,6 +2027,56 @@ export function createNewsLayer({
         // which takes no layer imports: labels and colours are resolved here.
         feed: feedView(),
       };
+    },
+    /**
+     * The reports the map shows, as the filters and a chosen time range keep
+     * them, newest first, for an area's What's inside now and what a host
+     * lists there (severity word and colour, age, `reportId` for
+     * `setParams({ reportId })`). Not analyst
+     * records: headlines stay out of Nearby and chat. A record sits at the
+     * report's own place; `positions` holds every place it is pinned at (a
+     * roundup names several), so an area counts it once when any of them is
+     * inside.
+     * @returns {Array<object>}
+     */
+    getAreaRecords() {
+      if (!enabled || destroyed) return [];
+      return reportsOnMap()
+        .filter((report) => inTimeRange(report, filters.range))
+        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+        .map((report) => {
+          const [first] = report.pins;
+          return {
+            id: `news-report:${report.id}`,
+            lat: first.lat,
+            lon: first.lon,
+            title: report.titleEn || report.title, // i18n-ignore: publisher headline (data)
+            place: first.place || null,
+            category: report.category,
+            categoryLabel: categoryLabel(report.category),
+            newsSeverity: reportSeverity(report),
+            // As the News list shows them, for a host that lists the reports.
+            severityLabel: severityLabel(report),
+            color: severityStyle(report).color,
+            age: ageWords(report.event?.lastAt || report.publishedAt, now()),
+            reportId: report.id,
+            publisher: report.publisher,
+            publishedAt: report.publishedAt,
+            positions: report.pins.map(({ lat, lon }) => ({ lat, lon })),
+          };
+        });
+    },
+    /**
+     * Opens a report listed inside an area as the News list does: selected
+     * on the map at the pin inside, with the card a click on it gives.
+     * False once the report has left the feed.
+     */
+    openAreaRecord(record, pin = 0) {
+      const reportId = record?.reportId;
+      if (!enabled || destroyed || typeof reportId !== 'string') return false;
+      if (!findReport(reportId)) return false;
+      layer.setParams({ reportId, pin, focus: true });
+      return selectedId === reportId;
     },
     getStats() {
       return {
