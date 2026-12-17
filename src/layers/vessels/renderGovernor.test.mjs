@@ -551,6 +551,7 @@ test('while the camera turns, live placement passes run at most PACE_WORK_MAX_HZ
         },
       }),
     },
+    // An unlimited Frame rate offered, so a wait read from it would show.
     render: { frameRateCap: () => 0, isUpdateFrame: () => true },
   });
   camera.frustum = { fovy: 1 };
