@@ -56,8 +56,9 @@ jobs:
         run: npm run build
 
   unit-tests:
-    # The suite split four ways, by file, as Node's --test-shard splits it: one
-    # job ran it in 10-11 minutes, nearly all of it starting each file's process.
+    # The suite split four ways, by file, so each share takes about the same
+    # time (scripts/unit-test-times.json): one job ran it in 10-11 minutes,
+    # nearly all of it starting each file's process.
     # A run is about ten jobs, so two runs fit in the account's twenty at once.
     name: Unit tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
