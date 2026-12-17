@@ -69,6 +69,9 @@ const plain = (v) => ({ x: v.x, y: v.y, z: v.z });
  *   report: (error: unknown) => void,
  *   thresholds: boolean,
  *   followFrame: boolean,
+ *   keepEarthFramed?: boolean,
+ *   northLock?: boolean,
+ *   eyeHeight?: boolean,
  *   keyTarget?: EventTarget,
  * }} options
  * @returns {{
@@ -91,6 +94,7 @@ export function createControlledCamera({
   followFrame,
   keepEarthFramed = true,
   northLock = true,
+  eyeHeight = true,
   keyTarget = globalThis.document,
 }) {
   const camera = scene.camera;
@@ -226,6 +230,7 @@ export function createControlledCamera({
   if (!followFrame) delete port.followFrame;
   if (!keepEarthFramed) delete port.controls.keepEarthFramed;
   if (!northLock) delete port.controls.northLocked;
+  if (!eyeHeight) delete port.eyeHeight;
 
   // Cesium's own controls stay off while the controller drives the camera.
   const ownInput = acquireCameraInput(scene);

@@ -513,6 +513,7 @@ export function createCesiumPorts(
       followFrame: capabilities.has('followFrame'),
       keepEarthFramed: capabilities.has('keepEarthFramed'),
       northLock: capabilities.has('northLock'),
+      eyeHeight: capabilities.has('eyeHeight'),
     });
   const cameraPart = controlled
     ? { port: controlled.port, dispose: () => controlled.dispose() }

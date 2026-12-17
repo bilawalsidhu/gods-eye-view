@@ -22,6 +22,7 @@ import {
 import { createCesiumCamera, createPointsVisibility } from './camera.js';
 import { createCesiumPorts } from './ports.js';
 import { bindRenderer, cameraOf } from '../rendererOf.js';
+import { checkPortShape } from '../contract/index.js';
 
 /** Records the headless scene cannot answer: they need the query port. */
 const QUERY_RECORDS = new Set([
@@ -689,4 +690,51 @@ test('followFrame is there only with its capability', () => {
   assert.equal(make(new Set()).followFrame, undefined);
   assert.equal(typeof make(new Set(['followFrame'])).followFrame, 'function');
   assert.equal(typeof make(undefined).followFrame, 'function');
+});
+
+test("a camera controller's eyeHeight is there only with its capability; without one of its own it is the controller's pose height", (t) => {
+  const { scene } = headlessCamera();
+  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
+    scene[name] = new Cesium.Event();
+  scene.primitives = { add() {}, remove() {} };
+  scene.requestRender = () => {};
+  const viewer = { scene, clock: { currentTime: Cesium.JulianDate.now() } };
+  /** A controller whose port reads a fixed pose, with `eyeHeight` or not. */
+  const controller =
+    (own) =>
+    ({ native }) => ({
+      port: {
+        native,
+        pose: () => ({ lat: 1, lon: 2, height: 1234 }),
+        ...(own ? { eyeHeight: () => 77 } : {}),
+        controls: { suspend: () => () => {} },
+      },
+      frame: { beforeUpdate() {}, afterUpdate() {} },
+      destroy() {},
+    });
+  const make = (own, list) => {
+    const capabilities = new Set(list);
+    const ports = createCesiumPorts(viewer, {
+      capabilities,
+      cameraController: controller(own),
+    });
+    t.after(() => ports.dispose());
+    // The contract's shape check: eyeHeight there exactly with its
+    // capability.
+    assert.deepEqual(
+      checkPortShape(ports.camera, 'camera', capabilities).filter((problem) =>
+        problem.includes('eyeHeight'),
+      ),
+      [],
+    );
+    return ports.camera;
+  };
+  assert.equal(make(true, []).eyeHeight, undefined, 'its own, stripped');
+  assert.equal(make(false, []).eyeHeight, undefined);
+  assert.equal(make(true, ['eyeHeight']).eyeHeight(), 77, 'its own kept');
+  assert.equal(
+    make(false, ['eyeHeight']).eyeHeight(),
+    1234,
+    "else the controller's pose height",
+  );
 });
