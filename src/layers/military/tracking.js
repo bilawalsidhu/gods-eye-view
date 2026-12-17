@@ -1302,8 +1302,10 @@ export function createTracking({
     // aircraft has no fix.
     const getTrackedPosition = () =>
       parts.motion._trackedDisplayPosition(icao24) ||
-      parts.icons._iconPosition(icao24, vec()) ||
-      iconPosition;
+      // An unseen contact (not drawn yet) has no drawn place to fall back to.
+      (flightState._icons?.unseen?.(icao24)
+        ? null
+        : parts.icons._iconPosition(icao24, vec()) || iconPosition);
 
     // The tracked billboard: a 2D icon when zoomed out, handing over to the 3D model when zoomed
     // in past the TRACKED altitude ceiling. That handoff is DEFAULT behaviour — it does NOT wait on
