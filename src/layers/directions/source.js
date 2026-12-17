@@ -1,9 +1,16 @@
 import { msg } from '../../i18n/marker.js';
 
-/** Build the existing route-proxy query from geographic endpoints. */
-export function directionsRequestUrl(mode, a, b) {
+/**
+ * Build the route-proxy query from geographic endpoints. `avoid` (road kinds
+ * a drive avoids where it can) is sent for a drive only.
+ */
+export function directionsRequestUrl(mode, a, b, avoid = []) {
   const coords = `${a.lon.toFixed(6)},${a.lat.toFixed(6)};${b.lon.toFixed(6)},${b.lat.toFixed(6)}`;
-  return `/api/route?profile=${encodeURIComponent(mode)}&coords=${encodeURIComponent(coords)}&steps=1`;
+  const leaveOut =
+    mode === 'car' && avoid?.length
+      ? `&avoid=${encodeURIComponent(avoid.join(','))}`
+      : '';
+  return `/api/route?profile=${encodeURIComponent(mode)}&coords=${encodeURIComponent(coords)}&steps=1${leaveOut}`;
 }
 
 /** Acquire route records using caller-owned transport. */
@@ -11,12 +18,15 @@ export function createDirectionsSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
 } = {}) {
   return {
-    async getRoute({ mode, a, b }, { signal } = {}) {
+    async getRoute({ mode, a, b, avoid }, { signal } = {}) {
       signal?.throwIfAborted();
-      const response = await fetchImpl(directionsRequestUrl(mode, a, b), {
-        signal,
-        headers: { Accept: 'application/json' },
-      });
+      const response = await fetchImpl(
+        directionsRequestUrl(mode, a, b, avoid),
+        {
+          signal,
+          headers: { Accept: 'application/json' },
+        },
+      );
       // Proxy error pages may not be JSON.
       let payload = null;
       try {

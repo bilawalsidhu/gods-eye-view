@@ -14,6 +14,7 @@ import { createRendering } from './rendering.js';
 import { createIcons } from './icons.js';
 import { createContactIcons } from '../../data/aircraftIconLayer.js';
 import { createModelRecord } from '../../data/modelRecord.js';
+import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 
 /** A model record in a given load and show state, placed at `at` unturned. */
 function modelRecord({ ready, show, at = null }) {
@@ -185,6 +186,36 @@ test('candidate text follows in-place enrichment without freezing identity or po
   f.flightState.records.data.delete('abc123');
   assert.equal(f.queries.getDetectableObjects()[0].id, 'abc123');
   assert.equal(first.sourceId, 'abc123');
+});
+
+test("an aircraft's detection object keeps one shape whatever a pass finds", () => {
+  const f = fixture();
+  const read = () => f.queries.getDetectableObjects()[0];
+  assertOneShape(read(), () => {
+    // A squawked emergency, a new height, on the ground, renamed.
+    Object.assign(f.info, {
+      squawk: '7700',
+      altitude: 3000,
+      onGround: true,
+      callsign: ' OTHER1 ',
+      stale: true,
+    });
+    read();
+    f.info.squawk = '1200';
+    return read();
+  });
+});
+
+test('the detection list is the same array, cut to what a pass found', () => {
+  const f = fixture();
+  const list = f.queries.getDetectableObjects();
+  assert.equal(list.length, 1);
+  f.show(false);
+  assert.equal(f.queries.getDetectableObjects(), list);
+  assert.equal(list.length, 0);
+  assert.equal(list[0], undefined, 'nothing left past its length');
+  f.show(true);
+  assert.equal(f.queries.getDetectableObjects().length, 1);
 });
 
 test('a callout names a contact by callsign, registration, else type; a grounded hex-only contact keeps its box without a label', () => {

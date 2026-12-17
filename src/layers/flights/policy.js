@@ -166,13 +166,23 @@ export function writeTimelineState(record, { baroM, speedMps }) {
   if (speedMps !== undefined) record.velocity = speedMps;
 }
 
-/** Keep which contacts stand on the floor under where they are drawn. */
-export function noteGrounded(state, motion, icao24, onGround) {
+/**
+ * Keep which contacts stand on the floor under where they are drawn. A
+ * contact that leaves the ground has its display floor retired as of
+ * `nowMs`: now, unless its caller works to a clock of its own.
+ */
+export function noteGrounded(
+  state,
+  motion,
+  icao24,
+  onGround,
+  nowMs = Date.now(),
+) {
   if (onGround) {
     state._grounded.add(icao24);
   } else if (state._grounded.delete(icao24)) {
     state._floorPinned.delete(icao24);
-    motion._retireDisplayFloorState(icao24, Date.now());
+    motion._retireDisplayFloorState(icao24, nowMs);
   }
 }
 

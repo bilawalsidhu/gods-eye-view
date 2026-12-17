@@ -79,7 +79,7 @@ test('explicit Nominatim choice retains offline coordinates and bypasses the def
   assert.equal(calls.length, 2);
   assert(calls.every((url) => new URL(url).hostname === 'places.example'));
   assert.equal(search.attribution.reverseGeocode, 'OpenStreetMap / Nominatim');
-  assert.equal(search.attribution.route, 'OpenStreetMap / OSRM');
+  assert.equal(search.attribution.route, 'OpenStreetMap / Valhalla');
   await search.geocode('51.5, -0.12');
   assert.equal(calls.length, 2);
   assert.throws(() =>

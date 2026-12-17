@@ -23,6 +23,7 @@ import {
 } from '../../i18n/index.js';
 import { formatQuantity } from '../../ui/unitLabels.js';
 import { cameraOf, canvasOf } from '../../render/rendererOf.js';
+import { dataAgeText } from '../../ui/dataAge.js';
 
 // "10-12 15:00 UTC" never breaks across lines: no-break spaces, and a word
 // joiner after the hyphen (JetBrains Mono has no U+2011 non-breaking hyphen).
@@ -435,7 +436,11 @@ export function createCyclonesLayer({
       const status =
         errorText(error) ||
         (snapshot?.stale
-          ? t('Cached advisory · stale source')
+          ? Number.isFinite(snapshot.fetchedAt)
+            ? t('Cached advisory · {age}', {
+                age: dataAgeText(Math.max(0, Date.now() - snapshot.fetchedAt)),
+              })
+            : t('Cached advisory')
           : loading
             ? t('Loading advisories…')
             : storm && !coherentCycloneGeometry(storm)

@@ -124,9 +124,13 @@ export function initImageryBoxTool({
   // Escape is taken from a document capture listener, ahead of every other
   // handler, so the interceptor runs first: when it claims the key (the
   // panel exits a live comparison), the tool stays armed and the key still
-  // goes no further; otherwise Escape cancels the session.
+  // goes no further; otherwise Escape cancels the session. The readout
+  // claims Escape for this tool (so Context leaves it be); a control inside
+  // it that owns Escape (an open dropdown) gets it first.
   const onKey = (event) => {
     if (!active || destroyed || event.key !== 'Escape') return;
+    const owner = event.target?.closest?.('[data-owns-escape]');
+    if (owner && !owner.classList?.contains('recent-imagery-readout')) return;
     event.preventDefault?.();
     event.stopImmediatePropagation?.();
     if (onEscape?.() === true) return;

@@ -31,10 +31,12 @@ import {
   formatCockpitDistance,
 } from './cockpitPresentation.js';
 import { createVisionState } from './cockpitInstrumentState.js';
+import { ageChipText, dataAgeText } from './dataAge.js';
 import { unitLabel } from './unitLabels.js';
 import {
   VESSEL_BRIDGE_PITCH_DEG,
   vesselCameraProfile,
+  vesselFixAgeSec,
 } from '../cockpitSubjects.js';
 import { lookIsOffset, lookReadoutParts, wrapLookYaw } from '../cockpitLook.js';
 import { cockpitSubjectHudView } from '../cockpitSubjectProviders.js';
@@ -78,6 +80,18 @@ function placeRimTicks(ticks, readings, label) {
     tick.major = reading.major;
     tick.label = label(reading);
   });
+}
+
+/**
+ * A subject whose feed stopped updating, as the readout says it: how long
+ * ago its last fix was ("UPDATED 3M AGO"), CACHED when that is not known.
+ * @param {number|null} ageMs
+ * @returns {string}
+ */
+function feedAgeText(ageMs) {
+  return Number.isFinite(ageMs)
+    ? t('UPDATED {age}', { age: ageChipText(Math.max(0, ageMs)) })
+    : t('CACHED');
 }
 
 export function publishInstrumentsView() {
@@ -363,7 +377,7 @@ export function updateHud(
     : this.surfaceFallback
       ? t('SURFACE FALLBACK')
       : info.stale
-        ? t('STALE FEED')
+        ? feedAgeText(info.reportAgeMs)
         : t('LIVE TRACK');
   const aircraftClass =
     info.layerId === 'military' ? t('MILITARY') : t('COMMERCIAL');
@@ -467,7 +481,12 @@ function updateVesselHud(info, nowMs, forceContext) {
   const eyeHeightM = vesselCameraProfile(info).upM;
   view.meta.text = t('{vesselType} · {feedState} · EYE {height}', {
     vesselType: info.typeLabel || t('VESSEL'),
-    feedState: info.stale ? t('STALE FEED') : t('LIVE AIS'),
+    feedState: info.stale
+      ? feedAgeText(
+          (vesselFixAgeSec(info, info.fixAgeNowMs ?? Date.now()) ??
+            Number.NaN) * 1000,
+        )
+      : t('LIVE AIS'),
     height: `${formatNumber(Math.round(eyeHeightM))} ${cockpitUnitCase(unitLabel('m'))}`,
   });
   view.meta.emergency = false;
@@ -567,11 +586,17 @@ export function updateRadar(info) {
       visited.findLastIndex((id) => layer.bridgeSelectable?.(id) === true)
     ] ?? null;
   this.bridgePreviousId = previous;
-  const beyond = farther.map(({ id, name, distanceM, stale }) => ({
+  // A vessel missing from recent refreshes says how old its fix is.
+  const beyond = farther.map(({ id, name, distanceM, stale, fixAgeSec }) => ({
     id,
     name,
     distance: formatCockpitDistance(distanceM),
     stale,
+    age: stale
+      ? Number.isFinite(fixAgeSec)
+        ? dataAgeText(fixAgeSec * 1000)
+        : t('Cached')
+      : '',
   }));
   this.publishRadar({
     ...picture,
