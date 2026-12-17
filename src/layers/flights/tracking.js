@@ -147,8 +147,9 @@ export function createTracking({
   const trackedIcon = createTrackedAircraftIcon({
     viewer: () => flightState._viewer,
     setPrefix: 'flights',
-    // Re-posed on update frames only, as the fleet moves.
+    // Re-posed, and dissolved, on update frames only, as the fleet moves.
     isUpdateFrame: services.render?.isUpdateFrame,
+    updateFrameTime: services.render?.updateFrameTime,
   });
 
   /** The camera's pose, or null without a camera to ask. */

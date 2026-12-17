@@ -782,6 +782,7 @@ export function createGpuIcons({
   function attach(record) {
     const spec = record.spec;
     const scratch = new Cesium.JulianDate();
+    const renderScratch = new Cesium.JulianDate();
     const clockDate = new Date(0);
     // An epoch-ms time as a Julian date with nothing allocated: Cesium's
     // fromDate makes an array a call, so the UTC day's start is converted
@@ -818,11 +819,9 @@ export function createGpuIcons({
           frameState?.time ?? scene.frameState?.time ?? Cesium.JulianDate.now(),
           result,
         );
-      const wall = Number.isFinite(own) ? own : date ? date() : Number.NaN;
+      const wall = Number.isFinite(own) ? own : date ? date() : Date.now();
       return Cesium.JulianDate.addSeconds(
-        Number.isFinite(wall)
-          ? julianAt(wall, result)
-          : Cesium.JulianDate.now(result),
+        julianAt(wall, result),
         -(clock?.delayMs ?? 0) / 1000,
         result,
       );
@@ -868,8 +867,8 @@ export function createGpuIcons({
 
     const host = new IconSetPrimitive({
       set,
-      renderTime: (frameState) =>
-        clockTime(frameState, new Cesium.JulianDate()),
+      // Kept: the primitive reads it within its update and keeps none of it.
+      renderTime: (frameState) => clockTime(frameState, renderScratch),
       // Dissolves run on a live clock's own time (its owner's update
       // frames) when it gives a finite one.
       wallTime: () =>

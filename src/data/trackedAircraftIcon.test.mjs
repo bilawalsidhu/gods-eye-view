@@ -7,6 +7,7 @@ import {
   holdContinuousRender,
   installRenderGovernor,
   isUpdateFrame,
+  updateFrameTime,
 } from '../renderGovernor.js';
 import {
   createTrackedAircraftIcon,
@@ -304,6 +305,7 @@ test('the tracked billboard is re-posed on update frames only, as its fleet move
     viewer: () => viewer,
     setPrefix: 'flights',
     isUpdateFrame,
+    updateFrameTime,
   });
   let pos = { x: 1, y: 2, z: 3 };
   icon.show({
@@ -315,6 +317,7 @@ test('the tracked billboard is re-posed on update frames only, as its fleet move
     color: () => [0, 1, 1, 1],
   });
   const set = draw.find('flights-tracked-icon:');
+  assert.equal(set.spec.motionClock.at, updateFrameTime, 'its dissolve too');
   port.tick({ now: 0, dt: 1 / 60 });
   tick();
   assert.deepEqual(set.items.get('abc123').pos, { x: 1, y: 2, z: 3 });
