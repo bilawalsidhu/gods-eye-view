@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { projectRoot } from './project-root.mjs';
+import { isMainModule, projectRoot } from './project-root.mjs';
 import { selectMapStartupRoute } from '../src/mapStartup.js';
+import { KEY_SETUP_KEYS } from '../src/keySetupCore.mjs';
+import { SECRET_ENV_NAMES, SECRETS_FILE, SETTINGS_FILE, planSecretMigration } from '../src/secretEnv.mjs';
 
 const ROOT = projectRoot(import.meta.url);
 const OPENSKY_AUTH_MODE_DEFAULT = 'oauth';
@@ -16,6 +17,7 @@ export const CREDENTIALS = Object.freeze([
   { name: 'GOOGLE_MAPS_SERVER_API_KEY', label: 'Google Places / Street View server', keychain: [] },
   { name: 'CESIUM_ION_TOKEN', label: 'Cesium ion', keychain: [['cesium-ion', 'token']] },
   { name: 'OPENAI_API_KEY', label: 'OpenAI voice', keychain: [['openai-api', 'api-key']] },
+  { name: 'GEMINI_API_KEY', label: 'Gemini Live voice', keychain: [] },
   { name: 'AISSTREAM_API_KEY', label: 'AISStream vessels', keychain: [['aisstream-api', 'api-key']] },
   { name: 'FIRMS_MAP_KEY', label: 'NASA FIRMS fires', keychain: [['firms-map', 'map-key']] },
   { name: 'TOMTOM_API_KEY', label: 'TomTom traffic', keychain: [['tomtom-api', 'api-key']] },
@@ -34,6 +36,9 @@ export const CREDENTIALS = Object.freeze([
     )),
   },
   { name: 'LL2_API_TOKEN', label: 'Launch Library 2', keychain: [] },
+  { name: 'OPENAQ_API_KEY', label: 'OpenAQ air quality', keychain: [] },
+  { name: 'LIVEUAMAP_API_KEY', label: 'Liveuamap conflict points', keychain: [] },
+  { name: 'WORLDNEWSAPI_KEY', label: 'World News API', keychain: [] },
   { name: 'MAPILLARY_CLIENT_TOKEN', label: 'Mapillary street level', keychain: [['mapillary', 'client-token'], ['mapillary', 'token']] },
 ]);
 
@@ -86,26 +91,86 @@ export function npmProcessSpec(args, platform = process.platform) {
   return { command: ['npm.cmd', ...args].join(' '), args: [], shell: true };
 }
 
+/**
+ * Which file in Vite's dotenv ladder supplies one key, and its value, without
+ * depending on Vite. Later files override earlier ones, as in Vite.
+ * @returns {{value: string, file: string|null}} `file` is e.g. '.env.local'.
+ */
+export function readDoctorDotenvSource(
+  variableName,
+  rootDir = ROOT,
+  mode = 'development',
+) {
+  const key = String(variableName || '').trim();
+  if (!/^[A-Z_][A-Z0-9_]*$/i.test(key)) return { value: '', file: null };
+
+  let found = { value: '', file: null };
+  for (const filename of [SETTINGS_FILE, SECRETS_FILE, `.env.${mode}`, `.env.${mode}.local`]) {
+    const filepath = path.join(rootDir, filename);
+    if (!existsSync(filepath)) continue;
+    try {
+      const values = parseEnv(readFileSync(filepath, 'utf8'));
+      if (Object.prototype.hasOwnProperty.call(values, key)) {
+        found = { value: String(values[key] ?? ''), file: filename };
+      }
+    } catch {
+      // A malformed or unreadable optional dotenv file must not crash the
+      // setup diagnosis (an operator may deny this account the secrets file).
+    }
+  }
+  return found;
+}
+
 /** Read one key from Vite's dotenv file ladder without depending on Vite. */
 export function readDoctorDotenvValue(
   variableName,
   rootDir = ROOT,
   mode = 'development',
 ) {
-  const key = String(variableName || '').trim();
-  if (!/^[A-Z_][A-Z0-9_]*$/i.test(key)) return '';
+  return readDoctorDotenvSource(variableName, rootDir, mode).value;
+}
 
-  const values = {};
-  for (const filename of ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`]) {
-    const filepath = path.join(rootDir, filename);
-    if (!existsSync(filepath)) continue;
-    try {
-      Object.assign(values, parseEnv(readFileSync(filepath, 'utf8')));
-    } catch {
-      // A malformed optional dotenv file must not crash the setup diagnosis.
-    }
+/**
+ * Secret names that still hold a value in the settings file (.env) — active or
+ * commented out. Names only, never values. They belong in .env.local;
+ * `npm run env:init` moves them.
+ */
+export function secretsInSettingsFile(rootDir = ROOT) {
+  const filepath = path.join(rootDir, SETTINGS_FILE);
+  if (!existsSync(filepath)) return [];
+  try {
+    // A value under a blank last assignment moves as a comment, so it is
+    // listed in `duplicates`, not `moved`; it is still a value in .env.
+    const plan = planSecretMigration(readFileSync(filepath, 'utf8'));
+    return [...new Set([...plan.moved, ...plan.duplicates])];
+  } catch {
+    return [];
   }
-  return String(values[key] ?? '');
+}
+
+/**
+ * The mode of .env.local when other accounts can read it, else null. A file
+ * made by hand keeps the mode it was given; env:init and Provider Settings
+ * create theirs owner-only. POSIX only: on Windows that protection is an ACL,
+ * which a mode can't show.
+ */
+export function secretsFileOpenMode(rootDir = ROOT, platform = process.platform) {
+  if (platform === 'win32') return null;
+  try {
+    const mode = statSync(path.join(rootDir, SECRETS_FILE)).mode & 0o777;
+    return mode & 0o077 ? mode : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Under Pinokio the app's ENVIRONMENT file decides every secret
+ * (scripts/pinokio-environment.mjs), so a key kept in this checkout's dotenv
+ * files never reaches the app. Names only, never values.
+ */
+export function secretsUnusedUnderPinokio(rootDir = ROOT) {
+  return SECRET_ENV_NAMES.filter((name) => isConfiguredValue(readDoctorDotenvSource(name, rootDir).value));
 }
 
 /** Resolve the OpenSky auth mode using the same environment and dotenv precedence as the launcher. */
@@ -156,7 +221,8 @@ export function resolveCredential(spec, {
   const environmentDefinesKey = Object.prototype.hasOwnProperty.call(environment, spec.name);
   if (isConfiguredValue(environment[spec.name])) return { configured: true, source: 'environment' };
   if (authoritativeEnvironment && environmentDefinesKey) return { configured: false, source: null };
-  if (isConfiguredValue(readDoctorDotenvValue(spec.name, rootDir))) return { configured: true, source: 'dotenv files' };
+  const dotenv = readDoctorDotenvSource(spec.name, rootDir);
+  if (isConfiguredValue(dotenv.value)) return { configured: true, source: dotenv.file };
   if (includeKeychain && spec.keychain.some(([service, account]) => keychainLookup(service, account))) {
     return { configured: true, source: 'macOS Keychain' };
   }
@@ -228,6 +294,10 @@ export function inspectSetup({ includeKeychain = true, authoritativeEnvironment 
       : { available: false, version: null },
     dependenciesInstalled,
     credentials,
+    secretsInSettings: secretsInSettingsFile(rootDir),
+    secretsFileOpenMode: authoritativeEnvironment ? null : secretsFileOpenMode(rootDir),
+    // Only Pinokio diagnoses with an authoritative environment.
+    ...(authoritativeEnvironment ? { pinokioUnusedSecrets: secretsUnusedUnderPinokio(rootDir) } : {}),
     capabilities: buildCapabilitySummary(credentials, {
       openSkyAuthMode: resolveOpenSkyAuthMode({ authoritativeEnvironment, rootDir }),
       openSkyCredentialsFile: resolveOpenSkyCredentialsFile({ authoritativeEnvironment, rootDir }),
@@ -239,6 +309,24 @@ function symbol(level) {
   if (level === 'ok') return 'OK';
   if (level === 'warn') return 'WARN';
   return 'ERROR';
+}
+
+// Keys Provider Settings shows a row for; the rest (hand-set secrets, the hidden
+// server key) go into pinokio/ENVIRONMENT by hand, where SECTION 1 lists them.
+const PANEL_KEYS = new Set(KEY_SETUP_KEYS.filter((entry) => !entry.hidden).flatMap((entry) => entry.envVars));
+
+function pinokioUnusedLines(names) {
+  const panel = names.filter((name) => PANEL_KEYS.has(name));
+  const byHand = names.filter((name) => !PANEL_KEYS.has(name));
+  return [
+    '',
+    `[WARN] Pinokio reads keys only from pinokio/ENVIRONMENT, not from this checkout's .env files, which hold: ${names.join(', ')}`,
+    ...(panel.length ? [`       Add in Provider Settings: ${panel.join(', ')}`] : []),
+    ...(byHand.length
+      ? [`       Add to pinokio/ENVIRONMENT by hand (SECTION 1 has a line for each): ${byHand.join(', ')}`]
+      : []),
+    '       Then delete them from those .env files.',
+  ];
 }
 
 export function formatSetupReport(report, { readyMessage } = {}) {
@@ -265,10 +353,28 @@ export function formatSetupReport(report, { readyMessage } = {}) {
     'Configured providers:',
     ...CREDENTIALS.map((spec) => {
       const state = report.credentials[spec.name];
-      return state.configured
+      return state?.configured
         ? `  [OK] ${spec.label} (${state.source})`
         : `  [--] ${spec.label}`;
     }),
+    ...(report.pinokioUnusedSecrets
+      ? report.pinokioUnusedSecrets.length
+        ? pinokioUnusedLines(report.pinokioUnusedSecrets)
+        : []
+      : report.secretsInSettings?.length
+        ? [
+          '',
+          `[WARN] ${SETTINGS_FILE} still holds secrets: ${report.secretsInSettings.join(', ')}`,
+          `       Keys belong in ${SECRETS_FILE}. Move them: npm run env:init`,
+        ]
+        : []),
+    ...(report.secretsFileOpenMode
+      ? [
+        '',
+        `[WARN] ${SECRETS_FILE} can be read by other accounts on this computer (mode ${report.secretsFileOpenMode.toString(8)})`,
+        `       Restrict it: chmod 600 ${SECRETS_FILE}`,
+      ]
+      : []),
     '',
     report.ready
       ? resolvedReadyMessage
@@ -277,8 +383,7 @@ export function formatSetupReport(report, { readyMessage } = {}) {
   return lines.join('\n');
 }
 
-const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (invokedPath === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   const report = inspectSetup();
   if (process.argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
   else console.log(formatSetupReport(report));
