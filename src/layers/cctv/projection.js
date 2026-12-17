@@ -724,10 +724,10 @@ export function createProjection({
    * While the active video plays on a shown plane, its quad asks for one
    * redraw per frame it presents (the draw port's quad sets), so the scene
    * redraws at the video's own rate, not every display frame. While another
-   * owner holds the scene at a rate of its own, the video holds it too,
-   * uncapped, so a slower holder does not cap it (the scene is redrawn
-   * continuously then anyway); and so does a video that cannot report its
-   * frames. Let go once it pauses, stalls, hides or leaves.
+   * owner holds the scene (redrawn every frame then anyway), the video holds
+   * it too, with no update rate of its own, so every frame is an update
+   * frame (renderGovernor.js) as the video plays; and so does a video that
+   * cannot report its frames. Let go once it pauses, stalls, hides or leaves.
    * @param {?HTMLVideoElement} video - The playing video, or null.
    */
   function holdForVideo(video) {

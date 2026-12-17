@@ -376,6 +376,52 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   assert.equal(scene.frameState.time instanceof Cesium.JulianDate, true);
 });
 
+test('a motion clock with its own time is read at that time, live less its delay', () => {
+  const { part, draw } = drawOver();
+  const at = Date.UTC(2024, 5, 1, 12);
+  const live = draw.icons({
+    id: 'gpu:live-at',
+    motionClock: { kind: 'live', delayMs: 2000, at: () => at },
+  });
+  live.set([icon('a', { motion: { kind: 'hold' } })]);
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:live-at').host.renderTime({}),
+    ).getTime(),
+    at - 2000,
+  );
+  const sceneSet = draw.icons({
+    id: 'gpu:scene-at',
+    motionClock: { kind: 'scene', at: () => at },
+  });
+  sceneSet.set([icon('a', { motion: { kind: 'hold' } })]);
+  const frameState = { time: julian(Date.UTC(2020, 0, 1)) };
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:scene-at').host.renderTime(frameState),
+    ).getTime(),
+    at,
+    'not the frame’s scene time',
+  );
+});
+
+test('a motion clock whose own time is not a number reads the renderer’s', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const { part, draw } = drawOver();
+  const live = draw.icons({
+    id: 'gpu:live-nan',
+    motionClock: { kind: 'live', delayMs: 2000, at: () => Number.NaN },
+  });
+  live.set([icon('a', { motion: { kind: 'hold' } })]);
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:live-nan').host.renderTime({}),
+    ).getTime(),
+    now - 2000,
+  );
+});
+
 test('a live clock’s new delay is read the next frame with nothing restyled', (t) => {
   const now = Date.UTC(2024, 5, 1, 12);
   t.mock.timers.enable({ apis: ['Date'], now });

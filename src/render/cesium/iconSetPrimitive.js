@@ -1055,9 +1055,13 @@ export class IconSetPrimitive {
     pickObject,
     views,
     alpha,
+    wallTime = null,
   }) {
     this.set = set;
     this.renderTime = renderTime;
+    // The set's own wall clock (epoch ms; not finite: the page's), which
+    // dissolves run on.
+    this._wallMs = wallTime;
     this._requestRender = requestRender ?? null;
     this._onViewSheet = () => {
       if (!this._destroyed) this._requestRender?.();
@@ -1241,7 +1245,10 @@ export class IconSetPrimitive {
     this._upload(context);
 
     this._tau = set.seconds(renderTime);
-    this._wallTime = wallClockSeconds();
+    const ownWallMs = this._wallMs ? this._wallMs() : Number.NaN;
+    this._wallTime = wallClockSeconds(
+      Number.isFinite(ownWallMs) ? ownWallMs : Date.now(),
+    );
     if (frameState.passes.render && this._wallTime < set.dissolveUntil)
       this._requestRender?.();
     this._syncCamera(frameState);

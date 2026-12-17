@@ -946,7 +946,8 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   function syncRenderHold() {
     const shouldHold = _enabled && _routeDrawn;
     if (shouldHold && !_renderHeld) {
-      services.render.holdContinuousRender('directions', { maxFps: 30 });
+      // The dashes flow on every frame drawn, at the Display Frame rate.
+      services.render.holdContinuousRender('directions');
       _renderHeld = true;
     } else if (!shouldHold && _renderHeld) {
       services.render.releaseContinuousRender('directions');
@@ -1627,7 +1628,14 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
           show: false,
           drawOrder: services.sprites.spriteDrawOrder('directions'),
         }),
-        route: draw.lines({ id: `${prefix}:route` }),
+        // The dashes flow on update frames only, at the hold's rate, while
+        // the map draws every frame (renderGovernor.js updateFrameNow).
+        route: draw.lines({
+          id: `${prefix}:route`,
+          ...(services.render.updateFrameNow
+            ? { flowClock: () => services.render.updateFrameNow('directions') }
+            : {}),
+        }),
       };
       // Drawn from the start, empty, so the dots take their place in the
       // scene now, as their collection did; their place among the other

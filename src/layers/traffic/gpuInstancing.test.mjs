@@ -68,6 +68,8 @@ function makeGpuFixture(t, { withOverSet = true, vehicleSprites = null } = {}) {
     : null;
   state._viewer = {};
   const parts = {};
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const ctx = {
     state,
     services: {
@@ -75,6 +77,7 @@ function makeGpuFixture(t, { withOverSet = true, vehicleSprites = null } = {}) {
         holdContinuousRender: (id, opts) => holds.push(['hold', id, opts]),
         releaseContinuousRender: (id) => holds.push(['release', id]),
         governorRequestRender: () => {},
+        isUpdateFrame: () => frame.update,
       },
     },
     parts,
@@ -116,7 +119,16 @@ function makeGpuFixture(t, { withOverSet = true, vehicleSprites = null } = {}) {
     state._heatOverSet?.dispose();
   });
 
-  return { state, parts, draw, road, holds, advance, setNow: (v) => (now = v) };
+  return {
+    state,
+    parts,
+    draw,
+    road,
+    holds,
+    frame,
+    advance,
+    setNow: (v) => (now = v),
+  };
 }
 
 test('GPU icon mode schedules lerp segments and skips steady-state frames with zero upserts', (t) => {
@@ -155,6 +167,52 @@ test('GPU icon mode schedules lerp segments and skips steady-state frames with z
     posBefore,
     'steady-state GPU frame keeps dot.point.pos synced in place for zero-lag brackets',
   );
+});
+
+test('the dots move on update frames only, while the map draws every frame', (t) => {
+  const f = makeGpuFixture(t);
+  f.parts.animation.spawnDotsForRoad(f.road, 500, 10);
+  f.advance(250);
+  const pos = f.state._dots[0].point.pos.x;
+  f.frame.update = false;
+  f.advance(16);
+  assert.equal(f.state._dots[0].point.pos.x, pos, 'between update frames');
+  f.frame.update = true;
+  f.advance(16);
+  assert.notEqual(f.state._dots[0].point.pos.x, pos, 'an update frame');
+});
+
+test('the dots on the GPU move at the time of the last update frame', () => {
+  const draw = fakeDrawPort();
+  const viewer = {};
+  bindRenderer(viewer, {
+    capabilities: new Set(['motionSegments', 'courseGlide']),
+    draw,
+    frame: { on: () => () => {}, requestRender() {} },
+    camera: { on: () => () => {}, pose: () => ({ height: 500 }) },
+  });
+  const state = createState({ source: {} });
+  const asked = [];
+  const updateFrameTime = (owner) => (asked.push(owner), 1234);
+  const lifecycle = createLifecycle({
+    state,
+    services: { render: { updateFrameTime } },
+    parts: {
+      style: {
+        refreshBucketColors() {},
+        setStylePreset() {},
+        setQualityTier() {},
+      },
+      animation: { syncRenderDemand() {}, clearDots() {} },
+      ingestion: { cancelActiveFetch() {} },
+      rendering: { removeHeatLines() {} },
+    },
+    source: { resetFlowTileCache() {} },
+  });
+  lifecycle.methods.init(viewer);
+  assert.equal(draw.set(state._dotSet.id).spec.motionClock.at(), 1234);
+  assert.deepEqual(asked, ['traffic'], "traffic's own update frames");
+  lifecycle.methods.destroy(viewer);
 });
 
 test('dot starting at segment end with zero segDurationMs advances instead of sticking', (t) => {
@@ -299,8 +357,8 @@ test('quality tier scales traffic budgets and render pace cap', (t) => {
   f.parts.animation.spawnDotsForRoad(f.road, 500, 5);
   const lastHold = f.holds.filter((h) => h[0] === 'hold').at(-1);
   assert.ok(
-    lastHold && lastHold[2].maxFps <= TRAFFIC_TIER_BUDGETS.low.paceMaxHz,
-    'low tier caps traffic render pace',
+    lastHold && lastHold[2].updateFps <= TRAFFIC_TIER_BUDGETS.low.paceMaxHz,
+    'low tier caps traffic update pace',
   );
 });
 
