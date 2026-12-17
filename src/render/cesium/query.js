@@ -244,6 +244,32 @@ export function createCesiumQuery({
   const can = (capability) => capabilities.has(capability);
   const globeShown = () => Boolean(scene.globe?.show);
 
+  /** Whether `host` holds a shown 3D tileset, in collections too. */
+  function tilesetShown(host) {
+    const n = host?.length ?? 0;
+    for (let i = 0; i < n; i++) {
+      const primitive = host.get(i);
+      if (!primitive || primitive.show === false) continue;
+      if (primitive instanceof Cesium.Cesium3DTileset) return true;
+      if (
+        primitive instanceof Cesium.PrimitiveCollection &&
+        tilesetShown(primitive)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the drawn surface is the globe alone: shown, with no 3D tiles
+   * and no set drawn as ground (other than `exclude`) over it. Its height
+   * is then the globe's, which Cesium reads from the tiles it draws; a
+   * depth sample of the scene costs a draw and a read-back, and finds only
+   * what is not ground (lines, models) besides.
+   */
+  const surfaceIsGlobe = (exclude) =>
+    globeShown() && !tilesetShown(scene.primitives) && !groundSets(exclude);
+
   /**
    * `fn` with the globe hidden, so a pick or sample sees tiles and sets
    * alone. Synchronous: the globe is shown again before anything draws.
@@ -588,6 +614,9 @@ export function createCesiumQuery({
       // Terrain answers from the globe's own tiles, without depth textures.
       if (against === 'terrain') return heightNow(point, against);
       if (!can('sampleHeight')) return null;
+      // The surface, when the globe is all of it, is the terrain's height.
+      if (against === 'surface' && surfaceIsGlobe(exclude))
+        return heightNow(point, 'terrain');
       return heightNow(point, against, seeThrough(exclude));
     },
     /**

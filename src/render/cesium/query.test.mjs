@@ -127,6 +127,66 @@ test('terrain heights answer without depth textures; the drawn surface does not'
   assert.equal(query.sampleHeightNow(point), null);
 });
 
+test('the surface, when the globe is all of it, is the terrain’s height, read without a depth sample', () => {
+  const viewer = fakeViewer();
+  const { scene } = viewer;
+  scene.globe = { show: true, getHeight: () => 2600 };
+  // The scene's primitives, readable as Cesium's are.
+  const held = [];
+  scene.primitives.get = (i) => held[i];
+  Object.defineProperty(scene.primitives, 'length', { get: () => held.length });
+  const query = queryOf(viewer);
+  const point = { lon: 1, lat: 2 };
+  const samples = () => scene.sampled.length;
+
+  // Lines and models over the globe are not ground: the globe answers.
+  held.push({ show: true });
+  assert.equal(query.sampleHeightNow(point), 2600);
+  assert.equal(samples(), 0);
+
+  // A shown tileset is surface the globe does not know: sampled.
+  const tileset = Object.create(Cesium.Cesium3DTileset.prototype);
+  Object.defineProperty(tileset, 'show', { value: true, writable: true });
+  held.push(tileset);
+  assert.equal(query.sampleHeightNow(point), 12);
+  assert.equal(samples(), 1);
+  tileset.show = false;
+  assert.equal(query.sampleHeightNow(point), 2600);
+  assert.equal(samples(), 1);
+
+  // A tileset held in a collection counts too.
+  held.pop();
+  const collection = new Cesium.PrimitiveCollection({
+    destroyPrimitives: false,
+  });
+  tileset.show = true;
+  collection.add(tileset);
+  held.push(collection);
+  assert.equal(query.sampleHeightNow(point), 12);
+  assert.equal(samples(), 2);
+  held.pop();
+
+  // A set drawn as ground is sampled, unless the caller sees through it.
+  const ground = drawOf(viewer).points({
+    id: 'ground',
+    includeInHeightQueries: true,
+  });
+  ground.set([{ id: 'a', pos: { lon: 0, lat: 0 }, pixelSize: 4 }]);
+  held.push(...scene.added);
+  assert.equal(query.sampleHeightNow(point), 12);
+  assert.equal(samples(), 3);
+  assert.equal(query.sampleHeightNow(point, { exclude: ['ground'] }), 2600);
+  assert.equal(samples(), 3);
+
+  // Against tiles, or with the globe hidden, the scene is sampled.
+  ground.dispose();
+  query.sampleHeightNow(point, { against: 'tiles' });
+  assert.equal(samples(), 4);
+  scene.globe.show = false;
+  query.sampleHeightNow(point);
+  assert.equal(samples(), 5);
+});
+
 test('nothing to query, no port', () => {
   assert.equal(findQuery({ scene: {} }), null);
   assert.throws(() => queryOf({ scene: {} }), /no renderer to query/);
