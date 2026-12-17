@@ -198,6 +198,21 @@ function fitsLargestFirst(sizes) {
   return true;
 }
 
+/** The atlas's padding around each image, in pixels. */
+const PADDING_PX = 2;
+
+/** A slot's rectangle, padding and all, lies inside a `size` px canvas. */
+function assertCellInside(rects, slot, size) {
+  const o = slot * 4;
+  const left = rects[o] * size - PADDING_PX;
+  const top = rects[o + 1] * size - PADDING_PX;
+  const right = rects[o + 2] * size + PADDING_PX;
+  const bottom = rects[o + 3] * size + PADDING_PX;
+  assert.ok(left >= 0 && top >= 0, `slot ${slot} starts inside the canvas`);
+  assert.ok(right <= size, `slot ${slot} ends inside the canvas width`);
+  assert.ok(bottom <= size, `slot ${slot} ends inside the canvas height`);
+}
+
 /**
  * A renderer's atlas upload, as `iconSetPrimitive`'s `_syncAtlas` makes it:
  * nothing while the version is the one it holds, else the canvas, then the
@@ -220,6 +235,7 @@ function uploads(atlas, imageOfSlot) {
       const y = rects[o + 1] * texture.size;
       const drawnThere = texture.contents.get(`${x},${y}`);
       assert.ok(drawnThere, `slot ${slot} is drawn where its rectangle is`);
+      assertCellInside(rects, slot, texture.size);
       assert.equal(drawnThere.image, imageOfSlot(slot));
       assert.equal((rects[o + 2] - rects[o]) * texture.size, drawnThere.size);
       assert.equal(
@@ -553,6 +569,60 @@ test('which images have room at the largest size is what packing every image lar
         if (fits) loaded.push(px);
         assert.equal(atlas.ready(slot), fits, `${px} px, ${i}th of ${sizes}`);
       });
+    }
+  });
+});
+
+test('every image, padding and all, lies inside the canvas: exact fits stay at their size, one pixel over grows it (or has no room at the largest)', () => {
+  withGlobals({ OffscreenCanvas: recordingCanvas({ canvases: 0 }) }, () => {
+    const allInside = (atlas) => {
+      const size = atlas.ensureCanvas().width;
+      assert.equal(size, atlas.width);
+      for (let slot = 0; slot < atlas.size; slot++)
+        if (atlas.ready(slot)) assertCellInside(atlas.rects, slot, size);
+    };
+    const cell = 2 * PADDING_PX;
+    for (const size of [1024, 2048, 4096]) {
+      // One image whose cell is the whole canvas, then one a pixel wider.
+      const whole = createAtlas();
+      const fits = whole.slot('whole.png', size - cell, {});
+      assert.equal(whole.ready(fits), true);
+      assert.equal(whole.width, size, `${size}: exact fit`);
+      allInside(whole);
+      const over = createAtlas();
+      const wider = over.slot('wider.png', size - cell + 1, {});
+      if (size < 4096) {
+        assert.equal(over.ready(wider), true);
+        assert.equal(over.width, size * 2, `${size}: one pixel over grows`);
+        allInside(over);
+      } else {
+        assert.equal(over.ready(wider), false, 'no room at the largest');
+        assert.equal(over.failed(wider), true);
+      }
+
+      // A grid of four by four whose cells fill the canvas exactly (grown to
+      // it as they arrive), then one image more, the smallest: no room is left.
+      const grid = createAtlas();
+      const quarter = size / 4 - cell;
+      for (let i = 0; i < 16; i++) grid.slot(`grid-${i}.png`, quarter, {});
+      for (let slot = 0; slot < grid.size; slot++)
+        assert.equal(grid.ready(slot), true, `${size}: grid image ${slot}`);
+      assert.equal(grid.width, size, `${size}: the grid fits exactly`);
+      allInside(grid);
+      const extra = grid.slot('grid-extra.png', 1, {});
+      if (size < 4096) {
+        assert.equal(grid.ready(extra), true);
+        assert.equal(grid.width, size * 2, `${size}: past the grid grows`);
+      } else assert.equal(grid.ready(extra), false, 'no room at the largest');
+      allInside(grid);
+
+      // The last of a shelf one pixel wider than the room left: it goes on
+      // the next shelf, inside the canvas.
+      const shelf = createAtlas();
+      for (let i = 0; i < 3; i++) shelf.slot(`shelf-${i}.png`, quarter, {});
+      const last = shelf.slot('shelf-last.png', quarter + 1, {});
+      assert.equal(shelf.ready(last), true);
+      allInside(shelf);
     }
   });
 });
