@@ -163,6 +163,27 @@ export function staticBufferSize(buffer) {
 }
 
 /**
+ * The WebGL context a Cesium `Buffer` is on.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {object|undefined}
+ */
+export function bufferContext(buffer) {
+  return buffer?._gl;
+}
+
+/**
+ * The buffer as seen on another context: its own fields, but `gl`'s calls.
+ * `staticBufferReads.js` runs `Buffer#getBufferData`'s checks on one that
+ * reads nothing.
+ * @param {object} buffer Cesium Buffer.
+ * @param {object} gl
+ * @returns {object}
+ */
+export function bufferOnContext(buffer, gl) {
+  return Object.create(buffer, { _gl: { value: gl } });
+}
+
+/**
  * Runs `fn` at the end of the scene's current tick, drawn or not: Cesium's
  * after-render queue, which every `Scene.render` empties after its draw (if
  * any) and before `postRender`. `fn` must return nothing; a truthy return

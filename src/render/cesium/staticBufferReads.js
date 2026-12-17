@@ -17,16 +17,74 @@
  * vertex and index buffers made `STATIC_DRAW`. A write through
  * `copyFromArrayView` or `copyFromBuffer` drops the copy, as does `destroy`,
  * so the next read waits for the GPU again. Pixel buffers, which the GPU
- * writes itself, and dynamic buffers are always read from the GPU. A read
+ * writes itself, and dynamic buffers are always read from the GPU.
+ *
+ * Every read is checked as `Buffer#getBufferData` checks it (the same call,
+ * on a stand-in context), so a read it refuses throws as before; a read
  * outside the buffer or the array goes to WebGL as before, with its error.
+ * While a context is lost nothing is read from a copy or copied, and the
+ * copies of its buffers are dropped when it is lost and when it is restored.
+ * The copies held come to at most `KEPT_BYTES_CAP` bytes: past it the copy
+ * read longest ago is dropped (its buffer is then read from the GPU again),
+ * and a buffer larger than that is never copied.
  */
-import { staticBufferSize } from './internals.js';
+import {
+  bufferOnContext,
+  bufferContext,
+  staticBufferSize,
+} from './internals.js';
+
+/** The most bytes of copies held at once, over every context. */
+export const KEPT_BYTES_CAP = 32 * 1024 * 1024;
 
 /** Marks a `Buffer` prototype that already reads through the kept copies. */
 const INSTALLED = Symbol.for('staticBufferReads');
 
-/** Each kept buffer's whole contents. @type {WeakMap<object, Uint8Array>} */
-const copies = new WeakMap();
+/**
+ * Each kept buffer's whole contents and the context it is on, read longest
+ * ago first. @type {Map<object, {copy: Uint8Array, gl: object}>}
+ */
+const kept = new Map();
+let keptBytes = 0;
+/** Contexts whose loss and restore drop their copies. */
+const watched = new WeakSet();
+
+/** A context answering `Buffer#getBufferData`'s calls without the GPU. */
+const NO_GPU = Object.freeze({
+  bindBuffer() {},
+  getBufferSubData() {},
+});
+
+function drop(buffer) {
+  const entry = kept.get(buffer);
+  if (!entry) return;
+  kept.delete(buffer);
+  keptBytes -= entry.copy.byteLength;
+}
+
+function dropContext(gl) {
+  for (const [buffer, entry] of kept) if (entry.gl === gl) drop(buffer);
+}
+
+/** Drop a context's copies whenever it is lost or restored. */
+function watch(gl) {
+  if (watched.has(gl)) return;
+  watched.add(gl);
+  const canvas = gl.canvas;
+  if (typeof canvas?.addEventListener !== 'function') return;
+  canvas.addEventListener('webglcontextlost', () => dropContext(gl));
+  canvas.addEventListener('webglcontextrestored', () => dropContext(gl));
+}
+
+const lost = (gl) => gl?.isContextLost?.() === true;
+
+/**
+ * What the copies hold now: how many buffers and bytes.
+ * @returns {{buffers: number, bytes: number}}
+ */
+export function keptBufferReads() {
+  return { buffers: kept.size, bytes: keptBytes };
+}
 
 /**
  * Read `buffer`'s contents through kept copies from now on (see the module),
@@ -54,8 +112,15 @@ export function keepStaticBufferReads({ Buffer }) {
     destinationOffset,
     length,
   ) {
-    const kept = staticBufferSize(this);
-    if (!kept || !ArrayBuffer.isView(arrayView))
+    const size = staticBufferSize(this);
+    const gl = bufferContext(this);
+    if (
+      !size ||
+      size > KEPT_BYTES_CAP ||
+      !ArrayBuffer.isView(arrayView) ||
+      lost(gl)
+    ) {
+      if (size && lost(gl)) dropContext(gl);
       return read.call(
         this,
         arrayView,
@@ -63,12 +128,21 @@ export function keepStaticBufferReads({ Buffer }) {
         destinationOffset,
         length,
       );
+    }
+    // Cesium's own checks of the read, on a context that reads nothing.
+    read.call(
+      bufferOnContext(this, NO_GPU),
+      arrayView,
+      sourceOffset,
+      destinationOffset,
+      length,
+    );
     const from = sourceOffset ?? 0;
     const to = destinationOffset ?? 0;
-    const size = arrayView.BYTES_PER_ELEMENT ?? 1;
-    const elements = arrayView.byteLength / size;
+    const element = arrayView.BYTES_PER_ELEMENT ?? 1;
+    const elements = arrayView.byteLength / element;
     const count = length ? length : elements - to;
-    const bytes = count * size;
+    const bytes = count * element;
     if (
       !Number.isInteger(from) ||
       !Number.isInteger(to) ||
@@ -77,7 +151,7 @@ export function keepStaticBufferReads({ Buffer }) {
       to < 0 ||
       count < 0 ||
       to + count > elements ||
-      from + bytes > kept
+      from + bytes > size
     )
       return read.call(
         this,
@@ -86,32 +160,54 @@ export function keepStaticBufferReads({ Buffer }) {
         destinationOffset,
         length,
       );
-    let copy = copies.get(this);
-    if (!copy) {
-      copy = new Uint8Array(kept);
-      read.call(this, copy, 0, 0, kept);
-      copies.set(this, copy);
+    let entry = kept.get(this);
+    if (entry) {
+      // Read longest ago is dropped first: this one is now the latest.
+      kept.delete(this);
+      kept.set(this, entry);
+    } else {
+      const copy = new Uint8Array(size);
+      read.call(this, copy, 0, 0, size);
+      // Lost during the read: what came back is not the buffer's.
+      if (lost(gl)) {
+        dropContext(gl);
+        return read.call(
+          this,
+          arrayView,
+          sourceOffset,
+          destinationOffset,
+          length,
+        );
+      }
+      watch(gl);
+      entry = { copy, gl };
+      kept.set(this, entry);
+      keptBytes += size;
+      for (const [buffer] of kept) {
+        if (keptBytes <= KEPT_BYTES_CAP || buffer === this) break;
+        drop(buffer);
+      }
     }
     new Uint8Array(
       arrayView.buffer,
-      arrayView.byteOffset + to * size,
+      arrayView.byteOffset + to * element,
       bytes,
-    ).set(copy.subarray(from, from + bytes));
+    ).set(entry.copy.subarray(from, from + bytes));
   };
 
   proto.copyFromArrayView = function (...args) {
-    copies.delete(this);
+    drop(this);
     return copyFromArrayView.apply(this, args);
   };
 
   if (typeof copyFromBuffer === 'function')
     proto.copyFromBuffer = function (...args) {
-      copies.delete(this);
+      drop(this);
       return copyFromBuffer.apply(this, args);
     };
 
   proto.destroy = function (...args) {
-    copies.delete(this);
+    drop(this);
     return destroy.apply(this, args);
   };
 
