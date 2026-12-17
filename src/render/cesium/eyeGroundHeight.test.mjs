@@ -285,3 +285,28 @@ test('an eye carried below the ceiling between frames reads there before Cesium 
   assert.equal(kept._globeHeight, 500);
   assert.equal(kept.follows(), 1);
 });
+
+test('an eye set near the ground before the camera ever moved uses the height followed, as in Cesium', () => {
+  // A start view placed between frames, outside the controller's update:
+  // the flag is clear, and the frame uses the height Cesium followed.
+  const own = followingScene({ height: 1_500_000, ground: 0 });
+  const kept = followingScene({ height: 1_500_000, ground: 0 });
+  own.frame(1);
+  kept.frame(1);
+  reuseEyeGroundHeight(kept, () => 0);
+  for (const scene of [own, kept]) {
+    // Still frames above the ceiling, a tile under the eye reading 900 m.
+    scene.frame();
+    scene.ground = 900;
+    scene.tileLoads();
+    scene.frame();
+    // Set to 200 m over 10 m ground before Cesium marks it moved.
+    scene.ground = 10;
+    scene.camera.positionCartographic.height = 200;
+    Cesium.Scene.prototype.initializeFrame.call(scene);
+  }
+  assert.equal(own._cameraUnderground, true);
+  assert.equal(kept._cameraUnderground, own._cameraUnderground);
+  assert.equal(kept._globeHeight, own._globeHeight);
+  assert.equal(kept.reads, own.reads);
+});

@@ -22,7 +22,8 @@
  * reading it again after each frame that selects a new tile under it
  * (`Scene#updateHeight`), and nothing above the ceiling uses that height
  * before the fresh read below it replaces it. That follow is dropped above
- * the ceiling, and the fresh read registers a new one.
+ * the ceiling once the camera has moved, and the fresh read below registers
+ * a new one.
  */
 import * as Cesium from 'cesium';
 import {
@@ -52,20 +53,20 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   /** Where and when the height was last read; `readAt` NaN before any. */
   const readFrom = new Cesium.Cartesian3();
   let readAt = NaN;
-  /**
-   * Whether the follow was dropped and no read has replaced it: the first
-   * frame below the ceiling then reads, moved or not. Cesium marks the
-   * height stale in `render`, after `initializeFrame` has asked, so an eye
-   * carried below between frames would otherwise wait a frame for it.
-   */
-  let unfollowed = false;
 
-  /** Whether the eye is above the ceiling: then no read is due or used. */
-  function aboveCeiling() {
+  /**
+   * Whether the eye is above the ceiling: then no read is due or used. The
+   * follow goes once Cesium has marked the camera moved (`stale`): the mark
+   * then stays until a read, so the first frame below reads afresh, as
+   * Cesium would. Until then the follow stays, as the height it keeps is
+   * the one a frame below would use if the eye were set there between
+   * frames, before Cesium marks it moved.
+   */
+  function aboveCeiling(stale) {
     if (!(scene.camera.positionCartographic?.height > GROUND_CEILING_M))
       return false;
     readAt = NaN;
-    if (dropGroundHeightFollow(scene)) unfollowed = true;
+    if (stale) dropGroundHeightFollow(scene);
     return true;
   }
 
@@ -83,10 +84,10 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   }
 
   return answerGroundHeightStale(scene, {
-    // Asked on every frame, moved or not: tiles load under a still eye too.
-    get: (stale) => !aboveCeiling() && (unfollowed || (stale && !usable())),
+    // Asked on every frame; above the ceiling the follow goes on the first
+    // frame the camera is marked moved, and stays gone while it is above.
+    get: (stale) => !aboveCeiling(stale) && stale && !usable(),
     cleared() {
-      unfollowed = false;
       Cesium.Cartesian3.clone(scene.camera.positionWC, readFrom);
       readAt = now();
     },
