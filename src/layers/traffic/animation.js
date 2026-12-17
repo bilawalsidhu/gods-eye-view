@@ -397,9 +397,12 @@ export function createAnimation({ state: layerState, services, parts }) {
   }
 
   function syncRenderDemand() {
-    // Hidden dots (`dots` off) need no frames; lines-only views idle at 0 Hz.
+    // Hidden dots (`dots` off or detail cross-faded invisible) need no frames;
+    // lines-only and pre-warming views idle at 0 Hz.
+    const detailVisible = !(layerState._detailOpacity <= 0.02);
     const needed = Boolean(
       layerState._enabled &&
+      detailVisible &&
       ((layerState._showDots !== false && layerState._dots.length) ||
         parts.rendering.heatPulsing?.()),
     );

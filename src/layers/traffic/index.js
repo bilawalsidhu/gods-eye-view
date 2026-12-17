@@ -54,6 +54,7 @@ export function createTrafficLayer({ services, source, detailHooks = null }) {
     : parts.ingestion.loadRoadsForBounds;
 
   const setDetailOpacity = (alpha) => {
+    const prevVisible = state._enabled && !(state._detailOpacity <= 0.02);
     const next = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1));
     state._detailOpacity = next;
     const visible = state._enabled && next > 0.02;
@@ -71,6 +72,9 @@ export function createTrafficLayer({ services, source, detailHooks = null }) {
         : 1;
       state._heatOverSet.setOptions?.({ alpha: next * pulse });
       state._heatOverSet.show = visible && state._heatLineCount > 0;
+    }
+    if (visible !== prevVisible) {
+      parts.animation.syncRenderDemand();
     }
     return true;
   };
