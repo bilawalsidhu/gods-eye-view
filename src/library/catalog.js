@@ -90,11 +90,13 @@ import ohStatewideImagery from './entries/oh-statewide-imagery.json' with { type
 import orStatewideImagery from './entries/or-statewide-imagery.json' with { type: 'json' };
 import paStatewideImagery from './entries/pa-statewide-imagery.json' with { type: 'json' };
 import plOrtofotomapa from './entries/pl-ortofotomapa.json' with { type: 'json' };
+import plOrtofotomapaHd from './entries/pl-ortofotomapa-hd.json' with { type: 'json' };
 import pnoaMa from './entries/pnoa-ma.json' with { type: 'json' };
 import portlandMetroOr from './entries/portland-metro-or.json' with { type: 'json' };
 import ptDgtOrtos from './entries/pt-dgt-ortos.json' with { type: 'json' };
 import riStatewideImagery from './entries/ri-statewide-imagery.json' with { type: 'json' };
 import swisstopoSwissimage from './entries/swisstopo-swissimage.json' with { type: 'json' };
+import swpcOvationAurora from './entries/swpc-ovation-aurora.json' with { type: 'json' };
 import txStatewideImagery from './entries/tx-statewide-imagery.json' with { type: 'json' };
 import unionCountyOh from './entries/union-county-oh.json' with { type: 'json' };
 import usgsHydrography from './entries/usgs-hydrography.json' with { type: 'json' };
@@ -189,11 +191,13 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   orStatewideImagery,
   paStatewideImagery,
   plOrtofotomapa,
+  plOrtofotomapaHd,
   pnoaMa,
   portlandMetroOr,
   ptDgtOrtos,
   riStatewideImagery,
   swisstopoSwissimage,
+  swpcOvationAurora,
   txStatewideImagery,
   unionCountyOh,
   usgsHydrography,
