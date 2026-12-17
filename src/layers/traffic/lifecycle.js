@@ -13,12 +13,7 @@ import {
 /** Numbers each layer instance's draw sets apart. */
 let instances = 0;
 
-export function createLifecycle({
-  state: layerState,
-  services = {},
-  parts,
-  source,
-}) {
+export function createLifecycle({ state: layerState, parts, source }) {
   const { resetFlowTileCache } = source;
 
   const methods = {
@@ -51,15 +46,7 @@ export function createLifecycle({
             blend: 'translucent',
             pickable: false,
             drawOrder: spriteDrawOrder('traffic'),
-            motionClock: {
-              kind: 'live',
-              delayMs: 0,
-              frames: 'owner',
-              // Moved on update frames only, as the pace holds them.
-              ...(services.render?.updateFrameTime
-                ? { at: () => services.render.updateFrameTime('traffic') }
-                : {}),
-            },
+            motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
             show: false,
           })
         : draw.points({

@@ -20,7 +20,6 @@ import { nextTick } from 'vue';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { heightsOf } from '../queries/heights.js';
-import { isUpdateFrame } from '../renderGovernor.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { viewPlanes } from '../geo/frustum.js';
 import { distance, dot, hypot2 } from '../geo/vector.js';
@@ -234,13 +233,9 @@ export function createScreenAnnotationRenderer(
     }
   }
 
-  // Re-project every annotation each update frame (every frame while the
-  // camera moves or anything holds without a rate: renderGovernor.js) so
-  // marks stay glued to the world. postRender runs after the camera/tiles
-  // update, so positions are exact.
-  const onPostRender = () => {
-    if (isUpdateFrame('annotations')) projectAll();
-  };
+  // Re-project every annotation each rendered frame so marks stay glued to the
+  // world. postRender runs after the camera/tiles update, so positions are exact.
+  const onPostRender = () => projectAll();
   const removePostRender = findFrame(viewer)?.on('postRender', onPostRender);
   const onStyleChange = () => {
     themeVars = readThemeVars();
