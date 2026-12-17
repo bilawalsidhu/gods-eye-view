@@ -3080,6 +3080,11 @@
     ],
     "external": ["cesium", "kdbush"]
   },
+  "render-cesium-tile-requests": {
+    "exports": ["./render/cesium/tileRequests"],
+    "modules": ["src/render/cesium/tileRequests.js"],
+    "external": ["cesium"]
+  },
   "render-cesium-plugin": {
     "exports": ["./render/cesium/plugin"],
     "modules": [
