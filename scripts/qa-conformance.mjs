@@ -7,8 +7,10 @@
  * Without `--url` it starts a Vite dev server of this checkout on `--port`
  * (default 5289) and stops it after. WebGL runs on SwiftShader, so the run
  * needs no GPU. `--only id,id` runs just those checks; `--shard i/n` runs
- * every nth of them, from the ith, so CI can run the suite as several jobs;
- * `--json path` writes the report.
+ * one share of them, dealt out by the times in
+ * `src/render/conformance/checkTimes.json`, so CI can run the suite as
+ * several jobs; `--json path` writes the report, each check's time included
+ * (`scripts/record-conformance-times.mjs` records them).
  *
  *   npm run qa:conformance [-- --url http://127.0.0.1:5280] [--only ids]
  *     [--shard i/n] [--json path]
