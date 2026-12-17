@@ -3092,7 +3092,6 @@
   "No usable measurement.": "Nenhuma medição utilizável.",
   "No value at the centre of the view": "Sem valor no centro da vista",
   "No vessels within {radius} of the current view": "Nenhuma embarcação em um raio de {radius} da vista atual",
-  "No weather reading here.": "Sem dados meteorológicos aqui.",
   "NOAA GFS surface forecast": "Previsão de superfície NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Os ecos de radar NOAA MRMS indicam padrões de precipitação, não a intensidade da chuva, nem um alerta de tempestade, nem uma previsão futura. Fonte nativa de aproximadamente 1 km; a exibição é limitada ao nível 6. Os quadros usam os horários de observação exatos informados.",
   "NOAA nowCOAST · OBSERVED": "NOAA nowCOAST · OBSERVADO",

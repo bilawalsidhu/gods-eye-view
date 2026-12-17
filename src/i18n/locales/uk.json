@@ -3194,7 +3194,6 @@
   "No usable measurement.": "Немає придатного вимірювання.",
   "No value at the centre of the view": "Немає значення в центрі карти",
   "No vessels within {radius} of the current view": "У радіусі {radius} від центру карти немає суден",
-  "No weather reading here.": "Тут немає даних про погоду.",
   "NOAA GFS surface forecast": "Приземний прогноз NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Радіолокаційні відлуння NOAA MRMS показують картину опадів, а не їхню інтенсивність, штормове попередження чи прогноз. Вихідна роздільна здатність близько 1 км; показ обмежено рівнем 6. Для кадрів використано точний заявлений час спостережень.",
   "NOAA nowCOAST · OBSERVED": "NOAA nowCOAST · СПОСТЕРЕЖЕННЯ",

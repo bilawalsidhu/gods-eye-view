@@ -5,10 +5,15 @@ import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import { fakeLayerManager } from '../testSupport/fakeLayerManager.mjs';
+import { createGevActionRunner } from '../voice/gevActions.js';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
+import { closeContextSearch, contextSearchText } from './contextSearch.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
 import { useDisplayStore } from './stores/display.js';
 import { createViewWeather } from './viewWeather.js';
+import { applicationPinia } from './vueRuntime.js';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
@@ -30,7 +35,10 @@ function weatherRequests() {
   };
 }
 
-function mountInspector(t, { regionalBrief, spotWeather, layers = [] } = {}) {
+function mountInspector(
+  t,
+  { regionalBrief, spotWeather, layers = [], pinia = createPinia() } = {},
+) {
   t.mock.method(globalThis, 'fetch', async (url) =>
     String(url).endsWith('/wikidata_cities/cities.json')
       ? Response.json({
@@ -52,13 +60,12 @@ function mountInspector(t, { regionalBrief, spotWeather, layers = [] } = {}) {
   });
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
-  const pinia = createPinia();
   const cards = useEntityCardStore(pinia);
   const layerCounts = useLayerCountsStore(pinia);
   const display = useDisplayStore(pinia);
   const chrome = usePanelChromeStore(pinia);
   const owner = chrome.connect({});
-  const viewer = { scene: {} };
+  const viewer = { scene: { canvas: document.createElement('canvas') } };
   const input = fakeInput(viewer);
   const listeners = new Map();
   let pose = null;
@@ -68,17 +75,14 @@ function mountInspector(t, { regionalBrief, spotWeather, layers = [] } = {}) {
       pose: () => pose ?? {},
       viewRectangle: () => null,
       on(event, callback) {
-        listeners.set(event, callback);
-        return () => listeners.delete(event);
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        // Inspect and the voice runner can both follow the same event.
+        const subscribed = listeners.get(event).add(callback);
+        return () => subscribed.delete(callback);
       },
     },
   });
-  const manager = {
-    layers: new Map(layers.map((layer) => [layer.id, layer])),
-    isEnabled: (id) => layers.some((layer) => layer.id === id),
-    getAll: () => layers,
-    subscribe: () => () => {},
-  };
+  const { manager } = fakeLayerManager(t, layers);
   const disconnect = installEntityContext({
     viewer,
     pinia,
@@ -107,6 +111,9 @@ function mountInspector(t, { regionalBrief, spotWeather, layers = [] } = {}) {
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   return {
     host,
+    viewer,
+    manager,
+    cards,
     display,
     facts: () => host.querySelector('.view-context__tiles--facts').textContent,
     clock: () => host.querySelector('.view-context__region').textContent,
@@ -118,7 +125,7 @@ function mountInspector(t, { regionalBrief, spotWeather, layers = [] } = {}) {
       const event = settled ? 'moveEnd' : moving ? 'changed' : 'moveStart';
       pose = { lat, lon, height: 40_000 };
       moving = !settled;
-      listeners.get(event)?.();
+      for (const callback of [...(listeners.get(event) ?? [])]) callback();
       await nextTick();
     },
     async advance(ms = 1000) {
@@ -163,7 +170,7 @@ test("the view's weather and local time come from the weather alone", async (t) 
 
 test('moving Context replaces a weather reading only after the new spot settles', async (t) => {
   const { reads, spotWeather } = weatherRequests();
-  const { host, point, advance, flush, facts, clock } = mountInspector(t, {
+  const { point, advance, flush, facts, clock } = mountInspector(t, {
     spotWeather,
   });
 
@@ -213,14 +220,8 @@ test('moving Context replaces a weather reading only after the new spot settles'
   assert.equal(reads[2].lat, 48.22);
   reads[2].reject(new Error('fixture refused'));
   await flush();
-  assert.match(facts(), /No weather reading here\./);
-  const failedTile = host.querySelector(
-    '.view-context__tiles--facts .view-context__tile',
-  );
-  assert.equal(
-    failedTile.title,
-    failedTile.querySelector('strong').textContent,
-  );
+  assert.doesNotMatch(facts(), /Weather/);
+  assert.match(facts(), /Daylight/);
   assert.doesNotMatch(
     clock(),
     /local/,
@@ -232,6 +233,7 @@ test('moving Context replaces a weather reading only after the new spot settles'
   await advance(15 * 4000);
   await advance();
   assert.equal(reads.length, 4);
+  assert.doesNotMatch(facts(), /Weather/);
   reads[3].resolve(observation(25));
   await flush();
   assert.match(facts(), /25 °C/);
@@ -245,7 +247,7 @@ test('moving Context replaces a weather reading only after the new spot settles'
     /25 °C/,
     'a failed parked refresh drops its old observation',
   );
-  assert.match(facts(), /No weather reading here\./);
+  assert.doesNotMatch(facts(), /Weather/);
   assert.doesNotMatch(clock(), /local/, 'a failed refresh shows plain UTC');
 });
 
@@ -333,7 +335,225 @@ test('a fresh response at rounded request coordinates shows local time offshore'
   assert.match(f.clock(), /local.*UTC/);
 });
 
-test('retrying failed weather shows loading until cancellation or a usable reading', async (t) => {
+async function failedWeatherShortcut(t, layers = []) {
+  const { reads, spotWeather } = weatherRequests();
+  const f = mountInspector(t, {
+    spotWeather,
+    layers,
+    pinia: applicationPinia(),
+  });
+  await f.point(47.61);
+  await f.advance(400);
+  reads[0].resolve(null);
+  await f.flush();
+  assert.doesNotMatch(f.facts(), /Weather/);
+  const runner = createGevActionRunner({
+    viewer: f.viewer,
+    styleManager: { setPanelCollapsed: (_, folded) => f.setOpen(!folded) },
+  });
+  t.after(() => runner.dispose());
+  return {
+    ...f,
+    reads,
+    openWeather: (options) =>
+      runner('set_panel_open', { panelId: 'weather-panel' }, options),
+  };
+}
+
+test('Open Weather uses the live centre during a throttled pan in Inspect', async (t) => {
+  const f = await failedWeatherShortcut(t);
+  t.mock.method(performance, 'now', () => 500);
+  await f.point(47.61, { settled: false });
+  await f.point(47.81, { settled: false });
+  assert.equal(f.cards.view.center.lat, 47.61);
+  const result = await f.openWeather();
+  assert.equal(result.ok, true, result.say);
+  assert.equal(f.cards.view.center.lat, 47.81);
+  assert.match(f.facts(), /Weather/);
+});
+
+test('Open Weather resumes an overdue retry after Context was folded', async (t) => {
+  const f = await failedWeatherShortcut(t);
+  await f.setOpen(false);
+  f.jumpWall(59_999);
+  assert.equal((await f.openWeather()).ok, false);
+  assert.equal(f.cards.readViewContextShown(), false);
+  f.jumpWall(1);
+  let answer;
+  const opening = f.openWeather().then((result) => {
+    answer = result;
+  });
+  await f.flush();
+  assert.equal(f.cards.readViewContextShown(), true);
+  await f.advance(400);
+  assert.equal(f.reads.length, 2);
+  assert.doesNotMatch(f.facts(), /Weather/);
+  assert.equal(answer, undefined, 'wait for the section to appear');
+  f.reads[1].resolve(observation(19));
+  await opening;
+  assert.match(f.facts(), /19 °C/);
+  assert.equal(answer.ok, true);
+});
+
+test('a superseded Open Weather retry reports cancellation after unfolding Context', async (t) => {
+  const f = await failedWeatherShortcut(t);
+  const controller = new AbortController();
+  await f.setOpen(false);
+  const opening = f.openWeather({ signal: controller.signal });
+  f.jumpWall(60_000);
+  assert.equal((await opening).applied, false);
+  let result;
+  const pending = f.openWeather({ signal: controller.signal }).then((value) => {
+    result = value;
+  });
+  await f.flush();
+  assert.equal(f.cards.readViewContextShown(), true);
+  await f.advance(400);
+  assert.equal(f.reads.length, 2);
+  controller.abort();
+  try {
+    await f.flush();
+    assert.equal(result?.cancelled, true, 'returns while the retry is pending');
+    assert.equal(f.reads[1].signal.aborted, false);
+  } finally {
+    f.reads[1].resolve(observation(19));
+    await pending;
+    await f.flush();
+  }
+  assert.match(f.facts(), /19 °C/);
+  assert.equal(result.ok, false);
+  assert.equal(result.cancelled, true);
+  assert.equal(result.applied, true);
+  assert.equal(result.panelId, 'global-context-panel');
+  assert.equal(result.requestedPanelId, 'weather-panel');
+  assert.equal(result.unavailable, undefined);
+
+  await f.setOpen(false);
+  const alreadyAborted = await f.openWeather({ signal: controller.signal });
+  assert.equal(alreadyAborted.cancelled, true);
+  assert.equal(alreadyAborted.applied, false);
+  assert.equal(f.cards.readViewContextShown(), false);
+});
+
+test('Open Weather distinguishes cancellation before and after revealing the mounted section', async (t) => {
+  const { reads, spotWeather } = weatherRequests();
+  const f = mountInspector(t, { spotWeather, pinia: applicationPinia() });
+  await f.point(47.61);
+  await f.advance(400);
+  reads[0].resolve(observation(19));
+  await f.flush();
+  const section = f.host.querySelector('[data-context-section="weather"]');
+  assert.ok(section);
+  const runner = createGevActionRunner({
+    viewer: f.viewer,
+    styleManager: { setPanelCollapsed: (_, folded) => f.setOpen(!folded) },
+  });
+  t.after(() => runner.dispose());
+  const open = ({ signal }) =>
+    runner('set_panel_open', { panelId: 'weather-panel' }, { signal });
+  const before = new AbortController();
+  const after = new AbortController();
+  const scroll = t.mock.method(HTMLElement.prototype, 'scrollIntoView', () => {
+    queueMicrotask(() => after.abort());
+  });
+  const abortBeforeReveal = () => before.abort();
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, abortBeforeReveal, {
+    once: true,
+  });
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, abortBeforeReveal),
+  );
+
+  const cancelled = await open(before);
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(cancelled.applied, false);
+  assert.equal(scroll.mock.callCount(), 0);
+
+  const revealed = await open(after);
+  assert.equal(scroll.mock.callCount(), 1);
+  assert.equal(scroll.mock.calls[0].this, section);
+  assert.equal(revealed.cancelled, true);
+  assert.equal(revealed.applied, true);
+  assert.equal(revealed.panelId, 'global-context-panel');
+});
+
+test('a settled move during Open Weather cancels its overdue retry', async (t) => {
+  const f = await failedWeatherShortcut(t);
+  f.jumpWall(60_000);
+  const opening = f.openWeather();
+  await f.flush();
+  await f.advance(400);
+  assert.equal(f.reads.length, 2);
+  await f.point(47.81);
+  assert.equal(f.cards.view.center.lat, 47.81);
+  assert.equal(f.reads[1].signal?.aborted, true);
+  f.reads[1].resolve(observation(19));
+  await f.flush();
+  assert.doesNotMatch(f.facts(), /19 °C/);
+  await f.advance(400);
+  assert.equal(f.reads.length, 3);
+  assert.equal(f.reads[2].lat, 47.81);
+  f.reads[2].resolve(observation(21));
+  const result = await opening;
+  await f.flush();
+  assert.match(f.facts(), /21 °C/);
+  assert.equal(result.ok, true, result.say);
+});
+
+test('Open Weather leaves a newer Context search in place when the retry succeeds', async (t) => {
+  const f = await failedWeatherShortcut(t);
+  t.after(() => {
+    closeContextSearch();
+    contextSearchText.value = '';
+  });
+  f.jumpWall(60_000);
+  const opening = f.openWeather();
+  await f.flush();
+  await f.advance(400);
+  f.host.querySelector('.context-search-toggle').click();
+  await nextTick();
+  const input = f.host.querySelector('.context-search__input');
+  input.value = 'Seattle';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextTick();
+  const scroll = t.mock.method(HTMLElement.prototype, 'scrollIntoView');
+  f.reads[1].resolve(observation(19));
+  const result = await opening;
+  const section = f.host.querySelector(
+    '.context-searching [data-context-section="weather"]',
+  );
+  assert.match(section.textContent, /19 °C/);
+  assert.equal(f.host.querySelector('.context-search__input').value, 'Seattle');
+  assert.equal(result.ok, false);
+  assert.equal(result.applied, false);
+  assert.equal(scroll.mock.callCount(), 0);
+});
+
+test('Open Weather scrolls to Wind while the spot retry is still pending', async (t) => {
+  const f = await failedWeatherShortcut(t, [
+    { id: 'wind', name: 'Wind', enabled: false, module: {} },
+  ]);
+  f.jumpWall(60_000);
+  const opening = f.openWeather();
+  await f.flush();
+  await f.advance(400);
+  assert.equal(f.reads.length, 2);
+
+  const scroll = t.mock.method(HTMLElement.prototype, 'scrollIntoView');
+  await f.manager.setEnabled('wind', true);
+  await f.flush();
+  const section = f.host.querySelector('[data-context-section="weather"]');
+  assert.ok(section.querySelector('[data-layer="wind"]'));
+  assert.equal(f.cards.viewWeather.pending, true);
+  const answer = await Promise.race([opening, null]);
+  assert.equal(answer?.ok, true, answer?.say);
+  assert.ok(scroll.mock.calls.some((call) => call.this === section));
+  f.reads[1].resolve(null);
+  await f.flush();
+  assert.equal(scroll.mock.callCount(), 1);
+});
+
+test('retrying failed weather keeps the card hidden until a usable reading', async (t) => {
   const { reads, spotWeather } = weatherRequests();
   const f = mountInspector(t, {
     spotWeather,
@@ -344,25 +564,24 @@ test('retrying failed weather shows loading until cancellation or a usable readi
   await f.advance(400);
   reads[0].resolve(null);
   await f.flush();
-  assert.match(weather().textContent, /No weather reading here/);
-  assert.equal(weather().getAttribute('aria-busy'), 'false');
+  assert.ok(!weather());
 
   await f.advance(15 * 4000);
   assert.equal(reads.length, 1);
   await f.advance(400);
   assert.equal(reads.length, 2);
-  assert.match(weather().textContent, /Reading conditions here/);
-  assert.equal(weather().getAttribute('aria-busy'), 'true');
+  assert.ok(!weather());
+  assert.match(f.clock(), /UTC/);
+  assert.doesNotMatch(f.clock(), /local time loading/);
 
   await f.point(47.61, { settled: false });
   assert.equal(reads[1].signal.aborted, true);
-  assert.match(weather().textContent, /No weather reading here/);
-  assert.equal(weather().getAttribute('aria-busy'), 'false');
+  assert.ok(!weather());
 
   await f.point(47.61);
   await f.advance(400);
   assert.equal(reads.length, 3);
-  assert.equal(weather().getAttribute('aria-busy'), 'true');
+  assert.ok(!weather());
   reads[2].resolve(observation(19));
   await f.flush();
   assert.match(weather().textContent, /19 °C/);
@@ -508,13 +727,14 @@ test('a failed read becomes due after one wall-clock minute, even while hidden, 
   f.advance(400);
   assert.equal(f.reads.length, 1, 'a due retry waits while the page is hidden');
   f.setVisible(true);
-  f.owner.pulse();
+  const retry = f.owner.retry();
   f.advance(400);
   assert.equal(f.reads.length, 2);
   assert.equal(f.state.pending, true);
   assert.equal(f.state.failed, true);
 
   f.setInput({ moving: true });
+  assert.equal(await retry, false);
   assert.equal(f.reads[1].signal.aborted, true);
   assert.equal(f.state.pending, false);
   assert.equal(f.state.failed, true);
@@ -617,6 +837,7 @@ test('settle samples live eligibility and a late reply releases its attempt befo
   assert.deepEqual(f.state, {
     reading: null,
     failed: false,
+    retryAt: null,
     zone: null,
     freshnessAt: null,
     pending: false,

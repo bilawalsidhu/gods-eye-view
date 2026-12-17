@@ -3092,7 +3092,6 @@
   "No usable measurement.": "אין מדידה שניתן להשתמש בה.",
   "No value at the centre of the view": "אין ערך במרכז התצוגה",
   "No vessels within {radius} of the current view": "אין אוניות בטווח {radius} מהתצוגה הנוכחית",
-  "No weather reading here.": "אין כאן נתוני מזג אוויר.",
   "NOAA GFS surface forecast": "תחזית פני הקרקע NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "הדי הרדאר של NOAA MRMS מציינים דפוסי משקעים, לא קצב גשם, אזהרת סערה או תחזית לעתיד. רזולוציית המקור כ-1 ק\"מ; התצוגה מוגבלת לרמה 6. השקופיות משתמשות בזמני התצפית המדויקים שפורסמו.",
   "NOAA nowCOAST · OBSERVED": "NOAA nowCOAST · נצפה",

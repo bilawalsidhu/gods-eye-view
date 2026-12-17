@@ -8,6 +8,7 @@ import StreetLevelViewer from './panels/StreetLevelViewer.vue';
 import StreetLevelConsentNotice from './panels/StreetLevelConsentNotice.vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../i18n/index.js';
+import { waitForSignal } from '../../sources/requestDeadline.js';
 import RailPanel from '../rail/RailPanel.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useBhoteKoshiPanelStore } from '../stores/bhoteKoshiPanel.js';
@@ -746,6 +747,10 @@ function showView(event) {
     // A tool whose settings live here (Draw) opens the panel too.
     if (event.detail.reveal === true) openContextPanel();
     if (event.detail.overview === true) {
+      // Record the switch to the unfiltered overview before a weather retry
+      // gives the user time to navigate elsewhere.
+      if (event.detail.section === 'weather')
+        event.detail.navigated = !viewContextPresent.value || Boolean(shownCameraId.value) || contextSearchOpen.value;
       const doc = globalThis.document;
       const focused = doc?.activeElement;
       const inPanel = focused?.closest?.('#global-context-panel');
@@ -772,13 +777,41 @@ function showView(event) {
     selectTab('inspect');
     if (event.detail.overview === true) event.detail.shown = viewContextPresent.value;
     if (event.detail.overview === true && event.detail.section)
-      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail.section));
+      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail));
   }
 }
 // A section asked for by name, scrolled into the panel once Inspect has rendered.
-function revealSection(section) {
-  const target = contextScroller.value?.querySelector(`[data-context-section="${section}"]`);
+async function revealSection({ section, isCurrent, signal }) {
+  const findSection = () => contextScroller.value?.querySelector(`[data-context-section="${section}"]`);
+  let target = findSection();
+  if (!target && section === 'weather' && entityCards.viewWeather?.failed) {
+    if (isCurrent?.() === false) return false;
+    // A layer can render Weather while the point retry is still pending.
+    const retry = entityCards.refreshViewWeather();
+    let stop;
+    const rendered = new Promise((resolve) => {
+      stop = watch(
+        () => [entityCards.inspectorRows, entityCards.viewWeather],
+        () => { if (findSection()) resolve(); },
+        { flush: 'post' },
+      );
+    });
+    try {
+      // Stop waiting on cancellation while Inspect keeps its shared retry.
+      await waitForSignal(Promise.race([rendered, retry]), signal);
+    } catch (error) {
+      if (signal?.aborted) return false;
+      throw error;
+    } finally {
+      stop();
+    }
+    await nextTick();
+    target = findSection();
+  }
   if (!target) return false;
+  // A newer search hides the weather card and fact without unmounting them.
+  if (section === 'weather' && (!inspectorShown.value || contextNeedle.value || isCurrent?.() === false))
+    return false;
   target.scrollIntoView?.({ block: 'nearest' });
   return true;
 }

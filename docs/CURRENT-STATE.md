@@ -1681,7 +1681,11 @@ Inspector weather and count work pauses on another Context tab or phone sheet,
 when the page is hidden, and while Cockpit, Clean View, Stories, embed mode,
 recording with panels hidden, the docked Assistant or Bhote Koshi hides the
 Inspector. Returning to the same point retains its successful weather reading
-and resumes the refresh or retry schedule.
+and resumes the refresh or retry schedule. A spot whose weather cannot be read
+keeps its Weather fact and card hidden while retrying. Its clock shows UTC
+and weather layer rows stay visible. A superseded Open Weather request
+reports cancellation and records any change it already applied to Context,
+including scrolling to Weather.
 
 The Space Missions count tile opens its worldwide roster in Inspect.
 
