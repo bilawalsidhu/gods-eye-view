@@ -150,18 +150,25 @@ export function createMotion({
     const out = result || vec();
     // A host-supplied placement decides where a live contact is drawn; with
     // none, or no answer for this contact, the layer's own motion below does.
-    if (
-      placeLiveAircraft(
-        flightState,
-        services.placement,
-        icao24,
-        info,
-        history,
-        out,
-        services.groundFloor?.cachedGroundFloor,
-      )
-    )
-      return out;
+    // A host's placement module may answer null instead: it owns the contact
+    // but has no place for it yet, so it is not drawn at all (the layer's own
+    // motion would draw it at another delay than the placement's).
+    const placedHere = placeLiveAircraft(
+      flightState,
+      services.placement,
+      icao24,
+      info,
+      history,
+      out,
+      services.groundFloor?.cachedGroundFloor,
+    );
+    if (placedHere) return out;
+    if (placedHere === null) {
+      flightState._drCourseDeg = null;
+      flightState._drSpeedMps = null;
+      flightState._drCourseHold = false;
+      return null;
+    }
     // Render behind real time, as late as the feed is (displayDelayMs), so we
     // interpolate between two KNOWN fixes whenever possible.
     const renderTime =
