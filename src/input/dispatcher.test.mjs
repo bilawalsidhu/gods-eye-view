@@ -703,6 +703,37 @@ test('a move with a modifier held reaches only the subscribers that asked for on
   assert.deepEqual(all, [1, 2]);
 });
 
+test('a left release with a modifier held reaches only the up subscribers that asked for one', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  const plain = [];
+  const all = [];
+  h.input.onPointer('up', (event) => plain.push(event.position.x));
+  h.input.onPointer('up', (event) => all.push(event.position.x), {
+    modified: true,
+  });
+  h.handler.fire(TYPES.LEFT_UP, { position: { x: 1, y: 0 } });
+  for (const modifier of [
+    Cesium.KeyboardEventModifier.SHIFT,
+    Cesium.KeyboardEventModifier.CTRL,
+    Cesium.KeyboardEventModifier.ALT,
+  ])
+    h.handler.getInputAction(
+      TYPES.LEFT_UP,
+      modifier,
+    )({
+      position: { x: 2, y: 0 },
+    });
+  // Another button's release, modified or not, is no left release.
+  h.handler.getInputAction(
+    TYPES.RIGHT_UP,
+    Cesium.KeyboardEventModifier.SHIFT,
+  )?.({ position: { x: 3, y: 0 } });
+  h.handler.fire(TYPES.RIGHT_UP, { position: { x: 3, y: 0 } });
+  assert.deepEqual(plain, [1]);
+  assert.deepEqual(all, [1, 2, 2, 2]);
+});
+
 test('the dispatcher is the package input export', async () => {
   const exported = await import('gods-eye-view/input');
   assert.equal(exported.inputFor, inputFor);

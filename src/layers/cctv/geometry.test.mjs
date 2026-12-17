@@ -180,3 +180,132 @@ test('the activation probe clamps the range once its ray answers, unless the cam
   await replaced;
   assert.equal(record.probeClampRangeM, null);
 });
+
+/** The coverage cohort as the whole-catalog sort chose it. */
+function sortedCohort(records, active, greatCircleKm, limit, radiusKm) {
+  const ranked = records.map((record) => ({
+    record,
+    distKm:
+      record === active
+        ? -1
+        : greatCircleKm(
+            { lat: active.camera.lat, lon: active.camera.lon },
+            { lat: record.camera.lat, lon: record.camera.lon },
+          ),
+  }));
+  ranked.sort((a, b) => a.distKm - b.distKm);
+  const primary = ranked.filter(
+    (entry) => entry.distKm <= radiusKm || entry.distKm === -1,
+  );
+  return new Set(
+    (primary.length >= limit ? primary : ranked)
+      .slice(0, limit)
+      .map((entry) => entry.record.camera.id),
+  );
+}
+
+test("the coverage cohort is the whole-catalog sort's, kept until the camera or a position changes", async () => {
+  const { greatCircleKm } = await import('../../geoDistance.js');
+  const { COVERAGE_NEIGHBOR_LIMIT, COVERAGE_NEIGHBOR_RADIUS_KM } =
+    await import('./policy.js');
+  const state = { _records: [], _coverageVisibleCache: null };
+  const p = {};
+  const context = {
+    state,
+    services: { ground: {}, mesh: {}, focus: {} },
+    parts: p,
+  };
+  p.calibration = {
+    normalizeCalibration: (v) => ({
+      offsetNorthM: 0,
+      offsetEastM: 0,
+      headingDeg: 0,
+      pitchDeg: 0,
+      fovDeg: 0,
+      rangeScale: 1,
+      heightM: 0,
+      ...v,
+    }),
+  };
+  p.model = createModel(context);
+  p.geometry = createGeometry(context);
+
+  let reads = 0;
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  // A dense city (ties included) inside a sparse world.
+  const records = Array.from({ length: 4000 }, (_, i) => {
+    const city = i % 3 === 0;
+    let lat = city
+      ? 30.27 + Math.round(rand() * 40) / 2000
+      : -60 + rand() * 120;
+    let lon = city
+      ? -97.74 + Math.round(rand() * 40) / 2000
+      : -170 + rand() * 340;
+    const camera = {
+      id: `cam-${i}`,
+      get lat() {
+        reads += 1;
+        return lat;
+      },
+      set lat(v) {
+        lat = v;
+      },
+      get lon() {
+        return lon;
+      },
+      set lon(v) {
+        lon = v;
+      },
+      headingDeg: 0,
+      pitchDeg: -10,
+      fovDeg: 60,
+      rangeM: 300,
+      mountHeightM: 10,
+    };
+    return { camera };
+  });
+  for (const record of records) p.model.ensureCameraPose(record.camera);
+  state._records = records;
+  const cohort = (active) =>
+    sortedCohort(
+      records,
+      active,
+      greatCircleKm,
+      COVERAGE_NEIGHBOR_LIMIT,
+      COVERAGE_NEIGHBOR_RADIUS_KM,
+    );
+
+  // In a city (within the radius) and out in the sparse world (beyond it).
+  for (const active of [records[0], records[3], records[1], records[2]])
+    assert.deepEqual(
+      p.geometry.buildCoverageVisibleSet(active),
+      cohort(active),
+    );
+  // An active camera the catalog does not hold ranks every record.
+  const outside = { camera: { ...records[6].camera, id: 'outside' } };
+  assert.deepEqual(
+    p.geometry.buildCoverageVisibleSet(outside),
+    cohort(outside),
+  );
+
+  const active = records[42];
+  const expected = cohort(active);
+  assert.deepEqual(p.geometry.buildCoverageVisibleSet(active), expected);
+  reads = 0;
+  assert.deepEqual(p.geometry.buildCoverageVisibleSet(active), expected);
+  assert.equal(reads, 1, 'asked again, no other camera is read');
+
+  // Calibrating a far camera onto the active one moves it into the cohort.
+  const far = records.find((r) => !expected.has(r.camera.id));
+  far.camera.basePose.lat = active.camera.lat;
+  far.camera.basePose.lon = active.camera.lon;
+  far.camera.calibration = { offsetNorthM: 1 };
+  p.model.ensureCameraPose(far.camera);
+  const moved = p.geometry.buildCoverageVisibleSet(active);
+  assert.equal(moved.has(far.camera.id), true);
+  assert.deepEqual(moved, cohort(active));
+});
