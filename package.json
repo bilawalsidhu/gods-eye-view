@@ -359,6 +359,7 @@
     "./render/camera/events": "./src/render/camera/events.js",
     "./render/camera/followTransition": "./src/render/camera/followTransition.js",
     "./render/cesium/plugin": "./src/render/cesium/plugin.js",
+    "./render/cesium/tileRequests": "./src/render/cesium/tileRequests.js",
     "./render/cesium/unbound": "./src/render/cesium/unbound.js",
     "./render/conformance": "./src/render/conformance/index.js",
     "./render/input/router": "./src/render/input/router.js",

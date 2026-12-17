@@ -1113,15 +1113,16 @@ test('a look-ahead fetchTile request fills the cache without decoding', async (t
     laterFrame: () => Promise.resolve(),
     signals: new Set(),
   };
+  const cacheOnly = [];
   const hooked = hookProvider(
     { tilingScheme: new Cesium.WebMercatorTilingScheme() },
     {
       kind: 'xyz',
       url: url('c'),
-      fetchTile: async () => ({
-        bytes: new Uint8Array([1]),
-        contentType: 'image/png',
-      }),
+      fetchTile: async (request) => {
+        cacheOnly.push(request.cacheOnly);
+        return { bytes: new Uint8Array([1]), contentType: 'image/png' };
+      },
       tileTransform: (tile, image) => {
         transforms += 1;
         return image;
@@ -1138,6 +1139,8 @@ test('a look-ahead fetchTile request fills the cache without decoding', async (t
   await hooked.requestImage(1, 0, 1, visible());
   assert.ok(decodes >= 1, 'a visible tile is decoded');
   assert.equal(transforms, 1);
+  // fetchTile hears which request only fills the cache.
+  assert.deepEqual(cacheOnly, [true, false]);
 });
 
 test('cancelling a fetchTile request aborts its fetch and frees its server slot', async (t) => {
