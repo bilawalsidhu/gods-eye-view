@@ -232,17 +232,39 @@ export function createCesiumQuery({
   }
 
   /** Whether a set drawn as ground is in the scene, other than `exclude`. */
-  const groundSets = (exclude) =>
-    [...drawPart.sets.values()].some(
-      (record) =>
+  function groundSets(exclude) {
+    for (const record of drawPart.sets.values())
+      if (
         record.spec.includeInHeightQueries &&
         record.host?.show !== false &&
-        !exclude?.includes(record.spec.id),
-    );
+        !exclude?.includes(record.spec.id)
+      )
+        return true;
+    return false;
+  }
 
   const heights = () => heightsFor(scene);
   const can = (capability) => capabilities.has(capability);
   const globeShown = () => Boolean(scene.globe?.show);
+
+  /**
+   * The draw sets' own collections (`host`, `retiring`), as of
+   * `drawHostsVersion`: they hold the sets' items, never a tileset, so
+   * `tilesetShown` does not open them (a set of models holds one per item).
+   */
+  let drawHosts = new WeakSet();
+  let drawHostsVersion = -1;
+  function isDrawHost(primitive) {
+    if (drawHostsVersion !== drawPart.version()) {
+      drawHosts = new WeakSet();
+      for (const record of drawPart.sets.values()) {
+        if (record.host) drawHosts.add(record.host);
+        if (record.retiring) drawHosts.add(record.retiring);
+      }
+      drawHostsVersion = drawPart.version();
+    }
+    return drawHosts.has(primitive);
+  }
 
   /** Whether `host` holds a shown 3D tileset, in collections too. */
   function tilesetShown(host) {
@@ -253,6 +275,7 @@ export function createCesiumQuery({
       if (primitive instanceof Cesium.Cesium3DTileset) return true;
       if (
         primitive instanceof Cesium.PrimitiveCollection &&
+        !isDrawHost(primitive) &&
         tilesetShown(primitive)
       )
         return true;
