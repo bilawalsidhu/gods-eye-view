@@ -17,11 +17,17 @@
  * answer is kept for `REUSE_MS` too: the eye is not underground there.
  * Above `GROUND_CEILING_M` no ground can be over the eye, so the eye is not
  * underground whatever a read finds: nothing is read there at all, and the
- * first frame below it reads afresh.
+ * first frame below it reads afresh. Nor is the height refreshed there as
+ * tiles load: Cesium follows the ground under the point of its last read,
+ * reading it again after each frame that selects a new tile over that point
+ * (`Scene#updateHeight`), and nothing above the ceiling uses that height
+ * before the fresh read below it replaces it. That follow is dropped above
+ * the ceiling, and the fresh read registers a new one.
  */
 import * as Cesium from 'cesium';
 import {
   answerGroundHeightStale,
+  dropGroundHeightFollow,
   groundHeightUnderCamera,
 } from './internals.js';
 
@@ -46,13 +52,25 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   /** Where and when the height was last read; `readAt` NaN before any. */
   const readFrom = new Cesium.Cartesian3();
   let readAt = NaN;
+  /**
+   * Whether the follow was dropped and no read has replaced it: the first
+   * frame below the ceiling then reads, moved or not. Cesium marks the
+   * height stale in `render`, after `initializeFrame` has asked, so an eye
+   * carried below between frames would otherwise wait a frame for it.
+   */
+  let unfollowed = false;
+
+  /** Whether the eye is above the ceiling: then no read is due or used. */
+  function aboveCeiling() {
+    if (!(scene.camera.positionCartographic?.height > GROUND_CEILING_M))
+      return false;
+    readAt = NaN;
+    if (dropGroundHeightFollow(scene)) unfollowed = true;
+    return true;
+  }
 
   function usable() {
     const { positionCartographic, positionWC } = scene.camera;
-    if (positionCartographic.height > GROUND_CEILING_M) {
-      readAt = NaN;
-      return true;
-    }
     if (!(now() - readAt < REUSE_MS)) return false;
     const ground = groundHeightUnderCamera(scene);
     if (ground === undefined) return true;
@@ -65,8 +83,10 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   }
 
   return answerGroundHeightStale(scene, {
-    get: (stale) => stale && !usable(),
+    // Asked on every frame, moved or not: tiles load under a still eye too.
+    get: (stale) => !aboveCeiling() && (unfollowed || (stale && !usable())),
     cleared() {
+      unfollowed = false;
       Cesium.Cartesian3.clone(scene.camera.positionWC, readFrom);
       readAt = now();
     },

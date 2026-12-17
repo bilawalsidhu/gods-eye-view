@@ -84,6 +84,7 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/CreditDisplay.js', '_currentCesiumCredit'],
     [ENGINE, 'Scene/Scene.js', '_globeHeight'],
     [ENGINE, 'Scene/Scene.js', '_globeHeightDirty'],
+    [ENGINE, 'Scene/Scene.js', '_removeUpdateHeightCallback'],
     [ENGINE, 'Scene/Material.js', '_textures'],
     [ENGINE, 'Scene/Cesium3DTile.js', '_contentState'],
     [ENGINE, 'Scene/Cesium3DTile.js', '_touchedFrame'],

@@ -162,3 +162,126 @@ test('a scene destroyed before the flag is given back is destroyed cleanly', () 
   Cesium.destroyObject(scene);
   assert.equal(scene.isDestroyed(), true);
 });
+
+/**
+ * `fakeScene` with Cesium's own ground follow: `Scene#updateHeight` and
+ * `Scene#getHeight` over a collision tileset whose `getHeight` (the read that
+ * copies tile geometry back from the GPU) is counted. `tileLoads()` is a
+ * frame that selects a new tile over every followed point: the tileset's
+ * `processUpdateHeight` then calls each follow after the frame.
+ */
+function followingScene(options) {
+  const scene = fakeScene(options);
+  const tileset = {
+    id: 'tiles',
+    isCesium3DTileset: true,
+    show: true,
+    enableCollision: true,
+    _addHeightCallbacks: [],
+    updateHeight: Cesium.Cesium3DTileset.prototype.updateHeight,
+    getHeight() {
+      scene.reads++;
+      return scene.ground;
+    },
+    isDestroyed: () => false,
+    destroy() {},
+  };
+  const primitives = new Cesium.PrimitiveCollection({
+    destroyPrimitives: false,
+  });
+  primitives.add(tileset);
+  Object.assign(scene, {
+    _ellipsoid: Cesium.Ellipsoid.WGS84,
+    _globe: undefined,
+    _removeUpdateHeightCallback: undefined,
+    primitives,
+    getHeight: Cesium.Scene.prototype.getHeight,
+    updateHeight: Cesium.Scene.prototype.updateHeight,
+  });
+  scene.follows = () => tileset._addHeightCallbacks.length;
+  scene.tileLoads = () => {
+    for (const follow of [...tileset._addHeightCallbacks]) follow.callback?.();
+  };
+  return scene;
+}
+
+test('Cesium itself reads the ground again on every tile loaded under its last read', () => {
+  const scene = followingScene({ height: 1_500_000, ground: 0 });
+  scene.frame(1);
+  assert.equal(scene.reads, 1);
+  assert.equal(scene.follows(), 1);
+  for (let i = 0; i < 10; i++) scene.tileLoads();
+  assert.equal(scene.reads, 11);
+});
+
+test('above the ceiling tile loads read nothing, and the first frame below follows again', () => {
+  const scene = followingScene({ height: 1_500_000, ground: 0 });
+  // Cesium's own first frame, before a controller: a read and its follow.
+  scene.frame(1);
+  assert.equal(scene.follows(), 1);
+  const at = scene.reads;
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  // Moving, then still: tiles load under both.
+  for (let i = 0; i < 60; i++) {
+    t += 16;
+    scene.frame(i < 30 ? 10_000 : 0);
+    scene.tileLoads();
+  }
+  assert.equal(scene.reads, at);
+  assert.equal(scene.follows(), 0);
+  assert.equal(scene._cameraUnderground, false);
+  scene.frame(0, GROUND_CEILING_M - 1_500_000 - 1);
+  assert.equal(scene.reads, at + 1, 'a fresh read below');
+  assert.equal(scene.follows(), 1, 'and its follow');
+  scene.tileLoads();
+  assert.equal(
+    scene.reads,
+    at + 2,
+    'which tile loads read again, as in Cesium',
+  );
+});
+
+test('around the ceiling the eye is told underground as Cesium tells it, tiles loading', () => {
+  // Down from orbit to near the ground and back up, over ground that rises
+  // and falls, a tile loading under the follow on every frame.
+  const own = followingScene({ height: 400_000, ground: 0 });
+  const kept = followingScene({ height: 400_000, ground: 0 });
+  let t = 0;
+  own.frame(1);
+  kept.frame(1);
+  reuseEyeGroundHeight(kept, () => t);
+  const steps = [...Array(40).fill(-9_990), ...Array(40).fill(9_990)];
+  steps.forEach((up, i) => {
+    t += 16;
+    own.ground = kept.ground = 8_850 * Math.sin(i / 7);
+    own.frame(300, up);
+    kept.frame(300, up);
+    assert.equal(kept._cameraUnderground, own._cameraUnderground, `frame ${i}`);
+    own.tileLoads();
+    kept.tileLoads();
+  });
+  assert.ok(kept.reads < own.reads / 2, `${kept.reads} of ${own.reads}`);
+});
+
+test('an eye carried below the ceiling between frames reads there before Cesium marks it moved', () => {
+  // Cesium marks the height stale in `render`, after `initializeFrame` has
+  // asked: the first frame below comes with the flag clear.
+  const own = followingScene({ height: 1_500_000, ground: 0 });
+  const kept = followingScene({ height: 1_500_000, ground: 0 });
+  own.frame(1);
+  kept.frame(1);
+  reuseEyeGroundHeight(kept, () => 0);
+  for (const scene of [own, kept]) {
+    scene.frame(1);
+    // Higher ground loads under the point of the last read.
+    scene.ground = 500;
+    scene.tileLoads();
+    scene.camera.positionCartographic.height = 300;
+    Cesium.Scene.prototype.initializeFrame.call(scene);
+  }
+  assert.equal(own._cameraUnderground, true);
+  assert.equal(kept._cameraUnderground, true);
+  assert.equal(kept._globeHeight, 500);
+  assert.equal(kept.follows(), 1);
+});

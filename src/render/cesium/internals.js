@@ -388,6 +388,25 @@ export function groundHeightUnderCamera(scene) {
 }
 
 /**
+ * Stop Cesium refreshing the ground height under the camera as tiles load
+ * (`Scene#_removeUpdateHeightCallback`, the `updateHeight` callback
+ * `Scene.initializeFrame` registers at the eye after each read). Each new
+ * tile under that point otherwise reads the height again after the frame
+ * (`Scene#getHeight`, which over 3D tiles copies tile geometry back from the
+ * GPU). The next read under the camera registers one afresh.
+ * `eyeGroundHeight.js` drops it while no read under the camera is used.
+ * @param {object} scene Cesium Scene.
+ * @returns {boolean} Whether one was registered.
+ */
+export function dropGroundHeightFollow(scene) {
+  const remove = scene?._removeUpdateHeightCallback;
+  if (typeof remove !== 'function') return false;
+  scene._removeUpdateHeightCallback = undefined;
+  remove();
+  return true;
+}
+
+/**
  * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
  * own collision and clamping find it (`Scene#getHeight`, marked private).
  * `anchoredZoom.js` keeps an anchored zoom's eye above it.
