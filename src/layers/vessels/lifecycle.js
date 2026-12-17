@@ -127,6 +127,9 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.keyTarget = null;
     state.keydownHandler = null;
     state.trackedEntityRemover = null;
+    // Its frame pass let go of, not only forgotten: the next enable installs
+    // another, and two would run.
+    state.preRenderRemover?.();
     state.preRenderRemover = null;
     components.rendering.cancelTrailingVisibilityPass();
     state.lastVisibilityUpdate = 0;

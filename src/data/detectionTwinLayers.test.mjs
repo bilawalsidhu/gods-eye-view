@@ -298,6 +298,7 @@ test('a layer switched off and on again between paints paints the same however d
 test('a module registered under one id, then another, then as itself is registered once', async () => {
   const module = packedTwin('a', 'a', 6.6);
   const counts = [];
+  const ids = [];
   await runScene('detectionTwinLayers:movedBack', {
     scene: {
       camera: { lon: 7, lat: 48.5, height: 900_000 },
@@ -325,11 +326,17 @@ test('a module registered under one id, then another, then as itself is register
         );
       },
       afterFrame({ core }) {
-        counts.push(core.detection.getDetectionDiagnostics()?.contactCount);
+        const diagnostics = core.detection.getDetectionDiagnostics();
+        counts.push(diagnostics?.contactCount);
+        // The ids it is collected under.
+        ids.push(Object.keys(diagnostics?.demandByLayer ?? {}).join(','));
       },
     },
   });
-  assert.equal(counts[CALL_AT - 1], 15, 'seen under b');
-  for (let f = CALL_AT + 1; f < FRAMES; f++)
+  assert.equal(counts[CALL_AT - 1], 15, 'seen');
+  assert.equal(ids[CALL_AT - 1], 'b', 'under b');
+  for (let f = CALL_AT + 1; f < FRAMES; f++) {
     assert.equal(counts[f], 15, `frame ${f}: seen once`);
+    assert.equal(ids[f], 'a', `frame ${f}: under a, its own id`);
+  }
 });
