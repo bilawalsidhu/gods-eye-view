@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createImportedDrawing } from './geoImportPins.js';
 import { readGeoJsonFeatures } from './geoImportFeatures.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 
 const FEATURES = [
   {
@@ -197,6 +197,106 @@ test('the ellipsoid is asked about once for each surface', async (t) => {
   await drawing.refreshGround();
   assert.equal(asked, 4, 'and again for the next');
   assert.equal(drawing.items().icons[0].pos.height, -30);
+});
+
+/**
+ * `count` clamp pins in view over a mesh (the globe hidden), the mesh
+ * standing `mesh` metres up, and each clamp query the port was asked.
+ */
+function overMesh(t, count, mesh = 120) {
+  const pins = Array.from({ length: count }, (_, i) => ({
+    kind: 'pin',
+    lon: 1 + i * 0.001,
+    lat: 2,
+    height: 0,
+    mode: 'clamp',
+    image: 'blob:icon',
+  }));
+  const { ground, drawing } = drawn(pins);
+  t.after(ground.unbind);
+  ground.capabilities.add('sampleHeight');
+  ground.globe.show = false;
+  ground.globe.terrain = () => 5;
+  ground.renderer.query.sampleHeight = async (points) =>
+    points.map(() => ({ height: 5, source: 'terrain' }));
+  ground.renderer.camera.viewRectangle = () => ({
+    west: 0,
+    south: 0,
+    east: 3,
+    north: 3,
+  });
+  const surface = { version: 1, mesh };
+  ground.renderer.globe.surfaceVersion = () => surface.version;
+  const clamps = [];
+  /** Told of each clamp query as it is asked, before it answers. */
+  let onAsk = () => {};
+  ground.renderer.query.clampToSurface = async (positions) => {
+    clamps.push(positions.length);
+    await onAsk(clamps.length);
+    return positions.map((p) => {
+      const { lon, lat } = toLonLatH(p);
+      return fromDegrees(lon, lat, surface.mesh);
+    });
+  };
+  const heights = () =>
+    drawing.items().icons.map((i) => Math.round(i.pos.height * 1e3) / 1e3);
+  return {
+    drawing,
+    surface,
+    clamps,
+    heights,
+    /** Call `next(n)` as the nth query is asked; it answers after. */
+    onAsk(next) {
+      onAsk = next;
+    },
+  };
+}
+
+test('pins over a mesh are clamped 32 at a time, and once for each surface', async (t) => {
+  const mesh = overMesh(t, 100);
+  await mesh.drawing.refreshGround();
+  assert.deepEqual(mesh.clamps, [32, 32, 32, 4]);
+  assert.ok(mesh.heights().every((h) => h === 120));
+  // The camera stops again over the same surface: the finest tiles there
+  // would answer the same heights, so none is asked.
+  await mesh.drawing.refreshGround();
+  assert.equal(mesh.clamps.length, 4);
+  assert.ok(mesh.heights().every((h) => h === 120));
+  // Another surface: every pin is clamped to it.
+  mesh.surface.version = 2;
+  mesh.surface.mesh = 80;
+  await mesh.drawing.refreshGround();
+  assert.deepEqual(mesh.clamps.slice(4), [32, 32, 32, 4]);
+  assert.ok(mesh.heights().every((h) => h === 80));
+});
+
+test('pins over a mesh are clamped every time when the renderer cannot name its surface', async (t) => {
+  const mesh = overMesh(t, 3);
+  mesh.surface.version = undefined;
+  await mesh.drawing.refreshGround();
+  mesh.surface.mesh = 90;
+  await mesh.drawing.refreshGround();
+  assert.deepEqual(mesh.clamps, [3, 3]);
+  assert.deepEqual(mesh.heights(), [90, 90, 90]);
+});
+
+test('a placement stopped between two clamp queries keeps none of their heights', async (t) => {
+  const mesh = overMesh(t, 40);
+  const controller = new AbortController();
+  // The first 32 answered; stopped while the last 8 are being clamped.
+  mesh.onAsk((n) => {
+    if (n === 2) controller.abort();
+  });
+  await assert.rejects(
+    mesh.drawing.refreshGround(controller.signal),
+    (err) => err.name === 'AbortError',
+  );
+  mesh.onAsk(() => {});
+  assert.deepEqual(mesh.clamps, [32, 8]);
+  // The next stop on the same surface clamps every pin, the first 32 too.
+  await mesh.drawing.refreshGround();
+  assert.deepEqual(mesh.clamps, [32, 8, 32, 8]);
+  assert.ok(mesh.heights().every((h) => h === 120));
 });
 
 test('nothing draws after destroy, and an overlay without bounds draws nowhere', async (t) => {

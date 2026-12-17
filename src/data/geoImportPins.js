@@ -24,6 +24,11 @@ import {
 const GROUND_BATCH = 256;
 /** Below this camera height, in-view pins over a mesh are clamped to it. */
 const MESH_CLAMP_HEIGHT = 250_000;
+/**
+ * Pins clamped to the mesh in one query: each pin is a pick pass and a
+ * pixel read, so a few hundred at once held the page for a frame.
+ */
+const MESH_CLAMP_BATCH = 32;
 /** How long the terrain has to say it is the bare ellipsoid (it answers at once). */
 const ELLIPSOID_PROBE_MS = 100;
 
@@ -140,6 +145,9 @@ export function createImportedDrawing(viewer, features) {
       pin,
       offset: pin.mode === 'relative' ? pin.height : 0,
       groundHeight: undefined,
+      // The surface (`surfaceVersion`) whose mesh answered `groundHeight`,
+      // set only with the height it answered.
+      meshVersion: undefined,
     }));
   let sets = null;
   /** The items last handed to each set, for inspection. */
@@ -468,19 +476,34 @@ export function createImportedDrawing(viewer, features) {
         if (mesh) return groundHeight ?? Math.max(0, finite(h) ? h : 0);
         return finite(h) ? h : groundHeight || 0;
       });
+      // Which pins the mesh answered this pass, kept with their heights.
+      const meshed = batch.map(() => false);
       const camera = findCamera(viewer);
       const height = camera?.pose?.()?.height;
       if (mesh && finite(height) && height < MESH_CLAMP_HEIGHT) {
         const rect = camera.viewRectangle?.();
         const indices = [];
         if (rect)
-          for (let i = 0; i < batch.length; i++)
-            if (inRect(rect, batch[i].pin.lon, batch[i].pin.lat))
-              indices.push(i);
-        if (indices.length) {
+          for (let i = 0; i < batch.length; i++) {
+            const entry = batch[i];
+            if (!inRect(rect, entry.pin.lon, entry.pin.lat)) continue;
+            // Clamped on this surface already: the clamp reads the finest
+            // tiles, so it would answer the same height again. A renderer
+            // that cannot say which surface it is is asked each time.
+            if (
+              version !== undefined &&
+              entry.meshVersion === version &&
+              entry.groundHeight === ground[i]
+            )
+              continue;
+            indices.push(i);
+          }
+        for (let from = 0; from < indices.length; from += MESH_CLAMP_BATCH) {
+          signal?.throwIfAborted();
+          const slice = indices.slice(from, from + MESH_CLAMP_BATCH);
           const resolved = await boundedImport(
             heights.clampBatch(
-              indices.map((i) =>
+              slice.map((i) =>
                 fromDegrees(
                   batch[i].pin.lon,
                   batch[i].pin.lat,
@@ -490,9 +513,12 @@ export function createImportedDrawing(viewer, features) {
             ),
             signal,
           );
-          for (let k = 0; k < indices.length; k++) {
+          for (let k = 0; k < slice.length; k++) {
             const h = resolved[k] && toLonLatH(resolved[k])?.height;
-            if (finite(h)) ground[indices[k]] = h;
+            if (finite(h)) {
+              ground[slice[k]] = h;
+              meshed[slice[k]] = true;
+            }
           }
         }
       }
@@ -505,6 +531,8 @@ export function createImportedDrawing(viewer, features) {
             ),
           );
         batch[i].groundHeight = ground[i];
+        if (meshed[i]) batch[i].meshVersion = version;
+        else if (!mesh) batch[i].meshVersion = undefined;
         batch[i].pin.height = ground[i] + batch[i].offset;
       }
       if (at + batch.length < grounded.length)

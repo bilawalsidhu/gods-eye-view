@@ -389,6 +389,8 @@ export function createCalibrationGizmo({
   }
 
   function pickGizmoPart(windowPosition) {
+    // A hidden gizmo is never the part picked: no pick pass asks.
+    if (!shown) return null;
     const query = findQuery(viewer);
     if (!query || !windowPosition) return null;
     const { x, y } = windowPosition;

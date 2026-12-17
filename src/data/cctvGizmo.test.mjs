@@ -392,6 +392,39 @@ test('hovering a handle grows it and shows the grab cursor', (t) => {
   assert.equal(viewer.scene.canvas.style.cursor, 'grab');
 });
 
+test('a hidden gizmo asks no pick pass on hover or press', (t) => {
+  const { viewer, queries } = gizmoViewer(t, { picked: () => null, ray: null });
+  const { input, handler } = fakeInput(viewer);
+  t.after(() => input.destroy());
+  let record = null;
+  const gizmo = createCalibrationGizmo({
+    viewer,
+    getActiveRecord: () => record,
+    applyPatch() {},
+    endPatch() {},
+  });
+  t.after(() => gizmo.destroy());
+  // ADJUST mode with no camera to adjust: nothing drawn, nothing picked.
+  gizmo.setEnabled(true);
+  handler.fire(FAKE_EVENT_TYPES.MOUSE_MOVE, {
+    startPosition: { x: 5, y: 5 },
+    endPosition: { x: 6, y: 5 },
+  });
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 6, y: 5 } });
+  handler.fire(FAKE_EVENT_TYPES.LEFT_UP, { position: { x: 6, y: 5 } });
+  assert.deepEqual(queries, []);
+  assert.equal(gizmo.isDragging(), false);
+  // Shown, a press asks as before: one pick, then the drill under it.
+  record = gizmoRecord();
+  gizmo.setEnabled(false);
+  gizmo.setEnabled(true);
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 6, y: 5 } });
+  assert.deepEqual(
+    queries.map(([kind]) => kind),
+    ['pick', 'drill'],
+  );
+});
+
 test('the harness reads each part as drawn, an arrow with its line and tip', (t) => {
   const { viewer } = gizmoViewer(t, { picked: () => null, ray: null });
   const { input } = fakeInput(viewer);
