@@ -378,8 +378,6 @@ export function railLayerHarness(
   };
 
   const focusRequests = [];
-  /** Whether the frame under way is an update frame (renderGovernor.js). */
-  let updateFrame = true;
   /** Overlay source id → the entries last published to it. */
   const overlayEntries = new Map();
   let cockpit = false;
@@ -392,7 +390,6 @@ export function railLayerHarness(
         governorRequestRender() {},
         holdContinuousRender() {},
         releaseContinuousRender() {},
-        isUpdateFrame: () => updateFrame,
       },
       sprites: { spriteDrawOrder: () => -5 },
       picking: {
@@ -469,10 +466,6 @@ export function railLayerHarness(
     settle,
     setCockpit(value) {
       cockpit = value;
-    },
-    /** Make the frames that follow update frames, or not. */
-    setUpdateFrame(value) {
-      updateFrame = value;
     },
     entry: (key) => state()._trains.get(key),
     async enable() {

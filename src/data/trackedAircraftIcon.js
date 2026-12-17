@@ -89,18 +89,8 @@ export function isOtherTrackedIconSet(setId, setPrefix) {
  * @param {() => object|null} options.viewer The layer's viewer, read when
  *   the set is made.
  * @param {string} options.setPrefix The set id's prefix, e.g. `flights`.
- * @param {() => boolean} [options.isUpdateFrame] Whether the frame under way
- *   is an update frame (the render governor's): the icon is re-posed on
- *   those only, as its fleet moves.
- * @param {() => number} [options.updateFrameTime] The render governor's
- *   last update frame time: its dissolve runs on it, as the fleet's does.
  */
-export function createTrackedAircraftIcon({
-  viewer,
-  setPrefix,
-  isUpdateFrame = () => true,
-  updateFrameTime = null,
-}) {
+export function createTrackedAircraftIcon({ viewer, setPrefix }) {
   let set = null;
   let offFrame = null;
   /** What is shown: the id and the per-frame readers. */
@@ -121,23 +111,13 @@ export function createTrackedAircraftIcon({
     const host = viewer();
     const port = host ? findDraw(host) : null;
     if (!port) return null;
-    set = port.icons({
-      id: `${setPrefix}-tracked-icon:${++instances}`,
-      // Its dissolve runs on the fleet's update frames (not finite: on
-      // every frame, the renderer's own clock).
-      ...(updateFrameTime
-        ? { motionClock: { kind: 'live', at: updateFrameTime } }
-        : {}),
-    });
+    set = port.icons({ id: `${setPrefix}-tracked-icon:${++instances}` });
     return set;
   }
 
-  /**
-   * Write the icon as it is drawn this frame, when that changed: on update
-   * frames only, as its fleet moves (renderGovernor.js isUpdateFrame).
-   */
+  /** Write the icon as it is drawn this frame, when that changed. */
   function draw() {
-    if (!shown || !set || !isUpdateFrame()) return;
+    if (!shown || !set) return;
     const pos = shown.position();
     const alongCourse = isViewRef(shown.image);
     const color = shown.color();
