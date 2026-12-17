@@ -8,4 +8,4 @@
   once a second instead of every frame, and draws again on the next frame
   when cloud arrives. The wind inspection marker reads the canvas box only
   when something can have moved it. What is drawn is the same as before
-  (mazy1998, #2381).
+  (mazy1998, #2547).
