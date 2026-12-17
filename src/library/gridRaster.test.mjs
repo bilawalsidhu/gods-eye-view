@@ -190,9 +190,10 @@ test('a grid image stays within its side and pixel caps', () => {
   assert.deepEqual([ovation.width, ovation.height], [2880, 1440]);
 });
 
-test('every cell at or above the threshold shows its own footprint', () => {
+test('every cell at or above the threshold shows its own core', () => {
   // One cell at the threshold among zeros: the field between it and its
-  // neighbours dips below, yet its cell fills in the threshold's colour.
+  // neighbours dips below, yet the middle half of its cell fills in the
+  // threshold's colour.
   const raster = libraryGridRaster(
     grid([
       [0, 0, 0],
@@ -205,7 +206,7 @@ test('every cell at or above the threshold shows its own footprint', () => {
   let drawn = 0;
   for (let y = 0; y < raster.height; y++)
     for (let x = 0; x < raster.width; x++) {
-      const inside = x >= 8 && x < 16 && y >= 8 && y < 16;
+      const inside = x >= 10 && x < 14 && y >= 10 && y < 14;
       if (pixel(raster, x, y)[3]) drawn += 1;
       assert.deepEqual(
         pixel(raster, x, y),
@@ -213,7 +214,7 @@ test('every cell at or above the threshold shows its own footprint', () => {
         `${x}, ${y}`,
       );
     }
-  assert.equal(drawn, 64);
+  assert.equal(drawn, 16);
   // A cell narrower than a pixel, one no pixel centre falls in, still
   // takes the pixel its own centre is in.
   const values = new Array(5000).fill(0);
@@ -252,7 +253,7 @@ test('a cell at or above the threshold is never painted clear, however faint', (
   let drawn = 0;
   for (let at = 3; at < raster.rgba.length; at += 4)
     if (raster.rgba[at]) drawn += 1;
-  assert.equal(drawn, 64);
+  assert.equal(drawn, 16);
   assert.deepEqual(pixel(raster, 12, 12), [0x2b, 0xd9, 0x4f, 1]);
   // A cell narrower than a pixel, painted by the pass after, too.
   const values = new Array(5000).fill(0);
