@@ -91,6 +91,12 @@ function fakeGl() {
     ) {
       gl.reads += 1;
       if (gl.lost) return;
+      // A read WebGL refuses (`failNext`): its error, nothing read.
+      if (gl.failNext) {
+        gl.failNext = false;
+        gl.error = 0x0502;
+        return;
+      }
       // A handle from before a restore: WebGL's INVALID_OPERATION, nothing read.
       if (!gl.isBuffer(bound.get(target))) {
         gl.error = 0x0502;
@@ -570,6 +576,8 @@ test('after a restore, a buffer made before it is never copied: its reads fail a
     assert.deepEqual([...out], [9, 9, 9, 9], 'as WebGL leaves it: untouched');
   }
   assert.deepEqual(keptBufferReads(), before, 'no copy of zeros kept');
+  // Those reads' errors are theirs: read and cleared, as an owner would.
+  assert.equal(gl.getError(), 0x0502);
   // A buffer made after the restore is kept as ever.
   const fresh = vertexBuffer(contextOf(gl), new Float32Array([5, 6]));
   fresh.getBufferData(new Float32Array(2));
@@ -580,4 +588,62 @@ test('after a restore, a buffer made before it is never copied: its reads fail a
   assert.equal(gl.reads, reads);
   assert.deepEqual([...out], [5, 6]);
   fresh.destroy();
+});
+
+test('a kept copy is not used once its handle is gone, and is dropped', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const before = keptBufferReads();
+  const buffer = vertexBuffer(contextOf(gl), new Float32Array([1, 2, 3, 4]));
+  buffer.getBufferData(new Float32Array(4));
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+  // The handle goes with no event heard (a restore not reported).
+  gl.generation += 1;
+  const out = new Float32Array([9, 9, 9, 9]);
+  const reads = gl.reads;
+  buffer.getBufferData(out);
+  assert.equal(gl.reads, reads + 1, 'read from WebGL');
+  assert.deepEqual([...out], [9, 9, 9, 9], 'as WebGL leaves it');
+  assert.deepEqual(keptBufferReads(), before, 'the copy is dropped');
+});
+
+test('a first read WebGL refuses is not copied, and the read is left as WebGL leaves it', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const before = keptBufferReads();
+  const buffer = vertexBuffer(contextOf(gl), new Float32Array([1, 2, 3, 4]));
+  gl.failNext = true;
+  const out = new Float32Array([9, 9, 9, 9]);
+  buffer.getBufferData(out);
+  assert.deepEqual(keptBufferReads(), before, 'nothing kept');
+  // The caller's own read went to WebGL: the refusal was the copy's.
+  assert.deepEqual([...out], [1, 2, 3, 4]);
+  // An error raised before the read: not the read's, but no copy is made.
+  gl.error = 0x0500;
+  buffer.getBufferData(new Float32Array(4));
+  assert.deepEqual(keptBufferReads(), before);
+  buffer.getBufferData(new Float32Array(4));
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+  buffer.destroy();
+});
+
+test('a read into a resizable array goes to WebGL, as it was', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const buffer = vertexBuffer(contextOf(gl), new Float32Array([1, 2, 3, 4]));
+  buffer.getBufferData(new Float32Array(4));
+  const reads = gl.reads;
+  const resizable = new Float32Array(
+    new ArrayBuffer(16, { maxByteLength: 64 }),
+  );
+  buffer.getBufferData(resizable);
+  assert.equal(gl.reads, reads + 1, 'WebGL is asked (and refuses it there)');
+  if (typeof SharedArrayBuffer === 'function') {
+    const growable = new Float32Array(
+      new SharedArrayBuffer(16, { maxByteLength: 64 }),
+    );
+    buffer.getBufferData(growable);
+    assert.equal(gl.reads, reads + 2);
+  }
+  buffer.destroy();
 });

@@ -91,6 +91,17 @@ const live = (gl, buffer) =>
   typeof gl?.isBuffer === 'function' && gl.isBuffer(bufferHandle(buffer));
 
 /**
+ * Whether WebGL refuses a read into `view` itself: an array over a resizable
+ * or growable buffer (`getBufferSubData` throws a TypeError for it).
+ */
+const resizable = (view) =>
+  view.buffer?.resizable === true || view.buffer?.growable === true;
+
+/** WebGL's error flag, read (and so cleared), or 0 without one to read. */
+const glError = (gl) =>
+  typeof gl?.getError === 'function' ? gl.getError() : 0;
+
+/**
  * What the copies hold now: how many buffers and bytes.
  * @returns {{buffers: number, bytes: number}}
  */
@@ -130,6 +141,7 @@ export function keepStaticBufferReads({ Buffer }) {
       !size ||
       size > KEPT_BYTES_CAP ||
       !ArrayBuffer.isView(arrayView) ||
+      resizable(arrayView) ||
       lost(gl)
     ) {
       if (size && lost(gl)) dropContext(gl);
@@ -173,6 +185,18 @@ export function keepStaticBufferReads({ Buffer }) {
         length,
       );
     let entry = kept.get(this);
+    // A handle its context no longer holds: the copy is no longer the
+    // buffer's, and the read goes to WebGL.
+    if (entry && !live(gl, this)) {
+      drop(this);
+      return read.call(
+        this,
+        arrayView,
+        sourceOffset,
+        destinationOffset,
+        length,
+      );
+    }
     if (entry) {
       // Read longest ago is dropped first: this one is now the latest.
       kept.delete(this);
@@ -187,10 +211,14 @@ export function keepStaticBufferReads({ Buffer }) {
           destinationOffset,
           length,
         );
+      // An error raised before or by the read: it is not copied. Only a
+      // buffer's first read asks.
+      const earlier = glError(gl);
       const copy = new Uint8Array(size);
       read.call(this, copy, 0, 0, size);
+      const failed = glError(gl);
       // Lost during the read: what came back is not the buffer's.
-      if (lost(gl) || !live(gl, this)) {
+      if (earlier || failed || lost(gl) || !live(gl, this)) {
         if (lost(gl)) dropContext(gl);
         return read.call(
           this,
