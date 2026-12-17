@@ -93,18 +93,23 @@ test('a hidden set lets its video frames go', (t) => {
   assert.equal(video.pending.size, 0);
 });
 
-test('hidden quads are excluded from activeQuads so beforeRender and afterRender skip them', (t) => {
+test('beforeRender and afterRender visit no hidden quad, each walked on its own', (t) => {
   const { sets } = setup(t);
-  let hiddenSourceReads = 0;
-  const hiddenEntry = {
-    fill: { show: false },
-    get source() {
-      hiddenSourceReads += 1;
-      return null;
+  // Any read of the hidden entry, its fill included, is a visit.
+  const visits = [];
+  const hiddenEntry = new Proxy(
+    { fill: { show: false }, source: null, uploadFrames: 0 },
+    {
+      get(target, key) {
+        visits.push(key);
+        return target[key];
+      },
     },
-    uploadFrames: 0,
-  };
-  const visibleVideo = playingVideo();
+  );
+  const visibleVideo = Object.assign(playingVideo(), {
+    videoWidth: 1280,
+    videoHeight: 720,
+  });
   const visibleEntry = {
     fill: { show: true },
     source: visibleVideo,
@@ -124,13 +129,11 @@ test('hidden quads are excluded from activeQuads so beforeRender and afterRender
   };
 
   sets.beforeRender([quads]);
+  assert.deepEqual(visits, [], 'beforeRender visits no hidden quad');
+  assert.equal(visibleEntry.videoWidth, 1280, 'it reads the shown one');
   sets.afterRender([quads]);
-  assert.equal(
-    hiddenSourceReads,
-    0,
-    'beforeRender and afterRender must never scan hidden entries outside activeQuads',
-  );
-  assert.equal(visibleVideo.pending.size, 1);
+  assert.deepEqual(visits, [], 'afterRender visits no hidden quad');
+  assert.equal(visibleVideo.pending.size, 1, 'it follows the shown one');
 });
 
 test('upsert updates activeQuads on show/hide and rebuild unlinks removed entries', (t) => {

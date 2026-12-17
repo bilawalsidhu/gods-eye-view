@@ -309,3 +309,113 @@ test("the coverage cohort is the whole-catalog sort's, kept until the camera or 
   assert.equal(moved.has(far.camera.id), true);
   assert.deepEqual(moved, cohort(active));
 });
+
+test('the overlap count skips a camera by latitude only when it cannot overlap', () => {
+  const state = { _records: [], _neighborCountCache: null };
+  const p = {};
+  p.geometry = createGeometry({
+    state,
+    services: { ground: {}, mesh: {}, focus: {} },
+    parts: p,
+  });
+  // km per degree of latitude on the mean sphere `greatCircleKm` uses.
+  const KM_PER_DEG = (6371.0088 * Math.PI) / 180;
+  const target = { camera: { id: 't', lat: 10, lon: 20, rangeM: 500 } };
+  // Two 500 m ranges overlap within 0.92 km: due north, just inside and
+  // just beyond.
+  const north = (id, km) => ({
+    camera: { id, lat: 10 + km / KM_PER_DEG, lon: 20, rangeM: 500 },
+  });
+  // Cameras a degree or more away in latitude: their longitude, which the
+  // distance reads, must never be read.
+  let farReads = 0;
+  const far = Array.from({ length: 50 }, (_, i) => {
+    const lat = 11 + i * 0.01;
+    return {
+      camera: {
+        id: `far-${i}`,
+        lat,
+        get lon() {
+          farReads += 1;
+          return 20;
+        },
+        rangeM: 500,
+      },
+    };
+  });
+  state._records = [
+    target,
+    north('inside', 0.9199),
+    north('beyond', 0.9201),
+    ...far,
+  ];
+  assert.equal(
+    p.geometry.coverageNeighborCount(target),
+    1,
+    'the camera just inside is counted, the one just beyond is not',
+  );
+  assert.equal(farReads, 0, 'cameras far in latitude are skipped unmeasured');
+});
+
+test('the coverage cohort ranks the catalog keeping no list longer than its limit', async () => {
+  const { COVERAGE_NEIGHBOR_LIMIT } = await import('./policy.js');
+  const state = { _records: [], _coverageVisibleCache: null };
+  const p = {};
+  p.geometry = createGeometry({
+    state,
+    services: { ground: {}, mesh: {}, focus: {} },
+    parts: p,
+  });
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  state._records = Array.from({ length: 2000 }, (_, i) => ({
+    camera: {
+      id: `cam-${i}`,
+      lat: 30 + rand() * 0.2,
+      lon: -97 + rand() * 0.2,
+    },
+  }));
+  // Every array the ranking makes or grows, through Array's own methods.
+  const methods = [
+    'push',
+    'unshift',
+    'splice',
+    'concat',
+    'map',
+    'filter',
+    'flatMap',
+    'slice',
+    'sort',
+    'toSorted',
+  ];
+  const originals = methods.map((name) => Array.prototype[name]);
+  let longest = 0;
+  methods.forEach((name, i) => {
+    const original = originals[i];
+    Array.prototype[name] = function (...args) {
+      const out = original.apply(this, args);
+      longest = Math.max(
+        longest,
+        this.length,
+        Array.isArray(out) ? out.length : 0,
+      );
+      return out;
+    };
+  });
+  let cohort;
+  try {
+    cohort = p.geometry.buildCoverageVisibleSet(state._records[0]);
+  } finally {
+    methods.forEach((name, i) => {
+      Array.prototype[name] = originals[i];
+    });
+  }
+  assert.equal(cohort.size, COVERAGE_NEIGHBOR_LIMIT);
+  assert.ok(
+    longest <= COVERAGE_NEIGHBOR_LIMIT,
+    `a list of ${longest} for a cohort of ${COVERAGE_NEIGHBOR_LIMIT}`,
+  );
+});
