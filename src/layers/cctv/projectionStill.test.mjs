@@ -272,9 +272,10 @@ function explicitStills() {
  * is `now()`, and timers run only when the test moves the clock (`tick`,
  * `advance`). Animation frames run only when the test draws one (`frame`,
  * and after each `advance` while the page shows), so a timer and the next
- * frame can be told apart.
+ * frame can be told apart. A focus pass is needed (the projection loop
+ * runs) while `focus.on`.
  */
-async function stillsLayer(t, { count = 1 } = {}) {
+async function stillsLayer(t, { count = 1, focus = { on: false } } = {}) {
   const originalDocument = globalThis.document;
   const originalImage = globalThis.Image;
   const originalFetch = globalThis.fetch;
@@ -380,7 +381,11 @@ async function stillsLayer(t, { count = 1 } = {}) {
     groundElevationM: 150,
   }));
   layer = createCctvLayer({
-    services: makeLayerServices(),
+    services: (() => {
+      const services = makeLayerServices();
+      services.focus.focusPassIsNeeded = () => focus.on;
+      return services;
+    })(),
     source: {
       getCatalog: async () => ({ sources: cameras }),
       getHealth: async () => ({}),
@@ -706,6 +711,78 @@ test('a still landing while the page is hidden reaches the plane on the first fr
   h.advance(1);
   assert.notEqual(planeContent(h, 'still-0'), second);
   assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 19_900, 20_900]);
+});
+
+test('while the projection loop runs, its tick is the one still presentation a frame', async (t) => {
+  const focus = { on: true };
+  const h = await stillsLayer(t, { focus });
+  const T0 = h.now();
+  const paints = [];
+  const onPaint = h.tracker.onPaint;
+  h.tracker.onPaint = (kind) => {
+    paints.push([h.now() - T0, kind]);
+    onPaint(kind);
+  };
+  h.layer.setActiveCamera('still-0');
+  assert.equal(h.pendingFrames(), 1, 'one frame: the tick');
+  (await h.answer('still-0')).onload();
+  assert.equal(h.pendingFrames(), 1, 'the landing asks for no other');
+  h.frame();
+  assert.equal(planeShows(h, 'still-0'), 'image');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0], 'swapped once');
+  // The still is drawn once (its signature, then the canvas), not twice.
+  assert.deepEqual(paints, [
+    [0, 'image'],
+    [0, 'image'],
+  ]);
+  assert.equal(h.pendingFrames(), 1, "the tick's next frame only");
+  h.advance(10_000);
+  (await h.answer('still-0')).onload();
+  assert.equal(h.pendingFrames(), 1);
+  h.frame();
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 10_000]);
+  assert.equal(paints.length, 4);
+});
+
+test("the projection loop's tick draws and swaps no still while the page is hidden", async (t) => {
+  const focus = { on: true };
+  const h = await stillsLayer(t, { focus });
+  const T0 = h.now();
+  await h.visit('still-0');
+  const first = planeContent(h, 'still-0');
+  assert.match(first, /^image:/);
+  h.advance(10_000);
+  (await h.answer('still-0')).onload();
+  h.setPageHidden(true);
+  // A frame already asked for runs after the page hid.
+  assert.equal(h.pendingFrames(), 1);
+  h.tick(1_000);
+  h.frame();
+  assert.equal(planeContent(h, 'still-0'), first, 'untouched while hidden');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  h.setPageHidden(false);
+  h.frame();
+  assert.notEqual(planeContent(h, 'still-0'), first, 'swapped once shown');
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 11_000]);
+});
+
+test('the tick that ends the projection loop serves the still, and its timer serves it after', async (t) => {
+  const focus = { on: true };
+  const h = await stillsLayer(t, { focus });
+  const T0 = h.now();
+  h.layer.setActiveCamera('still-0');
+  h.frame();
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  h.advance(16);
+  focus.on = false;
+  h.advance(16);
+  assert.equal(h.pendingFrames(), 0, 'the loop has stopped');
+  // The placeholder is repainted at 750 ms and swapped at 1 s, as the tick
+  // did.
+  h.advance(718);
+  h.advance(250);
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_000]);
+  assert.equal(h.pendingFrames(), 0);
 });
 
 test('a refresh answered with the same bytes, or failing, keeps the still refreshing', async (t) => {

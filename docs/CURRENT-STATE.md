@@ -3163,7 +3163,10 @@ next refresh, texture swap or placeholder repaint from `nextStillWorkAt` in
 starts the refresh, draws and swaps for the camera active then. So a still
 decoded before that frame is on its swap, and one decoded for a camera no
 longer active is not drawn. Each drawn frame also serves it while a refresh
-held back off screen or above the prefetch ceiling waits. A hidden page
+held back off screen or above the prefetch ceiling waits. While the loop
+runs for a focus fade, its tick serves the still on each frame instead (one
+still presentation a frame, none while the page is hidden), and the tick
+that ends the loop serves it on its own frame. A hidden page
 asks for no frame and draws and swaps nothing: a still that lands meanwhile
 reaches the plane on the first frame after the page shows, and the swap
 cooldown runs from there. On drawn frames the layer reads the eye's height

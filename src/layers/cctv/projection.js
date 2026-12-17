@@ -866,12 +866,14 @@ export function createProjection({
    * image landing or failing, the timer, the page shown again), and on a
    * drawn frame while a refresh held back by the view waits
    * (`stillRefreshOverdue`). A hidden page draws and swaps nothing. A
-   * video playing is the plane's own texture: nothing to serve.
+   * video playing is the plane's own texture: nothing to serve. While the
+   * projection loop runs, its tick serves the still on each frame instead:
+   * one still presentation a frame.
    */
   function serviceStill() {
     // A frame asked for (`serviceStillSoon`) serves it: the still's work
     // waits for that frame, as the projection tick's did.
-    if (serviceFrame || servicingStill) return;
+    if (serviceFrame || servicingStill || layerState._projectionRaf) return;
     if (pageHidden()) {
       clearStillTimer();
       return;
@@ -935,11 +937,11 @@ export function createProjection({
    * served it: whatever happened before that frame (a still decoded, a
    * refresh failed, another camera picked) is decided on it, for the camera
    * active then. One frame, asked for once however many ask; none while
-   * the page is hidden (showing it asks again) or while the plane has no
-   * still to serve.
+   * the page is hidden (showing it asks again), while the projection loop's
+   * tick serves it, or while the plane has no still to serve.
    */
   function serviceStillSoon() {
-    if (serviceFrame || pageHidden()) return;
+    if (serviceFrame || layerState._projectionRaf || pageHidden()) return;
     const runtime = activeRuntime();
     if (
       !parts.model.projectionWorkIsNeeded() ||
@@ -1014,17 +1016,27 @@ export function createProjection({
   }
 
   /**
-   * Wake the plane's work: serve the active still now and hear drawn
-   * frames, and start the projection loop when a focus fade needs it.
+   * Wake the plane's work: hear drawn frames, start the projection loop
+   * when a focus fade needs it, and otherwise serve the active still on
+   * the next frame. While the loop runs its tick serves the still: the
+   * service's frame and timer wait, and the tick that ends the loop serves
+   * the still on its frame, as the tick did on the frames after it.
    */
   function startProjectionLoop() {
-    if (layerState._enabled && layerState._viewer) {
+    const on = Boolean(layerState._enabled && layerState._viewer);
+    if (on) {
       watchFrame();
       syncVideoHold();
-      serviceStillSoon();
     }
-    if (layerState._projectionRaf) return;
-    if (!parts.model.projectionLoopIsNeeded()) return;
+    if (!layerState._projectionRaf && parts.model.projectionLoopIsNeeded())
+      runProjectionLoop();
+    if (on) serviceStillSoon();
+  }
+
+  function runProjectionLoop() {
+    // One still presentation a frame: the tick's.
+    cancelServiceFrame();
+    clearStillTimer();
     // The plane and icon sets request frames for their own updates, and a
     // playing video's quad one per frame it presents (holdForVideo).
 
@@ -1032,6 +1044,7 @@ export function createProjection({
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
         syncVideoHold();
+        serviceStill();
         return;
       }
 
@@ -1042,9 +1055,9 @@ export function createProjection({
         const runtime = ensureProjectionRuntime(active);
         const video = runtime?.mode === 'video' ? runtime.video : null;
         // Stills (no stream, a failed one, or one waiting for video) draw
-        // here too while the loop runs; a playing video is the plane's own
-        // texture.
-        if (runtime && !video) {
+        // here while the loop runs, not while the page is hidden; a playing
+        // video is the plane's own texture.
+        if (runtime && !video && !pageHidden()) {
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
