@@ -13541,6 +13541,49 @@ test('outsideView diagnostic stays read-only and never overwrites Spotlight or f
   assert.equal(followUp.count, 0);
 });
 
+test('analyst_query paints no "only" spotlight when nothing matched only because the filtered value is unknown', async (t) => {
+  const routeless = (callsign, lat, lon) => ({
+    id: callsign,
+    icao24: callsign.toLowerCase(),
+    callsign,
+    operator: 'Delta Air Lines',
+    aircraftClass: 'airliner',
+    lat,
+    lon,
+    routeDestination: null,
+  });
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 40.64, lon: -73.78, height: 80_000 },
+    modules: {
+      flights: [
+        routeless('DAL1', 40.65, -73.79),
+        routeless('DAL2', 40.7, -73.8),
+      ],
+    },
+  });
+  const before = getSpotlightState();
+
+  const answer = await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    filters: [
+      { field: 'operator', op: 'contains', value: 'Delta' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+    show: 'only',
+  });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.count, 0);
+  assert.deepEqual(answer.unknownValues, [
+    { field: 'routeDestination', records: 2 },
+  ]);
+  assert.match(answer.unknownValuesNote, /2 with no routeDestination/);
+  assert.match(answer.spotlightSkipped, /Nothing was highlighted or hidden/);
+  assert.equal(answer.spotlight, undefined);
+  assert.equal(getSpotlightState().mode, before.mode);
+  assert.equal(getSpotlightState().spec, before.spec);
+});
+
 test('analyst_query atomically refuses Cockpit camera lock before touching layers or Spotlight', async (t) => {
   const { run, toggled } = makeSpotlightRunner(t, {
     styleManager: { getCockpitState: () => ({ active: true }) },

@@ -5614,6 +5614,21 @@
     "other": "{back} יכלו בחלון של {hoursBack} שע׳ אחורה"
   },
   "Show {count} more": "הצג עוד {count}",
+  "destination unknown for {count} matching flights, not counted": {
+    "one": "היעד לא ידוע עבור טיסה תואמת אחת ({count}), לא נספרה",
+    "two": "היעד לא ידוע עבור {count} טיסות תואמות, לא נספרו",
+    "other": "היעד לא ידוע עבור {count} טיסות תואמות, לא נספרו"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "one": "המוצא לא ידוע עבור טיסה תואמת אחת ({count}), לא נספרה",
+    "two": "המוצא לא ידוע עבור {count} טיסות תואמות, לא נספרו",
+    "other": "המוצא לא ידוע עבור {count} טיסות תואמות, לא נספרו"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "one": "הערך לא ידוע עבור רשומה תואמת אחת ({count}), לא נספרה",
+    "two": "הערך לא ידוע עבור {count} רשומות תואמות, לא נספרו",
+    "other": "הערך לא ידוע עבור {count} רשומות תואמות, לא נספרו"
+  },
   "No values high enough to show": "אין ערכים גבוהים מספיק להצגה",
   "{count} cells": {
     "one": "{count} תא",
