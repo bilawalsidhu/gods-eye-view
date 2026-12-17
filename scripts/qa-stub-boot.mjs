@@ -28,10 +28,18 @@
  * nth layer, from the ith, so CI can run them as several jobs; each boots the
  * application and checks it as a whole run does.
  *
+ * `--fixtures dir` answers every feed request (the dev server's `/api/`,
+ * or another origin) from a recording, and fails any it has none for, so
+ * the run needs no network and every layer draws what it drew when it was
+ * recorded; the page's clock is set back to the recording's, so the
+ * recorded data is as fresh as it was then. `--record dir` makes that
+ * recording from the live feeds.
+ *
  *   npm run qa:stub-boot [-- --url http://127.0.0.1:5280] [--strict]
  *     [--settle-ms 20000] [--json path] [--all-capabilities] [--shard i/n]
+ *     [--fixtures dir | --record dir]
  */
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
@@ -104,6 +112,8 @@ function parseArgs(argv) {
     else if (arg === '--settle-ms') args.settleMs = Number(argv[++i]);
     else if (arg === '--json') args.json = argv[++i];
     else if (arg === '--all-capabilities') args.allCapabilities = true;
+    else if (arg === '--fixtures') args.fixtures = argv[++i];
+    else if (arg === '--record') args.record = argv[++i];
     else if (arg === '--shard') {
       const value = argv[++i] ?? '';
       const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
@@ -115,7 +125,65 @@ function parseArgs(argv) {
       args.shard = { index: Number(match[1]), total: Number(match[2]) };
     } else throw new Error(`Unknown argument: ${arg}`);
   }
+  if (args.fixtures && args.record)
+    throw new Error(
+      '--fixtures replays a recording, --record makes one: not both',
+    );
   return args;
+}
+
+/**
+ * A feed's request: one of the dev server's providers (`/api/`) or another
+ * origin. The application's own modules and assets are not.
+ */
+export const isFeedRequest = (url, base) => {
+  const address = new URL(url);
+  if (!/^https?:$/.test(address.protocol)) return false;
+  return (
+    address.origin !== new URL(base).origin ||
+    address.pathname.startsWith('/api/')
+  );
+};
+
+/** The key a feed request is recorded and answered under: its method and URL without origin when same-origin. */
+export const feedKey = (method, url, base) => {
+  const address = new URL(url);
+  const where =
+    address.origin === new URL(base).origin
+      ? `${address.pathname}${address.search}`
+      : address.href;
+  return `${method} ${where}`;
+};
+
+/** The same key with no query, the fallback when no exact URL was recorded. */
+const pathKey = (key) => key.replace(/\?.*$/, '');
+
+/** A recording of feed responses, written by `--record`, read by `--fixtures`. */
+export function createRecording() {
+  return { recordedAt: new Date().toISOString(), responses: [] };
+}
+
+/** The recorded answer for a request: the same URL, else the same path. */
+export function findRecorded(recording, key) {
+  return (
+    recording.responses.find((response) => response.key === key) ??
+    recording.responses.find(
+      (response) => pathKey(response.key) === pathKey(key),
+    ) ??
+    null
+  );
+}
+
+function readRecording(dir) {
+  return JSON.parse(readFileSync(path.join(dir, 'recording.json'), 'utf8'));
+}
+
+function writeRecording(dir, recording) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, 'recording.json'),
+    `${JSON.stringify(recording, null, 1)}\n`,
+  );
 }
 
 async function startViteServer(port) {
@@ -177,6 +245,10 @@ async function run(args) {
   });
   /** Every error the page reports, in order: `page`, `console` or `response`. */
   const errors = [];
+  const replay = args.fixtures ? readRecording(args.fixtures) : null;
+  const recording = args.record ? createRecording() : null;
+  /** Feed requests the recording has no answer for. */
+  const unanswered = [];
   const cesiumRequests = [];
   const cesiumStylesheets = [];
   const report = { url: base, layers: {}, ok: false };
@@ -199,8 +271,63 @@ async function run(args) {
     page.on('pageerror', (error) =>
       errors.push({ kind: 'page', text: String(error?.stack || error) }),
     );
+    if (replay) {
+      // The page's clock runs from the recording's moment, so what was
+      // fresh then is fresh now.
+      const offset = Date.parse(replay.recordedAt) - Date.now();
+      await page.evaluateOnNewDocument((shift) => {
+        const RealDate = Date;
+        const now = () => RealDate.now() + shift;
+        class ShiftedDate extends RealDate {
+          constructor(...values) {
+            super(...(values.length ? values : [now()]));
+          }
+          static now() {
+            return now();
+          }
+        }
+        globalThis.Date = ShiftedDate;
+      }, offset);
+    }
+    if (recording)
+      page.on('response', async (response) => {
+        const request = response.request();
+        if (!isFeedRequest(request.url(), base)) return;
+        const status = response.status();
+        if (status >= 300 && status < 400) return;
+        let body;
+        try {
+          body = await response.buffer();
+        } catch {
+          return;
+        }
+        recording.responses.push({
+          key: feedKey(request.method(), request.url(), base),
+          status,
+          contentType: response.headers()['content-type'] ?? null,
+          body: body.toString('base64'),
+        });
+      });
     await page.setRequestInterception(true);
     page.on('request', async (request) => {
+      if (replay && isFeedRequest(request.url(), base)) {
+        const key = feedKey(request.method(), request.url(), base);
+        const recorded = findRecorded(replay, key);
+        if (!recorded) {
+          unanswered.push(key);
+          await request.respond({ status: 404, body: '' });
+          return;
+        }
+        await request.respond({
+          status: recorded.status,
+          ...(recorded.contentType
+            ? { contentType: recorded.contentType }
+            : {}),
+          headers: { 'access-control-allow-origin': '*' },
+          body: Buffer.from(recorded.body, 'base64'),
+        });
+        return;
+      }
       const url = request.url();
       if (url.startsWith(base) && isCesiumRequest(url))
         (isPluginStylesheet(url, request.resourceType())
@@ -373,10 +500,17 @@ async function run(args) {
     // Reported with the rest below, so the report and errors are kept.
     report.failure = String(error?.stack || error);
   } finally {
+    report.unanswered = [...new Set(unanswered)];
     report.cesiumRequests = cesiumRequests;
     report.cesiumStylesheets = cesiumStylesheets;
     report.errors = errors;
     await browser.close();
+  }
+  if (recording) {
+    writeRecording(args.record, recording);
+    console.log(
+      `recorded ${recording.responses.length} feed response(s) in ${args.record}`,
+    );
   }
   const pageErrors = errors.filter((error) => error.kind === 'page');
   const consoleErrors = errors.filter((error) => error.kind === 'console');
@@ -394,6 +528,10 @@ async function run(args) {
     problems.push('the credits line is not shown, or its list is empty');
   if (cesiumRequests.length)
     problems.push(`Cesium was requested: ${cesiumRequests.join(', ')}`);
+  if (report.unanswered.length)
+    problems.push(
+      `feed requests with no recorded answer: ${report.unanswered.join(', ')}`,
+    );
   if (pageErrors.length) problems.push(`${pageErrors.length} page error(s)`);
   if (consoleErrors.length)
     problems.push(`${consoleErrors.length} console error(s)`);

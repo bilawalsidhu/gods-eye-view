@@ -124,7 +124,7 @@ jobs:
             preview: true
             run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
           - check: stub renderer, no Cesium
-            run: npm run qa:stub-boot -- --json qa-artifacts/stub-boot.json
+            run: npm run qa:stub-boot -- --record qa-artifacts/stub-boot-recording --json qa-artifacts/stub-boot.json
           - check: Cesium conformance 1/2
             run: npm run qa:conformance -- --shard 1/2 --json qa-artifacts/conformance.json
           - check: Cesium conformance 2/2
@@ -180,6 +180,15 @@ jobs:
         with:
           name: browser-gate-conformance-${{ strategy.job-index }}
           path: qa-artifacts/conformance.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the stub-boot recording
+        if: always() && startsWith(matrix.check, 'stub renderer')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stub-boot-recording
+          path: qa-artifacts/
           if-no-files-found: ignore
           retention-days: 14
 
