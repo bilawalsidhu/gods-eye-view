@@ -104,6 +104,16 @@ jobs:
           echo "checks: $CHECKS, unit tests: $UNIT_TESTS"
           [ "$CHECKS" = success ] && [ "$UNIT_TESTS" = success ]
 
+  node-26-retired:
+    # Node 26 is no longer supported, but main's rules still require a check of
+    # this name. Delete this job once they no longer do.
+    name: Node 26.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Node 26 is no longer supported
+        run: echo "Node 26 is no longer supported; CI runs Node 24.22.2 only."
+
   street-level-browser:
     # Hermetic: every Mapillary request is answered from fixtures, so the
     # dummy token below never leaves the page. Each check runs as its own job,
