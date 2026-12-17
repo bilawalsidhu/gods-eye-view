@@ -124,7 +124,7 @@ jobs:
             preview: true
             run: npm run qa:street-level:fixtures -- --strict --url http://localhost:4173
           - check: stub renderer, no Cesium
-            run: npm run qa:stub-boot -- --json qa-artifacts/stub-boot.json
+            run: npm run qa:stub-boot -- --fixtures scripts/fixtures/stub-boot --json qa-artifacts/stub-boot.json
           - check: Cesium conformance 1/2
             run: npm run qa:conformance -- --shard 1/2 --json qa-artifacts/conformance.json
           - check: Cesium conformance 2/2
