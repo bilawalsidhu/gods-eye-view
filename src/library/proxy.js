@@ -33,7 +33,6 @@ import { KEY_SETUP_KEYS } from '../keySetupCore.mjs';
 import {
   coalesceProxyRequest,
   readResponseBytesCapped,
-  readResponseTextCapped,
 } from '../sources/httpBody.js';
 
 /** The catalog and its view grid, for a server that decides what it serves. */
@@ -41,6 +40,8 @@ export { LIBRARY_ENTRIES } from './catalog.js';
 export { libraryViewBox, parseLibraryViewBox } from './manifest.js';
 
 const DATASET_TIMEOUT_MS = 30_000;
+/** Decodes dataset bodies read as bytes, so the budget counts what arrived. */
+const DATASET_TEXT_DECODER = new TextDecoder();
 const TILE_TIMEOUT_MS = 10_000;
 /** Each listing page or footer read while building a partition index. */
 const INDEX_TIMEOUT_MS = 20_000;
@@ -293,13 +294,13 @@ export function createLibraryHandler({
         const { response, signal } = await okUpstream(entry, url, {
           timeoutMs: DATASET_TIMEOUT_MS,
         });
-        const text = await readResponseTextCapped(
+        const bytes = await readResponseBytesCapped(
           response,
           budget.remainingBytes,
           signal,
         );
-        budget.remainingBytes -= new TextEncoder().encode(text).byteLength;
-        return text;
+        budget.remainingBytes -= bytes.byteLength;
+        return DATASET_TEXT_DECODER.decode(bytes);
       },
       { bbox },
     );

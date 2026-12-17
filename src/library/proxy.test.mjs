@@ -335,3 +335,61 @@ test('a proxied grid is read on the server and checked again by the page', async
     Response.json({ type: 'FeatureCollection', features: [] });
   await assert.rejects(page.loadDataset(grids[0]), /not a library grid/);
 });
+
+test('a proxied CSV is read as bytes: BOM dropped, characters split across chunks joined, refused one byte past maxBytes', async () => {
+  const { entries: csvs, errors: csvErrors } = validateLibraryCatalog([
+    {
+      ...base,
+      id: 'proxied-csv',
+      kind: 'dataset',
+      family: 'events',
+      title: 'Proxied CSV',
+      source: {
+        format: 'csv',
+        url: 'https://data.example.org/points.csv',
+        fetch: 'proxied',
+        maxBytes: 1024,
+      },
+      display: { label: 'name' },
+    },
+  ]);
+  assert.deepEqual(csvErrors, []);
+  const encoded = (text) => new TextEncoder().encode(text);
+  const head = '\uFEFFname,lat,lon\r\n';
+  const row = ',47.37,8.54\r\n';
+  // One name of two-byte "ü"s, sized so the body is exactly 1,024 bytes.
+  const exact = encoded(
+    `${head}${'ü'.repeat((1024 - encoded(head + row).length) / 2)}${row}`,
+  );
+  assert.equal(exact.byteLength, 1024);
+  const over = new Uint8Array([...exact, 0x0a]);
+  const streamed = (bytes) => {
+    // Cut through the BOM and through a "ü", then send the rest.
+    const cuts = [0, 1, 19, 500, bytes.length];
+    let next = 0;
+    return new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (next < cuts.length - 1)
+            controller.enqueue(bytes.slice(cuts[next], cuts[++next]));
+          else controller.close();
+        },
+      }),
+    );
+  };
+  const bodies = [streamed(exact), streamed(over)];
+  const handle = createLibraryHandler({
+    entries: csvs,
+    keep: false,
+    fetchImpl: async () => bodies.shift(),
+  });
+  const ok = await get(handle, '/data/proxied-csv');
+  assert.equal(ok.status, 200);
+  const { features } = await ok.json();
+  assert.equal(features.length, 1);
+  assert.match(features[0].properties.name, /^ü{16}/);
+  assert.deepEqual(features[0].geometry.coordinates, [8.54, 47.37]);
+  const refused = await get(handle, '/data/proxied-csv');
+  assert.notEqual(refused.status, 200);
+  assert.equal(bodies.length, 0);
+});

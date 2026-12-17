@@ -231,35 +231,112 @@ export function parseLibraryJson(text) {
 export function parseCsvRows(text) {
   const rows = [];
   let row = [];
-  let field = '';
-  let quoted = false;
-  const input = String(text).replace(/^﻿/, '');
-  for (let index = 0; index < input.length; index++) {
-    const char = input[index];
-    if (quoted) {
-      if (char === '"') {
-        if (input[index + 1] === '"') {
-          field += '"';
+  const raw = String(text);
+  const input = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  const len = input.length;
+  let index = 0;
+  let fieldStart = 0;
+  let hasContent = false;
+
+  const pushRow = () => {
+    if (hasContent) rows.push(row);
+    row = [];
+    hasContent = false;
+  };
+
+  while (index < len) {
+    const code = input.charCodeAt(index);
+    if (code === 34 /* " */ && index === fieldStart) {
+      // Quoted field: slice spans between doubled quotes instead of char-by-char concat.
+      index += 1;
+      let start = index;
+      let built = null;
+      let closed = false;
+      while (index < len) {
+        const nextQuote = input.indexOf('"', index);
+        if (nextQuote === -1) break;
+        if (input.charCodeAt(nextQuote + 1) === 34 /* "" */) {
+          built = (built ?? '') + input.slice(start, nextQuote + 1);
+          index = nextQuote + 2;
+          start = index;
+        } else {
+          const field =
+            built === null
+              ? input.slice(start, nextQuote)
+              : built + input.slice(start, nextQuote);
+          index = nextQuote + 1;
+          // Consume any trailing characters before delimiter/newline (matches previous state machine).
+          const tailStart = index;
+          while (index < len) {
+            const c = input.charCodeAt(index);
+            if (c === 44 /* , */ || c === 10 /* \n */ || c === 13 /* \r */)
+              break;
+            index += 1;
+          }
+          const value =
+            index > tailStart ? field + input.slice(tailStart, index) : field;
+          if (value.length > 0) hasContent = true;
+          row.push(value);
+          closed = true;
+          break;
+        }
+      }
+      if (!closed)
+        throw new LibraryFormatError('unterminated quoted CSV field');
+      if (index < len) {
+        const delim = input.charCodeAt(index);
+        if (delim === 44 /* , */) {
           index += 1;
-        } else quoted = false;
-      } else field += char;
+          fieldStart = index;
+          if (index === len) {
+            row.push('');
+            pushRow();
+            return rows;
+          }
+        } else if (delim === 10 /* \n */ || delim === 13 /* \r */) {
+          if (delim === 13 && input.charCodeAt(index + 1) === 10) index += 2;
+          else index += 1;
+          pushRow();
+          fieldStart = index;
+        }
+      } else {
+        pushRow();
+        return rows;
+      }
       continue;
     }
-    if (char === '"' && field === '') quoted = true;
-    else if (char === ',') {
-      row.push(field);
-      field = '';
-    } else if (char === '\n' || char === '\r') {
-      if (char === '\r' && input[index + 1] === '\n') index += 1;
-      row.push(field);
-      if (row.some((value) => value !== '')) rows.push(row);
-      row = [];
-      field = '';
-    } else field += char;
+
+    // Unquoted field: scan ahead to the next delimiter/newline and slice once.
+    while (index < len) {
+      const c = input.charCodeAt(index);
+      if (c === 44 /* , */ || c === 10 /* \n */ || c === 13 /* \r */) break;
+      index += 1;
+    }
+    const value = input.slice(fieldStart, index);
+    if (value.length > 0) hasContent = true;
+    row.push(value);
+    if (index < len) {
+      const delim = input.charCodeAt(index);
+      if (delim === 44 /* , */) {
+        index += 1;
+        fieldStart = index;
+        if (index === len) {
+          row.push('');
+          pushRow();
+          return rows;
+        }
+      } else {
+        if (delim === 13 && input.charCodeAt(index + 1) === 10) index += 2;
+        else index += 1;
+        pushRow();
+        fieldStart = index;
+      }
+    } else {
+      pushRow();
+      return rows;
+    }
   }
-  if (quoted) throw new LibraryFormatError('unterminated quoted CSV field');
-  row.push(field);
-  if (row.some((value) => value !== '')) rows.push(row);
+
   return rows;
 }
 

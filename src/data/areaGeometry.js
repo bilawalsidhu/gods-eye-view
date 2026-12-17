@@ -164,12 +164,108 @@ function longitudeEnvelope(parts) {
   return { west, east, crosses: west > east };
 }
 
+/** Parts above which a MultiPolygon gets a grid of candidate parts. */
+const PART_GRID_THRESHOLD = 8;
+/** Grid side bounds: rows over the area's latitude span, columns over 360°. */
+const PART_GRID_MIN_SIDE = 8;
+const PART_GRID_MAX_SIDE = 128;
+/**
+ * Most part references the grid may store in total. Parts that each cover most
+ * cells (large, overlapping or round-the-world parts) would make the grid cost
+ * more memory than it saves time, so above this the plain scan is used.
+ */
+const PART_GRID_MAX_REFS = 1_000_000;
+
+/** Grid row of a latitude, clamped to the grid. */
+const gridRow = (grid, lat) =>
+  Math.max(
+    0,
+    Math.min(grid.rows - 1, Math.floor((lat - grid.south) * grid.invLat)),
+  );
+
+/** Grid column of any finite longitude, folded to [0, 360) from −180. */
+const gridCol = (grid, lon) =>
+  Math.min(
+    grid.cols - 1,
+    Math.floor(((((lon + 180) % 360) + 360) % 360) * grid.invLon),
+  );
+
+/**
+ * Candidate-part grid for `pointInPreparedArea`, or null when the area has few
+ * parts or indexing would store more than `PART_GRID_MAX_REFS` references.
+ *
+ * A cell lists every part whose bbox (at any of its ±360° copies) touches the
+ * cell, with one spare column each side so rounding at a column edge never
+ * leaves a part out. The grid only narrows which parts are tested: each
+ * candidate still runs the exact `inPart` test at lon, lon + 360 and lon − 360,
+ * so the answer is the same as scanning every part.
+ */
+function buildPartGrid(parts, south, north) {
+  if (parts.length <= PART_GRID_THRESHOLD) return null;
+  const side = Math.min(
+    PART_GRID_MAX_SIDE,
+    Math.max(PART_GRID_MIN_SIDE, Math.ceil(Math.sqrt(parts.length))),
+  );
+  const rows = side;
+  const cols = side;
+  const grid = {
+    south,
+    north,
+    rows,
+    cols,
+    invLat: rows / Math.max(1e-6, north - south),
+    invLon: cols / 360,
+    cells: null,
+  };
+  const spans = new Int32Array(parts.length * 4);
+  let refs = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const [w, s, e, n] = parts[i].bbox;
+    const r0 = gridRow(grid, s);
+    const r1 = gridRow(grid, n);
+    let c0 = 0;
+    let count = cols;
+    if (e - w < 360 - (3 * 360) / cols) {
+      // Columns from w's forward to e's, plus one spare each side.
+      const cw = gridCol(grid, w);
+      const forward = (gridCol(grid, e) - cw + cols) % cols;
+      if (forward + 3 < cols) {
+        c0 = (cw - 1 + cols) % cols;
+        count = forward + 3;
+      }
+    }
+    spans[i * 4] = r0;
+    spans[i * 4 + 1] = r1;
+    spans[i * 4 + 2] = c0;
+    spans[i * 4 + 3] = count;
+    refs += (r1 - r0 + 1) * count;
+    if (refs > PART_GRID_MAX_REFS) return null;
+  }
+  const cells = (grid.cells = new Array(rows * cols));
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const r1 = spans[i * 4 + 1];
+    const c0 = spans[i * 4 + 2];
+    const count = spans[i * 4 + 3];
+    for (let r = spans[i * 4]; r <= r1; r++) {
+      const base = r * cols;
+      for (let k = 0; k < count; k++) {
+        const cell = base + ((c0 + k) % cols);
+        (cells[cell] ??= []).push(part);
+      }
+    }
+  }
+  return grid;
+}
+
 /**
  * Index a MultiPolygon for repeated containment tests: unwrapped rings with
  * per-part bounding boxes, plus the overall bbox as [west, south, east, north]
  * in −180..180 (west > east when it crosses the antimeridian).
+ * Areas with many parts also carry `grid`, which narrows the parts a point is
+ * tested against without changing the answer.
  * @param {Array} coordinates MultiPolygon coordinates.
- * @returns {{parts: Array, bbox: number[], vertexCount: number, crossesAntimeridian: boolean}|null}
+ * @returns {{parts: Array, bbox: number[], grid: object|null, vertexCount: number, crossesAntimeridian: boolean}|null}
  */
 export function prepareArea(coordinates) {
   const multi = normalizeMultiPolygon(coordinates);
@@ -201,7 +297,8 @@ export function prepareArea(coordinates) {
   const envelope = longitudeEnvelope(parts);
   const bbox = [envelope.west, south, envelope.east, north];
   crosses ||= envelope.crosses;
-  return { parts, bbox, vertexCount, crossesAntimeridian: crosses };
+  const grid = buildPartGrid(parts, south, north);
+  return { parts, bbox, grid, vertexCount, crossesAntimeridian: crosses };
 }
 
 /**
@@ -253,6 +350,18 @@ export function pointInPreparedArea(prepared, lat, lon) {
     return prepared.crossesAntimeridian
       ? lon >= w || lon <= e
       : lon >= w && lon <= e;
+  }
+  const grid = prepared.grid;
+  if (grid) {
+    // Every part's bbox lies within [south, north], so the scan would miss too.
+    if (lat < grid.south || lat > grid.north) return false;
+    const cell = gridRow(grid, lat) * grid.cols + gridCol(grid, lon);
+    for (const part of grid.cells[cell] ?? []) {
+      if (inPart(part, lon, lat)) return true;
+      if (inPart(part, lon + 360, lat)) return true;
+      if (inPart(part, lon - 360, lat)) return true;
+    }
+    return false;
   }
   for (const part of prepared.parts) {
     if (inPart(part, lon, lat)) return true;

@@ -13,8 +13,11 @@ import {
   boundLibraryFeatures,
   checkLibraryGrid,
 } from './formats.js';
-import { readResponseTextCapped } from '../sources/httpBody.js';
+import { readResponseBytesCapped } from '../sources/httpBody.js';
 import { BBOX_TOKEN, libraryViewBox } from './manifest.js';
+
+/** Decodes dataset bodies read as bytes, so the budget counts what arrived. */
+const LIBRARY_TEXT_DECODER = new TextDecoder();
 
 /** Partitions read per view before giving up, in parallel batches. */
 const MAX_PARTITION_READS_PER_VIEW = 8;
@@ -532,13 +535,13 @@ export function createLibrarySource({
           redirect: 'error',
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const text = await readResponseTextCapped(
+        const bytes = await readResponseBytesCapped(
           response,
           budget.remainingBytes,
           signal,
         );
-        budget.remainingBytes -= new TextEncoder().encode(text).byteLength;
-        return text;
+        budget.remainingBytes -= bytes.byteLength;
+        return LIBRARY_TEXT_DECODER.decode(bytes);
       },
       { bbox },
     );

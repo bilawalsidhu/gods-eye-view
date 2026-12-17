@@ -123,6 +123,109 @@ test('CSV parsing follows RFC 4180 and finds lat/lon columns', () => {
   assert.throws(() => parseCsvRows('"open'), /unterminated/);
 });
 
+/**
+ * The character-at-a-time CSV parser the span-slicing one replaced, kept as the
+ * reference its rows and errors must match.
+ */
+function referenceCsvRows(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  const input = String(text).replace(/^\uFEFF/, '');
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    if (quoted) {
+      if (char === '"') {
+        if (input[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else quoted = false;
+      } else field += char;
+      continue;
+    }
+    if (char === '"' && field === '') quoted = true;
+    else if (char === ',') {
+      row.push(field);
+      field = '';
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && input[index + 1] === '\n') index += 1;
+      row.push(field);
+      if (row.some((value) => value !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else field += char;
+  }
+  if (quoted) throw new Error('unterminated quoted CSV field');
+  row.push(field);
+  if (row.some((value) => value !== '')) rows.push(row);
+  return rows;
+}
+
+/** Rows, or the error message, so malformed input compares too. */
+const csvOutcome = (parse, text) => {
+  try {
+    return { rows: parse(text) };
+  } catch (error) {
+    return { error: error.message };
+  }
+};
+
+test('CSV parsing keeps quoted newlines, a leading BOM only, and malformed input as before', () => {
+  const cases = [
+    '\uFEFFname,note\r\n"a","line1\r\nline2\nline3"\r\n',
+    '\uFEFF\uFEFFa,b\n\uFEFFc,d\n',
+    'a,"b\n',
+    '"" "x",y\n',
+    '"a"b"c",d\n"","",""\n',
+    '"a""",b\n""""\n',
+    'x,"y"z,"",\r\r\n\n,,\n',
+    'a,b,',
+    ',\n',
+    '"\n"',
+    '\r\n\r\n',
+    '',
+    'a"b,"c""d"e\n',
+  ];
+  for (const text of cases)
+    assert.deepEqual(
+      csvOutcome(parseCsvRows, text),
+      csvOutcome(referenceCsvRows, text),
+      JSON.stringify(text),
+    );
+  assert.deepEqual(parseCsvRows('"a\nb",c\r\n"d\r\ne"\n'), [
+    ['a\nb', 'c'],
+    ['d\r\ne'],
+  ]);
+  assert.deepEqual(parseCsvRows('\uFEFFa\n\uFEFFb'), [['a'], ['\uFEFFb']]);
+  assert.throws(() => parseCsvRows('a,"b\nc,d'), /unterminated/);
+  for (const value of [null, undefined, 12, { toString: () => 'p,"q"' }])
+    assert.deepEqual(parseCsvRows(value), referenceCsvRows(value));
+});
+
+test('CSV parsing matches the reference parser on 20,000 generated inputs', () => {
+  // A fixed xorshift sequence: the same inputs on every run.
+  let seed = 0x9e3779b9;
+  const next = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 0x100000000;
+  };
+  const alphabet = ['a', 'b', ',', '"', '"', '\n', '\r', ' ', '\uFEFF', 'é'];
+  for (let i = 0; i < 20_000; i++) {
+    let text = '';
+    const length = Math.floor(next() * 24);
+    for (let k = 0; k < length; k++)
+      text += alphabet[Math.floor(next() * alphabet.length)];
+    assert.deepEqual(
+      csvOutcome(parseCsvRows, text),
+      csvOutcome(referenceCsvRows, text),
+      JSON.stringify(text),
+    );
+  }
+});
+
 test('explicit CSV columns win over the guessed ones', () => {
   const { candidates } = parseLibraryBody(
     'csv',
