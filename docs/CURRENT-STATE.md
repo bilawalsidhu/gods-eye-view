@@ -3152,16 +3152,33 @@ viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
 actions, shared-floor E/N drag grounding, and bounded snapshot requests.
 Citywide static-plane LOD/pacing is not in runtime.
 
-The CCTV projection loop asks for no frames. The monitor plane's draw set
-(`src/render/cesium/drawQuads.js`) asks for the frames that bind a new still,
-and a shown, playing video quad for each next frame, waking on the video's
-play, playing, canplay, loadeddata and seeked. While the active camera's
-video plays on a shown plane, the loop also holds continuous rendering
-(`cctv-projection`), so the scene draws at the Display frame rate even when
-another holder asks for less; the hold goes when the video pauses, stalls,
-hides or the loop stops. A camera showing a still draws nothing between new
-images; until its first still arrives, its placeholder reaches the plane
-about once a second.
+The CCTV projection loop asks for no frames, and runs only for a focus fade.
+The active camera's still is served without it, when something can change
+it (`serviceStill` in `src/layers/cctv/projection.js`): first on the next
+animation frame after its camera is picked, its plane shown or its stills
+start, as the loop's tick served it (a still decoded before that frame is on
+the first swap); then on its image landing, a timer at its next refresh,
+texture swap or placeholder repaint (`nextStillWorkAt` in
+`src/layers/cctv/frames.js`), the page shown again, and each drawn frame
+while a refresh held back off screen or above the prefetch ceiling waits. A
+still also draws while a recorded stream waits for its video. A frame request
+that a newer request or a teardown replaced changes nothing. The monitor
+plane's draw set (`src/render/cesium/drawQuads.js`) asks for the frames that
+bind a new still, and a shown, playing video quad for each next frame, waking
+on the video's play, playing, canplay, loadeddata and seeked; it walks only
+its shown quads each frame. While the active camera's video plays on a shown
+plane, the layer also holds continuous rendering (`cctv-projection`), so the
+scene draws at the Display frame rate even when another holder asks for
+less; the hold follows the video's own events, its plane, its stream and
+other owners' holds, and goes when the video pauses, stalls or hides. A
+camera showing a still draws nothing between new images; until its first
+still arrives, its placeholder reaches the plane about once a second. The
+coverage cohort (the active camera and its nearest neighbours) is ranked in
+one bounded pass and kept until the active camera, the catalog or a camera's
+position changes. ADJUST holds continuous rendering only while a gizmo handle
+is dragged: the drag ends on its release whatever modifier keys are held, and
+when the browser cancels the pointer, the canvas loses its capture or the
+window loses focus.
 
 ## Traffic and bike share
 

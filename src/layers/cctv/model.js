@@ -217,6 +217,8 @@ export function createModel({
         : parts.calibration.normalizeCalibration(own);
     camera.calibration = nextCalibration;
 
+    const prevLat = camera.lat;
+    const prevLon = camera.lon;
     const base = camera.basePose;
     const offsets = offsetDegrees(
       base.lat,
@@ -225,6 +227,10 @@ export function createModel({
     );
     camera.lat = base.lat + offsets.latOffset;
     camera.lon = base.lon + offsets.lonOffset;
+    if (camera.lat !== prevLat || camera.lon !== prevLon) {
+      layerState._cameraPositionRevision =
+        (layerState._cameraPositionRevision || 0) + 1;
+    }
     camera.headingDeg = normalizeHeading(
       base.headingDeg + nextCalibration.headingDeg,
     );
@@ -342,22 +348,32 @@ export function createModel({
   }
 
   /**
-   * Whether the projection rAF has work: an actively projected camera or a
-   * focus fade. The tick stops itself when idle; enable, setActiveCamera,
-   * showProjection and a focus target re-arm it.
+   * Whether the active camera's monitor plane has work: a still to refresh,
+   * draw and swap, or a video to hold frames for. Stills are served by
+   * their own events and a timer at their next due time
+   * (`projection.serviceStill`), not every animation frame.
+   * @returns {boolean}
+   */
+  function projectionWorkIsNeeded() {
+    if (!layerState._enabled || !layerState._viewer) return false;
+    const active = parts.selection.getActiveRecord();
+    return Boolean(
+      layerState._showProjection &&
+      active &&
+      !isBrowserOverlayCamera(active.camera) &&
+      (isExplicitActiveCamera(active.camera.id) || isPrefetchAltitudeAllowed()),
+    );
+  }
+
+  /**
+   * Whether the projection rAF has work: a focus fade. The tick stops itself
+   * when idle; a focus target re-arms it. The plane's own work runs without
+   * it (`projectionWorkIsNeeded`), and the tick does it too while it runs.
    * @returns {boolean} Whether the loop currently has work.
    */
 
   function projectionLoopIsNeeded() {
     if (!layerState._enabled || !layerState._viewer) return false;
-    const active = parts.selection.getActiveRecord();
-    if (
-      layerState._showProjection &&
-      active &&
-      !isBrowserOverlayCamera(active.camera) &&
-      (isExplicitActiveCamera(active.camera.id) || isPrefetchAltitudeAllowed())
-    )
-      return true;
     return focusPassIsNeeded(
       getFocusTarget(),
       layerState._activeFocusStyleCount,
@@ -470,6 +486,7 @@ export function createModel({
     currentViewContext,
     projectionTilesReady,
     planeOrientationFor,
+    projectionWorkIsNeeded,
     projectionLoopIsNeeded,
     cardFrameTick,
     cctvRecordNeedsActivation,
