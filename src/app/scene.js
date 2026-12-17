@@ -38,7 +38,10 @@ import {
   ringAreaKm2,
   ringPolylines,
 } from '../ui/cockpitOrbitalGeo.js';
-import { registerWorldOverlayPaintLane } from '../overlays/worldOverlay.js';
+import {
+  registerWorldOverlayPaintLane,
+  subscribeAnnotationCalloutRects,
+} from '../overlays/worldOverlay.js';
 
 let defaultLoad = null;
 
@@ -296,6 +299,7 @@ export async function createApplicationScene({
       labelPoint,
       ringAreaKm2,
       registerWorldOverlayPaintLane,
+      subscribeAnnotationCalloutRects,
     }),
   };
 }

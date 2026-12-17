@@ -211,11 +211,15 @@ const floatToByte = (value) => (value === 1.0 ? 255.0 : (value * 256.0) | 0);
 
 /**
  * @param {{ capacity?: number,
- *   epoch?: {dayNumber: number, secondsOfDay: number} }} [options] `epoch`
+ *   epoch?: {dayNumber: number, secondsOfDay: number},
+ *   rebased?: () => void }} [options] `epoch`
  *   is a Julian date (`geo/julian.js`, or the renderer's own, which is the
- *   same numbers).
+ *   same numbers). `rebased` is called once {@link rebase} has moved the
+ *   epoch, for a caller that keeps its rows' times exactly to write them
+ *   again: the shift itself keeps each float32 time's rounding against the
+ *   old epoch.
  */
-export function createIconSet({ capacity = 1024, epoch } = {}) {
+export function createIconSet({ capacity = 1024, epoch, rebased } = {}) {
   capacity = Math.max(1, capacity);
   const rowOfId = new Map();
   let ids = [];
@@ -303,6 +307,7 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
       }
       cloneJulian(julianDate, epochTime);
       set.dirty.segments.markAll();
+      rebased?.();
       return true;
     },
 
@@ -755,14 +760,12 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
      */
     setGround(row, mode, from, to) {
       writeExtra(row, GROUND_MODE, mode);
-      for (const [at, p] of [
-        [SPAN_FROM, from],
-        [SPAN_TO, to],
-      ]) {
-        writeExtra(row, at, p?.x ?? 0);
-        writeExtra(row, at + 1, p?.y ?? 0);
-        writeExtra(row, at + 2, p?.z ?? 0);
-      }
+      writeExtra(row, SPAN_FROM, from?.x ?? 0);
+      writeExtra(row, SPAN_FROM + 1, from?.y ?? 0);
+      writeExtra(row, SPAN_FROM + 2, from?.z ?? 0);
+      writeExtra(row, SPAN_TO, to?.x ?? 0);
+      writeExtra(row, SPAN_TO + 1, to?.y ?? 0);
+      writeExtra(row, SPAN_TO + 2, to?.z ?? 0);
     },
     groundMode(row) {
       return extras[row * EXTRA_STRIDE + GROUND_MODE];

@@ -50,6 +50,13 @@ test('Directions steps keep one line with an ellipsis in English', () => {
   assert.equal(declaration(rule, 'text-overflow'), 'ellipsis');
 });
 
+test('layer icons sit in a fixed box in English too, so every name starts at one x', () => {
+  const [rule] = unguardedRules(css('radio.css'), '.data-toggle-left .data-icon');
+  assert.ok(rule);
+  assert.equal(declaration(rule, 'width'), '18px');
+  assert.equal(declaration(rule, 'flex'), 'none');
+});
+
 test('count-line layout is not reachable from an unguarded selector', () => {
   const source = css('radio.css');
   assert.equal(

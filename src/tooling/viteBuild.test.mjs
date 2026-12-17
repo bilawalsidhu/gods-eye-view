@@ -26,14 +26,18 @@ test('explicit build inputs preserve browser-only defines, plugin order and loop
     googleApiKey: 'browser-fixture',
     cesiumToken: 'ion-fixture',
   });
-  // API response headers, then the Host check, run before every other
-  // plugin's middleware.
-  assert.equal(config.plugins[0].name, 'api-response-headers');
-  assert.equal(config.plugins[0].enforce, 'pre');
-  assert.equal(config.plugins[1].name, 'host-check');
+  // Plugin middleware runs ahead of Vite's own; API response headers, then
+  // the Host check, run before every other plugin's middleware.
+  assert.deepEqual(
+    config.plugins[0].map((plugin) => plugin.name),
+    ['plugin-middleware-first:start', 'plugin-middleware-first'],
+  );
+  assert.equal(config.plugins[1].name, 'api-response-headers');
   assert.equal(config.plugins[1].enforce, 'pre');
-  assert.equal(config.plugins[3].name, 'vite:vue');
-  assert.equal(config.plugins[4], plugin);
+  assert.equal(config.plugins[2].name, 'host-check');
+  assert.equal(config.plugins[2].enforce, 'pre');
+  assert.equal(config.plugins[4].name, 'vite:vue');
+  assert.equal(config.plugins[5], plugin);
   assert.equal(config.server.host, 'localhost');
   assert.equal(config.server.port, 4173);
   assert.deepEqual(config.server.allowedHosts, ['localhost', '127.0.0.1']);
@@ -126,7 +130,7 @@ test('each bundled worker is one file, its dynamic imports inlined', () => {
   // geotiff loads its decoders through dynamic import().
   const { worker } = createBrowserViteConfig();
   assert.equal(worker.format ?? 'iife', 'iife');
-  assert.equal(worker.rollupOptions.output.inlineDynamicImports, true);
+  assert.equal(worker.rolldownOptions.output.codeSplitting, false);
 });
 
 test('build helper does not discover environment values or construct local providers', () => {
@@ -139,7 +143,7 @@ test('build helper does not discover environment values or construct local provi
       undefined,
     );
     assert.deepEqual(
-      config.plugins.slice(4).map((plugin) => plugin.name),
+      config.plugins.slice(5).map((plugin) => plugin.name),
       ['embed-framing', 'panel-build', 'locale-chunks'],
     );
   } finally {
@@ -151,7 +155,7 @@ test('build helper does not discover environment values or construct local provi
 test('root config keeps the standalone provider order', () => {
   const config = standaloneConfig({ mode: 'test' }, { nominatimStorageDir });
   const standaloneProviders = config.plugins
-    .slice(4, -8)
+    .slice(5, -8)
     .map((plugin) => plugin.name);
   assert.equal(
     standaloneProviders.filter((name) => name === 'gemini-live-proxy').length,
@@ -412,11 +416,14 @@ test('every API response carries the API policy and nosniff on real dev and prev
     const server = await (isPreview ? preview : createServer)({
       ...base,
       plugins: [
-        ...built.plugins.filter(
-          (plugin) =>
-            plugin === fixture ||
-            ['api-response-headers', 'host-check'].includes(plugin.name),
-        ),
+        ...built.plugins
+          .flat()
+          .filter(
+            (plugin) =>
+              plugin === fixture ||
+              plugin.name.startsWith('plugin-middleware-first') ||
+              ['api-response-headers', 'host-check'].includes(plugin.name),
+          ),
         apiNotFoundPlugin(),
       ],
       server: { host: '127.0.0.1', port: 0, hmr: false },
@@ -455,6 +462,17 @@ test('every API response carries the API policy and nosniff on real dev and prev
         assert.equal(res.headers['content-security-policy'], csp, label);
         assert.equal(res.headers['x-content-type-options'], 'nosniff', label);
       }
+      // Routes answer before Vite's own CORS: a page on another local port
+      // gets no grant to read an API answer.
+      assert.equal(
+        (
+          await rawGet(port, '/api/fixture/ok', {
+            origin: 'http://localhost:1',
+          })
+        ).headers['access-control-allow-origin'],
+        undefined,
+        `${mode} cross-origin`,
+      );
       // The app document and other paths keep the server's own headers.
       for (const target of ['/', '/apiary', '/src/api/x.js'])
         assert.notEqual(

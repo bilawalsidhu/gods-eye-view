@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t } from '../../../i18n/index.js';
+import { t, tn } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
@@ -167,7 +167,7 @@ const cardStyle = (child) =>
     >
       <template v-if="hud.totalCount === 0 && hud.undoCount > 0">
         <span class="gev-anno-hud-seg">
-          <span>{{ t('Cleared {count}', { count: hud.undoCount }) }}</span>
+          <span>{{ tn(hud.undoCount, 'Cleared {count}', 'Cleared {count}') }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
             class="gev-anno-hud-btn is-primary"

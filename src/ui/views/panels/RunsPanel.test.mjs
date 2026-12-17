@@ -54,7 +54,7 @@ const passes = defineTool({
 
 const StubPanel = { name: 'StubPanel', props: { run: Object, place: Object }, render: () => h('div', { 'data-stub-panel': '' }) };
 
-async function mount(t, { refused = false } = {}) {
+async function mount(t, { refused = false, scopes = () => [], now } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'recent_imagery',
@@ -83,11 +83,11 @@ async function mount(t, { refused = false } = {}) {
   // Overlays as a set the test reads: shown until hidden.
   const shown = new Set();
   const artifacts = { set() {}, show: (id) => (shown.add(id), 1), hide: (id) => shown.delete(id), shown: (id) => shown.has(id), clear: (id) => shown.delete(id) };
-  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [passes] }), artifacts });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [passes] }), artifacts, ...(now ? { now } : {}) });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
   const framed = [];
-  store.connect({ runs, registry, scopes: () => [], frameRun: (runId) => framed.push(runId) });
+  store.connect({ runs, registry, scopes, frameRun: (runId) => framed.push(runId) });
   t.after(() => store.connect(null));
   document.body.replaceChildren();
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
@@ -232,12 +232,12 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again, Edit, Hide on map and Remove as icons beside its name; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, Hide on map and Remove as icons under its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
   assert.match(text($('.run-detail__title')), /Area 3 · Imaging passes/);
-  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
+  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into the Steps row');
   const again = $('.run-detail__actions [data-run-action="again"]');
   assert.equal(Boolean(again), true);
   assert.deepEqual(
@@ -247,7 +247,8 @@ test('one run: Run again, Edit, Hide on map and Remove as icons beside its name;
   // One word fits the narrow panel; its name says what it hides.
   assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Hide on map');
-  assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), true);
+  // All four actions share one cyan, Remove included.
+  assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), false);
   const card = $('[data-run-next-pass]');
   assert.match(text(card), /Next pass/);
   assert.match(text(card), /SENTINEL-2C/);
@@ -318,7 +319,7 @@ test('Rename: Enter that ends an IME composition leaves the field open', async (
   assert.equal(h.runs.get(h.passRun.runId).name, null);
 });
 
-test('one run: a warning stays on top; when it ran, its settings, its notes and Steps fold into About this run at the foot', async (t) => {
+test('one run: a warning stays on top; when it ran, its settings, its notes and its steps fold into the Steps row at the foot', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
@@ -329,16 +330,17 @@ test('one run: a warning stays on top; when it ran, its settings, its notes and 
   assert.equal(about.tagName, 'DETAILS');
   assert.equal(about.open, false, 'closed by default');
   assert.equal(detail.lastElementChild === about, true, 'at the foot');
-  assert.equal(text(about.querySelector('.run-detail__about-title')), 'About this run · 1 note');
+  assert.equal(text(about.querySelector('summary .run-detail__steps-title')), 'Steps');
+  assert.equal(Boolean(about.querySelector('summary .run-detail__steps-open')), true, 'the open box at its right');
   assert.match(text(about), /Ran .* · Area 3/);
   assert.match(text(about), /Settings Imaging, Hours ahead 24/);
   assert.deepEqual($$('[data-run-about] .run-detail__notes .run-detail__note').map(text), ['3 satellites have no sensor data and are left out.']);
-  assert.equal(Boolean(about.querySelector('.run-detail__steps')), true, 'Steps inside');
+  assert.equal(about.querySelector('.run-detail__steps')?.tagName, 'OL', 'the steps listed inside, not folded again');
   assert.equal($$('.run-detail > .run-detail__notes').length, 0, 'no notes above the answer but the warnings');
   // A live run has no notes, but its time and settings fold the same way.
   h.store.select(h.imagery.runId);
   await nextTick();
-  assert.equal(text($('[data-run-about] .run-detail__about-title')), 'About this run');
+  assert.equal(text($('[data-run-about] .run-detail__steps-title')), 'Steps');
   assert.match(text($('[data-run-about]')), /Ran .* · Area 3/);
 });
 
@@ -511,4 +513,153 @@ test('Setup moved to another place drops the old place’s Run anyway', async (t
   assert.equal($('.workflow-scope__select').value, 'selected');
   assert.equal(pending, false, 'the old place’s Run anyway goes');
   assert.equal(store.runs.length, 0);
+});
+
+test('one run: when it ran on the back line, LIVE before it only for its first 15 minutes, and where and how big under its name', async (t) => {
+  const h = await mount(t);
+  const run = h.store.start({ workflowId: 'recent_imagery', params: {}, scope: VIEW }).run;
+  await h.runs.done(run.runId);
+  h.store.select(run.runId);
+  await nextTick();
+  const when = $('.run-detail__label-line [data-run-when]');
+  assert.ok(when, 'on the line of ‹ All runs');
+  assert.equal(Boolean(when.querySelector('[data-run-live]')), true, 'fresh: LIVE');
+  assert.match(text(when), /^Live · \S/);
+  assert.match(text($('[data-run-place]')), /^51\.50, 4\.50 · \d+ × 111 km$/);
+  // No summary: nothing shown, but the live region stays and says "Done".
+  const spoken = $('.run-detail__status');
+  assert.ok(spoken?.classList.contains('run-detail__status--spoken'), 'no visible status line');
+  assert.equal(spoken.getAttribute('aria-live'), 'polite');
+  assert.equal(spoken.textContent.trim(), 'Done', 'a screen reader still hears the run finish');
+  const passRun = h.store.start({ workflowId: 'satellite_passes', params: { category: 'imaging', hoursAhead: 24 }, scope: VIEW }).run;
+  await h.runs.done(passRun.runId);
+  h.store.select(passRun.runId);
+  await nextTick();
+  assert.equal(text($('.run-detail__status')), '2 passes', 'a summary still shows');
+});
+
+test('a live run that ran over 15 minutes ago keeps the map but reads only its time', async (t) => {
+  const h = await mount(t, { now: () => Date.now() - 16 * 60_000 });
+  const run = h.store.start({ workflowId: 'recent_imagery', params: {}, scope: VIEW }).run;
+  await h.runs.done(run.runId);
+  assert.equal(Boolean(h.runs.get(run.runId).liveOn), true, 'still holds the map');
+  h.store.select(null);
+  await nextTick();
+  assert.equal(Boolean($(`[data-list-key="${run.runId}"] [data-run-live]`)), false, 'no LIVE on its row');
+  h.store.select(run.runId);
+  await nextTick();
+  assert.equal(Boolean($('[data-run-when] [data-run-live]')), false, 'no LIVE in its head');
+  assert.ok(text($('[data-run-when]')).length > 0, 'its time stays');
+});
+
+test('a run whose drawn area changed says "Area modified, Run again", on its row too, and runs again on the area as it is now, in its place', async (t) => {
+  const ring = (dx) => [[4.0 + dx, 51.9], [4.3 + dx, 51.9], [4.3 + dx, 52.0], [4.0 + dx, 51.9]];
+  const shape = (dx) => ({
+    ...AREA,
+    positions: ring(dx).slice(0, 3).map(([lon, lat]) => ({ lat, lon })),
+    markId: 'm1',
+    areaId: 'drawn:m1',
+    outline: { type: 'Polygon', coordinates: [ring(dx)] },
+  });
+  let current = shape(0);
+  const options = () => [{ key: 'drawn', label: 'Drawn: Area 3', markId: 'm1', scope: current }];
+  const h = await mount(t, { scopes: options });
+  h.store.publishScopes(options());
+  const params = { category: 'imaging', hoursAhead: 24 };
+  const run = h.store.start({ workflowId: 'satellite_passes', params, scope: current }).run;
+  await h.runs.done(run.runId);
+  h.store.select(run.runId);
+  await nextTick();
+  assert.equal(Boolean($('[data-run-action="again-area"]')), false, 'the area is as it ran');
+
+  current = shape(0.1);
+  h.store.publishScopes(options());
+  await nextTick();
+  const flag = $('[data-run-action="again-area"]');
+  assert.match(text(flag), /Area modified, Run again$/);
+  h.store.select(null);
+  await nextTick();
+  const line = $(`[data-list-key="${run.runId}"] [data-run-line]`);
+  assert.equal(text(line), 'Area modified, Run again');
+  assert.equal(line.dataset.modified, 'true');
+
+  h.store.select(run.runId);
+  await nextTick();
+  $('[data-run-action="again-area"]').click();
+  await nextTick();
+  assert.equal(h.runs.get(run.runId), null, 'the old run is replaced');
+  const again = h.runs.list().find((r) => r.workflowId === 'satellite_passes');
+  assert.deepEqual(again.resolvedInput.scope.outline, current.outline, 'on the area as it is now');
+  assert.deepEqual(again.resolvedInput.params, params, 'with the same settings');
+  await h.runs.done(again.runId);
+  await nextTick();
+  assert.equal(Boolean($('[data-run-action="again-area"]')), false, 'no flag on the new run');
+
+  // A shape that is removed or hidden is not "modified".
+  h.store.publishScopes([]);
+  await nextTick();
+  assert.equal(h.store.areaModified(again), false);
+});
+
+// A drawn area m1 and its options; `move(dx)` moves it as a reshape would.
+function movableArea() {
+  const ring = (dx) => [[4.0 + dx, 51.9], [4.3 + dx, 51.9], [4.3 + dx, 52.0], [4.0 + dx, 51.9]];
+  const shape = (dx) => ({
+    ...AREA,
+    positions: ring(dx).slice(0, 3).map(([lon, lat]) => ({ lat, lon })),
+    markId: 'm1',
+    areaId: 'drawn:m1',
+    outline: { type: 'Polygon', coordinates: [ring(dx)] },
+  });
+  const area = { current: shape(0), shape };
+  area.options = () => [{ key: 'drawn', label: 'Drawn: Area 3', markId: 'm1', scope: area.current }];
+  return area;
+}
+
+test('a row’s "Area modified, Run again" is its own button: pressing it runs again on the area as it is now, and does not open the old run', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  const params = { category: 'imaging', hoursAhead: 24 };
+  const run = h.store.start({ workflowId: 'satellite_passes', params, scope: area.current }).run;
+  await h.runs.done(run.runId);
+  h.store.select(null);
+  await nextTick();
+  const row = () => $(`[data-list-key="${run.runId}"]`);
+  assert.equal(row().querySelector('[data-run-action="again-area"]'), null, 'the area is as it ran');
+
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  await nextTick();
+  const again = row().querySelector('[data-run-action="again-area"]');
+  assert.ok(again, 'a button on the row');
+  assert.equal(again.closest('[data-run-open]'), null, 'not inside the button that opens the run');
+  assert.equal(again.tagName, 'BUTTON');
+  assert.equal(text(again), 'Area modified, Run again');
+  again.click();
+  await nextTick();
+  assert.equal(h.runs.get(run.runId), null, 'the old run is replaced');
+  const fresh = h.runs.list().find((r) => r.workflowId === 'satellite_passes');
+  assert.equal(h.store.selectedRunId, fresh.runId, 'the new run opens, as Run again on the card does');
+  assert.deepEqual(fresh.resolvedInput.scope.outline, area.current.outline, 'on the area as it is now');
+  assert.deepEqual(fresh.resolvedInput.params, params, 'with the same settings');
+});
+
+test('Show on a hidden live run whose area changed takes the map again as the same run, on the area it ran on', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  const run = h.store.start({ workflowId: 'recent_imagery', params: {}, scope: area.current }).run;
+  await h.runs.done(run.runId);
+  h.store.toggleOnMap(run.runId);
+  assert.equal(h.runs.get(run.runId).liveOn, false, 'hidden');
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  assert.equal(h.store.areaModified(h.runs.get(run.runId)), true);
+  h.store.toggleOnMap(run.runId);
+  await h.runs.done(run.runId).catch(() => {});
+  await nextTick();
+  assert.ok(h.runs.get(run.runId), 'the same run is kept');
+  assert.equal(h.runs.get(run.runId).liveOn, true, 'and holds the map again');
+  assert.deepEqual(h.runs.get(run.runId).resolvedInput.scope.outline, area.shape(0).outline, 'on the area it ran on');
 });

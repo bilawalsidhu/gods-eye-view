@@ -445,12 +445,22 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     return score;
   }
 
+  /**
+   * The parsed entries of a whole catalog, for matching mission payloads by
+   * name. Held weakly: a roster's lookups in one task share one parse, and
+   * the entries (every satellite in the catalog) are not kept after it.
+   */
   function lookupTleEntries(tleText) {
-    if (tleText !== layerState._lookupTleText) {
+    let entries =
+      tleText === layerState._lookupTleText
+        ? layerState._lookupTleEntries?.deref()
+        : undefined;
+    if (!entries) {
+      entries = parseTLE(tleText);
       layerState._lookupTleText = tleText;
-      layerState._lookupTleEntries = parseTLE(tleText);
+      layerState._lookupTleEntries = new WeakRef(entries);
     }
-    return layerState._lookupTleEntries;
+    return entries;
   }
 
   function orbitTrackFromRecord(name, satrec) {

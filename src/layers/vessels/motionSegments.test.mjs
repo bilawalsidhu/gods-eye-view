@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createVesselLayer } from './index.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
+import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
 import { VESSEL_VIEWS } from '../../data/vesselViews.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
@@ -28,6 +29,8 @@ function setup(
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
   });
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const layer = createVesselLayer({
     source: { getSnapshot: async () => ({ records: [] }) },
     services: {
@@ -59,6 +62,7 @@ function setup(
         holdContinuousRender: noop,
         releaseContinuousRender: noop,
         governorRequestRender: noop,
+        isUpdateFrame: () => frame.update,
       },
     },
   });
@@ -87,7 +91,7 @@ function setup(
     [...draw.sets.values()].find(
       (record) => record.kind === 'icons' && !record.disposed,
     );
-  return { layer, viewer, icons, draw };
+  return { layer, viewer, icons, draw, frame };
 }
 
 const T = 1_000_000;
@@ -207,6 +211,27 @@ test('the detection overlay reads a vessel where it is at the time drawn', (t) =
   const [object] = layer.getDetectableObjects();
   assert.equal(object.sourceId, '111');
   assert.ok(Math.abs(visual.drawnLat - (51.93 + 0.01 * (40 / 60))) < 1e-6);
+});
+
+test("a vessel's detection object keeps one shape whatever a pass finds", (t) => {
+  const { layer, viewer } = setup(t);
+  layer.testing._followClockForTest(T + 10_000);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [row(minuteFixes)]);
+  layer.testing._runClockPassForTest(T + 10_000);
+  const record = layer.testing.vesselState.state.records.byId.get('111');
+  layer.testing.parts.rendering.getVisual(record).visible = true;
+  const [object] = layer.getDetectableObjects();
+  assertOneShape(object, () => {
+    // Renamed, a new type and speed, an aircraft searching.
+    Object.assign(record, {
+      name: 'OTHER',
+      type: 'Tanker',
+      speed: 12.5,
+      sarAircraft: true,
+      altitudeM: 300,
+    });
+    return layer.getDetectableObjects()[0];
+  });
 });
 
 /** Three vessels a little apart, each on the minute fixes. */
@@ -501,6 +526,50 @@ test("an aid's buoy model takes over by its drawn size, not at a fixed range whe
   assert.equal(models.drawn('993672155').length, 0, 'at 1.3 km: its icon');
   await lookFrom(40);
   assert.equal(models.drawn('993672155').length, 1, 'close: its buoy');
+});
+
+test('the vessels do their frame pass on update frames only, while the map draws every frame', async (t) => {
+  const models = await fleetModelFakes();
+  const { layer, viewer, draw, frame } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+    fleet: models.fleet,
+    scene: true,
+  });
+  models.watch(draw);
+  const aid = {
+    mmsi: '993672155',
+    type: 'Safe Water',
+    length: 10,
+    lat: 51.95,
+    lon: 4.05,
+    last_position_epoch: T / 1000,
+  };
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [aid]);
+  layer.testing.parts.rendering.installRuntime(viewer);
+  const eye = Cesium.Cartesian3.fromDegrees(4.05, 51.95, 40);
+  viewer.camera.positionWC = eye;
+  viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
+    4.05,
+    51.95,
+    40,
+  );
+  viewer.camera.directionWC = Cesium.Cartesian3.negate(
+    Cesium.Cartesian3.normalize(eye, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) {
+      viewer.scene.preRender.raiseEvent();
+      models.load();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  frame.update = false;
+  await frames();
+  assert.equal(models.drawn('993672155').length, 0, 'no pass between them');
+  frame.update = true;
+  await frames();
+  assert.equal(models.drawn('993672155').length, 1, 'an update frame');
 });
 
 test('deep zoom brackets follow hull length, beam and heading on both query paths', (t) => {
