@@ -44,18 +44,24 @@ export const isLookAhead = (request) => lookAheads.has(request);
 const serverKeys = new Map();
 
 /**
- * `url`'s server key as Cesium's scheduler reckons it, cached by scheme and
- * host. Cesium counts a server's requests only once `getServerKey` has
- * registered it (and forgets them all on a reset): a cached key it does
- * not count, or counts past its slots, is looked up again.
+ * `url`'s server key as Cesium's scheduler reckons it, cached by the part
+ * of the URL that holds its scheme and host. Cesium counts a server's
+ * requests only once `getServerKey` has registered it (and forgets them all
+ * on a reset): a cached key it does not count is looked up again.
  */
 function serverKeyOf(url) {
-  const hostEnd = url.indexOf('/', url.indexOf('//') + 2);
-  const origin = hostEnd < 0 ? url : url.slice(0, hostEnd);
+  const start = url.indexOf('//') + 2;
+  let end = url.length;
+  for (const stop of ['/', '?', '#']) {
+    const at = url.indexOf(stop, start);
+    if (at >= 0 && at < end) end = at;
+  }
+  const origin = url.slice(0, end);
   let key = serverKeys.get(origin);
+  // Uncounted only: a count is never below -Infinity, an unknown one is NaN.
   if (
     key === undefined ||
-    !Cesium.RequestScheduler.serverHasOpenSlots(key, 0)
+    !Cesium.RequestScheduler.serverHasOpenSlots(key, -Infinity)
   ) {
     key = Cesium.RequestScheduler.getServerKey(url);
     serverKeys.set(origin, key);

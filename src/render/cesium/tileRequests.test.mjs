@@ -127,6 +127,12 @@ test('a new tile request its server has no slot for is declined before anything 
 
 test('a data: or blob: tile is never declined here: Cesium asks no server for it', (t) => {
   const request = onServer(0, t);
+  // The key Cesium would give such a URL, its slots taken too.
+  const none = Cesium.RequestScheduler.getServerKey(
+    'data:image/png;base64,AAAA',
+  );
+  Cesium.RequestScheduler.requestsByServer[none] = 0;
+  t.after(() => delete Cesium.RequestScheduler.requestsByServer[none]);
   assert.equal(serverFull(request, 'data:image/png;base64,AAAA'), false);
   assert.equal(serverFull(request, 'blob:https://tiles.example/1-2'), false);
 });
@@ -180,6 +186,11 @@ test("a server Cesium's scheduler forgot (reset) is not taken as full", (t) => {
   const first = onServer(4, t);
   assert.equal(serverFull(first, URL), false);
   Cesium.RequestScheduler.clearForSpecs();
-  const after = onServer(4, t);
+  // A new request, its server not registered again by anyone.
+  const after = new Cesium.Request({
+    throttle: false,
+    throttleByServer: true,
+    type: Cesium.RequestType.IMAGERY,
+  });
   assert.equal(serverFull(after, URL), false);
 });
