@@ -180,14 +180,16 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * HTMLVideoElement every frame. Image/webcam-frame feeds swap
    * the double-buffer canvas reference, throttled to PROJECTION_TEXTURE_SWAP_MS.
    *
+   * The swap cooldown is checked against the clock as it is called, after
+   * the pass's drawing, so a swap that falls due while drawing is made.
+   *
    * @param {Object} record - Camera record with an initialized projection runtime.
-   * @param {number} [now] - The time (ms): a service pass gives its own, so
-   *   every check in it and its next deadline read one clock.
    */
 
-  function refreshProjectionTextures(record, now = Date.now()) {
+  function refreshProjectionTextures(record) {
     const runtime = record?.projection;
     if (!runtime || runtime.disposed || runtime.mode === 'video') return;
+    const now = Date.now();
     if (
       now - parts.model.safeNumber(runtime.lastTextureSwapAt, 0) <
       PROJECTION_TEXTURE_SWAP_MS

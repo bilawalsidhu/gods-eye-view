@@ -631,6 +631,26 @@ test('a placeholder repaint that takes time leaves its swap deadline where it wa
   assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_000, 2_000]);
 });
 
+test('a swap that falls due while a still is drawn is made on that frame, as the tick did', async (t) => {
+  const h = await stillsLayer(t);
+  const T0 = h.now();
+  h.layer.setActiveCamera('still-0');
+  h.frame();
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0]);
+  h.advance(750);
+  // Decoded at 998 ms; drawing it (its signature, then the canvas) takes
+  // 4 ms, past the 1 s swap cooldown.
+  h.paintMs.image = 2;
+  h.tick(248);
+  (await h.answer('still-0')).onload();
+  h.frame();
+  assert.equal(h.now() - T0, 1_002);
+  assert.equal(planeShows(h, 'still-0'), 'image', 'swapped on that frame');
+  h.tick(14);
+  h.frame();
+  assert.deepEqual(swapsOf(h, 'still-0', T0), [0, 1_002]);
+});
+
 test('a still decoded, another camera picked before the next frame, and a failed refresh back on it leave the placeholder, as the tick did', async (t) => {
   const h = await stillsLayer(t, { count: 2 });
   h.layer.setActiveCamera('still-0');

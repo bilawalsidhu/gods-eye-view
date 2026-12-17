@@ -901,11 +901,12 @@ export function createProjection({
       clearStillTimer();
       return;
     }
-    // One time for the whole pass: each check and the next deadline read
-    // the same clock, so work that falls due during the pass is timed.
+    // The pass's refresh and draw decisions and its next deadline read one
+    // time, so work that falls due during the pass is timed; the swap reads
+    // the clock after drawing, as the projection tick's did.
     const now = Date.now();
     parts.frames.drawProjectionFrame(active, now, eyeHeightM);
-    parts.frames.refreshProjectionTextures(active, now);
+    parts.frames.refreshProjectionTextures(active);
     const due = parts.frames.nextStillWorkAt(active, now);
     if (due === stillTimerAt && stillTimer) return;
     clearStillTimer();
