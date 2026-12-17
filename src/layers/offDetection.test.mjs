@@ -38,7 +38,13 @@ for (const layer of ['vessels', 'firms', 'bikeshare', 'rail'])
         path.join(here, '../testSupport/offDetection.child.mjs'),
         layer,
       ],
-      { encoding: 'utf8', cwd: path.resolve(here, '../..') },
+      {
+        encoding: 'utf8',
+        cwd: path.resolve(here, '../..'),
+        // A child that hangs fails, not waits.
+        timeout: 90_000,
+        killSignal: 'SIGKILL',
+      },
     );
     assert.equal(child.status, 0, child.stderr);
     const got = countsOf(child);

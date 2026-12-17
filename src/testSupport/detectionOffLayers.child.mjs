@@ -177,3 +177,5 @@ await runScene(`detectionOffLayers:${mode}:${how}`, {
 });
 // Written directly: a fixture may stand in for console.log.
 process.stdout.write(`${JSON.stringify(result)}\n`);
+// Done: nothing a fixture left keeps the process.
+process.exit(0);

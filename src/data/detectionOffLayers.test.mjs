@@ -39,7 +39,13 @@ function run(mode, how) {
       mode,
       how,
     ],
-    { encoding: 'utf8', cwd: path.resolve(here, '../..') },
+    {
+      encoding: 'utf8',
+      cwd: path.resolve(here, '../..'),
+      // A child that hangs fails, not waits.
+      timeout: 90_000,
+      killSignal: 'SIGKILL',
+    },
   );
   assert.equal(child.status, 0, child.stderr);
   return countsOf(child);

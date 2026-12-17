@@ -255,3 +255,5 @@ process.stdout.write(
     alive: refs.filter((ref) => ref.deref() !== undefined).length,
   })}\n`,
 );
+// Done: nothing a fixture left keeps the process.
+process.exit(0);
