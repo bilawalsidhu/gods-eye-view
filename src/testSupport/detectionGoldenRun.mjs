@@ -37,6 +37,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
+  copyFileSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -50,6 +51,20 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { UNIT_TEST_NODE_FLAGS } from '../../scripts/run-unit-tests.mjs';
+
+/**
+ * Makes `to` stand for `from`: a symlink where this account may make them. On
+ * Windows without the right to, a directory gets a junction and a file a copy.
+ */
+function link(from, to) {
+  try {
+    symlinkSync(from, to);
+  } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    if (statSync(from).isDirectory()) symlinkSync(from, to, 'junction');
+    else copyFileSync(from, to);
+  }
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -251,7 +266,7 @@ export async function goldenRecords(scene, renderer, ref) {
     });
     execFileSync('tar', ['-x', '-C', dir], { input: archive });
     const modules = modulesDir(root);
-    if (modules) symlinkSync(modules, path.join(dir, 'node_modules'));
+    if (modules) link(modules, path.join(dir, 'node_modules'));
     const { frames } = await runInChild({
       scene,
       renderer,
@@ -304,12 +319,12 @@ export function mutantTree(edits) {
         if (texts.has(rel)) writeFileSync(path.join(to, entry), texts.get(rel));
         else if ([...texts.keys()].some((f) => f.startsWith(`${rel}/`)))
           mirror(path.join(from, entry), path.join(to, entry), rel);
-        else symlinkSync(path.join(from, entry), path.join(to, entry));
+        else link(path.join(from, entry), path.join(to, entry));
       }
     };
     mirror(src, path.join(dir, 'src'), '');
     const modules = modulesDir(root);
-    if (modules) symlinkSync(modules, path.join(dir, 'node_modules'));
+    if (modules) link(modules, path.join(dir, 'node_modules'));
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw error;
