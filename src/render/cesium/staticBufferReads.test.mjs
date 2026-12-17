@@ -37,9 +37,23 @@ function fakeGl() {
     /** The canvas's `webglcontextlost` / `webglcontextrestored`. */
     fire(type) {
       gl.lost = type === 'webglcontextlost';
+      if (type === 'webglcontextrestored') gl.generation += 1;
       for (const fn of listeners.get(type) ?? []) fn({ type });
     },
-    createBuffer: () => ({ bytes: new Uint8Array(0) }),
+    /** The context's generation: a restore makes every older handle invalid. */
+    generation: 0,
+    error: 0,
+    createBuffer: () => ({
+      bytes: new Uint8Array(0),
+      generation: gl.generation,
+    }),
+    isBuffer: (buffer) =>
+      Boolean(buffer) && buffer.generation === gl.generation,
+    getError() {
+      const error = gl.error;
+      gl.error = 0;
+      return error;
+    },
     bindBuffer(target, buffer) {
       bound.set(target, buffer);
     },
@@ -77,6 +91,11 @@ function fakeGl() {
     ) {
       gl.reads += 1;
       if (gl.lost) return;
+      // A handle from before a restore: WebGL's INVALID_OPERATION, nothing read.
+      if (!gl.isBuffer(bound.get(target))) {
+        gl.error = 0x0502;
+        return;
+      }
       const size = view.BYTES_PER_ELEMENT ?? 1;
       const count = length || view.byteLength / size - destinationOffset;
       const from = bound.get(target).bytes;
@@ -244,7 +263,7 @@ test('every read is the bytes WebGL would give, at any offset, destination and l
   for (const [view, ...args] of reads) {
     const expected = new view.constructor(view.buffer.slice(0));
     const raw = fakeGl();
-    raw.bindBuffer(0x8f36, { bytes: source });
+    raw.bindBuffer(0x8f36, { bytes: source, generation: raw.generation });
     raw.getBufferSubData(
       0x8f36,
       args[0] ?? 0,
@@ -532,4 +551,33 @@ test("this app's own raw WebGL buffer writes are to buffers it made, never Cesiu
       `${file} reaches no Cesium buffer`,
     );
   }
+});
+
+test('after a restore, a buffer made before it is never copied: its reads fail as before, and nothing is kept from them', () => {
+  keepStaticBufferReads(Cesium);
+  const gl = fakeGl();
+  const before = keptBufferReads();
+  const old = vertexBuffer(contextOf(gl), new Float32Array([1, 2, 3, 4]));
+  gl.fire('webglcontextlost');
+  gl.fire('webglcontextrestored');
+  // Not lost any more, but its handle is gone: the read gives nothing.
+  assert.equal(gl.isContextLost(), false);
+  for (let i = 0; i < 3; i++) {
+    const out = new Float32Array([9, 9, 9, 9]);
+    const reads = gl.reads;
+    old.getBufferData(out);
+    assert.equal(gl.reads, reads + 1, 'each read goes to WebGL');
+    assert.deepEqual([...out], [9, 9, 9, 9], 'as WebGL leaves it: untouched');
+  }
+  assert.deepEqual(keptBufferReads(), before, 'no copy of zeros kept');
+  // A buffer made after the restore is kept as ever.
+  const fresh = vertexBuffer(contextOf(gl), new Float32Array([5, 6]));
+  fresh.getBufferData(new Float32Array(2));
+  assert.equal(keptBufferReads().buffers, before.buffers + 1);
+  const reads = gl.reads;
+  const out = new Float32Array(2);
+  fresh.getBufferData(out);
+  assert.equal(gl.reads, reads);
+  assert.deepEqual([...out], [5, 6]);
+  fresh.destroy();
 });

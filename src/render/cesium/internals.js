@@ -172,6 +172,15 @@ export function bufferContext(buffer) {
 }
 
 /**
+ * The WebGL buffer a Cesium `Buffer` holds.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {object|undefined} WebGLBuffer.
+ */
+export function bufferHandle(buffer) {
+  return buffer?._buffer;
+}
+
+/**
  * The buffer as seen on another context: its own fields, but `gl`'s calls.
  * `staticBufferReads.js` runs `Buffer#getBufferData`'s checks on one that
  * reads nothing.

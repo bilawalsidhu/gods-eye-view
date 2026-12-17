@@ -23,14 +23,17 @@
  * on a stand-in context), so a read it refuses throws as before; a read
  * outside the buffer or the array goes to WebGL as before, with its error.
  * While a context is lost nothing is read from a copy or copied, and the
- * copies of its buffers are dropped when it is lost and when it is restored.
+ * copies of its buffers are dropped when it is lost and when it is restored;
+ * a buffer whose handle its context does not hold (one made before a
+ * restore) is never copied, its reads failing as they did.
  * The copies held come to at most `KEPT_BYTES_CAP` bytes: past it the copy
  * read longest ago is dropped (its buffer is then read from the GPU again),
  * and a buffer larger than that is never copied.
  */
 import {
-  bufferOnContext,
   bufferContext,
+  bufferHandle,
+  bufferOnContext,
   staticBufferSize,
 } from './internals.js';
 
@@ -77,6 +80,15 @@ function watch(gl) {
 }
 
 const lost = (gl) => gl?.isContextLost?.() === true;
+
+/**
+ * Whether `buffer`'s WebGL buffer is one its context holds now. A buffer made
+ * before a restore keeps a handle the restored context does not know, while
+ * the context is not lost: reading it fails (an INVALID_OPERATION) and leaves
+ * the array untouched. Without `isBuffer` to ask, it is not taken as known.
+ */
+const live = (gl, buffer) =>
+  typeof gl?.isBuffer === 'function' && gl.isBuffer(bufferHandle(buffer));
 
 /**
  * What the copies hold now: how many buffers and bytes.
@@ -166,11 +178,20 @@ export function keepStaticBufferReads({ Buffer }) {
       kept.delete(this);
       kept.set(this, entry);
     } else {
+      // Only a read that can succeed is copied.
+      if (!live(gl, this))
+        return read.call(
+          this,
+          arrayView,
+          sourceOffset,
+          destinationOffset,
+          length,
+        );
       const copy = new Uint8Array(size);
       read.call(this, copy, 0, 0, size);
       // Lost during the read: what came back is not the buffer's.
-      if (lost(gl)) {
-        dropContext(gl);
+      if (lost(gl) || !live(gl, this)) {
+        if (lost(gl)) dropContext(gl);
         return read.call(
           this,
           arrayView,

@@ -116,6 +116,7 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/CameraEventAggregator.js', '_update'],
     [ENGINE, 'Renderer/Buffer.js', '_webgl2'],
     [ENGINE, 'Renderer/Buffer.js', '_gl'],
+    [ENGINE, 'Renderer/Buffer.js', '_buffer'],
     [ENGINE, 'Renderer/Buffer.js', '_usage'],
     [ENGINE, 'Renderer/Buffer.js', '_bufferTarget'],
     [ENGINE, 'Renderer/Buffer.js', '_sizeInBytes'],
