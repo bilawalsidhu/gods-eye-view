@@ -161,10 +161,9 @@ function onTick(t) {
   _paceOf.forEach(tickPace);
 }
 
-/** The update frames `ownerId` keeps, or null: every frame. */
+/** The update frames `ownerId` keeps, or null: no rate, every frame. */
 function beatOf(ownerId) {
-  if (!_frame || _sceneMoving) return null;
-  return _paceOf.get(ownerId) ?? null;
+  return _frame ? (_paceOf.get(ownerId) ?? null) : null;
 }
 
 /**
@@ -180,15 +179,16 @@ function beatOf(ownerId) {
  */
 export function isUpdateFrame(ownerId) {
   const beat = beatOf(ownerId);
-  return beat ? beat.update : true;
+  return beat ? _sceneMoving || beat.update : true;
 }
 
 /**
- * Wall time (epoch ms) of `ownerId`'s last update frame, while it updates
- * on some frames only: the time its live motion (a `live` motion clock's
- * `at`) is drawn at, so marks moved on the GPU move on its update frames
- * only. NaN while it updates every frame (isUpdateFrame): the renderer
- * draws them at its own time. Read on an update frame it is this frame's.
+ * Wall time (epoch ms) of `ownerId`'s last update frame, for an owner with
+ * a rate: the time its live motion (a `live` motion clock's `at`) is drawn
+ * at, so marks moved on the GPU move on its update frames only (while the
+ * scene moves, every frame's, so it never steps back when it stops). NaN for
+ * an owner with no rate: the renderer draws its marks at its own time. Read
+ * on an update frame it is this frame's.
  * @param {string} ownerId
  * @returns {number}
  */

@@ -391,7 +391,10 @@ test('every frame is an update frame while the camera moves, a target is followe
   for (const owner of ['camera', 'tracked-entity', 'world-time']) {
     holdContinuousRender(owner);
     assert.equal(isUpdateFrame('flights'), true, `${owner}: from the hold on`);
-    assert.ok(Number.isNaN(updateFrameTime('flights')), "the renderer's time");
+    assert.ok(
+      Number.isFinite(updateFrameTime('flights')),
+      'its own time still, so it never steps back',
+    );
     releaseContinuousRender(owner);
     assert.equal(isUpdateFrame('flights'), false, `${owner} let go`);
   }

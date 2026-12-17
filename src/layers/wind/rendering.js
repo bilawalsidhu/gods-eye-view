@@ -25,6 +25,11 @@ import {
   windTrailColor,
 } from './fields.js';
 import { hypot2, hypot3 } from '../../geo/vector.js';
+import { frameRateCap as displayFrameRateCap } from '../../renderGovernor.js';
+
+/** A paint comes once this much of a frame at the Frame rate has passed, so
+ *  an animation frame that comes a little early still paints. */
+const PAINT_EARLY_FRACTION = 0.75;
 
 // English for diagnostics; the row status shows it translated (index.js). The
 // scalar texts are the source's own; setOptions accepts only these overlays.
@@ -132,6 +137,7 @@ export function createWindRendering({
   eventTarget = globalThis.window,
   createGpuRendering = createWindGpuRendering,
   onStatusChange,
+  frameRateCap = displayFrameRateCap,
 } = {}) {
   // The host the shell names, else the viewer's globe imagery.
   const getHost = () => hostOf?.() ?? globeImageryHost(getViewer?.());
@@ -672,10 +678,15 @@ export function createWindRendering({
       if (resized) cameraChanged = true;
       const elapsed =
         lastTime === null ? 1 / 60 : Math.max(0, (time - lastTime) / 1000);
-      // A full particle paint every frame: the particles move on every frame
-      // drawn, at the Display Frame rate.
-      paint(viewer, Math.min(0.1, elapsed), false, elapsed);
-      lastTime = time;
+      // A full particle paint on each frame at the Display panel's Frame rate
+      // (this loop runs on the browser's own animation frames): the
+      // particles move on every one of them; unlimited, on every frame.
+      const cap = frameRateCap();
+      const minElapsed = cap > 0 ? (1 / cap) * PAINT_EARLY_FRACTION : 0;
+      if (lastTime === null || elapsed >= minElapsed || cameraChanged) {
+        paint(viewer, Math.min(0.1, elapsed), false, elapsed);
+        lastTime = time;
+      }
     } catch (error) {
       if (!warned) {
         console.warn('[Data:Wind] frame failed:', error?.message || error);
