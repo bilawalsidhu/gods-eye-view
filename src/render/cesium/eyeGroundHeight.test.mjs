@@ -200,7 +200,9 @@ function followingScene(options) {
     getHeight: Cesium.Scene.prototype.getHeight,
     updateHeight: Cesium.Scene.prototype.updateHeight,
   });
-  scene.follows = () => tileset._addHeightCallbacks.length;
+  // The tileset's follows that still read.
+  scene.follows = () =>
+    tileset._addHeightCallbacks.filter((follow) => follow.callback).length;
   scene.tileLoads = () => {
     for (const follow of [...tileset._addHeightCallbacks]) follow.callback?.();
   };
@@ -378,12 +380,47 @@ test('a tileset added above the ceiling: the same heights after the descent, wit
   };
   scene.primitives.add(second);
   scene.frame(0, GROUND_CEILING_M - 1_500_000 - 1_000);
-  assert.equal(first._addHeightCallbacks.length, 1);
-  assert.equal(second._addHeightCallbacks.length, 1);
+  const active = (tileset) =>
+    tileset._addHeightCallbacks.filter((follow) => follow.callback).length;
+  assert.equal(active(first), 1);
+  assert.equal(active(second), 1);
   const reads = scene.reads;
   for (const tileset of [first, second])
     for (const follow of [...tileset._addHeightCallbacks]) follow.callback?.();
   // The higher of the two, as a fresh read finds.
   assert.equal(scene._globeHeight, 20);
   assert.equal(scene.reads - reads, 4, 'two follows, each over both tilesets');
+});
+
+test('above the ceiling the globe keeps following the ground under the eye', () => {
+  // Clamped billboards share the globe's height cache with the camera's
+  // follow, so only the tilesets' part of it is muted.
+  const scene = followingScene({ height: 1_500_000, ground: 0 });
+  const globeFollows = new Set();
+  scene._globe = scene.globe = {
+    show: true,
+    getHeight: () => 0,
+    _surface: {
+      updateHeight(cartographic, callback) {
+        const follow = { cartographic, callback };
+        globeFollows.add(follow);
+        return () => globeFollows.delete(follow);
+      },
+    },
+  };
+  scene.frame(1);
+  reuseEyeGroundHeight(scene, () => 0);
+  for (let i = 0; i < 10; i++) {
+    scene.frame(10_000);
+    scene.tileLoads();
+  }
+  assert.equal(scene.follows(), 0);
+  assert.equal(globeFollows.size, 1);
+  const [follow] = globeFollows;
+  assert.equal(follow.cartographic, scene.camera.positionCartographic);
+  // A globe tile under the eye: its height, read with no GPU copy.
+  const reads = scene.reads;
+  follow.callback(new Cesium.Cartographic(0, 0, 12));
+  assert.equal(scene._globeHeight, 12);
+  assert.equal(scene.reads, reads);
 });

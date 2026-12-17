@@ -17,18 +17,19 @@
  * answer is kept for `REUSE_MS` too: the eye is not underground there.
  * Above `GROUND_CEILING_M` no ground can be over the eye, so the eye is not
  * underground whatever a read finds: nothing is read there at all, and the
- * first frame below it reads afresh. Nor is the height refreshed there as
- * tiles load: after each read Cesium follows the ground under the eye,
- * reading it again after each frame that selects a new tile under it
- * (`Scene#updateHeight`), and nothing above the ceiling uses that height
- * before the fresh read below it replaces it. That follow is dropped above
- * the ceiling once the camera has moved, and the fresh read below registers
- * a new one.
+ * first frame below it reads afresh. Nor do the 3D tiles refresh the height
+ * there: after each read Cesium follows the ground under the eye, and each
+ * tileset reads it again after each frame that selects a new tile under it
+ * (`Scene#updateHeight`), while nothing above the ceiling uses that height
+ * before the fresh read below it replaces it. The tilesets' part of that
+ * follow is muted above the ceiling once the camera has moved; the globe's
+ * part stays (it reads no GPU memory, and clamped billboards share its
+ * cache), and the fresh read below follows afresh.
  */
 import * as Cesium from 'cesium';
 import {
   answerGroundHeightStale,
-  dropGroundHeightFollow,
+  muteTilesetGroundFollow,
   groundHeightUnderCamera,
 } from './internals.js';
 
@@ -62,9 +63,8 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
       // until a read, so the first frame below reads afresh, as Cesium would.
       // Until then the follow stays, as the height it keeps is the one a
       // frame below uses if the eye is set there before Cesium marks it.
-      // Only in a scene that is 3D for good: in Columbus view Cesium's
-      // follow over terrain can answer heights above the ceiling.
-      if (scene.scene3DOnly === true) dropGroundHeightFollow(scene);
+      // Only in a scene that is 3D for good, as every one of the app's is.
+      if (scene.scene3DOnly === true) muteTilesetGroundFollow(scene);
       return true;
     }
     if (!(now() - readAt < REUSE_MS)) return false;

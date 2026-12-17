@@ -388,22 +388,39 @@ export function groundHeightUnderCamera(scene) {
 }
 
 /**
- * Stop Cesium refreshing the ground height under the camera as tiles load
- * (`Scene#_removeUpdateHeightCallback`, the `updateHeight` callback
- * `Scene.initializeFrame` registers at the eye after each read). Each new
- * tile under that point otherwise reads the height again after the frame
- * (`Scene#getHeight`, which over 3D tiles copies tile geometry back from the
- * GPU). The next read under the camera registers one afresh.
- * `eyeGroundHeight.js` drops it while no read under the camera is used.
+ * Stop the 3D tilesets refreshing the ground height under the camera as
+ * their tiles load. After each read under the camera `Scene.initializeFrame`
+ * follows the ground under the eye (`Scene#updateHeight` at the camera's own
+ * `positionCartographic`); each tileset keeps that follow in its
+ * `_addHeightCallbacks` and, after a frame that selects a new tile under the
+ * eye, reads the height again (`Scene#getHeight`, which copies tile geometry
+ * back from the GPU). Here the tilesets' entries for the camera lose their
+ * callback, as Cesium's own removal does; the globe's follow and every other
+ * follow (clamped billboards and models) are left as they are. The next read
+ * under the camera follows afresh. `eyeGroundHeight.js` mutes them while no
+ * read under the camera is used.
  * @param {object} scene Cesium Scene.
- * @returns {boolean} Whether one was registered.
+ * @returns {number} How many it muted.
  */
-export function dropGroundHeightFollow(scene) {
-  const remove = scene?._removeUpdateHeightCallback;
-  if (typeof remove !== 'function') return false;
-  scene._removeUpdateHeightCallback = undefined;
-  remove();
-  return true;
+export function muteTilesetGroundFollow(scene) {
+  const eye = scene?.camera?.positionCartographic;
+  const primitives = scene?.primitives;
+  if (!eye || !primitives) return 0;
+  let muted = 0;
+  // Cesium follows on the scene's own primitives, not nested ones.
+  for (let i = 0; i < primitives.length; i++) {
+    const primitive = primitives.get(i);
+    if (primitive?.isCesium3DTileset !== true) continue;
+    const follows = primitive._addHeightCallbacks;
+    if (!Array.isArray(follows)) continue;
+    for (let j = 0; j < follows.length; j++) {
+      const follow = follows[j];
+      if (follow.positionCartographic !== eye || !follow.callback) continue;
+      follow.callback = undefined;
+      muted++;
+    }
+  }
+  return muted;
 }
 
 /**
