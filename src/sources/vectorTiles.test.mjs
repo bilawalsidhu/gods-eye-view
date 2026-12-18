@@ -643,3 +643,55 @@ test('a source without a shared decoded cache releases nothing', () => {
   });
   assert.doesNotThrow(() => source.releaseSharedDecoded());
 });
+
+test('releasing the shared tiles keeps another consumer loading the identical tile and its result', async () => {
+  const sharedDecodedCache = createSharedDecodedTileCache();
+  const requested = [];
+  let respond;
+  let fetchStarted;
+  const responded = new Promise((resolve) => {
+    respond = resolve;
+  });
+  const started = new Promise((resolve) => {
+    fetchStarted = resolve;
+  });
+  const common = {
+    ...options,
+    template: meta.tiles[0],
+    sharedDecodedCache,
+    decode: () => ({ roads: ['road'], outlines: ['outline'] }),
+    fetchImpl: async (url) => {
+      requested.push(url);
+      fetchStarted();
+      await responded;
+      return new Response(new Uint8Array([1, 2, 3]));
+    },
+  };
+  const roads = createVectorTileSource({
+    ...common,
+    selectDecoded: (value) => value.roads,
+  });
+  const outlines = createVectorTileSource({
+    ...common,
+    selectDecoded: (value) => value.outlines,
+  });
+  const tiles = [{ z: 14, x: 3743, y: 6745 }];
+  // Street Traffic and outlines read the same tile in one shared load.
+  const roadResult = roads.fetchBounds(box, { zoom: 14, tiles });
+  roadResult.catch(() => {});
+  const outlineResult = outlines.fetchBounds(box, { zoom: 14, tiles });
+  await started;
+  // Street Traffic switches off and releases its memory while it loads.
+  roads.clear();
+  roads.releaseSharedDecoded();
+  respond();
+  assert.deepEqual((await outlineResult).tiles, [['outline']]);
+  assert.equal(requested.length, 1, 'one download for both readers');
+  assert.equal(sharedDecodedCache.stats().entries, 1, 'the load stores it');
+  // Outlines read it again from their own slice: nothing is fetched.
+  assert.deepEqual(
+    (await outlines.fetchBounds(box, { zoom: 14, tiles })).tiles,
+    [['outline']],
+  );
+  assert.equal(requested.length, 1);
+});
