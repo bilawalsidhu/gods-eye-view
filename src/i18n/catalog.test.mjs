@@ -8,6 +8,8 @@ import {
   findUnmarked,
   markedTemplate,
   readCatalog,
+  repeatedCatalogEntries,
+  repeatedEntries,
   shippedLocales,
   toZhHant,
   unmarkedMarkup,
@@ -36,8 +38,28 @@ for (const locale of shippedLocales()) {
       { missing, stale, errors },
       { missing: [], stale: [], errors: [] },
     );
+    assert.deepEqual(repeatedCatalogEntries(locale), []);
   });
 }
+
+test('repeatedEntries names a message a catalog has two entries for', () => {
+  const text = [
+    '{',
+    '  "Until {time}": "bis {time}",',
+    '  "{count} \\"low\\" pass": {',
+    '    "one": "{count} Überflug",',
+    '    "Until {time}": "nested, not an entry"',
+    '  },',
+    '  "{count} \\"low\\" pass": "x",',
+    '  "Until {time}": "bis {time} Uhr"',
+    '}',
+  ].join('\n');
+  assert.deepEqual(repeatedEntries(text), [
+    '{count} "low" pass',
+    'Until {time}',
+  ]);
+  assert.deepEqual(repeatedEntries('{\n  "a": "1",\n  "b": "2"\n}\n'), []);
+});
 
 test('zh-Hant is zh-CN converted to Traditional characters (npm run i18n -- --zh-hant)', () => {
   assert.deepEqual(

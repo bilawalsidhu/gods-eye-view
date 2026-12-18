@@ -514,6 +514,28 @@ export function readCatalog(locale) {
   return JSON.parse(readFileSync(catalogPath(locale), 'utf8'));
 }
 
+/**
+ * The messages a catalog's text has more than one entry for: JSON.parse
+ * keeps the last and drops the others without a word.
+ * @param {string} text A catalog file as written (two-space indent).
+ * @returns {string[]}
+ */
+export function repeatedEntries(text) {
+  const seen = new Set();
+  const repeated = new Set();
+  for (const [, key] of text.matchAll(/^ {2}("(?:[^"\\]|\\.)*"):/gm)) {
+    const message = JSON.parse(key);
+    if (seen.has(message)) repeated.add(message);
+    seen.add(message);
+  }
+  return [...repeated];
+}
+
+/** The messages a shipped catalog has more than one entry for. */
+export function repeatedCatalogEntries(locale) {
+  return repeatedEntries(readFileSync(catalogPath(locale), 'utf8'));
+}
+
 /** Sorted: git lists untracked files first, and main needs zh-CN before zh-Hant. */
 export function shippedLocales() {
   return trackedFiles('src/i18n/locales/*.json')
@@ -764,6 +786,10 @@ function main(args) {
   for (const locale of shippedLocales()) {
     let catalog = readCatalog(locale);
     const { missing, stale, errors } = checkCatalog(locale, catalog, messages);
+    for (const text of repeatedCatalogEntries(locale))
+      errors.push(
+        `"${text}" has more than one entry, and only the last is read: remove the others`,
+      );
     if (args.includes('--prune') && stale.length) {
       catalog = Object.fromEntries(
         Object.entries(catalog).filter(([text]) => messages.has(text)),
