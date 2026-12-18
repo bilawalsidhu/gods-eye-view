@@ -197,7 +197,10 @@ body.cockpit-mode #world-timeline {
 }
 
 /* The label stands above the track, where the Omnibar dock (z-index 149)
-   sits: the timeline comes over the dock while a label shows. */
+   sits: the timeline comes over the dock while a label shows. Everything in
+   the dock, its chat-busy indicator (151) included, is under it then. The
+   docked search field (#gev-omnibar) is also at 150, outside the dock: the
+   timeline draws over it only because it comes later in the page. */
 #world-timeline:has(.world-timeline-mark-label) {
   z-index: 150;
 }

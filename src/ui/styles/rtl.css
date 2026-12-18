@@ -83,12 +83,6 @@ html:lang(he) :is(#intel-hud, #cockpit-hud) {
   }
 }
 
-/* The right rail sits on the left: its expand/collapse arrows point the
-   other way. (The first-run card flips its own arrow in first-run.css.) */
-html[dir='rtl'] #right-context-rail .panel-collapse-btn {
-  transform: scaleX(-1);
-}
-
 /* The cockpit is an aircraft panel, not page chrome: its windows keep their
    physical sides, so the data-layer stack goes back to the left edge instead
    of landing on the utility controls. Gauges, tapes and the roll counters stay
