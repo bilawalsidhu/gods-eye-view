@@ -93,9 +93,12 @@ test('pins no longer drawn are not drawn again when their floor lands', async ()
   pins.begin();
   pins.place(12, 30);
   pins.warm();
+  await settleFloors();
+  assert.equal(floor.resolves.length, 1, 'the read is under way');
   live = false;
   floor.release();
   await settleFloors();
+  assert.equal(floor.warm, true, 'the floor landed');
   assert.equal(redraws(), 0);
 });
 
