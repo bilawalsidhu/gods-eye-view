@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, useId, watch } from 'vue';
-import { formatNumber, t } from '../../../i18n/index.js';
+import { formatNumber, t, tn } from '../../../i18n/index.js';
 
 // A figure as a filled graph (an aircraft's altitude, the camera's height, a
 // satellite's altitude and speed):
@@ -109,7 +109,7 @@ function buildGraph(list) {
     bottom: shown(log ? 10 ** bottom : bottom),
     trend: change > 0 ? 'up' : change < 0 ? 'down' : 'level',
     change: change ? `${change > 0 ? '+' : '−'}${changeText}` : t('Level', { context: 'altitude' }),
-    since: minutes >= 1 ? t('Last {n} min', { n: minutes }) : unit === 'metric' ? t('Just now') : t('Since selected'),
+    since: minutes >= 1 ? tn(minutes, 'Last {n} min', 'Last {n} min', { n: minutes }) : unit === 'metric' ? t('Just now') : t('Since selected'),
   };
 }
 /** Whether the readings have moved by a 100 ft step: a history worth drawing. */

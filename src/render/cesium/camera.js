@@ -727,6 +727,9 @@ export function createCesiumCamera({
     up: { ...pose.up },
     right: { ...pose.right },
   });
+  // The memoised pose's height: nothing made while the camera stands.
+  if (!capabilities || capabilities.has('eyeHeight'))
+    cameraPort.eyeHeight = () => sharedPose().height;
   // Cesium keeps the eye in `camera.transform`: a tracked entity's frame, a
   // `lookAt` target's, or the identity.
   if (!capabilities || capabilities.has('followFrame'))

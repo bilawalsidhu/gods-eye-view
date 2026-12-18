@@ -27,6 +27,38 @@ export function motionPosition<T extends Ecef = Ecef>(
   t: number,
   result?: T,
 ): T;
+/**
+ * A time on a set's motion clock, kept and written in place, for a reader
+ * that works out a new time per icon: a number passed to a call is boxed.
+ */
+export class MotionClock {
+  constructor(t?: number);
+  /** Epoch ms on the set's motion clock. */
+  t: number;
+}
+/** `motionPosition` at `clock.t`. */
+export function motionPositionAt<T extends Ecef = Ecef>(
+  segment: MotionSegment | undefined,
+  pos: Position,
+  clock: MotionClock,
+  result?: T,
+): T;
+/**
+ * One icon's motion in a shape of its own, read every frame: filled from a
+ * segment and the item's position, `at` gives bit for bit what
+ * `motionPositionAt` gives for them.
+ */
+export class MotionPath {
+  constructor();
+  /** The segment it was filled from. */
+  readonly segment: MotionSegment | undefined | null;
+  /** The position it was filled from. */
+  readonly pos: Position | null;
+  /** Whether it has been filled. */
+  readonly filled: boolean;
+  fill(segment: MotionSegment | undefined, pos: Position): void;
+  at<T extends Ecef = Ecef>(clock: MotionClock, result?: T): T;
+}
 /** How far, degrees in (-180, 180], a glide starts from its segment's course. */
 export function glideOffset(
   segment: MotionSegment | undefined,

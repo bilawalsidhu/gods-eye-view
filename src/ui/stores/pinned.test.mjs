@@ -5,6 +5,7 @@ import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import PinUndoNotice from '../views/panels/PinUndoNotice.vue';
 import { usePinnedStore } from './pinned.js';
+import { heldCameraIds } from '../../data/heldCameras.js';
 import { savedPhotoCredit, streetPhotoCredit } from '../streetPhotoCredit.js';
 
 function mount(t) {
@@ -144,4 +145,30 @@ test('re-pinning a street photo without a still keeps its creator and licence wi
   );
   assert.equal(again, first);
   assert.equal(pinned.pinFor(key).photo, record, 'the record is restored');
+});
+
+test('pinned cameras, and an unpinned one its Undo may bring back, are in use; none once the store is gone', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pinia = createPinia();
+  const pinned = usePinnedStore(pinia);
+  pinned.pin({
+    key: 'c1',
+    kind: 'camera',
+    title: 'C1',
+    identity: { id: 'c1' },
+  });
+  pinned.pin({ key: 'p', kind: 'place', title: 'P', identity: { id: 'p' } });
+  assert.deepEqual([...heldCameraIds()], ['c1']);
+  pinned.unpin('c1');
+  assert.deepEqual([...heldCameraIds()], ['c1'], 'Undo may bring it back');
+  pinned.pin({
+    key: 'c2',
+    kind: 'camera',
+    title: 'C2',
+    identity: { id: 'c2' },
+  });
+  pinned.clearAll();
+  assert.deepEqual([...heldCameraIds()], ['c2'], 'Clear all can be undone');
+  pinned.$dispose();
+  assert.deepEqual([...heldCameraIds()], []);
 });

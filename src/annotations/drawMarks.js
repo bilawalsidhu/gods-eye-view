@@ -451,6 +451,9 @@ function actionLabel(action, title) {
 /** A mark's type as a drawn shape's kind: `area`, `line` or `point`. */
 const DRAWN_KIND = Object.freeze({ area: 'area', route: 'line', pin: 'point' });
 
+/** Whether the Areas list shows a mark: the person drew it. */
+export const isDrawnMark = (mark) => mark?.manual === true;
+
 /**
  * The rows for the hand-drawn marks on the board, in board order, each with
  * its kind (`area`, `line`, `point`). Text is worded here, in the current
@@ -460,46 +463,44 @@ const DRAWN_KIND = Object.freeze({ area: 'area', route: 'line', pin: 'point' });
  * @param {Map<string, {busy: boolean, text: string}>} [notes] What an action said on a shape.
  */
 export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
-  return marks
-    .filter((mark) => mark?.manual === true)
-    .map((mark) => {
-      const fallback = drawMarkFallbackName(mark);
-      const title = mark.name || fallback;
-      const visible = !mark.hidden;
-      const offered = drawMarkActionsFor(mark, actions).actions;
-      const geometry = drawMarkGeoJson(mark);
-      return {
-        id: mark.id,
-        kind: DRAWN_KIND[mark.type] || 'point',
-        drawnAs: mark.drawnAs ?? null,
-        title,
-        name: mark.name || '',
-        placeholder: fallback,
-        color: DRAW_COLORS.includes(mark.color) ? mark.color : 'primary',
-        hidden: !visible,
-        measure: drawMarkMeasure(mark),
-        summary: drawMarkSummary(mark),
-        // The shape itself, for Copy; why it has none when it crosses ±180°.
-        geometry,
-        crossesDateLine: !geometry && crossesDateLine(mark),
-        busy: notes.get(mark.id)?.busy === true,
-        note: offered.length ? notes.get(mark.id)?.text || '' : '',
-        actions: offered.map((action) => ({
-          id: action.id,
-          icon: action.icon,
-          label: actionLabel(action, title),
-        })),
-        labels: {
-          name: t('Name of {name}', { name: title }),
-          swatch: t('Change the colour of {name}', { name: title }),
-          colors: t('Colour of {name}', { name: title }),
-          toggle: visible
-            ? t('Hide {name}', { name: title })
-            : t('Show {name}', { name: title }),
-          fly: t('Fly to {name}', { name: title }),
-          details: t('Details of {name}', { name: title }),
-          remove: t('Remove {name}', { name: title }),
-        },
-      };
-    });
+  return marks.filter(isDrawnMark).map((mark) => {
+    const fallback = drawMarkFallbackName(mark);
+    const title = mark.name || fallback;
+    const visible = !mark.hidden;
+    const offered = drawMarkActionsFor(mark, actions).actions;
+    const geometry = drawMarkGeoJson(mark);
+    return {
+      id: mark.id,
+      kind: DRAWN_KIND[mark.type] || 'point',
+      drawnAs: mark.drawnAs ?? null,
+      title,
+      name: mark.name || '',
+      placeholder: fallback,
+      color: DRAW_COLORS.includes(mark.color) ? mark.color : 'primary',
+      hidden: !visible,
+      measure: drawMarkMeasure(mark),
+      summary: drawMarkSummary(mark),
+      // The shape itself, for Copy; why it has none when it crosses ±180°.
+      geometry,
+      crossesDateLine: !geometry && crossesDateLine(mark),
+      busy: notes.get(mark.id)?.busy === true,
+      note: offered.length ? notes.get(mark.id)?.text || '' : '',
+      actions: offered.map((action) => ({
+        id: action.id,
+        icon: action.icon,
+        label: actionLabel(action, title),
+      })),
+      labels: {
+        name: t('Name of {name}', { name: title }),
+        swatch: t('Change the colour of {name}', { name: title }),
+        colors: t('Colour of {name}', { name: title }),
+        toggle: visible
+          ? t('Hide {name}', { name: title })
+          : t('Show {name}', { name: title }),
+        fly: t('Fly to {name}', { name: title }),
+        details: t('Details of {name}', { name: title }),
+        remove: t('Remove {name}', { name: title }),
+      },
+    };
+  });
 }
