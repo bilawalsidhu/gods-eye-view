@@ -108,5 +108,7 @@
   ["gibs-precipitation-rate", "2y"],
   ["gibs-sea-surface-temperature", "2z"],
   ["pegelonline-water-levels", "30"],
-  ["hamburg-traffic-cameras", "31"]
+  ["hamburg-traffic-cameras", "31"],
+  ["tectonic-plate-boundaries", "32"],
+  ["noaa-nautical-charts", "33"]
 ]

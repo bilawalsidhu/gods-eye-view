@@ -92,6 +92,7 @@ import ndStatewideImagery from './entries/nd-statewide-imagery.json' with { type
 import newOrleansRpcLa from './entries/new-orleans-rpc-la.json' with { type: 'json' };
 import nhStatewideImagery from './entries/nh-statewide-imagery.json' with { type: 'json' };
 import njStatewideImagery from './entries/nj-statewide-imagery.json' with { type: 'json' };
+import noaaNauticalCharts from './entries/noaa-nautical-charts.json' with { type: 'json' };
 import noaaTideStations from './entries/noaa-tide-stations.json' with { type: 'json' };
 import nrwDop from './entries/nrw-dop.json' with { type: 'json' };
 import nswImagery from './entries/nsw-imagery.json' with { type: 'json' };
@@ -112,6 +113,7 @@ import ptDgtOrtos from './entries/pt-dgt-ortos.json' with { type: 'json' };
 import riStatewideImagery from './entries/ri-statewide-imagery.json' with { type: 'json' };
 import swisstopoSwissimage from './entries/swisstopo-swissimage.json' with { type: 'json' };
 import swpcOvationAurora from './entries/swpc-ovation-aurora.json' with { type: 'json' };
+import tectonicPlateBoundaries from './entries/tectonic-plate-boundaries.json' with { type: 'json' };
 import txStatewideImagery from './entries/tx-statewide-imagery.json' with { type: 'json' };
 import unionCountyOh from './entries/union-county-oh.json' with { type: 'json' };
 import usgsHydrography from './entries/usgs-hydrography.json' with { type: 'json' };
@@ -208,6 +210,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   newOrleansRpcLa,
   nhStatewideImagery,
   njStatewideImagery,
+  noaaNauticalCharts,
   noaaTideStations,
   nrwDop,
   nswImagery,
@@ -228,6 +231,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   riStatewideImagery,
   swisstopoSwissimage,
   swpcOvationAurora,
+  tectonicPlateBoundaries,
   txStatewideImagery,
   unionCountyOh,
   usgsHydrography,
