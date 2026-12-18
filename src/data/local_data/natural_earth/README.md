@@ -180,7 +180,8 @@ Loaded by `src/data/naturalEarthNames.js` for `localizeAreaName`
 (`src/ui/placeNames.js`) at startup for a non-English UI and on a UI language
 change. English never loads a file. Only an area whose level is `country`
 or `natural` is named from it. A natural region (a mountain range, a desert)
-keeps its English name. A drawing keeps its name. Any other area (a state,
+keeps its English name unless a country or sea has the same name. A drawing
+keeps its name. Any other area (a state,
 an outline) is translated only when its name is a preset city.
 
 **Source:** `NAME_<LANG>` of `ne_10m_admin_0_countries`,
@@ -190,8 +191,9 @@ pinned commit `ca96624a56bd078437bca8184e78163e5039ad19` (hashes in each
 file's `meta`). Public domain, as above.
 
 **Regenerate:** `node scripts/build-natural-earth-names.mjs`. The build fails
-when one name in a language stands for two places whose outlines barely
-overlap, such as a sea named after its island. Fix the wrong one in
+when one name in a language stands for two places whose bounding boxes
+overlap less than half (intersection over union below `SAME_PLACE`, 0.5),
+such as a sea named after its island. Fix the wrong one in
 `OVERRIDES`, or list real namesakes (Bristol Bay and the Bristol Channel in
 Russian) in `SHARED_NAMES`.
 
@@ -201,10 +203,14 @@ only where the two differ. Keys match the names the packs use, but a few
 refer to places with no offline outline (Drake Passage). zh-CN is `NAME_ZH`
 converted to Simplified characters (OpenCC t→cn). zh-Hant is converted from
 it as the UI catalog is (`toZhHant`), except that the transliteration
-characters 里, 布 and 托 stay (but the Caspian is 裡海). The script's
-`OVERRIDES` replace names that are a long official or political form, or
-that name another, a wider or a narrower place. An override equal to the
-English name drops the entry. Natural Earth's capitals become title case.
+character 里 stays (but the Caspian is 裡海). The script's `OVERRIDES`
+replace names that are a long official or political form, are misspelt or
+dated, name the wrong kind of place (a strait for a river channel), or name
+another, a wider or a narrower place. An override equal to the English name
+drops the entry. The script skips source rows whose `NAME_<LANG>` belong to
+another place (`SOURCES.<name>.keep`): the Spratly Islands row carries Wake
+Island's names, and Inner Seas those of the Sea of the Hebrides. Those keep
+the English name.
 The script drops Russian and Ukrainian stress marks and removes a final
 full stop from translated names. In Russian, Ukrainian and Hebrew, a sea
 name without a water word keeps the English name.

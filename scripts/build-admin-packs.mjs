@@ -40,7 +40,7 @@ export const SOURCES = Object.freeze({
     sha256: '239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255',
   },
   mapUnits: {
-    // Only the UK's four countries, named by GEOUNIT.
+    // Only the UK's four countries.
     nameField: 'GEOUNIT',
     keep: (properties) => properties.ADM0_A3 === 'GBR',
     url: `${NE_BASE}/ne_10m_admin_0_map_units.geojson`,
@@ -307,13 +307,13 @@ export function encodeUnit({ polygons, decimals }) {
   return polygons.map((poly) => poly.map((ring) => encodeRing(ring, decimals)));
 }
 
-function geojsonPolygons(geometry) {
+export function geojsonPolygons(geometry) {
   if (geometry?.type === 'Polygon') return [geometry.coordinates];
   if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
   return [];
 }
 
-function bboxOf(polygons) {
+export function bboxOf(polygons) {
   let w = Infinity;
   let s = Infinity;
   let e = -Infinity;

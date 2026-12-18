@@ -41,4 +41,5 @@ test('Richmond over SF resolves to Richmond District without a level', async () 
   const areas = areasAt(viewerAt(37.78, -122.48, 3000));
   const r = await areas.resolveAreaAction({ query: 'Richmond', draw: false });
   assert.equal(r.ok, true, r.error);
+  assert.equal(r.name, 'Richmond District');
 });

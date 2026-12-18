@@ -600,6 +600,7 @@ test('labels are bounded and cleaned before they are spoken', () => {
     'Texas State Capitol',
   );
   assert.equal(spokenLabel('x'.repeat(80)).length, 48);
+  assert.ok(spokenLabel('a'.repeat(46) + '\u{1F600}xyz').isWellFormed());
   assert.equal(
     planStepLabel('annotate_map', {
       annotations: [

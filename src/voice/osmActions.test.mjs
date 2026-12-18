@@ -19,11 +19,12 @@ const square = (w, s, e, n) => [
 ];
 
 /** Kathmandu-ish: a 0.2° box whose area is only its western half. */
-function kathmanduArea() {
+function kathmanduArea({ level } = {}) {
   const store = createAreaStore();
   return store.put({
     geometry: [[square(85.2, 27.6, 85.3, 27.8)]],
     name: 'Kathmandu',
+    ...(level ? { level } : {}),
     source: 'osm',
     sourceId: 'osm:r1',
   });
@@ -348,13 +349,7 @@ test('a truncated list reports at least N', async () => {
 });
 
 test('a capped list stays incomplete through analyst follow-ups', async () => {
-  const area = createAreaStore().put({
-    geometry: [[square(85.2, 27.6, 85.3, 27.8)]],
-    name: 'Kathmandu',
-    level: 'city',
-    source: 'osm',
-    sourceId: 'osm:r1',
-  });
+  const area = kathmanduArea({ level: 'city' });
   // Wired as gevActions wires it: the listed places become the last answer.
   const run = async (truncated) => {
     const { value } = deps({

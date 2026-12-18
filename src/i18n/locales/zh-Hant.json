@@ -280,6 +280,10 @@
   "{layerId} could not {action} cleanly": "{layerId} 未能正常{action}",
   "{layers} +{count}": "{layers} +{count}",
   "{layers} just turned on — still loading, counts will rise": "{layers} 剛開啟——仍在加載，計數還會增加",
+  "{layers} still loading for the drawn area": "{layers} 在所繪區域內仍在加載",
+  "{layers} still loading for the outlined area": "{layers} 在輪廓所圍區域內仍在加載",
+  "{layers} still loading for this area": "{layers} 在此區域仍在加載",
+  "{layers} still loading for {area}": "{layers} 在{area}仍在加載",
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "音頻 {level} dBFS",
   "{local} local, {utc} UTC": "當地 {local}，UTC {utc}",
@@ -5112,10 +5116,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次訪問 · 重新運行以獲取新的路線",
   "Kept from your last visit · Run again for a new result": "保留自上次訪問 · 重新運行以獲取新的結果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此時間段內沒有符合這些篩選條件的新聞",
@@ -5278,11 +5282,6 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 條匹配記錄的值未知，未計入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "沒有足夠高的值可顯示",
   "{count} cells": {
     "other": "{count} 個網格單元"

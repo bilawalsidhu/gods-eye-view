@@ -219,7 +219,7 @@ function warnMissing(text) {
 
 const PLACEHOLDER_PATTERN = /\{([A-Za-z0-9_]+)\}/g;
 
-/** Keep nested isolates, but drop stray controls that could close the outer isolate early. */
+/** Drop unpaired U+2066–U+2069 so a value cannot end or extend the isolate around it; balanced pairs (nested translations) stay. */
 function pairedIsolates(value) {
   if (!/[\u2066-\u2069]/.test(value)) return value;
   const chars = [...value];

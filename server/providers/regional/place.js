@@ -168,9 +168,10 @@ function coarseBounds(bounds) {
 }
 
 /**
- * Nominatim adds the bare language right after a tag (zh-CN → zh-CN, zh, en),
- * and OSM's `name:zh` often holds both scripts ("大倫敦;大伦敦"). Listing `zh`
- * after `en` keeps it behind English. Simplified names are tagged `name:zh-Hans`.
+ * Nominatim inserts the bare language after a regional tag unless the header
+ * already lists it (zh-CN → zh-CN, zh, en), and OSM's `name:zh` often holds
+ * both scripts ("大倫敦;大伦敦"). Listing `zh` last keeps it behind English.
+ * Simplified names are tagged `name:zh-Hans`.
  */
 const ACCEPT_LANGUAGE = Object.freeze({
   'zh-CN': 'zh-Hans,zh-CN,en,zh',

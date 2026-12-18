@@ -144,7 +144,7 @@ test('en: a counted-records caveat words its count with its plural', () => {
 test('ar: the analyst card title keeps the bidi isolates around its values', () => {
   setLocale('ar');
   try {
-    const { title } = presentResult('analyst_query', radius).display;
+    const { title } = cardFor('analyst_query', radius).view.result;
     assert.match(title, /\u20681,234\u2069/);
     assert.match(title, /\u2069 \u2068[^\u2068\u2069]+\u2069/);
   } finally {
@@ -221,8 +221,8 @@ test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
       outlined.lines[0],
       'inom det markerade området · kontur på kartan',
     );
-    // The loading card (a layer still loading, gevActions) says "over" the area.
-    const loading = presentResult('analyst_query', {
+    // The loading card's "over the drawn area" still shows the whole unnamed-area phrase (UNNAMED_AREAS), so it reads "inom".
+    const loadingResult = {
       ok: true,
       count: null,
       complete: false,
@@ -249,8 +249,16 @@ test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
         records: { returned: 0, total: null, truncated: false },
         scope: 'region:the drawn area',
       },
-    }).display;
-    assert.match(loading.title, /^Laddar .+ inom det ritade området$/);
+    };
+    const loading = presentResult('analyst_query', loadingResult).display;
+    assert.match(loading.title, / inom det ritade området$/);
+    assert.deepEqual(loading.notes, [
+      'Livefartyg laddas fortfarande för det ritade området',
+    ]);
+    setLocale('en');
+    assert.deepEqual(presentResult('analyst_query', loadingResult).display.notes, [
+      'Live Vessels still loading for the drawn area',
+    ]);
   } finally {
     setLocale('en');
   }
@@ -275,7 +283,11 @@ test('sv: external bidi controls are stripped from the title and scope line', ()
 test('ar: the title and the scope line keep the area name isolated, even when shortened', () => {
   setLocale('ar');
   try {
-    for (const name of ['Kathmandu', 'Kathmandu'.repeat(10)]) {
+    for (const name of [
+      'Kathmandu',
+      'Kathmandu'.repeat(10),
+      'Kathmandu'.repeat(14),
+    ]) {
       const scopeLabel = `inside ${name}`;
       const { view } = cardFor('analyst_query', {
         ...analyst,
@@ -285,7 +297,13 @@ test('ar: the title and the scope line keep the area name isolated, even when sh
       const [line] = view.result.lines;
       assert.match(line, /\u2068Kathmandu.*\u2069 · OpenStreetMap$/);
       assert.ok(line.length <= 80);
-      assert.match(view.result.title, /\u2068Kathmandu.*\u2069/);
+      const { title } = view.result;
+      assert.match(title, /\u2068Kathmandu.*\u2069/);
+      assert.equal(
+        (title.match(/[\u2066-\u2068]/g) || []).length,
+        (title.match(/\u2069/g) || []).length,
+      );
+      if (name === 'Kathmandu'.repeat(14)) assert.ok(title.includes('…'));
     }
   } finally {
     setLocale('en');

@@ -8,8 +8,8 @@
  *
  *   node scripts/build-natural-earth-names.mjs [--cache DIR]
  *
- * The keys are the names the packs beside those files carry, so the sources
- * are pinned to the packs' Natural Earth commit.
+ * Keys are the English names of the source rows (the packs use the same names),
+ * so the sources are pinned to the packs' Natural Earth commit.
  */
 
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -17,7 +17,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  bboxOf,
   fetchPinned,
+  geojsonPolygons,
   NE_BASE,
   NE_COMMIT,
   SOURCES as ADMIN_SOURCES,
@@ -34,10 +36,8 @@ const toSimplified = createRequire(import.meta.url)('opencc-js/t2cn').Converter(
   },
 );
 
-/** OpenCC cn→tw reads 里, 布 and 托 as 裡 (inside), 佈 and 託; in place names they transliterate. */
-const TRANSLITERATION = { 裡: '里', 佈: '布', 託: '托' };
-const toZhHantPlace = (text) =>
-  toZhHant(text).replace(/[裡佈託]/g, (ch) => TRANSLITERATION[ch]);
+/** OpenCC cn→tw reads 里 as 裡 (inside); in place names it transliterates. */
+const toZhHantPlace = (text) => toZhHant(text).replace(/裡/g, '里');
 
 /** Each source, with the fields its pack takes the English name from. */
 const SOURCES = Object.freeze({
@@ -51,7 +51,6 @@ const SOURCES = Object.freeze({
   },
   mapUnits: {
     ...ADMIN_SOURCES.mapUnits,
-    // The UK's four countries, named as build-admin-packs.mjs names them.
     english: [ADMIN_SOURCES.mapUnits.nameField],
   },
   marine: {
@@ -81,17 +80,20 @@ const NE_FIELD = Object.freeze({
 });
 
 /**
- * Plain names where NAME_<LANG> is a long official or political form, or
- * names another, a wider or a narrower place (the whole ocean for its northern
- * half, the island for the sea beside it). A value equal to the English name
- * drops the entry, so the card keeps the English name.
+ * Plain names where NAME_<LANG> is a long official or political form, is
+ * misspelt or dated, names the wrong kind of place (a strait for a river
+ * channel), or names another, a wider or a narrower place (the whole ocean for
+ * its northern half, the island for the sea beside it). A value equal to the
+ * English name drops the entry, so the card keeps the English name.
  */
 const OVERRIDES = Object.freeze({
   'bali sea': { ru: 'море Бали', uk: 'море Балі' },
   'bass strait': { ar: 'مضيق باس' },
   'bight of benin': { ru: 'Бенинский залив', uk: 'Бенінська затока' },
   'bohol sea': { ru: 'море Бохоль' },
-  // 裡海 is the usual Traditional name. TRANSLITERATION alone would give 里海.
+  'canal do norte': { ja: 'Canal do Norte', 'zh-CN': 'Canal do Norte' },
+  'canal do sul': { ja: 'Canal do Sul', 'zh-CN': 'Canal do Sul' },
+  // 裡海 is the usual Traditional name. toZhHantPlace alone would give 里海.
   'caspian sea': { 'zh-Hant': '裡海' },
   'celebes sea': { ru: 'море Сулавеси' },
   china: {
@@ -112,6 +114,7 @@ const OVERRIDES = Object.freeze({
   'cumberland sound': { ru: 'залив Камберленд' },
   cyprus: { de: 'Zypern' },
   czechia: { es: 'Chequia', it: 'Cechia' },
+  'dhekelia sovereign base area': { uk: 'Декелія' },
   'disko bay': { ru: 'залив Диско', uk: 'затока Діско' },
   'federated states of micronesia': {
     he: 'מדינות מיקרונזיה המאוגדות',
@@ -136,8 +139,14 @@ const OVERRIDES = Object.freeze({
   'gulf of boothia': { ru: 'залив Бутия', uk: 'затока Бутія' },
   'gulf of buli': { uk: 'затока Булі' },
   haiti: { ru: 'Гаити' },
+  'husky lakes': { fr: 'Husky Lakes', ja: 'Husky Lakes', sv: 'Husky Lakes' },
+  'indian ocean territories': {
+    sv: 'Australiens territorier i Indiska oceanen',
+  },
   'inner sea': { fr: 'mer intérieure de Seto' },
   ireland: { ar: 'أيرلندا', pt: 'Irlanda' },
+  'jones sound': { uk: 'протока Джонс' },
+  kangertittivaq: { ar: 'خليج سكورسبي' },
   'korea strait': { ar: 'مضيق كوريا' },
   kosovo: { ja: 'コソボ', ru: 'Косово' },
   'leyte gulf': { ru: 'залив Лейте', uk: 'затока Лейте' },
@@ -197,8 +206,11 @@ const OVERRIDES = Object.freeze({
   oman: { ar: 'عُمان' },
   palau: { uk: 'Палау' },
   palestine: { he: 'פלסטין' },
+  'peacock sound': { uk: 'протока Пікок' },
   'qiongzhou strait': { ru: 'пролив Цюнчжоу', uk: 'протока Цюнчжоу' },
   'queen charlotte sound': { he: 'Queen Charlotte Sound' },
+  'saint barthelemy': { pt: 'São Bartolomeu' },
+  'saint helena': { es: 'Santa Elena', ru: 'Святая Елена', uk: 'Свята Єлена' },
   'samar sea': { uk: 'море Самар' },
   'selat bali': { ar: 'مضيق بالي' },
   'sint maarten': {
@@ -246,6 +258,7 @@ const OVERRIDES = Object.freeze({
     'zh-CN': '台湾',
   },
   thailand: { ja: 'タイ' },
+  'wrigley gulf': { ar: 'خليج ريغلي' },
 });
 
 /**
@@ -255,22 +268,6 @@ const OVERRIDES = Object.freeze({
 const SHARED_NAMES = Object.freeze({
   ru: [['bristol bay', 'bristol channel']],
 });
-
-/** A name the source wrote in capitals, in title case; short ones (USA, КНДР) stay. */
-function fromCapitals(value, locale) {
-  if (
-    value !== value.toLocaleUpperCase(locale) ||
-    value.replace(/\P{Lu}/gu, '').length < 5
-  )
-    return value;
-  return value
-    .toLocaleLowerCase(locale)
-    .replace(
-      /(^|[\s-])(\p{L}+)/gu,
-      (_, before, word) =>
-        before + word[0].toLocaleUpperCase(locale) + word.slice(1),
-    );
-}
 
 const clean = (value) =>
   typeof value === 'string' ? value.replace(/[\s_]+/g, ' ').trim() : '';
@@ -300,13 +297,9 @@ const WATER_WORDS = {
 };
 
 /** Normalize NAME_<LANG> for the card. */
-function fromSource(value, locale, source, key) {
-  let text = clean(value);
-  // Keep the English fallback for untranslated abbreviations like "Falkland Is.".
-  if (text.toLowerCase() === key) return '';
-  text = text.replace(/\.$/, '');
+function fromSource(value, locale, source) {
+  let text = clean(value).replace(/\.$/, '');
   if (locale === 'ru' || locale === 'uk') text = text.replace(/\u0301/g, '');
-  text = fromCapitals(text, locale);
   if (source !== 'marine') return text;
   return WATER_WORDS[locale]?.test(text) === false ? '' : text;
 }
@@ -320,23 +313,13 @@ const upperKeys = (properties) =>
     ]),
   );
 
-/** [west, south, east, north] of a GeoJSON geometry, in degrees. */
-function bounds(geometry) {
-  const box = [Infinity, Infinity, -Infinity, -Infinity];
-  const visit = (coordinates) => {
-    if (typeof coordinates[0] === 'number') {
-      box[0] = Math.min(box[0], coordinates[0]);
-      box[1] = Math.min(box[1], coordinates[1]);
-      box[2] = Math.max(box[2], coordinates[0]);
-      box[3] = Math.max(box[3], coordinates[1]);
-    } else coordinates.forEach(visit);
-  };
-  if (geometry?.coordinates) visit(geometry.coordinates);
-  return box;
-}
-
+/**
+ * One row per key, in SOURCES order: the first row with an English name takes
+ * the key, even when it writes nothing in a language.
+ */
 async function readSources() {
   const features = [];
+  const seen = new Set();
   for (const [name, source] of Object.entries(SOURCES)) {
     const { bytes } = await fetchPinned(name, source);
     for (const feature of JSON.parse(bytes.toString('utf8')).features) {
@@ -346,25 +329,18 @@ async function readSources() {
         .map((field) => clean(properties[field]))
         .find(Boolean);
       if (!english) continue;
+      const key = english.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
       features.push({
         source: name,
-        english,
+        key,
         properties,
-        box: bounds(feature.geometry),
+        box: bboxOf(geojsonPolygons(feature.geometry)),
       });
     }
   }
   return features;
-}
-
-/** Each key's outline bounds, from the feature that names it (as in namesFor). */
-function boundsByKey(features) {
-  const boxes = new Map();
-  for (const { english, box } of features) {
-    const key = english.toLowerCase();
-    if (!boxes.has(key)) boxes.set(key, box);
-  }
-  return boxes;
 }
 
 /** Intersection over union of two bounds. */
@@ -380,7 +356,7 @@ function overlap(a, b) {
   return common / (area(a) + area(b) - common || 1);
 }
 
-/** Two outlines that overlap at least this much are one place under two spellings ("Faroe Islands", "Føroyar"). */
+/** Bounding boxes that overlap at least this much (intersection over union) are one place under two spellings ("Faroe Islands", "Føroyar"). */
 const SAME_PLACE = 0.5;
 
 /**
@@ -416,15 +392,10 @@ function namesFor(features, locale) {
   const field = NE_FIELD[locale];
   const convert = locale === 'zh-CN' ? toSimplified : (text) => text;
   const names = {};
-  const seen = new Set();
-  // SOURCES order is the priority: the first feature with a name takes the key, even when it writes nothing.
-  for (const { source, english, properties } of features) {
-    const key = english.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
+  for (const { source, key, properties } of features) {
     const local =
       OVERRIDES[key]?.[locale] ||
-      fromSource(properties[`NAME_${field}`], locale, source, key);
+      fromSource(properties[`NAME_${field}`], locale, source);
     if (local && local.toLowerCase() !== key) names[key] = convert(local);
   }
   return Object.fromEntries(
@@ -456,7 +427,7 @@ async function main() {
         ? zhCN
         : namesFor(features, locale),
   ]);
-  const boxes = boundsByKey(features);
+  const boxes = new Map(features.map(({ key, box }) => [key, box]));
   const clashes = packs.flatMap(([locale, names]) =>
     nameClashes(boxes, names, locale),
   );
@@ -478,7 +449,7 @@ async function main() {
           'Public domain (https://www.naturalearthdata.com/about/terms-of-use/)',
         field:
           locale === 'zh-Hant'
-            ? 'NAME_ZH converted to Simplified (OpenCC t→cn), then to zh-Hant like the UI catalog (toZhHant), keeping 里, 布 and 托'
+            ? 'NAME_ZH converted to Simplified (OpenCC t→cn), then to zh-Hant like the UI catalog (toZhHant), keeping 里'
             : locale === 'zh-CN'
               ? 'NAME_ZH, converted to Simplified characters (OpenCC t→cn)'
               : `NAME_${NE_FIELD[locale]}`,

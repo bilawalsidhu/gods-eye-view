@@ -51,8 +51,6 @@ test('sv: Natural Earth countries and seas once their names load', async () => {
   assert.equal(localizePlaceName('Sweden'), 'Sweden');
   assert.equal(localizeAreaName('Georgia', 'admin1'), 'Georgia');
   assert.equal(localizeAreaName('Sweden', 'drawn'), 'Sweden');
-  // A natural region keeps its English name.
-  assert.equal(localizeAreaName('Alps', 'natural'), 'Alps');
   assert.equal(localizePlaceName('Ulaanbaatar'), 'Ulaanbaatar');
   setLocale('en');
   assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
@@ -64,8 +62,6 @@ const AREA_NAMES = [
   // Short forms from OVERRIDES.
   ['de', 'country', 'Taiwan', 'Taiwan'],
   ['es', 'country', 'Taiwan', 'Taiwán'],
-  ['it', 'country', 'Taiwan', 'Taiwan'],
-  ['pt', 'country', 'Taiwan', 'Taiwan'],
   ['de', 'country', 'China', 'China'],
   ['fr', 'country', 'China', 'Chine'],
   ['ru', 'country', 'China', 'Китай'],
@@ -76,6 +72,9 @@ const AREA_NAMES = [
   ['ja', 'country', 'Thailand', 'タイ'],
   ['ar', 'country', 'Oman', 'عُمان'],
   ['it', 'country', 'Monaco', 'Monaco'],
+  // NAME_IT and NAME_PT are "Taiwan", so the names files have no entry.
+  ['it', 'country', 'Taiwan', 'Taiwan'],
+  ['pt', 'country', 'Taiwan', 'Taiwan'],
   // The admin-0 row carries Wake Island's names, so the card keeps the English one.
   ['ru', 'country', 'Spratly Islands', 'Spratly Islands'],
   // The UK's four countries come from map units.
@@ -87,6 +86,8 @@ const AREA_NAMES = [
   ['zh-CN', 'natural', 'Bay of Bengal', '孟加拉湾'],
   ['zh-CN', 'natural', 'Gulf of Finland', '芬兰湾'],
   ['zh-CN', 'natural', 'Strait of Gibraltar', '直布罗陀海峡'],
+  // zh-Hant keeps the transliterated 里 of zh-CN (马里 → 馬里).
+  ['zh-Hant', 'country', 'Mali', '馬里'],
   // Where NAME_<LANG> names another, a wider or a narrower place.
   ['ru', 'natural', 'Bali Sea', 'море Бали'],
   ['uk', 'natural', 'Gulf of Buli', 'затока Булі'],
@@ -103,8 +104,7 @@ const AREA_NAMES = [
   ['sv', 'natural', 'Inner Seas', 'Inner Seas'],
   ['fr', 'country', 'Sint Maarten', 'Sint Maarten'],
   ['fr', 'country', 'Saint Martin', 'Saint-Martin'],
-  ['zh-Hant', 'country', 'Mali', '馬里'],
-  // ru, uk and he keep the English name of a sea whose name has no water word.
+  // ru, uk and he: a sea name without a water word stays English; one with a water word (Финский залив) is translated.
   ['ru', 'natural', 'Gulf of Maine', 'Gulf of Maine'],
   ['uk', 'natural', 'Gulf of Maine', 'Gulf of Maine'],
   ['ru', 'natural', 'San Francisco Bay', 'San Francisco Bay'],
@@ -114,16 +114,9 @@ const AREA_NAMES = [
   ['ru', 'natural', 'Gulf of Finland', 'Финский залив'],
   // Russian names omit dictionary stress marks.
   ['ru', 'natural', 'Stettiner Haff', 'Щецинский залив'],
-  // Natural regions keep their English name.
-  ['es', 'natural', 'Cord. Central', 'Cord. Central'],
-  ['ru', 'natural', 'Central Lowland', 'Central Lowland'],
-  ['zh-CN', 'natural', 'N.I. Volcanic Plateau', 'N.I. Volcanic Plateau'],
-  ['he', 'natural', 'Mackenzie Mts.', 'Mackenzie Mts.'],
-  ['fr', 'natural', 'Riviera', 'Riviera'],
-  ['sv', 'natural', 'Karelia', 'Karelia'],
 ];
 
-test('countries and seas are named in the UI language, natural regions in English', async () => {
+test('countries and seas are named in the UI language', async () => {
   for (const [locale, level, english, expected] of AREA_NAMES) {
     setLocale(locale);
     await preloadPlaceNames();
@@ -157,4 +150,19 @@ test('no names file translates a natural region', () => {
       locale,
     );
   }
+});
+
+test('zh-Hant keeps the transliterated 里 of zh-CN', () => {
+  const cn = naturalEarth('names/zh-CN.json').names;
+  const hant = naturalEarth('names/zh-Hant.json').names;
+  // OVERRIDES keeps 裡海 for the Caspian on purpose.
+  const turned = Object.entries(hant).filter(
+    ([key, value]) =>
+      key !== 'caspian sea' &&
+      [...value].some((ch, i) => ch === '裡' && [...(cn[key] || '')][i] === '里'),
+  );
+  assert.deepEqual(
+    turned.map(([key, value]) => `${key}=${value}`),
+    [],
+  );
 });

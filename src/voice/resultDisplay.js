@@ -32,7 +32,11 @@ import {
   tn,
   translateKnown,
 } from '../i18n/index.js';
-import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
+import {
+  layerNameForId,
+  shownLayerName,
+  sourceLabel,
+} from '../ui/layerNames.js';
 import {
   localizeAreaName,
   localizePlaceName,
@@ -537,6 +541,27 @@ function shownNote(text) {
   return translateStatusMessage(text);
 }
 
+/** gevActions' note on a card whose layers are still loading: "<layers> still loading for <area>". */
+function shownStillLoading(note, result) {
+  const ids = result.layersStillLoading;
+  const match = / still loading for (.+)$/.exec(note);
+  // English keeps the engine's text, which names each layer as the layer list does.
+  if (!match || getLocale() === 'en' || !Array.isArray(ids) || !ids.length)
+    return null;
+  const layers = ids.map((id) => shownLayerName('', id)).join(', ');
+  const area = match[1].replace(/\p{Bidi_Control}/gu, '').trim();
+  if (area === 'this area')
+    return t('{layers} still loading for this area', { layers });
+  if (area === UNNAMED_DRAWN_AREA)
+    return t('{layers} still loading for the drawn area', { layers });
+  if (area === UNNAMED_OUTLINED_AREA)
+    return t('{layers} still loading for the outlined area', { layers });
+  return t('{layers} still loading for {area}', {
+    layers,
+    area: localizeAreaName(area, result.display?.areaLevel),
+  });
+}
+
 /** Feed states as the card's chips show them; the values stay English. */
 const FEED_STATE_LABELS = Object.freeze({
   loading: msg('loading'),
@@ -608,7 +633,9 @@ function analystCard(result, args = {}) {
       // overflow in its existing Notes disclosure rather than dropping them.
       preserveNotes: true,
       notes: [
-        ...notesOf(result.coverage?.note, display.caveat).map(shownNote),
+        ...notesOf(result.coverage?.note, display.caveat).map(
+          (note) => shownStillLoading(note, result) || shownNote(note),
+        ),
         ...(unanswered.length
           ? [
               t('Not answered: {layers}', {
