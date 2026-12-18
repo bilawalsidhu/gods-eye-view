@@ -19,7 +19,11 @@ import {
   MISSION_LABEL,
   fakeInputUnderLabel,
 } from '../../input/testDoubles.mjs';
-import { NEWS_OVERLAY_SOURCE_ID, reportMarkerPosition } from './model.js';
+import {
+  NEWS_FEED_MAX,
+  NEWS_OVERLAY_SOURCE_ID,
+  reportMarkerPosition,
+} from './model.js';
 
 const NOW = Date.parse('2026-10-28T10:00:00Z');
 const hotspotsPayload = {
@@ -2336,6 +2340,31 @@ test('with older pages unread, the times are whole only from the oldest report l
   assert.equal(view.hasMore, true);
   // The oldest loaded, whether or not the filters list it.
   assert.equal(view.timesFrom, Date.parse('2026-10-28T04:00:00Z'));
+});
+
+test('a feed cut to its limit has whole times only from the oldest report kept', async (t) => {
+  // One report a minute, one more than the feed keeps, and no older page.
+  const minutesAgo = (minutes) => NOW - minutes * 60_000;
+  const { layer } = fixture(t, {
+    source: {
+      getFeed: async () => ({
+        reports: Array.from({ length: NEWS_FEED_MAX + 1 }, (_, index) =>
+          report(`minute-${index + 1}`, {
+            publishedAt: new Date(minutesAgo(index + 1)).toISOString(),
+          }),
+        ),
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const view = layer.getRowControls().feed;
+  assert.equal(view.hasMore, false);
+  assert.equal(view.times.length, NEWS_FEED_MAX);
+  // The report dropped is older, so the window is not whole.
+  assert.equal(view.timesFrom, minutesAgo(NEWS_FEED_MAX));
 });
 
 test('markers published outside a time range dim, and come back when it clears', async (t) => {

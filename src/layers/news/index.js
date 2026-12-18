@@ -37,6 +37,7 @@ import {
   NEWS_CARD_MIN_SOURCES,
   NEWS_CATEGORIES,
   NEWS_DETAIL_MAX_HEIGHT_M,
+  NEWS_FEED_MAX,
   NEWS_FEED_PAGE,
   NEWS_FOCUS_HEIGHT_M,
   NEWS_IN_VIEW_MAX_HEIGHT_M,
@@ -1665,8 +1666,8 @@ export function createNewsLayer({
    * When the reports behind the list's times were published (ms, newest
    * first, before the time range narrows them), and from when those times
    * are whole: the window's start, or the oldest report loaded while older
-   * pages are unread (Local lists at most its limit). Null while the list
-   * shows nothing (Local zoomed out, or a key missing).
+   * pages are unread or the feed is full (Local lists at most its limit).
+   * Null while the list shows nothing (Local zoomed out, or a key missing).
    */
   function listTimes(at, passing) {
     const start = at - windowMs;
@@ -1678,9 +1679,11 @@ export function createNewsLayer({
     }
     if (needs.conflicts) return { times: null, from: null };
     const oldest = feed.items.at(-1);
+    // A full feed may have dropped its older reports.
+    const partial = feed.nextBefore || feed.items.length >= NEWS_FEED_MAX;
     return {
       times: passing.map(timeOf),
-      from: feed.nextBefore && oldest ? Math.max(start, timeOf(oldest)) : start,
+      from: partial && oldest ? Math.max(start, timeOf(oldest)) : start,
     };
   }
   const listKey = (list) => list.map((r) => r.id).join('\u0000');
