@@ -106,6 +106,7 @@ export function cesiumCapabilities(scene, only) {
     'setDrawn',
     'followFrame',
     'pointVisibility',
+    'eyeHeight',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
     'followAutodetect',
     'cameraChangeThreshold',
@@ -512,6 +513,7 @@ export function createCesiumPorts(
       followFrame: capabilities.has('followFrame'),
       keepEarthFramed: capabilities.has('keepEarthFramed'),
       northLock: capabilities.has('northLock'),
+      eyeHeight: capabilities.has('eyeHeight'),
     });
   const cameraPart = controlled
     ? { port: controlled.port, dispose: () => controlled.dispose() }
@@ -532,6 +534,12 @@ export function createCesiumPorts(
   const cameraPort = cameraPart.port;
   if (capabilities.has('pointVisibility'))
     cameraPort.visiblePoints = createPointsVisibility(scene, camera);
+  // A camera controller's port reads its own pose (it keeps the last one).
+  if (
+    capabilities.has('eyeHeight') &&
+    typeof cameraPort.eyeHeight !== 'function'
+  )
+    cameraPort.eyeHeight = () => cameraPort.pose().height;
   measureCameraChanged = cameraPart.measureChanged ?? null;
   const effectsPart = createCesiumEffects(scene, {
     capabilities,
