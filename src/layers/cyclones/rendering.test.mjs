@@ -4,6 +4,10 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { sphereFromPoints } from '../../geo/sphere.js';
 import { hexColor } from '../../render/color.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import {
+  fakeGroundFloor,
+  settleFloors,
+} from '../../testSupport/fakeGroundFloor.mjs';
 import { CYCLONE_SET_PREFIX, createCycloneRendering } from './rendering.js';
 import {
   CYCLONE_ACCENT,
@@ -36,14 +40,15 @@ function overlayRecorder() {
   };
 }
 
-/** A rendering on a viewer bound to a fake draw port. */
-function harness() {
+/** A rendering on a viewer bound to a fake draw port, on `groundFloor` if given. */
+function harness({ groundFloor } = {}) {
   const viewer = {};
   const { draw, unbind } = bindFakeDraw(viewer);
   const overlay = overlayRecorder();
   const rendering = createCycloneRendering({
     viewer,
     overlayHost: overlay.host,
+    ...(groundFloor ? { groundFloor } : {}),
   });
   const sets = {};
   for (const kind of ['points', 'lines', 'cones'])
@@ -495,5 +500,82 @@ test('a JTWC danger area is drawn apart from any cone, with a dashed edge and it
   assert.equal(name.title, '34-knot wind danger area');
   // On the area's edge, at the vertex nearest the middle forecast point.
   assert.deepEqual(name.position, fromDegrees(-178, 20, 0));
+  h.rendering.destroy();
+});
+
+const pointItems = (h) => [...h.sets.points.items.values()];
+
+test('on the ground floor, storm and forecast points stand at their own floors, drawn over everything', async () => {
+  const floor = fakeGroundFloor();
+  const h = harness({ groundFloor: floor });
+  assert.equal(await h.rendering.setSnapshot({ storms: [storm()] }), true);
+  const points = pointItems(h);
+  assert.deepEqual(
+    points.map((point) => point.id),
+    ['cyclone:ep152026:center', 'cyclone:ep152026:forecast:1'],
+  );
+  for (const point of points) {
+    // A fixed height: a clamped point reads the drawn scene under it.
+    assert.equal(point.height, 'absolute', point.id);
+    assert.equal(point.pos.height, floor.heightAt(point.pos.lat), point.id);
+    assert.equal(point.disableDepthTest, Number.POSITIVE_INFINITY, point.id);
+  }
+  // Same look as before: the centre's size and colour, selected or not.
+  const center = h.sets.points.items.get('cyclone:ep152026:center');
+  assert.equal(center.pixelSize, CYCLONE_MARKER_PX.storm);
+  assert.equal(center.color, CYCLONE_ACCENT);
+  h.rendering.setSelection('ep152026');
+  const chosen = h.sets.points.items.get('cyclone:ep152026:center');
+  assert.equal(chosen.pixelSize, CYCLONE_MARKER_PX.selected);
+  assert.equal(chosen.height, 'absolute');
+  assert.equal(chosen.pos.height, floor.heightAt(15));
+  await settleFloors();
+  assert.equal(floor.resolves.length, 0, 'warm floors are not asked for');
+  h.rendering.destroy();
+});
+
+test('a storm point waits for its floor, never at sea level, and stands on it once read', async () => {
+  const floor = fakeGroundFloor({ warm: false });
+  const h = harness({ groundFloor: floor });
+  assert.equal(await h.rendering.setSnapshot({ storms: [storm()] }), true);
+  assert.equal(pointItems(h).length, 0, 'no point before its floor');
+  // The tracks and cones drape on the ground meanwhile.
+  assert.ok(h.sets.lines.items.size > 0);
+  await settleFloors();
+  assert.deepEqual(floor.resolves.flat(), [
+    { lat: 15, lon: 179 },
+    { lat: 16, lon: -179 },
+  ]);
+  floor.release();
+  await settleFloors();
+  const points = pointItems(h);
+  assert.equal(points.length, 2, 'drawn once the floor is read');
+  for (const point of points) {
+    assert.equal(point.height, 'absolute', point.id);
+    assert.equal(point.pos.height, floor.heightAt(point.pos.lat), point.id);
+  }
+  h.rendering.destroy();
+});
+
+test('a storm point whose floor read brings none is not asked again in a loop', async () => {
+  const floor = fakeGroundFloor({ warm: false, fails: true });
+  const h = harness({ groundFloor: floor });
+  await h.rendering.setSnapshot({ storms: [storm()] });
+  await settleFloors();
+  floor.release();
+  await settleFloors();
+  floor.release();
+  await settleFloors();
+  assert.equal(floor.resolves.length, 1, 'one read');
+  assert.equal(pointItems(h).length, 0, 'no point at sea level');
+  h.rendering.destroy();
+});
+
+test('without a ground floor, storm points clamp to the drawn ground', async () => {
+  const h = harness();
+  await h.rendering.setSnapshot({ storms: [storm()] });
+  const points = pointItems(h);
+  assert.equal(points.length, 2);
+  for (const point of points) assert.equal(point.height, 'clampGround');
   h.rendering.destroy();
 });

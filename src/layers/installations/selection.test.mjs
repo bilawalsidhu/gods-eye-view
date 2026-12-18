@@ -173,7 +173,7 @@ test('a click on a site dot or its outline selects the site; another set does no
   const dots = h.state.sets.dots;
   const dot = h.draw.set(dots.id).items.get('base');
   assert.equal(dot.show, true);
-  assert.equal(dot.height, 'clampGround');
+  assert.equal(dot.height, 'absolute');
   assert.equal(dot.pixelSize, 9);
   assert.equal(dot.disableDepthTest, Infinity);
   // The dot carries the site's shared context record, for point-and-ask.
