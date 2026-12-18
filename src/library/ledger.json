@@ -118,5 +118,12 @@
   ["ngmdb-mapview-detail", "38"],
   ["ngmdb-mapview-overview", "39"],
   ["ngmdb-national-geology", "3a"],
-  ["fars-fatal-crashes-2023", "3b"]
+  ["fars-fatal-crashes-2023", "3b"],
+  ["copernicus-effis-burnt-areas", "3c"],
+  ["met-norway-alerts", "3d"],
+  ["noaa-awc-gairmet", "3e"],
+  ["noaa-awc-isigmet", "3f"],
+  ["nve-norway-dams", "3g"],
+  ["traffic-sa-road-events", "3h"],
+  ["usgs-volcano-status", "3i"]
 ]
