@@ -19,7 +19,11 @@ import {
   MISSION_LABEL,
   fakeInputUnderLabel,
 } from '../../input/testDoubles.mjs';
-import { NEWS_OVERLAY_SOURCE_ID, reportMarkerPosition } from './model.js';
+import {
+  NEWS_FEED_MAX,
+  NEWS_OVERLAY_SOURCE_ID,
+  reportMarkerPosition,
+} from './model.js';
 
 const NOW = Date.parse('2026-10-28T10:00:00Z');
 const hotspotsPayload = {
@@ -2338,6 +2342,41 @@ test('with older pages unread, the times are whole only from the oldest report l
   assert.equal(view.timesFrom, Date.parse('2026-10-28T04:00:00Z'));
 });
 
+test('a feed cut to its limit has whole times only from the oldest report kept', async (t) => {
+  // One report a minute, one more than the feed keeps, and no older page.
+  const minutesAgo = (minutes) => NOW - minutes * 60_000;
+  const { layer } = fixture(t, {
+    source: {
+      getFeed: async () => ({
+        reports: Array.from({ length: NEWS_FEED_MAX + 1 }, (_, index) =>
+          report(`minute-${index + 1}`, {
+            publishedAt: new Date(minutesAgo(index + 1)).toISOString(),
+          }),
+        ),
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  let view = layer.getRowControls().feed;
+  assert.equal(view.hasMore, false);
+  assert.equal(view.times.length, NEWS_FEED_MAX);
+  // The report dropped is older, so the window is not whole.
+  assert.equal(view.timesFrom, minutesAgo(NEWS_FEED_MAX) + 1);
+  // The filters do not change the bound: it comes from the whole feed.
+  layer.setParams({ filters: { minSeverity: 3 } });
+  await settle();
+  view = layer.getRowControls().feed;
+  assert.deepEqual(view.times, []);
+  assert.equal(view.timesFrom, minutesAgo(NEWS_FEED_MAX) + 1);
+  // A shorter window starts after the oldest report kept.
+  layer.setParams({ filters: { hours: 1 } });
+  await settle();
+  assert.equal(layer.getRowControls().feed.timesFrom, NOW - 3_600_000);
+});
+
 test('markers published outside a time range dim, and come back when it clears', async (t) => {
   const { layer, items } = fixture(t, { source: hourly(), height: 500_000 });
   layer.enable();
@@ -2569,4 +2608,30 @@ test('a report pinned at several places gives every place with its record', asyn
     { lat: 50, lon: 30.5 },
     { lat: 46.5, lon: 30.7 },
   ]);
+});
+
+test('a cap that splits reports of one time does not mark that time whole', async (t) => {
+  const tied = '2026-10-28T04:00:00.000Z';
+  const reports = [
+    ...Array.from({ length: NEWS_FEED_MAX - 1 }, (_, index) =>
+      report(`newer-${index}`, {
+        publishedAt: new Date(NOW - (index + 1) * 30_000).toISOString(),
+      }),
+    ),
+    // A GDELT export's reports share its quarter hour.
+    report('tied-a', { publishedAt: tied }),
+    report('tied-b', { publishedAt: tied }),
+  ];
+  const { layer } = fixture(t, {
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const view = layer.getRowControls().feed;
+  assert.equal(view.hasMore, false);
+  assert.equal(view.times.length, NEWS_FEED_MAX);
+  assert.equal(view.times.filter((ms) => ms === Date.parse(tied)).length, 1);
+  // One 04:00 report was dropped, so 04:00 itself is not whole.
+  assert.ok(view.timesFrom > Date.parse(tied));
 });

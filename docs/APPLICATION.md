@@ -447,6 +447,9 @@ or `requestServices.weather.getConditions` when supplied. If a host supplies onl
 Otherwise the composed shell uses the page-scoped point-weather service.
 The bare `ui/shell` takes the host's `services.fetchSpotWeather` and falls
 back to a supplied `services.fetchRegionalBrief`.
+The Cockpit calls `fetchRegionalBrief(latitude, longitude, { signal, language })`
+with the page's locale as `language`; `regional.getBrief` from
+`application/requests` sends it as `lang`, which `regionalBriefProxy` ignores.
 `application/requests` supplies the existing HTTP protocols with
 configurable endpoints and a scoped transport. Changing an endpoint works only
 for a compatible protocol; another protocol supplies a service adapter.

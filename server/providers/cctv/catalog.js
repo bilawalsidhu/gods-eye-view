@@ -8,12 +8,15 @@ import {
 import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
+import { loadIllinoisSources } from './illinois.js';
 import { loadLithuaniaSources } from './lithuania.js';
+import { loadLuxembourgSources } from './luxembourg.js';
 import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
 import { loadSingaporeSourcesFromOpenData } from './singapore.js';
 import { loadTaiwanSources } from './taiwan.js';
 import { loadWorldCameraSources } from './worldCameras.js';
+import { loadUsgsHivisSources } from './usgsHivis.js';
 import {
   loadAustinSourcesFromOpenData,
   loadCaltransSourcesFromOpenData,
@@ -135,6 +138,11 @@ const LIVE_PACKS = [
     load: loadIcelandSourcesFromOpenData,
   },
   {
+    name: 'luxembourg',
+    enabled: () => envEnabled('CCTV_LUXEMBOURG_ENABLED'),
+    load: loadLuxembourgSources,
+  },
+  {
     name: 'hk',
     enabled: () => envEnabled('CCTV_HK_ENABLED'),
     load: loadHkSourcesFromOpenData,
@@ -153,6 +161,11 @@ const LIVE_PACKS = [
     name: 'wsdot',
     enabled: () => envEnabled('CCTV_WSDOT_ENABLED'),
     load: loadWsdotSourcesFromOpenData,
+  },
+  {
+    name: 'illinois',
+    enabled: () => envEnabled('CCTV_ILLINOIS_ENABLED'),
+    load: loadIllinoisSources,
   },
   {
     name: 'vegvesen',
@@ -212,6 +225,11 @@ const LIVE_PACKS = [
     name: 'a22',
     enabled: () => envEnabled('CCTV_A22_ENABLED'),
     load: loadA22SourcesFromOpenDataHub,
+  },
+  {
+    name: 'usgs-hivis',
+    enabled: () => envEnabled('CCTV_USGS_HIVIS_ENABLED'),
+    load: loadUsgsHivisSources,
   },
 ];
 /**

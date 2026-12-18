@@ -340,6 +340,17 @@ export function isLikelyTexasCoordinate(lat, lon) {
   );
 }
 
+/** Illinois bounding box (the state is roughly 36.97..42.51 N, 91.51..87.02 W). */
+export function isLikelyIllinoisCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 36.9 &&
+    lat <= 42.6 &&
+    lon >= -91.6 &&
+    lon <= -87.0
+  );
+}
+
 /** New South Wales bounding box (incl. the ACT and Lord Howe Island). */
 export function isLikelyNswCoordinate(lat, lon) {
   return (
@@ -468,6 +479,17 @@ export function isLikelyIcelandCoordinate(lat, lon) {
     lat <= 66.7 &&
     lon >= -25.0 &&
     lon <= -13.0
+  );
+}
+
+/** Luxembourg bounding box (the country is roughly 49.45..50.18 N, 5.73..6.53 E). */
+export function isLikelyLuxembourgCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 49.4 &&
+    lat <= 50.2 &&
+    lon >= 5.7 &&
+    lon <= 6.6
   );
 }
 

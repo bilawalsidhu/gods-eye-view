@@ -396,6 +396,14 @@ export const DATA_CREDITS = [
       'no endorsement by IRCA is implied',
   },
   {
+    key: 'luxembourg-cctv',
+    html:
+      'CCTV cameras &amp; frames (Luxembourg): motorway camera images, fetched live, from ' +
+      '<a href="https://www.cita.lu/" target="_blank" rel="noopener">CITA, Administration des ponts et chaussées</a> — ' +
+      'open data on <a href="https://data.public.lu/en/datasets/cita-cameras-autoroute/" target="_blank" rel="noopener">data.public.lu</a> ' +
+      '(<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>)',
+  },
+  {
     key: 'kingcounty-cctv',
     html:
       'CCTV cameras &amp; frames (King County, WA): King County Road Services — ' +
@@ -472,6 +480,12 @@ export const DATA_CREDITS = [
       'Motorway webcams (A22 Brennero–Modena): images © ' +
       '<a href="https://www.autobrennero.it/" target="_blank" rel="noopener">Autostrada del Brennero S.p.A.</a>, ' +
       'camera list via the <a href="https://opendatahub.com/" target="_blank" rel="noopener">Open Data Hub</a> (NOI Techpark)',
+  },
+  {
+    key: 'usgs-hivis-cctv',
+    html:
+      'Stream and river cameras (United States): images, fetched live, from the ' +
+      '<a href="https://apps.usgs.gov/hivis/" target="_blank" rel="noopener">U.S. Geological Survey (HIVIS)</a>, public domain',
   },
   {
     key: 'gbfs',
@@ -640,6 +654,15 @@ export const DATA_CREDITS = [
       'used per the ' +
       '<a href="https://wsdot.wa.gov/about/policies/travel-information-disclaimer" target="_blank" rel="noopener">WSDOT travel information disclaimer</a> ' +
       '(low-volume public feed; catalog cached, frames proxied on demand)',
+  },
+  {
+    key: 'illinois-cctv',
+    html:
+      'CCTV cameras &amp; frames (Illinois): camera images, fetched live, from the ' +
+      '<a href="https://idot.illinois.gov/" target="_blank" rel="noopener">Illinois Department of Transportation</a> ' +
+      '(<a href="https://www.travelmidwest.com/" target="_blank" rel="noopener">Gateway Traveler Information System</a>) — ' +
+      '<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a> ' +
+      '(<a href="https://www.arcgis.com/home/item.html?id=8a885da23dfb46caaa1827ad920fb5b1" target="_blank" rel="noopener">dataset</a>)',
   },
   {
     key: 'tallinn-cctv',
