@@ -39,9 +39,11 @@ import {
   governorRequestRender,
   holdContinuousRender,
   installRenderGovernor,
+  isUpdateFrame,
   releaseContinuousRender,
   uninstallRenderGovernor,
 } from '../../renderGovernor.js';
+import { framePortFor as governedPortFor } from '../../testSupport/fakeFramePort.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { setClickCardHitTest } from '../../data/pickRegistry.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -406,6 +408,7 @@ function harness(
         governorRequestRender,
         holdContinuousRender,
         releaseContinuousRender,
+        isUpdateFrame,
       },
       sprites: { spriteDrawOrder },
       picking: {
@@ -1065,6 +1068,45 @@ test('the render hold follows real motion, and is released when everything settl
   );
   assert.equal(app.viewer.scene.requestRenderMode, true);
 });
+test('moving, the vehicles update on every frame, whatever rate another owner holds at', async (t) => {
+  const app = harness(t);
+  const start = Date.now();
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.frame();
+  app.advance(TRANSIT_POLL_MS);
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, reported())]);
+  await app.layer.update();
+  const firstFixAt = start - AGE_MS;
+  app.run(firstFixAt + LAG_MS + TRANSIT_POLL_MS / 4 - Date.now());
+  assert.ok(app.holds().includes('transit'), 'moving: held');
+  assert.equal(app.viewer.scene.targetFps, 60, "the map: the user's rate");
+  const port = framePortFor(app.viewer.scene);
+  const [bus] = app.vehicles();
+  // Held with no rate: every frame is an update frame.
+  port.tick({ now: 0, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  const first = lat(bus);
+  port.tick({ now: 16, dt: 1 / 60 });
+  app.advance(16);
+  app.frame();
+  assert.notEqual(lat(bus), first, 'it moves on the next frame');
+  // Flights updating 30 times a second leave it as it is: on a frame that is
+  // not theirs it still moves.
+  holdContinuousRender('flights', { updateFps: 30 });
+  port.tick({ now: 1000, dt: 1 / 60 });
+  app.frame();
+  const updated = lat(bus);
+  port.tick({ now: 1016, dt: 1 / 60 });
+  assert.equal(isUpdateFrame('flights'), false);
+  app.advance(500);
+  app.frame();
+  assert.notEqual(lat(bus), updated, "it moves on the flights' off frame");
+  releaseContinuousRender('flights');
+});
+
 test('the layer listens to the camera at its own fine threshold while enabled', async (t) => {
   const app = harness(t);
   assert.deepEqual(app.cameraThresholds(), []);
@@ -3650,6 +3692,79 @@ test('QA backwards seek reconstructs the pruned fixture paths before allocation 
   const before = Cesium.Cartesian3.clone(entry.marker.position);
   app.run(1000, 16);
   assert.ok(Cesium.Cartesian3.distance(before, entry.marker.position) > 0.9);
+});
+
+test('the QA fleet is laid out on the layer’s clock, and a host keeping copies hears of each vehicle', async (t) => {
+  const app = harness(t, { floorAt: () => undefined });
+  app.layer.enable(app.viewer);
+  const parts = app.layer.testing._transitPartsForTest();
+  let wall = Date.now() - 7_000;
+  let mono = performance.now() + 123_456;
+  const cleared = [];
+  parts.clock = {
+    wall: () => wall,
+    mono: () => mono,
+    timeout: (run, ms) => setTimeout(run, ms),
+    clear(id) {
+      cleared.push(id);
+      clearTimeout(id);
+    },
+  };
+  const invalidated = [];
+  parts.ingestion.invalidateRecords = (feedId) => {
+    // Told for each vehicle in turn, once its fixes are written.
+    const laidOut = app.vehicles().filter((entry) => entry.qaFixture);
+    invalidated.push([
+      feedId,
+      laidOut.length,
+      laidOut.at(-1).fixes.at(-1).t === wall,
+    ]);
+  };
+  app.state()._cameraDebounceTimer = 'debounce';
+  app.state()._floorTimer = 'floors';
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  assert.deepEqual(cleared.slice(0, 2), ['debounce', 'floors']);
+  assert.deepEqual(invalidated, [
+    ['mbta', 1, true],
+    ['mbta', 2, true],
+    ['mbta', 3, true],
+    ['mbta', 4, true],
+  ]);
+  for (const entry of app.vehicles())
+    assert.equal(
+      entry.fixes.at(-1).t,
+      wall,
+      'its newest fix is the clock’s now',
+    );
+  // Reset, each vehicle is placed as of the clock's now.
+  wall += 1_000;
+  mono += 1_000;
+  const placedAt = [];
+  const placeSample = parts.rendering.placeSample;
+  parts.rendering.placeSample = (entry) => {
+    placedAt.push([entry.clocks.wallNowMs, entry.clocks.monoNowMs]);
+    return placeSample(entry);
+  };
+  app.layer.testing._resetTransitFixtureClockForTest();
+  assert.deepEqual(placedAt, Array(4).fill([wall, mono]));
+});
+
+test('with no clock, the QA fleet is laid out at the page time', async (t) => {
+  const app = harness(t, { floorAt: () => undefined });
+  app.layer.enable(app.viewer);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  for (const entry of app.vehicles())
+    assert.equal(entry.fixes.at(-1).t, Date.now());
+  const parts = app.layer.testing._transitPartsForTest();
+  const placedAt = [];
+  const placeSample = parts.rendering.placeSample;
+  parts.rendering.placeSample = (entry) => {
+    placedAt.push([entry.clocks.wallNowMs, entry.clocks.monoNowMs]);
+    return placeSample(entry);
+  };
+  app.advance(1_000);
+  app.layer.testing._resetTransitFixtureClockForTest();
+  assert.deepEqual(placedAt, Array(4).fill([Date.now(), performance.now()]));
 });
 
 test('sensor clicks map displayed pixels into the pre-shader pick buffer', async (t) => {

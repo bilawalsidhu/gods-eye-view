@@ -42,7 +42,7 @@ const StubPanel = {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-async function mount(t) {
+async function mount(t, { start = async () => ({ summary: 'ok' }) } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'recent_imagery',
@@ -58,7 +58,7 @@ async function mount(t) {
         default: 'auto',
       },
     ],
-    live: { start: async () => ({ summary: 'ok' }), stop() {}, panel: StubPanel },
+    live: { start: (context) => start(context), stop() {}, panel: StubPanel },
   });
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
   const reopened = [];
@@ -161,4 +161,29 @@ test("a run's head reads like Inspect: All runs and Live on one label line, then
   assert.equal(rename.getAttribute('aria-label'), 'Rename this run');
   assert.equal(Boolean(rename.querySelector('.ui-icon')), true);
   assert.equal(rename.textContent.includes('Rename'), false, 'an icon, not a word');
+});
+
+test('a Run again that fails says so in the run, keeps the earlier result, and is not tried again on open', async (t) => {
+  let refuse = false;
+  const { store, runs, run, reopened } = await mount(t, {
+    start: async () => (refuse ? { refused: 'No route found' } : { summary: 'ok' }),
+  });
+  runs.release('recent_imagery');
+  const { endedAt } = runs.get(run.runId);
+  refuse = true;
+  $('[data-run-action="again"]').click();
+  await runs.done(run.runId);
+  await nextTick();
+  const line = $('.run-detail__status');
+  assert.equal(line.dataset.status, 'failed');
+  assert.match(line.textContent, /Run again failed · No route found/);
+  const [kept] = runs.keptRecords();
+  assert.equal(kept.status, 'succeeded');
+  assert.equal(kept.endedAt, endedAt);
+  assert.equal(kept.rerunError, null);
+  // A refused rerun would be refused again: opening the run does not retry.
+  const before = reopened.length;
+  store.select(null);
+  store.select(run.runId);
+  assert.equal(reopened.length, before);
 });

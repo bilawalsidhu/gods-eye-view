@@ -7984,3 +7984,33 @@ test('HAL-1704 Pass 2 regressions: pending heavy disable, refused cleanup re-ado
     ctrl.destroy();
   }
 });
+
+test('a retired layer whose module releases on disable is refunded on a constrained device only', async () => {
+  for (const profile of ['constrained', 'desktop']) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({ enabled: ['flights', 'weather-cyclones'] });
+    fm.manager.layers.set('weather-cyclones', {
+      module: { releasesMemoryOnDisable: true },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      profile: () => profile,
+      startLayerIds: ['flights', 'weather-cyclones'],
+    });
+    await advance(SETTLE_MS);
+    assert.ok(ctrl.exportSession().hydratedIds.includes('weather-cyclones'));
+    fc.moveTo({ height: 60_000 });
+    await advance(SETTLE_MS);
+    assert.equal(fm.manager.isEnabled('weather-cyclones'), false);
+    assert.equal(
+      ctrl.exportSession().hydratedIds.includes('weather-cyclones'),
+      profile === 'desktop',
+      `${profile}: the budget charge of a layer that released on disable`,
+    );
+    ctrl.destroy();
+  }
+});

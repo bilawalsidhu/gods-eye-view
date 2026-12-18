@@ -32,6 +32,7 @@ import { installFreeLookHeightLimit } from './freeLookLimit.js';
 import { trimStaleSceneCommands } from './sceneCommandRelease.js';
 import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
 
@@ -107,6 +108,7 @@ export function createCesiumRendererPlugin({
       let input;
       let capabilities;
       let releaseFreeLook = () => {};
+      let releaseFailedBuilds = () => {};
       try {
         viewer = createViewer({
           container,
@@ -189,6 +191,7 @@ export function createCesiumRendererPlugin({
         destroy() {
           try {
             releaseFreeLook();
+            releaseFailedBuilds();
             input.dispose();
             ports.dispose();
             if (!viewer.isDestroyed()) viewer.destroy();
@@ -202,6 +205,8 @@ export function createCesiumRendererPlugin({
       });
       recordViewer(renderer, viewer);
       unbind = bindRenderer(viewer, renderer);
+      // Install only after binding succeeds; a failed create has no disposer.
+      releaseFailedBuilds = guardFailedBuilds(viewer.scene);
       return renderer;
     },
     /**

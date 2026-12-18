@@ -149,11 +149,18 @@ export function createViewport({ state: layerState, parts }) {
       : clampBoundsAroundCenter(bounds, getBoundsCenter(bounds));
   }
 
+  function detailCeiling() {
+    const custom = layerState._detailHooks?.activationAltitude;
+    return Number.isFinite(custom) && custom > 0 ? custom : ACTIVATION_ALTITUDE;
+  }
+
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
     clearTimeout(layerState._fetchTimeout);
-    if (getCameraAltitude() > ACTIVATION_ALTITUDE) {
+    const altNow = getCameraAltitude();
+    const ceiling = detailCeiling();
+    if (altNow > ceiling) {
       clearTimeout(layerState._retryTimer);
       layerState._retryTimer = null;
       parts.ingestion.cancelActiveFetch();
@@ -161,6 +168,11 @@ export function createViewport({ state: layerState, parts }) {
       layerState._fetching = false;
       layerState._flowPending = 0;
       layerState._roadError = null;
+      // A host wrapper may hold rendered street detail above the fetch ceiling
+      // while cross-fading or awaiting coarse city tiles on cold ascent.
+      if (layerState._detailHooks?.shouldHoldDetail?.(altNow) === true) {
+        return;
+      }
       // Nothing is drawn up here, cached or not.
       layerState._flowStale = false;
       layerState._flowOldestTileAt = null;
@@ -176,7 +188,7 @@ export function createViewport({ state: layerState, parts }) {
       () => {
         if (!layerState._enabled) return;
         const alt = getCameraAltitude();
-        if (alt > ACTIVATION_ALTITUDE) return onCameraChanged();
+        if (alt > detailCeiling()) return onCameraChanged();
         const footprint = reticleFootprint(
           { camera: cameraPort(), query: queryPort(), ...canvasSize() },
           alt,

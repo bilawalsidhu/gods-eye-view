@@ -111,3 +111,53 @@ test('the lookup table gives the per-pixel curve byte for byte, in place', () =>
     assert.deepEqual(applyInfraredAlpha(pixels, strength), source);
   }
 });
+
+test('the table built once gives the table built per call byte for byte, at every strength', () => {
+  // The transfer as it was written with a table built on every call.
+  const tablePerCall = (pixels, strength) => {
+    const amount = Number.isFinite(strength)
+      ? Math.max(0, Math.min(100, strength)) / 100
+      : 1;
+    if (amount === 0) return pixels;
+    const scale = new Float64Array(256);
+    for (let value = 0; value < 256; value++) {
+      const linearMax = (value / 255) ** 2.2;
+      const t = Math.max(
+        0,
+        Math.min(
+          1,
+          (linearMax - INFRARED_ALPHA_T0) /
+            (INFRARED_ALPHA_T1 - INFRARED_ALPHA_T0),
+        ),
+      );
+      scale[value] = 1 - amount + t * t * (3 - 2 * t) * amount;
+    }
+    for (let i = 0; i < pixels.length; i += 4)
+      pixels[i + 3] *= scale[Math.max(pixels[i], pixels[i + 1], pixels[i + 2])];
+    return pixels;
+  };
+  // Every brightest-channel byte against every alpha, translucent and clear
+  // included, with the brightest byte in each channel in turn.
+  const bytes = new Uint8ClampedArray(256 * 256 * 3 * 4);
+  let at = 0;
+  for (let value = 0; value < 256; value++)
+    for (let alpha = 0; alpha < 256; alpha++) {
+      bytes.set([value, value >> 1, value >> 3, alpha], at);
+      bytes.set([value >> 2, value, value >> 1, alpha], at + 4);
+      bytes.set([0, value >> 1, value, alpha], at + 8);
+      at += 12;
+    }
+  const strengths = [];
+  for (let strength = 0; strength <= 100; strength++) strengths.push(strength);
+  strengths.push(0.5, 12.5, 33.3, 66.7, 99.9, -5, 150, NaN, undefined, '40');
+  // Changing strength, and going back to one, reads a fresh table each time.
+  for (const strength of [...strengths, ...strengths.reverse(), 50, 50, 100]) {
+    const pixels = bytes.slice();
+    const expected = tablePerCall(bytes.slice(), strength);
+    assert.equal(applyInfraredAlpha(pixels, strength), pixels);
+    assert.ok(
+      pixels.every((byte, i) => byte === expected[i]),
+      `strength ${strength}`,
+    );
+  }
+});
