@@ -179,8 +179,10 @@ export function createFlooredItems({
 
     /** The entries moving between floor and clamp. */
     const blending = new Set();
-    /** The items a frame writes (kept, so a frame allocates nothing). */
+    /** The items a frame writes, and their entries (kept, so a frame
+     *  allocates nothing). */
     const frameList = [];
+    const frameEntries = [];
 
     /** Where the entry stands once settled: its ground near, else its floor. */
     function settledHeight(entry) {
@@ -210,12 +212,22 @@ export function createFlooredItems({
      * from where it is drawn to where it now stands, over FLOOR_BLEND_MS.
      */
     function blend(entry) {
-      if (Number.isFinite(entry.shown)) {
-        entry.from = entry.shown;
-        entry.since = now();
-        blending.add(entry);
+      // Not drawn yet, or hidden: written where it now stands.
+      if (
+        !entry.out ||
+        !Number.isFinite(entry.shown) ||
+        entry.item.show === false
+      ) {
+        entry.since = NaN;
+        blending.delete(entry);
+        queue(entry);
+        return;
       }
-      queue(entry);
+      entry.from = entry.shown;
+      entry.since = now();
+      blending.add(entry);
+      // Moved on its drawn item each frame: nothing new is made for it.
+      pending.add(api);
     }
 
     /** The item as it is handed on: unclamped, at the height chosen. */
@@ -261,7 +273,10 @@ export function createFlooredItems({
               if (entry.remove !== stop) return;
               if (!Number.isFinite(clamped?.height)) return;
               entry.ground = clamped.height;
-              queue(entry);
+              // Glides there from where it is drawn: a first ground (a tile
+              // loaded under it after it came near) or one moved mid-blend
+              // is no step.
+              blend(entry);
               scene.requestRender?.();
             },
             entry.reference,
@@ -364,7 +379,11 @@ export function createFlooredItems({
         out: null,
       };
       // Raised or lowered in place (a new floor): it moves there, not jumps.
-      if (was && was.lon === at.lon && was.lat === at.lat) {
+      if (
+        was &&
+        Math.abs(was.lon - at.lon) < 1e-9 &&
+        Math.abs(was.lat - at.lat) < 1e-9
+      ) {
         entry.shown = was.shown;
         entry.out = was.out;
       }
@@ -405,23 +424,30 @@ export function createFlooredItems({
         if (!moved.size && !blending.size) return false;
         // Written anew (looks or places changed), and moved on their way.
         const t = now();
-        for (const entry of moved) frameList.push(drawn(entry));
+        for (const entry of moved) {
+          frameList.push(drawn(entry));
+          frameEntries.push(entry);
+        }
         for (const entry of blending) {
           if (moved.has(entry) || !entry.out) continue;
           const height = heightAt(entry, t);
           entry.out.pos.height = height;
           entry.shown = height;
           frameList.push(entry.out);
+          frameEntries.push(entry);
         }
         try {
           inner.upsert(frameList);
           moved.clear();
         } catch (error) {
-          // Refused: written again next frame, and reported.
+          // Refused: every item of it written again next frame (a blend that
+          // ended in it too), and reported.
+          for (const entry of frameEntries) moved.add(entry);
           pending.add(api);
           readFailed(error);
         }
         frameList.length = 0;
+        frameEntries.length = 0;
         // Still on their way: the next frame moves them on.
         if (!blending.size) return false;
         pending.add(api);
@@ -457,13 +483,16 @@ export function createFlooredItems({
             continue;
           }
           const row = rowOf(id);
-          if (row)
+          if (row) {
             entry.item = {
               ...row,
               pos: entry.item.pos,
               height: entry.item.height,
               floor: entry.item.floor,
             };
+            // Its look written with it from now on (a blend under way too).
+            queue(entry);
+          }
           // Hidden or shown by them: it switches now.
           const near = nearOf(entry, eyeOf());
           if (near !== entry.near) {
@@ -501,6 +530,10 @@ export function createFlooredItems({
           above: entry.above,
           ground: entry.ground,
           queued: moved.has(entry),
+          shown: entry.shown,
+          out: entry.out,
+          from: entry.from,
+          since: entry.since,
         });
       created = [];
       try {
@@ -512,6 +545,16 @@ export function createFlooredItems({
           if (!was.has(entry)) release(entry);
         for (const [entry, state] of was) {
           entry.item = state.item;
+          // Drawn where it was, on the blend it was on.
+          entry.shown = state.shown;
+          entry.out = state.out;
+          entry.from = state.from;
+          entry.since = state.since;
+          if (Number.isNaN(state.since)) blending.delete(entry);
+          else {
+            blending.add(entry);
+            pending.add(api);
+          }
           if (entry.above !== state.above) {
             entry.above = state.above;
             Cesium.Cartesian3.fromDegrees(

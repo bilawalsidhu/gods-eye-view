@@ -1036,3 +1036,107 @@ test('drawn by the Cesium port, a floored icon moves on its own billboard, shown
   assert.equal(billboard.show, true);
   set.dispose();
 });
+
+test('a first ground that comes after the item came near glides there too', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  scene.ground = undefined;
+  const clock = { ms: 0 };
+  const part = createCesiumDraw({
+    scene,
+    report: () => {},
+    now: () => clock.ms,
+  });
+  const set = part.port.points({ id: 'pins', clampTo: 'both' });
+  set.set([pin('a', 10, 20, 120)]);
+  const point = scene.added[0].get(0);
+  part.beforeRender();
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
+  part.beforeRender();
+  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6, 'no ground yet');
+  // The tile under it loads: its follow answers 90 m.
+  live(scene)[0].callback(new Cesium.Cartographic(0, 0, 90));
+  const heights = [];
+  for (let f = 0; f * 16 <= FLOOR_BLEND_MS + 32; f++) {
+    part.beforeRender();
+    heights.push(heightOf(point.position));
+    clock.ms += 16;
+  }
+  for (let i = 1; i < heights.length; i++)
+    assert.ok(Math.abs(heights[i] - heights[i - 1]) < 2, `frame ${i}`);
+  assert.ok(Math.abs(heights.at(-1) - 90) < 1e-6);
+  set.dispose();
+});
+
+/** A wrapper over the fake handle with a clock and the real blend. */
+function blended(scene, { refuse = () => false } = {}) {
+  const clock = { ms: 0 };
+  let frames = 0;
+  const port = createFlooredItems({
+    scene,
+    report: () => {},
+    now: () => clock.ms,
+    requestRender: () => {
+      frames += 1;
+    },
+  });
+  const fake = fakeHandle();
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refuse()) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  return { port, fake, clock, frames: () => frames };
+}
+
+test('a new floor at an ECEF place glides to it', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000) });
+  const { port, fake, clock } = blended(scene);
+  const at = (floor) => {
+    const p = Cesium.Cartesian3.fromDegrees(10, 20, floor);
+    return { ...pin('a', 0, 0, floor), pos: { x: p.x, y: p.y, z: p.z } };
+  };
+  fake.handle.set([at(100)]);
+  port.beforeRender();
+  fake.handle.set([at(120)]);
+  assert.ok(Math.abs(fake.items.get('a').pos.height - 100) < 1e-6, 'no step');
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  assert.ok(Math.abs(fake.items.get('a').pos.height - 120) < 1e-6);
+});
+
+test('a refused write keeps a blend under way, and a refused last blend frame is written again', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  let refusing = false;
+  const { port, fake, clock } = blended(scene, { refuse: () => refusing });
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  port.beforeRender();
+  clock.ms += FLOOR_BLEND_MS / 2;
+  port.beforeRender();
+  const midway = fake.items.get('a').pos.height;
+  assert.ok(midway < 100 && midway > 90);
+  refusing = true;
+  assert.throws(() =>
+    fake.handle.upsert([pin('a', 10, 20, 100, { color: '#000' })]),
+  );
+  // Its last frame refused too: written once the set takes writes again.
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  refusing = false;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 90);
+});
+
+test('a hidden item is not moved frame by frame', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { port, fake, frames } = blended(scene);
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  const asked = frames();
+  fake.handle.upsert([pin('a', 10, 20, 100, { show: false })]);
+  port.beforeRender();
+  port.beforeRender();
+  assert.equal(frames(), asked, 'no frames asked for a hidden item');
+});
