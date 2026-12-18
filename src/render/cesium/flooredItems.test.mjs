@@ -616,21 +616,6 @@ test('icons moved on the GPU are floored no more; the others keep their floors',
   assert.equal(live(scene).length, 1);
 });
 
-test('a write refused partway lets go of the follows it made', () => {
-  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const { handle } = floored(scene);
-  let reads = 0;
-  scene.getHeight = () => {
-    reads += 1;
-    if (reads === 2) throw new TypeError('refused');
-    return 90;
-  };
-  assert.throws(() =>
-    handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]),
-  );
-  assert.equal(live(scene).length, 0);
-});
-
 test('a refused write keeps a ground a follow brought', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   const port = createFlooredItems({ scene });
@@ -653,21 +638,6 @@ test('a refused write keeps a ground a follow brought', () => {
   refusing = false;
   port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 95);
-});
-
-test('a ground read that throws leaves the item far, to be followed when written again', () => {
-  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const { handle, items } = floored(scene);
-  handle.set([pin('a', 10, 20, 100, { show: false })]);
-  const read = scene.getHeight;
-  scene.getHeight = () => {
-    throw new TypeError('no read');
-  };
-  assert.throws(() => handle.set([pin('a', 10, 20, 100)]));
-  scene.getHeight = read;
-  handle.set([pin('a', 10, 20, 100)]);
-  assert.equal(items.get('a').pos.height, 90, 'clamped');
-  assert.equal(live(scene).length, 1);
 });
 
 test('a still eye with nothing queued visits no set', () => {
@@ -701,4 +671,83 @@ test('a ground read that throws in a frame is tried again next frame, the eye st
   assert.equal(fake.items.get('a').pos.height, 90);
   assert.equal(fake.items.get('b').pos.height, 90);
   assert.equal(live(scene).length, 2);
+});
+
+test('a ground read that throws leaves the item on its floor, and is tried again next frame', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const reported = [];
+  const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
+  const fake = fakeHandle();
+  port.wrap(fake.handle, referenceOf);
+  let reads = 0;
+  const read = scene.getHeight;
+  scene.getHeight = (...args) => {
+    reads += 1;
+    if (reads === 2) throw new TypeError('no read');
+    return read(...args);
+  };
+  fake.handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
+  assert.equal(fake.items.get('a').pos.height, 90);
+  assert.equal(fake.items.get('b').pos.height, 100, 'on its floor');
+  assert.equal(live(scene).length, 1);
+  // The eye still: the next frame tries again, and reports the failure.
+  port.beforeRender();
+  assert.equal(reported.length, 1);
+  assert.equal(fake.items.get('b').pos.height, 90);
+  assert.equal(live(scene).length, 2);
+  fake.handle.dispose();
+  assert.equal(live(scene).length, 0);
+});
+
+test('a new clamp target whose read throws is followed next frame', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  let clampTo = 'both';
+  const port = createFlooredItems({ scene, report: () => {} });
+  const inner = fakeHandle();
+  inner.handle.setOptions = (options) => {
+    clampTo = options.clampTo ?? clampTo;
+  };
+  port.wrap(inner.handle, () =>
+    clampTo === 'tiles' ? H.CLAMP_TO_3D_TILE : H.CLAMP_TO_GROUND,
+  );
+  inner.handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
+  const read = scene.getHeight;
+  let once = true;
+  scene.getHeight = (...args) => {
+    if (once) {
+      once = false;
+      throw new TypeError('no read');
+    }
+    return read(...args);
+  };
+  inner.handle.setOptions({ clampTo: 'tiles' });
+  assert.equal(live(scene).length, 1, 'the other followed afresh');
+  port.beforeRender();
+  assert.deepEqual(
+    live(scene).map((follow) => follow.reference),
+    [H.CLAMP_TO_3D_TILE, H.CLAMP_TO_3D_TILE],
+  );
+});
+
+test('a refused write that would hide an item keeps the ground queued for it', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  live(scene)[0].callback(new Cesium.Cartographic(0, 0, 95));
+  refusing = true;
+  assert.throws(() =>
+    fake.handle.upsert([pin('a', 10, 20, 100, { show: false })]),
+  );
+  refusing = false;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 95);
+  assert.equal(live(scene).length, 1);
 });

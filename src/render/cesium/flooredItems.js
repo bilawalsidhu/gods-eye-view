@@ -83,6 +83,15 @@ export function createFlooredItems({ scene, report = uncaught }) {
   const pending = new Set();
   /** A ground read that threw this frame, or null. */
   let failed = null;
+  /**
+   * A ground read threw: the item stays on its floor, the eye is looked at
+   * again next frame (still or not), and the error is reported then.
+   */
+  function readFailed(error) {
+    failed ??= error;
+    lookedFrom.x = NaN;
+    scene.requestRender?.();
+  }
   /** Where the eye was when distances were last looked at. */
   const lookedFrom = new Cesium.Cartesian3(NaN, NaN, NaN);
 
@@ -170,9 +179,10 @@ export function createFlooredItems({ scene, report = uncaught }) {
       try {
         ground = surfaceHeight(scene, cartographic, entry.reference);
       } catch (error) {
-        // Not followed: far, as it stands.
+        // Not followed: far, on its floor; tried again next frame.
         entry.near = false;
-        throw error;
+        readFailed(error);
+        return;
       }
       entry.ground = Number.isFinite(ground) ? ground : undefined;
       let remove = null;
@@ -195,7 +205,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
           entry.remove = null;
           entry.near = false;
           entry.ground = undefined;
-          throw error;
+          readFailed(error);
         }
     }
 
@@ -294,15 +304,11 @@ export function createFlooredItems({ scene, report = uncaught }) {
             const near = nearOf(entry, eye);
             if (near === entry.near) continue;
             entry.near = near;
-            if (near)
-              try {
-                follow(entry);
-              } catch (error) {
-                // Left far (`follow`); the eye is looked at again next frame.
-                failed = error;
-                continue;
-              }
-            else unfollow(entry);
+            if (near) {
+              follow(entry);
+              // Its read threw: left far, and looked at again next frame.
+              if (!entry.near) continue;
+            } else unfollow(entry);
             queue(entry);
           }
         if (!moved.size) return;
@@ -382,6 +388,8 @@ export function createFlooredItems({ scene, report = uncaught }) {
           near: entry.near,
           item: entry.item,
           above: entry.above,
+          ground: entry.ground,
+          queued: moved.has(entry),
         });
       created = [];
       try {
@@ -405,15 +413,19 @@ export function createFlooredItems({ scene, report = uncaught }) {
           }
           if (state.near && !entry.remove) {
             entry.near = true;
-            // Followed again and written next frame; a read that throws
-            // here leaves it far (`follow`), the rollback carrying on.
-            try {
-              follow(entry);
-            } catch {
-              // Far, as `follow` left it.
-            }
+            // Followed again, at the ground it had (a queued one included).
+            follow(entry);
+            if (entry.near && state.ground !== undefined)
+              entry.ground = state.ground;
             queue(entry);
           } else if (!state.near && entry.remove) unfollow(entry);
+          // Still followed: its queued ground stays queued.
+          else if (state.queued) {
+            if (state.near) entry.ground = state.ground;
+            queue(entry);
+          }
+          // Far as it was, a queued write (a switch to far) stays queued.
+          if (!state.near && state.queued) queue(entry);
         }
         entries = before;
         track();
