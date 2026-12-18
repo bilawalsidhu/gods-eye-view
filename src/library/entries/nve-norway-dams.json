@@ -1,0 +1,45 @@
+{
+  "id": "nve-norway-dams",
+  "kind": "dataset",
+  "family": "infrastructure",
+  "title": "Norway registered dams (NVE)",
+  "provider": "NVE",
+  "description": "Operational dams in Norway's national hydropower register (about 4,100), read live from the Norwegian Water Resources and Energy Directorate's Vannkraft1 service.",
+  "icon": "▰",
+  "maintainer": "github:trygvehhh",
+  "coverage": {
+    "countries": ["NO"],
+    "bbox": [4.5, 57.9, 31.2, 71.2]
+  },
+  "source": {
+    "format": "arcgis",
+    "url": "https://kart.nve.no/enterprise/rest/services/Vannkraft1/MapServer/1",
+    "query": {
+      "where": "status = 'D'",
+      "outFields": "damnavn,damkategori,status,idriftsattaar"
+    },
+    "fetch": "browser-direct",
+    "cacheSeconds": 86400,
+    "maxFeatures": 5000,
+    "maxPages": 4
+  },
+  "display": {
+    "color": "#38b2ac",
+    "label": "damnavn",
+    "fields": ["damkategori", "idriftsattaar"],
+    "rank": {
+      "field": "idriftsattaar",
+      "order": "desc"
+    }
+  },
+  "licence": {
+    "name": "NLOD 2.0 / CC BY (NVE open data)",
+    "url": "https://data.norge.no/nlod/en/2.0"
+  },
+  "attribution": {
+    "text": "Norges vassdrags- og energidirektorat (NVE, Vannkraft1, entry contributed by @trygvehhh)",
+    "url": "https://kartkatalog.geonorge.no/metadata/f587a15a-c72a-4b21-aae9-4132df1bdd27"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}
