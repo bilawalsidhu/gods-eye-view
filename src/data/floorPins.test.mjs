@@ -127,6 +127,21 @@ test('a peek places a pin as place does, but asks for no floor', async () => {
   });
 });
 
+test('placed tells where a peek places a pin, asking for nothing', async () => {
+  const floor = fakeGroundFloor({ warm: false });
+  const { pins } = pinsOn(floor);
+  pins.begin();
+  assert.equal(pins.placed(12, 30), false);
+  assert.equal(pins.peek(12, 30), null);
+  pins.warm();
+  await settleFloors();
+  assert.equal(floor.resolves.length, 0, 'nothing asked');
+  floor.warm = true;
+  assert.equal(pins.placed(12, 30), true);
+  assert.notEqual(pins.peek(12, 30), null);
+  assert.equal(pinsOn(null).pins.placed(12, 30), true, 'no ground floor');
+});
+
 test('floors asked for meanwhile are asked for after a read that brought one, whatever the redraw reads', async () => {
   // Cells that warm one by one: each read warms the points it asked for.
   const warmCells = new Set();

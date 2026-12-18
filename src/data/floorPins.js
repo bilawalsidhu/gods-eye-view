@@ -150,6 +150,18 @@ export function createFloorPins({ groundFloor, redraw, live }) {
         : { height: floor, clamp: 'clampGround', floor };
     },
 
+    /**
+     * Whether `peek` places a pin at a point (its floor cached, or no
+     * ground floor at all), without making its answer: for a caller asking
+     * on every frame.
+     * @param {number} lat
+     * @param {number} lon
+     * @returns {boolean}
+     */
+    placed(lat, lon) {
+      return !groundFloor || floorOf(lat, lon) !== null;
+    },
+
     /** The ground floor's revision (`floorRevision`): it moves when a floor lands. */
     revision() {
       return groundFloor?.floorRevision?.() ?? 0;
