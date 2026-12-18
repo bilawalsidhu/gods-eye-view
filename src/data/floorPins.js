@@ -73,6 +73,25 @@ export function createFloorPins({ groundFloor, redraw, live }) {
       return { height: floor, clamp: 'absolute' };
     },
 
+    /**
+     * `place`'s answer without asking for a floor not cached: for a caller
+     * that draws again on every frame (a pulse), whose frames must not ask
+     * again for a floor a read failed to bring.
+     * @param {number} lat
+     * @param {number} lon
+     * @returns {{height: number, clamp: string}|null}
+     */
+    peek(lat, lon) {
+      if (!groundFloor) return { height: 0, clamp: 'clampGround' };
+      const floor = floorOf(lat, lon);
+      return floor === null ? null : { height: floor, clamp: 'absolute' };
+    },
+
+    /** The ground floor's revision (`floorRevision`): it moves when a floor lands. */
+    revision() {
+      return groundFloor?.floorRevision?.() ?? 0;
+    },
+
     warm,
   };
 }

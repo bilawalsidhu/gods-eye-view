@@ -98,3 +98,25 @@ test('pins no longer drawn are not drawn again when their floor lands', async ()
   await settleFloors();
   assert.equal(redraws(), 0);
 });
+
+test('a peek places a pin as place does, but asks for no floor', async () => {
+  const floor = fakeGroundFloor({ warm: false });
+  floor.floorRevision = () => (floor.warm ? 1 : 0);
+  const { pins } = pinsOn(floor);
+  pins.begin();
+  assert.equal(pins.peek(12, 30), null);
+  pins.warm();
+  await settleFloors();
+  assert.equal(floor.resolves.length, 0, 'nothing asked');
+  assert.equal(pins.revision(), 0);
+  floor.warm = true;
+  assert.equal(pins.revision(), 1);
+  assert.deepEqual(pins.peek(12, 30), {
+    height: floor.heightAt(12),
+    clamp: 'absolute',
+  });
+  assert.deepEqual(pinsOn(null).pins.peek(12, 30), {
+    height: 0,
+    clamp: 'clampGround',
+  });
+});
