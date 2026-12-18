@@ -83,14 +83,15 @@ export function createFlooredItems({ scene, report = uncaught }) {
   const pending = new Set();
   /** A ground read that threw this frame, or null. */
   let failed = null;
+  /** The message of the last read error reported: one reported once. */
+  let reportedMessage = null;
   /**
-   * A ground read threw: the item stays on its floor, the eye is looked at
-   * again next frame (still or not), and the error is reported then.
+   * A ground read threw: the item stays on its floor, and is tried again in
+   * the next frame drawn (no frame is asked for), the error reported once.
    */
   function readFailed(error) {
     failed ??= error;
     lookedFrom.x = NaN;
-    scene.requestRender?.();
   }
   /** Where the eye was when distances were last looked at. */
   const lookedFrom = new Cesium.Cartesian3(NaN, NaN, NaN);
@@ -541,12 +542,16 @@ export function createFlooredItems({ scene, report = uncaught }) {
       else if (pending.size) for (const set of pending) set.frame(null);
       if (pending.size) pending.clear();
       if (failed) {
-        // A ground read threw: looked at again next frame, still or not,
-        // and reported.
+        // A ground read threw: looked at again in the next frame drawn,
+        // still or not, and reported once.
         const error = failed;
         failed = null;
         lookedFrom.x = NaN;
-        report(error);
+        const message = String(error?.message ?? error);
+        if (message !== reportedMessage) {
+          reportedMessage = message;
+          report(error);
+        }
       }
     },
     /** Every follow stops. */

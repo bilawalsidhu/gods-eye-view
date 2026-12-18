@@ -751,3 +751,23 @@ test('a refused write that would hide an item keeps the ground queued for it', (
   assert.equal(fake.items.get('a').pos.height, 95);
   assert.equal(live(scene).length, 1);
 });
+
+test('a ground read that keeps throwing is reported once, and asks for no frame', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  let frames = 0;
+  scene.requestRender = () => {
+    frames += 1;
+  };
+  const reported = [];
+  const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
+  const fake = fakeHandle();
+  port.wrap(fake.handle, referenceOf);
+  scene.getHeight = () => {
+    throw new TypeError('no read');
+  };
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  for (let i = 0; i < 5; i++) port.beforeRender();
+  assert.equal(reported.length, 1);
+  assert.equal(frames, 0, 'no frame asked for');
+  assert.equal(fake.items.get('a').pos.height, 100);
+});
