@@ -1774,22 +1774,18 @@ test('a click on a marker selects its report, on a beacon chooses its hotspot, o
 // A ground floor (`groundFloor`'s shape) whose cells are warm once `warm`
 // holds; its floor at a place is 1,000 m plus the latitude, so each pin's
 // height says where it was read. `resolveGroundFloorCells` waits for
-// `release()`, then warms them, unless told to fail: a failed read still
-// stores fallbacks, so the revision moves either way.
+// `release()`, then warms them, unless told to fail.
 function fakeGroundFloor({ warm = true, fails = false } = {}) {
   let release = () => {};
   const floor = {
     warm,
-    revision: 0,
     resolves: [],
     heightAt: (lat) => 1_000 + lat,
     cachedGroundFloor: (lat) => (floor.warm ? floor.heightAt(lat) : null),
-    floorRevision: () => floor.revision,
     resolveGroundFloorCells: (points) => {
       floor.resolves.push(points);
       return new Promise((resolve) => {
         release = () => {
-          floor.revision++;
           if (!fails) floor.warm = true;
           resolve();
         };
@@ -1892,7 +1888,9 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
   layer.disable();
 });
 
-test("the layer's own cards wait for their marker's floor too, the selected report's included", async (t) => {
+// The layer's own picture cards are drawn on a canvas, which Node lacks:
+// the selected report's card stands for them.
+test("the selected report's card waits for its marker's floor too", async (t) => {
   const groundFloor = fakeGroundFloor({ warm: false });
   const reports = [
     report('major', {
@@ -1976,9 +1974,8 @@ test('a floor read that brings no floor is not asked again in a loop, and its pi
   layer.enable();
   await layer.update();
   await flush();
-  // Each read fails, though the revision moves (fallbacks stored). A read
-  // asks again only for a render made while it ran: once the layer is
-  // still, the reads stop.
+  // Each read fails. A read asks again only for a render made while it
+  // ran: once the layer is still, the reads stop.
   let reads = -1;
   for (let i = 0; i < 5 && groundFloor.resolves.length !== reads; i++) {
     reads = groundFloor.resolves.length;
