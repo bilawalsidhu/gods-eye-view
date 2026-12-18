@@ -412,6 +412,9 @@ export function createNewsLayer({
   // The places a read brought no floor for.
   const floorless = new Set();
   const placeKey = (lat, lon) => `${lat},${lon}`;
+  // The render made after a read: the floors that read did not bring are
+  // left for a later render to ask for again.
+  let floorsRedrawing = false;
 
   /**
    * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
@@ -433,8 +436,9 @@ export function createNewsLayer({
         floor,
       };
     if (groundFloor) {
-      coldFloors.push({ lat, lon });
-      if (!floorless.has(placeKey(lat, lon))) return null;
+      const clamps = floorless.has(placeKey(lat, lon));
+      if (!(clamps && floorsRedrawing)) coldFloors.push({ lat, lon });
+      if (!clamps) return null;
     }
     return {
       lat,
@@ -481,8 +485,9 @@ export function createNewsLayer({
 
   // The floors of the pins the last render left out, asked for one read at
   // a time. The pins are drawn again when the read brought one of them a
-  // floor, or was the first to bring one of them none; any other read asks
-  // again only for a render made meanwhile, so it is not asked in a loop.
+  // floor, or was the first to bring one of them none. A read that brought
+  // none asks again only for a render made meanwhile, so it is not asked in
+  // a loop.
   function warmFloors() {
     const resolve = groundFloor?.resolveGroundFloorCells;
     if (!coldFloors.length || floorsWarming || typeof resolve !== 'function')
@@ -507,8 +512,14 @@ export function createNewsLayer({
             redraw = true;
           }
         }
-        if (redraw) render();
-        else warmFloors();
+        if (redraw) {
+          floorsRedrawing = true;
+          try {
+            render();
+          } finally {
+            floorsRedrawing = false;
+          }
+        } else warmFloors();
       });
   }
 

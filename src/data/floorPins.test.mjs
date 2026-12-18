@@ -66,26 +66,61 @@ test('a pin waits for its floor, then is drawn again once it is read', async () 
   assert.equal(pins.place(12, 30).height, floor.heightAt(12));
 });
 
-test('a read that brings no floor is not asked again in a loop', async () => {
+test('a read that brings no floor is not asked again in a loop, and its pins clamp to the ground', async () => {
   const floor = fakeGroundFloor({ warm: false, fails: true });
-  const { pins, redraws } = pinsOn(floor);
-  pins.begin();
-  pins.place(12, 30);
-  pins.warm();
+  const clamped = { height: 0, clamp: 'clampGround' };
+  let redraws = 0;
+  // A render places every pin shown again, as a layer's does.
+  let shown = [[12, 30]];
+  const render = () => {
+    pins.begin();
+    const placed = shown.map(([lat, lon]) => pins.place(lat, lon));
+    pins.warm();
+    return placed;
+  };
+  const pins = createFloorPins({
+    groundFloor: floor,
+    redraw: () => {
+      redraws++;
+      render();
+    },
+    live: () => true,
+  });
+  assert.deepEqual(render(), [null], 'none before its first read');
   await settleFloors();
   // A render made while the read runs is asked for once the read is over.
-  pins.begin();
-  pins.place(13, 31);
-  pins.warm();
+  shown = [
+    [12, 30],
+    [13, 31],
+  ];
+  render();
   floor.release();
   await settleFloors();
+  assert.equal(redraws, 1, 'drawn again, clamped');
+  assert.deepEqual(pins.peek(12, 30), clamped);
+  assert.equal(pins.peek(13, 31), null, 'not asked for yet');
   assert.equal(floor.resolves.length, 2);
   assert.deepEqual(floor.resolves[1], [{ lat: 13, lon: 31 }]);
   // Nothing rendered meanwhile: no read after this one.
   floor.release();
   await settleFloors();
+  assert.equal(redraws, 2);
+  floor.release();
+  await settleFloors();
   assert.equal(floor.resolves.length, 2, 'no loop of reads');
-  assert.equal(redraws(), 0, 'nothing to draw again');
+  // A later render places them clamped and asks again; the floor that read
+  // brings takes the pins over.
+  assert.deepEqual(render(), [clamped, clamped]);
+  await settleFloors();
+  assert.deepEqual(floor.resolves[2], [
+    { lat: 12, lon: 30 },
+    { lat: 13, lon: 31 },
+  ]);
+  floor.warm = true;
+  floor.release();
+  await settleFloors();
+  assert.equal(redraws, 3, 'drawn again on their floors');
+  assert.equal(pins.place(12, 30).floor, floor.heightAt(12));
 });
 
 test('pins no longer drawn are not drawn again when their floor lands', async () => {
