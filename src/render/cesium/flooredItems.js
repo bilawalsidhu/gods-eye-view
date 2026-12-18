@@ -394,7 +394,14 @@ export function createFlooredItems({ scene }) {
           }
           if (state.near && !entry.remove) {
             entry.near = true;
-            follow(entry);
+            // Followed again and written next frame; a read that throws
+            // here leaves it far (`follow`), the rollback carrying on.
+            try {
+              follow(entry);
+            } catch {
+              // Far, as `follow` left it.
+            }
+            queue(entry);
           } else if (!state.near && entry.remove) unfollow(entry);
         }
         entries = before;
