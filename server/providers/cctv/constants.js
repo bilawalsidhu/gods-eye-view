@@ -572,6 +572,58 @@ export const A22_GROUND_ELEVATION_BY_KM = Object.freeze({
 });
 export const A22_DEFAULT_GROUND_ELEVATION_M = 200;
 
+export const MISSOURI_STREAMING_CAMERAS_URL =
+  'https://traveler.modot.org/timconfig/feed/desktop/StreamingCams2.json';
+export const MISSOURI_SNAPSHOT_CAMERAS_URL =
+  'https://traveler.modot.org/map/js/snapshot.json';
+export const MISSOURI_SNAPSHOT_IMAGE_ORIGIN =
+  'https://traveler.modot.org/traffic_camera_snapshots/';
+/** Live stream hosts, by operator. Each serves `/rtplive/<camera>/playlist.m3u8`
+ * with same-host relative chunklists and MPEG-TS segments. */
+export const MISSOURI_STREAM_HOSTS = Object.freeze([
+  { host: /^sfs\d{2}-traveler\.modot\.mo\.gov$/, operator: 'modot' },
+  { host: /^s\d{1,2}\.ozarkstrafficoneview\.com$/, operator: 'ozarks' },
+]);
+export const MISSOURI_STREAM_PATH_RE =
+  /^\/rtplive\/([A-Za-z0-9_]{1,40})\/playlist\.m3u8$/;
+export const DEFAULT_MISSOURI_MAX_SOURCES = 300;
+export const MISSOURI_STREAMING_MAX_CATALOG_BYTES = 1024 * 1024;
+export const MISSOURI_SNAPSHOT_MAX_CATALOG_BYTES = 256 * 1024;
+/** Metro anchors for the cap and the camera's city; `elevationM` is the
+ * ground prior the client's ground snap refines. */
+export const MISSOURI_METROS = Object.freeze([
+  {
+    cityId: 'st-louis',
+    city: 'St. Louis',
+    lat: 38.627,
+    lon: -90.199,
+    elevationM: 150,
+  },
+  {
+    cityId: 'springfield-mo',
+    city: 'Springfield',
+    lat: 37.209,
+    lon: -93.292,
+    elevationM: 390,
+  },
+  {
+    cityId: 'kansas-city',
+    city: 'Kansas City',
+    lat: 39.099,
+    lon: -94.578,
+    elevationM: 270,
+  },
+  {
+    cityId: 'columbia-mo',
+    city: 'Columbia',
+    lat: 38.951,
+    lon: -92.334,
+    elevationM: 230,
+  },
+]);
+export const MISSOURI_METRO_RADIUS_KM = 60;
+export const MISSOURI_DEFAULT_GROUND_ELEVATION_M = 250;
+
 /** DelDOT CCTV: one keyless statewide JSON catalog; live video via RTMP-over-HTTP (rtmpt:80). */
 export const DELDOT_CCTV_URL = 'https://tmc.deldot.gov/json/videocamera.json';
 export const DEFAULT_DELDOT_MAX_SOURCES = 300;

@@ -395,6 +395,17 @@ export function isLikelyHongKongCoordinate(lat, lon) {
   );
 }
 
+/** Missouri, padded slightly for border cameras on bridges and state lines. */
+export function isLikelyMissouriCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 35.95 &&
+    lat <= 40.65 &&
+    lon >= -95.8 &&
+    lon <= -89.05
+  );
+}
+
 /** Greater Houston (the Woodlands to Galveston, Katy to Baytown). Farther
  * TranStar partners (Dallas, Columbus) are out of this city pack. */
 export function isLikelyHoustonCoordinate(lat, lon) {
