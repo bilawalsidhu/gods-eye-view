@@ -1453,11 +1453,12 @@ test('photoreal kept hidden for two minutes gives up its loaded tiles; shown aga
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const scene = fakeScene();
   const tilesets = [];
+  const renders = [];
   const { port, dispose } = createCesiumGlobe(
     { scene },
     {
       capabilities: new Set(['photoreal']),
-      requestRender: () => {},
+      requestRender: (reason) => renders.push(reason),
       credentials: {},
       loadPhotoreal: async () => {
         const tileset = fakeTileset();
@@ -1484,8 +1485,10 @@ test('photoreal kept hidden for two minutes gives up its loaded tiles; shown aga
   await port.setPhotoreal(null);
   t.mock.timers.tick(PARKED_TRIM_MS - 1);
   assert.equal(tileset.trims, 0);
+  renders.length = 0;
   t.mock.timers.tick(1);
   assert.equal(tileset.trims, 1);
+  assert.deepEqual(renders, ['base'], 'a frame to unload them on');
   t.mock.timers.tick(PARKED_TRIM_MS * 2);
   assert.equal(tileset.trims, 1);
   assert.equal(tileset.isDestroyed(), false);

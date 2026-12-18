@@ -261,13 +261,17 @@ export function createCesiumGlobe(
   /**
    * The parked tileset, still hidden, gives up its loaded tiles: a hidden
    * tileset draws none of them, and Cesium unloads them on its next frame.
-   * They load again as they are needed once it is shown.
+   * Shown again, it loads them as a newly loaded tileset does, without a
+   * new session.
    */
   function trimParked() {
     parkedTrim = null;
     const tileset = parked?.tileset;
-    if (tileset && !tileset.isDestroyed() && !tileset.show)
+    if (tileset && !tileset.isDestroyed() && !tileset.show) {
       tileset.trimLoadedTiles?.();
+      // Unloaded on the next frame drawn: ask for one.
+      requestRender('base');
+    }
   }
 
   function cancelParkedTrim() {
