@@ -1019,6 +1019,12 @@ function annotateMap(result) {
   };
 }
 
+/** How the spoken line names a filtered field a record has no value for. */
+const UNKNOWN_VALUE_WORDS = Object.freeze({
+  routeDestination: 'destination',
+  routeOrigin: 'origin',
+});
+
 function analystQuery(result) {
   if (!result?.ok || result.cancelled) return null;
   const headline = analystHeadline(result);
@@ -1055,8 +1061,19 @@ function analystQuery(result) {
     outsideCount > 0
       ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
       : '';
+  // Left out of the count for a filtered field they have no value for: the
+  // count is then not all there are.
+  const unknown = (
+    Array.isArray(result.unknownValues) ? result.unknownValues : []
+  )
+    .filter(({ records }) => Number(records) > 0)
+    .map(
+      ({ field, records }) =>
+        ` ${Number(records).toLocaleString('en-US')} not counted: ${UNKNOWN_VALUE_WORDS[field] || 'value'} unknown.`,
+    )
+    .join('');
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${unknown}${outside}${filtered}`,
   };
 }
 

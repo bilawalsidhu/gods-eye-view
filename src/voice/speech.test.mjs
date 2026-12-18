@@ -478,6 +478,36 @@ test('analyst speech counts matches outside an empty view', () => {
   assert.match(result.say, / 2 outside the view\.$/);
 });
 
+test('analyst speech says how many records an unknown value left out of the count', () => {
+  const raw = {
+    ok: true,
+    action: 'analyst_query',
+    count: 0,
+    complete: true,
+    scopeLabel: 'in view',
+    coverage: { layersQueried: [{ layerKey: 'flights' }] },
+    items: [],
+  };
+  assert.equal(
+    attachVoiceResult('analyst_query', {
+      ...raw,
+      unknownValues: [{ field: 'routeDestination', records: 2 }],
+    }).say,
+    '0 aircraft in view. 2 not counted: destination unknown.',
+  );
+  assert.equal(
+    attachVoiceResult('analyst_query', {
+      ...raw,
+      unknownValues: [
+        { field: 'routeOrigin', records: 1 },
+        { field: 'verticalRateMps', records: 1200 },
+      ],
+    }).say,
+    '0 aircraft in view. 1 not counted: origin unknown. 1,200 not counted: value unknown.',
+  );
+  assert.equal(attachVoiceResult('analyst_query', raw).say, '0 aircraft in view.');
+});
+
 test('analyst speech preserves exact counts, lower bounds and partial status', () => {
   const raw = {
     ok: true,
