@@ -1930,6 +1930,8 @@ export function createGpuIcons({
         columnIds = ids;
         if (set.count === 0) maxRadiusSquared = 0;
         releaseSheetResources();
+        // The index runs written: what the columns changed.
+        return runs;
       },
       /**
        * After `setOptions`: the cull lift follows `horizonCull`, and every

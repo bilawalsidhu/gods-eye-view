@@ -572,7 +572,7 @@ test('icon columns written on the GPU keep the floors of rows they restyle, with
   assert.equal(live(scene).length, 2);
   // The set's row after the columns: hidden.
   const rowOf = (id) => ({ ...fake.items.get(id), show: false });
-  tracked.columns({ ids: ['a'], shown: new Uint8Array([0]) }, rowOf);
+  tracked.columns({ ids: ['a'], shown: new Uint8Array([0]) }, undefined, rowOf);
   assert.equal(live(scene).length, 0, 'b left out; a now hidden: no follow');
   // A tile loads nowhere; the eye leaves and comes back: a stays hidden.
   scene.camera.positionWC = eyeAbove(10, 20, 100, 20_000);
@@ -587,15 +587,20 @@ test('position columns let go of the floors of the rows they place only', () => 
   const tracked = port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
   const rowOf = (id) => fake.items.get(id);
-  tracked.columns({ ids: ['a', 'b'], shown: new Uint8Array([1, 1]) }, rowOf);
+  tracked.columns(
+    { ids: ['a', 'b'], shown: new Uint8Array([1, 1]) },
+    undefined,
+    rowOf,
+  );
   assert.equal(live(scene).length, 2);
-  // The same ids, only b's run written.
+  // The GPU wrote only b's run.
   tracked.columns(
     {
       ids: ['a', 'b'],
       positions: new Float64Array(6),
       dirty: [{ start: 1, end: 1 }],
     },
+    [{ start: 1, end: 1 }],
     rowOf,
   );
   assert.equal(live(scene).length, 1, 'a keeps its floor');

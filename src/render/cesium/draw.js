@@ -1275,9 +1275,9 @@ export function createCesiumDraw({
     if (kind === 'icons' && capabilities.has('columns'))
       handle.setColumns = (columns) => {
         onGpu(record, [], false, true);
-        record.gpu.columns(columns);
+        const runs = record.gpu.columns(columns);
         // Rows the columns place or leave out are floored no more.
-        record.floored?.columns(columns, (id) => items.get(id));
+        record.floored?.columns(columns, runs, (id) => items.get(id));
         patched();
       };
     // Any other set takes columns as the rows they make, replacing its items.

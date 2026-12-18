@@ -104,8 +104,8 @@ export function createFlooredItems({ scene }) {
    * chosen for them. `referenceOf(height)` is Cesium's height reference for
    * an item's `height`, by what the set clamps to now. Returns `itemOf(id)`
    * (a floored item as it was given, for rows made from columns),
-   * `columns(columns, rowOf)`, told of icon columns written on the GPU
-   * (`rowOf(id)`: the row the set now holds), and `moved(count, at)`, told
+   * `columns(columns, runs, rowOf)`, told of icon columns written on the GPU
+   * (`runs`: the index runs written; `rowOf(id)`: the row the set now holds), and `moved(count, at)`, told
    * of icons moved on the GPU. A set holding no floored item, written none,
    * costs nothing more per write.
    * @param {object} handle The set's handle (changed in place).
@@ -123,8 +123,6 @@ export function createFlooredItems({ scene }) {
     };
     /** Each floored item by id. */
     let entries = new Map();
-    /** The ids of the last icon columns written while floored, or null. */
-    let columnIds = null;
     /** Entries made by the write under way (`transact`), or null. */
     let created = null;
     /** Entries to write again before the next frame draws. */
@@ -291,24 +289,17 @@ export function createFlooredItems({ scene }) {
        * is floored no more; a row they restyle keeps its floor, with what
        * they wrote (`rowOf(id)`: the row as the set holds it now).
        */
-      columns(columns, rowOf) {
-        const ids = columns.ids;
-        // The runs the GPU writes: only the dirty ones of the same ids.
-        const same =
-          columnIds !== null &&
-          columnIds.length === ids.length &&
-          ids.every((id, i) => columnIds[i] === String(id));
-        columnIds = entries.size ? ids.map(String) : null;
+      columns(columns, runs, rowOf) {
         if (!entries.size) return;
-        const runs =
-          same && columns.dirty
-            ? columns.dirty
-            : [{ start: 0, end: ids.length - 1 }];
-        const listed = new Set(columnIds);
+        const ids = columns.ids;
+        const listed = new Set();
+        for (const id of ids) listed.add(String(id));
         const placed = new Set();
         if (columns.positions)
-          for (const { start, end } of runs)
-            for (let i = start; i <= end; i++) placed.add(columnIds[i]);
+          for (const { start, end } of runs ?? [
+            { start: 0, end: ids.length - 1 },
+          ])
+            for (let i = start; i <= end; i++) placed.add(String(ids[i]));
         for (const [id, entry] of entries) {
           if (!listed.has(id) || placed.has(id)) {
             unfollow(entry);
@@ -337,7 +328,6 @@ export function createFlooredItems({ scene }) {
       },
       /** Icons moved on the GPU: those moved are floored no more. */
       moved(count, at) {
-        columnIds = null;
         if (!entries.size) return;
         for (let k = 0; k < count; k++) {
           const id = at(k)?.id;
@@ -415,8 +405,6 @@ export function createFlooredItems({ scene }) {
     }
 
     handle.set = (list) => {
-      // The next icon columns are read whole, as the GPU reads them.
-      columnIds = null;
       // Nothing floored, before or now: as the set takes it.
       return !entries.size && !list.some(floored)
         ? inner.set(list)
@@ -432,7 +420,6 @@ export function createFlooredItems({ scene }) {
           });
     };
     handle.upsert = (list, options) => {
-      columnIds = null;
       return !entries.size && !list.some(floored)
         ? inner.upsert(list, options)
         : transact(() => {
@@ -442,7 +429,6 @@ export function createFlooredItems({ scene }) {
           });
     };
     handle.remove = (ids) => {
-      columnIds = null;
       if (!entries.size) return inner.remove(ids);
       for (const id of ids) {
         const was = entries.get(id);
@@ -454,7 +440,6 @@ export function createFlooredItems({ scene }) {
       return inner.remove(ids);
     };
     handle.clear = () => {
-      columnIds = null;
       api.drop();
       return inner.clear();
     };
