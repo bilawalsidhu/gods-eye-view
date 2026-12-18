@@ -1293,9 +1293,13 @@ export function createCesiumDraw({
     // set answers that it cannot.
     if (capabilities.has('iconMoves'))
       handle.moveIcons = (count, at, options) => {
-        if (kind !== 'icons' || !record.gpu?.move(count, at)) return false;
-        // Moved on the GPU: floored icons moved stand where they were moved.
-        record.floored?.moved(count, at);
+        // Floored icons moved stand where they were moved: told by id as
+        // the GPU takes each move.
+        if (
+          kind !== 'icons' ||
+          !record.gpu?.move(count, at, record.floored?.movedOnGpu)
+        )
+          return false;
         patched(options?.requestRender !== false);
         return true;
       };

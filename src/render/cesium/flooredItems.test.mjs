@@ -612,7 +612,7 @@ test('icons moved on the GPU are floored no more; the others keep their floors',
   const fake = fakeHandle();
   const tracked = port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
-  tracked.moved(1, () => ({ id: 'a' }));
+  tracked.movedOnGpu('a');
   assert.equal(live(scene).length, 1);
 });
 
@@ -646,7 +646,37 @@ test('a refused write keeps a ground a follow brought', () => {
   live(scene)[0].callback(new Cesium.Cartographic(0, 0, 95));
   refusing = true;
   assert.throws(() => fake.handle.upsert([pin('b', 10, 20, 100)]));
+  assert.throws(
+    () => fake.handle.upsert([pin('a', 10, 20, 100)]),
+    'its own id',
+  );
   refusing = false;
   port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 95);
+});
+
+test('a ground read that throws leaves the item far, to be followed when written again', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 100, { show: false })]);
+  const read = scene.getHeight;
+  scene.getHeight = () => {
+    throw new TypeError('no read');
+  };
+  assert.throws(() => handle.set([pin('a', 10, 20, 100)]));
+  scene.getHeight = read;
+  handle.set([pin('a', 10, 20, 100)]);
+  assert.equal(items.get('a').pos.height, 90, 'clamped');
+  assert.equal(live(scene).length, 1);
+});
+
+test('a still eye with nothing queued visits no set', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { port, handle, calls } = floored(scene);
+  handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  calls.length = 0;
+  port.beforeRender();
+  port.beforeRender();
+  assert.equal(calls.length, 0);
 });

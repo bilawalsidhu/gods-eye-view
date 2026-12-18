@@ -77,6 +77,8 @@ function placeOf(pos) {
 export function createFlooredItems({ scene }) {
   /** The sets holding floored items. */
   const live = new Set();
+  /** The sets with entries to write again. */
+  const pending = new Set();
   /** Where the eye was when distances were last looked at. */
   const lookedFrom = new Cesium.Cartesian3(NaN, NaN, NaN);
 
@@ -125,6 +127,12 @@ export function createFlooredItems({ scene }) {
     let entries = new Map();
     /** Entries made by the write under way (`transact`), or null. */
     let created = null;
+    /** An entry to write again before the next frame draws. */
+    const queue = (entry) => {
+      moved.add(entry);
+      pending.add(api);
+    };
+    const entriesMoved = (id) => api.movedOnGpu(id);
     /** Entries to write again before the next frame draws. */
     const moved = new Set();
 
@@ -154,23 +162,37 @@ export function createFlooredItems({ scene }) {
         entry.cartographic ?? undefined,
       );
       entry.cartographic = cartographic;
-      const ground = surfaceHeight(scene, cartographic, entry.reference);
+      let ground;
+      try {
+        ground = surfaceHeight(scene, cartographic, entry.reference);
+      } catch (error) {
+        // Not followed: far, as it stands.
+        entry.near = false;
+        throw error;
+      }
       entry.ground = Number.isFinite(ground) ? ground : undefined;
       let remove = null;
       const stop = () => remove?.();
       entry.remove = stop;
       if (typeof scene.updateHeight === 'function')
-        remove = scene.updateHeight(
-          cartographic,
-          (clamped) => {
-            if (entry.remove !== stop) return;
-            if (!Number.isFinite(clamped?.height)) return;
-            entry.ground = clamped.height;
-            moved.add(entry);
-            scene.requestRender?.();
-          },
-          entry.reference,
-        );
+        try {
+          remove = scene.updateHeight(
+            cartographic,
+            (clamped) => {
+              if (entry.remove !== stop) return;
+              if (!Number.isFinite(clamped?.height)) return;
+              entry.ground = clamped.height;
+              queue(entry);
+              scene.requestRender?.();
+            },
+            entry.reference,
+          );
+        } catch (error) {
+          entry.remove = null;
+          entry.near = false;
+          entry.ground = undefined;
+          throw error;
+        }
     }
 
     /** No longer clamped (far), and nothing left to write for it. */
@@ -270,7 +292,7 @@ export function createFlooredItems({ scene }) {
             entry.near = near;
             if (near) follow(entry);
             else unfollow(entry);
-            moved.add(entry);
+            queue(entry);
           }
         if (!moved.size) return;
         const list = [];
@@ -321,21 +343,17 @@ export function createFlooredItems({ scene }) {
               entry.near = true;
               follow(entry);
             } else unfollow(entry);
-            moved.add(entry);
+            queue(entry);
           }
         }
         track();
       },
-      /** Icons moved on the GPU: those moved are floored no more. */
-      moved(count, at) {
-        if (!entries.size) return;
-        for (let k = 0; k < count; k++) {
-          const id = at(k)?.id;
-          const entry = entries.get(id);
-          if (!entry) continue;
-          unfollow(entry);
-          entries.delete(id);
-        }
+      /** An icon moved on the GPU (by id): floored no more. */
+      movedOnGpu(id) {
+        const entry = entries.get(id);
+        if (!entry) return;
+        unfollow(entry);
+        entries.delete(id);
         track();
       },
     };
@@ -399,8 +417,9 @@ export function createFlooredItems({ scene }) {
         into.delete(item.id);
         return item;
       }
+      // A ground still queued for it stays queued: written again next frame
+      // if this write is refused.
       into.set(item.id, entry);
-      moved.delete(entry);
       return drawn(entry);
     }
 
@@ -457,7 +476,7 @@ export function createFlooredItems({ scene }) {
           if (near) {
             entry.near = true;
             follow(entry);
-            moved.add(entry);
+            queue(entry);
           }
         }
       return result;
@@ -469,7 +488,8 @@ export function createFlooredItems({ scene }) {
     return {
       itemOf: (id) => entries.get(id)?.item,
       columns: api.columns,
-      moved: api.moved,
+      // Bound once: handed to every GPU move.
+      movedOnGpu: entriesMoved,
     };
   }
 
@@ -477,13 +497,19 @@ export function createFlooredItems({ scene }) {
     wrap,
     /** Each frame, before it draws. */
     beforeRender() {
-      if (!live.size) return;
+      if (!live.size) {
+        pending.clear();
+        return;
+      }
       const eye = eyeOf();
       const looked =
         eye && !Cesium.Cartesian3.equals(eye, lookedFrom)
           ? Cesium.Cartesian3.clone(eye, lookedFrom)
           : null;
-      for (const set of live) set.frame(looked);
+      // A still eye: only the sets with writes queued.
+      if (looked) for (const set of live) set.frame(looked);
+      else if (pending.size) for (const set of pending) set.frame(null);
+      pending.clear();
     },
     /** Every follow stops. */
     dispose() {
