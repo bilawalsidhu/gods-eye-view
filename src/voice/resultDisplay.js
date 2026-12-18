@@ -189,6 +189,10 @@ const SCOPE_PATTERNS = [
     /^within (\d+(?:\.\d+)?) km$/,
     ([, km]) => t('within {radius}', { radius: shownRadius(km) }),
   ],
+  [
+    /^over (.+) \(approximate outline\)$/,
+    ([, region]) => t('over {region} (approximate outline)', { region }),
+  ],
   [/^over (.+)$/, ([, region]) => t('over {region}', { region })],
 ];
 

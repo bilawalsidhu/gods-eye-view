@@ -27,6 +27,10 @@ import {
 } from '../data/areaGeometry.js';
 import { findNaturalRegion } from '../data/naturalEarthRegions.js';
 import {
+  circleFromExtent,
+  findApproximateStrait,
+} from '../data/approximateStraits.js';
+import {
   adminQueryIdentity,
   findAdminCandidates as findBundledAdminCandidates,
 } from '../data/adminBoundaries.js';
@@ -166,6 +170,7 @@ export function createVoiceAreas({
   annotationResolver = null,
   findRegion = findNaturalRegion,
   findAdminCandidates = findBundledAdminCandidates,
+  findApproximateRegion = async (query) => findApproximateStrait(query),
   resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
 } = {}) {
@@ -268,6 +273,8 @@ export function createVoiceAreas({
     const outline = await awaitOutline(resolved, Infinity, signal);
     signal?.throwIfAborted?.();
     if (!outline?.ring || outline.ring.length < 3) {
+      const circle = naturalFeatureCircle(resolved, query, level || levelHint);
+      if (circle) return circle;
       if (outline === null)
         return {
           ok: false,
@@ -417,10 +424,45 @@ export function createVoiceAreas({
     };
   }
 
+  /**
+   * A named natural feature the geocoder placed but no source can outline (a
+   * lake, a strait, a mountain): an approximate circle that holds the
+   * geocoder's extent. Never for an administrative ask, and nothing without
+   * an extent to size it from.
+   */
+  function naturalFeatureCircle(resolved, query, requestedLevel) {
+    if (!resolved?.naturalFeature) return null;
+    if (requestedLevel && requestedLevel !== 'natural') return null;
+    const circle = circleFromExtent(resolved.viewport);
+    if (!circle) return null;
+    const name =
+      String(resolved.label || query)
+        .split(',')[0]
+        .trim() || query;
+    return {
+      ok: true,
+      name,
+      polygons: [
+        [
+          circleRing(
+            circle.center.lat,
+            circle.center.lon,
+            circle.radiusKm * 1000,
+          ),
+        ],
+      ],
+      source: 'approximate',
+      rung: 'extent',
+      approximate: true,
+      basis: 'buffer sized to the place',
+    };
+  }
+
   const resolver = createAreaResolver({
     store,
     findNaturalRegion: findRegion,
     findAdminCandidates,
+    findApproximateRegion,
     resolveNamedOutline,
     viewCenter,
     onCredit: (source) => {
@@ -632,12 +674,23 @@ export function createVoiceAreas({
       { query: name },
       { signal, budgetMs: REGION_BUDGET_MS },
     );
+    const hosted = await hostOutranks(result, name, signal);
+    if (signal?.aborted) return null;
+    if (hosted) return hosted;
     if (result.ok)
       return {
         name: result.record.name,
         prepared: result.record.prepared,
         geometry: result.record.geometry,
         bbox: result.record.bbox,
+        // A circle keeps its centre and radius, as a named-scope circle does.
+        ...(result.record.meta?.center &&
+        Number.isFinite(result.record.meta?.radiusKm)
+          ? {
+              center: result.record.meta.center,
+              radiusKm: result.record.meta.radiusKm,
+            }
+          : {}),
         source: result.record.source,
         sourceLabel:
           SOURCE_LABELS[result.record.source] || result.record.source,
@@ -647,100 +700,150 @@ export function createVoiceAreas({
     if (result.needsClarification) return result;
     if (result.code === 'AREA_TIMEOUT')
       return { name, ring: null, error: 'region-timeout' };
-    if (typeof resolveNamedScope === 'function') {
-      let fallback = null;
-      try {
-        fallback = await resolveNamedScope(name, { signal });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        fallback = null;
-      }
-      if (signal?.aborted) return null;
-      if (fallback && typeof fallback === 'object') {
-        const hasCenterRadius =
-          fallback.center &&
-          Number.isFinite(Number(fallback.center.lat)) &&
-          Number.isFinite(Number(fallback.center.lon)) &&
-          Number.isFinite(Number(fallback.radiusKm)) &&
-          Number(fallback.radiusKm) > 0;
-        const center = hasCenterRadius
-          ? {
-              lat: Number(fallback.center.lat),
-              lon: Number(fallback.center.lon),
-            }
-          : null;
-        const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
-        const geometry =
-          fallback.geometry ||
-          (Array.isArray(fallback.polygons) && fallback.polygons.length
-            ? fallback.polygons
-            : Array.isArray(fallback.ring) && fallback.ring.length >= 3
-              ? [[fallback.ring]]
-              : center && radiusKm
-                ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
-                : null);
-        if (geometry) {
-          const approximate =
-            fallback.approximate !== undefined
-              ? Boolean(fallback.approximate)
-              : Boolean(
-                  center &&
-                  radiusKm &&
-                  !fallback.geometry &&
-                  !fallback.polygons &&
-                  !fallback.ring,
-                );
-          const record = store.put({
-            geometry,
+    return (await namedScopeRegion(name, signal)) || null;
+  }
+
+  /**
+   * A host gazetteer beats Core's own approximate circles (the built-in
+   * strait table and the geocoder-extent circle): when the ladder answered
+   * with one, the host is asked and its shape, when it has one, wins. Natural
+   * Earth and admin polygons are never replaced. resolve_area and the
+   * analyst's region scope share this order, so one name is one area.
+   */
+  async function hostOutranks(result, name, signal) {
+    if (typeof resolveNamedScope !== 'function' || !result?.ok) return null;
+    if (!['curated', 'extent'].includes(result.record.meta?.rung)) return null;
+    return namedScopeRegion(name, signal);
+  }
+
+  /**
+   * A host answer that is only an extent, stored as its rectangle so
+   * resolve_area hands out the same box the analyst's region scope counts
+   * over. A box across 180° (or half the globe wide) has no honest planar
+   * ring, so it stays unstored and the ladder's answer stands.
+   */
+  function hostBoxRecord(hosted) {
+    const [west, south, east, north] = hosted?.prepared?.bboxOnly
+      ? hosted.bbox
+      : [];
+    if (!(west < east && east - west < 180 && south < north)) return null;
+    return store.put({
+      geometry: [
+        [
+          [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+        ],
+      ],
+      name: hosted.name,
+      source: hosted.source,
+      level: 'natural',
+      approximate: hosted.approximate !== false,
+      meta: hosted.basis ? { basis: hosted.basis } : {},
+    });
+  }
+
+  /**
+   * The host's silent scope resolver (`resolveNamedScope`), in the engine's
+   * region shape, or null when there is none or it has nothing.
+   */
+  async function namedScopeRegion(name, signal) {
+    if (typeof resolveNamedScope !== 'function') return null;
+    let fallback = null;
+    try {
+      fallback = await resolveNamedScope(name, { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      fallback = null;
+    }
+    if (signal?.aborted) return null;
+    if (fallback && typeof fallback === 'object') {
+      const hasCenterRadius =
+        fallback.center &&
+        Number.isFinite(Number(fallback.center.lat)) &&
+        Number.isFinite(Number(fallback.center.lon)) &&
+        Number.isFinite(Number(fallback.radiusKm)) &&
+        Number(fallback.radiusKm) > 0;
+      const center = hasCenterRadius
+        ? {
+            lat: Number(fallback.center.lat),
+            lon: Number(fallback.center.lon),
+          }
+        : null;
+      const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
+      const geometry =
+        fallback.geometry ||
+        (Array.isArray(fallback.polygons) && fallback.polygons.length
+          ? fallback.polygons
+          : Array.isArray(fallback.ring) && fallback.ring.length >= 3
+            ? [[fallback.ring]]
+            : center && radiusKm
+              ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
+              : null);
+      if (geometry) {
+        const approximate =
+          fallback.approximate !== undefined
+            ? Boolean(fallback.approximate)
+            : Boolean(
+                center &&
+                radiusKm &&
+                !fallback.geometry &&
+                !fallback.polygons &&
+                !fallback.ring,
+              );
+        const record = store.put({
+          geometry,
+          name: String(fallback.name || name).trim() || String(name),
+          source:
+            fallback.source || (approximate ? 'approximate' : 'natural-earth'),
+          sourceId: fallback.sourceId || undefined,
+          level: fallback.level || 'natural',
+          approximate,
+          meta: {
+            ...(center && radiusKm ? { center, radiusKm } : {}),
+            ...(fallback.basis ? { basis: fallback.basis } : {}),
+          },
+        });
+        if (record) {
+          return {
+            name: record.name,
+            prepared: record.prepared,
+            geometry: record.geometry,
+            bbox:
+              Array.isArray(fallback.bbox) && fallback.bbox.length === 4
+                ? fallback.bbox
+                : record.bbox,
+            ...(center && radiusKm ? { center, radiusKm } : {}),
+            source: record.source,
+            sourceLabel:
+              fallback.sourceLabel ||
+              SOURCE_LABELS[record.source] ||
+              record.source,
+            areaId: record.areaId,
+            approximate: record.approximate,
+          };
+        }
+      } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
+        const prepared = prepareBboxArea(fallback.bbox);
+        if (prepared) {
+          const source = fallback.source || 'approximate';
+          return {
             name: String(fallback.name || name).trim() || String(name),
-            source:
-              fallback.source ||
-              (approximate ? 'approximate' : 'natural-earth'),
-            sourceId: fallback.sourceId || undefined,
-            level: fallback.level || 'natural',
-            approximate,
-            meta: {
-              ...(center && radiusKm ? { center, radiusKm } : {}),
-              ...(fallback.basis ? { basis: fallback.basis } : {}),
-            },
-          });
-          if (record) {
-            return {
-              name: record.name,
-              prepared: record.prepared,
-              geometry: record.geometry,
-              bbox:
-                Array.isArray(fallback.bbox) && fallback.bbox.length === 4
-                  ? fallback.bbox
-                  : record.bbox,
-              ...(center && radiusKm ? { center, radiusKm } : {}),
-              source: record.source,
-              sourceLabel:
-                fallback.sourceLabel ||
-                SOURCE_LABELS[record.source] ||
-                record.source,
-              areaId: record.areaId,
-              approximate: record.approximate,
-            };
-          }
-        } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
-          const prepared = prepareBboxArea(fallback.bbox);
-          if (prepared) {
-            const source = fallback.source || 'approximate';
-            return {
-              name: String(fallback.name || name).trim() || String(name),
-              prepared,
-              bbox: prepared.bbox,
-              source,
-              sourceLabel:
-                fallback.sourceLabel || SOURCE_LABELS[source] || source,
-              approximate:
-                fallback.approximate !== undefined
-                  ? Boolean(fallback.approximate)
-                  : true,
-              ...(fallback.basis ? { basis: fallback.basis } : {}),
-            };
-          }
+            prepared,
+            bbox: prepared.bbox,
+            source,
+            sourceLabel:
+              fallback.sourceLabel || SOURCE_LABELS[source] || source,
+            approximate:
+              fallback.approximate !== undefined
+                ? Boolean(fallback.approximate)
+                : true,
+            ...(fallback.basis ? { basis: fallback.basis } : {}),
+          };
         }
       }
     }
@@ -869,7 +972,7 @@ export function createVoiceAreas({
     // The board as it was when the user asked: a clear while the lookup runs
     // means the outline (and its camera move) is no longer wanted.
     const boardAtStart = boardGeneration();
-    const result = args.around
+    let result = args.around
       ? await resolveAround(args, { signal: runOptions.signal })
       : await resolver.resolve(
           {
@@ -880,6 +983,21 @@ export function createVoiceAreas({
           },
           { signal: runOptions.signal, budgetMs: RESOLVE_BUDGET_MS },
         );
+    // The same host-first order the analyst's region scope uses.
+    const hosted = args.around
+      ? null
+      : await hostOutranks(result, String(args.query || ''), runOptions.signal);
+    const hostRecord = hosted?.areaId
+      ? store.get(hosted.areaId)
+      : hostBoxRecord(hosted);
+    if (hostRecord)
+      result = {
+        ok: true,
+        record: hostRecord,
+        confidence: hostRecord.approximate ? 0.5 : 0.8,
+        rung: 'host',
+        sourceLabel: hosted.sourceLabel,
+      };
     if (!current())
       return {
         ok: false,
@@ -960,7 +1078,8 @@ export function createVoiceAreas({
         ? `${baseSay}. I resolved the area, but couldn't draw the outline: ${notDrawn}.`
         : baseSay,
       display: {
-        source: SOURCE_LABELS[record.source] || record.source,
+        source:
+          result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(basis ? { basis } : {}),
         ...(record.parts > 1 ? { parts: `${record.parts} parts` } : {}),
         ...(drawing?.totalParts

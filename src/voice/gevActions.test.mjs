@@ -13903,7 +13903,10 @@ test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial 
     {
       appliedArea: { lat: 41.12, lon: 29.08, radiusKm: 30 },
       region: {
-        name: 'Bosphorus Strait',
+        // Not "Bosphorus Strait": that spelling now finds the Natural Earth
+        // Bosporus polygon, which outranks a host gazetteer as every pack
+        // shape does.
+        name: 'Bosphorus northern approach',
         center: { lat: 41.12, lon: 29.08 },
         radiusKm: 50,
         bbox: [28.9, 40.96, 29.22, 41.28],
@@ -13933,6 +13936,9 @@ test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial 
     assert.equal(res.coverageStatus, status);
     assert.equal(res.complete, complete);
     assert.equal(res.count, count);
+    // An approximate area says so even while its layer is still loading.
+    if (region.approximate)
+      assert.match(res.scopeLabel, /\(approximate outline\)$/);
   }
 
   // 2) Suez Canal polygon (bbox without radiusKm) rejects a 10 km midpoint snapshot

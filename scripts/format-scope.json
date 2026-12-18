@@ -1506,6 +1506,7 @@
   "src/data/areaLayerDetail.js",
   "src/data/areaLayerDetail.test.mjs",
   "src/data/areaResolver.test.mjs",
+  "src/data/approximateStraits.test.mjs",
   "src/sources/osmFeatures.test.mjs",
   "src/layers/osmPlaces/index.test.mjs",
   "src/tooling/boundedCache.test.mjs",
