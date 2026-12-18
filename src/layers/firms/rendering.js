@@ -166,6 +166,73 @@ export function createRendering({
     standIn.onFires(visibleFires, layerState._allFiresPayload ?? null);
   }
 
+  /** Listeners of `subscribeFires`. */
+  const fireListeners = new Set();
+  /** What the listeners last heard of, to tell them only of a change. */
+  let announced = [];
+  /** While set, an ingestion is under way: listeners hear once it ends. */
+  let fireNewsHeld = false;
+  /** The last `shownFires()` list, for the fires and Spotlight it was made for. */
+  const shownMemo = { fires: null, spotlightRev: -1, list: [] };
+
+  /**
+   * The fires the layer shows: those the filter leaves and those held past
+   * it (`_fires`), less those Spotlight hides (isolate, exclude). The same
+   * array until that set changes; empty while the layer is off.
+   */
+  function shownFires() {
+    if (!layerState._enabled) return [];
+    if (!isFirmsSpotlightHiding()) return layerState._fires;
+    const spotlightRev = getSpotlightRevision();
+    if (
+      shownMemo.fires !== layerState._fires ||
+      shownMemo.spotlightRev !== spotlightRev
+    ) {
+      shownMemo.fires = layerState._fires;
+      shownMemo.spotlightRev = spotlightRev;
+      shownMemo.list = layerState._fires.filter(
+        (fire) =>
+          !isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire),
+      );
+    }
+    return shownMemo.list;
+  }
+
+  /** What a change of which `subscribeFires` listeners hear. */
+  const fireNews = () => [
+    layerState._allFiresPayload,
+    layerState._fires,
+    layerState._keyRequired,
+    layerState._enabled,
+    isFirmsSpotlightHiding() ? getSpotlightRevision() : -1,
+  ];
+
+  /** Tell `subscribeFires` listeners when the snapshot, the shown fires or the key state changed. */
+  function announceFires() {
+    if (fireNewsHeld || !fireListeners.size) return;
+    const now = fireNews();
+    if (now.every((value, i) => value === announced[i])) return;
+    announced = now;
+    for (const listener of [...fireListeners]) listener();
+  }
+
+  /** Hold announcements during an ingestion (`true`), then let them go (`false`). */
+  function holdFireNews(held) {
+    fireNewsHeld = held;
+  }
+
+  /**
+   * Call `listener` after the snapshot the layer holds, the fires it shows
+   * (filter, held fires, Spotlight) or its key-required state changed.
+   * @param {() => void} listener
+   * @returns {() => void} Stop listening.
+   */
+  function subscribeFires(listener) {
+    if (!fireListeners.size) announced = fireNews();
+    fireListeners.add(listener);
+    return () => fireListeners.delete(listener);
+  }
+
   /**
    * Rebuild the render for the current LOD band and viewport. Skips work
    * when neither the (hysteresis-damped) LOD band nor the padded view
@@ -177,6 +244,7 @@ export function createRendering({
   function renderCurrentLod(force = false) {
     reconcileFirmsSpotlight();
     notifyStandInFires();
+    announceFires();
     if (!layerState._initialized || !layerState._viewer) return false;
     if (!layerState._fires.length) {
       // A filter that leaves nothing shown must not leave the old heat behind.
@@ -878,6 +946,8 @@ export function createRendering({
   }
 
   function resetCaches() {
+    shownMemo.fires = null;
+    shownMemo.list = [];
     standInSkipped = false;
     notifiedStandIn = null;
     notifiedAllFires = null;
@@ -898,6 +968,10 @@ export function createRendering({
         visit(fire, glow.pos, Math.ceil((glow.size[0] * glow.scale) / 2) + 2);
     },
     renderCurrentLod,
+    shownFires,
+    announceFires,
+    holdFireNews,
+    subscribeFires,
     renderBand,
     aggregateFires,
     renderHeat,

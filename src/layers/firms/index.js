@@ -37,6 +37,15 @@ export function createFirmsHeatmapLayer({ services, feed, ...config }) {
     // imagery, which no draw-set prefix reaches.
     {
       setLayerOpacity: components.rendering.setLayerOpacity,
+      /**
+       * The snapshot the layer holds: the last one it ingested, as its feed
+       * answered it (`fires`, `at`, `fetchedAt`), or null before the first
+       * and after `releaseMemory`. A key-required answer is not ingested;
+       * `getStats().keyRequired` says so.
+       */
+      ingestedSnapshot: () => layerState._allFiresPayload ?? null,
+      getShownFires: components.rendering.shownFires,
+      subscribeFires: components.rendering.subscribeFires,
       pickById: components.selection.pickById,
       isSelected: components.selection.isSelected,
       clearSelection(id) {
