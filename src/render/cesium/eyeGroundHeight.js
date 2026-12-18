@@ -27,7 +27,9 @@
  * - above `GROUND_CEILING_M`, on any globe;
  * - on Earth, in a scene that is 3D for good and drawn at true height, above
  *   `EARTH_GROUND_CEILING_M`;
- * - or there, with the globe hidden (only 3D tiles are read), more than
+ * - or there, with the globe hidden (only 3D tiles are read) and every
+ *   collidable tileset's wanted tiles loaded (no coarse parent standing in
+ *   for them), more than
  *   `FLOOR_CLEARANCE_M` above the highest terrain height cached over the
  *   eye's coarse floor cell and the eight around it, where the application
  *   has handed its terrain floor (`useTerrainFloor`, from `blockFloorTopM`
@@ -62,10 +64,10 @@ export const GROUND_CEILING_M = 100_000;
  */
 export const EARTH_GROUND_CEILING_M = 10_000;
 /**
- * Metres the drawn surface may stand above the terrain floor: 80 m a drawn
- * ground may stand above the terrain height (the mesh floor's window,
- * `MESH_FLOOR_ABOVE_PRIOR_M`), and 1,500 m for what stands on it (the
- * tallest building is 828 m, the tallest being built about 1,000 m).
+ * Metres the drawn surface may stand above the terrain floor: 80 m for the
+ * drawn ground over the terrain heights (refined tiles and the terrain data
+ * disagree by far less), and 1,500 m for what stands on it (the tallest
+ * building is 828 m, the tallest being built about 1,000 m).
  */
 export const FLOOR_CLEARANCE_M = 80 + 1_500;
 /**
@@ -90,6 +92,30 @@ const FLOOR_WARM_BURST = 2;
  *   those cells and those around them, settling once they are answered or
  *   have failed (`warmFloorBlock`).
  */
+
+/**
+ * Whether every shown collidable tileset among `primitives` (walked as
+ * `Scene#getHeight` walks them, into nested primitive collections) has
+ * loaded the tiles it wants. Allocates nothing.
+ * @param {object} primitives Cesium PrimitiveCollection.
+ * @returns {boolean}
+ */
+function collidableTilesLoaded(primitives) {
+  if (!primitives) return true;
+  for (let i = 0; i < primitives.length; i++) {
+    const primitive = primitives.get(i);
+    if (primitive instanceof Cesium.PrimitiveCollection) {
+      if (!collidableTilesLoaded(primitive)) return false;
+    } else if (
+      primitive?.isCesium3DTileset === true &&
+      primitive.show &&
+      primitive.enableCollision &&
+      primitive.tilesLoaded !== true
+    )
+      return false;
+  }
+  return true;
+}
 
 /** Each scene's terrain floor (`useTerrainFloor`). */
 const terrainFloors = new WeakMap();
@@ -124,6 +150,9 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   let warming = false;
   /** A warm has landed since the floor was last looked at. */
   let landed = false;
+  /** The eye spared its read since the last one, and where. */
+  let spared = false;
+  const sparedAt = new Cesium.Cartesian3();
 
   /** Whether the scene is Earth's, 3D for good, drawn at true height. */
   function trueEarth() {
@@ -148,10 +177,20 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
     if (warms < 1) return;
     warms -= 1;
     warming = true;
-    Promise.resolve(floor.warm(lat, lon)).finally(() => {
-      warming = false;
-      landed = true;
-    });
+    let asked;
+    try {
+      asked = floor.warm(lat, lon);
+    } catch (error) {
+      asked = Promise.reject(error);
+    }
+    // A warm that failed is settled as one that came: the cells it left
+    // uncached are read as Cesium does.
+    Promise.resolve(asked).then(warmed, warmed);
+  }
+
+  function warmed() {
+    warming = false;
+    landed = true;
   }
 
   /**
@@ -168,12 +207,20 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
     // bound; its read copies nothing back from the GPU anyway.
     if (scene.globe?.show === true) return false;
     if (!(height > LOWEST_GROUND_M + FLOOR_CLEARANCE_M)) return false;
+    // While tiles load, a tileset draws a parent many levels coarser than
+    // its children, which can span a valley far above the floor.
+    if (!collidableTilesLoaded(scene.primitives)) return false;
     const floor = terrainFloors.get(scene);
     if (!floor) return false;
     const lat = Cesium.Math.toDegrees(cartographic.latitude);
     const lon = Cesium.Math.toDegrees(cartographic.longitude);
-    const top = floor.topM(lat, lon);
-    if (top === null) {
+    let top;
+    try {
+      top = floor.topM(lat, lon);
+    } catch {
+      return false;
+    }
+    if (!Number.isFinite(top)) {
       warm(floor, lat, lon);
       return false;
     }
@@ -185,9 +232,32 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   /** The eye is clear of the ground: no read, and no tile follows it. */
   function spare() {
     readAt = NaN;
+    spared = true;
+    Cesium.Cartesian3.clone(scene.camera.positionWC, sparedAt);
     // In a scene that is 3D for good, as every one of the app's is: in
     // Columbus view Cesium's follow over terrain answers other heights.
     if (scene.scene3DOnly === true) muteTilesetGroundFollow(scene);
+  }
+
+  /**
+   * A frame Cesium has not marked moved, the eye spared its read. Placed
+   * elsewhere between frames, it is looked at where it is now: still clear,
+   * it stays spared; otherwise it is read on this frame, as the height kept
+   * is the floor's, not one read there. Each such frame its tiles' follow
+   * stays muted, a tileset added since included.
+   * @returns {boolean} Whether to read now.
+   */
+  function stillSpared() {
+    const { positionCartographic, positionWC } = scene.camera;
+    if (!Cesium.Cartesian3.equals(sparedAt, positionWC)) {
+      if (!clearOfGround(positionCartographic)) {
+        spared = false;
+        return true;
+      }
+      Cesium.Cartesian3.clone(positionWC, sparedAt);
+    }
+    if (scene.scene3DOnly === true) muteTilesetGroundFollow(scene);
+    return false;
   }
 
   /**
@@ -198,9 +268,8 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
     const { positionCartographic, positionWC } = scene.camera;
     if (clearOfGround(positionCartographic)) {
       spare();
-      // Cleared as Cesium's read would: the next frame reads only once
-      // Cesium marks the camera moved again, so a camera set between frames
-      // is read on the frame Cesium reads it.
+      // Cleared as Cesium's read would: a still eye is not looked at again
+      // until it moves (`stillSpared`).
       settle();
       return true;
     }
@@ -229,10 +298,12 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   return answerGroundHeightStale(scene, {
     get(stale, settle) {
       if (stale) return !usable(settle);
+      if (spared) return stillSpared();
       if (landed) stillAfterWarm();
       return false;
     },
     cleared() {
+      spared = false;
       Cesium.Cartesian3.clone(scene.camera.positionWC, readFrom);
       readAt = now();
     },
