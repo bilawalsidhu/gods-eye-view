@@ -901,7 +901,7 @@ export async function selectAnalystRows(
       field !== AGE_FIELD,
   );
   const anyCheckable = checkable.some(Boolean);
-  const aircraft = groups.map(({ key }) => key).filter(isAircraftLayer);
+  const aircraft = layerKeys.filter(isAircraftLayer);
   const layerFields = new Map(
     groups.map(({ key }) => [
       key,

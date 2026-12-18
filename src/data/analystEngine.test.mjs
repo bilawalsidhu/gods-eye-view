@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnalystEngine } from './analystEngine.js';
+import { createAnalystEngine, selectAnalystRows } from './analystEngine.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 
@@ -863,6 +863,20 @@ test('analyst: a filter on a field one layer lacks does not count the other laye
   });
   assert.equal(r.count, 1);
   assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
+});
+
+// A follow-up after a partial Flights+military answer (Flights still loading):
+// the remembered rows are military only, the remembered layerKeys hold both.
+// A military aircraft with no route is unknown for a route filter.
+test('analyst: a follow-up over remembered military rows counts their route as unknown', async () => {
+  const rows = [{ id: 'm', icao24: 'm', lat: 30, lon: -97, routeDestination: null }];
+  const selection = await selectAnalystRows([{ key: 'military', rows }], {
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+    layerKeys: ['flights', 'military'],
+  });
+  assert.equal(selection.count, 0);
+  assert.equal(selection.summary.unknownRecords, 1, JSON.stringify(selection.summary));
+  assert.deepEqual(selection.summary.unknown, { routeDestination: 1 });
 });
 
 test('analyst: satellites and local infrastructure are queryable layers', async () => {

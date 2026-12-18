@@ -1064,8 +1064,8 @@ function analystQuery(result) {
   // Records with no value for a filtered field are not counted; say how many.
   const unknownWords = [
     ...new Set(
-      (result.unknownValues || []).map(
-        ({ field }) => UNKNOWN_VALUE_WORDS[field] || 'value',
+      Object.keys(result.summary?.unknown || {}).map(
+        (field) => UNKNOWN_VALUE_WORDS[field] || 'value',
       ),
     ),
   ];
