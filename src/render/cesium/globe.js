@@ -35,6 +35,11 @@ const WORLD_TERRAIN_ASSET = 1;
  * its loaded tiles: their memory is freed, and they load again when shown.
  */
 export const PARKED_TRIM_MS = 120_000;
+/**
+ * The longest a trimmed tileset shown again is waited for to load its tiles,
+ * the globe still drawn under it meanwhile.
+ */
+export const TRIMMED_SHOW_WAIT_MS = 4000;
 const ROUTES = {
   'google-direct': 'google',
   'google-token': 'google',
@@ -266,8 +271,29 @@ export function createCesiumGlobe(
   function trimParked() {
     parkedTrim = null;
     const tileset = parked?.tileset;
-    if (tileset && !tileset.isDestroyed() && !tileset.show)
+    if (tileset && !tileset.isDestroyed() && !tileset.show) {
       tileset.trimLoadedTiles?.();
+      parked.trimmed = true;
+    }
+  }
+
+  /**
+   * Settles once `tileset`, shown again after its tiles were trimmed, has
+   * loaded what it draws (or after TRIMMED_SHOW_WAIT_MS): what its switch
+   * waits for before the globe under it is hidden, so the Earth is never
+   * left blank.
+   */
+  function tilesReloaded(tileset) {
+    return new Promise((resolve) => {
+      let timer = null;
+      const done = () => {
+        clearTimeout(timer);
+        off?.();
+        resolve();
+      };
+      const off = tileset.allTilesLoaded?.addEventListener(done);
+      timer = setTimeout(done, TRIMMED_SHOW_WAIT_MS);
+    });
   }
 
   function cancelParkedTrim() {
@@ -359,7 +385,9 @@ export function createCesiumGlobe(
     photorealStatus = kept.status;
     imagery.sync();
     requestRender('base');
-    return photorealStatus;
+    if (!kept.trimmed) return photorealStatus;
+    const status = photorealStatus;
+    return tilesReloaded(photoreal).then(() => status);
   }
 
   async function setPhotoreal(spec) {
