@@ -92,6 +92,7 @@ import {
 } from './model.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
+import { pinAnchor, pinHeight } from '../../data/floorPins.js';
 
 const FEED_UNAVAILABLE = msg('News feed unavailable');
 // The providers a server without a news pipeline reads each section from,
@@ -220,7 +221,10 @@ function reportPlace(geo) {
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * height, publishedAt, severity, color, image, video, credit }`, at its
  * marker: `height` is the marker's floor in metres above the ellipsoid, 0
- * without `groundFloor`, where the marker clamps to the ground), and the
+ * without `groundFloor`, where the marker clamps to the ground; `heightNow()`
+ * the height the marker is drawn at this frame, between its floor and the
+ * drawn ground while it switches as the camera comes within 2 km or goes,
+ * for a host that keeps its card at the marker), and the
  * selected report's id or null, whose own card the layer still draws at its
  * marker; it is called with no cards when the layer is turned off. With
  * `groundFloor`, close up, an event whose marker's floor is not read yet has
@@ -390,14 +394,15 @@ export function createNewsLayer({
   const askedHours = () =>
     windowMs < maxWindowMs ? windowMs / 3_600_000 : undefined;
 
-  // A pin stands at the ground floor's height for its place (`groundFloor`,
-  // its cache only: no read of the drawn scene), drawn at that height with
-  // no clamping. A pin whose floor is not cached yet is left out, with its
+  // A pin is given the ground floor's height for its place (`groundFloor`,
+  // its cache only: no read of the drawn scene) and stands on it while the
+  // eye is far from it, clamping up close (`Placed.floor`, the renderer's
+  // to switch). A pin whose floor is not cached yet is left out, with its
   // cards, until its first read lands, never drawn at sea level under a
   // city; its floor is asked for after the render (`warmFloors`). A pin
   // whose read brought no floor (the terrain service down) clamps to the
-  // ground until a later read brings one. With no ground floor given, pins
-  // clamp to the ground as the scene draws it.
+  // ground at any distance until a later read brings one. With no ground
+  // floor given, pins clamp to the ground as the scene draws it.
   const floorOf = (lat, lon) => {
     const floor = groundFloor?.cachedGroundFloor?.(lat, lon);
     return Number.isFinite(floor) ? floor : null;
@@ -410,7 +415,8 @@ export function createNewsLayer({
 
   /**
    * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
-   * draw item's `pos` and `clamp` (its `height`); null while its floor is
+   * draw item's `pos`, `clamp` (its `height`) and `floor` (none without a
+   * ground floor, or where a read brought none); null while its floor is
    * not cached and its first read has not landed. A floor not cached is
    * asked for.
    */
@@ -423,7 +429,8 @@ export function createNewsLayer({
         lon,
         height: floor,
         pos: fromDegrees(lon, lat, floor),
-        clamp: 'absolute',
+        clamp: 'clampGround',
+        floor,
       };
     if (groundFloor) {
       coldFloors.push({ lat, lon });
@@ -444,9 +451,33 @@ export function createNewsLayer({
     return { lat, lon, height: floorOf(lat, lon) ?? 0 };
   }
 
-  /** The pin's ECEF position, null while the pin is left out. */
-  const markerCartesian = (report, pin = 0) =>
-    pinPlacement(report, pin)?.pos ?? null;
+  // The pin's height as its set draws it (between its floor and the drawn
+  // ground while it switches), for what stands at it: icons or dots.
+  const pinSets = {
+    flooredHeight: (id) =>
+      sets?.icons?.flooredHeight?.(id) ??
+      sets?.points?.flooredHeight?.(id) ??
+      null,
+  };
+  const pinSetsOf = () => pinSets;
+
+  /**
+   * Where a card or label stands at a report's pin: a position that follows
+   * the pin as drawn (`pinAnchor`); null while the pin is left out.
+   */
+  function markerAnchor(report, pin = 0) {
+    const at = pinPlacement(report, pin);
+    if (!at) return null;
+    // Clamped at any distance: the pin has no floor to switch from.
+    if (at.floor === undefined) return at.pos;
+    return pinAnchor(
+      pinSetsOf,
+      `${REPORT_PREFIX}${report.id}~${pin}`,
+      at.lon,
+      at.lat,
+      at.height,
+    );
+  }
 
   // The floors of the pins the last render left out, asked for one read at
   // a time. The pins are drawn again when the read brought one of them a
@@ -749,12 +780,13 @@ export function createNewsLayer({
       for (const [pin] of report.pins.entries()) {
         const placement = pinPlacement(report, pin);
         if (!placement) continue;
-        const { pos: position, clamp: height } = placement;
+        const { pos: position, clamp: height, floor } = placement;
         if (pressing)
           list.place('halos', {
             id: `${REPORT_PREFIX}${report.id}~${pin}~halo`,
             pos: position,
             height,
+            floor,
             pixelSize: look.size * 2.4,
             color: rgba(css, 0.22 * dim),
             outlineColor: rgba(css, 0.6 * dim),
@@ -767,6 +799,7 @@ export function createNewsLayer({
             id,
             pos: position,
             height,
+            floor,
             image: sprite,
             size: [
               Math.round(size * SPRITE_SCALE),
@@ -780,6 +813,7 @@ export function createNewsLayer({
             id,
             pos: position,
             height,
+            floor,
             pixelSize: size,
             color: dim < 1 ? rgba(css, dim) : rgba(css),
             outlineColor: isSelected
@@ -891,7 +925,7 @@ export function createNewsLayer({
       );
       if (!image) continue;
       const color = severityStyle(report).color;
-      const position = markerCartesian(report, isSelected ? selectedPin : 0);
+      const position = markerAnchor(report, isSelected ? selectedPin : 0);
       if (!position) continue;
       labels.push({
         id: `event-card:${report.id}`,
@@ -985,6 +1019,13 @@ export function createNewsLayer({
             lat: at.lat,
             lon: at.lon,
             height: at.height,
+            // The height its marker is drawn at now: it moves between the
+            // floor and the drawn ground as the camera comes near or goes.
+            heightNow: pinHeight(
+              pinSetsOf,
+              `${REPORT_PREFIX}${report.id}~0`,
+              at.height,
+            ),
             publishedAt: report.event?.lastAt || report.publishedAt || null,
             severity: reportSeverity(report),
             color: severityStyle(report).color,
@@ -1023,7 +1064,7 @@ export function createNewsLayer({
   function selectedCard(report, labels) {
     if (!report?.pins.length) return;
     const pin = report.pins[selectedPin] ? selectedPin : 0;
-    const position = markerCartesian(report, pin);
+    const position = markerAnchor(report, pin);
     if (!position) return;
     labels.push({
       id: `selected-report:${report.id}`,

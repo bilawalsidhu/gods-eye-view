@@ -650,21 +650,29 @@ export function createLineCoverage({
     return floorOut[0] + PHOTO_LIFT_M;
   }
 
+  /**
+   * A photo's dot at `height`. One whose ground is not warm (NaN) is hidden
+   * until it is, never drawn at sea level nor clamped (a clamped dot is kept
+   * on the ground by reading the drawn scene under it each time a tile
+   * loads there); only with no ground floor at all is it clamped.
+   */
   function photoItem(entry, index, height) {
     const image = entry.images[index];
     const pick = photos.pickId(image);
-    const clamped = Number.isNaN(height);
+    const cold = Number.isNaN(height);
+    const clamped = cold && !floor();
     return {
       id: pick,
-      pos: fromDegrees(image.lon, image.lat, clamped ? 0 : height),
+      pos: fromDegrees(image.lon, image.lat, cold ? 0 : height),
       height: clamped ? 'clampGround' : 'absolute',
+      ...(cold && !clamped ? { show: false } : {}),
       pixelSize: photos.pixelSize,
       color: colors.coverage,
       meta: { pick },
     };
   }
 
-  /** The photos of a tile's dots whose ground is not warm (drawn clamped). */
+  /** The photos of a tile's dots whose ground is not warm (hidden). */
   function coldPhotos(entry) {
     const cold = [];
     for (let k = 0; k < entry.photoChosen.length; k++)
@@ -674,11 +682,11 @@ export function createLineCoverage({
   }
 
   /**
-   * Warm the floor cells of a tile's cold dots, then lift those that landed.
+   * Warm the floor cells of a tile's cold dots, then show those that landed.
    * Dots asked for while a warm is under way are warmed as it ends. A cell
    * whose read fell back (the terrain service down) is not asked for again
    * until its wait is over (`FLOOR_RETRY_MS`): the tile asks again then, its
-   * dots clamped meanwhile.
+   * dots hidden meanwhile.
    */
   function warmPhotos(entry, cold) {
     if (!cold?.length) return;
@@ -724,9 +732,8 @@ export function createLineCoverage({
    * at most the per-tile share of `maxPhotos`; one set per tile. Each dot
    * stands on its own cell of the shared ground floor (as fires do), lifted
    * `PHOTO_LIFT_M`, once that cell is warm; until then (and while a failed
-   * read waits to be asked again) it is drawn clamped to the ground, so it
-   * shows and a map click finds it. Without a ground floor at all, every dot
-   * is clamped.
+   * read waits to be asked again) it is hidden, and a map click does not
+   * find it. Without a ground floor at all, every dot is clamped.
    */
   function drawPhotos(entry) {
     if (!photos || !entry.images?.length) return;
@@ -763,7 +770,7 @@ export function createLineCoverage({
   /**
    * Read a tile's dot heights again once the ground floor has changed (its
    * revision moved): only dots whose cell landed, moved or went are written
-   * (one that went is clamped again). Nothing runs while the floor is
+   * (one that went is hidden again). Nothing runs while the floor is
    * unchanged, and an unchanged dot allocates nothing. Cold dots are warmed
    * unless `warm` is false.
    */
@@ -798,8 +805,9 @@ export function createLineCoverage({
   /**
    * The nearest drawn photo dot within `radiusM` of a point, as
    * `{image, metres}`, over every tile drawn (an earlier zoom's too, and
-   * across the date line); null when none is drawn there. Every chosen dot
-   * is drawn, on its ground or clamped.
+   * across the date line); null when none is drawn there. A chosen dot is
+   * drawn on its ground, or clamped with no ground floor at all; one still
+   * waiting for its ground is not drawn, and not found.
    */
   function photoNear(point, radiusM) {
     if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon))
@@ -808,6 +816,8 @@ export function createLineCoverage({
     const lonPad =
       latPad / Math.max(Math.cos((point.lat * Math.PI) / 180), 1e-6);
     let best = null;
+    // With a ground floor, a dot waiting for its ground is hidden.
+    const coldHidden = Boolean(floor());
     for (const entry of drawnEntries()) {
       if (!entry.photoChosen?.length) continue;
       const box = tileBounds(entry.tile.x, entry.tile.y, entry.tile.z);
@@ -818,6 +828,7 @@ export function createLineCoverage({
       )
         continue;
       for (let k = 0; k < entry.photoChosen.length; k++) {
+        if (coldHidden && Number.isNaN(entry.photoHeights[k])) continue;
         const image = entry.images[entry.photoChosen[k]];
         const metres = approxDistanceM(point, image);
         if (metres <= radiusM && (!best || metres < best.metres))

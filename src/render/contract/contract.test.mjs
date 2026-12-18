@@ -221,9 +221,11 @@ test('the shape check names what is missing and what a capability does not allow
   assert.deepEqual(checkPortShape(set, 'drawSet', new Set()), [
     'drawSet.setColumns is present without columns',
     'drawSet.moveIcons is present without iconMoves',
+    'drawSet.flooredHeight is present without flooredItems',
   ]);
   delete set.moveIcons;
   delete set.setColumns;
+  delete set.flooredHeight;
   assert.deepEqual(checkPortShape(set, 'drawSet', new Set(['columns'])), [
     'drawSet.setColumns is missing with columns',
   ]);
