@@ -1,0 +1,64 @@
+{
+  "id": "noaa-awc-pireps",
+  "kind": "dataset",
+  "family": "weather",
+  "title": "Turbulence pilot reports (NOAA AWC)",
+  "provider": "NOAA AWC",
+  "description": "Pilot reports of moderate or stronger turbulence or icing from the last three hours, mostly over the US, from the NOAA Aviation Weather Center. Flight level is in hundreds of feet; icing-only reports are grey.",
+  "icon": "✈",
+  "maintainer": "github:jhairgallardo",
+  "coverage": {
+    "global": true
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://aviationweather.gov/api/data/pirep",
+    "query": {
+      "format": "geojson",
+      "bbox": "-90,-180,90,180",
+      "age": "3",
+      "inten": "mod"
+    },
+    "fetch": "proxied",
+    "cacheSeconds": 600,
+    "maxBytes": 4194304,
+    "maxFeatures": 1000
+  },
+  "display": {
+    "color": "#9e9e9e",
+    "label": "acType",
+    "fields": ["fltlvl", "tbInt1", "icgInt1"],
+    "rank": { "field": "obsTime", "order": "desc" },
+    "colorBy": {
+      "field": "tbInt1",
+      "colors": {
+        "LGT": "#ffd54f",
+        "LGT-MOD": "#ff9800",
+        "MOD": "#ff9800",
+        "MOD-SEV": "#f44336",
+        "SEV": "#f44336",
+        "SEV-EXTM": "#d500f9",
+        "EXTM": "#d500f9"
+      },
+      "labels": {
+        "LGT": "Light",
+        "LGT-MOD": "Moderate",
+        "MOD": "Moderate",
+        "MOD-SEV": "Severe",
+        "SEV": "Severe",
+        "SEV-EXTM": "Extreme",
+        "EXTM": "Extreme"
+      }
+    }
+  },
+  "licence": {
+    "name": "NOAA AWC data: U.S. public domain",
+    "url": "https://www.weather.gov/disclaimer"
+  },
+  "attribution": {
+    "text": "NOAA Aviation Weather Center (pilot reports)",
+    "url": "https://aviationweather.gov/data/api/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

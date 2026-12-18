@@ -125,5 +125,6 @@
   ["noaa-awc-isigmet", "3f"],
   ["nve-norway-dams", "3g"],
   ["traffic-sa-road-events", "3h"],
-  ["usgs-volcano-status", "3i"]
+  ["usgs-volcano-status", "3i"],
+  ["noaa-awc-pireps", "3j"]
 ]
