@@ -53,6 +53,8 @@ import { useDataLibraryStore } from '../ui/stores/dataLibrary.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
 import { initGevVoiceCommands } from '../voice/gevRealtime.js';
 import { isStoriesOpen } from '../voice/realtimeInputPolicy.js';
+import { mountAgentConsole } from '../agent/agentConsole.js';
+import { bindDockChatSettings } from '../agent/dockChatSettings.js';
 import { installViews, isEmbeddedInline } from './embed.js';
 import {
   installScopeMask,
@@ -572,6 +574,7 @@ export function createApplicationTools({
     if (window.__godsEyeView === debug) delete window.__godsEyeView;
   });
   voiceCommands = initGevVoiceCommands({
+    createChatSettings: bindDockChatSettings,
     ...voice,
     canStartVoice: () => !isStoriesOpen(),
     // An app may supply what open_stories does; the Stories page by default.
@@ -600,6 +603,25 @@ export function createApplicationTools({
       delete window.__gevVoiceCommands;
   });
   debug.voiceCommands = voiceCommands;
+  // GEV COMMAND: the typed transport over the same action runner voice uses,
+  // and the same one installViews drives below. It owns one dialog and holds
+  // no app state, so it mounts last and tears down first.
+  const agentConsole = mountAgentConsole({
+    runAction: (name, args, options = {}) =>
+      voiceCommands.runner(name, args, {
+        ...options,
+        signal: options.signal
+          ? AbortSignal.any([signal, options.signal])
+          : signal,
+      }),
+  });
+  if (agentConsole) {
+    debug.agentConsole = agentConsole;
+    defer(() => {
+      if (debug.agentConsole === agentConsole) delete debug.agentConsole;
+      agentConsole.destroy();
+    });
+  }
   defer(
     installViews({
       shell: styleManager,
@@ -620,6 +642,7 @@ export function createApplicationTools({
     sceneDirector,
     annotations,
     voiceCommands,
+    agentConsole,
     workflows,
     smartLayers: smartLayersController,
     areas: areaHost.api,

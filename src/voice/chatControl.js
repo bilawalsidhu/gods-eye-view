@@ -135,14 +135,16 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   }
   // Layout moves (stepping down for a rail panel, say) pass `focus: false`, so they
   // never take focus from what the user is typing in.
-  // ChatGPT sign-in covers OpenAI voice only; typed chat still uses the key.
+  // The default key transport keeps its billing notice; an injected text
+  // session supplies its own account/provider disclosure.
   const authNote = () =>
-    ui.state.root.provider === 'openai' &&
+    session.adapter.getTextAuthNote?.() ??
+    (ui.state.root.provider === 'openai' &&
     readStoredCloudVoiceAuthMode() === 'oauth'
       ? t(
           'Typed chat uses your OpenAI API key. ChatGPT sign-in covers voice only.',
         )
-      : '';
+      : '');
   function open({ focus = true } = {}) {
     leaveChatSettings();
     // Chat replaces voice, a stale voice error included, so the dock stops
@@ -414,9 +416,13 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       t(
         'Message and attachments are too large. Remove an attachment or shorten your message.',
       );
+    const maxCommandChars =
+      ui.state.chat.accountSettings?.provider === 'chatgpt'
+        ? 8000
+        : MAX_COMMAND_CHARS;
     // Measure the draft now and read the card again once connected.
     if (
-      compose(heldReference?.data, draftAttachments).length > MAX_COMMAND_CHARS
+      compose(heldReference?.data, draftAttachments).length > maxCommandChars
     ) {
       setStatus(tooLarge);
       return false;
@@ -448,7 +454,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         ? attachments.snapshot({ resolveLocations: true })
         : [];
       const command = compose(selectedMapItem, attached);
-      if (command.length > MAX_COMMAND_CHARS) throw new Error(tooLarge());
+      if (command.length > maxCommandChars) throw new Error(tooLarge());
       connecting = false;
       const accepted = session.sendText(command);
       if (attempt !== revision || disposed) return false;
@@ -616,6 +622,25 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   }
   return {
     close,
+    reset() {
+      revision++;
+      for (const abort of [...aborts]) abort();
+      busy = connecting = stopping = false;
+      finishTyping();
+      messages = [];
+      unsentQuestion = null;
+      activeCallArgs.clear();
+      pendingTurnResults = [];
+      autoMinimizedThisTurn = false;
+      replies.clear();
+      latestReply = undefined;
+      attachments.clear();
+      preferences.clear();
+      setDraft('');
+      ui.setChatMessages([]);
+      ui.update('chat', { empty: true, miniReply: '', status: '' });
+      sync();
+    },
     minimize,
     restore: open,
     presentation,

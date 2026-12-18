@@ -198,3 +198,27 @@ test('a DOM without showModal leaves the dialog closed rather than failing', asy
     HTMLDialogElement.prototype.showModal = showModal;
   }
 });
+
+test('an unmanaged dialog leaves disclosure and dismissal with its controller', async () => {
+  const { wrapper, events } = dialog({
+    open: true,
+    managed: false,
+    backdropDismiss: true,
+  });
+  const element = wrapper.element;
+  assert.equal(element.open, false, 'no modal disclosure on mount');
+  element.setAttribute('open', '');
+  await wrapper.setProps({ open: false });
+  assert.equal(element.open, true, 'the controller still owns disclosure');
+  element.click();
+  const cancel = new Event('cancel', { cancelable: true });
+  element.dispatchEvent(cancel);
+  assert.equal(cancel.defaultPrevented, false);
+  assert.deepEqual(events, []);
+  wrapper.unmount();
+  assert.equal(
+    element.open,
+    false,
+    'unmount still cleans up the native dialog',
+  );
+});

@@ -60,6 +60,7 @@ export function createToolServices({
   panelKey,
   viewBounds,
   keylessGeocoder = null,
+  summaryPresentation = {},
 }) {
   if (typeof fetchImpl !== 'function')
     throw new TypeError('A fetch implementation is required');
@@ -98,7 +99,7 @@ export function createToolServices({
     events: createEventPackSource({ fetchImpl }),
     regional: requests.regional,
     terrain: requests.terrain,
-    summary: requests.summary,
+    summary: { ...requests.summary, ...summaryPresentation },
     features: requests.features,
     cyclones: createCycloneSource({ fetchImpl }),
     perimeters: createWfigsPerimeterSource({ fetchImpl }),

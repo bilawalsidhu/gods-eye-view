@@ -6177,5 +6177,20 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "Chat connection": "اتصال الدردشة",
+  "Chat uses the selected voice provider’s API key and may incur API charges.": "تستخدم الدردشة مفتاح API لمزود الصوت المحدد وقد تترتب عليها رسوم API.",
+  "ChatGPT account changed. Refresh Chat Settings.": "تغير حساب ChatGPT. حدّث إعدادات الدردشة.",
+  "ChatGPT authorization is separate from voice.": "تفويض ChatGPT منفصل عن الصوت.",
+  "ChatGPT receives your messages, reference data and tool results through your signed-in account. API keys are not used. Voice authorization is separate.": "يتلقى ChatGPT رسائلك والبيانات المرجعية ونتائج الأدوات عبر الحساب الذي سجلت الدخول إليه. لا تُستخدم مفاتيح API. تفويض الصوت منفصل.",
+  "Choose a chat connection": "اختيار اتصال الدردشة",
+  "Choose a chat connection in Chat Settings before sending a message.": "اختر اتصال الدردشة من إعدادات الدردشة قبل إرسال رسالة.",
+  "Choose an authorized model": "اختيار نموذج مصرح به",
+  "Commands and tool results, including map and place context, are sent to OpenAI.": "تُرسل الأوامر ونتائج الأدوات، بما فيها سياق الخريطة والأماكن، إلى OpenAI.",
+  "Commands and tool results, including map and place context, are sent to OpenRouter (or the configured compatible service) and the selected model provider.": "تُرسل الأوامر ونتائج الأدوات، بما فيها سياق الخريطة والأماكن، إلى OpenRouter (أو الخدمة المتوافقة المُعدّة) ومزوّد النموذج المحدد.",
+  "Commands and tool results, including map and place context, are sent to the configured Ollama server.": "تُرسل الأوامر ونتائج الأدوات، بما فيها سياق الخريطة والأماكن، إلى خادم Ollama المُعدّ.",
+  "HUD captions use the separate summary provider configured for this app.": "تستخدم نصوص HUD مزوّد الملخصات المنفصل المُعدّ لهذا التطبيق.",
+  "No signed-in account": "لا يوجد حساب مسجل الدخول",
+  "Voice provider API key · API charges apply": "مفتاح API لمزود الصوت · تُطبق رسوم API",
+  "STALE": "متقادم"
 }
