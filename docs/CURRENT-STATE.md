@@ -11487,7 +11487,10 @@ over 400 ms, and reads once for each item that comes near. Their labels and
 cards (OSM Places names, cyclone storm and lead-hour labels, News event
 cards, the selected report's card, and a host's picture cards through
 `heightNow()`) follow the point as drawn, blend included
-(`DrawSet.flooredHeight`, `pinAnchor`). Street Level photo dots stay on their floor at any distance (a view can
+(`DrawSet.flooredHeight`, `pinAnchor`). Each item is looked at again only once the camera
+has moved, summed over its frames, as far as the item stood from crossing
+2,000 or 2,500 m, so a frame in which none can cross does nothing; a frame,
+and a write of a set's other items (a pulse's), allocate nothing. Street Level photo dots stay on their floor at any distance (a view can
 draw tens of thousands); Directions markers and the Street Level position
 marker clamp at any distance.
 

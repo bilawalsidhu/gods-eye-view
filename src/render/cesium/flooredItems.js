@@ -19,6 +19,13 @@
  * and when an item is written. A hidden item (`show: false`) stays on its
  * floor, reading nothing.
  *
+ * An item's distance changes by no more than the eye moves, so each item
+ * is looked at again only once the eye has moved, summed over its frames,
+ * as far as it stood from crossing into the other side of the band; a
+ * frame in which no item can cross, writing and blending nothing, does
+ * nothing. A frame, and a write of items none of which is floored nor was,
+ * allocates nothing.
+ *
  * Every floored item reaches its set as an unclamped item (`absolute`) at
  * the height chosen here: at its floor while far, and while near where
  * Cesium's clamp would put it, by the same reads (one when it comes near or
@@ -52,6 +59,12 @@ export const FLOOR_BLEND_MS = 400;
 
 const NEAR_SQUARED = FLOOR_NEAR_M * FLOOR_NEAR_M;
 const FAR_SQUARED = FLOOR_FAR_M * FLOOR_FAR_M;
+/**
+ * Metres taken off how far an item stands from crossing the band, for the
+ * rounding of distances told from squares: it is looked at a little early,
+ * never late.
+ */
+const DUE_SLACK_M = 0.01;
 
 /** Whether an item stands on its floor while the eye is far. */
 const floored = (item) =>
@@ -99,10 +112,31 @@ export function createFlooredItems({
 }) {
   /** The sets holding floored items. */
   const live = new Set();
-  /** The sets with entries to write again. */
-  const pending = new Set();
-  /** Those of them a frame writes (kept, so a frame allocates nothing). */
-  const running = [];
+  /**
+   * The sets with entries to write again, each once (its `queued`), and how
+   * many; and the list a frame takes them from, swapped with it. Kept
+   * arrays whose places are written over, never emptied: a frame allocates
+   * nothing for them.
+   */
+  let pending = [];
+  let pendingCount = 0;
+  let running = [];
+  /** A set to write again next frame. */
+  function queueSet(set) {
+    if (set.queued) return;
+    set.queued = true;
+    pending[pendingCount++] = set;
+  }
+  /** Take the sets queued, for this frame: those it queues go to the next. */
+  function takeQueued() {
+    const taken = pending;
+    const count = pendingCount;
+    pending = running;
+    pendingCount = 0;
+    running = taken;
+    for (let i = 0; i < count; i++) taken[i].queued = false;
+    return count;
+  }
   /** Ground read errors thrown since the last frame, to report. */
   const failed = [];
   /** The messages of read errors reported (each once), at most `REPORTED_MAX`. */
@@ -119,26 +153,79 @@ export function createFlooredItems({
     reported.add(message);
     failed.push(error);
   }
-  /** Where the eye was when distances were last looked at. */
-  const lookedFrom = new Cesium.Cartesian3(NaN, NaN, NaN);
+  /**
+   * Where the eye was when distances were last looked at, where it stands
+   * as an item is written (`eyeNow`), and where a frame finds it: x, y, z.
+   */
+  const lookedFrom = new Float64Array([NaN, NaN, NaN]);
+  const writtenFrom = new Float64Array(3);
+  const seenFrom = new Float64Array(3);
+  /**
+   * How far the eye has moved, metres, summed over the frames it moved in:
+   * an entry is looked at again once this reaches its `due`. Numbers kept
+   * across frames are kept in typed arrays: a number in a closure's
+   * variable is boxed anew each time it changes.
+   */
+  const travelled = new Float64Array(1);
 
-  const eyeOf = () => {
+  /**
+   * Where the eye stands, into `out` (x, y, z); false where it is not
+   * known. Copied as numbers: a number read off the camera and handed on
+   * would be boxed.
+   */
+  function eyeInto(out) {
     const eye = scene?.camera?.positionWC;
-    return eye &&
-      Number.isFinite(eye.x) &&
-      Number.isFinite(eye.y) &&
-      Number.isFinite(eye.z)
-      ? eye
-      : null;
-  };
+    if (!eye) return false;
+    out[0] = eye.x;
+    out[1] = eye.y;
+    out[2] = eye.z;
+    // Finite: x - x is 0 for each, NaN for an infinity or NaN.
+    return (
+      out[0] - out[0] === 0 && out[1] - out[1] === 0 && out[2] - out[2] === 0
+    );
+  }
 
-  /** Whether an entry is near the eye, from where it was. */
+  /** Where the eye stands now (`writtenFrom`), or null. */
+  const eyeNow = () => (eyeInto(writtenFrom) ? writtenFrom : null);
+
+  /**
+   * Whether an entry is near the eye, from where it was; the entry takes it
+   * as its own (its `near`, set by the caller) and is due to be looked at
+   * again once the eye could have carried it across the band. `eye` is
+   * where distances were looked at this frame (`lookedFrom`), or where the
+   * eye stands as an item is written.
+   */
   function nearOf(entry, eye) {
-    // A hidden item is not drawn: it reads nothing.
-    if (entry.item.show === false) return false;
-    if (!eye) return entry.near;
-    const squared = Cesium.Cartesian3.distanceSquared(eye, entry.at);
-    return entry.near ? !(squared > FAR_SQUARED) : squared < NEAR_SQUARED;
+    // A hidden item is not drawn: it reads nothing, until it is written.
+    if (entry.item.show === false) {
+      entry.due = Infinity;
+      return false;
+    }
+    if (!eye) {
+      entry.due = -Infinity;
+      return entry.near;
+    }
+    // Worked on numbers: a vector helper's call boxes the number it returns.
+    const at = entry.at;
+    const dx = eye[0] - at.x;
+    const dy = eye[1] - at.y;
+    const dz = eye[2] - at.z;
+    const squared = dx * dx + dy * dy + dz * dz;
+    const near = entry.near ? !(squared > FAR_SQUARED) : squared < NEAR_SQUARED;
+    // How far the eye must move before the item can cross: its distance
+    // changes by no more than the eye moves. Told from where distances were
+    // last looked at, as `travelled` is summed from there.
+    const distance = squared ** 0.5;
+    let room =
+      (near ? FLOOR_FAR_M - distance : distance - FLOOR_NEAR_M) - DUE_SLACK_M;
+    if (eye !== lookedFrom) {
+      const ox = eye[0] - lookedFrom[0];
+      const oy = eye[1] - lookedFrom[1];
+      const oz = eye[2] - lookedFrom[2];
+      room -= (ox * ox + oy * oy + oz * oz) ** 0.5;
+    }
+    entry.due = room > 0 ? travelled[0] + room : -Infinity;
+    return near;
   }
 
   /**
@@ -166,12 +253,39 @@ export function createFlooredItems({
     };
     /** Each floored item by id. */
     let entries = new Map();
-    /** Entries made by the write under way (`transact`), or null. */
-    let created = null;
+    /**
+     * The write under way (`transact`), journaled so a refusal puts back
+     * what it changed: its number and whether one runs, the entries it
+     * made, those it touched (each as it was before it, on the entry:
+     * `save`), and for each id whose entry it changed in `entries`, the
+     * entry the id had (flat: id, entry). Kept, so a write journals without
+     * allocating.
+     */
+    let writeNo = 0;
+    let writing = false;
+    const created = [];
+    const touched = [];
+    const idsChanged = [];
+
+    /** Keep how an entry stands before the write under way first touches it. */
+    function save(entry) {
+      if (!writing || entry.savedIn === writeNo) return;
+      entry.savedIn = writeNo;
+      entry.savedNear = entry.near;
+      entry.savedItem = entry.item;
+      entry.savedAbove = entry.above;
+      entry.savedGround = entry.ground;
+      entry.savedQueued = moved.has(entry);
+      entry.savedShown = entry.shown;
+      entry.savedOut = entry.out;
+      entry.savedFrom = entry.from;
+      entry.savedSince = entry.since;
+      touched.push(entry);
+    }
     /** An entry to write again before the next frame draws. */
     const queue = (entry) => {
       moved.add(entry);
-      pending.add(api);
+      queueSet(api);
     };
     const entriesMoved = (id) => api.movedOnGpu(id);
     /** Entries to write again before the next frame draws. */
@@ -183,8 +297,54 @@ export function createFlooredItems({
      *  allocates nothing). */
     const frameList = [];
     const frameEntries = [];
+    /** How many a frame writes (kept arrays, written over, never emptied). */
+    let frameCount = 0;
     /** Whether a frame was asked for to write a refused frame again. */
     let retried = false;
+    /**
+     * The least `due` of the entries, or less (`[0]`): until the eye's
+     * travel reaches it, no entry can have crossed the band. `[1]`: the
+     * least met by a frame's walk of the entries; `[2]`: the frame's time;
+     * `[3]`: the height `heightInto` tells; `[4]`: the time `heightAt`
+     * tells it at.
+     */
+    const frameNumbers = new Float64Array([-Infinity, Infinity, 0, 0, 0]);
+    /** Where a frame looks from (`frame`). */
+    let frameEye = null;
+
+    /** `nearOf`, the set's first due kept. */
+    function look(entry, eye) {
+      const near = nearOf(entry, eye);
+      if (entry.due < frameNumbers[0]) frameNumbers[0] = entry.due;
+      return near;
+    }
+
+    /** Looked at again on the next frame the eye moves in. */
+    function dueNow(entry) {
+      entry.due = -Infinity;
+      frameNumbers[0] = -Infinity;
+    }
+
+    /** A frame's walk: an entry looked at if due, the least due kept. */
+    function lookIfDue(entry) {
+      if (!(travelled[0] < entry.due)) lookAgain(entry, frameEye);
+      if (entry.due < frameNumbers[1]) frameNumbers[1] = entry.due;
+    }
+
+    /** A frame writes an entry anew (its look or place changed). */
+    function writeMoved(entry) {
+      frameList[frameCount] = drawn(entry, false);
+      frameEntries[frameCount++] = entry;
+    }
+
+    /** A frame moves a blending entry on its way. */
+    function writeBlending(entry) {
+      if (moved.has(entry) || !entry.out) return;
+      heightInto(entry, 2);
+      entry.out.pos.height = frameNumbers[3];
+      frameList[frameCount] = entry.out;
+      frameEntries[frameCount++] = entry;
+    }
 
     /** Where the entry stands once settled: its ground near, else its floor. */
     function settledHeight(entry) {
@@ -196,9 +356,21 @@ export function createFlooredItems({
     }
 
     /** Where it is drawn at `t`: on its way while blending, else settled. */
-    function heightAt(entry, t) {
-      const to = settledHeight(entry);
-      if (Number.isNaN(entry.since)) return to;
+    /**
+     * Where it is drawn at the time in `frameNumbers[at]`: on its way while
+     * blending, else settled (`settledHeight`); into `frameNumbers[3]`, as
+     * a number handed through a call is boxed.
+     */
+    function heightInto(entry, at) {
+      const t = frameNumbers[at];
+      const to =
+        (entry.near && Number.isFinite(entry.ground)
+          ? entry.ground
+          : entry.floor) + (entry.relative ? entry.above : 0);
+      if (Number.isNaN(entry.since)) {
+        frameNumbers[3] = to;
+        return;
+      }
       // A blend to start in the first frame drawn (after a refused one):
       // from where the item is drawn, now.
       if (entry.since === -Infinity) {
@@ -209,10 +381,18 @@ export function createFlooredItems({
       if (!(k < 1)) {
         entry.since = NaN;
         blending.delete(entry);
-        return to;
+        frameNumbers[3] = to;
+        return;
       }
       const eased = k <= 0 ? 0 : k * k * (3 - 2 * k);
-      return entry.from + (to - entry.from) * eased;
+      frameNumbers[3] = entry.from + (to - entry.from) * eased;
+    }
+
+    /** Where it is drawn at `t`: on its way while blending, else settled. */
+    function heightAt(entry, t) {
+      frameNumbers[4] = t;
+      heightInto(entry, 4);
+      return frameNumbers[3];
     }
 
     /**
@@ -235,7 +415,7 @@ export function createFlooredItems({
       entry.since = now();
       blending.add(entry);
       // Moved on its drawn item each frame: nothing new is made for it.
-      pending.add(api);
+      queueSet(api);
     }
 
     /** The item as it is handed on: unclamped, at the height chosen. */
@@ -267,6 +447,7 @@ export function createFlooredItems({
         // Near but not followed: on its floor, tried again when the eye
         // moves or it is written.
         entry.ground = undefined;
+        dueNow(entry);
         readFailed(error);
         return;
       }
@@ -296,8 +477,27 @@ export function createFlooredItems({
           // Not followed: on its floor, as with a read that threw.
           entry.remove = null;
           entry.ground = undefined;
+          dueNow(entry);
           readFailed(error);
         }
+    }
+
+    /**
+     * A frame the eye moved in, an entry it could have carried across the
+     * band: one that came near clamps, one that went far stands on its
+     * floor again, each moving there.
+     */
+    function lookAgain(entry, eye) {
+      const near = nearOf(entry, eye);
+      // Unchanged, but for a near one whose read threw: tried again.
+      if (near === entry.near && (!near || entry.remove)) return;
+      entry.near = near;
+      if (near) {
+        follow(entry);
+        // Its read threw again: on its floor, tried as the eye moves.
+        if (!entry.remove) return;
+      } else unfollow(entry);
+      blend(entry);
     }
 
     /** Let go of for good (removed, replaced): no follow, no blend. */
@@ -358,7 +558,7 @@ export function createFlooredItems({
         // Raised or lowered across the band, shown or hidden: it switches
         // now.
         // (A near one whose read threw is read again.)
-        const near = nearOf(was, eyeOf());
+        const near = look(was, eyeNow());
         if (near !== was.near || (near && !was.remove)) {
           const ground = was.ground;
           was.near = near;
@@ -395,6 +595,19 @@ export function createFlooredItems({
         from: NaN,
         since: NaN,
         out: null,
+        // The eye's travel at which it is looked at again (`nearOf`).
+        due: -Infinity,
+        // The write that journaled it last (`save`), and what it was then.
+        savedIn: 0,
+        savedNear: false,
+        savedItem: null,
+        savedAbove: 0,
+        savedGround: undefined,
+        savedQueued: false,
+        savedShown: NaN,
+        savedOut: null,
+        savedFrom: NaN,
+        savedSince: NaN,
       };
       // Raised or lowered in place (a new floor): it moves there, not jumps.
       if (
@@ -405,9 +618,13 @@ export function createFlooredItems({
         entry.shown = was.shown;
         entry.out = was.out;
       }
-      created?.push(entry);
+      if (writing) {
+        // Made by this write: let go, not put back, if it is refused.
+        entry.savedIn = writeNo;
+        created.push(entry);
+      }
       entry.near = wasNear;
-      entry.near = nearOf(entry, eyeOf());
+      entry.near = look(entry, eyeNow());
       if (entry.near) follow(entry);
       if (Number.isFinite(entry.shown) && entry.shown !== settledHeight(entry))
         blend(entry);
@@ -424,46 +641,43 @@ export function createFlooredItems({
     }
 
     const api = {
+      /** Whether it is queued for the next frame (`queueSet`). */
+      queued: false,
       /**
        * A frame: with `eye` (it has moved), each item that came near
        * clamps and each that went far stands on its floor again; those, and
        * those a follow moved, are written where they are.
        */
       frame(eye) {
-        if (eye)
-          for (const entry of entries.values()) {
-            const near = nearOf(entry, eye);
-            // Unchanged, but for a near one whose read threw: tried again.
-            if (near === entry.near && (!near || entry.remove)) continue;
-            entry.near = near;
-            if (near) {
-              follow(entry);
-              // Its read threw again: on its floor, tried as the eye moves.
-              if (!entry.remove) continue;
-            } else unfollow(entry);
-            blend(entry);
-          }
+        // Only the entries the eye could have carried across the band are
+        // looked at; none, while its travel is short of the first due.
+        if (eye && !(travelled[0] < frameNumbers[0])) {
+          frameEye = eye;
+          frameNumbers[1] = Infinity;
+          entries.forEach(lookIfDue);
+          frameEye = null;
+          frameNumbers[0] = frameNumbers[1];
+        }
         if (!moved.size && !blending.size) return false;
         // Written anew (looks or places changed), and moved on their way.
-        const t = now();
-        for (const entry of moved) {
-          frameList.push(drawn(entry, false));
-          frameEntries.push(entry);
-        }
-        const movedCount = frameList.length;
-        for (const entry of blending) {
-          if (moved.has(entry) || !entry.out) continue;
-          entry.out.pos.height = heightAt(entry, t);
-          frameList.push(entry.out);
-          frameEntries.push(entry);
+        frameNumbers[2] = now();
+        frameCount = 0;
+        moved.forEach(writeMoved);
+        const movedCount = frameCount;
+        blending.forEach(writeBlending);
+        const count = frameCount;
+        // As long as what is written: shortened in place.
+        if (frameList.length !== count) {
+          frameList.length = count;
+          frameEntries.length = count;
         }
         let refused = false;
         try {
           inner.upsert(frameList);
-          moved.clear();
+          if (moved.size) moved.clear();
           retried = false;
           // Drawn where they were written.
-          for (let i = 0; i < frameList.length; i++)
+          for (let i = 0; i < count; i++)
             frameEntries[i].shown = frameList[i].pos.height;
         } catch (error) {
           // Refused, and reported once. Each item is written again: one
@@ -471,7 +685,7 @@ export function createFlooredItems({
           // is drawn (a blend that ended in it too), so a later frame moves
           // it no step. One frame is asked for, the first time; a set that
           // keeps refusing is tried again on frames drawn anyway.
-          for (let i = 0; i < frameEntries.length; i++) {
+          for (let i = 0; i < count; i++) {
             const entry = frameEntries[i];
             if (i < movedCount) moved.add(entry);
             // Not where it should stand: it glides there from where it is
@@ -485,18 +699,21 @@ export function createFlooredItems({
               blending.add(entry);
             }
           }
-          pending.add(api);
+          queueSet(api);
           readFailed(error);
           refused = !retried;
           retried = true;
         }
-        frameList.length = 0;
-        frameEntries.length = 0;
+        // Let go of, their places kept for the next frame.
+        for (let i = 0; i < count; i++) {
+          frameList[i] = null;
+          frameEntries[i] = null;
+        }
         if (refused) return true;
         if (retried) return false;
         // Still on their way: the next frame moves them on.
         if (!blending.size) return false;
-        pending.add(api);
+        queueSet(api);
         return true;
       },
       drop() {
@@ -546,7 +763,7 @@ export function createFlooredItems({
             queue(entry);
           }
           // Hidden or shown by them: it switches now.
-          const near = nearOf(entry, eyeOf());
+          const near = look(entry, eyeNow());
           if (near !== entry.near) {
             if (near) {
               entry.near = true;
@@ -570,77 +787,87 @@ export function createFlooredItems({
     /**
      * Run a write; if the set refuses it (throws), the floored entries and
      * their follows are put back as they were (a ground a follow brought
-     * meanwhile is still written).
+     * meanwhile is still written). Only the entries the write touched are
+     * looked at again.
      */
     function transact(run) {
-      const before = new Map(entries);
-      const was = new Map();
-      for (const entry of before.values())
-        was.set(entry, {
-          near: entry.near,
-          item: entry.item,
-          above: entry.above,
-          ground: entry.ground,
-          queued: moved.has(entry),
-          shown: entry.shown,
-          out: entry.out,
-          from: entry.from,
-          since: entry.since,
-        });
-      created = [];
+      // Within a write under way: part of it.
+      if (writing) return run();
+      writing = true;
+      writeNo += 1;
+      const prior = entries;
       try {
         return run();
       } catch (error) {
         // Made by this write, kept or not yet: let go.
-        for (const entry of created) if (!was.has(entry)) release(entry);
-        for (const entry of entries.values())
-          if (!was.has(entry)) release(entry);
-        for (const [entry, state] of was) {
-          entry.item = state.item;
-          // Drawn where it was, on the blend it was on.
-          entry.shown = state.shown;
-          entry.out = state.out;
-          entry.from = state.from;
-          entry.since = state.since;
-          if (Number.isNaN(state.since)) blending.delete(entry);
-          else {
-            blending.add(entry);
-            pending.add(api);
+        for (const entry of created) release(entry);
+        for (const entry of touched) restore(entry);
+        // A set replaces the map whole; an upsert changed ids in it.
+        if (entries !== prior) entries = prior;
+        else
+          for (let i = idsChanged.length - 2; i >= 0; i -= 2) {
+            const had = idsChanged[i + 1];
+            if (had) entries.set(idsChanged[i], had);
+            else entries.delete(idsChanged[i]);
           }
-          if (entry.above !== state.above) {
-            entry.above = state.above;
-            Cesium.Cartesian3.fromDegrees(
-              entry.lon,
-              entry.lat,
-              entry.floor + (entry.relative ? entry.above : 0),
-              undefined,
-              entry.at,
-            );
-          }
-          if (state.near && !entry.remove) {
-            entry.near = true;
-            // Followed again, at the ground it had (a queued one included).
-            follow(entry);
-            if (state.ground !== undefined) entry.ground = state.ground;
-            queue(entry);
-          } else if (!state.near && (entry.remove || entry.near))
-            unfollow(entry);
-          // Still followed: its queued ground stays queued; one followed
-          // by the write after a read that threw is written at its ground.
-          else if (state.queued || (state.near && state.ground === undefined)) {
-            if (state.near && state.ground !== undefined)
-              entry.ground = state.ground;
-            queue(entry);
-          }
-          // Far as it was, a queued write (a switch to far) stays queued.
-          if (!state.near && state.queued) queue(entry);
-        }
-        entries = before;
         track();
         throw error;
       } finally {
-        created = null;
+        writing = false;
+        // What they were is not held past the write.
+        for (const entry of touched) {
+          entry.savedItem = null;
+          entry.savedOut = null;
+        }
+        created.length = 0;
+        touched.length = 0;
+        idsChanged.length = 0;
       }
+    }
+
+    /** An entry touched by a refused write, put back as it was (`save`). */
+    function restore(entry) {
+      const near = entry.savedNear;
+      const ground = entry.savedGround;
+      const queued = entry.savedQueued;
+      entry.item = entry.savedItem;
+      // Drawn where it was, on the blend it was on.
+      entry.shown = entry.savedShown;
+      entry.out = entry.savedOut;
+      entry.from = entry.savedFrom;
+      entry.since = entry.savedSince;
+      if (Number.isNaN(entry.since)) blending.delete(entry);
+      else {
+        blending.add(entry);
+        queueSet(api);
+      }
+      if (entry.above !== entry.savedAbove) {
+        entry.above = entry.savedAbove;
+        Cesium.Cartesian3.fromDegrees(
+          entry.lon,
+          entry.lat,
+          entry.floor + (entry.relative ? entry.above : 0),
+          undefined,
+          entry.at,
+        );
+      }
+      if (near && !entry.remove) {
+        entry.near = true;
+        // Followed again, at the ground it had (a queued one included).
+        follow(entry);
+        if (ground !== undefined) entry.ground = ground;
+        queue(entry);
+      } else if (!near && (entry.remove || entry.near)) unfollow(entry);
+      // Still followed: its queued ground stays queued; one followed by the
+      // write after a read that threw is written at its ground.
+      else if (queued || (near && ground === undefined)) {
+        if (near && ground !== undefined) entry.ground = ground;
+        queue(entry);
+      }
+      // Far as it was, a queued write (a switch to far) stays queued.
+      if (!near && queued) queue(entry);
+      // Where it stands from the eye is looked at again.
+      dueNow(entry);
     }
 
     /**
@@ -649,7 +876,11 @@ export function createFlooredItems({
      */
     function write(item, into, from) {
       const was = into.get(item.id) ?? from.get(item.id);
+      if (was) save(was);
       const entry = floored(item) ? entryOf(item, was) : null;
+      // An id whose entry changes in the set's own map, journaled.
+      if (writing && into === entries && (was || entry))
+        idsChanged.push(item.id, was);
       if (!entry) {
         if (was) release(was);
         into.delete(item.id);
@@ -661,32 +892,53 @@ export function createFlooredItems({
       return drawn(entry);
     }
 
-    handle.set = (list) => {
+    /** Whether a write of `list` leaves every floored entry as it is. */
+    function untouched(list) {
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (floored(item)) return false;
+        if (entries.size && entries.has(item?.id)) return false;
+      }
+      return true;
+    }
+
+    /** A set of items some of which are floored, or were. */
+    function setFloored(list) {
+      return transact(() => {
+        // Every item replaced: a refusal of the new ones asks anew.
+        retried = false;
+        const next = new Map();
+        // One sent twice: the last is drawn, the first let go (`write`).
+        const out = list.map((item) => write(item, next, entries));
+        for (const [id, entry] of entries)
+          if (next.get(id) !== entry) {
+            save(entry);
+            release(entry);
+          }
+        entries = next;
+        track();
+        return inner.set(out);
+      });
+    }
+    /** An upsert of items some of which are floored, or were. */
+    function upsertFloored(list, options) {
+      return transact(() => {
+        const out = list.map((item) => write(item, entries, entries));
+        track();
+        return inner.upsert(out, options);
+      });
+    }
+    // The writes passed on as they are make no closure: a function whose
+    // closures hold its arguments is given a context on every call.
+    handle.set = (list) =>
       // Nothing floored, before or now: as the set takes it.
-      return !entries.size && !list.some(floored)
-        ? inner.set(list)
-        : transact(() => {
-            // Every item replaced: a refusal of the new ones asks anew.
-            retried = false;
-            const next = new Map();
-            // One sent twice: the last is drawn, the first let go (`write`).
-            const out = list.map((item) => write(item, next, entries));
-            for (const [id, entry] of entries)
-              if (next.get(id) !== entry) release(entry);
-            entries = next;
-            track();
-            return inner.set(out);
-          });
-    };
-    handle.upsert = (list, options) => {
-      return !entries.size && !list.some(floored)
+      !entries.size && !list.some(floored) ? inner.set(list) : setFloored(list);
+    handle.upsert = (list, options) =>
+      // Nothing floored, before or now, among them (a pulse rewriting other
+      // items of the set on every frame): as the set takes it.
+      untouched(list)
         ? inner.upsert(list, options)
-        : transact(() => {
-            const out = list.map((item) => write(item, entries, entries));
-            track();
-            return inner.upsert(out, options);
-          });
-    };
+        : upsertFloored(list, options);
     handle.remove = (ids) => {
       if (!entries.size) return inner.remove(ids);
       for (const id of ids) {
@@ -741,30 +993,54 @@ export function createFlooredItems({
     };
   }
 
+  /** Whether a frame left items on their way (`beforeRender`). */
+  let moving = false;
+  const frameLooked = (set) => {
+    if (set.frame(lookedFrom)) moving = true;
+  };
+  const frameStill = (set) => {
+    if (set.frame(null)) moving = true;
+  };
+
   return {
     wrap,
     /** Each frame, before it draws. */
     beforeRender() {
       if (!live.size) {
-        if (pending.size) pending.clear();
+        if (pendingCount) {
+          const count = takeQueued();
+          for (let i = 0; i < count; i++) running[i] = null;
+        }
         return;
       }
-      const eye = eyeOf();
-      const looked =
-        eye && !Cesium.Cartesian3.equals(eye, lookedFrom)
-          ? Cesium.Cartesian3.clone(eye, lookedFrom)
-          : null;
+      let looked = false;
+      if (
+        eyeInto(seenFrom) &&
+        (seenFrom[0] !== lookedFrom[0] ||
+          seenFrom[1] !== lookedFrom[1] ||
+          seenFrom[2] !== lookedFrom[2])
+      ) {
+        // Summed as it moves: the first look (from nowhere, NaN) adds
+        // nothing, every entry written before it being due already.
+        const dx = seenFrom[0] - lookedFrom[0];
+        const dy = seenFrom[1] - lookedFrom[1];
+        const dz = seenFrom[2] - lookedFrom[2];
+        // A power, not Math.sqrt: until it is optimized, a call boxes the
+        // number it is given and the one it returns.
+        const step = (dx * dx + dy * dy + dz * dz) ** 0.5;
+        if (step === step) travelled[0] += step;
+        lookedFrom[0] = seenFrom[0];
+        lookedFrom[1] = seenFrom[1];
+        lookedFrom[2] = seenFrom[2];
+        looked = true;
+      }
       // A still eye: only the sets with writes queued (a set whose write is
       // refused queues itself again).
-      if (pending.size) {
-        for (const set of pending) running.push(set);
-        pending.clear();
-      }
-      let moving = false;
-      if (looked) {
-        for (const set of live) if (set.frame(looked)) moving = true;
-      } else for (const set of running) if (set.frame(null)) moving = true;
-      running.length = 0;
+      const count = pendingCount ? takeQueued() : 0;
+      moving = false;
+      if (looked) live.forEach(frameLooked);
+      else for (let i = 0; i < count; i++) frameStill(running[i]);
+      for (let i = 0; i < count; i++) running[i] = null;
       // Items on their way between floor and clamp: drawn on next frame too.
       if (moving) requestRender();
       // Reads that threw: each error reported once.

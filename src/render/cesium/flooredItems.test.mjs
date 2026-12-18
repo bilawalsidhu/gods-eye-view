@@ -1281,3 +1281,146 @@ test('items replaced or gone: a later refusal asks for its frame again', () => {
   fake.handle.set([pin('b', 10, 20, 100)]);
   assert.equal(cross(), 1, 'asked again for the new item');
 });
+
+test('items looked at only as the eye could carry them across switch exactly where a look at every item each frame would', () => {
+  // A walk of the eye over a city's items, by steps of every size, with
+  // items written again between frames from where the eye then stands.
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const scene = fakeScene({ eye: eyeAbove(-74, 40.75, 0, 2_000) });
+  scene.ground = (cartographic) => 40 + cartographic.height;
+  const { port, handle, items } = floored(scene);
+  const pins = Array.from({ length: 150 }, (_, i) =>
+    pin(
+      `p${i}`,
+      -74 + (rnd() - 0.5) * 0.08,
+      40.75 + (rnd() - 0.5) * 0.06,
+      10 + rnd() * 20,
+    ),
+  );
+  const at = new Map(
+    pins.map((p) => [
+      p.id,
+      Cesium.Cartesian3.fromDegrees(p.pos.lon, p.pos.lat, p.floor),
+    ]),
+  );
+  const near = new Map(pins.map((p) => [p.id, false]));
+  // Each item (of `only`, else all) as a look at it tells it, from `eye`.
+  const lookAll = (eye, only = pins) => {
+    for (const p of only) {
+      const squared = Cesium.Cartesian3.distanceSquared(eye, at.get(p.id));
+      near.set(
+        p.id,
+        near.get(p.id)
+          ? !(squared > FLOOR_FAR_M * FLOOR_FAR_M)
+          : squared < FLOOR_NEAR_M * FLOOR_NEAR_M,
+      );
+    }
+  };
+  const check = (frame) => {
+    for (const p of pins)
+      assert.equal(
+        items.get(p.id).pos.height,
+        near.get(p.id) ? 40 + p.floor : p.floor,
+        `${p.id} at frame ${frame}`,
+      );
+  };
+  handle.set(pins);
+  lookAll(scene.camera.positionWC);
+  check(-1);
+  let lon = -74;
+  let lat = 40.75;
+  let height = 2_000;
+  let switches = 0;
+  // An eye that moved on to write goes back where the frame looked from:
+  // what it travelled from there says nothing of what it moved since.
+  let back = 0;
+  for (let frame = 0; frame < 1_500; frame++) {
+    lon -= back;
+    back = 0;
+    // Mostly small steps, some long ones, some straight down or up.
+    const size = rnd() < 0.05 ? 0.02 : rnd() < 0.5 ? 0.0004 : 0.00003;
+    lon += (rnd() - 0.5) * size;
+    lat += (rnd() - 0.5) * size;
+    height = Math.min(4_000, Math.max(50, height + (rnd() - 0.5) * 300));
+    scene.camera.positionWC = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+    const before = [...near.values()].filter(Boolean).length;
+    lookAll(scene.camera.positionWC);
+    port.beforeRender();
+    if ([...near.values()].filter(Boolean).length !== before) switches++;
+    check(frame);
+    // Between frames the eye moves on, and a few items are written again
+    // from where it stands then.
+    if (frame % 7 === 3) {
+      back = (rnd() - 0.5) * 0.04;
+      lon += back;
+      scene.camera.positionWC = Cesium.Cartesian3.fromDegrees(lon, lat, height);
+      const written = pins.filter(() => rnd() < 0.1);
+      // Only those written are looked at from there.
+      lookAll(scene.camera.positionWC, written);
+      handle.upsert(written);
+      check(`${frame} (written)`);
+    }
+  }
+  assert.ok(switches > 50, `the walk switched items (${switches} times)`);
+});
+
+test('an upsert of items none of which is floored nor was is handed to the set as it is', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 120, 300), ground: 90 });
+  const { handle, calls } = floored(scene);
+  handle.set([pin('a', 10, 20, 120)]);
+  calls.length = 0;
+  const beacons = [
+    { id: 'b1', pos: { lon: 10, lat: 20, height: 0 }, pixelSize: 20 },
+    { id: 'b2', pos: { lon: 10.1, lat: 20, height: 0 }, height: 'absolute' },
+  ];
+  handle.upsert(beacons);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'upsert');
+  assert.deepEqual(calls[0][1], beacons, 'the same items');
+  assert.equal(calls[0][1][0], beacons[0], 'not copied');
+  // An item that was floored, written unfloored, is no longer floored.
+  calls.length = 0;
+  handle.upsert([{ ...pin('a', 10, 20, 120), height: 'absolute' }]);
+  assert.equal(handle.flooredHeight('a'), null);
+});
+
+test('a refused upsert puts back what it touched: moved, made or let go, each as it stood', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([
+    pin('a', 10, 20, 100),
+    pin('b', 10.00001, 20, 100),
+    pin('c', 10.00002, 20, 100),
+  ]);
+  assert.equal(live(scene).length, 3);
+  refusing = true;
+  // `a` far off, `b` no longer floored, `d` new and near; `c` untouched.
+  assert.throws(() =>
+    fake.handle.upsert([
+      pin('a', 12, 20, 100),
+      { ...pin('b', 10.00001, 20, 100), height: 'absolute' },
+      pin('d', 10.00003, 20, 100),
+    ]),
+  );
+  refusing = false;
+  // As before the write: three followed, `d` let go, each where it stood.
+  assert.equal(live(scene).length, 3);
+  for (const id of ['a', 'b', 'c'])
+    assert.equal(fake.handle.flooredHeight(id), 90, id);
+  assert.equal(fake.handle.flooredHeight('d'), null);
+  // And on: the eye moves away and every one of them goes far.
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 20_000);
+  port.beforeRender();
+  for (const id of ['a', 'b', 'c'])
+    assert.equal(fake.items.get(id).pos.height, 100, id);
+  assert.equal(live(scene).length, 0);
+});
