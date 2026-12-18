@@ -779,8 +779,30 @@ function compileFilters(filters, read) {
       }
     };
   });
-  return (key, row) => tests.every((test) => test(key, row));
+  const all = (key, row) => tests.every((test) => test(key, row));
+  all.tests = tests;
+  return all;
 }
+
+/**
+ * Fields whose filter matches through more than the row's own value (an
+ * airline's callsign prefix, a class or category table, group tags), so an
+ * empty value there does not mean the row's value is unknown.
+ */
+const INDIRECT_FILTER_FIELDS = new Set([
+  'operator',
+  'vesselCategory',
+  'aircraftClass',
+  'satelliteClass',
+  'flag',
+  'group',
+]);
+
+/** True when a filter's own field has no value on the row. */
+const isUnknownValue = (got) =>
+  got === null ||
+  got === undefined ||
+  (typeof got === 'string' && got.trim() === '');
 
 /** Comparable form of a sort value; missing values sort last either way. */
 function sortKey(type, value) {
@@ -864,6 +886,28 @@ export async function selectAnalystRows(
         ? distance(row)
         : readSpotlightRecordField(row, field, key);
   const passes = compileFilters(filters, read);
+  // A row that fails only filters whose field it has no value for (a flight
+  // without a known destination) is not a non-match: its value is unknown.
+  // Counted per field, so an answer of 0 can say the filter, not the area,
+  // emptied it.
+  const checkable = filters.map(
+    ({ field }) =>
+      !INDIRECT_FILTER_FIELDS.has(field) &&
+      !COMMON_FIELDS.includes(field) &&
+      field !== AGE_FIELD,
+  );
+  const anyCheckable = checkable.some(Boolean);
+  const unknown = {};
+  const countUnknown = (key, row) => {
+    const missing = new Set();
+    for (const [i, test] of passes.tests.entries()) {
+      if (test(key, row)) continue;
+      const { field } = filters[i];
+      if (!checkable[i] || !isUnknownValue(read(key, row, field))) return;
+      missing.add(field);
+    }
+    for (const field of missing) unknown[field] = (unknown[field] || 0) + 1;
+  };
   const sortField = sortBy === 'distance' ? 'distanceKm' : sortBy;
   const sortType =
     sortBy === 'distance'
@@ -895,7 +939,10 @@ export async function selectAnalystRows(
         sliceStart = clockMs();
       }
       if (inScope && !inScope(row)) continue;
-      if (!passes(key, row)) continue;
+      if (!passes(key, row)) {
+        if (anyCheckable) countUnknown(key, row);
+        continue;
+      }
       kept.push(row);
       count++;
       if (sortField) {
@@ -911,6 +958,7 @@ export async function selectAnalystRows(
     matched.push({ key, rows: kept });
   }
   const summary = { count };
+  if (Object.keys(unknown).length) summary.unknown = unknown;
   if (sortField && sortBy !== 'distance' && Number.isFinite(min)) {
     summary[`${sortBy}Min`] = min;
     summary[`${sortBy}Max`] = max;
@@ -1366,6 +1414,19 @@ export function createAnalystEngine(providers) {
       const caveat = ANALYST_LAYERS[key]?.caveat;
       if (caveat && distanceScoped) caveats.push(`${key}: ${caveat}`);
     }
+    // Records that match everything else but have no value for a filtered
+    // field are left out of the count; say how many, first, since a count of
+    // 0 then means "unknown", not "none".
+    const unknownValues = Object.entries(selection.summary?.unknown || {}).map(
+      ([field, records]) => ({ field, records }),
+    );
+    if (unknownValues.length)
+      caveats.unshift(
+        ...unknownValues.map(
+          ({ field, records }) =>
+            `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
+        ),
+      );
 
     const result = {
       ok: true,
@@ -1374,6 +1435,7 @@ export function createAnalystEngine(providers) {
       // ranking covers only the records examined.
       complete: !totals.truncated,
       ...(unanswered.length ? { partial: true, unanswered } : {}),
+      ...(unknownValues.length ? { unknownValues } : {}),
       items: selection.items,
       summary: selection.summary,
       scopeLabel,

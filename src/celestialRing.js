@@ -24,6 +24,7 @@ import {
 } from './geo/vector.js';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
 import { KEYHOLE_OUTER_RADIUS } from './styles/sensorWarp.js';
+import { keyholeFadeAlpha, keyholeFadeAlphaAt } from './keyholeFade.js';
 
 // The ring shows the sun and moon at the time the sky is drawn.
 const skyTime = worldTimeFor('sky');
@@ -120,56 +121,21 @@ export function getKeyholeGeometry(width, height) {
  * Compute keyhole opacity from geometry already cached by a hot render loop.
  * Text remains fully opaque inside the keyhole and fades linearly to the
  * configured outside-opacity floor through a band derived from the live
- * keyhole radius.
+ * keyhole radius (`keyholeFadeAlpha` with the tuned outside opacity).
  */
 export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
-  if (
-    !geometry ||
-    !(geometry.radius > 0) ||
-    !Number.isFinite(labelX) ||
-    !Number.isFinite(labelY)
-  )
-    return 0;
-  const feather = geometry.featherPx;
-  const distance = hypot2(labelX - geometry.centerX, labelY - geometry.centerY);
-  if (distance <= geometry.radius) return 1;
-  if (!(feather > 0) || distance >= geometry.radius + feather)
-    return keyholeOutsideOpacity;
-  const progress = clamp((distance - geometry.radius) / feather, 0, 1);
-  return 1 - (1 - keyholeOutsideOpacity) * progress;
+  return keyholeFadeAlpha(labelX, labelY, geometry, keyholeOutsideOpacity);
 }
 
 /**
  * `keyholeLabelAlphaFromGeometry` through a caller's kept slots: the label at
- * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`. A per-contact
- * caller hands numbers over this way: passed or returned they are boxed.
+ * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`
+ * (`keyholeFadeAlphaAt` with the tuned outside opacity).
  * @param {object} geometry
  * @param {Float64Array} slots
  */
 export function keyholeLabelAlphaAt(geometry, slots) {
-  const labelX = slots[0];
-  const labelY = slots[1];
-  if (
-    !geometry ||
-    !(geometry.radius > 0) ||
-    !Number.isFinite(labelX) ||
-    !Number.isFinite(labelY)
-  ) {
-    slots[2] = 0;
-    return;
-  }
-  const feather = geometry.featherPx;
-  const distance = hypot2(labelX - geometry.centerX, labelY - geometry.centerY);
-  if (distance <= geometry.radius) {
-    slots[2] = 1;
-    return;
-  }
-  if (!(feather > 0) || distance >= geometry.radius + feather) {
-    slots[2] = keyholeOutsideOpacity;
-    return;
-  }
-  const progress = clamp((distance - geometry.radius) / feather, 0, 1);
-  slots[2] = 1 - (1 - keyholeOutsideOpacity) * progress;
+  keyholeFadeAlphaAt(geometry, slots, keyholeOutsideOpacity);
 }
 
 /** Normalize an angle to [0, 2π). */

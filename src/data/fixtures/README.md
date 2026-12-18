@@ -57,3 +57,12 @@
   original geometry and dictionaries. Used by the street and building outline
   tests. Same OpenFreeMap / OpenMapTiles / OpenStreetMap attribution and ODbL
   1.0 share-alike terms as the fixtures above. Test-only.
+
+- `swpc-ovation-excerpt.json` — NOAA SWPC's OVATION aurora forecast,
+  `https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`
+  (Observation Time 2026-12-15T16:13:00Z, Forecast Time
+  2026-12-15T17:13:00Z), retrieved 2026-12-15. The same top-level keys,
+  with `coordinates` trimmed to the 420 `[lon, lat, aurora %]` rows for
+  longitudes 0–9 and 350–359 and latitudes 55–75, in the file's own order.
+  Used by the Data Library grid format tests; never loaded at runtime. US
+  Government work, public domain; trimmed; test-only.

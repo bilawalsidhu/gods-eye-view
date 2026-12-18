@@ -46,6 +46,8 @@ export function createVesselSnapshotRenderer({
     { complete = true, replace = false, handover = false } = {},
   ) {
     rendering.ensureCollections(viewer);
+    // A poll: each ground cell may be asked for once more.
+    rendering.newGroundPoll?.();
     const occluder = rendering.makeOccluder();
     const follow = followsClock();
     // Live fixes only: following the clock, the layer places every vessel.

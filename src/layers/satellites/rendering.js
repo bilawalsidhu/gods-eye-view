@@ -333,6 +333,7 @@ export function createRendering({
   function _attach(viewer) {
     _attachTo(drawOf(viewer));
     parts.viewSprites?._attach?.(viewer);
+    listenToClock();
   }
 
   /** Make the layer's sets on `draw`, a draw port. */
@@ -360,6 +361,7 @@ export function createRendering({
 
   /** Dispose of the sets; the dots and rings go with them. */
   function _detach(viewer) {
+    stopListeningToClock();
     parts.viewSprites?._detach?.();
     coreSeekRemaining = 0;
     trackedSolidColor = null;
@@ -1497,7 +1499,42 @@ export function createRendering({
    * @param {{frame: number}} [t] The frame port's tick.
    */
 
+  /**
+   * Whether the world time was moved by hand since the satellites last
+   * updated: a clock jump, or any change while the clock is paused (a seek).
+   * Heard from the world clock as it changes, so the frames between update
+   * frames read one flag and allocate nothing.
+   */
+  let handMoved = false;
+  let seenJumps = -1;
+  let offClock = null;
+  const onClock = (state) => {
+    if (state.jumps !== seenJumps) {
+      seenJumps = state.jumps;
+      handMoved = true;
+    } else if (!state.live && !state.playing) handMoved = true;
+  };
+  function listenToClock() {
+    if (offClock) return;
+    seenJumps = worldClock.getState().jumps;
+    offClock = worldClock.subscribe(onClock);
+  }
+  function stopListeningToClock() {
+    offClock?.();
+    offClock = null;
+  }
+  const timeMovedByHand = () => handMoved;
+
   function _preRenderTick(t) {
+    // The map draws every frame; the satellites update on their update
+    // frames only (renderGovernor.js isUpdateFrame), as their pace holds
+    // them, and at once when the time is moved by hand.
+    if (
+      services.render?.isUpdateFrame?.('satellites') === false &&
+      !timeMovedByHand()
+    )
+      return;
+    handMoved = false;
     if (layerState._enabled) _tick();
     // The frame's sample is taken from here on (the tracked dot above was
     // drawn from the last one, as the camera framed it).

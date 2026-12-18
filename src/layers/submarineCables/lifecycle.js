@@ -75,6 +75,20 @@ export function createLifecycle({ state, parts, source }) {
       return parts.ingestion.load(viewer || state._viewer);
     },
 
+    /**
+     * Let go of the cable and landing-point collections kept while off: the
+     * layer manager calls this once the layer has been off a while
+     * (OFF_RELEASE_MS); the next enable() fetches them again (the source's
+     * HTTP cache answers). The drawing already went at disable().
+     * @returns {boolean} False while the layer is on or loading.
+     */
+    releaseMemory() {
+      if (state._enabled || state._loading) return false;
+      state._cachedCableJson = null;
+      state._cachedLandingJson = null;
+      return true;
+    },
+
     destroy() {
       if (state._abort) state._abort.abort();
       parts.rendering.releaseDrawing({ clearSets: false });

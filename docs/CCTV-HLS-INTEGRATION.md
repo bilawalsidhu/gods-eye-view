@@ -24,13 +24,13 @@ branch is unchanged and its release fragment is not shipped by #1165.
 
 ## Ownership and landing order
 
-| PR | Remaining contribution | Prerequisites |
-| --- | --- | --- |
-| #1165 | TS/fMP4 relay, init routes, bounded HD recovery, live-edge startup | Current main; no #1267 dependency |
-| #1145 | Eight opt-in Misiones cameras and provenance | #1165 |
-| #1162 | Shared provider-owned external players | Current main, independent of #1165/#1267 |
-| #1161 | Paraguay packs, RTSP.me, 1 MiB DVR playlist allowance | #1165 and #1162 |
-| #1163 | Argentina catalog, snapshot aliases and image redirect policy | #1165 and #1162 |
+| PR    | Remaining contribution                                             | Prerequisites                            |
+| ----- | ------------------------------------------------------------------ | ---------------------------------------- |
+| #1165 | TS/fMP4 relay, init routes, bounded HD recovery, live-edge startup | Current main; no #1267 dependency        |
+| #1145 | Eight opt-in Misiones cameras and provenance                       | #1165                                    |
+| #1162 | Shared provider-owned external players                             | Current main, independent of #1165/#1267 |
+| #1161 | Paraguay packs, RTSP.me, 1 MiB DVR playlist allowance              | #1165 and #1162                          |
+| #1163 | Argentina catalog, snapshot aliases and image redirect policy      | #1165 and #1162                          |
 
 Land #1165 and #1162 independently, then #1145, #1161 and #1163 as their
 prerequisites become available. Regional branches do not need to inherit each

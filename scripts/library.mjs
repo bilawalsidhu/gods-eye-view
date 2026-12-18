@@ -12,7 +12,9 @@
  *       Rewrite the generated Data Library section of DATA_SOURCES.md.
  *   npm run library:probe [-- --json] [-- --strict]
  *       Hit every dataset and tile upstream once (bounded) and report
- *       status, latency and feature count. --strict exits 1 on a failure.
+ *       status, latency and feature count (for a grid: its cells, those at
+ *       or above the threshold, and the records skipped; a grid with
+ *       nothing to draw fails). --strict exits 1 on a failure.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,6 +26,7 @@ import {
   arcgisPageUrl,
   datasetRequestUrl,
   parseLibraryBody,
+  probeLibraryGrid,
 } from '../src/library/formats.js';
 import {
   nextLibraryToken,
@@ -251,6 +254,23 @@ async function probeEntry(entry) {
         partitions: objects.length,
       };
     }
+    if (entry.source.format === 'grid') {
+      // A grid passes only with cells to draw, counted by the parser the
+      // layer uses (`probeLibraryGrid`); a body that is not a grid fails
+      // with the status it came with and why, and an error status with no
+      // counts.
+      const response = await fetch(datasetRequestUrl(entry.source), {
+        signal,
+        redirect: 'error',
+      });
+      const text = await response.text();
+      return {
+        id: entry.id,
+        status: response.status,
+        ms: Date.now() - started,
+        ...(response.ok ? probeLibraryGrid(text, entry) : { ok: false }),
+      };
+    }
     const url =
       entry.source.format === 'arcgis'
         ? arcgisPageUrl(
@@ -312,7 +332,7 @@ else if (command === 'next') {
   else
     for (const result of results)
       console.log(
-        `${result.ok ? 'ok  ' : 'FAIL'} ${result.id} · ${result.status ?? '—'} · ${result.ms} ms${result.features !== undefined ? ` · ${result.features} features` : ''}${result.partitions !== undefined ? ` in the first of ${result.partitions} partitions` : ''}${result.error ? ` · ${result.error}` : ''}`,
+        `${result.ok ? 'ok  ' : 'FAIL'} ${result.id} · ${result.status ?? '—'} · ${result.ms} ms${result.features !== undefined ? ` · ${result.features} features` : ''}${result.cells !== undefined ? ` · ${result.cells} cells, ${result.above} at or above the threshold${result.skipped ? `, ${result.skipped} skipped` : ''}` : ''}${result.partitions !== undefined ? ` in the first of ${result.partitions} partitions` : ''}${result.error ? ` · ${result.error}` : ''}`,
       );
   if (flag('--strict') && results.some(({ ok }) => !ok)) process.exit(1);
 } else {
