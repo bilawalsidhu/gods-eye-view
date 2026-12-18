@@ -79,6 +79,7 @@ import mapterhornTerrain from './entries/mapterhorn-terrain.json' with { type: '
 import marisMs from './entries/maris-ms.json' with { type: 'json' };
 import mdStatewideImagery from './entries/md-statewide-imagery.json' with { type: 'json' };
 import meStatewideImagery from './entries/me-statewide-imagery.json' with { type: 'json' };
+import melbournePedestrianCounters from './entries/melbourne-pedestrian-counters.json' with { type: 'json' };
 import miStatewideImagery from './entries/mi-statewide-imagery.json' with { type: 'json' };
 import mountainVillageCo from './entries/mountain-village-co.json' with { type: 'json' };
 import msStatewideImagery from './entries/ms-statewide-imagery.json' with { type: 'json' };
@@ -111,6 +112,7 @@ import pnoaMa from './entries/pnoa-ma.json' with { type: 'json' };
 import portlandMetroOr from './entries/portland-metro-or.json' with { type: 'json' };
 import ptDgtOrtos from './entries/pt-dgt-ortos.json' with { type: 'json' };
 import riStatewideImagery from './entries/ri-statewide-imagery.json' with { type: 'json' };
+import spcDay1ConvectiveOutlook from './entries/spc-day1-convective-outlook.json' with { type: 'json' };
 import swisstopoSwissimage from './entries/swisstopo-swissimage.json' with { type: 'json' };
 import swpcOvationAurora from './entries/swpc-ovation-aurora.json' with { type: 'json' };
 import tectonicPlateBoundaries from './entries/tectonic-plate-boundaries.json' with { type: 'json' };
@@ -119,6 +121,7 @@ import unionCountyOh from './entries/union-county-oh.json' with { type: 'json' }
 import usgsHydrography from './entries/usgs-hydrography.json' with { type: 'json' };
 import usgsTopo from './entries/usgs-topo.json' with { type: 'json' };
 import vaStatewideImagery from './entries/va-statewide-imagery.json' with { type: 'json' };
+import vegagerdinRoadWeather from './entries/vegagerdin-road-weather.json' with { type: 'json' };
 import vtStatewideImagery from './entries/vt-statewide-imagery.json' with { type: 'json' };
 import wallonieOrtho from './entries/wallonie-ortho.json' with { type: 'json' };
 import wiStatewideImagery from './entries/wi-statewide-imagery.json' with { type: 'json' };
@@ -197,6 +200,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   marisMs,
   mdStatewideImagery,
   meStatewideImagery,
+  melbournePedestrianCounters,
   miStatewideImagery,
   mountainVillageCo,
   msStatewideImagery,
@@ -229,6 +233,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   portlandMetroOr,
   ptDgtOrtos,
   riStatewideImagery,
+  spcDay1ConvectiveOutlook,
   swisstopoSwissimage,
   swpcOvationAurora,
   tectonicPlateBoundaries,
@@ -237,6 +242,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   usgsHydrography,
   usgsTopo,
   vaStatewideImagery,
+  vegagerdinRoadWeather,
   vtStatewideImagery,
   wallonieOrtho,
   wiStatewideImagery,

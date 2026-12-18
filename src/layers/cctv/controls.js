@@ -55,7 +55,7 @@ export function createControls({
   source,
   presentation = null,
 }) {
-  const { holdContinuousRender, releaseContinuousRender } = services.render;
+  const { releaseContinuousRender, governorRequestRender } = services.render;
   const { CCTV_ACTIVATION_RESULT } = services.activation;
   // Prev/Next are offered while a step has somewhere to go.
   const stepsOffered = () => parts.navigation.canStepNearby();
@@ -126,6 +126,7 @@ export function createControls({
           parts.ground.resolveCommittedGroundAnchor(targetRecord);
           void parts.ground.resolveFootprintGround(targetRecord);
           parts.frames.refreshProjectionImage(targetRecord, true);
+          governorRequestRender?.('cctv-adjust-edit');
         }
         if (calibrationCfg.patch && typeof calibrationCfg.patch === 'object') {
           // A patch edits the live pose. Saving updates the stored calibration
@@ -166,12 +167,13 @@ export function createControls({
       if (layerState._calibrationMode) {
         parts.calibration.ensureGizmo();
         layerState._gizmo?.setEnabled(true);
-        // Gizmo drags change geometry through pointer events, which don't
-        // request a frame in requestRenderMode.
-        holdContinuousRender('cctv-adjust');
+        // Parked ADJUST mode stays in on-demand render mode; the gizmo holds
+        // continuous rendering strictly while a handle drag is in progress.
+        governorRequestRender?.('cctv-adjust');
       } else {
-        releaseContinuousRender('cctv-adjust');
         layerState._gizmo?.setEnabled(false);
+        releaseContinuousRender('cctv-adjust');
+        governorRequestRender?.('cctv-adjust');
       }
     }
     if (params.feedFilters && typeof params.feedFilters === 'object') {
