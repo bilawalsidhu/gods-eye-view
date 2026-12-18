@@ -512,10 +512,18 @@ export function createSnapshotTimeline({
    * the source covers, which shows nothing.
    * @returns {Promise<boolean>}
    */
-  function reloadShown() {
+  function reloadShown({ quiet = false } = {}) {
     if (!started || clock.isLive()) return Promise.resolve(false);
     failedUntil = -Infinity;
-    jumpTo(clock.getState().timeMs);
+    const timeMs = clock.getState().timeMs;
+    const covered = quiet && lead !== null ? span() : null;
+    if (covered && within(timeMs, covered)) {
+      // Shown already: its contacts stay until the answer replaces them, so
+      // play does not wait for it and a failure clears nothing.
+      request(Math.max(covered.start, stepAtOrBefore(timeMs)), true, true);
+      return inflight?.done ?? Promise.resolve(true);
+    }
+    jumpTo(timeMs);
     return inflight?.done ?? Promise.resolve(true);
   }
 
@@ -562,10 +570,12 @@ export function createSnapshotTimeline({
         clock.subscribe(follow),
       ];
       // A source tells of new coverage, or of a better answer for times it
-      // has answered; paused, a time already shown is loaded again.
+      // has answered; paused, a time already shown is loaded again, quietly:
+      // a play pressed meanwhile goes on with what is shown.
       const unsubscribe = timeline.subscribe?.(() => {
         clock.coverageChanged();
-        if (!clock.isPlaying() && lead !== null && !inflight) reloadShown();
+        if (!clock.isPlaying() && lead !== null && !inflight)
+          reloadShown({ quiet: true });
       });
       if (typeof unsubscribe === 'function') releases.push(unsubscribe);
       follow(clock.getState());
