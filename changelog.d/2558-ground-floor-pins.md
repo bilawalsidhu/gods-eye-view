@@ -5,4 +5,4 @@
   one GPU readback per point each time a tile loads under it. A point whose
   floor is not read yet waits off the map, never at sea level; a Street
   Level photo dot waiting for its floor is not found by a map click
-  (Sameh Khamis, @samehkhamis).
+  (Sameh Khamis, @samehkhamis, #2558).
