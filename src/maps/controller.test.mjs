@@ -5,7 +5,10 @@ import {
   MapSourceController,
 } from './controller.js';
 // The controller switches stacks through the Cesium map engine.
-import { cesiumMapEngine } from '../render/cesium/mapEngine.js';
+import {
+  cesiumMapEngine,
+  HIDDEN_TILESET_TRIM_MS,
+} from '../render/cesium/mapEngine.js';
 import { createDefaultMapSources } from './defaultSources.js';
 import { bindRenderer } from '../render/rendererOf.js';
 
@@ -1530,6 +1533,8 @@ function liveTimers(t) {
   const live = new Set();
   const { setTimeout: set, clearTimeout: clear } = globalThis;
   globalThis.setTimeout = (fn, ms, ...args) => {
+    // A hidden tileset's trim is the engine's, not a switch's deadline.
+    if (ms === HIDDEN_TILESET_TRIM_MS) return set(fn, ms, ...args);
     const id = set(
       (...values) => {
         live.delete(id);
