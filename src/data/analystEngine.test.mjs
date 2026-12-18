@@ -770,6 +770,77 @@ test('analyst: rows with no value for a filtered field are reported as unknown, 
   assert.equal(plain.unknownValues, undefined, 'an airline match is not a missing value');
 });
 
+test('analyst: a follow-up states the unknown values of its own filters, not the remembered ones', async () => {
+  const flights = [
+    { id: 'DAL1', callsign: 'DAL1', lat: 40.64, lon: -73.78, altitudeM: 3000, routeDestination: null },
+    { id: 'DAL2', callsign: 'DAL2', lat: 40.7, lon: -73.8, altitudeM: 9000, routeDestination: null },
+    { id: 'DAL3', callsign: 'DAL3', lat: 40.6, lon: -73.7, altitudeM: 9000, routeDestination: 'JFK' },
+  ];
+  const JFK = { field: 'routeDestination', op: 'eq', value: 'JFK' };
+  // The layer held more than it handed over, so the first answer has a
+  // caveat of its own for the follow-up to keep.
+  const capped = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? flights : []),
+    getRecordCoverage: () => ({ truncated: true }),
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const first = await capped.query({ layers: ['flights'], scope: { kind: 'view' } });
+  assert.match(first.display.caveat, /^counted the first 3 loaded records/);
+  const narrowed = await capped.query({ followUp: true, filters: [JFK] });
+  assert.deepEqual(narrowed.unknownValues, [{ field: 'routeDestination', records: 2 }]);
+  assert.equal(
+    narrowed.display.caveat,
+    `routeDestination is unknown for 2 records that match the rest of the query, so they are not counted; ${first.display.caveat}`,
+  );
+  // The next follow-up counts its own unknowns again, once.
+  const again = await capped.query({ followUp: true, filters: [JFK] });
+  assert.equal(again.unknownValues, undefined);
+  assert.equal(again.display.caveat, first.display.caveat);
+
+  const engine = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? flights : []),
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const routed = await engine.query({ layers: ['flights'], scope: { kind: 'view' }, filters: [JFK] });
+  assert.match(routed.display.caveat, /^routeDestination is unknown for 2 records/);
+  const high = await engine.query({
+    followUp: true,
+    filters: [{ field: 'altitudeM', op: 'gte', value: 5000 }],
+  });
+  assert.equal(high.count, 1);
+  assert.equal(high.unknownValues, undefined);
+  assert.equal(high.display.caveat, undefined);
+});
+
+test('analyst: a filter on a field one layer lacks does not count the other layers as unknown', async () => {
+  const flights = [
+    { id: 'DAL1', callsign: 'DAL1', lat: 40.64, lon: -73.78, routeDestination: 'JFK' },
+    { id: 'DAL2', callsign: 'DAL2', lat: 40.7, lon: -73.8, routeDestination: null },
+  ];
+  const others = {
+    'ais-live-vessels': [
+      { id: 'SHIP1', name: 'SHIP1', lat: 40.6, lon: -73.9, speedKts: 3, destination: 'NEW YORK' },
+      { id: 'SHIP2', name: 'SHIP2', lat: 40.62, lon: -73.95, speedKts: 1, destination: 'NEWARK' },
+    ],
+    earthquakes: [{ id: 'Q1', lat: 40.7, lon: -73.6, magnitude: 2.1, time: Date.now() - 3_600_000 }],
+  };
+  for (const [other, rows] of Object.entries(others)) {
+    const engine = createAnalystEngine({
+      getRecords: (key) => (key === 'flights' ? flights : key === other ? rows : []),
+      getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+    });
+    const r = await engine.query({
+      layers: ['flights', other],
+      scope: { kind: 'view' },
+      filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+    });
+    assert.equal(r.ok, true, other);
+    assert.equal(r.count, 1, other);
+    // Only the flight without a destination: the other layer has no such field.
+    assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 1 }], other);
+  }
+});
+
 test('analyst: satellites and local infrastructure are queryable layers', async () => {
   const SATS = [
     { id: 'ISS (ZARYA)', noradId: '25544', name: 'ISS (ZARYA)', lat: 30.3, lon: -97.7, altitudeM: 410000, satelliteClass: 'STATION · ISS', group: 'stations' },

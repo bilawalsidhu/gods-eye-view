@@ -889,7 +889,8 @@ export async function selectAnalystRows(
   // A row that fails only filters whose field it has no value for (a flight
   // without a known destination) is not a non-match: its value is unknown.
   // Counted per field, so an answer of 0 can say the filter, not the area,
-  // emptied it.
+  // emptied it. A row of a layer that has no such field (a vessel, for a
+  // flight's destination) is a non-match.
   const checkable = filters.map(
     ({ field }) =>
       !INDIRECT_FILTER_FIELDS.has(field) &&
@@ -897,13 +898,21 @@ export async function selectAnalystRows(
       field !== AGE_FIELD,
   );
   const anyCheckable = checkable.some(Boolean);
+  const layerFields = new Map(
+    groups.map(({ key }) => [key, new Set(analystFieldsFor([key]))]),
+  );
   const unknown = {};
   const countUnknown = (key, row) => {
     const missing = new Set();
     for (const [i, test] of passes.tests.entries()) {
       if (test(key, row)) continue;
       const { field } = filters[i];
-      if (!checkable[i] || !isUnknownValue(read(key, row, field))) return;
+      if (
+        !checkable[i] ||
+        !layerFields.get(key)?.has(field) ||
+        !isUnknownValue(read(key, row, field))
+      )
+        return;
       missing.add(field);
     }
     for (const field of missing) unknown[field] = (unknown[field] || 0) + 1;
@@ -1420,13 +1429,24 @@ export function createAnalystEngine(providers) {
     const unknownValues = Object.entries(selection.summary?.unknown || {}).map(
       ([field, records]) => ({ field, records }),
     );
-    if (unknownValues.length)
-      caveats.unshift(
-        ...unknownValues.map(
-          ({ field, records }) =>
-            `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
-        ),
-      );
+    const unknownNotes = unknownValues.map(
+      ({ field, records }) =>
+        `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
+    );
+    // What a follow-up keeps: the scope, the window and the caveats of the
+    // set it filters. The notes on unknown values are each query's own.
+    const standingCaveat =
+      rememberedPresentation?.display?.caveat || caveats.join('; ');
+    const standingDisplay = {
+      scope: scopeDetail,
+      ...(rememberedPresentation?.display?.window || windows.length
+        ? {
+            window:
+              rememberedPresentation?.display?.window || windows.join('; '),
+          }
+        : {}),
+      ...(standingCaveat ? { caveat: standingCaveat } : {}),
+    };
 
     const result = {
       ok: true,
@@ -1440,21 +1460,14 @@ export function createAnalystEngine(providers) {
       summary: selection.summary,
       scopeLabel,
       // For on-screen text; the model speaks the count and scopeLabel only.
-      display: {
-        scope: scopeDetail,
-        ...(rememberedPresentation?.display?.window || windows.length
-          ? {
-              window:
-                rememberedPresentation?.display?.window || windows.join('; '),
-            }
-          : {}),
-        ...(rememberedPresentation?.display?.caveat || caveats.length
-          ? {
-              caveat:
-                rememberedPresentation?.display?.caveat || caveats.join('; '),
-            }
-          : {}),
-      },
+      display: unknownNotes.length
+        ? {
+            ...standingDisplay,
+            caveat: [...unknownNotes, standingCaveat]
+              .filter(Boolean)
+              .join('; '),
+          }
+        : standingDisplay,
       coverage: {
         layersQueried,
         records: totals,
@@ -1506,7 +1519,7 @@ export function createAnalystEngine(providers) {
       presentation: structuredClone(
         memoryOverride?.presentation || {
           scopeLabel: result.scopeLabel,
-          display: result.display,
+          display: standingDisplay,
           coverageScope: result.coverage?.scope,
           ...(result.coverage?.scopeSource
             ? { coverageScopeSource: result.coverage.scopeSource }
