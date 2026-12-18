@@ -36,6 +36,9 @@ import { SCENE_RECIPES, getSceneAppendRecipeById } from '../scenes/recipes.js';
 import { LayerLifecycle } from './lifecycle.js';
 import { createBhoteKoshiEmbeddedMedia } from './bhoteKoshiEmbeddedMedia.js';
 import { SceneDirector } from '../scenes/director.js';
+import { configureExternalMedia } from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
+import { turns } from '../testSupport/until.mjs';
 
 const eventUrl = new URL('../../public/events/bhote-koshi-2026/event.json', import.meta.url);
 const event = JSON.parse(await readFile(eventUrl, 'utf8'));
@@ -1222,7 +1225,7 @@ test('Bhote Koshi disable stops active playback and releases its global render h
   }
 });
 
-test('Bhote Koshi passive restores do not start off-screen playback', async () => {
+test('Bhote Koshi passive restores leave playback stopped and let the view reopen', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();
@@ -1235,8 +1238,12 @@ test('Bhote Koshi passive restores do not start off-screen playback', async () =
     clearTimeout() {},
   };
   const viewer = eventViewer();
+  let eventLoads = 0;
   const layer = createBhoteKoshiEventLayer({
-    eventLoader: async () => event,
+    eventLoader: async () => {
+      eventLoads += 1;
+      return event;
+    },
     imagerySpecFactory: async (url) => ({ url }),
     embeddedMediaFactory: () => ({ show() {}, hide() {}, pause() {}, destroy() {} }),
     overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
@@ -1255,6 +1262,50 @@ test('Bhote Koshi passive restores do not start off-screen playback', async () =
     assert.deepEqual(timers, []);
     assert.deepEqual(viewer._test.cameraLooks, []);
     assert.equal(layer.getPlaybackState().playing, false);
+
+    const panelStore = useBhoteKoshiPanelStore(applicationPinia());
+    assert.equal(typeof panelStore.controls.leaveView, 'function');
+    assert.ok(panelStore.visiblePanel);
+    const evidence = layer.getAnalystRecords();
+    assert.ok(evidence.length > 0);
+
+    const sceneOwner = {
+      sceneId: 'nepal',
+      shotId: 'first',
+      token: { cancelled: false },
+    };
+    layer.setSceneMediaPlayback(sceneOwner);
+    assert.equal(panelStore.controls.leaveView(), true);
+    assert.equal(panelStore.visiblePanel, null);
+    assert.equal(layer.getPlaybackState().enabled, true);
+    assert.deepEqual(layer.getAnalystRecords(), evidence);
+
+    // The director clears and renews media ownership as the same run advances.
+    layer.setSceneMediaPlayback();
+    layer.setSceneMediaPlayback({ ...sceneOwner, shotId: 'second' });
+    assert.equal(panelStore.visiblePanel, null);
+
+    layer.setSceneMediaPlayback();
+    layer.setSceneMediaPlayback({
+      ...sceneOwner,
+      token: { cancelled: false, signal: AbortSignal.abort() },
+    });
+    assert.equal(panelStore.visiblePanel, null);
+
+    layer.setSceneMediaPlayback({ ...sceneOwner, token: { cancelled: false } });
+    assert.ok(panelStore.visiblePanel);
+    assert.equal(eventLoads, 1);
+    assert.equal(layer.getPlaybackState().playing, false);
+
+    assert.equal(
+      await manager.setEnabled(layer.id, false, { origin: 'user' }),
+      true,
+    );
+    assert.equal(
+      await manager.setEnabled(layer.id, true, { origin: 'local-restore' }),
+      true,
+    );
+    assert.ok(panelStore.visiblePanel);
   } finally {
     await manager.destroyLayer(layer.id);
     globalThis.document = originalDocument;
@@ -2605,6 +2656,21 @@ test('Bhote Koshi cinematic camera stays synchronized through pause and determin
     viewer._test.canvas.dispatch('pointerdown');
     assert.equal(layer.getCinematicState().active, false);
     assert.equal(viewer._test.cameraTransforms.length, 1);
+
+    const panelStore = useBhoteKoshiPanelStore(applicationPinia());
+    const evidence = layer.getAnalystRecords();
+    assert.ok(evidence.length);
+    panel.querySelector('[data-action="cinematic"]').dispatch('click');
+    assert.equal(layer.getPlaybackState().playing, true);
+    assert.equal(layer.getCinematicState().active, true);
+    assert.equal(panelStore.controls.leaveView(), true);
+    assert.equal(panelStore.visiblePanel, null);
+    assert.equal(layer.getPlaybackState().playing, false);
+    assert.equal(layer.getCinematicState().active, false);
+    assert.equal(viewer._test.cameraTransforms.length, 2);
+    assert.equal(layer.getPlaybackState().enabled, true);
+    assert.deepEqual(layer.getAnalystRecords(), evidence);
+
     await layer.disable();
     assert.equal(viewer._test.canvas._listeners.size, 0);
   } finally {
@@ -3285,6 +3351,44 @@ test('an event image that fails to load takes the comparison down, not the event
     await layer.disable();
   } finally {
     await layer.destroy();
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  }
+});
+
+test('a refused YouTube gets no evidence poster requests until it is allowed', async (t) => {
+  const host = fakeExternalMediaHost();
+  t.after(configureExternalMedia(host.policy));
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  installEventDom();
+  globalThis.window = { setTimeout: () => 71, clearTimeout() {} };
+  const viewer = eventViewer();
+  const urls = [];
+  const layer = createBhoteKoshiEventLayer({
+    eventLoader: async () => event,
+    imagerySpecFactory: async (url) => ({ url }),
+    terrainSampler: async (_viewer, observations) =>
+      observations.map((o) => ({ height: o.fallbackElevationM })),
+    mediaLoader: async (url) => {
+      urls.push(String(url));
+      throw Object.assign(new Error('not loaded'), { name: 'AbortError' });
+    },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    renderHost: { request() {}, hold() {}, release() {} },
+  });
+  const fromYouTube = () =>
+    urls.filter((url) => new URL(url).hostname === 'i.ytimg.com');
+  try {
+    await layer.enable(viewer);
+    await turns();
+    assert.equal(fromYouTube().length, 0, 'nothing is asked of YouTube');
+
+    host.change('youtube', true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(fromYouTube().length, 5, 'the posters load once allowed');
+    await layer.disable();
+  } finally {
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;
   }

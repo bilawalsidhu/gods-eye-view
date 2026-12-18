@@ -12,6 +12,8 @@ import {
   resolveEmbeddedMediaSource,
 } from './bhoteKoshiEmbeddedMedia.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { configureExternalMedia } from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 // The cards draw provider frames; the tests never load their pages, and the
 // page's note that each one is not loaded is dropped.
@@ -572,4 +574,106 @@ test('a shown card follows its anchor through the renderer ports', () => {
   media.destroy();
   assert.equal(listeners.size, 0);
   unbind();
+});
+
+/** A host that asks first and allows nothing until the viewer does. */
+function askingHost(t, options) {
+  const host = fakeExternalMediaHost(options);
+  t.after(configureExternalMedia(host.policy));
+  return host;
+}
+
+test('where the host asks first, a card shows the notice and reaches no provider', async (t) => {
+  askingHost(t);
+  const unexpected = () => {
+    throw new Error('A provider was asked before the viewer allowed it');
+  };
+  const preconnects = () =>
+    document.head.querySelectorAll('link[data-gev-media-preconnect]').length;
+  const before = preconnects();
+  const { media, root } = domFixture({
+    facebookLoader: unexpected,
+    youtubeLoader: unexpected,
+    xLoader: unexpected,
+  });
+  t.after(() => media.destroy());
+  for (const [sourceUrl, provider, wording] of [
+    ['https://youtu.be/DbqRexFxv3k', 'youtube', 'This video is from YouTube.'],
+    ['https://www.facebook.com/watch/?v=123456789', 'facebook', 'This video is from Facebook.'],
+    ['https://x.com/example/status/123456789', 'x', 'This post is from X.'],
+  ]) {
+    const options = { observation: { media: { sourceUrl } }, anchor: {}, autoplay: true };
+    assert.equal(media.warm(options), false, `no ${provider} preload`);
+    assert.equal(media.show(options), true);
+    const card = root.querySelector('section:last-of-type');
+    assert.equal(card.dataset.provider, provider);
+    assert.equal(card.querySelector('iframe'), null, 'no provider frame');
+    const notice = card.querySelector('.external-media-notice');
+    assert.ok(notice.querySelector('p').textContent.startsWith(wording));
+    media.hide({ immediate: true });
+  }
+  assert.equal(preconnects(), before, 'not even a preconnect');
+});
+
+test('Load on a card\'s notice shows the card again with its provider', async (t) => {
+  const host = askingHost(t);
+  const { media, root } = domFixture();
+  const sourceUrl = 'https://youtu.be/DbqRexFxv3k';
+  assert.equal(media.show({ observation: { title: 'Flood footage', media: { sourceUrl } }, anchor: {} }), true);
+  root.querySelector('.external-media-notice__load').click();
+  await new Promise((resolve) => setTimeout(resolve));
+  const cards = root.querySelectorAll('section');
+  assert.equal(cards.length, 1, 'the notice card made way');
+  const frame = cards[0].querySelector('iframe');
+  assert.equal(new URL(frame.src).pathname, '/embed/DbqRexFxv3k');
+  assert.equal(cards[0].querySelector('.external-media-notice'), null);
+  assert.deepEqual(host.remembered, [], 'Load is for this page only');
+  media.destroy();
+});
+
+test('Always allow on a card\'s notice asks the host to remember the provider', async (t) => {
+  const host = askingHost(t);
+  const { media, root } = domFixture({
+    xLoader: async () => ({ widgets: { createTweet: async () => ({}) } }),
+  });
+  media.show({
+    observation: { media: { sourceUrl: 'https://x.com/example/status/123456789' } },
+    anchor: {},
+  });
+  root.querySelector('.external-media-notice__always').click();
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.deepEqual(host.remembered, ['x']);
+  assert.equal(root.querySelector('.external-media-notice'), null);
+  media.destroy();
+});
+
+test('a withdrawal at the host turns a playing card back into its notice', async (t) => {
+  const host = askingHost(t, { allowed: ['youtube'] });
+  const { media, root } = domFixture();
+  t.after(() => media.destroy());
+  const sourceUrl = 'https://youtu.be/DbqRexFxv3k';
+  media.show({ observation: { media: { sourceUrl } }, anchor: {} });
+  assert.ok(root.querySelector('iframe'), 'allowed: the player is there');
+  host.change('youtube', false);
+  await new Promise((resolve) => setTimeout(resolve));
+  const cards = root.querySelectorAll('section');
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].querySelector('iframe'), null, 'no provider frame');
+  assert.ok(cards[0].querySelector('.external-media-notice'));
+});
+
+test('a refused card keeps its notice when it is shown again or paused', async (t) => {
+  askingHost(t);
+  const { media, root } = domFixture();
+  t.after(() => media.destroy());
+  const options = {
+    observation: { media: { sourceUrl: 'https://www.facebook.com/watch/?v=123456789' } },
+    anchor: {},
+    autoplay: false,
+  };
+  assert.equal(media.show(options), true);
+  assert.equal(media.show(options), true, 'the same card, shown again');
+  assert.ok(root.querySelector('.external-media-notice'), 'the notice stays');
+  media.pause();
+  assert.ok(root.querySelector('.external-media-notice'), 'a pause leaves it too');
 });

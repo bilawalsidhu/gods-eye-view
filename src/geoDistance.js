@@ -73,6 +73,34 @@ export function greatCircleMeters(from, to) {
   return greatCircleKm(from, to) * 1000;
 }
 
+/** Wrap a longitude, or a difference of two, into [-180, 180]: the short way round. */
+export function wrapLon(lon) {
+  if (lon >= -180 && lon <= 180) return lon;
+  return ((((lon + 180) % 360) + 360) % 360) - 180;
+}
+
+/** Project a geographic point onto a short segment in a local metre projection. */
+export function nearestOnSegment(point, [ax, ay], [bx, by], xScale, yScale) {
+  const dx = wrapLon(bx - ax);
+  const dy = by - ay;
+  const x = dx * xScale;
+  const y = dy * yScale;
+  const length2 = x * x + y * y;
+  // Unwrap around the segment midpoint so the far side of the
+  // world cannot project onto a short antimeridian crossing.
+  const offsetX = (wrapLon(point.lon - (ax + dx / 2)) + dx / 2) * xScale;
+  const fraction = length2
+    ? Math.max(
+        0,
+        Math.min(1, (offsetX * x + (point.lat - ay) * yScale * y) / length2),
+      )
+    : 0;
+  const lon =
+    fraction === 0 ? ax : fraction === 1 ? bx : wrapLon(ax + fraction * dx);
+  const lat = fraction === 0 ? ay : fraction === 1 ? by : ay + fraction * dy;
+  return { lat, lon };
+}
+
 /** Initial great-circle bearing from point 1 to point 2, in radians from north. */
 export function initialBearingRad(lat1, lon1, lat2, lon2) {
   const p1 = lat1 * DEGREES_TO_RADIANS;
@@ -101,22 +129,28 @@ export function destinationPoint(
   bearingDeg,
   distanceM,
   radiusM = EARTH_RADIUS_M,
+  out = {},
 ) {
   const delta = distanceM / radiusM;
   const lat1 = latDeg * DEGREES_TO_RADIANS;
   const lon1 = lonDeg * DEGREES_TO_RADIANS;
   const theta = bearingDeg * DEGREES_TO_RADIANS;
+  const sinLat = Math.sin(lat1);
+  const cosLat = Math.cos(lat1);
+  const sinDelta = Math.sin(delta);
+  const cosDelta = Math.cos(delta);
+  const north = sinDelta * Math.cos(theta);
   const lat2 = Math.asin(
-    Math.sin(lat1) * Math.cos(delta) +
-      Math.cos(lat1) * Math.sin(delta) * Math.cos(theta),
+    Math.max(-1, Math.min(1, sinLat * cosDelta + cosLat * north)),
   );
+  // Cancel the common cos(latitude) factor before atan2. At a pole the
+  // usual difference cos(delta) - sin(lat1) * sin(lat2) loses its bearing.
   const lon2 =
     lon1 +
-    Math.atan2(
-      Math.sin(theta) * Math.sin(delta) * Math.cos(lat1),
-      Math.cos(delta) - Math.sin(lat1) * Math.sin(lat2),
-    );
-  return { lat: lat2 * RADIANS_TO_DEGREES, lon: lon2 * RADIANS_TO_DEGREES };
+    Math.atan2(sinDelta * Math.sin(theta), cosLat * cosDelta - sinLat * north);
+  out.lat = lat2 * RADIANS_TO_DEGREES;
+  out.lon = lon2 * RADIANS_TO_DEGREES;
+  return out;
 }
 
 /**

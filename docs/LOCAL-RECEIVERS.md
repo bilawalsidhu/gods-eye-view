@@ -5,8 +5,11 @@ inputs, and it can use both at once.
 
 | Input        | What it is                                                                                                                          | Bands                |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| Browser SDR  | An RTL-SDR or HackRF One opened through WebUSB (Radio panel, Local SDR card). Decoding runs in the page.                             | 1090 MHz             |
+| Browser SDR  | An RTL-SDR or HackRF One connected through WebUSB. The browser decodes the signal.                                                  | 1090 MHz             |
 | Decoder feed | The `aircraft.json` served by a decoder you run: dump1090-fa, readsb or tar1090 (1090 MHz), or dump978-fa + skyaware978 (978 MHz). | 1090 MHz, 978 MHz UAT |
+
+In Data Layers, choose **Local receiver** on the Radio row to open the
+**Local SDR** card.
 
 Aircraft from both inputs are merged by ICAO address. The newest position
 wins, and the click card names every band and source that heard the aircraft
@@ -21,7 +24,7 @@ of the public one; both markers are drawn on purpose.
 ## Which to use
 
 - **An RTL-SDR or HackRF One, desktop Chrome or Edge:** use the browser SDR.
-  Open **Radio → Local SDR**, choose the receiver and **ADS-B · 1090**, then
+  In the **Local SDR** card, choose the receiver and **ADS-B · 1090**, then
   press **CONNECT**. Nothing else to install. On HackRF One, **LNA**, **VGA**
   and **AMP** can be changed during reception.
 - **A dual-band board, a Raspberry Pi feeder, or a dongle already used by a

@@ -1,4 +1,5 @@
 import { renderApplicationHtml } from './testSupport/applicationHtml.mjs';
+import { readStylesheet } from './testSupport/readStylesheet.mjs';
 import { createVisionState } from './ui/cockpitInstrumentState.js';
 import { COCKPIT_VISION_MODES } from './cockpitVisionPolicy.js';
 import { createBriefState } from './ui/cockpitBriefPages.js';
@@ -14,6 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = await renderApplicationHtml(
   fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'),
 );
+const css = readStylesheet(path.join(ROOT, 'style.css'));
 
 test('Cockpit has one reset action beside its bottom exit path', () => {
   assert.doesNotMatch(html, /id="cockpit-quick-entry"/);
@@ -69,16 +71,6 @@ test('Cockpit has one reset action beside its bottom exit path', () => {
     viewSwitcher[0].indexOf('id="map-view-switch"') > reset.index,
     'Cockpit Reset must sit before the exit button',
   );
-
-  const actions = html.match(
-    /<div class="global-context-actions"[\s\S]*?<\/div>/,
-  );
-  assert.ok(actions, 'Contact Context actions are missing');
-  assert.ok(
-    actions[0].indexOf('id="cockpit-entry"') <
-      actions[0].indexOf('id="installations-search-btn"'),
-    'Cockpit must precede Search Nearby Sites',
-  );
 });
 
 test('Cockpit heading tape leaves the bottom exit row unobstructed', () => {
@@ -96,20 +88,9 @@ test('Cockpit heading tape leaves the bottom exit row unobstructed', () => {
 test('Cockpit vision cycle exposes every map preset exactly once', () => {
   assert.deepEqual(
     COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).label),
-    ['NORMAL', 'CRT', 'NVG', 'FLIR', 'ANIME', 'NOIR'],
+    ['NORMAL', 'FLIR', 'NVG', 'CRT', 'NOIR', 'ANIME'],
   );
   assert.match(html, /id="cockpit-vision-current-label"[^>]*>NORMAL<\/strong>/);
-});
-
-test('Contacts uses the approved radar icon', () => {
-  const button = html.match(
-    /<button\b[^>]*\bid="global-context-flights-btn"[\s\S]*?<\/button>/,
-  );
-  assert.ok(button, 'Contacts button is missing');
-  assert.match(
-    button[0],
-    /material-symbols-outlined"[^>]*aria-hidden="true">radar<\/span>/,
-  );
 });
 
 test('Cockpit owns a focused shared Display portal and compact Radio controls', () => {
@@ -247,32 +228,12 @@ test('Cockpit Contact navigation omits the redundant Focus camera action', () =>
   assert.doesNotMatch(html, /id="cockpit-context-focus"/);
 });
 
-test('Global Context names its mixed contact cycle without changing the stable mode id', () => {
-  const match = html.match(
-    /<button\b[^>]*\bid="global-context-flights-btn"[\s\S]*?<\/button>/,
-  );
-  assert.ok(match, 'Global Context contacts button is missing');
-  assert.match(match[0], />CONTACTS</);
-  assert.match(match[0], /aria-label="CONTACTS"/);
-  assert.match(
-    match[0],
-    /title="Cycles the nearest contacts of whatever type you select — planes, vessels, installations\. Satellites track independently\."/,
-  );
-  assert.doesNotMatch(match[0], />FLIGHTS</);
-});
-
-test('Global Context and Space Missions keep their own panels', () => {
+test('Global Context has no Contacts control, and Space Missions no panel of its own', () => {
   assert.match(html, /id="global-context-panel"/);
-  assert.match(html, /id="global-context-flights-btn"/);
+  assert.doesNotMatch(html, /id="global-context-flights-btn"/);
   assert.doesNotMatch(html, /id="global-context-missions-btn"/);
-  assert.match(html, /id="space-missions-panel"/);
-});
-
-test('Global Context standby describes Contacts', () => {
-  const match = html.match(/<div id="context-mode-standby"[\s\S]*?<\/div>/);
-  assert.ok(match, 'Global Context standby is missing');
-  assert.match(match[0], /CONTACTS — nearest planes · vessels · sites/);
-  assert.doesNotMatch(match[0], /SPACE MISSIONS/);
+  // Space Missions' list is a tab in Context.
+  assert.doesNotMatch(html, /id="space-missions-panel"/);
 });
 
 test('cockpit briefing cycle control keeps its state as the accessible name', () => {
@@ -338,4 +299,140 @@ test('Contact folded for one Cockpit left panel comes back only once neither is 
   } finally {
     globalThis.document = previous;
   }
+});
+
+test('Cockpit hides the whole bottom-right corner row and the Stories entry', () => {
+  // Power up, the language picker and the Stories button go together, as
+  // the top row and the dock do; none is left half shown or pushed off screen.
+  assert.match(
+    css,
+    /body\.cockpit-mode #corner-actions,[^{]*\{\s*display: none;\s*\}/,
+  );
+  assert.match(
+    css,
+    /body\.cockpit-mode #gev-stories \.gs-entry,\s*body\.cockpit-mode #gev-stories \.gs-pop\s*\{\s*display: none;\s*\}/,
+  );
+  assert.match(css, /body\.cockpit-mode #key-setup-chip,/);
+  assert.doesNotMatch(
+    css,
+    /body\.cockpit-mode[^{,]*(?:#corner-actions|\.locale-picker|\.gs-entry)[^{,]*\{[^}]*display:\s*(?:flex|block|inline)/,
+    'no cockpit rule brings part of the corner back',
+  );
+  assert.doesNotMatch(
+    css,
+    /bottom: max\(clamp\(22px, 4vh, 42px\), 3\.5rem\)/,
+    'the readout no longer steps up for a picker the cockpit hides',
+  );
+});
+
+test('the Cockpit keyboard hint and position readout clear the map credits', () => {
+  const REM = 16;
+  const CREDIT_HEIGHT_PX = 28;
+  const CLEARANCE_PX = 8;
+  // From 1200px the credit row sits on the bottom edge.
+  const edgeCredit = css.match(
+    /body:not\(\.ui-clean-view\):not\(\.recording-mode\) #cesium-credits,[\s\S]*?\{\s*right: auto;\s*bottom: ([\d.]+)rem;/,
+  );
+  assert.ok(edgeCredit, 'the bottom-edge credit row is where it was');
+  const wide = css.match(
+    /@media \(min-width: 1200px\) \{\s*body\.cockpit-mode :is\(\.cockpit-help, \.cockpit-position-readout\) \{\s*bottom: ([\d.]+)rem;\s*\}\s*\}/,
+  );
+  assert.ok(wide, 'the hint steps above the credit row from 1200px');
+  const creditTop = Number(edgeCredit[1]) * REM + CREDIT_HEIGHT_PX;
+  assert.ok(Number(wide[1]) * REM - creditTop >= CLEARANCE_PX);
+  // Below 1200px the credits sit at 2vh + 5rem, over the hint's own place
+  // (at most 42px up, two 12px lines tall) at every height the phone and
+  // laptop sizes reach.
+  assert.match(
+    css,
+    /@media \(max-width: 1199px\) \{\s*body:not\(\.ui-clean-view\):not\(\.recording-mode\) #cesium-credits,[\s\S]*?bottom: calc\(2vh \+ 5rem \+ var\(--world-timeline-lift, 0px\)\);/,
+  );
+  assert.match(css, /\.cockpit-help \{[^}]*bottom: clamp\(22px, 4vh, 42px\);/);
+  for (const height of [500, 720, 844, 900]) {
+    const creditBottom = 0.02 * height + 5 * REM;
+    const hintTop = Math.min(42, Math.max(22, 0.04 * height)) + 2 * 12;
+    assert.ok(creditBottom - hintTop >= CLEARANCE_PX, `at ${height}px tall`);
+  }
+});
+
+test('Cockpit holds back routine loading lines but never a failure, retry or missing key', () => {
+  // Routine states (loading, LOAD COMPLETE, acquiring) wait for Cockpit to
+  // close: in orbit they sat under CURRENTLY OVER.
+  assert.match(
+    css,
+    /body\.cockpit-mode\s*#global-loading-status:not\(\s*:is\(\s*\[data-state='error'\],\s*\[data-state='key-required'\],\s*\[data-state='retry'\],\s*\[data-state='last-known'\]\s*\)\s*\)\s*\{\s*display: none !important;\s*\}/,
+  );
+  // Nothing in Cockpit hides the line outright.
+  assert.doesNotMatch(
+    css,
+    /body\.cockpit-mode[^{]*#global-loading-status(?![:\w-])[^{]*\{[^}]*display:\s*none/,
+  );
+  // What still shows sits over the Cockpit HUD (z-index 145), clears the
+  // aircraft roll arc, and in orbit sits below CURRENTLY OVER rather than on it.
+  const cockpitRule = css.match(
+    /body\.cockpit-mode #global-loading-status \{[^}]*top: calc\(clamp\(62px, 9vh, 90px\) \+ (\d+)px\);\s*z-index: (\d+);\s*\}/,
+  );
+  assert.ok(cockpitRule, 'the Cockpit places the line clear of the roll arc');
+  assert.ok(Number(cockpitRule[1]) >= 64);
+  assert.ok(Number(cockpitRule[2]) > 145);
+  const orbitRule = css.match(
+    /body\.cockpit-orbit #global-loading-status \{\s*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);\s*\}/,
+  );
+  assert.ok(orbitRule, 'orbit moves it down');
+  const banner = css.match(
+    /\.cockpit-orbital-over \{[^}]*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);/,
+  );
+  assert.ok(banner);
+  // The banner is one 12px line with 4px padding and a border: under 30px.
+  assert.ok(Number(orbitRule[1]) >= Number(banner[1]) + 30);
+});
+
+test('in orbit the Intel HUD corners read at full size; other cockpits keep the visor scale', () => {
+  // The aircraft cockpit and bridge keep the subordinate 0.78 corners.
+  assert.match(
+    css,
+    /body\.cockpit-mode #intel-hud \.hud-top-left,\s*body\.cockpit-mode #intel-hud \.hud-bottom-left \{[^}]*transform: scale\(0\.78\);/,
+  );
+  assert.match(
+    css,
+    /body\.cockpit-mode #intel-hud \.hud-summary \{\s*font-size: 9px;\s*\}/,
+  );
+  // Orbit lifts them to full size and contrast, scoped to body.cockpit-orbit.
+  assert.match(
+    css,
+    /body\.cockpit-orbit #intel-hud\.active \{\s*opacity: 0\.9\d;\s*\}/,
+  );
+  const corners = css.match(
+    /body\.cockpit-orbit #intel-hud :is\(\.hud-top-left, \.hud-top-right\) \{\s*top: clamp\((\d+)px, (\d+)vh, (\d+)px\);\s*transform: none;\s*\}/,
+  );
+  assert.ok(corners, 'full-size top corners in orbit');
+  const summary = css.match(
+    /body\.cockpit-orbit #intel-hud \.hud-summary \{\s*font-size: (\d+)px;/,
+  );
+  assert.ok(summary && Number(summary[1]) >= 11, 'a readable region line');
+  // CURRENTLY OVER (one line, under 30px) ends above the corners at every
+  // height from a short laptop to a tall monitor.
+  const [, low, vh, high] = corners.map(Number);
+  for (const height of [600, 720, 900, 1080, 1440]) {
+    const top = Math.min(34, Math.max(18, 0.03 * height)) + 50;
+    const corner = Math.min(high, Math.max(low, (vh / 100) * height));
+    assert.ok(corner - (top + 30) >= 4, `at ${height}px tall`);
+  }
+  // No orbit rule reaches the aircraft cockpit's HUD.
+  assert.doesNotMatch(
+    css,
+    /body\.cockpit-mode[^{,]*\.hud-summary \{\s*font-size: 1\dpx/,
+  );
+});
+
+test('the orbital map overlay stays under the reticle and readouts and never takes the pointer', () => {
+  assert.match(
+    css,
+    /\.cockpit-orbital-geo,\s*\.cockpit-orbital-geo-labels \{[^}]*position: absolute;[^}]*inset: 0;[^}]*pointer-events: none;/,
+  );
+  assert.match(css, /\.cockpit-orbital-geo-label \{[^}]*translate: -50% -50%;/);
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\) \{\s*\.cockpit-orbital-geo-label \{\s*animation: none;/,
+  );
 });

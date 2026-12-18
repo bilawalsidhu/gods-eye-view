@@ -1,16 +1,15 @@
 /**
  * @module data/aircraftViews
- * @description Maps an icon kind and rotor frame to its block of AIRCRAFT_VIEWS
+ * @description Maps an icon kind and its frame to its block of AIRCRAFT_VIEWS
  * and registers the sheet on a draw port. Course-rotated icons of rendered
- * kinds take a view. Other icons keep the flat glyph.
+ * kinds take a view. Other icons keep the flat glyph. A subject with frames
+ * (the helicopter's rotor, `spriteFrames.js`) holds one block per frame, one
+ * after another from its first cell.
  * AIRCRAFT_VIEWS is built from `aircraftViews.json`, the manifest that ships
  * with the sheet (`public/sprites/README.md`).
  */
-import {
-  aircraftIcon,
-  FLEET_ICON_PX,
-  rotorFrameIndex,
-} from './aircraftIcons.js';
+import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
+import { spriteFrameCount, spriteStillFrame } from './spriteFrames.js';
 import manifest from './aircraftViews.json' with { type: 'json' };
 
 // The bake's SUBJECTS order.
@@ -34,16 +33,19 @@ export const AIRCRAFT_VIEWS = Object.freeze({
     ),
   ),
 });
-const STILL_KINDS = new Set(
-  SUBJECTS.filter((name) => !name.startsWith('helicopter')),
-);
+
+/**
+ * The helicopter's manifest entry, with its rotor `frames`
+ * (`spriteFrame(HELICOPTER_VIEW, id, nowMs, moving)` picks one).
+ */
+export const HELICOPTER_VIEW = manifest.subjects.helicopter;
 
 /** One frozen image ref per block, so equal refs are the same object. */
 const refs = new Map();
 
 /**
  * The ref of the block at `first`, with the flat glyph of `kind` (and its
- * rotor `frame`) as its fallback: what the renderer draws until the sheet
+ * `frame`) as its fallback: what the renderer draws until the sheet
  * has loaded, and for good if it cannot load.
  */
 function refAt(first, kind, frame) {
@@ -61,20 +63,24 @@ function refAt(first, kind, frame) {
 
 /**
  * The view image of an icon kind: `{views, first, fallback}`, the sheet's
- * id, the first cell of the kind's block and its flat glyph, or null for a kind with no views.
+ * id, the first cell of the kind's block (of its `frame`'s block, for a
+ * subject with frames) and its flat glyph, or null for a kind with no views.
  * @param {string} kind An icon kind (`rendering._iconKind`).
- * @param {number} [frame] A helicopter's rotor frame, 0 to `ROTOR_FRAMES - 1`
- *   (the still frame otherwise, as `aircraftIcon` takes it).
+ * @param {number} [frame] A subject with frames' frame, 0 to its count - 1
+ *   (`spriteFrame`; its still frame otherwise).
  * @returns {{views: string, first: number, fallback: string}|null}
  */
 export function aircraftViewRef(kind, frame) {
-  const subjects = AIRCRAFT_VIEWS.subjects;
-  if (kind === 'helicopter') {
-    const f = rotorFrameIndex(frame);
-    return refAt(subjects[`helicopter${f}`], kind, f);
-  }
-  const still = DEFAULT_JET_KINDS.has(kind) ? 'airliner' : kind;
-  return STILL_KINDS.has(still) ? refAt(subjects[still], still) : null;
+  const name = DEFAULT_JET_KINDS.has(kind) ? 'airliner' : kind;
+  if (!Object.hasOwn(manifest.subjects, name)) return null;
+  const subject = manifest.subjects[name];
+  const count = spriteFrameCount(subject);
+  if (count === 1) return refAt(subject.first, name);
+  const f =
+    Number.isInteger(frame) && frame >= 0 && frame < count
+      ? frame
+      : spriteStillFrame(subject);
+  return refAt(subject.first + f * FRAMES, name, f);
 }
 
 /** Classes with no glyph of their own, drawn as the default jet. */
@@ -135,12 +141,7 @@ export function aircraftViewQuadDiameterM(
         : VEHICLE_TRUE_SIZE_FALLBACK_M;
     return lengthM / VEHICLE_SPRITE_FILL;
   }
-  const key =
-    kind === 'helicopter'
-      ? 'helicopter0'
-      : DEFAULT_JET_KINDS.has(kind)
-        ? 'airliner'
-        : kind;
+  const key = DEFAULT_JET_KINDS.has(kind) ? 'airliner' : kind;
   const subject = manifest.subjects[key];
   const radiusM = subject?.radiusM;
   if (!(radiusM > 0)) {
@@ -154,6 +155,37 @@ export function aircraftViewQuadDiameterM(
     ((2 * radiusM * lengthRatio) / AIRCRAFT_VIEW_FILL) *
     AIRCRAFT_VIEW_EDGE_SHRINK
   );
+}
+
+// Each view block frames a baked model. Its transparent margin and the
+// proportions of a proxy (e.g. a widebody) belong to that model's geometry.
+const framedModels = SUBJECTS.map((key) => {
+  const { model, radiusM } = manifest.subjects[key];
+  return {
+    name: model
+      .split('/')
+      .pop()
+      .replace(/\.glb$/, ''),
+    quadM: (2 * radiusM) / AIRCRAFT_VIEW_FILL,
+  };
+});
+
+// The framed model of each block of the sheet: a subject with frames (a
+// helicopter's rotor) has a block per frame, one after another, every one of
+// them its own model's.
+const blockModels = [];
+SUBJECTS.forEach((key, index) => {
+  const subject = manifest.subjects[key];
+  const block = subject.first / FRAMES;
+  for (let frame = 0; frame < spriteFrameCount(subject); frame++)
+    blockModels[block + frame] = framedModels[index];
+});
+
+/** The baked model and world diameter of a view sprite before instance scaling. */
+export function aircraftViewFrame(image) {
+  return image?.views === AIRCRAFT_VIEWS.id
+    ? blockModels[image.first / FRAMES]
+    : undefined;
 }
 
 /** Draw ports the sheet is registered on. */

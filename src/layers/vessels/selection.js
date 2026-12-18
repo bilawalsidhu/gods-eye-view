@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   followedOf,
   onFollowChanged,
@@ -9,7 +10,9 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
+import { KNOT_MPS } from '../../data/units.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { vec } from '../../geo/index.js';
 import { inputFor } from '../../input/dispatcher.js';
@@ -38,6 +41,9 @@ export function createSelection({
   } = services.context;
   const aisLiveVesselsLayer = layer;
 
+  const cockpitOwnsSelection = () =>
+    Boolean(state.cockpitSubjectId) || cockpitHoldsCamera();
+
   function installInteraction(viewer) {
     if (state.clickSubscription || !viewer) return;
     bindVesselInteraction(viewer, document);
@@ -47,9 +53,8 @@ export function createSelection({
     boundViewer = viewer;
     state.clickSubscription = inputFor(viewer).onClick((event) => {
       if (!state.feed.enabled) return;
-      // The bridge view owns the selection: a click on open water must not
-      // deselect the vessel the camera is riding.
-      if (state.cockpitSubjectId) return;
+      // The cockpit keeps its subject when a vessel icon or card is clicked.
+      if (cockpitOwnsSelection()) return;
       // The card or label painted on top takes the click, read once per
       // click so every layer agrees: a card of ours acts whatever is drawn
       // under it; another layer's is that layer's click.
@@ -95,6 +100,15 @@ export function createSelection({
 
       if (record) {
         clickVessel(record);
+      } else if (
+        // Where its slide began: a second click on it (selectionSlide.js).
+        isOnSlidingSelection(
+          'ais-live-vessels',
+          state.selectedRecord?.id,
+          event.position,
+        )
+      ) {
+        clickVessel(state.selectedRecord);
       } else if (state.selectedRecord?.id) clearVesselInspection();
     });
     state.keyTarget = keyTarget;
@@ -138,6 +152,24 @@ export function createSelection({
   /** The viewer the layer draws in. */
   const viewerOf = () => state.viewer || boundViewer;
   let boundViewer = null;
+
+  /**
+   * The selected ship as a wheel-zoom anchor: where it is drawn, and its
+   * reported speed on the layer's clock.
+   */
+  function vesselZoomAnchor(id) {
+    const now =
+      (state.selectedRecord?.id === id ? state.selectedRecord : null) ||
+      state.records.byId.get(id) ||
+      null;
+    if (!now) return null;
+    return {
+      position: components.rendering.drawnPositionNow(now) ?? null,
+      minRangeM: FOLLOW_MIN_RANGE_M,
+      speedMps: Number.isFinite(now.speed) ? now.speed * KNOT_MPS : undefined,
+      clockId: 'ais-live-vessels',
+    };
+  }
 
   /**
    * What the camera follows a ship with: where the layer draws it (its
@@ -199,6 +231,16 @@ export function createSelection({
   }
 
   /**
+   * Release follow-camera ownership without clearing the selected vessel,
+   * its trail, or its Context card.
+   * @returns {boolean} Whether a vessel remains selected.
+   */
+  function releaseCameraOwnership() {
+    if (isSelectedFollowed()) stopFollowing(viewerOf());
+    return Boolean(state.selectedRecord);
+  }
+
+  /**
    * Have the camera follow the selected ship (an explicit follow: the
    * card's Follow, a spoken "track", a second click).
    * @returns {boolean} Whether the camera follows it.
@@ -221,7 +263,7 @@ export function createSelection({
    * distance and angle. The camera does not follow the vessel.
    */
   function selectAndFocusVessel(record) {
-    if (!record?.id) return false;
+    if (!record?.id || cockpitOwnsSelection()) return false;
     if (state.selectedRecord?.id !== record.id) selectVessel(record);
     requestWorldFocus({
       kind: 'vessel',
@@ -230,6 +272,7 @@ export function createSelection({
       position: components.rendering.iconPosition(record),
       // The camera keeps its distance and angle; the vessel slides to the centre.
       keepView: true,
+      selection: { layerId: 'ais-live-vessels', id: record.id },
     });
     return true;
   }
@@ -249,7 +292,8 @@ export function createSelection({
   }
 
   function onVesselKeyDown(event) {
-    if (!state.feed.enabled || event.key !== 'Escape') return;
+    if (!state.feed.enabled || event.key !== 'Escape' || cockpitOwnsSelection())
+      return;
     if (state.selectedRecord?.id) clearVesselInspection();
   }
 
@@ -263,8 +307,15 @@ export function createSelection({
     clearSelection({ preserveTrail: reuseTrail, keepFollow: again });
     state.selectedRecord = record;
     state.followTarget = followTarget;
+    // A station picked from a whole-globe view (a list, the bridge) asks for
+    // the ground it stands on now, not at the next poll: it is drawn selected.
+    components.rendering.warmStationGround?.([record]);
     // The one selection: any other layer's selected thing lets go.
-    claimSelection('ais-live-vessels', record.id);
+    // It has no selected-thing card subject, but a wheel zoom on it still
+    // heads for the ship as drawn (data/selectionZoomAnchor.js).
+    claimSelection('ais-live-vessels', record.id, {
+      zoomAnchor: () => vesselZoomAnchor(record.id),
+    });
     record.missedRefreshes = 0;
     components.rendering.syncRecordIcon(record);
     // Rebuild the card set immediately so the full-detail card appears on the
@@ -323,6 +374,7 @@ export function createSelection({
     keepFollow = false,
   } = {}) {
     const record = state.selectedRecord;
+    if (!keepFollow) components.photos.cancelVesselPhoto();
     // The ship let go is no longer followed.
     const following = isSelectedFollowed();
     state.followTarget = null;
@@ -358,6 +410,7 @@ export function createSelection({
     selectAndFocusVessel,
     followSelected,
     isSelectedFollowed,
+    releaseCameraOwnership,
     removeVesselInteraction,
     selectVessel,
     registerSelectedContext,

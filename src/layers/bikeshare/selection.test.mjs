@@ -141,7 +141,9 @@ test('real station select/clear path publishes one card and draws no native labe
   const stations = live(':stations');
   const selected = live(':selected');
   try {
-    parts.selection._selectStation(key);
+    assert.equal(parts.selection.selectById(record.stationId), true);
+    assert.equal(parts.selection.isSelected(key), true);
+    assert.equal(parts.selection.isSelected(record.stationId), true);
     assert.equal(
       stations.items.get(key).show,
       false,
@@ -162,6 +164,7 @@ test('real station select/clear path publishes one card and draws no native labe
     assert.deepEqual(publication[3], BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS);
 
     parts.selection._clearSelection();
+    assert.equal(parts.selection.isSelected(key), false);
     assert.equal(stations.items.get(key).show, true);
     assert.equal(selected.items.size, 0);
     assert.deepEqual(calls.at(-1), ['clear', 'bikeshare-selected']);

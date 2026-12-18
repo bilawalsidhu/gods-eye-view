@@ -264,7 +264,8 @@ test("a station's time is its leading value's, and discarded values do not count
   assert.deepEqual(result.aqi, { index: 112, leading: 'pm25' });
   assert.equal(result.observedMs, t0, 'the leading pollutant');
   assert.deepEqual(result.excluded, { o3: 'units' });
-  // A stalled PM2.5 four hours behind NO2 is dropped; NO2 leads.
+  // A stalled PM2.5 four hours behind NO2 is dropped, and the station is not
+  // rated on NO2 alone.
   const [stalled] = aqiStations(
     onAqiPeriods([
       row('PM2.5', 100, 'µg/m³', t0),
@@ -272,10 +273,104 @@ test("a station's time is its leading value's, and discarded values do not count
     ]),
   );
   const fresh = stationIndex(stalled);
-  assert.deepEqual(fresh.aqi, { index: 25, leading: 'no2' });
+  assert.equal(fresh.aqi, null);
   assert.deepEqual(fresh.used, { no2: 50 });
   assert.deepEqual(fresh.excluded, { pm25: 'too-old' });
   assert.equal(fresh.observedMs, t0 + 4 * 3600_000);
+  // A stalled ozone is dropped; NO2 leads.
+  const [noOzone] = aqiStations(
+    onAqiPeriods([
+      row('O3', 100, 'µg/m³', t0),
+      row('NO2', 50, 'µg/m³', t0 + 4 * 3600_000),
+    ]),
+  );
+  assert.deepEqual(stationIndex(noOzone).aqi, { index: 25, leading: 'no2' });
+});
+
+test('a station whose PM is late or incomplete is not rated on its gases alone', () => {
+  // As at an Indian CPCB station (Delhi, R K Puram): PM2.5 hours at about
+  // 80 µg/m³ are filed late, NO2 is current. On NO2 alone it read 25 "Good";
+  // its particles give 168.
+  const t0 = Date.parse('2026-11-28T10:00:00Z');
+  const hour = 3600_000;
+  const row = (parameter, value, observedMs, extra = {}) => ({
+    id: `openaq:rk-puram:${parameter}`,
+    provider: 'openaq',
+    stationId: 'rk-puram',
+    name: 'R K Puram, Delhi',
+    lat: 28.56,
+    lon: 77.18,
+    parameter,
+    units: 'µg/m³',
+    value,
+    averagingMinutes: 60,
+    observedMs,
+    ...extra,
+  });
+  const pmHours = (endMs, extra) =>
+    [0, 1, 2].map((ago) => row('PM2.5', 80, endMs - ago * hour, extra));
+  const no2 = row('NO2', 50, t0);
+  const indexOf = (rows) => stationIndex(aqiStations(rows)[0]);
+  // PM hours on time: the particles lead.
+  assert.deepEqual(indexOf([...pmHours(t0 - hour), no2]).aqi, {
+    index: 168,
+    leading: 'pm25',
+  });
+  // PM hours four hours behind NO2: unrated, PM's reason kept.
+  const late = indexOf([...pmHours(t0 - 4 * hour), no2]);
+  assert.equal(late.aqi, null);
+  assert.deepEqual(late.used, { no2: 50 });
+  assert.deepEqual(late.excluded, { pm25: 'too-old' });
+  // PM hours under 75 % covered count as missing: unrated too.
+  const thin = indexOf([...pmHours(t0, { coveragePercent: 50 }), no2]);
+  assert.equal(thin.aqi, null);
+  assert.equal(thin.excluded.pm25, 'incomplete');
+  // A station with no PM sensor is still rated on its gases.
+  assert.deepEqual(indexOf([no2]).aqi, { index: 25, leading: 'no2' });
+});
+
+test('gases above Moderate rate a station whose PM is unusable: PM can only raise the index', () => {
+  const t0 = Date.parse('2026-11-28T10:00:00Z');
+  const hour = 3600_000;
+  const row = (parameter, value, observedMs, extra = {}) => ({
+    id: `openaq:s:${parameter}`,
+    provider: 'openaq',
+    stationId: 's',
+    name: 'S',
+    lat: 28.56,
+    lon: 77.18,
+    parameter,
+    units: 'µg/m³',
+    value,
+    averagingMinutes: 60,
+    observedMs,
+    ...extra,
+  });
+  // An 8-hour ozone average of 0.090 ppm: 161 "Unhealthy" on its own.
+  const ozone = [row('O3', 90 * 1.963, t0, { averagingMinutes: 480 })];
+  const indexOf = (rows) => stationIndex(aqiStations(rows)[0]);
+  assert.deepEqual(indexOf(ozone).aqi, { index: 161, leading: 'o3' });
+  // Beside three PM2.5 hours under 75 % covered, the ozone index stands.
+  const thinPm = [0, 1, 2].map((ago) =>
+    row('PM2.5', 10, t0 - ago * hour, { coveragePercent: 50 }),
+  );
+  const rated = indexOf([...ozone, ...thinPm]);
+  assert.deepEqual(rated.aqi, { index: 161, leading: 'o3' });
+  assert.equal(rated.excluded.pm25, 'incomplete');
+  // NO2 at 700 ppb beside one PM2.5 hour (too few for its NowCast).
+  const high = indexOf([row('NO2', 700 * 1.882, t0), row('PM2.5', 10, t0)]);
+  assert.equal(high.excluded.pm25, 'nowcast');
+  assert.equal(high.aqi?.leading, 'no2');
+  assert.ok(high.aqi.index > 200, String(high.aqi.index));
+  // A gas index of 100 or below is still withheld.
+  const withheld = (ppb) =>
+    stationIndex({
+      values: { no2: ppb * 1.882 },
+      valueTimes: { no2: t0 },
+      excluded: { pm25: 'nowcast' },
+    }).aqi;
+  assert.equal(withheld(100), null, 'NO2 100 ppb gives 100');
+  assert.ok(withheld(120)?.index > 100);
 });
 
 test('per-pollutant readings become one station with every pollutant', () => {
@@ -638,15 +733,31 @@ test('the AQI view runs its values through plausibility()', async () => {
   layer.destroy();
 });
 
+test('a station with late PM draws unrated, never in a Good colour', async () => {
+  const { layer, point } = injectedLayer([
+    row('PM2.5', 80, { observedMs: minutesAgo(5 * 60) }),
+    row('NO2', 50, { observedMs: minutesAgo(5) }),
+  ]);
+  await layer.update();
+  const { meta, color } = point();
+  assert.equal(meta.aqi, null);
+  assert.equal(meta.label, '—');
+  // A group's mean counts rated members only (`groupStations`).
+  assert.equal(meta.value, null);
+  assert.equal(color, '#8cb4ce');
+  assert.deepEqual(meta.aqiExcluded, { pm25: 'too-old' });
+  layer.destroy();
+});
+
 test('an old leading value dates the station and reads as older', async () => {
   const { layer, point } = injectedLayer([
-    row('PM2.5', 100, { observedMs: minutesAgo(150) }),
-    row('NO2', 5, { observedMs: minutesAgo(10) }),
-    row('O3', 30, { units: 'furlongs', observedMs: minutesAgo(1) }),
+    row('PM2.5', 100, { observedMs: minutesAgo(220) }),
+    row('NO2', 5, { observedMs: minutesAgo(50) }),
+    row('O3', 30, { units: 'furlongs', observedMs: minutesAgo(45) }),
   ]);
   await layer.update();
   assert.equal(point().meta.aqi.leading, 'pm25');
-  assert.ok(Math.abs(point().meta.observedMs - minutesAgo(150)) < 60_000);
+  assert.ok(Math.abs(point().meta.observedMs - minutesAgo(220)) < 60_000);
   const [item] = layer.getRowControls().list.items;
   assert.match(item.title, /Older observation/);
   assert.match(item.title, /Not used: O3 \(unrated units\)/);

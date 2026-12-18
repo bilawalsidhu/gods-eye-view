@@ -44,6 +44,7 @@ function fixture() {
     skyBox: { milkyWayVisibility: 1 },
   };
   const preRender = new Set();
+  const timers = new Set();
   const renderer = createCesiumEffects(scene, {
     capabilities: new Set(['styles', 'bloom', 'sharpen']),
     frame: {
@@ -62,6 +63,13 @@ function fixture() {
       throw error;
     },
     createStage: (options) => ({ ...options, enabled: true }),
+    createComposite: (options) => ({ ...options, enabled: true }),
+    setInterval(cb, ms) {
+      const timer = { cb, ms };
+      timers.add(timer);
+      return timer;
+    },
+    clearInterval: (timer) => timers.delete(timer),
   });
   // The sky the anime style dims is the globe port's, over the scene.
   const viewer = { scene };
@@ -104,6 +112,7 @@ function fixture() {
     holds,
     portHolds,
     preRender,
+    timers,
     requests,
     bloom,
     originalBloom,
@@ -177,18 +186,51 @@ test('a superseding transition starts from the current rendered intensity', () =
   f.effects.destroy();
 });
 
-test('only visible animated stages keep the renderer’s clock and hold alive', () => {
+test('only visible animated stages keep the renderer’s clock alive at their own rate', () => {
   const f = fixture();
   f.effects.initStyles();
-  const animated = f.effects.stages.retro;
-  f.effects.setStageIntensity(animated, 1);
-  assert.equal(f.portHolds.size, 1);
-  for (const cb of f.preRender) cb({ now: performance.now() + 1000 });
-  assert.ok(f.stage('retro').uniforms.time > 0.9);
-  assert.equal(f.frames.size, 0, 'no frames of its own');
-  f.effects.setStageIntensity(animated, 0);
+  // Normal: nothing draws, so nothing asks for frames (the scene idles at 0).
   assert.equal(f.portHolds.size, 0);
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.preRender.size, 0);
+  for (const name of ['retro', 'surveillance', 'thermal', 'noir']) {
+    const hz = 15;
+    const animated = f.effects.stages[name];
+    f.effects.setStageIntensity(animated, 1);
+    // Stepped: no continuous hold, one frame a clock step instead.
+    assert.equal(f.portHolds.size, 0, name);
+    assert.deepEqual(
+      [...f.timers].map((t) => t.ms),
+      [Math.round(1000 / hz)],
+      `${name} redraws an idle scene at ${hz} Hz`,
+    );
+    for (const cb of f.preRender) cb({ now: performance.now() + 1000 });
+    const time = f.stage(name).uniforms.time;
+    assert.ok(time > 0.9);
+    assert.ok(Math.abs(time * hz - Math.round(time * hz)) < 1e-9);
+    assert.equal(f.frames.size, 0, 'no frames of its own');
+    f.effects.setStageIntensity(animated, 0);
+    assert.equal(f.portHolds.size, 0);
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.preRender.size, 0);
+  }
   assert.equal(f.holds.size, 0);
+  f.effects.destroy();
+});
+
+test('NVG and FLIR bloom in two passes inside one composite stage', () => {
+  const f = fixture();
+  f.effects.initStyles();
+  for (const name of ['surveillance', 'thermal']) {
+    const composite = f.stage(name);
+    assert.equal(composite.stages.length, 2, name);
+    const [rows, main] = composite.stages;
+    assert.equal(rows.name, `effects_style_${name}_bloomRows`);
+    assert.equal(main.uniforms.bloomRowsTexture, rows.name);
+    assert.match(main.fragmentShader, /uniform sampler2D bloomRowsTexture;/);
+  }
+  f.effects.stages.surveillance.uniforms.gain = 0.8;
+  assert.equal(f.stage('surveillance').stages[0].uniforms.gain(), 0.8);
   f.effects.destroy();
 });
 
@@ -234,7 +276,7 @@ test('a crossfade draws both styles until the old one reaches 0', () => {
 test('style parameters are written through to the renderer', () => {
   const f = fixture();
   f.effects.initStyles();
-  assert.equal(f.effects.stages.thermal.uniforms.pixelation, 1.5);
+  assert.equal(f.effects.stages.thermal.uniforms.pixelation, 1.25);
   f.effects.stages.thermal.uniforms.pixelation = 4;
   assert.equal(f.stage('thermal').uniforms.pixelation, 4);
   assert.equal(f.effects.stages.thermal.uniforms.pixelation, 4);

@@ -1,4 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
+import * as ownPlaced from './placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -12,8 +13,24 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
+import {
+  cachedCue,
+  lostSignalCue,
+  reportAgeCue,
+  unconfirmedCue,
+} from './trackedCues.js';
+
+/** A tracked plane reporting as it should: no cue. */
+const NO_CUE = Object.freeze({
+  text: '',
+  dimmed: false,
+  chip: '',
+  line: '',
+  widest: '',
+});
 import { nextCockpitNearContacts } from '../../data/cockpitAirLod.js';
 import {
   courseScreenRotation,
@@ -26,7 +43,6 @@ import {
   trackedIconColor,
 } from '../../data/trackedAircraftIcon.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
-import { julianToEpochMs } from '../../geo/julian.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
 import { clone, distanceSquared, vec } from '../../geo/vector.js';
 import { trailHeadLine } from '../../data/modelVisualAnchor.js';
@@ -42,6 +58,7 @@ import {
   COCKPIT_AIR_PROX_ADD_M,
   COCKPIT_AIR_PROX_KEEP_M,
   TRAIL_MAX_POINTS,
+  TRAIL_REFRESH_MS,
   TRAIL_COLOR,
   STALE_ALPHA,
   displayDelayMs,
@@ -50,10 +67,12 @@ import {
 import {
   drawTrailSegments,
   historyFixEpochMs,
+  keepTrailPositions,
   trailBodyCount,
   trailBodySegments,
   trailHeadCurvePoints,
   trailHeadStartFix,
+  trailNewestMs,
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
@@ -66,11 +85,13 @@ import {
   trailOnGroundAt,
 } from '../../data/trailFloor.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { heightsArePressure } from '../../data/flightLevelRule.js';
 import {
   createTrackingRestore,
   emitWindowEvent,
 } from '../../data/layerTracking.js';
 import { isStationClass } from '../../data/aircraftClass.js';
+import { isSimulated } from './recordPolicy.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -83,13 +104,27 @@ function aircraftPickId(hit) {
   return isOtherTrackedIconSet(hit.set, 'flights') ? undefined : hit.id;
 }
 
+/** Convert reported metres to whole feet, preserving an unknown altitude. */
+function altitudeFeet(altitudeM) {
+  return Number.isFinite(altitudeM) ? Math.round(altitudeM * 3.28084) : null;
+}
+
+/**
+ * The layer's tracking: the selected contact, its trail and its camera.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ */
 export function createTracking({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { selectedGroundPoints } = placed;
   const {
     selectTrackedSubjectContext,
     clearTrackedSubjectContext,
@@ -112,6 +147,11 @@ export function createTracking({
   const trackedIcon = createTrackedAircraftIcon({
     viewer: () => flightState._viewer,
     setPrefix: 'flights',
+    // Re-posed, and dissolved, on update frames only, as the fleet moves.
+    isUpdateFrame: () => services.render?.isUpdateFrame?.('flights') ?? true,
+    updateFrameTime: services.render?.updateFrameTime
+      ? () => services.render.updateFrameTime('flights')
+      : null,
   });
 
   /** The camera's pose, or null without a camera to ask. */
@@ -122,6 +162,18 @@ export function createTracking({
     } catch {
       return null;
     }
+  }
+
+  /** Where the camera is, for the trail's floor (`nearCamera`), or null
+   *  without a camera to ask. */
+  function _eye() {
+    const pose = _pose();
+    if (!Number.isFinite(pose?.lat) || !Number.isFinite(pose?.lon)) return null;
+    return {
+      lat: pose.lat,
+      lon: pose.lon,
+      heightKm: Number.isFinite(pose.height) ? pose.height / 1000 : 0,
+    };
   }
 
   function _publishTrackedSelection(icao24, origin = 'programmatic') {
@@ -156,7 +208,7 @@ export function createTracking({
   function _contextSubjectMetadata(icao24) {
     const described = parts.queries._describeFlight(icao24);
     if (!described) return null;
-    const altFt = Math.round((described.altitudeM || 0) * 3.28084);
+    const altFt = altitudeFeet(described.altitudeM);
     const route =
       described.route && _routeIsPlausible(icao24, described.route)
         ? `${described.route.origin.code} → ${described.route.destination.code}`
@@ -185,7 +237,9 @@ export function createTracking({
         type: described.typeName || described.typeCode || '',
         altitude: described.onGround
           ? 'on ground'
-          : `${altFt.toLocaleString('en-US')} ft`,
+          : altFt === null
+            ? t('Alt unknown')
+            : `${altFt.toLocaleString('en-US')} ft`,
         speed: Number.isFinite(described.velocityMps)
           ? `${Math.round(described.velocityMps * 1.944)} kt`
           : '',
@@ -346,12 +400,14 @@ export function createTracking({
    * @param {{x: number, y: number, z: number}} position - The report's ECEF position.
    * @param {number} [epochMs] - The report's time; defaults to the tracked
    *   aircraft's newest position-history fix, which every caller has just pushed.
-   * @param {{nullAltitude?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options] - `nullAltitude`:
+   * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options] - `nullAltitude`:
    *   the report had no altitude, so its position is not kept and the line
-   *   breaks there; `track`: its reported track, which the line leaves it along;
+   *   breaks there; `onGround`: the report was on the ground, so it stands on
+   *   the floor there; `track`: its reported track, which the line leaves it along;
    *   `estimated`: the feed estimated it, so it stands in only until the next
    *   received report; `breakBefore`: it confirmed a position jump, so the
-   *   line breaks before it.
+   *   line breaks before it. A simulated tracked contact's report is marked
+   *   `simulated`, so its trail never breaks for speed (trailContinuity).
    */
 
   function _appendTrailFix(
@@ -377,9 +433,28 @@ export function createTracking({
       timeMs,
       TRAIL_MAX_POINTS,
       services.groundFloor,
-      { nullAltitude, onGround, track, estimated, breakBefore },
+      {
+        nullAltitude,
+        onGround,
+        track,
+        estimated,
+        breakBefore,
+        simulated: _trackedSimulated(flightState._trackedIcao),
+      },
     );
     _refreshTrailDisplay();
+    // Live reports come every 20 s or so: an orbit flown in a minute would be
+    // three of them, a triangle. The source's track is dense (a fix every few
+    // seconds), so it is read again each TRAIL_REFRESH_MS and the trail is
+    // that track up to its newest fix, then the live reports after it.
+    const nowMs = flightState.now();
+    // Only a trail whose track was read at its start (`_startTrail`).
+    if (nowMs - flightState._trailRefreshedAtMs >= TRAIL_REFRESH_MS) {
+      flightState._trailRefreshedAtMs = nowMs;
+      // The trail now keeps its token (and its floor work) until the read
+      // answers: a read that fails leaves it as it is.
+      _backfillTrail(flightState._trackedIcao, flightState._trailBackfillToken);
+    }
   }
 
   /**
@@ -426,11 +501,25 @@ export function createTracking({
    * The time on its trail at which a host-supplied placement draws the
    * aircraft, read off the trail where it is drawn (`trailTimeAt`): such a
    * placement draws at a delay of its own, not this layer's. NaN when this
-   * layer's own motion draws it, or the trail has no pair to read.
+   * layer's own motion draws it, or the trail has no pair to read. A
+   * placement past the aircraft's newest fix is at that fix's time, or the
+   * trail's newest report when that is earlier.
    * @returns {number} Epoch ms or NaN.
    */
   function _placedTrailMs() {
     if (!parts.motion._trackedPlaced?.()) return NaN;
+    // Past its newest fix the aircraft is past every report up to that fix:
+    // where it is drawn says nothing more, and an earlier lap passing under
+    // it would be read as where it is. A report the track has from after
+    // that fix is still ahead of the aircraft.
+    if (parts.motion._trackedPlacedPast?.()) {
+      const history = flightState._positionHistory.get(
+        flightState._trackedIcao,
+      );
+      const fixMs = historyFixEpochMs(history?.[history.length - 1]);
+      const newestMs = trailNewestMs(flightState._trailFixes);
+      return Number.isFinite(fixMs) ? Math.min(newestMs, fixMs) : newestMs;
+    }
     return trailTimeAt(
       flightState._trailFixes,
       parts.motion._trackedDisplayCached(),
@@ -521,14 +610,27 @@ export function createTracking({
   /** Each drawn frame, before it draws: the trail moved on, then the live
    *  head where the aircraft is now. */
   function _drawTrailHead() {
+    // On update frames only, as the fleet moves (renderGovernor.js).
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     _trailTick();
     flightState._trail?.setHead(_trailHeadPositions());
   }
 
   /**
+   * Whether a contact's record is simulated (`isSimulated`): its trail fixes
+   * are marked so, and never break for speed (trailContinuity).
+   * @param {string|null} icao24 - ICAO 24-bit transponder address.
+   * @returns {boolean}
+   */
+  function _trackedSimulated(icao24) {
+    return isSimulated(flightState.records.data.get(icao24));
+  }
+
+  /**
    * Start the trail for a newly tracked aircraft: seed it with the short
    * dead-reckoning history (chronological), render immediately, then
-   * fire-and-forget an OpenSky track backfill.
+   * fire-and-forget an OpenSky track backfill. A simulated contact's fixes
+   * are marked `simulated`.
    * @param {string} icao24 - ICAO 24-bit transponder address being tracked.
    */
 
@@ -537,6 +639,7 @@ export function createTracking({
     flightState._trailFloor = null;
     flightState._trailFixes = [];
     const history = flightState._positionHistory.get(icao24) || [];
+    const simulated = _trackedSimulated(icao24);
     // Seed every report. The body only draws those at or before the delayed
     // display time (now − displayDelayMs); newer ones join it as the display
     // passes them. A synthetic forward fix (it carries `reportEpochMs`) is a
@@ -556,6 +659,7 @@ export function createTracking({
           nullAltitude: fix.inventedHeight === true,
           onGround: fix.onGround,
           track: fix.track,
+          simulated,
         },
       );
     }
@@ -576,24 +680,28 @@ export function createTracking({
     }
     _refreshTrailDisplay();
 
-    const oldestFixEpochSec = history.length
-      ? julianToEpochMs(history[0].time) / 1000
-      : Infinity;
-    _backfillTrail(icao24, flightState._trailBackfillToken, oldestFixEpochSec);
+    // The track read now is the trail up to its newest fix, then the live
+    // reports after it, as each read again is: the reports seeded above are
+    // where the aircraft was drawn at each poll, not the source's fixes, and
+    // only stand in until the read answers (a read that fails keeps them).
+    flightState._trailRefreshedAtMs = flightState.now();
+    _backfillTrail(icao24, flightState._trailBackfillToken);
   }
 
   /**
-   * Fire-and-forget OpenSky /tracks backfill. On success, splices
-   * waypoints strictly older than the oldest seeded fix AHEAD of the locally
-   * accumulated fine segment, capped at TRAIL_MAX_POINTS (newest kept). Any
-   * failure (404/429/timeout/malformed) silently keeps the local-only trail.
+   * Fire-and-forget read of the source's track, on selection and again each
+   * TRAIL_REFRESH_MS while tracked. On success the track replaces every trail
+   * fix up to its newest waypoint, and the live reports after that join it,
+   * capped at TRAIL_MAX_POINTS (newest kept). Any failure (404/429/timeout/
+   * malformed) or an empty track keeps the trail as it is. A simulated
+   * contact's waypoints are marked `simulated`, so its track never breaks
+   * for speed (trailContinuity).
    * @param {string} icao24 - ICAO 24-bit transponder address being tracked.
    * @param {number} token - Backfill token captured at request time.
-   * @param {number} oldestFixEpochSec - Epoch seconds of the oldest seeded fix.
    * @returns {Promise<void>}
    */
 
-  async function _backfillTrail(icao24, token, oldestFixEpochSec) {
+  async function _backfillTrail(icao24, token) {
     let path = null;
     // Following the world clock, the track ends at the world's time.
     const atMs = followsClock(flightState) ? flightState.now() : undefined;
@@ -610,12 +718,7 @@ export function createTracking({
     } catch {
       return; // silent fallback to the accumulated trail
     }
-    if (
-      !path ||
-      token !== flightState._trailBackfillToken ||
-      icao24 !== flightState._trackedIcao
-    )
-      return;
+    if (!path) return;
 
     // OpenSky track waypoints: [time, latitude, longitude, baro_altitude, true_track, on_ground]
     // Height-datum fix (Task 6): /tracks only ever reports barometric/MSL altitude
@@ -624,6 +727,13 @@ export function createTracking({
     // — geometrically approximate, not exact, same honesty caveat as the live
     // baro-fallback branch of pickRenderAltitudeM.
     await ensureGeoidReady();
+    // Checked after every wait: a read for an aircraft no longer tracked, or
+    // overtaken by a newer read, must not take the trail from that one.
+    if (
+      token !== flightState._trailBackfillToken ||
+      icao24 !== flightState._trackedIcao
+    )
+      return;
     const parsed = [];
     for (const waypoint of path) {
       const {
@@ -635,15 +745,25 @@ export function createTracking({
       const time = observedAtMs / 1000;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       if (atMs !== undefined && !(observedAtMs <= atMs)) continue;
-      if (!Number.isFinite(time) || time >= oldestFixEpochSec) continue;
+      if (!Number.isFinite(time)) continue;
       parsed.push({
         lat,
         lon,
         baroAlt,
         onGround: waypoint.onGround === true,
         timeMs: observedAtMs,
+        track: waypoint.courseDeg,
       });
     }
+    if (!parsed.length) return;
+    // The read answered: the trail drawn so far, and its floor work, give
+    // way to this one.
+    token = ++flightState._trailBackfillToken;
+    // The track is the trail up to its newest waypoint, and only the live
+    // reports after it stay.
+    const newestMs = parsed[parsed.length - 1].timeMs;
+    const liveFixes = () =>
+      flightState._trailFixes.filter((fix) => fix.timeMs > newestMs);
     // Floor every waypoint on the ground along the track so low baro segments
     // never dive below the mesh (see data/trailFloor). Only a positive baro altitude is
     // a height: the feed sends 0 (or nothing) for a waypoint with no
@@ -652,21 +772,27 @@ export function createTracking({
     const current = () =>
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
+    const simulated = _trackedSimulated(icao24);
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => ({
+      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs, track }) => ({
         lat,
         lon,
         onGround,
         timeMs,
+        track,
         heightM: baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null,
+        simulated,
       })),
       groundFloor: services.groundFloor,
       meshReachKm,
       maxPoints: TRAIL_MAX_POINTS,
       current,
-      fixes: () => flightState._trailFixes,
+      fixes: liveFixes,
       show: (fixes) => {
-        flightState._trailFixes = fixes;
+        flightState._trailFixes = keepTrailPositions(
+          flightState._trailFixes,
+          fixes,
+        );
         _refreshTrailDisplay();
       },
       groundNow: () => ({
@@ -676,6 +802,7 @@ export function createTracking({
       publish: (floor) => {
         flightState._trailFloor = floor;
       },
+      eye: _eye,
     });
   }
 
@@ -697,6 +824,7 @@ export function createTracking({
       points,
       viewerLat,
       viewerLon,
+      _eye(),
     );
   }
 
@@ -722,6 +850,7 @@ export function createTracking({
 
   function _clearTrail() {
     flightState._trailBackfillToken += 1;
+    flightState._trailRefreshedAtMs = Infinity;
     flightState._trailFloor = null;
     flightState._trailFixes = [];
     if (flightState._trail) flightState._trail.clear();
@@ -862,13 +991,18 @@ export function createTracking({
    * - SIGNAL LOST · <time since its last report>, dimmed: its coast has ended
    *   (or it holds at its last report after a missed update) and no newer
    *   report has come.
-   * - STALE, dimmed: it has missed an update and still coasts, or the whole
-   *   feed is backing off.
+   * - Its last report's age ("3M AGO"), dimmed: it has missed an update and
+   *   still coasts, or the whole feed is backing off.
    * - POSITION UNCONFIRMED, dimmed: its position is in doubt (a jump held
    *   back, whose repeated fix time is no missed update, or a quadrant flag;
-   *   a flagged fix the feed keeps re-sending reads STALE).
+   *   a flagged fix the feed keeps re-sending reads its age).
+   * `chip` is what the card's status chip shows (`widest`, the widest an age
+   * chip can grow in its unit, sizes the card so it keeps one width), and
+   * `line` the card's own line under the header, never cut by it: how long
+   * a lost signal has had no report, or POSITION UNCONFIRMED, which has no
+   * chip.
    * @param {string} icao24
-   * @returns {{text: string, dimmed: boolean}}
+   * @returns {{text: string, dimmed: boolean, chip: string, line: string, widest: string}}
    */
 
   function _trackedStaleCue(icao24) {
@@ -908,16 +1042,19 @@ export function createTracking({
         0,
         Math.floor((flightState.now() - lost.reportEpochMs) / 1000),
       );
-      const time =
-        sec < 60
-          ? `${formatNumber(sec, { useGrouping: false })} ${unitLabel('s')}`
-          : `${formatNumber(Math.floor(sec / 60), { useGrouping: false })} ${unitLabel('min')}`;
-      return { text: t('SIGNAL LOST · {time}', { time }), dimmed: true };
+      return lostSignalCue(sec);
     }
-    // A missed update or a stalled feed: no newer position is coming in.
-    if (missed || backoff) return { text: t('STALE'), dimmed: true };
-    if (unconfirmed) return { text: t('POSITION UNCONFIRMED'), dimmed: true };
-    return { text: '', dimmed: false };
+    // A missed update or a stalled feed: no newer position is coming in, so
+    // the card says how old the last report (else the last contact) is;
+    // CACHED when neither is known.
+    if (missed || backoff) {
+      const reportMs = parts.motion._lastReportEpochMs(icao24);
+      return Number.isFinite(reportMs)
+        ? reportAgeCue(Math.max(0, flightState.now() - reportMs))
+        : cachedCue();
+    }
+    if (unconfirmed) return unconfirmedCue();
+    return NO_CUE;
   }
 
   /** The tracked billboard's colour: the contact's own fleet colour (tracking
@@ -938,8 +1075,9 @@ export function createTracking({
   }
 
   /**
-   * Re-word the tracked label when its stale cue changes (STALE, SIGNAL LOST,
-   * each new second or minute of it). Run from the layer's per-frame pass.
+   * Re-word the tracked label when its stale cue changes (its age, SIGNAL
+   * LOST, each new second or minute of either). Run from the layer's
+   * per-frame pass.
    */
 
   function _staleCueTick() {
@@ -954,12 +1092,12 @@ export function createTracking({
   /** Multi-line tracked presentation text: "CS · FL · kts" + "Airline · Type" +
    *  "ORIG → DEST". The route line is gated by
    *  routePlausible so a wrong-leg adsbdb route is hidden, not displayed.
-   *  The first line carries the stale cue (`_trackedStaleCue`): STALE while
-   *  the plane coasts on dead reckoning after a missed update, SIGNAL LOST
-   *  once the coast has ended, so last-known velocity/altitude are never
-   *  presented as live. */
+   *  The first line carries the stale cue (`_trackedStaleCue`), or `cue`
+   *  in its place: its last report's age while the plane coasts on dead
+   *  reckoning after a missed update, SIGNAL LOST once the coast has ended,
+   *  so last-known velocity/altitude are never presented as live. */
 
-  function _trackedLabelText(icao24) {
+  function _trackedLabelText(icao24, cue = _trackedStaleCue(icao24).text) {
     const info = flightState.records.data.get(icao24);
     if (!info) return icao24;
     // A whitespace-only callsign ("   ") is truthy, so `(info.callsign || icao24)`
@@ -968,24 +1106,22 @@ export function createTracking({
     // the ICAO hex, so a callsign-less enriched contact heads its readout with
     // the tail number rather than raw hex.
     const cs = parts.queries._contactLabel(icao24, info);
-    const altFt = info.onGround
-      ? null
-      : Math.round((info.altitude || 0) * 3.28084);
     // Flight levels are an aviation code; feet and knots read in the active
     // language ("0 фт · 1 уз").
     const quantity = (value, unit) =>
       `${formatNumber(value, { useGrouping: false })} ${unitLabel(unit)}`;
-    const fl =
-      altFt == null
-        ? t('On the ground')
-        : altFt >= 18000
+    const altFt = altitudeFeet(info.altitude);
+    const fl = info.onGround
+      ? t('On the ground')
+      : altFt === null
+        ? t('Alt unknown')
+        : altFt >= 18000 && heightsArePressure()
           ? `FL${Math.round(altFt / 100)}`
           : quantity(altFt, 'ft');
     const spd = info.velocity
       ? quantity(Math.round(info.velocity * 1.944), 'kts')
       : '';
-    const stale = _trackedStaleCue(icao24).text;
-    const lines = [[cs, fl, spd, stale].filter(Boolean).join(' · ')];
+    const lines = [[cs, fl, spd, cue].filter(Boolean).join(' · ')];
     // Converted contacts report their class as TR-3B and nothing else — the
     // operator/type identity is exactly what the Easter egg is replacing.
     const ident = isTr3b(icao24)
@@ -1000,13 +1136,45 @@ export function createTracking({
     return lines.join('\n');
   }
 
+  function _buildTrackedLabelModel(icao24) {
+    const info = flightState.records.data.get(icao24);
+    const squawk = info?.squawk;
+    const emergency =
+      info?.emergency?.severity === 'emergency' ||
+      squawk === '7500' ||
+      squawk === '7600' ||
+      squawk === '7700';
+    const stale = _trackedStaleCue(icao24);
+    // The header holds what may be cut (callsign, altitude, speed); the cue
+    // never is: its chip (an emergency's takes the chip) and its own line
+    // under the header, where an emergency also keeps the whole cue.
+    const chip = emergency ? '' : stale.chip;
+    const line = emergency ? stale.text : stale.line;
+    const lines = _trackedLabelText(icao24, '').split('\n');
+    if (line) lines.splice(1, 0, line);
+    const model = trackedLabelModelFromText(
+      lines.join('\n'),
+      emergency ? '#FF4444' : '#39d0ff',
+    );
+    if (emergency) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'EMERGENCY';
+      model.emphasis = true;
+    } else if (chip) {
+      model.status = chip;
+      // The card keeps one width while an age chip's count runs.
+      if (stale.widest) model.statusSizer = stale.widest;
+    }
+    return model;
+  }
+
   /** Write the explicit tracked presentation model and refresh its host entry. */
 
   function _updateTrackedLabelModel(icao24) {
     if (!flightState._trackedEntity || icao24 !== flightState._trackedIcao)
       return;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_trackedLabelText(icao24), '#39d0ff');
+      _buildTrackedLabelModel(icao24);
     refreshTrackedReadout(flightState._trackedEntity);
     // The readout and the context slot describe the same contact — refresh them
     // together so voice never narrates a fix the card has already replaced.
@@ -1132,6 +1300,19 @@ export function createTracking({
   }
 
   /**
+   * Release follow-camera ownership without clearing the selected aircraft,
+   * its trail, or its Context subject.
+   * @returns {boolean} Whether an aircraft remains selected.
+   */
+  function _releaseCameraOwnership() {
+    _cancelPendingTrackingRestore();
+    if (flightState._viewer && _trackedIsFollowed()) {
+      stopFollowing(flightState._viewer);
+    }
+    return Boolean(flightState._trackedIcao);
+  }
+
+  /**
    * Centre the tracked aircraft once, as a click does: the camera keeps its
    * distance and angle and meets the plane where it will be on arrival.
    */
@@ -1143,7 +1324,7 @@ export function createTracking({
       flightState._viewer,
       (aheadMs) =>
         icons.position(icao24, parts.icons._displayMs() + aheadMs, vec()),
-      { clockId: 'flights' },
+      { clockId: 'flights', selection: { layerId: 'flights', id: icao24 } },
     );
   }
 
@@ -1183,7 +1364,14 @@ export function createTracking({
     const iconPosition = icons.position(icao24, t, vec());
     const iconCourse = icons.course(icao24, t);
     flightState._displayCourse.set(icao24, iconCourse);
+    // The ground under it is asked for now, on its own: the next poll would
+    // ask only when it comes in, behind every other contact's cells, and
+    // until then nothing keeps a low aircraft over the ground.
+    services.groundFloor.resolveGroundFloorCells?.(
+      selectedGroundPoints(info, iconPosition),
+    );
     flightState._trackedIcao = icao24;
+    parts.icons?._applyIconPresentation?.(icao24);
     _resetTrackedSelectionState(); // fresh selection: enter at the ENTER ceiling, full load-retry budget
     flightState._cachedDRFrame = -1;
     flightState._lastTrackedRotation =
@@ -1201,8 +1389,10 @@ export function createTracking({
     // the aircraft has no fix.
     const getTrackedPosition = () =>
       parts.motion._trackedDisplayPosition(icao24) ||
-      parts.icons._iconPosition(icao24, vec()) ||
-      iconPosition;
+      // An unseen contact (not drawn yet) has no drawn place to fall back to.
+      (flightState._icons?.unseen?.(icao24)
+        ? null
+        : parts.icons._iconPosition(icao24, vec()) || iconPosition);
 
     // The tracked billboard: a 2D icon when zoomed out, handing over to the 3D model when zoomed
     // in past the TRACKED altitude ceiling. That handoff is DEFAULT behaviour — it does NOT wait on
@@ -1257,8 +1447,13 @@ export function createTracking({
         const pos = getTrackedPosition();
         if (!tracked || !pos || !flightState._viewer)
           return flightState._lastTrackedRotation;
-        // A ground station's mast stands upright.
-        if (isStationClass(tracked.klass)) return 0;
+        // A ground station's mast stands upright, as does an icon a
+        // contact's own model brings.
+        if (
+          isStationClass(tracked.klass) ||
+          parts.rendering._ownModelSpec?.(tracked)?.icon
+        )
+          return 0;
         const projected = courseScreenRotation(
           _pose(),
           pos,
@@ -1277,15 +1472,18 @@ export function createTracking({
     entityRecord(flightState._trackedEntity).trackedId = `flights:${icao24}`;
     entityRecord(flightState._trackedEntity).sprite = sprite;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_trackedLabelText(icao24), '#39d0ff');
+      _buildTrackedLabelModel(icao24);
 
     // A follow (Follow, voice, a share link) has no view of the plane to
     // keep: a billboard has a ~zero bounding sphere, so the renderer's default
     // follow distance is far too tight. It gets a calibrated viewFrom — behind
-    // + above, distance scaled to altitude — for a readable initial frame with
-    // surrounding context. (ENU: east=+X, north=+Y, up=+Z.)
+    // + above, distance scaled to the height it is drawn at — for a readable
+    // initial frame with surrounding context. (ENU: east=+X, north=+Y, up=+Z.)
     const followRange = Math.min(
-      Math.max((info.onGround ? 0 : info.altitude || 1500) * 1.1 + 2500, 3000),
+      Math.max(
+        (info.onGround ? 0 : (info.renderAltitudeM ?? 0)) * 1.1 + 2500,
+        3000,
+      ),
       30000,
     );
     const viewFrom = vec(0, -followRange * 0.8, followRange * 0.55);
@@ -1318,6 +1516,15 @@ export function createTracking({
     claimSelection('flights', icao24, {
       subject: flightState._followTarget,
       origin,
+      // A wheel zoom on it heads for the plane as drawn, and stops ten
+      // seconds of its reported ground speed, at the layer's clock rate,
+      // short (data/selectionZoomAnchor.js).
+      zoomAnchor: () => ({
+        position: parts.motion._trackedVisualCached() ?? getTrackedPosition(),
+        minRangeM: FOLLOW_MIN_RANGE_M,
+        speedMps: flightState.records.data.get(icao24)?.velocity,
+        clockId: 'flights',
+      }),
     });
     refreshTrackedReadout(flightState._trackedEntity);
     if (follow) _followTracked();
@@ -1461,15 +1668,7 @@ export function createTracking({
           flightState._trackedIcao &&
           pickedIcao === flightState._trackedIcao
         ) {
-          followOnSecondClick('flights', pickedIcao, {
-            isFollowed: _trackedIsFollowed,
-            follow: () => {
-              _cancelPendingTrackingRestore();
-              if (!_followTracked()) return false;
-              _publishTrackedSelection(pickedIcao, 'user');
-              return true;
-            },
-          });
+          _secondClick(pickedIcao);
           return;
         }
 
@@ -1496,10 +1695,27 @@ export function createTracking({
       // stationary press may select above, but cannot release existing tracking.
       if (!isTrackingClickGesture(gesture)) return;
       if (flightState._trackedIcao) {
+        // Where its slide began: a second click on it (selectionSlide.js).
+        const icao = flightState._trackedIcao;
+        if (isOnSlidingSelection('flights', icao, event.position))
+          return _secondClick(icao);
         _cancelPendingTrackingRestore();
         _clearTracking(false, { origin: 'user' });
       }
     });
+
+    /** A second click on the selected plane follows it. */
+    function _secondClick(icao) {
+      followOnSecondClick('flights', icao, {
+        isFollowed: _trackedIsFollowed,
+        follow: () => {
+          _cancelPendingTrackingRestore();
+          if (!_followTracked()) return false;
+          _publishTrackedSelection(icao, 'user');
+          return true;
+        },
+      });
+    }
 
     document.addEventListener('keydown', _onKeyDown);
   }
@@ -1545,6 +1761,7 @@ export function createTracking({
     _trackFlight,
     _followTracked,
     _trackedIsFollowed,
+    _releaseCameraOwnership,
     _centerTracked,
     _onMilitaryActiveChange,
     _onKeyDown,

@@ -12,7 +12,6 @@ import { CockpitViewController } from './cockpitController.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useHudStore } from './stores/hud.js';
 import CockpitView from './views/CockpitView.vue';
-import ContextView from './views/ContextView.vue';
 import IntelHudView from './views/IntelHudView.vue';
 import {
   ORBITAL_SETTLE_BLUR_PX,
@@ -29,7 +28,7 @@ import {
   followedEntity,
 } from '../testSupport/fakeCameraPort.mjs';
 import { followedOf } from '../data/followed.js';
-import { findDraw } from '../render/rendererOf.js';
+import { cameraOf, findDraw } from '../render/rendererOf.js';
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import { fakeInput } from '../input/testDoubles.mjs';
 
@@ -138,11 +137,7 @@ function fixture(
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
   const app = createApp(
-    defineComponent(() => () => [
-      h(ContextView),
-      h(IntelHudView),
-      h(CockpitView),
-    ]),
+    defineComponent(() => () => [h(IntelHudView), h(CockpitView)]),
   ).use(pinia);
   app.mount(host);
   useHudStore(pinia);
@@ -382,35 +377,30 @@ async function orbitAt(t, options) {
   return { ...scene, clock };
 }
 
-test('a tracked satellite offers an ORBIT entry in Contacts and the readout', async (t) => {
-  const { $, cockpit } = fixture(t);
+test('a tracked satellite offers the orbital entry', async (t) => {
+  const { cockpit } = fixture(t);
   cockpit.syncEntry();
   await nextTick();
-  for (const selector of ['#cockpit-entry', '#cockpit-entry-readout']) {
-    const entry = $(selector);
-    assert.equal(entry.hidden, false, selector);
-    assert.match(entry.textContent, /satellite_alt/);
-    assert.match(entry.textContent, /ORBIT/);
-  }
-  assert.equal($('#tr3b-toggle').hidden, true, 'TR-3B stays aircraft-only');
+  assert.equal(cockpit.presence.entryAvailable, true);
+  assert.equal(cockpit.presence.entryKind, 'satellite');
+  assert.equal(cockpit.presence.tr3b, null, 'TR-3B stays aircraft-only');
 });
 
-test('a shut orbit gate keeps the entry hidden and refuses entry', async (t) => {
-  const { $, cockpit } = fixture(t, { orbitAllowed: false });
+test('a shut orbit gate offers no entry and refuses entry', async (t) => {
+  const { cockpit } = fixture(t, { orbitAllowed: false });
   cockpit.syncEntry();
   await nextTick();
-  assert.equal($('#cockpit-entry').hidden, true);
-  assert.equal($('#cockpit-entry-readout').hidden, true);
+  assert.equal(cockpit.presence.entryAvailable, false);
   assert.equal(cockpit.enter(), false);
   assert.equal(cockpit.active, false);
 });
 
-test('ORBIT enters the orbital view; voice-style aircraft entry refuses it', async (t) => {
+test('entry rides the orbital view; voice-style aircraft entry refuses it', async (t) => {
   const { $, cockpit } = fixture(t);
   assert.equal(cockpit.enter({ kind: 'aircraft' }), false);
   cockpit.syncEntry();
   await nextTick();
-  $('#cockpit-entry').click();
+  cockpit.enter();
   assert.equal(cockpit.active, true);
   assert.equal(cockpit.subjectKind, 'satellite');
   $('#map-view-switch').click();
@@ -911,12 +901,28 @@ function doubleClickNearSatellite(scene, offsetPx) {
   return { stock: handler.stockCalls > before };
 }
 
+function followIss(scene) {
+  cameraOf(scene.viewer).follow({
+    key: `satellites:${ISS.noradId}`,
+    position: () => scene.satellites.getCockpitPosition(),
+    frame: 'enu',
+  });
+}
+
 test('double-clicking the followed satellite enters the orbital view', async (t) => {
   const scene = fixture(t);
   const { store } = scene;
   const miss = doubleClickNearSatellite(scene, 60);
   assert.equal(miss.stock, true, 'a double-click elsewhere goes to Cesium');
   assert.equal(store.orbital, null);
+  doubleClickNearSatellite(scene, 20);
+  await settle();
+  assert.equal(
+    store.orbital,
+    null,
+    'a selected-only satellite stays on the map',
+  );
+  followIss(scene);
   const hit = doubleClickNearSatellite(scene, 20);
   assert.equal(hit.stock, false, 'Cesium never sees it');
   await settle();
@@ -932,6 +938,7 @@ test('a double-click a tool owns, or one the gate refuses, does not enter', asyn
   const scene = fixture(t, { orbitAllowed: false });
   const { cockpit, store } = scene;
   // On the track but refused: no entry, and no untracking either.
+  followIss(scene);
   assert.equal(doubleClickNearSatellite(scene, 0).stock, false);
   assert.equal(store.orbital, null);
   cockpit.isOrbitEntryAllowed = () => true;
@@ -941,6 +948,7 @@ test('a double-click a tool owns, or one the gate refuses, does not enter', asyn
   doubleClickNearSatellite(scene, 0);
   assert.equal(store.orbital, null);
   releasePointer(lease);
+  followIss(scene);
   doubleClickNearSatellite(scene, 0);
   await settle();
   assert.ok(store.orbital);

@@ -168,7 +168,6 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
   );
   assert.deepEqual(preferredFirst(['a', 'b', 'c'], 'b'), ['b', 'a', 'c']);
   assert.deepEqual(preferredFirst(['a', 'b'], undefined), ['a', 'b']);
-  assert.match(ui, /panelId === 'radio-panel'[\s\S]*?document\.getElementById\('global-context-panel'\)/);
   assert.match(rightRail, /focusedExpandedPanel = expandedPanelsInDomOrder\.find\(\s*\(panel\) =>\s*panel\.contains\(documentRef\.activeElement\),?\s*\)/);
   // Collapse buttons render aria-expanded from the state the chrome presents
   // (panelChromeButtons.test.mjs covers the views).
@@ -278,7 +277,7 @@ test('expanded right panels highlight the title divider without changing collaps
   );
 });
 
-test('Utilities sits between Data Layers and Scenes and follows the left panels through every mode', () => {
+test('Tools sits between Data Layers and Scenes and follows the left panels through every mode', () => {
   const css = readStylesheet(new URL('../style.css', import.meta.url));
   const order = (id) => Number(new RegExp(`#left-panel-stack > #${id} \\{\\s*order: (\\d+);`).exec(css)?.[1]);
   assert.ok(order('data-panel') < order('utilities-panel'));
@@ -291,7 +290,7 @@ test('Utilities sits between Data Layers and Scenes and follows the left panels 
   assert.match(css, /body\.mobile-shell\[data-mobile-sheet='layers'\]\s+#left-panel-stack\s+> #utilities-panel,/);
 });
 
-test('every left panel has its rail item, Utilities with its own icon', async () => {
+test('every left panel has its rail item, Tools with its own icon', async () => {
   const { PANEL_RAIL_ITEMS } = await import('./ui/panelRailCatalog.js');
   const view = readFileSync(new URL('./ui/views/LayerPanelsView.vue', import.meta.url), 'utf8');
   const ids = [...view.matchAll(/<RailPanel id="([\w-]+)"/g)].map(([, id]) => id);

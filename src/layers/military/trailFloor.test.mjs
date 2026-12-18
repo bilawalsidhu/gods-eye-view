@@ -31,7 +31,6 @@ const FT = 0.3048;
 const T0_MS = Date.UTC(2026, 10, 8, 12, 0);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const heightOf = (fix) =>
   Cesium.Cartographic.fromCartesian(fix.position).height;
 const cellOf = ({ lat, lon }) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
@@ -69,21 +68,6 @@ function floorFixture({ floorM = null, lookup = async () => {} } = {}) {
     floorResolveDeadlineMs: DEADLINE_MS,
   });
   return { state, groundFloor };
-}
-
-/** A floor lookup that stays open until `release()` warms every cell. */
-function lateFloorFixture() {
-  let release = () => {};
-  const fixture = floorFixture({
-    lookup: (state) =>
-      new Promise((resolve) => {
-        release = () => {
-          state.floorM = FIELD_M;
-          resolve();
-        };
-      }),
-  });
-  return { ...fixture, release: () => release() };
 }
 
 function services({ trails, groundFloor }) {
@@ -272,45 +256,6 @@ test('a departure with a warm floor draws taxi, roll and climb as one line on th
   assertOnFloor(harness, groundFloor);
 });
 
-test('a cold ground point is left out, then placed once its floor lands after the deadline, once', async () => {
-  const { state, groundFloor, release } = lateFloorFixture();
-  const harness = historyHarness(DEPARTURE_ROWS, groundFloor);
-  harness.tracking._startTrail(ICAO);
-  await wait(DEADLINE_MS + 30);
-  assert.equal(harness.flightState._trailFixes.length, 2);
-  const draws = harness.trail.calls.length;
-
-  release();
-  await settle();
-  assertOnFloor(harness, groundFloor);
-  assert.equal(harness.trail.calls.length, draws + 1);
-  assert.equal(state.lookups, 1);
-  await wait(50);
-  assert.equal(harness.trail.calls.length, draws + 1, 'one re-floor only');
-});
-
-test('a late floor does not touch the trail of a newer selection or a cleared track', async () => {
-  for (const moveOn of [
-    ({ tracking, flightState }) => {
-      flightState._trackedIcao = 'ae0002';
-      tracking._startTrail('ae0002');
-    },
-    ({ tracking }) => tracking._clearTrail(),
-  ]) {
-    const { groundFloor, release } = lateFloorFixture();
-    const harness = historyHarness(DEPARTURE_ROWS, groundFloor);
-    harness.tracking._startTrail(ICAO);
-    await wait(DEADLINE_MS + 30);
-    moveOn(harness);
-    await settle();
-    const draws = harness.trail.calls.length;
-    release();
-    await settle();
-    assert.deepEqual(harness.flightState._trailFixes, []);
-    assert.equal(harness.trail.calls.length, draws);
-  }
-});
-
 test('a floor lookup that failed is asked again by a later poll, and taxi and roll appear', async () => {
   let fail = true;
   const { groundFloor } = floorFixture({
@@ -330,9 +275,8 @@ test('a floor lookup that failed is asked again by a later poll, and taxi and ro
   assert.equal(redrawn, false, 'the lookup has not answered yet');
   assert.deepEqual(
     new Set(batch.warm.map(cellOf)),
-    new Set(
-      DEPARTURE_ROWS.slice(0, 5).map(([, lat, lon]) => cellOf({ lat, lon })),
-    ),
+    // Taxi and roll, and the climb low over the field.
+    new Set(DEPARTURE_ROWS.map(([, lat, lon]) => cellOf({ lat, lon }))),
   );
   assert.equal(batch.mesh.length, 0, 'a cold cell is not sampled');
   await settle();

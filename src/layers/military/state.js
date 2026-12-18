@@ -160,13 +160,18 @@ export function createFlightState({ source, services }) {
 
   flightState._trackedStaleCueText = undefined;
 
-  /** @type {{key: string, cue: {text: string, dimmed: boolean}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
+  /** @type {{key: string, cue: {text: string, dimmed: boolean, chip: string, detail: string}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
 
   flightState._trackedStaleCueCache = null;
 
   /** @type {number} Monotonic token — invalidates in-flight backfill responses */
 
   flightState._trailBackfillToken = 0;
+  /**
+   * When the tracked aircraft's trace was last read (`flightState.now()` ms);
+   * Infinity while no trail's trace has been read, so none is read again.
+   */
+  flightState._trailRefreshedAtMs = Infinity;
 
   /** @type {number} Epoch ms of the last fleet dead-reckoning pass */
 
@@ -205,6 +210,8 @@ export function createFlightState({ source, services }) {
   flightState._scratchCockpitPos = { x: 0, y: 0, z: 0 };
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
+
+  flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
 
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 
@@ -245,6 +252,16 @@ export function createFlightState({ source, services }) {
    *  ends where it is drawn rather than at the layer's display delay. */
 
   flightState._cachedDRPlaced = false;
+
+  /** Sibling of `_cachedDRPlaced`: whether that placement drew it past its
+   *  newest fix, so its trail runs whole to its newest report. */
+
+  flightState._cachedDRPlacedPast = false;
+
+  /** Whether a placement drew the aircraft last placed past its newest fix
+   *  (`placeLiveAircraft`). */
+
+  flightState._drExtrapolating = false;
 
   flightState._drCourseHold = false;
 

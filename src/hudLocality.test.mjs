@@ -76,27 +76,16 @@ test('southern and western hemispheres carry the right suffixes', () => {
   );
 });
 
-// The tests above all pass against a hud.js that still computes the tag inline —
-// they only exercise the helper. This pins the PRODUCTION wiring: hud.js must
-// import the helper, call it, and no longer carry the old 2,500 km branch.
-// (hud.js itself cannot be imported here: it pulls in the `mgrs` CommonJS package,
-// which Vite resolves but plain Node cannot import by named export.)
-test('hud.js actually composes its summary through this helper', () => {
+// The 2-line Keyhole HUD replaced the old prose locality line with deterministic
+// telemetry (hudTelemetry.js); confirm hud.js no longer inlines any continental
+// NEAR fallback or raw locality prose.
+test('hud.js composes its top-left line through hudTelemetry without continental NEAR prose', () => {
   const source = readFileSync(new URL('./hud.js', import.meta.url), 'utf8');
-  // Boolean probes, not assert.match on the whole file — a failure here should
-  // name the missing wiring, not print all of hud.js.
   const has = (pattern) => pattern.test(source);
   assert.equal(
-    has(/import \{ composeLocalityTag \} from '\.\/hudLocality\.js';/),
+    has(/from '\.\/hudTelemetry\.js';/),
     true,
-    'hud.js must import composeLocalityTag from ./hudLocality.js',
-  );
-  assert.equal(
-    has(
-      /const localityTag = composeLocalityTag\(\s*nearest,\s*m\.latDeg,\s*m\.lonDeg,\s*LOCALIZED_LOCALITY,?\s*\);/,
-    ),
-    true,
-    '_composeSummary must build its locality tag through composeLocalityTag()',
+    'hud.js must import its 2-line formatters from ./hudTelemetry.js',
   );
   assert.equal(
     has(/distKm < 2500/),
@@ -106,7 +95,7 @@ test('hud.js actually composes its summary through this helper', () => {
   assert.equal(
     has(/NEAR \$\{/),
     false,
-    'the NEAR line must be composed in hudLocality.js, not re-inlined in hud.js',
+    'the NEAR line must not be re-inlined in hud.js',
   );
 });
 

@@ -5,6 +5,7 @@ import {
   readAircraftInfo,
   readSatelliteInfo,
   readVesselInfo,
+  navigateBridge,
   readSubjectCandidate,
   readSubjectLayerId,
   subjectContext,
@@ -110,6 +111,7 @@ import {
   routeSceneDoubleClick,
 } from './cockpitInput.js';
 import { DEFAULT_RADAR_RANGE_NM, nextRadarRange } from '../cockpitRadar.js';
+import { endRadarChart } from './cockpitRadarChart.js';
 import { VESSEL_BRIDGE_PITCH_DEG } from '../cockpitSubjects.js';
 import { stepLook } from '../cockpitLook.js';
 import { createCockpitSubjectCaller } from '../cockpitSubjectProviders.js';
@@ -205,8 +207,6 @@ export class CockpitViewController {
     this.lookTarget = { yawDeg: 0, pitchDeg: VESSEL_BRIDGE_PITCH_DEG };
     this.lookView = { ...this.lookTarget };
     this.lookLastMs = 0;
-    this.entry = document.getElementById('cockpit-entry');
-    this.tr3bToggle = document.getElementById('tr3b-toggle');
     this._tr3bSignature = null;
     this.mapViewButton = document.getElementById('map-view-switch');
     this.hud = document.getElementById('cockpit-hud');
@@ -285,11 +285,29 @@ export class CockpitViewController {
     this.publishOrbital = publish.orbital ?? (() => {});
     /** The bridge radar's range in nautical miles; kept across bridges. */
     this.radarRangeNm = DEFAULT_RADAR_RANGE_NM;
+    /** The radar's CHART and NAMES switches; kept across bridges too. */
+    this.radarChartOn = true;
+    this.radarNamesOn = false;
+    /**
+     * The chart's tile cache (made on the first bridge), its count of landed
+     * tiles, whether a bridge has used it since it was last emptied, the
+     * last chart presented and the last cable clip (cockpitRadarChart.js).
+     */
+    this.radarChartTiles = null;
+    this.radarChartTilesVersion = 0;
+    this.radarChartInUse = false;
+    this.radarChartMemo = null;
+    this.radarChartCables = null;
     this.presence = {
       active: false,
       entryAvailable: false,
       // Which subject the entry button would enter, and the active subject.
       entryKind: null,
+      // The layer of the item entry would ride (a card offers its own view
+      // only for its own layer); null for an aircraft, which its card asks
+      // for by tracking it.
+      entryLayerId: null,
+      entryId: null,
       // A provider's entry face, `{icon, label}`; null for the built-ins.
       entryFace: null,
       subjectKind: null,
@@ -335,7 +353,6 @@ export class CockpitViewController {
         else this.syncEntry();
       }),
     );
-    this._listen(this.entry, 'click', () => this.enter());
     // Double-clicking the followed track is a third way in.
     this._listen(
       canvasOf(viewer),
@@ -354,12 +371,6 @@ export class CockpitViewController {
       (event) => this.onOrbitalWheel(event),
       { passive: false },
     );
-    // The readout's entry renders inside the Intel HUD, which may mount after
-    // this controller; delegated like the radar's range button.
-    this._listen(document, 'click', (event) => {
-      if (event.target?.closest?.('#cockpit-entry-readout')) this.enter();
-    });
-    this._listen(this.tr3bToggle, 'click', () => this.toggleTrackedTr3b());
     this._listen(this.mapViewButton, 'click', () => this.exit());
     this._listen(this.visionPrevious, 'click', () => this.cycleVisionMode(-1));
     this._listen(this.visionCurrent, 'click', () => this.cycleVisionMode(1));
@@ -385,10 +396,16 @@ export class CockpitViewController {
     this._listen(window, 'gev:cockpit-weather-state', (event) => {
       this.syncWeatherToggle(event?.detail?.enabled !== false);
     });
-    // The radar mounts only on a bridge, so its range button is delegated.
+    // The radar mounts only on a bridge, so its buttons are delegated: the
+    // range steps to the next range; CHART and NAMES switch the chart and
+    // contact names.
     this._listen(document, 'click', (event) => {
-      if (event.target?.closest?.('#cockpit-radar-range'))
-        this.cycleRadarRange();
+      const target = event.target;
+      if (target?.closest?.('#cockpit-radar-range')) this.cycleRadarRange();
+      else if (target?.closest?.('#cockpit-radar-chart'))
+        this.toggleRadarChart();
+      else if (target?.closest?.('#cockpit-radar-names'))
+        this.toggleRadarNames();
     });
     // The look-ahead button shows only on a turned bridge view; delegated.
     this._listen(document, 'click', (event) => {
@@ -477,8 +494,25 @@ export class CockpitViewController {
   /** Step the bridge radar to its next range and redraw it at once. */
   cycleRadarRange() {
     this.radarRangeNm = nextRadarRange(this.radarRangeNm);
+    this.refreshRadar();
+  }
+  /** Switch the chart under the radar on or off, and redraw at once. */
+  toggleRadarChart() {
+    this.radarChartOn = !this.radarChartOn;
+    this.refreshRadar();
+  }
+  /** Switch contact names on the radar on or off, and redraw at once. */
+  toggleRadarNames() {
+    this.radarNamesOn = !this.radarNamesOn;
+    this.refreshRadar();
+  }
+  /** Redraw the bridge radar now, outside its tick. */
+  refreshRadar() {
     if (this.active && this.subjectKind === 'vessel' && this.lastSubjectInfo)
       this.updateRadar(this.lastSubjectInfo);
+  }
+  endRadarChart() {
+    return endRadarChart.call(this);
   }
   /** Whether the active view looks around: a bridge, or a provider's with `look`. */
   get looksAround() {
@@ -594,6 +628,7 @@ export class CockpitViewController {
 Object.assign(CockpitViewController.prototype, {
   readAircraftInfo,
   readVesselInfo,
+  navigateBridge,
   readSatelliteInfo,
   beginOrbital,
   orbitalViewSignal,

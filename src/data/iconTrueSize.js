@@ -256,6 +256,57 @@ export function cssMetersPerPixel(pose, position, viewportHeightCssPx) {
   return (2 * depth * Math.tan(pose.fovy / 2)) / viewportHeightCssPx;
 }
 
+/** Screen half-extent, in CSS pixels, of a posed model about its anchor.
+ * The placed frame columns are across, along and up. Project each physical
+ * half-axis onto camera right or up; the fitted bracket has a 2 px margin.
+ */
+function modelBracketHalfExtent(
+  axis,
+  frame,
+  beam,
+  length,
+  verticalHalfExtent,
+  mpp,
+) {
+  const component = (i) =>
+    Math.abs(axis.x * frame[i] + axis.y * frame[i + 1] + axis.z * frame[i + 2]);
+  const halfSpan =
+    (component(0) * beam) / 2 +
+    (component(4) * length) / 2 +
+    component(8) * verticalHalfExtent;
+  return Math.ceil(halfSpan / mpp) + 2;
+}
+
+/** Fit a two-pixel bracket around the across, along and vertical dimensions
+ * of the visual, expressed in the same units as unitsPerPixel.
+ */
+export function sizeOrientedBracket(
+  out,
+  pose,
+  frame,
+  beam,
+  length,
+  verticalHalfExtent,
+  unitsPerPixel,
+) {
+  out.bracketHalfWidth = modelBracketHalfExtent(
+    pose.right,
+    frame,
+    beam,
+    length,
+    verticalHalfExtent,
+    unitsPerPixel,
+  );
+  out.bracketHalfHeight = modelBracketHalfExtent(
+    pose.up,
+    frame,
+    beam,
+    length,
+    verticalHalfExtent,
+    unitsPerPixel,
+  );
+}
+
 /**
  * Match Cesium's shader-side `czm_nearFarScalar` interpolation (squared camera
  * distance with a 0.2 exponent) so CPU model-handoff eligibility agrees with
@@ -274,6 +325,187 @@ export function iconNearFarScale(curve, distanceM) {
   const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
   const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
   return curve.nearValue + (curve.farValue - curve.nearValue) * t;
+}
+
+/**
+ * Sizes many icons against one camera, allocating nothing: what
+ * `cssMetersPerPixel`, `iconNearFarScale`, `iconDrawnPx` and the recession
+ * scale (`render/recession.js` `recedeFactors`) give, worked out bit for bit
+ * in the same order of operations, read and written through its own fields.
+ * A number passed to or returned from a call the optimizer does not inline
+ * is boxed into a new heap number, and a detection pass sizes every icon in
+ * view. Set the camera once a pass (`view`, and `recedeBy` for icons that
+ * recede), then for each icon `measure` it and read the fields.
+ */
+export class IconSizer {
+  constructor() {
+    // The camera, from `view`.
+    this.eyeX = 0;
+    this.eyeY = 0;
+    this.eyeZ = 0;
+    this.hasEye = false;
+    this.poseX = 0;
+    this.poseY = 0;
+    this.poseZ = 0;
+    this.dirX = 0;
+    this.dirY = 0;
+    this.dirZ = 0;
+    this.tanHalfFovy = 0;
+    this.viewportHeight = 0;
+    this.posed = false;
+    // How icons recede, from `recedeBy`.
+    this.recedes = false;
+    this.limbM = 1;
+    this.strength = 0;
+    this.shrink = 1;
+    this.startLimbRatio = 0;
+    this.scaleFloor = 1;
+    // In: where the icon is (ECEF m), for `measure`, copied in by the
+    // caller from its own position (read here, positions of many classes
+    // would make the read box every number).
+    this.posX = 0;
+    this.posY = 0;
+    this.posZ = 0;
+    // In: the icon's symbolic size (CSS px) and true diameter (m), for `drawn`.
+    this.symPx = 0;
+    this.trueSizeM = 0;
+    // Out, from `measure`: its distance from the eye, CSS metres per pixel
+    // there (NaN as `cssMetersPerPixel` gives it), and its near-far scale.
+    this.rangeM = Number.NaN;
+    this.metersPerPixel = Number.NaN;
+    this.nearFarScale = 1;
+    // Out, from `measureRecede`: the recession scale at that distance.
+    this.recedeScale = 1;
+    // Out, from `drawn`: the drawn size (CSS px).
+    this.drawnPx = 0;
+  }
+
+  /**
+   * The camera for this pass.
+   * @param {{position: {x:number,y:number,z:number}, direction: {x:number,y:number,z:number}, fovy: number}|null|undefined} pose
+   * @param {{x:number,y:number,z:number}|null|undefined} eye Where distances are measured from.
+   * @param {number} viewportHeightCssPx
+   */
+  view(pose, eye, viewportHeightCssPx) {
+    this.hasEye = Boolean(eye);
+    if (eye) {
+      this.eyeX = eye.x;
+      this.eyeY = eye.y;
+      this.eyeZ = eye.z;
+    }
+    this.posed = Boolean(
+      pose?.position &&
+      pose?.direction &&
+      pose.fovy > 0 &&
+      viewportHeightCssPx > 0,
+    );
+    if (!this.posed) return;
+    this.poseX = pose.position.x;
+    this.poseY = pose.position.y;
+    this.poseZ = pose.position.z;
+    this.dirX = pose.direction.x;
+    this.dirY = pose.direction.y;
+    this.dirZ = pose.direction.z;
+    this.tanHalfFovy = Math.tan(pose.fovy / 2);
+    this.viewportHeight = viewportHeightCssPx;
+  }
+
+  /**
+   * How icons recede this pass: a `recedeFrame` and its tuning.
+   * @param {{active: boolean, limbM: number, strength: number, shrink?: number}} frame
+   * @param {{startLimbRatio: number, scaleFloor: number}} params
+   */
+  recedeBy(frame, params) {
+    this.recedes = frame.active;
+    this.limbM = frame.limbM;
+    this.strength = frame.strength;
+    this.shrink = frame.shrink ?? 1;
+    this.startLimbRatio = params.startLimbRatio;
+    this.scaleFloor = params.scaleFloor;
+  }
+
+  /**
+   * The icon at (`posX`, `posY`, `posZ`): its `rangeM`, `metersPerPixel`
+   * and `nearFarScale` (by `curve`, as `iconNearFarScale`).
+   * @param {{near:number,nearValue:number,far:number,farValue:number}|null|undefined} curve
+   */
+  measure(curve) {
+    const px = this.posX;
+    const py = this.posY;
+    const pz = this.posZ;
+    if (this.hasEye) {
+      const x = this.eyeX - px;
+      const y = this.eyeY - py;
+      const z = this.eyeZ - pz;
+      this.rangeM = Math.sqrt(x * x + y * y + z * z);
+    } else this.rangeM = Number.NaN;
+    this.metersPerPixel = Number.NaN;
+    if (this.posed) {
+      const dx = px - this.poseX;
+      const dy = py - this.poseY;
+      const dz = pz - this.poseZ;
+      const depth = dx * this.dirX + dy * this.dirY + dz * this.dirZ;
+      if (depth > 0)
+        this.metersPerPixel =
+          (2 * depth * this.tanHalfFovy) / this.viewportHeight;
+    }
+    const distanceM = this.rangeM;
+    this.nearFarScale = 1;
+    if (!curve || !Number.isFinite(distanceM)) return;
+    const nearSq = curve.near * curve.near;
+    const farSq = curve.far * curve.far;
+    if (!Number.isFinite(nearSq) || !Number.isFinite(farSq) || farSq <= nearSq)
+      return;
+    const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
+    const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+    this.nearFarScale =
+      curve.nearValue + (curve.farValue - curve.nearValue) * t;
+  }
+
+  /** The recession scale at the measured icon's `rangeM`, into `recedeScale`. */
+  measureRecede() {
+    const distanceM = this.rangeM;
+    const shrink = this.shrink;
+    if (!this.recedes || !Number.isFinite(distanceM) || distanceM < 0) {
+      this.recedeScale = shrink;
+      return;
+    }
+    const limbRatio = distanceM / this.limbM;
+    if (limbRatio <= this.startLimbRatio) {
+      this.recedeScale = shrink;
+      return;
+    }
+    const t = Math.min(
+      1,
+      Math.max(
+        0,
+        (limbRatio - this.startLimbRatio) / (1 - this.startLimbRatio),
+      ),
+    );
+    const ease = t * t * (3 - 2 * t) * this.strength;
+    this.recedeScale = (1 + (this.scaleFloor - 1) * ease) * shrink;
+  }
+
+  /**
+   * `iconDrawnPx(symPx, trueSizeM, metersPerPixel)` into `drawnPx`, from the
+   * fields `symPx` and `trueSizeM` and the measured `metersPerPixel`.
+   */
+  drawn() {
+    const symPx = this.symPx;
+    const trueSizeM = this.trueSizeM;
+    const metersPerPixel = this.metersPerPixel;
+    const truePx =
+      !(trueSizeM > 0) || !(metersPerPixel > 0)
+        ? 0
+        : trueSizeM / metersPerPixel;
+    if (!(truePx > 0)) {
+      this.drawnPx = symPx;
+      return;
+    }
+    const k = ICON_SMOOTH_MAX_K_PX;
+    const h = Math.max(k - Math.abs(symPx - truePx), 0);
+    this.drawnPx = Math.max(symPx, truePx) + (h * h) / (4 * k);
+  }
 }
 
 /**

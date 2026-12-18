@@ -158,20 +158,93 @@ export function createGround({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Batches every catalog camera's coords through the Re:Earth ellipsoidal
-   * ground resolver (`/api/terrain/heights` proxy — network-cached, chunked,
+   * A camera's precomputed mount ground (`groundHeights`, an ellipsoidal height
+   * of the photoreal surface), or null without one or once the camera has been
+   * moved from where it was sampled.
+   * @param {Object} camera - Camera object (post-ensureCameraPose).
+   * @returns {{ellipsoid:number, source:'shipped'}|null}
+   */
+  function shippedGroundPrior(camera) {
+    const ellipsoid = camera?.groundHeights?.mountGroundM;
+    if (!Number.isFinite(ellipsoid)) return null;
+    const base = camera.basePose;
+    if (base && (base.lat !== camera.lat || base.lon !== camera.lon))
+      return null;
+    return { ellipsoid, source: 'shipped' };
+  }
+
+  /** Records waiting for one Re:Earth batch (`requestExactGround`). */
+  const exactGroundPending = new Set();
+
+  /**
+   * Asks Re:Earth for the ground under a camera that stands on its shipped
+   * height. A globe stack draws that DEM, and the shipped height is the
+   * photoreal surface, so it is asked for as a camera gets geometry there.
+   * Cameras asked for together share a batch. An answer that failed leaves the
+   * shipped height, and the camera's next geometry pass asks again.
+   * @param {Object} record - Camera record.
+   */
+  function requestExactGround(record) {
+    if (record?.groundPrior?.source !== 'shipped' || record.exactGroundAsked)
+      return;
+    record.exactGroundAsked = true;
+    exactGroundPending.add(record);
+    if (exactGroundPending.size > 1) return;
+    queueMicrotask(async () => {
+      const records = [...exactGroundPending];
+      exactGroundPending.clear();
+      const at = records.map(({ camera }) => [camera.lat, camera.lon]);
+      const priors = await resolvePriors(records.map(({ camera }) => camera));
+      const unmoved = records.map(
+        ({ camera }, i) => camera.lat === at[i][0] && camera.lon === at[i][1],
+      );
+      for (const asked of records) asked.exactGroundAsked = false;
+      if (priors)
+        applyLateGroundPriors(
+          records,
+          priors.map((prior, i) => (unmoved[i] ? prior : null)),
+        );
+      // Moved while it was asked for: the answer is for where it stood.
+      records.forEach((asked, i) => {
+        if (
+          !unmoved[i] &&
+          layerState._recordById.get(asked.camera.id) === asked
+        )
+          requestExactGround(asked);
+      });
+    });
+  }
+
+  /**
+   * Batches the catalog cameras without a shipped ground height through the
+   * Re:Earth ellipsoidal ground resolver (`/api/terrain/heights` proxy — network-cached, chunked,
    * geoid fallback; NOT a scene query). The catalog's orthometric
    * `groundElevationM` rides along as `sourceOrthometricM` so the geoid
    * fallback chain is meaningful where the catalog value is real (Caltrans).
    * Never rejects — a total failure resolves null and geometry stays on catalog
    * fallbacks.
    * @param {Object[]} catalog - Camera objects (post-ensureCameraPose).
-   * @returns {Promise<Array<{ellipsoid:number, source:string}>|null>}
+   * @returns {Promise<Array<{ellipsoid:number, source:string}|null>|null>}
+   *   Aligned with `catalog`, null for a camera with a shipped height.
    */
 
   async function resolveGroundPriors(catalog) {
+    const asked = [];
+    catalog.forEach((camera, i) => {
+      if (!shippedGroundPrior(camera)) asked.push(i);
+    });
+    const results = new Array(catalog.length).fill(null);
+    if (!asked.length) return results;
+    const priors = await resolvePriors(asked.map((i) => catalog[i]));
+    if (!priors) return null;
+    asked.forEach((i, n) => (results[i] = priors[n] ?? null));
+    return results;
+  }
+
+  /** The Re:Earth answers for `cameras`, aligned, or null when all failed. */
+  async function resolvePriors(cameras) {
     try {
-      const coords = catalog.map((camera) => {
+      const coords = cameras.map((camera) => {
         const ortho = Number(camera.groundElevationM);
         return {
           lat: camera.lat,
@@ -230,10 +303,12 @@ export function createGround({ state: layerState, services, parts, source }) {
     // Stale-record guard: init() may have re-run (destroy/init cycle) while
     // the batch was in flight — only touch records still live in the map.
     if (layerState._recordById.get(record.camera.id) !== record) return null;
-    // The drawn terrain beats a fallback. Only a real batch answer replaces it.
+    // The drawn terrain and a shipped height beat a fallback. Only a real
+    // batch answer replaces them.
     if (
       prior.source === 'geoid-fallback' &&
-      record.groundPrior?.source === 'drawn-terrain'
+      (record.groundPrior?.source === 'drawn-terrain' ||
+        record.groundPrior?.source === 'shipped')
     )
       return null;
     record.groundPrior = prior;
@@ -319,6 +394,7 @@ export function createGround({ state: layerState, services, parts, source }) {
         // Prior IS the resolution — latch it (zero scene queries).
         record.groundSamples['terrain-globe'] = groundPriorAltFor(record);
         record.groundResolved['terrain-globe'] = true;
+        requestExactGround(record);
       }
       const ground = groundAltFor(record, regime);
       // Skip the entity rewrite when the applied ground already matches (e.g.
@@ -422,6 +498,8 @@ export function createGround({ state: layerState, services, parts, source }) {
     groundAltFor,
     rearmGroundResolution,
     resolveCommittedGroundAnchor,
+    shippedGroundPrior,
+    requestExactGround,
     resolveGroundPriors,
     applyLateGroundPriors,
     adoptDrawnGround,

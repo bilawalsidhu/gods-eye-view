@@ -3,15 +3,21 @@ import {
   destroyTrack,
   trimTrack,
 } from '../../data/contactPlayback.js';
-import { MAX_VEHICLES_TOTAL, transitVehicleKey } from './policy.js';
+import {
+  MAX_VEHICLES_TOTAL,
+  TERRAIN_NEED,
+  transitVehicleKey,
+} from './policy.js';
 import {
   vehicleFix,
   FEED_EVICT_AFTER_MS,
   FEED_STALE_AFTER_MS,
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
+  isTimetablePosition,
 } from '../../data/transitPolicy.js';
 import {
+  isDrawnTransitPositionSource,
   transitModeFor,
   transitModeResolved,
   transitModelRouteType,
@@ -19,6 +25,7 @@ import {
 import {
   attachFloorToPlace,
   initializePlayback,
+  noteReport,
   recordFix,
   updatePlayback,
   syncPlayback,
@@ -193,7 +200,10 @@ export function createIngestion({ state, services, parts, source }) {
     }
 
     for (const record of records) {
+      // A position from a source this layer does not know is not drawn.
+      if (!isDrawnTransitPositionSource(record)) continue;
       if (isStaleVehicleFix(record, now, fetchedAt)) continue;
+      const timetable = isTimetablePosition(record);
       const key = transitVehicleKey(feed.id, record.id);
       const mode = transitModeFor(
         feed,
@@ -234,8 +244,12 @@ export function createIngestion({ state, services, parts, source }) {
         // set before the mode repaints it, and repainted when only it changed.
         const routeTypeChanged = entry.routeType !== routeType;
         entry.routeType = routeType;
+        // A vehicle placed from its timetable is drawn apart (rendering.js).
+        const timetableChanged = entry.timetable !== timetable;
+        entry.timetable = timetable;
         if (entry.mode !== mode) parts.rendering.paintMode(entry, mode);
-        else if (routeTypeChanged) parts.rendering.applySpriteStyle(entry);
+        else if (routeTypeChanged || timetableChanged)
+          parts.rendering.applySpriteStyle(entry);
         entry.modeInferred = modeInferred;
         updatePlayback(entry, now, monoNow);
         parts.rendering.schedulePlayback(entry);
@@ -243,7 +257,12 @@ export function createIngestion({ state, services, parts, source }) {
         // DEM one, or a change of map regime, moves a parked vehicle too. A
         // cell still cold takes the lowest neighbour as a prior.
         const priorHeightM = entry.heightM;
-        const height = parts.height.requestHeight(record.lat, record.lon);
+        const height = parts.height.requestHeight(
+          record.lat,
+          record.lon,
+          null,
+          TERRAIN_NEED.MARKER,
+        );
         if (height.height !== null) {
           entry.heightCell = height.cell;
           entry.heightM = height.height;
@@ -271,16 +290,22 @@ export function createIngestion({ state, services, parts, source }) {
           state._heightDirty.add(entry);
         }
       } else {
-        if (state._vehicles.size >= MAX_VEHICLES_TOTAL) {
+        const vehicleCap = effectiveVehicleCap();
+        if (state._vehicles.size >= vehicleCap) {
           if (!state._limitWarned) {
             state._limitWarned = true;
             console.warn(
-              `[Data:Transit] vehicle cap ${MAX_VEHICLES_TOTAL} reached — extra vehicles are not rendered`,
+              `[Data:Transit] vehicle cap ${vehicleCap} reached — extra vehicles are not rendered`,
             );
           }
           continue;
         }
-        const height = parts.height.requestHeight(record.lat, record.lon);
+        const height = parts.height.requestHeight(
+          record.lat,
+          record.lon,
+          null,
+          TERRAIN_NEED.MARKER,
+        );
         // Keep the local prior separate from resolved historical floors.
         // A neighbouring cell is not a guaranteed lower bound.
         const prior = height.height === null ? height.prior : height.height;
@@ -293,6 +318,8 @@ export function createIngestion({ state, services, parts, source }) {
           mode,
           // The GTFS route type its model is chosen by, when it has one.
           routeType,
+          // Placed from its timetable by the server, not reported.
+          timetable,
           modeInferred,
           heightM: prior === null ? 0 : prior,
           heightCell: height.cell,
@@ -334,6 +361,7 @@ export function createIngestion({ state, services, parts, source }) {
         if (entry.courseDeg !== null) state._rotationDirty = true;
       }
       entry.record = record;
+      noteReport(entry, record);
       entry.fetchedAt = fetchedAt;
       entry.pollSeq = pollSeq;
       seen += 1;
@@ -468,6 +496,41 @@ export function createIngestion({ state, services, parts, source }) {
     return promise;
   }
 
+  function effectiveVehicleCap() {
+    return Number.isFinite(state._volumeCap?.maxVehicles) &&
+      state._volumeCap.maxVehicles > 0
+      ? Math.min(MAX_VEHICLES_TOTAL, Math.floor(state._volumeCap.maxVehicles))
+      : MAX_VEHICLES_TOTAL;
+  }
+
+  function reconcileVolumeCap() {
+    const cap = effectiveVehicleCap();
+    if (state._vehicles.size <= cap) return 0;
+    const keys = [...state._vehicles.keys()];
+    let removed = 0;
+    for (let i = keys.length - 1; i >= 0 && state._vehicles.size > cap; i--) {
+      const key = keys[i];
+      if (key === state._selectedKey) continue;
+      removeVehicle(key);
+      removed += 1;
+    }
+    if (removed > 0) {
+      for (const [feedId, status] of state._feedStatus) {
+        let count = 0;
+        for (const entry of state._vehicles.values()) {
+          if (entry.feedId === feedId) count += 1;
+        }
+        status.count = count;
+      }
+      parts.rendering.flushMarkers();
+      parts.rendering.requestVisibility();
+      parts.rendering.syncRenderHold();
+      governorRequestRender('transit-cap');
+      state._panel?.invalidate();
+    }
+    return removed;
+  }
+
   function abortAllInFlight() {
     for (const { controller } of state._inFlight.values()) controller.abort();
     state._inFlight.clear();
@@ -481,5 +544,7 @@ export function createIngestion({ state, services, parts, source }) {
     applySnapshot,
     pollFeed,
     abortAllInFlight,
+    effectiveVehicleCap,
+    reconcileVolumeCap,
   };
 }

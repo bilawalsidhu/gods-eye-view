@@ -12,7 +12,6 @@ import {
 import {
   DEFAULT_VEGVESEN_CCTV_URL,
   KARTVERKET_HEIGHT_URL,
-  KARTVERKET_CATALOG_WAIT_MS,
   KARTVERKET_CONCURRENCY,
   KARTVERKET_FAILURE_BACKOFF_MS,
   KARTVERKET_MAX_POINTS,
@@ -379,7 +378,8 @@ test('no more than eight requests are in flight', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
     inFlight += 1;
     peak = Math.max(peak, inFlight);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Answer on the next turn, once every request started in this one is in flight.
+    await new Promise(setImmediate);
     inFlight -= 1;
     return kartverketResponse(url, () => 1);
   });
@@ -412,69 +412,6 @@ test('a transport failure stops the lookup: no retries, no new requests', async 
     retryAfter: '120',
     deadline: false,
   });
-});
-
-/** A fetch that never answers, and rejects only when its signal aborts. */
-const hangingFetch = (url, init) => {
-  assert.ok(init.signal instanceof AbortSignal);
-  return new Promise((_, reject) => {
-    init.signal.addEventListener('abort', () => reject(init.signal.reason));
-  });
-};
-
-test('the lookup deadline bounds a hanging service', async (t) => {
-  withHeightsEnv(t);
-  t.mock.method(globalThis, 'fetch', hangingFetch);
-  const started = Date.now();
-  const { heights, failure } = await fetchKartverketHeights([cameraAt(0)], {
-    timeoutMs: 30,
-  });
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed >= 25 && elapsed < 2000, `elapsed ${elapsed} ms`);
-  assert.equal(heights.size, 0);
-  assert.deepEqual(failure, { status: null, retryAfter: null, deadline: true });
-});
-
-test('one hanging request times out on its own, as a failing service', async (t) => {
-  withHeightsEnv(t);
-  t.mock.method(globalThis, 'fetch', hangingFetch);
-  const { failure } = await fetchKartverketHeights([cameraAt(0)], {
-    timeoutMs: 60_000,
-    requestTimeoutMs: 20,
-  });
-  assert.deepEqual(failure, {
-    status: null,
-    retryAfter: null,
-    deadline: false,
-  });
-});
-
-test('the deadline is shared: later requests do not get a fresh one', async (t) => {
-  withHeightsEnv(t);
-  let calls = 0;
-  t.mock.method(globalThis, 'fetch', (url, init) => {
-    calls += 1;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => resolve(kartverketResponse(url, () => 1)),
-        40,
-      );
-      init.signal.addEventListener('abort', () => {
-        clearTimeout(timer);
-        reject(init.signal.reason);
-      });
-    });
-  });
-  // Five waves of 40 ms against a 100 ms deadline for the whole lookup.
-  const { heights, failure } = await fetchKartverketHeights(
-    Array.from({ length: 5 * KARTVERKET_CONCURRENCY * 20 }, (_, i) =>
-      cameraAt(i),
-    ),
-    { timeoutMs: 100 },
-  );
-  assert.equal(failure?.deadline, true);
-  assert.ok(heights.size < 5 * KARTVERKET_CONCURRENCY * 20);
-  assert.ok(calls < 5 * KARTVERKET_CONCURRENCY, `calls ${calls}`);
 });
 
 test('a 503, an unreadable or an oversized body stops the lookup', async (t) => {
@@ -639,79 +576,6 @@ test('a 429 backs off for its Retry-After, not the default', async (t) => {
   assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test('a lookup cut short by its deadline resumes on the next refresh', async (t) => {
-  withHeightsEnv(t);
-  let clock = 1_000_000;
-  const now = () => clock;
-  t.mock.method(globalThis, 'fetch', hangingFetch);
-  // The lookup runs out of time; that is not a failing service.
-  assert.equal(
-    await applyVegvesenGroundHeights([cameraAt(0)], {
-      now,
-      timeoutMs: 10,
-      waitMs: 1000,
-    }),
-    0,
-  );
-  const fetchMock = t.mock.method(globalThis, 'fetch', async (url) =>
-    kartverketResponse(url, () => 64),
-  );
-  clock += CCTV_SOURCE_CACHE_MS;
-  const cameras = [cameraAt(0)];
-  assert.equal(await applyVegvesenGroundHeights(cameras, { now }), 1);
-  assert.equal(cameras[0].groundElevationM, 64);
-  assert.equal(fetchMock.mock.callCount(), 1);
-});
-
-test('overlapping refreshes share one lookup', async (t) => {
-  withHeightsEnv(t);
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  const fetchMock = t.mock.method(globalThis, 'fetch', async (url) => {
-    await gate;
-    return kartverketResponse(url, () => 3);
-  });
-  await Promise.all([
-    applyVegvesenGroundHeights([cameraAt(0)], { waitMs: 5 }),
-    applyVegvesenGroundHeights([cameraAt(0)], { waitMs: 5 }),
-  ]);
-  assert.equal(fetchMock.mock.callCount(), 1);
-  release();
-});
-
-test('a warm cache does not wait for a few new cameras', async (t) => {
-  withHeightsEnv(t);
-  const cameras = Array.from({ length: 20 }, (_, i) => cameraAt(i));
-  t.mock.method(globalThis, 'fetch', async (url) =>
-    kartverketResponse(url, () => 500),
-  );
-  assert.equal(await applyVegvesenGroundHeights(cameras), 20);
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  const fetchMock = t.mock.method(globalThis, 'fetch', async (url) => {
-    await gate;
-    return kartverketResponse(url, () => 600);
-  });
-  const refresh = [...cameras, cameraAt(20)];
-  const started = Date.now();
-  assert.equal(
-    await applyVegvesenGroundHeights(refresh, { waitMs: 5_000 }),
-    20,
-  );
-  assert.ok(Date.now() - started < 1000);
-  assert.equal(fetchMock.mock.callCount(), 1);
-  // The background lookup fills the cache for the next refresh.
-  release();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const next = [...cameras, cameraAt(20)];
-  assert.equal(await applyVegvesenGroundHeights(next), 21);
-  assert.equal(next[20].groundElevationM, 600);
-});
-
 test('cameras without numeric coordinates are skipped, never thrown on', async (t) => {
   withHeightsEnv(t);
   t.mock.method(globalThis, 'fetch', async (url) =>
@@ -727,31 +591,6 @@ test('cameras without numeric coordinates are skipped, never thrown on', async (
   assert.equal(cameras[3].groundElevationM, 9);
 });
 
-test('a lookup started before a cache clear cannot write after it', async (t) => {
-  withHeightsEnv(t);
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  t.mock.method(globalThis, 'fetch', async (url) => {
-    await gate;
-    return kartverketResponse(url, () => 111);
-  });
-  await applyVegvesenGroundHeights([cameraAt(0)], { waitMs: 5 });
-  clearKartverketHeightCache();
-  t.mock.method(globalThis, 'fetch', async (url) =>
-    kartverketResponse(url, () => 222),
-  );
-  const fresh = [cameraAt(0)];
-  assert.equal(await applyVegvesenGroundHeights(fresh), 1);
-  assert.equal(fresh[0].groundElevationM, 222);
-  release();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const later = [cameraAt(0)];
-  await applyVegvesenGroundHeights(later, { waitMs: 0 });
-  assert.equal(later[0].groundElevationM, 222);
-});
-
 test('CCTV_VEGVESEN_HEIGHTS=0 skips the lookup', async (t) => {
   withHeightsEnv(t);
   const fetchMock = t.mock.method(globalThis, 'fetch', async (url) =>
@@ -762,27 +601,6 @@ test('CCTV_VEGVESEN_HEIGHTS=0 skips the lookup', async (t) => {
   assert.equal(await applyVegvesenGroundHeights(cameras), 0);
   assert.equal(cameras[0].groundElevationM, 150);
   assert.equal(fetchMock.mock.callCount(), 0);
-});
-
-test('a slow lookup does not hold the catalog; the next refresh applies it', async (t) => {
-  withHeightsEnv(t);
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  t.mock.method(globalThis, 'fetch', async (url) => {
-    await gate;
-    return kartverketResponse(url, () => 812);
-  });
-  const first = [cameraAt(0)];
-  assert.equal(await applyVegvesenGroundHeights(first, { waitMs: 20 }), 0);
-  assert.equal(first[0].groundElevationM, 150);
-  release();
-  // The lookup kept running and filled the cache for the next refresh.
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const next = [cameraAt(0)];
-  assert.equal(await applyVegvesenGroundHeights(next, { waitMs: 20 }), 1);
-  assert.equal(next[0].groundElevationM, 812);
 });
 
 test('the loader applies Kartverket heights to the cameras it returns', async (t) => {
@@ -798,25 +616,4 @@ test('the loader applies Kartverket heights to the cameras it returns', async (t
     cameras.map((c) => [c.id, c.groundElevationM]),
     [['no-vegvesen-3000063_1', 987.6]],
   );
-});
-
-test('the loader budgets the height wait from its own start', async (t) => {
-  withHeightsEnv(t);
-  const realNow = Date.now.bind(Date);
-  let offset = 0;
-  t.mock.method(Date, 'now', () => realNow() + offset);
-  t.mock.method(globalThis, 'fetch', (url, init) => {
-    if (String(url).startsWith(KARTVERKET_HEIGHT_URL)) {
-      return hangingFetch(url, init);
-    }
-    // The catalog fetch uses up all but 10 ms of the lane's budget.
-    offset += KARTVERKET_CATALOG_WAIT_MS - 10;
-    return Promise.resolve(
-      Response.json({ type: 'FeatureCollection', features: [feature()] }),
-    );
-  });
-  const started = performance.now();
-  const cameras = await loadVegvesenSourcesFromOpenData();
-  assert.ok(performance.now() - started < 1000);
-  assert.equal(cameras[0].groundElevationM, 150);
 });

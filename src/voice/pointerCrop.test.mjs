@@ -8,7 +8,6 @@ import {
   renderFreshPointerFrame,
 } from './realtimeViewport.js';
 
-
 /** A viewer over `scene` whose renderer's frame port is the scene's own loop. */
 function framed(scene) {
   const viewer = { scene };

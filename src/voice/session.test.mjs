@@ -715,3 +715,47 @@ test('OpenAI composite chat Stop cancels only the reply in progress', async () =
   assert.equal(adapter.cancelTurn(), false);
   adapter.stop();
 });
+
+test('runAction enforces actionTimeoutMs, emits action-result before aborting, and settles cleanly', async () => {
+  let hooks;
+  const events = [];
+  let actionSignal;
+  const session = createVoiceSession({
+    actionTimeoutMs: 25,
+    createAdapter: (h) => {
+      hooks = h;
+      return {
+        start: async () => hooks.emit({ type: 'state', state: 'listening' }),
+        stop: () => {},
+        sendText: () => true,
+        sendMapEvent: () => true,
+      };
+    },
+    runner: (_name, _args, { signal }) => {
+      actionSignal = signal;
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    },
+  });
+  session.subscribe((event) => events.push(event));
+  await session.start();
+  const result = await hooks.runAction(
+    'fly_to_location',
+    { query: 'Istanbul' },
+    { callId: 'call_timeout' },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.tool, 'fly_to_location');
+  assert.equal(actionSignal.aborted, true);
+  const settled = events.filter((e) => e.type === 'action-result');
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].callId, 'call_timeout');
+  assert.equal(settled[0].result.timedOut, true);
+  session.stop();
+});

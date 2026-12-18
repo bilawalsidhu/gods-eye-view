@@ -37,7 +37,7 @@ function stub(overrides = {}) {
   });
 }
 
-function harness({ answers = {}, deferred = null } = {}) {
+function harness() {
   const iconIds = new Set();
   const groundFloor = stub({
     cachedGroundFloor: () => null,
@@ -52,16 +52,11 @@ function harness({ answers = {}, deferred = null } = {}) {
     groundSnap: stub({ createGroundSnap: () => stub() }),
     placement: null,
   });
-  const lookups = [];
   const flightState = createFlightState({
     services,
     source: {
       label: 'Fixture aircraft',
-      getEnrichment: async ({ id }) => {
-        lookups.push(id);
-        if (deferred) await deferred.promise;
-        return answers[id];
-      },
+      getEnrichment: async () => undefined,
     },
   });
   flightState._viewer = {};
@@ -130,7 +125,6 @@ function harness({ answers = {}, deferred = null } = {}) {
   return {
     flightState,
     iconIds,
-    lookups,
     parts,
     apply(rows) {
       return apply(
@@ -144,30 +138,6 @@ function harness({ answers = {}, deferred = null } = {}) {
     },
   };
 }
-
-const settle = () => new Promise((done) => setTimeout(done, 450));
-
-test('a lookup answered while hidden is not lost', async () => {
-  let release;
-  const deferred = { promise: new Promise((r) => (release = r)) };
-  const h = harness({
-    answers: { a0f1bc: { found: true, typeCode: 'C172' } },
-    deferred,
-  });
-  h.apply([['a0f1bc', { callsign: 'N123AC', category: 0 }]]);
-  h.parts.enrichment._requestTypeEnrichment('a0f1bc');
-  await new Promise((d) => setTimeout(d, 50));
-  h.parts.categories.setCategories({ other: false });
-  release();
-  await settle();
-  h.parts.categories.setCategories({ other: true });
-  h.apply([['a0f1bc', { callsign: 'N123AC', category: 0 }]]);
-  h.parts.enrichment._requestTypeEnrichment('a0f1bc', true);
-  await settle();
-  h.apply([['a0f1bc', { callsign: 'N123AC', category: 0 }]]);
-  assert.equal(h.flightState.records.data.get('a0f1bc')?.klass, 'light');
-  h.flightState.lifetime.abort();
-});
 
 test('the card preview of a ground transmitter is the mast', () => {
   const card = describeEntity(null, {
@@ -186,46 +156,11 @@ test('the card preview of a ground transmitter is the mast', () => {
       lon: -3.56,
     },
   });
-  assert.ok(card?.aircraftModel, 'the card has a model descriptor');
+  assert.ok(card?.modelSubject, 'the card has a model descriptor');
   assert.equal(
-    aircraftModelSpec(fleetSet, card.aircraftModel).model,
+    aircraftModelSpec(fleetSet, card.modelSubject).model,
     'radio_mast',
   );
-});
-
-test('a feed TWR stays a station across a conflicting lookup', async () => {
-  for (const [feed, answer] of [
-    ['TWR', 'ZVEH'],
-    ['GND', 'ZVEH'],
-    ['TWR', 'A320'],
-  ]) {
-    const h = harness({
-      answers: { abc123: { found: true, typeCode: answer } },
-    });
-    const row = {
-      typeCode: feed,
-      callsign: 'RX1',
-      onGround: true,
-      speedMps: 0,
-      baroAltitudeM: null,
-    };
-    h.apply([['abc123', row]]);
-    assert.equal(h.flightState.records.data.get('abc123').klass, 'station');
-    h.parts.enrichment._requestTypeEnrichment('abc123', true);
-    await settle();
-    assert.equal(
-      h.flightState.records.data.get('abc123').klass,
-      'station',
-      `${feed}/${answer} after lookup`,
-    );
-    h.apply([['abc123', row]]);
-    assert.equal(
-      h.flightState.records.data.get('abc123').klass,
-      'station',
-      `${feed}/${answer} next poll`,
-    );
-    h.flightState.lifetime.abort();
-  }
 });
 
 test('a hidden contact stays hidden through a callsign or category dropout', () => {

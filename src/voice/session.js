@@ -5,11 +5,15 @@
  * Events: state, transcript, action-call, progress, action-result, interruption,
  * completion, turn-metrics.
  */
+/** Default per-action timeout so a hung tool never stalls voice or typed chat. Sits above CALL_TURN_MS (35s) and find_imagery's combined layer/search/drape budgets. */
+const DEFAULT_ACTION_TIMEOUT_MS = 40_000;
+
 export function createVoiceSession({
   createAdapter,
   runner,
   signal,
   canStart,
+  actionTimeoutMs = DEFAULT_ACTION_TIMEOUT_MS,
 }) {
   if (typeof createAdapter !== 'function' || typeof runner !== 'function')
     throw new TypeError('Voice requires an adapter factory and action runner');
@@ -56,11 +60,13 @@ export function createVoiceSession({
     )
       throw abortError();
     const action = new AbortController();
+    const timeoutController = new AbortController();
     const epoch = generation;
     actions.add(action);
     const actionSignal = AbortSignal.any([
       lifetime.signal,
       action.signal,
+      timeoutController.signal,
       ...(options.signal ? [options.signal] : []),
     ]);
     const isCurrent = () =>
@@ -68,6 +74,10 @@ export function createVoiceSession({
       epoch === generation &&
       (!options.isCurrent || options.isCurrent());
     const callId = options.callId ?? null;
+    const timeoutLimit =
+      options.timeoutMs !== undefined ? options.timeoutMs : actionTimeoutMs;
+    let timer = null;
+    let timedOutResult = null;
     try {
       if (!isCurrent()) throw abortError();
       // Calls carry the adapter's call id so observers can match progress
@@ -87,16 +97,52 @@ export function createVoiceSession({
         });
         options.progress?.(update);
       };
-      const result = await runner(name, args, {
-        ...options,
-        signal: actionSignal,
-        isCurrent,
-        progress,
-      });
+      const execution = Promise.resolve(
+        runner(name, args, {
+          ...options,
+          signal: actionSignal,
+          isCurrent,
+          progress,
+        }),
+      );
+      let result;
+      if (Number.isFinite(timeoutLimit) && timeoutLimit > 0) {
+        // Attach a sink so a runner that rejects after timeout abort never leaks.
+        void execution.catch(() => {});
+        const timeoutPromise = new Promise((resolveTimeout) => {
+          timer = setTimeout(() => {
+            timer = null;
+            if (!isCurrent()) return;
+            const timeoutResult = {
+              ok: false,
+              tool: name,
+              timedOut: true,
+              error: 'Map action timed out. Try again.',
+            };
+            timedOutResult = timeoutResult;
+            // Emit the failure result and resolve the race before aborting so
+            // step observers settle and synchronous abort rejections never win.
+            emit({
+              type: 'action-result',
+              name,
+              callId,
+              result: timeoutResult,
+            });
+            resolveTimeout(timeoutResult);
+            timeoutController.abort();
+          }, timeoutLimit);
+          timer.unref?.();
+        });
+        result = await Promise.race([execution, timeoutPromise]);
+      } else {
+        result = await execution;
+      }
+      if (timedOutResult) return timedOutResult;
       if (!isCurrent()) throw abortError();
       emit({ type: 'action-result', name, callId, result });
       return result;
     } catch (error) {
+      if (timedOutResult) return timedOutResult;
       if (isCurrent())
         emit({
           type: 'action-result',
@@ -106,6 +152,7 @@ export function createVoiceSession({
         });
       throw error;
     } finally {
+      if (timer !== null) clearTimeout(timer);
       actions.delete(action);
     }
   }

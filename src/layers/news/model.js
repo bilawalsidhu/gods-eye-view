@@ -4,7 +4,8 @@
 
 import { greatCircleKm, pointInRing } from '../../geoDistance.js';
 import { fnv1a } from '../../data/fnv1a.js';
-import { getLocale, msg, t, tn } from '../../i18n/index.js';
+import { formatUtcStamp, getLocale, msg, t, tn } from '../../i18n/index.js';
+import { NEWS_SEVERITY_WORDS } from '../../data/layerCodeWords.js';
 
 export const NEWS_LAYER_ID = 'news';
 export const NEWS_OVERLAY_SOURCE_ID = 'news';
@@ -210,10 +211,10 @@ export const NEWS_CATEGORIES = Object.freeze({
 // a dark disc, so from minor up lightness falls as severity rises and the
 // ramp still reads under colour blindness and in greyscale.
 export const NEWS_SEVERITY = Object.freeze([
-  { label: msg('No physical event'), color: '#7c878d' },
-  { label: msg('Minor incident'), color: '#e8eaed' },
-  { label: msg('Significant'), color: '#ffb800' },
-  { label: msg('Major'), color: '#ff4444' },
+  { label: NEWS_SEVERITY_WORDS[0], color: '#7c878d' },
+  { label: NEWS_SEVERITY_WORDS[1], color: '#e8eaed' },
+  { label: NEWS_SEVERITY_WORDS[2], color: '#ffb800' },
+  { label: NEWS_SEVERITY_WORDS[3], color: '#ff4444' },
 ]);
 /** The feed's default floor: significant and major events. */
 export const NEWS_DEFAULT_MIN_SEVERITY = 2;
@@ -532,10 +533,17 @@ function placeLine(report) {
   );
 }
 
+/** "Published Sep 22, 2026, 10:15 AM UTC", or '' for an unreadable date. */
+function publishedLine(publishedAt) {
+  const ms = Date.parse(publishedAt);
+  if (!Number.isFinite(ms)) return '';
+  return t('Published {time}', { time: formatUtcStamp(ms) });
+}
+
 /**
  * One event card in the News panel: picture,
  * headline, a mono meta line (severity, category, place, sources, age, the
- * service it came through), the sides line, then attestation and media chips. Labels and colours are
+ * service it came through), the publication time (UTC), the sides line, then attestation and media chips. Labels and colours are
  * resolved here so the panel imports no layer code.
  */
 export function feedCardView(report, now = Date.now()) {
@@ -563,6 +571,8 @@ export function feedCardView(report, now = Date.now()) {
     sources: tn(size, '{count} source', '{count} sources'),
     age: ageWords(report.event?.lastAt || report.publishedAt, now),
     publisher: report.publisher,
+    publishedAt: report.publishedAt,
+    published: publishedLine(report.publishedAt),
     via: attributionLabel(report),
     sides: sidesLine(report, now),
     sourceLink: sourceLinkLabel(report.url),
@@ -696,7 +706,29 @@ export function normalizeFilters(next = {}, hotspots = [], previous = {}) {
       : 'conflicts',
     // A shorter window than the server's; null shows all it serves.
     hours: NEWS_WINDOW_CHOICES.includes(merged.hours) ? merged.hours : null,
+    // A span of publication times the list keeps to (`{from, to}`, ms,
+    // from inclusive, to exclusive); null lists the whole window.
+    range: timeRange(merged.range),
   };
+}
+
+/** `{from, to}` in ms when `range` is a span that starts before it ends. */
+function timeRange(range) {
+  const from = range?.from;
+  const to = range?.to;
+  return Number.isFinite(from) && Number.isFinite(to) && from < to
+    ? { from, to }
+    : null;
+}
+
+/**
+ * Whether a report was published inside `range` (`{from, to}`, ms; to
+ * exclusive). Every report is when there is no range.
+ */
+export function inTimeRange(report, range) {
+  if (!range) return true;
+  const at = Date.parse(report?.publishedAt || '');
+  return Number.isFinite(at) && at >= range.from && at < range.to;
 }
 
 /** Whether a report passes the filters the server does not apply. */

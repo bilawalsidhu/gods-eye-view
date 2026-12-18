@@ -1,3 +1,4 @@
+import { isFollowing } from '../../data/followed.js';
 import {
   MAX_POST_TLE_RETRIES,
   POST_TLE_RETRY_DELAY_MS,
@@ -37,7 +38,19 @@ export function shouldRetryAfterActiveTle({
   );
 }
 
-export function createIngestion({ state: layerState, parts, source }) {
+export function createIngestion({
+  state: layerState,
+  parts,
+  source,
+  services,
+}) {
+  /** Show Satellites the way Space Missions takes them: points (and orbits) like the layer's own. */
+  function borrowSatelliteDisplay(manager) {
+    const { showPoints, showOrbits } =
+      parts.policyHelpers.satelliteParamsForSpaceMissions(null);
+    manager.setLayerParams('satellites', { showPoints, showOrbits });
+  }
+
   function clearPostTleRetry() {
     if (layerState._retryTimer) clearTimeout(layerState._retryTimer);
     layerState._retryTimer = null;
@@ -78,9 +91,6 @@ export function createIngestion({ state: layerState, parts, source }) {
         if (!layerState._enabled || token !== layerState._lifecycleToken)
           return null;
         layerState._activeTleText = text;
-        layerState._focusAfterActiveLookup = Boolean(
-          layerState._selectedLaunchId,
-        );
         schedulePostTleRetry(token);
         return text;
       })
@@ -125,30 +135,27 @@ export function createIngestion({ state: layerState, parts, source }) {
         !manager.isEffectivelyEnabled('rocket-launches'))
     )
       return;
-    // A saved state kept by a restore that could not finish (Satellites was
-    // busy) is still the one from before the mission: keep it, and switch
-    // Satellites on for the mission again. A Satellites switch the person
-    // made since (restoreVisibility false) settled its visibility, so it
-    // is taken as it is now; its params are still the saved ones.
+    // A busy restore may still own its temporary display change. Keep the
+    // saved choices, but take a settled explicit switch as the new visibility.
     const kept = layerState._satelliteStateBeforeMission;
-    if (kept?.restoreVisibility === false)
+    if (!kept || kept.restoreVisibility === false) {
+      const enabled = manager.isEnabled('satellites');
+      const { showPoints, showOrbits } =
+        parts.policyHelpers.satelliteParamsAfterSpaceMissions(
+          kept?.display ?? manager.getLayerParams('satellites'),
+        );
       layerState._satelliteStateBeforeMission = {
-        enabled: manager.isEnabled('satellites'),
-        params: kept.params,
+        enabled,
+        display: enabled ? null : { showPoints, showOrbits },
       };
-    else if (!kept)
-      layerState._satelliteStateBeforeMission = {
-        enabled: manager.isEnabled('satellites'),
-        params: parts.policyHelpers.satelliteParamsAfterSpaceMissions(
-          manager.getLayerParams('satellites'),
-        ),
-      };
-    manager.setLayerParams(
-      'satellites',
-      parts.policyHelpers.satelliteParamsForSpaceMissions(
-        layerState._satelliteStateBeforeMission.params,
-      ),
-    );
+      if (enabled && kept?.display)
+        manager.setLayerParams('satellites', kept.display);
+    }
+    if (layerState._satelliteStateBeforeMission.display) {
+      // Missions turns Satellites on, so its points show like the layer's own.
+      borrowSatelliteDisplay(manager);
+    }
+    if (manager.isEnabled('satellites')) return;
     const activation = Promise.resolve(manager.setEnabled('satellites', true));
     layerState._satelliteActivationPromise = activation;
     try {
@@ -175,6 +182,28 @@ export function createIngestion({ state: layerState, parts, source }) {
     }
   }
 
+  function borrowRestoredSatellites() {
+    const manager = layerState._dataManager;
+    if (!manager || !layerState._enabled) return;
+    const kept = layerState._satelliteStateBeforeMission;
+    const { showPoints, showOrbits } =
+      parts.policyHelpers.satelliteParamsAfterSpaceMissions(
+        kept?.display ?? manager.getLayerParams('satellites'),
+      );
+    layerState._satelliteStateBeforeMission = {
+      enabled: false,
+      display: { showPoints, showOrbits },
+    };
+    borrowSatelliteDisplay(manager);
+  }
+
+  function keepRestoredSatellites() {
+    // Return the temporary display settings now that the share owns visibility.
+    const display = layerState._satelliteStateBeforeMission?.display;
+    layerState._satelliteStateBeforeMission = null;
+    if (display) layerState._dataManager?.setLayerParams('satellites', display);
+  }
+
   async function restoreSatelliteDependency() {
     const manager = layerState._dataManager;
     const snapshot = layerState._satelliteStateBeforeMission;
@@ -199,11 +228,13 @@ export function createIngestion({ state: layerState, parts, source }) {
       );
     layerState._satelliteStateBeforeMission = null;
     layerState._satelliteActivationPromise = null;
-    manager.setLayerParams(
-      'satellites',
-      parts.policyHelpers.satelliteParamsAfterSpaceMissions(snapshot.params),
-    );
-    if (!restoreVisibility) return;
+    if (snapshot.display)
+      manager.setLayerParams('satellites', snapshot.display);
+    if (
+      !restoreVisibility ||
+      (snapshot.enabled && manager.isEnabled('satellites'))
+    )
+      return;
     const restored = await manager.setEnabled('satellites', snapshot.enabled);
     if (
       restored === false ||
@@ -250,6 +281,16 @@ export function createIngestion({ state: layerState, parts, source }) {
       if (layerState._renderedTleText === layerState._activeTleText)
         clearPostTleRetry();
       layerState._count = launches.length;
+      // Pad ground heights are fetched ahead, so a replay's climb starts on
+      // the ground rather than inside it.
+      services?.groundFloor?.warmGroundFloor?.(
+        launches
+          .filter(
+            (launch) =>
+              Number.isFinite(launch.lat) && Number.isFinite(launch.lon),
+          )
+          .map((launch) => ({ lat: launch.lat, lon: launch.lon })),
+      );
       // The roster reads these to tell a loaded empty index from loading.
       layerState._lastUpdate = Date.now();
       layerState._lastError = null;
@@ -261,10 +302,17 @@ export function createIngestion({ state: layerState, parts, source }) {
       ) {
         parts.selection.setSelectedMission(null, false);
       } else {
-        parts.selection.setSelectedMission(layerState._selectedLaunchId, true);
-        // The cockpit holds the camera: a mission picked there is not flown
-        // to when its orbit arrives.
-        if (layerState._focusAfterActiveLookup && !cockpitActive()) {
+        parts.selection.setSelectedMission(layerState._selectedLaunchId, true, {
+          refresh: true,
+        });
+        // The camera can pick up a follow or enter Cockpit while the orbit
+        // is loading. Refresh the mission while leaving that view in place.
+        if (
+          activeTleText &&
+          layerState._focusAfterActiveLookup &&
+          !cockpitActive() &&
+          !isFollowing(layerState._viewer)
+        ) {
           parts.selection.focusMission(
             launches.find(
               (launch) => launch.id === layerState._selectedLaunchId,
@@ -272,7 +320,7 @@ export function createIngestion({ state: layerState, parts, source }) {
           );
         }
       }
-      layerState._focusAfterActiveLookup = false;
+      if (activeTleText) layerState._focusAfterActiveLookup = false;
       parts.panel.renderMissionPanel();
       layerState.coverageChanged();
       layerState._entryCameraView = null;
@@ -326,6 +374,8 @@ export function createIngestion({ state: layerState, parts, source }) {
     clearPostTleRetry,
     captureSatelliteDependency,
     restoreSatelliteDependency,
+    borrowRestoredSatellites,
+    keepRestoredSatellites,
     methods,
   };
 }

@@ -421,7 +421,10 @@ test('live and connecting polls do not restart the first-connect deadline', () =
     parts.lifecycle.beginAisSession();
     const initial = _getVesselFeedStateForTest();
     clock.advance(12000);
-    parts.ingestion.applyAisFeedSnapshot({}, { status: 'connecting', rows: [] });
+    parts.ingestion.applyAisFeedSnapshot(
+      {},
+      { status: 'connecting', rows: [] },
+    );
     parts.ingestion.applyAisFeedSnapshot(
       {},
       { status: 'live', lastMessageAt: 9, rows: [] },
@@ -1626,69 +1629,6 @@ test('buildSelectedVesselCard: full detail card with MMSI + position time', () =
   ]);
 });
 
-test('vessel host publication preserves the shipped grid winner and separation selector', () => {
-  const publications = [];
-  // Where the query port projects each candidate, by its position's x.
-  const screens = new Map();
-  const makeCandidate = (mmsi, name, x, y, speed = 1) => {
-    const key = screens.size + 1;
-    screens.set(key, { x, y });
-    return makeRecord({
-      mmsi,
-      name,
-      speed,
-      position: { x: key, y: 2, z: 3 },
-    });
-  };
-  const low = makeCandidate('100', 'VESSEL', 20, 20, 1);
-  const winner = makeCandidate('200', 'NAMED WINNER', 40, 30, 16);
-  const separated = makeCandidate('300', 'SEPARATED', 400, 300, 3);
-  const viewer = {
-    get canvas() {
-      return this.scene?.canvas;
-    },
-    scene: { canvas: { clientWidth: 1600, clientHeight: 900 } },
-  };
-  const unbind = bindRenderer(viewer, {
-    query: {
-      project: (p) => screens.get(p.x) ?? null,
-      projectMany(source, out) {
-        for (let i = 0; i * 3 < source.length; i++) {
-          const screen = screens.get(source[i * 3]);
-          out[i * 2] = screen ? screen.x : NaN;
-          out[i * 2 + 1] = screen ? screen.y : NaN;
-        }
-      },
-    },
-  });
-  useVesselHost({
-    setEntries(sourceId, entries, options) {
-      publications.push({ sourceId, entries, options });
-    },
-    setVisible() {},
-    clearSource() {},
-  });
-  _setVesselStateForTest({
-    viewer,
-    records: [low, winner, separated],
-  });
-  try {
-    parts.rendering.updateClusteredLabels([low, winner, separated]);
-    assert.equal(publications.length, 1);
-    assert.deepEqual(
-      publications[0].entries.map(({ id }) => id).sort(),
-      ['vessel:200', 'vessel:300'],
-      'one higher-priority winner survives the shared cell and the separated card remains',
-    );
-    assert.equal(publications[0].options.cohortLimit, 112);
-    assert.equal(publications[0].options.collisionCapacity, 112);
-  } finally {
-    unbind();
-    _setVesselStateForTest({ enabled: false });
-    useVesselHost();
-  }
-});
-
 test('vessel real layer lifecycle publishes protected selection and leaves no stale host cards', () => {
   const calls = [];
   const host = {
@@ -1768,7 +1708,7 @@ test('vessel real layer lifecycle publishes protected selection and leaves no st
   }
 });
 
-test('buildSelectedVesselCard: destination line + STALE marker; placeholders for missing data', () => {
+test('buildSelectedVesselCard: destination line + fix age marker; placeholders for missing data', () => {
   const card = buildSelectedVesselCard(
     makeRecord({
       type: 'Tanker',
@@ -1782,7 +1722,8 @@ test('buildSelectedVesselCard: destination line + STALE marker; placeholders for
   assert.deepEqual(card.details, [
     'TANKER · --KT · --°',
     '→ ROTTERDAM',
-    'MMSI 353136000 · POS: LIVE · STALE',
+    'MMSI 353136000 · POS: LIVE',
+    'Cached',
   ]);
 });
 
@@ -2484,6 +2425,8 @@ const FULL_RECORD = {
   speed: 12.3,
   course: 214.0,
   type: 'Cargo',
+  length: 110,
+  beam: 11,
   destination: 'OAKLAND',
 };
 
@@ -2499,7 +2442,11 @@ test('ais analyst record: full record maps every contract field', () => {
     speedKts: 12.3,
     courseDeg: 214.0,
     shipType: 'Cargo',
+    vesselCategory: 'cargo',
+    flag: 'PA',
     typeBroad: null,
+    length: 110,
+    beam: 11,
     destination: 'OAKLAND',
     virtual: false,
     navStatus: null, // /api/vessels does not surface NavigationalStatus
@@ -2516,27 +2463,109 @@ test('ais analyst record: the key is the source id; the MMSI rides along when kn
   const shared = mapAnalystRecord({ ...FULL_RECORD, id: 'provider-a' });
   assert.equal(shared.vesselId, 'provider-a');
   assert.equal(shared.mmsi, '353136000');
-  const noMmsi = mapAnalystRecord({ ...FULL_RECORD, id: 'provider-b', mmsi: '', name: '' });
+  const noMmsi = mapAnalystRecord({
+    ...FULL_RECORD,
+    id: 'provider-b',
+    mmsi: '',
+    name: '',
+  });
   assert.equal(noMmsi.vesselId, 'provider-b');
   assert.equal(noMmsi.mmsi, null);
-  assert.equal(noMmsi.id, 'provider-b', 'a nameless vessel with no MMSI is labelled by its id');
+  assert.equal(
+    noMmsi.id,
+    'provider-b',
+    'a nameless vessel with no MMSI is labelled by its id',
+  );
 });
 
 test('ais analyst record: empty strings and NaN become null, never undefined', () => {
-  const r = mapAnalystRecord({ mmsi: '', name: 'TUG', speed: NaN, type: '', destination: '' });
+  const r = mapAnalystRecord({
+    mmsi: '',
+    name: 'VIRTUAL AID',
+    speed: NaN,
+    type: '',
+    destination: '',
+    virtual: true,
+  });
   assert.equal(r.mmsi, null);
   assert.equal(r.speedKts, null);
+  assert.equal(r.virtual, true);
+  assert.equal(r.length, null);
+  assert.equal(r.beam, null);
   assert.equal(r.shipType, null);
   assert.equal(r.destination, null);
   for (const [key, value] of Object.entries(r)) {
     assert.notEqual(value, undefined, `${key} must not be undefined`);
-    if (typeof value === 'number') assert.ok(Number.isFinite(value), `${key} must not be NaN`);
+    if (typeof value === 'number')
+      assert.ok(Number.isFinite(value), `${key} must not be NaN`);
   }
 });
 
 test('ais analyst record: output is JSON-safe (extra record fields do not leak)', () => {
   // Extra fields on a record never reach the analyst output.
-  const r = mapAnalystRecord({ ...FULL_RECORD, position: { x: 1 }, billboard: {}, normal: {} });
+  const r = mapAnalystRecord({
+    ...FULL_RECORD,
+    position: { x: 1 },
+    billboard: {},
+    normal: {},
+  });
   assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
   assert.equal('position' in r, false);
+});
+
+test('a vessel focus pass reads the eye and the canvas once, not per vessel', () => {
+  const icons = createIconBook();
+  const records = [];
+  for (let i = 0; i < 5; i += 1) {
+    const id = `vessel-${i}`;
+    icons.put({
+      id,
+      size: [32, 32],
+      trueSizeM: 200,
+      meta: { layer: 'ais-live-vessels', id },
+    });
+    records.push({
+      iconId: id,
+      position: { x: 1 + i, y: 2, z: 3 },
+      visible: true,
+    });
+  }
+  let poses = 0;
+  let heights = 0;
+  const viewer = { scene: {} };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => {
+        poses += 1;
+        return null;
+      },
+    },
+    canvas: {
+      get clientHeight() {
+        heights += 1;
+        return 900;
+      },
+    },
+  });
+  _setVesselStateForTest({ viewer });
+  try {
+    const result = applyVesselFocusDeemphasis({
+      records,
+      icons,
+      target: {
+        screenRect: { left: 40, top: 40, right: 60, bottom: 60 },
+        paddingPx: 0,
+        cameraDistance: 1000,
+      },
+      nowMs: 0,
+      screenPositionFor: () => ({ x: 50, y: 50 }),
+      cameraDistanceFor: () => 1200,
+    });
+    assert.equal(result.ran, true);
+    assert.equal(poses, 1);
+    assert.equal(heights, 1);
+  } finally {
+    _setVesselStateForTest();
+    unbind();
+  }
 });

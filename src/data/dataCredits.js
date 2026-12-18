@@ -81,11 +81,12 @@ export const DATA_CREDITS = [
       '· each photo is © its photographer, credited beside it',
   },
   {
-    key: 'openvesselphotos',
+    key: 'wikimedia-commons',
     html:
       'Vessel photos: ' +
-      '<a href="https://openvesselphotos.org" target="_blank" rel="noopener">Open Vessel Photos</a> ' +
-      "· each photo keeps its author's open licence, credited beside it",
+      '<a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>, ' +
+      'found through <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> ' +
+      "· each photo keeps its author's free licence, credited beside it",
   },
   {
     key: 'aisstream',
@@ -99,6 +100,13 @@ export const DATA_CREDITS = [
       'Satellites (TLEs and SATCAT): CelesTrak ' +
       '(<a href="https://celestrak.org" target="_blank" rel="noopener">celestrak.org</a>), ' +
       'Dr. T.S. Kelso',
+  },
+  {
+    key: 'amateur-optical-tracking',
+    html:
+      'Classified satellites: Amateur Optical Tracking (SeeSat-L), ' +
+      "Mike McCants' element sets from SeeSat-L observations " +
+      '(<a href="https://www.mmccants.org/" target="_blank" rel="noopener">mmccants.org</a>)',
   },
   {
     key: 'nasa-iss-model',
@@ -169,7 +177,22 @@ export const DATA_CREDITS = [
       "NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science " +
       'Data and Information System (ESDIS). ' +
       '<a href="https://gibs.earthdata.nasa.gov" target="_blank" rel="noopener">gibs.earthdata.nasa.gov</a> · ' +
-      '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS product page</a>',
+      // Each day's own data credit follows its link: the attribution list
+      // keeps the text after a link with that link.
+      '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS Sentinel-2</a>' +
+      ' days: Contains modified Copernicus Sentinel data · ' +
+      '<a href="https://lpdaac.usgs.gov/products/hlsl30v002/" target="_blank" rel="noopener">HLS Landsat</a>' +
+      ' days: Landsat image courtesy of the U.S. Geological Survey · ' +
+      '<a href="https://www.earthdata.nasa.gov/data/projects/lance" target="_blank" rel="noopener">VIIRS</a>' +
+      " days: We acknowledge the use of data and/or imagery from NASA's Land, Atmosphere Near real-time " +
+      "Capability for Earth observations (LANCE), part of NASA's Earth Science Data and Information System (ESDIS).",
+  },
+  {
+    key: 'copernicus-sentinel',
+    html:
+      'Recent imagery 10 m: Contains modified Copernicus Sentinel data · Earth Search by Element 84 · ' +
+      '<a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" target="_blank" rel="noopener">Sentinel data legal notice</a> · ' +
+      '<a href="https://registry.opendata.aws/sentinel-2-l2a-cogs/" target="_blank" rel="noopener">Sentinel-2 L2A COGs</a>',
   },
   {
     key: 'wfigs',
@@ -218,7 +241,7 @@ export const DATA_CREDITS = [
   {
     key: 'open-meteo',
     html:
-      'Cockpit current conditions: ' +
+      'Context and Cockpit current conditions: ' +
       '<a href="https://open-meteo.com/en/licence" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> ' +
       '(CC BY 4.0)',
   },
@@ -442,7 +465,7 @@ export const DATA_CREDITS = [
     key: 'gbfs',
     html:
       'Bikeshare availability: GBFS operator feeds ' +
-      '(e.g. Austin BCycle; Bike Share Toronto, operated by the Toronto Parking Authority; Bike Itaú and Tembici Bogotá, operated by Tembici; ' +
+      '(e.g. Austin BCycle; Bike Share Toronto, operated by the Toronto Parking Authority; Bike Itaú and Tembici Bogotá, operated by Tembici; BA Ecobici, Buenos Aires City Government, operated by Tembici; ' +
       'Bicing, Barcelona City Council (B:SM); AMBici, Àrea Metropolitana de Barcelona, operated by nextbike; ' +
       'BiciMAD, <a href="https://www.emtmadrid.es" target="_blank" rel="noopener">Powered by EMT de Madrid</a>; ' +
       'Bizi Zaragoza; BIKI, AUVASA (Valladolid); BiciCoruña; Dbizi (Donostia-San Sebastián); ' +
@@ -469,11 +492,11 @@ export const DATA_CREDITS = [
       '<a href="https://developer.jcdecaux.com/files/Open-Licence-fr.pdf" target="_blank" rel="noopener">Licence Ouverte</a>',
   },
   {
-    key: 'osrm-routing',
+    key: 'valhalla-routing',
     // The service asks for its attribution to carry a "fix the map" link, so
     // a reader who spots a wrong turn can go and correct the data it came from.
     html:
-      'Routing (voice routes and Directions): OSRM on the FOSSGIS servers — ' +
+      'Routing (voice routes and Directions): Valhalla on the FOSSGIS server — ' +
       '<a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">routing.openstreetmap.de</a> · ' +
       '<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>',
   },
@@ -669,6 +692,15 @@ export const NATURAL_EARTH_CREDIT = {
   html:
     'Country, state/province and physical region boundaries from ' +
     '<a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (public domain)',
+};
+
+/** Registered when an airport from the bundled OurAirports pack is first
+ * shown (public domain — no attribution required; credited as a courtesy). */
+export const OURAIRPORTS_CREDIT = {
+  key: 'ourairports',
+  html:
+    'Airports from ' +
+    '<a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> (public domain)',
 };
 
 /** Registered when a name from the bundled Wikidata places packs is first

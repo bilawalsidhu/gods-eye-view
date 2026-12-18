@@ -1,14 +1,29 @@
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
-import { forgetPlacedAircraft } from './placed.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
+import * as ownPlaced from './placed.js';
+import { flightThinTuning } from './thinTuning.js';
+import { subscribeStaticLayerPresence } from '../../data/staticLayerPresence.js';
 
+/**
+ * The layer's lifecycle: init, enable, disable and destroy.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ */
 export function createLifecycle({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { forgetPlacedAircraft } = placed;
   const { clearFocusTarget } = services.focus;
   const { onMilitaryLayerActiveChange } = services.militaryRegistry;
   const { ensureGeoidReady } = services.geoid;
@@ -58,12 +73,12 @@ export function createLifecycle({
       flightState._iconFocusActive = 0;
       flightState._detectionObjects = new Map();
       flightState._detectionResult.length = 0;
-      flightState.records.data = new Map();
+      flightState.records.data.clear();
       forgetPlacedAircraft(
         services.placement,
         flightState._positionHistory.keys(),
       );
-      flightState._positionHistory = new Map();
+      flightState._positionHistory.clear();
       flightState._displayCourse.clear();
       flightState._groundSnap.clear();
       flightState.feed._count = 0;
@@ -75,6 +90,8 @@ export function createLifecycle({
       flightState.feed._lastSource =
         flightState.feed._source.label || 'Aircraft';
       flightState.feed._lastCoverage = 'worldwide upstream snapshot';
+      flightState.feed._loadedCountArea = undefined;
+      flightState.feed._worldwideCount = null;
       flightState._trackedIcao = null;
       parts.tracking._resetTrackedSelectionState();
       flightState._trackedEntity = null;
@@ -156,8 +173,35 @@ export function createLifecycle({
         // later, so the model handoff and focus land with the camera.
         flightState._moveEndRemove = camera.on('moveEnd', () => {
           flightState._lastFleetTickMs = 0;
+          flightState._thinningDirty = true;
         });
       }
+      if (!flightState._spotlightUnsub) {
+        flightState._spotlightUnsub = subscribeSpotlight(() => {
+          flightState._thinningDirty = true;
+          flightState._lastFleetTickMs = 0;
+          parts.icons?._syncSpotlightHidden?.();
+          services.render?.governorRequestRender?.('flights-spotlight-thin');
+        });
+      }
+      if (!flightState._thinTuningUnsub && parts.thinning) {
+        flightState._thinTuningUnsub = flightThinTuning.attachProvider(
+          () => parts.thinning.stats(),
+          () => {
+            flightState._thinningDirty = true;
+            flightState._lastFleetTickMs = 0;
+            services.render?.governorRequestRender?.('flights-thin-tuning');
+          },
+        );
+      }
+      if (!flightState._staticPresenceUnsub) {
+        flightState._staticPresenceUnsub = subscribeStaticLayerPresence(() => {
+          flightState._thinningDirty = true;
+          flightState._lastFleetTickMs = 0;
+          services.render?.governorRequestRender?.('flights-subordination');
+        });
+      }
+      flightState._thinningDirty = true;
       flightState.timeline.start();
     },
 
@@ -168,6 +212,10 @@ export function createLifecycle({
      */
     disable(viewer) {
       flightState.timeline.stop();
+      // Off, detection never asks for the aircraft: the objects made for it
+      // (and the last list handed) go now, not with the layer.
+      flightState._detectionObjects?.clear();
+      if (flightState._detectionResult) flightState._detectionResult.length = 0;
       parts.ingestion.abortAll();
       parts.tracking._cancelPendingTrackingRestore();
       if (flightState._icons) flightState._icons.show = false;
@@ -198,6 +246,21 @@ export function createLifecycle({
         flightState._moveEndRemove();
         flightState._moveEndRemove = null;
       }
+      if (flightState._spotlightUnsub) {
+        flightState._spotlightUnsub();
+        flightState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('flights');
+      if (flightState._thinTuningUnsub) {
+        flightState._thinTuningUnsub();
+        flightState._thinTuningUnsub = null;
+      }
+      if (flightState._staticPresenceUnsub) {
+        flightState._staticPresenceUnsub();
+        flightState._staticPresenceUnsub = null;
+      }
+      parts.thinning?.reset();
+      flightState._thinningDirty = true;
     },
 
     /**
@@ -245,6 +308,22 @@ export function createLifecycle({
         flightState._moveEndRemove();
         flightState._moveEndRemove = null;
       }
+      if (flightState._spotlightUnsub) {
+        flightState._spotlightUnsub();
+        flightState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('flights');
+      if (flightState._thinTuningUnsub) {
+        flightState._thinTuningUnsub();
+        flightState._thinTuningUnsub = null;
+      }
+      if (flightState._staticPresenceUnsub) {
+        flightState._staticPresenceUnsub();
+        flightState._staticPresenceUnsub = null;
+      }
+      parts.thinning?.reset();
+      flightState._thinningHashes.clear();
+      flightState._thinningDirty = true;
       parts.rendering._releaseModels();
       parts.icons._disposeIcons();
       parts.tracking._disposeTrackedIcon();

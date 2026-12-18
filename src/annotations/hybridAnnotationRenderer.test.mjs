@@ -246,7 +246,7 @@ test('hybrid outline upgrade preserves the screen group and adds world geometry'
 
   renderer.add(anno);
   const [before] = annotationGroups(store);
-  assert.equal(childrenWithClass(before, 'gev-anno-ring').length, 2);
+  assert.equal(childrenWithClass(before, 'gev-anno-ring').length, 1);
   assert.equal(worldItems(draw).length, 0);
 
   const ring = [
@@ -272,16 +272,16 @@ test('hybrid outline upgrade preserves the screen group and adds world geometry'
   assert.equal(childrenWithClass(after, 'gev-anno-ring').length, 0, 'screen reticle rings are removed');
   assert.deepEqual(
     after.children.map((child) => child.key),
-    ['dot', 'leader', 'callout'],
-    'the dot, leader and callout are retained',
+    ['select-halo', 'dot', 'leader', 'callout'],
+    'the selection halo, dot, leader and callout are retained',
   );
   const dot = after.children.find((child) => child.key === 'dot');
   assert.equal(dot.attrs.cx, expectedWindow.x.toFixed(1));
   assert.equal(dot.attrs.cy, expectedWindow.y.toFixed(1));
   assert.deepEqual(centroid, { lon: -100.8, lat: 29.4, height: 0 }, 'closed-ring vertex mean stays pinned');
-  assert.equal(worldItems(draw).length, 2, 'world area adds one fill and one outline');
+  assert.equal(worldItems(draw).length, 3, 'world area adds one fill plus cased and core outline');
   assert.equal(worldItems(draw, 'shapes').length, 1);
-  assert.equal(worldItems(draw, 'lines').length, 1);
+  assert.equal(worldItems(draw, 'lines').length, 2);
   assert.equal(Object.hasOwn(anno, '_draw'), false, 'world draw state stays on the inherited proxy');
   const outer = [
     [-99, 31],
@@ -309,7 +309,7 @@ test('hybrid outline upgrade preserves the screen group and adds world geometry'
     buildingHeight: 20,
   };
   const completion = renderer.add(building);
-  assert.equal(worldItems(draw).length, 2, 'building geometry waits for all probes');
+  assert.equal(worldItems(draw).length, 3, 'building geometry waits for all probes');
   for (let frame = 0; frame < 8; frame += 1) frames.emit();
   assert.equal((await completion).status, 'installed');
   const fills = worldItems(draw, 'shapes').filter((item) => item.id.startsWith('volume:'));
@@ -329,7 +329,7 @@ test('hybrid outline upgrade preserves the screen group and adds world geometry'
   renderer.remove(building);
   assert.equal(
     worldItems(draw).length,
-    2,
+    3,
     'multipart removal leaves only the earlier area',
   );
   renderer.destroy();
@@ -373,7 +373,7 @@ test('a sub-renderer throw mid-add leaves state the rollback can still remove', 
   };
 
   assert.throws(() => renderer.add(anno), /screen insert failed/);
-  assert.equal(worldItems(draw).length, 2, 'the world drape is already live');
+  assert.equal(worldItems(draw).length, 3, 'the world drape is already live');
   assert.equal(annotationGroups(store).length, 0, 'the half-built screen group detached itself');
 
   // The engine's rollback path — it must reach the partial state by id.
@@ -383,7 +383,7 @@ test('a sub-renderer throw mid-add leaves state the rollback can still remove', 
   // …and the id is free again: a retry draws ONE mark, not a second one over
   // an orphan nothing owns.
   renderer.add(anno);
-  assert.equal(worldItems(draw).length, 2, 'the retry draws exactly one world drape');
+  assert.equal(worldItems(draw).length, 3, 'the retry draws exactly one world drape');
   assert.equal(annotationGroups(store).length, 1, 'and exactly one screen caption');
   renderer.remove(anno);
   assert.equal(worldItems(draw).length, 0);
@@ -408,7 +408,7 @@ test('a release that throws keeps the mark addressable for a retry cleanup', (t)
   };
 
   renderer.add(anno);
-  assert.equal(worldItems(draw).length, 2);
+  assert.equal(worldItems(draw).length, 3);
   assert.equal(annotationGroups(store).length, 1);
 
   // The world route releases fine, then the screen release fails part-way
@@ -466,7 +466,7 @@ test('a world add that fails mid-way leaves its landed entities removable', (t) 
     'the rollback must see the items that landed before the throw');
 
   renderer.add(anno);
-  assert.equal(worldItems(draw).length, 2, 'the retry draws a complete mark');
+  assert.equal(worldItems(draw).length, 3, 'the retry draws a complete mark');
   assert.equal(annotationGroups(store).length, 1);
   renderer.destroy();
 });

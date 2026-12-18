@@ -1,5 +1,6 @@
 /** Compose UI controls with the application's existing engines and layer instances. */
 import { StyleManager as ApplicationShell } from './applicationShell.js';
+import { createChartTileSources } from './cockpitChartSources.js';
 import { LocationSearch } from './location.js';
 import { CITY_POIS } from '../cityPois.js';
 import {
@@ -13,8 +14,10 @@ import {
 import {
   interruptCameraMotion,
   interruptGlobeRotation,
+  manualCameraInputCount,
 } from '../cameraVerbs.js';
 import { IntelHUD } from '../hud.js';
+import { trackHudCursor } from '../hudCursor.js';
 import { ShareLinkManager } from '../sharelink.js';
 import { OrbitController } from '../orbit.js';
 import {
@@ -26,6 +29,7 @@ import {
 import {
   destroyTrackedReadout,
   initTrackedReadout,
+  setTrackedReadoutActivation,
 } from '../data/trackedReadout.js';
 import {
   activateWorldOverlayAction,
@@ -37,6 +41,8 @@ import {
 import {
   destroyDetection,
   initDetection,
+  registerDetectionLayers,
+  markDetectionSourcesChanged,
   cycleMode as cycleDetectionMode,
   getDetectionDiagnostics as readDetectionDiagnostics,
   getDetectionTuning,
@@ -48,6 +54,7 @@ import {
   setDetectionTuning,
 } from '../data/detection.js';
 import { isTr3b, toggleTr3b } from '../data/tr3bRegistry.js';
+import { isMilitaryIcao } from '../data/militaryRegistry.js';
 import {
   holdContinuousRender,
   releaseContinuousRender,
@@ -90,8 +97,10 @@ export class StyleManager extends ApplicationShell {
         flyToLandmark,
         searchAndFlyTo,
         interruptCameraMotion,
+        manualCameraInputCount,
         interruptGlobeRotation,
         IntelHUD,
+        trackHudCursor,
         ShareLinkManager,
         OrbitController,
         CelestialRing,
@@ -100,12 +109,15 @@ export class StyleManager extends ApplicationShell {
         setKeyholeFadeTuning,
         destroyTrackedReadout,
         initTrackedReadout,
+        setTrackedReadoutActivation,
         destroyWorldOverlay,
         initWorldOverlay,
         subscribeWorldOverlayActions,
         activateWorldOverlayAction,
         destroyDetection,
         initDetection,
+        registerDetectionLayers,
+        markDetectionSourcesChanged,
         cycleDetectionMode,
         readDetectionDiagnostics,
         getDetectionTuning,
@@ -116,6 +128,7 @@ export class StyleManager extends ApplicationShell {
         setDetectionStyle,
         setDetectionTuning,
         isTr3b,
+        isMilitaryIcao,
         toggleTr3b,
         holdContinuousRender,
         releaseContinuousRender,
@@ -133,6 +146,9 @@ export class StyleManager extends ApplicationShell {
         regionalDistanceM,
         weatherCodeLabel,
         LocationSearch,
+        // The bridge radar chart's tile fetchers; nothing is fetched until a
+        // bridge asks for a tile.
+        bridgeChartSources: createChartTileSources(),
         fetchSpotWeather:
           weather?.getConditions?.bind(weather) ??
           (hasRegionalOverride ? undefined : fetchSpotWeather),

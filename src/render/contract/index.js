@@ -41,11 +41,13 @@ export const CAPABILITIES = Object.freeze([
   'meshes',
   'fields',
   'courseGlide',
+  'iconMoves',
   'viewSheets',
   'iconTrueSize',
   'lineAgeFade',
   'lineTimeWindow',
   'lineBreaks',
+  'setDrawn',
   'cluster',
   'styles',
   'bloom',
@@ -56,7 +58,10 @@ export const CAPABILITIES = Object.freeze([
   'cameraChangeThreshold',
   'occlusionTest',
   'pointVisibility',
+  'eyeHeight',
   'keepEarthFramed',
+  'northLock',
+  'zoomAnchor',
   'holdChanges',
 ]);
 
@@ -160,6 +165,7 @@ export const PORTS = deepFreeze({
       'atlas',
       'clampState',
       'on',
+      'setPrefixAlpha',
     ),
     ['models', 'models'],
     ['quads', 'quads'],
@@ -206,7 +212,10 @@ export const PORTS = deepFreeze({
     ),
     ['followFrame', 'followFrame'],
     ['visiblePoints', 'pointVisibility'],
+    ['eyeHeight', 'eyeHeight'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],
+    ['controls.northLocked', 'northLock'],
+    ['controls.zoomAnchor', 'zoomAnchor'],
   ]),
   query: Object.fromEntries([
     ...required(
@@ -282,6 +291,7 @@ export const PORTS = deepFreeze({
       'dispose',
     ),
     ['setColumns', 'columns'],
+    ['moveIcons', 'iconMoves'],
   ]),
   imageryLayer: Object.fromEntries([
     ...required(

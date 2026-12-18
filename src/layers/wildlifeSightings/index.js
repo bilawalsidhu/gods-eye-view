@@ -53,6 +53,7 @@ export function createWildlifeSightingsLayer({
     cellSets: null,
     selectedId: null,
     selectedRow: null,
+    contextRecord: null,
     /** Rows retained by selection after a successful page omitted them. */
     heldRows: new WeakSet(),
     carriers: new Map(),
@@ -126,6 +127,14 @@ export function createWildlifeSightingsLayer({
     /** Return the current surface anchor for a retained observation. */
     getSightingPosition(id) {
       return state.positions.get(id) || null;
+    },
+    /** Whether the layer draws this sighting now: rendered and on the near side of the globe. */
+    isSightingShown(id) {
+      if (!state.enabled || !state.rowById.has(id)) return false;
+      const horizon = parts.rendering.occluder();
+      return (
+        !horizon || horizon.isPointVisible(state.positions.get(id)) === true
+      );
     },
   });
 }

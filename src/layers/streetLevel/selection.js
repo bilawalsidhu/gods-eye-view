@@ -4,6 +4,7 @@ import {
   STREET_LEVEL_LAYER_ID,
   STREET_LEVEL_SET_PREFIX,
 } from './policy.js';
+import { CITY_PICK_PREFIX } from './cityMarkers.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { toLonLatH } from '../../geo/index.js';
 
@@ -19,6 +20,8 @@ export function createSelection({ state, parts }) {
   function resolve(id) {
     if (typeof id !== 'string' || !id) return null;
     if (id === POSITION_PICK_ID) return { instance: null, id };
+    if (id.startsWith(CITY_PICK_PREFIX))
+      return { instance: null, id, city: true };
     for (const entry of state.providers.values())
       if (id.startsWith(entry.def.pickPrefix))
         return { instance: entry.instance, id };
@@ -52,16 +55,27 @@ export function createSelection({ state, parts }) {
       contact && !contact.surface
         ? pickIdOf({ drawHit: contact.set ? contact : null, id: event.id })
         : null;
-    const route = resolve(windowId) ?? resolve(contactId);
-    // Not ours: the ground handler decides whether it is the map itself.
+    const windowRoute = resolve(windowId);
+    const route = windowRoute ?? resolve(contactId);
+    // Not ours: the ground handler decides whether it is the map itself, but
+    // only when nothing else was touched either. A coarse touch reaches farther
+    // than our window: another layer's item under it is that layer's click.
     if (!route) {
-      parts.openAtGround?.({ surface: hit.surface, ground: groundOf(event) });
+      parts.openAtGround?.({
+        surface: hit.surface && !(contact && !contact.surface),
+        ground: groundOf(event),
+      });
+      return;
+    }
+    if (route.city) {
+      parts.cityMarkers?.handlePick(route.id);
       return;
     }
     // The position marker is the core's own: nothing to select.
     if (!route.instance) return;
     route.instance.handlePick(route.id, {
       groundPoint: () => groundPointOf(event),
+      linePart: (windowRoute ? hit.drawHit : contact)?.meta?.coordinates,
     });
   }
 

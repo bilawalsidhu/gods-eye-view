@@ -85,6 +85,35 @@ test('extract detail tiles map OSM records and repeated pans reuse decoded tiles
   assert.doesNotMatch(JSON.stringify(source.attribution), /flock/i);
 });
 
+test('partial detail coverage keeps decoded tiles and carries the provider hold', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const reads = [];
+  let refuse = true;
+  const source = createAlprTileSource({
+    tileFetchImpl: async (url) => {
+      if (url.endsWith('.json')) return Response.json(metadata('us'));
+      reads.push(url);
+      return refuse && reads.length > 1
+        ? new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+        : new Response(fixture);
+    },
+  });
+  t.after(() => source.destroy());
+  const partial = await source.fetch(austin);
+  assert.ok(partial.records.length);
+  assert.equal(partial.saturated, true);
+  assert.equal(partial.retryAfterSec, 60);
+  const count = reads.length;
+  t.mock.timers.tick(30_000);
+  assert.equal((await source.fetch(austin)).retryAfterSec, 30);
+  assert.equal(reads.length, count);
+  refuse = false;
+  t.mock.timers.tick(30_000);
+  const complete = await source.fetch(austin);
+  assert.equal(complete.saturated, false);
+  assert.equal(complete.retryAfterSec, undefined);
+});
+
 test('outside extract coverage is an explicit no-data state without Overpass', async () => {
   const source = createAlprTileSource({
     tileFetchImpl: () => assert.fail('no network expected in Europe'),

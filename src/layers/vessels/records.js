@@ -17,6 +17,8 @@ export function normalizeVessel(row) {
   const lat = Number(row.lat);
   const lon = Number(row.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  // AIS "position not available" is lat 91 / lon 181; never place it.
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const mmsi = String(row.mmsi || '').trim();
   const id = String(row.id ?? mmsi).trim();
   return {
@@ -25,6 +27,8 @@ export function normalizeVessel(row) {
     name: String(row.name || mmsi || 'VESSEL'),
     id,
     mmsi,
+    // Its IMO number when the source gives one, '' otherwise.
+    imo: String(row.imo || '').trim(),
     reference: row.reference ?? id,
     type: String(row.type || ''),
     // The broad type beside a detailed `type`, '' when there is none.
@@ -38,11 +42,14 @@ export function normalizeVessel(row) {
     heading: finiteNumber(row.heading),
     // A virtual aid to navigation: a mark with nothing physical there.
     virtual: row.virtual === true,
+    // A Message 9 SAR aircraft report, independent of whether altitude is available.
+    sarAircraft: row.sarAircraft === true,
     // A search-and-rescue aircraft's altitude (metres above the sea surface)
-    // and what gave it; null and `sea-surface` for everything on the sea.
-    altitudeM: finiteNumber(row.altitudeM),
+    // and what gave it; null and `sea-surface` for everything on the sea
+    // (including AIS's 4095 unavailable sentinel).
+    altitudeM: validVesselAltitudeM(row.altitudeM),
     altitudeDatum:
-      finiteNumber(row.altitudeM) === null
+      validVesselAltitudeM(row.altitudeM) === null
         ? 'sea-surface'
         : String(row.altitudeDatum || 'gnss'),
     lastPositionEpoch: finiteNumber(row.last_position_epoch),
@@ -68,6 +75,12 @@ function stampFix(record, receivedAtMs, feedLatestEpoch) {
 function positiveNumber(value) {
   const number = finiteNumber(value);
   return number !== null && number > 0 ? number : null;
+}
+
+/** Valid AIS Message 9 altitude in metres (0..4094); 4095 is unavailable. */
+function validVesselAltitudeM(value) {
+  const number = finiteNumber(value);
+  return number !== null && number >= 0 && number < 4095 ? number : null;
 }
 
 /** A finite number, or null: null, undefined and '' are absent, not 0. */
@@ -104,6 +117,12 @@ export class VesselRecords {
     this.byId = new Map();
     this.unkeyed = [];
     this.all = [];
+  }
+  /** No records: every vessel forgotten, keyed or not. */
+  reset() {
+    this.all = [];
+    this.byId = new Map();
+    this.unkeyed = [];
   }
   /**
    * Fold a refresh into the records. Following the world clock (`follow`),
@@ -184,6 +203,7 @@ export class VesselRecords {
         } else record.fixes = null;
         record.reference = next.reference;
         record.mmsi = next.mmsi;
+        record.imo = next.imo;
         record.receivedAtMs = next.receivedAtMs;
         record.lat = next.lat;
         record.lon = next.lon;
@@ -197,6 +217,7 @@ export class VesselRecords {
         record.course = next.course;
         record.heading = next.heading;
         record.virtual = next.virtual;
+        record.sarAircraft = next.sarAircraft;
         record.altitudeM = next.altitudeM;
         record.altitudeDatum = next.altitudeDatum;
         record.lastPositionEpoch = next.lastPositionEpoch;

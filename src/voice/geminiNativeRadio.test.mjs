@@ -593,8 +593,8 @@ for (const phase of ['prepared', 'preflight', 'settling']) {
       assert.equal(playCalls, phase === 'preflight' ? 2 : 1);
       assert.equal(
         h.c.isActive(),
-        false,
-        'fresh typed Radio handoff alone ends voice',
+        true,
+        'voice stays open while the fresh Radio handoff plays',
       );
     } finally {
       settleResult.resolve();

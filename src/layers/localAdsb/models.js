@@ -34,6 +34,13 @@ import {
 
 const WHITE = Object.freeze([1, 1, 1, 1]);
 
+/** The feed's feet per minute in metres per second; null without a rate. */
+export function verticalRateMps(record) {
+  return Number.isFinite(record.verticalRateFpm)
+    ? (record.verticalRateFpm * FOOT_M) / 60
+    : null;
+}
+
 /** Whether `point` is inside the eye's view cone (`pose`), a metre's slack. */
 function inView(pose, point) {
   const v = sub(point, pose.position);
@@ -199,10 +206,7 @@ export function createLocalAdsbModels({
       heightAboveGroundM: null,
       altitudeM:
         finite(record.altitudeFt) === null ? null : record.altitudeFt * FOOT_M,
-      verticalRateMps:
-        finite(record.verticalRateFpm) === null
-          ? null
-          : (record.verticalRateFpm * FOOT_M) / 60,
+      verticalRateMps: verticalRateMps(record),
       speedMps,
     });
   }

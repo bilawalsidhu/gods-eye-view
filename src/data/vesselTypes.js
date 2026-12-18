@@ -265,6 +265,19 @@ const PLATFORM_WORKER_TEXT =
   /supply|support|vessel|ship|boat|tender|tug|crew|landing|dock|barge|mover|anchor|handling|installation/i;
 
 /**
+ * Words a type uses for an aircraft (typically a SAR aircraft or helicopter)
+ * broadcasting on AIS. A ship that carries, lands, supports, or tends aircraft
+ * ("Aircraft Carrier", "Helicopter Carrier", "Anti-Aircraft Warship",
+ * "Helicopter Support Vessel", "Helicopter Landing Vessel", "Aircraft Rescue
+ * Vessel", "Landing Helicopter Dock") stays a vessel, not an aircraft, while
+ * modifier phrases like "Support Helicopter" remain aircraft. Checked after
+ * STATION_TYPE_TEXT so "Helicopter Landing Platform" stays a station.
+ */
+const AIRCRAFT_TYPE_TEXT = /\b(aircraft|helicopters?|rotorcraft)\b/i;
+const AIRCRAFT_SHIP_TEXT =
+  /anti[- ]?aircraft|landing\s+helicopter|helicopter\s+landing|(?:aircraft|helicopters?)\s+(?:support|supply)\b|\b(carriers?|vessels?|ships?|boats?|warships?|tenders?|barges?|docks?|cruisers?|destroyers?|frigates?|corvettes?|cutters?|submarines?|crafts?|ferr(?:y|ies)|motherships?|decks?|platforms?|rigs?|tugs?|tankers?|freighters?|trawlers?|yachts?|liners?|dredgers?|icebreakers?|assault)\b/i;
+
+/**
  * The aid kinds an aid-to-navigation report names for a platform: type code
  * 3 ("Fixed structure off shore") and 31 ("Light Vessel / LANBY / Rigs").
  * Either also marks a wind-farm turbine or substation.
@@ -333,6 +346,8 @@ function typeNamesMark(text) {
     (AID_TYPE_TEXT.test(text) && !AID_WORKER_TEXT.test(text))
   )
     kind = 'aid';
+  else if (AIRCRAFT_TYPE_TEXT.test(text) && !AIRCRAFT_SHIP_TEXT.test(text))
+    kind = 'aircraft';
   if (MARK_TYPE_MEMO.size >= MARK_TYPE_MEMO_MAX) MARK_TYPE_MEMO.clear();
   MARK_TYPE_MEMO.set(text, kind);
   return kind;
@@ -373,7 +388,8 @@ function typeNamesVessel(text) {
   return (
     (Boolean(category) && category !== 'other') ||
     (PLATFORM_TEXT.test(text) && PLATFORM_WORKER_TEXT.test(text)) ||
-    (AID_TYPE_TEXT.test(text) && AID_WORKER_TEXT.test(text))
+    (AID_TYPE_TEXT.test(text) && AID_WORKER_TEXT.test(text)) ||
+    (AIRCRAFT_TYPE_TEXT.test(text) && AIRCRAFT_SHIP_TEXT.test(text))
   );
 }
 
@@ -386,25 +402,32 @@ function typeNamesVessel(text) {
  * aircraft) or `beacon` (a distress beacon: an AIS-SART, man-overboard device
  * or EPIRB). In order: a distress beacon's MMSI prefix; a station's, aid's or
  * SAR aircraft's MMSI prefix, unless the row carries an AIS ship-type code (1
- * to 99), which only a ship's own reports carry; a virtual aid; the words of
- * the detailed type (`type`), then the broad type (`typeBroad`), where a type
- * that names a vessel ends the search; on a row that names no type, a
- * destination of exactly "STEADY OBJECT", which a platform sends. An aid
- * whose type is a platform's aid kind (codes 3 and 31) is a platform, and
- * platform words never overrule a ship-type code. SAR aircraft and distress
+ * to 99), which only a ship's own reports carry; a virtual aid; an AIS
+ * message 9 SAR aircraft report (`sarAircraft: true`) or message 9 altitude
+ * (`altitudeM`, finite and non-negative) on a row with no AIS ship-type code;
+ * the words of the detailed type (`type`), then the broad type (`typeBroad`),
+ * where a type that names a vessel ends the search; on a row that names no
+ * type, a destination of exactly "STEADY OBJECT", which a platform sends. An
+ * aid whose type is a platform's aid kind (codes 3 and 31) is a platform, and
+ * platform and aircraft words never overrule a ship-type code. Distress
  * beacons are known by their MMSI only. A numeric AIS ship type never names
- * one.
+ * a non-vessel.
  * @param {{type?: string|number|null, typeBroad?: string|null,
  *   mmsi?: string|number|null, destination?: string|null,
- *   virtual?: boolean}} [vessel]
+ *   virtual?: boolean, sarAircraft?: boolean, altitudeM?: number|null}} [vessel]
  * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
  */
+/** AIS Message 9 unavailable-altitude sentinel (ITU-R M.1371-5: 4095 m). */
+const AIS_ALTITUDE_UNAVAILABLE_M = 4095;
+
 export function nonVesselKind({
   type,
   typeBroad,
   mmsi,
   destination,
   virtual,
+  sarAircraft,
+  altitudeM,
 } = {}) {
   const number = normalizeMmsi(mmsi);
   const prefix = number
@@ -415,11 +438,21 @@ export function nonVesselKind({
   if (prefix && code === null)
     return prefix === 'aid' && isPlatformAid(type) ? 'platform' : prefix;
   if (virtual === true) return isPlatformAid(type) ? 'platform' : 'aid';
+  if (
+    code === null &&
+    (sarAircraft === true ||
+      (typeof altitudeM === 'number' &&
+        Number.isFinite(altitudeM) &&
+        altitudeM >= 0 &&
+        altitudeM < AIS_ALTITUDE_UNAVAILABLE_M))
+  )
+    return 'aircraft';
   for (const value of [type, typeBroad]) {
     const text = typeText(value);
     if (!text || /^\d+$/.test(text)) continue;
     const kind = typeNamesMark(text);
-    if (kind === 'platform' && code !== null) return null;
+    if ((kind === 'platform' || kind === 'aircraft') && code !== null)
+      return null;
     if (kind) return kind;
     // A type that names a vessel is not overruled by a broader one.
     if (typeNamesVessel(text)) return null;
@@ -583,7 +616,7 @@ function codeCategory(code) {
  * code. A type no rule places, and no type at all, is `other`.
  * @param {{type?: string|number|null, typeBroad?: string|null,
  *   mmsi?: string|number|null, destination?: string|null,
- *   virtual?: boolean}} [vessel]
+ *   virtual?: boolean, sarAircraft?: boolean, altitudeM?: number|null}} [vessel]
  * @returns {string}
  */
 export function vesselCategory(vessel = {}) {

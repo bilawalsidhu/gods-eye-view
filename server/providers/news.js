@@ -176,8 +176,9 @@ export function newsProxy({
     }
   }
 
-  // The routes spend keys and upstream reads: no other site's page, and no
-  // proxied request, may drive them (SECURITY.md, cross-site gate).
+  // The routes spend keys and upstream reads. They refuse other sites' pages
+  // and allow forwarding only from a proxy listed in GEV_TRUSTED_PROXY_IPS
+  // (SECURITY.md, cross-site gate).
   const gated = sameSiteGated(handler);
   return {
     name: 'news',

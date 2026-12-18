@@ -8,7 +8,7 @@ import { awarenessResultsAreLive } from './panel.js';
 
 /**
  * Whether focusing a Context target may take ownership of the camera.
- * Cockpit owns the camera at 20 Hz, so non-aircraft targets remain selectable
+ * Cockpit owns the camera, so non-aircraft targets remain selectable
  * there but must not start a competing flyTo animation.
  *
  * @param {string} layerId Context target layer id.
@@ -133,6 +133,10 @@ export function buildAwarenessContextSnapshot(
       label: cohort.label,
       source: cohort.source,
       sourceStatus: cohort.sourceStatus || null,
+      sourceDataAt: Number.isFinite(cohort.sourceDataAt)
+        ? cohort.sourceDataAt
+        : null,
+      sourceAtMs: Number.isFinite(cohort.sourceAtMs) ? cohort.sourceAtMs : null,
       coverage: cohort.coverage || null,
       relationship: cohort.summary.relationship,
       count: cohort.summary.count,

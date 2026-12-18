@@ -3,26 +3,46 @@ import {
   greatCircleKm as distanceKm,
 } from '../geoDistance.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
+import { aircraftCountryCode } from './aircraftCountry.js';
 import { getContextStore } from './contextStore.js';
 import {
+  CONTEXT_AREA,
   CONTEXT_FEATURE,
   CONTEXT_LINES,
+  footprintTest,
+  groundLineCrossing,
   linePointInCap,
   linePointInRect,
   linePointWithinRadius,
+  skyFrustumTest,
 } from './contextGeometry.js';
+import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
+import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
+import { formatNumber, getLocale, t } from '../i18n/index.js';
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
+import { heightsArePressure } from './flightLevelRule.js';
+
+export { setFlightLevelRule } from './flightLevelRule.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
   VESSEL_CATEGORY_CONTEXT,
   VESSEL_CATEGORY_LABELS,
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
+import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
+import { firePassesFilter } from './firmsIntensity.js';
 import { fireDetectionKey } from './firmsLabels.js';
+import {
+  UNNAMED_PLACE_NAMES,
+  installationShownName,
+} from './installationNames.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
+import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
 import { KNOT_MPS } from './units.js';
+import { compassName } from './compass.js';
 
 /**
  * One way to read any thing on the map, whichever layer holds it.
@@ -57,7 +77,7 @@ const KINDS = Object.freeze({
     kind: msg('vessel'),
     icon: 'directions_boat',
     moving: true,
-    headline: ['speedKts', 'courseDeg', 'navStatus'],
+    headline: ['vesselType', 'speedKts', 'courseDeg'],
   },
   satellites: {
     kind: msg('satellite'),
@@ -92,7 +112,11 @@ const KINDS = Object.freeze({
     icon: 'air',
     headline: ['value', 'band'],
   },
-  'military-installations': { kind: msg('installation'), icon: 'factory' },
+  'military-installations': {
+    kind: msg('installation'),
+    icon: 'factory',
+    headline: ['installationType'],
+  },
   'local-dams': { kind: msg('dam'), icon: 'factory', headline: ['capacity'] },
   'local-datacenters': {
     kind: msg('data centre'),
@@ -109,9 +133,14 @@ const KINDS = Object.freeze({
   bikeshare: {
     kind: msg('bike station'),
     icon: 'pedal_bike',
-    headline: ['bikesAvailable', 'docksAvailable'],
+    headline: ['bikesAvailable', 'docksAvailable', 'capacity'],
   },
-  'alpr-cameras': { kind: msg('plate reader'), icon: 'videocam' },
+  'alpr-cameras': {
+    kind: msg('plate reader'),
+    icon: 'videocam',
+    // Who runs it or, unmapped, who made it, as the map label names it.
+    headline: ['operator', 'manufacturer', 'directionDeg', 'cameraType'],
+  },
   cctv: { kind: msg('camera'), icon: 'videocam' },
   // A photo opened in Street Level.
   'street-level': {
@@ -122,7 +151,9 @@ const KINDS = Object.freeze({
   'drone-airspace': {
     kind: msg('airspace'),
     icon: 'pentagon',
-    headline: ['lowerAltitude', 'upperAltitude'],
+    // Floor, ceiling and when it is active; its type and agency read under
+    // the title.
+    headline: ['lowerAltitude', 'upperAltitude', 'timesOfUse'],
   },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
@@ -144,7 +175,22 @@ const KINDS = Object.freeze({
   'bhote-koshi-locator': { kind: msg('place'), icon: 'location_on' },
   'military-awareness': { kind: msg('contact'), icon: 'radar' },
   news: { kind: msg('news report'), icon: 'newspaper' },
-  shipwrecks: { kind: msg('shipwreck'), icon: 'directions_boat' },
+  shipwrecks: {
+    kind: msg('shipwreck'),
+    icon: 'directions_boat',
+    // Deaths lead, as on its map card.
+    headline: ['casualties', 'depthM'],
+  },
+  // A placemark of an S2 GhostMaps map; its map and category read as facts.
+  's2-ghostmaps': { kind: msg('report'), icon: 'flag' },
+  // A sampled cell of the GNSS Integrity layer: its low-accuracy score and
+  // band lead, as its legend names them.
+  'gnss-integrity': {
+    kind: msg('GNSS area'),
+    icon: 'my_location',
+    headline: ['lowAccuracyPct', 'scoreBand'],
+    name: msg('Sampled GNSS area'),
+  },
 });
 
 /** Fields a record may name itself by, best first. */
@@ -166,6 +212,10 @@ const KEY_FIELDS = ['icao24', 'mmsi', 'noradId', 'usgsId', 'id', 'key'];
  * large enough for most layers. FIRMS Nearby reads its filtered points directly.
  */
 const ALL_RECORDS = 100_000;
+/** The analyst records' option that keeps simulated items. */
+const INCLUDE_SIMULATED = Object.freeze({ includeSimulated: true });
+/** Layers whose analyst records take `INCLUDE_SIMULATED`. */
+const SIMULATED_LAYERS = new Set(['flights']);
 /** Fields searched by the omnibar, besides the key fields. */
 const SEARCH_FIELDS = [
   'callsign',
@@ -179,10 +229,16 @@ const SEARCH_FIELDS = [
 
 /** Fields that the card uses separately or does not show. */
 const HIDDEN_FACTS = new Set([
+  // A bike station's service flags show as its warning when one is off.
+  'installed',
+  'renting',
+  'returning',
   // Used for a wildlife sighting's viewing guidance.
   'cetacean',
   // Locator pin placement guides the camera.
   'pinHeightM',
+  // The camera uses the aircraft's render height.
+  'renderAltitudeM',
   // What a vessel's category is read from; the card shows its type.
   'typeBroad',
   'virtual',
@@ -221,6 +277,8 @@ const HIDDEN_FACTS = new Set([
   'parts',
   // Controls whether a sighting's or an aircraft's position can be shared.
   'positionUnconfirmed',
+  // Picks the card's turning model (`modelSubject`).
+  'ownModel',
   'roads',
   'link',
   'vesselId',
@@ -232,10 +290,18 @@ const HIDDEN_FACTS = new Set([
   'routeId',
   'building',
   'key',
+  // Read with the depth it qualifies.
+  'depthQuality',
+  // A mapped site's names by language: its title is the UI language's.
+  'localNames',
 ]);
 
 /** Facts that lead the list when a record has them, in this order. */
 const FACT_ORDER = [
+  // A simulated contact's card says so before anything else.
+  'trackSource',
+  // A site's name as mapped, when the title is another language's.
+  'originalName',
   'callsign',
   'registration',
   'operator',
@@ -284,6 +350,8 @@ const FACT_ORDER = [
 
 /** Plain labels for record fields. Unlisted fields are spelled out. */
 const FACT_LABELS = Object.freeze({
+  trackSource: msg('Track'),
+  originalName: msg('Original name'),
   flightsCount: msg('Flights'),
   militaryAircraftCount: msg('Military aircraft'),
   vesselsCount: msg('AIS vessels'),
@@ -299,6 +367,11 @@ const FACT_LABELS = Object.freeze({
   speedMps: msg('Speed'),
   speedKts: msg('Speed'),
   heading: msg('Heading'),
+  directionDeg: msg('Direction'),
+  cameraType: msg('Camera type'),
+  installationType: msg('Type'),
+  manufacturer: msg('Manufacturer'),
+  ref: msg('Ref'),
   courseDeg: msg('Course'),
   verticalRateMps: msg('Vertical rate'),
   squawk: msg('Squawk'),
@@ -322,6 +395,14 @@ const FACT_LABELS = Object.freeze({
   containedPct: msg('Contained'),
   discoveredTime: msg('Discovered'),
   lastGrowthTime: msg('Last growth time'),
+  updatedTime: msg('Updated'),
+  cause: msg('Cause'),
+  behavior: msg('Behavior'),
+  personnel: msg('Personnel'),
+  county: msg('County'),
+  costToDate: msg('Cost to date'),
+  complexity: msg('Incident type'),
+  complexName: msg('Complex'),
   category: msg('Type'),
   windKt: msg('Wind'),
   pressureHpa: msg('Pressure'),
@@ -335,6 +416,7 @@ const FACT_LABELS = Object.freeze({
   lowerAltitude: msg('Floor'),
   upperAltitude: msg('Ceiling'),
   timesOfUse: msg('Active'),
+  agency: msg('Controlling agency'),
   mode: msg('Mode'),
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
@@ -365,18 +447,32 @@ const FACT_LABELS = Object.freeze({
   roadType: msg('Road type'),
   simulated: msg('Simulated'),
   source: msg('Source'),
+  sources: msg('Source'),
   scientificName: msg('Scientific name'),
   taxonGroup: msg('Group'),
   observedAtMs: msg('Observed'),
   phase: msg('Phase'),
   elevationM: msg('Elevation'),
+  depthM: msg('Depth'),
+  year: msg('Year'),
+  casualties: msg('Fatalities'),
+  survivors: msg('Survivors'),
+  newsSeverity: msg('Severity'),
+  folder: msg('Category'),
+  lowAccuracyPct: msg('Low-accuracy score'),
+  scoreBand: msg('Band'),
+  sampledAircraft: msg('Aircraft sampled'),
+  lowAccuracyAircraft: msg('Reporting low accuracy'),
+  h3Cell: msg('H3 cell'),
+  sampleWindowMin: msg('Sample window'),
 });
 
 /** OSM bookkeeping tags that say nothing about the place itself. */
 const NOISE_TAG =
   /^(name:|alt_name|old_name|official_name|short_name|osm_|source|note|fixme|check_date|ref:|wikimedia|wikipedia|wikidata|website|url|image|layer$|area$|type$|id$|@)|:wikidata$|:wikipedia$/;
 
-const MAX_FACTS = 8;
+// Enough for a wildfire incident's full record (cause, crews, county, cost).
+const MAX_FACTS = 14;
 
 const text = (value) => {
   if (value === null || value === undefined) return '';
@@ -392,12 +488,21 @@ const finite = (value) =>
       ? Number(value)
       : null;
 
-/**
- * The record field that tells a layer's kinds of item apart; the card names
- * the kind, so the field is not listed as a fact too.
- */
-const RECORD_KIND_FIELDS = Object.freeze({
-  'telegeography-submarine-cables': 'feature',
+/** Record fields a layer keeps for its tools that its card does not list. */
+const CARD_SKIPPED_FIELDS = Object.freeze({
+  // The field that tells its kinds of item apart: the card names the kind.
+  'telegeography-submarine-cables': ['feature'],
+  // A raw product id; the card names the map instead.
+  's2-ghostmaps': ['product'],
+  // What an area's record carries for an application's list of reports.
+  news: [
+    'categoryLabel',
+    'severityLabel',
+    'color',
+    'age',
+    'reportId',
+    'positions',
+  ],
 });
 
 /** Items a layer lists beside its main kind, told apart by a record field. */
@@ -419,17 +524,94 @@ export function entityKind(layerId, record) {
   return own || KINDS[layerId] || { kind: msg('feature'), icon: 'location_on' };
 }
 
+/** Numbers that are an item's own identity, shown as its name when it has no other. */
+const IDENTITY_NUMBER_FIELDS = ['mmsi', 'icao24', 'noradId'];
+
+/** An unnamed item or bare numeric ID uses its translated kind. A numeric fleet label is a name. */
+function kindTitle(layerId, record, own) {
+  // A site with names by language is titled in the UI language; it keeps its
+  // English placeholder only when that is the name it is shown under.
+  const unnamed = record?.localNames
+    ? text(installationShownName(record, getLocale()))
+    : own;
+  if (
+    layerId === 'military-installations' &&
+    UNNAMED_PLACE_NAMES.includes(unnamed)
+  )
+    return { title: unnamed, titleWords: words(unnamed) };
+  const kind = KINDS[layerId]?.kind;
+  if (
+    !kind ||
+    (own &&
+      (!/^\d+$/.test(own) ||
+        TITLE_FIELDS.some((field) => text(record?.[field])) ||
+        IDENTITY_NUMBER_FIELDS.some((field) => text(record?.[field]) === own)))
+  )
+    return null;
+  return {
+    title: kind.charAt(0).toUpperCase() + kind.slice(1),
+    titleWords: { ...words(kind), upperFirst: true },
+  };
+}
+
+/**
+ * The title an item goes by in its card, with `titleWords`
+ * for the UI to translate when that is the kind's own name: an item with
+ * only a database number goes by what it is (a "Street-level photo").
+ * `fallback` names it when it has no title at all and its kind has no name.
+ * @param {string} layerId
+ * @param {object} record
+ * @param {string} [fallback]
+ * @returns {{title: string, titleWords: ?{text: string}}}
+ */
+function itemTitle(layerId, record, fallback = '') {
+  const kind = entityKind(layerId, record);
+  const own = recordTitle(record);
+  if (kind.name && (!own || own === text(record?.id)))
+    return { title: kind.name, titleWords: words(kind.name) };
+  return (
+    kindTitle(layerId, record, own) || {
+      title: own || fallback,
+      titleWords: null,
+    }
+  );
+}
+
+export function listTitle(layerId, record, fallback) {
+  if (layerId === 'street-level') return itemTitle(layerId, record, fallback);
+  const title = recordTitle(record);
+  return (
+    kindTitle(layerId, record, title) || {
+      title: title || fallback,
+      titleWords: null,
+    }
+  );
+}
+
+// Generated titles stay searchable alongside IDs, in English and translated.
+function generatedSearchTitles(layerId, record) {
+  const { title, titleWords } = listTitle(layerId, record);
+  return titleWords ? [title, t(titleWords.text)] : [];
+}
+
 /** Latitude and longitude of a record, whichever names it uses. */
-function recordPosition(record) {
+export function recordPosition(record) {
   const lat = finite(record?.lat ?? record?.latitude);
   const lon = finite(record?.lon ?? record?.longitude);
   return lat === null || lon === null ? null : { lat, lon };
 }
 
-/** The name a person would use for a record. */
+/**
+ * The name a person would use for a record. A record that carries its names
+ * by language (a mapped site's `localNames`) goes by the UI language's.
+ */
 export function recordTitle(record) {
   for (const field of TITLE_FIELDS) {
-    const value = text(record?.[field]);
+    const value = text(
+      field === 'name' && record?.localNames
+        ? installationDisplayName(record)
+        : record?.[field],
+    );
     if (value) return value;
   }
   // An unnamed site goes by its operator before a bare database number.
@@ -437,6 +619,23 @@ export function recordTitle(record) {
   const operator = text(record?.operator);
   if (operator && (!id || /^\d+$/.test(id))) return operator;
   return id;
+}
+
+/**
+ * A mapped site's other names, for search: the title it is shown under, its
+ * name as mapped and its names by language. None for other records.
+ * @param {object} record
+ * @returns {string[]}
+ */
+export function siteNames(record) {
+  if (!record?.localNames) return [];
+  return [
+    recordTitle(record),
+    record.originalName,
+    ...Object.values(record.localNames),
+  ]
+    .map(text)
+    .filter(Boolean);
 }
 
 const isGeoJsonKey = (value) =>
@@ -507,6 +706,18 @@ const isEpochMs = (value) =>
  */
 /** Codes the feeds use, in words. */
 const CODE_WORDS = Object.freeze({
+  cause: {
+    Human: 'Human',
+    Natural: 'Natural',
+    Undetermined: 'Undetermined',
+    Unknown: 'Unknown',
+  },
+  behavior: {
+    Minimal: 'Minimal',
+    Moderate: 'Moderate',
+    Active: 'Active',
+    Extreme: 'Extreme',
+  },
   motion: {
     moving: msg('Moving'),
     stopped: msg('Stopped'),
@@ -580,6 +791,10 @@ const CODE_WORDS = Object.freeze({
     unknown: msg('Unknown'),
   },
   aircraftClass: AIRCRAFT_CLASS_LABELS,
+  // A news report's severity, 0-3, as its map card words it.
+  newsSeverity: { ...NEWS_SEVERITY_WORDS },
+  // A GNSS area's low-accuracy band, as its legend names it.
+  scoreBand: GNSS_BAND_WORDS,
 });
 /**
  * A feed code in English words (`classification` `HU` → `Hurricane`), for the
@@ -600,6 +815,8 @@ const BAND_CONTEXTS = Object.freeze({
 });
 /** Code words whose English means something else elsewhere in the catalog. */
 const CODE_CONTEXTS = Object.freeze({
+  cause: 'fire cause',
+  behavior: 'fire behavior',
   'motion:stopped': 'vehicle motion',
   // The card word of an unlisted type, never another screen's plural label.
   'aircraftClass:unknown': 'aircraft class',
@@ -655,16 +872,29 @@ function shipTypeName(code) {
 export function formatFact(
   field,
   value,
-  { nowMs = Date.now(), kind = '' } = {},
+  { nowMs = Date.now(), kind = '', quality = '' } = {},
 ) {
   if (field === 'shipType' && shipTypeName(value)) {
     const name = shipTypeName(value);
     return said(name, name);
   }
+  // A simulated contact: "Track: Simulated".
+  if (field === 'trackSource' && value === 'simulated')
+    return said('Simulated', msg('Simulated'));
   if (value === true) return said('Yes', msg('Yes'));
   if (value === false || value === null || value === undefined) return null;
   const number = typeof value === 'number' ? value : null;
   if (number !== null && !Number.isFinite(number)) return null;
+  // A wildfire's estimated cost, in US dollars, short ("$15K").
+  if (field === 'costToDate' && number !== null)
+    return {
+      value: formatNumber(number, {
+        style: 'currency',
+        currency: 'USD',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }),
+    };
   const round = (n, digits = 0) =>
     n.toLocaleString('en-US', { maximumFractionDigits: digits });
   // A figure with its unit: English for the value, words for the UI.
@@ -673,6 +903,9 @@ export function formatFact(
       n: roundTo(n, digits),
     });
   if (number !== null) {
+    // A level the feed gives as a number, in words.
+    const level = CODE_WORDS[field]?.[number];
+    if (level) return said(level, level);
     if (
       /AtMs$|^timeMs$|^acqTime$|^observedMs$|^updatedTime$/.test(field) &&
       isEpochMs(number)
@@ -706,32 +939,125 @@ export function formatFact(
       return figure(number * 196.85, 0, msg('{n} ft/min'), '{n} ft/min');
     if (/^(heading|courseDeg)$/.test(field))
       return figure(number, 0, msg('{n}°'), '{n}°');
+    // A mapped camera's facing, with its compass point: "182° S".
+    if (field === 'directionDeg') {
+      const deg = Math.round(number) % 360;
+      const dir = compassName(number);
+      return said(`${deg}° ${dir}`, msg('{n}° {dir}'), {
+        n: deg,
+        dir: words(dir),
+      });
+    }
+    // A year reads as written, with no thousands separator.
+    if (field === 'year' && Number.isInteger(number))
+      return { value: String(number) };
     if (field === 'depthKm') return figure(number, 1, msg('{n} km'), '{n} km');
     if (field === 'magnitude') return figure(number, 1, msg('M {n}'), 'M {n}');
     if (field === 'frp') return figure(number, 1, msg('{n} MW'), '{n} MW');
+    // A GNSS area's score to the tenth its layer keeps (a hundredth beside a band edge); its window in minutes.
+    if (field === 'lowAccuracyPct')
+      return figure(
+        number,
+        roundTo(number, 1) === number ? 1 : 2,
+        msg('{n}%'),
+        '{n}%',
+      );
+    if (field === 'sampleWindowMin')
+      return figure(number, 0, msg('{n} min'), '{n} min');
     if (field === 'confidence' && number <= 1)
       return figure(number * 100, 0, msg('{n}%'), '{n}%');
     if (/Pct$/.test(field)) return figure(number, 0, msg('{n}%'), '{n}%');
     if (/Kt$/.test(field)) return figure(number, 0, msg('{n} kt'), '{n} kt');
     if (/Hpa$/.test(field)) return figure(number, 0, msg('{n} hPa'), '{n} hPa');
-    if (field === 'acres')
-      return figure(number, 0, msg('{n} acres'), '{n} acres');
+    if (field === 'acres') return figure(number, 0, msg('{n} ac'), '{n} ac');
     if (/Km$/.test(field)) return figure(number, 1, msg('{n} km'), '{n} km');
+    if (field === 'depthM') {
+      const digits = number < 10 ? 1 : 0;
+      // What the depth measures, as the wreck's map card says it.
+      const measured = text(quality);
+      return measured
+        ? said(
+            `${round(number, digits)} m (${measured})`,
+            msg('{n} m ({quality})'),
+            { n: roundTo(number, digits), quality: measured },
+          )
+        : figure(number, digits, msg('{n} m'), '{n} m');
+    }
     if (/M$/.test(field)) return figure(number, 0, msg('{n} m'), '{n} m');
     // A bare number: only its digits follow the language.
     return figure(number, 2, '{n}', '{n}');
   }
   const raw = text(value);
   if (!raw) return null;
+  const incident =
+    field === 'complexity' && /^Type ([1-5]) Incident$/.exec(raw);
+  if (incident)
+    return said(raw, msg('Type {level} Incident'), { level: incident[1] });
   const coded = CODE_WORDS[field]?.[raw];
   if (coded)
     return said(coded, coded, null, {
-      context: CODE_CONTEXTS[`${field}:${raw}`],
+      context: CODE_CONTEXTS[field] ?? CODE_CONTEXTS[`${field}:${raw}`],
     });
   // Identifiers and names stay exactly as the feed gives them.
-  const verbatim = KEY_FIELDS.includes(field) || TITLE_FIELDS.includes(field);
+  const verbatim =
+    KEY_FIELDS.includes(field) ||
+    TITLE_FIELDS.includes(field) ||
+    field === 'originalName';
   const shown = verbatim ? raw : plainWord(raw);
-  return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
+  if (shown.length <= 80) return { value: shown };
+  // A name as mapped keeps its whole text for the title check and tooltip.
+  return {
+    value: `${shown.slice(0, 77)}…`,
+    ...(field === 'originalName' && { full: shown }),
+  };
+}
+
+/** Record fields vesselCardFacts shows. The generic fact list leaves these out. */
+const VESSEL_FACT_FIELDS = [
+  'shipType',
+  'speedKts',
+  'courseDeg',
+  'destination',
+  'mmsi',
+  'length',
+  'beam',
+  'positionEpochSec',
+];
+
+/** Type, Speed and Course always show. Destination, MMSI, Size (or Beam)
+ * and Position time show when known. Type and size carry words for translation.
+ */
+function vesselCardFacts(record) {
+  const facts = vesselFacts(record);
+  const unknown = { value: '—' };
+  const entries = [
+    ['vesselType', msg('Type'), vesselTypeFact(facts) ?? unknown],
+    [
+      'speedKts',
+      msg('Speed'),
+      facts.speedKn === null ? unknown : formatFact('speedKts', facts.speedKn),
+    ],
+    [
+      'courseDeg',
+      msg('Course'),
+      facts.courseDeg === null
+        ? unknown
+        : formatFact('courseDeg', facts.courseDeg),
+    ],
+    ['destination', msg('Destination'), { value: facts.destination }],
+    ['mmsi', msg('MMSI'), { value: facts.mmsi }],
+    facts.lengthM === null && facts.beamM !== null
+      ? ['beam', msg('Beam'), formatFact('beamM', facts.beamM)]
+      : ['size', msg('Size'), vesselSizeFact(facts) ?? { value: '' }],
+    [
+      'positionTime',
+      msg('Position time'),
+      { value: facts.positionTime && `${facts.positionTime}Z` },
+    ],
+  ];
+  return entries
+    .filter(([, , shown]) => shown.value)
+    .map(([field, label, shown]) => ({ field, label, ...shown }));
 }
 
 /**
@@ -744,6 +1070,7 @@ export function recordFacts(
 ) {
   const facts = [];
   let observedAgeMs = null;
+  let observedAtMs = null;
   const seen = new Set(skip);
   const fields = [
     ...FACT_ORDER.filter((field) => field in (record || {})),
@@ -768,10 +1095,15 @@ export function recordFacts(
           ? said(text(record.band), text(record.band), null, {
               context: BAND_CONTEXTS[scale],
             })
-          : formatFact(field, record[field], { nowMs, kind });
+          : formatFact(field, record[field], {
+              nowMs,
+              kind,
+              quality: field === 'depthM' ? record.depthQuality : '',
+            });
     if (!formatted) continue;
     if (formatted.age !== undefined) {
       observedAgeMs ??= formatted.age;
+      observedAtMs ??= record[field];
       continue;
     }
     if (facts.length < MAX_FACTS)
@@ -783,10 +1115,26 @@ export function recordFacts(
           FACT_LABELS[field] ||
           spellOut(field),
         value: formatted.value,
+        ...(formatted.full ? { full: formatted.full } : {}),
         ...(formatted.words ? { words: formatted.words } : {}),
       });
   }
-  return { facts, observedAgeMs };
+  return { facts, observedAgeMs, observedAtMs };
+}
+
+/**
+ * The label and value lines a record's own map card lists (`details`), as
+ * facts after the record's fields; an unlabelled line goes by "Details".
+ */
+function detailFacts(record) {
+  if (!Array.isArray(record?.details)) return [];
+  return record.details
+    .filter((line) => text(line?.value))
+    .map((line, index) => ({
+      field: `details:${index}`,
+      label: text(line.label) || msg('Details'),
+      value: text(line.value),
+    }));
 }
 
 /** Facts from a context-store record's properties (GeoJSON / OSM tags). */
@@ -885,6 +1233,9 @@ function recordLinks(record, properties) {
       label: geolocationLabel,
       href: geolocationHref,
     });
+  const source = text(record?.sourceLink);
+  if (/^https?:\/\/\S+$/i.test(source))
+    links.push({ kind: 'source', label: msg('Source'), href: source });
   return links;
 }
 
@@ -900,12 +1251,19 @@ function enabledLayers(dataManager) {
 /**
  * Loaded items, empty while the layer is off or keeps no list.
  * By default each item must have a usable main position.
+ * `includeSimulated` keeps the simulated items a layer leaves out of its
+ * analyst records by default (the flights layer's `isSimulated`); only for
+ * a layer in `SIMULATED_LAYERS`.
  */
 export function layerRecords(
   dataManager,
   layerId,
   maxCount = ALL_RECORDS,
-  { requirePosition = true, throwOnReadError = false } = {},
+  {
+    requirePosition = true,
+    throwOnReadError = false,
+    includeSimulated = false,
+  } = {},
 ) {
   if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return [];
   let records = [];
@@ -913,7 +1271,10 @@ export function layerRecords(
     records =
       dataManager?.layers
         ?.get?.(layerId)
-        ?.module?.getAnalystRecords?.(maxCount) || [];
+        ?.module?.getAnalystRecords?.(
+          maxCount,
+          includeSimulated ? INCLUDE_SIMULATED : undefined,
+        ) || [];
   } catch (error) {
     if (throwOnReadError) throw error;
   }
@@ -930,6 +1291,11 @@ function readLayerPoints(dataManager, layerId, module, options, summarize) {
       const points = source?.points;
       // A lazy snapshot can fail during iteration or retained-row conversion.
       if (points != null) return summarize({ source, points });
+      if (options.viewRecords && typeof module?.getViewRecords === 'function') {
+        return summarize({
+          points: module.getViewRecords(ALL_RECORDS, options.viewArea) || [],
+        });
+      }
     } catch (error) {
       if (!options.onSnapshotFallback) throw error;
       options.onSnapshotFallback();
@@ -940,6 +1306,56 @@ function readLayerPoints(dataManager, layerId, module, options, summarize) {
   } catch (error) {
     if (options.throwOnReadError) throw error;
     return null;
+  }
+}
+
+/** A loaded snapshot for the Inspector's versioned point index. */
+export function readInspectorSnapshot(dataManager, layerId) {
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  let source;
+  try {
+    source =
+      module?.getInspectorContextPoints?.() ??
+      module?.getNearbyContextPoints?.();
+  } catch {
+    // A host's optional point reader can fall back to ordinary records.
+  }
+  return source?.points == null
+    ? {
+        points: layerRecords(dataManager, layerId, ALL_RECORDS, {
+          requirePosition: false,
+          throwOnReadError: true,
+        }),
+      }
+    : { points: source.points, source };
+}
+
+/**
+ * The items a layer offers for an area around a point, not yet filtered by
+ * distance or sorted: those it hands out for the area when it keeps more
+ * than its analyst records (`getRecordsNear`, Street Level's photos and
+ * drawn lines), else its loaded items.
+ */
+function layerRecordsAround(dataManager, layerId, here, radiusKm) {
+  if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return [];
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  return (
+    moduleRecordsNear(module, here, radiusKm) ??
+    layerRecords(dataManager, layerId)
+  );
+}
+
+/**
+ * The items a layer hands out for an area through `getRecordsNear`, those
+ * with a position; null when it has no such reader.
+ */
+function moduleRecordsNear(module, here, radiusKm) {
+  if (typeof module?.getRecordsNear !== 'function') return null;
+  try {
+    const records = module.getRecordsNear(here, radiusKm) || [];
+    return records.filter((record) => recordPosition(record));
+  } catch {
+    return [];
   }
 }
 
@@ -966,7 +1382,11 @@ const sameText = (a, b) =>
  * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, usesGeoJsonKey?: boolean}} identity
  * @returns {object|null}
  */
-export function findRecord(dataManager, identity) {
+export function findRecord(
+  dataManager,
+  identity,
+  { throwOnReadError = false } = {},
+) {
   const { layerId } = identity || {};
   if (!layerId) return null;
   const id = text(identity.id);
@@ -983,19 +1403,34 @@ export function findRecord(dataManager, identity) {
   const rawId = typeof identity.id === 'string' ? identity.id : id;
   const rawBare = rawId.startsWith(prefix) ? rawId.slice(prefix.length) : rawId;
   const vesselId = vesselIdOf(layerId, identity);
+  const wildlife = layerId === 'wildlife-sightings';
   const module = dataManager?.layers?.get?.(layerId)?.module;
   if (module?.getContextRecord) {
     if (dataManager.isEnabled && !dataManager.isEnabled(layerId)) return null;
     const exact = module.getContextRecord(vesselId || bare, {
-      exact: Boolean(vesselId),
+      exact: wildlife || Boolean(vesselId),
       fromDrawnPart: id !== bare,
       drawnPartId: rawId === rawBare ? undefined : rawBare,
     });
     // null denotes a known identity that has left its feed.
     if (exact !== undefined) return exact;
   }
-  const records = layerRecords(dataManager, layerId);
+  // A simulated contact has a card of its own, though no count or answer
+  // includes it.
+  const records = layerRecords(dataManager, layerId, ALL_RECORDS, {
+    throwOnReadError,
+    includeSimulated: SIMULATED_LAYERS.has(layerId),
+  });
   if (!records.length) return null;
+  // Each wildlife observation has its own identity and location policy.
+  if (wildlife)
+    return records.find((record) => text(record.id) === bare) ?? null;
+  if (layerId === 'ais-live-vessels' && (vesselId || bare)) {
+    const vessel = records.find(
+      (record) => vesselIdOf(layerId, record) === (vesselId || bare),
+    );
+    if (vessel || vesselId) return vessel ?? null;
+  }
   const exactKey = isGeoJsonKey(rawBare) ? rawBare : bare;
   if (layerId === 'transit' && bare.includes(':')) {
     return records.find((record) => record.key === exactKey) ?? null;
@@ -1127,6 +1562,13 @@ function warningEntries(record) {
   if (squawk && !found.length) found.push(said(squawk, squawk));
   if (record.tsunami === true || Number(record.tsunami) === 1)
     found.push(said('Tsunami warning issued', msg('Tsunami warning issued')));
+  // A bike station out of service, as its map label says.
+  if (record.installed === false)
+    found.push(said('Not installed', msg('Not installed')));
+  if (record.renting === false)
+    found.push(said('Not renting', msg('Not renting')));
+  if (record.returning === false)
+    found.push(said('Not returning', msg('Not returning')));
   // `alert` is left out: feeds use it for a level (an earthquake's PAGER
   // colour), not a warning to read out.
   for (const field of ['warning', 'advisory']) {
@@ -1151,6 +1593,13 @@ const SQUAWK_MEANINGS = Object.freeze({
 function speedOfSound(heightM) {
   const kelvin = heightM < 11_000 ? 288.15 - 0.0065 * heightM : 216.65;
   return 20.05 * Math.sqrt(kelvin);
+}
+
+/** Hundreds of feet, rounded to the nearest thousand for the card's flight level. */
+export function cardFlightLevelDigits(altitudeM) {
+  if (!Number.isFinite(altitudeM) || altitudeM <= 900) return '';
+  if (!heightsArePressure()) return '';
+  return String(Math.round((altitudeM * 3.28084) / 1000) * 10).padStart(3, '0');
 }
 
 /**
@@ -1194,10 +1643,11 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
           : said('Cruising, level', msg('Cruising, level'))),
     });
   }
-  if (altitudeM !== null && altitudeM > 900)
+  const level = cardFlightLevelDigits(altitudeM);
+  if (level)
     out.push({
       label: msg('Flight level'),
-      value: `FL${String(Math.round((altitudeM * 3.28084) / 1000) * 10).padStart(3, '0')}`,
+      value: `FL${level}`,
     });
   if (speedMps !== null && altitudeM !== null && speedMps > 60)
     out.push({
@@ -1231,34 +1681,154 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
   return out;
 }
 
+/** The photo lookup states a card shows without a photo. */
+const NO_PHOTO_STATUSES = new Set(['pending', 'missing']);
+
 /**
- * The item's photo, once its layer has looked one up: the tracked airliner's
- * Planespotters photo, or the selected vessel's Open Vessel Photos photo.
- * @returns {{src: string, link: string, photographer: string,
- *   licence: string}|null}
+ * The item's photo, once its layer has looked one up (an aircraft's
+ * Planespotters photo, a vessel's Wikimedia Commons photo), and where that
+ * lookup stands: 'pending', 'found' or 'missing'. The status is null when
+ * the item's layer looks up no photo for it (or has not asked yet).
+ * @returns {{photo: {src: string, link: string, photographer: string,
+ *   licence: string}|null, photoStatus: ?string}}
  */
 function cardPhoto(dataManager, layerId, record) {
   let photo = null;
+  let status = null;
   try {
     const layer = dataManager?.layers?.get?.(layerId)?.module;
-    if (layerId === 'ais-live-vessels')
-      photo = layer?.getVesselPhoto?.(text(record?.vesselId));
-    else if (layerId === 'flights') {
-      // Looked up only for the plane the layer tracks.
-      const tracked = layer?.getTrackedSubject?.();
-      if (tracked && text(tracked.id) === text(record?.icao24))
-        photo = tracked.photo;
+    if (layerId === 'ais-live-vessels') {
+      const id = text(record?.vesselId);
+      photo = layer?.getVesselPhoto?.(id);
+      status = layer?.getVesselPhotoStatus?.(id) ?? null;
+    } else if (layerId === 'flights') {
+      const icao24 = text(record?.icao24);
+      if (typeof layer?.getAircraftPhoto === 'function') {
+        photo = layer.getAircraftPhoto(icao24);
+        status = layer.getAircraftPhotoStatus?.(icao24) ?? null;
+      } else {
+        // A layer that keeps only the tracked plane's photo.
+        const tracked = layer?.getTrackedSubject?.();
+        if (tracked && text(tracked.id) === icao24) photo = tracked.photo;
+      }
     }
   } catch {
     photo = null;
+    status = null;
   }
-  if (!text(photo?.src)) return null;
+  if (!text(photo?.src))
+    return {
+      photo: null,
+      photoStatus: NO_PHOTO_STATUSES.has(status) ? status : null,
+    };
   return {
-    src: text(photo.src),
-    link: text(photo.link),
-    photographer: text(photo.photographer),
-    licence: text(photo.licence),
+    photo: {
+      src: text(photo.src),
+      link: text(photo.link),
+      photographer: text(photo.photographer),
+      licence: text(photo.licence),
+    },
+    photoStatus: 'found',
   };
+}
+
+/**
+ * A reading the item's layer describes for its card (`describeReading`): a
+ * value on a banded scale, or null when the layer has none for it.
+ */
+function cardReading(dataManager, layerId, record) {
+  if (!record) return null;
+  try {
+    const reading = dataManager?.layers
+      ?.get?.(layerId)
+      ?.module?.describeReading?.(record);
+    return reading && typeof reading === 'object' ? reading : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The degrees box round an item's outline, `{west, south, east, north, at}`
+ * (west > east across the dateline; `at` when it was mapped, or null): its
+ * drawn area, else its layer's `contextOutline(record)`. Null without one.
+ * @param {object} dataManager
+ * @param {string} layerId
+ * @param {object|null} record
+ * @returns {object|null}
+ */
+function cardOutline(dataManager, layerId, record) {
+  if (!record) return null;
+  let outline = record[CONTEXT_AREA]
+    ? { area: record[CONTEXT_AREA], at: null }
+    : null;
+  try {
+    outline ??= dataManager?.layers
+      ?.get?.(layerId)
+      ?.module?.contextOutline?.(record);
+  } catch {
+    return null;
+  }
+  const bbox = outline?.area && preparedContextArea(outline.area)?.bbox;
+  if (!bbox?.every(Number.isFinite)) return null;
+  const [west, south, east, north] = bbox;
+  return { west, south, east, north, at: finite(outline.at) };
+}
+
+/**
+ * What picks the fleet model an item is drawn with (`fleet` names the
+ * table: aircraft, vessel or transit), from its layer's record; null for
+ * an item drawn without one. An aircraft drawn with a model of its own
+ * carries that model's key (`model`, the record's `ownModel`).
+ * @param {string} layerId
+ * @param {string} kind
+ * @param {object|null} record
+ * @returns {object|null}
+ */
+function modelSubject(layerId, kind, record) {
+  if (!record) return null;
+  if (kind === 'aircraft')
+    return {
+      fleet: 'aircraft',
+      typeCode:
+        text(record.stationType) ||
+        text(record.typeCode ?? record.type) ||
+        null,
+      category: record.category ?? null,
+      callsign: text(record.callsign) || null,
+      transmitter: record.transmitter === true,
+      ...(text(record.ownModel) && { model: text(record.ownModel) }),
+    };
+  if (kind === 'vessel')
+    return {
+      fleet: 'vessel',
+      type: text(record.shipType ?? record.type) || null,
+      typeBroad: text(record.typeBroad) || null,
+      mmsi: text(record.mmsi) || null,
+      destination: text(record.destination) || null,
+      virtual: record.virtual === true,
+      ...(record.sarAircraft === true && { sarAircraft: true }),
+      ...(finite(record.altitudeM) !== null &&
+        record.altitudeM >= 0 &&
+        record.altitudeM < 4095 && { altitudeM: record.altitudeM }),
+      length: finite(record.length),
+      beam: finite(record.beam),
+      name: text(record.name) || null,
+    };
+  if (layerId === 'transit')
+    return {
+      fleet: 'transit',
+      mode: text(record.mode) || null,
+      routeType: record.routeType ?? null,
+    };
+  if (layerId === 'rail')
+    return {
+      fleet: 'transit',
+      railCategory: text(record.category) || null,
+      // A train naming no mode is still a train (resolveTransit).
+      railMode: text(record.mode) || 'rail',
+    };
+  return null;
 }
 
 /**
@@ -1272,11 +1842,13 @@ function cardPhoto(dataManager, layerId, record) {
 export function describeEntity(
   dataManager,
   identity,
-  { nowMs = Date.now() } = {},
+  { nowMs = Date.now(), throwOnReadError = false } = {},
 ) {
   if (!identity?.layerId) return null;
   const { layerId } = identity;
-  const record = identity.record || findRecord(dataManager, identity);
+  const wildlife = layerId === 'wildlife-sightings';
+  const record =
+    identity.record || findRecord(dataManager, identity, { throwOnReadError });
   const kind = entityKind(layerId, record);
   const vesselId = vesselIdOf(layerId, record) || vesselIdOf(layerId, identity);
   // GeoJSON tags belong to the exact feature. Line parts do not register
@@ -1293,9 +1865,10 @@ export function describeEntity(
       ? null
       : (storeRecord(
           { ...identity, label: identity.label || recordTitle(record) },
-          { exact },
+          { exact: exact || wildlife },
         ) ?? record?.[CONTEXT_FEATURE]);
-  if (!record && !stored && !identity.label) return null;
+  const firmsIdentity = layerId === 'local-firms' && id;
+  if (!record && !stored && !identity.label && !firmsIdentity) return null;
 
   // An item drawn in parts (a cable laid in pieces) opened from one part,
   // as Nearby opens it at its nearest part, stays at that part.
@@ -1304,41 +1877,53 @@ export function describeEntity(
   const onPart =
     pickedPart &&
     Array.isArray(record?.parts) &&
-    record.parts.find((part) => {
-      const longitudeDelta = Math.abs(part.lon - pickedPart.lon);
-      return (
-        Math.abs(part.lat - pickedPart.lat) <= 1e-6 &&
-        Math.min(longitudeDelta, Math.abs(360 - longitudeDelta)) <= 1e-6
-      );
-    });
+    (record.parts.find(
+      (part) => part.lat === pickedPart.lat && part.lon === pickedPart.lon,
+    ) ||
+      record.parts.find((part) => {
+        const longitudeDelta = Math.abs(part.lon - pickedPart.lon);
+        return (
+          Math.abs(part.lat - pickedPart.lat) <= 1e-6 &&
+          Math.min(longitudeDelta, Math.abs(360 - longitudeDelta)) <= 1e-6
+        );
+      }));
   const onLine =
     identity.lineAnchor &&
     pickedPart &&
-    linePointInRect(
-      record?.[CONTEXT_LINES],
-      {
-        west: pickedPart.lon - 1e-6,
-        east: pickedPart.lon + 1e-6,
-        south: pickedPart.lat - 1e-6,
-        north: pickedPart.lat + 1e-6,
-      },
-      pickedPart,
-    );
+    (areaContains(record?.[CONTEXT_AREA], pickedPart) ||
+      linePointInRect(
+        record?.[CONTEXT_LINES],
+        {
+          west: pickedPart.lon - 1e-6,
+          east: pickedPart.lon + 1e-6,
+          south: pickedPart.lat - 1e-6,
+          north: pickedPart.lat + 1e-6,
+        },
+        pickedPart,
+      ));
   const at =
     (onLine && pickedPart) ||
     onPart ||
     recordPosition(record) ||
     recordPosition(stored) ||
     recordPosition(identity);
+  const vessel = record && layerId === 'ais-live-vessels';
   const fromRecord = record
     ? recordFacts(record, {
         nowMs,
         kind: kind.kind,
-        skip: RECORD_KIND_FIELDS[layerId] ? [RECORD_KIND_FIELDS[layerId]] : [],
+        skip: [
+          ...(CARD_SKIPPED_FIELDS[layerId] || []),
+          ...(vessel ? VESSEL_FACT_FIELDS : []),
+        ],
       })
     : null;
   const fromStore = stored ? propertyFacts(stored.properties) : null;
-  const facts = [...(fromRecord?.facts || [])];
+  const facts = [
+    ...(vessel ? vesselCardFacts(record) : []),
+    ...(fromRecord?.facts || []),
+    ...detailFacts(record),
+  ].slice(0, MAX_FACTS);
   for (const fact of fromStore?.facts || []) {
     if (facts.length >= MAX_FACTS) break;
     const same = facts.some(
@@ -1348,15 +1933,16 @@ export function describeEntity(
     );
     if (!same) facts.push(fact);
   }
-  // An item with only a database number goes by what it is.
-  const ownTitle = recordTitle(record);
-  const title =
-    (kind.name && (!ownTitle || ownTitle === text(record?.id))
-      ? kind.name
-      : ownTitle) ||
+  const identityTitle =
     text(stored?.label) ||
     text(stored?.properties?.name) ||
-    text(identity.label) ||
+    text(identity.label);
+  const named = record ? itemTitle(layerId, record) : null;
+  const title =
+    named?.title ||
+    (!record && firmsIdentity && (!identityTitle || identityTitle === id)
+      ? kind.name
+      : identityTitle) ||
     layerName(dataManager, layerId);
   const key = record ? recordKey(layerId, record) : `${layerId}:${id || title}`;
   const recordId = record ? key.slice(layerId.length + 1) : id;
@@ -1373,41 +1959,54 @@ export function describeEntity(
     // The fields that lead the card as its big figures.
     headline: kind.headline || [],
     title,
+    // A mapped site's data name (English first), for the AI; `title` is the
+    // UI language's.
+    dataName: record?.localNames ? text(record.name) || null : null,
     // The kind's own name, when the item goes by it, for the UI to translate.
-    titleWords: kind.name && title === kind.name ? words(kind.name) : null,
+    titleWords:
+      (named?.title === title && named.titleWords) ||
+      (kind.name && title === kind.name ? words(kind.name) : null),
     lat: at?.lat ?? null,
     lon: at?.lon ?? null,
     altitudeM: finite(record?.altitudeM ?? identity.altitudeM),
+    // A landed aircraft reads so on the card, as in the Cockpit, and its ring
+    // lies on the ground whatever height it last reported.
+    onGround: record?.onGround === true,
+    renderAltitudeM: finite(record?.renderAltitudeM),
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
       }),
     obscured:
-      layerId === 'wildlife-sightings' &&
-      (record?.obscured ?? stored?.properties?.obscured) === true,
-    positionUnconfirmed: record?.positionUnconfirmed === true,
-    facts: facts.filter((fact) => fact.value !== title),
+      wildlife && (record?.obscured ?? stored?.properties?.obscured) === true,
+    positionUnconfirmed:
+      (wildlife && !record) || record?.positionUnconfirmed === true,
+    facts: facts.filter((fact) => (fact.full ?? fact.value) !== title),
     warnings: warnings.map((entry) => entry.value),
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
+    // Airspace: not for planning, as its map label warns.
+    ...(layerId === 'drone-airspace' && {
+      usageNote: msg('Informational only · not for flight planning'),
+    }),
     // For the aircraft card's model and route line.
     aircraftClass,
-    // What picks the fleet model the globe draws this aircraft with.
-    aircraftModel:
-      kind.kind === 'aircraft' && record
-        ? {
-            typeCode:
-              text(record.stationType) ||
-              text(record.typeCode ?? record.type) ||
-              null,
-            category: record.category ?? null,
-            callsign: text(record.callsign) || null,
-            transmitter: record.transmitter === true,
-          }
-        : null,
-    photo: cardPhoto(dataManager, layerId, record),
+    // What picks the fleet model the globe draws it with, for any item
+    // drawn as one (aircraft, vessels, transit and rail); null otherwise.
+    modelSubject: modelSubject(layerId, kind.kind, record),
+    // A simulated contact: the card says so where it is always seen.
+    simulated: record?.trackSource === 'simulated',
+    ...cardPhoto(dataManager, layerId, record),
+    // A reading on its layer's banded scale, which leads the card in place
+    // of the headline figures.
+    reading: cardReading(dataManager, layerId, record),
+    // The box round its outline, for imagery of the whole site.
+    outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
+    // The country it is registered in (ISO code), when that can be told.
+    countryCode:
+      kind.kind === 'aircraft' && record ? aircraftCountryCode(record) : null,
     insights:
       kind.kind === 'aircraft' ? aircraftInsights(record, { nowMs }) : [],
     operator: text(record?.operator) || null,
@@ -1438,6 +2037,7 @@ export function describeEntity(
             }
           : null,
     observedAgeMs: fromRecord?.observedAgeMs ?? null,
+    observedAtMs: fromRecord?.observedAtMs ?? null,
     // What the item's data says it is, as a paragraph; null when it says
     // nothing.
     description: recordDescription(record, stored?.properties),
@@ -1497,29 +2097,53 @@ function insideRect(at, rect) {
  * @param {object|null} [options.rect] Limit the choice to parts inside this rectangle.
  * @param {number} [options.radiusKm] Bound the path search for a radius query.
  * @param {number} [options.refineKm] Within the radius, refine only paths close enough to enter the result.
+ * @param {Function|null} [options.visible] Ground footprint test for candidate points.
+ * @param {Function|null} [options.crossing] Find a segment crossing the footprint.
  * @returns {{at: ?{lat: number, lon: number}, km: number}}
  */
 function nearestPart(
   here,
   record,
-  { rect, radiusKm, refineKm = Infinity } = {},
+  { rect, radiusKm, refineKm = Infinity, visible = null, crossing = null } = {},
 ) {
   let at = recordPosition(record);
-  if (at && rect && !insideRect(at, rect)) at = null;
+  if (at && ((rect && !insideRect(at, rect)) || (visible && !visible(at))))
+    at = null;
   let km = at ? distanceKm(here, at) : Infinity;
-  for (const part of Array.isArray(record?.parts) ? record.parts : []) {
-    if (rect && !insideRect(part, rect)) continue;
-    const partKm = distanceKm(here, part);
-    if (partKm < km) {
-      at = { lat: part.lat, lon: part.lon };
-      km = partKm;
+  // The nearest part is kept by index and its point made once, at the end:
+  // a cable of many parts made a point for every nearer part it met.
+  const parts = Array.isArray(record?.parts) ? record.parts : null;
+  let nearest = -1;
+  let nearestLat = 0;
+  let nearestLon = 0;
+  if (parts !== null)
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      // A degree of latitude is more than 110 km: a part that far is not nearer.
+      if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
+      if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
+        continue;
+      const partKm = distanceKm(here, part);
+      if (partKm < km) {
+        nearest = i;
+        nearestLat = part.lat;
+        nearestLon = part.lon;
+        km = partKm;
+      }
     }
-  }
+  if (nearest >= 0) at = { lat: nearestLat, lon: nearestLon };
   const paths = record?.[CONTEXT_LINES];
   if (!paths) return { at, km };
   // Radius queries measure cables to their samples and other drawn lines to the line itself.
   const point = rect
-    ? linePointInRect(paths, rect, here, isGeoJsonKey(record.key))
+    ? linePointInRect(
+        paths,
+        rect,
+        here,
+        isGeoJsonKey(record.key),
+        visible,
+        crossing,
+      )
     : (isGeoJsonKey(record.key) || !Array.isArray(record.parts)) &&
         Number.isFinite(radiusKm)
       ? linePointWithinRadius(
@@ -1535,6 +2159,42 @@ function nearestPart(
   return { at, km };
 }
 
+/**
+ * Where a record is nearest a point, and how far, as Nearby measures it:
+ * its nearest part, its drawn line, or the point itself inside its area.
+ * A plain point more than `withinKm` away by latitude alone is not
+ * measured ({at: null, km: Infinity}).
+ */
+export function nearestRecordPoint(
+  here,
+  record,
+  { withinKm = Infinity, rect = null, visible = null, crossing = null } = {},
+) {
+  const drawn =
+    Array.isArray(record?.parts) ||
+    record?.[CONTEXT_LINES] ||
+    record?.[CONTEXT_AREA];
+  // A degree of latitude is more than 110 km.
+  if (
+    !drawn &&
+    Math.abs((record?.lat ?? record?.latitude) - here.lat) * 110 > withinKm
+  )
+    return { at: null, km: Infinity };
+  if (
+    record?.[CONTEXT_AREA] &&
+    areaContains(record[CONTEXT_AREA], here) &&
+    (!visible || visible(here))
+  )
+    return { at: { lat: here.lat, lon: here.lon, lineAnchor: true }, km: 0 };
+  return nearestPart(
+    here,
+    record,
+    Number.isFinite(withinKm)
+      ? { rect, radiusKm: withinKm, refineKm: withinKm, visible, crossing }
+      : { rect, radiusKm: Math.PI * EARTH_RADIUS_KM, visible, crossing },
+  );
+}
+
 /** The distance a new row must beat to enter the retained results. */
 function cutoffKm(best, limit) {
   if (best.length < limit) return Infinity;
@@ -1542,7 +2202,7 @@ function cutoffKm(best, limit) {
 }
 
 /** Keep the highest scores first and keep source order when scores tie. */
-function keepBest(best, limit, score, point, at) {
+function keepBest(best, limit, score, point, at, order) {
   if (
     !(limit > 0) ||
     (best.length >= limit && !(score > best[best.length - 1].score))
@@ -1550,20 +2210,27 @@ function keepBest(best, limit, score, point, at) {
     return;
   let index = best.length;
   while (index > 0 && best[index - 1].score < score) index--;
-  best.splice(index, 0, { point, at, score });
+  best.splice(index, 0, { point, at, score, order });
   if (best.length > limit) best.pop();
 }
 
 function spatialRow(layerId, name, record, at, distanceKm) {
   const key = recordKey(layerId, record);
+  const id = key.slice(layerId.length + 1);
   const label = recordTitle(record);
+  // A pan can change the action's nearest point without changing the row.
+  const sequence =
+    layerId === 'street-level' &&
+    id.startsWith('near:') &&
+    record?.providerId &&
+    record?.sequenceId;
   return {
-    key,
-    title: label || name,
+    key: sequence ? `${layerId}:near:${record.providerId}:${sequence}` : key,
+    ...listTitle(layerId, record, name),
     distanceKm,
     identity: {
       layerId,
-      id: key.slice(layerId.length + 1),
+      id,
       label,
       lat: at.lat,
       lon: at.lon,
@@ -1571,6 +2238,18 @@ function spatialRow(layerId, name, record, at, distanceKm) {
       record,
     },
   };
+}
+
+/**
+ * A layer's record as a list row: its key, title and the identity that opens
+ * its card (as Nearby's rows carry). Null without a position.
+ * @param {string} layerId
+ * @param {object} record
+ * @param {?{lat: number, lon: number}} [at] Where the card opens; the
+ *   record's own position when left out.
+ */
+export function recordRow(layerId, record, at = recordPosition(record)) {
+  return at ? spatialRow(layerId, '', record, at, null) : null;
 }
 
 /**
@@ -1593,7 +2272,12 @@ export function nearbyEntities(
   const here = { lat: card.lat, lon: card.lon };
   const nearest = (layerId, count) => {
     const best = [];
-    for (const record of layerRecords(dataManager, layerId)) {
+    for (const record of layerRecordsAround(
+      dataManager,
+      layerId,
+      here,
+      radiusKm,
+    )) {
       if (isExcludedNearRecord(layerId, record, card.key)) continue;
       const { at, km } = nearestPart(here, record, {
         radiusKm,
@@ -1623,6 +2307,97 @@ export function nearbyEntities(
     .sort((a, b) => a.distanceKm - b.distanceKm)
     .slice(0, limit);
   return { same, other };
+}
+
+/**
+ * The records a layer counts inside an area: its own `getAreaRecords` where
+ * it has one (News, whose headlines are no analyst records), else its analyst
+ * records.
+ */
+export function areaRecords(dataManager, layerId) {
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  if (typeof module?.getAreaRecords !== 'function')
+    return layerRecords(dataManager, layerId);
+  try {
+    return (module.getAreaRecords() || []).filter(recordPosition);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A GeoJSON Polygon or MultiPolygon prepared for point tests; null for any
+ * other geometry.
+ */
+export function prepareOutline(geometry) {
+  const coordinates =
+    geometry?.type === 'Polygon'
+      ? [geometry.coordinates]
+      : geometry?.type === 'MultiPolygon'
+        ? geometry.coordinates
+        : null;
+  return coordinates ? prepareArea(coordinates) : null;
+}
+
+/**
+ * A layer's area records inside a prepared outline, each with the first of
+ * its places inside: a record pinned at several places (a news roundup)
+ * counts once, and opens where it is inside.
+ * @returns {Array<{record: object, at: {lat: number, lon: number}}>}
+ */
+export function recordsInside(dataManager, layerId, prepared) {
+  const inside = [];
+  if (!prepared) return inside;
+  for (const record of areaRecords(dataManager, layerId)) {
+    const pins = Array.isArray(record.positions)
+      ? record.positions.map(recordPosition).filter(Boolean)
+      : [];
+    const places = pins.length ? pins : [recordPosition(record)];
+    const at = places.find(
+      (place) => place && pointInPreparedArea(prepared, place.lat, place.lon),
+    );
+    if (at) inside.push({ record, at });
+  }
+  return inside;
+}
+
+/**
+ * How many loaded items of each enabled layer lie inside an outline now (an
+ * area page's What's inside now), most first; a layer with none is left out.
+ * `on` is how many layers are on.
+ * @param {object} dataManager
+ * @param {{type: string, coordinates: Array}|null} geometry A GeoJSON Polygon or MultiPolygon.
+ * @param {object} [options]
+ * @param {(name: string, id: string) => string} [options.shownLayerName] The name a layer shows as.
+ * @param {boolean} [options.withRecords] Also return `inside`, each counted
+ *   layer's records inside (recordsInside), so an opened row reads them
+ *   without testing the outline again.
+ * @returns {{on: number, rows: Array<{layerId: string, name: string, count: number}>, inside?: Map<string, Array<object>>}}
+ */
+export function layerCountsInside(
+  dataManager,
+  geometry,
+  { shownLayerName, withRecords = false } = {},
+) {
+  const layers = enabledLayers(dataManager);
+  const prepared = prepareOutline(geometry);
+  const rows = [];
+  const inside = new Map();
+  for (const layer of prepared ? layers : []) {
+    const found = recordsInside(dataManager, layer.id, prepared);
+    if (!found.length) continue;
+    const name = layerName(dataManager, layer.id);
+    rows.push({
+      layerId: layer.id,
+      name: shownLayerName ? shownLayerName(name, layer.id) : name,
+      count: found.length,
+    });
+    inside.set(layer.id, found);
+  }
+  rows.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return withRecords
+    ? { on: layers.length, rows, inside }
+    : { on: layers.length, rows };
 }
 
 /**
@@ -1677,7 +2452,12 @@ export function nearbyByKind(
     const best = [];
     for (const record of layerRecords(dataManager, layer.id)) {
       if (isExcludedNearRecord(layer.id, record, excludeKey)) continue;
-      if (needle && !matchesName && !recordMatches(record, needle)) continue;
+      if (
+        needle &&
+        !matchesName &&
+        !recordMatches(record, needle, '', layer.id)
+      )
+        continue;
       const { at, km } = nearestPart(here, record, {
         radiusKm,
         refineKm: group ? Infinity : cutoffKm(best, keep),
@@ -1714,6 +2494,8 @@ export function nearbyByKind(
   return groups;
 }
 
+const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
+
 /**
  * One enabled layer's loaded items within a radius, nearest first.
  * A layer without a record list has no group, and an empty list counts as 0.
@@ -1725,9 +2507,14 @@ export function nearbyByKind(
  * @param {number} [options.limit] Rows to retain.
  * @param {string} [options.query] Only items that hold this text.
  * @param {string} [options.excludeKey] A record to leave out (the selected one).
+ * @param {boolean} [options.breakdown] Summarize categories for the counted rows.
+ * @param {boolean} [options.overheadRange] Use ground positions and show the closest points when the range is empty.
+ * @param {boolean} [options.closestFallback] Show the closest three, with distances, when the radius is empty (Flights on a card).
+ * @param {number} [options.beyond] Also keep this many of the nearest items past the radius, as `beyond` rows, instead of the closest three standing in.
  * @param {(name: string, id: string) => string} [options.shownLayerName] A display alias to match.
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
+ * @param {number} [options.minFrpExclusive] FIRMS only: count points whose raw FRP is above this and whose raw confidence is high.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
  */
 export function nearbyForLayer(
@@ -1739,9 +2526,15 @@ export function nearbyForLayer(
     limit = 3,
     query = '',
     excludeKey = '',
+    breakdown = false,
+    overheadRange = false,
+    groundDistance = null,
+    closestFallback = false,
+    beyond = 0,
     shownLayerName,
     throwOnReadError = false,
     onSnapshotFallback,
+    minFrpExclusive,
   } = {},
 ) {
   if (
@@ -1751,6 +2544,7 @@ export function nearbyForLayer(
   )
     return null;
   const layerId = layer.id;
+  const kind = entityKind(layerId);
   const module = dataManager?.layers?.get?.(layerId)?.module;
   if (typeof module?.getAnalystRecords !== 'function') return null;
   const name = layerName(dataManager, layerId);
@@ -1761,52 +2555,158 @@ export function nearbyForLayer(
   // A degree of latitude exceeds 110 km. This cheap rejection leaves the
   // exact great-circle test to handle the boundary, poles and date line.
   const latitudeSpan = radiusKm / 110;
+  // The closest fallback ranks point positions. Showing beyond rows need
+  // not change how a normal Nearby query measures a drawn record.
+  const pointFallback = overheadRange || closestFallback;
+  const reach = pointFallback || beyond > 0;
   function summarize({ source, points }) {
     const best = [];
+    const closest = [];
+    const classified = breakdown && BREAKDOWN_KINDS.has(kind.kind) ? [] : null;
     let count = 0;
     for (const point of points) {
-      if (source && Math.abs(point.lat - here.lat) > latitudeSpan) continue;
-      if (!source && matchRecord && !recordMatches(point, needle)) continue;
-      const { at, km } = source
-        ? { at: point, km: distanceKm(here, point) }
-        : nearestPart(here, point, {
-            radiusKm,
-            refineKm: cutoffKm(best, keep),
-          });
-      if (!(km <= radiusKm)) continue;
-      if (excludeKey || matchRecord) {
+      // FIRMS can keep a selected detection visible outside the active filter.
+      // Use the raw point's confidence before formatting it for a Context row.
+      if (
+        minFrpExclusive !== undefined &&
+        (!Number.isFinite(point.frp) ||
+          point.frp <= minFrpExclusive ||
+          !firePassesFilter(point, HIGH_CONFIDENCE_ONLY))
+      )
+        continue;
+      if (!reach && source && Math.abs(point.lat - here.lat) > latitudeSpan)
+        continue;
+      if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
+        continue;
+      const { at, km } = groundDistance
+        ? {
+            at: recordPosition(point),
+            km: groundDistance(recordPosition(point)),
+          }
+        : source
+          ? { at: point, km: distanceKm(here, point) }
+          : pointFallback
+            ? {
+                at: recordPosition(point),
+                km: distanceKm(here, recordPosition(point)),
+              }
+            : nearestPart(here, point, {
+                radiusKm,
+                refineKm: cutoffKm(best, keep),
+              });
+      const within = km <= radiusKm;
+      if (!within && (!reach || !at || !Number.isFinite(km))) continue;
+      if (excludeKey || matchRecord || classified) {
         const record = source
           ? source.recordForPoint(point, Boolean(excludeKey))
           : point;
         if (isExcludedNearRecord(layerId, record, excludeKey)) continue;
-        if (matchRecord && !recordMatches(record, needle)) continue;
+        if (
+          source &&
+          matchRecord &&
+          !recordMatches(record, needle, '', layerId)
+        )
+          continue;
+        if (within) classified?.push(record);
       }
-      count++;
-      keepBest(best, keep, -km, point, at);
+      if (within) {
+        count++;
+        keepBest(best, keep, -km, point, at);
+      } else if (beyond > 0) {
+        keepBest(closest, beyond, -km, point, at);
+      } else if (!count) {
+        keepBest(closest, 3, -km, point, at);
+      }
     }
+    const fallback = reach && !beyond && !count && closest.length > 0;
+    const row = ({ point, score, at }) => ({
+      ...spatialRow(
+        layerId,
+        name,
+        source ? source.recordForPoint(point) : point,
+        at,
+        -score,
+      ),
+      layerId,
+    });
     return {
       layerId,
       layerName: name,
-      icon: entityKind(layerId).icon,
-      count,
-      items: best.map(({ point, score, at }) => ({
-        ...spatialRow(
-          layerId,
-          name,
-          source ? source.recordForPoint(point) : point,
-          at,
-          -score,
-        ),
-        layerId,
-      })),
+      icon: kind.icon,
+      count: fallback ? closest.length : count,
+      ...(fallback
+        ? { scope: 'closest' }
+        : overheadRange
+          ? { scope: 'overhead' }
+          : {}),
+      ...(classified && !fallback
+        ? { breakdown: recordBreakdown(kind.kind, classified) }
+        : {}),
+      items: (fallback ? closest : best).map(row),
+      ...(reach && beyond > 0 && { beyond: closest.map(row) }),
     };
   }
+  // Street Level's radius reader returns loaded photos and adds drawn
+  // sequences near the card. Both still go through the same cutoff below.
+  const near = pointFallback ? null : moduleRecordsNear(module, here, radiusKm);
+  if (near) return summarize({ points: near });
   return readLayerPoints(
     dataManager,
     layerId,
     module,
     { throwOnReadError, onSnapshotFallback },
     summarize,
+  );
+}
+
+/**
+ * A layer's loaded items within a radius of a point, nearest first, each with
+ * its distance: what a card's charts count (fire hits by the hour, quakes
+ * nearby). Empty while the layer is off. By default, a failed optional
+ * point snapshot is retried through the ordinary layer records.
+ * @param {object} dataManager
+ * @param {string} layerId
+ * @param {{lat: number, lon: number}} here
+ * @param {number} radiusKm
+ * @param {object} [options]
+ * @param {boolean} [options.throwOnReadError=false] Propagate the final reader error instead of returning an empty list.
+ * @returns {Array<{record: object, km: number}>}
+ */
+export function layerRecordsNear(
+  dataManager,
+  layerId,
+  here,
+  radiusKm,
+  options,
+) {
+  if (!here || !Number.isFinite(here.lat) || !Number.isFinite(here.lon))
+    return [];
+  if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return [];
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  const near = moduleRecordsNear(module, here, radiusKm);
+  function summarize({ source, points }) {
+    const found = [];
+    const latitudeSpan = radiusKm / 110;
+    for (const point of points) {
+      if (source && Math.abs(point.lat - here.lat) > latitudeSpan) continue;
+      const km = distanceKm(here, source ? point : recordPosition(point));
+      if (km <= radiusKm)
+        found.push({
+          record: source ? source.recordForPoint(point, false) : point,
+          km,
+        });
+    }
+    return found.sort((a, b) => a.km - b.km);
+  }
+  if (near) return summarize({ points: near });
+  return (
+    readLayerPoints(
+      dataManager,
+      layerId,
+      module,
+      { onSnapshotFallback() {}, ...options },
+      summarize,
+    ) ?? []
   );
 }
 
@@ -1848,6 +2748,14 @@ const AIRCRAFT_CLASS_NAMES = {
   unknown: msg('Other'),
 };
 
+const BREAKDOWN_KINDS = new Set([
+  'aircraft',
+  'vessel',
+  'satellite',
+  'earthquake',
+  'vehicle',
+]);
+
 /**
  * What a layer's items are made of, for Context: one or two ways of splitting
  * them, each a list of labelled counts that add up to `total`. Aircraft split
@@ -1862,17 +2770,22 @@ const AIRCRAFT_CLASS_NAMES = {
  * @returns {?{total: number, splits: Array<{title: string, parts: Array<{label: string, count: number}>}>}}
  *   null when the layer has nothing to split or no split is known for it.
  */
-export function layerBreakdown(dataManager, layerId, { rect = null } = {}) {
+export function layerBreakdown(
+  dataManager,
+  layerId,
+  { rect = null, readRecords } = {},
+) {
   const kind = entityKind(layerId).kind;
-  if (
-    !['aircraft', 'vessel', 'satellite', 'earthquake', 'vehicle'].includes(kind)
-  )
-    return null;
-  let records = layerRecords(dataManager, layerId);
+  if (!BREAKDOWN_KINDS.has(kind)) return null;
+  let records = readRecords?.() ?? layerRecords(dataManager, layerId);
   if (rect)
     records = records.filter((record) =>
       insideRect(recordPosition(record), rect),
     );
+  return recordBreakdown(kind, records);
+}
+
+function recordBreakdown(kind, records) {
   if (!records.length) return null;
   const splits = [];
   if (kind === 'aircraft') {
@@ -1913,6 +2826,8 @@ export function layerBreakdown(dataManager, layerId, { rect = null } = {}) {
               mmsi: record.mmsi,
               destination: record.destination,
               virtual: record.virtual,
+              sarAircraft: record.sarAircraft,
+              altitudeM: record.altitudeM,
             })
           ],
         // Every category its own row, as its chip: a folded tail would join
@@ -1997,19 +2912,25 @@ export function layerBreakdown(dataManager, layerId, { rect = null } = {}) {
  * @param {string} [layerLabel]
  * @returns {boolean}
  */
-function recordMatches(record, needle, layerLabel = '') {
+export function recordMatches(record, needle, layerLabel = '', layerId) {
   if (!needle) return true;
   if (text(layerLabel).toLowerCase().includes(needle)) return true;
   for (const value of Object.values(record || {})) {
     if (typeof value === 'string' && value.toLowerCase().includes(needle))
       return true;
   }
-  return false;
+  if (siteNames(record).some((name) => name.toLowerCase().includes(needle)))
+    return true;
+  return generatedSearchTitles(layerId, record).some((title) =>
+    title.toLowerCase().includes(needle),
+  );
 }
 
 /**
  * Items in enabled layers whose name or id starts with the typed text, best
- * first. A whole-word match beats a match inside a word.
+ * first. A whole-word match beats a match inside a word. Simulated items are
+ * found too (`SIMULATED_LAYERS`): finding one by name opens its card, which
+ * says it is simulated.
  * @param {object} dataManager
  * @param {string} query
  * @param {object} [options]
@@ -2027,22 +2948,27 @@ export function searchEntities(
   const inWord = new RegExp(
     `(^|[^a-z0-9])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
   );
+  const fields = [...SEARCH_FIELDS, ...KEY_FIELDS];
+  function scoreValue(candidate) {
+    const value = text(candidate).toLowerCase();
+    if (value === needle) return 3;
+    if (value.startsWith(needle)) return 2;
+    return needle.length >= 3 && inWord.test(value) ? 1 : 0;
+  }
   const found = [];
   for (const layer of enabledLayers(dataManager)) {
-    for (const record of layerRecords(dataManager, layer.id)) {
+    const records = layerRecords(dataManager, layer.id, ALL_RECORDS, {
+      includeSimulated: SIMULATED_LAYERS.has(layer.id),
+    });
+    for (const record of records) {
       let score = 0;
-      for (const field of [...SEARCH_FIELDS, ...KEY_FIELDS]) {
-        const value = text(record[field]).toLowerCase();
-        if (!value) continue;
-        const hit =
-          value === needle
-            ? 3
-            : value.startsWith(needle)
-              ? 2
-              : needle.length >= 3 && inWord.test(value)
-                ? 1
-                : 0;
-        score = Math.max(score, hit);
+      for (const field of fields)
+        score = Math.max(score, scoreValue(record[field]));
+      for (const name of siteNames(record))
+        score = Math.max(score, scoreValue(name));
+      if (layer.id === 'street-level') {
+        for (const title of generatedSearchTitles(layer.id, record))
+          score = Math.max(score, scoreValue(title));
       }
       if (!score) continue;
       const at = recordPosition(record);
@@ -2053,7 +2979,7 @@ export function searchEntities(
         layerId: layer.id,
         layerName: layerName(dataManager, layer.id),
         icon: entityKind(layer.id).icon,
-        title: recordTitle(record) || layer.id,
+        ...listTitle(layer.id, record, layer.id),
         identity: {
           layerId: layer.id,
           id: recordKey(layer.id, record).slice(layer.id.length + 1),
@@ -2071,16 +2997,129 @@ export function searchEntities(
     .slice(0, limit);
 }
 
-/** A point on the unit sphere, for comparing distances with one dot product. */
-function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
-  const phi = (lat * Math.PI) / 180;
-  const lambda = (lon * Math.PI) / 180;
-  const cosPhi = Math.cos(phi);
-  out.x = cosPhi * Math.cos(lambda);
-  out.y = cosPhi * Math.sin(lambda);
-  out.z = Math.sin(phi);
-  return out;
+const preparedAreas = new WeakMap();
+export function preparedContextArea(coordinates) {
+  if (!coordinates) return null;
+  if (!preparedAreas.has(coordinates))
+    preparedAreas.set(coordinates, prepareArea(coordinates));
+  return preparedAreas.get(coordinates);
 }
+
+/**
+ * Whether `at` may lie in a record's geometry, by the latitudes of the bounds
+ * it was indexed under (none known: it may). Its area lies within them, so a
+ * point outside them is not in its area, and the area is not read.
+ */
+function insideBoxLatitude(box, at) {
+  return !box || !at || (at.lat >= box.south && at.lat <= box.north);
+}
+
+function areaContains(coordinates, at) {
+  return pointInPreparedArea(preparedContextArea(coordinates), at.lat, at.lon);
+}
+
+// Cosine of the ground horizon angle for a camera above a spherical Earth.
+function groundHorizon(heightM) {
+  return Number.isFinite(heightM) && heightM > 0
+    ? EARTH_RADIUS_KM / (EARTH_RADIUS_KM + heightM / 1000)
+    : 0;
+}
+
+function cameraGroundPoint(eye, center) {
+  return Number.isFinite(eye?.lat) && Number.isFinite(eye?.lon) ? eye : center;
+}
+
+/**
+ * Test a position against the settled view used for Context counts and rows.
+ * `skyFrustum` (a view with only sky in it, see `skyFrustumTest`) counts only
+ * airborne points inside the camera's frame.
+ */
+export function inViewTest(
+  rect,
+  center,
+  { hemisphere, clipViewport, heightM, eye, corners, skyFrustum } = {},
+) {
+  if (skyFrustum) {
+    const test = skyFrustumTest(skyFrustum);
+    return (at, altitudeM) =>
+      Boolean(test) &&
+      Number.isFinite(altitudeM) &&
+      altitudeM > 0 &&
+      Boolean(at) &&
+      test(at, altitudeM);
+  }
+  const seenFrom = cameraGroundPoint(eye, center);
+  const { x: ex, y: ey, z: ez } = unitVector(seenFrom.lat, seenFrom.lon);
+  const horizon = groundHorizon(heightM);
+  const footprint = clipViewport
+    ? footprintTest(corners, seenFrom, heightM)
+    : null;
+  const openTop = footprint && (corners[0].edge || corners[3].edge);
+  const capped =
+    hemisphere ||
+    (clipViewport && rect && horizon > 0 && (!footprint || openTop));
+  const pointHorizon =
+    capped && horizon > 0
+      ? horizonFrom(fromDegrees(seenFrom.lon, seenFrom.lat, heightM))
+      : null;
+  const vector = { x: 0, y: 0, z: 0 };
+  return (at, altitudeM) => {
+    // An airborne point on screen can lie over ground short of the
+    // footprint: the screen planes decide it.
+    const aloft = footprint && Number.isFinite(altitudeM) && altitudeM > 0;
+    if (
+      !at ||
+      (!aloft &&
+        (!hemisphere || (clipViewport && rect)) &&
+        !at.lineAnchor &&
+        (!rect || !insideRect(at, rect)))
+    )
+      return false;
+    if (footprint && !footprint(at, altitudeM)) return false;
+    if (!capped) return true;
+    unitVector(at.lat, at.lon, vector);
+    const { x, y, z } = vector;
+    if (ex * x + ey * y + ez * z <= horizon) {
+      if (
+        !pointHorizon ||
+        !Number.isFinite(altitudeM) ||
+        altitudeM <= 0 ||
+        !pointHorizon.isPointVisible(
+          fromRadians(
+            (at.lon * Math.PI) / 180,
+            (at.lat * Math.PI) / 180,
+            altitudeM,
+          ),
+        )
+      )
+        return false;
+    }
+    return true;
+  };
+}
+
+/**
+ * Optional inputs supplied by the Inspector store. With nothing selected,
+ * every layer reads In view. With a selection, the radius is read around the
+ * selected item only. Each result carries the count, breakdown and rows from one scope. Search and
+ * Omnibar omit these inputs and use the in-view membership alone.
+ * @typedef {object} InspectorSummaryOptions
+ * @property {number} radius Radius in kilometres.
+ * @property {object[]} bounds Index bounds covering the viewport and radius.
+ * @property {object} [index] Point index used for eligible dense radius reads.
+ * @property {?{source?: object, points: Iterable<object>}} [snapshot] Indexed candidates for this read.
+ * @property {?{anchor: {lat: number, lon: number}, excludeKey?: string}} [localScopes] Read the radius around the selected item.
+ * @property {boolean} [nearestOnly] Rank from the camera ground point, nearest first; every
+ *   row in view is counted and paged.
+ * @property {(point: object) => boolean} [isPoint] Identify ordinary point records.
+ * @property {number} [sampleRadiusKm] Limit a globe sample without changing its provider total.
+ * @property {?{score: number, order: number}} [page] Resume after a score and tie order.
+ * @property {boolean} [collectPopulation] Retain native points in the chosen scope for layer summaries.
+ * @property {number} [closestLimit] Maximum distance in kilometres for the closest fallback.
+ * @property {?((point: object) => number)} [closest] Measure closest distance in kilometres.
+ * @property {?Iterable<{cell: Iterable<object>, minKm: number}>} [closestCells] Candidate cells ordered by their distance lower bound.
+ * @property {number} [beyond] Also keep this many of the nearest items past the view (or past the radius around a selected item), as `beyond` rows, within `closestLimit`.
+ */
 
 /**
  * One enabled layer's loaded items inside a view. A multipart record counts
@@ -2095,9 +3134,16 @@ function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
  * @param {number} [options.perLayer] Nearest items to retain.
  * @param {string} [options.query] Only items whose text holds this.
  * @param {(name: string, id: string) => string} [options.shownLayerName] A display alias to match.
+ * @param {Array<{lat:number, lon:number, edge?:boolean}>} [options.corners] Perimeter ground hits. A sky corner may use its side edge.
  * @param {boolean} [options.hemisphere] Globe view: the visible cap.
+ * @param {boolean} [options.clipViewport] Limit membership to the actual viewport footprint.
+ * @param {boolean} [options.breakdown] Count classifications in the returned scope.
+ * @param {boolean} [options.includeEmpty] Return a zero for a completed empty read.
+ * @param {boolean} [options.includeDrawnCoverage] Use a provider's geometry-aware view reader when available.
+ * @param {InspectorSummaryOptions} [options.inspector] Enable the Inspector's scoped result.
  * @param {number} [options.heightM] Camera height, for the globe view's cap.
  * @param {{lat: number, lon: number}} [options.eye] The ground under the camera.
+ * @param {?object} [options.skyFrustum] A view with only sky in it: the camera's frame (see `inViewTest`).
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
@@ -2111,14 +3157,22 @@ export function viewSummaryForLayer(
     perLayer = 3,
     query = '',
     hemisphere = false,
+    clipViewport = false,
+    breakdown = false,
+    includeEmpty = false,
+    includeDrawnCoverage = false,
     heightM,
     eye,
+    corners,
+    skyFrustum = null,
     shownLayerName,
     throwOnReadError = false,
     onSnapshotFallback,
+    inspector,
   } = {},
 ) {
-  if (!layer?.enabled || !center || (!rect && !hemisphere)) return null;
+  if (!layer?.enabled || !center || (!rect && !hemisphere && !inspector))
+    return null;
   const layerId = layer.id;
   if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return null;
   const module = dataManager?.layers?.get?.(layerId)?.module;
@@ -2129,52 +3183,182 @@ export function viewSummaryForLayer(
   const needle = text(query).toLowerCase();
   const matchRecord =
     needle && !layerNameMatches(layer, name, needle, shownLayerName);
-  // The cosine of the horizon angle is R/(R+h) for a camera h above the surface.
-  const hasCameraHeight = Number.isFinite(heightM) && heightM > 0;
-  const horizon = hasCameraHeight
-    ? EARTH_RADIUS_KM / (EARTH_RADIUS_KM + heightM / 1000)
-    : 0;
-  const groundHorizonKm = Math.acos(horizon) * EARTH_RADIUS_KM;
-  const { x: cx, y: cy, z: cz } = unitVector(center.lat, center.lon);
-  const seenFrom =
-    Number.isFinite(eye?.lat) && Number.isFinite(eye?.lon) ? eye : center;
-  const { x: ex, y: ey, z: ez } = unitVector(seenFrom.lat, seenFrom.lon);
-  const pointHorizon =
-    hemisphere && hasCameraHeight
-      ? horizonFrom(fromDegrees(seenFrom.lon, seenFrom.lat, heightM))
+  const seenFrom = cameraGroundPoint(eye, center);
+  const groundHorizonKm = Math.acos(groundHorizon(heightM)) * EARTH_RADIUS_KM;
+  const member = inViewTest(rect, center, {
+    hemisphere,
+    clipViewport,
+    heightM,
+    eye,
+    corners,
+    skyFrustum,
+  });
+  const lineVisible =
+    hemisphere || clipViewport
+      ? (at) => member({ ...at, lineAnchor: true })
       : null;
+  const crossing = clipViewport
+    ? groundLineCrossing(corners, seenFrom, heightM)
+    : null;
+  const rankFrom = inspector?.nearestOnly ? seenFrom : center;
+  const { x: cx, y: cy, z: cz } = unitVector(rankFrom.lat, rankFrom.lon);
   const vector = { x: 0, y: 0, z: 0 };
   const scoreInView = (at, altitudeM) => {
-    if (!at || (!hemisphere && !at.lineAnchor && !insideRect(at, rect)))
-      return -Infinity;
-    unitVector(at.lat, at.lon, vector);
-    const { x, y, z } = vector;
-    if (hemisphere && ex * x + ey * y + ez * z <= horizon) {
-      if (
-        !pointHorizon ||
-        !Number.isFinite(altitudeM) ||
-        altitudeM <= 0 ||
-        !pointHorizon.isPointVisible(
-          fromRadians(
-            (at.lon * Math.PI) / 180,
-            (at.lat * Math.PI) / 180,
-            altitudeM,
-          ),
-        )
-      )
-        return -Infinity;
-    }
+    if (!member(at, altitudeM)) return -Infinity;
+    const { x, y, z } =
+      at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
+  // Airborne contacts with no reported altitude are visible at their drawn height.
+  const seenHeightM = (point) =>
+    isSatelliteLayer || (aircraft && point?.onGround === false)
+      ? (point?.altitudeM ?? point?.renderAltitudeM)
+      : null;
   const keep = Math.max(0, Math.floor(perLayer));
+  const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
+    ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
+    : -Infinity;
+  const dual = inspector?.localScopes;
+  // Only a selected item has a radius; nothing selected reads In view.
+  const useRadius = Boolean(dual);
+  const radiusVector = useRadius
+    ? unitVector(dual.anchor.lat, dual.anchor.lon)
+    : null;
+  const radiusScore = useRadius
+    ? Math.cos(inspector.radius / EARTH_RADIUS_KM)
+    : Infinity;
   function summarize({ source, points }) {
+    const hasPointReader = typeof source?.recordForPoint === 'function';
     const best = [];
+    const nearbyBest = [];
+    const overheadBest = [];
+    const overheadKeys = new Set();
+    let overheadNearbyCount = 0;
+    let nearbyCount = 0;
+    const nearbyPopulation = dual && inspector.collectPopulation ? [] : null;
+    const population = inspector?.collectPopulation ? [] : null;
+    const outside = [];
+    const page = inspector?.page;
+    const groups = page ? new Map() : null;
+    const classified = breakdown && BREAKDOWN_KINDS.has(kind.kind) ? [] : null;
+    const nearbyClassified = dual && classified ? [] : null;
     let count = 0;
-    for (const point of points) {
-      let at = recordPosition(point);
-      const elevated =
-        isSatelliteLayer || (aircraft && point?.onGround === false);
-      let score = scoreInView(at, elevated ? point?.altitudeM : null);
+    // Most points in a dense city radius need a count and one dot product.
+    // Use the cached positions directly when no query, provider groups or
+    // breakdown needs to read each record. The viewport remains the fallback.
+    const fastRadius =
+      useRadius &&
+      !dual?.excludeKey &&
+      inspector.index?.pointOnly &&
+      inspector.bounds &&
+      !page &&
+      !classified &&
+      !population &&
+      !matchRecord &&
+      !aircraft &&
+      !inspector.overhead;
+    if (fastRadius) {
+      const { x, y, z } = radiusVector;
+      let cutoff = keep > 0 ? -Infinity : Infinity;
+      for (const cell of inspector.index.positionCells(inspector.bounds)) {
+        for (const at of cell) {
+          const score = x * at.x + y * at.y + z * at.z;
+          if (score < radiusScore) continue;
+          nearbyCount++;
+          if (score <= cutoff) continue;
+          keepBest(nearbyBest, keep, score, at.point, at);
+          if (nearbyBest.length === keep) cutoff = nearbyBest.at(-1).score;
+        }
+      }
+    }
+    const remainingPoints = fastRadius ? [] : points;
+    for (const point of remainingPoints) {
+      const indexed = inspector?.index?.positionOf(point);
+      const position = indexed ?? recordPosition(point);
+      let at = position;
+      if (
+        dual?.excludeKey &&
+        isExcludedNearRecord(
+          layerId,
+          hasPointReader ? source.recordForPoint(point) : point,
+          dual.excludeKey,
+        )
+      )
+        continue;
+      const overhead = inspector?.overhead;
+      if (overhead && at && point.onGround === false) {
+        const km = overhead.distance(at);
+        if (km <= overhead.radius) {
+          const record = hasPointReader
+            ? source.recordForPoint(point, false)
+            : point;
+          const key = recordKey(layerId, record);
+          if (
+            !overhead.aircraft ||
+            overhead.aircraft(
+              at,
+              point.measuredHeightM === undefined
+                ? point.altitudeM
+                : point.measuredHeightM,
+              overhead.previous.has(key),
+            )
+          ) {
+            if (dual && !overheadKeys.has(key) && km <= inspector.radius)
+              overheadNearbyCount++;
+            overheadKeys.add(key);
+            // The folded card counts these too: its bar covers them.
+            classified?.push(record);
+            nearbyClassified?.push(record);
+            // The range is measured to the view; a row reads its distance
+            // from the observer, which is not 0 inside the view.
+            keepBest(
+              overheadBest,
+              keep,
+              -(overhead.rowDistance?.(at) ?? km),
+              point,
+              at,
+            );
+            continue;
+          }
+        }
+      }
+      let score = -Infinity;
+      if (useRadius && !fastRadius) {
+        if (indexed || inspector.isPoint(point)) {
+          if (at) {
+            const { x, y, z } = indexed ?? unitVector(at.lat, at.lon, vector);
+            score =
+              radiusVector.x * x + radiusVector.y * y + radiusVector.z * z;
+          }
+        } else if (
+          insideBoxLatitude(inspector?.index?.boxOf?.(point), dual.anchor) &&
+          areaContains(point?.[CONTEXT_AREA], dual.anchor)
+        ) {
+          at = { ...dual.anchor, lineAnchor: true };
+          score = 1;
+        } else {
+          const near = nearestPart(dual.anchor, point, {
+            radiusKm: inspector.radius,
+          });
+          if (near.at && near.km <= inspector.radius) {
+            at = near.at;
+            score = Math.cos(near.km / EARTH_RADIUS_KM);
+          }
+        }
+      }
+      if (dual) {
+        // A selected item's Nearby never counts the view beside it.
+        if (!fastRadius && score >= radiusScore) {
+          nearbyCount++;
+          keepBest(nearbyBest, keep, score, point, at);
+          nearbyClassified?.push(
+            hasPointReader ? source.recordForPoint(point, false) : point,
+          );
+          nearbyPopulation?.push(point);
+        }
+        continue;
+      }
+      score = scoreInView(at, seenHeightM(point));
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -2185,19 +3369,35 @@ export function viewSummaryForLayer(
           }
         }
       }
-      const paths = point?.[CONTEXT_LINES];
-      const geojson = paths && isGeoJsonKey(point.key);
-      const line = !hemisphere
-        ? linePointInRect(paths, rect, center, geojson)
-        : geojson
+      // Read only where a line is looked for: a record's outline may be
+      // made when read.
+      const geojsonKey = isGeoJsonKey(point?.key);
+      const paths =
+        (geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect)
+          ? point?.[CONTEXT_LINES]
+          : null;
+      const geojson = paths && geojsonKey;
+      const line = !paths
+        ? null
+        : geojson && hemisphere
           ? linePointInCap(
               paths,
               center,
               seenFrom,
               groundHorizonKm,
               scoreInView,
+              clipViewport ? rect : null,
             )
-          : null;
+          : !hemisphere || (clipViewport && rect)
+            ? linePointInRect(
+                paths,
+                rect,
+                center,
+                geojson,
+                lineVisible,
+                crossing,
+              )
+            : null;
       if (line) {
         const location = { ...line, lineAnchor: true };
         const lineScore = scoreInView(location);
@@ -2206,38 +3406,231 @@ export function viewSummaryForLayer(
           score = lineScore;
         }
       }
-      if (score === -Infinity) continue;
-      if (matchRecord) {
-        const record = source ? source.recordForPoint(point, false) : point;
-        if (!recordMatches(record, needle)) continue;
+      if (
+        score === -Infinity &&
+        insideBoxLatitude(inspector?.index?.boxOf?.(point), center) &&
+        areaContains(point?.[CONTEXT_AREA], center)
+      ) {
+        at = { lat: center.lat, lon: center.lon, lineAnchor: true };
+        score = scoreInView(at);
       }
-      count++;
-      keepBest(best, keep, score, point, at);
+      if (score === -Infinity || score < minimumScore) continue;
+      const record = matchRecord
+        ? hasPointReader
+          ? source.recordForPoint(point, false)
+          : point
+        : null;
+      if (matchRecord && !recordMatches(record, needle, '', layerId)) continue;
+      if (classified)
+        classified.push(
+          record ??
+            (hasPointReader ? source.recordForPoint(point, false) : point),
+        );
+      population?.push(point);
+      const order = count++;
+      if (groups) {
+        const provider = point.provider || '';
+        groups.set(provider, (groups.get(provider) || 0) + 1);
+      }
+      if (
+        !page ||
+        score < page.score ||
+        (score === page.score && order > page.order)
+      )
+        keepBest(best, keep, score, point, at, order);
     }
-    if (!count) return null;
-    return {
+    // Past the range: the nearest items outside the view, or outside the
+    // radius around a selected item. Without `beyond`, only when nothing is
+    // in range (the closest fallback).
+    const beyondKeep = Math.max(3, Math.floor(inspector?.beyond ?? 0));
+    const wantBeyond =
+      inspector?.closestCells &&
+      (inspector.beyond > 0 || (!count && !nearbyCount));
+    if (wantBeyond) {
+      for (const { cell, minKm } of inspector.closestCells) {
+        if (minKm > inspector.closestLimit) break;
+        if (
+          outside.length === beyondKeep &&
+          minKm > -outside[beyondKeep - 1].score
+        )
+          break;
+        for (const at of cell) {
+          const point = at.point;
+          if (!inspector.isPoint(point)) continue;
+          if (
+            overheadKeys.size &&
+            overheadKeys.has(
+              recordKey(
+                layerId,
+                hasPointReader ? source.recordForPoint(point, false) : point,
+              ),
+            )
+          )
+            continue;
+          // In range already: listed above the divider.
+          if (
+            dual
+              ? distanceKm(dual.anchor, at) <= inspector.radius
+              : scoreInView(at, seenHeightM(point)) !== -Infinity
+          )
+            continue;
+          if (
+            dual?.excludeKey &&
+            isExcludedNearRecord(
+              layerId,
+              hasPointReader ? source.recordForPoint(point) : point,
+              dual.excludeKey,
+            )
+          )
+            continue;
+          if (
+            matchRecord &&
+            !recordMatches(
+              hasPointReader ? source.recordForPoint(point, false) : point,
+              needle,
+              '',
+              layerId,
+            )
+          )
+            continue;
+          const km = inspector.closest(at);
+          if (km <= inspector.closestLimit)
+            keepBest(outside, beyondKeep, -km, point, at);
+        }
+      }
+    }
+    // Asked for rows past the range, an empty range is 0 with those rows;
+    // otherwise its closest three stand in (the closest fallback).
+    const closest = !count && outside.length > 0 && !(inspector?.beyond > 0);
+    const nearestOnly = inspector?.nearestOnly;
+    if (!count && !closest && !includeEmpty) return null;
+    const read = (point) =>
+      hasPointReader ? source.recordForPoint(point) : point;
+    const beyondRows = () =>
+      outside.map(({ point, at, score }) =>
+        spatialRow(layerId, name, read(point), at, -score),
+      );
+    if (classified && closest)
+      for (const { point } of outside) classified.push(read(point));
+    const overheadGroup = inspector?.overhead
+      ? {
+          count: overheadKeys.size,
+          // Overhead aircraft inside the Nearby radius; countNear adds them to the count.
+          ...(dual && { nearbyCount: overheadNearbyCount }),
+          items: overheadBest.map(({ point, at, score }) =>
+            spatialRow(layerId, name, read(point), at, -score),
+          ),
+          keys: overheadKeys,
+        }
+      : null;
+    const viewGroup = {
       layerId,
+      ...(overheadGroup && { overhead: overheadGroup }),
       layerName: name,
       icon: kind.icon,
-      count,
-      items: best.map(({ point, at, score }) =>
+      count: closest ? outside.length : count,
+      ...(inspector && {
+        scope: closest
+          ? 'closest'
+          : count
+            ? nearestOnly
+              ? 'nearest'
+              : 'view'
+            : 'none',
+      }),
+      ...(population && {
+        population: closest ? outside.map(({ point }) => point) : population,
+      }),
+      ...(groups && {
+        groups: [...groups],
+        next: best.length
+          ? { score: best.at(-1).score, order: best.at(-1).order }
+          : null,
+      }),
+      ...(classified && { breakdown: recordBreakdown(kind.kind, classified) }),
+      items: (closest ? outside : best).map(({ point, at, score }) =>
         spatialRow(
           layerId,
           name,
-          source ? source.recordForPoint(point) : point,
+          read(point),
+          at,
+          closest
+            ? -score
+            : Math.acos(Math.min(1, Math.max(-1, score))) * EARTH_RADIUS_KM,
+        ),
+      ),
+      ...(inspector?.beyond > 0 &&
+        !closest && {
+          beyond: beyondRows(),
+          beyondLimitKm: inspector.closestLimit,
+        }),
+    };
+    if (!dual) return viewGroup;
+    if (!nearbyCount)
+      return inspector?.beyond > 0 && outside.length
+        ? {
+            ...viewGroup,
+            count: 0,
+            scope: 'nearby',
+            items: [],
+            beyond: beyondRows(),
+            beyondLimitKm: inspector.closestLimit,
+          }
+        : viewGroup;
+    const nearbyGroup = {
+      layerId,
+      layerName: name,
+      icon: kind.icon,
+      scope: 'nearby',
+      ...(overheadGroup && { overhead: overheadGroup }),
+      count: nearbyCount,
+      items: nearbyBest.map(({ point, at, score }) =>
+        spatialRow(
+          layerId,
+          name,
+          read(point),
           at,
           Math.acos(Math.min(1, Math.max(-1, score))) * EARTH_RADIUS_KM,
         ),
       ),
+      ...(nearbyClassified && {
+        breakdown: recordBreakdown(kind.kind, nearbyClassified),
+      }),
+      ...(nearbyPopulation && { population: nearbyPopulation }),
+      ...(inspector?.beyond > 0 && {
+        beyond: beyondRows(),
+        beyondLimitKm: inspector.closestLimit,
+      }),
     };
+    return nearbyGroup;
   }
+  if (inspector?.snapshot) return summarize(inspector.snapshot);
   return readLayerPoints(
     dataManager,
     layerId,
     module,
     {
-      // A visible part or line can count on the globe or in a rectangle even without a main point.
+      // Globe can find a visible part even if the record has no main point.
       requirePosition: false,
+      viewRecords: true,
+      viewArea:
+        includeDrawnCoverage && typeof module?.getViewRecords === 'function'
+          ? {
+              center,
+              rect,
+              visible: lineVisible,
+              crossing,
+              visibleKey: lineVisible
+                ? JSON.stringify([
+                    hemisphere,
+                    clipViewport,
+                    corners,
+                    eye,
+                    heightM,
+                  ])
+                : '',
+            }
+          : undefined,
       throwOnReadError,
       onSnapshotFallback,
     },
@@ -2288,7 +3681,7 @@ export function layerMatches(
 export function alertsNear(
   dataManager,
   here,
-  { radiusKm = 400, limit = 4 } = {},
+  { radiusKm = 400, limit = 4, excludeKey = null } = {},
 ) {
   if (!here || !Number.isFinite(here.lat) || !Number.isFinite(here.lon))
     return [];
@@ -2297,14 +3690,16 @@ export function alertsNear(
     for (const record of layerRecords(dataManager, layer.id)) {
       const warnings = warningEntries(record);
       if (!warnings.length) continue;
-      const km = distanceKm(here, recordPosition(record));
-      if (!(km <= radiusKm)) continue;
+      const at = recordPosition(record);
+      const km = distanceKm(here, at);
+      if (!(km <= radiusKm) || recordKey(layer.id, record) === excludeKey)
+        continue;
       found.push({
         ...spatialRow(
           layer.id,
           layerName(dataManager, layer.id),
           record,
-          recordPosition(record),
+          at,
           km,
         ),
         icon: entityKind(layer.id).icon,

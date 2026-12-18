@@ -9,6 +9,12 @@ import {
   LiveControls,
 } from './liveControls.js';
 import { createOwners } from './stores/owners.js';
+import {
+  allowExternalMedia,
+  configureExternalMedia,
+  externalMediaAllowed,
+} from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 const STREAMS = Object.freeze([
   {
@@ -439,4 +445,165 @@ test('the 2 s refresh publishes nothing when nothing changed', () => {
   assert.equal(f.published.length, count, 'the same view is not sent again');
   f.store.act('playLive');
   assert.ok(f.published.length > count, 'a change is');
+});
+
+/** A host that asks first, with YouTube refused until it allows it. */
+function askingHost(t) {
+  const host = fakeExternalMediaHost();
+  t.after(configureExternalMedia(host.policy));
+  return host;
+}
+
+test('where the host asks first, Play shows the permission notice and builds no player', (t) => {
+  askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  assert.equal(f.store.act('playLive'), false);
+  assert.equal(f.players.length, 0, 'nothing from YouTube loads');
+  assert.equal(f.view().state, 'consent');
+});
+
+test('Load on the notice starts the stream; the host remembers nothing', async (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await allowExternalMedia('youtube', { always: false });
+  assert.equal(f.players.length, 1);
+  assert.equal(f.players[0].options.host, f.host);
+  assert.equal(f.view().state, 'loading');
+  assert.deepEqual(host.remembered, []);
+});
+
+test('Always allow starts the stream and asks the host to remember YouTube', async (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await allowExternalMedia('youtube', { always: true });
+  assert.deepEqual(host.remembered, ['youtube']);
+  assert.equal(f.players.length, 1);
+});
+
+test("an allow from the host's own settings starts a stream waiting on the notice", (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  host.change('youtube', true);
+  assert.equal(f.players.length, 1);
+});
+
+test('a notice out of sight is withdrawn: a later allow plays nothing unseen', (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  f.store.act('hideLive', 'section');
+  assert.equal(f.view().state, 'idle');
+  host.change('youtube', true);
+  assert.equal(f.players.length, 0);
+});
+
+test('a withdrawal at the host stops the player and shows the notice again', async (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await allowExternalMedia('youtube', { always: true });
+  assert.equal(f.players.length, 1);
+  host.change('youtube', false);
+  assert.equal(f.players[0].destroyed, 1, 'the YouTube player is gone');
+  assert.equal(f.view().state, 'consent');
+  assert.equal(f.players.length, 1, 'no new player');
+});
+
+for (const [state, reason] of [
+  ['offline', 'timeout'],
+  ['offline', 'ended'],
+  ['unavailable', 'error-101'],
+]) {
+  test(`a withdrawal removes a LIVE player in ${state}/${reason}`, async (t) => {
+    const host = askingHost(t);
+    const f = fixture();
+    t.after(() => f.controls.destroy());
+    f.setKeys(['station:test']);
+    f.select();
+    f.store.act('playLive');
+    await allowExternalMedia('youtube', { always: true });
+    f.players[0].options.onChange({ state, reason });
+    host.change('youtube', false);
+    assert.equal(f.players[0].destroyed, 1, 'the YouTube player is gone');
+    assert.equal(f.controls.player, null);
+    assert.equal(f.players.length, 1, 'no new player');
+  });
+}
+
+test('a pending Play goes when the selection moves to an object without the stream', (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  t.after(() => f.controls.destroy());
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  assert.equal(f.view().state, 'consent');
+  f.setKeys([]);
+  f.select({ layerId: 'aircraft', id: 'abc', label: 'A plane' });
+  f.setKeys(['station:test']);
+  f.select();
+  assert.equal(
+    f.view().state,
+    'idle',
+    'the reselected station offers Play again',
+  );
+  host.change('youtube', true);
+  assert.equal(
+    f.players.length,
+    0,
+    'an allow starts nothing Play was not pressed for',
+  );
+});
+
+test("a pending Play does not move to another station's stream", (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  t.after(() => f.controls.destroy());
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  f.setKeys(['station:other']);
+  f.select({ layerId: 'satellites', id: 99, label: 'Other' });
+  assert.equal(f.view().streams[f.view().index].id, 'other');
+  assert.equal(f.view().state, 'idle');
+  host.change('youtube', true);
+  assert.equal(f.players.length, 0);
+});
+
+test("Always allow for Google keeps YouTube's page Load on a per-provider host", async (t) => {
+  const host = fakeExternalMediaHost();
+  // It tells its listeners as it remembers.
+  const allowAlways = host.policy.allowAlways;
+  host.policy.allowAlways = (provider) => {
+    allowAlways(provider);
+    host.change(provider, true);
+  };
+  t.after(configureExternalMedia(host.policy));
+  const f = fixture();
+  t.after(() => f.controls.destroy());
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await allowExternalMedia('youtube');
+  f.players[0].options.onChange({ state: 'playing', reason: null });
+  await allowExternalMedia('google', { always: true });
+  assert.equal(externalMediaAllowed('google'), true);
+  assert.equal(externalMediaAllowed('youtube'), true, 'YouTube keeps its Load');
+  assert.equal(f.players[0].destroyed, 0);
+  assert.equal(f.view().state, 'playing');
 });

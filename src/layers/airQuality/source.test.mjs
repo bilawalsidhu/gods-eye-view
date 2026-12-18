@@ -82,6 +82,8 @@ test('the portable source exports the rating rules a server answering the OpenAQ
   const interpretation = await import('./interpretation.js');
   assert.equal(portable.aqiStations, usAqi.aqiStations);
   assert.equal(portable.interpretHourly, interpretation.interpretHourly);
+  const openAq = await import('./openAq.js');
+  assert.equal(portable.openAqUnits, openAq.openAqUnits);
 });
 
 test('a past time is asked with at, and its rows are aged against it', async () => {

@@ -158,8 +158,8 @@ test('a data layer never imports the panel UI, its stores or Vue', (t) => {
     ],
     [
       'src/layers/demo/controls.js',
-      "import { createWeatherPanel } from '../../ui/weatherPanel.js';",
-      /Data layer imports panel UI: src\/ui\/weatherPanel\.js/,
+      "import { createNewsPanel } from '../../ui/newsPanel.js';",
+      /Data layer imports panel UI: src\/ui\/newsPanel\.js/,
     ],
     [
       'src/library/demo.js',
@@ -174,7 +174,7 @@ test('a data layer never imports the panel UI, its stores or Vue', (t) => {
   ]) {
     const { root, write } = fixture(t);
     write('src/ui/layerPanel.js');
-    write('src/ui/weatherPanel.js');
+    write('src/ui/newsPanel.js');
     write('src/ui/stores/demo.js');
     write(from, source);
     assert.throws(() => checkImportDirections(root), pattern, from);

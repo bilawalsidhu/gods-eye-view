@@ -3,6 +3,7 @@ import { VesselRecords } from './records.js';
 import { DEFAULT_AIS_RUNTIME, followsClock } from './policy.js';
 import { worldTimeFor } from '../../time/worldClock.js';
 import { DEFAULT_VESSEL_CATEGORY_VISIBILITY } from '../../data/vesselTypes.js';
+import { createAircraftOverlapThinner } from '../../data/aircraftThinning.js';
 
 export function createVesselState({ source, services }) {
   const {
@@ -69,6 +70,12 @@ export function createVesselState({ source, services }) {
   // The ship whose icon is hidden under the bridge camera (cockpit subject).
   vesselState._iconHiddenId = null;
 
+  /** Zero-allocation screen-space overlap thinner (HAL-1237). */
+  vesselState._thinner = createAircraftOverlapThinner();
+  vesselState._thinHigh = false;
+  vesselState._thinningHashes = new Map();
+  vesselState._spotlightUnsub = null;
+
   vesselState.state = {
     feed: createVesselFeed(),
     records: new VesselRecords({ now: () => vesselState.recordsNow() }),
@@ -93,6 +100,10 @@ export function createVesselState({ source, services }) {
     lastFocusUpdate: 0,
     /** Sprites whose animated emphasis remains outside the 1.0 deadband. */
     activeFocusCount: 0,
+    /** Whether the last focus pass left an emphasis still changing: the next
+     * focus pass runs even once nothing is focused, so the hold it took is let
+     * go. */
+    focusTransitioning: false,
     activeLabelCount: 0,
     selectedRecord: null,
     /** What the camera follows the selected ship with, while asked to (`followSelected`). */

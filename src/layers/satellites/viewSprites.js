@@ -7,8 +7,12 @@ import {
   satelliteViewRef,
   satelliteViewSubject,
 } from '../../data/satelliteViews.js';
+import {
+  getSpotlightRevision,
+  isSpotlightHidden,
+} from '../../data/spotlight.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
-import { distance, smoothstep, vec } from '../../geo/vector.js';
+import { distance, hypot2, smoothstep, vec } from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
@@ -167,7 +171,7 @@ export function satelliteVelocityCourseDeg(positionEcef, velocityEcefAxes) {
   // Local east & north as `IconSetPrimitive` constructs them on the ellipsoid.
   const hx = -positionEcef.y;
   const hy = positionEcef.x;
-  const hLen = Math.hypot(hx, hy);
+  const hLen = hypot2(hx, hy);
   const ex = hLen > 1 ? hx / hLen : 0;
   const ey = hLen > 1 ? hy / hLen : 1;
   const ez = 0;
@@ -177,7 +181,7 @@ export function satelliteVelocityCourseDeg(positionEcef, velocityEcefAxes) {
   const nz = up[0] * ey - up[1] * ex;
   const sinC = fwd[0] * ex + fwd[1] * ey + fwd[2] * ez;
   const cosC = fwd[0] * nx + fwd[1] * ny + fwd[2] * nz;
-  if (!(Math.hypot(sinC, cosC) > 1e-8)) return 0;
+  if (!(hypot2(sinC, cosC) > 1e-8)) return 0;
   return ((((Math.atan2(sinC, cosC) * 180) / Math.PI) % 360) + 360) % 360;
 }
 
@@ -274,7 +278,9 @@ export function satelliteSpriteSizePx({
             (Math.log(NEARBY_PAYLOAD_MAX_M) - Math.log(distanceM)) /
               (Math.log(NEARBY_PAYLOAD_MAX_M) - Math.log(NEARBY_DENSE_MAX_M)),
           );
-  px = basePx * (1 + 0.25 * nearT) * (tracked ? TRACKED_SPRITE_SCALE : 1);
+  // A selected item stays readable at any orbit. Dense unselected classes retain their small bases.
+  const symbolicBase = tracked ? Math.max(48, basePx) : basePx;
+  px = symbolicBase * (1 + 0.25 * nearT) * (tracked ? TRACKED_SPRITE_SCALE : 1);
   // Perspective growth for close flybys (e.g. Cockpit approach) using nominal
   // spanM / mpp smooth-maxed onto the symbolic size, capped at 64 CSS px.
   if (meta?.spanM > 0 && Number.isFinite(mpp) && mpp > 0) {
@@ -503,6 +509,7 @@ export function createSatelliteViewSprites({
       id: `satellites:${++instances}:views`,
       blend: 'translucent',
       horizonCull: true,
+      positionBoundsPaddingPx: MAX_STATION_FALLBACK_PX,
       // Satellites own their adaptive render cadence (`rendering.js` pace +
       // dissolve `requestRender`); upserts must never force display-rate spin.
       motionClock: { kind: 'live', frames: 'owner' },
@@ -606,7 +613,7 @@ export function createSatelliteViewSprites({
   function _cardClearPx(noradId) {
     const rec = active.get(noradId);
     if (rec && rec.lastAlpha > 0.05) {
-      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 10;
+      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 26;
     }
     // On the exact zoom-out frame when a station's 3D GLB hands back to its
     // sprite, `_updateTrackedSatelliteLabelModel` runs before `_updateViewSprites`:
@@ -792,7 +799,6 @@ export function createSatelliteViewSprites({
   function _stationaryCheck(sig) {
     if (hadDissolving || !lastSig) return false;
     if (
-      sig.worldMs !== lastSig.worldMs ||
       sig.ex !== lastSig.ex ||
       sig.ey !== lastSig.ey ||
       sig.ez !== lastSig.ez ||
@@ -823,6 +829,7 @@ export function createSatelliteViewSprites({
       sig.lastReckonMs !== lastSig.lastReckonMs ||
       sig.activeFocusCount !== lastSig.activeFocusCount ||
       sig.classSig !== lastSig.classSig ||
+      sig.spotlightRev !== lastSig.spotlightRev ||
       sig.glbMask !== lastSig.glbMask
     ) {
       return false;
@@ -949,9 +956,10 @@ export function createSatelliteViewSprites({
       lastProp: layerState._lastPropagation ?? 0,
       lastReckonMs: Number.isFinite(layerState._lastReckonMs)
         ? layerState._lastReckonMs
-        : -1,
+        : worldMs,
       activeFocusCount: layerState._activeFocusCount ?? 0,
       classSig: _classVisibilitySig(),
+      spotlightRev: getSpotlightRevision(),
       glbMask,
     };
     if (_stationaryCheck(sig)) return;
@@ -987,44 +995,67 @@ export function createSatelliteViewSprites({
     // 1 = tracked, 2 = stations (ISS / Tiangong), 4 = nearby payloads & dense.
     const activeStationPositions = [];
     const candidates = [];
-    for (const [noradId, sat] of layerState._catalog) {
+    // forEach, not for...of: an iterator gives a new result each step (and
+    // an entry a new array), garbage every frame.
+    const catalog = layerState._catalog;
+    // The eye's numbers, read once. A renderer that keeps each dot's position
+    // as numbers may offer `_pointXYZ(noradId)`: [x, y, z], the same position
+    // `_pointPosition` gives this frame, not an older or rounded copy. The
+    // distance is then the same sum `distance` takes. When it offers none,
+    // or any coordinate is not finite, `distance` measures.
+    const eyeX = eye.x;
+    const eyeY = eye.y;
+    const eyeZ = eye.z;
+    catalog.forEach((sat, noradId) => {
       const isTracked = noradId === trackedNorad;
+      if (isTracked && cockpitHeld) return;
       const isStation = STATION_NORAD_SET.has(noradId);
-      if (!isTracked && !parts.controls._classVisible(noradId)) continue;
-      if (!isTracked && layerState._cockpitHiddenPoints?.has(noradId)) continue;
-      if (isTracked && cockpitHeld) continue;
-      if (isStation && suppressedStations.has(noradId)) continue;
+      const dotPos = isTracked
+        ? trackedPos
+        : parts.rendering._pointPosition(noradId);
+      if (!dotPos) return;
+      const xyz = isTracked ? null : parts.rendering._pointXYZ?.(noradId);
+      let distM;
+      if (
+        xyz &&
+        Number.isFinite(xyz[0]) &&
+        Number.isFinite(xyz[1]) &&
+        Number.isFinite(xyz[2])
+      ) {
+        const x = eyeX - xyz[0],
+          y = eyeY - xyz[1],
+          z = eyeZ - xyz[2];
+        distM = Math.sqrt(x * x + y * y + z * z);
+      } else distM = distance(eye, dotPos);
+
+      // Cheap range reject first: the checks after it are pure and only drop
+      // more, so the order changes nothing drawn.
+      if (!isTracked) {
+        if (isStation) {
+          if (distM >= STATION_SPRITE_MAX_M) return;
+        } else if (sat.satelliteClass === 'starlink') {
+          if (distM >= NEARBY_STARLINK_MAX_M) return;
+        } else if (sat.satelliteClass === 'debris') {
+          if (distM >= NEARBY_DEBRIS_MAX_M) return;
+        } else if (distM >= NEARBY_PAYLOAD_MAX_M) {
+          return;
+        }
+      }
+      if (!isTracked && !parts.controls._classVisible(noradId)) return;
+      if (!isTracked && layerState._cockpitHiddenPoints?.has(noradId)) return;
+      if (isStation && suppressedStations.has(noradId)) return;
 
       // Station GLB takes over once ready for both the station and any docked
       // companion (including when tracked).
       const owningModel = modelFor(parts, noradId);
-      if (owningModel && stationGlbActive.has(owningModel.norad)) continue;
-      // Hide station sprite while Cockpit rides it if the station hides in Cockpit.
-      if (
-        isStation &&
-        cockpitHeld &&
-        owningModel?._trackedOnStation?.() &&
-        owningModel?.spec?.hideInCockpit
-      )
-        continue;
+      if (owningModel && stationGlbActive.has(owningModel.norad)) return;
 
-      const dotPos = isTracked
-        ? trackedPos
-        : parts.rendering._pointPosition(noradId);
-      if (!dotPos) continue;
-      const distM = distance(eye, dotPos);
-
-      // Cheap range reject before sampling/projecting.
       if (!isTracked) {
-        if (isStation) {
-          if (distM >= STATION_SPRITE_MAX_M) continue;
-        } else if (sat.satelliteClass === 'starlink') {
-          if (distM >= NEARBY_STARLINK_MAX_M) continue;
-        } else if (sat.satelliteClass === 'debris') {
-          if (distM >= NEARBY_DEBRIS_MAX_M) continue;
-        } else if (distM >= NEARBY_PAYLOAD_MAX_M) {
-          continue;
-        }
+        const satRecord =
+          typeof parts.controls?._spotlightRecord === 'function'
+            ? parts.controls._spotlightRecord(noradId, dotPos)
+            : sat;
+        if (isSpotlightHidden('satellites', noradId, satRecord)) return;
       }
 
       const distWeight = satelliteSpriteDistanceWeight({
@@ -1033,7 +1064,7 @@ export function createSatelliteViewSprites({
         distanceM: distM,
         tracked: isTracked,
       });
-      if (distWeight <= 0.001) continue;
+      if (distWeight <= 0.001) return;
 
       if (isStation) {
         activeStationPositions.push({ noradId, pos: dotPos });
@@ -1052,7 +1083,7 @@ export function createSatelliteViewSprites({
         distWeight,
         dotPos,
       });
-    }
+    });
 
     // Suppress docked companions inside an active station's sprite band (or GLB).
     const filtered = candidates.filter((c) => {
@@ -1339,11 +1370,18 @@ export function createSatelliteViewSprites({
         (noradId === trackedNorad && cockpitHeld) ||
         layerState._cockpitHiddenPoints?.has(noradId) ||
         (noradId !== trackedNorad && !parts.controls._classVisible(noradId)) ||
+        (noradId !== trackedNorad &&
+          isSpotlightHidden(
+            'satellites',
+            noradId,
+            typeof parts.controls?._spotlightRecord === 'function'
+              ? parts.controls._spotlightRecord(
+                  noradId,
+                  parts.rendering._pointPosition(noradId),
+                )
+              : sat,
+          )) ||
         (prev.isStation && suppressedStations.has(noradId)) ||
-        (prev.isStation &&
-          cockpitHeld &&
-          owningModel?._trackedOnStation?.() &&
-          owningModel?.spec?.hideInCockpit) ||
         (!prev.isStation &&
           Boolean(owningModel) &&
           stationGlbActive.has(owningModel.norad));

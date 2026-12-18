@@ -387,14 +387,6 @@ export class ShellFacade {
     return this._contextControls?._contextModeChanging ?? false;
   }
 
-  get _preservePanelStateDuringLayerClear() {
-    return this._contextControls?._preservePanelStateDuringLayerClear ?? false;
-  }
-
-  _contextSuspendsLayer(layerId) {
-    return this._contextControls?.suspendsLayer(layerId) ?? false;
-  }
-
   _runUserFacingContextAction(...args) {
     return this._contextControls?._runUserFacingContextAction(...args);
   }
@@ -437,6 +429,15 @@ export class ShellFacade {
    */
   _savePanelCollapsedState(panelId, collapsed) {
     return this._panelChrome._savePanelCollapsedState(...arguments);
+  }
+
+  /**
+   * Hold panel collapsed-state persistence while a guided flow (such as the
+   * Hosted tour) opens panels on the user's behalf. Returns the release.
+   * @returns {() => void}
+   */
+  suspendPanelPersistence() {
+    return this._panelChrome.suspendPanelPersistence();
   }
 
   /**

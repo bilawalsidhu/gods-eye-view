@@ -4,7 +4,11 @@ import {
   normalizeOpenAqLocations,
   normalizeOpenAqLatest,
   normalizeOpenAqHours,
+  normalizeOpenAqHourSeries,
+  openAqHourReadings,
+  openAqUnits,
 } from './openAq.js';
+import { aqiStations } from './usAqi.js';
 import {
   createAirQualitySnapshotSource,
   createAirQualitySource,
@@ -184,6 +188,156 @@ test('snapshot adapter carries cooldown metadata and tolerates malformed rate-li
       (error) => error.retryAt === expected,
     );
   }
+});
+
+test('a 503 keeps the route retryAt; without one it carries none', async () => {
+  for (const [body, expected] of [
+    [
+      JSON.stringify({ error: 'OpenAQ unavailable', retryAt: now + 30_000 }),
+      now + 30_000,
+    ],
+    [JSON.stringify({ error: 'OpenAQ unavailable', retryAt: null }), undefined],
+    ['upstream down', undefined],
+  ]) {
+    const source = createAirQualitySnapshotSource({
+      endpoint: '/api/air-quality/openaq',
+      now: () => now,
+      fetchImpl: async () => new Response(body, { status: 503 }),
+    });
+    await assert.rejects(
+      source.getSnapshot({ view: [0, 0, 1, 1] }),
+      (error) => error.code === 'unavailable' && error.retryAt === expected,
+    );
+  }
+});
+
+test('India CPCB gases labelled ppb are read in their real units', () => {
+  // OpenAQ labels CPCB's NO2, SO2 and CO "ppb"; the values are µg/m³ (NO2,
+  // SO2) and mg/m³ (CO), CPCB's own units.
+  assert.equal(openAqUnits('CPCB', 'NO2', 'ppb'), 'µg/m³');
+  assert.equal(openAqUnits('CPCB', 'SO2', 'ppb'), 'µg/m³');
+  assert.equal(openAqUnits('CPCB', 'CO', 'ppb'), 'mg/m³');
+  // Other units, pollutants and networks keep their label.
+  assert.equal(openAqUnits('CPCB', 'O3', 'ppb'), 'ppb');
+  assert.equal(openAqUnits('CPCB', 'NO2', 'µg/m³'), 'µg/m³');
+  assert.equal(openAqUnits('AirNow', 'CO', 'ppb'), 'ppb');
+  assert.equal(openAqUnits('constructor', 'CO', 'ppb'), 'ppb');
+  assert.equal(openAqUnits(undefined, 'CO', 'ppb'), 'ppb');
+
+  const t = Date.parse('2026-11-28T10:00:00Z');
+  const sensors = [
+    { id: 21, parameter: { name: 'no2', units: 'ppb' } },
+    { id: 22, parameter: { name: 'so2', units: 'ppb' } },
+    { id: 23, parameter: { name: 'co', units: 'ppb' } },
+  ];
+  const [station] = normalizeOpenAqLocations([
+    {
+      ...location,
+      id: 7,
+      name: 'R K Puram, Delhi',
+      country: { code: 'IN', name: 'India' },
+      provider: { name: 'CPCB' },
+      sensors,
+    },
+  ]);
+  const rows = normalizeOpenAqLatest(
+    station,
+    [
+      {
+        locationsId: 7,
+        sensorsId: 21,
+        value: 40,
+        datetime: { utc: new Date(t).toISOString() },
+      },
+      {
+        locationsId: 7,
+        sensorsId: 22,
+        value: 12,
+        datetime: { utc: new Date(t).toISOString() },
+      },
+      {
+        locationsId: 7,
+        sensorsId: 23,
+        value: 1.4,
+        datetime: { utc: new Date(t).toISOString() },
+      },
+    ],
+    t,
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.parameter, row.units, row.label]),
+    [
+      ['NO2', 'µg/m³', '40.00 µg/m³'],
+      ['SO2', 'µg/m³', '12.00 µg/m³'],
+      ['CO', 'mg/m³', '1.40 mg/m³'],
+    ],
+  );
+  // Hourly means: the "ppb" rows still match their sensor, and are rated
+  // in the real unit (CO 1.4 mg/m³, not 0.0016).
+  const co = station.sensors.find((sensor) => sensor.parameter === 'CO');
+  const hour = (end, value) => ({
+    value,
+    parameter: { name: 'co', units: 'ppb' },
+    period: {
+      interval: '01:00:00',
+      datetimeFrom: { utc: new Date(end - 3600_000).toISOString() },
+      datetimeTo: { utc: new Date(end).toISOString() },
+    },
+    coverage: { percentCoverage: 100 },
+    flagInfo: { hasFlags: false },
+  });
+  const [hourly] = normalizeOpenAqHours(station, co, [hour(t, 1.4)], t);
+  assert.equal(hourly.units, 'mg/m³');
+  assert.equal(hourly.assessment.concentration, 1.4);
+  const series = normalizeOpenAqHourSeries(
+    co,
+    Array.from({ length: 8 }, (_, i) => hour(t - i * 3600_000, 1.4)),
+    t,
+  );
+  assert.equal(series.length, 8);
+  const [folded] = aqiStations(openAqHourReadings(station, co, series));
+  assert.ok(Math.abs(folded.values.co - 1.4) < 1e-9);
+});
+
+test('a CPCB CO value labelled ppb that cannot be mg/m³ keeps its label', () => {
+  // Should OpenAQ convert CPCB's CO to real ppb, the hundreds to thousands
+  // it then reads are not read as mg/m³.
+  assert.equal(openAqUnits('CPCB', 'CO', 'ppb', 1.4), 'mg/m³');
+  assert.equal(openAqUnits('CPCB', 'CO', 'ppb', 49), 'mg/m³');
+  assert.equal(openAqUnits('CPCB', 'CO', 'ppb', 50), 'ppb');
+  assert.equal(openAqUnits('CPCB', 'CO', 'ppb', 1200), 'ppb');
+  // Without a value (a sensor's unit), the correction holds.
+  assert.equal(openAqUnits('CPCB', 'CO', 'ppb'), 'mg/m³');
+  const t = Date.parse('2026-11-28T10:00:00Z');
+  const [station] = normalizeOpenAqLocations([
+    {
+      ...location,
+      id: 7,
+      provider: { name: 'CPCB' },
+      sensors: [{ id: 23, parameter: { name: 'co', units: 'ppb' } }],
+    },
+  ]);
+  const [latest] = normalizeOpenAqLatest(
+    station,
+    [
+      {
+        locationsId: 7,
+        sensorsId: 23,
+        value: 1200,
+        datetime: { utc: new Date(t).toISOString() },
+      },
+    ],
+    t,
+  );
+  assert.equal(latest.units, 'ppb');
+  const rows = openAqHourReadings(station, station.sensors[0], [
+    { endMs: t - 3600_000, value: 1.2, flagged: false, coverage: 100 },
+    { endMs: t, value: 1200, flagged: false, coverage: 100 },
+  ]);
+  assert.deepEqual(
+    rows.map((row) => row.units),
+    ['mg/m³', 'ppb'],
+  );
 });
 
 test('providers asked in parallel keep their own coverage', async () => {

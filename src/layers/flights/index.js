@@ -12,22 +12,38 @@ import { createTesting } from './testing.js';
 import { createQueries, flightQuery } from './queries.js';
 import { createClockFollow } from './clockFollow.js';
 import { createCategories } from './categories.js';
+import { createThinning } from './thinning.js';
 import {
   createSnapshotTimeline,
   snapshotAnswer,
 } from '../../time/snapshotTimeline.js';
 import { worldClock } from '../../time/worldClock.js';
+import { createTimelineRecords } from '../../data/timelineRecord.js';
+import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 
-/** Compose one civil-flight layer with application-owned scene services. */
+/**
+ * Compose one civil-flight layer with application-owned scene services.
+ * `contactModels`: the models a contact may bring of its own, by key
+ * (`contactModelSpecs` in ./modelSpec.js); a record whose `model` names one
+ * is drawn with it.
+ */
 export function createCivilFlightLayer({
   source,
   services,
   resolveAsset = (url) => url,
+  contactModels = null,
 } = {}) {
   const flightState = createFlightState({ source, services });
   const parts = {};
   const layer = {};
-  const context = { flightState, services, parts, layer, resolveAsset };
+  const context = {
+    flightState,
+    services,
+    parts,
+    layer,
+    resolveAsset,
+    contactModels,
+  };
   parts.rendering = createRendering(context);
   parts.icons = createIcons(context);
   parts.motion = createMotion(context);
@@ -39,6 +55,16 @@ export function createCivilFlightLayer({
   parts.queries = createQueries(context);
   parts.clockFollow = createClockFollow(context);
   parts.categories = createCategories(context);
+  parts.timelineRecords = createTimelineRecords({
+    state: flightState,
+    parts,
+    followsClock: () => followsClock(flightState),
+    write: writeTimelineState,
+    ground: services.groundFloor,
+    noteGrounded: (icao24, onGround) =>
+      noteGrounded(flightState, parts.motion, icao24, onGround),
+  });
+  parts.thinning = createThinning(context);
   const applySnapshot = createFlightSnapshotRenderer({
     flightState,
     placement: services.placement ?? null,
@@ -52,6 +78,7 @@ export function createCivilFlightLayer({
     enrichment: parts.enrichment,
     queries: parts.queries,
     categories: parts.categories,
+    timelineRecords: parts.timelineRecords,
   });
   parts.ingestion = createIngestion({
     feed: flightState.feed,
@@ -82,8 +109,8 @@ export function createCivilFlightLayer({
     id: 'flights',
     clock: worldClock,
     source: () => flightState.feed._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.methods.loadAt(atMs, { signal, replace }),
+    load: (atMs, { signal, replace, applying }) =>
+      parts.ingestion.methods.loadAt(atMs, { signal, replace, applying }),
     clear: () => parts.clockFollow.clear(),
     resumeLive: () => parts.ingestion.methods.resumeLive(flightState._viewer),
   });

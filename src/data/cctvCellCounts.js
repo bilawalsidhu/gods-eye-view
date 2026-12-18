@@ -1,4 +1,5 @@
 import { fromDegrees } from '../geo/ellipsoid.js';
+import { hypot2 } from '../geo/vector.js';
 
 /** Exact below 1,000, then K with one decimal below 10K. Uses Latin digits in every locale. */
 export function formatCameraCount(count) {
@@ -8,7 +9,7 @@ export function formatCameraCount(count) {
   return `${thousands}K`;
 }
 
-/** An empty cell and its on-screen picker candidate. */
+/** An empty cell and its first on-screen camera. */
 export function createCameraCell(key) {
   return {
     key,
@@ -23,13 +24,19 @@ export function createCameraCell(key) {
     low: Infinity,
     high: -Infinity,
     winner: null,
-    rank: Infinity,
   };
 }
 
 /** Accumulate one horizon-visible mount in its ground cell. */
 export function addCellCamera(cell, camera) {
-  const { lat, lon, absoluteHeightM: height = 0 } = camera;
+  const { lat, absoluteHeightM: height = 0 } = camera;
+  let { lon } = camera;
+  // Screen-space cells can span the antimeridian (+179.9° and -179.9°); unwrap
+  // each incoming longitude relative to the cell's running mean so bounds stay tight.
+  if (cell.count > 0) {
+    const meanLon = cell.lonSum / (1e7 * cell.count);
+    lon += 360 * Math.round((meanLon - lon) / 360);
+  }
   cell.count++;
   // Integer sums make the mean independent of catalog order, to about a centimetre.
   cell.latSum += Math.round(lat * 1e7);
@@ -89,9 +96,9 @@ export function cellBounds(cell) {
     ? cell.groundM
     : (cell.high + cell.low) / 2;
   const { halfWidthM, halfHeightM } = cellHalfExtents(cell);
-  const halfWidth = Math.hypot(halfWidthM, halfHeightM);
+  const halfWidth = hypot2(halfWidthM, halfHeightM);
   const vertical = Math.max(cell.high - height, height - cell.low);
-  const radius = 1.2 * Math.hypot(halfWidth, vertical);
+  const radius = 1.2 * hypot2(halfWidth, vertical);
   return { center: fromDegrees(lon, lat, height), radius: Math.max(1, radius) };
 }
 
@@ -142,7 +149,7 @@ function visitNeighbors(marker, grid, gap, visit) {
  * joins the nearest count it touches. Lone cameras never join each other
  * or bridge two counts. A spread icon's `offsetPx` shifts its footprint sideways.
  * A merged group lists its ground cells in `parts`.
- * Ground cells stay intact for the camera picker and individual-icon pass.
+ * Ground cells stay intact for the individual-icon pass.
  */
 export function mergeCountCells(cells, project, sizeFor, gap) {
   let columnWidth = 0;

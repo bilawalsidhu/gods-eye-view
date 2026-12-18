@@ -206,8 +206,40 @@ export function createSelection({ state: layerState, services, parts }) {
       _clearSelection();
     }
   }
+  /**
+   * Select a station picked elsewhere (a Context row or card), as a click on
+   * it would: its highlight and its card on the map.
+   * @param {string} id The station's key, or its station id.
+   * @returns {boolean} Whether the station is loaded and now selected.
+   */
+  function selectById(id) {
+    if (id == null) return false;
+    let key = layerState._stationRenderMap.has(id) ? id : null;
+    if (!key)
+      for (const [candidate, record] of layerState._stationRenderMap)
+        if (record.stationId === id) {
+          key = candidate;
+          break;
+        }
+    if (!key) return false;
+    if (key !== layerState._selectedKey) _selectStation(key);
+    return layerState._selectedKey === key;
+  }
+
+  /** Whether the selected station matches its key or station id. */
+  function isSelected(id) {
+    const key = layerState._selectedKey;
+    return Boolean(
+      key &&
+      id != null &&
+      (key === id || layerState._stationRenderMap.get(key)?.stationId === id),
+    );
+  }
+
   return {
+    isSelected,
     createBikeshareSelectedOverlayEntry,
+    selectById,
     _clearSelection,
     _selectStation,
     _installClickHandler,

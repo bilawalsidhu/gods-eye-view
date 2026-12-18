@@ -17,6 +17,9 @@ export const KARTAVIEW_API_HOST = 'https://api.kartaview.org';
 /** KartaView's image proxy: resizes a photo given its base64url address. */
 const KARTAVIEW_CDN_HOST = 'https://cdn.kartaview.org';
 
+/** A city probe looks this far (m) from the city centre: the photo API's largest search radius (it answers 400 above it, and ignores zoomLevel). */
+export const CITY_PROBE_RADIUS_M = 500;
+
 /** Stable id prefixes for picked primitives; every one starts with `kv:`. */
 export const PICK_PREFIX = Object.freeze({
   root: 'kv:',
@@ -81,8 +84,10 @@ export const PAGE_TIMEOUT_MS = 30_000;
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** A photo download (tens of kilobytes to a few megabytes). */
 export const IMAGE_TIMEOUT_MS = 15_000;
-/** Whether a photo file is there (not archived): headers only. */
+/** Whether a photo file is there (not archived). */
 export const IMAGE_PROBE_TIMEOUT_MS = 8_000;
+/** The size a probe asks the image proxy for. */
+export const IMAGE_PROBE_SIZE = Object.freeze([16, 16]);
 /** Nearest photos probed (at once) before giving up on archived ones; ‹ › skip this many. */
 export const NEAREST_PROBES = 6;
 export const ARCHIVED_MESSAGE = msg(
@@ -381,6 +386,8 @@ export function normalizePhoto(record) {
   const full =
     fileUrl(record, 'filepathProc', 'fileurlProc') || sized(record, 'proc');
   const index = Number(record.sequenceIndex);
+  const shotAt = kartaViewTimeMs(record.shotDate);
+  const uploadedAt = kartaViewTimeMs(record.dateAdded);
   return {
     id: String(record.id),
     sequenceId: record.sequenceId != null ? String(record.sequenceId) : null,
@@ -389,10 +396,10 @@ export function normalizePhoto(record) {
     lat,
     heading: Number.isFinite(heading) ? heading : null,
     isPano,
-    capturedAt:
-      kartaViewTimeMs(record.shotDate) ?? kartaViewTimeMs(record.dateAdded),
+    capturedAt: shotAt ?? uploadedAt,
+    capturedAtSource: shotAt === null && uploadedAt !== null ? 'added' : null,
     // KartaView's SINCE goes by this (its server filters by upload date).
-    uploadedAt: kartaViewTimeMs(record.dateAdded),
+    uploadedAt,
     urls: {
       // A 1280 px rendition; for a 360° photo it is the front view only.
       view:

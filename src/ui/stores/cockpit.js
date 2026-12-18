@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { markRaw, shallowRef } from 'vue';
+import { createOwners } from './owners.js';
 import { presented } from './presented.js';
 
 /**
@@ -7,10 +8,11 @@ import { presented } from './presented.js';
  * which Cockpit surfaces are shown, the briefing card's pages, cycle toggle, regional news and local
  * conditions, the Contact card's readouts and weather toggle, the
  * instruments, the flight plan, the vision selector and the signal rows,
- * and publishes them
- * here; it keeps the controls' listeners.
+ * and publishes them here. Card actions return through the app's connected
+ * Cockpit owner.
  */
 export const useCockpitStore = defineStore('gev-cockpit', () => {
+  const { connect, act, detach } = createOwners();
   /** Which Cockpit surfaces are shown; null until the controller first syncs. */
   const [presence, publishPresence] = presented();
 
@@ -43,8 +45,15 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * `{ rangeNm, rangeLabel, ringsNm: number[], headingDeg,
    *    ownRelativeCourseDeg|null,
    *    contacts: [{ id, name, x, y, distanceNm, relativeBearingDeg,
-   *    relativeCourseDeg|null, color, stale }] }` where x/y are heading-up
-   * screen fractions in [-1, 1] (x right, y up) of the range circle.
+   *    relativeCourseDeg|null, color, stale }],
+   *    chartOn, namesOn, chart, credit: string[],
+   *    names: [{ id, side: 'right'|'left' }] }` where
+   * x/y are heading-up screen fractions in [-1, 1] (x right, y up) of the
+   * range circle. `chartOn` and `namesOn` are the CHART and NAMES switches;
+   * `chart` is what the chart canvas paints, a new object only when it must
+   * be painted again (src/ui/cockpitRadarChart.js); `credit` names the chart's
+   * sources while it is drawn; `names` are the contacts to name, with the
+   * side of the echo each label is on.
    */
   const [radar, publishRadar] = presented();
 
@@ -60,7 +69,7 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    *      focus: { key, label }|null }, trackUp, northDeg,
    *    place: { kind: 'country'|'sea'|'ocean', name, countryCode,
    *      division?|null, near?|null }|null|undefined,
-   *    noradId|null, cosparId|null, tle: { line1, line2, epochMs }|null,
+   *    noradId|null, cosparId|null, tle: { line1|null, line2|null, epochMs }|null,
    *    tleAgeMs|null (now minus the TLE epoch, read on each publish),
    *    owner: { countryCode|null, label|null }|null, operator|null }` where
    * `place` is what the sub-satellite point is over (undefined until the
@@ -112,6 +121,9 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
   }
 
   return {
+    connect,
+    act,
+    detach,
     presence,
     publishPresence,
     brief,

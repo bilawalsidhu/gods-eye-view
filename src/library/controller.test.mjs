@@ -6,6 +6,7 @@ import { LIBRARY_ENTRIES, LIBRARY_LEDGER } from './catalog.js';
 import { validateLibraryCatalog } from './manifest.js';
 import { LIBRARY_STORAGE_KEY } from './selection.js';
 import { createLibrarySource } from './source.js';
+import { parseLibraryBody } from './formats.js';
 import { libraryLayerId } from '../data/libraryLayerIds.js';
 
 const base = {
@@ -620,75 +621,6 @@ test('a layer switched off before its teardown failed is no longer shared as on'
   library.destroy();
 });
 
-test('zoom flies to an added layer through the caller, reset removes everything', async (t) => {
-  const manager = sealedManager(t);
-  const storage = memoryStorage();
-  const flights = [];
-  const library = createDataLibrary({
-    entries,
-    ledger,
-    dataManager: manager,
-    services: {},
-    storage,
-    initialHash: '',
-    source: source({}),
-    zoomTo: (extent) => {
-      flights.push(extent);
-      return true;
-    },
-  });
-  await library.start();
-  assert.equal(await library.zoom('night-lights'), false, 'not added yet');
-  await library.add('night-lights');
-  await library.add('sea-marks');
-  const row = library.list().find(({ entry }) => entry.id === 'night-lights');
-  assert.equal(row.canZoom, true);
-  // Off: zoom switches the layer on, then flies.
-  await manager.setEnabled('lib-night-lights', false, { origin: 'user' });
-  assert.equal(await library.zoom('night-lights'), true);
-  assert.equal(manager.isEnabled('lib-night-lights'), true);
-  assert.deepEqual(flights[0], {
-    west: -180,
-    south: -85,
-    east: 180,
-    north: 85,
-  });
-  const chips = manager.layers
-    .get('lib-night-lights')
-    .module.getRowControls().chips;
-  assert.equal(chips[0].id, 'zoom');
-  chips[0].onClick();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(flights.length, 2);
-  assert.deepEqual(
-    chips.map(({ id, icon, action, whileOff }) => [id, icon, action, whileOff]),
-    [
-      ['zoom', 'zoom_in_map', true, true],
-      ['remove', 'delete', true, true],
-    ],
-  );
-  // The row's delete icon removes that entry from the library.
-  chips[1].onClick();
-  await manager.waitForLayerSettled?.('lib-night-lights');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  for (
-    let tries = 0;
-    manager.layers.has('lib-night-lights') && tries < 50;
-    tries++
-  )
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(manager.layers.has('lib-night-lights'), false);
-  assert.deepEqual(JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)).added, [
-    'sea-marks',
-  ]);
-  assert.equal(await library.reset(), 1);
-  assert.equal(manager.layers.size, 0);
-  assert.deepEqual(JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)), {
-    added: [],
-    on: [],
-  });
-});
-
 test('without a navigation owner the zoom control is disabled', async (t) => {
   const manager = sealedManager(t);
   const library = createDataLibrary({
@@ -740,6 +672,85 @@ test('the summary counts entries by kind, availability and what is added and on'
     features: 0,
     featureLayers: 0,
   });
+});
+
+test('a grid entry registers as a drape whose cells are not map features', async (t) => {
+  const manager = sealedManager(t);
+  let loads = 0;
+  const { entries: grids, errors } = validateLibraryCatalog([
+    {
+      ...base,
+      id: 'fixture-grid',
+      kind: 'dataset',
+      family: 'weather',
+      title: 'Grid',
+      source: {
+        format: 'grid',
+        url: 'https://data.example.org/grid.json',
+        fetch: 'browser-direct',
+        cellDegrees: 1,
+      },
+      display: {
+        threshold: 1,
+        ramp: [
+          { value: 1, color: '#2bd94f' },
+          { value: 9, color: '#e8453c' },
+        ],
+      },
+    },
+  ]);
+  assert.deepEqual(errors, []);
+  const library = createDataLibrary({
+    entries: grids,
+    ledger: [['fixture-grid', '00']],
+    dataManager: manager,
+    services: {},
+    storage: memoryStorage(),
+    initialHash: '',
+    source: {
+      async getAvailability() {
+        return {
+          server: true,
+          availability: new Map([
+            ['fixture-grid', { available: true, reason: null }],
+          ]),
+        };
+      },
+      async loadDataset(entry) {
+        loads += 1;
+        const records = [
+          [0, 0, 5],
+          [1, 1, 5],
+        ];
+        return parseLibraryBody(
+          'grid',
+          JSON.stringify(records),
+          entry.source,
+          entry.display,
+        );
+      },
+      tileTemplate: (entry) => entry.source.url,
+    },
+  });
+  await library.start();
+  assert.equal(await library.add('fixture-grid'), true);
+  const module = manager.layers.get('lib-fixture-grid').module;
+  // No renderer here: nowhere to drape, so nothing is downloaded or
+  // painted, and the row says why.
+  assert.equal(loads, 0);
+  assert.deepEqual(module.getDiagnostics(), {
+    draped: false,
+    cells: 0,
+    above: 0,
+  });
+  assert.equal(module.getStats().status, 'idle');
+  // Draped, its count is cells, which the stats strip never sums as features.
+  module.getStats = () => ({ count: 2, lastUpdate: 0 });
+  const summary = library.summary();
+  assert.deepEqual(summary.kinds, { dataset: 1, tiles: 0, pack: 0 });
+  assert.equal(summary.on, 1);
+  assert.equal(summary.features, 0);
+  assert.equal(summary.featureLayers, 0);
 });
 
 test('every shipped entry kind registers, view-bounded datasets included', async (t) => {

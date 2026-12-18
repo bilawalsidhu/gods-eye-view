@@ -12,9 +12,10 @@
  * reports, height changes evenly with time.
  *
  * The straight line between the reports is drawn instead (no curve) when
- * either report has no track, the pair is slower than 40 m/s (taxiing,
+ * either report has no track, the pair is slower than 10 m/s (taxiing,
  * hovering, holding still), or a track points more than 75° off the line
- * between them: the reports do not describe one smooth turn.
+ * between them: the reports do not describe one smooth turn. Helicopters
+ * fly their turns at 25–40 m/s, and curve like any aircraft.
  *
  * Each segment runs on for two seconds past its end along the same turn, so
  * when the next segment comes a little late the renderer keeps the icon moving
@@ -22,10 +23,10 @@
  */
 import { eastNorthUp } from '../geo/frames.js';
 import { motionPosition } from '../render/motion/iconMotion.js';
-import { norm180, norm360 } from '../geo/vector.js';
+import { hypot2, norm180, norm360 } from '../geo/vector.js';
 
 /** @constant {number} Pairs slower than this (m/s) are joined straight. */
-const CURVE_MIN_SPEED_MPS = 40;
+const CURVE_MIN_SPEED_MPS = 10;
 /** @constant {number} A track further than this (°) off the chord is joined straight. */
 const CURVE_MAX_TRACK_OFF_DEG = 75;
 /** @constant {number} How long (s) a segment runs on past its end. */
@@ -68,7 +69,7 @@ function arcThrough(from, frame, t0, t1, courseDeg, to) {
   const n = dot3(d, frame.y);
   const u = dot3(d, frame.z);
   const seconds = (t1 - t0) / 1000;
-  const chord = Math.hypot(e, n);
+  const chord = hypot2(e, n);
   const bearing = Math.atan2(e, n) / DEG;
   let turn = 2 * norm180(bearing - courseDeg);
   let track = courseDeg;
@@ -133,7 +134,7 @@ export function fixCurve(
   const e = dot3(d, frame.x);
   const n = dot3(d, frame.y);
   const u = dot3(d, frame.z);
-  const chord = Math.hypot(e, n);
+  const chord = hypot2(e, n);
   if (!(chord / seconds >= CURVE_MIN_SPEED_MPS)) return null;
   const toFrame = eastNorthUp(toPos);
   const startDeg = fromTrackDeg;
@@ -166,7 +167,7 @@ export function fixCurve(
 
   // Each arc's length from its chord and turn, to share the time by.
   const arcLength = (cx, cy, courseDeg) => {
-    const c = Math.hypot(cx, cy);
+    const c = hypot2(cx, cy);
     const turn = 2 * norm180(Math.atan2(cx, cy) / DEG - courseDeg);
     return { length: c / sinc((turn * DEG) / 2), turn };
   };

@@ -1,9 +1,15 @@
+import {
+  CONTEXT_AREA,
+  CONTEXT_LINES,
+  contextLine,
+} from '../../data/contextGeometry.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf } from '../../render/rendererOf.js';
 import { cssColor, withAlpha } from '../../render/color.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.js';
 import { msg, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import {
   DRONE_AIRSPACE_OVERLAY_SOURCE_ID,
   droneAirspaceAnchorDegrees,
@@ -54,6 +60,7 @@ export function createDroneAirspaceLayer({
   overlayHost = null,
   inputFor = defaultInputFor,
   picking = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Drone airspace requires a snapshot source');
@@ -129,8 +136,11 @@ export function createDroneAirspaceLayer({
       const picked = event.topHit;
       const zoneId = picked ? pickedZoneId(event.drawHit) : null;
       if (zoneId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         _selectedId = zoneId;
         publishSelectedCard();
+        openContextCard?.({ layerId: layer.id, id: zoneId });
         return;
       }
       if (picked) {
@@ -239,12 +249,15 @@ export function createDroneAirspaceLayer({
         _rowById.clear();
         for (const row of rows) {
           const color = droneAirspaceColor(row.typeCode);
+          const contextPaths = [];
           for (const [index, rings] of row.polygons.entries()) {
             const id = `${PICK_PREFIX}${row.stableId}:${index}`;
+            const degrees = rings.map(ringDegrees);
+            contextPaths.push(contextLine(degrees[0]));
             // Each exterior keeps its own holes.
             nextFills.push({
               id,
-              geometry: { kind: 'polygon', rings: rings.map(ringDegrees) },
+              geometry: { kind: 'polygon', rings: degrees },
               fill: withAlpha(color, 0.25),
               height: 'clampGround',
             });
@@ -262,6 +275,8 @@ export function createDroneAirspaceLayer({
           _rowById.set(row.stableId, {
             ...facts,
             anchor: droneAirspaceAnchorDegrees(polygons),
+            contextPaths,
+            contextArea: polygons,
           });
         }
 
@@ -309,19 +324,45 @@ export function createDroneAirspaceLayer({
       _stale = false;
     },
 
+    /**
+     * Select a zone picked elsewhere (a Context row), as a click on it does:
+     * its outline lit and its label on the map. Whether it is selected.
+     */
+    selectById(id) {
+      const key = String(id ?? '');
+      if (!_rowById.has(key)) return false;
+      _selectedId = key;
+      publishSelectedCard();
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id ?? '');
+    },
+    clearSelection() {
+      if (!_selectedId) return;
+      _selectedId = null;
+      publishSelectedCard();
+    },
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     getAnalystRecords(maxCount = 2000) {
       if (!_fills || !_fills.show) return [];
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const row of _rowById.values()) {
         if (result.length >= limit) break;
-        const { anchor, stableId, ...facts } = row;
-        result.push({
+        const { anchor, stableId, contextPaths, contextArea, ...facts } = row;
+        const record = {
           id: stableId,
           ...facts,
           lat: anchor.lat,
           lon: anchor.lon,
-        });
+        };
+        Object.defineProperty(record, CONTEXT_LINES, { value: contextPaths });
+        Object.defineProperty(record, CONTEXT_AREA, { value: contextArea });
+        result.push(record);
       }
       return result;
     },

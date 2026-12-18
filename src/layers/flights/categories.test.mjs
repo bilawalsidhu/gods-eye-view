@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_FLIGHT_CATEGORIES,
   createCategories,
+  matchesFlightFilter,
   normalizeFlightCategories,
+  normalizeFlightFilter,
 } from './categories.js';
 import { createFlightSnapshotRenderer } from './snapshotRenderer.js';
 import { createMotion } from './motion.js';
 import { createFlightState } from './state.js';
-import { createEnrichment } from './enrichment.js';
 import { createQueries } from './queries.js';
 import { createTracking } from './tracking.js';
 import {
@@ -299,7 +300,7 @@ test('every chip reads as a plural category name in its own context, apart from 
     assert.deepEqual(labels(), [
       'АВИАЛАЙНЕРЫ',
       'РЕГИОНАЛЬНЫЕ',
-      'БИЗНЕС',
+      'БИЗНЕС-ДЖЕТЫ',
       'ЛЁГКИЕ',
       'ВЕРТОЛЁТЫ',
       'НАЗЕМНЫЕ',
@@ -322,6 +323,113 @@ test('every chip reads as a plural category name in its own context, apart from 
     'GROUND',
     'OTHER',
   ]);
+});
+
+test('the airline and type filter normalises codes and keeps what a request leaves out', () => {
+  assert.deepEqual(normalizeFlightFilter({}), { airlines: [], types: [] });
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: [' dal', 'DAL', 'ual'], types: ['a320'] }),
+    { airlines: ['DAL', 'UAL'], types: ['A320'] },
+  );
+  const current = { airlines: ['DAL'], types: ['B738'] };
+  // Left out, or malformed: kept. An empty list: dropped.
+  assert.deepEqual(normalizeFlightFilter({ types: [] }, current), {
+    airlines: ['DAL'],
+    types: [],
+  });
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: ['DELTA'], types: 42 }, current),
+    current,
+  );
+  // The saved form: codes joined by '-', '' for none.
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: 'dal-UAL', types: '' }, current),
+    { airlines: ['DAL', 'UAL'], types: [] },
+  );
+  // More than twenty different codes change nothing; repeats count once.
+  const many = Array.from(
+    { length: 21 },
+    (_, index) => `A${String.fromCharCode(65 + index)}A`,
+  );
+  assert.deepEqual(normalizeFlightFilter({ airlines: many }, current), current);
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: Array(30).fill('ual') }, current)
+      .airlines,
+    ['UAL'],
+  );
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: [42] }, current).airlines,
+    ['DAL'],
+  );
+});
+
+test('an airline matches its callsigns with a flight number; a type its designator', () => {
+  const delta = { airlines: ['DAL'], types: [] };
+  assert.equal(matchesFlightFilter({ callsign: 'DAL1234' }, delta), true);
+  assert.equal(matchesFlightFilter({ callsign: ' dal12 ' }, delta), true);
+  assert.equal(matchesFlightFilter({ callsign: 'DALX' }, delta), false);
+  assert.equal(matchesFlightFilter({ callsign: 'UAL1' }, delta), false);
+  assert.equal(matchesFlightFilter({ callsign: null }, delta), false);
+  const a320 = { airlines: [], types: ['A320'] };
+  assert.equal(matchesFlightFilter({ typeCode: 'a320' }, a320), true);
+  assert.equal(matchesFlightFilter({ typeCode: 'A321' }, a320), false);
+  assert.equal(matchesFlightFilter({}, a320), false);
+  const both = { airlines: ['DAL'], types: ['A320'] };
+  assert.equal(
+    matchesFlightFilter({ callsign: 'DAL1', typeCode: 'A320' }, both),
+    true,
+  );
+  assert.equal(
+    matchesFlightFilter({ callsign: 'DAL1', typeCode: 'B712' }, both),
+    false,
+  );
+  assert.equal(matchesFlightFilter({}, { airlines: [], types: [] }), true);
+});
+
+test('an airline filter hides the rest at once; clearing it polls again and draws them', async () => {
+  const h = harness();
+  const fleet = [
+    ['a10001', { typeCode: 'A320', callsign: 'DAL101' }],
+    ['a10002', { typeCode: 'B738', callsign: 'DAL202' }],
+    ['a10003', { typeCode: 'A320', callsign: 'UAL303' }],
+    ['e10001', { typeCode: 'EC35', callsign: 'N135HM' }],
+  ];
+  h.apply(fleet);
+  assert.equal(h.iconIds.size, 4);
+  h.flightState._trackedIcao = 'e10001';
+  h.categories.setCategories({ airlines: ['dal'] });
+  assert.deepEqual([...h.iconIds].sort(), ['a10001', 'a10002', 'e10001']);
+  assert.equal(h.flightState.feed._count, 3, 'the tracked contact stays');
+  assert.equal(h.updates.length, 0, 'narrowing asks for nothing');
+  h.flightState._trackedIcao = null;
+  // Narrowed by type as well: only Delta's A320.
+  h.categories.setCategories({ types: ['A320'] });
+  h.apply(fleet);
+  assert.deepEqual([...h.iconIds], ['a10001']);
+  // The category tallies still count every contact, drawn or not.
+  assert.equal(h.flightState._categoryCounts.get('airliners'), 3);
+  // The row names the filter and offers to clear it.
+  const row = h.categories.rowControls();
+  assert.equal(row.info, 'Only DAL, A320');
+  const clear = row.chips.at(-1);
+  assert.equal(clear.id, 'flights-filter-clear');
+  assert.equal(clear.label, 'ALL AIRLINES AND TYPES');
+  assert.deepEqual(clear.params, { airlines: [], types: [] });
+  // Cleared: the next poll comes forward and draws them all.
+  h.categories.setCategories(clear.params);
+  assert.equal(h.updates.length, 1);
+  await h.categories.refilled();
+  h.apply(fleet);
+  assert.equal(h.iconIds.size, 4);
+  assert.deepEqual(h.categories.rowControls().chips.length, 7);
+  assert.equal(h.categories.rowControls().info, undefined);
+  // Adding an airline widens the filter; narrowing to one of two does not.
+  h.categories.setCategories({ airlines: ['DAL'] });
+  assert.equal(h.updates.length, 1);
+  h.categories.setCategories({ airlines: ['DAL', 'UAL'] });
+  assert.equal(h.updates.length, 2);
+  h.categories.setCategories({ airlines: ['UAL'] });
+  assert.equal(h.updates.length, 2);
 });
 
 test('category toggles survive both share-link forms; older links show every category', () => {
@@ -369,59 +477,6 @@ test('category toggles survive both share-link forms; older links show every cat
   });
   for (const key of Object.keys(DEFAULT_FLIGHT_CATEGORIES))
     assert.equal(plain.state.layerState.options.flights[key], true, key);
-});
-
-test('a looked-up type keeps a transmitter a station and sends a hidden class away', async () => {
-  const answers = {
-    342351: { found: true, typeCode: 'ZVEH' },
-    a0f1bb: { found: true, typeCode: 'C172' },
-  };
-  const flightState = createFlightState({
-    services: stub({
-      groundSnap: { createGroundSnap: () => stub() },
-      geoid: {},
-      groundFloor: {},
-    }),
-    source: { getEnrichment: async ({ id }) => answers[id] },
-  });
-  const restyled = [];
-  const hidden = [];
-  const parts = {
-    icons: stub({ _applyIconPresentation: (id) => restyled.push(id) }),
-    rendering: stub(),
-    categories: {
-      reclassified: (id, meta) => {
-        if (meta.klass !== 'light') return true;
-        hidden.push(id);
-        return false;
-      },
-    },
-  };
-  const enrichment = createEnrichment({
-    flightState,
-    services: {
-      militaryRegistry: { isMilitaryIcao: () => false },
-      aircraftPresentation: { isTr3b: () => false },
-    },
-    parts,
-  });
-  flightState.records.data.set('342351', {
-    callsign: 'TXLU13',
-    klass: 'station',
-    transmitter: true,
-  });
-  flightState.records.data.set('a0f1bb', { klass: 'unknown' });
-  enrichment._requestTypeEnrichment('342351', true);
-  enrichment._requestTypeEnrichment('a0f1bb', true);
-  // Lookups leave one per dispatch gap (ENRICH_DISPATCH_GAP_MS).
-  await new Promise((done) => setTimeout(done, 300));
-  const transmitter = flightState.records.data.get('342351');
-  assert.equal(transmitter.typeCode, 'ZVEH');
-  assert.equal(transmitter.klass, 'station');
-  assert.equal(flightState.records.data.get('a0f1bb').klass, 'light');
-  assert.deepEqual(hidden, ['a0f1bb']);
-  assert.deepEqual(restyled, []);
-  flightState.lifetime.abort();
 });
 
 test('a contact released from tracking in a hidden category goes at once', () => {

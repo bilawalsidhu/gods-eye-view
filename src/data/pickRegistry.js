@@ -148,22 +148,51 @@ let _overlayHitTest = null;
 /** @type {WeakMap<object, {sourceId: string, entryId: string}|null>} */
 const clickCards = new WeakMap();
 const _clickClaims = new Map();
+const _fallbackClickClaims = new Map();
+/** @type {Map<string, (card: object, click: object) => boolean>} */
+const _passThroughs = new Map();
+
+/**
+ * Let the cards of overlay source `sourceId` leave a click to what is
+ * drawn under them where `passes(card, click)` says so; null removes it.
+ * @param {string} sourceId
+ * @param {((card: {sourceId: string, entryId: string}, click: object) => boolean)|null} passes
+ */
+export function setClickCardPassThrough(sourceId, passes) {
+  if (typeof passes === 'function') _passThroughs.set(sourceId, passes);
+  else _passThroughs.delete(sourceId);
+}
 
 /**
  * Register a target drawn outside the world overlay's entries, such as a CCTV
  * count. A claim runs once per click where no card or label is painted above
  * it and must not call `clickCard`.
+ *
+ * Pass `{ priority: 'fallback' }` for background geometry (such as draped road
+ * corridors) so foreground claims always win before fallback hit-tests run.
  * @param {string} layerId
  * @param {(click: object) => ({sourceId: string, entryId: string}|null)} claim
+ * @param {{ priority?: 'normal'|'fallback' }} [options]
  */
-export function registerClickClaim(layerId, claim) {
+export function registerClickClaim(
+  layerId,
+  claim,
+  { priority = 'normal' } = {},
+) {
   if (!layerId || typeof claim !== 'function') return;
-  _clickClaims.set(layerId, claim);
+  if (priority === 'fallback') {
+    _clickClaims.delete(layerId);
+    _fallbackClickClaims.set(layerId, claim);
+  } else {
+    _fallbackClickClaims.delete(layerId);
+    _clickClaims.set(layerId, claim);
+  }
 }
 
 /** Remove a layer's claim when it is disabled or destroyed. */
 export function unregisterClickClaim(layerId) {
   _clickClaims.delete(layerId);
+  _fallbackClickClaims.delete(layerId);
 }
 
 /**
@@ -193,14 +222,18 @@ export function clickCard(click) {
     clickCards.set(click, null);
     return null;
   }
+  if (card && _passThroughs.get(card.sourceId)?.(card, click)) card = null;
   if (!card) {
     // A claim that reads this click again cannot re-enter the claims loop.
     clickCards.set(click, null);
-    for (const claim of _clickClaims.values()) {
-      try {
-        card = claim(click) ?? null;
-      } catch {
-        card = null;
+    for (const claimMap of [_clickClaims, _fallbackClickClaims]) {
+      for (const claim of claimMap.values()) {
+        try {
+          card = claim(click) ?? null;
+        } catch {
+          card = null;
+        }
+        if (card) break;
       }
       if (card) break;
     }

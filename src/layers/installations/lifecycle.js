@@ -11,7 +11,8 @@ export function createLifecycle({
   const { clearSelectedEntityContextForLayer } = services.context;
 
   const methods = {
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
+      layerState.panel = panel;
       layerState.viewer = viewer;
       parts.rendering.attach(viewer);
       const cameraChanged = () => {
@@ -48,6 +49,9 @@ export function createLifecycle({
       layerState.coverage = { kind: 'viewport' };
       layerState.cameraLoadKey = null;
       layerState.cameraLoadOwner = null;
+      // What it saw belongs to this run; the next one starts afresh.
+      layerState.seen = null;
+      layerState.seenRevision = undefined;
       unregisterPickOwner(LAYER_ID);
       parts.viewport.clearUnavailableRetry();
       clearTimeout(layerState.timer);
@@ -65,6 +69,7 @@ export function createLifecycle({
     },
 
     destroy(viewer) {
+      layerState.panel = null;
       source.destroy?.();
       this.disable();
       layerState.contextAnchor = null;

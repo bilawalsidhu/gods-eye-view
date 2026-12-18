@@ -5,7 +5,9 @@
  * draws up to.
  */
 
-const span = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+import { hypot3 } from './vector.js';
+
+const span = (a, b) => hypot3(b.x - a.x, b.y - a.y, b.z - a.z);
 
 /** Each segment's length, and their sum. */
 function segmentLengths(positions) {

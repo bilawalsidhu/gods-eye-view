@@ -8,6 +8,7 @@ import { MISSION_LABEL } from '../../input/testDoubles.mjs';
 import { clickCard, setClickCardHitTest } from '../../data/pickRegistry.js';
 import { GHOSTMAPS_PRODUCTS, GHOSTMAPS_LATEST_DROP } from './catalog.js';
 import { makeZip } from '../../testSupport/zip.mjs';
+import { describeEntity, findRecord } from '../../data/entityContext.js';
 
 function element(localName, children = [], value = '', attributes = {}) {
   const node = {
@@ -56,10 +57,8 @@ function documentFixture(reports = [{ name: 'Test report' }]) {
 }
 
 // A stored KMZ with a local icon; the XML DOM double supplies its one point.
-function fixtureKmz() {
-  return new Uint8Array(
-    makeZip({ 'doc.kml': '<kml/>', 'icon.png': 'packed icon' }),
-  );
+function fixtureKmz(icon = 'packed icon') {
+  return new Uint8Array(makeZip({ 'doc.kml': '<kml/>', 'icon.png': icon }));
 }
 
 function fixture(
@@ -70,6 +69,7 @@ function fixture(
     reports,
     now,
     products,
+    icon,
     controls = {},
   } = {},
 ) {
@@ -148,7 +148,7 @@ function fixture(
       }),
       getFile: async () => {
         beforeFileReturns?.(layer);
-        return fixtureKmz();
+        return fixtureKmz(icon);
       },
     },
   });
@@ -232,6 +232,44 @@ test('successful load keeps icons until the product is disabled', async (t) => {
   layer.disable();
   assert.deepEqual(revoked, created);
   assert.equal(mounted.size, 0);
+});
+
+test('a packed icon draws at the size its header gives, without decoding it', async (t) => {
+  // A PNG's signature and IHDR chunk: 48 x 32. No DOM image exists in Node,
+  // so the size can only come from these bytes.
+  const png = new Uint8Array(33);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  png.set(
+    [...'IHDR'].map((char) => char.charCodeAt(0)),
+    12,
+  );
+  new DataView(png.buffer).setUint32(16, 48);
+  new DataView(png.buffer).setUint32(20, 32);
+  const { layer, viewer, draw } = fixture(t, { icon: png });
+  await layer.update(viewer);
+  const pins = [...draw.sets.values()].find(
+    (set) => !set.disposed && set.kind === 'icons',
+  );
+  const [pin] = pins.items.values();
+  assert.equal(pin.image, 'blob:local-0');
+  assert.deepEqual(pin.size, [48, 32]);
+});
+
+test('a packed JPEG icon is not sized from its header: EXIF can turn it', async (t) => {
+  // A JPEG frame header of 48 x 32. A rotation in its EXIF would make it
+  // 32 x 48 as drawn, so only a decode can say; Node has none, so the icon
+  // keeps the marker size.
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x20, 0x00, 0x30, 0x03,
+    0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+  ]);
+  const { layer, viewer, draw } = fixture(t, { icon: jpeg });
+  await layer.update(viewer);
+  const pins = [...draw.sets.values()].find(
+    (set) => !set.disposed && set.kind === 'icons',
+  );
+  const [pin] = pins.items.values();
+  assert.deepEqual(pin.size, [20, 20]);
 });
 
 const dated = (name, value, label = 'Date') => ({
@@ -786,4 +824,131 @@ test('a covered selected card yields while genuine GhostMaps markers still selec
   painted = [];
   click(null);
   assert.deepEqual(cards.at(-1), [], 'bare map still clears the selection');
+});
+
+test('a placemark record carries the id, map and date its card heads with', async (t) => {
+  const { layer, viewer } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports: [dated('Today', '11/3/2026')],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  assert.match(record.id, /^cip:[0-9a-f]{8}$/);
+  assert.equal(record.map, 'Intel Picture');
+  assert.equal('timeMs' in record, false);
+  const card = describeEntity(
+    {
+      layers: new Map([
+        ['s2-ghostmaps', { id: 's2-ghostmaps', enabled: true, module: layer }],
+      ]),
+      isEnabled: () => true,
+      getAll: () => [],
+    },
+    { layerId: 's2-ghostmaps', id: record.id },
+  );
+  assert.equal(card.kind, 'report');
+  assert.equal(card.title, 'Today');
+  assert.equal(card.observedAgeMs, null);
+  assert.ok(card.facts.some(({ field }) => field === 'map'));
+});
+
+test('a placemark card hides the raw product id and lists the lines its map card shows', async (t) => {
+  const { layer, viewer } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports: [
+      {
+        name: 'Strike',
+        description:
+          '<table><tr><td>Type</td><td>Strike</td></tr><tr><td>DateOfEvent</td><td>11/3/2026</td></tr><tr><td>Location</td><td>Near the bridge</td></tr></table>',
+      },
+    ],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  assert.equal(record.product, 'cip', 'tools keep the product id');
+  assert.equal(
+    JSON.stringify(record).includes('details'),
+    false,
+    'tools do not carry the lines',
+  );
+  const card = describeEntity(null, {
+    layerId: 's2-ghostmaps',
+    id: record.id,
+    record,
+  });
+  assert.equal(
+    card.facts.some(({ field }) => field === 'product'),
+    false,
+  );
+  assert.equal(
+    card.facts.some(({ value }) => value === 'Cip'),
+    false,
+  );
+  assert.deepEqual(
+    card.facts
+      .filter(({ field }) => field.startsWith('details:'))
+      .map(({ label, value }) => `${label}: ${value}`),
+    ['Date Of Event: 11/3/2026', 'Location: Near the bridge'],
+  );
+});
+
+test('a map click on a placemark names the record its list row opens', async (t) => {
+  const { layer, viewer, items } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports: [dated('Today', '11/3/2026')],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  const set = items().get('ghostmaps:cip:0:0');
+  assert.equal(layer.recordIdForPick('ghostmaps:cip:0:0', { set }), record.id);
+  assert.equal(layer.recordIdForPick('ghostmaps:cip:7:0', { set }), null);
+});
+
+test('a report survives reordering and a missing report cannot match a later namesake', async (t) => {
+  const reports = [dated('Recent', '11/2/2026'), dated('Older', '10/20/2026')];
+  const { layer, viewer } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports,
+  });
+  await layer.update(viewer);
+  const { id } = layer.getAnalystRecords().find((r) => r.name === 'Recent');
+  const dm = {
+    layers: new Map([
+      ['s2-ghostmaps', { id: 's2-ghostmaps', enabled: true, module: layer }],
+    ]),
+    isEnabled: () => true,
+    getAll: () => [],
+  };
+  const lookup = () =>
+    findRecord(dm, { layerId: 's2-ghostmaps', id, label: 'Recent' });
+  reports.reverse();
+  await ageChip(layer, 14).onClick();
+  assert.equal(lookup()?.name, 'Recent');
+  const namesake = dated('Recent', '11/2/2026');
+  namesake.description += 'Different source';
+  reports.splice(0, reports.length, namesake);
+  await ageChip(layer, 30).onClick();
+  assert.equal(lookup(), null);
+  reports.splice(0, reports.length, dated('Recent', '10/21/2026'));
+  await ageChip(layer, null).onClick();
+  assert.equal(lookup(), null);
+});
+
+test('a timed report keeps its time and age', async (t) => {
+  const nowMs = Date.UTC(2026, 10, 3, 12);
+  const { layer, viewer } = fixture(t, {
+    now: () => nowMs,
+    reports: [dated('Timed', '11/3/2026 10:00 AM')],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  assert.equal(record.timeMs, nowMs - 2 * 3600_000);
+  assert.equal(
+    describeEntity(
+      null,
+      { layerId: 's2-ghostmaps', id: record.id, record },
+      { nowMs },
+    ).observedAgeMs,
+    2 * 3600_000,
+  );
 });

@@ -95,9 +95,6 @@ export function issModelSpec({ parts }) {
         views,
       };
     },
-    // The Cockpit rides the station from a mount on the model, so the model
-    // stays while it does.
-    hideInCockpit: false,
     syncOrbit: null,
   };
 }

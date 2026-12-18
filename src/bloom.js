@@ -17,6 +17,13 @@ const BLOOM_INTENSITY_MAX = 200;
 /** Default bloom intensity (off). */
 export const BLOOM_INTENSITY_DEFAULT = 0;
 
+/**
+ * The strength bloom takes when it is turned on with none asked for while it
+ * has none: the middle of the Display panel's slider. Zero bloom draws
+ * nothing, so "turn on bloom" at zero would change nothing on screen.
+ */
+export const BLOOM_INTENSITY_ON_DEFAULT = 100;
+
 /** Maximum intensity on the legacy v1 scale (used for migration). */
 const LEGACY_BLOOM_INTENSITY_MAX = 100;
 

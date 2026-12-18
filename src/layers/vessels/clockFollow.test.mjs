@@ -91,7 +91,10 @@ function ingestion(source) {
     feed,
     readSource: () => source,
     readViewer: () => ({}),
-    readArea: () => ({ lat: 1, lon: 2, radiusKm: state.radiusKm }),
+    readArea: () =>
+      'area' in state
+        ? state.area
+        : { lat: 1, lon: 2, radiusKm: state.radiusKm },
     getRowLimit: () => 500,
     readCount: () => applied.at(-1)?.rows.length ?? 0,
     now: () => 9999,
@@ -324,4 +327,136 @@ test('without AbortSignal.any a vessel request still gives up after its timeout'
   } finally {
     AbortSignal.any = any;
   }
+});
+
+test('a move that settles while a live AIS request is in flight issues one follow-up for the final harbor area', async () => {
+  const queries = [];
+  const resolvers = [];
+  const probe = ingestion({
+    getSnapshot(query) {
+      queries.push(query);
+      return new Promise((resolve) => resolvers.push(resolve));
+    },
+  });
+  // Start at globe scale (null area -> global query).
+  probe.state.area = null;
+  const first = probe.loadLivePositions({});
+  await Promise.resolve();
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0].area, undefined);
+
+  // Multiple intermediate descent moves settle at Helsinki harbor (10 km).
+  probe.state.area = { lat: 60.1, lon: 24.9, radiusKm: 150 };
+  await probe.refreshIfMoved({});
+  probe.state.area = { lat: 60.1699, lon: 24.9384, radiusKm: 10 };
+  await probe.refreshIfMoved({});
+  assert.equal(queries.length, 1, 'in-flight request holds ownership');
+
+  // Complete the global request -> exactly one follow-up fires for Helsinki.
+  resolvers.shift()({
+    records: [
+      { id: 'v1', mmsi: '111', latitude: 60.17, longitude: 24.94, name: 'FERRY' },
+    ],
+    freshness: 'fresh',
+    complete: true,
+    rawRowCount: 1,
+  });
+  await first;
+  await Promise.resolve();
+  assert.equal(queries.length, 2);
+  assert.deepEqual(queries[1].area, { lat: 60.1699, lon: 24.9384, radiusKm: 10 });
+  assert.equal(probe.applied.length, 1, 'existing vessels remain visible during read');
+
+  resolvers.shift()({
+    records: [
+      { id: 'v2', mmsi: '222', latitude: 60.16, longitude: 24.95, name: 'PILOT' },
+    ],
+    freshness: 'fresh',
+    complete: true,
+    rawRowCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(probe.feed.loading, false);
+  assert.equal(queries.length, 2, 'no extra request once settled at harbor');
+});
+
+test('disable, session replacement, or historical time cancels any queued AIS move refresh', async () => {
+  for (const mode of ['disable', 'session', 'historical']) {
+    const queries = [];
+    const resolvers = [];
+    const probe = ingestion({
+      getSnapshot(query) {
+        queries.push(query);
+        return new Promise((resolve) => resolvers.push(resolve));
+      },
+    });
+    probe.state.area = null;
+    const first = probe.loadLivePositions({});
+    await Promise.resolve();
+    probe.state.area = { lat: 60.1699, lon: 24.9384, radiusKm: 10 };
+    await probe.refreshIfMoved({});
+    if (mode === 'disable') probe.feed.enabled = false;
+    if (mode === 'session') probe.feed.sessionId += 1;
+    if (mode === 'historical') probe.state.follows = true;
+    resolvers.shift()({
+      records: [],
+      freshness: 'fresh',
+      complete: true,
+      rawRowCount: 0,
+    });
+    await first;
+    await Promise.resolve();
+    assert.equal(queries.length, 1, `${mode} must cancel pending harbor refresh`);
+  }
+});
+
+test('stale AIS session settlement does not clear a replacement session queued harbor refresh', async () => {
+  const queries = [];
+  const resolvers = [];
+  const probe = ingestion({
+    getSnapshot(query) {
+      queries.push(query);
+      return new Promise((resolve) => resolvers.push(resolve));
+    },
+  });
+  probe.state.area = null;
+  // Session A starts a global request that stays in flight.
+  const sessionAReq = probe.loadLivePositions({});
+  await Promise.resolve();
+  assert.equal(queries.length, 1);
+
+  // Session B replaces Session A and starts its own global request.
+  probe.feed.sessionId += 1;
+  probe.feed.loading = false;
+  probe.feed.abort = null;
+  const sessionBReq = probe.loadLivePositions({});
+  await Promise.resolve();
+  assert.equal(queries.length, 2);
+
+  // Camera settles into harbor during Session B's global request.
+  probe.state.area = { lat: 60.1699, lon: 24.9384, radiusKm: 10 };
+  await probe.refreshIfMoved({});
+
+  // Stale Session A resolves first and must NOT clear Session B's pending move.
+  resolvers.shift()({
+    records: [],
+    freshness: 'fresh',
+    complete: true,
+    rawRowCount: 0,
+  });
+  await sessionAReq;
+  await Promise.resolve();
+  assert.equal(queries.length, 2, 'stale Session A must not trigger or cancel');
+
+  // Session B completes and immediately issues its queued harbor follow-up.
+  resolvers.shift()({
+    records: [],
+    freshness: 'fresh',
+    complete: true,
+    rawRowCount: 0,
+  });
+  await sessionBReq;
+  await Promise.resolve();
+  assert.equal(queries.length, 3, 'Session B must execute its queued harbor refresh');
+  assert.equal(queries[2].area?.radiusKm, 10);
 });

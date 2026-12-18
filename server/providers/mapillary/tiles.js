@@ -1,17 +1,12 @@
 import { parseRetryAfterSeconds } from '../../../src/sources/retryAfter.js';
 import { readResponseBytesCapped } from '../common/http.js';
-import { stripTileLayers } from './trim.js';
+import { trimCoverageTile } from './trim.js';
 
 /** Mapillary vector tiles, /{layer}/2/{z}/{x}/{y}: the only host the token goes to. */
 const TILE_HOST = 'https://tiles.mapillary.com/maps/vtp';
 /** Only the street zooms the app draws are proxied. */
 const MIN_ZOOM = 11;
 const MAX_ZOOM = 14;
-/**
- * The z14 `image` layer is ~98% of a tile (12 MB over a dense city) and unused
- * (positions come from the Graph API), so it is dropped in transit.
- */
-const DROP_LAYERS = ['image'];
 /** A z14 tile with its image layer is ~12 MB; anything past this is wrong. */
 export const TILE_MAX_BYTES = 48 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 60_000;
@@ -19,9 +14,9 @@ const FETCH_TIMEOUT_MS = 60_000;
 export const TILE_UPSTREAM_CONCURRENCY = 6;
 /** Tiles change only when new imagery is processed. */
 export const TILE_TTL_MS = 24 * 60 * 60 * 1000;
-/** Trimmed tiles are ~80 KB: a dozen 9-tile views, well under 100 MB. */
+/** Trimmed tiles are ~80 KB, z14 ones over a dense city ~1 MB with their photo dots. */
 export const TILE_MEMORY_MAX_TILES = 120;
-/** A trimmed tile is ~80 KB; a body this big failed to trim and is not kept. */
+/** A trimmed tile is at most ~1 MB; a body this big failed to trim and is not kept. */
 export const TILE_MEMORY_MAX_TILE_BYTES = 4 * 1024 * 1024;
 /** The longest upstream Retry-After honoured, in seconds. */
 export const MAX_RETRY_AFTER_SEC = 600;
@@ -37,7 +32,7 @@ export class TileUpstreamError extends Error {
     super(message || `Mapillary tiles HTTP ${status}`);
     this.name = 'TileUpstreamError';
     this.status = status;
-    /** The upstream Retry-After header, as sent. */
+    /** Retry-After to return, including any longer active hold for this token. */
     this.retryAfter = retryAfter;
   }
 }
@@ -51,13 +46,14 @@ export function retryAfterWait(header, now = Date.now()) {
 /**
  * While Mapillary rate-limits, tile misses are refused here until the wait is
  * over, so the rest of a view (and the fetches queued behind the first 429)
- * do not go on asking. Scoped to the token that was refused.
+ * do not go on asking. Scoped to the token that was refused; the overview
+ * build reads and sets the same hold.
  * @type {{until: number, token: string}|null}
  */
 let refusal = null;
 
 /** The refusal still in force for `token`, as the error to answer with. */
-function refusedNow(token) {
+export function refusedNow(token) {
   if (!refusal) return null;
   const left = refusal.until - Date.now();
   if (left <= 0 || refusal.token !== token) {
@@ -65,6 +61,16 @@ function refusedNow(token) {
     return null;
   }
   return new TileUpstreamError(429, undefined, String(Math.ceil(left / 1000)));
+}
+
+/** Record a 429 for the active token and return the wait to send downstream. */
+export function holdForRateLimit(token, retryAfter) {
+  if (token !== mapillaryToken()) return retryAfter;
+  const now = Date.now();
+  const until = now + retryAfterWait(retryAfter, now) * 1000;
+  if (refusal?.token !== token || until > refusal.until)
+    refusal = { token, until };
+  return String(Math.ceil((refusal.until - now) / 1000));
 }
 
 /**
@@ -79,24 +85,35 @@ export function parseTilePath(pathname) {
   return { z, x, y, key: `${z}/${x}/${y}` };
 }
 
-function trim(bytes) {
+/**
+ * The z14 `image` layer is ~95% of a tile (10 MB over a dense city): it is
+ * thinned to the photo dots drawn, and dropped at other zooms (trim.js).
+ */
+function trim(bytes, z) {
   try {
-    return stripTileLayers(bytes, DROP_LAYERS);
+    return trimCoverageTile(bytes, z);
   } catch (error) {
+    // Never the whole tile: it may be 10 MB of photos, and it would be kept.
     console.warn('[Mapillary Proxy] tile trim failed:', error?.message);
-    return bytes;
+    throw new TileUpstreamError(502, 'Mapillary tile could not be read');
   }
 }
 
-/** One tile from Mapillary, trimmed; empty bytes mean no coverage. */
-async function fetchUpstream({ z, x, y }, signal) {
-  const token = mapillaryToken();
-  const refused = refusedNow(token);
-  if (refused) throw refused;
-  const response = await fetch(
+/** Read one coverage tile, with the caller's timeout and byte budget. */
+export async function fetchMapillaryTile(
+  { z, x, y },
+  {
+    token,
+    signal,
+    timeoutMs,
+    maxBytes,
+    fetchImpl = (...args) => globalThis.fetch(...args),
+  },
+) {
+  const response = await fetchImpl(
     `${TILE_HOST}/mly1_public/2/${z}/${x}/${y}?access_token=${encodeURIComponent(token)}`,
     {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       // The token is in the query: a redirect is never followed (a 3xx is a 502).
       redirect: 'manual',
       headers: { Accept: 'application/x-protobuf' },
@@ -105,22 +122,39 @@ async function fetchUpstream({ z, x, y }, signal) {
   if (!response.ok || response.status === 204) {
     await response.body?.cancel().catch(() => {});
     if (response.status === 204 || response.status === 404)
-      return Buffer.alloc(0);
+      return new Uint8Array(0);
     const retryAfter = response.headers.get('retry-after');
-    if (response.status === 429)
-      refusal = {
-        token,
-        until: Date.now() + retryAfterWait(retryAfter) * 1000,
-      };
-    throw new TileUpstreamError(response.status, undefined, retryAfter);
+    throw new TileUpstreamError(
+      response.status,
+      undefined,
+      response.status === 429
+        ? holdForRateLimit(token, retryAfter)
+        : retryAfter,
+    );
   }
   try {
-    const bytes = await readResponseBytesCapped(response, TILE_MAX_BYTES);
-    return trim(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+    return await readResponseBytesCapped(response, maxBytes);
   } catch (error) {
     if (error?.code !== 'RESPONSE_TOO_LARGE') throw error;
     throw new TileUpstreamError(502, 'Mapillary tile exceeds size cap');
   }
+}
+
+/** One tile from Mapillary, trimmed; empty bytes mean no coverage. */
+async function fetchUpstream(address, signal) {
+  const token = mapillaryToken();
+  const refused = refusedNow(token);
+  if (refused) throw refused;
+  const bytes = await fetchMapillaryTile(address, {
+    token,
+    signal,
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxBytes: TILE_MAX_BYTES,
+  });
+  return trim(
+    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length),
+    address.z,
+  );
 }
 
 let upstreamActive = 0;

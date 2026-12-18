@@ -17,12 +17,14 @@ test('the aircraft identity follow-up speaks the identity line', () => {
       },
     }),
   );
+  // What identityLine and selected.properties hold, not what to say.
   assert.match(
     followup,
-    /asked what the aircraft is, speak its identityLine and add nothing/,
+    /identityLine is the selected aircraft's identity as the app words it/,
   );
   assert.match(
     followup,
-    /any other question \(altitude, speed, registration\), answer from selected\.properties/,
+    /selected\.properties holds its other fields \(altitude, speed, registration\)/,
   );
+  assert.doesNotMatch(followup, /\b(never|always|must|do not)\b/i);
 });

@@ -8,6 +8,11 @@ import {
   zoomableSwathKm,
 } from './sensors.js';
 import { loadImagingSensors } from '../../data/imagingSensors.js';
+import {
+  groundRangeAtIncidenceKm,
+  passCoverage,
+  sensorField,
+} from '../../data/satellitePasses.js';
 
 const PACK_URL = new URL(
   '../../data/local_data/imaging_sensors/imaging_sensors.json',
@@ -93,8 +98,11 @@ const NEW_FIELDS = [
   'usualLookSide',
   'incidenceDeg',
   'standardMode',
+  'usualOffNadirDeg',
+  'usualIncidenceDeg',
   'tasked',
   'needsDaylight',
+  'constellation',
 ];
 
 const IMAGING_FIELDS = {
@@ -104,8 +112,11 @@ const IMAGING_FIELDS = {
   usualLookSide: 'right',
   incidenceDeg: [20, 46],
   standardMode: 1,
+  usualOffNadirDeg: 35.2,
+  usualIncidenceDeg: [25, 40],
   tasked: false,
   needsDaylight: false,
+  constellation: 'RADARSAT',
 };
 
 const twoModes = (fields) => ({
@@ -160,8 +171,11 @@ test('invalid imaging fields become null', () => {
       usualLookSide: 'both',
       incidenceDeg: [45, 20],
       standardMode: 9,
+      usualOffNadirDeg: 95,
+      usualIncidenceDeg: [40, 25],
       tasked: 'yes',
       needsDaylight: 1,
+      constellation: '  ',
     }),
   );
   for (const field of Object.keys(IMAGING_FIELDS))
@@ -346,6 +360,54 @@ test('every bundled entry says how it images', async () => {
   }
 });
 
+test('Resurs-P No. 4 images a 38 km swath, agile to 45 degrees off nadir', async () => {
+  const sensor = matchImagingSensor(await loadImagingSensors(), {
+    noradId: 59371,
+    name: 'RESURS-P 4',
+  });
+  assert.equal(sensor?.id, 'resurs-p4');
+  assert.equal(sensor.sensor, 'Geoton-L1');
+  assert.equal(standardSwathKm(sensor), 38);
+  assert.equal(zoomableSwathKm(sensor), 38);
+  assert.equal(sensor.imagingMode, 'tasked_agile');
+  assert.equal(sensor.maxOffNadirDeg, 45);
+  assert.equal(sensor.tasked, true);
+  assert.equal(sensor.needsDaylight, true);
+  // Neither its older siblings nor Resurs-P 5 take its entry by name.
+  for (const name of ['RESURS-P 5', 'RESURS-P 41', 'RESURS-P4'])
+    assert.notEqual(
+      matchImagingSensor(await loadImagingSensors(), { noradId: 1, name })?.id,
+      'resurs-p4',
+      name,
+    );
+});
+
+test('COSMO-SkyMed keeps to 20–50° incidence, where Stripmap has its full swath; past 50° a pass is at the edge', async () => {
+  const index = await loadImagingSensors();
+  for (const [satellite, id, far] of [
+    [{ noradId: 44873, name: 'CSG-1' }, 'csg', 60],
+    [{ noradId: 31598, name: 'COSMO-SKYMED 1' }, 'cosmo-skymed', 59],
+  ]) {
+    const sensor = matchImagingSensor(index, satellite);
+    assert.equal(sensor?.id, id);
+    assert.deepEqual(sensor.incidenceDeg, [20, far]);
+    assert.deepEqual(sensor.usualIncidenceDeg, [20, 50]);
+    const field = sensorField(sensor, sensor.altitudeKm);
+    const at = (incidence) => {
+      const km = groundRangeAtIncidenceKm(sensor.altitudeKm, incidence);
+      return passCoverage({ field, sensor, acrossKm: [km, km], sunDeg: null })
+        ?.coverage;
+    };
+    assert.equal(at(45), 'reach', id);
+    assert.equal(at(55), 'edge', id);
+  }
+  // Only the second generation's document gives the range.
+  const first = matchImagingSensor(index, { noradId: 31598, name: '' });
+  assert.ok(
+    first.unverified.some((note) => note.startsWith('usualIncidenceDeg')),
+  );
+});
+
 test('the pack loads once and matches real catalog names', async () => {
   const index = await loadImagingSensors();
   assert.equal(index, await loadImagingSensors(), 'loaded once');
@@ -355,7 +417,23 @@ test('the pack loads once and matches real catalog names', async () => {
     [{ noradId: 1, name: 'FLOCK 4Q-12' }, 'planetscope'],
     [{ noradId: 1, name: 'ICEYE-X40' }, 'iceye'],
     [{ noradId: 1, name: 'SKYSAT-C19' }, 'skysat'],
+    [{ noradId: 59371, name: 'RESURS-P 4' }, 'resurs-p4'],
+    [{ noradId: 1, name: 'RESURS-P 4' }, 'resurs-p4'],
   ];
   for (const [satellite, id] of cases)
     assert.equal(matchImagingSensor(index, satellite)?.id, id, satellite.name);
+});
+
+test('the bundled pack names each operator one way, so Group by Operator keeps it in one group', () => {
+  const pack = JSON.parse(readFileSync(PACK_URL, 'utf8'));
+  const operators = new Set(
+    pack.entries.map((entry) => entry.operator).filter(Boolean),
+  );
+  // "CGSTL" beside "Chang Guang Satellite Technology (CGSTL)": one operator, two groups.
+  const doubled = [...operators].filter((name) =>
+    [...operators].some(
+      (other) => other !== name && other.includes(`(${name})`),
+    ),
+  );
+  assert.deepEqual(doubled, []);
 });

@@ -20,6 +20,7 @@ import { provideUnboundGlobe } from '../rendererOf.js';
 import { isBaseTileset, markBaseTileset } from '../baseTilesets.js';
 import { listenerList, uncaught } from './common.js';
 import { createCesiumImagery } from './imagery.js';
+import { preloadGlobeSurface } from './globePreload.js';
 import { createTerrainRetryPolicy } from '../../maps/terrainRetry.js';
 import { tileFetchResource, trackTileRequests } from './terrainTiles.js';
 
@@ -29,6 +30,11 @@ export { markBaseTileset };
 
 /** Ion's world terrain asset. */
 const WORLD_TERRAIN_ASSET = 1;
+/**
+ * A photoreal tileset parked (hidden, kept to show again) this long gives up
+ * its loaded tiles: their memory is freed, and they load again when shown.
+ */
+export const PARKED_TRIM_MS = 120_000;
 const ROUTES = {
   'google-direct': 'google',
   'google-token': 'google',
@@ -174,6 +180,21 @@ export function createCesiumGlobe(
    * loading it anew (Google counts each load).
    */
   let parked = null;
+  /** The pending trim of the parked tileset's loaded tiles. */
+  let parkedTrim = null;
+  /**
+   * The tileset turned off in this turn of the event loop: a globe shown
+   * in the same turn takes its place (see `beginHandoff`).
+   */
+  let justParked = null;
+  /**
+   * The globe loading transparent in place of a photoreal tileset, and the
+   * turned-off tileset kept drawn (`lingering`) until the globe has loaded.
+   * @type {{preload: {ready: Promise<void>, end: () => void}, lingering: object|null}|null}
+   */
+  let handoff = null;
+  /** `setTerrain` calls whose provider is still being made. */
+  let terrainPending = 0;
   photorealTilesets.set(scene, () => photoreal ?? parked?.tileset ?? null);
   let photorealGen = 0;
   let terrainGen = 0;
@@ -203,7 +224,13 @@ export function createCesiumGlobe(
     if (photoreal && !photoreal.isDestroyed() && photoreal.show)
       return photoreal;
     for (const tileset of tilesets(scratchTilesets))
-      if (isBaseTileset(tileset) && tileset.show && !tileset.isDestroyed())
+      if (
+        isBaseTileset(tileset) &&
+        tileset.show &&
+        !tileset.isDestroyed() &&
+        // Turned off: drawn only until the globe replacing it has loaded.
+        tileset !== handoff?.lingering
+      )
         return tileset;
     return null;
   }
@@ -231,19 +258,96 @@ export function createCesiumGlobe(
     destroyTileset(tileset);
   }
 
+  /**
+   * The parked tileset, still hidden, gives up its loaded tiles: a hidden
+   * tileset draws none of them, and Cesium unloads them on its next frame.
+   * Shown again, it loads them as a newly loaded tileset does, without a
+   * new session.
+   */
+  function trimParked() {
+    parkedTrim = null;
+    const tileset = parked?.tileset;
+    if (tileset && !tileset.isDestroyed() && !tileset.show) {
+      tileset.trimLoadedTiles?.();
+      // Unloaded on the next frame drawn: ask for one.
+      requestRender('base');
+    }
+  }
+
+  function cancelParkedTrim() {
+    clearTimeout(parkedTrim);
+    parkedTrim = null;
+  }
+
   /** Hide the photoreal tileset, kept for its spec to show again. */
   function parkPhotoreal() {
     if (!photoreal) return;
     if (parked) destroyTileset(parked.tileset);
+    const tileset = photoreal;
     parked = {
       spec: photorealSpec,
       status: photorealStatus,
-      tileset: photoreal,
+      tileset,
     };
-    photoreal.show = false;
     photoreal = null;
     photorealSpec = null;
+    cancelParkedTrim();
+    parkedTrim = setTimeout(trimParked, PARKED_TRIM_MS);
+    parkedTrim.unref?.();
+    if (handoff && !handoff.lingering) {
+      // The globe shown over it is still loading: drawn until it has.
+      handoff.lingering = tileset;
+    } else {
+      tileset.show = false;
+      justParked = tileset;
+      queueMicrotask(() => {
+        if (justParked === tileset) justParked = null;
+      });
+    }
     imagery.sync();
+  }
+
+  /**
+   * The globe is about to be shown where a photoreal tileset is drawn, or
+   * was until this turn. A hidden globe has loaded nothing, and shown at
+   * once it would draw bare, then its base colour, before any imagery. So
+   * it is shown transparent, loading (`globePreload.js`), and the tileset
+   * stays drawn, turned off though it is, until the globe has its surface
+   * (or the wait runs out). Nothing to do where the globe replaces nothing
+   * drawn, or the scene cannot draw it transparent.
+   */
+  function beginHandoff() {
+    if (handoff || disposed) return;
+    const leaving =
+      justParked && !justParked.isDestroyed() && parked?.tileset === justParked
+        ? justParked
+        : null;
+    if (!leaving && !(photoreal && !photoreal.isDestroyed() && photoreal.show))
+      return;
+    const preload = preloadGlobeSurface(scene, {
+      busy: () => terrainPending > 0 || imagery.pending() > 0,
+    });
+    if (!preload) return;
+    if (leaving) leaving.show = true;
+    justParked = null;
+    handoff = { preload, lingering: leaving };
+    preload.ready.then(() => {
+      if (handoff?.preload === preload) endHandoff();
+    });
+  }
+
+  /** The globe is drawn as itself, and the tileset it replaced hidden. */
+  function endHandoff() {
+    const current = handoff;
+    if (!current) return;
+    handoff = null;
+    current.preload.end();
+    const tileset = current.lingering;
+    if (tileset && !tileset.isDestroyed() && parked?.tileset === tileset)
+      tileset.show = false;
+    if (disposed) return;
+    imagery.sync();
+    requestRender('base');
   }
 
   /** Show the parked tileset again when `spec` is the one it loaded with. */
@@ -251,6 +355,7 @@ export function createCesiumGlobe(
     const kept = parked;
     if (!kept || kept.spec !== spec || kept.tileset.isDestroyed()) return null;
     parked = null;
+    cancelParkedTrim();
     removePhotoreal();
     photoreal = kept.tileset;
     photorealSpec = spec;
@@ -270,12 +375,15 @@ export function createCesiumGlobe(
       requestRender('base');
       return photorealStatus;
     }
+    // A tileset kept drawn for the globe replacing it is no longer leaving.
+    endHandoff();
     const shown = unparkPhotoreal(spec);
     if (shown) return shown;
     removePhotoreal();
     if (parked) {
       destroyTileset(parked.tileset);
       parked = null;
+      cancelParkedTrim();
     }
     photorealStatus = { route: 'none' };
     // The spec's own route first: its key, else its tokens, else the
@@ -283,12 +391,16 @@ export function createCesiumGlobe(
     const googleApiKey =
       spec.key ?? (spec.token ? '' : (credentials.googleApiKey ?? ''));
     const token = spec.token ?? credentials.googleTokens;
-    const result = await loadPhotoreal(Cesium, {
-      googleApiKey,
-      // A renewal names the token it replaces.
-      googleTokens: token ? { token: (options) => token(options) } : null,
-      cesiumToken: spec.fallback ? (credentials.worldDataToken ?? '') : '',
-    });
+    const result = await loadPhotoreal(
+      Cesium,
+      {
+        googleApiKey,
+        // A renewal names the token it replaces.
+        googleTokens: token ? { token: (options) => token(options) } : null,
+        cesiumToken: spec.fallback ? (credentials.worldDataToken ?? '') : '',
+      },
+      { requestRender: () => requestRender('base') },
+    );
     if (gen !== photorealGen || disposed) {
       if (result.tileset && !result.tileset.isDestroyed())
         result.tileset.destroy();
@@ -318,7 +430,13 @@ export function createCesiumGlobe(
       throw new TypeError('This renderer draws no terrain');
     // The last call wins, even one whose terrain then fails to load.
     const gen = ++terrainGen;
-    const provider = await terrainProvider(spec, credentials);
+    let provider;
+    terrainPending += 1;
+    try {
+      provider = await terrainProvider(spec, credentials);
+    } finally {
+      terrainPending -= 1;
+    }
     if (gen !== terrainGen || disposed) {
       if (!provider.isDestroyed?.()) provider.destroy?.();
       return;
@@ -633,7 +751,10 @@ export function createCesiumGlobe(
     setTerrain,
     setGlobeVisible(visible) {
       if (!scene.globe) return;
-      scene.globe.show = Boolean(visible);
+      const show = Boolean(visible);
+      if (!show) endHandoff();
+      else if (scene.globe.show !== true) beginHandoff();
+      scene.globe.show = show;
       imagery.sync();
       requestRender('base');
     },
@@ -667,6 +788,8 @@ export function createCesiumGlobe(
     dispose() {
       if (disposed) return;
       disposed = true;
+      cancelParkedTrim();
+      endHandoff();
       photorealGen += 1;
       if (parked) {
         destroyTileset(parked.tileset);

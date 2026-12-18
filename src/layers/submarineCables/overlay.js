@@ -300,6 +300,9 @@ export function updateCableReferenceStem(
   const height = canvasHeight || 1080;
   const fieldOfView = fov || Math.PI / 3;
   const metersPerPixelFactor = (2 * Math.tan(fieldOfView / 2)) / height;
+  const baseHeight = Number.isFinite(record.baseHeightM)
+    ? record.baseHeightM
+    : 0;
   const tipHeight = Math.max(
     700,
     Math.min(85000, effectiveDistance * metersPerPixelFactor * STEM_TARGET_PX),
@@ -307,7 +310,7 @@ export function updateCableReferenceStem(
   const nextTip = fromDegrees(
     record.reference.lon,
     record.reference.lat,
-    tipHeight,
+    baseHeight + tipHeight,
   );
   if (distanceSquared(record.tip, nextTip) <= CABLE_STEM_TIP_EPSILON_SQ) {
     return false;

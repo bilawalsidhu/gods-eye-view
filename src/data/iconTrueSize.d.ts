@@ -115,6 +115,62 @@ export declare function iconNearFarScale(
   distanceM: number,
 ): number;
 
+/**
+ * Sizes many icons against one camera, allocating nothing: what
+ * `cssMetersPerPixel`, `iconNearFarScale`, `iconDrawnPx` and the recession
+ * scale give, bit for bit, read and written through its own fields.
+ */
+export declare class IconSizer {
+  constructor();
+  /** In: where the icon is (ECEF m), for `measure`. */
+  posX: number;
+  posY: number;
+  posZ: number;
+  /** In: the icon's symbolic size (CSS px), for `drawn`. */
+  symPx: number;
+  /** In: the icon's true diameter (m), for `drawn`. */
+  trueSizeM: number;
+  /** Out (`measure`): distance from the eye, m. */
+  readonly rangeM: number;
+  /** Out (`measure`): CSS metres per pixel there, NaN as `cssMetersPerPixel` gives it. */
+  readonly metersPerPixel: number;
+  /** Out (`measure`): the near-far scale. */
+  readonly nearFarScale: number;
+  /** Out (`measureRecede`): the recession scale. */
+  readonly recedeScale: number;
+  /** Out (`drawn`): the drawn size, CSS px. */
+  readonly drawnPx: number;
+  view(
+    pose:
+      | {
+          position: { x: number; y: number; z: number };
+          direction: { x: number; y: number; z: number };
+          fovy: number;
+        }
+      | null
+      | undefined,
+    eye: { x: number; y: number; z: number } | null | undefined,
+    viewportHeightCssPx: number,
+  ): void;
+  recedeBy(
+    frame: {
+      active: boolean;
+      limbM: number;
+      strength: number;
+      shrink?: number;
+    },
+    params: { startLimbRatio: number; scaleFloor: number },
+  ): void;
+  measure(
+    curve:
+      | { near: number; nearValue: number; far: number; farValue: number }
+      | null
+      | undefined,
+  ): void;
+  measureRecede(): void;
+  drawn(): void;
+}
+
 /** Eye-space depth (metres) at which `trueSizeM` spans `targetPx` CSS pixels. */
 export declare function modelHandoffRangeM(
   trueSizeM: number,
@@ -122,6 +178,23 @@ export declare function modelHandoffRangeM(
   pose: { fovy: number } | null | undefined,
   viewportHeightCssPx: number,
 ): number;
+
+/**
+ * Fit a two-pixel bracket around the across, along and vertical dimensions of
+ * the visual, in the same units as `unitsPerPixel`.
+ */
+export declare function sizeOrientedBracket(
+  out: { bracketHalfWidth: number; bracketHalfHeight: number },
+  pose: {
+    right: { x: number; y: number; z: number };
+    up: { x: number; y: number; z: number };
+  },
+  frame: ArrayLike<number>,
+  beam: number,
+  length: number,
+  verticalHalfExtent: number,
+  unitsPerPixel: number,
+): void;
 
 /** Shared GLSL snippet matching the JS helpers bit-for-bit. */
 export declare const ICON_TRUE_SIZE_GLSL: string;

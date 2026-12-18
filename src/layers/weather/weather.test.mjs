@@ -1,8 +1,21 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWeatherRendering, READY_WAKE_MS } from './rendering.js';
-import { createWeatherLayer } from './index.js';
+import {
+  createWeatherLayer,
+  lightningAltitudeOpacityFactor,
+  LIGHTNING_ALTITUDE_BOTTOM_FULL_M,
+  LIGHTNING_ALTITUDE_BOTTOM_GONE_M,
+  radarAltitudeOpacityFactor,
+  RADAR_ALTITUDE_TOP_GONE_M,
+  RADAR_ALTITUDE_TOP_FULL_M,
+  RADAR_ALTITUDE_BOTTOM_FULL_M,
+  RADAR_ALTITUDE_BOTTOM_GONE_M,
+  RADAR_MANUAL_ALTITUDE_FLOOR,
+} from './index.js';
 import { createWeatherClock } from './clock.js';
+import { LAYER_POLICY } from '../../smartLayers/policy.js';
+import { bandFor, nextBand } from '../../data/viewBands.js';
 import { worldClock } from '../../time/worldClock.js';
 import * as Cesium from 'cesium';
 import { Color, ImageryLayerCollection, GeographicTilingScheme } from 'cesium';
@@ -1787,7 +1800,11 @@ for (const kind of ['globe']) {
     const full = h.rendering.setFrame(clouds, times[0], { infrared: 0 });
     await flush();
     const tile = await h.providers[1].requestImage(0, 0, 0);
-    assert.deepEqual([...tile.source.pixels], [194, 100, 0, 200]);
+    assert.equal(
+      tile.source.pixels,
+      undefined,
+      'Full never reads the mosaic back',
+    );
     now = 500;
     h.settle();
     assert.equal(await full, true);
@@ -3082,6 +3099,7 @@ test('at a past time a frame is aged and its source judged delayed from the time
     'Source observations delayed',
   );
   assert.match(h.layer.getRowControls().summary.detail, /25m ago/);
+  assert.equal(h.layer.getStats().atMs, undefined, 'live, ages count from now');
 
   // Years later, the world clock is moved back to the newest frame.
   Date.now.mock.mockImplementation(() => Date.parse('2032-01-01T00:00:00Z'));
@@ -3102,6 +3120,9 @@ test('at a past time a frame is aged and its source judged delayed from the time
   await flush();
   assert.match(h.layer.getRowControls().summary.detail, /10m ago · nearest/);
   assert.equal(h.layer.getRowControls().summary.status, null);
+  // The layer list and the Context panel count the frame's age from the
+  // same time, not from the wall clock years later.
+  assert.equal(h.layer.getStats().atMs, Date.parse('2026-09-15T20:20:00.000Z'));
 });
 
 test('a feed names the source behind each product, before any manifest does', (t) => {
@@ -3418,5 +3439,272 @@ test('a layer refresh with the same latest frame updates the imagery credit', as
   manifest = { ...creditBase, product: 'lightning' };
   await layer.update();
   assert.equal(creditOf(h), BUILT_IN_CREDIT.lightning);
+  layer.destroy();
+});
+
+test('radarAltitudeOpacityFactor is full across Country and Regional and fades to where Smart Layers lets go, with a manual floor', () => {
+  assert.equal(radarAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
+  assert.equal(RADAR_ALTITUDE_TOP_GONE_M, 2_688_000);
+  assert.equal(RADAR_ALTITUDE_TOP_FULL_M, 2_400_000);
+  assert.equal(RADAR_ALTITUDE_BOTTOM_FULL_M, 120_000);
+  assert.equal(RADAR_ALTITUDE_BOTTOM_GONE_M, 39_600);
+  const auto = (heightM) =>
+    radarAltitudeOpacityFactor(heightM, { manualFloor: 0 });
+  assert.equal(auto(RADAR_ALTITUDE_TOP_GONE_M), 0);
+  assert.equal(auto(RADAR_ALTITUDE_TOP_FULL_M), 1);
+  const topMid = auto(2_540_000);
+  assert.ok(topMid > 0.35 && topMid < 0.65, `top midpoint ${topMid}`);
+  for (const heightM of [2_112_000, 1_700_000, 600_000, 456_700, 190_000])
+    assert.equal(auto(heightM), 1, `full at ${heightM} m`);
+  assert.equal(auto(RADAR_ALTITUDE_BOTTOM_FULL_M), 1);
+  const bottomMid = auto(69_000);
+  assert.ok(
+    bottomMid > 0.35 && bottomMid < 0.65,
+    `bottom midpoint ${bottomMid}`,
+  );
+  assert.equal(auto(RADAR_ALTITUDE_BOTTOM_GONE_M), 0);
+  // Manual floor keeps user-enabled radar visible outside the auto altitude window.
+  assert.equal(radarAltitudeOpacityFactor(30_000), RADAR_MANUAL_ALTITUDE_FLOOR);
+  assert.equal(
+    radarAltitudeOpacityFactor(4_000_000),
+    RADAR_MANUAL_ALTITUDE_FLOOR,
+  );
+});
+
+// HAL-1643: Smart Layers said "Rain radar on" at heights where the radar's
+// own altitude fade drew it at 0-4 %, so it seemed to come and go at random.
+test('radar and lightning are drawn in full wherever Smart Layers switches them on, and never undrawn while it keeps them', () => {
+  const factors = {
+    'weather-radar': radarAltitudeOpacityFactor,
+    'weather-lightning': lightningAltitudeOpacityFactor,
+  };
+  for (const [id, factor] of Object.entries(factors)) {
+    const { roles } = LAYER_POLICY[id];
+    let band = null;
+    const heights = [];
+    for (let heightM = 30_000_000; heightM > 1_000; heightM *= 0.99)
+      heights.push(Math.round(heightM));
+    // Down from the globe, then back up: the band keeps its hysteresis.
+    for (const heightM of [...heights, ...heights.toReversed()]) {
+      band = nextBand(band, heightM);
+      const drawn = factor(heightM, { manualFloor: 0 });
+      if (roles[bandFor(heightM)] === 'on')
+        assert.equal(drawn, 1, `${id} full at ${heightM} m`);
+      if (roles[band] !== null)
+        assert.ok(drawn > 0, `${id} drawn at ${heightM} m in band ${band}`);
+    }
+  }
+});
+
+test('rain radar uses translucent base alpha, tracks camera altitude smoothly, and composes setLayerOpacity and setAutoManaged', () => {
+  let height = 500_000;
+  const changed = event();
+  const moveEnd = event();
+  const setAlphaCalls = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 39, lon: -98, height }),
+      on(name, cb) {
+        if (name === 'changed') return changed.addEventListener(cb);
+        if (name === 'moveEnd') return moveEnd.addEventListener(cb);
+        return () => {};
+      },
+    },
+  });
+  const layer = createWeatherLayer({
+    id: 'weather-radar',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    eventTarget: target(),
+    matchMedia: () => target({ matches: false }),
+    createRendering: () => ({
+      rehome: () => false,
+      cancelPrefetch: () => {},
+      updateSnapshot: () => {},
+      prefetch: async () => false,
+      setFrame: async () => true,
+      setHidden: () => {},
+      setAlpha: (value) => setAlphaCalls.push(value),
+      clear: () => {},
+      getDiagnostics: () => ({ time: null, loading: false, error: null }),
+    }),
+  });
+  layer.init(viewer);
+  assert.equal(setAlphaCalls.at(-1), 0.48, 'translucent radar Vivid default');
+  layer.enable();
+
+  // Panning at constant altitude emits zero redundant setAlpha calls.
+  const countBeforePan = setAlphaCalls.length;
+  changed.emit();
+  changed.emit();
+  assert.equal(setAlphaCalls.length, countBeforePan);
+
+  // Manual radar descending to 30 km stays visible at manual floor (0.48 * 0.55).
+  height = 30_000;
+  changed.emit();
+  assert.ok(
+    Math.abs(setAlphaCalls.at(-1) - 0.48 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
+  );
+
+  // Switching to Smart Layers auto-managed fades radar all the way to 0 at 30 km.
+  layer.setAutoManaged(true);
+  assert.equal(setAlphaCalls.at(-1), 0);
+
+  // Ascending into 500 km Regional brings radar smoothly back to 0.48.
+  height = 500_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0.48);
+
+  // Smart Layers dissolve multiplier composes cleanly with Soft preset (0.28).
+  layer.setParams({ opacity: 'light' });
+  assert.equal(setAlphaCalls.at(-1), 0.28);
+  layer.setLayerOpacity(0.5);
+  assert.ok(Math.abs(setAlphaCalls.at(-1) - 0.14) < 1e-6);
+
+  // Disable cleans up camera listeners; whose layer it is stays as Smart
+  // Layers said, so a hold that switches it off and on again (a story, a
+  // scene) does not hand it back at the manual floor.
+  layer.disable();
+  const countAfterDisable = setAlphaCalls.length;
+  height = 200_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.length, countAfterDisable);
+  assert.equal(layer.getDiagnostics().autoManaged, true);
+  height = 30_000;
+  layer.enable();
+  assert.equal(setAlphaCalls.at(-1), 0, 'still automatic after re-enable');
+  layer.destroy();
+});
+
+test('lightningAltitudeOpacityFactor ramps smoothly across Regional -> Metro with auto/manual floors', () => {
+  assert.equal(lightningAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
+  assert.equal(
+    lightningAltitudeOpacityFactor(LIGHTNING_ALTITUDE_BOTTOM_FULL_M, {
+      manualFloor: 0,
+    }),
+    1,
+  );
+  assert.equal(
+    lightningAltitudeOpacityFactor(LIGHTNING_ALTITUDE_BOTTOM_GONE_M, {
+      manualFloor: 0,
+    }),
+    0,
+  );
+  assert.equal(
+    lightningAltitudeOpacityFactor(50_000, {
+      manualFloor: RADAR_MANUAL_ALTITUDE_FLOOR,
+    }),
+    RADAR_MANUAL_ALTITUDE_FLOOR,
+  );
+  const mid = lightningAltitudeOpacityFactor(210_000, { manualFloor: 0 });
+  assert.ok(mid > 0.3 && mid < 0.7, `expected smooth mid ramp, got ${mid}`);
+});
+
+test('lightning layer updates opacity live on camera height changes without refetching', () => {
+  let height = 600_000;
+  const changed = event();
+  const moveEnd = event();
+  const setAlphaCalls = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 39, lon: -98, height }),
+      on(name, cb) {
+        if (name === 'changed') return changed.addEventListener(cb);
+        if (name === 'moveEnd') return moveEnd.addEventListener(cb);
+        return () => {};
+      },
+    },
+  });
+  const layer = createWeatherLayer({
+    id: 'weather-lightning',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    createRendering: () => ({
+      rehome: () => false,
+      cancelPrefetch: () => {},
+      updateSnapshot: () => {},
+      prefetch: async () => false,
+      setFrame: async () => true,
+      setHidden: () => {},
+      setAlpha: (value) => setAlphaCalls.push(value),
+      clear: () => {},
+      getDiagnostics: () => ({ time: null, loading: false, error: null }),
+    }),
+  });
+  layer.init(viewer);
+  layer.enable();
+  layer.setAutoManaged(true);
+  assert.equal(setAlphaCalls.at(-1), 0.8);
+  height = 100_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0);
+  height = 400_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0.8);
+  layer.setAutoManaged(false);
+  height = 80_000;
+  changed.emit();
+  assert.ok(
+    Math.abs(setAlphaCalls.at(-1) - 0.8 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
+  );
+  layer.destroy();
+});
+
+for (const id of ['weather-radar', 'weather-lightning', 'weather-satellite'])
+  test(`turned off, ${id} has let its frames go and says so to Smart Layers`, async () => {
+    const h = layerHarness({ id });
+    const update = h.layer.update();
+    await flush();
+    h.stages.at(-1).finish(true);
+    await update;
+    assert.equal(h.layer.getStats().count, 1);
+    const cleared = h.clears();
+    h.layer.disable();
+    assert.ok(h.clears() > cleared);
+    assert.equal(h.layer.getStats().count, 0);
+    assert.equal(h.layer.releasesMemoryOnDisable, true);
+    h.layer.destroy();
+  });
+
+test('a frame that lands as the layer turns off is not restaged by a host switch while off', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(times[2]));
+  let host;
+  const h = renderingHarness({ getHost: () => host, decodeImage: shellDecode });
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  h.viewer.camera = { moveEnd: event() };
+  bindRenderer(h.viewer, { camera: cameraOver(h.viewer) });
+  const eventTarget = target();
+  const layer = createWeatherLayer({
+    id: 'weather-radar',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    eventTarget,
+    matchMedia: () => target({ matches: false }),
+    createRendering: () => h.rendering,
+  });
+  layer.init(h.viewer);
+  layer.attachShellServices({ imageryHost: () => host });
+  layer.enable();
+  const update = layer.update();
+  await flush();
+  assert.equal(h.providers.length, 1, 'the frame is staging on the globe');
+  // The frame commits, and the layer turns off before `setFrame` returns.
+  h.settle();
+  layer.disable();
+  await update;
+  await flush();
+  assert.equal(h.layers.length, 0);
+  host = { collection: new ImageryLayerCollection(), kind: 'tileset' };
+  eventTarget.emit('gev:map-stack-changed');
+  await flush();
+  h.renderShells();
+  await flush();
+  assert.equal(h.shells().length, 0, 'no shell is staged while off');
+  const diagnostics = h.rendering.getDiagnostics();
+  assert.equal(diagnostics.imageryCount, 0);
+  assert.equal(diagnostics.cache.bytes, 0, 'no imagery is cached while off');
+  assert.equal(diagnostics.time, null);
   layer.destroy();
 });

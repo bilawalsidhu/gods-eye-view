@@ -153,9 +153,17 @@ export function createPlayback({ state: layerState, services, parts, source }) {
   async function playSelectedRadio({
     origin = 'programmatic',
     attemptId = null,
+    whileOff = false,
   } = {}) {
     const station = parts.queries.selectedStation();
-    if (!parts.interaction.radioPresentationAllowed() || !station?.streamUrl)
+    // With the layer off only an explicit station play (playStation) or a
+    // resume of the station already selected may start a stream; with the
+    // local receiver chosen, none does.
+    if (
+      layerState._source === 'local' ||
+      !(whileOff || parts.interaction.radioPresentationAllowed()) ||
+      !station?.streamUrl
+    )
       return false;
     if (layerState._tuningActive) parts.tuning.endRadioTuning();
     // A media event carries no reliable attempt identity. Give every explicit
@@ -236,6 +244,7 @@ export function createPlayback({ state: layerState, services, parts, source }) {
     subscribe,
     getState,
     timeoutMs = RADIO_VOICE_PLAYBACK_TIMEOUT_MS,
+    resumeStationId,
   } = {}) {
     if (
       typeof startPlayback !== 'function' ||
@@ -258,6 +267,12 @@ export function createPlayback({ state: layerState, services, parts, source }) {
       };
       const inspect = (state) => {
         if (!started || !state) return;
+        if (
+          resumeStationId &&
+          (state.playingStationId !== resumeStationId ||
+            state.selected?.id !== resumeStationId)
+        )
+          return finish(false);
         if (
           !state.voiceDucked &&
           ['loading', 'buffering', 'playing'].includes(state.audioState)
@@ -300,9 +315,24 @@ export function createPlayback({ state: layerState, services, parts, source }) {
 
   function playPreparedRadioForVoice(options = {}) {
     if (!layerState._voiceDucked) return Promise.resolve(false);
+    // A resume prepared with the layer off owns only that retained stream.
+    // Check again at handoff, after any pause, stop or station replacement.
+    const { resumeStationId, attemptId } = options;
     return confirmRadioPlayback({
-      startPlayback: () =>
-        playSelectedRadio({ origin: 'voice', attemptId: options.attemptId }),
+      resumeStationId,
+      startPlayback: () => {
+        if (
+          resumeStationId &&
+          (layerState._audioStationId !== resumeStationId ||
+            layerState._selectedId !== resumeStationId)
+        )
+          return false;
+        return playSelectedRadio({
+          origin: 'voice',
+          attemptId,
+          whileOff: Boolean(resumeStationId),
+        });
+      },
       subscribe: parts.presentation.subscribeToRadio,
       getState: parts.presentation.getRadioUIState,
       timeoutMs: options.timeoutMs,
@@ -343,8 +373,12 @@ export function createPlayback({ state: layerState, services, parts, source }) {
     if (audioActive()) {
       return Promise.resolve(pauseRadioPlayback({ origin }));
     }
-    if (!parts.interaction.radioPresentationAllowed())
-      return Promise.resolve(false);
+    if (!parts.interaction.radioPresentationAllowed()) {
+      // Off, the station already selected plays on from the catalogue read.
+      return layerState._selectedId
+        ? playSelectedRadio({ origin, whileOff: true })
+        : Promise.resolve(false);
+    }
     if (layerState._selectedId) {
       // Drop a fallback left by a voice step whose playback never started.
       clearPlayFallback();

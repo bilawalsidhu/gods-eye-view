@@ -17,6 +17,7 @@ import { createPanoramaxViewer } from './viewer.js';
 import { msg } from '../../../../i18n/index.js';
 import {
   COLORS,
+  CITY_PROBE_RADIUS_M,
   COVERAGE_TUNING,
   COVERAGE_ZOOMS,
   GONE_MESSAGE,
@@ -149,6 +150,7 @@ export function createPanoramaxProvider({
         sequence: {
           selectedId: null,
           images: [],
+          ground: null,
           set: null,
           loading: false,
           error: null,
@@ -388,11 +390,12 @@ export function createPanoramaxProvider({
               context.actions.reportError(
                 error?.message ||
                   msg('The Panoramax photo could not be loaded'),
+                photoId,
               ),
             ),
         step,
         onStep: (photoId) =>
-          context.actions.openImage(photoId, { frame: false }),
+          context.actions.openImage(photoId, { frame: false, request: false }),
         onShown: recentreCones,
         // Esc in the viewer clears the selected sequence, as the panel says.
         onEscape: () => {
@@ -421,6 +424,26 @@ export function createPanoramaxProvider({
       return {
         async status() {
           return { configured: true };
+        },
+
+        /** Whether the provider returns a picture in the search box around the point: the position of a picture that confirms it, or false. */
+        async hasImageryNear({ lat, lon }, { signal } = {}) {
+          const filter = context.getFilter();
+          const items = await source.nearestItems(
+            {
+              lat,
+              lon,
+              radius: CITY_PROBE_RADIUS_M,
+              limit: 1,
+              pano: filter.pano,
+              sinceMs: filter.sinceMs,
+            },
+            { signal },
+          );
+          if (!items.length) return false;
+          // Not remembered: background probes do not fill the photo cache.
+          const photo = normalizeItem(items[0]);
+          return photo ? { lat: photo.lat, lon: photo.lon } : true;
         },
 
         init(cesiumViewer) {
@@ -460,6 +483,9 @@ export function createPanoramaxProvider({
           coverage.rebuild();
           cones.rerender();
         },
+
+        coverageNear: (point, radiusKm, rect, clip) =>
+          coverage.linesNear(point, radiusKm, rect, clip),
 
         coverageStats() {
           const stats = coverage.stats();
@@ -520,17 +546,20 @@ export function createPanoramaxProvider({
          * imagery filter, or null. After a click on a line, that line's
          * sequence is asked first.
          */
-        async nearestImage({ lat, lon }, { signal } = {}) {
+        async nearestImage({ lat, lon }, { signal, sequenceId = null } = {}) {
           const point = { lat, lon };
           const filter = context.getFilter();
-          // Only the lookup the click itself asked for (the same point).
-          const wanted =
-            preferred && approxDistanceM(preferred, point) < 1
+          // Only the lookup the click itself asked for (the same point), or
+          // a Nearby line row naming its sequence.
+          const wanted = sequenceId
+            ? { sequenceId, radius: lineClickRadius() }
+            : preferred && approxDistanceM(preferred, point) < 1
               ? preferred
               : null;
           preferred = null;
-          const ask = (collections, radius = NEAREST_RADIUS_M) =>
-            source.nearestItems(
+          const ask = async (collections, radius = NEAREST_RADIUS_M) => {
+            let searchError;
+            const items = await source.nearestItems(
               {
                 lat,
                 lon,
@@ -540,17 +569,33 @@ export function createPanoramaxProvider({
                 pano: filter.pano,
                 sinceMs: filter.sinceMs,
               },
-              { signal },
+              { signal, onSearchError: (error) => (searchError = error) },
             );
+            const hit = nearestOf(items, point, radius);
+            if (!hit && searchError) throw searchError;
+            return hit;
+          };
+          let sequenceError = null;
           if (wanted) {
-            const hit = nearestOf(
-              await ask(wanted.sequenceId, wanted.radius),
-              point,
-              wanted.radius,
-            );
-            if (hit) return hit.id;
+            try {
+              const hit = await ask(wanted.sequenceId, wanted.radius);
+              if (hit) return hit.id;
+            } catch (error) {
+              // Only an HTTP failure leaves the ordinary nearby search worth trying.
+              if (
+                signal?.aborted ||
+                !(Number(error?.status) >= 400) ||
+                error?.status === 429 ||
+                Number(error?.retryAfterSec) > 0
+              )
+                throw error;
+              sequenceError = error;
+            }
           }
-          return nearestOf(await ask(null), point)?.id ?? null;
+          const found = (await ask(null))?.id ?? null;
+          // An empty, narrower search cannot rule out imagery on the clicked sequence.
+          if (found === null && sequenceError) throw sequenceError;
+          return found;
         },
 
         viewer,

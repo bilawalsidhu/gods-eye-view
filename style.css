@@ -24,6 +24,7 @@
 @import './src/ui/styles/cctv.css';
 @import './src/ui/styles/quebecCctvOverlay.css';
 @import './src/ui/styles/live.css';
+@import './src/ui/styles/external-media.css';
 @import './src/ui/styles/station.css';
 @import './src/ui/styles/street-level.css';
 @import './src/ui/styles/scenes.css';
@@ -62,7 +63,6 @@
 @import './src/ui/styles/visual-panel.css';
 @import './src/ui/styles/layer-section-index.css';
 @import './src/ui/styles/layer-finder.css';
-@import './src/ui/styles/context-tabs.css';
 @import './src/ui/styles/cockpit-panels.css';
 @import './src/ui/styles/ai-chat.css';
 @import './src/ui/styles/scope-off-shadows.css';

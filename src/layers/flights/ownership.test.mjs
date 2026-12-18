@@ -7,7 +7,9 @@ import { createTracking } from './tracking.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import * as picking from '../../data/pickRegistry.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
-import { ENRICH_MAX_INFLIGHT } from './policy.js';
+import { ENRICH_DISPATCH_GAP_MS, ENRICH_MAX_INFLIGHT } from './policy.js';
+import { turns } from '../../testSupport/until.mjs';
+import { setFlightLevelRule } from '../../data/flightLevelRule.js';
 
 function services() {
   const names = [
@@ -167,6 +169,69 @@ test('voice context reads a track that rounds to north as 0°, not 360°', () =>
   );
 });
 
+test('a flight that never reported an altitude reads as unknown, not FL328', () => {
+  const tracking = createTracking({
+    flightState: {
+      feed: { _lastSource: 'Fixture aircraft', _backoff: 0 },
+      records: {
+        data: new Map([['abc123', { altitude: null, velocity: 120 }]]),
+        missingPolls: new Map(),
+      },
+    },
+    services: {
+      ...services(),
+      aircraftPresentation: { isTr3b: () => false },
+    },
+    parts: {
+      queries: {
+        _describeFlight: () => ({ altitudeM: null, onGround: false }),
+        _contactLabel: () => 'AAL1',
+      },
+      motion: { _signalLost: () => null },
+    },
+    layer: {},
+  });
+  assert.equal(
+    tracking._trackedLabelText('abc123'),
+    'AAL1 · Alt unknown · 233 kts',
+  );
+  assert.equal(
+    tracking._contextSubjectMetadata('abc123').properties.altitude,
+    'Alt unknown',
+  );
+});
+
+test('a followed flight shows a flight level only for a pressure altitude', (t) => {
+  const tracking = createTracking({
+    flightState: {
+      feed: { _lastSource: 'Fixture aircraft', _backoff: 0 },
+      records: {
+        data: new Map([['abc123', { altitude: 11_064.24, velocity: 120 }]]),
+        missingPolls: new Map(),
+      },
+    },
+    services: {
+      ...services(),
+      aircraftPresentation: { isTr3b: () => false },
+    },
+    parts: {
+      queries: {
+        _describeFlight: () => ({ altitudeM: 11_064.24, onGround: false }),
+        _contactLabel: () => 'AAL1',
+      },
+      motion: { _signalLost: () => null },
+    },
+    layer: {},
+  });
+  t.after(() => setFlightLevelRule(null));
+  assert.equal(tracking._trackedLabelText('abc123'), 'AAL1 · FL363 · 233 kts');
+  setFlightLevelRule(() => false);
+  assert.equal(
+    tracking._trackedLabelText('abc123'),
+    'AAL1 · 36300 ft · 233 kts',
+  );
+});
+
 test('a flight layer without an icon set declines contact refreshes', () => {
   // Before init and after destroy there are no icon rows: a TR-3B refresh
   // reports that the layer owns no such contact instead of throwing.
@@ -280,7 +345,7 @@ test('the tracked trail head is drawn each frame while tracked and stops with th
 
 test('the tracked plane’s photo is asked once per hex and lands on its record', async () => {
   const queries = [];
-  let answer = {
+  const answer = {
     found: true,
     src: 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg',
     width: 420,
@@ -293,7 +358,6 @@ test('the tracked plane’s photo is asked once per hex and lands on its record'
     source: {
       async getEnrichment(query) {
         queries.push(query);
-        if (answer instanceof Error) throw answer;
         return answer;
       },
     },
@@ -317,18 +381,8 @@ test('the tracked plane’s photo is asked once per hex and lands on its record'
     photographer: 'Jan Seler',
     link: answer.link,
   });
-
-  // A failure is not asked again within its cool-down.
-  answer = new Error('outage');
-  flightState.records.data.set('abc123', {});
-  enrichment._requestPhotoEnrichment('abc123');
-  await new Promise((done) => setTimeout(done, 300));
-  enrichment._requestPhotoEnrichment('abc123');
-  await new Promise((done) => setImmediate(done));
-  assert.equal(queries.length, 2);
-  assert.equal(flightState.records.data.get('abc123').photo, undefined);
   enrichment._requestPhotoEnrichment('not-hex');
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 1);
   flightState.lifetime.abort();
 });
 
@@ -360,7 +414,38 @@ test('a military aircraft or a converted TR-3B is never looked up for a photo', 
   flightState.lifetime.abort();
 });
 
-test('a photo answer in the upstream shape or a server’s cached shape lands checked', async () => {
+test('a failed photo lookup reads missing, and a lookup the layer dropped is not left pending', async () => {
+  let answer = () => new Promise(() => {});
+  const flightState = createFlightState({
+    services: services(),
+    source: { getEnrichment: (query) => answer(query) },
+  });
+  const enrichment = createEnrichment({
+    flightState,
+    services: enrichServices(),
+    parts: {},
+  });
+  enrichment._requestPhotoEnrichment('a0f1bb');
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'pending');
+  // The layer stops: its queue forgets the lookup.
+  flightState.lifetime.abort();
+  flightState.lifetime = new AbortController();
+  flightState._enrich.reset();
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'missing');
+  answer = async () => {
+    throw new Error('outage');
+  };
+  enrichment._requestPhotoEnrichment('a0f1bb');
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'pending');
+  await new Promise((done) => setImmediate(done));
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'missing');
+  flightState.lifetime.abort();
+});
+
+test('a photo answer in the upstream shape or a server’s cached shape lands checked', async (t) => {
+  // A hand-driven clock: each lookup is asked a whole drip gap after the last.
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
   const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
   const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';
   const answers = {
@@ -399,9 +484,9 @@ test('a photo answer in the upstream shape or a server’s cached shape lands ch
   const ids = Object.keys(answers);
   for (const id of ids) flightState.records.data.set(id, {});
   for (const id of ids) {
+    now += ENRICH_DISPATCH_GAP_MS;
     enrichment._requestPhotoEnrichment(id);
-    // One dispatch per drip gap.
-    await new Promise((done) => setTimeout(done, 250));
+    await turns();
   }
   const photo = {
     src: SRC,

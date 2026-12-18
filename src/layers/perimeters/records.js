@@ -12,6 +12,10 @@
 
 import { msg } from '../../i18n/marker.js';
 
+/** A fire's time as known at `at`, or as given when the snapshot has no time. */
+export const knownAt = (time, at) =>
+  Number.isFinite(at) && time > at ? null : time;
+
 /**
  * Normalize a WFIGS feed, skipping individually invalid features.
  * Only a payload that is not a feature collection at all rejects the whole
@@ -199,15 +203,17 @@ export function firePerimeterSnapshot(
   const versions = [];
   for (const row of rows) {
     const { stableId, polygons, polygonTime, ...facts } = row;
-    const mapped = polygonTime ?? facts.updatedTime;
-    const grown =
-      Number.isFinite(mapped) && mapped <= now + CLOCK_SKEW_MS
-        ? Math.min(mapped, now)
+    const known = (time) =>
+      Number.isFinite(time) && time <= now + CLOCK_SKEW_MS
+        ? Math.min(time, now)
         : null;
+    const grown = known(polygonTime ?? facts.updatedTime);
     fires.push({
       ...facts,
       id: stableId,
       lastGrowthTime: grown,
+      // The polygon's own date, for the imagery button: an edit is not one.
+      perimeterTime: known(polygonTime),
       anchor: perimeterAnchorDegrees(polygons),
     });
     // Without poly_DateCurrent, a hash of the mapping time and outline
@@ -234,7 +240,7 @@ export function firePerimeterSnapshot(
     stale: stale === true,
     revision: versions.sort().join('|'),
     note: msg(
-      "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
+      "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
     ),
     fires,
     pieces,

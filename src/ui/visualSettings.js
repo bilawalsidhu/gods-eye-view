@@ -1,5 +1,9 @@
 import { clampScopeFeatherPct } from '../scopeMaskPolicy.js';
-import { STYLE_STATUS_LABELS } from './visualPresets.js';
+import {
+  STYLE_STATUS_LABELS,
+  canonicalStyleParams,
+  resolveStyleParams,
+} from './visualPresets.js';
 import { RETIRED_STYLES } from '../view/index.js';
 import { useDisplayStore } from './stores/display.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -21,6 +25,7 @@ import {
 import { styleParameterRows, withParameterValue } from './styleParameters.js';
 import {
   BLOOM_SCALE_VERSION,
+  BLOOM_INTENSITY_ON_DEFAULT,
   clampBloomIntensity,
   decodeBloomIntensity,
 } from '../bloom.js';
@@ -35,6 +40,7 @@ import {
 import {
   applyCockpitVisionStageIntensities,
   captureCockpitVisionBaseline,
+  cockpitVisionTargetStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
 import {
@@ -114,6 +120,7 @@ export class VisualSettings {
       for (const [uniformName, uniformValue] of Object.entries(styleParams)) {
         if (!Object.hasOwn(STYLES[style].uniforms, uniformName)) continue;
         this.stages[style].uniforms[uniformName] = uniformValue;
+        this._recordStyleParamOverride(style, uniformName, uniformValue);
       }
       this._updateSliderPanel(style, { reveal: false });
     }
@@ -255,17 +262,21 @@ export class VisualSettings {
     this._detectionUserOverridden = false;
     this._cockpitVisionMode = 'optical';
     this._cockpitVisionRestore = null;
+    // Style parameters the user set by hand this session (a slider, a share
+    // link), by style: entering a style keeps them over its canonical ones.
+    this._styleParamOverrides = new Map();
     this._contactsDetectionRestore = null;
-    let storedDetectionAllocation = 'ELASTIC';
+    let storedDetectionAllocation = null;
     try {
-      storedDetectionAllocation =
-        localStorage.getItem(DETECTION_ALLOCATION_STORAGE_KEY) || 'ELASTIC';
+      storedDetectionAllocation = localStorage.getItem(
+        DETECTION_ALLOCATION_STORAGE_KEY,
+      );
     } catch {
       /* unavailable storage */
     }
-    this._detectionAllocationPreference = normalizeAllocationStrategy(
-      storedDetectionAllocation,
-    );
+    this._detectionAllocationPreference = storedDetectionAllocation
+      ? normalizeAllocationStrategy(storedDetectionAllocation)
+      : null;
   }
   get hud() {
     return this.readHud();
@@ -424,6 +435,10 @@ export class VisualSettings {
       this._revealCockpitStyleParameters({ openDisplay: revealParameters });
       return;
     }
+    // The same canonical parameters (and hand-set values) the Look panel and
+    // the 1-6 keys give the style, so Cockpit draws it identically.
+    const entering = cockpitVisionTargetStyle(next);
+    if (entering) this._applyCanonicalStyleParams(entering);
     const target = applyCockpitVisionStageIntensities(this.stages, next);
     this._syncStagesEnabledFromIntensity();
     this._cockpitVisionMode = next;
@@ -679,14 +694,17 @@ export class VisualSettings {
     findFrame(this.viewer)?.requestRender('detection-tuning');
   }
 
-  _setDetectionAllocation(strategy, { syncShare = true, persist = true } = {}) {
+  _setDetectionAllocation(
+    strategy,
+    { syncShare = true, persist = true, updatePreference = true } = {},
+  ) {
     const { setDetectionTuning } = this.services;
     const raw = String(strategy || '')
       .trim()
       .toUpperCase();
     if (!ALLOCATION_STRATEGIES.includes(raw)) return false;
     const normalized = normalizeAllocationStrategy(raw);
-    this._detectionAllocationPreference = normalized;
+    if (updatePreference) this._detectionAllocationPreference = normalized;
     setDetectionTuning({ allocationStrategy: normalized });
     this._detectionAllocationShown = normalized;
     this._publishDisplay();
@@ -709,6 +727,7 @@ export class VisualSettings {
     this._setDetectionAllocation(tuning.allocationStrategy, {
       syncShare: false,
       persist: false,
+      updatePreference: false,
     });
     const fadeTuning = getKeyholeFadeTuning();
     this._setDetectionFade({
@@ -819,23 +838,57 @@ export class VisualSettings {
     return next;
   }
 
+  /**
+   * Put a style's canonical parameters (`canonicalStyleParams`) on its stage,
+   * keeping the values the user set by hand. Every way into a style runs it:
+   * the Look panel, the 1-6 keys, a share link's style and Cockpit's vision
+   * selector, so none of them can leave another's values behind.
+   * @param {string} styleName
+   * @returns {boolean} Whether a value changed.
+   */
+  _applyCanonicalStyleParams(styleName) {
+    const stage = this.stages?.[styleName];
+    if (!stage || !STYLES[styleName]?.uniforms) return false;
+    const params = resolveStyleParams(
+      styleName,
+      this._styleParamOverrides?.get(styleName),
+    );
+    let changed = false;
+    for (const [uniformName, value] of Object.entries(params)) {
+      if (stage.uniforms[uniformName] === value) continue;
+      stage.uniforms[uniformName] = value;
+      changed = true;
+    }
+    if (changed) this.services?.governorRequestRender?.('style-param');
+    return changed;
+  }
+
+  /** Remember (or forget, back at its default) a hand-set style value. */
+  _recordStyleParamOverride(styleName, uniformName, value) {
+    const canonical = canonicalStyleParams(styleName);
+    if (!Object.hasOwn(canonical, uniformName)) return;
+    this._styleParamOverrides ??= new Map();
+    let overrides = this._styleParamOverrides.get(styleName);
+    if (value === canonical[uniformName] || !Number.isFinite(value)) {
+      if (overrides) delete overrides[uniformName];
+      return;
+    }
+    if (!overrides) this._styleParamOverrides.set(styleName, (overrides = {}));
+    overrides[uniformName] = value;
+  }
+
+  /** Every style back on its canonical parameters (Visual's reset). */
+  _resetStyleParams() {
+    this._styleParamOverrides?.clear();
+    for (const styleName of Object.keys(STYLES))
+      this._applyCanonicalStyleParams(styleName);
+    this._refreshParameters();
+  }
+
   _applyStylePresetDefaults(styleName) {
-    const { governorRequestRender } = this.services;
+    if (this._applyCanonicalStyleParams(styleName)) this._refreshParameters();
     const preset = STYLE_PRESET_DEFAULTS[styleName];
     if (!preset) return;
-
-    if (preset.styleParams && typeof preset.styleParams === 'object') {
-      for (const [targetStyle, params] of Object.entries(preset.styleParams)) {
-        const stage = this.stages[targetStyle];
-        if (!stage || !params || typeof params !== 'object') continue;
-        for (const [uniformName, uniformValue] of Object.entries(params)) {
-          if (stage.uniforms[uniformName] === undefined) continue;
-          stage.uniforms[uniformName] = uniformValue;
-          governorRequestRender('style-param');
-        }
-      }
-      this._refreshParameters();
-    }
 
     const bloomInput = preset.bloom || {};
     if (typeof bloomInput.intensity === 'number') {
@@ -909,17 +962,19 @@ export class VisualSettings {
       this._updateHudButtonState();
     }
 
+    // Apply stored/factory allocation BEFORE `_setDetectionMode()` syncs UI
+    // state from the engine so the engine holds the right strategy first.
+    this._setDetectionAllocation(
+      this._detectionAllocationPreference ||
+        defaults.detectionAllocation ||
+        'WEIGHTED',
+      { syncShare: false, persist: false },
+    );
     if (defaults.detectionMode) {
       this._setDetectionMode(defaults.detectionMode);
     }
     if (typeof defaults.detectionDensity === 'number')
       this._setDetectionDensity(defaults.detectionDensity);
-    this._setDetectionAllocation(
-      this._detectionAllocationPreference ||
-        defaults.detectionAllocation ||
-        'ELASTIC',
-      { syncShare: false, persist: false },
-    );
     this._setDetectionFade({
       fadePct: defaults.detectionFadePct ?? 7,
       outsideOpacityPct: defaults.detectionOutsideOpacityPct ?? 1,
@@ -974,9 +1029,28 @@ export class VisualSettings {
           getScopeTerminusOverride() == null
             ? null
             : Math.round(getScopeTerminusOverride() * 100),
-        mapStack: this.mapStackController?.getActiveId?.() || 'photoreal',
+        mapStack: this._savedMapStack(),
       },
     };
+  }
+
+  /** The map a link or a saved view records (`getSavedId`), the live default when none. */
+  _savedMapStack() {
+    return this._savedMapStackOrNull() || 'photoreal';
+  }
+
+  /**
+   * The map the controller names to save (`getSavedId`, else the map drawn), or null: also the
+   * map a superseded switch puts back, so a map drawn in place of another is not put back as if
+   * chosen.
+   */
+  _savedMapStackOrNull() {
+    const controller = this.mapStackController;
+    return (
+      (controller?.getSavedId
+        ? controller.getSavedId()
+        : controller?.getActiveId?.()) ?? null
+    );
   }
 
   getDetectionState() {
@@ -1150,6 +1224,9 @@ export class VisualSettings {
       this._setBloomIntensity(
         Math.round(Math.max(0, Math.min(200, intensityPct))),
       );
+    } else if (enabled === true && this.bloomIntensityPct === 0) {
+      // Turned on with no strength while it has none: a strength that shows.
+      this._setBloomIntensity(BLOOM_INTENSITY_ON_DEFAULT);
     }
     if (enabled !== undefined) this._setBloomEnabled(enabled);
     return {
@@ -1292,7 +1369,7 @@ export class VisualSettings {
         enabled: isScopeMaskEnabled(),
         featherPct: Math.round(getScopeMaskFeather() * 100),
       },
-      mapStack: this.mapStackController?.getActiveId?.() || 'photoreal',
+      mapStack: this._savedMapStack(),
       styleParams,
     };
   }
@@ -1369,7 +1446,7 @@ export class VisualSettings {
       // The stack switch is itself a MUTATION, not merely a suspension point,
       // so it needs a gate on BOTH sides of the await.
       if (superseded()) return false;
-      const stackBefore = this.mapStackController?.getActiveId?.() ?? null;
+      const stackBefore = this._savedMapStackOrNull();
       const genBefore =
         this.mapStackController?.getSwitchGeneration?.() ?? null;
 
@@ -1406,6 +1483,7 @@ export class VisualSettings {
         for (const [uniformName, uniformValue] of Object.entries(params)) {
           if (stage.uniforms[uniformName] === undefined) continue;
           stage.uniforms[uniformName] = uniformValue;
+          this._recordStyleParamOverride(styleName, uniformName, uniformValue);
         }
       }
       this._updateSliderPanel(this.activeStyle);
@@ -1452,6 +1530,7 @@ export class VisualSettings {
     if (!parameters?.rows.some((row) => row.name === name)) return;
     this.shareLinkManager?.claimRestoreLane?.('visual');
     this.stages[parameters.style].uniforms[name] = value;
+    this._recordStyleParamOverride(parameters.style, name, value);
     this._publishParameters({
       ...parameters,
       rows: withParameterValue(parameters.rows, name, value),
@@ -1465,7 +1544,10 @@ export class VisualSettings {
     if (!this._parameters) return;
     if (this._cockpitDisplayPortalActive) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
-    this.setPanelCollapsed('pp-toggles', false, { explicit: true });
+    this.setPanelCollapsed('pp-toggles', false, {
+      explicit: true,
+      persist: false,
+    });
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
         const scrollOwner = this._ppToggles;

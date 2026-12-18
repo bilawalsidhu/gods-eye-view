@@ -35,9 +35,12 @@
 /** @const {Object<string,'mono'|'crt'>} Style name → non-normal profile. */
 const PROFILE_BY_STYLE = {
   surveillance: 'mono', // NVG — P43 phosphor × luma
+  nvg: 'mono', // Cockpit NVG override
   thermal: 'mono', // FLIR — grayscale/ironbow × luma
+  flir: 'mono', // Cockpit FLIR override
   noir: 'mono', // full desaturation
   retro: 'crt', // CRT — hue survives, small dots don't
+  crt: 'crt', // Cockpit CRT override
 };
 
 /**
