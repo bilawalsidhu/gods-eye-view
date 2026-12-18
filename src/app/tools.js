@@ -378,7 +378,11 @@ export function createApplicationTools({
     const dataLibrary = createDataLibrary({
       dataManager,
       services: localGeoJsonServices,
-      getTileset: () => tileset,
+      // A start that left Google 3D out (saver mode) drapes on the 3D base
+      // the map stack shows now; any other on the start one, as before.
+      getTileset: scene.globeSaver?.deferred
+        ? () => mapStackController?.getImageryHostTileset?.() ?? null
+        : () => tileset,
       mapStackController,
       shareLink: styleManager.shareLinkManager,
       requestRender: governorRequestRender,
@@ -433,6 +437,23 @@ export function createApplicationTools({
   const recentImagery = dataManager.layers.get('recent-imagery')?.module;
   if (recentImagery) {
     recentImagery.attachTileset(tileset);
+    // A start that left Google 3D out (saver mode) attaches it once the map
+    // stack shows it.
+    if (scene.globeSaver?.deferred) {
+      let attached = null;
+      const stopAttaching = mapStackController?.subscribe?.(() => {
+        const shown = mapStackController.getImageryHostTileset?.();
+        if (!shown || shown === attached) return;
+        attached = shown;
+        recentImagery.attachTileset(shown);
+      });
+      if (typeof stopAttaching === 'function') {
+        defer(stopAttaching);
+        // The layer hears the switch after that, so its drapes move to the
+        // tileset once, not off the globe first and back.
+        recentImagery.attachMapStackController(mapStackController);
+      }
+    }
     let imageryPanel = null;
     const imageryBoxTool = initImageryBoxTool({
       viewer,

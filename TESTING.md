@@ -37,6 +37,20 @@ rather than the behavior under test, select an existing map stack explicitly:
 Accepted values are `photoreal`, `bing-aerial`, `bing-labels`, and `osm`; Bing
 stacks still require the app's usual Cesium ion token.
 
+A run that does not test Google 3D can open the app with `?globe=lite` and
+pick a keyless map stack, since this harness selects `--basemap photoreal` by
+default:
+
+```sh
+node scripts/qa-focus-evidence.mjs --url 'http://localhost:4173/?globe=lite' \
+  --basemap osm
+```
+
+The app then starts in saver mode, on keyless imagery with no Google 3D root
+tileset request (quote the URL so shells such as zsh leave the `?` alone). A
+harness that selects Google 3D itself, as this one does without `--basemap`,
+loads it at that point. The QA scripts do not add `?globe=lite` themselves.
+
 Tune both systems without editing source by adding, for example:
 
 ```sh

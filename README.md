@@ -667,7 +667,11 @@ Google's direct 3D route is surprisingly generous: the first 1,000 Photorealisti
 3D Tiles sessions each month are currently free, and one root request supports
 roughly three hours of rendering. A solo user exploring sparingly can
 realistically stay inside the free usage cap. Billing must still be enabled, so
-restrict the key and set a quota or budget alert. Check Google's
+restrict the key and set a quota or budget alert. Saver mode starts the globe
+on keyless imagery and requests no Google 3D root tileset until you pick Google
+3D: tick **Start without Google 3D** under Visual ▸ Map source, or add
+`?globe=lite` to the address, which starts it that way without storing it.
+Check Google's
 [current pricing](https://developers.google.com/maps/billing-and-pricing/pricing)
 before relying on these figures.
 

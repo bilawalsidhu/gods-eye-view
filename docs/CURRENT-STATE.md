@@ -1344,6 +1344,15 @@ included. In Cockpit,
 the groups that Cockpit's Display popover takes leave the panel and
 keep their own styling there.
 
+Under the map source chips, where Google 3D can load (a key or a Cesium ion
+token, a start that loaded it, or a token the app's server gave a saver start)
+and the page has storage, a Start without Google 3D checkbox
+(`src/viewGlobeSaver.js`) keeps saver mode for the next start
+(`src/globeSaver.js`): that start loads no Google Photorealistic 3D Tiles and
+lands on Esri, and the Google 3D chip loads them when chosen. Ticking it leaves
+the map shown as it is; the box shows the stored choice, not a `?globe=` the
+address carries.
+
 Visual presets are ordered Normal, FLIR, NVG, CRT, Noir, Anime: one order
 (`STYLE_ORDER` in `src/ui/visualPresets.js`) that the preset buttons, the 1–6
 keys and Cockpit's vision cycle all read. The ids stay `normal`, `thermal`,
@@ -7746,6 +7755,16 @@ Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, *
   `./i18n` entry (`src/i18n/page.js`): `await startPageLocale` at boot,
   `followPageLocale` for the markup and `switchLocale`, which does what a
   picker choice does, with `localePicker: false`.
+- **Globe start choice (saver mode).** `?globe=lite` (saver mode) or
+  `?globe=3d` (Google 3D at the start) → stored choice (`gev:globe-saver:v1`,
+  `on`) → Google 3D at the start. `?globe=` decides every start while the
+  address carries it, reloads included, without being stored, and share links
+  drop it, so a recipient keeps their own choice; only Visual's Start without
+  Google 3D stores it (`src/globeSaver.js`). Without Google 3D credentials the
+  start is keyless either way. With only the app server's Google tokens (no key
+  or ion token), a saver start asks the server once (`/api/google/tiles-token`)
+  and offers Google 3D only when it gives one; the source keeps that token for
+  the later load.
 - **Right to left.** Arabic (`ar`) and Hebrew (`he`) are in `RTL_LOCALES`, so
   `<html dir="rtl">`: the title, style indicator, both panel stacks and their
   icon rails swap sides through logical properties (`inset-inline-*`,
@@ -10786,6 +10805,7 @@ request viewbox and continues searching without that geographic preference.
 - The Visual panel presents a **five-tile Map source row** (`VisualPresets.vue`, `src/mapStackChips.js`): Google 3D, Esri Satellite, Bing Aerial, Bing Labels, and OSM. The five tiles share one row on desktop and two rows on narrow screens, carry `aria-pressed` on the active source, and remain keyboard-reachable with a visible focus outline.
 - The lit tile follows controller state, not the click: a rejected switch (no ion token) or a superseded one (rapid A→B) leaves the genuinely active source lit.
 - Ion stacks remain visible and keyboard-focusable when no ion token is configured, but expose `aria-disabled="true"` and do not switch. Their accessible label and tooltip quote `getStacks().unavailableReason` — the same string `setStack()` puts in the toast. OSM works keyless. The `ION` badge is gated on the stack's own `requiresIon`, so a `photoreal` chip unavailable because the Google tileset failed says so instead of falsely demanding an ion token.
+- Saver mode (`src/globeSaver.js`): a start in saver mode makes no Google 3D request and lands on Esri, and the Google 3D tile stays available (with only the app server's Google tokens, when the server gave the start one; otherwise the tile is unavailable with its setup reason, as on a start that tried). The map stack loads the tileset (`createDefaultMapSources({ loadPhotoreal })`) the first time Google 3D is chosen, by the chip, voice, a scene or a link opened after the start, and later switches reuse it as they do a tileset loaded at the start. A load that brings no tileset leaves the shown map in place, toasts the tile's reason, and the next choice tries again. The shared view link the page opened with does not load it: when its map is `photoreal`, missing, or unknown, its restore gives up the map lane (`claimRestoreLane('map')` in `src/app/controls.js`) and the keyless globe stays; any other map restores as before. The Data Library and Recent Imagery drape on that tileset once it is shown.
 - Stack choice participates in share links (`src/sharelink.js`) and falls back to the best available stack when the requested one is unavailable (keyless boots land on Esri; OSM takes over automatically if Esri is unreachable; while that construction fallback is on screen Esri is retried in the background, 30 s doubling to a 10-minute cap with each attempt abandoned after 60 s, and replaces OSM once it loads. The switch to OSM after repeated Esri tile failures is not retried; selecting Esri again tries it). Share-link restore, the `set_map_stack` voice tool, and the chip row all land on the same `_setMapStack()` path.
 
 ### Voice Map Whiteboard / Annotations

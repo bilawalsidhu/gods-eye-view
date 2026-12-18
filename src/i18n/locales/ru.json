@@ -5814,5 +5814,7 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "Start without Google 3D": "Запуск без Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "Действует со следующего запуска; при выборе Google 3D он по-прежнему загружается."
 }

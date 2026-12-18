@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { STYLE_PRESET_BUTTONS } from '../../visualPresets.js';
@@ -10,7 +11,7 @@ import { STYLE_PRESET_BUTTONS } from '../../visualPresets.js';
 // choices the command dock's tray offers, through the same Display store
 // actions, so either surface stays in step with the other.
 const display = useDisplayStore();
-const { style, mapSource, mapSourceControls, mapLayers } = storeToRefs(display);
+const { style, mapSource, mapSourceControls, mapLayers, globeSaver } = storeToRefs(display);
 
 // The buttons and their 1-6 keys come in the one mode order
 // (`STYLE_ORDER`), which the keys and Cockpit's vision selector follow too.
@@ -59,6 +60,24 @@ function selectMapSource(chip) {
         @click="selectMapSource(chip)"
         >{{ chip.label }}<small v-if="chip.requirement">{{ chip.requirement }}</small></UiButton
       >
+    </div>
+    <!-- Saver mode, kept for the next start: only where it saves something (viewGlobeSaver.js). -->
+    <div v-if="globeSaver" class="pp-toggle-group" id="globe-saver-group">
+      <UiCheckbox
+        class="pp-toggle-btn pp-scope-toggle"
+        id="globe-saver-row"
+        input-id="globe-saver-toggle"
+        :input-attrs="{ 'aria-describedby': 'globe-saver-hint' }"
+        trailing
+        restore
+        :model-value="globeSaver.on"
+        @update:model-value="display.act('setGlobeSaver', $event)"
+      >
+        <span class="pp-label">{{ t('Start without Google 3D') }}</span>
+      </UiCheckbox>
+      <div class="pp-slider-row visible">
+        <span class="draw-hint" id="globe-saver-hint">{{ t('Applies from the next start; picking Google 3D still loads it.') }}</span>
+      </div>
     </div>
     <template v-for="layer in mapLayers" :key="layer.id">
       <div class="visual-presets__heading visual-presets__heading--row">
