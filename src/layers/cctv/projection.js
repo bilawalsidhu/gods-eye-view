@@ -10,7 +10,7 @@ import {
   PROJECTION_CANVAS_WIDTH,
   PROJECTION_CANVAS_HEIGHT,
 } from './policy.js';
-import { findQuery } from '../../render/rendererOf.js';
+import { findFrame, findQuery } from '../../render/rendererOf.js';
 
 /**
  * The monitor plane's title card as the overlay host lays it out above its
@@ -35,6 +35,25 @@ const WHITE_IMAGE =
     '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">' +
       '<rect width="1" height="1" fill="#fff"/></svg>',
   );
+
+/**
+ * A video element's events that can change whether the active video holds
+ * the scene (`holdForVideo`): playing, paused, ended, ready or not.
+ */
+const VIDEO_HOLD_EVENTS = Object.freeze([
+  'play',
+  'playing',
+  'canplay',
+  'canplaythrough',
+  'loadeddata',
+  'pause',
+  'ended',
+  'waiting',
+  'stalled',
+  'emptied',
+  'abort',
+  'error',
+]);
 
 /** Copy a position's coordinates into `out`. */
 function copyPosition(from, out) {
@@ -126,8 +145,21 @@ export function createProjection({
     videoConsumers.card === id ||
     videoConsumers.dock === id;
   const { holdContinuousRender, releaseContinuousRender } = services.render;
-  /** Whether the loop holds continuous rendering for a playing video. */
+  /** Whether the active video holds continuous rendering. */
   let videoHeld = false;
+  /** Set while `syncVideoHold` runs: its own hold change calls it back. */
+  let syncingVideoHold = false;
+  /** The active still's next work (`serviceStill`): timer and its time. */
+  let stillTimer = 0;
+  let stillTimerAt = 0;
+  /** Set while `serviceStill` runs. */
+  let servicingStill = false;
+  /** The animation frame the still waits for (`serviceStillSoon`). */
+  let serviceFrame = 0;
+  /** The frame port heard for drawn frames and hold changes. */
+  let watchedFrame = null;
+  let offPreRender = null;
+  let offHoldsChange = null;
 
   /**
    * Re-derives the monitor plane's placement (position, orientation,
@@ -299,6 +331,8 @@ export function createProjection({
     if (runtime.plane && runtime.plane.show !== !!visible) {
       runtime.plane.show = !!visible;
       parts.drawSets.writePlane(runtime.plane);
+      syncVideoHold();
+      if (visible && runtime === activeRuntime()) serviceStillSoon();
     }
     if (visible && runtime.overlayEntry && runtime.cameraId) {
       if (layerState._projectionOverlayOwnerId !== runtime.cameraId) {
@@ -377,19 +411,34 @@ export function createProjection({
     if (!runtime.image) {
       const image = new Image();
       image.decoding = 'async';
-      image.onload = () => {
-        runtime.imageLoading = false;
-        runtime.imageReady = true;
-        runtime.imageStamp = Date.now();
-      };
-      image.onerror = () => {
-        runtime.imageLoading = false;
-        runtime.imageReady = false;
-      };
-      runtime.image = image;
+      runtime.image = listenForStill(runtime, image);
     }
     setPlaneSource(runtime, { canvas: runtime.canvas });
     parts.frames.refreshProjectionImage(record, true);
+    syncVideoHold();
+    if (runtime === activeRuntime()) serviceStillSoon();
+  }
+
+  /**
+   * Hear a runtime's still image load or fail, and serve the still then
+   * (its frame drawn, the next refresh timed).
+   * @param {Object} runtime
+   * @param {HTMLImageElement} image
+   * @returns {HTMLImageElement} `image`.
+   */
+  function listenForStill(runtime, image) {
+    image.onload = () => {
+      runtime.imageLoading = false;
+      runtime.imageReady = true;
+      runtime.imageStamp = Date.now();
+      stillSettled(runtime);
+    };
+    image.onerror = () => {
+      runtime.imageLoading = false;
+      runtime.imageReady = false;
+      stillSettled(runtime);
+    };
+    return image;
   }
 
   /**
@@ -433,12 +482,15 @@ export function createProjection({
     runtime.lastFrameSignature = null;
     runtime.drawnImageStamp = -1;
     setPlaneSource(runtime, { canvas: runtime.canvas });
+    syncVideoHold();
   }
 
   /** Stop a runtime's stream and let its video element go. */
   function stopVideo(runtime) {
     runtime.waiting = false;
     runtime.frozen = false;
+    runtime.unwatchVideo?.();
+    runtime.unwatchVideo = null;
     runtime.playback?.dispose();
     runtime.playback = null;
     if (runtime.video) {
@@ -447,6 +499,7 @@ export function createProjection({
       runtime.video.load();
       runtime.video = null;
     }
+    syncVideoHold();
   }
 
   /**
@@ -483,14 +536,26 @@ export function createProjection({
       if (runtime.planeSource?.video !== video)
         setPlaneSource(runtime, { video });
     };
+    const onVideoState = () => {
+      if (runtime.video !== video || runtime.disposed) return;
+      syncVideoHold();
+    };
     video.addEventListener('loadedmetadata', bindVideoTexture);
     video.addEventListener('resize', bindVideoTexture);
+    for (const name of VIDEO_HOLD_EVENTS)
+      video.addEventListener(name, onVideoState);
+    runtime.unwatchVideo = () => {
+      for (const name of VIDEO_HOLD_EVENTS)
+        video.removeEventListener(name, onVideoState);
+    };
     runtime.video = video;
     const playback = trackStream(
       attachVideo(video, url, feedType, {
         paused: Boolean(layerState._streamsPaused),
         onFailure: () => {
           if (runtime.disposed || runtime.playback !== playback) return;
+          runtime.unwatchVideo?.();
+          runtime.unwatchVideo = null;
           runtime.playback = null;
           runtime.video = null;
           // No stream waits any more: a docked view may hold its own.
@@ -514,10 +579,12 @@ export function createProjection({
           runtime.frozen = false;
           runtime.mode = 'video';
           bindVideoTexture();
+          syncVideoHold();
         },
       }),
     );
     runtime.playback = playback;
+    syncVideoHold();
   }
 
   /**
@@ -632,16 +699,7 @@ export function createProjection({
       const img = new Image();
       img.decoding = 'async';
       img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        runtime.imageLoading = false;
-        runtime.imageReady = true;
-        runtime.imageStamp = Date.now();
-      };
-      img.onerror = () => {
-        runtime.imageLoading = false;
-        runtime.imageReady = false;
-      };
-      runtime.image = img;
+      runtime.image = listenForStill(runtime, img);
     }
 
     // Monitor plane = the frustum's far cap: video feeds bind the video element
@@ -741,44 +799,271 @@ export function createProjection({
     else releaseContinuousRender('cctv-projection');
   }
 
+  /** The active camera's runtime, if it has one. */
+  function activeRuntime() {
+    const runtime = parts.selection?.getActiveRecord()?.projection;
+    return runtime && !runtime.disposed ? runtime : null;
+  }
+
+  /**
+   * The active camera's video playing on a shown plane, while the plane has
+   * work (`projectionWorkIsNeeded`) or the projection loop runs; else null.
+   * The video is looked at first: the work gate reads the eye's height, and
+   * a still or an idle plane needs no such read on each drawn frame.
+   * @returns {?HTMLVideoElement}
+   */
+  function activePlayingVideo() {
+    if (!layerState._enabled || !layerState._showProjection) return null;
+    const runtime = activeRuntime();
+    const video = runtime?.mode === 'video' ? runtime.video : null;
+    if (
+      !runtime?.plane?.show ||
+      !video ||
+      runtime.frozen ||
+      video.paused ||
+      video.ended ||
+      !(video.readyState >= 3)
+    )
+      return null;
+    if (!layerState._projectionRaf && !parts.model.projectionWorkIsNeeded?.())
+      return null;
+    return video;
+  }
+
+  /**
+   * Hold or let go of the scene for the active video, from its state now.
+   * Called on what can change it: the video's own events, its plane shown
+   * or hidden, its stream frozen, stopped or replaced, another owner's hold
+   * (`onHoldsChange`), and each drawn frame.
+   */
+  function syncVideoHold() {
+    if (syncingVideoHold) return;
+    syncingVideoHold = true;
+    try {
+      holdForVideo(activePlayingVideo());
+    } finally {
+      syncingVideoHold = false;
+    }
+  }
+
+  function clearStillTimer() {
+    if (stillTimer) clearTimeout(stillTimer);
+    stillTimer = 0;
+    stillTimerAt = 0;
+  }
+
+  /** Whether the page is hidden: nothing is drawn, no frame runs. */
+  const pageHidden = () =>
+    typeof document !== 'undefined' && Boolean(document.hidden);
+
+  /**
+   * Serve the active camera's still: what the projection tick did every
+   * animation frame, done on a frame when something can change it: a
+   * refresh, a draw and a texture swap (`frames.drawProjectionFrame`,
+   * `refreshProjectionTextures`), for the camera active then. Then time its
+   * next work (`frames.nextStillWorkAt`). It runs on the animation frame
+   * `serviceStillSoon` asks for (its camera picked, its plane shown, its
+   * image landing or failing, the timer, the page shown again), and on a
+   * drawn frame while a refresh held back by the view waits
+   * (`stillRefreshOverdue`). A hidden page draws and swaps nothing. A
+   * video playing is the plane's own texture: nothing to serve. While the
+   * projection loop runs, its tick serves the still on each frame instead:
+   * one still presentation a frame.
+   */
+  function serviceStill() {
+    // A frame asked for (`serviceStillSoon`) serves it: the still's work
+    // waits for that frame, as the projection tick's did.
+    if (serviceFrame || servicingStill || layerState._projectionRaf) return;
+    if (pageHidden()) {
+      clearStillTimer();
+      return;
+    }
+    servicingStill = true;
+    try {
+      serveStillOnce();
+    } finally {
+      servicingStill = false;
+    }
+  }
+
+  function serveStillOnce() {
+    const active = parts.selection.getActiveRecord();
+    // One read of the eye's height for the pass, none of it allocated.
+    const eyeHeightM = active ? parts.model.eyeHeight?.() : undefined;
+    if (!active || !parts.model.projectionWorkIsNeeded(eyeHeightM)) {
+      clearStillTimer();
+      return;
+    }
+    // With work to do the camera may project (`projectionAllowed`): a live
+    // runtime is the one `ensureProjectionRuntime` answers.
+    const live = active.projection;
+    const runtime =
+      live && !live.disposed ? live : ensureProjectionRuntime(active);
+    if (!runtime || (runtime.mode === 'video' && runtime.video)) {
+      clearStillTimer();
+      return;
+    }
+    // The pass's refresh and draw decisions and its next deadline read one
+    // time, so work that falls due during the pass is timed; the swap reads
+    // the clock after drawing, as the projection tick's did.
+    const now = Date.now();
+    parts.frames.drawProjectionFrame(active, now, eyeHeightM);
+    parts.frames.refreshProjectionTextures(active);
+    const due = parts.frames.nextStillWorkAt(active, now);
+    if (due === stillTimerAt && stillTimer) return;
+    clearStillTimer();
+    if (!(due < Infinity)) return;
+    // The timer counts from the clock as it is armed, not from `now`: the
+    // pass's own drawing is not waited out twice. Work that fell due during
+    // the pass is served on the next frame.
+    const left = due - Date.now();
+    if (left <= 0) {
+      serviceFrame = requestAnimationFrame(serveOnFrame);
+      return;
+    }
+    stillTimerAt = due;
+    stillTimer = setTimeout(stillDue, left);
+  }
+
+  /** The still's next work is due: serve it on the next frame. */
+  function stillDue() {
+    stillTimer = 0;
+    stillTimerAt = 0;
+    serviceStillSoon();
+  }
+
+  /**
+   * Serve the still on the next animation frame, as the projection tick
+   * served it: whatever happened before that frame (a still decoded, a
+   * refresh failed, another camera picked) is decided on it, for the camera
+   * active then. One frame, asked for once however many ask; none while
+   * the page is hidden (showing it asks again), while the projection loop's
+   * tick serves it, or while the plane has no still to serve.
+   */
+  function serviceStillSoon() {
+    if (serviceFrame || layerState._projectionRaf || pageHidden()) return;
+    const runtime = activeRuntime();
+    if (
+      !parts.model.projectionWorkIsNeeded() ||
+      (runtime?.mode === 'video' && runtime.video)
+    ) {
+      clearStillTimer();
+      return;
+    }
+    serviceFrame = requestAnimationFrame(serveOnFrame);
+  }
+
+  function serveOnFrame() {
+    serviceFrame = 0;
+    serviceStill();
+  }
+
+  function cancelServiceFrame() {
+    if (serviceFrame) cancelAnimationFrame(serviceFrame);
+    serviceFrame = 0;
+  }
+
+  /**
+   * A runtime's still request or image settled: if it is the active
+   * camera's, its frame decides what to draw and swap (`serviceStillSoon`).
+   * @param {Object} runtime
+   */
+  function stillSettled(runtime) {
+    if (runtime.disposed || runtime !== activeRuntime()) return;
+    serviceStillSoon();
+  }
+
+  /**
+   * Hear the frame port while the layer is on: each drawn frame places the
+   * plane's title (`syncTitleAnchor`, as the view moved), checks the video
+   * hold and lets a refresh held back by the view run (the view is what
+   * changed); another owner's hold changes the video's.
+   */
+  function watchFrame() {
+    const frame =
+      layerState._enabled && layerState._viewer
+        ? findFrame(layerState._viewer)
+        : null;
+    if (frame === watchedFrame) return;
+    unwatchFrame();
+    if (!frame) return;
+    watchedFrame = frame;
+    offPreRender = frame.on?.('preRender', () => {
+      if (!layerState._enabled) return;
+      const active = parts.selection.getActiveRecord();
+      const runtime = activeRuntime();
+      if (
+        layerState._showProjection &&
+        runtime?.plane?.show &&
+        !layerState._projectionRaf
+      )
+        syncTitleAnchor(active, runtime);
+      syncVideoHold();
+      // The pass checks the plane's work itself, reading the eye once.
+      if (parts.frames.stillRefreshOverdue(active)) serviceStill();
+    });
+    offHoldsChange = frame.onHoldsChange?.(() => {
+      if (layerState._enabled) syncVideoHold();
+    });
+  }
+
+  function unwatchFrame() {
+    offPreRender?.();
+    offPreRender = null;
+    offHoldsChange?.();
+    offHoldsChange = null;
+    watchedFrame = null;
+  }
+
+  /**
+   * Wake the plane's work: hear drawn frames, start the projection loop
+   * when a focus fade needs it, and otherwise serve the active still on
+   * the next frame. While the loop runs its tick serves the still: the
+   * service's frame and timer wait, and the tick that ends the loop serves
+   * the still on its frame, as the tick did on the frames after it.
+   */
   function startProjectionLoop() {
-    if (layerState._projectionRaf) return;
-    if (!parts.model.projectionLoopIsNeeded()) return;
+    const on = Boolean(layerState._enabled && layerState._viewer);
+    if (on) {
+      watchFrame();
+      syncVideoHold();
+    }
+    if (!layerState._projectionRaf && parts.model.projectionLoopIsNeeded())
+      runProjectionLoop();
+    if (on) serviceStillSoon();
+  }
+
+  function runProjectionLoop() {
+    // One still presentation a frame: the tick's.
+    cancelServiceFrame();
+    clearStillTimer();
     // The plane and icon sets request frames for their own updates, and a
     // playing video's quad one per frame it presents (holdForVideo).
 
     const tick = () => {
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
-        holdForVideo(null);
+        syncVideoHold();
+        serviceStill();
         return;
       }
 
       parts.rendering.refreshCctvFocusStyles(performance.now());
 
       const active = parts.selection.getActiveRecord();
-      let playing = false;
-      let playingVideo = null;
       if (layerState._enabled && layerState._showProjection && active) {
         const runtime = ensureProjectionRuntime(active);
         const video = runtime?.mode === 'video' ? runtime.video : null;
         // Stills (no stream, a failed one, or one waiting for video) draw
-        // here; a playing video is the plane's own texture.
-        if (runtime && !video) {
+        // here while the loop runs, not while the page is hidden; a playing
+        // video is the plane's own texture.
+        if (runtime && !video && !pageHidden()) {
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
         if (runtime?.plane?.show) syncTitleAnchor(active, runtime);
-        playing =
-          !!runtime?.plane?.show &&
-          !!video &&
-          !runtime.frozen &&
-          !video.paused &&
-          !video.ended &&
-          video.readyState >= 3;
-        if (playing) playingVideo = video;
       }
-      holdForVideo(playingVideo);
+      syncVideoHold();
 
       layerState._projectionRaf = requestAnimationFrame(tick);
     };
@@ -786,13 +1071,16 @@ export function createProjection({
     layerState._projectionRaf = requestAnimationFrame(tick);
   }
 
-  /** Cancels the projection animation loop. */
+  /** Cancels the projection loop, the still's timer and the frame hooks. */
 
   function stopProjectionLoop() {
     if (layerState._projectionRaf) {
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
+    clearStillTimer();
+    cancelServiceFrame();
+    unwatchFrame();
     holdForVideo(null);
   }
 
@@ -850,6 +1138,7 @@ export function createProjection({
         releaseVideo(record);
       }
     }
+    syncVideoHold();
   }
   return {
     createCctvProjectionOverlayEntry,
@@ -863,6 +1152,9 @@ export function createProjection({
     createProjectionPlane,
     ensureProjectionRuntime,
     destroyProjectionRuntime,
+    stillSettled,
+    serviceStill,
+    clearStillTimer,
     startProjectionLoop,
     stopProjectionLoop,
     pauseInactiveProjectionFeeds,
