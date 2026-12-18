@@ -46,6 +46,7 @@ test('a playing CCTV video draws at the Display cap beside a satellites hold upd
   const parts = {
     model: {
       projectionLoopIsNeeded: () => true,
+      projectionWorkIsNeeded: () => false,
       isVideoFeedCamera: () => false,
       safeNumber: (v, f) => (Number.isFinite(v) ? v : f),
     },
@@ -105,6 +106,7 @@ test('the video hold goes when the video pauses, stalls, hides, or the loop stop
   const parts = {
     model: {
       projectionLoopIsNeeded: () => true,
+      projectionWorkIsNeeded: () => false,
       isVideoFeedCamera: () => false,
     },
     rendering: { refreshCctvFocusStyles() {} },
@@ -183,6 +185,7 @@ test('alone, a video that reports its frames holds nothing; under another hold, 
   const parts = {
     model: {
       projectionLoopIsNeeded: () => true,
+      projectionWorkIsNeeded: () => false,
       isVideoFeedCamera: () => false,
     },
     rendering: { refreshCctvFocusStyles() {} },

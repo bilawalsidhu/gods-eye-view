@@ -95,6 +95,35 @@ export function renderPending(scene) {
 }
 
 /**
+ * Whether a model's dynamic environment map has nothing left to do: no
+ * stage dirty, no compute command queued and no shader change waiting to be
+ * drawn. It builds over several frames after the model is ready (radiance
+ * map, specular convolutions, irradiance, then spherical harmonics read
+ * back), each stage changing the model's lighting, and asks for none of
+ * those frames itself; a widget that rests early keeps the unlit model.
+ * One that cannot update (not enabled, or the model has its own lighting)
+ * never changes, so it is settled.
+ * @param {object} manager Cesium DynamicEnvironmentMapManager.
+ * @returns {boolean}
+ */
+export function environmentMapSettled(manager) {
+  if (!manager.enabled || !manager.shouldUpdate) return true;
+  return !(
+    manager._shouldReset ||
+    manager._radianceMapDirty ||
+    manager._radianceCommandsDirty ||
+    manager._convolutionsCommandsDirty ||
+    manager._irradianceCommandDirty ||
+    manager._irradianceTextureDirty ||
+    manager._sphericalHarmonicCoefficientsDirty ||
+    manager._shouldRegenerateShaders ||
+    manager._radianceMapComputeCommands?.some(Boolean) ||
+    manager._convolutionComputeCommands?.some(Boolean) ||
+    manager._irradianceComputeCommand
+  );
+}
+
+/**
  * Calls `cb` each time Cesium completes a request or a worker task, in any
  * scene. A scene redraws on its own after each (its `requestRenderAfterFrame`
  * listeners): a terrain picker build after the camera moves, say, which no

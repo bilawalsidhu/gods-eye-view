@@ -5,7 +5,7 @@ import { VISIBILITY_UPDATE_MS } from './policy.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 import { layerPlacement } from '../../data/placementProvider.js';
 import * as Cesium from 'cesium';
-import { PACE_MIN_HZ, paceCeilingHz } from '../../renderPace.js';
+import { PACE_MIN_HZ, PACE_WORK_MAX_HZ } from '../../renderPace.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
 
 // The layer must let the scene idle: it asks for frames for forced passes,
@@ -14,7 +14,11 @@ import { createIconBook } from '../../render/motion/iconBook.js';
 
 const noop = () => {};
 
-function setup({ focusPassIsNeeded = () => false, placement = null } = {}) {
+function setup({
+  focusPassIsNeeded = () => false,
+  placement = null,
+  render = {},
+} = {}) {
   let clock = 10_000;
   const requests = [];
   const holds = new Set();
@@ -50,6 +54,7 @@ function setup({ focusPassIsNeeded = () => false, placement = null } = {}) {
         holdContinuousRender: (id) => holds.add(id),
         releaseContinuousRender: (id) => holds.delete(id),
         governorRequestRender: (reason) => requests.push(reason),
+        ...render,
       },
       ...(placement ? { placement: layerPlacement(placement, 'vessels') } : {}),
     },
@@ -222,6 +227,21 @@ test('a focus pass reads the camera pose even with a trailing frame waiting', ()
   assert.ok(reads > 0, 'the focus pass needs the eye');
 });
 
+test('a focus whose emphasis was still changing when it cleared lets its hold go', () => {
+  const { layer, holds, advance, frame } = setup({
+    focusPassIsNeeded: () => false,
+  });
+  // The last focus pass saw an emphasis still changing (its first sample,
+  // nothing dimmed yet) and held; then the focus cleared.
+  layer.testing.vesselState.state.feed.enabled = true;
+  layer.testing.vesselState.state.focusTransitioning = true;
+  holds.add('ais-vessels');
+  advance(1_000);
+  frame();
+  assert.equal(holds.has('ais-vessels'), false);
+  assert.equal(layer.testing.vesselState.state.focusTransitioning, false);
+});
+
 test('a placement that places nothing asks for no frames; one that places a drawn vessel moves it in place', (t) => {
   let mono = 0;
   t.mock.method(performance, 'now', () => mono);
@@ -331,20 +351,19 @@ test('a vessel moving visibly asks for its next frame as soon as it moves half a
   camera.viewMatrix = Cesium.Matrix4.IDENTITY;
   drawnVisual({ camera, scene: {}, canvas: { clientWidth: 1000 } });
   assert.ok(waitAfterStep(0.0001) <= 80);
-  // A frame sooner than half a frame at the Frame rate (60 here) after a
-  // pass moves nothing: the next pass is asked for when one may come. A
-  // frame later than that moves them: at most once a frame.
+  // A frame sooner than a thirtieth of a second after a pass moves nothing,
+  // whatever the Frame rate: the next pass is asked for when one may come.
   mono += 100;
   spot = { lat: spot.lat + 0.001, lon: spot.lon };
   layer.testing.parts.rendering.followPlacements();
   advance(1_000);
   const drawn = layer.testing.parts.rendering.getVisual(record).drawnLat;
-  mono += 4;
+  mono += 16;
   spot = { lat: spot.lat + 0.001, lon: spot.lon };
   layer.testing.parts.rendering.followPlacements();
   assert.equal(layer.testing.parts.rendering.getVisual(record).drawnLat, drawn);
   const [held] = [...timers.values()];
-  assert.ok(Math.abs(held.at - now() - (500 / paceCeilingHz(60) - 4)) < 1e-6);
+  assert.ok(Math.abs(held.at - now() - (1000 / PACE_WORK_MAX_HZ - 16)) < 1e-6);
 });
 
 test('following the clock moves drawn vessels in place each world time, prepares missing ones and leaves hidden ones be', (t) => {
@@ -508,6 +527,53 @@ function placeCamera(camera, lon, lat, heightM) {
     heightM,
   );
 }
+
+test('while the camera turns, live placement passes run at most PACE_WORK_MAX_HZ times a second, whatever the Frame rate', (t) => {
+  // 600 frames 8.5 ms apart (an unlimited Frame rate), the camera turning
+  // at a globe view and the vessel moving on every frame: the passes are
+  // counted, on the test's own clock.
+  let mono = 0;
+  t.mock.method(performance, 'now', () => mono);
+  const originalDocument = globalThis.document;
+  globalThis.document = { getElementById: () => null };
+  t.after(() => {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  });
+  let spot = { lat: 51.93, lon: 4.05 };
+  let passes = 0;
+  const { layer, camera, advance } = setup({
+    placement: {
+      layer: () => ({
+        place: () => {
+          passes++;
+          return spot;
+        },
+      }),
+    },
+    // An unlimited Frame rate offered, so a wait read from it would show.
+    render: { frameRateCap: () => 0, isUpdateFrame: () => true },
+  });
+  camera.frustum = { fovy: 1 };
+  const record = { mmsi: '111', lat: 51.93, lon: 4.05 };
+  layer.testing._setVesselStateForTest({
+    viewer: { camera, scene: {}, canvas: { clientHeight: 1000 } },
+    records: [record],
+  });
+  layer.testing.parts.rendering.prepareRecordVisual(record).visible = true;
+  const FRAME_MS = 8.5;
+  const FRAMES = 600;
+  for (let i = 0; i < FRAMES; i++) {
+    placeCamera(camera, 4.05 + i * 0.25, 30, 23_000_000);
+    spot = { lat: spot.lat + 0.001, lon: spot.lon };
+    mono += FRAME_MS;
+    advance(FRAME_MS);
+    layer.testing.parts.rendering.followPlacements();
+  }
+  const most = Math.ceil((FRAMES * FRAME_MS * PACE_WORK_MAX_HZ) / 1000) + 1;
+  assert.ok(passes <= most, `${passes} passes in ${FRAMES} frames`);
+  assert.ok(passes >= most / 2, `${passes} passes: the vessel still moves`);
+});
 
 /** Stand in a page with no overlay host element, for the label pass. */
 function noOverlayDocument(t) {
