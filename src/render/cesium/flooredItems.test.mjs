@@ -1256,3 +1256,28 @@ test('after refused frames and a pause, the item glides on from where it is draw
   const next = fake.items.get('a').pos.height;
   assert.ok(Math.abs(next - midway) < 2, `no step: ${midway} -> ${next}`);
 });
+
+test('items replaced or gone: a later refusal asks for its frame again', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  let refusing = false;
+  const { port, fake, clock, frames } = blended(scene, {
+    refuse: () => refusing,
+  });
+  const cross = () => {
+    port.beforeRender();
+    scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+    port.beforeRender();
+    clock.ms += 16;
+    refusing = true;
+    const asked = frames();
+    port.beforeRender();
+    refusing = false;
+    return frames() - asked;
+  };
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  assert.equal(cross(), 1);
+  fake.handle.remove(['a']);
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 20_000);
+  fake.handle.set([pin('b', 10, 20, 100)]);
+  assert.equal(cross(), 1, 'asked again for the new item');
+});

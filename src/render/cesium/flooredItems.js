@@ -416,7 +416,11 @@ export function createFlooredItems({
 
     function track() {
       if (entries.size) live.add(api);
-      else live.delete(api);
+      else {
+        live.delete(api);
+        // Nothing left to write: a later refusal asks for its frame again.
+        retried = false;
+      }
     }
 
     const api = {
@@ -662,6 +666,8 @@ export function createFlooredItems({
       return !entries.size && !list.some(floored)
         ? inner.set(list)
         : transact(() => {
+            // Every item replaced: a refusal of the new ones asks anew.
+            retried = false;
             const next = new Map();
             // One sent twice: the last is drawn, the first let go (`write`).
             const out = list.map((item) => write(item, next, entries));
