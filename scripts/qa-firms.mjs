@@ -15,8 +15,9 @@
  *   (iii) KEYLESS — /api/firms intercepted to 503 {error:'no_key'}:
  *         stats.error 'KEY REQUIRED', zero fires, no crash.
  *   (iv)  STALE — /api/firms intercepted to a stale:true payload with
- *         fresh-enough detections: stats.stale true, error 'STALE · …',
- *         fires still render (old data beats a wiped map).
+ *         fresh-enough detections: stats.stale true, no error, label
+ *         'Updated …' (its age), fires still render (old data beats a wiped
+ *         map).
  *   (v)   ACTION (synthetic) — one deterministic intercepted detection's
  *         accessible card selects exactly that stable fire and transfers the
  *         camera through the shared UI navigation policy.
@@ -555,12 +556,13 @@ async function main() {
     {
       const ok =
         stale.stale === true &&
-        String(stale.error || '').startsWith('STALE') &&
+        !stale.error &&
+        String(stale.loadingLabel || '').startsWith('Updated') &&
         stale.count === 3;
       record(
-        'STALE: stats.stale, "STALE · cached" error, fires still render',
+        'STALE: stats.stale, "Updated …" age, no error, fires still render',
         ok,
-        `stale=${stale.stale} error=${JSON.stringify(stale.error)} count=${stale.count}`,
+        `stale=${stale.stale} error=${JSON.stringify(stale.error)} label=${JSON.stringify(stale.loadingLabel)} count=${stale.count}`,
       );
       if (!ok) exitCode = 1;
       await page.screenshot({ path: path.join(SHOTS_DIR, 'firms-stale.png') });

@@ -35,7 +35,23 @@ test('layer toggles confirm the resulting state and fold only material feed tags
     },
     { layerId: 'flights', enabled: true },
   );
-  assert.equal(on.say, 'Flights on, stale.');
+  assert.equal(on.say, 'Flights on, not updating.');
+  // Data that stopped updating says how old it is, and the chip shows it.
+  const aged = envelope(
+    'set_layer_visibility',
+    {
+      ok: true,
+      action: 'set_layer_visibility',
+      layerId: 'flights',
+      label: 'Flights',
+      enabled: true,
+      feedState: 'stale',
+      ageSec: 180,
+    },
+    { layerId: 'flights', enabled: true },
+  );
+  assert.equal(aged.say, 'Flights on, updated 3 minutes ago.');
+  assert.deepEqual(aged.display.chips, [{ label: '3 min ago' }]);
   const fallback = envelope(
     'set_layer_visibility',
     {
@@ -217,7 +233,17 @@ test('nearest-aircraft results name the aircraft, distance and altitude briefly'
     feed: { state: 'stale' },
     aircraft: { callsign: 'AAL1', distanceKm: 3.26 },
   });
-  assert.equal(stale.say, 'Selected AAL1, 3.3 km from Austin, stale.');
+  assert.equal(stale.say, 'Selected AAL1, 3.3 km from Austin, not updating.');
+  const aged = envelope('select_nearest_aircraft', {
+    ok: true,
+    location: 'Austin',
+    feed: { state: 'stale', ageSec: 3600 },
+    aircraft: { callsign: 'AAL1', distanceKm: 3.26 },
+  });
+  assert.equal(
+    aged.say,
+    'Selected AAL1, 3.3 km from Austin, updated 1 hour ago.',
+  );
 });
 
 test('nearest-aircraft results leave out an altitude the feed did not report', () => {
@@ -351,7 +377,7 @@ test('view state speaks enabled layers only and is a silent lookup by default', 
   });
   assert.equal(
     view.say,
-    'Camera 40 km up. Thermal style. Flights and Fires on. Flights stale.',
+    'Camera 40 km up. Thermal style. Flights and Fires on. Flights not updating.',
   );
   assert.equal(view.schedule, 'silent');
   assertSpeakable(view.say);
@@ -487,7 +513,7 @@ test('analyst speech preserves exact counts, lower bounds and partial status', (
     'combined Contacts aircraft layers retain their shared semantic noun',
   );
   for (const [feedState, spoken] of [
-    ['stale', '3 aircraft anywhere in the loaded data, stale.'],
+    ['stale', '3 aircraft anywhere in the loaded data, not updating.'],
     ['degraded', '3 aircraft anywhere in the loaded data, degraded.'],
     [
       'unavailable',
@@ -502,10 +528,31 @@ test('analyst speech preserves exact counts, lower bounds and partial status', (
     assert.equal(result.say, spoken);
     assert.equal(
       presentResult('analyst_query', result).display.chips[0].label,
-      feedState,
+      feedState === 'stale' ? 'Cached' : feedState,
       'speech and card carry the same material feed state',
     );
   }
+  // Data that stopped updating says how old the oldest of it is.
+  const aged = attachVoiceResult('analyst_query', {
+    ...raw,
+    feedState: 'stale',
+    feedProvenance: {
+      overall: 'stale',
+      layers: [
+        { feedState: 'stale', ageSec: 120 },
+        { feedState: 'stale', ageSec: 600 },
+        { feedState: 'nominal', ageSec: 5 },
+      ],
+    },
+  });
+  assert.equal(
+    aged.say,
+    '3 aircraft anywhere in the loaded data, updated 10 minutes ago.',
+  );
+  assert.equal(
+    presentResult('analyst_query', aged).display.chips[0].label,
+    '10 min ago',
+  );
   const longScope = `within the selected operational corridor ${'north-east '.repeat(8).trim()}`;
   const longResult = attachVoiceResult('analyst_query', {
     ...raw,

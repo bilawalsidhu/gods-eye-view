@@ -11,6 +11,8 @@ import {
   tenMetreAllowed,
   validateBox,
   wvsSnapshotUrl,
+  framesInView,
+  timeOf,
 } from './model.js';
 import { channelImage } from './channels.js';
 import { canShow, defaultDisplay } from './displays.js';
@@ -272,9 +274,13 @@ export function createRecentImagerySource({
         ? listed.filter((key) => PRODUCTS[key]?.cmrCollection)
         : ['S30', 'L30'];
       // Daily mosaics have no catalog: their days are listed, not searched.
+      // Of geostationary frames, only the satellite nearest the box.
       const overview = listed
-        ? listed.filter(
-            (key) => PRODUCTS[key]?.overview && !PRODUCTS[key]?.cmrCollection,
+        ? framesInView(
+            listed.filter(
+              (key) => PRODUCTS[key]?.overview && !PRODUCTS[key]?.cmrCollection,
+            ),
+            box,
           )
         : true;
       const searchS2 =
@@ -386,7 +392,7 @@ export function createRecentImagerySource({
           probeHalf(
             thumbnailUrl({
               product: candidate.product,
-              day: candidate.day,
+              day: timeOf(candidate),
               box: half,
               width: size,
               height: size,
@@ -437,6 +443,7 @@ export function createRecentImagerySource({
         }),
       );
     },
-    getTileTemplate: (product, day, layer) => gibsTemplate(product, day, layer),
+    getTileTemplate: (product, day, layer, level) =>
+      gibsTemplate(product, day, layer, level),
   };
 }

@@ -5,7 +5,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRecentImageryLayer } from './index.js';
-import { productKeys } from './model.js';
+import { overviewCandidates, productKeys } from './model.js';
 import { createRecentImagerySource } from './source.js';
 import {
   registerRecentImageryExtensions,
@@ -139,6 +139,41 @@ test('an older registered pin is looked up in its own collection', async () => {
   pinSearch.resolve({ candidates: [xday('2026-07-01')], errors: [] });
   await settle();
   assert.equal(layer.getParams().a, 'X1:2026-07-01');
+});
+
+test('an older pin of a WMS day with a time of day is looked up as of its publication', async () => {
+  registerTest({
+    products: {
+      X1: x1({
+        gibsLayer: undefined,
+        cmrCollection: null,
+        overview: true,
+        wms: {
+          url: 'https://wms.example/wms',
+          layer: 'test:daily',
+          time: '23:00',
+          latencyMinutes: 300,
+        },
+      }),
+    },
+  });
+  const { layer, catalog } = await enabled();
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  layer.setParams({ kind: 'test', a: 'X1:2026-07-01' });
+  catalog.searches
+    .splice(0)
+    .forEach((s) => s.resolve({ candidates: [], errors: [] }));
+  await settle();
+  const pinSearch = catalog.searches.find((s) => s.request.days === 1);
+  assert.ok(pinSearch, 'a one-day search was made');
+  // The one day that search lists is the pinned one, not the day before.
+  assert.deepEqual(
+    overviewCandidates('X1', pinSearch.request.now, 1).map((c) => c.key),
+    ['X1:2026-07-01'],
+  );
 });
 
 test("a failed lookup in the pin's own catalog keeps the pin", async () => {

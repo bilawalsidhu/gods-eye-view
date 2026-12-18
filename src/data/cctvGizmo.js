@@ -24,7 +24,12 @@
  * invariant is untouched.
  */
 import { inputFor } from '../input/dispatcher.js';
-import { canvasOf, drawOf, findQuery } from '../render/rendererOf.js';
+import {
+  canvasOf,
+  drawOf,
+  findFrame,
+  findQuery,
+} from '../render/rendererOf.js';
 import { eastNorthUp } from '../geo/frames.js';
 import { add, dot, scale, sub } from '../geo/vector.js';
 
@@ -256,7 +261,13 @@ export function createCalibrationGizmo({
   getActiveRecord,
   applyPatch,
   endPatch,
+  render = null,
 }) {
+  const holdDragRender = render?.holdContinuousRender ?? null;
+  const releaseDragRender = render?.releaseContinuousRender ?? null;
+  const requestRender =
+    render?.governorRequestRender ??
+    ((reason) => findFrame(viewer)?.requestRender?.(reason));
   let enabled = false;
   let drag = null; // { part, startCal, basePose, refs... }
   let hoveredId = null;
@@ -271,6 +282,7 @@ export function createCalibrationGizmo({
 
   const input = inputFor(viewer);
   let releaseCamera = null;
+  let unwatchPointerLoss = null;
 
   const instance = ++gizmoInstances;
   const draw = drawOf(viewer);
@@ -326,6 +338,7 @@ export function createCalibrationGizmo({
     shown = false;
     lines.upsert(lineItems());
     points.upsert(pointItems());
+    requestRender?.('cctv-adjust');
   }
 
   /** Recomputes every handle's geometry from the active record's CURRENT pose
@@ -377,6 +390,7 @@ export function createCalibrationGizmo({
     shown = true;
     lines.upsert(lineItems());
     points.upsert(pointItems());
+    requestRender?.('cctv-adjust');
   }
 
   /** The gizmo part a pick hit is, or null. */
@@ -389,6 +403,8 @@ export function createCalibrationGizmo({
   }
 
   function pickGizmoPart(windowPosition) {
+    // A hidden gizmo is never the part picked: no pick pass asks.
+    if (!shown) return null;
     const query = findQuery(viewer);
     if (!query || !windowPosition) return null;
     const { x, y } = windowPosition;
@@ -467,6 +483,7 @@ export function createCalibrationGizmo({
     }
     points.upsert(pointItems());
     setCursor(hoveredId ? 'grab' : '');
+    requestRender?.('cctv-adjust-hover');
   }
 
   /** Captures the fixed drag reference frame + start values for a part. */
@@ -545,7 +562,33 @@ export function createCalibrationGizmo({
     drag = state;
     setCursor('grabbing');
     releaseCamera = input.suspendCamera('cctv-gizmo-drag');
+    holdDragRender?.('cctv-adjust');
+    watchPointerLoss();
     return true;
+  }
+
+  /**
+   * End the drag when its pointer goes with no release Cesium reports: the
+   * browser cancels it (a mouse `pointercancel` raises no LEFT_UP), the
+   * canvas loses its capture, or the window loses focus. Watched only while
+   * a drag is open.
+   */
+  function watchPointerLoss() {
+    unwatchPointerLoss?.();
+    const canvas = canvasOf(viewer);
+    const win = typeof window === 'undefined' ? null : window;
+    const lost = () => {
+      if (drag) endDrag();
+    };
+    canvas?.addEventListener?.('pointercancel', lost);
+    canvas?.addEventListener?.('lostpointercapture', lost);
+    win?.addEventListener?.('blur', lost);
+    unwatchPointerLoss = () => {
+      canvas?.removeEventListener?.('pointercancel', lost);
+      canvas?.removeEventListener?.('lostpointercapture', lost);
+      win?.removeEventListener?.('blur', lost);
+      unwatchPointerLoss = null;
+    };
   }
 
   /** Converts the current mouse ray into a calibration patch for the drag part. */
@@ -619,10 +662,13 @@ export function createCalibrationGizmo({
     if (!drag) return;
     const record = drag.record;
     drag = null;
+    unwatchPointerLoss?.();
     releaseCamera?.();
     releaseCamera = null;
+    releaseDragRender?.('cctv-adjust');
     setCursor(hoveredId ? 'grab' : '');
     endPatch(record);
+    requestRender?.('cctv-adjust-commit');
   }
 
   /** QA/debug tracing, on when the page sets `window.__gevGizmoDebug = true`. */
@@ -636,8 +682,8 @@ export function createCalibrationGizmo({
   // (src/data/inputOwnership.js).
   const offDown = input.onPointer('down', (event) => {
     if (!enabled) return;
-    // A release Cesium never reported (one with a modifier key held) leaves
-    // the last drag open; a new press ends it, hold and patch included.
+    // A drag still open (its release never reached here) ends on a new
+    // press, hold and patch included.
     if (drag) endDrag();
     const part = pickGizmoPart(event.position);
     debugLog('LEFT_DOWN', event.position, 'part:', part);
@@ -675,10 +721,15 @@ export function createCalibrationGizmo({
     setHovered(pickGizmoPart(event.endPosition));
   });
 
-  const offUp = input.onPointer('up', () => {
-    if (!enabled) return;
-    endDrag();
-  });
+  // The release ends the drag whatever modifier keys are held by then.
+  const offUp = input.onPointer(
+    'up',
+    () => {
+      if (!enabled) return;
+      endDrag();
+    },
+    { modified: true },
+  );
 
   return {
     setEnabled(value) {

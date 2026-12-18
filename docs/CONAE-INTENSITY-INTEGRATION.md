@@ -34,13 +34,13 @@ This is deterministic fixture validation, not proof of live-provider reachabilit
 The five observations are CONAE with unknown FRP/confidence, CONAE with 50 MW
 and unknown confidence, FIRMS with 0 MW/high, 20 MW/nominal and 300 MW/low.
 
-| Minimum FRP | Confidence | Shown | Unknown-data rule |
-| --- | --- | ---: | --- |
-| 0 MW | All | 5 | Both CONAE observations retained |
-| 20 MW | All | 3 | Unpublished FRP excluded; published CONAE FRP retained |
-| 0 MW | Nominal+ | 2 | Unpublished confidence excluded |
-| 0 MW | High | 1 | Unpublished confidence excluded; measured zero retained |
-| 20 MW | High | 0 | Previous render resources removed |
+| Minimum FRP | Confidence | Shown | Unknown-data rule                                       |
+| ----------- | ---------- | ----: | ------------------------------------------------------- |
+| 0 MW        | All        |     5 | Both CONAE observations retained                        |
+| 20 MW       | All        |     3 | Unpublished FRP excluded; published CONAE FRP retained  |
+| 0 MW        | Nominal+   |     2 | Unpublished confidence excluded                         |
+| 0 MW        | High       |     1 | Unpublished confidence excluded; measured zero retained |
+| 20 MW       | High       |     0 | Previous render resources removed                       |
 
 These are measurement requirements, not a reclassification of null confidence
 as low or null FRP as a measured zero. Reset restores the original observations
