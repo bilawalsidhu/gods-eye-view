@@ -14,6 +14,7 @@ import {
   TERRAIN_READ_WINDOW_MS,
   TERRAIN_REFRESH_BUDGET_MS,
   TERRAIN_SETTLE_MS,
+  TRANSIT_POLL_MS,
 } from './policy.js';
 
 const LIFT = 1.5;
@@ -817,4 +818,73 @@ test('one vehicle prepared between passes cannot end a fleet PATH round', (t) =>
   const last = vehicles[11].filter(([lat, lon]) => refreshed.has(`${lat},${lon}`)).length;
   assert.equal(refreshed.size, 120, `${refreshed.size} of 120 vertices re-read`);
   assert.equal(last, 10, `the last vehicle had ${last} of 10 vertices re-read`);
+});
+
+/**
+ * The layer's clock (`parts.clock`): its monotonic time is `mono`, and each
+ * timer it sets gets the next id, from 0, and is kept in `pending` until
+ * cleared.
+ */
+function layerClock() {
+  const clock = {
+    mono: 5_000_000,
+    nextId: 0,
+    set: [],
+    pending: new Map(),
+  };
+  clock.port = {
+    wall: () => 1_789_000_000_000,
+    mono: () => clock.mono,
+    timeout(run, ms) {
+      const id = clock.nextId++;
+      clock.set.push(ms);
+      clock.pending.set(id, run);
+      return id;
+    },
+    clear(id) {
+      clock.pending.delete(id);
+    },
+  };
+  return clock;
+}
+
+test('the floor re-read timer is set and cleared on the layer’s clock, a timer 0 included', (t) => {
+  const { height, parts } = terrain(t);
+  const clock = layerClock();
+  parts.clock = clock.port;
+  height.anchorFloors();
+  height.anchorFloors();
+  assert.deepEqual(clock.set, [FLOOR_REREAD_MS, FLOOR_REREAD_MS]);
+  assert.deepEqual([...clock.pending.keys()], [1], 'the first (0) was cleared');
+  height.clear();
+  assert.deepEqual([...clock.pending.keys()], [], 'none left pending');
+});
+
+test('the floor budget renews by the layer’s clock, not the page’s', (t) => {
+  const { height, state, parts } = terrain(t);
+  const clock = layerClock();
+  parts.clock = clock.port;
+  // One vehicle whose path crosses 60 cells whose ground is known.
+  const path = Array.from({ length: 60 }, (_, i) => ({
+    lat: 41 + i * 0.01,
+    lon: -71,
+  }));
+  addEntry(state, 'bus', [path.at(-1)]);
+  parts.trails.prepareEntry = (entry, collect) => {
+    for (const p of path) {
+      const answer = height.requestHeight(p.lat, p.lon, entry);
+      if (collect) collect(p, answer);
+    }
+  };
+  let sampled = 0;
+  parts.rendering.sampleMeshFloors = (cells) => (sampled += cells.length);
+  height.anchorFloors();
+  const first = sampled;
+  assert.ok(first > 0 && first < path.length, `a budget's worth: ${first}`);
+  height.anchorFloors();
+  assert.equal(sampled, first, 'none more within the same poll interval');
+  // A poll interval later on the layer's clock; the page's has not moved.
+  clock.mono += TRANSIT_POLL_MS;
+  height.anchorFloors();
+  assert.equal(sampled, 2 * first, 'a fresh budget');
 });

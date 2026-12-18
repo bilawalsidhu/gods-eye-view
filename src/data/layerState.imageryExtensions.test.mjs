@@ -120,3 +120,12 @@ test('a registered kind, preset and satellite round-trip', () => {
   assert.equal(options.show, 'grey');
   assert.equal(options.satellite, 'X1A');
 });
+
+test('an hour pin round-trips and a bad hour is dropped', () => {
+  registerTest();
+  const encoded = encode({ a: 'X1:2026-12-10T14' });
+  assert.match(decodeURIComponent(encoded), /1\.a\.X20261210T14/);
+  assert.equal(decode('1.a.X20261210T14').a, 'X1:2026-12-10T14');
+  assert.equal(decode('1.a.X20261210T24').a, null);
+  assert.equal(decode('1.a.X20261210').a, 'X1:2026-12-10');
+});

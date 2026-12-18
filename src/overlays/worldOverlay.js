@@ -229,6 +229,8 @@ let _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
 let _canvasWidth = 0;
 let _canvasHeight = 0;
 let _canvasDpr = 1;
+/** Non-painting observers notified whenever annotation callout bounds publish. */
+const _annotationCalloutRectListeners = new Set();
 /**
  * Monotonic per-frame identity. Pooled candidate/rectangle records carry the
  * stamp of the frame that last published them, which replaces the per-frame
@@ -398,7 +400,30 @@ const _viewport = { width: 0, height: 0 };
  */
 const _horizon = Object.freeze({
   isPointVisible: (position) => !_query?.isOccluded(position),
+  /**
+   * `isPointVisible` of the point in `xyz[0..2]`, read once by its caller:
+   * the renderer's numeric test where it has one, else its own, through a
+   * kept point.
+   */
+  isPointVisibleAt: (xyz) => {
+    if (!_query) return true;
+    if (typeof _query.isOccludedAt === 'function')
+      return !_query.isOccludedAt(xyz);
+    _horizonPoint.x = xyz[0];
+    _horizonPoint.y = xyz[1];
+    _horizonPoint.z = xyz[2];
+    return !_query.isOccluded(_horizonPoint);
+  },
+  /**
+   * The renderer's numbers for its numeric test (`horizonInto`) into
+   * `out[0..6]`, for a caller testing many points for this eye; false where
+   * the renderer has none.
+   */
+  horizonInto: (out) =>
+    typeof _query?.horizonInto === 'function' && _query.horizonInto(out),
 });
+/** `_horizon.isPointVisibleAt`'s point for a renderer without `isOccludedAt`. */
+const _horizonPoint = { x: 0, y: 0, z: 0 };
 let _occluder = null;
 /** Cached keyhole geometry, versioned by both its box and shared tuning. */
 let _keyhole = null;
@@ -699,6 +724,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
     micro: entry.micro != null ? String(entry.micro) : '',
     meta: entry.meta != null ? String(entry.meta) : '',
     status: entry.status != null ? String(entry.status) : '',
+    statusSizer: entry.statusSizer != null ? String(entry.statusSizer) : '',
     emphasis:
       entry.emphasis === true
         ? true
@@ -4662,6 +4688,13 @@ export function destroyWorldOverlay() {
   _viewport.width = 0;
   _viewport.height = 0;
   _canvasDpr = 1;
+  // Keep callout rect subscribers attached across re-init, but immediately
+  // notify them that bounds are cleared.
+  if (_annotationCalloutRectListeners.size > 0) {
+    for (const listener of _annotationCalloutRectListeners) {
+      listener(_annotationCalloutRects);
+    }
+  }
   _layoutRevision = 0;
   _customPaintFrame.canvas = null;
   _customPaintFrame.surface = null;
@@ -4705,9 +4738,25 @@ export function destroyWorldOverlay() {
 }
 
 /**
+ * Observe screen-space annotation callout rectangles without registering an
+ * active paint lane (so read-only consumers like geopolitical label clearance
+ * never wake the overlay canvas or trigger full-viewport `clearRect` passes).
+ * @param {function({rects: Array<{x:number,y:number,w:number,h:number}>, count: number}):void} listener
+ * @returns {function():void} Unsubscribe handle.
+ */
+export function subscribeAnnotationCalloutRects(listener) {
+  if (typeof listener !== 'function') return () => {};
+  listener(_annotationCalloutRects);
+  _annotationCalloutRectListeners.add(listener);
+  return () => {
+    _annotationCalloutRectListeners.delete(listener);
+  };
+}
+
+/**
  * Publish this frame's visible screen-space annotation callout rectangles so
- * the detection paint lane can dodge them without per-frame allocations or
- * touching `calloutUiRects` / DOM occluder queries.
+ * the detection paint lane and read-only observers can dodge them without
+ * per-frame allocations or touching `calloutUiRects` / DOM occluder queries.
  * @param {object|null|undefined} viewer
  * @param {Array<{x:number,y:number,w:number,h:number}>} rects
  * @param {number} count
@@ -4718,4 +4767,9 @@ export function setAnnotationCalloutRects(viewer, rects, count) {
   const n = Math.max(0, Math.min(Number(count) | 0, list.length));
   _annotationCalloutRects.rects = list;
   _annotationCalloutRects.count = n;
+  if (_annotationCalloutRectListeners.size > 0) {
+    for (const listener of _annotationCalloutRectListeners) {
+      listener(_annotationCalloutRects);
+    }
+  }
 }

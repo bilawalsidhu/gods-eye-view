@@ -17,7 +17,11 @@
  */
 
 import { loadBundledJson } from './bundledJson.js';
-import { createRetryableLoader } from './retryableLoad.js';
+import {
+  RETRY_COOLDOWN_MAX_MS,
+  RETRY_COOLDOWN_MS,
+  createRetryableLoader,
+} from './retryableLoad.js';
 import { containsAnchor, decodeRing } from './adminBoundaries.js';
 import { greatCircleKm } from '../geoDistance.js';
 
@@ -273,36 +277,74 @@ const loadDivisions = createRetryableLoader(readDivisions);
  *   country: string|null, rank: number, label: [number, number]|null,
  *   parts: Array<Array<Array<[number, number]>>>}>>}
  */
-export const divisionPolygons = createRetryableLoader(
-  async function readAllDivisions() {
-    const pack = await loadDivisionsPack();
-    const decimals = pack.meta?.decimals ?? 3;
-    const out = [];
-    for (const feature of pack.features || []) {
-      if (!feature.name) continue;
-      const featureDecimals = feature.d ?? decimals;
-      const parts = (feature.polygons || []).map((part) =>
-        part.map((ring) => decodeRing(ring, featureDecimals)),
-      );
-      if (!parts.length) continue;
-      out.push({
-        name: feature.name,
-        nameEn: feature.nameEn ?? null,
-        iso2: /^[A-Z]{2}$/.test(feature.iso2 || '') ? feature.iso2 : null,
-        country: feature.country ?? null,
-        rank: Number.isFinite(feature.rank) ? feature.rank : 10,
-        label:
-          Array.isArray(feature.label) &&
-          Number.isFinite(feature.label[0]) &&
-          Number.isFinite(feature.label[1])
-            ? [feature.label[0], feature.label[1]]
-            : null,
-        parts,
-      });
+export function divisionPolygons() {
+  // Concurrent callers share one attempt, so one failure counts once.
+  if (divisionAttempt) return divisionAttempt;
+  // A failed decode is replayed until a cooldown passes, doubling as the
+  // retryable loader's does: a caller retrying each frame decodes again only
+  // then. A success is returned and not kept.
+  const wait = Math.min(
+    RETRY_COOLDOWN_MS * 2 ** (divisionFailures - 1),
+    RETRY_COOLDOWN_MAX_MS,
+  );
+  if (divisionFailures > 0 && Date.now() - divisionFailedAt < wait)
+    return Promise.reject(divisionFailure);
+  const attempt = (async () => {
+    try {
+      const divisions = await readAllDivisions();
+      divisionFailures = 0;
+      divisionFailure = null;
+      return divisions;
+    } catch (error) {
+      divisionFailures += 1;
+      divisionFailure = error;
+      divisionFailedAt = Date.now();
+      throw error;
+    } finally {
+      if (divisionAttempt === attempt) divisionAttempt = null;
     }
-    return out;
-  },
-);
+  })();
+  divisionAttempt = attempt;
+  return attempt;
+}
+let divisionAttempt = null;
+let divisionFailures = 0;
+let divisionFailure = null;
+let divisionFailedAt = 0;
+
+/**
+ * The decoded divisions, made anew for each caller and not kept: its one
+ * caller builds labels from them once, and 4,587 decoded divisions held for
+ * the session were 18.5 MiB. The compact pack they decode from is kept.
+ */
+async function readAllDivisions() {
+  const pack = await loadDivisionsPack();
+  const decimals = pack.meta?.decimals ?? 3;
+  const out = [];
+  for (const feature of pack.features || []) {
+    if (!feature.name) continue;
+    const featureDecimals = feature.d ?? decimals;
+    const parts = (feature.polygons || []).map((part) =>
+      part.map((ring) => decodeRing(ring, featureDecimals)),
+    );
+    if (!parts.length) continue;
+    out.push({
+      name: feature.name,
+      nameEn: feature.nameEn ?? null,
+      iso2: /^[A-Z]{2}$/.test(feature.iso2 || '') ? feature.iso2 : null,
+      country: feature.country ?? null,
+      rank: Number.isFinite(feature.rank) ? feature.rank : 10,
+      label:
+        Array.isArray(feature.label) &&
+        Number.isFinite(feature.label[0]) &&
+        Number.isFinite(feature.label[1])
+          ? [feature.label[0], feature.label[1]]
+          : null,
+      parts,
+    });
+  }
+  return out;
+}
 
 /** The first-level division holding a point inside country `code`, or null. */
 async function divisionAt(code, lat, lon) {

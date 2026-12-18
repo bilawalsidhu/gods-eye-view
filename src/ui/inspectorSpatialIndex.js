@@ -4,6 +4,7 @@ import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
   CONTEXT_LINES,
+  CONTEXT_STATIC,
   footprintGroundDistance,
 } from '../data/contextGeometry.js';
 import { preparedContextArea, recordPosition } from '../data/entityContext.js';
@@ -187,9 +188,24 @@ function* cellsInBounds(cells, rect, scale) {
       }
 }
 
+/** Bounds of records that say their geometry never changes (CONTEXT_STATIC). */
+const staticBounds = new WeakMap();
+
+function geometryBounds(point, anchor) {
+  if (point?.[CONTEXT_STATIC] === true) {
+    let box = staticBounds.get(point);
+    if (!box) {
+      box = measureGeometryBounds(point, anchor);
+      staticBounds.set(point, box);
+    }
+    return box;
+  }
+  return measureGeometryBounds(point, anchor);
+}
+
 // Include every position the exact reader can use: the record anchor, isolated
 // parts, drawn paths and polygon interiors. Wrapped paths have conservative bounds.
-function geometryBounds(point, anchor) {
+function measureGeometryBounds(point, anchor) {
   let west = Infinity,
     east = -Infinity,
     south = Infinity,
@@ -238,6 +254,7 @@ export function createInspectorSpatialIndex() {
   // Use larger cells for wide features so one long path cannot fill the fine grid.
   const geometryGrids = new Map();
   const positions = new WeakMap();
+  const boxes = new WeakMap();
   let count = 0;
   function* positionCells(bounds) {
     const scale = cellScale(bounds);
@@ -255,6 +272,10 @@ export function createInspectorSpatialIndex() {
     positionOf(point) {
       return positions.get(point);
     },
+    /** The bounds a record with geometry was indexed under, or undefined. */
+    boxOf(point) {
+      return boxes.get(point);
+    },
     get pointOnly() {
       return geometry.length === 0;
     },
@@ -263,8 +284,13 @@ export function createInspectorSpatialIndex() {
     },
     add(point) {
       const at = recordPosition(point);
-      if (hasGeometry(point)) {
+      // A static record with known bounds has geometry: not read again.
+      if (
+        (point?.[CONTEXT_STATIC] === true && staticBounds.has(point)) ||
+        hasGeometry(point)
+      ) {
         const box = geometryBounds(point, at);
+        boxes.set(point, box);
         const entry = { point, box, order: geometry.length };
         geometry.push(entry);
         if (box.west <= box.east && box.south <= box.north) {

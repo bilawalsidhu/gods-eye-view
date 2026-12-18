@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { loadAltoParanaSources } from '../../server/providers/cctv/altoParana.js';
 import { createCctvCatalog } from '../../server/providers/cctv/catalog.js';
 import { normalizeSourceItem } from '../../server/providers/cctv/normalize.js';
+
+import { cctvProxy } from '../../server/providers/cctv.js';
 
 const cameras = loadAltoParanaSources();
 
@@ -66,3 +69,69 @@ for (const flag of [undefined, '0', '1']) {
     );
   });
 }
+
+test('registered Ibarra /media handles a DVR playlist larger than the shared cap', async (t) => {
+  const saved = { ...process.env };
+  const server = new EventEmitter();
+  t.after(() => {
+    server.emit('close');
+    for (const key of Object.keys(process.env)) {
+      if (!(key in saved)) delete process.env[key];
+    }
+    Object.assign(process.env, saved);
+  });
+  delete process.env.CCTV_SOURCES_FILE;
+  delete process.env.CCTV_SOURCES_JSON;
+  process.env.CCTV_FORCE_AUSTIN = '1';
+  process.env.CCTV_ALTO_PARANA_ENABLED = '1';
+  const playlist =
+    '#EXTM3U\n#' +
+    'x'.repeat(260 * 1024) +
+    '\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n';
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === cameras[1].url)
+      return new Response(playlist, {
+        headers: { 'content-length': String(Buffer.byteLength(playlist)) },
+      });
+    if (/^https:\/\/www\.gibarra\.com\.py\/v1_1\/[ab]\.ts$/.test(url))
+      return new Response('segment');
+    return Response.json([]);
+  });
+  let middleware;
+  cctvProxy({ sourceRoot: '/nonexistent' }).configureServer({
+    httpServer: server,
+    middlewares: {
+      use(_prefix, handler) {
+        middleware = handler;
+      },
+    },
+  });
+  const response = new EventEmitter();
+  response.setHeader = () => {};
+  response.writeHead = (status, headers) => {
+    response.status = status;
+    response.headers = headers;
+  };
+  response.end = (body) => {
+    response.body = body;
+    response.writableEnded = true;
+    response.emit('finish');
+  };
+  await middleware(
+    {
+      url: '/media/paraguay-ibarra-cam1?lease=11111111-1111-4111-8111-111111111111',
+      method: 'GET',
+      headers: { host: 'localhost:4173' },
+      socket: { remoteAddress: '192.0.2.1' },
+    },
+    response,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(
+    response.headers['Content-Type'],
+    'application/vnd.apple.mpegurl',
+  );
+  assert.equal(String(response.body).match(/#EXTINF:/g).length, 2);
+});

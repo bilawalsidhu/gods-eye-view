@@ -4,14 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCctvCatalog } from './catalog.js';
-import {
-  WSDOT_CAMERAS_URL,
-  WSDOT_MAX_CATALOG_BYTES,
-} from './constants.js';
-import {
-  loadWsdotSourcesFromOpenData,
-  webMercatorToWgs84,
-} from './sources.js';
+import { WSDOT_CAMERAS_URL, WSDOT_MAX_CATALOG_BYTES } from './constants.js';
+import { loadWsdotSourcesFromOpenData, webMercatorToWgs84 } from './sources.js';
 
 /** Set (or, for `undefined`, delete) environment variables for one test. */
 function withEnv(t, env) {

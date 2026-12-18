@@ -305,6 +305,9 @@ const CELL_ORIGIN = 8192;
  * duplicate-visit set the original kept is unnecessary — `overlaps` is pure, so
  * re-testing the same rectangle in a second cell returns the same answer.
  */
+/** `neighborVectorExcludingOwner`'s point, for its array form. */
+const _neighborAt = new Float64Array(2);
+
 export class SpatialHash {
   constructor(cellSize = CELL_SIZE_PX) {
     this.cellSize = cellSize;
@@ -452,10 +455,14 @@ export class SpatialHash {
   /** Test collision against all entries except the one matching `(excludeA, excludeB)`. */
   collidesExcludingOwner(rect, excludeA, excludeB, padding = 0) {
     const size = this.cellSize;
-    const x0 = Math.floor((rect.x - padding) / size);
-    const y0 = Math.floor((rect.y - padding) / size);
-    const x1 = Math.floor((rect.x + rect.w + padding) / size);
-    const y1 = Math.floor((rect.y + rect.h + padding) / size);
+    const rx = rect.x;
+    const ry = rect.y;
+    const rw = rect.w;
+    const rh = rect.h;
+    const x0 = Math.floor((rx - padding) / size);
+    const y0 = Math.floor((ry - padding) / size);
+    const x1 = Math.floor((rx + rw + padding) / size);
+    const y1 = Math.floor((ry + rh + padding) / size);
     const hasExclude = excludeA !== '' && excludeA != null;
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
@@ -463,6 +470,7 @@ export class SpatialHash {
         if (!bucket || bucket.generation !== this.generation) continue;
         const tagsA = bucket.tagsA;
         const tagsB = bucket.tagsB;
+        const rects = bucket.rects;
         for (let i = 0; i < bucket.count; i++) {
           if (
             hasExclude &&
@@ -471,7 +479,14 @@ export class SpatialHash {
             tagsB[i] === excludeB
           )
             continue;
-          if (overlaps(rect, bucket.rects[i], padding)) return true;
+          const b = rects[i];
+          if (
+            rx < b.x + b.w + padding &&
+            rx + rw + padding > b.x &&
+            ry < b.y + b.h + padding &&
+            ry + rh + padding > b.y
+          )
+            return true;
         }
       }
     }
@@ -530,6 +545,25 @@ export class SpatialHash {
    * Deduplicates multi-cell entries via center-cell ownership (zero allocations).
    */
   neighborVectorExcludingOwner(cx, cy, radiusPx, excludeA, excludeB, out) {
+    _neighborAt[0] = cx;
+    _neighborAt[1] = cy;
+    return this.neighborVectorExcludingOwnerAt(
+      _neighborAt,
+      radiusPx,
+      excludeA,
+      excludeB,
+      out,
+    );
+  }
+
+  /**
+   * `neighborVectorExcludingOwner` about (`at[0]`, `at[1]`): a per-contact
+   * caller hands its point over this way, as numbers passed are boxed.
+   * @param {Float64Array} at
+   */
+  neighborVectorExcludingOwnerAt(at, radiusPx, excludeA, excludeB, out) {
+    const cx = at[0];
+    const cy = at[1];
     out.dx = 0;
     out.dy = 0;
     out.magnitude = 0;

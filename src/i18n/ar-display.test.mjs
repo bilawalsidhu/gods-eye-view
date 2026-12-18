@@ -24,6 +24,25 @@ import {
   formatScaleLabel,
   formatScaleRange,
 } from '../ui/unitLabels.js';
+import { stepLabel } from '../ui/omnibarRows.js';
+
+test('Arabic layer plan steps name the target state', () => {
+  const previous = getLocale();
+  try {
+    setLocale('ar');
+    const layer = { shown: 'CCTV' };
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: false, layer }),
+      '\u2068CCTV\u2069: إيقاف',
+    );
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: true, layer }),
+      '\u2068CCTV\u2069: تفعيل',
+    );
+  } finally {
+    setLocale(previous);
+  }
+});
 
 test('Arabic resolves from URL, saved preference and browser language', () => {
   assert.equal(

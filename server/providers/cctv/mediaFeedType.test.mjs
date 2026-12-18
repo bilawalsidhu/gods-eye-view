@@ -9,7 +9,10 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { mountCctvProvider, recordingResponse } from '../../../src/testSupport/cctvProviderHarness.mjs';
+import {
+  mountCctvProvider,
+  recordingResponse,
+} from '../../../src/testSupport/cctvProviderHarness.mjs';
 import { cctvProxy } from '../cctv.js';
 
 const STILL = {

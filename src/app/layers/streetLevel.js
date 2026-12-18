@@ -29,11 +29,13 @@ function defaultProviders(sources) {
  * including when the list is empty.
  */
 export function createApplicationStreetLevel({
+  surface = null,
   sources = {},
   providers = defaultProviders(sources),
 }) {
   return createStreetLevelLayer({
     providers,
-    services: { picking, render },
+    // The shared ground floor stands photo dots on the ground, one read each.
+    services: { picking, render, groundFloor: surface?.groundFloor ?? null },
   });
 }

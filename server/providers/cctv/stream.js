@@ -235,7 +235,7 @@ export function createHlsPuller({
         entry.resolvedUrl = resolvedUrl;
       }
       let base = entry.chunklistUrl || resolvedUrl;
-      let text = (await read(entry, base, limits.playlistBytes)).toString(
+      let text = (await read(entry, base, entry.playlistBytes)).toString(
         'utf8',
       );
       if (!text.includes('#EXTINF:')) {
@@ -246,7 +246,7 @@ export function createHlsPuller({
         if (!variant || !text.includes('#EXT-X-STREAM-INF:'))
           throw new Error('Missing HLS variant');
         base = sameOriginHlsUrl(variant, resolvedUrl);
-        text = (await read(entry, base, limits.playlistBytes)).toString('utf8');
+        text = (await read(entry, base, entry.playlistBytes)).toString('utf8');
       }
       entry.chunklistUrl = base;
       const segments = parseHlsMedia(text, base, limits.segments);
@@ -370,11 +370,17 @@ export function createHlsPuller({
       }
     }
   };
-  const ensure = async (cameraId, url, leaseId) => {
+  const ensure = async (
+    cameraId,
+    url,
+    leaseId,
+    { dvrPlaylist = false } = {},
+  ) => {
+    const playlistBytes = dvrPlaylist ? 1024 * 1024 : limits.playlistBytes;
     if (closed) throw new Error('HLS service closed');
     sameOriginHlsUrl(url, url);
     let entry = active.get(cameraId);
-    if (entry && entry.url !== url) {
+    if (entry && (entry.url !== url || entry.playlistBytes !== playlistBytes)) {
       stop(cameraId);
       entry = null;
     }
@@ -388,6 +394,7 @@ export function createHlsPuller({
     entry = {
       cameraId,
       url,
+      playlistBytes,
       token: randomUUID(),
       controller: new AbortController(),
       segments: new Map(),

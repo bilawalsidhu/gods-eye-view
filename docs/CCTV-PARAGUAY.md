@@ -7,12 +7,12 @@ Four cameras are available through explicit opt-in source packs. Neither pack
 loads by default; public availability does not establish reuse permission. Custom catalogs retain
 the existing `CCTV_SOURCES_FILE` / `CCTV_FORCE_AUSTIN` policy.
 
-| Camera | Operator source | Playback | Enable after checking operator terms |
-| --- | --- | --- | --- |
-| Sambódromo / Costanera, Encarnación | [Municipal live page](https://encarnacion.gov.py/en-vivo/) | Original RTSP.me public player | `CCTV_ENCARNACION_ENABLED=1` |
-| Puente de la Amistad / customs, Ciudad del Este | [Atacado Connect](https://atacadoconnect.com/camera-da-ponte-da-amizade-ao-vivo) | Native HLS, one PTZ feed rotating between views | `CCTV_ALTO_PARANA_ENABLED=1` |
-| San Lorenzo CAM1, Presidente Franco | [Grupo Ibarra](https://www.gibarra.com.py/) | Native HLS, published 1024×576 variant | `CCTV_ALTO_PARANA_ENABLED=1` |
-| San Lorenzo CAM2, Presidente Franco | [Grupo Ibarra](https://www.gibarra.com.py/) | Native HLS, published 1024×576 variant | `CCTV_ALTO_PARANA_ENABLED=1` |
+| Camera                                          | Operator source                                                                  | Playback                                        | Enable after checking operator terms |
+| ----------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------ |
+| Sambódromo / Costanera, Encarnación             | [Municipal live page](https://encarnacion.gov.py/en-vivo/)                       | Original RTSP.me public player                  | `CCTV_ENCARNACION_ENABLED=1`         |
+| Puente de la Amistad / customs, Ciudad del Este | [Atacado Connect](https://atacadoconnect.com/camera-da-ponte-da-amizade-ao-vivo) | Native HLS, one PTZ feed rotating between views | `CCTV_ALTO_PARANA_ENABLED=1`         |
+| San Lorenzo CAM1, Presidente Franco             | [Grupo Ibarra](https://www.gibarra.com.py/)                                      | Native HLS, published 1024×576 variant          | `CCTV_ALTO_PARANA_ENABLED=1`         |
+| San Lorenzo CAM2, Presidente Franco             | [Grupo Ibarra](https://www.gibarra.com.py/)                                      | Native HLS, published 1024×576 variant          | `CCTV_ALTO_PARANA_ENABLED=1`         |
 
 ## Provenance and location
 
