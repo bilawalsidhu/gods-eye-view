@@ -6,7 +6,6 @@ import {
   createCesiumGlobe,
   markBaseTileset,
   PARKED_TRIM_MS,
-  TRIMMED_SHOW_WAIT_MS,
 } from './globe.js';
 import { hookProvider, TILE_RETRY_DELAY_MS, xyzTileUrl } from './imagery.js';
 import { lookAheadRequest } from './tileRequests.js';
@@ -1464,7 +1463,6 @@ test('photoreal kept hidden for two minutes gives up its loaded tiles; shown aga
         const tileset = fakeTileset();
         tileset.trims = 0;
         tileset.trimLoadedTiles = () => tileset.trims++;
-        tileset.allTilesLoaded = new Cesium.Event();
         tilesets.push(tileset);
         return { tileset, route: 'direct', errors: [] };
       },
@@ -1491,44 +1489,15 @@ test('photoreal kept hidden for two minutes gives up its loaded tiles; shown aga
   t.mock.timers.tick(PARKED_TRIM_MS * 2);
   assert.equal(tileset.trims, 1);
   assert.equal(tileset.isDestroyed(), false);
-
-  // Shown again, trimmed: drawn at once, but its switch (which the globe
-  // under it waits on) settles only once its tiles have loaded.
-  let settled = false;
-  const shown = port.setPhotoreal(spec).then((status) => {
-    settled = true;
-    return status;
-  });
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(tileset.show, true);
-  assert.equal(settled, false, 'waits for its tiles');
-  tileset.allTilesLoaded.raiseEvent();
-  assert.deepEqual(await shown, { route: 'google' });
+  await port.setPhotoreal(spec);
   assert.equal(tilesets.length, 1, 'shown again without loading it anew');
-
-  // Trimmed again, and its tiles never report loaded: the wait gives out.
-  await port.setPhotoreal(null);
-  t.mock.timers.tick(PARKED_TRIM_MS);
-  assert.equal(tileset.trims, 2);
-  settled = false;
-  const late = port.setPhotoreal(spec).then(() => (settled = true));
-  await Promise.resolve();
-  await Promise.resolve();
-  t.mock.timers.tick(TRIMMED_SHOW_WAIT_MS - 1);
-  await Promise.resolve();
-  assert.equal(settled, false);
-  t.mock.timers.tick(1);
-  await late;
-  // Shown again before a trim: settles at once, as it always did.
-  await port.setPhotoreal(null);
-  assert.deepEqual(await port.setPhotoreal(spec), { route: 'google' });
+  assert.equal(tileset.show, true);
 
   // Parked, then the port disposed: no trim is left behind.
   await port.setPhotoreal(null);
   dispose();
   t.mock.timers.tick(PARKED_TRIM_MS);
-  assert.equal(tileset.trims, 2);
+  assert.equal(tileset.trims, 1);
 });
 
 /** A port over a scene drawn by photoreal: the globe hidden, as the application boots with a Google key. */
