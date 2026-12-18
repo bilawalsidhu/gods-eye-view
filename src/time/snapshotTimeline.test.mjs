@@ -820,3 +820,49 @@ test('a better answer told while paused does not hold the next play', async () =
   assert.equal(h.calls.filter(({ type }) => type === 'clear').length, clears);
   h.follower.stop();
 });
+
+test('a quiet reload that fails while paused is asked for again', async () => {
+  const h = harness();
+  h.follower.start();
+  const at = WALL - 600_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const before = loads(h.calls).length;
+  await h.answer(h.pending.length - 1, false);
+  h.advance(SNAPSHOT_RETRY_MS);
+  await flush();
+  assert.equal(loads(h.calls).length, before + 1, 'asked again');
+  assert.equal(loads(h.calls).at(-1).atMs, at);
+  await h.answer(h.pending.length - 1);
+  h.advance(SNAPSHOT_RETRY_MS);
+  await flush();
+  assert.equal(loads(h.calls).length, before + 1, 'once answered, no more');
+  h.follower.stop();
+});
+
+test('play drops a quiet reload still loading and loads the steps it needs', async () => {
+  const h = harness();
+  h.follower.start();
+  const at = WALL - 600_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const reload = h.pending.at(-1);
+  assert.equal(reload.atMs, at);
+  h.clock.play();
+  await flush();
+  assert.equal(reload.signal.aborted, true, 'the reload is dropped');
+  const next = loads(h.calls).at(-1);
+  assert.equal(next.atMs, at + STEP, 'the next step loads');
+  h.advance(3 * STEP);
+  assert.ok(
+    h.clock.now() <= at + STEP,
+    'play holds at the step still loading, not past what is loaded',
+  );
+  h.follower.stop();
+});

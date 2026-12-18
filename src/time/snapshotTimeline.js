@@ -120,6 +120,9 @@ export function createSnapshotTimeline({
   let retryTimer = null;
   // Each return to live; an answer to an older one is dropped.
   let handovers = 0;
+  // A quiet reload of the time shown (`reloadShown`) is owed until one
+  // answers, so a failed one is asked again while the clock stays paused.
+  let refreshOwed = false;
   // How far the fixes of each snapshot applied since the last jump reach.
   const reaches = new Map();
 
@@ -173,6 +176,7 @@ export function createSnapshotTimeline({
   // Drop what loads; nothing that answers afterwards applies.
   const cancel = () => {
     sequence += 1;
+    refreshOwed = false;
     inflight?.controller.abort();
     inflight?.settle(false);
     inflight = null;
@@ -255,6 +259,7 @@ export function createSnapshotTimeline({
           }
           settle(true);
           inflight = null;
+          if (replace) refreshOwed = false;
           held(atMs, replace, applied?.reachMs);
           empty = false;
           capped = false;
@@ -310,6 +315,10 @@ export function createSnapshotTimeline({
   function resume() {
     if (!started) return;
     const state = clock.getState();
+    if (refreshOwed && !state.live && !state.playing) {
+      reloadShown({ quiet: true });
+      return;
+    }
     if (!state.live && wasActive && heldAt(state.timeMs))
       scrubTo(state.timeMs, state);
     else follow(state);
@@ -384,6 +393,14 @@ export function createSnapshotTimeline({
       return;
     }
     const hold = lead === null ? null : holdAt(covered);
+    // Play drops a quiet reload of the paused time: the steps it needs load
+    // and are waited for as ever, around what is asked for now.
+    if (inflight?.refresh && playsOn(state)) {
+      inflight.controller.abort();
+      inflight.settle(false);
+      inflight = null;
+      refreshOwed = false;
+    }
     if (inflight) {
       // With fixes past the newest snapshot, play waits only at their end.
       const waitsAt =
@@ -520,7 +537,9 @@ export function createSnapshotTimeline({
     if (covered && within(timeMs, covered)) {
       // Shown already: its contacts stay until the answer replaces them, so
       // play does not wait for it and a failure clears nothing.
+      refreshOwed = true;
       request(Math.max(covered.start, stepAtOrBefore(timeMs)), true, true);
+      if (inflight) inflight.refresh = true;
       return inflight?.done ?? Promise.resolve(true);
     }
     jumpTo(timeMs);
