@@ -1,5 +1,5 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { worldClock } from '../../time/worldClock.js';
@@ -333,6 +333,7 @@ export function createRendering({
   function _attach(viewer) {
     _attachTo(drawOf(viewer));
     parts.viewSprites?._attach?.(viewer);
+    listenToClock();
   }
 
   /** Make the layer's sets on `draw`, a draw port. */
@@ -360,6 +361,7 @@ export function createRendering({
 
   /** Dispose of the sets; the dots and rings go with them. */
   function _detach(viewer) {
+    stopListeningToClock();
     parts.viewSprites?._detach?.();
     coreSeekRemaining = 0;
     trackedSolidColor = null;
@@ -788,14 +790,17 @@ export function createRendering({
     }
   }
 
-  const _spotlightGeo = { lat: 0, lon: 0 };
+  const _spotlightGeo = new LonLat();
   let spotlightPositionsDirty = false;
   function _spotlightRecord(noradId, pos = null) {
     if (typeof parts.controls?._spotlightRecord === 'function')
       return parts.controls._spotlightRecord(noradId, pos);
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat || !pos || !getSpotlightState()?.spec?.region) return sat;
-    toLonLatInto(pos, _spotlightGeo);
+    _spotlightGeo.x = pos.x;
+    _spotlightGeo.y = pos.y;
+    _spotlightGeo.z = pos.z;
+    toLonLatInto(_spotlightGeo, _spotlightGeo);
     return Number.isFinite(_spotlightGeo.lat) &&
       Number.isFinite(_spotlightGeo.lon)
       ? {
@@ -1445,7 +1450,17 @@ export function createRendering({
       // Where the dot was at the last reading, kept on its satellite. One
       // not read then (hidden, or just loaded) is not measured: it jumps.
       const from = (sat.paceFrom ??= new PaceMark());
-      if (measure && from.atMs === lastWallMs) screenSpeed.add(from, point.pos);
+      if (measure && from.atMs === lastWallMs) {
+        // Read from the speed's kept move (`ScreenMove`), one shape.
+        const move = screenSpeed.move;
+        move.fromX = from.x;
+        move.fromY = from.y;
+        move.fromZ = from.z;
+        move.toX = point.pos.x;
+        move.toY = point.pos.y;
+        move.toZ = point.pos.z;
+        screenSpeed.addMove();
+      }
       from.x = point.pos.x;
       from.y = point.pos.y;
       from.z = point.pos.z;
@@ -1484,7 +1499,42 @@ export function createRendering({
    * @param {{frame: number}} [t] The frame port's tick.
    */
 
+  /**
+   * Whether the world time was moved by hand since the satellites last
+   * updated: a clock jump, or any change while the clock is paused (a seek).
+   * Heard from the world clock as it changes, so the frames between update
+   * frames read one flag and allocate nothing.
+   */
+  let handMoved = false;
+  let seenJumps = -1;
+  let offClock = null;
+  const onClock = (state) => {
+    if (state.jumps !== seenJumps) {
+      seenJumps = state.jumps;
+      handMoved = true;
+    } else if (!state.live && !state.playing) handMoved = true;
+  };
+  function listenToClock() {
+    if (offClock) return;
+    seenJumps = worldClock.getState().jumps;
+    offClock = worldClock.subscribe(onClock);
+  }
+  function stopListeningToClock() {
+    offClock?.();
+    offClock = null;
+  }
+  const timeMovedByHand = () => handMoved;
+
   function _preRenderTick(t) {
+    // The map draws every frame; the satellites update on their update
+    // frames only (renderGovernor.js isUpdateFrame), as their pace holds
+    // them, and at once when the time is moved by hand.
+    if (
+      services.render?.isUpdateFrame?.('satellites') === false &&
+      !timeMovedByHand()
+    )
+      return;
+    handMoved = false;
     if (layerState._enabled) _tick();
     // The frame's sample is taken from here on (the tracked dot above was
     // drawn from the last one, as the camera framed it).

@@ -194,11 +194,10 @@ export function createSelection({
     if (layerState._hoverCardId === cameraId) parts.hover.clearHoverCard();
     // If the record's geometry refinement is still queued, jump it to the front
     // so the newly active camera resolves before idle neighbors.
-    const queueIdx = layerState._geoQueue.indexOf(record);
-    if (queueIdx > 0) {
-      layerState._geoQueue.splice(queueIdx, 1);
-      layerState._geoQueue.unshift(record);
-    }
+    parts.geometryQueue.prioritizeActiveCctvGeometryRecord(
+      layerState._geoQueue,
+      record,
+    );
     // One obstruction probe per activation, cast before the geometry
     // pass; its range clamp lands a microtask later, before the next frame,
     // rewriting the geometry and asking again for the footprint ground. A

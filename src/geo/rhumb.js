@@ -200,6 +200,57 @@ export function rhumbLine(start, end) {
 }
 
 /**
+ * `rhumbLine({lon: lon1, lat: lat1}, {lon: lon2, lat: lat2}).distance`, the
+ * same sums in the same order, with no line made: for a caller measuring the
+ * legs of a long path.
+ */
+export function rhumbDistance(lon1, lat1, lon2, lat2) {
+  const heading = Math.atan2(
+    negativePiToPi(lon2 - lon1),
+    sigma(lat2) - sigma(lat1),
+  );
+  const offEast = Math.abs(Math.abs(heading) - HALF_PI);
+  const measuredAlongParallel =
+    offEast <= Math.max(EPSILON8, EPSILON8 * HALF_PI);
+  return Math.abs(
+    measuredAlongParallel
+      ? parallelRadius(lat1) * negativePiToPi(lon2 - lon1)
+      : (meridian(lat2) - meridian(lat1)) / Math.cos(heading),
+  );
+}
+
+/**
+ * `rhumbLine(start, end).at(metres)` written into `out` (`{lon, lat}`
+ * radians), the same sums in the same order, with no line made.
+ * @returns {{lon: number, lat: number}} `out`
+ */
+export function rhumbPointAtInto(lon1, lat1, lon2, lat2, metres, out) {
+  if (metres === 0) {
+    out.lon = lon1;
+    out.lat = lat1;
+    return out;
+  }
+  const heading = Math.atan2(
+    negativePiToPi(lon2 - lon1),
+    sigma(lat2) - sigma(lat1),
+  );
+  const offEast = Math.abs(Math.abs(heading) - HALF_PI);
+  if (!(offEast > EPSILON8)) {
+    const delta = metres / parallelRadius(lat1);
+    out.lon = negativePiToPi(lon1 + (heading > 0 ? delta : -delta));
+    out.lat = lat1;
+    return out;
+  }
+  const lat = inverseMeridian(meridian(lat1) + metres * Math.cos(heading));
+  out.lon =
+    Math.abs(heading) < EPSILON10
+      ? negativePiToPi(lon1)
+      : negativePiToPi(lon1 + Math.tan(heading) * (sigma(lat) - sigma(lat1)));
+  out.lat = lat;
+  return out;
+}
+
+/**
  * The points along a path's rhumb lines no more than `granularity` metres
  * apart, as a renderer drawing the path along rhumb lines places them: each
  * leg of `distance` split into `ceil(distance / granularity)` equal parts.
@@ -208,14 +259,25 @@ export function rhumbLine(start, end) {
 export function densifyRhumb(points, granularity = 9999) {
   if (points.length < 2) return points.slice();
   const out = [points[0]];
+  // Each leg measured and split on numbers (`rhumbDistance`,
+  // `rhumbPointAtInto`): a long path made a line and its closure per leg.
   for (let i = 1; i < points.length; i++) {
-    const line = rhumbLine(points[i - 1], points[i]);
-    if (line.distance >= granularity) {
-      const parts = Math.ceil(line.distance / granularity);
-      const step = line.distance / parts;
-      for (let k = 1; k < parts; k++) out.push(line.at(step * k));
+    const start = points[i - 1];
+    const end = points[i];
+    const distance = rhumbDistance(start.lon, start.lat, end.lon, end.lat);
+    if (distance >= granularity) {
+      const parts = Math.ceil(distance / granularity);
+      const step = distance / parts;
+      for (let k = 1; k < parts; k++) {
+        out.push(
+          rhumbPointAtInto(start.lon, start.lat, end.lon, end.lat, step * k, {
+            lon: 0,
+            lat: 0,
+          }),
+        );
+      }
     }
-    out.push(points[i]);
+    out.push(end);
   }
   return out;
 }
