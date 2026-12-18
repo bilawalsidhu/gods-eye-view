@@ -340,6 +340,17 @@ export function isLikelyTexasCoordinate(lat, lon) {
   );
 }
 
+/** Illinois bounding box (the state is roughly 36.97..42.51 N, 91.51..87.02 W). */
+export function isLikelyIllinoisCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 36.9 &&
+    lat <= 42.6 &&
+    lon >= -91.6 &&
+    lon <= -87.0
+  );
+}
+
 /** New South Wales bounding box (incl. the ACT and Lord Howe Island). */
 export function isLikelyNswCoordinate(lat, lon) {
   return (

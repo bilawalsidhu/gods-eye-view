@@ -568,6 +568,34 @@ export const HOUSTON_ANCHORS = [
   { lat: 29.3013, lon: -94.7977 }, // Galveston
 ];
 
+/**
+ * Illinois cameras from IDOT's Gateway Traveler Information System (Travel
+ * Midwest): one keyless ArcGIS layer published by IDOT under CC BY-SA 2.0,
+ * whose `SnapShot` field is, in IDOT's words, the "public URL of camera's
+ * image file that is suitable for placement in a <img src> tag". 3,878 views
+ * on 2026-12-13; the 2,288 on IDOT's own snapshot host are kept (IDOT
+ * districts, the Illinois Tollway, DuPage and Kane counties). The views on
+ * other agencies' hosts are left out.
+ */
+export const ILLINOIS_CAMERAS_URL =
+  'https://services2.arcgis.com/aIrBD8yn1TDTEXoz/arcgis/rest/services/TrafficCamerasTM_Public/FeatureServer/0/query';
+/** The only directory Illinois camera frames may come from. */
+export const ILLINOIS_IMAGE_ORIGIN =
+  'https://cctv.travelmidwest.com/snapshots/';
+/** Byte cap per catalog page (1,000 rows, about 330 KiB measured). */
+export const ILLINOIS_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+/** Catalog page ceiling: the layer serves 1,000 rows a page, 4 pages today. */
+export const ILLINOIS_MAX_CATALOG_PAGES = 10;
+/** Ground-elevation prior in metres: the layer carries none, and the state
+ * lies at roughly 100 to 300 m. The client's ground snap corrects this on
+ * 3D-tile stacks. */
+export const ILLINOIS_GROUND_ELEVATION_M = 200;
+export const DEFAULT_ILLINOIS_MAX_SOURCES = 500;
+/** Prioritization anchor for the cap: Chicago only. With the downstate
+ * metros as anchors too, the dense downtown Peoria views took most of the
+ * shared catalog slots. */
+export const ILLINOIS_ANCHORS = [{ lat: 41.8781, lon: -87.6298 }]; // Chicago
+
 /** Autostrada del Brennero (A22, Brenner–Modena) webcams: the keyless Open
  * Data Hub (NOI Techpark, South Tyrol) tourism API republishes Autobrennero's
  * own camera list with coordinates, one request for the whole motorway

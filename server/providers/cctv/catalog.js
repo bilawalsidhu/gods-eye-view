@@ -8,6 +8,7 @@ import {
 import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
+import { loadIllinoisSources } from './illinois.js';
 import { loadLithuaniaSources } from './lithuania.js';
 import { loadLuxembourgSources } from './luxembourg.js';
 import { loadOttawaSourcesFromOpenData } from './ottawa.js';
@@ -154,6 +155,11 @@ const LIVE_PACKS = [
     name: 'wsdot',
     enabled: () => envEnabled('CCTV_WSDOT_ENABLED'),
     load: loadWsdotSourcesFromOpenData,
+  },
+  {
+    name: 'illinois',
+    enabled: () => envEnabled('CCTV_ILLINOIS_ENABLED'),
+    load: loadIllinoisSources,
   },
   {
     name: 'vegvesen',

@@ -25,6 +25,10 @@ import {
   LUXEMBOURG_SOURCE_KIND,
   isLuxembourgUnavailableImage,
 } from './cctv/luxembourg.js';
+import {
+  ILLINOIS_SOURCE_KIND,
+  isIllinoisUnavailableImage,
+} from './cctv/illinois.js';
 import { ottawaAuthorizedFrameUrl } from './cctv/ottawa.js';
 import {
   GOOGLE_DEFAULT_PER_MIN,
@@ -717,8 +721,10 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
                 label: source.provider || 'MLIT river cameras',
                 message: 'Provider camera under adjustment',
               }
-            : source?.sourceKind === LUXEMBOURG_SOURCE_KIND &&
-                isLuxembourgUnavailableImage(upstreamImage)
+            : (source?.sourceKind === LUXEMBOURG_SOURCE_KIND &&
+                  isLuxembourgUnavailableImage(upstreamImage)) ||
+                (source?.sourceKind === ILLINOIS_SOURCE_KIND &&
+                  isIllinoisUnavailableImage(upstreamImage))
               ? {
                   status: 'CAMERA UNAVAILABLE',
                   label: source.provider,
