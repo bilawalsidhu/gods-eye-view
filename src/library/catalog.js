@@ -124,6 +124,10 @@ import tectonicPlateBoundaries from './entries/tectonic-plate-boundaries.json' w
 import txStatewideImagery from './entries/tx-statewide-imagery.json' with { type: 'json' };
 import unionCountyOh from './entries/union-county-oh.json' with { type: 'json' };
 import usgsHydrography from './entries/usgs-hydrography.json' with { type: 'json' };
+import usgsLakeReservoirLevels from './entries/usgs-lake-reservoir-levels.json' with { type: 'json' };
+import usgsSpringGauges from './entries/usgs-spring-gauges.json' with { type: 'json' };
+import usgsStreamDischarge from './entries/usgs-stream-discharge.json' with { type: 'json' };
+import usgsStreamGageHeight from './entries/usgs-stream-gage-height.json' with { type: 'json' };
 import usgsTopo from './entries/usgs-topo.json' with { type: 'json' };
 import vaStatewideImagery from './entries/va-statewide-imagery.json' with { type: 'json' };
 import vegagerdinRoadWeather from './entries/vegagerdin-road-weather.json' with { type: 'json' };
@@ -250,6 +254,10 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   txStatewideImagery,
   unionCountyOh,
   usgsHydrography,
+  usgsLakeReservoirLevels,
+  usgsSpringGauges,
+  usgsStreamDischarge,
+  usgsStreamGageHeight,
   usgsTopo,
   vaStatewideImagery,
   vegagerdinRoadWeather,
