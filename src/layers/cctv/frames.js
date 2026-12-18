@@ -462,15 +462,11 @@ export function createFrames({ state: layerState, services, parts, source }) {
    * @param {Object} record - Camera record.
    * @param {Object} runtime - Projection runtime.
    * @param {Object|null} health - Health state for status text.
-   * @param {number} [now] - The time (ms).
    */
 
-  function paintPlaceholderThrottled(
-    record,
-    runtime,
-    health,
-    now = Date.now(),
-  ) {
+  function paintPlaceholderThrottled(record, runtime, health) {
+    // Its own clock, read after any refresh this pass started, as the tick did.
+    const now = Date.now();
     if (
       now - parts.model.safeNumber(runtime.lastPlaceholderPaintAt, 0) <
       PLACEHOLDER_REPAINT_MS
@@ -593,7 +589,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
         runtime.canvasStamp = (runtime.canvasStamp || 0) + 1;
         return;
       }
-      paintPlaceholderThrottled(record, runtime, health, now);
+      paintPlaceholderThrottled(record, runtime, health);
       return;
     }
 
@@ -642,7 +638,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
     // the canvas instead of flashing the placeholder. Placeholder only paints
     // when nothing has ever been drawn for this camera.
     if (runtime.drawnImageStamp === -1) {
-      paintPlaceholderThrottled(record, runtime, health, now);
+      paintPlaceholderThrottled(record, runtime, health);
     }
   }
   return {
