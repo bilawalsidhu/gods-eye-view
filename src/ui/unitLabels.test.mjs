@@ -64,6 +64,7 @@ test('quantities follow the page unit system; metric reads as before', async () 
     formatPrecipitation,
     formatRoadSpeed,
     formatTemperature,
+    temperatureText,
     temperatureValue,
   } = await import('./unitLabels.js');
   setLocale('en');
@@ -78,7 +79,13 @@ test('quantities follow the page unit system; metric reads as before', async () 
     assert.equal(formatHeight(120), `120${nb}m`);
     assert.equal(formatPrecipitation(1.24), `1.2${nb}mm`);
 
+    assert.equal(
+      temperatureText(21.6),
+      '22 °C',
+      'as the weather panels print it',
+    );
     setUnitSystem('imperial');
+    assert.equal(temperatureText(21.6), `71${nb}°F`);
     assert.equal(formatTemperature(21.6), `71${nb}°F`);
     assert.equal(formatTemperature(-40), `-40${nb}°F`);
     assert.equal(temperatureValue(0), 32);

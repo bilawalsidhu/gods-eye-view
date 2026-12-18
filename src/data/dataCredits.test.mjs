@@ -11,6 +11,7 @@ import { bindFakeCesiumCredits } from '../testSupport/fakeCreditsPort.mjs';
 
 test('every credit carries a unique key and some markup to render', () => {
   const keys = DATA_CREDITS.map((entry) => entry.key);
+  assert.ok(keys.includes('copernicus-sentinel'));
   assert.equal(
     new Set(keys).size,
     keys.length,
@@ -23,6 +24,24 @@ test('every credit carries a unique key and some markup to render', () => {
       `credit ${entry.key} has nothing to show`,
     );
   }
+});
+
+test("Canada's retired AQHI has no credit: no layer reads ECCC data", () => {
+  assert.deepEqual(
+    DATA_CREDITS.filter(
+      (entry) =>
+        entry.key === 'eccc-aqhi' ||
+        /AQHI|Environment and Climate Change Canada/.test(entry.html),
+    ).map((entry) => entry.key),
+    [],
+  );
+});
+
+test('main attribution credits Open-Meteo for Context and Cockpit weather', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'open-meteo');
+  assert.match(credit.html, /Context and Cockpit/);
+  assert.match(credit.html, /href="https:\/\/open-meteo\.com\/en\/licence"/);
+  assert.match(credit.html, /CC BY 4\.0/);
 });
 
 test('adsbdb is credited and carries its published route-data restriction', () => {
@@ -52,10 +71,14 @@ test('Planespotters is credited with a plain followable link', () => {
   assert.doesNotMatch(credit.html, /nofollow/);
 });
 
-test('Open Vessel Photos is credited with a plain followable link', () => {
-  const credit = DATA_CREDITS.find((entry) => entry.key === 'openvesselphotos');
-  assert.ok(credit, 'the selected vessel photos come from Open Vessel Photos');
-  assert.match(credit.html, /href="https:\/\/openvesselphotos\.org"/);
+test('Wikimedia Commons and Wikidata are credited with plain followable links', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'wikimedia-commons',
+  );
+  assert.ok(credit, 'the selected vessel photos come from Wikimedia Commons');
+  assert.match(credit.html, /href="https:\/\/commons\.wikimedia\.org"/);
+  assert.match(credit.html, /href="https:\/\/www\.wikidata\.org"/);
+  assert.match(credit.html, /credited beside it/);
   assert.doesNotMatch(credit.html, /nofollow/);
 });
 
@@ -100,69 +123,16 @@ test('OpenStreetMap has one generic data credit with separate tile and names dis
   );
 });
 
-test('inline OSM attribution persists until its last display owner leaves', async (t) => {
-  const { showOsmCredit, hideOsmCredit } = await import('./dataCredits.js');
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const visible = new Set();
-  const viewer = bindFakeCesiumCredits({
-    creditDisplay: {
-      addStaticCredit: (c) => visible.add(c),
-      removeStaticCredit: (c) => visible.delete(c),
-    },
-    scene: { requestRender() {} },
-  });
-  assert.equal(showOsmCredit(viewer, 'alpr'), true);
-  assert.equal(showOsmCredit(viewer, 'alpr'), false);
-  assert.equal(visible.size, 1);
+test('the Data attribution list holds the OpenStreetMap and OpenMapTiles credits, never on the map line', () => {
+  for (const key of ['openstreetmap', 'openfreemap']) {
+    const entry = DATA_CREDITS.find((credit) => credit.key === key);
+    assert.ok(entry, `${key} is in the static list`);
+    assert.notEqual(entry.inline, true);
+  }
   assert.match(
-    [...visible][0].html,
-    /href="https:\/\/www.openstreetmap.org\/copyright"/,
+    DATA_CREDITS.find((credit) => credit.key === 'openfreemap').html,
+    /openmaptiles\.org/,
   );
-  assert.match([...visible][0].html, />© OpenStreetMap</);
-  assert.ok([...visible][0].showOnScreen);
-  t.mock.timers.tick(60000);
-  assert.equal(visible.size, 1);
-  showOsmCredit(viewer, 'traffic', { openMapTiles: true });
-  assert.equal(visible.size, 2);
-  hideOsmCredit(viewer, 'alpr');
-  assert.equal(visible.size, 2, 'traffic still owns both credits');
-  showOsmCredit(viewer, 'datacenters');
-  hideOsmCredit(viewer, 'traffic');
-  assert.equal(
-    visible.size,
-    1,
-    'bundled data does not retain the tile distributor',
-  );
-  hideOsmCredit(viewer, 'datacenters');
-  assert.equal(visible.size, 0);
-  assert.equal(hideOsmCredit(viewer, 'datacenters'), false);
-  showOsmCredit(viewer, 'alpr');
-  assert.equal(visible.size, 1, 'reenabling restores the short credit');
-});
-
-test('tile attribution follows source changes and viewers have independent ownership', async () => {
-  const { showOsmCredit, hideOsmCredit } = await import('./dataCredits.js');
-  const create = () => {
-    const credits = new Set();
-    return bindFakeCesiumCredits({
-      credits,
-      creditDisplay: {
-        addStaticCredit: (c) => credits.add(c),
-        removeStaticCredit: (c) => credits.delete(c),
-      },
-    });
-  };
-  const a = create(),
-    b = create();
-  showOsmCredit(a, 'installations', { openMapTiles: true });
-  showOsmCredit(b, 'installations');
-  assert.equal(a.credits.size, 2);
-  assert.equal(b.credits.size, 1);
-  showOsmCredit(a, 'installations');
-  assert.equal(a.credits.size, 1, 'wide names no longer use tiles');
-  hideOsmCredit(a, 'installations');
-  assert.equal(a.credits.size, 0);
-  assert.equal(b.credits.size, 1);
 });
 
 test('the NYC camera credit carries NYC DOT’s requested disclaimer', () => {
@@ -171,6 +141,18 @@ test('the NYC camera credit carries NYC DOT’s requested disclaimer', () => {
   assert.ok(credit.html.includes(NYC_DOT_DISCLAIMER));
   assert.match(credit.html, /make no representation as to the accuracy/);
   assert.match(credit.html, /observe posted signage/);
+});
+
+test('the Ontario 511 camera credit carries the licence attribution statement', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'ontario-511-cctv');
+  assert.ok(credit, 'Ontario 511 camera frames must be credited');
+  assert.ok(
+    credit.html.includes(
+      'Contains information licensed under the <a href="https://www.ontario.ca/page/open-government-licence-ontario"',
+    ),
+  );
+  assert.match(credit.html, />Open Government Licence – Ontario<\/a>/);
+  assert.match(credit.html, /Provided as is, without warranty/);
 });
 
 test("the Houston camera credit names TranStar's terms and the permission they require", () => {
@@ -221,7 +203,7 @@ test('a credit with several links becomes one credit per link, in order', async 
     ['© OpenMapTiles', 'https://openmaptiles.org'],
   ]);
   assert.deepEqual(read(html('nasa-gibs'))[1], [
-    'HLS product page',
+    'HLS Sentinel-2 days: Contains modified Copernicus Sentinel data',
     'https://lpdaac.usgs.gov/products/hlss30v002/',
   ]);
   assert.deepEqual(read(html('wfigs')), [
@@ -230,16 +212,6 @@ test('a credit with several links becomes one credit per link, in order', async 
       'https://data-nifc.opendata.arcgis.com/',
     ],
     ['Incident information: InciWeb', 'https://inciweb.wildfire.gov/'],
-  ]);
-  assert.deepEqual(read(html('eccc-aqhi')), [
-    [
-      'Air quality (AQHI): Environment and Climate Change Canada — MSC GeoMet (eccc-msc.github.io/open-data)',
-      'https://eccc-msc.github.io/open-data/',
-    ],
-    [
-      'ECCC Data Servers End-use Licence',
-      'https://eccc-msc.github.io/open-data/licence/readme_en/',
-    ],
   ]);
   assert.deepEqual(
     read(BHOTE_KOSHI_CREDIT.html)[1][0].slice(0, 15),
@@ -280,7 +252,8 @@ test('data credits go through the renderer to the attribution list', async () =>
   const shown = [];
   const viewer = bindFakeCesiumCredits({
     creditDisplay: {
-      addStaticCredit: (c) => shown.push(c),
+      // The renderer's own CesiumJS credit aside.
+      addStaticCredit: (c) => c.html.includes('CesiumJS') || shown.push(c),
       removeStaticCredit() {},
     },
   });
@@ -363,4 +336,49 @@ test('the always-on rail credit names live feeds only, never timetables', () => 
   assert.ok(rail);
   assert.match(rail.html, /realtime feeds/);
   assert.doesNotMatch(rail.html, /timetable|placed from/i);
+});
+
+test('the OpenAQ credit says where each station names its network and licence', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'openaq');
+  assert.match(
+    credit.html,
+    /The originating network and its licence are named in each station’s details\.$/,
+  );
+});
+
+test('the classified satellites credit the amateur observers and their keeper', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'amateur-optical-tracking',
+  );
+  assert.ok(credit, 'the classified satellites come from amateur observers');
+  assert.match(credit.html, /Amateur Optical Tracking \(SeeSat-L\)/);
+  assert.match(credit.html, /Mike McCants/);
+  assert.match(credit.html, /href="https:\/\/www\.mmccants\.org\/"/);
+});
+
+test('Recent Imagery’s NASA days credit the data behind each picture, not only GIBS', async () => {
+  // HLS S30 is Sentinel-2 (Copernicus notice), HLS L30 is Landsat (USGS asks
+  // for a source statement), VIIRS true colour is a LANCE product (LANCE asks
+  // for its acknowledgement). Each statement stays with its own link.
+  const { creditsFromMarkup } = await import('./dataCredits.js');
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'nasa-gibs');
+  const entries = creditsFromMarkup(credit.html).map(({ text, href }) => [
+    text,
+    href,
+  ]);
+  assert.match(entries[0][0], /Global Imagery Browse Services \(GIBS\)/);
+  assert.deepEqual(entries.slice(1), [
+    [
+      'HLS Sentinel-2 days: Contains modified Copernicus Sentinel data',
+      'https://lpdaac.usgs.gov/products/hlss30v002/',
+    ],
+    [
+      'HLS Landsat days: Landsat image courtesy of the U.S. Geological Survey',
+      'https://lpdaac.usgs.gov/products/hlsl30v002/',
+    ],
+    [
+      "VIIRS days: We acknowledge the use of data and/or imagery from NASA's Land, Atmosphere Near real-time Capability for Earth observations (LANCE), part of NASA's Earth Science Data and Information System (ESDIS).",
+      'https://www.earthdata.nasa.gov/data/projects/lance',
+    ],
+  ]);
 });

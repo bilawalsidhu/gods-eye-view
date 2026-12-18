@@ -33,6 +33,17 @@ export function createFirmsHeatmapLayer({ services, feed, ...config }) {
     components.queries.methods,
     components.lifecycle.methods,
     components.ingestion.methods,
+    // Smart Layers' arrival/retirement dissolve for the continental heat
+    // imagery, which no draw-set prefix reaches.
+    {
+      setLayerOpacity: components.rendering.setLayerOpacity,
+      pickById: components.selection.pickById,
+      isSelected: components.selection.isSelected,
+      clearSelection(id) {
+        if (components.selection.isSelected(id))
+          components.selection.clearFireSelection();
+      },
+    },
   );
 }
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { sphereFromPoints } from '../../geo/sphere.js';
+import { hexColor } from '../../render/color.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { CYCLONE_SET_PREFIX, createCycloneRendering } from './rendering.js';
 import {
@@ -164,7 +165,7 @@ test('advisory geometry keeps polygon parts, holes and geographic seam coordinat
   assert.equal(cones[0].geometry.rings[0][1].lon, -178);
   for (const cone of cones) {
     assert.equal(cone.height, 'clampGround');
-    assert.equal(cone.fill, 'rgba(127,230,237,0.16)');
+    assert.deepEqual(cone.fill, hexColor('#7fe6ed', 0.16));
     assert.equal(cone.outline, undefined, 'outlines are lines of their own');
     assert.equal(cone.extrudedHeight, undefined);
   }
@@ -182,7 +183,7 @@ test('advisory geometry keeps polygon parts, holes and geographic seam coordinat
     assert.equal(outline.widthPx, 1);
     assert.deepEqual(outline.style, {
       kind: 'solid',
-      color: 'rgba(127,230,237,0.55)',
+      color: hexColor('#7fe6ed', 0.55),
     });
   }
   const track = lines.find((line) => line.id === 'cyclone:ep152026:track:0');
@@ -210,15 +211,14 @@ test('advisory geometry keeps polygon parts, holes and geographic seam coordinat
     storms: 1,
     tracks: 1,
     cones: 2,
+    dangerAreas: 0,
     forecastPoints: 1,
-    dataSources: 1,
-    entities: 8,
+    items: 8,
     selectedId: null,
-    timerActive: false,
   });
   h.rendering.destroy();
   assert.ok(Object.values(h.sets).every((record) => record.disposed));
-  assert.equal(h.rendering.getDiagnostics().entities, 0);
+  assert.equal(h.rendering.getDiagnostics().items, 0);
 });
 
 test('selection redraws the centers and labels; an unchanged one is quiet', async () => {
@@ -359,7 +359,7 @@ test('an empty advisory after a full one leaves nothing drawn', async () => {
   h.rendering.setSelection('ep152026');
   assert.equal(await h.rendering.setSnapshot({ storms: [] }), true);
   assert.deepEqual(h.items(), []);
-  assert.equal(h.rendering.getDiagnostics().entities, 0);
+  assert.equal(h.rendering.getDiagnostics().items, 0);
   h.rendering.destroy();
   h.rendering.setSelection('ep152026');
 });
@@ -375,11 +375,10 @@ test('clear empties the sets and a later advisory draws again', async () => {
     storms: 0,
     tracks: 0,
     cones: 0,
+    dangerAreas: 0,
     forecastPoints: 0,
-    dataSources: 0,
-    entities: 0,
+    items: 0,
     selectedId: null,
-    timerActive: false,
   });
   await h.rendering.setSnapshot({ storms: [storm()] });
   assert.equal(h.items().length, 8);
@@ -450,4 +449,51 @@ test('labels publish committed anchors to the shared overlay and follow selectio
   ]);
   h.rendering.destroy();
   assert.equal(h.overlay.calls.at(-1), afterClear[1]);
+});
+
+test('a JTWC danger area is drawn apart from any cone, with a dashed edge and its name for the selected storm', async () => {
+  const h = harness();
+  const jtwc = {
+    ...storm(),
+    id: 'sh042027',
+    cone: null,
+    dangerArea: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [178, 10],
+          [-178, 10],
+          [-178, 20],
+          [178, 10],
+        ],
+      ],
+    },
+  };
+  assert.equal(await h.rendering.setSnapshot({ storms: [jtwc] }), true);
+  const [area] = [...h.sets.cones.items.values()];
+  assert.equal(area.id, 'cyclone:sh042027:danger:0');
+  assert.deepEqual(area.fill, hexColor('#ffb15c', 0.12));
+  const outline = [...h.sets.lines.items.values()].find(
+    (line) => line.id === 'cyclone:sh042027:danger:0:outline:0',
+  );
+  assert.deepEqual(outline.style, {
+    kind: 'dash',
+    color: hexColor('#ffb15c', 0.8),
+    length: 16,
+  });
+  const diagnostics = h.rendering.getDiagnostics();
+  assert.equal(diagnostics.cones, 0);
+  assert.equal(diagnostics.dangerAreas, 1);
+  // A click on the area names its storm.
+  assert.equal(
+    h.rendering.pickStorm(h.hit('cones', 'cyclone:sh042027:danger:0')),
+    'sh042027',
+  );
+  assert.equal(h.overlay.entry('area:sh042027'), null, 'unselected: no name');
+  h.rendering.setSelection('sh042027');
+  const name = h.overlay.entry('area:sh042027');
+  assert.equal(name.title, '34-knot wind danger area');
+  // On the area's edge, at the vertex nearest the middle forecast point.
+  assert.deepEqual(name.position, fromDegrees(-178, 20, 0));
+  h.rendering.destroy();
 });

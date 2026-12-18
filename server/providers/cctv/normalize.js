@@ -4,23 +4,8 @@ import {
 } from '../../../src/sources/cctvTypes.js';
 export { normalizeFeedType, isVideoFeedType };
 import { directionToHeading } from '../../../src/data/directionText.js';
+import { fnv1a } from '../../../src/data/fnv1a.js';
 import { haversineKm } from '../common/geo.js';
-/**
- * FNV-1a 32-bit hash of a string, used to derive deterministic pseudo-random
- * values (e.g. hue for synthetic SVG billboards, fallback heading angles).
- *
- * @param {string} text
- * @returns {number} Unsigned 32-bit hash.
- */
-export function hashSeed(text) {
-  let h = 2166136261 >>> 0; // FNV offset basis
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619); // FNV prime
-  }
-  return h >>> 0;
-}
-
 /**
  * Escape special XML/HTML characters for safe embedding in SVG text nodes.
  *
@@ -355,6 +340,17 @@ export function isLikelyTexasCoordinate(lat, lon) {
   );
 }
 
+/** Illinois bounding box (the state is roughly 36.97..42.51 N, 91.51..87.02 W). */
+export function isLikelyIllinoisCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 36.9 &&
+    lat <= 42.6 &&
+    lon >= -91.6 &&
+    lon <= -87.0
+  );
+}
+
 /** New South Wales bounding box (incl. the ACT and Lord Howe Island). */
 export function isLikelyNswCoordinate(lat, lon) {
   return (
@@ -374,6 +370,21 @@ export function isLikelyCalgaryCoordinate(lat, lon) {
     lat <= 51.25 &&
     lon >= -114.4 &&
     lon <= -113.8
+  );
+}
+
+/**
+ * Singapore: the main island and the southern islands, Tuas to Changi, with
+ * slack at each edge. The Johor Strait is narrow, so a box this size also
+ * covers the Johor shore; it only refuses points that are clearly elsewhere.
+ */
+export function isLikelySingaporeCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 1.13 &&
+    lat <= 1.48 &&
+    lon >= 103.55 &&
+    lon <= 104.1
   );
 }
 
@@ -471,6 +482,17 @@ export function isLikelyIcelandCoordinate(lat, lon) {
   );
 }
 
+/** Luxembourg bounding box (the country is roughly 49.45..50.18 N, 5.73..6.53 E). */
+export function isLikelyLuxembourgCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 49.4 &&
+    lat <= 50.2 &&
+    lon >= 5.7 &&
+    lon <= 6.6
+  );
+}
+
 /**
  * Decode numeric HTML character references, decimal ("&#237;") and hex
  * ("&#xED;") alike, the entity form the Catalonia feed uses for accented
@@ -531,7 +553,7 @@ export function fintrafficCameraName(stationName, stationId, presetId) {
  * @returns {number} Heading in degrees [0..360).
  */
 export function fallbackHeadingFromId(cameraId) {
-  return (hashSeed(String(cameraId)) % 16) * 22.5;
+  return (fnv1a(String(cameraId)) % 16) * 22.5;
 }
 
 /**

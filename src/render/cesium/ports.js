@@ -13,15 +13,16 @@
  * absent, never stubbed.
  */
 import * as Cesium from 'cesium';
-import { createCesiumCamera } from './camera.js';
+import { createCesiumCamera, createPointsVisibility } from './camera.js';
 import { createControlledCamera } from './controlledCamera.js';
 import { listenerList, toCartesian, uncaught } from './common.js';
 import { createCesiumCredits } from './credits.js';
 import { createCesiumDraw } from './draw.js';
-import { GPU_ICON_CAPABILITIES } from './gpuIcons.js';
+import { gpuIconCapabilities } from './gpuIcons.js';
 import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { createCesiumQuery, queryCapabilities } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
@@ -38,6 +39,18 @@ export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
 
 /**
+ * The scale view sheets are decoded at: 0.5 on a device short of memory
+ * (`isConstrainedMemoryClass`), else 1. A halved sheet keeps no mip levels,
+ * so its texture is about a fifth of the whole one (aircraft: about 8 MiB,
+ * not 39).
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {number}
+ */
+export function viewSheetScale(device) {
+  return isConstrainedMemoryClass(device) ? 0.5 : 1;
+}
+
+/**
  * What every Cesium globe does: photoreal tiles, terrain, imagery draped on
  * tiles, the split and main-thread tile hooks.
  */
@@ -49,10 +62,10 @@ const GLOBE_CAPABILITIES = [
   'imageHooks',
   // Timed imagery: a layer a frame, prefetched unseen (`imagery.js`).
   'imageryFrames',
+  // Timed imagery handed over as finished images (`imageryFrames.js`).
+  'imageryDecoded',
   'surfaceIdentity',
   'surfaceShading',
-  // A MapLibre style's vector tiles, painted as imagery (`vectorBase.js`).
-  'vectorBase',
   'globeVisibility',
 ];
 
@@ -75,19 +88,43 @@ export function cesiumCapabilities(scene, only) {
     // Cesium scatters drawn models through the atmosphere wherever the
     // scene draws fog (its models' atmosphere stage).
     'modelAtmosphere',
+    // A model item's nodes, written to the model's runtime nodes.
+    'modelNodes',
     'quads',
     'meshes',
     // Raster shells; other field kinds are refused.
     'fields',
+    // Lines faded with age in their material, from a floating-point
+    // texture of their points' times (`draw.js`).
+    // And cut by time there, within a span of the scene clock.
+    ...(scene?.context?.floatingPointTexture
+      ? ['lineAgeFade', 'lineTimeWindow']
+      : []),
+    // Lines in runs, a piece a run (`draw.js`).
+    'lineBreaks',
+    // Shape and line sets say when their latest write is drawn (`draw.js`).
+    'setDrawn',
     'followFrame',
+    'pointVisibility',
+    'eyeHeight',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
     'followAutodetect',
     'cameraChangeThreshold',
-    // The zoom-out guard reads the scene's own controller and frame events.
+    // Every hold and release is told (`onHoldsChange`).
+    'holdChanges',
+    // The zoom-out guard reads the scene's own controller and preRender.
     ...(scene?.screenSpaceCameraController && scene?.preRender
       ? ['keepEarthFramed']
       : []),
-    ...GPU_ICON_CAPABILITIES,
+    // The north-lock guard also listens on postUpdate.
+    ...(scene?.screenSpaceCameraController &&
+    scene?.preRender &&
+    scene?.postUpdate
+      ? ['northLock']
+      : []),
+    // The anchored wheel zoom reads the scene's own controller.
+    ...(scene?.screenSpaceCameraController ? ['zoomAnchor'] : []),
+    ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
     'cluster',
     'styles',
@@ -289,7 +326,10 @@ export function createCesiumPorts(
   const holds = new Map();
   // Told when the first hold is taken and the last released.
   const heldListeners = listenerList(report);
+  // Told every hold taken or released.
+  const holdsListeners = listenerList(report);
   function applyHolds() {
+    holdsListeners.fire();
     const continuous = holds.size > 0;
     if (scene.requestRenderMode === !continuous) return;
     scene.requestRenderMode = !continuous;
@@ -370,6 +410,9 @@ export function createCesiumPorts(
       };
     },
     onHeldChange: (cb) => heldListeners.on(cb),
+    ...(capabilities.has('holdChanges')
+      ? { onHoldsChange: (cb) => holdsListeners.on(cb) }
+      : {}),
     /** Cesium can idle, so it draws on demand. */
     mode: () => 'demand',
     diagnostics: () => ({
@@ -388,6 +431,7 @@ export function createCesiumPorts(
       // The latch stays as Cesium keeps it: a resume before that callback
       // runs keeps the one loop rather than start a second.
       widget.useDefaultRenderLoop = !suspended;
+      effectsPart?.setSuspended?.(suspended);
       if (!suspended) scene.requestRender();
     },
     // Draws even when nothing asked for a frame; throws when it fails.
@@ -431,6 +475,7 @@ export function createCesiumPorts(
     requestRender: (reason) => frame.requestRender(reason),
     date,
     now: clockNow,
+    viewSheetScale: viewSheetScale(browserMemoryClass()),
   });
   const { port: draw, sets, tilesets } = drawPart;
 
@@ -466,6 +511,9 @@ export function createCesiumPorts(
       report,
       thresholds: capabilities.has('cameraChangeThreshold'),
       followFrame: capabilities.has('followFrame'),
+      keepEarthFramed: capabilities.has('keepEarthFramed'),
+      northLock: capabilities.has('northLock'),
+      eyeHeight: capabilities.has('eyeHeight'),
     });
   const cameraPart = controlled
     ? { port: controlled.port, dispose: () => controlled.dispose() }
@@ -484,6 +532,14 @@ export function createCesiumPorts(
           : {}),
       });
   const cameraPort = cameraPart.port;
+  if (capabilities.has('pointVisibility'))
+    cameraPort.visiblePoints = createPointsVisibility(scene, camera);
+  // A camera controller's port reads its own pose (it keeps the last one).
+  if (
+    capabilities.has('eyeHeight') &&
+    typeof cameraPort.eyeHeight !== 'function'
+  )
+    cameraPort.eyeHeight = () => cameraPort.pose().height;
   measureCameraChanged = cameraPart.measureChanged ?? null;
   const effectsPart = createCesiumEffects(scene, {
     capabilities,
@@ -748,6 +804,8 @@ export function createCesiumPorts(
           () => false,
         );
         if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+        if (drawPart.buildFailed())
+          return { state: 'failed', blockers: ['draw'] };
         if (!drawn) break;
         if (modelSets().some((r) => r.host.failed > 0))
           return { state: 'failed', blockers: ['models'] };
@@ -768,6 +826,8 @@ export function createCesiumPorts(
         quiet = 0;
       }
       if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+      if (drawPart.buildFailed())
+        return { state: 'failed', blockers: ['draw'] };
       const blockers = [];
       if (!globeLoaded()) blockers.push('globe');
       if (!tilesLoaded()) blockers.push('tiles');
@@ -790,6 +850,7 @@ export function createCesiumPorts(
         tilesLoaded() &&
         icons === 'settled' &&
         !drawPart.building() &&
+        !drawPart.buildFailed() &&
         !modelSets().some((r) => r.host.loading > 0 || r.host.failed > 0)
       );
     }
@@ -847,6 +908,7 @@ export function createCesiumPorts(
       for (const list of Object.values(rendererListeners)) list.clear();
       for (const list of Object.values(frameListeners)) list.clear();
       heldListeners.clear();
+      holdsListeners.clear();
       drawPart.dispose();
       cameraPart.dispose();
       creditsPart.dispose();

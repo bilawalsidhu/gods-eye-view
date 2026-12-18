@@ -23,6 +23,9 @@ const UNIT_LABELS = Object.freeze({
   mm: msg('mm'),
   km: msg('km'),
   m: msg('m'),
+  'km²': msg('km²'),
+  ha: msg('ha'),
+  'm²': msg('m²'),
   h: msg('h'),
   min: msg('min'),
   s: msg('s'),
@@ -104,6 +107,17 @@ export function formatTemperature(celsius, options) {
         wholeByDefault(options),
       )
     : formatQuantity(celsius, '°C', wholeByDefault(options));
+}
+
+/**
+ * A whole-degree temperature as the weather panels print it: `21 °C`, or
+ * `70 °F` in the imperial system.
+ */
+export function temperatureText(celsius) {
+  if (!Number.isFinite(celsius)) return '';
+  return usesImperial()
+    ? formatTemperature(celsius)
+    : t('{n} °C', { n: formatNumber(Math.round(celsius)) });
 }
 
 /** A temperature in the page's system without its unit: 21 / 70. */

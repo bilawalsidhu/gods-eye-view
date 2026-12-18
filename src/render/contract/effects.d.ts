@@ -12,6 +12,25 @@ export interface StyleDescriptor {
   params: Array<{ key: string; min: number; max: number; default: number }>;
   /** Animates, so it needs frames while on. */
   animated: boolean;
+  /**
+   * An animated style's clock rate. Its `time` steps this many times a
+   * second and it asks for one frame a step, so an idle scene redraws only
+   * that often; without it the loop draws every frame while the style shows.
+   */
+  timeHz?: number;
+}
+
+/**
+ * A pass a style runs before its own shader, over the same frame colour.
+ * Its `glsl` is written as a style's and reads the style's uniforms it
+ * lists; the style's shader reads its output as `uniform sampler2D` under
+ * `texture`.
+ */
+export interface StylePass {
+  name: string;
+  texture: string;
+  uniforms: string[];
+  glsl: string;
 }
 
 /**
@@ -38,6 +57,8 @@ export interface StyleShader {
 
 export interface StyleDefinition extends StyleDescriptor {
   shader: StyleShader;
+  /** Passes run before `shader`, in order. */
+  passes?: StylePass[];
 }
 
 /**

@@ -683,8 +683,8 @@ test('a worded member that returns a rejected promise keeps the last good words,
   const { kept, warnings } = keep([definition]);
   assert.deepEqual(warnings, []);
   assert.equal(kept[0].labels.view, words.view);
-  // An unhandled rejection would fail this test once it surfaces.
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // An unhandled rejection would fail this test once it surfaces, a turn on.
+  await new Promise((resolve) => setImmediate(resolve));
 });
 
 test('a frame field read through a getter is read once', () => {

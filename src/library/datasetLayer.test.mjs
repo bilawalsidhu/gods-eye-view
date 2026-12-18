@@ -6,7 +6,9 @@ import {
   getSelectedEntityContext,
   selectEntityContext,
 } from '../data/contextStore.js';
+import { describeEntity, findRecord } from '../data/entityContext.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
+import { boundLibraryFeatures } from './formats.js';
 import { createLibraryDatasetLayer } from './layers.js';
 
 const entry = {
@@ -95,7 +97,7 @@ const result = (...names) => ({
 test('a library dataset refreshes on the manager tick once older than cacheSeconds', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: START });
   const env = harness(t, [result('a'), result('b', 'c')]);
-  assert.equal(env.layer.refreshInterval, 60_000);
+  assert.equal(env.layer.updateInterval, 60_000);
   await env.layer.enable(env.viewer);
   assert.equal(env.layer.getStats().count, 1);
   await env.layer.update(env.viewer);
@@ -120,7 +122,7 @@ test('a slow upstream still refreshes on every tick, not every other one', async
     slow(result('c')),
   ]);
   await env.layer.enable(env.viewer);
-  // The manager ticks every refreshInterval from when the layer came on.
+  // The manager ticks every updateInterval from when the layer came on.
   t.mock.timers.setTime(START + 60_000);
   await env.layer.update(env.viewer);
   t.mock.timers.setTime(START + 120_000);
@@ -151,7 +153,7 @@ test('a refresh keeps the old features drawn until the new ones are in, and the 
     [...set.items.values()].find(
       (item) => item.meta.record.properties.name === name,
     ).meta;
-  selectEntityContext(carrierOf(first, 'a'));
+  selectEntityContext(carrierOf(first, 'b'));
   // Drawn while the new build is made: watch the shapes sets made.
   const shapes = env.fake.draw.shapes;
   const drawnWhileBuilding = [];
@@ -160,7 +162,11 @@ test('a refresh keeps the old features drawn until the new ones are in, and the 
     return shapes(spec);
   };
   t.mock.timers.tick(60_000);
-  await env.layer.update(env.viewer);
+  const refreshing = env.layer.update(env.viewer);
+  // The fetch has settled and the replacement is awaiting its pin assets.
+  await Promise.resolve();
+  selectEntityContext(carrierOf(first, 'a'));
+  await refreshing;
   assert.ok(drawnWhileBuilding.length > 0);
   assert.ok(drawnWhileBuilding.every(Boolean), 'the old build was still drawn');
   assert.equal(first.disposed, true);
@@ -178,21 +184,54 @@ test('a refresh keeps the old features drawn until the new ones are in, and the 
   assert.deepEqual(labels, ['a', 'c']);
 });
 
-test('a selected feature without an id stays selected by its place and label', async (t) => {
+test('a refresh keeps the selected anonymous feature through a reorder and clears it on removal', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: START });
-  // Without ids, a feature's part id is its index: 'a' moves from 1 to 0.
-  const env = harness(t, [result('b', 'a'), result('a', 'c')]);
+  const site = (operator) => ({
+    ...point('Shared site'),
+    properties: { name: 'Shared site', operator },
+  });
+  const north = site('North');
+  const south = site('South');
+  const env = harness(t, [
+    { features: [north, south] },
+    { features: structuredClone([south, north]) },
+    { features: structuredClone([south]) },
+  ]);
   await env.layer.enable(env.viewer);
-  const [first] = env.builds();
-  const carrier = [...first.items.values()].find(
-    (item) => item.meta.record.properties.name === 'a',
-  ).meta;
-  selectEntityContext(carrier);
+  const layerId = env.layer.id;
+  const manager = { layers: new Map([[layerId, { module: env.layer }]]) };
+  const carrierOf = (operator) =>
+    [...env.builds()[0].items.values()].find(
+      (item) => item.meta.record.properties.operator === operator,
+    ).meta;
+  const northBefore = selectEntityContext(carrierOf('North'));
+  const card = describeEntity(manager, { layerId, id: northBefore.id });
+
   t.mock.timers.tick(60_000);
   await env.layer.update(env.viewer);
-  const selected = getSelectedEntityContext();
-  assert.equal(selected?.properties.name, 'a');
-  assert.notEqual(selected.entity, carrier);
+  const afterReorder = getSelectedEntityContext();
+  const northAfter = carrierOf('North');
+  assert.notEqual(northAfter, northBefore.entity);
+  assert.equal(findRecord(manager, card.identity)?.operator, 'North');
+
+  selectEntityContext(northAfter);
+  t.mock.timers.tick(60_000);
+  await env.layer.update(env.viewer);
+  const afterRemoval = getSelectedEntityContext();
+  assert.equal(findRecord(manager, card.identity), null);
+
+  assert.deepEqual(
+    [
+      afterReorder?.properties.operator,
+      afterRemoval?.properties.operator ?? null,
+    ],
+    ['North', null],
+  );
+  assert.equal(
+    afterReorder.entity,
+    northAfter,
+    'the current renderer carrier is selected',
+  );
 });
 
 test('a refresh whose rebuild fails keeps the drawn features', async (t) => {
@@ -350,4 +389,87 @@ test('library card lines reach the label copy, the first two only', async () => 
     ),
     { title: 'Dam', details: ['River: Nile'] },
   );
+});
+
+/**
+ * An unranked dataset: a row of 200 points along the equator, a tenth of a
+ * degree apart, the camera above `eye`. Returns what the layer draws as the
+ * feed index of each marker.
+ */
+async function unrankedRow(t, eye) {
+  const previousWindow = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  const viewer = {};
+  const fake = bindFakeGroundRenderer(viewer, { eye });
+  const candidates = Array.from({ length: 200 }, (_, index) => ({
+    type: 'Feature',
+    properties: { name: `site ${index}` },
+    geometry: { type: 'Point', coordinates: [index / 10, 0] },
+  }));
+  const layer = createLibraryDatasetLayer(entry, {
+    services: {
+      ...localGeoJsonServices,
+      overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    },
+    source: {
+      loadDataset: async () =>
+        boundLibraryFeatures(candidates, { maxFeatures: 1000, display: {} }),
+    },
+    inputFor: () => ({ onClick: () => () => {}, onPointer: () => () => {} }),
+  });
+  t.after(() => {
+    layer.destroy(viewer);
+    fake.unbind();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  await layer.enable(viewer);
+  fake.preRender.raise();
+  const drawn = () =>
+    [...fake.set('dots').items.values()]
+      .filter((dot) => dot.show !== false)
+      .map((dot) =>
+        Number(dot.meta.record.properties.name.slice('site '.length)),
+      )
+      .sort((a, b) => a - b);
+  return { fake, layer, drawn };
+}
+
+test('an unranked dataset seen from afar draws the features that come first, not the ones under the camera', async (t) => {
+  // The camera is above the last of the row, high enough that the level of
+  // detail draws only some of them.
+  const { layer, drawn } = await unrankedRow(t, {
+    lon: 19.9,
+    lat: 0,
+    height: 5_000_000,
+  });
+  const { budgetLimit } = layer.getLodDiagnostics();
+  assert.ok(budgetLimit < 200);
+  assert.deepEqual(
+    drawn(),
+    Array.from({ length: budgetLimit }, (_, index) => index),
+  );
+});
+
+test('zooming out from a close view over the end of an unranked row draws the features that come first', async (t) => {
+  // 50 km up, the horizon takes in the last 72 features, all of them drawn.
+  const { fake, layer, drawn } = await unrankedRow(t, {
+    lon: 19.9,
+    lat: 0,
+    height: 50_000,
+  });
+  assert.deepEqual(
+    drawn(),
+    Array.from({ length: 72 }, (_, index) => 128 + index),
+  );
+  fake.setEye(19.9, 0, 5_000_000);
+  fake.moveEnd.raise();
+  fake.preRender.raise();
+  const { budgetLimit } = layer.getLodDiagnostics();
+  const afterZoomOut = drawn();
+  assert.equal(afterZoomOut.length, budgetLimit);
+  // The features the close view drew keep an incumbency bonus, so some of
+  // them can still hold a place. The features that come first are all there.
+  for (let index = 0; index < 50; index += 1)
+    assert.ok(afterZoomOut.includes(index), `feature ${index} is drawn`);
 });

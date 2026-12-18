@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { fromDegrees } from '../../geo/ellipsoid.js';
+import { WGS84, fromDegrees } from '../../geo/ellipsoid.js';
 import { eastNorthUp } from '../../geo/frames.js';
 import {
   iconCourse,
   iconPosition,
   motionCourse,
+  MotionClock,
+  MotionPath,
   motionEndsAt,
   motionPosition,
+  motionPositionAt,
 } from './iconMotion.js';
 
 const FIX = fromDegrees(-97.04, 32.9, 10_500);
@@ -173,4 +176,359 @@ test('motion ends when its segment and glide do', () => {
     }),
     T0 + 18_000,
   );
+});
+
+/**
+ * The arc as it was evaluated through `eastNorthUp` before positions were
+ * written into a caller's vector: the reference the scalar axes must match
+ * bit for bit.
+ */
+function arcThroughFrame(segment, t) {
+  const DEG = Math.PI / 180;
+  const dt = Math.min(
+    segment.maxDtS,
+    Math.max(segment.minDtS, (t - segment.t0) / 1000),
+  );
+  let omega = (segment.turnRateDps || 0) * DEG;
+  if (Math.abs(omega) < 1e-4) omega = 0;
+  const half = omega * dt * 0.5;
+  const sinc =
+    Math.abs(half) < 1e-4 ? 1 - (half * half) / 6 : Math.sin(half) / half;
+  const reach = (segment.speedMps || 0) * dt * sinc;
+  const heading = (segment.trackDeg || 0) * DEG + half;
+  const e = reach * Math.sin(heading);
+  const n = reach * Math.cos(heading);
+  const u = (segment.climbMps || 0) * dt;
+  const { x: east, y: north, z: up } = eastNorthUp(segment.fix);
+  const fix = segment.fix;
+  return {
+    x: fix.x + east.x * e + north.x * n + up.x * u,
+    y: fix.y + east.y * e + north.y * n + up.y * u,
+    z: fix.z + east.z * e + north.z * n + up.z * u,
+  };
+}
+
+test('a position written into a given vector is that vector, bit for bit the fresh one', () => {
+  const geo = { lon: 4.1, lat: 51.95, height: 2 };
+  const arcs = [
+    { lon: -97.04, lat: 32.9, h: 10_500, track: 90, turn: 3 },
+    { lon: 151.2, lat: -33.9, h: 300, track: 271, turn: 0 },
+    { lon: 0, lat: 90, h: 9_000, track: 10, turn: -2 },
+    { lon: 0, lat: -90, h: 9_000, track: 200, turn: 1 },
+  ].map(({ lon, lat, h, track, turn }) => ({
+    kind: 'arc',
+    fix: fromDegrees(lon, lat, h),
+    t0: T0,
+    speedMps: 230,
+    trackDeg: track,
+    turnRateDps: turn,
+    climbMps: -4,
+    minDtS: -10,
+    maxDtS: 20,
+  }));
+  // Exactly on the axis: eastNorthUp's pole frame, both poles.
+  for (const z of [6_365_000, -6_365_000])
+    arcs.push({ ...arcs[0], fix: { x: 0, y: 0, z } });
+  const lerp = {
+    kind: 'lerp',
+    from: FIX,
+    to: { x: FIX.x + 900, y: FIX.y - 50, z: FIX.z + 3 },
+    t0: T0,
+    t1: T0 + 10_000,
+  };
+  const out = { x: NaN, y: NaN, z: NaN };
+  for (const t of [T0 - 15_000, T0, T0 + 3_217, T0 + 25_000]) {
+    for (const arc of arcs) {
+      const written = motionPosition(arc, null, t, out);
+      assert.equal(written, out, 'the arc writes into the given vector');
+      assert.deepEqual({ ...written }, arcThroughFrame(arc, t), 'arc bits');
+      assert.deepEqual(motionPosition(arc, null, t), arcThroughFrame(arc, t));
+    }
+    const fresh = motionPosition(lerp, null, t);
+    assert.equal(motionPosition(lerp, null, t, out), out);
+    assert.deepEqual({ ...out }, fresh, 'lerp bits');
+  }
+  assert.equal(motionPosition({ kind: 'hold' }, geo, T0, out), out);
+  assert.deepEqual(
+    { ...out },
+    fromDegrees(4.1, 51.95, 2),
+    'geodetic hold bits',
+  );
+  assert.equal(iconPosition({ pos: FIX }, T0, out), out);
+  assert.deepEqual({ ...out }, { x: FIX.x, y: FIX.y, z: FIX.z }, 'ECEF hold');
+  // Without one, each call still answers with a vector of its own.
+  const a = iconPosition({ pos: FIX }, T0);
+  const b = iconPosition({ pos: FIX }, T0);
+  assert.notEqual(a, b);
+  assert.notEqual(a, FIX);
+});
+
+test('a kept clock reads the same point as its time passed as a number', () => {
+  const to = fromDegrees(-97, 32.95, 10_500);
+  const segments = [
+    { kind: 'lerp', from: FIX, to, t0: T0, t1: T0 + 10_000 },
+    {
+      kind: 'arc',
+      fix: FIX,
+      t0: T0,
+      speedMps: 200,
+      trackDeg: 90,
+      turnRateDps: 3,
+      climbMps: 10,
+      minDtS: -10,
+      maxDtS: 20,
+    },
+    { kind: 'hold', courseDeg: 10 },
+    undefined,
+  ];
+  const clock = new MotionClock();
+  const into = { x: 0, y: 0, z: 0 };
+  for (const segment of segments)
+    for (const dt of [-5_000, 0, 2_500, 7_777, 30_000]) {
+      clock.t = T0 + dt;
+      const kept = motionPositionAt(segment, FIX, clock, into);
+      assert.equal(kept, into, 'written into the one given');
+      assert.deepEqual(
+        { ...kept },
+        motionPosition(segment, FIX, T0 + dt),
+        `${segment?.kind} at ${dt}`,
+      );
+    }
+});
+
+test("the drawn point is bit for bit the helpers' (lerpFraction, arcSeconds, arcOmega, sinc)", () => {
+  // The helpers as they stood, composed as motionPosition composed them.
+  const DEG = Math.PI / 180;
+  const lerpFraction = (s, t) =>
+    Math.min(1, Math.max(0, (t - s.t0) / Math.max(s.t1 - s.t0, 1)));
+  const arcSeconds = (s, t) =>
+    Math.min(s.maxDtS, Math.max(s.minDtS, (t - s.t0) / 1000));
+  const arcOmega = (s) => {
+    const omega = (s.turnRateDps || 0) * DEG;
+    return Math.abs(omega) < 1e-4 ? 0 : omega;
+  };
+  const sinc = (x) => (Math.abs(x) < 1e-4 ? 1 - (x * x) / 6 : Math.sin(x) / x);
+  const o = WGS84.oneOverRadiiSquared;
+  /** The east, north and up axes at `fix`, as motionPosition works them out. */
+  const axes = (fix) => {
+    if (Math.abs(fix.x - 0) <= 1e-14 && Math.abs(fix.y - 0) <= 1e-14) {
+      const sign = Math.sign(fix.z) || 1;
+      return [0, 1, 0, -sign, 0, 0, 0, 0, sign];
+    }
+    const gx = fix.x * o.x;
+    const gy = fix.y * o.y;
+    const gz = fix.z * o.z;
+    const gm = Math.sqrt(gx * gx + gy * gy + gz * gz);
+    const ux = gx / gm;
+    const uy = gy / gm;
+    const uz = gz / gm;
+    const ax = -fix.y;
+    const ay = fix.x;
+    const am = Math.sqrt(ax * ax + ay * ay + 0 * 0);
+    const ex = ax / am;
+    const ey = ay / am;
+    const ez = 0 / am;
+    return [
+      ex,
+      ey,
+      ez,
+      uy * ez - uz * ey,
+      uz * ex - ux * ez,
+      ux * ey - uy * ex,
+      ux,
+      uy,
+      uz,
+    ];
+  };
+  const clock = new MotionClock();
+  const into = { x: 0, y: 0, z: 0 };
+  const same = (want, what) => {
+    for (const k of ['x', 'y', 'z'])
+      assert.ok(
+        Object.is(into[k], want[k]),
+        `${what} ${k}: ${into[k]} vs ${want[k]}`,
+      );
+  };
+  const to = fromDegrees(-96.9, 33.1, 9_000);
+  for (const t1 of [T0 - 500, T0, T0 + 1, T0 + 9_000, undefined])
+    for (const dt of [-1_000, -0, 0, 0.5, 4_321.25, 9_000, 20_000, NaN]) {
+      const lerp = { kind: 'lerp', from: FIX, to, t0: T0, t1 };
+      clock.t = T0 + dt;
+      motionPositionAt(lerp, FIX, clock, into);
+      const f = lerpFraction(lerp, T0 + dt);
+      same(
+        {
+          x: FIX.x + (to.x - FIX.x) * f,
+          y: FIX.y + (to.y - FIX.y) * f,
+          z: FIX.z + (to.z - FIX.z) * f,
+        },
+        `lerp ${t1 - T0} ${dt}`,
+      );
+    }
+  // Turn rates either side of the straight threshold (1e-4 rad/s), and
+  // none; times where half the turn is under sinc's 1e-4 too.
+  const edge = 1e-4 / DEG;
+  const rates = [undefined, 0, -0, 1e-6, edge * 0.999, edge * 1.001, -3, 3, 25];
+  const fixes = [
+    FIX,
+    { x: 0, y: 0, z: 6356752 },
+    { x: 1e-14, y: -1e-14, z: -6356752 },
+    { x: 1.0000001e-14, y: 0, z: 6356752 },
+  ];
+  for (const turnRateDps of rates)
+    for (const fix of fixes)
+      for (const dt of [-12_000, 0, 1, 750, 7_500.5, 25_000])
+        for (const fields of [
+          {
+            speedMps: 230,
+            trackDeg: 47,
+            climbMps: -4,
+            minDtS: -10,
+            maxDtS: 20,
+          },
+          { minDtS: 5, maxDtS: 2 },
+        ]) {
+          const arc = { kind: 'arc', fix, t0: T0, turnRateDps, ...fields };
+          clock.t = T0 + dt;
+          motionPositionAt(arc, FIX, clock, into);
+          const s = arcSeconds(arc, T0 + dt);
+          const half = arcOmega(arc) * s * 0.5;
+          const reach = (arc.speedMps || 0) * s * sinc(half);
+          const heading = (arc.trackDeg || 0) * DEG + half;
+          const e = reach * Math.sin(heading);
+          const n = reach * Math.cos(heading);
+          const u = (arc.climbMps || 0) * s;
+          const [ex, ey, ez, nx, ny, nz, ux, uy, uz] = axes(fix);
+          same(
+            {
+              x: fix.x + ex * e + nx * n + ux * u,
+              y: fix.y + ey * e + ny * n + uy * u,
+              z: fix.z + ez * e + nz * n + uz * u,
+            },
+            `arc ${turnRateDps} ${dt}`,
+          );
+        }
+});
+
+test('a clock holds its time as a number, and a time that is not one reads as NaN', () => {
+  assert.equal(new MotionClock().t, 0);
+  assert.equal(new MotionClock(undefined).t, 0, 'the default');
+  assert.equal(new MotionClock(null).t, 0);
+  assert.ok(Number.isNaN(new MotionClock('soon').t));
+  assert.equal(new MotionClock('1500').t, 1500);
+  const lerp = { kind: 'lerp', from: FIX, to: FIX, t0: T0, t1: T0 + 10 };
+  const arc = {
+    kind: 'arc',
+    fix: FIX,
+    t0: T0,
+    speedMps: 200,
+    minDtS: -10,
+    maxDtS: 20,
+  };
+  for (const segment of [lerp, arc]) {
+    const none = motionPosition(segment, FIX, undefined);
+    const nan = motionPosition(segment, FIX, Number.NaN);
+    for (const k of ['x', 'y', 'z']) assert.ok(Object.is(none[k], nan[k]), k);
+  }
+});
+
+test('a kept path reads every point bit for bit as motionPositionAt', () => {
+  const DEG = Math.PI / 180;
+  const edge = 1e-4 / DEG;
+  const to = fromDegrees(-96.9, 33.1, 9_000);
+  const segments = [];
+  for (const t1 of [T0 - 500, T0, T0 + 1, T0 + 9_000, undefined])
+    segments.push({ kind: 'lerp', from: FIX, to, t0: T0, t1 });
+  for (const turnRateDps of [
+    undefined,
+    0,
+    1e-6,
+    edge * 0.999,
+    edge * 1.001,
+    -3,
+    25,
+  ])
+    for (const fix of [
+      FIX,
+      { x: 0, y: 0, z: 6356752 },
+      { x: 1e-14, y: -1e-14, z: -6356752 },
+      { x: 1.0000001e-14, y: 0, z: 6356752 },
+    ])
+      for (const fields of [
+        { speedMps: 230, trackDeg: 47, climbMps: -4, minDtS: -10, maxDtS: 20 },
+        { minDtS: 5, maxDtS: 2 },
+        {},
+      ])
+        segments.push({ kind: 'arc', fix, t0: T0, turnRateDps, ...fields });
+  segments.push({ kind: 'hold', courseDeg: 3 }, undefined);
+  const positions = [
+    FIX,
+    { lon: -97, lat: 33, height: 120 },
+    { lon: 10, lat: -5 },
+  ];
+  const path = new MotionPath();
+  const clock = new MotionClock();
+  const got = { x: 0, y: 0, z: 0 };
+  const want = { x: 0, y: 0, z: 0 };
+  for (const segment of segments)
+    for (const pos of positions) {
+      path.fill(segment, pos);
+      for (const dt of [-12_000, -0, 0, 1, 750, 7_500.5, 25_000, NaN]) {
+        clock.t = T0 + dt;
+        path.at(clock, got);
+        motionPositionAt(segment, pos, clock, want);
+        for (const k of ['x', 'y', 'z'])
+          assert.ok(
+            Object.is(got[k], want[k]),
+            `${segment?.kind} ${dt} ${k}: ${got[k]} vs ${want[k]}`,
+          );
+      }
+    }
+  // A position that is not numbers comes back as given; an unknown kind
+  // throws as the evaluator does.
+  path.fill(undefined, { x: '1', y: null, z: undefined });
+  assert.deepEqual(
+    { ...path.at(clock, got) },
+    { x: '1', y: null, z: undefined },
+  );
+  path.fill({ kind: 'spiral' }, FIX);
+  assert.throws(() => path.at(clock, got), /unknown motion segment spiral/);
+  // A Symbol kind throws as the evaluator throws.
+  const symbol = { kind: Symbol('spiral') };
+  path.fill(symbol, FIX);
+  assert.throws(() => path.at(clock, got), TypeError);
+  assert.throws(() => motionPositionAt(symbol, FIX, clock, want), TypeError);
+  // Points that are not numbers read as the evaluator reads them.
+  clock.t = T0 + 5_000;
+  for (const segment of [
+    {
+      kind: 'lerp',
+      from: { x: '1', y: 2, z: 3 },
+      to: { x: 3, y: 2, z: 3 },
+      t0: T0,
+      t1: T0 + 10_000,
+    },
+    {
+      kind: 'arc',
+      fix: { x: '6378137', y: 0, z: 0 },
+      t0: T0,
+      speedMps: 10,
+      minDtS: 0,
+      maxDtS: 9,
+    },
+  ]) {
+    path.fill(segment, FIX);
+    assert.deepEqual(
+      { ...path.at(clock, { x: 0, y: 0, z: 0 }) },
+      { ...motionPositionAt(segment, FIX, clock, { x: 0, y: 0, z: 0 }) },
+      segment.kind,
+    );
+  }
+  // A lerp missing its end throws on every read, as the evaluator does.
+  const broken = { kind: 'lerp', from: FIX, t0: T0, t1: T0 + 10 };
+  const fresh = new MotionPath();
+  fresh.fill(broken, FIX);
+  assert.throws(() => fresh.at(clock, got), TypeError);
+  assert.throws(() => fresh.at(clock, got), TypeError);
+  assert.throws(() => motionPositionAt(broken, FIX, clock, want), TypeError);
 });

@@ -27,8 +27,18 @@ import type {
 /** How an item's height is read. */
 export type HeightMode = 'absolute' | 'clampGround' | 'relativeGround';
 
-/** What `clampGround` / `relativeGround` clamp to. */
-export type ClampTarget = 'terrain' | 'tiles' | 'both';
+/**
+ * What `clampGround` / `relativeGround` clamp to. `overlay`: clamped
+ * shapes' flat fills and outlines, and draped lines, are drawn on the
+ * ellipsoid (height 0) over everything else, 3D tiles and terrain included,
+ * which never hide them: neither draped onto the tiles nor hidden under
+ * them. Only the ellipsoid hides them: what lies past its horizon from the
+ * eye is not drawn (the far side of the globe never shows through it).
+ * Their edges follow the surface's curve between their positions, as a
+ * draped item's do. Icons, points and models clamp to an `overlay` as to
+ * `both`; extruded shapes and walls stand on the surface as with `both`.
+ */
+export type ClampTarget = 'terrain' | 'tiles' | 'both' | 'overlay';
 
 /**
  * `cluster`: screen-space clustering of a set's icons. Which icons cluster
@@ -82,6 +92,16 @@ export interface RecedeSpec {
   globeViewBlendEndM?: number;
   /** The radius of the sphere the limb is measured on, metres [6,378,137]. */
   earthRadiusM?: number;
+  /**
+   * Eye height from which icons shrink, metres [Infinity: never]. Above it
+   * they draw at `(shrinkFromM / height)^shrinkPower` of their scale, never
+   * under `shrinkFloor`, worked out every frame.
+   */
+  shrinkFromM?: number;
+  /** How fast icons shrink with height [0]. */
+  shrinkPower?: number;
+  /** The least an icon shrinks to [1]. */
+  shrinkFloor?: number;
 }
 
 /** Options of a whole set; the mutable ones can change later through `setOptions`. */
@@ -93,6 +113,15 @@ export interface SetSpec {
   id: string;
   /** Hide items beyond the ellipsoid's horizon, for sets drawn without depth test. */
   horizonCull?: boolean;
+  /** GPU icons outside the Earth-bound fleet: bound the current row positions in both
+   * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
+   * its anchor in CSS pixels. Omitted for surface sets. */
+  positionBoundsPaddingPx?: number;
+  /** GPU icons distributed in an Earth-centred shell beyond the surface: bound the set
+   * in O(1) by an Earth-centred sphere reaching the farthest written row endpoint plus
+   * this CSS-pixel reach guard. Ignored when `positionBoundsPaddingPx` is set; sets
+   * whose rows exceed the Earth floor auto-expand with a default orbital guard. */
+  radialBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**
@@ -115,8 +144,19 @@ export interface SetSpec {
   /**
    * Among sets that do not depth-test against each other (items drawn with
    * `disableDepthTest`), a higher one draws over a lower one whatever order
-   * they were made in; equal ones keep that order. `pick` and `drillPick`
-   * name them topmost first. Default 0.
+   * they were made in; equal ones keep that order. Among sets of ground
+   * items (clamped shapes, draped lines), a higher one draws over a lower
+   * one whatever order they were made or first drawn in; equal ones stack
+   * as the renderer stacks them. A set that holds any ground item stacks
+   * as ground, the rest of its items with it. Ground sets at or below
+   * `TRAIL_DRAW_ORDER` stack over every other ground set, and sets clamped
+   * to an `overlay` draw over all ground, whatever their order. `pick` and
+   * `drillPick` name them topmost first. A line set at or below
+   * `TRAIL_DRAW_ORDER` with no explicit `blend` draws after globe and
+   * 3D-tile passes and before `Pass.OPAQUE` in each camera frustum (both
+   * render and colour-ID pick), so visible and terrain-dimmed (`depthFail`)
+   * trail segments sit beneath same-frustum sprites and 3D models while
+   * keeping terrain/3D-tile occlusion. Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */
@@ -133,8 +173,52 @@ export interface SetSpec {
    * `live` (the default) is wall time minus `delayMs`, as a live feed is
    * drawn a little behind real time; `scene` is the frame port's scene time.
    */
-  motionClock?: { kind: 'live'; delayMs?: number } | { kind: 'scene' };
+  motionClock?:
+    | {
+        kind: 'live';
+        delayMs?: number;
+        /**
+         * Who asks for the frames moving rows need: the set itself, one after
+         * another while a row moves (the default), or its `owner`, at the
+         * rate the rows move on screen. An owner's set may also draw a
+         * change written in place on the owner's next frame without asking
+         * for one (the owner writes as a frame begins).
+         */
+        frames?: 'set' | 'owner';
+        /**
+         * The wall time (epoch ms) the set's motion is drawn at, before
+         * `delayMs`; when it is not a finite number (or not given), the
+         * renderer's wall time this frame. An owner that moves its marks on
+         * some frames only gives the time of the last, so its icons hold
+         * still between them as the rest of it does.
+         */
+        at?: () => number;
+      }
+    | {
+        kind: 'scene';
+        /**
+         * The scene time (epoch ms) the set's motion is drawn at; when it is
+         * not a finite number (or not given), the frame's. An owner that
+         * moves its marks on some frames only gives the scene time of the
+         * last.
+         */
+        at?: () => number;
+      };
+  /**
+   * The clock (`performance.now()` ms) a line set's `flow` dashes run on;
+   * when it is not a finite number (or not given), the renderer's own each
+   * frame. An owner that updates on some frames only gives the time of the
+   * last, so its dashes hold still between them.
+   */
+  flowClock?: () => number;
   show?: boolean;
+  /**
+   * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via
+   * `setOptions({ alpha })` without rebuilding geometry — GPU icon sets apply
+   * it through a uniform (`u_setAlpha`); billboards, points, shapes and lines
+   * apply it in place.
+   */
+  alpha?: number;
 }
 
 /** Common to items placed at one position. */
@@ -154,6 +238,42 @@ export interface Placed {
   disableDepthTest?: number;
 }
 
+/**
+ * `viewSheets`: one image of small sprites that show subjects from a sphere
+ * of directions, registered with `DrawPort.views`. An icon whose image is a
+ * view (`{views, first}`) lies flat on the ground, forward along its course,
+ * and is drawn as the sprite that shows it from where the eye is.
+ *
+ * The image is a grid of square cells, `cellPx` a side, `columns` across and
+ * `rows` down. A subject is a block of consecutive cells, row-major from its
+ * `first`: rings of frames `ringStepDeg` apart, from straight above (ring 0,
+ * one frame) downward, short of straight below; ring `k` holds `rings[k]`
+ * frames, from the eye dead ahead of the subject, round its right side, to
+ * dead astern. The eye on its left side draws the right side's frame
+ * mirrored. A frame's up is the subject's forward, turned by the smallest
+ * rotation that takes its up onto the frame's direction.
+ * A sheet is grey (equal red, green and blue) unless it says `colour`: a
+ * renderer reads a grey sheet's red channel as grey, and the icon's colour
+ * tints it. Keep each cell's outer 2 px transparent for half-size mips.
+ */
+export interface ViewSheet {
+  /** The sheet's URL. */
+  image: string;
+  cellPx: number;
+  columns: number;
+  rows: number;
+  ringStepDeg: number;
+  /** Frames in each ring; the first is 1. At most 18 rings. */
+  rings: readonly number[];
+  /**
+   * The sheet is in colour: its views are drawn in their own colours, with
+   * a white tint whatever the icon's `color` (its alpha still applies). The
+   * view's fallback keeps the icon's `color`, fading with the view too.
+   * Every renderer with `viewSheets` honours it. [absent: grey]
+   */
+  colour?: boolean;
+}
+
 /** An image an icon draws: a URL, a slot in a shared atlas, or generated. */
 export type ImageRef =
   | string
@@ -161,6 +281,19 @@ export type ImageRef =
   | { svg: string }
   | { blob: Blob }
   | { canvas: HTMLCanvasElement | OffscreenCanvas; key: string };
+
+/** `viewSheets`: a subject of a registered sheet, by its first cell (icons only). */
+export interface ViewRef {
+  views: string;
+  first: number;
+  fallback?: ImageRef;
+  /**
+   * The fallback is drawn upright on screen, never turned along the
+   * course; the view itself still lies along it. Every renderer with
+   * `viewSheets` honours it. [absent: along the course]
+   */
+  upright?: boolean;
+}
 
 /**
  * How an icon moves between updates, on its set's `motionClock`. Times are
@@ -211,7 +344,15 @@ export interface CourseGlide {
 }
 
 export interface IconItem extends Placed {
-  image: ImageRef;
+  /**
+   * A view (`{views, first}`) needs `rotationMode: 'course'` and takes no
+   * `imageLod`. Register the sheet before drawing its icons. A set draws
+   * from at most two sheets, the first two its views name; a view of a
+   * third is refused, the write changing nothing. Until its sheet
+   * loads, and if it fails, the icon draws its `fallback` (any image but a
+   * view) along its course (upright with `upright`), or nothing without one.
+   */
+  image: ImageRef | ViewRef;
   /** Drawn size in CSS pixels. */
   size: [width: number, height: number];
   color?: Color;
@@ -251,6 +392,35 @@ export interface IconItem extends Placed {
    * it (in a set that recedes, as `RecedeSpec` says).
    */
   focus?: number;
+  /**
+   * `iconTrueSize`: world diameter (metres) the icon's quad corresponds to at
+   * 1:1 scale. As eye distance shrinks, the drawn size smoothly transitions
+   * (finite-support quadratic smooth-max over 8 CSS px) from symbolic size to
+   * true perspective size (`trueSizeM / metersPerPixel`).
+   */
+  trueSizeM?: number;
+  /**
+   * `iconTrueSize`: wall-clock opacity dissolve across a 2D↔3D handoff
+   * (`startedAtMs` in wall-clock `Date.now()` milliseconds; `direction: 'out'`
+   * fades 1→0; `'in'` fades 0→1).
+   */
+  dissolve?: {
+    startedAtMs: number;
+    durationMs: number;
+    direction: 'in' | 'out';
+  };
+  /**
+   * `iconTrueSize`: smoothly shift the icon's RGB tint toward white across
+   * the smooth-max band so tinted sprites match un-tinted 3D models at handoff.
+   */
+  tintToModel?: boolean;
+  /**
+   * `iconTrueSize`: smoothly tilt a course-rotated flat (non-view) icon onto
+   * the local horizontal tangent plane across the smooth-max band so hulls
+   * foreshorten identically to their 3D models at oblique pitch. Ignored for
+   * view-sheet rows.
+   */
+  alignGroundPlane?: boolean;
 }
 
 export interface PointItem extends Placed {
@@ -295,10 +465,74 @@ export type LineStyle =
       rim?: { shade: number; widthFraction: number };
     };
 
+/**
+ * `lineAgeFade`: a line that fades with the age of its points, drawn by the
+ * renderer on the scene clock (`frame.setTime`), so a line whose points stay
+ * where they are is not sent again as time passes. A point's recency is
+ * `1 - clamp((now - time) / windowMs, 0, 1)`, its time running evenly
+ * between neighbouring positions, so the fade is smooth along the line, not
+ * stepped at its points. The line's colour (its style's, or a segment's from
+ * `segmentColors`) draws at its alpha times
+ * `mix(alphaFloor, 1, smoothstep(0, 1, recency))`, and with
+ * `squaredAlphaFloor` times `mix(squaredAlphaFloor, 1, recency²)` as well;
+ * with `widthFloor` it draws `widthPx` times `mix(widthFloor, 1, recency)`
+ * wide, about its path. A point at or past the window draws at the floors, a
+ * point at or after now at full strength. New `times` with new positions are
+ * an ordinary update.
+ *
+ * `lineTimeWindow`: with `showMs`, only the part of the line within `showMs`
+ * of now is drawn, cut along it where its interpolated time crosses: parts
+ * whose time is after now, or before `now - showMs`, are not drawn (nor
+ * picked). The cut follows the scene clock as the fade does, so a moving
+ * object's trail can be its whole track, sent once: drawn from `showMs` ago
+ * up to where the object is now. A renderer without the capability ignores
+ * `showMs` and draws the whole line.
+ */
+export interface LineAgeFade {
+  /** Each position's time, epoch ms on the scene clock: one per position. */
+  times: number[] | Float64Array;
+  /** The age a point fades over, ms; positive. */
+  windowMs: number;
+  /** A fully aged point's alpha multiplier, 0..1. */
+  alphaFloor: number;
+  /** A second alpha multiplier's floor, eased by recency squared, 0..1. */
+  squaredAlphaFloor?: number;
+  /** A fully aged point's width multiplier, 0..1 [1, no narrowing]. */
+  widthFloor?: number;
+  /**
+   * `lineTimeWindow`: draw only the part of the line from `showMs` before
+   * now up to now, ms; positive (`Infinity`: up to now, however old).
+   * [absent: the whole line]
+   */
+  showMs?: number;
+}
+
+/**
+ * `lineBreaks`: a line drawn as several runs, so many lines in one style can
+ * be one item (thousands of moving objects' trails sent as one line, say),
+ * and the renderer handles one item instead of thousands. Each break is the
+ * index `i` of a position that starts a new run (`0 < i < positions.length`,
+ * strictly increasing): the segment from position `i - 1` to `i` is not
+ * drawn (nor picked), and the line does not join across it, each run having
+ * two ends of its own, capped and joined as a line of its own would be.
+ * `segmentColors` and `segmentShow` stay one a pair of neighbouring
+ * positions (`j`: from position `j` to `j + 1`), so a pair across a break
+ * has an entry that is ignored; `ageFade.times` stays one a position; and
+ * `revealFraction` runs along the runs, in order, as one length (the gaps
+ * between them have none). A renderer without the capability is never sent
+ * `breaks`: its lines are sent one item a run instead.
+ */
+export type LineBreaks = number[] | Uint32Array;
+
 export interface LineItem {
   id: string;
   /** ECEF positions, or packed `x, y, z` triples. */
   positions: Ecef[] | Float64Array;
+  /**
+   * `lineBreaks`: the positions that start a new run of the line
+   * (`LineBreaks`). [absent or empty: one run]
+   */
+  breaks?: LineBreaks;
   widthPx: number;
   /**
    * `3d`: straight in space; `geodesic`: along the ellipsoid; `draped`: on
@@ -316,11 +550,23 @@ export interface LineItem {
     | { kind: 'solid'; color: Color }
     | Extract<LineStyle, { kind: 'dash' }>
     | null;
+  /**
+   * A dashed `draped` line drawn over the surface (`clampTo: 'overlay'`, or
+   * any draped line where the renderer cannot drape) keeps its dash where
+   * the surface hides it, instead of the solid colour it draws there by
+   * default: a dashed ring stays dashed over mountains and 3D tiles. Like
+   * every overlay line it is still hidden past the ellipsoid's horizon.
+   * Ignored on lines that are not dashed or not drawn over the surface.
+   * [absent: solid]
+   */
+  preserveDashOnDepthFail?: boolean;
   /** Per-segment colours; changing them does not rebuild the line. */
   segmentColors?: Color[];
   segmentShow?: boolean[];
   /** Draw only the first fraction of the line, 0..1. */
   revealFraction?: number;
+  /** `lineAgeFade`: fade the line with the age of its points (`LineAgeFade`). */
+  ageFade?: LineAgeFade;
   /** Positions are in a frame rotating with the sky (orbits). */
   frame?: 'fixed' | 'inertial';
   meta?: Meta;
@@ -445,11 +691,29 @@ export interface ModelItem extends Placed {
    */
   clip?: 'belowOrigin';
   /**
+   * Transforms of the model's named glTF nodes (an articulated model's
+   * joints): each a column-major 4×4 matrix in the node's parent frame that
+   * replaces the node's own transform. A node whose name leaves the map goes
+   * back to its authored pose; names the model lacks are ignored. Applied
+   * once the model is ready, on a renderer with the `modelNodes`
+   * capability; elsewhere the model draws as authored. Can change live.
+   */
+  nodes?: Readonly<Record<string, ArrayLike<number>>>;
+  /**
    * Emphasis for a focused model, 0..1, 1 = none: the tint's alpha is
    * multiplied by it (in a set that recedes, as `RecedeSpec` says). Can
    * change live.
    */
   focus?: number;
+  /**
+   * The name of one of the model's glTF animations, looped for as long as
+   * the item has it, timed by the wall clock (it plays on while the scene's
+   * clock is paused or moved). Required of every renderer, under no
+   * capability: a data layer shows its data with it. A renderer that cannot
+   * play glTF animations, or a model without that animation, draws the
+   * model still, as its file draws it. Can change live.
+   */
+  animation?: string;
   /**
    * `modelParts`: how the model's moving parts are posed. Applies to a
    * model whose mesh carries a `_PART` vertex attribute (each vertex's part
@@ -511,7 +775,12 @@ export interface PartPose {
   highlight?: boolean | Color;
 }
 
-/** A plane showing an image, a video or a canvas. */
+/**
+ * A plane showing an image, a video or a canvas. Its set asks for the
+ * frames that draw a new source and, while a shown video plays, for each
+ * next frame, waking on the video's play, playing, canplay, loadeddata and
+ * seeked.
+ */
 export interface QuadItem {
   id: string;
   center: Position;
@@ -568,9 +837,10 @@ export type FieldSpec =
       /**
        * A raster on a sphere raised above the ground. Shells draw in
        * ascending `heightM`, alpha-blended and unlit; they are never picked
-       * and never in height queries. Changing `liftM` or `alpha` never
-       * rebuilds. An `update` that changes `image`, `rectangle` or `detail`
-       * keeps drawing what it drew until the new content can be drawn whole.
+       * and never in height queries. Changing `liftM`, `alpha` or
+       * `cloudKey` never rebuilds. An `update` that changes `image`,
+       * `rectangle` or `detail` keeps drawing what it drew until the new
+       * content can be drawn whole.
        */
       kind: 'rasterShell';
       id: string;
@@ -584,6 +854,16 @@ export type FieldSpec =
        */
       detail?: { image: ImageRef; rectangle: GeoRect } | null;
       alpha?: number;
+      /**
+       * 0..1, default 0. With stored sRGB channels r, g, b and source alpha a
+       * in 0..1, the drawn alpha is
+       * a * mix(1, smoothstep(0.40, 0.70, max(r, g, b) ** 2.2), cloudKey)
+       * times the field's `alpha`. The power converts sRGB to linear. A
+       * renderer that samples linear RGB omits it.
+       */
+      cloudKey?: number;
+      /** What the raster shows, as imagery's `shows`. */
+      shows?: string;
     };
 
 export interface FieldHandle extends Handle {
@@ -592,7 +872,9 @@ export interface FieldHandle extends Handle {
    * `fields`: what the spec or the last `update` asked for is drawn now.
    * Once per such change; never while hidden. Changes made before one is
    * drawn (the spec and updates, or updates while hidden) are told once,
-   * when the latest is drawn.
+   * when the latest is drawn. A failed build withholds `drawn` until an
+   * update that rebuilds the field's content or geometry draws and the
+   * field is shown.
    */
   on(event: 'drawn', cb: () => void): Off;
 }
@@ -620,16 +902,52 @@ export interface Columns {
   dirty?: ReadonlyArray<{ start: number; end: number }>;
 }
 
+/**
+ * Where an icon is and how it moves (`moveIcons`): its item's `pos`, `course`,
+ * `motion` and `courseGlide`, one undefined as an item without it. Points are
+ * ECEF `{ x, y, z }` only, unlike an item's.
+ */
+export interface IconMove {
+  id: string;
+  pos?: Ecef;
+  course?: number;
+  motion?: MotionSegment;
+  courseGlide?: CourseGlide;
+}
+
+export interface DrawWriteOptions {
+  /**
+   * Ask the renderer for a frame after writing (default `true`). Pass `false`
+   * when writing inside `preRender` for the frame already being drawn so
+   * moving geometry does not schedule a redundant follow-up frame.
+   */
+  requestRender?: boolean;
+}
+
 export interface DrawSet<T> {
   readonly id: string;
   /** Replace every item. */
   set(items: T[]): void;
   /** Add or replace items by id. */
-  upsert(items: T[]): void;
+  upsert(items: T[], options?: DrawWriteOptions): void;
   remove(ids: string[]): void;
   clear(): void;
   /** `columns`. */
   setColumns?(columns: Columns): void;
+  /**
+   * `iconMoves`: move icons already in the set. Each `at(k)` for `k` below
+   * `count` is drawn as its id's item with that `pos`, `course`, `motion` and
+   * `courseGlide`, its look as last written; an id the set does not have is
+   * skipped. Each value is read during the call only (`at` may give the same
+   * object each time).
+   * False, writing nothing, when the set cannot move its icons now (a set of
+   * anything but icons never can): the caller then upserts their items.
+   */
+  moveIcons?(
+    count: number,
+    at: (k: number) => IconMove,
+    options?: DrawWriteOptions,
+  ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
   /** Items in the set. */
@@ -649,6 +967,26 @@ export interface DrawSet<T> {
   dispose(): void;
 }
 
+/**
+ * `setDrawn`: a shape or line set (`DrawPort.shapes`, `DrawPort.lines`)
+ * that says when its latest write is drawn.
+ */
+export interface DrawnSet<T> extends DrawSet<T> {
+  on(event: 'ready', cb: (id: string) => void): Off;
+  on(event: 'loadFailed', cb: (id: string, message: string) => void): Off;
+  /**
+   * The set's latest write (`set`, `upsert`, `remove`, `clear`,
+   * `setColumns`) is drawn whole, or is from the next frame drawn on, where
+   * a set disposed or hidden in the listener is gone too: items handed from
+   * one set to another can stay in the first until the second says so, with
+   * no frame where neither draws them. Once per write; writes made before
+   * one is drawn are told once, when the latest is; never while hidden.
+   * A shown item's failed build withholds `drawn` until a write hides that
+   * item or rebuilds it successfully.
+   */
+  on(event: 'drawn', cb: () => void): Off;
+}
+
 export interface DrawPort {
   icons(spec: SetSpec): DrawSet<IconItem>;
   points(spec: SetSpec): DrawSet<PointItem>;
@@ -664,7 +1002,8 @@ export interface DrawPort {
   field?(spec: FieldSpec): FieldHandle;
   /**
    * Whether clamped items (`clampTo: 'tiles' | 'both'`, draped lines and
-   * shapes) are draped onto the 3D tiles now (`draped`), or drawn over them
+   * shapes; never `overlay` ones, always drawn over the tiles) are draped
+   * onto the 3D tiles now (`draped`), or drawn over them
    * and hidden past the ellipsoid's horizon (`overlay`), the fallback a
    * renderer uses where it cannot drape. Without tiles in the base it is
    * `draped`: clamping to terrain or the ellipsoid always drapes, on a
@@ -675,4 +1014,13 @@ export interface DrawPort {
   on(event: 'clampState', cb: (state: 'draped' | 'overlay') => void): Off;
   /** Register an atlas of images icons refer to by slot. */
   atlas(id: string, images: Record<string, ImageRef>): void;
+  /** `viewSheets`: register the sheet before an icon draws from it. */
+  views?(id: string, sheet: ViewSheet): void;
+  /**
+   * Apply a layer-level opacity multiplier (`[0, 1]`) across all live draw sets
+   * and `rasterShell` fields whose ids start with any of `prefixes`, and inherit
+   * it on sets/fields created while the multiplier is below `1`. Returns `true`
+   * when at least one live set or field matched.
+   */
+  setPrefixAlpha(prefixes: string | readonly string[], alpha: number): boolean;
 }

@@ -1,5 +1,5 @@
-import { toLonLatH } from '../../geo/ellipsoid.js';
-import { canvasOf, findCamera, findQuery } from '../../render/rendererOf.js';
+import { findCamera } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { viewAreaRadiusKm } from './viewArea.js';
 
 /**
@@ -13,18 +13,11 @@ export function vesselViewArea(viewer) {
   const radiusKm = viewAreaRadiusKm(pose?.height);
   if (radiusKm == null) return null;
   let { lat, lon } = pose;
-  const canvas = canvasOf(viewer);
-  if (canvas?.clientWidth && canvas?.clientHeight) {
-    try {
-      const hit = findQuery(viewer)?.pickEllipsoid(
-        canvas.clientWidth / 2,
-        canvas.clientHeight / 2,
-      );
-      const center = hit ? toLonLatH(hit) : null;
-      if (center) ({ lat, lon } = center);
-    } catch {
-      /* the camera position stands in */
-    }
+  try {
+    const center = groundAtViewCentre(viewer);
+    if (center) ({ lat, lon } = center);
+  } catch {
+    /* the camera position stands in */
   }
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return { lat, lon, radiusKm };

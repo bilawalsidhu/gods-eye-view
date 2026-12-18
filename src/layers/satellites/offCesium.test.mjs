@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import { satelliteClassColor } from '../../data/satelliteClass.js';
-import satellitesLayer, {
-  _clearSatelliteLabelLifecycleForTest,
-  _setSatelliteLabelLifecycleStateForTest,
-} from '../../data/satellites.js';
+import satellitesLayer from '../../data/satellites.js';
 import {
   POINT_STYLES,
   TRACK_VIEW_FROM_LEO,
@@ -17,6 +14,10 @@ import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { gstime } from 'satellite.js';
 import * as focusDeemphasis from '../../data/focusDeemphasis.js';
 
+const {
+  _clearSatelliteLabelLifecycleForTest,
+  _setSatelliteLabelLifecycleStateForTest,
+} = satellitesLayer.testing;
 const rgba = (color) => [color.red, color.green, color.blue, color.alpha];
 
 test('point styles keep the colours the dots were drawn in', () => {
@@ -202,6 +203,8 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
       parts: {
         orbits: { computeOrbitPath: () => path },
         tracking: { _getTrackedFramePosition: () => sampleFrame() },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
       },
     });
     // The frame's own sample, taken after the tick's first part.
@@ -251,8 +254,9 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
     assert.equal(rings.spec.pickable, false, 'ring clicks fall through');
     const ring = rings.items.get('25544');
     assert.deepEqual(ring.style, { kind: 'solid', color: [1, 1, 0, 0.6] });
-    assert.deepEqual(ring.depthFail, { kind: 'solid', color: [1, 1, 0, 0.35] });
-    assert.equal(ring.widthPx, 2.5, 'the ISS ring is wider');
+    // The Earth hides the part of the ring behind it: no depth-fail style.
+    assert.equal(ring.depthFail, undefined, 'no ring draws through the Earth');
+    assert.equal(ring.widthPx, 2, 'the ISS ring is as wide as any');
     assert.equal(ring.mode, 'geodesic');
     assert.deepEqual([...ring.positions.slice(0, 3)], [7e6, 0, 0]);
     // Turned with the Earth: by minus the GMST elapsed since its bake.
@@ -316,6 +320,102 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
     assert.equal(tracked.items.size, 0);
     rendering._detach(viewer);
     assert.ok([...draw.sets.values()].every((set) => set.disposed));
+  } finally {
+    unbind();
+  }
+});
+
+test('a dot handed to a station model draws only beyond its range; the tracked dot too', () => {
+  const viewer = {};
+  const { draw, unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: true,
+      _params: { showPoints: false, showOrbits: false },
+    };
+    const rendering = createRendering({
+      state,
+      services: {
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const points = draw.find('satellites:').spec.id;
+    const set = draw.set(points);
+    const range = [1.5e6, Number.MAX_VALUE];
+    let frame = 0;
+    const tick = () => rendering._preRenderTick({ frame: ++frame });
+    rendering._addPoint(25544, { x: 1, y: 2, z: 3 }, POINT_STYLES.iss);
+    tick();
+    assert.equal(set.items.get('25544').displayRange, undefined);
+    assert.equal(rendering._pointDisplayRange(25544), null);
+    // The range goes to the set with the frame, as the item's own copy.
+    assert.equal(rendering._setPointDisplayRange(25544, range), true);
+    assert.equal(rendering._setPointDisplayRange(1, range), false, 'no dot');
+    let writes = set.writes;
+    tick();
+    assert.equal(set.writes, writes + 1, 'sent with the frame');
+    assert.deepEqual(set.items.get('25544').displayRange, range);
+    assert.notEqual(set.items.get('25544').displayRange, range);
+    assert.deepEqual(rendering._pointDisplayRange(25544), range);
+    assert.equal(set.items.get('25544').show, true, 'shown, within its range');
+    // The same range again sends nothing (asked every frame).
+    writes = set.writes;
+    rendering._setPointDisplayRange(25544, [1.5e6, Number.MAX_VALUE]);
+    tick();
+    assert.equal(set.writes, writes);
+    // None again: every distance.
+    rendering._setPointDisplayRange(25544, null);
+    tick();
+    assert.equal(set.items.get('25544').displayRange, undefined);
+    assert.equal(rendering._pointDisplayRange(25544), null);
+    // A dot added again (a catalog rebuild) arrives with no range.
+    rendering._setPointDisplayRange(25544, range);
+    rendering._addPoint(25544, { x: 1, y: 2, z: 3 }, POINT_STYLES.iss);
+    tick();
+    assert.equal(set.items.get('25544').displayRange, undefined);
+
+    // The tracked dot: redrawn at once while drawn, fresh for each tracking.
+    const tracked = draw.set(points.replace(':points', ':tracked'));
+    state._trackedNorad = 25544;
+    assert.equal(rendering._trackedDotDisplayRange(), null, 'no tracked dot');
+    rendering._setTrackedDotDisplayRange(range); // nothing to put it on
+    rendering._addTrackedEntity({ position: () => ({ x: 1, y: 2, z: 3 }) });
+    assert.equal(rendering._trackedDotDisplayRange(), null);
+    tick();
+    assert.equal(tracked.items.get('25544').displayRange, undefined);
+    writes = tracked.writes;
+    rendering._setTrackedDotDisplayRange(range);
+    assert.equal(tracked.writes, writes + 1, 'redrawn at once');
+    assert.deepEqual(tracked.items.get('25544').displayRange, range);
+    assert.deepEqual(rendering._trackedDotDisplayRange(), range);
+    rendering._setTrackedDotDisplayRange([1.5e6, Number.MAX_VALUE]);
+    assert.equal(tracked.writes, writes + 1, 'the same range sends nothing');
+    rendering._setTrackedDotDisplayRange(null);
+    assert.equal(tracked.items.get('25544').displayRange, undefined);
+    assert.equal(rendering._trackedDotDisplayRange(), null);
+    rendering._setTrackedDotDisplayRange(range);
+    rendering._removeTrackedEntity();
+    assert.equal(rendering._trackedDotDisplayRange(), null);
+    rendering._addTrackedEntity({ position: () => ({ x: 1, y: 2, z: 3 }) });
+    tick();
+    assert.equal(tracked.items.get('25544').displayRange, undefined);
+    rendering._detach(viewer);
   } finally {
     unbind();
   }
@@ -392,6 +492,8 @@ test('the focus pass projects every dot in one call and dims the dot under the f
       parts: {
         controls: { _pointStyleFor: () => ({ color: [1, 1, 1, 1] }) },
         tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
       },
     });
     rendering._attach(viewer);
@@ -413,6 +515,167 @@ test('the focus pass projects every dot in one call and dims the dot under the f
     assert.equal(alpha(2), 1, 'a hidden dot is not dimmed');
     assert.equal(alpha(3), 1, 'a dot away from the focus is not dimmed');
     assert.equal(alpha(4), 1, 'the tracked dot is not dimmed');
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});
+
+test('a frame sends each changed dot once, in the order last changed, and none removed since', () => {
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const rendering = createRendering({
+      state,
+      services: {
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    const style = POINT_STYLES.iss;
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, style);
+    rendering._addPoint(2, { x: 2, y: 0, z: 0 }, style);
+    rendering._addPoint(3, { x: 3, y: 0, z: 0 }, style);
+    rendering._removePoint(1);
+    rendering._addPoint(1, { x: 4, y: 0, z: 0 }, style);
+    rendering._movePoint(2, { x: 5, y: 0, z: 0 });
+    rendering._removePoint(3);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [['2', '1']]);
+    // The next frame sends only what changed since.
+    rendering._movePoint(1, { x: 6, y: 0, z: 0 });
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['2', '1'], ['1']]);
+    rendering._preRenderTick({ frame: 3 });
+    assert.equal(sent.length, 2, 'nothing changed, nothing sent');
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});
+
+test('the dots are sent on update frames only, while the map draws every frame', () => {
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const frame = { update: false };
+    const rendering = createRendering({
+      state,
+      services: {
+        render: { isUpdateFrame: () => frame.update },
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, POINT_STYLES.iss);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [], 'not an update frame: nothing sent');
+    frame.update = true;
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['1']]);
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});
+
+test('a seek moves the dots at once, between their update frames too', async (t) => {
+  const { worldClock } = await import('../../time/worldClock.js');
+  t.after(() => worldClock.goLive());
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const rendering = createRendering({
+      state,
+      services: {
+        render: { isUpdateFrame: () => false },
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, POINT_STYLES.iss);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [], 'not an update frame: nothing sent');
+    worldClock.seek(Date.now() - 3_600_000);
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['1']], 'the seek: at once');
+    rendering._preRenderTick({ frame: 3 });
+    assert.equal(sent.length, 1, 'and then on update frames again');
     rendering._detach(viewer);
   } finally {
     unbind();

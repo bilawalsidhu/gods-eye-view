@@ -5,7 +5,7 @@
  * item's `url` re-poses and restyles its model in place (position,
  * orientation, scale, `axisScale` and pixel bounds, `shading`, `tint`,
  * `colorBlend`, `maskColor`, `clip`, `environmentMap`, `displayRange`,
- * `show`); only a new `url` loads again, and the old model keeps drawing
+ * `nodes`, `show`); only a new `url` loads again, and the old model keeps drawing
  * until the new one is ready, so a swap never blinks. `ready` fires once per
  * load, when the model has loaded and is posed. An item with its `gltf`
  * bytes is built from them; its url is then not fetched.
@@ -40,6 +40,11 @@
  * exactly as it would without `parts`, on the shared shaders above. Cesium
  * culls and picks a model by its bounds as its file draws it, so a part
  * moved outside them is drawn only while those bounds are in view.
+ *
+ * An item's `animation` loops that glTF animation of its model once the
+ * model is ready (`loopAnimation`), timed by the wall clock, so it plays on
+ * while the scene's clock is paused or moved; frames are asked for while an
+ * animated model is in view. A model without that animation draws still.
  */
 import * as Cesium from 'cesium';
 import {
@@ -76,7 +81,109 @@ export const MODEL_RETRY_MS = 5000;
  * colour is written again: an eye in motion would otherwise write every
  * model's colour every frame.
  */
-export const RECEDE_WRITE_EPSILON = 0.005;
+const RECEDE_WRITE_EPSILON = 0.005;
+
+/** The animation each model loops (`loopAnimation`): its name, and whether
+ *  the model refused it. */
+const loopedAnimations = new WeakMap();
+
+/**
+ * Loop the glTF animation `name` of a ready `model`, timed by the wall
+ * clock (`now`, epoch ms): its time is the wall clock's seconds within the
+ * clip, whatever the scene's clock does, so it plays on while that clock is
+ * paused or moved. The same name again changes nothing; another replaces
+ * it, and none stops it. A model not ready yet is left alone (call again
+ * once it is), and one without the animation is drawn still.
+ * @param {object} model A Cesium model.
+ * @param {string|null|undefined} name
+ * @param {() => number} [now]
+ * @returns {boolean} Whether the animation plays.
+ */
+export function loopAnimation(model, name, now = Date.now) {
+  const playing = loopedAnimations.get(model);
+  if (!name) {
+    if (playing) {
+      loopedAnimations.delete(model);
+      model.activeAnimations.removeAll();
+    }
+    return false;
+  }
+  if (model.ready !== true) return false;
+  if (playing?.name === name) return !playing.failed;
+  if (playing) model.activeAnimations.removeAll();
+  const looped = { name, failed: false };
+  loopedAnimations.set(model, looped);
+  try {
+    model.activeAnimations.animateWhilePaused = true;
+    model.activeAnimations.add({
+      name,
+      loop: Cesium.ModelAnimationLoop.REPEAT,
+      animationTime: (duration) =>
+        duration > 0 ? ((now() / 1000) % duration) / duration : 0,
+    });
+  } catch {
+    // No such animation: the model draws still.
+    looped.failed = true;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Each model's posed nodes (`ModelItem.nodes`): name → the 16 numbers last
+ * written, so an update that keeps a node's matrix writes nothing.
+ */
+const posedNodes = new WeakMap();
+/** A posed name the model has no node for: looked up once, then skipped. */
+const NO_NODE = Symbol('no such node');
+const scratchNodeMatrix = new Cesium.Matrix4();
+
+/**
+ * Write the item's node transforms to `model` once it is ready: changed
+ * ones only, and a node whose name left the map back to its authored pose.
+ * Names the model lacks are skipped.
+ */
+function poseNodes(item, model) {
+  if (model.ready !== true) return;
+  const wanted = item.nodes;
+  let posed = posedNodes.get(model);
+  if (!wanted && !posed) return;
+  if (!posed) posedNodes.set(model, (posed = new Map()));
+  for (const [name, last] of posed) {
+    if (wanted && Object.hasOwn(wanted, name)) continue;
+    posed.delete(name);
+    if (last === NO_NODE) continue;
+    const node = model.getNode(name);
+    if (node) node.matrix = Cesium.Matrix4.clone(node.originalMatrix);
+  }
+  if (!wanted) return;
+  for (const name of Object.keys(wanted)) {
+    const matrix = wanted[name];
+    if (!matrix || matrix.length < 16) continue;
+    const last = posed.get(name);
+    if (last === NO_NODE) continue;
+    if (last && sameMatrix(last, matrix)) continue;
+    const node = model.getNode(name);
+    if (!node) {
+      posed.set(name, NO_NODE);
+      continue;
+    }
+    // The last matrix written, kept in one array per node, copied in place.
+    let kept = last;
+    if (!(kept instanceof Float64Array)) {
+      kept = new Float64Array(16);
+      posed.set(name, kept);
+    }
+    for (let i = 0; i < 16; i++) kept[i] = matrix[i];
+    // The node copies the matrix it is given.
+    node.matrix = Cesium.Matrix4.fromArray(matrix, 0, scratchNodeMatrix);
+  }
+}
+
+function sameMatrix(a, b) {
+  for (let i = 0; i < 16; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** Cesium's own blend amount, for a `mix` that names none. */
 const DEFAULT_MIX = 0.5;
@@ -629,6 +736,8 @@ export function createModelSets({
 }) {
   /** Each Cesium model drawn posed: its part shader, texture and spins. */
   const posings = new Map();
+  /** The models looping an animation (`loopAnimation`). */
+  const animated = new Set();
   /** The GLB bytes each model was built from, where it was. */
   const modelBytes = new WeakMap();
   /** Part shaders let go, destroyed once no draw uses them. */
@@ -805,8 +914,9 @@ export function createModelSets({
   /**
    * Before a frame: turn the spinning parts of each model in view to now,
    * sweep the posings of models gone, and destroy part shaders no draw
-   * uses any more. Whether any model in view spins (frames go on being
-   * asked for; one out of view or too small to see asks for none).
+   * uses any more. Whether any model in view spins or plays an animation
+   * (frames go on being asked for; one out of view or too small to see
+   * asks for none).
    */
   function turnParts() {
     for (let i = retired.length - 1; i >= 0; i--)
@@ -814,7 +924,7 @@ export function createModelSets({
         const [{ shader }] = retired.splice(i, 1);
         shader.destroy?.();
       }
-    if (!posings.size) return false;
+    if (!posings.size && !animated.size) return false;
     const timeS = now() / 1000;
     const camera = scene.camera;
     const culling =
@@ -837,6 +947,13 @@ export function createModelSets({
       spinning = true;
       writePosing(posing, timeS);
       upload(posing);
+    }
+    // An animation plays on each frame Cesium draws: frames are asked for
+    // while an animated model is in view.
+    for (const model of animated) {
+      if (model.isDestroyed?.()) animated.delete(model);
+      else if (!spinning && seen(model, culling, width, height))
+        spinning = true;
     }
     return spinning;
   }
@@ -1057,6 +1174,9 @@ export function createModelSets({
     const hidden = range && !(range[1] > range[0]);
     if (entry.styled?.range !== rangeKey) entry.styled = { range: rangeKey };
     entry.dynamic = needsFrame(item, record.spec);
+    poseNodes(item, model);
+    if (loopAnimation(model, item.animation)) animated.add(model);
+    else animated.delete(model);
     apply(entry, model, entry.frame ?? STILL, hidden);
   }
 
@@ -1203,7 +1323,7 @@ export function createModelSets({
 
   /**
    * Each frame, before it draws: distance curves, pixel caps, the cull and
-   * spinning parts. Whether any shown model spins.
+   * spinning parts. Whether any shown model spins or plays an animation.
    */
   function beforeRender(sets) {
     const spinning = turnParts();

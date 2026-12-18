@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import * as Cesium from 'cesium';
 import {
   advanceSpins,
+  loopAnimation,
   newSpins,
   partHighlightColor,
   respin,
@@ -177,4 +179,75 @@ test('spins keep their angle when their rate changes, and stop where they are', 
   assert.equal(spins.rates.size, 0);
   advanceSpins(spins, 10);
   assert.equal(spins.angles.pod, (235 + 180) % 360);
+});
+
+/** A model's animations as Cesium keeps them, the calls recorded. */
+function animatedModel({ ready = true } = {}) {
+  const added = [];
+  let cleared = 0;
+  return {
+    ready,
+    added,
+    cleared: () => cleared,
+    activeAnimations: {
+      add(options) {
+        added.push(options);
+        return options;
+      },
+      removeAll() {
+        cleared += 1;
+        added.length = 0;
+      },
+    },
+  };
+}
+
+test('a ModelItem with an animation starts that animation looping once the model is ready', () => {
+  const model = animatedModel({ ready: false });
+  assert.equal(loopAnimation(model, 'run', () => 0), false);
+  assert.equal(model.added.length, 0, 'not before the model is ready');
+  model.ready = true;
+  let nowMs = 12_250;
+  assert.equal(
+    loopAnimation(model, 'run', () => nowMs),
+    true,
+  );
+  assert.equal(model.added.length, 1);
+  const [animation] = model.added;
+  assert.equal(animation.name, 'run');
+  assert.equal(animation.loop, Cesium.ModelAnimationLoop.REPEAT);
+  // Its time is the wall clock's, whatever the scene clock says: a 1 s clip
+  // at 12.25 s is a quarter through, and goes on as the wall clock does.
+  assert.equal(animation.animationTime(1, 999), 0.25);
+  nowMs = 12_750;
+  assert.equal(animation.animationTime(1, 0), 0.75);
+  assert.equal(animation.animationTime(2, 0), 0.375);
+  // The same clip again starts nothing new.
+  assert.equal(loopAnimation(model, 'run', () => nowMs), true);
+  assert.equal(model.added.length, 1);
+  assert.equal(model.cleared(), 0);
+  // Another clip replaces it; none stops it.
+  loopAnimation(model, 'wave', () => nowMs);
+  assert.deepEqual(
+    model.added.map((a) => a.name),
+    ['wave'],
+  );
+  assert.equal(loopAnimation(model, undefined, () => nowMs), false);
+  assert.equal(model.added.length, 0);
+});
+
+test('a model without the named animation draws still, and never throws', () => {
+  const model = animatedModel();
+  model.activeAnimations.add = () => {
+    throw new Error('no animation named run');
+  };
+  assert.equal(loopAnimation(model, 'run', () => 0), false);
+  // Asked again, it is not tried again.
+  let tried = 0;
+  model.activeAnimations.add = () => {
+    tried += 1;
+    throw new Error('no animation named run');
+  };
+  loopAnimation(model, 'run', () => 0);
+  assert.equal(tried, 0);
 });

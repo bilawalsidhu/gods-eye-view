@@ -45,7 +45,6 @@ import {
   COCKPIT_UP_OFFSET_M,
   COCKPIT_MIN_GROUND_CLEARANCE_M,
   COCKPIT_VIEW_PITCH_DEG,
-  COCKPIT_CAMERA_UPDATE_MS,
   COCKPIT_HUD_UPDATE_MS,
   COCKPIT_GROUND_PROBE_MS,
   COCKPIT_GROUND_WAIT_TIMEOUT_MS,
@@ -114,19 +113,16 @@ export function update() {
     this.exit({ restoreTracking: false });
     return;
   }
-  if (
-    !cockpitUiUpdateDue(
-      nowMs,
-      this.lastCameraUpdateMs,
-      COCKPIT_CAMERA_UPDATE_MS,
-    )
-  )
-    return;
-  this.lastCameraUpdateMs = nowMs;
 
   const target = trackedPositionNow(this.viewer, this.trackedFollow);
   if (!target) return;
-  const dtSec = Math.min(0.1, Math.max(0, (nowMs - this.lastFrameMs) / 1000));
+  // The target moves in real time, so the anchor must too, however slowly the
+  // page draws: a step shorter than the time passed leaves the camera behind
+  // its own aircraft. After a stall longer than a late frame (a hidden tab)
+  // it stands on the target again rather than chase it.
+  const elapsedSec = (nowMs - this.lastFrameMs) / 1000;
+  const dtSec = cockpitSubjectStepSec(nowMs - this.lastFrameMs, 0);
+  if (elapsedSec > dtSec) this.cockpitAnchorValid = false;
   this.lastFrameMs = nowMs;
   if (Number.isFinite(info.track)) {
     this.heading = slewHeading(
@@ -258,15 +254,6 @@ function updateVessel(nowMs) {
     this.exit({ restoreTracking: false });
     return;
   }
-  if (
-    !cockpitUiUpdateDue(
-      nowMs,
-      this.lastCameraUpdateMs,
-      COCKPIT_CAMERA_UPDATE_MS,
-    )
-  )
-    return;
-  this.lastCameraUpdateMs = nowMs;
 
   const fix = deadReckonVesselFix(
     {
@@ -288,9 +275,8 @@ function updateVessel(nowMs) {
     // Read the water where the ship is now, not at its last report.
     vesselSurfaceM.call(this, info, nowMs, fix),
   );
-  // The target advances in wall-clock time, so the anchor must too: the
-  // aircraft path's 0.1 s step cap would leave a slow-frame or hitching bridge
-  // falling ever further behind its own ship.
+  // The target advances in wall-clock time, so the anchor must too, for as
+  // long as the fix is projected.
   const dtSec = Math.min(
     VESSEL_DEAD_RECKON_MAX_S,
     Math.max(0, (nowMs - this.lastFrameMs) / 1000),
@@ -344,7 +330,7 @@ function updateSubject(nowMs) {
     this.exit({ restoreTracking: false });
     return;
   }
-  const intervalMs = provider.cameraIntervalMs ?? COCKPIT_CAMERA_UPDATE_MS;
+  const intervalMs = provider.cameraIntervalMs ?? 0;
   if (!cockpitUiUpdateDue(nowMs, this.lastCameraUpdateMs, intervalMs)) return;
   this.lastCameraUpdateMs = nowMs;
   const frame = cockpitSubjectFrame(
@@ -525,13 +511,10 @@ function placeCamera(target, info, nowMs, dtSec, profile, look = null) {
     );
     const correction = sub(target, this.cockpitAnchor);
     const correctionDistanceM = magnitude(correction);
-    // An application subject's step is already bounded (cockpitSubjectStepSec);
-    // the built-in views keep the 0.1 s.
     const correctionStepM = cockpitAnchorCorrectionStep(
       correctionDistanceM,
       speedMps,
       dtSec,
-      info.generic === true ? dtSec : undefined,
     );
     if (correctionStepM > 0 && correctionDistanceM > 0) {
       this.cockpitAnchor = add(

@@ -1,7 +1,7 @@
 import { COLORS as SHARED_COLORS, PROVIDER_COLORS } from '../../policy.js';
 import { msg } from '../../../../i18n/index.js';
 
-export { NEAREST_RADIUS_M, NEAREST_RADIUS_MAX_M } from '../../policy.js';
+export { NEAREST_RADIUS_M } from '../../policy.js';
 
 export const GOOGLE_PROVIDER_ID = 'google';
 export const GOOGLE_NAME = msg('Google Street View');
@@ -30,6 +30,11 @@ export const OPEN_TIMEOUT_MS = 20_000;
 export const DETAILS_TIMEOUT_MS = 10_000;
 /** Pause after a failed details lookup before a view event can retry. */
 export const DETAILS_RETRY_COOLDOWN_MS = 5_000;
+
+/** Google's script waits for the viewer's permission (src/privacy/externalMedia.js). */
+export const CONSENT_REQUIRED_MESSAGE = msg(
+  'Google Street View loads only after you allow Google',
+);
 
 export const NO_ANSWER_MESSAGE = msg(
   'Street View did not answer — check the network, and that the Maps JavaScript API is enabled for GOOGLE_MAPS_API_KEY',

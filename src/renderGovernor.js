@@ -1,6 +1,5 @@
 /**
- * Idle render governor — the wave-2 flagship of the 2026-08-05 perf
- * investigation.
+ * Idle render governor.
  *
  * The problem: Cesium's default render loop repaints every vsync forever, so
  * the app burned ~60% GPU + ~54% of a core with ZERO layers enabled and a
@@ -14,10 +13,10 @@
  *
  * - **Continuous mode** (every frame drawn) while ANY hold is registered. Every per-frame animator — fleet
  *   interpolation, traffic sim, satellite motion, tracked-entity follow,
- *   style crossfades, CCTV projection — registers a hold for exactly the
+ *   style crossfades, a playing CCTV video — registers a hold for exactly the
  *   lifetime of its scene-loop listener or animation. While one is active,
- *   behavior is byte-identical to pre-governor main: the locked
- *   interpolation/tracking invariants are preserved by construction.
+ *   behavior is the same as without the governor, preserving the
+ *   interpolation and tracking invariants.
  * - **Idle mode** (drawn on demand) when zero holds. The renderer draws
  *   on camera input and tile loads by itself; every other scene mutation
  *   must call `governorRequestRender()` for its one frame. Discrete
@@ -29,24 +28,35 @@
  * short stable strings ('flights', 'traffic', 'style-anim', …) so the
  * diagnostics read like a story.
  *
- * Frame rate: while the loop is held it draws at the display's own refresh
- * rate; while nothing holds it, the governor caps it at IDLE_FRAME_RATE,
- * because Cesium still ticks the clock, data sources and every
- * pre/post-update listener once per animation frame even when it skips the
- * draw. The frame port says when its first hold is taken and its last
- * released (`onHeldChange`), the renderer's own holds included (animated
- * visual styles), so those draw at the full rate too. Camera movement takes
- * a 'camera' hold from `moveStart` to `moveEnd`, so drags and flights run at
- * the full rate as well.
+ * Frame rate: the loop draws at the frame rate the user sets in the Display
+ * panel (`setFrameRateCap`, DEFAULT_FRAME_RATE until then; 0, unlimited,
+ * leaves the display's), held or not. No hold lowers it: a moving layer
+ * that needs fewer updates than that skips its own work on the frames
+ * between, but the map draws every frame.
  *
- * The governor is O(1) passive: no per-frame work of its own, ever.
+ * Update frames: a hold may say how often its owner's own work needs to run
+ * (`holdContinuousRender(owner, { updateFps })`); moving layers hold through
+ * their pace (renderPace.js) at 15, 20, 30 or 60, or with none (every frame)
+ * when their fastest mark needs more. Each owner with a rate has its own
+ * update frames at that rate (`isUpdateFrame(owner)`), on an even beat at any
+ * display rate, and does its own work on them only: another owner's hold,
+ * rated or not, never changes them. While the camera moves, a followed target
+ * is tracked or the world clock plays (SCENE_MOVING_HOLDS), every frame is an
+ * update frame for every owner, as what each draws moves on screen then.
+ * Camera movement takes a 'camera' hold from `moveStart` to `moveEnd`.
+ *
+ * The governor's per-frame work is one comparison a tick for each owner
+ * that asked for a rate; it allocates nothing.
  */
 
 /** @typedef {import('./render/contract/frame').FramePort} FramePort */
 /** @typedef {import('./render/contract/camera').CameraPort} CameraPort */
 
-/** Frames a second the loop ticks while nothing moves. */
-export const IDLE_FRAME_RATE = 60;
+/** The most frames a second drawn until the user sets their own (the Display
+ *  panel's Frame rate, ./viewFrameRate.js). */
+export const DEFAULT_FRAME_RATE = 60;
+/** The most frames a second drawn, whatever moves; 0: the display's rate. */
+let _frameRateCap = DEFAULT_FRAME_RATE;
 
 let _frame = null;
 /** Owners holding, each with the frame port's release once installed. */
@@ -56,9 +66,164 @@ let _removeCameraListeners = null;
 /** Stops hearing the installed port's holds. */
 let _offHeldChange = null;
 
-/** The loop's rate: the display's while held, IDLE_FRAME_RATE while not. */
-function applyRate(held) {
-  _frame?.setTargetFps(held ? 0 : IDLE_FRAME_RATE);
+/**
+ * Each owner that asked for a rate, with its update frames: the rate, whether
+ * the frame under way is one (`update`), when the next is due on the loop's
+ * clock (`next`), and the wall and page times of the last (`wallMs`,
+ * `pageMs`). Each owner keeps its own, so none joins another's beat part way.
+ */
+const _paceOf = new Map();
+/**
+ * Holds that move the camera or the scene's time on every frame: while one
+ * is out every frame is an update frame for every owner, as what each draws
+ * moves on screen every frame.
+ */
+const SCENE_MOVING_HOLDS = ['camera', 'tracked-entity', 'world-time'];
+/** Whether a scene-moving hold is out (SCENE_MOVING_HOLDS). */
+let _sceneMoving = false;
+/** Reads wall time (epoch ms); injectable at install for tests. */
+let _wallClock = () => Date.now();
+/** Reads the page's clock (`performance.now()` ms); injectable for tests. */
+let _pageClock = () => globalThis.performance?.now() ?? Date.now();
+/** Stops hearing the installed port's ticks. */
+let _offTick = null;
+
+function syncSceneMoving() {
+  _sceneMoving = false;
+  for (let i = 0; i < SCENE_MOVING_HOLDS.length; i++)
+    if (_holds.has(SCENE_MOVING_HOLDS[i])) _sceneMoving = true;
+}
+
+/** Note `ownerId`'s update rate (0: none); a new rate updates at once. */
+function setUpdateRate(ownerId, rate) {
+  const pace = _paceOf.get(ownerId);
+  if (!(rate > 0)) {
+    _paceOf.delete(ownerId);
+    return;
+  }
+  if (pace?.rate === rate) return;
+  _paceOf.set(ownerId, {
+    rate,
+    update: true,
+    next: -Infinity,
+    wallMs: _wallClock(),
+    pageMs: _pageClock(),
+  });
+}
+
+/** Draw at the user's cap, held or not. */
+function applyRate() {
+  _frame?.setTargetFps(_frameRateCap);
+}
+
+// The tick under way, read by tickPace (kept here so a tick allocates nothing).
+let _tickNow = 0;
+let _tickSlack = 0;
+let _tickWallMs = 0;
+let _tickPageMs = 0;
+
+/**
+ * An owner's tick: at its rate, the tick nearest each update frame's due
+ * time (within half a tick) is one, and the next is due a period after this
+ * one was, so they keep an even beat at any display rate. While the scene
+ * moves every tick is one, and its beat starts again from the last.
+ */
+function tickPace(pace) {
+  const period = 1000 / pace.rate;
+  if (_sceneMoving) {
+    pace.update = true;
+    pace.wallMs = _tickWallMs;
+    pace.pageMs = _tickPageMs;
+    pace.next = _tickNow + period;
+    return;
+  }
+  if (_tickNow + _tickSlack < pace.next) {
+    pace.update = false;
+    return;
+  }
+  pace.update = true;
+  pace.wallMs = _tickWallMs;
+  pace.pageMs = _tickPageMs;
+  pace.next =
+    pace.next + period > _tickNow ? pace.next + period : _tickNow + period;
+}
+
+/**
+ * Each tick: which owners' update frames it is.
+ * @param {{now: number, dt: number}} t
+ */
+function onTick(t) {
+  if (_paceOf.size === 0) return;
+  _tickNow = t.now;
+  _tickSlack = t.dt > 0 ? t.dt * 500 : 0;
+  _tickWallMs = _wallClock();
+  _tickPageMs = _pageClock();
+  _paceOf.forEach(tickPace);
+}
+
+/** The update frames `ownerId` keeps, or null: no rate, every frame. */
+function beatOf(ownerId) {
+  return _frame ? (_paceOf.get(ownerId) ?? null) : null;
+}
+
+/**
+ * Whether the frame under way is an update frame for `ownerId`: an owner
+ * that holds with an `updateFps` runs its own per-frame work on its update
+ * frames only, and leaves what it drew as it is on the others. Each owner
+ * keeps its own rate: another owner's hold, rated or not, never changes it.
+ * True on every frame for an owner with no rate, while the camera moves, a
+ * followed target is tracked or the world clock plays (SCENE_MOVING_HOLDS),
+ * or with no governor installed. Allocates nothing.
+ * @param {string} ownerId The owner's hold id ('flights', 'satellites').
+ * @returns {boolean}
+ */
+export function isUpdateFrame(ownerId) {
+  const beat = beatOf(ownerId);
+  return beat ? _sceneMoving || beat.update : true;
+}
+
+/**
+ * Wall time (epoch ms) of `ownerId`'s last update frame, for an owner with
+ * a rate: the time its live motion (a `live` motion clock's `at`) is drawn
+ * at, so marks moved on the GPU move on its update frames only (while the
+ * scene moves, every frame's, so it never steps back when it stops). NaN for
+ * an owner with no rate: the renderer draws its marks at its own time. Read
+ * on an update frame it is this frame's.
+ * @param {string} ownerId
+ * @returns {number}
+ */
+export function updateFrameTime(ownerId) {
+  const beat = beatOf(ownerId);
+  return beat ? beat.wallMs : Number.NaN;
+}
+
+/**
+ * The page's clock (`performance.now()` ms) at `ownerId`'s last update
+ * frame, while it updates on some frames only: the clock its flowing dashes
+ * run on (a line set's `flowClock`). NaN otherwise, as `updateFrameTime`.
+ * @param {string} ownerId
+ * @returns {number}
+ */
+export function updateFrameNow(ownerId) {
+  const beat = beatOf(ownerId);
+  return beat ? beat.pageMs : Number.NaN;
+}
+
+/**
+ * The frames a second the loop draws, held or not: the Display panel's
+ * Frame rate. 0 (or less, or not a number) is unlimited: the
+ * display's own rate.
+ * @param {number} fps
+ */
+export function setFrameRateCap(fps) {
+  const value = Number(fps);
+  _frameRateCap = Number.isFinite(value) && value > 0 ? value : 0;
+  _frame?.setTargetFps(_frameRateCap);
+}
+
+/** The cap `setFrameRateCap` set; 0 is unlimited. */
+export function frameRateCap() {
+  return _frameRateCap;
 }
 
 /** Debug trail of the most recent one-shot render requests (idle mode only). */
@@ -161,8 +326,9 @@ function watchCameraMotion(camera, { schedule, unschedule }) {
  * again watches the camera given then.
  * @param {FramePort} frame
  * @param {{camera?: CameraPort|null, setTimeout?: Function,
- *   clearTimeout?: Function}} [options] The renderer's camera port, and
- *   injectable timers for tests.
+ *   clearTimeout?: Function, wallClock?: () => number,
+ *   pageClock?: () => number}} [options] The renderer's camera port, and
+ *   injectable timers, wall clock and page clock for tests.
  * @returns {void}
  */
 export function installRenderGovernor(
@@ -171,6 +337,8 @@ export function installRenderGovernor(
     camera = null,
     setTimeout: schedule = globalThis.setTimeout,
     clearTimeout: unschedule = globalThis.clearTimeout,
+    wallClock = () => Date.now(),
+    pageClock = () => globalThis.performance?.now() ?? Date.now(),
   } = {},
 ) {
   if (
@@ -180,13 +348,23 @@ export function installRenderGovernor(
     throw new TypeError('installRenderGovernor requires a frame port');
   _removeCameraListeners?.();
   _removeCameraListeners = null;
+  _wallClock = wallClock;
+  _pageClock = pageClock;
   releaseContinuousRender('camera');
   if (_frame !== frame) {
     if (_frame) releaseFrameHolds();
     _offHeldChange?.();
+    _offTick?.();
     _frame = frame;
-    _offHeldChange = frame.onHeldChange(applyRate);
-    applyRate(frame.diagnostics().holds.length > 0);
+    // Installed before any layer, so this runs first in each tick.
+    _offTick = frame.on?.('preUpdate', onTick) ?? null;
+    const offHeld = frame.onHeldChange(applyRate);
+    const offHolds = frame.onHoldsChange?.(() => applyRate()) ?? null;
+    _offHeldChange = () => {
+      offHeld();
+      offHolds?.();
+    };
+    applyRate();
     for (const ownerId of _holds.keys()) holdOnFrame(ownerId);
   }
   _removeCameraListeners = watchCameraMotion(camera, { schedule, unschedule });
@@ -202,14 +380,21 @@ function releaseFrameHolds() {
 /**
  * Register a continuous-render hold. Idempotent per owner.
  * Call where the owner's per-frame work BEGINS (scene listener installed,
- * animation starts, tracking begins).
+ * animation starts, tracking begins). The loop then draws every frame at the
+ * user's frame rate, whatever `updateFps` says.
  * @param {string} ownerId Short stable id, e.g. 'flights', 'traffic'.
+ * @param {{updateFps?: number}} [options] How often the owner's own work
+ *   needs to run, for an owner that runs it on update frames only
+ *   (isUpdateFrame); none: every frame.
  * @returns {void}
  */
-export function holdContinuousRender(ownerId) {
+export function holdContinuousRender(ownerId, { updateFps = 0 } = {}) {
   if (!ownerId) return;
+  setUpdateRate(ownerId, updateFps > 0 ? updateFps : 0);
   if (!_holds.has(ownerId)) _holds.set(ownerId, null);
   holdOnFrame(ownerId);
+  syncSceneMoving();
+  applyRate();
 }
 
 /**
@@ -223,7 +408,21 @@ export function releaseContinuousRender(ownerId) {
   if (!ownerId || !_holds.has(ownerId)) return;
   const release = _holds.get(ownerId);
   _holds.delete(ownerId);
+  setUpdateRate(ownerId, 0);
+  syncSceneMoving();
   release?.();
+  applyRate();
+}
+
+/**
+ * Whether an owner other than `ownerId` holds continuous rendering now.
+ * Allocates nothing, for a per-frame check.
+ * @param {string} ownerId
+ * @returns {boolean}
+ */
+export function isHeldByOther(ownerId) {
+  for (const owner of _holds.keys()) if (owner !== ownerId) return true;
+  return false;
 }
 
 /**
@@ -265,18 +464,31 @@ export function uninstallRenderGovernor(frame) {
   releaseFrameHolds();
   _offHeldChange?.();
   _offHeldChange = null;
+  _offTick?.();
+  _offTick = null;
   _frame = null;
   _holds.clear();
+  _paceOf.clear();
+  _sceneMoving = false;
+  _wallClock = () => Date.now();
+  _pageClock = () => globalThis.performance?.now() ?? Date.now();
   _recentRequests.length = 0;
 }
 
 /** Test seam: reset module state between unit tests. */
 export function _resetRenderGovernorForTest() {
+  _frameRateCap = DEFAULT_FRAME_RATE;
   _removeCameraListeners?.();
   _removeCameraListeners = null;
   _offHeldChange?.();
   _offHeldChange = null;
+  _offTick?.();
+  _offTick = null;
   _frame = null;
   _holds.clear();
+  _paceOf.clear();
+  _sceneMoving = false;
+  _wallClock = () => Date.now();
+  _pageClock = () => globalThis.performance?.now() ?? Date.now();
   _recentRequests.length = 0;
 }

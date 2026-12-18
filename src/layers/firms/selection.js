@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -5,6 +6,7 @@ import {
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
 import { t } from '../../i18n/index.js';
+import { isSpotlightActive } from '../../data/spotlight.js';
 
 export function createSelection({
   layerState,
@@ -13,7 +15,7 @@ export function createSelection({
   config,
   feed,
 }) {
-  const { resolvePickId, isOwnedByOtherLayer } = services.picking;
+  const { resolvePickId, isOwnedByOtherLayer, clickCard } = services.picking;
   const { requestWorldFocus } = services.focus;
   const {
     selectEntityContext,
@@ -21,7 +23,7 @@ export function createSelection({
     getContextStore,
     registerEntityContext,
   } = services.context;
-  const { id, name, overlayHost } = config;
+  const { id, name } = config;
 
   /**
    * Install the LEFT_CLICK handler for fire selection (enable-time only,
@@ -34,30 +36,34 @@ export function createSelection({
     if (layerState._clickSubscription || !layerState._viewer) return;
     const input = inputFor(layerState._viewer);
     layerState._clickSubscription = input.onClick((event) => {
-      const picked = event.topHit;
-      const fire = pickedFire(event.drawHit);
+      if (cockpitHoldsCamera()) return;
+      // The card or label painted on top takes the click, read once per
+      // click so every layer agrees: ours acts whatever is drawn under it;
+      // another layer's is that layer's click.
+      const top = clickCard?.(event) ?? null;
+      if (top) {
+        if (top.sourceId !== FIRMS_OVERLAY_SOURCE_ID) return;
+        const carded = layerState._fireByCardId.get(top.entryId);
+        if (carded) selectAndFocusFire(carded);
+        return;
+      }
+      const pickedId = resolvePickId(event.topHit ?? null);
+      // A pick that belongs to a sibling layer (an aircraft, a flight trail)
+      // is not "empty space": leave the selection alone.
+      const otherLayer = Boolean(pickedId && isOwnedByOtherLayer(id, pickedId));
+      // The stand-in is asked where markers are picked: the click corrected
+      // for the sensor style (`event.position`), and only when no sibling
+      // layer's item is on top, as a marker under that item would not be hit.
+      const fire = layerState._standIn
+        ? otherLayer
+          ? null
+          : standInFire(event.position ?? event.screenPosition)
+        : pickedFire(event.drawHit);
       if (fire) {
         selectAndFocusFire(fire);
         return;
       }
-      // A pick that belongs to a sibling layer (e.g. an aircraft) is not
-      // "empty space" — leave the selection alone and let that layer handle it.
-      if (picked) {
-        const pickedId = resolvePickId(picked);
-        if (pickedId && isOwnedByOtherLayer(id, pickedId)) return;
-      }
-      const cardHit = overlayHost.hitTest?.(
-        event.screenPosition?.x,
-        event.screenPosition?.y,
-        {
-          sourceId: FIRMS_OVERLAY_SOURCE_ID,
-        },
-      );
-      if (cardHit) {
-        const carded = layerState._fireByCardId.get(cardHit.entryId);
-        if (carded) selectAndFocusFire(carded);
-        return;
-      }
+      if (otherLayer) return;
       clearFireSelection();
     });
   }
@@ -71,11 +77,15 @@ export function createSelection({
 
   function selectAndFocusFire(fire) {
     selectFire(fire);
+    // A stand-in that draws the fire larger than a marker says how far the
+    // camera stands from it (`setMarkerStandIn`).
+    const rangeM = layerState._standIn?.focusRangeM?.(fire);
     requestWorldFocus({
       kind: 'fire',
       id: fireDetectionKey(fire),
       label: t('FIRE'),
       position: components.model.firePosition(fire),
+      ...(Number.isFinite(rangeM) && rangeM > 0 ? { rangeM } : {}),
     });
   }
 
@@ -93,6 +103,38 @@ export function createSelection({
     return layerState._pickIndexById.get(hit.id) ?? null;
   }
 
+  /** The shown detections by their key, for the shown set they were made from. */
+  let keyed = { fires: null, byKey: null };
+
+  /**
+   * Resolve a click to one of this layer's fire records through the
+   * application's stand-in for its markers (`setMarkerStandIn`), or null:
+   * the record its hit test answers, matched by its detection key to a fire
+   * the layer shows now (so one the filter hides is not selected).
+   * @param {?{x: number, y: number}} screenPosition - Where the user clicked.
+   * @returns {?Object} Fire record.
+   */
+
+  function standInFire(screenPosition) {
+    if (!screenPosition) return null;
+    const record = layerState._standIn?.hitTest(screenPosition);
+    if (!record) return null;
+    if (keyed.fires !== layerState._fires)
+      keyed = {
+        fires: layerState._fires,
+        byKey: new Map(
+          layerState._fires.map((fire) => [fireDetectionKey(fire), fire]),
+        ),
+      };
+    return keyed.byKey.get(fireDetectionKey(record)) ?? null;
+  }
+
+  /** Draw again after the held fires changed the shown set. */
+  function rerender() {
+    if (layerState._enabled) components.rendering.renderCurrentLod(true);
+    layerState._panel?.invalidate();
+  }
+
   /**
    * Select a fire: show its detail label and mark it selected in the shared
    * context store so voice "what's selected" resolves to it.
@@ -101,6 +143,7 @@ export function createSelection({
 
   function selectFire(fire, publishSelection = true) {
     layerState._selectedFire = fire;
+    if (components.ingestion.syncHeld()) rerender();
     try {
       registerFireContext(fire);
       layerState._contextIds.add(fireDetectionKey(fire));
@@ -109,13 +152,36 @@ export function createSelection({
       // context store unavailable — the selection label still works
     }
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
+  }
+
+  /**
+   * Select a detection picked in Context by its key, as a click on its
+   * marker does; the caller moves the camera. Whether it is selected.
+   * @param {string} id A fire detection key.
+   */
+  function pickById(id) {
+    const key = String(id ?? '');
+    if (!layerState._enabled || !key.startsWith('firms:')) return false;
+    const [fire] = components.ingestion.firesWithKeys(new Set([key]));
+    if (!fire) return false;
+    if (fire !== layerState._selectedFire) selectFire(fire);
+    return true;
+  }
+
+  function isSelected(id) {
+    const fire = layerState._selectedFire;
+    return Boolean(fire && fireDetectionKey(fire) === String(id));
   }
 
   function clearFireSelection() {
-    if (!layerState._selectedFire) return;
+    const previous = layerState._selectedFire;
+    if (!previous) return;
     layerState._selectedFire = null;
     clearSelectedEntityContextForLayer(id);
+    if (components.ingestion.syncHeld()) rerender();
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**
@@ -173,7 +239,7 @@ export function createSelection({
       layerName: name,
       source: 'NASA FIRMS',
       // Hidden with the layer: the context store reads its `show`.
-      dataSource: layerState._cells,
+      dataSource: layerState._visibility,
       // i18n-ignore: English entity label; the voice card translates it (shownEntityLabel)
       label: `Fire · FRP ${components.model.formatFrp(fire.frp)} MW`,
       latitude: fire.lat,
@@ -229,8 +295,11 @@ export function createSelection({
     removeClickHandler,
     selectAndFocusFire,
     pickedFire,
+    standInFire,
     selectFire,
     clearFireSelection,
+    pickById,
+    isSelected,
     refreshContextRegistrations,
     registerFireContext,
     clearContextRegistrations,

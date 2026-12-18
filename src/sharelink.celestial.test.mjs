@@ -3,7 +3,6 @@ import { LocationNavigation } from './ui/locationNavigation.js';
 import { VisualSettings } from './ui/visualSettings.js';
 import { readShellSource, shellMethod } from './testSupport/readShellSource.mjs';
 import { _claimContextVisualAuthority, setContextMode } from './ui/contextActions.js';
-import { _initGlobalContextPanel } from './ui/contextBindings.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShareLinkManager, decodeShareCreatedAtMs } from './sharelink.js';
@@ -158,6 +157,37 @@ test('share-link serialization emits the current celestial state', () => {
   assert.equal(new URLSearchParams(window.location.hash.slice(1)).get('cr'), '1');
 });
 
+test('Sonar beside the HUD layout rides as hs only when on, and through the compact link', async () => {
+  // Links made before `hs` name no Sonar.
+  assert.equal(makeManager('#v=2&lat=10&lon=20&hud=minimal').parseInitialHash().hudSonar, false);
+  assert.equal(makeManager('#v=2&lat=10&lon=20&hud=minimal&hs=1').parseInitialHash().hudSonar, true);
+
+  const manager = makeManager();
+  manager.onToggleChange(false, false, { hudVariant: 'minimal', hudSonar: false });
+  assert.equal(manager._buildHashParams().has('hs'), false, 'off writes nothing');
+  assert.equal(sharedState(manager.buildLink()).hudSonar, false);
+  manager.onToggleChange(false, false, { hudVariant: 'minimal', hudSonar: true });
+  assert.equal(manager._buildHashParams().get('hs'), '1');
+  const shared = sharedState(manager.buildLink());
+  assert.equal(shared.hudVariant, 'minimal');
+  assert.equal(shared.hudSonar, true);
+  // Tactical with Sonar is written as the Cyber layout code alone.
+  manager.onToggleChange(false, false, { hudVariant: 'cyber', hudSonar: false });
+  assert.equal(manager._buildHashParams().get('hud'), 'cyber');
+  assert.equal(manager._buildHashParams().has('hs'), false);
+  assert.equal(sharedState(manager.buildLink()).hudVariant, 'cyber');
+  clearTimeout(manager._debounceTimer);
+
+  // The restore hands it to the visual settings beside the layout.
+  const opened = makeManager('#v=2&lat=40&lon=-74&hud=minimal&hs=1');
+  let restored = null;
+  opened._onRestore = (state) => { restored = state; };
+  opened._isNavigationCurrent = () => false;
+  await opened.applyState(opened.parseInitialHash(), { navigationToken: 1 });
+  assert.equal(restored.hudVariant, 'minimal');
+  assert.equal(restored.hudSonar, true);
+});
+
 test('generated links are v2 and include deterministic layers, options, style params, and panels', () => {
   const manager = makeManager();
   const layers = createDefaultLayerState();
@@ -228,7 +258,7 @@ test('a collapsed Recent Imagery panel survives the share-link round trip beside
   ] });
 });
 
-test('a collapsed Street Level panel survives the share-link round trip', () => {
+test('the retired Street Level panel keeps its code, so old links still round-trip', () => {
   const manager = makeManager();
   manager.setPanelStateProvider(() => ({ specs: [
     { id: 'cctv-panel', collapsed: false },
@@ -243,6 +273,24 @@ test('a collapsed Street Level panel survives the share-link round trip', () => 
   assert.deepEqual(restored.panelState, { specs: [
     { id: 'cctv-panel', collapsed: false, pinned: null },
     { id: 'street-level-panel', collapsed: true, pinned: null },
+  ] });
+});
+
+test('an open Space Missions panel survives the share-link round trip', () => {
+  const manager = makeManager();
+  manager.setPanelStateProvider(() => ({ specs: [
+    { id: 'global-context-panel', collapsed: true },
+    { id: 'space-missions-panel', collapsed: false },
+  ] }));
+  clearTimeout(manager._debounceTimer);
+  manager._updateHash();
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  assert.equal(params.get('ui'), 'g.c.1_n.c.0');
+  const restored = makeManager(`#v=2&lat=10&lon=20&ui=${params.get('ui')}`)
+    .parseInitialHash();
+  assert.deepEqual(restored.panelState, { specs: [
+    { id: 'global-context-panel', collapsed: true, pinned: null },
+    { id: 'space-missions-panel', collapsed: false, pinned: null },
   ] });
 });
 
@@ -271,8 +319,8 @@ test('camera-only, partial, and malformed panel shares remain valid incoming sta
 // Stack panel. Nothing is owed to a link that carried them — no build with
 // either one ever shipped publicly — so the parser no longer knows them, and
 // each takes the ordinary unknown path: an unrecognized panel token is skipped,
-// and an unrecognized stack id lands on the controller's photoreal fallback
-// (pinned live in `scripts/qa-map-source-tray.mjs`). The camera half of such a
+// and an unrecognized stack id lands on the controller's photoreal fallback.
+// The camera half of such a
 // link must still restore.
 test('a retired-vocabulary link degrades to the unknown paths instead of failing', () => {
   const parsed = makeManager('#v=2&lat=10&lon=20&map=bing-road&ui=k.c.0').parseInitialHash();
@@ -539,31 +587,47 @@ test('newer visual, map, and individual panel actions suppress only their owned 
 
 test('every explicit visual UI gesture claims restore authority before it mutates state', () => {
   const initUi = sourceBlock('  _initUI() {', '  _initMapStackControl() {');
-  const gestureRoutes = [
-    ['toggleHud: () => {', 'toggleOrbit: () =>', 'this.hud.toggle()', 'HUD hotkey'],
-    ['cycleDetection: () => {', 'toggleCctv: () =>', 'cycleDetectionMode()', 'detection hotkey'],
-    ['toggleBloom:', 'setBloomIntensity:', 'this._setBloomEnabled(', 'toggleBloom control'],
-    ['setBloomIntensity:', 'toggleSharpen:', 'this._setBloomIntensity(', 'setBloomIntensity control'],
-    ['toggleSharpen:', 'setScopeEnabled:', 'this._setSharpenEnabled(', 'toggleSharpen control'],
-    ['setScopeEnabled:', 'setScopeFeather:', 'this._setScope(', 'setScopeEnabled control'],
-    ['setScopeFeather:', 'setSharpenIntensity:', 'this._setScope(', 'setScopeFeather control'],
-    ['setSharpenIntensity:', 'setHudLayout:', 'this._setSharpenIntensity(', 'setSharpenIntensity control'],
-    ['setHudLayout:', 'toggleCleanView:', 'this._setHudVariant(', 'setHudLayout control'],
-    ['setDensity:', 'setAllocation:', 'this._setDetectionDensity(', 'setDensity control'],
-    ['setAllocation:', 'setFade:', 'this._setDetectionAllocation(', 'setAllocation control'],
-    ['setFade:', 'toggleCelestial:', 'this._setDetectionFade(', 'setFade control'],
-  ];
-  for (const [start, end, mutation, label] of gestureRoutes) {
-    const startIndex = initUi.indexOf(start);
-    const endIndex = initUi.indexOf(end, startIndex + start.length);
-    assert.ok(startIndex >= 0 && endIndex > startIndex, `${label} route is missing`);
-    assertClaimsBefore(initUi.slice(startIndex, endIndex), mutation, label);
+  // One wrapper claims the lane, then runs the gesture.
+  assert.match(
+    initUi,
+    /const visual =\s*\(fn\) =>\s*\(\.\.\.args\) =>\s*\{\s*this\.shareLinkManager\?\.claimRestoreLane\('visual'\);\s*fn\(\.\.\.args\);/,
+  );
+  for (const [name, mutation] of [
+    ['toggleHud', 'this.hud.toggle()'],
+    ['cycleDetection', 'cycleDetectionMode()'],
+  ]) {
+    const start = initUi.indexOf(`const ${name} = visual(`);
+    assert.ok(start >= 0, `${name} must be wrapped in visual()`);
+    assert.ok(
+      initUi.slice(start, initUi.indexOf('});', start)).includes(mutation),
+      `${name} mutation marker is missing`,
+    );
   }
-
+  // The hotkeys and the Display buttons share those two gestures.
+  const shortcuts = initUi.slice(
+    initUi.indexOf('bindApplicationShortcuts('),
+    initUi.indexOf('const token = store.connect('),
+  );
   const displayActions = initUi.slice(initUi.indexOf('const token = store.connect('));
-  assertClaimsBefore(displayActions.slice(displayActions.indexOf('toggleHud:'), displayActions.indexOf('cycleDetection:')), 'this.hud.toggle()', 'HUD button');
-  assertClaimsBefore(displayActions.slice(displayActions.indexOf('cycleDetection:'), displayActions.indexOf('toggleModels:')), 'cycleDetectionMode()', 'detection button');
-
+  for (const actions of [shortcuts, displayActions]) {
+    assert.match(actions, /\btoggleHud,/);
+    assert.match(actions, /\bcycleDetection,/);
+  }
+  for (const name of [
+    'toggleSonar',
+    'toggleBloom',
+    'setBloomIntensity',
+    'toggleSharpen',
+    'setScopeEnabled',
+    'setScopeFeather',
+    'setSharpenIntensity',
+    'setHudLayout',
+    'setDensity',
+    'setAllocation',
+    'setFade',
+  ]) {
+    assert.match(initUi, new RegExp(`\\b${name}: visual\\(`), `${name} must claim the visual lane`);
+  }
 });
 
 // Contacts OWNS detection while it is active (forced Dense @ 75%). That makes
@@ -594,19 +658,6 @@ test('explicit Context transitions claim the visual restore lane before transiti
   );
 
   assert.match(uiSource, /claimVisualAuthority: \(\) =>\s*this\.shareLinkManager\?\.claimRestoreLane\?\.\('visual'\)/);
-  const contextPanel = _initGlobalContextPanel.toString();
-  for (const [start, end, label] of [
-    ["this.listen(this._globalContextFlightsBtn, 'click'", "this.listen(this._globalContextMissionsBtn, 'click'", 'Contacts tab'],
-    ["this.listen(this._globalContextMissionsBtn, 'click'", 'CONTEXT_PANEL_END', 'Space Missions tab'],
-  ]) {
-    const startIndex = contextPanel.indexOf(start);
-    const endIndex = end === 'CONTEXT_PANEL_END'
-      ? contextPanel.length
-      : contextPanel.indexOf(end, startIndex + start.length);
-    assert.ok(startIndex >= 0 && endIndex > startIndex, `${label} route is missing`);
-    assertContextClaimsBefore(contextPanel.slice(startIndex, endIndex), 'this._selectContextMode(', label);
-  }
-
   // The voice/tool facade validates the mode first, then transitions.
   const facade = setContextMode.toString();
   assertContextClaimsBefore(facade, 'this._selectContextMode(', 'setContextMode facade');
@@ -638,12 +689,8 @@ test('explicit Context transitions claim the visual restore lane before transiti
 // detection: `_detectionUserOverridden` is what suppresses the military-style
 // auto-enable for the rest of the session. Contacts entry is not that.
 test('Context lane claims never set the session detection-override flag', () => {
-  const contextPanel = _initGlobalContextPanel.toString();
   const facade = setContextMode.toString();
-  for (const [block, label] of [
-    [contextPanel, 'Context panel'],
-    [facade, 'setContextMode facade'],
-  ]) {
+  for (const [block, label] of [[facade, 'setContextMode facade']]) {
     assert.ok(
       !block.includes('_detectionUserOverridden = true'),
       `${label} must not flag the operator as having overridden detection`,

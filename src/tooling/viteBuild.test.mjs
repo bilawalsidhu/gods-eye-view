@@ -11,7 +11,7 @@ import {
   createBrowserViteConfig,
   escapeFsDenyPath,
 } from '../../build/vite.js';
-import standaloneConfig, * as compatibility from '../../vite.config.js';
+import standaloneConfig from '../../vite.config.js';
 import * as providers from '../../server/providers/local.js';
 import { apiNotFoundPlugin } from '../../server/standalone/api-not-found.js';
 import { makeFixtureRoot } from './fixtureRoot.mjs';
@@ -26,14 +26,18 @@ test('explicit build inputs preserve browser-only defines, plugin order and loop
     googleApiKey: 'browser-fixture',
     cesiumToken: 'ion-fixture',
   });
-  // API response headers, then the Host check, run before every other
-  // plugin's middleware.
-  assert.equal(config.plugins[0].name, 'api-response-headers');
-  assert.equal(config.plugins[0].enforce, 'pre');
-  assert.equal(config.plugins[1].name, 'host-check');
+  // Plugin middleware runs ahead of Vite's own; API response headers, then
+  // the Host check, run before every other plugin's middleware.
+  assert.deepEqual(
+    config.plugins[0].map((plugin) => plugin.name),
+    ['plugin-middleware-first:start', 'plugin-middleware-first'],
+  );
+  assert.equal(config.plugins[1].name, 'api-response-headers');
   assert.equal(config.plugins[1].enforce, 'pre');
-  assert.equal(config.plugins[3].name, 'vite:vue');
-  assert.equal(config.plugins[4], plugin);
+  assert.equal(config.plugins[2].name, 'host-check');
+  assert.equal(config.plugins[2].enforce, 'pre');
+  assert.equal(config.plugins[4].name, 'vite:vue');
+  assert.equal(config.plugins[5], plugin);
   assert.equal(config.server.host, 'localhost');
   assert.equal(config.server.port, 4173);
   assert.deepEqual(config.server.allowedHosts, ['localhost', '127.0.0.1']);
@@ -121,6 +125,14 @@ test('explicit build inputs preserve browser-only defines, plugin order and loop
   );
 });
 
+test('each bundled worker is one file, its dynamic imports inlined', () => {
+  // The default 'iife' worker format cannot split code; the COG worker's
+  // geotiff loads its decoders through dynamic import().
+  const { worker } = createBrowserViteConfig();
+  assert.equal(worker.format ?? 'iife', 'iife');
+  assert.equal(worker.rolldownOptions.output.codeSplitting, false);
+});
+
 test('build helper does not discover environment values or construct local providers', () => {
   const before = process.env.GOOGLE_MAPS_API_KEY;
   process.env.GOOGLE_MAPS_API_KEY = 'environment-fixture';
@@ -131,8 +143,8 @@ test('build helper does not discover environment values or construct local provi
       undefined,
     );
     assert.deepEqual(
-      config.plugins.slice(4).map((plugin) => plugin.name),
-      ['embed-framing', 'panel-build'],
+      config.plugins.slice(5).map((plugin) => plugin.name),
+      ['embed-framing', 'panel-build', 'locale-chunks'],
     );
   } finally {
     if (before === undefined) delete process.env.GOOGLE_MAPS_API_KEY;
@@ -140,12 +152,10 @@ test('build helper does not discover environment values or construct local provi
   }
 });
 
-test('root config retains existing named exports and standalone provider order', () => {
-  for (const [name, value] of Object.entries(providers))
-    assert.equal(compatibility[name], value, name);
+test('root config keeps the standalone provider order', () => {
   const config = standaloneConfig({ mode: 'test' }, { nominatimStorageDir });
   const standaloneProviders = config.plugins
-    .slice(4, -7)
+    .slice(5, -8)
     .map((plugin) => plugin.name);
   assert.equal(
     standaloneProviders.filter((name) => name === 'gemini-live-proxy').length,
@@ -161,17 +171,18 @@ test('root config retains existing named exports and standalone provider order',
       .localProviderPlugins({ nominatimStorageDir })
       .map((plugin) => plugin.name),
   );
-  assert.equal(config.plugins.at(-8).name, 'gev-key-setup');
+  assert.equal(config.plugins.at(-9).name, 'gev-key-setup');
   // Token fallback follows real providers and local MCP before the API 404.
-  assert.equal(config.plugins.at(-7).name, 'local-mcp');
-  assert.equal(config.plugins.at(-6).name, 'google-token-unavailable');
+  assert.equal(config.plugins.at(-8).name, 'local-mcp');
+  assert.equal(config.plugins.at(-7).name, 'google-token-unavailable');
   // Dev-only, under its own path.
-  assert.equal(config.plugins.at(-5).name, 'conformance-references');
-  assert.equal(config.plugins.at(-4).name, 'api-not-found');
+  assert.equal(config.plugins.at(-6).name, 'conformance-references');
+  assert.equal(config.plugins.at(-5).name, 'api-not-found');
   // Config-only, so it sits after the provider slice rather than in it.
-  assert.equal(config.plugins.at(-3).name, 'gev-unwatched-runtime-dirs');
-  assert.equal(config.plugins.at(-2).name, 'embed-framing');
-  assert.equal(config.plugins.at(-1).name, 'panel-build');
+  assert.equal(config.plugins.at(-4).name, 'gev-unwatched-runtime-dirs');
+  assert.equal(config.plugins.at(-3).name, 'embed-framing');
+  assert.equal(config.plugins.at(-2).name, 'panel-build');
+  assert.equal(config.plugins.at(-1).name, 'locale-chunks');
 });
 
 test('standalone config passes a validated Photon setting into the browser define', () => {
@@ -405,11 +416,14 @@ test('every API response carries the API policy and nosniff on real dev and prev
     const server = await (isPreview ? preview : createServer)({
       ...base,
       plugins: [
-        ...built.plugins.filter(
-          (plugin) =>
-            plugin === fixture ||
-            ['api-response-headers', 'host-check'].includes(plugin.name),
-        ),
+        ...built.plugins
+          .flat()
+          .filter(
+            (plugin) =>
+              plugin === fixture ||
+              plugin.name.startsWith('plugin-middleware-first') ||
+              ['api-response-headers', 'host-check'].includes(plugin.name),
+          ),
         apiNotFoundPlugin(),
       ],
       server: { host: '127.0.0.1', port: 0, hmr: false },
@@ -448,6 +462,17 @@ test('every API response carries the API policy and nosniff on real dev and prev
         assert.equal(res.headers['content-security-policy'], csp, label);
         assert.equal(res.headers['x-content-type-options'], 'nosniff', label);
       }
+      // Routes answer before Vite's own CORS: a page on another local port
+      // gets no grant to read an API answer.
+      assert.equal(
+        (
+          await rawGet(port, '/api/fixture/ok', {
+            origin: 'http://localhost:1',
+          })
+        ).headers['access-control-allow-origin'],
+        undefined,
+        `${mode} cross-origin`,
+      );
       // The app document and other paths keep the server's own headers.
       for (const target of ['/', '/apiary', '/src/api/x.js'])
         assert.notEqual(

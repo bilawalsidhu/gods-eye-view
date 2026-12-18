@@ -57,6 +57,7 @@ export const CESIUM_CHECKS = new Set([
   'draw.columns',
   'draw.columns.shown',
   'draw.drawOrder',
+  'draw.drawOrder.ground',
   'draw.drillPick',
   'draw.field.rasterShell',
   'draw.field.windStreamlines',
@@ -72,9 +73,14 @@ export const CESIUM_CHECKS = new Set([
   'draw.lines.drape',
   'draw.lines.split',
   'draw.lines.outlineDraped',
+  'draw.lines.ageFade',
+  'draw.lines.timeWindow',
+  'draw.lines.breaks',
+  'draw.lines.breaks.timeWindow',
   'draw.lines.segments',
   'draw.lines.segmentStyles',
   'draw.sets.blend',
+  'draw.sets.drawn',
   'draw.sets.recede',
   'draw.sets.recede.models',
   'draw.afterDispose',
@@ -82,6 +88,7 @@ export const CESIUM_CHECKS = new Set([
   'draw.models',
   'draw.shapes.lit',
   'draw.models.loadFailed',
+  'draw.models.nodes',
   'draw.models.tint',
   'draw.models.blend',
   'draw.models.paint',
@@ -100,6 +107,7 @@ export const CESIUM_CHECKS = new Set([
   'draw.displayRange',
   'draw.sets',
   'draw.shapes.clamped',
+  'draw.shapes.overlay',
   'draw.shapes.drapedRotation',
   'draw.shapes.resize',
   'effects.crossfade',
@@ -115,8 +123,9 @@ export const CESIUM_CHECKS = new Set([
   'frame.renderOnce',
   'frame.suspend',
   'frame.time',
-  'globe.base.vector',
   'globe.imagery',
+  'globe.imagery.canvas',
+  'globe.imagery.decoded',
   'globe.imagery.frames',
   'globe.imagery.video',
   'globe.sky',
@@ -152,6 +161,7 @@ export const CESIUM_CHECKS = new Set([
   'renderer.whenSettled',
   'renderer.resize',
   'frame.onHeldChange',
+  'frame.onHoldsChange',
   'frame.setTargetFps',
   'globe.setTerrain',
   'globe.setPhotoreal',
@@ -196,6 +206,7 @@ function nextFrame() {
 export function createCesiumHarness({
   name = 'cesium',
   model,
+  modelNode,
   missingModel,
   cameraController,
 } = {}) {
@@ -268,6 +279,7 @@ export function createCesiumHarness({
       ? {
           assets: {
             model,
+            ...(modelNode ? { modelNode } : {}),
             missingModel,
             // The model's bytes, for the check that a model drawn from them
             // never fetches its url.

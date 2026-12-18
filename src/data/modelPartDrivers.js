@@ -79,7 +79,7 @@ function ramp(value, from, to) {
 
 /**
  * Whether an aircraft's engines and rotors turn: airborne, or on the ground
- * moving faster than {@link MOVING_MPS}. The rotor sprite (`rotorFrames.js`)
+ * moving faster than {@link MOVING_MPS}. The rotor sprite (`spriteFrames.js`)
  * follows the same rule as the model's spinning parts.
  * @param {{onGround?: boolean, speedMps?: number|null}} aircraft
  * @returns {boolean}

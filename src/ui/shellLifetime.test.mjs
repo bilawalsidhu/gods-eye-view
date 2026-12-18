@@ -45,6 +45,7 @@ function location(t, { homeView = null } = {}) {
     elements: {}, navigation: {}, readCockpit: () => null,
     operations: {
       _stampNavigation() {}, _updateTrafficSyncChip() {},
+      _noteViewCommand() { calls.push('view-command'); },
       _runExplicitNavigation(_noun, run) { return run(); },
     },
   });
@@ -64,6 +65,226 @@ test('shell disposal settles a pending globe reset once and revokes its timeout'
   assert.deepEqual(calls, after);
   assert.equal(calls.filter(c => c === 'resume').length, 1);
   assert.equal((await owner.resetToGlobeView()).cancelled, true);
+});
+
+test('only a completed globe reset releases remembered Context list order', async (t) => {
+  const { owner, calls, readHooks } = location(t);
+  const notifications = () => calls.filter((call) => call === 'view-command').length;
+  const cancelled = owner.resetToGlobeView();
+  const old = readHooks();
+  assert.equal(notifications(), 0);
+  old.onCancel();
+  assert.equal((await cancelled).ok, false);
+  old.onComplete();
+  assert.equal(notifications(), 0);
+
+  const pending = owner.resetToGlobeView();
+  assert.equal(owner.resetToGlobeView(), pending);
+  assert.equal(notifications(), 0);
+  readHooks().onComplete();
+  assert.equal((await pending).ok, true);
+  readHooks().onComplete();
+  assert.equal(notifications(), 1);
+  owner.destroy();
+});
+
+test('only an explicit fullReset globe reset dispatches gev:globe-reset', async (t) => {
+  const { owner, readHooks } = location(t);
+  const events = [];
+  const prevDispatch = globalThis.window.dispatchEvent;
+  globalThis.window.dispatchEvent = (event) => {
+    events.push(event?.type);
+    return true;
+  };
+  t.after(() => {
+    if (globalThis.window) globalThis.window.dispatchEvent = prevDispatch;
+  });
+
+  // Camera-only resetToGlobeView (e.g. voice zoom_to_globe, logo returnToStart,
+  // first-run flyToGlobe) must NOT fire gev:globe-reset.
+  const camOnly = owner.resetToGlobeView();
+  readHooks().onComplete();
+  assert.equal((await camOnly).ok, true);
+  assert.deepEqual(events, []);
+
+  // Explicit Full Reset button dispatches gev:globe-reset once on completion.
+  const explicit = owner.resetToGlobeView({ fullReset: true });
+  readHooks().onComplete();
+  assert.equal((await explicit).ok, true);
+  assert.deepEqual(events, ['gev:globe-reset']);
+  owner.destroy();
+});
+
+test('resetToGlobeView releases camera ownership without clearing selections across vessels, planes, satellites, and cockpit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events = [];
+  replaceWindow(t, {
+    setTimeout,
+    dispatchEvent(event) {
+      events.push(event?.type);
+      return true;
+    },
+  });
+  const calls = [];
+  let hooks;
+  const cockpitExitCalls = [];
+  let awarenessShouldThrow = false;
+  const owner = new LocationNavigation({
+    viewer: {
+      camera: {
+        cancelFlight() {
+          calls.push('camera:cancelFlight');
+        },
+        lookAtTransform() {
+          calls.push('camera:release');
+        },
+        positionCartographic: { latitude: 0, longitude: 0, height: 20000000 },
+      },
+    },
+    services: {
+      OrbitController: class {
+        stop() {
+          calls.push('orbit:stop');
+        }
+      },
+      GLOBE_VIEW: { heightM: 20000000 },
+      flyToGlobeView(_viewer, callbacks) {
+        hooks = callbacks;
+        calls.push('camera:flyToGlobeView');
+        return {};
+      },
+      interruptCameraMotion(reason) {
+        calls.push(`interrupt:${reason}`);
+      },
+      flightsLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['flights:releaseCameraOwnership', opts]);
+          return true;
+        },
+        stopTracking() {
+          calls.push('flights:stopTracking');
+        },
+      },
+      militaryFlightsLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['military:releaseCameraOwnership', opts]);
+          return true;
+        },
+        stopTracking() {
+          calls.push('military:stopTracking');
+        },
+      },
+      aisLiveVesselsLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['ais:releaseCameraOwnership', opts]);
+          return true;
+        },
+        clearSelection() {
+          calls.push('ais:clearSelection');
+        },
+      },
+      satellitesLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['satellites:releaseCameraOwnership', opts]);
+          return true;
+        },
+        stopTracking() {
+          calls.push('satellites:stopTracking');
+        },
+      },
+      militaryAwarenessLayer: {
+        releaseCameraOwnership(opts) {
+          calls.push(['awareness:releaseCameraOwnership', opts]);
+          if (awarenessShouldThrow) throw new Error('not initialized');
+          return true;
+        },
+      },
+      rocketLaunchesLayer: {
+        releaseCameraOwnership() {
+          calls.push('launches:releaseCameraOwnership');
+        },
+      },
+      trafficLayer: { beginWorldJump() {}, endWorldJump() {} },
+      suspendDetection() {},
+      resumeDetection() {},
+    },
+    elements: {},
+    navigation: {},
+    readCockpit: () => ({
+      exit(opts) {
+        cockpitExitCalls.push(opts);
+      },
+    }),
+    operations: {
+      _stampNavigation() {},
+      _updateTrafficSyncChip() {},
+      _noteViewCommand() {},
+      _runExplicitNavigation(_noun, run) {
+        return run();
+      },
+    },
+  });
+
+  // Reset from Cockpit/Follow/Single-pick: camera-only release, repeated
+  // click while in-flight coalesces without tearing down selections.
+  const first = owner.resetToGlobeView({ fullReset: true });
+  assert.equal(owner.resetToGlobeView({ fullReset: true }), first);
+  assert.deepEqual(cockpitExitCalls, [{ restoreTracking: false }]);
+  assert.deepEqual(
+    calls.filter((entry) => Array.isArray(entry)),
+    [
+      [
+        'awareness:releaseCameraOwnership',
+        {
+          preserveVesselSelection: true,
+          preserveSelection: true,
+          origin: 'tool',
+        },
+      ],
+      ['satellites:releaseCameraOwnership', { origin: 'tool' }],
+    ],
+  );
+  assert.equal(calls.includes('flights:stopTracking'), false);
+  assert.equal(calls.includes('military:stopTracking'), false);
+  assert.equal(calls.includes('ais:clearSelection'), false);
+  assert.equal(calls.includes('satellites:stopTracking'), false);
+  assert.equal(calls.includes('launches:releaseCameraOwnership'), true);
+
+  // Cancelled reset does not dispatch gev:globe-reset and keeps selections.
+  hooks.onCancel();
+  assert.equal((await first).cancelled, true);
+  assert.deepEqual(events, []);
+
+  // Fallback path when awareness throws still uses camera-only release and
+  // never calls clearSelection/stopTracking; completed fullReset fires event.
+  calls.length = 0;
+  awarenessShouldThrow = true;
+  const fallback = owner.resetToGlobeView({ fullReset: true });
+  hooks.onComplete();
+  assert.equal((await fallback).ok, true);
+  assert.deepEqual(events, ['gev:globe-reset']);
+  assert.deepEqual(
+    calls.filter((entry) => Array.isArray(entry)),
+    [
+      [
+        'awareness:releaseCameraOwnership',
+        {
+          preserveVesselSelection: true,
+          preserveSelection: true,
+          origin: 'tool',
+        },
+      ],
+      ['flights:releaseCameraOwnership', { origin: 'tool' }],
+      ['military:releaseCameraOwnership', { origin: 'tool' }],
+      ['ais:releaseCameraOwnership', { origin: 'tool' }],
+      ['satellites:releaseCameraOwnership', { origin: 'tool' }],
+    ],
+  );
+  assert.equal(calls.includes('flights:stopTracking'), false);
+  assert.equal(calls.includes('military:stopTracking'), false);
+  assert.equal(calls.includes('ais:clearSelection'), false);
+  assert.equal(calls.includes('satellites:stopTracking'), false);
+  owner.destroy();
 });
 
 test('the logo goes live and flies to the home view, replacing a globe reset under way', async (t) => {
@@ -189,4 +410,16 @@ test('weather shell supplies live imagery hosts to wind and observations and rel
   for (const id of ids) assert.equal(attached.get(id).imageryHost(), host);
   owner.disconnect();
   for (const id of ids) assert.equal(attached.get(id), null);
+});
+
+test('the shell supplies city navigation to mapped cameras and releases it', (t) => {
+  const { owner } = bindings(t);
+  let attached;
+  owner.attachDataManager({
+    layers: new Map([['alpr-cameras', { module: { attachShellServices(services) { attached = services; } } }]]),
+    subscribe: () => () => {},
+  });
+  assert.equal(typeof attached.runNavigation, 'function');
+  owner.disconnect();
+  assert.equal(attached, null);
 });

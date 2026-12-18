@@ -41,48 +41,43 @@ function displaySpeed(speed, units) {
   });
 }
 
-/** "1012.4 hPa" / "-3.0 °C" (or "26.6 °F") from the English reading, in the active language. */
+/** "1012.4 hPa" / "-3.0 °C" (or "26.6 °F") from the reading's number, in the active language. */
 function displayScalar(reading) {
   if (reading.scalarKind === 'speed' && Number.isFinite(reading.speed))
     return displaySpeed(reading.speed, reading.units);
-  const match = /^(-?\d+(?:\.\d+)?) (°C|hPa)$/.exec(reading.scalarValue);
-  if (!match) return reading.scalarValue;
-  const decimals = match[1].split('.')[1]?.length || 0;
+  if (!Number.isFinite(reading.scalar)) return reading.scalarValue;
+  const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
   // The reading stays °C for AI tools; a person sees the page's system.
-  if (match[2] === '°C')
-    return formatTemperature(Number(match[1]), {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
-  return formatQuantity(Number(match[1]), match[2], {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
+  if (reading.scalarKind === 'temperature')
+    return formatTemperature(reading.scalar, digits);
+  return formatQuantity(reading.scalar, 'hPa', digits);
+}
+
+/**
+ * One wind sample in the active language: "12,0 km/h from NW", or calm.
+ * @param {number} speed Metres per second.
+ * @param {string} from A compass point from windFrom, or 'Calm'.
+ * @param {string} [units]
+ */
+export function windValueText(speed, from, units = 'km/h') {
+  const shown = displaySpeed(speed, units);
+  return from === 'Calm'
+    ? `${shown}${t(' · calm')}`
+    : `${shown}${t(' from {direction}', { direction: t(from) })}`;
 }
 
 /** The wind line in the active language; the reading itself stays English. */
 function windText(reading) {
-  if (!Number.isFinite(reading.speed))
-    return reading.wind === 'Aim the map center at Earth'
-      ? t('Aim the map center at Earth')
-      : reading.wind;
-  const speed = displaySpeed(reading.speed, reading.units);
-  return reading.from === 'Calm'
-    ? `${speed}${t(' · calm')}`
-    : `${speed}${t(' from {direction}', { direction: t(reading.from) })}`;
+  if (!Number.isFinite(reading.speed)) return t(reading.wind);
+  return windValueText(reading.speed, reading.from, reading.units);
 }
 
-/** "29.93°N · 97.74°W" from the English reading, in the active language. */
-function displayCoordinates(coordinates) {
-  const match = /^(\d+(?:\.\d+)?)°([NS]) · (\d+(?:\.\d+)?)°([EW])$/.exec(
-    coordinates,
-  );
-  if (!match) return coordinates.replace(' · ', ' ');
+/** "29.93°N 97.74°W" from the reading's degrees, in the active language. */
+function displayCoordinates(lat, lon) {
   const part = (value, hemisphere) => {
-    const decimals = value.split('.')[1]?.length || 0;
-    const amount = formatNumber(Number(value), {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
+    const amount = formatNumber(Math.abs(value), {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
       useGrouping: false,
     });
     switch (hemisphere) {
@@ -96,7 +91,7 @@ function displayCoordinates(coordinates) {
         return t('{value}°W', { value: amount });
     }
   };
-  return `${part(match[1], match[2])} ${part(match[3], match[4])}`;
+  return `${part(lat, lat < 0 ? 'S' : 'N')} ${part(lon, lon < 0 ? 'W' : 'E')}`;
 }
 
 /** "2026-10-14 14:00 UTC" from the reading, as "10-14 14:00 UTC" / "14.10 …". */
@@ -108,10 +103,9 @@ function displayValidTime(validTime) {
 
 /** Portable result block consumed by the WEATHER card. */
 export function windReadingResult(reading) {
-  const coordinates =
-    reading.coordinates === 'No surface reading'
-      ? t('No surface reading')
-      : displayCoordinates(reading.coordinates);
+  const coordinates = Number.isFinite(reading.lat)
+    ? displayCoordinates(reading.lat, reading.lon)
+    : t(reading.coordinates);
   return {
     id: 'reading',
     label: t('WIND AT {coordinates}', { coordinates }),

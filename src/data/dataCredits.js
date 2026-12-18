@@ -2,30 +2,19 @@ import { creditFromMarkup } from '../render/creditMarkup.js';
 import { findCredits } from '../render/rendererOf.js';
 
 /**
- * Per-layer data attribution registered into Cesium's credit display.
+ * Per-layer data attribution registered through the renderer's credits port.
  *
- * Legal requirement (see DATA_SOURCES.md, findings H10/H11 in
- * docs/pre-ship-audit-2026-07-01.md): every third-party data layer this app can
+ * Legal requirement (see DATA_SOURCES.md): every third-party data layer this app can
  * display carries its own license and required attribution — ODbL (OSM
  * datacenters/dams, adsb.lol, Overpass roads), CC BY-NC-SA (TeleGeography
  * cables), NASA FIRMS, CelesTrak, USGS, City of Austin, Fintraffic (CC BY 4.0),
  * The MIT code license does NOT cover this data.
  *
- * These credits are registered ONCE at init as STATIC credits with
- * showOnScreen=false, so they live in the expandable bottom-left "Data
- * attribution" lightbox (Cesium's credit popover) rather than cluttering the
- * on-globe line. Always-present is intentional and reversible: the lightbox is
- * the app's canonical attribution surface and DATA_SOURCES.md is the
- * machine-readable index. Strings are copied verbatim from DATA_SOURCES.md — if
- * you add a data source, add it there AND here.
+ * Registered once at init in the "Data attribution" list, not on the map line.
+ * That list is the app's attribution surface and DATA_SOURCES.md its index:
+ * copy strings verbatim, and add a new source to both.
  */
 
-/**
- * Attribution entries. `html` is the credit markup; keep it minimal and
- * link out where DATA_SOURCES.md provides a canonical URL. Order roughly
- * follows DATA_SOURCES.md (live sources, then bundled snapshots).
- * @type {{ key: string, html: string }[]}
- */
 export const OSM_CREDIT = {
   key: 'openstreetmap',
   html: 'Map and place data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>)',
@@ -43,67 +32,6 @@ export const ACARTIA_CREDIT = Object.freeze({
     '<a href="https://www.bewhalewise.org" target="_blank" rel="noopener">Be Whale Wise</a>',
 });
 
-const osmDisplays = new WeakMap();
-
-/** The short inline OSM credits, as the renderer's credits port takes them. */
-const OSM_INLINE_CREDITS = Object.freeze({
-  osm: Object.freeze({
-    text: '© OpenStreetMap',
-    href: 'https://www.openstreetmap.org/copyright',
-    inline: true,
-  }),
-  tiles: Object.freeze({
-    text: '© OpenMapTiles',
-    href: 'https://openmaptiles.org',
-    inline: true,
-  }),
-});
-
-function updateOsmDisplay(viewer, state) {
-  const osm = state.owners.size > 0;
-  let tiles = false;
-  for (const usesTiles of state.owners.values()) tiles ||= usesTiles;
-  for (const [key, visible] of [
-    ['osm', osm],
-    ['tiles', tiles],
-  ]) {
-    if (Boolean(state.offs[key]) === visible) continue;
-    if (visible) {
-      // Looked up each time: a renderer bound later takes over.
-      const credits = findCredits(viewer);
-      if (credits) state.offs[key] = credits.addStatic(OSM_INLINE_CREDITS[key]);
-    } else {
-      state.offs[key]();
-      state.offs[key] = null;
-    }
-  }
-}
-
-/**
- * Keep one short inline credit, through the renderer's credits port, while
- * an OSM display owner has visible data.
- */
-export function showOsmCredit(viewer, owner, { openMapTiles = false } = {}) {
-  if (!owner || !findCredits(viewer)) return false;
-  let state = osmDisplays.get(viewer);
-  if (!state) {
-    state = { owners: new Map(), offs: { osm: null, tiles: null } };
-    osmDisplays.set(viewer, state);
-  }
-  if (state.owners.get(owner) === openMapTiles) return false;
-  state.owners.set(owner, openMapTiles);
-  updateOsmDisplay(viewer, state);
-  return true;
-}
-
-/** Release only this owner's credit; other displayed OSM sources retain theirs. */
-export function hideOsmCredit(viewer, owner) {
-  const state = osmDisplays.get(viewer);
-  if (!state?.owners.delete(owner)) return false;
-  updateOsmDisplay(viewer, state);
-  return true;
-}
-
 /** NYC DOT asks every application that uses its data to carry this
  * disclaimer verbatim (nyc.gov/html/dot/html/about/datafeeds.shtml). */
 export const NYC_DOT_DISCLAIMER =
@@ -111,6 +39,12 @@ export const NYC_DOT_DISCLAIMER =
   'NYC DOT and the City of New York make no representation as to the accuracy or usefulness of the information provided by this application or the information&#39;s suitability for any purpose and disclaim any liability for omissions or errors that may be contained therein. ' +
   'The public is advised to observe posted signage for compliance with applicable laws and regulations.';
 
+/**
+ * Attribution entries. `html` is the credit markup; keep it minimal and
+ * link out where DATA_SOURCES.md provides a canonical URL. Order roughly
+ * follows DATA_SOURCES.md (live sources, then bundled snapshots).
+ * @type {{ key: string, html: string }[]}
+ */
 export const DATA_CREDITS = [
   // ── Live sources ────────────────────────────────────────────────
   {
@@ -147,11 +81,12 @@ export const DATA_CREDITS = [
       '· each photo is © its photographer, credited beside it',
   },
   {
-    key: 'openvesselphotos',
+    key: 'wikimedia-commons',
     html:
       'Vessel photos: ' +
-      '<a href="https://openvesselphotos.org" target="_blank" rel="noopener">Open Vessel Photos</a> ' +
-      "· each photo keeps its author's open licence, credited beside it",
+      '<a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>, ' +
+      'found through <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> ' +
+      "· each photo keeps its author's free licence, credited beside it",
   },
   {
     key: 'aisstream',
@@ -165,6 +100,37 @@ export const DATA_CREDITS = [
       'Satellites (TLEs and SATCAT): CelesTrak ' +
       '(<a href="https://celestrak.org" target="_blank" rel="noopener">celestrak.org</a>), ' +
       'Dr. T.S. Kelso',
+  },
+  {
+    key: 'amateur-optical-tracking',
+    html:
+      'Classified satellites: Amateur Optical Tracking (SeeSat-L), ' +
+      "Mike McCants' element sets from SeeSat-L observations " +
+      '(<a href="https://www.mmccants.org/" target="_blank" rel="noopener">mmccants.org</a>)',
+  },
+  {
+    key: 'nasa-iss-model',
+    html:
+      'ISS model: ' +
+      '<a href="https://science.nasa.gov/3d-resources/international-space-station-iss-d-igoal/" target="_blank" rel="noopener">NASA 3D Resources</a> (JSC IGOAL)',
+  },
+  {
+    key: 'tiangong-model',
+    html:
+      "Tiangong model: made for God's Eye View; dimensions from " +
+      '<a href="https://doi.org/10.34133/space.0035" target="_blank" rel="noopener">Wang, Zhang &amp; Wang 2023</a> ' +
+      '(CC BY 4.0) and eoPortal',
+  },
+  {
+    key: 'nasa-iss-telemetry',
+    html: 'ISS joint telemetry (where switched on): NASA ISSLive, via Lightstreamer',
+  },
+  {
+    key: 'nasa-iss-live',
+    html:
+      'ISS live video (LIVE section): NASA, via YouTube ' +
+      '(<a href="https://www.youtube.com/watch?v=ROboUHfPUrU" target="_blank" rel="noopener">exterior cameras</a>, ' +
+      '<a href="https://www.youtube.com/watch?v=M3HKLzjvKPc" target="_blank" rel="noopener">live video and audio</a>)',
   },
   {
     key: 'ucs-satellite-database',
@@ -211,7 +177,22 @@ export const DATA_CREDITS = [
       "NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science " +
       'Data and Information System (ESDIS). ' +
       '<a href="https://gibs.earthdata.nasa.gov" target="_blank" rel="noopener">gibs.earthdata.nasa.gov</a> · ' +
-      '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS product page</a>',
+      // Each day's own data credit follows its link: the attribution list
+      // keeps the text after a link with that link.
+      '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS Sentinel-2</a>' +
+      ' days: Contains modified Copernicus Sentinel data · ' +
+      '<a href="https://lpdaac.usgs.gov/products/hlsl30v002/" target="_blank" rel="noopener">HLS Landsat</a>' +
+      ' days: Landsat image courtesy of the U.S. Geological Survey · ' +
+      '<a href="https://www.earthdata.nasa.gov/data/projects/lance" target="_blank" rel="noopener">VIIRS</a>' +
+      " days: We acknowledge the use of data and/or imagery from NASA's Land, Atmosphere Near real-time " +
+      "Capability for Earth observations (LANCE), part of NASA's Earth Science Data and Information System (ESDIS).",
+  },
+  {
+    key: 'copernicus-sentinel',
+    html:
+      'Recent imagery 10 m: Contains modified Copernicus Sentinel data · Earth Search by Element 84 · ' +
+      '<a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" target="_blank" rel="noopener">Sentinel data legal notice</a> · ' +
+      '<a href="https://registry.opendata.aws/sentinel-2-l2a-cogs/" target="_blank" rel="noopener">Sentinel-2 L2A COGs</a>',
   },
   {
     key: 'wfigs',
@@ -235,11 +216,19 @@ export const DATA_CREDITS = [
   OSM_CREDIT,
   OPENMAPTILES_CREDIT,
   {
-    key: 'eccc-aqhi',
+    key: 'openaq',
+    html: 'Air-quality observations: <a href="https://openaq.org/" target="_blank" rel="noopener">OpenAQ</a> and originating networks. The originating network and its licence are named in each station’s details.',
+  },
+  {
+    key: 'eea-aqi-bands',
     html:
-      'Air quality (AQHI): Environment and Climate Change Canada — MSC GeoMet ' +
-      '(<a href="https://eccc-msc.github.io/open-data/" target="_blank" rel="noopener">eccc-msc.github.io/open-data</a>) ' +
-      '· <a href="https://eccc-msc.github.io/open-data/licence/readme_en/" target="_blank" rel="noopener">ECCC Data Servers End-use Licence</a>',
+      'Air quality. Pollutant bands: ' +
+      '<a href="https://airindex.eea.europa.eu/AQI/" target="_blank" rel="noopener">European Air Quality Index (EEA)</a> · CC BY 4.0 · colours adapted by GEV · ' +
+      'Carbon monoxide: WHO air quality guidelines',
+  },
+  {
+    key: 'us-aqi',
+    html: "US AQI: computed by GEV from station readings with the US EPA's breakpoints and colours; not an official reading.",
   },
   {
     key: 'overture-military-names',
@@ -252,7 +241,7 @@ export const DATA_CREDITS = [
   {
     key: 'open-meteo',
     html:
-      'Cockpit current conditions: ' +
+      'Context and Cockpit current conditions: ' +
       '<a href="https://open-meteo.com/en/licence" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> ' +
       '(CC BY 4.0)',
   },
@@ -303,9 +292,9 @@ export const DATA_CREDITS = [
     key: 'ontario-511-cctv',
     html:
       'CCTV cameras &amp; frames (Ontario): ' +
-      '<a href="https://511on.ca/" target="_blank" rel="noopener">Ontario 511</a> ' +
-      '(<a href="https://www.ontario.ca/page/open-government-licence-ontario" target="_blank" rel="noopener">Open Government Licence - Ontario</a>) ' +
-      '· provided as is, without warranty; actual road conditions may differ',
+      '<a href="https://511on.ca/" target="_blank" rel="noopener">Ontario 511</a>. ' +
+      'Contains information licensed under the <a href="https://www.ontario.ca/page/open-government-licence-ontario" target="_blank" rel="noopener">Open Government Licence – Ontario</a>. ' +
+      'Provided as is, without warranty; actual road conditions may differ.',
   },
   {
     key: 'fintraffic-cctv',
@@ -330,6 +319,13 @@ export const DATA_CREDITS = [
       '<a href="https://www.freeway.gov.tw/" target="_blank" rel="noopener">Freeway Bureau, MOTC</a>, ' +
       'CCTV static data (MOTC 2.0), released under the ' +
       '<a href="https://data.gov.tw/license" target="_blank" rel="noopener">Open Government Data License, Taiwan (Version 1.0)</a>',
+  },
+  {
+    key: 'spain-cctv',
+    html:
+      'Traffic camera stills (Spain): ' +
+      '<a href="https://www.dgt.es/" target="_blank" rel="noopener">Dirección General de Tráfico (DGT)</a>, ' +
+      'Creative Commons Attribution (CC BY)',
   },
   {
     key: 'ottawa-cctv',
@@ -370,6 +366,18 @@ export const DATA_CREDITS = [
       '<a href="https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa" target="_blank" rel="noopener">Open Government Licence – City of Calgary</a>',
   },
   {
+    key: 'singapore-cctv',
+    html:
+      // The Singapore Open Data Licence asks for a notice with the date of
+      // access and a link to the licence. Frames are read live, so the date
+      // is the day this app loaded.
+      'Traffic cameras (Singapore): Land Transport Authority. ' +
+      `Contains information from Traffic Images accessed on ${new Date().toISOString().slice(0, 10)} from ` +
+      '<a href="https://data.gov.sg/" target="_blank" rel="noopener">data.gov.sg</a> ' +
+      'which is made available under the terms of the ' +
+      '<a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence version 1.0</a>',
+  },
+  {
     key: 'florida-cctv',
     html:
       'Traffic cameras (Florida): FL511, Florida Department of Transportation. ' +
@@ -393,6 +401,14 @@ export const DATA_CREDITS = [
       '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> ' +
       '(<a href="https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions" target="_blank" rel="noopener">terms</a>); ' +
       'no endorsement by IRCA is implied',
+  },
+  {
+    key: 'luxembourg-cctv',
+    html:
+      'CCTV cameras &amp; frames (Luxembourg): motorway camera images, fetched live, from ' +
+      '<a href="https://www.cita.lu/" target="_blank" rel="noopener">CITA, Administration des ponts et chaussées</a> — ' +
+      'open data on <a href="https://data.public.lu/en/datasets/cita-cameras-autoroute/" target="_blank" rel="noopener">data.public.lu</a> ' +
+      '(<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>)',
   },
   {
     key: 'kingcounty-cctv',
@@ -473,10 +489,16 @@ export const DATA_CREDITS = [
       'camera list via the <a href="https://opendatahub.com/" target="_blank" rel="noopener">Open Data Hub</a> (NOI Techpark)',
   },
   {
+    key: 'usgs-hivis-cctv',
+    html:
+      'Stream and river cameras (United States): images, fetched live, from the ' +
+      '<a href="https://apps.usgs.gov/hivis/" target="_blank" rel="noopener">U.S. Geological Survey (HIVIS)</a>, public domain',
+  },
+  {
     key: 'gbfs',
     html:
       'Bikeshare availability: GBFS operator feeds ' +
-      '(e.g. Austin BCycle; Bike Share Toronto, operated by the Toronto Parking Authority; Bike Itaú and Tembici Bogotá, operated by Tembici; ' +
+      '(e.g. Austin BCycle; Bike Share Toronto, operated by the Toronto Parking Authority; Bike Itaú and Tembici Bogotá, operated by Tembici; BA Ecobici, Buenos Aires City Government, operated by Tembici; ' +
       'Bicing, Barcelona City Council (B:SM); AMBici, Àrea Metropolitana de Barcelona, operated by nextbike; ' +
       'BiciMAD, <a href="https://www.emtmadrid.es" target="_blank" rel="noopener">Powered by EMT de Madrid</a>; ' +
       'Bizi Zaragoza; BIKI, AUVASA (Valladolid); BiciCoruña; Dbizi (Donostia-San Sebastián); ' +
@@ -503,11 +525,11 @@ export const DATA_CREDITS = [
       '<a href="https://developer.jcdecaux.com/files/Open-Licence-fr.pdf" target="_blank" rel="noopener">Licence Ouverte</a>',
   },
   {
-    key: 'osrm-routing',
+    key: 'valhalla-routing',
     // The service asks for its attribution to carry a "fix the map" link, so
     // a reader who spots a wrong turn can go and correct the data it came from.
     html:
-      'Routing (voice routes and Directions): OSRM on the FOSSGIS servers — ' +
+      'Routing (voice routes and Directions): Valhalla on the FOSSGIS server — ' +
       '<a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">routing.openstreetmap.de</a> · ' +
       '<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>',
   },
@@ -539,7 +561,7 @@ export const DATA_CREDITS = [
   },
   {
     key: 'weather-cyclones',
-    html: 'Cyclone advisories: <a href="https://www.nhc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NHC / CPHC</a> · Atlantic and eastern/central North Pacific. Forecast center uncertainty, not storm size.',
+    html: 'Cyclone advisories: <a href="https://www.nhc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NHC / CPHC</a> · Atlantic and eastern/central North Pacific; <a href="https://www.metoc.navy.mil/jtwc/jtwc.html" target="_blank" rel="noopener">Joint Typhoon Warning Center</a> · western North Pacific, North Indian Ocean, Southern Hemisphere. The NHC cone is forecast center uncertainty, not storm size.',
   },
   {
     key: 'weather-lightning',
@@ -641,6 +663,15 @@ export const DATA_CREDITS = [
       '(low-volume public feed; catalog cached, frames proxied on demand)',
   },
   {
+    key: 'illinois-cctv',
+    html:
+      'CCTV cameras &amp; frames (Illinois): camera images, fetched live, from the ' +
+      '<a href="https://idot.illinois.gov/" target="_blank" rel="noopener">Illinois Department of Transportation</a> ' +
+      '(<a href="https://www.travelmidwest.com/" target="_blank" rel="noopener">Gateway Traveler Information System</a>) — ' +
+      '<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a> ' +
+      '(<a href="https://www.arcgis.com/home/item.html?id=8a885da23dfb46caaa1827ad920fb5b1" target="_blank" rel="noopener">dataset</a>)',
+  },
+  {
     key: 'tallinn-cctv',
     html:
       'CCTV cameras &amp; frames (Tallinn): City of Tallinn — ' +
@@ -703,6 +734,15 @@ export const NATURAL_EARTH_CREDIT = {
   html:
     'Country, state/province and physical region boundaries from ' +
     '<a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (public domain)',
+};
+
+/** Registered when an airport from the bundled OurAirports pack is first
+ * shown (public domain — no attribution required; credited as a courtesy). */
+export const OURAIRPORTS_CREDIT = {
+  key: 'ourairports',
+  html:
+    'Airports from ' +
+    '<a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> (public domain)',
 };
 
 /** Registered when a name from the bundled Wikidata places packs is first
@@ -862,10 +902,11 @@ export function creditsFromMarkup(html) {
 }
 
 /** Add a data credit to the attribution list through the renderer. */
-function addDataCredit(viewer, credit) {
+function addDataCredit(viewer, credit, { catalog = false } = {}) {
   const credits = findCredits(viewer);
   if (!credits) return false;
-  for (const one of creditsFromMarkup(credit.html)) credits.addStatic(one);
+  for (const one of creditsFromMarkup(credit.html))
+    credits.addStatic(catalog ? { ...one, catalog: true } : one);
   return true;
 }
 
@@ -874,8 +915,8 @@ const _dynamicCreditKeys = new Set();
 
 /**
  * Register a conditional credit at the moment its data source activates.
- * Idempotent per `credit.key`; lands in the same "Data attribution" list
- * as the static credits, through the renderer's credits port.
+ * Idempotent per `credit.key`; lands in the active section of the Sources
+ * list through the renderer's credits port.
  * @param {object} viewer — the scene object the renderer is bound to
  * @param {{ key: string, html: string }} credit — e.g. `TOMTOM_CREDIT`
  * @returns {boolean} True when the credit is (now) registered.
@@ -890,11 +931,38 @@ export function registerDynamicCredit(viewer, credit) {
 
 /**
  * Register every per-layer data credit through the renderer's credits
- * port. Safe to call once at init. Credits are static and always present
- * in the "Data attribution" list, not on the map's credit line.
+ * port. Safe to call once at init. Credits are static catalog entries
+ * listed under "All sources", not on the map's credit line.
  * @param {object} viewer — the scene object the renderer is bound to
  */
 export function registerDataCredits(viewer, credits = DATA_CREDITS) {
   if (!viewer) return;
-  for (const credit of credits) addDataCredit(viewer, credit);
+  for (const credit of credits)
+    addDataCredit(viewer, credit, { catalog: true });
+}
+
+/** The credits registered under each replaceable key: viewer, markup, and their removers. */
+const _replaceableCredits = new WeakMap();
+/**
+ * Register `credit`, replacing what an earlier call registered under its
+ * key (a source whose wording changes, such as a model run's year).
+ * @returns {boolean} True when the credit is (now) registered.
+ */
+export function replaceDynamicCredit(viewer, credit) {
+  if (!viewer || !credit?.key || !credit?.html) return false;
+  const credits = findCredits(viewer);
+  if (!credits) return false;
+  let byKey = _replaceableCredits.get(viewer);
+  if (!byKey) {
+    byKey = new Map();
+    _replaceableCredits.set(viewer, byKey);
+  }
+  const held = byKey.get(credit.key);
+  if (held?.html === credit.html) return true;
+  if (held) for (const off of held.offs) off?.();
+  const offs = creditsFromMarkup(credit.html).map((one) =>
+    credits.addStatic(one),
+  );
+  byKey.set(credit.key, { html: credit.html, offs });
+  return true;
 }

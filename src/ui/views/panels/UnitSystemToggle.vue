@@ -6,6 +6,7 @@ import {
   chooseUnitSystem,
   otherUnitSystem,
 } from '../../unitSystem.js';
+import UiButton from '../../kit/UiButton.vue';
 
 // The metric / imperial switch in the bottom-right corner row, beside the
 // language picker. One press shows the other system everywhere a quantity is
@@ -27,8 +28,8 @@ function toggle() {
 </script>
 
 <template>
-  <button id="unit-system-toggle" class="unit-system-button" type="button" :data-unit-system="system" :aria-label="label" :title="title" @click="toggle">
+  <UiButton id="unit-system-toggle" class="unit-system-button" :data-unit-system="system" :aria-label="label" :title="title" @click="toggle">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="unit-system-icon"><path d="M3 8.5h18v7H3z M7 8.5v3.2 M11 8.5v2.2 M15 8.5v3.2 M19 8.5v2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
     <span class="unit-system-code" translate="no" aria-hidden="true">{{ imperial ? '°F' : '°C' }}</span>
-  </button>
+  </UiButton>
 </template>

@@ -1,4 +1,6 @@
+import { greatCircleKm } from '../../geoDistance.js';
 import { followedOf } from '../../data/followed.js';
+import { allowsCctvFramePrefetch } from '../../data/cctvCards.js';
 import {
   GEO_PROGRESS_NOTIFY_INTERVAL_MS,
   GEO_PROGRESS_NOTIFY_BATCH_LIMIT,
@@ -10,12 +12,55 @@ import {
   VIEW_GEOMETRY_RETRY_MS,
 } from './policy.js';
 
+// Index pending records in both directions so a selection can move to
+// --head in constant time. The cursor skips each vacated slot once.
+class GeometryWorklist {
+  slots = new Map();
+  positions = new Map();
+  head = 0;
+  tail = 0;
+
+  get length() {
+    return this.positions.size;
+  }
+
+  append(record) {
+    if (this.positions.has(record)) return;
+    this.positions.set(record, this.tail);
+    this.slots.set(this.tail++, record);
+  }
+
+  promote(record) {
+    const index = this.positions.get(record);
+    if (index === undefined || index === this.head) return false;
+    this.slots.delete(index);
+    this.positions.set(record, --this.head);
+    this.slots.set(this.head, record);
+    return true;
+  }
+
+  take(count) {
+    const batch = [];
+    while (this.length && batch.length < count) {
+      const record = this.slots.get(this.head);
+      this.slots.delete(this.head++);
+      this.positions.delete(record);
+      batch.push(record);
+      while (this.head < this.tail && !this.slots.has(this.head)) this.head++;
+    }
+    if (!this.length) this.head = this.tail = 0;
+    return batch;
+  }
+}
+
 export function createGeometryQueue({
   state: layerState,
   services,
   parts,
   source,
 }) {
+  layerState._geoQueue = new GeometryWorklist();
+
   /**
    * Stops the staggered geometry-load queue and optionally clears progress
    * counters (kept when pausing mid-flight is not needed — we always clear).
@@ -29,13 +74,42 @@ export function createGeometryQueue({
     }
     clearTimeout(layerState._viewGeometryRetryTimer);
     layerState._viewGeometryRetryTimer = 0;
-    layerState._geoQueue = [];
+    layerState._geoQueue = new GeometryWorklist();
     layerState._geoProgressNotifier = null;
     if (clearProgress) {
       layerState._geoLoading = false;
       layerState._geoLoadTotal = 0;
       layerState._geoLoadDone = 0;
     }
+  }
+
+  /**
+   * Whether the viewer is at or below the regional/metro CCTV prefetch ceiling.
+   * Above this height, bulk geometry loading is skipped so orbital/continental
+   * views never queue hundreds of cameras or show `LOADING FRAMES X/Y`.
+   */
+  function withinPrefetchAltitude() {
+    return allowsCctvFramePrefetch(parts.model.eyePose?.()?.height);
+  }
+
+  /**
+   * Stops any queued background geometry work and clears stale loading
+   * counters when the camera climbs above the regional/metro ceiling.
+   * Notifies listeners if loading progress was visible so the `LOADING FRAMES`
+   * HUD chip hides immediately instead of sticking mid-count.
+   */
+  function cancelAboveAltitudeCeiling() {
+    const hadLoading =
+      Boolean(layerState._geoLoading) || (layerState._geoLoadTotal || 0) > 0;
+    const hadWork =
+      hadLoading ||
+      (layerState._geoQueue?.length || 0) > 0 ||
+      Boolean(layerState._geoQueueTimer) ||
+      Boolean(layerState._viewGeometryRetryTimer);
+    if (!hadWork) return false;
+    stopGeometryLoadQueue(true);
+    if (hadLoading) parts.presentation?.notifyListeners?.();
+    return true;
   }
 
   /**
@@ -90,7 +164,7 @@ export function createGeometryQueue({
    * the callbacks shared by production and the unit drain harness.
    *
    * @param {Object} options Batch inputs.
-   * @param {Object[]} options.queue Mutable record queue.
+   * @param {GeometryWorklist|Object[]} options.queue Mutable record queue.
    * @param {number} options.batchSize Maximum records to visit.
    * @param {(record: Object) => void} options.visit Per-record geometry work.
    * @param {() => void} options.progress Coalesced progress publication.
@@ -105,11 +179,13 @@ export function createGeometryQueue({
     progress,
     complete,
   }) {
-    const safeQueue = Array.isArray(queue) ? queue : [];
     const take = Number.isFinite(batchSize)
       ? Math.max(1, Math.floor(batchSize))
       : 1;
-    const batch = safeQueue.splice(0, take);
+    // The exported batch helpers also accept plain mutable arrays.
+    const live = queue instanceof GeometryWorklist;
+    const safeQueue = live || Array.isArray(queue) ? queue : [];
+    const batch = live ? safeQueue.take(take) : safeQueue.splice(0, take);
     for (const record of batch) visit?.(record);
     if (safeQueue.length) {
       progress?.();
@@ -149,7 +225,7 @@ export function createGeometryQueue({
    * batch's size and delay.
    *
    * @param {Object} options Batch inputs.
-   * @param {Object[]} options.queue Mutable record queue.
+   * @param {GeometryWorklist|Object[]} options.queue Mutable record queue.
    * @param {() => Object} [options.readOwnership] Current camera ownership.
    * @param {(record: Object) => void} options.visit Per-record geometry work.
    * @param {() => void} options.progress Coalesced progress publication.
@@ -177,12 +253,13 @@ export function createGeometryQueue({
 
   /**
    * Moves the current active record to the front of a live drain queue.
-   * @param {Object[]} queue Mutable geometry queue.
+   * @param {GeometryWorklist|Object[]} queue Mutable geometry queue.
    * @param {Object|null} activeRecord Current active CCTV record.
    * @returns {boolean} Whether the queue order changed.
    */
 
   function prioritizeActiveCctvGeometryRecord(queue, activeRecord) {
+    if (queue instanceof GeometryWorklist) return queue.promote(activeRecord);
     if (!Array.isArray(queue) || !activeRecord) return false;
     const index = queue.indexOf(activeRecord);
     if (index <= 0) return false;
@@ -202,6 +279,10 @@ export function createGeometryQueue({
     layerState._geoQueueTimer = 0;
     if (!layerState._viewer) {
       stopGeometryLoadQueue();
+      return;
+    }
+    if (!withinPrefetchAltitude()) {
+      cancelAboveAltitudeCeiling();
       return;
     }
     // Active-camera-first is re-established every batch because the operator
@@ -274,13 +355,11 @@ export function createGeometryQueue({
    */
 
   function enqueueGeometryRefresh(records) {
-    const queued = new Set(layerState._geoQueue);
-    for (const record of records) {
-      if (!queued.has(record)) {
-        queued.add(record);
-        layerState._geoQueue.push(record);
-      }
+    if (!withinPrefetchAltitude()) {
+      cancelAboveAltitudeCeiling();
+      return;
     }
+    for (const record of records) layerState._geoQueue.append(record);
     if (!layerState._geoQueueTimer && layerState._geoQueue.length) {
       layerState._geoProgressNotifier = createGeometryProgressNotifier(
         parts.presentation.notifyListeners,
@@ -302,6 +381,7 @@ export function createGeometryQueue({
     // latch so update() can complete any records this drain leaves unresolved.
     layerState._tilesReadyReenqueued = false;
     if (!layerState._records.length) return;
+    if (!withinPrefetchAltitude()) return;
     const active = parts.selection.getActiveRecord();
     const pose = parts.model.eyePose();
     const refLat = pose ? pose.lat : (active?.camera.lat ?? 0);
@@ -310,16 +390,15 @@ export function createGeometryQueue({
       .filter((record) => record !== active)
       .map((record) => ({
         record,
-        distKm: parts.model.haversineKm(
-          refLat,
-          refLon,
-          record.camera.lat,
-          record.camera.lon,
+        distKm: greatCircleKm(
+          { lat: refLat, lon: refLon },
+          { lat: record.camera.lat, lon: record.camera.lon },
         ),
       }))
       .sort((a, b) => a.distKm - b.distKm)
       .map((entry) => entry.record);
-    layerState._geoQueue = active ? [active, ...pending] : pending;
+    if (active) layerState._geoQueue.append(active);
+    for (const record of pending) layerState._geoQueue.append(record);
     layerState._geoLoadTotal = layerState._geoQueue.length;
     layerState._geoLoadDone = 0;
     layerState._geoLoading = true;
@@ -392,6 +471,7 @@ export function createGeometryQueue({
    */
   function scheduleViewGeometryRetry() {
     if (!layerState._enabled || layerState._viewGeometryRetryTimer) return;
+    if (!withinPrefetchAltitude()) return;
     const { key } = viewAttemptKey();
     const active = parts.selection.getActiveRecord();
     let due = Infinity;
@@ -433,6 +513,10 @@ export function createGeometryQueue({
 
   function enqueueViewGeometry() {
     if (!layerState._enabled) return;
+    if (!withinPrefetchAltitude()) {
+      cancelAboveAltitudeCeiling();
+      return;
+    }
     const { key, tilesReady } = viewAttemptKey();
     const active = parts.selection.getActiveRecord();
     const pending = [];

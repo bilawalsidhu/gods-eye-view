@@ -49,6 +49,7 @@ import {
   pointerOwner,
 } from '../data/inputOwnership.js';
 import {
+  clickCard,
   findPickOwner,
   pickContact,
   resolvePickId,
@@ -61,7 +62,7 @@ import {
   nativeClickOf,
   releaseUnboundInput,
 } from '../render/rendererOf.js';
-import { sensorPickPosition } from './sensorPick.js';
+import { sensorPickMasked, sensorPickPosition } from './sensorPick.js';
 
 // A tool takes the pointer with a lease before it subscribes with one.
 export {
@@ -135,6 +136,23 @@ function topHitOf(hit, foreign) {
   return other.set ? other : { set: '', id: other.id, surface: false };
 }
 
+/** Whether `hit` is a trail line (src/data/trailRenderer.js). */
+function isTrailHit(hit) {
+  return Boolean(hit?.set) && findPickOwner(hit.id) === 'trails';
+}
+
+/**
+ * The first item drawn under a click that is not a trail. A trail is drawn
+ * up to the thing it follows, its line over that thing's icon: a click
+ * there is on the thing. Over nothing else, the trail stays the hit, so a
+ * click on a trail is still never one on empty ground.
+ * @param {Hit[]} hits Nearest first.
+ * @returns {Hit|null}
+ */
+function pastTrails(hits) {
+  return hits.find((hit) => hit && !hit.surface && !isTrailHit(hit)) ?? null;
+}
+
 /**
  * @typedef {object} ClickGesture
  * @property {number} travelPx Pointer travel during the press, summed per
@@ -182,6 +200,12 @@ function topHitOf(hit, foreign) {
  *   when the adapter has none.
  * @property {unknown} pick `native.pick`, for code still bound to the
  *   engine's pick objects that reads it here.
+ * @property {boolean} overlay Whether a painted overlay target took the
+ *   click ({@link InputDispatcher.onOverlayClick}). Its hits then name only
+ *   that target: something drawn outside the draw port, with no id. A
+ *   target the world overlay paints (a Space Missions label) is also the
+ *   card on top for every handler (`clickCard` in src/data/pickRegistry.js),
+ *   so nothing under it acts.
  * @property {(width: number, height: number) => unknown} pickWindow
  *   `native.pickWindow`, the same.
  */
@@ -190,12 +214,21 @@ function topHitOf(hit, foreign) {
  * @typedef {object} InputDispatcher
  * @property {(fn: (event: ClickEvent) => void) => () => void} onClick
  *   Ambient click subscription. Returns its unsubscribe.
- * @property {(type: 'down'|'move'|'up'|'click'|'dblclick', fn: Function, options?: {lease?: object|(() => object|null)}) => () => void} onPointer
+ * @property {(fn: (event: ClickEvent) => boolean) => () => void} onOverlayClick
+ *   Hit-test a painted overlay before ambient clicks. Return true after
+ *   handling its topmost target: the geometry beneath it is not picked, and
+ *   the click subscribers hear the click as one on that target (`overlay`
+ *   true, `topHit` a hit with no set and no id, nothing drilled).
+ * @property {(type: 'down'|'move'|'up'|'click'|'dblclick', fn: Function, options?: {lease?: object|(() => object|null), modified?: boolean}) => () => void} onPointer
  *   Raw pointer subscription: `click` gets the {@link ClickEvent}, the others
  *   `{position}` (`move`: `{startPosition, endPosition, pickPosition}`, its
  *   `pickPosition` its `endPosition` corrected for sensor styles as a
  *   click's `position` is). With a lease, runs only while that lease is current;
  *   without one, only while the pointer is free (`move` and `up` always run).
+ *   Only unmodified presses and moves arrive; with `modified`, a `move`
+ *   subscriber also hears moves made with Shift, Ctrl or Alt held, and an
+ *   `up` subscriber left-button releases made with one held (a drag that
+ *   must end on its release, whatever keys are down by then).
  * @property {(reason: string) => () => void} suspendCamera Hold camera input
  *   off; returns this hold's release.
  * @property {() => () => void} suppressStockClicks Take the renderer's stock
@@ -234,6 +267,87 @@ export function pickAt(viewer, x, y) {
 }
 
 /**
+ * Inspect what is under canvas CSS pixel `{x, y}` through the dispatcher's
+ * shared `ClickEvent` path without dispatching a click or mutating selection.
+ * Evaluates sensor masking, painted overlay cards (`clickCard`), trail
+ * pass-through, pick-registry ownership, wider-window fallback, and
+ * depth-aware ground picking.
+ * @param {object} viewer The scene object.
+ * @param {{x: number, y: number}} screenPosition Canvas CSS pixels.
+ * @param {object} [options]
+ * @param {{travelPx: number, durationMs: number}} [options.gesture]
+ * @param {import('../render/contract/query').QueryPort|null} [options.query]
+ * @returns {{
+ *   masked: boolean,
+ *   position: {x: number, y: number},
+ *   overlayCard: {sourceId: string, entryId: string}|null,
+ *   hit: Hit|null,
+ *   drawHit: Hit|null,
+ *   topHit: Hit|null,
+ *   id: string|null,
+ *   ownerId: string|null,
+ *   surface: boolean,
+ *   ground: {x: number, y: number, z: number}|null,
+ *   windowHit: (width: number, height: number) => {id: string|null, drawHit: Hit|null, surface: boolean},
+ * }|null}
+ */
+export function inspectScreenPoint(
+  viewer,
+  screenPosition,
+  { gesture = { travelPx: 0, durationMs: 0 }, query = null } = {},
+) {
+  if (
+    !viewer ||
+    viewer.isDestroyed?.() ||
+    !screenPosition ||
+    !Number.isFinite(screenPosition.x) ||
+    !Number.isFinite(screenPosition.y)
+  )
+    return null;
+  const at = { x: screenPosition.x, y: screenPosition.y };
+  const canvas = canvasOf(viewer);
+  if (sensorPickMasked(viewer, at, canvas)) {
+    return {
+      masked: true,
+      position: at,
+      overlayCard: null,
+      hit: null,
+      drawHit: null,
+      topHit: null,
+      id: null,
+      ownerId: null,
+      surface: false,
+      ground: null,
+      windowHit: () => ({ id: null, drawHit: null, surface: false }),
+    };
+  }
+  const { event } = createClickEvent(
+    viewer,
+    () => query ?? findQuery(viewer),
+    at,
+    gesture,
+  );
+  const overlayCard = clickCard(event);
+  const hit = overlayCard ? null : event.hit;
+  return {
+    masked: false,
+    position: event.position,
+    overlayCard,
+    hit,
+    drawHit: overlayCard ? null : event.drawHit,
+    topHit: overlayCard ? null : event.topHit,
+    id: overlayCard ? null : event.id,
+    ownerId: overlayCard ? null : event.ownerId,
+    surface: !overlayCard && event.surface,
+    ground: event.ground(),
+    windowHit: (width, height) =>
+      overlayCard
+        ? { id: null, drawHit: null, surface: false }
+        : event.windowHit(width, height),
+  };
+}
+
+/**
  * The scene object's dispatcher, made on first use.
  * @param {object} viewer The scene object (a Cesium viewer, or a test
  *   double).
@@ -267,6 +381,7 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
   const queryOf = () => givenQuery ?? findQuery(viewer);
   /** @type {Array<{fn: Function}>} */
   const clickSubscribers = [];
+  const overlayClicks = new Set();
   /** @type {Record<string, Array<{fn: Function, lease: object|null}>>} */
   const pointerSubscribers = Object.fromEntries(
     POINTER_TYPES.map((type) => [type, []]),
@@ -302,10 +417,13 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       run(pointerSubscribers.down, free(), { position: xy(ev.position) });
     },
     move: (ev) => {
-      if (!unmodified(ev)) return;
+      const list = unmodified(ev)
+        ? pointerSubscribers.move
+        : pointerSubscribers.move.filter((entry) => entry.modified);
+      if (!list.length) return;
       const endPosition = xy(ev.endPosition ?? ev.position);
       let pickPosition;
-      run(pointerSubscribers.move, true, {
+      run(list, true, {
         startPosition: xy(ev.position),
         endPosition,
         // Where the pointer lands in the pick buffer, as a click's
@@ -321,18 +439,36 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       });
     },
     up: (ev) => {
-      if (!unmodifiedLeft(ev)) return;
-      run(pointerSubscribers.up, true, { position: xy(ev.position) });
+      if (ev.button !== 0) return;
+      const list = unmodified(ev)
+        ? pointerSubscribers.up
+        : pointerSubscribers.up.filter((entry) => entry.modified);
+      if (!list.length) return;
+      run(list, true, { position: xy(ev.position) });
     },
     click: (ev) => {
       if (!unmodifiedLeft(ev)) return;
       const ambient = free();
-      const event = createClickEvent(
+      const { event, cover } = createClickEvent(
         viewer,
         queryOf,
         xy(ev.position),
         ev.gesture ?? { travelPx: 0, durationMs: 0 },
       );
+      if (ambient) {
+        for (const handle of [...overlayClicks]) {
+          try {
+            // A handled overlay target hides the geometry beneath it; every
+            // subscriber still hears the click, as a click on that target.
+            if (handle(event) === true) {
+              cover();
+              break;
+            }
+          } catch (error) {
+            console.error('Pointer input handler failed', error);
+          }
+        }
+      }
       run(pointerSubscribers.click, ambient, event);
       if (ambient) run(clickSubscribers, true, event);
     },
@@ -357,10 +493,20 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       return subscribe(clickSubscribers, { fn, lease: null });
     },
 
-    onPointer(type, fn, { lease = null } = {}) {
+    onOverlayClick(fn) {
+      if (destroyed) return () => {};
+      overlayClicks.add(fn);
+      return () => overlayClicks.delete(fn);
+    },
+
+    onPointer(type, fn, { lease = null, modified = false } = {}) {
       const list = pointerSubscribers[type];
       if (!list) throw new TypeError(`Unknown pointer event: ${type}`);
-      return subscribe(list, { fn, lease });
+      return subscribe(list, {
+        fn,
+        lease,
+        modified: (type === 'move' || type === 'up') && modified,
+      });
     },
 
     suspendCamera(reason) {
@@ -395,7 +541,7 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
     subscriberCount() {
       return POINTER_TYPES.reduce(
         (sum, type) => sum + pointerSubscribers[type].length,
-        clickSubscribers.length,
+        clickSubscribers.length + overlayClicks.size,
       );
     },
 
@@ -404,6 +550,7 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       destroyed = true;
       if (dispatchers.get(viewer) === self) dispatchers.delete(viewer);
       clickSubscribers.length = 0;
+      overlayClicks.clear();
       for (const type of POINTER_TYPES) pointerSubscribers[type].length = 0;
       for (const off of offPort) off();
       bridge.off();
@@ -417,6 +564,10 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
   return self;
 }
 
+/** What a click handled by a painted overlay target hits: that target,
+ *  drawn outside the draw port and named by no pick id. */
+const OVERLAY_HIT = Object.freeze({ set: '', id: null, surface: false });
+
 /** A drill is run at least this deep and sliced, so callers asking for
  *  different depths on one click share one pass. */
 const DRILL_DEPTH = 16;
@@ -426,37 +577,59 @@ const DRILL_DEPTH = 16;
  * @param {() => import('../render/contract/query').QueryPort|null} queryOf
  * @param {{x: number, y: number}} at Where the click is, CSS pixels.
  * @param {ClickGesture} gesture
- * @returns {ClickEvent}
+ * @returns {{event: ClickEvent, cover: () => void}} The click, and how a
+ *   handled overlay target hides the geometry beneath it from the click.
  */
 function createClickEvent(viewer, queryOf, at, gesture) {
-  const position = sensorPickPosition(viewer, at, canvasOf(viewer));
+  const canvas = canvasOf(viewer);
+  const masked = sensorPickMasked(viewer, at, canvas);
+  const position = masked
+    ? { x: at.x, y: at.y }
+    : sensorPickPosition(viewer, at, canvas);
   const { x, y } = position;
   const memo = new Map();
   const once = (key, compute) => {
     if (!memo.has(key)) memo.set(key, compute());
     return memo.get(key);
   };
-  const native = () => once('native', () => nativeClickOf(viewer, position));
-  const query = () => once('query', queryOf);
+  const native = () =>
+    masked ? null : once('native', () => nativeClickOf(viewer, position));
+  const query = () => (masked ? null : once('query', queryOf));
   /** The renderer's pick, with a window or not; null without a query port. */
   const pick = (window) => {
+    if (masked) return null;
     const q = query();
     return q ? (q.pick(x, y, window) ?? null) : null;
   };
   /** @type {Map<string, {limit: number, hits: Hit[]}>} */
   const drills = new Map();
+  let covered = false;
+  const cover = () => {
+    covered = true;
+    memo.clear();
+    drills.clear();
+    memo.set('top', OVERLAY_HIT);
+    memo.set('hit', OVERLAY_HIT);
+    memo.set('id', null);
+    memo.set('ownerId', null);
+    memo.set('native', null);
+  };
 
-  return {
+  const event = {
     screenPosition: at,
     position,
     gesture,
+    get overlay() {
+      return covered;
+    },
     get topHit() {
       return once('top', () => {
         const hit = pick();
         // The adapter's own pick of this click is the renderer's pass, held
         // now: read later, it would be another, of a scene drawn since.
         void native()?.native.pick;
-        return topHitOf(hit, () => native()?.foreign() ?? null);
+        const top = topHitOf(hit, () => native()?.foreign() ?? null);
+        return isTrailHit(top) ? (pastTrails(this.drill()) ?? top) : top;
       });
     },
     get drawHit() {
@@ -492,9 +665,10 @@ function createClickEvent(viewer, queryOf, at, gesture) {
       return this.hit?.meta;
     },
     get surface() {
-      return !this.hit;
+      return !masked && !this.hit;
     },
     windowHit(width, height) {
+      if (covered || masked) return { id: null, drawHit: null, surface: false };
       return once(`windowHit:${width}x${height}`, () => {
         const picked = pick({ width, height });
         void native()?.native.pickWindow(width, height);
@@ -515,7 +689,7 @@ function createClickEvent(viewer, queryOf, at, gesture) {
       // A deeper pass already made holds these. (One that came back short
       // may not hold every hit: it drops what is not a draw-set item.)
       if (done && limit <= done.limit) return done.hits.slice(0, limit);
-      const q = query();
+      const q = covered ? null : query();
       if (!q) return [];
       // Only the default window is shared between layers; round that one up.
       const depth =
@@ -548,4 +722,5 @@ function createClickEvent(viewer, queryOf, at, gesture) {
       return native()?.native.pickWindow(width, height);
     },
   };
+  return { event, cover };
 }

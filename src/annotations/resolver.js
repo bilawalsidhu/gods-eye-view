@@ -13,6 +13,7 @@ import {
   pointInPolygon,
   nearestPointOnLines,
 } from '../sources/featureGeometry.js';
+import { approxDistanceKm } from '../data/approxDistance.js';
 import { defaultGeospatial } from '../search/defaults.js';
 import { lookupNeighborhoodRing } from '../data/neighborhoodPolygons.js';
 import {
@@ -46,6 +47,7 @@ import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { heightsOf } from '../queries/heights.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
+import { wrapLongitude } from '../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../render/rendererOf.js';
 
 /** Prepare only local dateline outlines for planar admission and centering. */
@@ -84,6 +86,8 @@ const REGION_FALLBACK_BUDGET_MS = 3_000;
 
 /** How far a street may run from its anchor when the ribbon holds neither. */
 const STREET_SNAP_MAX_M = 100;
+// An Overpass area id is the relation id plus this base.
+const OSM_RELATION_AREA_BASE = 3_600_000_000;
 
 /**
  * Names that end like a landmark rather than a district: "Central Park",
@@ -109,6 +113,19 @@ const NON_ADMIN_ENTITY_KINDS = new Set([
 ]);
 
 /** Own annotation lookup caches and ranking of supplied feature candidates. */
+/**
+ * The level of unit a bundled outline is, from its pack: a Natural Earth or
+ * Census state is admin1, a county admin2, a Census place (city, town or CDP)
+ * a city and a Who's On First neighborhood a district.
+ */
+const BUNDLED_AREA_LEVEL = Object.freeze({
+  country: 'country',
+  state: 'admin1',
+  county: 'admin2',
+  place: 'city',
+  neighborhood: 'district',
+});
+
 export function createAnnotationResolver({
   boundarySource,
   signal: lifetime,
@@ -120,8 +137,6 @@ export function createAnnotationResolver({
   outlineRungs = createOutlineRungs(),
 } = {}) {
   requireFeatureSource(featureSource);
-  const featureOutlineCredit =
-    featureSource.outlineCredit === 'osm' ? 'osm' : null;
   lifetime?.throwIfAborted();
 
   /**
@@ -212,6 +227,7 @@ export function createAnnotationResolver({
     labelHint = null,
     deferFootprint = false,
     allowDistant = false,
+    onFarMatch = null,
     screenX,
     screenY,
     signal,
@@ -228,6 +244,13 @@ export function createAnnotationResolver({
     let source = 'coordinate';
     let geocodeTypes = [];
     let geocodePrimary = null;
+    let geocodeOsm = null; // the OSM element the geocoder says the place is
+    // The geocoder's full place text (name, locality, country), reported with
+    // a match the near-view guard refuses so the caller can name it.
+    let geocodeFullLabel = null;
+    // A Places match beyond the trust bound, reported when nothing nearer
+    // anchors the target.
+    let farPlaceHit = null;
     // The Places `viewport` (lat/lng box framing the resolved place), captured when a
     // Places Text Search anchors the target. Used downstream to SIZE a fallback grounds
     // disc to the real feature instead of a blind GROUNDS_RADIUS_M constant.
@@ -330,6 +353,15 @@ export function createAnnotationResolver({
               placesPrimary = placeHit.label;
               placeTypes = placeHit.types || [];
               source = 'places';
+            } else if (Number.isFinite(placeHit.distanceM)) {
+              farPlaceHit = {
+                name: placeHit.label
+                  ? String(placeHit.label).slice(0, 160)
+                  : null,
+                lat: placeHit.lat,
+                lon: placeHit.lon,
+                distanceKm: Math.round(placeHit.distanceM / 1000),
+              };
             }
           } else {
             trace.places = 'miss';
@@ -346,8 +378,10 @@ export function createAnnotationResolver({
             lat = geocoded.lat;
             lon = geocoded.lon;
             label = geocoded.label;
+            geocodeFullLabel = geocoded.fullLabel;
             geocodeTypes = geocoded.types || [];
             geocodePrimary = geocoded.primaryName || null;
+            geocodeOsm = geocoded.osm || null;
             placeViewport = geocoded.viewport || null;
             source = 'geocode';
             trace.geocode = `${geocoded.lat.toFixed(5)},${geocoded.lon.toFixed(5)}`;
@@ -366,7 +400,7 @@ export function createAnnotationResolver({
             let geocodeFar = source !== 'geocode';
             if (
               source === 'geocode' &&
-              approximateDistanceM(center.lat, center.lon, lat, lon) / 1000 >
+              approxDistanceKm(center.lat, center.lon, lat, lon) >
                 MIN_DRIFT_FLOOR_KM
             ) {
               geocodeFar = true;
@@ -389,6 +423,7 @@ export function createAnnotationResolver({
                 placeTypes = placeHit.types || [];
                 geocodeTypes = [];
                 geocodePrimary = null;
+                geocodeOsm = null;
                 source = 'places';
                 trace.places = `${placeHit.lat.toFixed(5)},${placeHit.lon.toFixed(5)} (recovery)`;
               } else {
@@ -422,10 +457,13 @@ export function createAnnotationResolver({
       }
     }
 
-    if (!Number.isFinite(lat) || !Number.isFinite(lon))
-      return coarseCityHolds(bundledCenter)
-        ? bundledAdminTarget(viewer, coarseCityShape, trace.query, signal)
-        : null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      if (coarseCityHolds(bundledCenter))
+        return bundledAdminTarget(viewer, coarseCityShape, trace.query, signal);
+      if (farPlaceHit && typeof onFarMatch === 'function')
+        onFarMatch(farPlaceHit);
+      return null;
+    }
 
     // Monument/memorial/statue names geocode unreliably — Google scatters them across the city (e.g.
     // several Texas Capitol monuments landed blocks-to-miles apart, looking "all over the map"). When
@@ -473,8 +511,7 @@ export function createAnnotationResolver({
     const vpGate = viewportProximity(viewer);
     const gateDrift = (gLat, gLon) => {
       if (!vpGate) return null; // no camera info → pass
-      const driftKm =
-        approximateDistanceM(vpGate.lat, vpGate.lon, gLat, gLon) / 1000;
+      const driftKm = approxDistanceKm(vpGate.lat, vpGate.lon, gLat, gLon);
       const limitKm = Math.max(
         VIEWPORT_DRIFT_FACTOR * vpGate.radiusKm,
         MIN_DRIFT_FLOOR_KM,
@@ -490,9 +527,23 @@ export function createAnnotationResolver({
               `osmSnap=${trace.osmSnap} → FINAL source=rejected (proximity gate, ${drift.driftKm.toFixed(0)}km > ${drift.limitKm.toFixed(0)}km)`,
           );
         }
-        return coarseCityHolds(bundledCenter)
-          ? bundledAdminTarget(viewer, coarseCityShape, trace.query, signal)
-          : null;
+        if (coarseCityHolds(bundledCenter))
+          return bundledAdminTarget(
+            viewer,
+            coarseCityShape,
+            trace.query,
+            signal,
+          );
+        // The refused match is still reported, so the caller can say what
+        // was found and where.
+        if (typeof onFarMatch === 'function')
+          onFarMatch({
+            name: (geocodeFullLabel || label || '').slice(0, 160) || null,
+            lat,
+            lon,
+            distanceKm: Math.round(drift.driftKm),
+          });
+        return null;
       }
     }
 
@@ -526,7 +577,7 @@ export function createAnnotationResolver({
         : typedScope;
     // Point-like targets (monuments/statues/memorials/…) resolve POINT-FIRST: only an
     // (almost) exactly-named, monument-scale polygon may replace the point; a nearby polygon
-    // sharing locality words must not (docs/field-test-rootcause-2026-06-30.md §1).
+    // sharing locality words must not.
     const pointLike = isPointLikeTarget(
       target,
       entityKind,
@@ -571,8 +622,7 @@ export function createAnnotationResolver({
       // dressing itself in a range-sized ring. Range-scale geometry deliberately
       // BYPASSES the compound/building scope caps and the centroid drift bound
       // below: the region IS the asked scope ("outline the Alps"), the 60 km²
-      // compound cap is for campuses (the meadow bug,
-      // docs/voice-engine-evaluation-2026-07-23.md §3), and a continental ring's
+      // compound cap is for campuses, and a continental ring's
       // centroid legitimately sits far from any anchor. Admin and street scopes
       // are excluded — "Texas" must keep resolving as an admin boundary.
       if (!isAdmin && scope !== 'street' && !around) {
@@ -656,12 +706,19 @@ export function createAnnotationResolver({
         }
         // Pure admin: only an admin boundary is correct — never fall back to a
         // building/landuse (a city is never a single building).
-        fp = await fetchAdminArea(lat, lon, matchName, scope, signal);
+        fp = await fetchAdminArea(
+          lat,
+          lon,
+          matchName,
+          scope,
+          signal,
+          geocodeOsm,
+        );
       } else if (scope === 'neighborhood') {
         // FIRST: a bundled neighborhood polygon (reliable, deterministic, OFFLINE — no live
         // Overpass). Covered neighborhoods (e.g. SF: Chinatown/Marina/Mission/Presidio)
         // resolve here instantly to a REAL boundary, sidestepping the slow/flaky live-Overpass
-        // path that times out and falls back to points (see docs/field-test-2-analysis.md).
+        // path that times out and falls back to points.
         const ext = await lookupNeighborhoodRing(lat, lon, matchName);
         signal?.throwIfAborted();
         if (ext) {
@@ -689,6 +746,7 @@ export function createAnnotationResolver({
             matchName,
             scope,
             signal,
+            geocodeOsm,
           );
           // A neighborhood whose canonical name carries a city suffix ("Presidio of San
           // Francisco") can match the CITY admin; treat an oversized admin as a DEFINITIVE
@@ -770,9 +828,8 @@ export function createAnnotationResolver({
         // primary footprint above returns the BUILDING (the dome) or null — neither is the grounds. The
         // real enclosing polygon (e.g. "Capitol Square", leisure=park) IS in OSM but only surfaces via a
         // radius sweep for NAMED non-building polygons, taking the SMALLEST that geometrically contains
-        // the point (research docs/compound-containment-research.md §1.4–1.5). So when a grounds-like
-        // query produced a building or no polygon, prefer that REAL enclosing outline; fall to a
-        // synthesized disc only when OSM DEFINITIVELY has none.
+        // the point. So when a grounds-like query produced a building or no polygon, prefer that REAL
+        // enclosing outline; fall to a synthesized disc only when OSM DEFINITIVELY has none.
         if (groundsLike && (fp === null || fp?.kind === 'building')) {
           const area = await fetchEnclosingArea(lat, lon, signal, matchName);
           if (isUnavailableCapability(area)) return area;
@@ -854,7 +911,7 @@ export function createAnnotationResolver({
         frame.reference !== null &&
         (centroid.lon < -180 || centroid.lon >= 180)
       )
-        centroid.lon = ((((centroid.lon + 180) % 360) + 360) % 360) - 180;
+        centroid.lon = wrapLongitude(centroid.lon);
       // Same drift bound as the anchor gate: a polygon whose centroid would drag a good
       // anchor out of plausibility is the wrong feature — drop it, keep the point.
       if (
@@ -869,7 +926,6 @@ export function createAnnotationResolver({
         footprintKind: fp.kind,
         buildingHeight: fp.heightM,
         synthesized: Boolean(fp.synthesized),
-        outlineCredit: fp.outlineCredit || null,
         ...(Array.isArray(fp.polygons) ? { polygons: fp.polygons } : {}),
         ...(fp.adminArea ? { adminArea: fp.adminArea } : {}),
         ...(fp.adminLevel ? { adminLevel: fp.adminLevel } : {}),
@@ -921,7 +977,6 @@ export function createAnnotationResolver({
     let outlineUnavailable = false;
     let synthesized = false; // true = buffered/approximate area, render dashed/feathered
     let polygons = null; // every part of a multi-part outline, when known
-    let outlineCredit = null;
     if (footprint && !deferFootprint) {
       const fp = await resolveOutline();
       outlineUnavailable = isUnavailableCapability(fp);
@@ -931,7 +986,6 @@ export function createAnnotationResolver({
         buildingHeight = fp.buildingHeight;
         synthesized = fp.synthesized;
         polygons = fp.polygons || null;
-        outlineCredit = fp.outlineCredit || null;
         // Re-center the anchor on the resolved footprint centroid.
         lat = fp.lat;
         lon = fp.lon;
@@ -959,7 +1013,6 @@ export function createAnnotationResolver({
       source,
       synthesized,
       outlineUnavailable,
-      outlineCredit,
       ...(polygons ? { polygons } : {}),
       viewport: placeViewport,
       ...(footprint && deferFootprint ? { resolveOutline } : {}),
@@ -1114,6 +1167,7 @@ export function createAnnotationResolver({
    * centroid drift bound: the unit IS the asked scope.
    */
   function bundledAdminOutline(viewer, admin, signal) {
+    const adminLevel = BUNDLED_AREA_LEVEL[admin.kind];
     signal?.throwIfAborted();
     creditAdminSource(viewer, admin);
     traceBundledOutline(admin.name, admin.source, admin.polygons?.length);
@@ -1125,6 +1179,7 @@ export function createAnnotationResolver({
       buildingHeight: null,
       synthesized: false,
       adminArea: admin.name,
+      ...(adminLevel ? { adminLevel } : {}),
       outlineSource: admin.source,
       lat,
       lon,
@@ -1262,9 +1317,11 @@ export function createAnnotationResolver({
       lat: place.lat,
       lon: place.lng,
       label: shortLabel(place.label),
+      fullLabel: place.label ? String(place.label).trim() : null,
       primaryName: place.name || null,
       types: place.types,
       viewport: normalizeGeocodeViewport(place.viewport),
+      osm: place.osm || null,
     };
   }
 
@@ -1456,15 +1513,33 @@ export function createAnnotationResolver({
    * we pick the one whose NAME best matches the query (country-agnostic — no need
    * to know each country's admin_level mapping), pivot it to its relation, and
    * simplify the outline so even a state/country draws cleanly.
+   *
+   * When the geocoder named the OSM relation the place IS (`osm`), that
+   * relation's boundary is drawn first; name matching only runs when it has no
+   * usable outline for this scope.
    */
-  async function fetchAdminArea(lat, lon, query, scope, signal) {
+  async function fetchAdminArea(lat, lon, query, scope, signal, osm = null) {
     // Scope changes both the name-matching bias and the fallback strategy (only
     // neighborhood runs the place=/named-landuse fallback), so it must be in the key —
     // else a city-scope definitive null would suppress a later neighborhood lookup's
     // fetchPlaceArea recovery at the same rounded point.
-    const cacheKey = `admin|${scope}|${lat.toFixed(4)},${lon.toFixed(4)}|${query.toLowerCase()}`;
+    const namedArea =
+      osm?.type === 'relation' ? OSM_RELATION_AREA_BASE + osm.id : null;
+    const cacheKey = `admin|${scope}|${lat.toFixed(4)},${lon.toFixed(4)}|${query.toLowerCase()}|${namedArea || ''}`;
     const cachedFp = cacheRead(footprintCache, cacheKey);
     if (cachedFp !== undefined) return cachedFp;
+
+    if (namedArea) {
+      const fp = await adminAreaOutline(namedArea, scope, signal);
+      if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
+      // A blip on the named relation is retried, never answered (and cached)
+      // with a boundary matched by name instead.
+      if (fp === undefined) return undefined;
+      if (fp && !exceedsScopeArea(fp, scope)) {
+        cacheWrite(footprintCache, cacheKey, fp);
+        return fp;
+      }
+    }
 
     const candidates = await featureSource.getAdministrativeAreas(
       { lat, lon },
@@ -1558,41 +1633,14 @@ export function createAnnotationResolver({
     // of pivots.
     let transient = false;
     for (const cand of scored.slice(0, 4)) {
-      // Client budget must OUTLAST the QL timeout (25 s) + proxy transit: aborting at
-      // 16 s turned finishable region pivots (Sicilia's dense coastline) into permanent
-      // "transients" — every retry died the same death (field test 2026-07-23). The
-      // outline is progressive, so a long budget blocks nothing; repeats are disk-cached.
-      const relEls = await featureSource.getAreaGeometry(cand.el.id, {
-        signal: signal,
-      });
-      if (isUnavailableCapability(relEls) || isRateLimitedOutcome(relEls))
-        return relEls;
-      if (relEls === null) {
+      if (cand.el.id === namedArea) continue; // already tried above
+      const fp = await adminAreaOutline(cand.el.id, scope, signal);
+      if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
+      if (fp === undefined) {
         transient = true;
         break;
       } // network blip — don't definitively fail
-      const relEl = relEls[0];
-      if (!relEl) continue; // no relation backing this area — try the next candidate
-      const coords = relEl.coordinates;
-      if (coords.length < 3) continue; // incomplete geometry — try the next
-
-      let ring = closeRing(coords.map((p) => [p.lon, p.lat]));
-      // Simplify: tight for small neighborhoods, looser for states/countries.
-      const tolM =
-        scope === 'neighborhood'
-          ? 6
-          : scope === 'city'
-            ? 12
-            : scope === 'county'
-              ? 40
-              : 120;
-      ring = simplifyRing(ring, tolM);
-      const fp = {
-        ring,
-        kind: 'area',
-        heightM: null,
-        outlineCredit: featureOutlineCredit,
-      };
+      if (!fp) continue; // no relation backing this area, or incomplete geometry — try the next
 
       // Scope sanity BEFORE caching: a city-suffixed neighborhood name ("Downtown San
       // Francisco") can match the CITY admin. Caching an oversized ring would poison the
@@ -1634,6 +1682,37 @@ export function createAnnotationResolver({
     }
     negCache(footprintCache, cacheKey, signal, true);
     return null;
+  }
+
+  /**
+   * One admin area's outline, simplified for the scope: a footprint, null when
+   * no relation backs the area or its geometry is incomplete, undefined on a
+   * transient failure, or the source's unavailable/rate-limited outcome.
+   */
+  async function adminAreaOutline(areaId, scope, signal) {
+    // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
+    // dense regions abort on every retry. Outlines are progressive and
+    // disk-cached, so a long budget blocks nothing.
+    const relEls = await featureSource.getAreaGeometry(areaId, { signal });
+    if (isUnavailableCapability(relEls) || isRateLimitedOutcome(relEls))
+      return relEls;
+    if (relEls === null) return undefined;
+    const coords = relEls[0]?.coordinates;
+    if (!coords || coords.length < 3) return null;
+    // Simplify: tight for small neighborhoods, looser for states/countries.
+    const tolM =
+      scope === 'neighborhood'
+        ? 6
+        : scope === 'city'
+          ? 12
+          : scope === 'county'
+            ? 40
+            : 120;
+    return {
+      ring: simplifyRing(closeRing(coords.map((p) => [p.lon, p.lat])), tolM),
+      kind: 'area',
+      heightM: null,
+    };
   }
 
   /**
@@ -1681,7 +1760,6 @@ export function createAnnotationResolver({
           ring: bestRing,
           kind: 'area',
           heightM: null,
-          outlineCredit: featureOutlineCredit,
         }
       : null;
   }
@@ -1730,7 +1808,6 @@ export function createAnnotationResolver({
           ring: bestRing,
           kind: 'area',
           heightM: null,
-          outlineCredit: featureOutlineCredit,
         };
         cacheWrite(footprintCache, cacheKey, fp);
         return fp;
@@ -1762,7 +1839,6 @@ export function createAnnotationResolver({
             ring: bufferCorridor(line, 11),
             kind: 'area',
             heightM: null,
-            outlineCredit: featureOutlineCredit,
           };
           cacheWrite(footprintCache, cacheKey, fp);
           return fp;
@@ -1840,7 +1916,7 @@ export function createAnnotationResolver({
    * leisure=park). OSM has no deterministic "parent polygon" call and the canonical
    * compound name is rarely what the user utters ("grounds", not "Capitol Square"),
    * so SELECTION is by containment → smallest area, with a name-match only as a
-   * tiebreak BONUS (never a filter). See docs/compound-containment-research.md §1.4–1.5.
+   * tiebreak BONUS (never a filter).
    *
    * Modeled on fetchLocalMonument: a 12 s fail-fast (an enrichment, not worth blocking
    * narration — and narration no longer waits on it since outlines went progressive, so
@@ -1905,7 +1981,6 @@ export function createAnnotationResolver({
           ring: ringLonLat,
           kind: 'area',
           heightM: null,
-          outlineCredit: featureOutlineCredit,
         };
         bestArea = areaM2;
         bestNameMatch = nameMatch;
@@ -2168,7 +2243,6 @@ export function createAnnotationResolver({
         best = {
           ring: closeRing(coords.map((p) => [p.lon, p.lat])),
           kind: isBuilding ? 'building' : 'area',
-          outlineCredit: featureOutlineCredit,
           heightM: isBuilding
             ? (element.heightM ??
               Math.max(10, Math.min(70, Math.sqrt(Math.max(1, areaM2)) * 0.6)))
@@ -2188,7 +2262,8 @@ export function createAnnotationResolver({
         .replace(/[^a-z0-9]+/g, ' ')
         .trim()
         .split(/\s+/)
-        .filter((word) => word.length > 2),
+        // Numbers stay: a numbered ward ("Kathmandu-28") is not the city it is named after.
+        .filter((word) => word.length > 2 || /^\d+$/.test(word)),
     );
   }
 
@@ -2245,6 +2320,10 @@ export function createAnnotationResolver({
     }
   }
 
+  function recoveryCenter(viewer) {
+    return pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+  }
+
   /**
    * View-biased Places recovery for a NAME whose geocode missed or landed implausibly
    * far from what the user is looking at — the searchAndFlyTo twin of the recovery
@@ -2261,14 +2340,12 @@ export function createAnnotationResolver({
     geocoded = null,
     signal = undefined,
     placeSearch = defaultGeospatial,
+    center = recoveryCenter(viewer),
   ) {
-    const center =
-      pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
     if (!center) return null;
     const geocodeFar =
       !geocoded ||
-      approximateDistanceM(center.lat, center.lon, geocoded.lat, geocoded.lon) /
-        1000 >
+      approxDistanceKm(center.lat, center.lon, geocoded.lat, geocoded.lon) >
         MIN_DRIFT_FLOOR_KM;
     if (!geocodeFar) return null;
     const hit = await placesTextSearch(
@@ -2344,7 +2421,9 @@ export function createAnnotationResolver({
       const clamped = heights.clampNow(fromDegrees(lon, lat, 0));
       if (clamped) {
         const h = toLonLatH(clamped)?.height;
-        if (Number.isFinite(h)) return h;
+        // Coarse globe-scale 3D tiles can clamp onto a chord kilometres underground;
+        // accept only plausible Earth surface elevations (Dead Sea .. Everest).
+        if (Number.isFinite(h) && h > -430 && h < 9000) return h;
       }
     }
     const globeHeight = heights.now({ lon, lat }, { against: 'terrain' });
@@ -2472,12 +2551,31 @@ export function createAnnotationResolver({
       if (place)
         return { name: q, ring: [...place.ring], source: 'bundled-admin' };
     }
-    const fp = await fetchAdminArea(geo.lat, geo.lon, q, scope, signal).catch(
-      () => null,
-    );
+    const fp = await fetchAdminArea(
+      geo.lat,
+      geo.lon,
+      q,
+      scope,
+      signal,
+      geo.osm,
+    ).catch(() => null);
     signal?.throwIfAborted();
     if (fp?.ring?.length >= 3)
       return { name: q, ring: fp.ring, source: 'remote-boundary' };
+    // Where Overpass gave no boundary (not configured, busy or no match), the
+    // same guarded Nominatim outline annotations use.
+    const outline = await outlineRungs
+      .regionOutline?.({
+        query: geo.primaryName || q,
+        scope,
+        lat: geo.lat,
+        lon: geo.lon,
+        signal,
+      })
+      .catch(() => null);
+    signal?.throwIfAborted();
+    if (outline?.polygons?.length)
+      return { name: q, geometry: outline.polygons, source: 'nominatim' };
     return null;
   }
 
@@ -2499,6 +2597,7 @@ export function createAnnotationResolver({
     isGroundsLikeAsk,
     selectFootprint,
     viewportBias,
+    recoveryCenter,
     placesNearViewRecovery,
     resolveRegionRingForQuery,
     // Scene helpers, not resolution: the manual draw tool turns a click into a
