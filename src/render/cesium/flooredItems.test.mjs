@@ -563,15 +563,85 @@ test('an id written unfloored then floored in one write is followed', () => {
   assert.equal(items.get('a').pos.height, 90);
 });
 
-test('icon columns written on the GPU keep the floors of rows they neither place nor leave out', () => {
+test('icon columns written on the GPU keep the floors of rows they restyle, with what they wrote', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   const port = createFlooredItems({ scene });
   const fake = fakeHandle();
   const tracked = port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
   assert.equal(live(scene).length, 2);
-  tracked.columns({ ids: ['a'], shown: new Uint8Array([1]) });
-  assert.equal(live(scene).length, 1, 'b left out: floored no more');
-  tracked.columns({ ids: ['a'], positions: new Float64Array(3) });
-  assert.equal(live(scene).length, 0, 'a placed by the columns');
+  // The set's row after the columns: hidden.
+  const rowOf = (id) => ({ ...fake.items.get(id), show: false });
+  tracked.columns({ ids: ['a'], shown: new Uint8Array([0]) }, rowOf);
+  assert.equal(live(scene).length, 0, 'b left out; a now hidden: no follow');
+  // A tile loads nowhere; the eye leaves and comes back: a stays hidden.
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 20_000);
+  port.beforeRender();
+  assert.notEqual(fake.items.get('a').show, true);
+});
+
+test('position columns let go of the floors of the rows they place only', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene });
+  const fake = fakeHandle();
+  const tracked = port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
+  const rowOf = (id) => fake.items.get(id);
+  tracked.columns({ ids: ['a', 'b'], shown: new Uint8Array([1, 1]) }, rowOf);
+  assert.equal(live(scene).length, 2);
+  // The same ids, only b's run written.
+  tracked.columns(
+    {
+      ids: ['a', 'b'],
+      positions: new Float64Array(6),
+      dirty: [{ start: 1, end: 1 }],
+    },
+    rowOf,
+  );
+  assert.equal(live(scene).length, 1, 'a keeps its floor');
+});
+
+test('icons moved on the GPU are floored no more; the others keep their floors', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene });
+  const fake = fakeHandle();
+  const tracked = port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
+  tracked.moved(1, () => ({ id: 'a' }));
+  assert.equal(live(scene).length, 1);
+});
+
+test('a write refused partway lets go of the follows it made', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { handle } = floored(scene);
+  let reads = 0;
+  scene.getHeight = () => {
+    reads += 1;
+    if (reads === 2) throw new TypeError('refused');
+    return 90;
+  };
+  assert.throws(() =>
+    handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]),
+  );
+  assert.equal(live(scene).length, 0);
+});
+
+test('a refused write keeps a ground a follow brought', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  live(scene)[0].callback(new Cesium.Cartographic(0, 0, 95));
+  refusing = true;
+  assert.throws(() => fake.handle.upsert([pin('b', 10, 20, 100)]));
+  refusing = false;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 95);
 });

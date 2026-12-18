@@ -102,14 +102,15 @@ export function createFlooredItems({ scene }) {
   /**
    * A set's handle, its floored items handed on unclamped at the height
    * chosen for them. `referenceOf(height)` is Cesium's height reference for
-   * an item's `height`, by what the set clamps to now. Returns the items as
-   * they were given (`given`, by id: what rows made from columns start
-   * from), `columns(columns)`, told of icon columns written on the GPU, and
-   * `drop()`, for a write that moves the items past the handle (icons moved
-   * on the GPU).
+   * an item's `height`, by what the set clamps to now. Returns `itemOf(id)`
+   * (a floored item as it was given, for rows made from columns),
+   * `columns(columns, rowOf)`, told of icon columns written on the GPU
+   * (`rowOf(id)`: the row the set now holds), and `moved(count, at)`, told
+   * of icons moved on the GPU. A set holding no floored item, written none,
+   * costs nothing more per write.
    * @param {object} handle The set's handle (changed in place).
    * @param {(height: string) => number} referenceOf
-   * @returns {{given: Map<string, object>, drop: () => void}}
+   * @returns {{itemOf: (id: string) => object|undefined, columns: Function, moved: Function}}
    */
   function wrap(handle, referenceOf) {
     const inner = {
@@ -122,8 +123,10 @@ export function createFlooredItems({ scene }) {
     };
     /** Each floored item by id. */
     let entries = new Map();
-    /** Every item as it was given, by id. */
-    const given = new Map();
+    /** The ids of the last icon columns written while floored, or null. */
+    let columnIds = null;
+    /** Entries made by the write under way (`transact`), or null. */
+    let created = null;
     /** Entries to write again before the next frame draws. */
     const moved = new Set();
 
@@ -244,6 +247,7 @@ export function createFlooredItems({ scene }) {
         ground: undefined,
         remove: null,
       };
+      created?.push(entry);
       entry.near = nearOf(entry, eyeOf());
       if (entry.near) follow(entry);
       return entry;
@@ -280,29 +284,76 @@ export function createFlooredItems({ scene }) {
         for (const entry of entries.values()) unfollow(entry);
         entries = new Map();
         moved.clear();
-        given.clear();
         track();
       },
       /**
-       * Icon columns written on the GPU: the rows they keep take what the
-       * columns give them. One given a position, or left out, is floored
-       * no more; the rest keep their floors.
+       * Icon columns written on the GPU: a row they place, or leave out,
+       * is floored no more; a row they restyle keeps its floor, with what
+       * they wrote (`rowOf(id)`: the row as the set holds it now).
        */
-      columns(columns) {
-        const ids = new Set(columns.ids.map(String));
-        for (const [id, entry] of entries)
-          if (!ids.has(id) || columns.positions) {
+      columns(columns, rowOf) {
+        const ids = columns.ids;
+        // The runs the GPU writes: only the dirty ones of the same ids.
+        const same =
+          columnIds !== null &&
+          columnIds.length === ids.length &&
+          ids.every((id, i) => columnIds[i] === String(id));
+        columnIds = entries.size ? ids.map(String) : null;
+        if (!entries.size) return;
+        const runs =
+          same && columns.dirty
+            ? columns.dirty
+            : [{ start: 0, end: ids.length - 1 }];
+        const listed = new Set(columnIds);
+        const placed = new Set();
+        if (columns.positions)
+          for (const { start, end } of runs)
+            for (let i = start; i <= end; i++) placed.add(columnIds[i]);
+        for (const [id, entry] of entries) {
+          if (!listed.has(id) || placed.has(id)) {
             unfollow(entry);
             entries.delete(id);
+            continue;
           }
-        for (const id of given.keys()) if (!ids.has(id)) given.delete(id);
+          const row = rowOf(id);
+          if (row)
+            entry.item = {
+              ...row,
+              pos: entry.item.pos,
+              height: entry.item.height,
+              floor: entry.item.floor,
+            };
+          // Hidden or shown by them: it switches now.
+          const near = nearOf(entry, eyeOf());
+          if (near !== entry.near) {
+            if (near) {
+              entry.near = true;
+              follow(entry);
+            } else unfollow(entry);
+            moved.add(entry);
+          }
+        }
+        track();
+      },
+      /** Icons moved on the GPU: those moved are floored no more. */
+      moved(count, at) {
+        columnIds = null;
+        if (!entries.size) return;
+        for (let k = 0; k < count; k++) {
+          const id = at(k)?.id;
+          const entry = entries.get(id);
+          if (!entry) continue;
+          unfollow(entry);
+          entries.delete(id);
+        }
         track();
       },
     };
 
     /**
-     * Run a write; if the set refuses it (throws), the entries, their
-     * follows and the items given are put back as they were.
+     * Run a write; if the set refuses it (throws), the floored entries and
+     * their follows are put back as they were (a ground a follow brought
+     * meanwhile is still written).
      */
     function transact(run) {
       const before = new Map(entries);
@@ -313,10 +364,12 @@ export function createFlooredItems({ scene }) {
           item: entry.item,
           above: entry.above,
         });
-      const givenBefore = new Map(given);
+      created = [];
       try {
         return run();
       } catch (error) {
+        // Made by this write, kept or not yet: let go.
+        for (const entry of created) if (!was.has(entry)) unfollow(entry);
         for (const entry of entries.values())
           if (!was.has(entry)) unfollow(entry);
         for (const [entry, state] of was) {
@@ -335,13 +388,12 @@ export function createFlooredItems({ scene }) {
             entry.near = true;
             follow(entry);
           } else if (!state.near && entry.remove) unfollow(entry);
-          moved.delete(entry);
         }
         entries = before;
-        given.clear();
-        for (const [id, item] of givenBefore) given.set(id, item);
         track();
         throw error;
+      } finally {
+        created = null;
       }
     }
 
@@ -350,7 +402,6 @@ export function createFlooredItems({ scene }) {
      * in `from`), or none; the item handed on.
      */
     function write(item, into, from) {
-      given.set(item.id, item);
       const was = into.get(item.id) ?? from.get(item.id);
       const entry = floored(item) ? entryOf(item, was) : null;
       if (!entry) {
@@ -363,27 +414,37 @@ export function createFlooredItems({ scene }) {
       return drawn(entry);
     }
 
-    handle.set = (list) =>
-      transact(() => {
-        const next = new Map();
-        given.clear();
-        // One sent twice: the last is drawn, the first let go (`write`).
-        const out = list.map((item) => write(item, next, entries));
-        for (const [id, entry] of entries)
-          if (next.get(id) !== entry) unfollow(entry);
-        entries = next;
-        track();
-        return inner.set(out);
-      });
-    handle.upsert = (list, options) =>
-      transact(() => {
-        const out = list.map((item) => write(item, entries, entries));
-        track();
-        return inner.upsert(out, options);
-      });
+    handle.set = (list) => {
+      // The next icon columns are read whole, as the GPU reads them.
+      columnIds = null;
+      // Nothing floored, before or now: as the set takes it.
+      return !entries.size && !list.some(floored)
+        ? inner.set(list)
+        : transact(() => {
+            const next = new Map();
+            // One sent twice: the last is drawn, the first let go (`write`).
+            const out = list.map((item) => write(item, next, entries));
+            for (const [id, entry] of entries)
+              if (next.get(id) !== entry) unfollow(entry);
+            entries = next;
+            track();
+            return inner.set(out);
+          });
+    };
+    handle.upsert = (list, options) => {
+      columnIds = null;
+      return !entries.size && !list.some(floored)
+        ? inner.upsert(list, options)
+        : transact(() => {
+            const out = list.map((item) => write(item, entries, entries));
+            track();
+            return inner.upsert(out, options);
+          });
+    };
     handle.remove = (ids) => {
+      columnIds = null;
+      if (!entries.size) return inner.remove(ids);
       for (const id of ids) {
-        given.delete(id);
         const was = entries.get(id);
         if (!was) continue;
         unfollow(was);
@@ -393,6 +454,7 @@ export function createFlooredItems({ scene }) {
       return inner.remove(ids);
     };
     handle.clear = () => {
+      columnIds = null;
       api.drop();
       return inner.clear();
     };
@@ -419,7 +481,11 @@ export function createFlooredItems({ scene }) {
       api.drop();
       return inner.dispose();
     };
-    return { given, drop: api.drop, columns: api.columns };
+    return {
+      itemOf: (id) => entries.get(id)?.item,
+      columns: api.columns,
+      moved: api.moved,
+    };
   }
 
   return {
