@@ -520,3 +520,58 @@ test("the port's disposal lets every follow go", () => {
   part.dispose();
   assert.equal(live(scene).length, 0);
 });
+
+test('a write the set refuses leaves the follows as they were', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const refuse = () => {
+    throw new TypeError('refused');
+  };
+  // A fresh wrapper over a handle that refuses every write after the first.
+  const port = createFlooredItems({ scene });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realSet = fake.handle.set;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.set = (list) => (refusing ? refuse() : realSet(list));
+  fake.handle.upsert = (list, options) =>
+    refusing ? refuse() : realUpsert(list, options);
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('b', 10, 20, 100)]);
+  const before = live(scene).length;
+  refusing = true;
+  assert.throws(() =>
+    fake.handle.upsert([pin('b', 10.001, 20, 100), pin('c', 10, 20, 100)]),
+  );
+  assert.throws(() => fake.handle.set([pin('d', 10, 20, 100)]));
+  assert.equal(live(scene).length, before, 'no follow gained or lost');
+  refusing = false;
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 20_000);
+  port.beforeRender();
+  assert.equal(fake.items.get('b').pos.lon, 10, 'still where the set has it');
+  assert.equal(fake.items.get('b').pos.height, 100, 'far again: on its floor');
+});
+
+test('an id written unfloored then floored in one write is followed', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 100)]);
+  handle.set([
+    { ...pin('a', 10, 20, 100), height: 'absolute' },
+    pin('a', 10, 20, 100),
+  ]);
+  assert.equal(live(scene).length, 1);
+  assert.equal(items.get('a').pos.height, 90);
+});
+
+test('icon columns written on the GPU keep the floors of rows they neither place nor leave out', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene });
+  const fake = fakeHandle();
+  const tracked = port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
+  assert.equal(live(scene).length, 2);
+  tracked.columns({ ids: ['a'], shown: new Uint8Array([1]) });
+  assert.equal(live(scene).length, 1, 'b left out: floored no more');
+  tracked.columns({ ids: ['a'], positions: new Float64Array(3) });
+  assert.equal(live(scene).length, 0, 'a placed by the columns');
+});

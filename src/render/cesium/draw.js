@@ -1274,10 +1274,10 @@ export function createCesiumDraw({
     // `columns`: column updates of an icon set, on the GPU.
     if (kind === 'icons' && capabilities.has('columns'))
       handle.setColumns = (columns) => {
-        // The columns replace the items, floored ones too.
-        record.floored?.drop();
         onGpu(record, [], false, true);
         record.gpu.columns(columns);
+        // Rows the columns place or leave out are floored no more.
+        record.floored?.columns(columns);
         patched();
       };
     // Any other set takes columns as the rows they make, replacing its items.
@@ -1290,6 +1290,8 @@ export function createCesiumDraw({
     if (capabilities.has('iconMoves'))
       handle.moveIcons = (count, at, options) => {
         if (kind !== 'icons' || !record.gpu?.move(count, at)) return false;
+        // Moved on the GPU: floored icons stand where they were moved.
+        record.floored?.drop();
         patched(options?.requestRender !== false);
         return true;
       };
