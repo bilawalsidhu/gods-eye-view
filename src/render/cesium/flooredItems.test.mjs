@@ -1126,6 +1126,9 @@ test('a refused write keeps a blend under way, and a refused last blend frame is
   port.beforeRender();
   refusing = false;
   port.beforeRender();
+  // Glides on from where it was drawn, and ends on its ground.
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 90);
 });
 
@@ -1189,11 +1192,44 @@ test('a set that keeps refusing is not asked for frames, and tells where its ite
   refusing = true;
   clock.ms += FLOOR_BLEND_MS;
   port.beforeRender();
+  port.beforeRender();
   const asked = frames();
   for (let i = 0; i < 5; i++) port.beforeRender();
-  assert.equal(frames(), asked, 'no frames asked while refused');
+  assert.equal(frames(), asked, 'no frames asked while it keeps refusing');
   assert.equal(fake.handle.flooredHeight('a'), told, 'where it is drawn');
   refusing = false;
   port.beforeRender();
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
   assert.equal(fake.handle.flooredHeight('a'), 90);
+});
+
+test('a refused last blend frame is asked for once, and glides on from where it is drawn', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  let refusing = false;
+  const { port, fake, clock, frames } = blended(scene, {
+    refuse: () => refusing,
+  });
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  port.beforeRender();
+  clock.ms += FLOOR_BLEND_MS / 2;
+  port.beforeRender();
+  const midway = fake.items.get('a').pos.height;
+  refusing = true;
+  const asked = frames();
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  assert.equal(frames(), asked + 1, 'one frame asked for');
+  port.beforeRender();
+  assert.equal(frames(), asked + 1, 'and no more while refused');
+  refusing = false;
+  clock.ms += 16;
+  port.beforeRender();
+  const next = fake.items.get('a').pos.height;
+  assert.ok(Math.abs(next - midway) < 2, `no step: ${midway} -> ${next}`);
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 90);
 });

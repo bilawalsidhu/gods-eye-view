@@ -183,6 +183,8 @@ export function createFlooredItems({
      *  allocates nothing). */
     const frameList = [];
     const frameEntries = [];
+    /** Whether a frame was asked for to write a refused frame again. */
+    let retried = false;
 
     /** Where the entry stands once settled: its ground near, else its floor. */
     function settledHeight(entry) {
@@ -438,6 +440,7 @@ export function createFlooredItems({
           frameList.push(drawn(entry, false));
           frameEntries.push(entry);
         }
+        const movedCount = frameList.length;
         for (const entry of blending) {
           if (moved.has(entry) || !entry.out) continue;
           entry.out.pos.height = heightAt(entry, t);
@@ -448,21 +451,28 @@ export function createFlooredItems({
         try {
           inner.upsert(frameList);
           moved.clear();
+          retried = false;
           // Drawn where they were written.
           for (let i = 0; i < frameList.length; i++)
             frameEntries[i].shown = frameList[i].pos.height;
         } catch (error) {
-          // Refused: every item of it written again in the next frame drawn
-          // (a blend that ended in it too; where each is drawn is kept as it
-          // was; no frame is asked for), and reported once.
-          for (const entry of frameEntries) moved.add(entry);
+          // Refused, and reported once. Each item is written again: one
+          // written anew as it was, one on its way glides on from where it
+          // is drawn (a blend that ended in it too), so a later frame moves
+          // it no step. One frame is asked for, the first time; a set that
+          // keeps refusing is tried again on frames drawn anyway.
+          for (let i = 0; i < frameEntries.length; i++)
+            if (i < movedCount) moved.add(frameEntries[i]);
+            else blend(frameEntries[i]);
           pending.add(api);
           readFailed(error);
-          refused = true;
+          refused = !retried;
+          retried = true;
         }
         frameList.length = 0;
         frameEntries.length = 0;
-        if (refused) return false;
+        if (refused) return true;
+        if (retried) return false;
         // Still on their way: the next frame moves them on.
         if (!blending.size) return false;
         pending.add(api);
