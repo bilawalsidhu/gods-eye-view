@@ -118,5 +118,9 @@
   ["ngmdb-mapview-detail", "38"],
   ["ngmdb-mapview-overview", "39"],
   ["ngmdb-national-geology", "3a"],
-  ["fars-fatal-crashes-2023", "3b"]
+  ["fars-fatal-crashes-2023", "3b"],
+  ["usgs-stream-gage-height", "3c"],
+  ["usgs-stream-discharge", "3d"],
+  ["usgs-lake-reservoir-levels", "3e"],
+  ["usgs-spring-gauges", "3f"]
 ]
