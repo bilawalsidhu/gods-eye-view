@@ -219,9 +219,9 @@ test('a character measures by its font: size, weight and family', () => {
 
 test('a code path must be main, a tree, or a module with a known hook', async (t) => {
   assert.deepEqual(await loadVariant('main'), {});
-  assert.deepEqual(await loadVariant('tree:/some/checkout'), {
-    root: '/some/checkout',
-  });
+  // Resolved as the platform does: C:\some\checkout on Windows.
+  const checkout = path.resolve('/some/checkout');
+  assert.deepEqual(await loadVariant(`tree:${checkout}`), { root: checkout });
   await assert.rejects(loadVariant(undefined), /code path is required/);
   const dir = mkdtempSync(path.join(tmpdir(), 'detection-golden-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -249,10 +249,14 @@ test('a code path must be main, a tree, or a module with a known hook', async (t
 });
 
 test('a relative tree is resolved where it is typed, and one checkout is not compared with itself', async (t) => {
-  assert.equal(canonicalCodePath('tree:.', '/a/b'), 'tree:/a/b');
-  assert.equal(canonicalCodePath('tree:../c', '/a/b'), 'tree:/a/c');
-  assert.equal(canonicalCodePath('variant.mjs', '/a/b'), '/a/b/variant.mjs');
-  assert.equal(canonicalCodePath('main', '/a/b'), 'main');
+  const at = (...parts) => path.resolve('/a', ...parts);
+  assert.equal(canonicalCodePath('tree:.', at('b')), `tree:${at('b')}`);
+  assert.equal(canonicalCodePath('tree:../c', at('b')), `tree:${at('c')}`);
+  assert.equal(
+    canonicalCodePath('variant.mjs', at('b')),
+    at('b', 'variant.mjs'),
+  );
+  assert.equal(canonicalCodePath('main', at('b')), 'main');
   // `tree:.` typed in this checkout is `main` again: refused.
   const here = await loadVariant('tree:.', CORE_ROOT);
   assert.throws(

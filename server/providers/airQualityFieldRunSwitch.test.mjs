@@ -70,7 +70,14 @@ test('a current symlink switched mid-request still serves one run', async (t) =>
     Buffer.from(bytesA.map((byte) => byte ^ 0xff)),
   );
   const current = path.join(root, 'current');
-  symlinkSync(runA, current);
+  try {
+    symlinkSync(runA, current);
+  } catch (error) {
+    // Windows only lets an account make symlinks with Developer Mode or admin.
+    if (error.code !== 'EPERM') throw error;
+    t.skip('this account may not create symlinks');
+    return;
+  }
   const runAName = JSON.parse(
     readFileSync(path.join(runA, 'manifest.json'), 'utf8'),
   ).run;

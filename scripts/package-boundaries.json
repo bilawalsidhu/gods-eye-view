@@ -1376,7 +1376,9 @@
       "src/geo/vector.js",
       "src/ui/ageTick.js",
       "src/time/worldClock.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/rail/RailTimeline.vue",
+      "src/ui/railTimeline.js"
     ],
     "external": ["vue"]
   },
@@ -2222,7 +2224,9 @@
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/rail/RailTimeline.vue",
+      "src/ui/railTimeline.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2265,7 +2269,8 @@
       "src/ui/styles/voice-card.css",
       "src/ui/styles/voice-cost.css",
       "src/ui/styles/weather.css",
-      "style.css"
+      "style.css",
+      "src/ui/styles/replay.css"
     ],
     "external": []
   },
@@ -6917,7 +6922,22 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/replayPanel.js",
+      "src/ui/replayAlerts.js",
+      "src/ui/replayBackup.js",
+      "src/ui/replayViews.js",
+      "src/replay/model.js",
+      "src/replay/analysis.js",
+      "src/replay/controller.js",
+      "src/replay/clock.js",
+      "src/replay/contacts.js",
+      "src/replay/overlays.js",
+      "src/replay/sampling.js",
+      "src/ui/rail/RailTimeline.vue",
+      "src/ui/railTimeline.js",
+      "src/ui/kit/mountKit.js",
+      "src/ui/kit/UiInput.vue"
     ],
     "external": [
       "@jtarrio/signals",
@@ -9875,7 +9895,9 @@
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/layers/streetLevel/tileMath.js",
+      "src/layers/streetLevel/view.js"
     ],
     "external": ["cesium", "kdbush"]
   },

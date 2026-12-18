@@ -1051,6 +1051,8 @@
   "src/director/sharing/sharing.test.mjs",
   "scripts/qa-director-sharing.mjs",
   "src/ui/railCards.test.mjs",
+  "src/ui/railTimeline.js",
+  "src/ui/railTimeline.test.mjs",
   "src/layers/weather/imageryOrder.js",
   "src/layers/weather/imageryOrder.test.mjs",
   "server/providers/cyclones.js",

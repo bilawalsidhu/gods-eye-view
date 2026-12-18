@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as Cesium from 'cesium';
 import { bindOverlayPorts } from '../testSupport/fakeOverlayPorts.mjs';
 import {
@@ -970,7 +972,9 @@ test('a frame between solves that throws lets go of what its box paint was copie
     ],
   ]);
   const env = installHostEnv({ altitudeM: 3_448_000 });
-  const detection = await import(`${tree.root}/src/data/detection.js`);
+  const detection = await import(
+    pathToFileURL(path.join(tree.root, 'src/data/detection.js')).href
+  );
   try {
     const contact = {
       position: worldAtScreen(800, 450),
@@ -1155,7 +1159,9 @@ test('a box at a band edge paints the same band on a solve frame as between solv
     ],
   ]);
   const env = installHostEnv({ altitudeM: 3_448_000 });
-  const detection = await import(`${tree.root}/src/data/detection.js`);
+  const detection = await import(
+    pathToFileURL(path.join(tree.root, 'src/data/detection.js')).href
+  );
   globalThis.__apertureForTest = 0.758928572;
   globalThis.__sonarForTest = 0.7;
   try {
@@ -1491,7 +1497,9 @@ test('a contact whose box state is retired while its label is held gets no box o
     ],
   ]);
   const env = installHostEnv({ altitudeM: 3_448_000 });
-  const detection = await import(`${tree.root}/src/data/detection.js`);
+  const detection = await import(
+    pathToFileURL(path.join(tree.root, 'src/data/detection.js')).href
+  );
   try {
     const flights = [];
     for (let i = 0; i < 12; i++) {
