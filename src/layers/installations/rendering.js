@@ -99,15 +99,22 @@ export function createRendering({
     const draw = drawOf(viewer);
     selectedDotKey = null;
     const prefix = `${LAYER_ID}:${++instances}`;
+    // The dots stand on the ground floor, drawn over everything: hidden past
+    // the horizon.
     layerState.sets = {
       dots: draw.points({
         id: `${prefix}:dots`,
         show: false,
+        horizonCull: true,
         ...(useBadgeMarkers && layerDrawOrder < 0
           ? { drawOrder: layerDrawOrder }
           : {}),
       }),
-      selected: draw.points({ id: `${prefix}:selected`, show: false }),
+      selected: draw.points({
+        id: `${prefix}:selected`,
+        show: false,
+        horizonCull: true,
+      }),
       outlines: draw.lines({ id: `${prefix}:outlines`, show: false }),
       selectedOutlines: draw.lines({
         id: `${prefix}:selected-outlines`,
@@ -369,8 +376,12 @@ export function createRendering({
 
   /**
    * A site's dot. The selected site's is hidden here and drawn larger, in
-   * white, by the selected set (`selectedDotItem`): a clamped dot is
-   * restyled only by drawing it again, so its own set never changes look.
+   * white, by the selected set (`selectedDotItem`), so its own set never
+   * changes look. It stands on its ground-floor cell (`heightM`), read from
+   * the floor's cache and never from the drawn scene, drawn over
+   * everything; while that cell is not read (`grounded`) it is hidden, never
+   * drawn at sea level, until the floor's second paint
+   * (`warmInstallationFloors`) puts it there.
    */
   function dotItem(record, rendered) {
     return {
@@ -380,9 +391,13 @@ export function createRendering({
         lat: record.latitude,
         height: rendered.heightM,
       },
-      height: 'clampGround',
+      height: 'absolute',
       // No dot at a point the names pack may yet replace (`markerPending`).
-      show: !record.namedArea && !record.markerPending && !rendered.selected,
+      show:
+        rendered.grounded &&
+        !record.namedArea &&
+        !record.markerPending &&
+        !rendered.selected,
       pixelSize: useBadgeMarkers ? 5.5 : 9,
       color: badgeAccent ? hexColor(badgeAccent, 1) : colorFor(record),
       ...(useBadgeMarkers
@@ -397,7 +412,7 @@ export function createRendering({
   function selectedDotItem(record, rendered) {
     return {
       ...dotItem(record, rendered),
-      show: true,
+      show: rendered.grounded,
       pixelSize: 13,
       color: SELECTED_DOT,
     };
@@ -418,9 +433,13 @@ export function createRendering({
       : null;
     const key =
       record && rendered.selected && !record.namedArea && !record.markerPending
-        ? [record.id, record.longitude, record.latitude, rendered.heightM].join(
-            '|',
-          )
+        ? [
+            record.id,
+            record.longitude,
+            record.latitude,
+            rendered.heightM,
+            rendered.grounded,
+          ].join('|')
         : null;
     if (key === selectedDotKey) return;
     selectedDotKey = key;
@@ -496,11 +515,19 @@ export function createRendering({
     const outlines = [];
     for (const record of records) {
       const surfaceHeightM = installationSurfaceHeightM(record);
+      // Whether its floor cell is read: its dot waits for it.
+      const grounded = Number.isFinite(
+        cachedGroundFloor(record.latitude, record.longitude),
+      );
       const selectedRecord = record.id === layerState.selectedId;
       const retained = layerState.renderedKeys.get(record.id);
       if (retained) {
         // Same geometry: update the marker in place (selection, floor height).
         let changed = false;
+        if (retained.grounded !== grounded) {
+          retained.grounded = grounded;
+          changed = true;
+        }
         if (retained.heightM !== surfaceHeightM) {
           retained.heightM = surfaceHeightM;
           const displayPosition = fromDegrees(
@@ -532,6 +559,7 @@ export function createRendering({
         outlineIds: [],
         carrier,
         heightM: surfaceHeightM,
+        grounded,
         selected: selectedRecord,
       };
       layerState.renderedKeys.set(record.id, rendered);

@@ -5,6 +5,7 @@ import { OSM_PLACES_LAYER_ID } from './model.js';
 import { createNominatimStatus } from '../../sources/nominatimStatus.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { ambientLabelEntry } from '../../data/ambientLabelOverlay.js';
+import { createFloorPins } from '../../data/floorPins.js';
 export * from './model.js';
 
 const OVERLAY_SOURCE_ID = OSM_PLACES_LAYER_ID;
@@ -24,12 +25,19 @@ let instances = 0;
  * The search runs only on an operator-configured Overpass, so without one
  * the layer stays empty. Session-only: never in share links or stored layer
  * state.
- * @param {{overlayHost: object, overpassConfigured?: () => Promise<boolean|null>}} options
+ *
+ * With `groundFloor` (the application's ground floor: `cachedGroundFloor`,
+ * `resolveGroundFloorCells`) each point stands at its place's floor, read
+ * from that cache and never from the drawn scene, drawn over everything,
+ * and waits off the map until that floor is read; without it points clamp
+ * to the drawn ground.
+ * @param {{overlayHost: object, overpassConfigured?: () => Promise<boolean|null>, groundFloor?: object|null}} options
  */
 export function createOsmPlacesLayer({
   overlayHost,
   // The same once-per-page capability probe as Nominatim's, on Overpass.
   overpassConfigured = createNominatimStatus({ url: '/api/overpass/status' }),
+  groundFloor = null,
 } = {}) {
   if (!overlayHost) throw new TypeError('OSM Places requires an overlay host');
   let viewer = null;
@@ -41,29 +49,41 @@ export function createOsmPlacesLayer({
   let lastUpdate = null;
   /** true / false from the server's probe, null while unknown. */
   let configured = null;
+  // Points on the ground floor, drawn again when a floor they waited for lands.
+  const floors = createFloorPins({
+    groundFloor,
+    redraw: () => render(),
+    live: () => Boolean(points),
+  });
 
   function render() {
     if (!points) return;
+    floors.begin();
     const items = [];
     const overlay = [];
     for (const record of records) {
-      items.push({
-        id: `osm-place:${record.id}`,
-        pos: { lon: record.lon, lat: record.lat },
-        height: 'clampGround',
-        pixelSize: 9,
-        color: COLOR,
-        outlineColor: OUTLINE,
-        outlineWidth: 2,
-        // On top only up close (as bikeshare stations): beyond that the
-        // depth test keeps far-side points from showing through the globe.
-        disableDepthTest: 2500,
-      });
-      if (record.name && overlay.length < LABEL_LIMIT)
+      const at = floors.place(record.lat, record.lon);
+      if (at)
+        items.push({
+          id: `osm-place:${record.id}`,
+          pos: { lon: record.lon, lat: record.lat, height: at.height },
+          height: at.clamp,
+          pixelSize: 9,
+          color: COLOR,
+          outlineColor: OUTLINE,
+          outlineWidth: 2,
+          // On its floor, over everything (the set's horizon cull hides the
+          // far side). Clamped, on top only up close (as bikeshare
+          // stations): beyond that the depth test keeps far-side points
+          // from showing through the globe.
+          disableDepthTest: floors.grounded ? Number.POSITIVE_INFINITY : 2500,
+        });
+      // A name stands at its point, and waits with it for its floor.
+      if (at && record.name && overlay.length < LABEL_LIMIT)
         overlay.push(
           ambientLabelEntry({
             id: record.id,
-            position: fromDegrees(record.lon, record.lat),
+            position: fromDegrees(record.lon, record.lat, at.height),
             title: record.name.slice(0, 40),
             accent: COLOR,
             priority: LABEL_LIMIT - overlay.length,
@@ -72,6 +92,7 @@ export function createOsmPlacesLayer({
         );
     }
     points.set(items);
+    floors.warm();
     if (enabled)
       overlayHost.setEntries(OVERLAY_SOURCE_ID, overlay, {
         cohortLimit: LABEL_LIMIT,
@@ -111,6 +132,8 @@ export function createOsmPlacesLayer({
       points = drawOf(viewer).points({
         id: `${OSM_PLACES_LAYER_ID}:${++instances}:points`,
         show: false,
+        // Drawn over everything on their floor: hidden past the horizon.
+        ...(groundFloor ? { horizonCull: true } : {}),
       });
       overlayHost.setVisible(OVERLAY_SOURCE_ID, false);
     },

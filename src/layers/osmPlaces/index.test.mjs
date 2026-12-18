@@ -6,6 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOsmPlacesLayer } from './index.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import {
+  fakeGroundFloor,
+  settleFloors,
+} from '../../testSupport/fakeGroundFloor.mjs';
 
 function fakeOverlayHost() {
   const calls = [];
@@ -126,7 +130,7 @@ test('without an operator Overpass the layer shows as unavailable', async () => 
   );
 });
 
-test('places are depth-tested past close range, so they never show through the globe', () => {
+test('without a ground floor, places clamp and are depth-tested past close range, so they never show through the globe', () => {
   const viewer = {};
   const { draw } = bindFakeDraw(viewer);
   const layer = createOsmPlacesLayer({
@@ -154,4 +158,94 @@ test('places are depth-tested past close range, so they never show through the g
 test('the layer has no row to switch on: only a search draws on it', () => {
   const layer = createOsmPlacesLayer({ overlayHost: fakeOverlayHost() });
   assert.equal(layer.showInTogglePanel, false);
+});
+
+/** The layer on a fake draw port, with `groundFloor`, showing RECORDS. */
+function onFloor(groundFloor) {
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  const host = fakeOverlayHost();
+  const layer = createOsmPlacesLayer({
+    overlayHost: host,
+    overpassConfigured: async () => true,
+    groundFloor,
+  });
+  layer.init(viewer);
+  layer.enable();
+  layer.setResults(RECORDS, {
+    kind: 'hospital',
+    label: 'hospitals',
+    area: 'Kathmandu',
+  });
+  const [points] = draw.sets.values();
+  return { layer, points, host };
+}
+
+test('on the ground floor, each place stands at its own floor, drawn over everything', async () => {
+  const floor = fakeGroundFloor();
+  const { layer, points, host } = onFloor(floor);
+  assert.equal(points.items.size, 2);
+  for (const record of RECORDS) {
+    const point = points.items.get(`osm-place:${record.id}`);
+    // A fixed height: a clamped point reads the drawn scene under it.
+    assert.equal(point.height, 'absolute', record.id);
+    assert.deepEqual(point.pos, {
+      lon: record.lon,
+      lat: record.lat,
+      height: floor.heightAt(record.lat),
+    });
+    assert.equal(point.disableDepthTest, Number.POSITIVE_INFINITY);
+    // Same look as before.
+    assert.equal(point.pixelSize, 9);
+    assert.equal(point.color, '#7fe3ff');
+  }
+  assert.equal(points.spec.horizonCull, true, 'hidden past the horizon');
+  // The name stands at its point.
+  const [, entries] = host.calls
+    .findLast(([name]) => name === 'setEntries')
+    .slice(1);
+  assert.equal(entries.length, 1, 'one named place');
+  const { toLonLatH } = await import('../../geo/index.js');
+  assert.ok(
+    Math.abs(toLonLatH(entries[0].position).height - floor.heightAt(27.7)) <
+      1e-3,
+  );
+  assert.equal(floor.resolves.length, 0, 'warm floors are not asked for');
+  layer.destroy();
+});
+
+test('a place waits for its floor, never at sea level, and stands on it once read', async () => {
+  const floor = fakeGroundFloor({ warm: false });
+  const { layer, points, host } = onFloor(floor);
+  assert.equal(points.items.size, 0, 'none before its floor');
+  const named = () =>
+    host.calls.findLast(([name]) => name === 'setEntries')[2].length;
+  assert.equal(named(), 0, 'no name before its point');
+  await settleFloors();
+  assert.deepEqual(
+    floor.resolves.flat(),
+    RECORDS.map(({ lat, lon }) => ({ lat, lon })),
+  );
+  floor.release();
+  await settleFloors();
+  assert.equal(points.items.size, 2, 'drawn once the floor is read');
+  assert.equal(named(), 1, 'its name with it');
+  for (const point of points.items.values()) {
+    assert.equal(point.height, 'absolute');
+    assert.equal(point.pos.height, floor.heightAt(point.pos.lat));
+  }
+  layer.destroy();
+});
+
+test('a floor read that brings no floor is not asked again in a loop', async () => {
+  const floor = fakeGroundFloor({ warm: false, fails: true });
+  const { layer, points } = onFloor(floor);
+  await settleFloors();
+  floor.release();
+  await settleFloors();
+  floor.release();
+  await settleFloors();
+  assert.equal(floor.resolves.length, 1, 'one read');
+  assert.equal(points.items.size, 0, 'no place at sea level');
+  layer.destroy();
 });
