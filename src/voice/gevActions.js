@@ -3375,6 +3375,8 @@ export function createGevActionRunner({
               preResolvedArea?.area?.name ||
               effectiveScope?.name ||
               null;
+            const scopeLevel =
+              preResolvedRegion?.level || preResolvedArea?.area?.level || null;
             const scopeLabel = scopeName
               ? `over ${scopeName}`
               : 'in the requested area';
@@ -3421,13 +3423,13 @@ export function createGevActionRunner({
               count: null,
               complete: false,
               coverageStatus: 'loading',
-              layersStillLoading: loadingIds,
               scopeLabel,
               listed: 0,
               items: [],
               summary: { count: null },
               display: {
                 scope: scopeLabel,
+                ...(scopeLevel ? { areaLevel: scopeLevel } : {}),
                 caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}`,
               },
               coverage: {
@@ -3449,6 +3451,7 @@ export function createGevActionRunner({
               ),
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
+              layersStillLoading: loadingIds,
             };
           }
           return {
