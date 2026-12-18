@@ -188,6 +188,7 @@ const marks = () =>
   page.evaluate(() =>
     window.__gevAnnotations.list().map((mark) => ({
       type: mark.type,
+      name: mark.name ?? null,
       label: mark.label,
       color: mark.color,
       source: mark.source ?? null,
@@ -377,7 +378,29 @@ try {
 
   // ── an area, coloured and labelled, finished with a double-click ────────
   await page.click('.pp-mode-btn[data-shape="area"]');
-  await page.click('.draw-color[data-color="amber"]');
+  // The colours pop out of Draw's colour circle; choosing one closes it.
+  const drawCircle = '[data-control="draw-color"]';
+  await page.click(drawCircle);
+  await page.waitForSelector('#draw-colors .draw-color[data-color="amber"]', {
+    visible: true,
+    timeout: 5_000,
+  });
+  await page.click('#draw-colors .draw-color[data-color="amber"]');
+  check(
+    "choosing a colour closes Draw's colour circle, and the circle takes it",
+    await page
+      .waitForFunction(
+        (circle) =>
+          !document.getElementById('draw-colors') &&
+          document.querySelector(circle)?.dataset.color === 'amber',
+        { timeout: 5_000 },
+        drawCircle,
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
   const amberBefore = await amberPixels();
   await clickWorld(400, 280);
   await clickWorld(700, 290);
@@ -418,11 +441,12 @@ try {
   await page.keyboard.press('Enter');
   await wait(300);
   const areaMark = (await marks()).find(
-    (mark) => mark.label === 'Civic Center block',
+    (mark) => mark.name === 'Civic Center block',
   );
   check(
     'the name typed in its row and the colour picked before drawing are what is drawn',
-    areaMark?.color === 'amber',
+    areaMark?.color === 'amber' &&
+      /^Civic Center block — \S/.test(areaMark.label),
     JSON.stringify(areaMark),
   );
   check(

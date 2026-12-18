@@ -171,9 +171,6 @@ test('the replay overlay sits where the query port projects the vehicle, facing 
     state,
     services: {},
     parts: {
-      paths: {
-        samplePath: (points, t) => ({ x: points[1].x * t, y: 0, z: 0 }),
-      },
       replay: {
         replayVehicleScreenRotation: (from, to) =>
           Math.atan2(to.x - from.x, -(to.y - from.y)),
@@ -185,8 +182,9 @@ test('the replay overlay sits where the query port projects the vehicle, facing 
   try {
     parts.createReplayVehicleOverlay();
     const occluder = { isPointVisible: () => true };
-    assert.equal(parts.updateReplayVehicleOverlay(occluder), 'ascent');
+    parts.updateReplayVehicleOverlay(occluder);
     const view = state._replayVehicleOverlay;
+    assert.match(view.title, /ASCENT REPLAY/);
     assert.equal(view.visible, true);
     assert.equal(
       view.transform,
@@ -195,7 +193,7 @@ test('the replay overlay sits where the query port projects the vehicle, facing 
     assert.equal(view.rotation, '90deg', 'the path heads right on screen');
     assert.equal(projected.length, 2, 'vehicle and tangent point');
     behindEye = true;
-    assert.equal(parts.updateReplayVehicleOverlay(occluder), null);
+    parts.updateReplayVehicleOverlay(occluder);
     assert.equal(
       state._replayVehicleOverlay.visible,
       false,

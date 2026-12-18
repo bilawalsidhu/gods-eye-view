@@ -3,9 +3,19 @@ import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf, findFrame } from '../../render/rendererOf.js';
 import { inputFor } from '../../input/dispatcher.js';
-import { createHorizonCull } from '../streetLevel/view.js';
-import { ERA_COLORS, ERA_LABELS, describeShipwreck } from './cards.js';
+import {
+  SELECTED_CARD_SOURCE_OPTIONS,
+  selectedCard,
+} from '../../overlays/worldOverlayTokens.js';
+import { createHorizonCull } from '../../render/horizonCull.js';
+import {
+  ERA_COLORS,
+  ERA_LABELS,
+  describeShipwreck,
+  shipwreckSourceLabel,
+} from './cards.js';
 import { SHIPWRECK_ERAS, eraOf } from './eras.js';
+import { inInlandWater } from './inlandWaters.js';
 import {
   inPeriod,
   normalizePeriod,
@@ -18,14 +28,9 @@ export * from './eras.js';
 export * from './period.js';
 export { createShipwrecksSource } from './source.js';
 
-export const SHIPWRECKS_LAYER_ID = 'shipwrecks';
-export const SHIPWRECKS_OVERLAY_SOURCE_ID = 'shipwrecks';
+const SHIPWRECKS_LAYER_ID = 'shipwrecks';
+const SHIPWRECKS_OVERLAY_SOURCE_ID = 'shipwrecks';
 const PICK_PREFIX = 'shipwreck:';
-const CARD_HOST_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
-  moving: false,
-});
 const MAX_CARD_LINES = 14;
 /** Wrecks not refreshed for this long leave the map (the proxy's own limit). */
 const MAX_SHOWN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -61,7 +66,7 @@ export function markerPixelSize(casualties) {
  * @param {string} color CSS colour.
  * @returns {string}
  */
-export function wreckMarkerImage(color) {
+function wreckMarkerImage(color) {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 36 36">` +
     `<circle cx="18" cy="18" r="16" fill="${color}" stroke="#ffffff" stroke-width="2"/>` +
@@ -97,7 +102,8 @@ export function createShipwrecksLayer({
   let _deadline = null;
   let _lastError = null;
   let _clickHandler = null;
-  let _rowListener = null;
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let _panel = null;
   let _selectedId = null;
   let _selectedCardId = null;
   let _selectedLink = null;
@@ -112,7 +118,7 @@ export function createShipwrecksLayer({
     flushPins();
     if (_viewer) findFrame(_viewer)?.requestRender('shipwrecks');
   };
-  const notifyRow = () => _rowListener?.();
+  const notifyRow = () => _panel?.invalidate();
   const canSelect = () => overlayHost && picking;
   /** Pins whose marker changed since the set was last written. */
   const changedPins = new Set();
@@ -174,7 +180,11 @@ export function createShipwrecksLayer({
           pos: position,
           image: _images[eraOf(record)],
           size: [size, size],
-          height: 'clampGround',
+          // Only the few above sea level are clamped: a terrain read per
+          // marker takes seconds for all wrecks.
+          height: inInlandWater(record.lat, record.lon)
+            ? 'clampGround'
+            : 'absolute',
           disableDepthTest: Number.POSITIVE_INFINITY,
           show: true,
         },
@@ -210,21 +220,14 @@ export function createShipwrecksLayer({
     }
     const { title, details, link } = describeShipwreck(record);
     _selectedLink = link && openExternal ? link : null;
-    const card = {
+    const card = selectedCard({
       id: `shipwreck-card:${record.id}`,
-      selected: true,
       interactive: Boolean(_selectedLink),
       title,
       details: details.slice(0, MAX_CARD_LINES),
       accent: ERA_COLORS[eraOf(record)],
-      priority: Number.MAX_SAFE_INTEGER,
-      gapPx: 15,
-      verticalOnly: true,
-      placement: 'above',
-      stateless: true,
-      horizonCull: true,
       position: fromDegrees(record.lon, record.lat),
-    };
+    });
     if (card.interactive) {
       const target = _selectedLink;
       card.accessibilityLabel = t('Open the source for {title}', { title });
@@ -237,9 +240,9 @@ export function createShipwrecksLayer({
     overlayHost.setEntries(
       SHIPWRECKS_OVERLAY_SOURCE_ID,
       [card],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
-    overlayHost.setVisible?.(SHIPWRECKS_OVERLAY_SOURCE_ID, true);
+    overlayHost.setVisible(SHIPWRECKS_OVERLAY_SOURCE_ID, true);
   }
 
   function clearSelection() {
@@ -249,7 +252,7 @@ export function createShipwrecksLayer({
     overlayHost?.setEntries(
       SHIPWRECKS_OVERLAY_SOURCE_ID,
       [],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
   }
 
@@ -262,7 +265,7 @@ export function createShipwrecksLayer({
 
   function installClickHandler() {
     if (!canSelect() || _clickHandler || !_viewer) return;
-    picking.registerPickOwner?.(
+    picking.registerPickOwner(
       SHIPWRECKS_LAYER_ID,
       (pickedId) =>
         typeof pickedId === 'string' && pickedId.startsWith(PICK_PREFIX),
@@ -281,7 +284,7 @@ export function createShipwrecksLayer({
       // click so every layer agrees: ours opens its source whatever is drawn
       // under it; another layer's is that layer's click, so the markers
       // under it do not act and the selection stays.
-      const cardHit = picking.clickCard?.(click) ?? null;
+      const cardHit = picking.clickCard(click);
       if (cardHit) {
         if (
           cardHit.sourceId === SHIPWRECKS_OVERLAY_SOURCE_ID &&
@@ -315,7 +318,7 @@ export function createShipwrecksLayer({
   function removeClickHandler() {
     _clickHandler?.();
     _clickHandler = null;
-    picking?.unregisterPickOwner?.(SHIPWRECKS_LAYER_ID);
+    picking?.unregisterPickOwner(SHIPWRECKS_LAYER_ID);
   }
 
   /** Wrecks shown per era, in one pass over the records. */
@@ -379,9 +382,10 @@ export function createShipwrecksLayer({
     // The proxy refreshes once a day; this only notices a new snapshot.
     updateInterval: 6 * 60 * 60 * 1000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (_viewer) throw new Error('Shipwrecks layer is already initialized');
       _viewer = viewer;
+      _panel = panel;
       // One set for every wreck marker (thousands of them), under the other
       // sprite layers (`SPRITE_LAYER_ORDER`).
       _markers = drawOf(viewer).icons({
@@ -470,7 +474,7 @@ export function createShipwrecksLayer({
       _snapshot = null;
       _deadline = null;
       _viewer = null;
-      _rowListener = null;
+      _panel = null;
     },
 
     /** The period filter: `from` and `to` are years (null = oldest / latest in the data). */
@@ -485,10 +489,6 @@ export function createShipwrecksLayer({
       _range = periodRange(_period, _extent);
       applyFilter();
       return true;
-    },
-
-    setRowControlsListener(listener) {
-      _rowListener = listener;
     },
 
     getRowControls() {
@@ -523,6 +523,12 @@ export function createShipwrecksLayer({
       };
     },
 
+    /** Context rows use the wreck's source ID, without the marker prefix. */
+    recordIdForPick(pickId) {
+      const id = pickedRecordId(pickId);
+      return visible(_records.get(id)) ? id : null;
+    },
+
     /** Loaded records as plain JSON-safe objects, for tools and QA. */
     getAnalystRecords(maxCount = 2000) {
       if (!_enabled) return [];
@@ -532,15 +538,21 @@ export function createShipwrecksLayer({
         if (!visible(record)) continue;
         out.push({
           id: record.id,
-          source: record.source,
+          // The card's source line, both sources when the wreck is in both.
+          source: shipwreckSourceLabel(record),
           name: record.name,
           vesselType: record.vesselType,
           year: record.year,
           era: eraOf(record),
           lat: record.lat,
           lon: record.lon,
-          depth: record.depth,
+          depthM: record.depth,
+          depthQuality: record.depthQuality,
+          // As its map card lists them.
           casualties: record.casualties,
+          survivors: record.survivors,
+          country: record.country,
+          cause: record.cause,
         });
       }
       return out;

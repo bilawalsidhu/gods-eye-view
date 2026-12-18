@@ -3,6 +3,7 @@
  * terrain height, mapped military sites and map features.
  */
 
+import { knownAt } from '../../layers/perimeters/records.js';
 import { suggestView } from '../views.js';
 import { defineTool, ToolError } from '../catalog.js';
 import {
@@ -265,9 +266,7 @@ export const getFirePerimeters = defineTool({
     if (!Array.isArray(snapshot?.fires) || !Array.isArray(snapshot.pieces))
       throw new ToolError('malformed', 'The perimeter snapshot is malformed');
     const at = isoTime(snapshot.at);
-    // A time after the moment shown is not known at it.
-    const timeAt = (ms) =>
-      at !== null && ms > snapshot.at ? null : isoTime(ms);
+    const timeAt = (ms) => isoTime(knownAt(ms, snapshot.at));
     // The proxy answers from its last snapshot, marked stale, while WFIGS is
     // unreachable.
     const stale = snapshot.stale === true;

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { inLocale } from '../../testSupport/inLocale.mjs';
+import { baladSite } from '../../testSupport/baladInstallation.mjs';
 import { createPanel } from './panel.js';
 import { createSubject } from './subject.js';
 
@@ -9,7 +11,12 @@ test('a Contacts row names its provider as the Layers panel does, with its feed 
     label: id,
     source,
     sourceStatus,
-    summary: { relationship: 'OBSERVED', count: 1, nearest: [], reason: 'observed' },
+    summary: {
+      relationship: 'OBSERVED',
+      count: 1,
+      nearest: [],
+      reason: 'observed',
+    },
   });
   const state = {
     enabled: true,
@@ -18,8 +25,13 @@ test('a Contacts row names its provider as the Layers panel does, with its feed 
       cohorts: [
         cohort('flights', 'adsb.lol', 'fallback'),
         cohort('military', 'adsb.lol', null),
-        cohort('ais-live-vessels', 'Datalastic', 'stale'),
+        {
+          ...cohort('ais-live-vessels', 'Datalastic', 'stale'),
+          sourceDataAt: 1_000_000,
+          sourceAtMs: 1_000_000 + 4 * 60_000,
+        },
       ],
+      evaluatedAt: 1_000_000 + 4 * 60_000,
     },
     cohortPages: new Map(),
     panelListeners: new Set(),
@@ -33,7 +45,49 @@ test('a Contacts row names its provider as the Layers panel does, with its feed 
   createPanel({ state, parts }).renderResults();
   assert.deepEqual(
     state.panelView.rows.map((row) => row.detail),
-    ['adsb.lol · FALLBACK · observed', 'adsb.lol · observed', 'Datalastic · STALE · observed'],
+    [
+      'adsb.lol · FALLBACK · observed',
+      'adsb.lol · observed',
+      'Datalastic · 4 min ago · observed',
+    ],
+  );
+  state.offPanelLocale?.();
+});
+
+test('a Contacts row presents a capped cohort as a lower bound and an unknown one as ?', () => {
+  const cohort = (id, counts) => ({
+    id,
+    label: id,
+    summary: {
+      relationship: 'OBSERVED',
+      nearest: [],
+      reason: 'observed',
+      ...counts,
+    },
+  });
+  const state = {
+    enabled: true,
+    results: {
+      subject: { label: 'AFR38JF' },
+      cohorts: [
+        cohort('flights', { count: 20_000, complete: false, truncated: true }),
+        cohort('military', { count: 19_999, complete: true, truncated: false }),
+        cohort('ais-live-vessels', { count: null }),
+      ],
+    },
+    cohortPages: new Map(),
+    panelListeners: new Set(),
+    panelSignature: '',
+    navigationIndex: 0,
+  };
+  const parts = {
+    navigation: { canNavigateNext: () => false },
+    rendering: { hideDirectionOverlay() {} },
+  };
+  createPanel({ state, parts }).renderResults();
+  assert.deepEqual(
+    state.panelView.rows.map((row) => row.count),
+    ['At least 20,000', '19,999', '?'],
   );
   state.offPanelLocale?.();
 });
@@ -65,6 +119,33 @@ function photoView(subject, subjectPhoto) {
   state.offPanelLocale?.();
   return state.panelView;
 }
+
+test('the Contacts heading names a mapped site in the UI language', () => {
+  const site = baladSite();
+  const { subjectFromContext } = createSubject({
+    state: {},
+    services: { flights: {}, military: {}, vessels: {}, installations: {} },
+    parts: {},
+  });
+  const subject = subjectFromContext({
+    layerId: 'military-installations',
+    id: site.id,
+    label: site.name,
+    latitude: site.latitude,
+    longitude: site.longitude,
+    properties: {
+      localNames: site.localNames,
+      originalName: site.originalName,
+    },
+  });
+  // The subject's label stays the data name.
+  assert.equal(subject.label, 'Balad Air Base');
+  assert.match(photoView(subject, null).subject, /^Balad Air Base · /);
+  assert.match(
+    inLocale('ru', () => photoView(subject, null).subject),
+    /^Авиабаза Балад · /,
+  );
+});
 
 const FLIGHT = Object.freeze({
   layerId: 'flights',
@@ -128,7 +209,7 @@ test('the selected vessel shows its own photo, by its id', () => {
       },
       installations: {},
     },
-    parts: { navigation: { isFlightLayer: () => false } },
+    parts: {},
   });
   assert.deepEqual(
     resolveSubjectPhoto({ layerId: 'ais-live-vessels', id: 'uuid-1' }),
@@ -178,12 +259,13 @@ test('only the tracked flight has a flight photo: not an installation, a militar
   };
   const { resolveSubjectPhoto } = createSubject({
     state: {},
-    services: { flights, military, vessels: {}, installations: {} },
-    parts: {
-      navigation: {
-        isFlightLayer: (id) => id === 'flights' || id === 'military',
-      },
+    services: {
+      flights,
+      military,
+      vessels: { getVesselPhoto: () => null },
+      installations: {},
     },
+    parts: {},
   });
   assert.deepEqual(
     resolveSubjectPhoto({ layerId: 'flights', id: 'abc123' }),

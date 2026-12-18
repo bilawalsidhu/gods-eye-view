@@ -71,7 +71,7 @@ async function fixture({ legacySource = false } = {}) {
     },
     render: { holdContinuousRender: noop, releaseContinuousRender: noop },
   };
-  const state = createState({ services });
+  const state = createState();
   state._enabled = true;
   state._lifecycleToken = 1;
   state._missionSets = { show: false, items: [] };

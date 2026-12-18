@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { getEventListeners } from 'node:events';
+import { createPinia } from 'pinia';
+import { useEntityCardStore } from '../../ui/stores/entityCard.js';
 import { createFlowTileSource } from './flowSource.js';
 import { tilesForBounds, tileToBBox } from '../../data/tomtomTiles.js';
 import { decodeFlowTile } from './flowDecode.js';
@@ -492,6 +494,47 @@ test('Austin TomTom fixture matches congestion onto OFM detail roads without cha
   );
 });
 
+test('Nearby updates the same roads when late TomTom flow arrives at a stationary camera', async () => {
+  const flowReply = Promise.withResolvers();
+  const { state, model, flow, controls } = await matchingContext(
+    () => flowReply.promise,
+  );
+  const roads = model.parseRoads({ roads: ofmDetail.roads });
+  const oldFlow = { level: 0.2 };
+  for (const road of roads) road.flow = oldFlow;
+  state._roads = roads.map((source) => ({ ...source, source }));
+  const traffic = { id: 'traffic', enabled: true, module: controls };
+  const manager = {
+    layers: new Map([[traffic.id, traffic]]),
+    getAll: () => [{ ...traffic, stats: controls.getStats() }],
+  };
+  const cards = useEntityCardStore(createPinia());
+  cards.connect({ dataManager: () => manager });
+  const [lon, lat] = roads[0].coords[0];
+  const nearby = () =>
+    cards.nearbyLayers(lat, lon, { limit: roads.length })[0].items;
+  assert.ok(
+    nearby().some((row) => row.identity.record.source === 'tomtom-live'),
+  );
+  const pending = flow.applyFlowToRoads(roads, tileToBBox(14, 3743, 6745), 0);
+  assert.ok(controls.getAnalystRecords().every((record) => record.simulated));
+  state._uncoveredMode = 'hide';
+  assert.equal(controls.getAnalystRecords().length, 0);
+  state._uncoveredMode = 'sim';
+  const before = nearby();
+  assert.ok(
+    before.length > 0 && before.every((row) => row.identity.record.simulated),
+  );
+  flowReply.resolve(decodeFlowTile(fixture, 12, 935, 1686));
+  await pending;
+  const after = nearby();
+  assert.deepEqual(
+    after.map((row) => row.key),
+    before.map((row) => row.key),
+  );
+  assert.ok(after.some((row) => row.identity.record.source === 'tomtom-live'));
+});
+
 test('late closures hide and stop dots; coverage counts shown matched dots, and reopening restores them', async () => {
   const C = await import('cesium');
   const { state, model, controls } = await matchingContext(async () => []);
@@ -549,9 +592,11 @@ test('refresh failure removes cached matches and reports simulated flow', async 
     throw new Error('HTTP 429');
   });
   const roads = model.parseRoads({ roads: ofmDetail.roads });
+  state._roads = roads;
   roads[0].flow = { level: 0.1, closure: true };
   await flow.applyFlowToRoads(roads, bounds, 0);
   assert.ok(roads.every((r) => r.flow === null));
+  assert.equal(controls.getAnalystRecords(1)[0].source, 'simulated-flow-error');
   assert.equal(controls.getStats().flowCoveragePct, 0);
   assert.match(
     controls.getStats().loadingLabel,
@@ -1080,4 +1125,53 @@ test('a failed flow tile carries the server reason for its label', async () => {
       return true;
     });
   }
+});
+
+test('road tiles are read again once the decoded tile other readers share is released too', async (t) => {
+  clearSharedOpenFreeMapTiles();
+  t.after(clearSharedOpenFreeMapTiles);
+  const tileUrls = [];
+  const source = createTrafficSource({
+    tileFetchImpl: async (url) => {
+      if (url.endsWith('/planet'))
+        return Response.json({
+          tiles: ['https://tiles.openfreemap.org/test/{z}/{x}/{y}.pbf'],
+        });
+      tileUrls.push(url);
+      return new Response(
+        readFileSync(
+          new URL(
+            '../../data/fixtures/ofm-austin-14-3743-6745.pbf',
+            import.meta.url,
+          ),
+        ),
+      );
+    },
+  });
+  const roadCount = async () =>
+    (await (await source.requestOsmRoads(bounds)).json()).roads.length;
+  assert.ok(await roadCount());
+  assert.equal(tileUrls.length, 1);
+
+  // The source's own tiles alone: the shared decoded tile still answers.
+  source.resetFlowTileCache();
+  assert.ok(await roadCount());
+  assert.equal(tileUrls.length, 1);
+
+  source.resetFlowTileCache();
+  source.releaseSharedRoadTiles();
+  assert.ok(await roadCount());
+  assert.equal(tileUrls.length, 2);
+});
+
+test('releasing shared road tiles asks a host tile source only for what it offers', () => {
+  const calls = [];
+  const full = createTrafficSource({
+    mapTiles: { releaseSharedDecoded: () => calls.push('shared') },
+  });
+  full.releaseSharedRoadTiles();
+  assert.deepEqual(calls, ['shared']);
+  assert.doesNotThrow(() =>
+    createTrafficSource({ mapTiles: {} }).releaseSharedRoadTiles(),
+  );
 });

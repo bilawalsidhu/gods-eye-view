@@ -97,13 +97,18 @@ export function fakeScenePicks(viewer) {
 export function fakeSceneQuery(viewer) {
   return {
     ...fakeScenePicks(viewer),
-    project(position) {
+    project(position, out = undefined) {
       // The position itself, so a stub can tell positions apart by identity.
       const s = Cesium.SceneTransforms.worldToWindowCoordinates(
         viewer.scene,
         position,
       );
-      return s ? { x: s.x, y: s.y } : null;
+      if (!s) return null;
+      // Written into `out` when given, as the Cesium query port does.
+      const at = out !== null && typeof out === 'object' ? out : {};
+      at.x = s.x;
+      at.y = s.y;
+      return at;
     },
     /** The scene's depth pick, where the double says it has one. */
     pickPosition(x, y) {

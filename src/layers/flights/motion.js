@@ -1,6 +1,6 @@
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
-import { liftGroundedHistory } from '../../data/timelineHistory.js';
+import * as ownHistoryWrites from './historyWrites.js';
 import {
   motionCourse,
   motionPosition,
@@ -25,6 +25,7 @@ import {
   copyInto,
   distance,
   lerpInto,
+  RADIANS_PER_DEGREE,
   scale,
   sub,
   toDegrees,
@@ -42,13 +43,17 @@ import {
   limitCourseStep,
   corridorPathLatLon,
 } from '../../data/motionModel.js';
-import { placeLiveAircraft } from './placed.js';
+import * as ownPlaced from './placed.js';
+import { floorNearEye } from './recordPolicy.js';
+import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   modelVisualAnchor,
   modelAnchorWorld,
 } from '../../data/modelVisualAnchor.js';
+import { headingFrame } from '../../data/modelRecord.js';
 import {
   FOCUS_EVIDENCE_DEV,
+  MODEL_HEADING_OFFSET_DEG,
   TRACKED_BILLBOARD_SCALE_BY_DISTANCE,
   DR_CORRECTION_MS,
   COURSE_SLEW_DT_MAX_SEC,
@@ -71,10 +76,7 @@ import {
   aircraftMotionRegime,
   createMotionRegime,
   fixEpochMs,
-  fixPosition,
-  copyPosition,
   historyFix,
-  julianAt,
   fixSpeedMps,
   fixTrackDeg,
   staleCoastSeconds,
@@ -104,13 +106,27 @@ function clampToCell(deg, centreDeg) {
   return centreDeg + Math.max(-HALF_CELL_DEG, Math.min(HALF_CELL_DEG, d));
 }
 
+/**
+ * The layer's motion: where each contact is drawn each frame.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (./historyWrites.js's, by default), for a caller
+ *   that keeps a copy of the histories.
+ */
 export function createMotion({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { placeLiveAircraft } = placed;
+  const { lift: liftHistory } = historyWrites;
   const {
     cachedGroundFloor,
     GROUND_FLOOR_LIFT_M,
@@ -151,44 +167,35 @@ export function createMotion({
   /** `_motionRegime`'s reused result. */
   const regime = createMotionRegime();
 
-  // Round 5: the old `_warmGroundedAircraftSurfaceCache` (global exact-5-decimal
-  // warm for every grounded contact on Earth) is GONE. Parked-aircraft GPS
-  // jitter minted fresh keys every poll → thousands of upstream points per
-  // minute → Re:Earth proxy failures → geoid-fallback POISON cached at
-  // sea-level heights → sunken sprites/trails and rejected mesh samples. The
-  // coarse ~111 m floor cells (viewer-proximate, collected in the poll loop)
-  // are the only DEM warm the layer needs.
-
   /**
-   * Round 6: lifts STALE grounded contacts onto floors that warmed after
-   * their last feed fix. A parked plane whose transponder went quiet keeps
-   * coasting on its final meta — if that fix predated the floor warm, it sat
-   * frozen underground forever. Runs once per poll over the (bounded) flight
-   * map; touches only grounded, feed-absent, demonstrably-below-floor
-   * contacts, and patches the stored fix + icon in place (zero-velocity
-   * DR renders the patched fix verbatim).
+   * Lifts stale grounded contacts onto floors that warmed after their last feed
+   * fix. Once per poll, patch the stored fix and icon of feed-absent grounded
+   * contacts below the floor. Zero-velocity dead reckoning renders the patched
+   * fix in place.
    * @param {Set<string>} currentIcaos - Contacts present in THIS poll (already
    *   floored by the live path — skipped here).
    */
 
   function _refloorStaleGroundedContacts(currentIcaos) {
-    for (const [icao24, info] of flightState.records.data) {
-      if (!info?.onGround || currentIcaos.has(icao24)) continue;
+    // forEach: no entry is made per record.
+    flightState.records.data.forEach((info, icao24) => {
+      if (!info?.onGround || currentIcaos.has(icao24)) return;
       if (!Number.isFinite(info.rawLat) || !Number.isFinite(info.rawLon))
-        continue;
+        return;
       const floor = cachedGroundFloor(info.rawLat, info.rawLon);
-      if (!Number.isFinite(floor)) continue;
+      if (!Number.isFinite(floor)) return;
       const lifted = floor + GROUND_FLOOR_LIFT_M;
       if (
         Number.isFinite(info.renderAltitudeM) &&
         info.renderAltitudeM >= floor - 1
       )
-        continue;
+        return;
       const drawnM = info.renderAltitudeM;
       info.renderAltitudeM = lifted;
       const position = fromDegrees(info.rawLon, info.rawLat, lifted);
-      liftGroundedHistory(
-        flightState._positionHistory.get(icao24),
+      liftHistory(
+        flightState._positionHistory,
+        icao24,
         position,
         drawnM,
         lifted,
@@ -196,7 +203,7 @@ export function createMotion({
       // Above the ellipsoid now (or floors say otherwise next poll).
       parts.icons._applyIconPresentation(icao24);
       parts.icons._planIcon(icao24);
-    }
+    });
   }
 
   /**
@@ -238,17 +245,26 @@ export function createMotion({
     const out = result || vec();
     // A host-supplied placement decides where a live contact is drawn; with
     // none, or no answer for this contact, the layer's own motion below does.
-    if (
-      placeLiveAircraft(
-        flightState,
-        services.placement,
-        icao24,
-        info,
-        history,
-        out,
-      )
-    )
-      return out;
+    // A host's placement module may answer null instead: it owns the contact
+    // but has no place for it yet, so it is not drawn at all (the layer's own
+    // motion would draw it at another delay than the placement's).
+    const placedHere = placeLiveAircraft(
+      flightState,
+      services.placement,
+      icao24,
+      info,
+      history,
+      out,
+      cachedGroundFloor,
+    );
+    if (placedHere) return out;
+    if (placedHere === null) {
+      flightState._drCourseDeg = null;
+      flightState._drSpeedMps = null;
+      flightState._drCourseHold = false;
+      flightState._drExtrapolating = false;
+      return null;
+    }
     // Render behind real time, as late as the feed is (displayDelayMs), so we
     // interpolate between two KNOWN fixes whenever possible.
     const renderTime =
@@ -302,6 +318,11 @@ export function createMotion({
    * (`aircraftMotionRegime`). The result is a reused scratch: read it before
    * the next call.
    */
+  /** Whether the snapshots loaded tell who was there at `epochMs`
+   * (snapshotTimeline's `knowsAt`): true when not following the clock. */
+  const knowsAt = (epochMs) =>
+    flightState.timeline?.knowsAt?.(epochMs) !== false;
+
   function _motionRegime(history, info, renderTime) {
     return aircraftMotionRegime(
       history,
@@ -309,8 +330,24 @@ export function createMotion({
       renderTime,
       RECORD_FIELDS,
       regime,
-      { cachedGroundFloor },
+      { cachedGroundFloor, knowsAt },
     );
+  }
+
+  /**
+   * When the plane's newest position report was made, ms; without a report
+   * in its history, when it was last heard from; null without either.
+   * @param {string} icao24
+   * @returns {number|null}
+   */
+  function _lastReportEpochMs(icao24) {
+    const newest = flightState._positionHistory.get(icao24)?.at(-1);
+    if (newest)
+      return Number.isFinite(newest.reportEpochMs)
+        ? newest.reportEpochMs
+        : fixEpochMs(newest);
+    const contactMs = flightState.records.data.get(icao24)?.lastContactEpochMs;
+    return Number.isFinite(contactMs) ? contactMs : null;
   }
 
   /**
@@ -454,6 +491,8 @@ export function createMotion({
     const raw = _deadReckon(icao24, flightState._scratchDrRaw);
     flightState._cachedDRPlaced =
       Boolean(raw) && flightState._drSpeedPlaced === true;
+    flightState._cachedDRPlacedPast =
+      flightState._cachedDRPlaced && flightState._drExtrapolating === true;
     flightState._cachedDRCourse = flightState._drCourseDeg;
     flightState._cachedDRSpeedMps = flightState._drSpeedMps;
     flightState._cachedDRHold = flightState._drCourseHold;
@@ -570,7 +609,6 @@ export function createMotion({
     } else flightState._drPrevRawStepSec = 0;
     copyInto(raw, flightState._drPrevRaw);
     copyInto(display, flightState._drPrevDisplay);
-    flightState._drPrevMs = nowMs;
     flightState._drPrevWorldMs = worldMs;
     flightState._drReconcileValid = true;
     flightState._cachedDRPosition = display;
@@ -609,6 +647,13 @@ export function createMotion({
     );
   }
 
+  /** Whether that placement drew the tracked aircraft past its newest fix
+   *  this frame (coasting on from it, or holding at it). */
+
+  function _trackedPlacedPast() {
+    return _trackedPlaced() && flightState._cachedDRPlacedPast === true;
+  }
+
   function _trackedDisplayCached() {
     return flightState._drReconcileValid &&
       flightState._drReconcileIcao === flightState._trackedIcao
@@ -632,18 +677,34 @@ export function createMotion({
    * so the follow-camera anti-jitter contract on the entity record's `displayPosition` is untouched.
    */
 
+  /**
+   * The rendering model record currently drawing the tracked aircraft (tracked
+   * model once rendered, or the fleet model still drawing while the tracked
+   * model is absent or loading), or null when the billboard owns the visual.
+   */
+  function _trackedVisualModel(icao24) {
+    if (!icao24) return null;
+    if (typeof parts.rendering._visualModelRecord === 'function')
+      return parts.rendering._visualModelRecord(icao24);
+    if (!parts.rendering._modelOwnsVisual(icao24)) return null;
+    if (flightState._trackedModel?.ready && flightState._trackedModel?.show)
+      return flightState._trackedModel;
+    const fleet = flightState._models?.get?.(icao24);
+    if (fleet?.ready && fleet?.show) return fleet;
+    return flightState._trackedModel?.matrix ? flightState._trackedModel : null;
+  }
+
   function _trackedVisualCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       return modelVisualAnchor(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.visualCenterNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedVisualPos,
       );
     }
@@ -660,13 +721,9 @@ export function createMotion({
    *  measured from, so the trail clip and the envelope agree on one frame. */
 
   function _trackedModelCenterWorld() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return null;
-    const m = flightState._trackedModel.matrix;
+    const model = _trackedVisualModel(flightState._trackedIcao);
+    if (!model?.matrix) return null;
+    const m = model.matrix;
     const out = flightState._scratchTrailClip;
     out.x = m[12];
     out.y = m[13];
@@ -675,44 +732,67 @@ export function createMotion({
   }
 
   function _trackedModelEnvelopeM() {
-    if (
-      !flightState._trackedIcao ||
-      !flightState._trackedModel ||
-      !parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    )
-      return 0;
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (!model?.matrix) return 0;
     const spec = parts.rendering._modelSpec(
-      flightState.records.data.get(flightState._trackedIcao),
+      flightState.records.data.get(icao24),
     );
-    return (
-      spec.nativeRadiusM *
-      parts.rendering._modelDrawnScale(flightState._trackedModel, spec)
-    );
+    return spec.nativeRadiusM * parts.rendering._modelDrawnScale(model, spec);
   }
 
+  /** Scratch 4x4 ENU heading frame for pre-model aft-belly trail anchoring. */
+  const _trailAnchorFrame = new Float64Array(16);
+
   function _trackedTrailCached() {
-    if (
-      flightState._trackedIcao &&
-      parts.rendering._modelOwnsVisual(flightState._trackedIcao)
-    ) {
+    const icao24 = flightState._trackedIcao;
+    const model = _trackedVisualModel(icao24);
+    if (model?.matrix) {
       const spec = parts.rendering._modelSpec(
-        flightState.records.data.get(flightState._trackedIcao),
+        flightState.records.data.get(icao24),
       );
       // Through the model's OWN render chain (modelVisualAnchor's hand-rolled
       // half-correction put this offset on the lateral axis — see
       // modelAnchorWorld).
       return modelAnchorWorld(
-        flightState._trackedModel.matrix,
+        model.matrix,
         spec.trailAnchorNative,
-        parts.rendering._modelDrawnScale(flightState._trackedModel, spec),
+        parts.rendering._modelDrawnScale(model, spec),
         flightState._trackedTrailPos,
       );
     }
     // Only this frame's: the trail head is drawn before the frame's own
     // position callbacks run, and the frame before may be long gone.
-    return flightState._cachedDRFrame === renderedFrames(flightState._viewer)
-      ? _trackedDisplayCached()
-      : null;
+    const cached =
+      flightState._cachedDRFrame === renderedFrames(flightState._viewer)
+        ? _trackedDisplayCached()
+        : null;
+    if (!cached || !flightState._trackedIcao) return cached;
+    // Project the aft-belly hardpoint even before the 3D model owns the visual
+    // so the trail head never jumps laterally or aft at the 2D↔3D handoff.
+    const spec = parts.rendering._modelSpec?.(
+      flightState.records.data.get(flightState._trackedIcao),
+    );
+    const anchor = spec?.trailAnchorNative;
+    if (
+      spec?.url &&
+      anchor &&
+      (anchor[0] || anchor[1] || anchor[2]) &&
+      !services.aircraftPresentation?.isTr3b?.(flightState._trackedIcao)
+    ) {
+      const heading =
+        ((_trackedDisplayCourse() || 0) +
+          (spec.headingOffsetDeg ?? MODEL_HEADING_OFFSET_DEG)) *
+        RADIANS_PER_DEGREE;
+      headingFrame(cached, heading, _trailAnchorFrame);
+      return modelAnchorWorld(
+        _trailAnchorFrame,
+        anchor,
+        spec.scale,
+        flightState._trackedTrailPos,
+      );
+    }
+    return cached;
   }
 
   /** Smoothed world course for the tracked aircraft this frame. Reads the
@@ -823,7 +903,7 @@ export function createMotion({
       !(
         Number.isFinite(state.heldM) &&
         state.heldCell &&
-        parts.queries._approxDistanceKm(
+        approxDistanceKm(
           cell.lat,
           cell.lon,
           state.heldCell.lat,
@@ -911,6 +991,7 @@ export function createMotion({
       state.out = null;
       state.effectiveM = null;
       copyInto(vec(), state.in); // invalidate the memo
+      _noteFloorState(icao24);
     } else if (_seedExpired(state, nowMs)) {
       flightState._displayFloorState.delete(icao24); // airborne long enough to be anywhere
     }
@@ -935,11 +1016,9 @@ export function createMotion({
    * Discipline:
    *  - READ-ONLY against the shared floor cache. No latch, no heal, no sampling.
    *    Keeping cold cells rare is `_collectDisplayCorridorCells`'s job, not this
-   *    one's. A cold cell used to mean NO clamp at all, which was only safe while
-   *    the un-clamped height was a real reading — and for a grounded contact with
-   *    no altitude data it is not: the poll path's last resort is the geoid, tens
-   *    of metres under the mesh at an inland field. When the cell cannot answer,
-   *    `_heldDisplayFloorM` holds the last floor that DID (owner, 2026-08-21).
+   *    one's. When the cell is cold, `_heldDisplayFloorM` holds the last floor that
+   *    answered. A grounded contact's unclamped height can be the geoid, tens of
+   *    metres under the mesh.
    *    Still never an invented surface: every tier is a measurement, and when
    *    none exists the position passes through as before.
    *  - Grounded contacts only. Airborne heights are the fix-time clamp's job.
@@ -1083,6 +1162,7 @@ export function createMotion({
     // contact — O(grounded), dropped on eviction, on destroy, and the moment the
     // contact stops being a grounded billboard.
     if (state && state.effectiveM === effective && samePoint(pos, state.in)) {
+      _noteFloorState(icao24);
       return state.out || pos;
     }
     const lifted = displayFloorHeightM(carto.height, effective);
@@ -1100,7 +1180,17 @@ export function createMotion({
       );
     }
     if (!state) flightState._displayFloorState.set(icao24, next);
+    else _noteFloorState(icao24);
     return next.out || pos;
+  }
+
+  /**
+   * Tells the display-floor store that a contact's entry was changed in place,
+   * when the store asks to be told (`touch`); a plain Map is not.
+   * @param {string} icao24
+   */
+  function _noteFloorState(icao24) {
+    flightState._displayFloorState.touch?.(icao24);
   }
 
   /**
@@ -1141,9 +1231,15 @@ export function createMotion({
    *
    * @param {Array<{lat: number, lon: number}>} out - This poll's warm points.
    * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
+   * @param {number} [viewerHeightKm] - The camera's height: from high up no floor shows.
    */
 
-  function _collectDisplayCorridorCells(out, viewerLat, viewerLon) {
+  function _collectDisplayCorridorCells(
+    out,
+    viewerLat,
+    viewerLon,
+    viewerHeightKm = 0,
+  ) {
     if (viewerLat == null || viewerLon == null) return;
     // Cells the poll already collected (grounded + low-airborne fix cells).
     const seen = new Set();
@@ -1153,23 +1249,29 @@ export function createMotion({
     }
 
     const candidates = [];
-    for (const [icao24, info] of flightState.records.data) {
-      if (!info?.onGround) continue;
+    // forEach: no entry is made per record.
+    flightState.records.data.forEach((info, icao24) => {
+      if (!info?.onGround) return;
       // T7: a contact whose 3D model is the visual never reads a display floor.
-      if (parts.rendering._modelOwnsVisual(icao24)) continue;
+      if (parts.rendering._modelOwnsVisual(icao24)) return;
       if (!Number.isFinite(info.rawLat) || !Number.isFinite(info.rawLon))
-        continue;
+        return;
+      // Within the corridor radius along the ground, and near enough the
+      // camera, its height counted, for the floor to show (floorNearEye).
       if (
-        parts.queries._approxDistanceKm(
+        approxDistanceKm(viewerLat, viewerLon, info.rawLat, info.rawLon) >
+          DISPLAY_CORRIDOR_RADIUS_KM ||
+        !floorNearEye(
           viewerLat,
           viewerLon,
+          viewerHeightKm,
           info.rawLat,
           info.rawLon,
-        ) > DISPLAY_CORRIDOR_RADIUS_KM
+        )
       )
-        continue;
+        return;
       const dr = _deadReckon(icao24, flightState._scratchCorridorPos);
-      if (!dr) continue;
+      if (!dr) return;
       // Read the sibling scratches IMMEDIATELY, before any other _deadReckon call.
       const extrapolating = flightState._drExtrapolating;
       const speedMps = Number.isFinite(flightState._drSpeedMps)
@@ -1180,7 +1282,7 @@ export function createMotion({
           ? flightState._drCourseDeg
           : info.true_track || 0;
       const c = toLonLatH(dr);
-      if (!c) continue;
+      if (!c) return;
       const lat = c.lat;
       const lon = c.lon;
       const cells = corridorFloorCells(
@@ -1203,7 +1305,7 @@ export function createMotion({
         if (cachedGroundFloor(cell.lat, cell.lon) == null) cold += 1;
       }
       candidates.push({ cells, cold, speedMps });
-    }
+    });
     flightState._corridorEpoch += 1;
     for (const cell of allocateCorridorCells(
       candidates,
@@ -1215,25 +1317,22 @@ export function createMotion({
       out.push(cell);
     }
   }
-  /** The display instant `epochMs` as a Julian date, for `_motionRegime`. */
-  const _displayTimeAt = (epochMs, result) => julianAt(epochMs, result);
-
   return {
     _refloorStaleGroundedContacts,
     _deadReckon,
-    _displayTimeAt,
+    _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
-    _fixPosition: fixPosition,
-    _copyPosition: copyPosition,
     _historyFix: historyFix,
     _motionRegime,
     _signalLost,
+    _lastReportEpochMs,
     _extrapolateFix,
     _isTrackWarmingUp,
     _trackedFocusSizePx,
     _trackedDisplayPosition,
     _trackedDisplayCached,
     _trackedPlaced,
+    _trackedPlacedPast,
     _trackedVisualCached,
     _trackedModelCenterWorld,
     _trackedModelEnvelopeM,
@@ -1241,9 +1340,6 @@ export function createMotion({
     _trackedDisplayCourse,
     _resetTrackedDisplay,
     _heldDisplayFloorM,
-    _adoptHeldFloorM,
-    _dropHeldFloor,
-    _seedExpired,
     _retireDisplayFloorState,
     _floorGroundedDisplayPosition,
     _collectDisplayCorridorCells,

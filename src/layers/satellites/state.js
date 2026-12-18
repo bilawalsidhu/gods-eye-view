@@ -28,6 +28,8 @@ export function createState({ services }) {
   /** Stable lightweight records reused by the detection overlay between updates. */
 
   state._detectionObjects = new Map();
+  /** The array getDetectableObjects fills and returns on every call. */
+  state._detectionResult = [];
 
   // noradId → { base, gmstAtBake, item }, owned by the rendering part: base
   // is the ring baked in ECEF at gmstAtBake; the preRender tick turns it to
@@ -39,9 +41,13 @@ export function createState({ services }) {
 
   state._lastUpdate = null;
 
-  /** @type {string|null} Surfaced feed error (e.g. CelesTrak outage) for the layer chip. */
+  /** @type {string|null} Surfaced fatal feed error (e.g. CelesTrak unreachable). */
 
   state._lastError = null;
+
+  /** @type {number} Number of CelesTrak groups unavailable in the latest partial refresh. */
+
+  state._partialFailedCount = 0;
 
   // Cache provenance belongs to admitted core and dense records separately.
   state._coreStale = false;
@@ -51,6 +57,8 @@ export function createState({ services }) {
   // When _satcatState was last set (Date.now()); a current read is kept
   // SATCAT_KEEP_MS (src/layers/satellites/ingestion.js).
   state._satcatReadAtMs = Number.NEGATIVE_INFINITY;
+  /** Group paths whose SATCAT endpoint returned 400/404 (bounded suppression). */
+  state._satcatUnsupportedGroups = new Set();
   state._denseStale = false;
 
   state._activeUpdateControllers = new Set();
@@ -82,11 +90,10 @@ export function createState({ services }) {
   state._trackedNorad = null;
   /**
    * The station the tracked satellite is docked to, by both orbits compared
-   * when tracking began (tracking.js): its NORAD number, or null.
+   * (tracking.js: when tracking begins, once a second, and after a catalog
+   * rebuild): its NORAD number, or null.
    */
   state._trackedDockedToStation = null;
-  /** Whether that station is the ISS, whose ring stands for the entry's. */
-  state._trackedDockedToIss = false;
 
   state._pendingTrackingRestore = null;
 
@@ -131,6 +138,15 @@ export function createState({ services }) {
   /** The imaging-sensor index, once loaded; null until then or if it failed. */
   state._sensors = null;
 
+  state._coreIds = [];
+  // norad ids of non-dense catalog entries, round-robin order
+
+  state._coreCursor = 0;
+  // next non-dense id to re-propagate in expanded round-robin mode
+
+  /** Canonical GNSS constellation currently highlighted from tracked selection, or null. */
+  state._constellationHighlight = null;
+
   state._denseIds = [];
   // norad ids of dense extras, round-robin order
 
@@ -164,7 +180,8 @@ export function createState({ services }) {
 
   /** @type {(() => void)|null} Manager callback: "this layer's row controls changed". */
 
-  state._rowControlsListener = null;
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  state._panel = null;
 
   /** @type {Set<number>} NORAD ids co-located with the tracked satellite. */
 
@@ -214,6 +231,7 @@ export function createState({ services }) {
 
   state._lookupTleText = null;
 
-  state._lookupTleEntries = [];
+  /** A WeakRef to `_lookupTleText`'s parsed entries (`lookupTleEntries`). */
+  state._lookupTleEntries = null;
   return state;
 }

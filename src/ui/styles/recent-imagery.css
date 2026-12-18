@@ -1,64 +1,8 @@
-/* Recent Imagery: a right-rail readout laid out by the rail like WEATHER; only
-   the body scrolls. Every block has a fixed height, so no click moves a
-   control. Card typography comes from the rail-card rules in weather.css. */
-.recent-imagery-panel-inner {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  max-height: 100%;
-  box-sizing: border-box;
-  padding: 14px;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--panel-radius);
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
-}
-#recent-imagery-panel .panel-glow {
-  position: absolute;
-  inset: -18px;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(0, 212, 255, 0.16) 0%,
-    transparent 65%
-  );
-  filter: blur(16px);
-  opacity: 0.25;
-  pointer-events: none;
-}
-#recent-imagery-panel .panel-header {
-  flex: 0 0 auto;
-}
-#recent-imagery-panel-count {
-  color: var(--text-secondary);
-  font: 9px var(--font-mono);
-  letter-spacing: 1px;
-  white-space: nowrap;
-}
-#recent-imagery-panel-body {
-  min-height: 0;
-  max-height: calc(var(--right-stack-max-height, 50svh) - 64px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-#recent-imagery-panel.collapsed #recent-imagery-panel-body,
-#recent-imagery-panel.collapsed #recent-imagery-panel-count,
-#recent-imagery-panel[hidden],
-#recent-imagery-panel [hidden],
+/* The Recent Imagery readout scrolls within its Context list. */
+#context-list-recent-imagery [hidden],
+.recent-imagery-readout [hidden],
 #recent-imagery-split-line[hidden] {
   display: none !important;
-}
-#recent-imagery-panel.collapsed .panel-header {
-  margin-bottom: 2px;
-}
-#recent-imagery-panel.collapsed .recent-imagery-panel-inner {
-  padding-bottom: 10px;
 }
 
 /* ---- the fixed stack ---------------------------------------------------- */
@@ -111,6 +55,11 @@
   height: 22px;
 }
 
+/* A workflow run's readout has no place buttons: no row either. */
+.recent-imagery-readout .ri-actions-row[hidden] {
+  display: none;
+}
+
 /* 2 and 3b. One-line notice and hint: always there, empty or not. */
 .recent-imagery-readout .ri-line {
   height: 14px;
@@ -157,53 +106,80 @@
   color: var(--text-secondary);
 }
 
-/* 3. The strip: fixed height, newest day first. */
+/* 3. The days: a Context list card (kit/ContextListCard.vue), newest first.
+   Its empty state holds the draw action. */
 .recent-imagery-readout .ri-strip {
-  display: flex;
-  gap: 6px;
-  height: 120px;
-  padding: 2px 2px 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x proximity;
-  outline: none;
-  border-radius: 6px;
+  margin-top: 0;
 }
-.recent-imagery-readout .ri-strip:focus-visible {
-  box-shadow: 0 0 0 1px var(--accent);
+.recent-imagery-readout .ri-draw-area {
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding: 4px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.recent-imagery-readout .ri-strip.searching {
-  opacity: 0.7;
-}
-/* A UiEmpty in the readout's own colour and type, not the shared empty
-   line's (empty-state.css). */
-.recent-imagery-readout .ri-strip-empty {
-  color: inherit;
-  font: inherit;
-  flex: 1 0 100%;
-  align-self: center;
-  text-align: center;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
+/* A row: the day (thumbnail, date, sensor, cloud) as one button, then its
+   chips. */
 .recent-imagery-readout .ri-card {
-  position: relative;
-  flex: 0 0 94px;
-  height: 112px;
-  box-sizing: border-box;
   display: grid;
-  grid-template-rows: 42px 13px 11px 11px 18px;
-  row-gap: 2px;
-  padding: 3px 2px;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 6px;
+  margin-block: 2px;
+  padding: 2px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.03);
   color: var(--text-secondary);
-  cursor: pointer;
-  scroll-snap-align: start;
   transition:
     border-color var(--transition-fast),
     background-color var(--transition-fast);
+}
+/* Keep the 10 m size guidance on one line. */
+.recent-imagery-readout .ri-narrow-row {
+  margin-block: 2px;
+  padding: 6px 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recent-imagery-readout .ri-card-open {
+  /* Its own surface, wherever the readout shows (its list or Inspect). */
+  background: none;
+  border: 0;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: 13px 11px 11px;
+  column-gap: 6px;
+  row-gap: 1px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+/* A kept run's day is read-only, not a button. It takes the type a button
+   gets from the browser, so it reads as the live day does: `caption` is the
+   standard font for controls, and each engine then keeps its own button
+   keyword and drops the one it does not know. */
+.recent-imagery-readout div.ri-card-open {
+  font: caption;
+  font: -moz-button;
+  font: -webkit-small-control;
+  line-height: normal;
+  letter-spacing: normal;
+}
+.recent-imagery-readout .ri-card-open .ri-thumb {
+  grid-row: 1 / -1;
+  height: 37px;
 }
 .recent-imagery-readout .ri-card:hover {
   border-color: var(--glass-border-hover);
@@ -281,13 +257,115 @@
   letter-spacing: 0;
   color: var(--text-dim);
 }
+/* A day's cloud figure and bar: the run's layout shows them, in place of
+   the cloud line. */
+.recent-imagery-readout .ri-card-cloudpct,
+.recent-imagery-readout .ri-card-cloudbar {
+  display: none;
+}
+.recent-imagery-readout .ri-card-cloudpct {
+  font-size: 9.6px;
+  line-height: 13px;
+  color: var(--text-secondary);
+}
+.recent-imagery-readout .ri-card-cloudbar {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.recent-imagery-readout .ri-card-cloudbar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: rgba(201, 206, 211, 0.85);
+}
+/* A section's label in a run (Satellites, Days, Compare, On the map), as
+   Context's section labels. */
+.recent-imagery-readout .ri-label {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(199, 214, 222, 0.7);
+}
+/* "12 of 18 shown · Max cloud 20%": days the cloud limit hides, in amber. */
+.recent-imagery-readout .ri-label__filtered {
+  color: rgba(255, 196, 120, 0.95);
+}
+/* Each part stays whole; a narrow panel breaks only at the dot. */
+.recent-imagery-readout .ri-label__part {
+  white-space: nowrap;
+}
+/* The hidden-days count: its own line under DAYS and the switch. */
+.recent-imagery-readout .ri-days-hidden {
+  margin-top: 2px;
+}
+.recent-imagery-readout .ri-selection > .ri-label {
+  grid-column: 1 / -1;
+}
+.recent-imagery-readout .ri-days-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.recent-imagery-readout .ri-days-head > .ri-label {
+  flex: 1;
+  min-width: 0;
+}
+/* Previous and Next end the Days line, after the pictures / list switch:
+   a joined pair in the switch's frame, each button the switch's size. */
+.recent-imagery-readout .ri-days-pager {
+  display: flex;
+  flex: none;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+}
+.recent-imagery-readout .ri-days-pager .context-list-card__page-button {
+  width: 24px;
+  height: 20px;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.recent-imagery-readout
+  .ri-days-pager
+  .context-list-card__page-button
+  + .context-list-card__page-button {
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+}
+.recent-imagery-readout .ri-days-pager .ui-icon {
+  font-size: 14px;
+}
+.recent-imagery-readout .ri-day-view {
+  display: flex;
+  flex: none;
+}
+.recent-imagery-readout .ri-day-view .gev-segment {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+}
+.recent-imagery-readout .ri-day-view .ui-segmented__icon {
+  font-size: 14px;
+}
 .recent-imagery-readout .ri-card-chips {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
 .recent-imagery-readout .ri-card-chips .data-toggle-chip {
-  height: 18px;
+  height: 20px;
   font-weight: 700;
 }
 /* Outside A / B there is one chip (SHOW): in a translation it takes the
@@ -306,18 +384,213 @@ html:not([lang='en'])
   display: none;
 }
 
-/* 4. The selection bar: 24px mode buttons plus borders, then two stable rows. */
+/* 4. The selection bar: the 36px mode tray, then two stable rows. */
 .recent-imagery-readout .ri-selection {
   display: grid;
-  grid-template-rows: 26px 20px 20px;
+  grid-template-rows: 36px 20px 20px;
   row-gap: 4px;
   padding: 5px;
   border: 1px solid var(--weather-card-border);
   border-radius: 6px;
 }
+/* Compare is a segmented tray: a faint track, the chosen option raised, its
+   words bright cyan over a cyan underline; normal case. */
 .recent-imagery-readout .ri-mode {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 2px;
+  border: 0;
+  border-radius: var(--btn-radius);
+  background: rgba(255, 255, 255, 0.06);
+}
+.recent-imagery-readout .ri-mode .ri-mode-btn {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: calc(var(--btn-radius) - 2px);
+  background: transparent;
+  color: rgba(232, 234, 237, 0.62);
+  font: 600 10px var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.recent-imagery-readout .ri-mode .ri-mode-btn:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-primary);
+}
+.recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true'] {
+  background: rgba(255, 255, 255, 0.04);
+  color: #9defff;
+  box-shadow:
+    inset 0 0 0 1px var(--glass-border),
+    inset 0 -2px 0 var(--accent);
+}
+/* SHOW: one field as tall as Compare's options, the chosen preset with its
+   swatch and hint; its list floats over the blocks beneath, every row the same
+   size, in the app's groups. */
+.recent-imagery-readout .ri-show {
+  gap: 6px;
+}
+.recent-imagery-readout .ri-show-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+/* "Sentinel-2 day": in the label's type, but in normal case. */
+.recent-imagery-readout .ri-show-day {
+  text-transform: none;
+}
+.recent-imagery-readout .ri-show-picker {
+  position: relative;
+}
+.recent-imagery-readout .ri-show-field,
+.recent-imagery-readout .ri-show-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--text-primary);
+  font: 600 11px var(--font-sans);
+  text-align: start;
+}
+.recent-imagery-readout .ri-show-field {
+  border: 1px solid var(--weather-card-border);
+  border-radius: var(--btn-radius);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+.recent-imagery-readout .ri-show-field:hover,
+.recent-imagery-readout .ri-show-field[aria-expanded='true'] {
+  border-color: var(--glass-border);
+}
+.recent-imagery-readout .ri-show-field:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+/* The day's picture, tinted with the preset's colour. */
+.recent-imagery-readout .ri-show-swatch {
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--ri-swatch, rgba(255, 255, 255, 0.2)) center / cover;
+}
+.recent-imagery-readout .ri-show-swatch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ri-swatch, transparent);
+  mix-blend-mode: color;
+}
+.recent-imagery-readout .ri-show-name {
+  flex: none;
+  white-space: nowrap;
+}
+.recent-imagery-readout .ri-show-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-imagery-readout .ri-show-option .ri-show-hint {
+  text-align: end;
+}
+.recent-imagery-readout .ri-show-caret {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 18px;
+}
+.recent-imagery-readout .ri-show-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  z-index: 5;
+  /* About nine rows in two groups fit without scrolling. */
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--weather-card-border);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.recent-imagery-readout .ri-show-group {
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: var(--text-secondary);
+  font: 9px var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.recent-imagery-readout .ri-show-option {
+  border-radius: 5px;
+  cursor: pointer;
+}
+.recent-imagery-readout .ri-show-option.is-active {
+  background: rgba(255, 255, 255, 0.05);
+}
+.recent-imagery-readout .ri-show-option.is-chosen {
+  background: rgba(0, 212, 255, 0.08);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: #9defff;
+}
+.recent-imagery-readout .ri-show-option[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+/* A disabled preset's full reason, for screen readers only: its short one
+   sits on the row's one line like a hint, so every row keeps one size. */
+.recent-imagery-readout .ri-show-option .ri-show-reason-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* "What am I seeing": a closed fold under SHOW, drawn like Details. */
+.recent-imagery-readout .ri-seeing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 2px 4px;
+}
+.recent-imagery-readout .ri-seeing-text {
+  margin: 0;
+  color: var(--text-primary);
+  font: 10.5px/1.45 var(--font-sans);
+}
+.recent-imagery-readout .ri-seeing-text.is-muted {
+  color: var(--text-secondary);
+}
+.recent-imagery-readout .ri-seeing-ramp {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+}
+.recent-imagery-readout .ri-seeing-stop {
+  padding-top: 8px;
+  border-top: 6px solid var(--ri-stop);
+  color: var(--text-secondary);
+  font: 9px var(--font-mono);
+  text-align: center;
+}
+/* The kind switch (optical and the kinds an app registered): full width,
+   one equal column per kind, first under the run title. */
+.recent-imagery-readout .ri-kind {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin-bottom: 0.25rem;
 }
 .recent-imagery-readout .ri-selection .data-toggle-chip {
   height: 20px;
@@ -454,7 +727,6 @@ html:not([lang='en']) .recent-imagery-readout .ri-swap {
 }
 
 /* ---- box tool cursor ---------------------------------------------------- */
-body.gev-imagery-box #cesium-container canvas,
 body.gev-imagery-box .cesium-widget canvas {
   cursor: crosshair;
 }
@@ -517,7 +789,101 @@ body.gev-imagery-box .cesium-widget canvas {
 }
 
 @media (max-width: 720px) {
-  #recent-imagery-panel-body {
+  #context-lists #recent-imagery-panel-body {
     max-height: 48vh;
   }
+}
+
+/* The time strip of an hour of frames: every step of the hours listed,
+   oldest left. A short tick marks each hour, a longer, brighter one each
+   UTC midnight; the open step is an accent bar. */
+.recent-imagery-readout .ri-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recent-imagery-readout .ri-time-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.recent-imagery-readout .ri-time-head > .ri-label:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.recent-imagery-readout .ri-time-play {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--accent);
+}
+.recent-imagery-readout .ri-time-play:focus-visible,
+.recent-imagery-readout .ri-time-strip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.recent-imagery-readout .ri-time-strip {
+  position: relative;
+  display: flex;
+  /* Oldest left in every locale, so the arrow keys follow the screen. */
+  direction: ltr;
+  height: 24px;
+  border: 1px solid var(--glass-border);
+  border-radius: 3px;
+  background: rgba(10, 16, 22, 0.6);
+  overflow: hidden;
+}
+.recent-imagery-readout .ri-time-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.recent-imagery-readout .ri-time-step:hover {
+  background: rgba(199, 214, 222, 0.08);
+}
+.recent-imagery-readout .ri-time-step[data-tick]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 7px;
+  background: rgba(199, 214, 222, 0.35);
+}
+.recent-imagery-readout .ri-time-step[data-tick='day']::before {
+  top: 0;
+  height: auto;
+  background: rgba(199, 214, 222, 0.8);
+}
+.recent-imagery-readout .ri-time-step.is-current::after {
+  content: '';
+  position: absolute;
+  inset: 1px auto 1px 50%;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* The satellite dropdown spans the panel; its list as wide as the field. */
+.recent-imagery-readout .ri-satellites {
+  margin-bottom: 8px;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks-list {
+  left: 0;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.recent-imagery-readout
+  .ri-satellites
+  .run-setup__picks[aria-expanded='true']::after {
+  content: '▴';
+}
+.recent-imagery-readout .ri-satellites .run-setup__pick {
+  padding: 2px 8px;
 }

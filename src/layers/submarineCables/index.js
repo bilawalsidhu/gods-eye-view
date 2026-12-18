@@ -9,8 +9,8 @@ export function createSubmarineCableLayer({
   source,
   overlayHost,
   picking = null,
+  terrain = null,
   inputFor = defaultInputFor,
-  mapStackEventTarget = null,
   sweepClock = defaultSweepClock,
 }) {
   if (!source?.fetch || !source.label)
@@ -23,9 +23,9 @@ export function createSubmarineCableLayer({
     state,
     parts,
     source,
+    terrain,
     inputFor,
     picking,
-    mapStackEventTarget,
   };
   parts.rendering = createRendering(context);
   parts.ingestion = createIngestion(context);
@@ -41,15 +41,17 @@ export {
   updateCableReferenceStem,
 } from './overlay.js';
 export {
-  cableClassificationTypeForStack,
-  cableClassificationTypeForScene,
-} from './surface.js';
-export {
+  CABLE_GROUND_MAX_ALTITUDE_M,
+  CABLE_GROUND_MAX_BATCH,
+  CABLE_NODE_COLOR,
+  CABLE_NODE_DISPLAY_RANGE,
+  CABLE_NODE_FADE_BY_DISTANCE,
+  CABLE_NODE_SCALE_BY_DISTANCE,
+  CABLE_NODE_SIZE_PX,
   CABLE_REFERENCE_LABEL_WINNER_CAP,
   CABLE_OVERLAY_SOURCE_ID,
   CABLE_OVERLAY_COLLISION_CAPACITY,
   CABLE_STEM_TIP_EPSILON_M,
   CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS,
   CABLE_SWEEP_MOTION_EPSILON_M,
-  CABLE_LABEL_DEPTH_DECISION,
 } from './policy.js';

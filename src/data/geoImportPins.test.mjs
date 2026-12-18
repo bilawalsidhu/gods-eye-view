@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createImportedDrawing } from './geoImportPins.js';
+import { readGeoJsonFeatures } from './geoImportFeatures.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 import { toLonLatH } from '../geo/ellipsoid.js';
 
@@ -231,4 +232,171 @@ test('a turned overlay across the antimeridian frames there', (t) => {
     assert.ok(Math.abs(lat) < 2, `latitude ${lat}`);
     assert.ok(Math.abs(lon) > 178 && Math.abs(lon) <= 180, `longitude ${lon}`);
   }
+});
+
+test('a KML file mixing a headed hot-spot pin with a headed plain pin mounts on WebGL 2, in either order', async () => {
+  const [
+    { Window },
+    Cesium,
+    { createCesiumDraw },
+    { readKmlFeatures },
+    { fakeDrawScene },
+  ] = await Promise.all([
+    import('happy-dom'),
+    import('cesium'),
+    import('../render/cesium/draw.js'),
+    import('./geoImportFeatures.js'),
+    import('../testSupport/fakeDrawScene.mjs'),
+  ]);
+  const { DOMParser } = new Window();
+  const placemark = (hotSpot) =>
+    '<Placemark><Style><IconStyle><heading>90</heading>' +
+    '<Icon><href>data:image/png;base64,AAAA</href></Icon>' +
+    (hotSpot
+      ? '<hotSpot x="0.5" y="0" xunits="fraction" yunits="fraction"/>'
+      : '') +
+    '</IconStyle></Style><Point><coordinates>1,2,0</coordinates></Point></Placemark>';
+  for (const order of [
+    [true, false],
+    [false, true],
+  ]) {
+    const doc = new DOMParser().parseFromString(
+      '<?xml version="1.0" encoding="UTF-8"?>' +
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>' +
+        order.map(placemark).join('') +
+        '</Document></kml>',
+      'application/xml',
+    );
+    const { features } = readKmlFeatures(doc);
+    assert.equal(features.length, 2);
+    // A WebGL 2 scene (GPU icon extras), drawn through the Cesium draw port.
+    const scene = fakeDrawScene();
+    const { port } = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const viewer = {};
+    bindFakeGroundRenderer(viewer, { draw: port });
+    const drawing = createImportedDrawing(viewer, features);
+    assert.doesNotThrow(() => drawing.mount(), `order ${order}`);
+    const icons = scene.added.filter(
+      (host) => host instanceof Cesium.BillboardCollection,
+    );
+    assert.equal(icons.length, 1, 'both pins stay billboards, together');
+    assert.equal(icons[0].length, 2);
+  }
+});
+
+test('a KML file with more distinct icons than the GPU atlas holds and one headed pin mounts as billboards', async () => {
+  const [
+    { Window },
+    Cesium,
+    { createCesiumDraw },
+    { readKmlFeatures },
+    { fakeDrawScene },
+    { MAX_ICON_SLOTS },
+  ] = await Promise.all([
+    import('happy-dom'),
+    import('cesium'),
+    import('../render/cesium/draw.js'),
+    import('./geoImportFeatures.js'),
+    import('../testSupport/fakeDrawScene.mjs'),
+    import('./iconAtlas.js'),
+  ]);
+  const { DOMParser } = new Window();
+  const count = MAX_ICON_SLOTS + 1;
+  const placemarks = Array.from(
+    { length: count },
+    (_, i) =>
+      '<Placemark><Style><IconStyle>' +
+      (i === 0 ? '<heading>90</heading>' : '') +
+      `<Icon><href>https://example.test/pin-${i}.gif</href></Icon>` +
+      `</IconStyle></Style><Point><coordinates>${i * 0.01},2,0</coordinates></Point></Placemark>`,
+  ).join('');
+  const doc = new DOMParser().parseFromString(
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+      `<kml xmlns="http://www.opengis.net/kml/2.2"><Document>${placemarks}</Document></kml>`,
+    'application/xml',
+  );
+  const { features } = readKmlFeatures(doc);
+  assert.equal(features.length, count);
+  const scene = fakeDrawScene();
+  const { port } = createCesiumDraw({
+    scene,
+    report: (error) => assert.fail(error),
+  });
+  const viewer = {};
+  bindFakeGroundRenderer(viewer, { draw: port });
+  const drawing = createImportedDrawing(viewer, features);
+  assert.doesNotThrow(() => drawing.mount());
+  const icons = scene.added.filter(
+    (host) => host instanceof Cesium.BillboardCollection,
+  );
+  assert.equal(icons.length, 1, 'the headed pin keeps the set on billboards');
+  assert.equal(icons[0].length, count);
+});
+
+test('a MultiPolygon feature is one entry with its whole geometry', () => {
+  const square = (x) => [
+    [
+      [x, 0],
+      [x + 1, 0],
+      [x + 1, 1],
+      [x, 0],
+    ],
+  ];
+  const { features } = readGeoJsonFeatures(
+    {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { name: 'Twin' },
+          geometry: {
+            type: 'MultiPolygon',
+            coordinates: [square(0), square(5)],
+          },
+        },
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'Point', coordinates: [3, 4] },
+        },
+      ],
+    },
+    '#39d0ff',
+  );
+  const drawing = createImportedDrawing({}, features);
+  const list = drawing.features();
+  assert.equal(list.length, 2);
+  assert.equal(list[0].kind, 'polygon');
+  assert.equal(list[0].name, 'Twin');
+  assert.equal(list[0].geometry.type, 'MultiPolygon');
+  assert.equal(list[0].geometry.coordinates.length, 2);
+  assert.deepEqual(list[0].geometry.coordinates[1], square(5));
+  assert.equal(list[1].kind, 'point');
+  assert.equal(list[1].name, null);
+  assert.deepEqual(list[1].geometry, { type: 'Point', coordinates: [3, 4] });
+  assert.equal(drawing.featureOfItem('s0'), 0);
+  assert.equal(drawing.featureOfItem('s1'), 0);
+  assert.equal(drawing.featureOfItem('p2'), 1);
+  assert.equal(drawing.featureOfItem('s9'), null);
+});
+
+test('a KML placemark is one entry; overlays are not areas', () => {
+  const drawing = createImportedDrawing({}, [
+    { ...FEATURES[2], source: 0 },
+    { ...FEATURES[3], source: 1 },
+    { ...FEATURES[5], source: 2 },
+  ]);
+  const list = drawing.features();
+  assert.deepEqual(
+    list.map((f) => [f.index, f.kind, f.geometry.type]),
+    [
+      [0, 'line', 'LineString'],
+      [1, 'polygon', 'Polygon'],
+    ],
+  );
+  assert.deepEqual(list[1].geometry.coordinates[0][0], [0, 0]);
+  assert.equal(drawing.featureOfItem('s2'), null);
 });

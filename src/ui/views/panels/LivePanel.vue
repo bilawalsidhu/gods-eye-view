@@ -7,7 +7,10 @@ import UiIcon from '../../kit/UiIcon.vue';
 import RailPanel from '../../rail/RailPanel.vue';
 import { vClassToggle } from '../../rail/classToggle.js';
 import { useLiveScreen } from '../../liveScreen.js';
+import ExternalMediaNotice from '../../privacy/ExternalMediaNotice.vue';
 import { usePanelChromeStore } from '../../stores/panelChrome.js';
+
+const props = defineProps({ shown: { type: Boolean, default: true } });
 
 // The LIVE section inside Context: the live streams attached to the selected
 // object (LiveControls publishes them), one at a time in the platform's own
@@ -25,6 +28,7 @@ const {
   loading,
   offline,
   unavailable,
+  consent,
   badgeText,
   statusText,
 } = useLiveScreen();
@@ -32,6 +36,7 @@ const {
 const { panels } = storeToRefs(usePanelChromeStore());
 const hidden = computed(
   () =>
+    !props.shown ||
     (panels.value[PANEL_ID]?.collapsed ?? true) ||
     panels.value['global-context-panel']?.collapsed === true,
 );
@@ -48,7 +53,7 @@ const liveWords = computed(() => ({
 </script>
 
 <template>
-<RailPanel :id="PANEL_ID" tag="section" start-collapsed :hidden="!view" v-class-toggle="{ 'live-on-air': playing }" :aria-label="t('Live streams for the selected object')" :title="t('LIVE')" :toggle-words="liveWords" :glow="false" scroll>
+<RailPanel :id="PANEL_ID" tag="section" start-collapsed :hidden="!view || !props.shown" v-class-toggle="{ 'live-on-air': playing }" :aria-label="t('Live streams for the selected object')" :title="t('LIVE')" :toggle-words="liveWords" :glow="false" scroll>
   <template #badge><span class="live-badge"><span class="live-dot" :class="{ 'on-air': playing, waiting: loading }" aria-hidden="true"></span><span id="live-badge-text">{{ badgeText }}</span></span></template>
   <template v-if="view">
     <div class="live-subject">{{ view.label }}</div>
@@ -67,6 +72,7 @@ const liveWords = computed(() => ({
         <strong>{{ offline ? t('Stream is offline') : t('This stream cannot play here') }}</strong>
         <UiButton v-if="offline" id="live-retry-btn" @click="act('retryLive')">{{ t('Try again') }}</UiButton>
       </div>
+      <ExternalMediaNotice v-if="consent" provider="youtube" id-prefix="live-consent" />
     </div>
     <p id="live-status" class="live-status" role="status" aria-live="polite">{{ statusText }}</p>
     <p class="live-credit"><a :href="view.current.ownerUrl" target="_blank" rel="noopener noreferrer">{{ view.current.owner }}</a> · <a id="live-watch-link" :href="view.current.watchUrl" target="_blank" rel="noopener noreferrer">{{ t('Open on YouTube') }}</a></p>

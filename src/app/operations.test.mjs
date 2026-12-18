@@ -182,3 +182,107 @@ test('invalid feature adapters fail before surface listeners are installed', () 
   );
   assert.equal(installed, 0);
 });
+
+test('an outline client from the request services is the one outlines ask', async () => {
+  const { bindFakeCesiumCamera } =
+    await import('../testSupport/fakeCameraPort.mjs');
+  const { FEATURE_SOURCE_METHODS } =
+    await import('../sources/featureSource.js');
+  const features = {};
+  for (const method of FEATURE_SOURCE_METHODS)
+    features[method] = async () => ({ code: 'OVERPASS_NOT_CONFIGURED' });
+  const asked = [];
+  const square = [
+    [-97.7414, 30.2737],
+    [-97.7394, 30.2737],
+    [-97.7394, 30.2757],
+    [-97.7414, 30.2757],
+    [-97.7414, 30.2737],
+  ];
+  const outlines = {
+    async lookup(ask) {
+      asked.push(ask.query);
+      return { polygons: [[square]], name: 'Texas State Capitol' };
+    },
+  };
+  const controller = new AbortController();
+  try {
+    const operations = createApplicationOperations({
+      signal: controller.signal,
+      eventTarget: new EventTarget(),
+      requests: {
+        ...requests({ getHeights: async (points) => points.map(() => ({})) }),
+        features,
+        outlines,
+      },
+    });
+    const viewer = bindFakeCesiumCamera({
+      camera: {
+        positionCartographic: {
+          latitude: (30.2672 * Math.PI) / 180,
+          longitude: (-97.7431 * Math.PI) / 180,
+          height: 3000,
+        },
+      },
+    });
+    const resolved =
+      await operations.annotationResolver.resolveAnnotationTarget({
+        placeSearch: {
+          async geocode() {
+            return {
+              place: {
+                lat: 30.2747,
+                lng: -97.7404,
+                name: 'Texas State Capitol',
+                label: 'Texas State Capitol',
+                types: ['premise'],
+              },
+            };
+          },
+          async textSearch() {
+            return [];
+          },
+        },
+        viewer,
+        target: 'Texas State Capitol',
+        entityKind: 'building',
+        footprint: true,
+        deferFootprint: true,
+      });
+    const outline = await resolved.resolveOutline();
+    assert.deepEqual(asked, ['Texas State Capitol']);
+    assert.equal(outline.outlineSource, 'nominatim');
+  } finally {
+    controller.abort();
+  }
+});
+
+test('an outline service without lookup is refused', () => {
+  assert.throws(
+    () =>
+      createApplicationOperations({
+        requests: {
+          ...requests({ getHeights: async () => [] }),
+          outlines: {},
+        },
+      }),
+    /outlines request service needs lookup/,
+  );
+});
+
+test('a null outline service is the same as none', () => {
+  const controller = new AbortController();
+  try {
+    assert.doesNotThrow(() =>
+      createApplicationOperations({
+        signal: controller.signal,
+        requests: {
+          ...requests({ getHeights: async () => [] }),
+          outlines: null,
+        },
+      }),
+    );
+  } finally {
+    controller.abort();
+  }
+});

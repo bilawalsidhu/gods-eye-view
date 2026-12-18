@@ -309,8 +309,11 @@ test('credentialed source factories reject an omitted token instead of consuming
 });
 
 test('both Google 3D routes keep tiles drawing while draped imagery loads', async () => {
-  const { createGoogleDirectTileset, createGoogleIonTileset } =
-    await import('./google3d.js');
+  const {
+    createGoogleDirectTileset,
+    createGoogleIonTileset,
+    PHOTOREAL_STREAMING_OPTIONS,
+  } = await import('./google3d.js');
   const calls = [];
   const sdk = {
     createGooglePhotorealistic3DTileset: async (...args) => {
@@ -329,12 +332,20 @@ test('both Google 3D routes keep tiles drawing while draped imagery loads', asyn
   assert.equal(await createGoogleIonTileset(sdk, 'token'), 'ion');
   assert.deepEqual(calls[0], [
     { key: 'key', onlyUsingWithGoogleGeocoder: true },
-    { asynchronouslyLoadImagery: true, enableCollision: true },
+    {
+      ...PHOTOREAL_STREAMING_OPTIONS,
+      cacheBytes: 1536 * 1024 * 1024,
+      maximumCacheOverflowBytes: 1024 * 1024 * 1024,
+      asynchronouslyLoadImagery: true,
+      enableCollision: true,
+      showCreditsOnScreen: true,
+    },
   ]);
   assert.equal(calls[1][0].id, 2275207);
   assert.equal(calls[1][0].accessToken, 'token');
   assert.equal(calls[1][1].asynchronouslyLoadImagery, true);
   assert.equal(calls[1][1].enableCollision, true);
+  assert.equal(calls[1][1].showCreditsOnScreen, true);
 });
 
 test('unreachable keyless terrain falls back to flat terrain marked as a fallback', async (t) => {

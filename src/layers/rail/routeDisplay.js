@@ -1,5 +1,6 @@
 import { drawOf } from '../../render/rendererOf.js';
 import { cssColor } from '../../render/color.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { classifyTrain, getRegisteredRailFeed } from '../../data/railFeeds.js';
@@ -45,6 +46,17 @@ const STOP_DOT_OUTLINE = Object.freeze(cssColor('rgba(10, 14, 20, 0.9)'));
 /** Two drawn vertices closer than this are one (m), as the line drops repeats. */
 const REPEAT_M = 1e-3;
 
+/**
+ * Whether a host's placement draws `entry` at a time other than now
+ * (`placement.atTime`): it then has no live trip, so no line, no stops and
+ * no timetable, and its card follows the time it is drawn at.
+ * @param {object|undefined} entry
+ * @returns {boolean}
+ */
+function drawnAtTime(entry) {
+  return entry?.placement?.atTime === true;
+}
+
 /** Layers built so far, so each one's draw sets have ids of their own. */
 let instances = 0;
 
@@ -81,6 +93,7 @@ export function createRouteDisplay({
   timetable,
 }) {
   const { governorRequestRender } = services.render;
+  const { setOverlayEntries, clearOverlaySource } = services.overlays;
   const instance = (instances += 1);
   /** feedId → when the feed was last seen in use (ms). */
   const feedSeenAt = new Map();
@@ -116,7 +129,14 @@ export function createRouteDisplay({
 
   /** A set of draped lines, never picked. */
   function lineSet(id) {
-    return draw()?.lines({ id, pickable: false, show: false }) ?? null;
+    return (
+      draw()?.lines({
+        id,
+        pickable: false,
+        show: false,
+        drawOrder: TRAIL_DRAW_ORDER,
+      }) ?? null
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -140,7 +160,6 @@ export function createRouteDisplay({
       steps: railNetworkLineSteps(raw, categoryOf),
       timer: null,
       layers: new Map(),
-      stats: null,
     };
     state._networks.set(feedId, network);
     const slice = () => {
@@ -163,12 +182,6 @@ export function createRouteDisplay({
 
   function finishNetwork(network, result) {
     network.status = 'ready';
-    network.stats = {
-      shapes: result.shapesIn,
-      pointsIn: result.pointsIn,
-      lines: result.lines.length,
-      points: result.pointsOut,
-    };
     if (!draw()) return;
     const byCategory = new Map();
     for (const line of result.lines) {
@@ -306,7 +319,11 @@ export function createRouteDisplay({
    */
   function syncRoute() {
     const entry = state._trains.get(state._selectedKey);
-    const shape = entry && state._enabled ? routeShapeFor(entry) : null;
+    // A train drawn at a time has no line: no live trip says where it runs.
+    const shape =
+      entry && state._enabled && !drawnAtTime(entry)
+        ? routeShapeFor(entry)
+        : null;
     const port = shape ? draw() : null;
     if (!shape || !port) {
       if (state._route) {
@@ -455,7 +472,7 @@ export function createRouteDisplay({
     state._stopsSignature = '';
     state._stopLabelsSignature = '';
     state._stopAnchors.clear();
-    state._overlayHost.setEntries(
+    setOverlayEntries(
       RAIL_STOP_OVERLAY_SOURCE_ID,
       [],
       RAIL_STOP_OVERLAY_SOURCE_OPTIONS,
@@ -524,7 +541,13 @@ export function createRouteDisplay({
   /** Ask the provider for the selected trip's stops and redraw what changed. */
   function refreshStops() {
     const entry = state._trains.get(state._selectedKey);
-    if (!entry || !state._enabled || typeof stops?.stopsFor !== 'function') {
+    // Nor stops: its live trip's, read for now, are not the time's.
+    if (
+      !entry ||
+      !state._enabled ||
+      drawnAtTime(entry) ||
+      typeof stops?.stopsFor !== 'function'
+    ) {
       if (state._trip || state._stopsSignature) clearStops();
       return;
     }
@@ -583,7 +606,7 @@ export function createRouteDisplay({
     );
     if (text !== state._stopLabelsSignature) {
       state._stopLabelsSignature = text;
-      state._overlayHost.setEntries(
+      setOverlayEntries(
         RAIL_STOP_OVERLAY_SOURCE_ID,
         entries,
         RAIL_STOP_OVERLAY_SOURCE_OPTIONS,
@@ -605,7 +628,10 @@ export function createRouteDisplay({
     if ((ticks * ROUTE_SPLIT_INTERVAL_MS) % STOP_REFRESH_MS === 0) {
       refreshStops();
       parts.selection.refreshSelectedCard(false);
-    }
+    } else if (drawnAtTime(state._trains.get(state._selectedKey)))
+      // Drawn at a time, its card follows that time each tick, not only
+      // with the stops.
+      parts.selection.refreshSelectedCard(false);
   }
 
   function startTicker() {
@@ -626,9 +652,9 @@ export function createRouteDisplay({
     state._stopLabelsSignature = '';
     const entry = state._enabled ? state._trains.get(state._selectedKey) : null;
     // The provider loads the feed's timetable and polls its delays while a
-    // train on it is selected.
+    // train on it is selected live (one drawn at a time has no live trip).
     stops?.onSelect?.(
-      entry
+      entry && !drawnAtTime(entry)
         ? {
             feedId: entry.feedId,
             tripId: entry.record?.tripId || null,
@@ -711,52 +737,18 @@ export function createRouteDisplay({
     stopSet?.dispose();
     stopSet = null;
     stopItems = [];
-    state._overlayHost.clearSource(RAIL_STOP_OVERLAY_SOURCE_ID);
-  }
-
-  /** Counts for QA and the testing surface. */
-  function stats() {
-    const feeds = {};
-    for (const [feedId, network] of state._networks) {
-      feeds[feedId] = {
-        status: network.status,
-        primitives: network.layers.size,
-        shown: [...network.layers.values()].filter((l) => l.set.show).length,
-        ...(network.stats || {}),
-      };
-    }
-    return {
-      fade: state._networkFade,
-      feeds,
-      route: state._route
-        ? {
-            id: state._route.id,
-            vertices: state._route.path.n,
-            fraction: state._route.fraction,
-            direction: state._route.direction,
-            ground: state._route.ground,
-          }
-        : null,
-      stops: {
-        points: stopItems.length,
-        trip: state._trip ? state._trip.stops?.length || 0 : 0,
-      },
-    };
+    clearOverlaySource(RAIL_STOP_OVERLAY_SOURCE_ID);
   }
 
   return {
     buildNetwork,
-    dropNetwork,
     applyNetwork,
     onCamera,
-    syncRoute,
     applyHold,
-    refreshStops,
     cullStops,
     onSelectionChanged,
     hideAll,
     releaseIdleFeeds,
     destroy,
-    stats,
   };
 }

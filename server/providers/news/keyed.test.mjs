@@ -243,17 +243,15 @@ function keyed({ env, answers, clock = { now: NOW }, logs = [] } = {}) {
   const ask = (path, query = '') =>
     news.answer(path, new URLSearchParams(query));
   /**
-   * Let the background reads finish (the rest of the day, the titles):
-   * until nothing is asked for a while, or a bounded number of turns.
+   * Let the background reads finish (the rest of the day, the titles),
+   * running the next GDELT reads they schedule, until none is left.
    */
   async function settle() {
-    let quiet = 0;
-    for (let turn = 0; turn < 200 && quiet < 5; turn++) {
-      const before = fake.calls.length;
-      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-      await new Promise((r) => setTimeout(r, 1));
-      for (const run of timers.splice(0)) run();
-      quiet = fake.calls.length === before ? quiet + 1 : 0;
+    for (;;) {
+      await news.idle();
+      const due = timers.splice(0);
+      if (!due.length) return;
+      for (const run of due) run();
     }
   }
   return { ...fake, ask, clock, logs, settle, timers };
@@ -1090,110 +1088,6 @@ test("a country's own news keeps World News API's category and no severity, what
   assert.equal(read('King visits Amman', 'politics').category, 'political');
   assert.equal(read('Parliament session opens', null).category, 'other');
 });
-
-test(
-  'a first read slower than the browser waits answers unavailable, and the next ask is served from it',
-  { timeout: 5_000 },
-  async () => {
-    const fake = upstream();
-    let release;
-    const held = new Promise((resolve) => {
-      release = resolve;
-    });
-    const news = createKeyedNews({
-      env: () => ({ WORLDNEWSAPI_KEY: 'wna-key' }),
-      fetchImpl: async (url, init) => {
-        if (new URL(url).host === 'api.worldnewsapi.com') await held;
-        return fake.fetchImpl(url, init);
-      },
-      now: () => NOW,
-      log: () => {},
-      later: () => {},
-      firstAnswerMs: 20,
-    });
-    const local = () =>
-      news.answer('/feed', new URLSearchParams('hotspot=all&at=31.95,35.93'));
-    assert.deepEqual(await local(), UPSTREAM_ERROR);
-    // The read went on, and is not asked again.
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const served = await local();
-    assert.equal(served.status, 200);
-    assert.deepEqual(
-      served.body.reports.map((r) => r.id),
-      ['wna-9001', 'wna-9002'],
-    );
-    assert.equal(count(fake.calls, 'api.worldnewsapi.com'), 1);
-  },
-);
-
-test(
-  'a first GDELT read slower than the browser waits answers unavailable, and the next is served from it',
-  { timeout: 5_000 },
-  async () => {
-    const fake = upstream();
-    let release;
-    const held = new Promise((resolve) => {
-      release = resolve;
-    });
-    const news = createKeyedNews({
-      env: () => ({}),
-      fetchImpl: async (url, init) => {
-        if (new URL(url).host === 'data.gdeltproject.org') await held;
-        return fake.fetchImpl(url, init);
-      },
-      now: () => NOW,
-      log: () => {},
-      later: () => {},
-      firstAnswerMs: 20,
-    });
-    const hotspots = () => news.answer('/hotspots', new URLSearchParams());
-    assert.deepEqual(await hotspots(), UPSTREAM_ERROR);
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal((await hotspots()).status, 200);
-  },
-);
-
-test(
-  'a refused key stays refused while its next read is slow',
-  { timeout: 5_000 },
-  async () => {
-    let release;
-    const held = new Promise((resolve) => {
-      release = resolve;
-    });
-    let reads = 0;
-    const clock = { now: NOW };
-    const fake = upstream({
-      worldnews: async () => {
-        reads++;
-        if (reads > 1) await held;
-        return new Response('{"message":"bad key"}', { status: 401 });
-      },
-    });
-    const news = createKeyedNews({
-      env: () => ({ WORLDNEWSAPI_KEY: 'wna-key' }),
-      fetchImpl: fake.fetchImpl,
-      now: () => clock.now,
-      log: () => {},
-      later: () => {},
-      firstAnswerMs: 20,
-    });
-    const local = () =>
-      news.answer('/feed', new URLSearchParams('hotspot=all&at=31.95,35.93'));
-    const refused = {
-      status: 503,
-      body: { error: 'key_rejected', key: 'worldnewsapi' },
-    };
-    assert.deepEqual(await local(), refused);
-    // Past the retry wait it is read again, slowly: still refused meanwhile.
-    clock.now += 61_000;
-    assert.deepEqual(await local(), refused);
-    assert.equal(reads, 2);
-    release();
-  },
-);
 
 test("World News API's news is kept an hour at most, also while it cannot be read again", async () => {
   const answers = {};

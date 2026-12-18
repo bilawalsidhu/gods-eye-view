@@ -235,7 +235,7 @@ test('each WFIGS polygon becomes one piece of its fire, born when it was mapped'
   assert.equal(snapshot.fetchedAt, NOW - 1000);
   assert.equal(
     snapshot.note,
-    "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
+    "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
   );
   assert.equal(snapshot.fires.length, 1);
   const [fire] = snapshot.fires;
@@ -293,6 +293,22 @@ test('a perimeter without its mapping time falls back to the last edit; a future
   assert.equal(skewed.pieces[0].born, NOW);
 });
 
+test("a fire's perimeter time is its polygon's own date, never its last edit", () => {
+  const [dated, edited] = firePerimeterSnapshot(
+    rowsOf(
+      fixture(1),
+      fixture(2, {
+        attr_UniqueFireIdentifier: 'edited',
+        poly_PolygonDateTime: null,
+      }),
+    ),
+    { now: NOW },
+  ).fires;
+  assert.equal(dated.perimeterTime, 1757940000000);
+  assert.equal(edited.lastGrowthTime, 1757950000000);
+  assert.equal(edited.perimeterTime, null);
+});
+
 test('the revision follows fire ids and update times, not feed order', () => {
   const a = feature();
   const b = fixture(2, { attr_UniqueFireIdentifier: 'b' });
@@ -326,6 +342,38 @@ test('the revision follows fire ids and update times, not feed order', () => {
       }),
     ),
   );
+});
+
+test("a piece's id follows its fire's last edit, else its outline, and its place", () => {
+  const ids = (...features) =>
+    firePerimeterSnapshot(rowsOf(...features), { now: NOW }).pieces.map(
+      ({ fireId, id }) => `${fireId} ${id}`,
+    );
+  const two = {
+    geometry: { type: 'MultiPolygon', coordinates: [[ring], [ring]] },
+  };
+  assert.deepEqual(ids(feature(two)), [
+    '2026-NMGNF-000123 1757950000000/0',
+    '2026-NMGNF-000123 1757950000000/1',
+  ]);
+  assert.deepEqual(
+    ids(fixture(1, { poly_DateCurrent: 1757960000000 })),
+    ['2026-NMGNF-000123 1757960000000/0'],
+    'an edit draws the fire anew',
+  );
+  // Undated, a hash of the mapping time and outline stands in.
+  const undated = fixture(1, { poly_DateCurrent: null });
+  const shifted = {
+    ...undated,
+    geometry: {
+      type: 'Polygon',
+      coordinates: [ring.map(([lon, lat]) => [lon + 1, lat])],
+    },
+  };
+  const [first] = ids(undated);
+  assert.match(first, /^2026-NMGNF-000123 h[0-9a-z]+\/0$/);
+  assert.equal(ids(undated)[0], first, 'the same each read');
+  assert.notEqual(ids(shifted)[0], first);
 });
 
 test('the snapshot carries staleness', () => {

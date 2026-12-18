@@ -11,21 +11,26 @@ import * as readout from '../../data/trackedReadout.js';
 import * as context from '../../data/contextStore.js';
 import * as render from '../../renderGovernor.js';
 import * as recession from '../../data/aircraftRecession.js';
+import { appAssetUrl } from './overlayHost.js';
 
 /** Construct one layer using the application scene owners and a supplied source.
- * `placement`: a host-supplied placement for its live aircraft, or null. */
+ * `placement`: a host-supplied placement for its live aircraft, or null.
+ * `contactModels`: the models a contact may bring of its own, by key, loaded
+ * before the layer starts (`contactModelSpecs` in
+ * ../../layers/flights/modelSpec.js), or null. */
 export function createApplicationFlights({
   surface,
   source,
   militaryRegistry,
   placement = null,
-  resolveAsset = (url) =>
-    `${import.meta.env?.BASE_URL || '/'}${url.replace(/^\//, '')}`,
+  resolveAsset = appAssetUrl,
+  contactModels = null,
 }) {
   const { groundFloor, meshFloor, groundSnap } = surface;
   return createCivilFlightLayer({
     source,
     resolveAsset,
+    contactModels,
     services: {
       picking,
       sprites,

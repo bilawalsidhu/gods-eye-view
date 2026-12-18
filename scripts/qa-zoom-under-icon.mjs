@@ -58,9 +58,15 @@ try {
     const lon = -30;
     const lat = 40; // open Atlantic: nothing else of the app's draws here
     const icons = drawOf(viewer).icons({ id: 'qa-zoom-under-icon' });
+    const surfaceIcons = drawOf(viewer).icons({
+      id: 'qa-zoom-under-surface-icon',
+      drawOrder: -1,
+    });
+    // Elevated 5 km above sea level under the 15 km camera so any PickDepth
+    // leak onto the icon produces a 5,000 m error vs the 15,000 m ground.
     const item = {
       id: 'qa-icon',
-      pos: C.Cartesian3.fromDegrees(lon, lat, 100),
+      pos: C.Cartesian3.fromDegrees(lon, lat, 5_000),
       // Held in place on the GPU, as a live aircraft or vessel icon is.
       motion: { kind: 'hold', courseDeg: 0 },
       image: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
@@ -80,8 +86,9 @@ try {
     };
     const qa = {
       height: () => viewer.camera.positionCartographic.height,
-      setIcon(shown) {
-        icons.set(shown ? [item] : []);
+      setIcon(shown, surface = false) {
+        icons.set(shown && !surface ? [item] : []);
+        surfaceIcons.set(shown && surface ? [item] : []);
       },
       reset() {
         viewer.camera.cancelFlight();
@@ -111,6 +118,23 @@ try {
         return point
           ? C.Cartesian3.distance(point, viewer.camera.positionWC)
           : null;
+      },
+      /**
+       * Pick the icon, then immediately call pickPositionWorldCoordinates with
+       * NO intervening render frame: verifies scene.pick does not write icon
+       * depth into globeDepth / PickDepth.
+       */
+      pickThenDepthM() {
+        frame();
+        const picked = scene.pick(centre());
+        const hitIcon = JSON.stringify(picked?.id ?? null).includes('qa-icon');
+        const point = scene.pickPositionWorldCoordinates(centre());
+        return {
+          hitIcon,
+          depthM: point
+            ? C.Cartesian3.distance(point, viewer.camera.positionWC)
+            : null,
+        };
       },
     };
     window.__zoomUnderIconQa = qa;
@@ -168,44 +192,70 @@ try {
   console.log(
     `[INFO] no icon: centre depth ${groundDepth?.toFixed(1)} m, wheel in to ${groundIn.toFixed(0)} m, out to ${groundOut.toFixed(0)} m`,
   );
+  assert.ok(
+    groundDepth !== null && Math.abs(groundDepth - CAMERA_HEIGHT_M) < 500,
+    `control: ground depth pick must find ocean surface near ${CAMERA_HEIGHT_M} m (got ${groundDepth})`,
+  );
   assert.ok(groundIn < CAMERA_HEIGHT_M * 0.95, 'control: wheel in zooms in');
   assert.ok(groundOut > CAMERA_HEIGHT_M * 1.05, 'control: wheel out zooms out');
 
-  await qa('setIcon', true);
-  await qa('reset');
-  await page.waitForFunction(
-    async () => {
-      await window.__zoomUnderIconQa.frames(1);
-      return window.__zoomUnderIconQa.iconAtCentre();
-    },
-    { timeout: 30_000 },
-  );
-  console.log('[PASS] the icon draws under the canvas centre');
+  for (const [label, surface] of [
+    ['overlay (drawOrder 0)', false],
+    ['surface (drawOrder -1)', true],
+  ]) {
+    await qa('setIcon', true, surface);
+    await qa('reset');
+    await page.waitForFunction(
+      async () => {
+        await window.__zoomUnderIconQa.frames(1);
+        return window.__zoomUnderIconQa.iconAtCentre();
+      },
+      { timeout: 30_000 },
+    );
+    console.log(`[PASS] ${label}: icon draws under the canvas centre`);
 
-  const depth = await qa('centreDepthM');
-  const zoomedIn = await wheel(-600);
-  const zoomedOut = await wheel(600);
-  console.log(
-    `[INFO] icon at centre: depth pick ${depth === null ? 'finds nothing' : `${depth.toFixed(3)} m away`}, wheel in to ${zoomedIn.toFixed(0)} m, out to ${zoomedOut.toFixed(0)} m`,
-  );
-  assert.ok(
-    depth === null || depth > 100,
-    `the depth pick must not land on the icon (${depth} m from the camera)`,
-  );
-  console.log('[PASS] the depth pick at the centre ignores the icon');
-  assert.ok(
-    zoomedIn < CAMERA_HEIGHT_M * 0.95,
-    `wheel in must zoom in under an icon (height ${zoomedIn.toFixed(1)} m)`,
-  );
-  console.log('[PASS] wheel in zooms in');
-  assert.ok(
-    zoomedOut > CAMERA_HEIGHT_M * 1.05,
-    `wheel out must zoom out under an icon (height ${zoomedOut.toFixed(1)} m)`,
-  );
-  console.log('[PASS] wheel out zooms out');
-
-  assert.ok(await qa('iconAtCentre'), 'the icon must still pick by click');
-  console.log('[PASS] the icon still picks by click');
+    const depth = await qa('centreDepthM');
+    const afterPick = await qa('pickThenDepthM');
+    const zoomedIn = await wheel(-600);
+    const zoomedOut = await wheel(600);
+    console.log(
+      `[INFO] ${label}: depth pick ${depth === null ? 'null' : `${depth.toFixed(3)} m`} (after pick: ${afterPick.depthM === null ? 'null' : `${afterPick.depthM.toFixed(3)} m`}, ground ${groundDepth.toFixed(3)} m), wheel in to ${zoomedIn.toFixed(0)} m, out to ${zoomedOut.toFixed(0)} m`,
+    );
+    if (surface) {
+      assert.ok(
+        depth !== null && Math.abs(depth - groundDepth) < 10,
+        `${label}: depth pick must preserve underlying ground (${depth} m vs ground ${groundDepth} m)`,
+      );
+      assert.ok(
+        afterPick.depthM !== null &&
+          Math.abs(afterPick.depthM - groundDepth) < 10,
+        `${label}: uncached pickPosition immediately after scene.pick must still match ground (${afterPick.depthM} m vs ground ${groundDepth} m)`,
+      );
+    } else {
+      assert.ok(
+        depth === null || Math.abs(depth - groundDepth) < 10,
+        `${label}: depth pick must return null or ground, never the elevated icon (${depth} m vs ground ${groundDepth} m)`,
+      );
+      assert.ok(
+        afterPick.depthM === null ||
+          Math.abs(afterPick.depthM - groundDepth) < 10,
+        `${label}: uncached pickPosition after scene.pick must not return the elevated icon (${afterPick.depthM} m vs ground ${groundDepth} m)`,
+      );
+    }
+    assert.ok(afterPick.hitIcon, `${label}: click pick hits icon`);
+    console.log(
+      `[PASS] ${label}: depth pick ignores the elevated icon before and after scene.pick`,
+    );
+    assert.ok(
+      zoomedIn < CAMERA_HEIGHT_M * 0.95,
+      `${label}: wheel in must zoom in under an icon (height ${zoomedIn.toFixed(1)} m)`,
+    );
+    assert.ok(
+      zoomedOut > CAMERA_HEIGHT_M * 1.05,
+      `${label}: wheel out must zoom out under an icon (height ${zoomedOut.toFixed(1)} m)`,
+    );
+    assert.ok(await qa('iconAtCentre'), `${label}: icon still picks by click`);
+  }
 
   assert.deepEqual(errors, [], 'no JavaScript page errors');
   console.log('[PASS] no JavaScript page errors');

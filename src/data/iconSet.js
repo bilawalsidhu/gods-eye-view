@@ -25,9 +25,10 @@ import {
 
 /**
  * Floats per row of style: size, scale, alpha, atlas slots, flags, focus,
- * near/far scaler, near-image switch, pick proxy and depth-test distance.
+ * near/far scaler, near-image switch, pick proxy, depth-test distance, and
+ * true-size handoff (world quad diameter, wall-clock dissolve, flags).
  */
-export const STYLE_STRIDE = 16;
+export const STYLE_STRIDE = 20;
 
 const WIDTH = 0;
 const HEIGHT = 1;
@@ -45,6 +46,16 @@ const IMAGE_SWITCH = 12;
 const PROXY_WIDTH = 13;
 const PROXY_HEIGHT = 14;
 const DEPTH_TEST_DISTANCE = 15;
+const TRUE_SIZE_M = 16;
+const DISSOLVE_T0 = 17;
+const DISSOLVE_RATE = 18;
+const TRUE_SIZE_FLAGS = 19;
+
+/** True-size flags stored in `style4.w`. */
+/** Shift the icon's RGB tint toward white across the smooth-max band. */
+export const ICON_TINT_TO_MODEL = 1;
+/** Tilt a course-rotated flat icon onto the local horizontal tangent plane. */
+export const ICON_GROUND_PLANE = 2;
 
 /**
  * Floats per row of extras, as `ICON_EXTRA_TEXELS` RGBA texels the renderer
@@ -100,6 +111,19 @@ export const ICON_RECEDES = 4;
  * −31 m before its floor warms) otherwise reads as beyond the limb.
  */
 export const ICON_CULL_LIFT = 8;
+/**
+ * The row's image is a subject of the set's view sheet
+ * ({@link module:viewSheet}): its far image is the subject's first cell, and
+ * the renderer draws the frame that shows it from the eye.
+ */
+export const ICON_VIEWS = 16;
+/** A view row's subject is on the set's second view sheet, not its first. */
+export const ICON_VIEWS_SECOND = 32;
+/**
+ * A view row's fallback is drawn upright on screen, not along its course
+ * (`ViewRef.upright`).
+ */
+export const ICON_UPRIGHT_FALLBACK = 64;
 /** The ellipsoid height a CULL_LIFT row is raised to for the horizon test. */
 export const ICON_CULL_HEIGHT_M = HORIZON_LIFT_M;
 /**
@@ -187,11 +211,15 @@ const floatToByte = (value) => (value === 1.0 ? 255.0 : (value * 256.0) | 0);
 
 /**
  * @param {{ capacity?: number,
- *   epoch?: {dayNumber: number, secondsOfDay: number} }} [options] `epoch`
+ *   epoch?: {dayNumber: number, secondsOfDay: number},
+ *   rebased?: () => void }} [options] `epoch`
  *   is a Julian date (`geo/julian.js`, or the renderer's own, which is the
- *   same numbers).
+ *   same numbers). `rebased` is called once {@link rebase} has moved the
+ *   epoch, for a caller that keeps its rows' times exactly to write them
+ *   again: the shift itself keeps each float32 time's rounding against the
+ *   old epoch.
  */
-export function createIconSet({ capacity = 1024, epoch } = {}) {
+export function createIconSet({ capacity = 1024, epoch, rebased } = {}) {
   capacity = Math.max(1, capacity);
   const rowOfId = new Map();
   let ids = [];
@@ -204,6 +232,8 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
   // CPU only: until when (seconds since the epoch) the row's segment holds.
   let expires = new Float64Array(capacity);
   let count = 0;
+  let dissolveUntil = -Infinity;
+  let dissolveDirty = false;
   const epochTime = cloneJulian(epoch ?? julianNow(), {});
 
   const set = {
@@ -240,6 +270,22 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
     get epoch() {
       return epochTime;
     },
+    /** Wall-clock seconds until which any row's dissolve is still advancing. */
+    get dissolveUntil() {
+      if (dissolveDirty) {
+        dissolveDirty = false;
+        dissolveUntil = -Infinity;
+        for (let row = 0; row < count; row++) {
+          const o = row * STYLE_STRIDE;
+          const r = style[o + DISSOLVE_RATE];
+          if (r) {
+            const end = style[o + DISSOLVE_T0] + 1 / Math.abs(r);
+            if (end > dissolveUntil) dissolveUntil = end;
+          }
+        }
+      }
+      return dissolveUntil;
+    },
 
     /** Seconds since the set's epoch: the clock segments are written in. */
     seconds(julianDate) {
@@ -261,6 +307,7 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
       }
       cloneJulian(julianDate, epochTime);
       set.dirty.segments.markAll();
+      rebased?.();
       return true;
     },
 
@@ -321,6 +368,7 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
     remove(id) {
       const row = rowOfId.get(id);
       if (row === undefined) return false;
+      if (style[row * STYLE_STRIDE + DISSOLVE_RATE]) dissolveDirty = true;
       rowOfId.delete(id);
       const handle = handles[row];
       const last = --count;
@@ -363,6 +411,8 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
       metas = [];
       handles = [];
       count = 0;
+      dissolveUntil = -Infinity;
+      dissolveDirty = false;
     },
 
     /** Mark a row's segment written (after a write*Segment call on `segments`). */
@@ -494,6 +544,60 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
     },
     depthTestDistance(row) {
       return style[row * STYLE_STRIDE + DEPTH_TEST_DISTANCE];
+    },
+
+    /**
+     * World quad diameter (metres) for true-size takeover; `0` disables.
+     */
+    setTrueSize(row, metres) {
+      writeStyle(row, TRUE_SIZE_M, metres > 0 ? metres : 0);
+    },
+    trueSize(row) {
+      return style[row * STYLE_STRIDE + TRUE_SIZE_M];
+    },
+
+    /**
+     * Wall-clock opacity dissolve across a 2D↔3D handoff (`t0` wall seconds,
+     * `rate` signed `±1 / durationS`, `0` clears dissolve).
+     */
+    setDissolve(row, t0, rate) {
+      const o = row * STYLE_STRIDE;
+      const prevRate = style[o + DISSOLVE_RATE];
+      const prevEnd = prevRate
+        ? style[o + DISSOLVE_T0] + 1 / Math.abs(prevRate)
+        : -Infinity;
+      const nextT0 = rate ? t0 : 0;
+      const nextRate = rate || 0;
+      if (
+        style[o + DISSOLVE_T0] === Math.fround(nextT0) &&
+        style[o + DISSOLVE_RATE] === Math.fround(nextRate)
+      )
+        return;
+      style[o + DISSOLVE_T0] = nextT0;
+      style[o + DISSOLVE_RATE] = nextRate;
+      if (nextRate) {
+        const end = nextT0 + 1 / Math.abs(nextRate);
+        if (end > dissolveUntil) dissolveUntil = end;
+        else if (prevRate && prevEnd >= dissolveUntil - 1e-3 && end < prevEnd)
+          dissolveDirty = true;
+      } else if (prevRate) {
+        dissolveDirty = true;
+      }
+      set.dirty.style.mark(row);
+    },
+    dissolveT0(row) {
+      return style[row * STYLE_STRIDE + DISSOLVE_T0];
+    },
+    dissolveRate(row) {
+      return style[row * STYLE_STRIDE + DISSOLVE_RATE];
+    },
+
+    /** Bitmask of true-size modifiers (`ICON_TINT_TO_MODEL`, `ICON_GROUND_PLANE`). */
+    setTrueSizeFlags(row, flags) {
+      writeStyle(row, TRUE_SIZE_FLAGS, flags | 0);
+    },
+    trueSizeFlags(row) {
+      return style[row * STYLE_STRIDE + TRUE_SIZE_FLAGS];
     },
 
     /**
@@ -656,14 +760,12 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
      */
     setGround(row, mode, from, to) {
       writeExtra(row, GROUND_MODE, mode);
-      for (const [at, p] of [
-        [SPAN_FROM, from],
-        [SPAN_TO, to],
-      ]) {
-        writeExtra(row, at, p?.x ?? 0);
-        writeExtra(row, at + 1, p?.y ?? 0);
-        writeExtra(row, at + 2, p?.z ?? 0);
-      }
+      writeExtra(row, SPAN_FROM, from?.x ?? 0);
+      writeExtra(row, SPAN_FROM + 1, from?.y ?? 0);
+      writeExtra(row, SPAN_FROM + 2, from?.z ?? 0);
+      writeExtra(row, SPAN_TO, to?.x ?? 0);
+      writeExtra(row, SPAN_TO + 1, to?.y ?? 0);
+      writeExtra(row, SPAN_TO + 2, to?.z ?? 0);
     },
     groundMode(row) {
       return extras[row * EXTRA_STRIDE + GROUND_MODE];
@@ -673,18 +775,27 @@ export function createIconSet({ capacity = 1024, epoch } = {}) {
       writeExtra(row, GROUND_FROM, from);
       writeExtra(row, GROUND_TO, to);
     },
-    /** The segment's ends the ground is taken along, ECEF. */
-    groundSpan(row) {
+    /**
+     * The segment's ends the ground is taken along, ECEF: written into
+     * `result` (two `{x, y, z}`) when given, else new.
+     */
+    groundSpan(row, result = [{}, {}]) {
       const o = row * EXTRA_STRIDE;
-      return [SPAN_FROM, SPAN_TO].map((at) => ({
-        x: extras[o + at],
-        y: extras[o + at + 1],
-        z: extras[o + at + 2],
-      }));
+      const [from, to] = result;
+      from.x = extras[o + SPAN_FROM];
+      from.y = extras[o + SPAN_FROM + 1];
+      from.z = extras[o + SPAN_FROM + 2];
+      to.x = extras[o + SPAN_TO];
+      to.y = extras[o + SPAN_TO + 1];
+      to.z = extras[o + SPAN_TO + 2];
+      return result;
     },
-    groundHeights(row) {
+    /** The ground's heights under the ends, into `result` when given. */
+    groundHeights(row, result = [0, 0]) {
       const o = row * EXTRA_STRIDE;
-      return [extras[o + GROUND_FROM], extras[o + GROUND_TO]];
+      result[0] = extras[o + GROUND_FROM];
+      result[1] = extras[o + GROUND_TO];
+      return result;
     },
 
     /** Where the row is at `tau` (seconds since the epoch). */

@@ -1,4 +1,5 @@
 /** The orbital (satellite) view of the Cockpit controller: camera, zoom, look and HUD. */
+import { replaceTrackSignal } from './cockpitSignals.js';
 import { isFollowing } from '../data/followed.js';
 import { clone } from '../geo/vector.js';
 import { cameraOf, canvasOf, findGlobe } from '../render/rendererOf.js';
@@ -20,7 +21,6 @@ import {
   orbitalBaseFovRad,
   orbitalMaxZoom,
   previousOrbitalZoom,
-  sensorStripFraction,
   sensorSwathZoom,
   wheelZoomStep,
   zoomSettleHolding,
@@ -47,29 +47,35 @@ import {
   updateOrbitalFocus,
 } from './cockpitOrbitalFocus.js';
 import {
+  orbitalLandfall,
+  startOrbitalGeo,
+  stopOrbitalGeo,
+  tickOrbitalGeo,
+} from './cockpitOrbitalGeoOverlay.js';
+import {
   orbitalEyePosition,
   switchOrbitalSatellite,
 } from './cockpitOrbitalSatellites.js';
+import {
+  currentOrbitalBands,
+  startOrbitalSwath,
+  stopOrbitalSwath,
+  tickOrbitalSwath,
+} from './cockpitOrbitalSwath.js';
 import {
   COCKPIT_CONTEXT_UPDATE_MS,
   COCKPIT_HUD_UPDATE_MS,
   compassPointLabel,
   formatCockpitCoordinate,
 } from './cockpitPresentation.js';
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 /**
  * How often the orbital view asks for a regional brief. A low orbit crosses
  * the briefing's 25 km refresh distance every few seconds, so the sub-satellite
  * point is briefed on a clock instead.
  */
-export const ORBITAL_BRIEF_REFRESH_MS = 60_000;
-
-/** Whether the user asked for reduced motion: zoom steps and tilts cut. */
-function prefersReducedMotion() {
-  return Boolean(
-    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
-  );
-}
+const ORBITAL_BRIEF_REFRESH_MS = 60_000;
 
 const IDLE_TRANSITION = Object.freeze({
   active: false,
@@ -102,7 +108,6 @@ export function beginOrbital() {
     // card shown in place of the entry it rides; null otherwise.
     mountCard: null,
     altitudeM: null,
-    verticalFov: null,
     lastBriefMs: 0,
     lookTarget: { ...NADIR_LOOK },
     lookView: { ...NADIR_LOOK },
@@ -111,6 +116,11 @@ export function beginOrbital() {
     // lookup lands, then a place or null (nothing named there).
     place: undefined,
     placeTracker: null,
+    // The Swath and Reach drawn on the ground (src/ui/cockpitOrbitalSwath.js).
+    swath: null,
+    // The map overlay: outlines, callouts and the land ahead
+    // (src/ui/cockpitOrbitalGeoOverlay.js).
+    geo: null,
   };
   state.placeTracker = createPlaceTracker({
     lookup: this.services.placeBelow,
@@ -122,12 +132,16 @@ export function beginOrbital() {
     },
   });
   this.orbital = state;
+  startOrbitalSwath.call(this);
+  startOrbitalGeo.call(this);
 }
 
 /** End the orbital session: restore the field of view and clear the HUD. */
 export function endOrbital() {
   const state = this.orbital;
   if (!state) return;
+  stopOrbitalSwath.call(this);
+  stopOrbitalGeo.call(this);
   this.orbital = null;
   state.placeTracker?.reset();
   // The renderer's own field of view again, following the view's shape.
@@ -240,7 +254,6 @@ function applyFov(state, altitudeM, nowMs) {
     state.transition = null;
     reading.transition = IDLE_TRANSITION;
   }
-  state.verticalFov = reading.fov;
   cameraOf(this.viewer).setFov({ vertical: reading.fov });
   return reading;
 }
@@ -313,19 +326,11 @@ export function updateOrbital(nowMs) {
   const riding = mount !== null;
   const changed = state.riding !== undefined && state.riding !== riding;
   state.riding = riding;
-  if (changed) {
-    this.signalItems = (this.signalItems ?? []).filter(
-      (item) => item.key !== 'track',
-    );
-    this.signalSignatures?.delete('track');
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      this.orbitalViewSignal(info),
-    );
-  }
+  if (changed) replaceTrackSignal.call(this, this.orbitalViewSignal(info));
   state.mount = mount ? mount.label || '' : null;
+  // A station view sits on its mount at once: no hop is left to land, or
+  // Previous and Next would wait for it.
+  if (mount) state.hop = null;
   // On the satellite, or on the way to it after Previous/Next.
   const eye = mount
     ? clone(mount.position)
@@ -365,7 +370,7 @@ export function updateOrbital(nowMs) {
     state.lookView = easeOrbitalLook(
       state,
       nowMs - (state.lookLastMs || nowMs),
-      { immediate: prefersReducedMotion() },
+      { immediate: prefersReducedMotion(globalThis) },
     );
   state.lookLastMs = nowMs;
   // The arrows tilt the view about its own frame: the nadir one, or the
@@ -388,12 +393,14 @@ export function updateOrbital(nowMs) {
     },
   });
   this.lastSubjectInfo = info;
+  tickOrbitalSwath.call(this, info, nowMs);
   if (
     zoomStepping ||
     cockpitUiUpdateDue(nowMs, this.lastHudUpdateMs, COCKPIT_HUD_UPDATE_MS)
   ) {
     this.lastHudUpdateMs = nowMs;
     trackPlace.call(this, info, nowMs);
+    tickOrbitalGeo.call(this, info, nowMs);
     publishOrbitalView.call(this, info, reading.transition);
   }
   if (
@@ -498,7 +505,7 @@ function wordFocusOffNadir(focus) {
  * @param {object} info Satellite subject (`readSatelliteInfo`).
  * @param {{active: boolean, blurPx: number, lockTick: boolean}} transition
  */
-export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
+function publishOrbitalView(info, transition = IDLE_TRANSITION) {
   const state = this.orbital;
   if (!state || !info) return;
   const focus = orbitalFocusReadout.call(this);
@@ -506,13 +513,13 @@ export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
   const aspect = viewAspect(this.viewer);
   const settledFov = fovForZoom(orbitalBaseFovRad(info.altitudeM), state.zoom);
   const footprintKm = footprintWidthKm(info.altitudeM, settledFov, aspect);
-  // The strip is drawn over the picture, so it follows the view as a step
-  // zooms (republished every frame then), not the step it is heading for.
-  const shownKm = Number.isFinite(state.verticalFov)
-    ? footprintWidthKm(info.altitudeM, state.verticalFov, aspect)
-    : footprintKm;
   const maxZoom = orbitalMaxZoomFor.call(this, info);
-  const swathKm = sensorSwathKm(info);
+  // The SENSOR step frames the narrowest standard swath; the readout gives
+  // the standard mode's, the Swath drawn on the ground.
+  const zoomSwathKm = sensorSwathKm(info);
+  const bands = currentOrbitalBands.call(this, info);
+  const swathKm = bands?.swathKm ?? zoomSwathKm;
+  const reachKm = bands?.reachKm ?? null;
   const trackUp = Number.isFinite(info.groundTrackDeg);
   // A ground focus sets the tilt; otherwise the look target does.
   const tilt = focus
@@ -549,6 +556,7 @@ export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
   const card = mount !== null ? (state.mountCard ?? null) : null;
   this.publishOrbital({
     name: card ? card.name : info.name,
+    navigation: state.navigation ?? null,
     mount,
     facts: card ? card.facts.map((fact) => t(fact)) : null,
     // How many views the station offers: the arrows show with two or more.
@@ -562,24 +570,35 @@ export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
     zoomSteps: ORBITAL_ZOOM_LADDER.filter((step) => step <= maxZoom),
     maxZoom,
     footprintKm: offset || mount !== null ? null : footprintKm,
-    // The imaging sensor's swath, drawn to scale; null without one. The
-    // SENSOR step's zoom is null when the swath lies outside 1x..maxZoom.
-    // Looking past the limb there is no ground for it to cover: no sensor.
+    // The imaging sensor's Swath and Reach, as drawn on the ground
+    // (src/ui/cockpitOrbitalSwath.js); null with neither (a sensor with a
+    // Reach and no published swath has a null `swathKm`). `~` marks a
+    // value no source confirmed (`swathApprox`, `reachApprox`); `reachKm`
+    // is the Reach's furthest ground distance from the track, on
+    // `reachSide`. The SENSOR step's zoom is null when the narrowest swath
+    // lies outside 1x..maxZoom; `zoomMode` names its mode when that is not
+    // the standard one. Looking past the limb there is no ground for it to
+    // cover: no sensor.
     sensor:
-      swathKm === null || !seesEarth || mount !== null
+      (swathKm === null && reachKm === null) || !seesEarth || mount !== null
         ? null
         : {
             label: info.sensor?.label ?? null,
             swathKm,
-            // Off nadir the view and the swath widen alike: the strip
-            // keeps its share of the frame. No strip where it would
-            // mislead: a geostationary view has no ground track to run
-            // along, and a SAR images to one side of nadir, not under it.
-            stripFraction:
-              trackUp && info.sensor?.type !== 'SAR'
-                ? sensorStripFraction(swathKm, shownKm)
-                : null,
-            zoom: sensorSwathZoom(info.altitudeM, swathKm, aspect, maxZoom),
+            swathApprox:
+              info.sensor?.swathConfirmed !== true ||
+              unverifiedField(info.sensor, 'standardMode'),
+            reachKm,
+            reachSide: bands?.reachSide ?? null,
+            reachApprox: unverifiedField(
+              info.sensor,
+              info.sensor?.imagingMode === 'side_looking_sar'
+                ? 'incidenceDeg'
+                : 'maxOffNadirDeg',
+            ),
+            tasked: bands?.tasked === true,
+            zoomMode: sensorZoomMode(info.sensor, swathKm),
+            zoom: sensorSwathZoom(info.altitudeM, zoomSwathKm, aspect, maxZoom),
           },
     transition: { ...transition },
     look: {
@@ -608,6 +627,10 @@ export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
     trackUp,
     northDeg: trackUp ? (360 - info.groundTrackDeg) % 360 : 0,
     place: state.place,
+    // The first land along the ground track while over water, or null
+    // (src/ui/cockpitOrbitalGeo.js): the country, an island it names, how
+    // far and, at the ground speed, how soon.
+    landfall: mount === null ? orbitalLandfall.call(this) : null,
     noradId: card ? null : (info.noradId ?? null),
     cosparId: card ? null : (info.cosparId ?? null),
     tle: card ? null : (info.tle ?? null),
@@ -772,10 +795,37 @@ export function onOrbitalWheel(event) {
   return changed;
 }
 
-/** The sensor swath the view draws and the SENSOR step targets, km, or null. */
+/** The narrowest standard swath, which the SENSOR step frames, km, or null. */
 function sensorSwathKm(info) {
   const swathKm = info?.sensor?.narrowestSwathKm;
   return Number.isFinite(swathKm) && swathKm > 0 ? swathKm : null;
+}
+
+/**
+ * Whether the sensor pack names `field` itself as unverified for this
+ * sensor: the note is the field's name, alone or followed by `(why)` or by
+ * how the value was converted or derived. A note on a part of it
+ * (`standardMode incidence (...)`) does not count.
+ */
+function unverifiedField(sensor, field) {
+  return (sensor?.unverified ?? []).some(
+    (note) =>
+      note === field ||
+      [' (', ' converted ', ' derived '].some((tail) =>
+        note.startsWith(`${field}${tail}`),
+      ),
+  );
+}
+
+/**
+ * The SENSOR step's own mode (`Stripmap (SM)` of `C-SAR · Stripmap (SM)`)
+ * when it frames a narrower swath than the standard mode's, else null.
+ */
+function sensorZoomMode(sensor, standardKm) {
+  const narrowKm = sensor?.narrowestSwathKm;
+  if (!Number.isFinite(narrowKm) || narrowKm === standardKm) return null;
+  const name = sensor.modes?.find((mode) => mode.swathKm === narrowKm)?.name;
+  return name ? name.split(' · ').at(-1) : null;
 }
 
 /**
@@ -809,7 +859,7 @@ function goToZoom(next) {
     ? currentMagnification(state, orbitalBaseFovRad(altitudeM), nowMs)
     : state.zoom;
   state.zoom = next;
-  state.transition = prefersReducedMotion()
+  state.transition = prefersReducedMotion(globalThis)
     ? null
     : { fromZoom, startMs: nowMs };
   presentNow.call(this);
@@ -830,7 +880,8 @@ export function turnOrbitalLook(step) {
   // An arrow takes the view over from a ground focus where it is.
   releaseOrbitalFocus.call(this, { handOver: true });
   state.lookTarget = stepOrbitalLook(state.lookTarget, step);
-  if (prefersReducedMotion()) state.lookView = { ...state.lookTarget };
+  if (prefersReducedMotion(globalThis))
+    state.lookView = { ...state.lookTarget };
   presentNow.call(this);
   return true;
 }
@@ -847,7 +898,8 @@ export function resetOrbitalLook({ immediate = false } = {}) {
   // Ends a ground focus too, easing back on its clock.
   releaseOrbitalFocus.call(this);
   state.lookTarget = { ...NADIR_LOOK };
-  if (immediate || prefersReducedMotion()) state.lookView = { ...NADIR_LOOK };
+  if (immediate || prefersReducedMotion(globalThis))
+    state.lookView = { ...NADIR_LOOK };
   presentNow.call(this);
   return true;
 }

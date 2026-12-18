@@ -3,7 +3,6 @@ import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { vClassToggle } from '../../rail/classToggle.js';
-import UiSlider from '../../kit/UiSlider.js';
 import { useRadioStore } from '../../stores/radio.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -13,11 +12,13 @@ import UiIcon from '../../kit/UiIcon.vue';
 // The Cockpit's Display and Radio launchers and their popovers, and the
 // desktop look's rail, whose icons stay at the edge and open one panel at a
 // time as the main page's rails do. RadioControls presents which popover is
-// open and the compact Radio controls; until it does, both are closed and the
+// open and the Radio power control; until it does, both are closed and the
 // controls show their initial state. The controls call RadioControls through
 // the store. The Display popover's slots
 // are static: the Display panel teleports its real controls into them while
-// the Cockpit display portal publishes them.
+// the Cockpit display portal publishes them. The Radio popover's
+// #cockpit-radio-mini and #cockpit-radio-stations slots take the shared mini
+// player and station list, which Context teleports in while Radio is open.
 const store = useRadioStore();
 const { act } = store;
 const { view: radio, utility } = storeToRefs(store);
@@ -72,19 +73,10 @@ const radioLabel = computed(() =>
         <UiButton v-if="open.radio" class="cockpit-utility-collapse" :aria-label="t('Collapse panel')" :title="t('Collapse panel')" @click="act('toggleCockpitUtility', 'radio', { returnFocus: true })">−</UiButton>
         <UiButton id="cockpit-radio-toggle-btn" @click="act('toggleCockpitRadio')" class="cockpit-utility-glyph" :aria-expanded="String(open.radio)" aria-controls="cockpit-radio-panel" :aria-label="radioLabel" :title="radioLabel">{{ open.radio ? '▶' : '◀' }}</UiButton>
       </div>
-      <div id="cockpit-radio-panel" class="cockpit-utility-popover cockpit-radio-compact" role="group" :aria-label="t('Cockpit compact Radio controls')" :hidden="!open.radio">
-        <strong id="cockpit-radio-station" class="cockpit-radio-station">{{ cockpit ? cockpit.station : t('READY') }}</strong>
+      <div id="cockpit-radio-panel" class="cockpit-utility-popover" role="group" :aria-label="t('Radio')" :hidden="!open.radio">
         <UiButton id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" class="panel-layer-toggle" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :aria-label="cockpit?.enable.label" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined">{{ cockpit ? cockpit.enable.text : t('ENABLE') }}</UiButton>
-        <div class="cockpit-radio-transport">
-          <UiButton id="cockpit-radio-prev-btn" @click="act('cycleRadio', -1, { rotate: false })" :aria-label="t('Previous filtered radio station')" :disabled="radio ? radio.transport.stepDisabled : true">◀◀</UiButton>
-          <UiButton id="cockpit-radio-play-btn" @click="act('toggleRadioPlayback')" v-class-toggle="{ active: radio?.transport.play.active }" :aria-label="radio ? radio.transport.play.label : t('Play selected radio station')" :title="cockpit?.play.title" :disabled="radio ? radio.transport.play.disabled : true">{{ cockpit ? cockpit.play.glyph : '▶' }}</UiButton>
-          <UiButton id="cockpit-radio-next-btn" @click="act('cycleRadio', 1, { rotate: false })" :aria-label="t('Next filtered radio station')" :disabled="radio ? radio.transport.stepDisabled : true">▶▶</UiButton>
-        </div>
-        <label class="cockpit-radio-volume" for="cockpit-radio-volume">
-          <span>{{ t('VOLUME') }}</span>
-          <UiSlider id="cockpit-radio-volume" hold @update:model-value="act('setRadioVolume', $event)" min="0" max="100" :aria-label="t('Cockpit Radio volume')" :disabled="cockpit ? cockpit.volume.disabled : true" :model-value="cockpit ? cockpit.volume.value : 80" />
-          <output id="cockpit-radio-volume-value" class="gev-slider-value" for="cockpit-radio-volume">{{ cockpit ? `${cockpit.volume.value}%` : '80%' }}</output>
-        </label>
+        <div id="cockpit-radio-mini"></div>
+        <div id="cockpit-radio-stations"></div>
       </div>
     </div>
     <div class="cockpit-utility-rail" :class="{ 'is-open': open.display || open.radio }">

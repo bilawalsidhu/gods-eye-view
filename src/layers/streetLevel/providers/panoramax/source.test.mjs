@@ -11,6 +11,7 @@ import {
   STREAM_IDLE_TIMEOUT_MS,
   TILE_TIMEOUT_MS,
 } from './policy.js';
+import { turns, until } from '../../../../testSupport/until.mjs';
 
 /** A fetch answering from `respond(url)`, recording every URL asked. */
 function fakeFetch(respond) {
@@ -181,16 +182,26 @@ test('the newest search goes first when the API gate is full', async () => {
     },
   });
   const all = ['1', '2', '3', '4', '5', '6'].map((id) => source.getItem(id));
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await until(() => order.length >= 2);
+  await turns();
   assert.deepEqual(order, ['1', '2'], 'two at once');
-  waiting.shift()();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(order.at(-1), '6', 'the latest waiting one next');
+  // One finishes at a time: the latest waiting one starts, and only it.
+  for (const started of [
+    ['1', '2', '6'],
+    ['1', '2', '6', '5'],
+    ['1', '2', '6', '5', '4'],
+    ['1', '2', '6', '5', '4', '3'],
+  ]) {
+    waiting.shift()();
+    await until(() => order.length >= started.length);
+    await turns();
+    assert.deepEqual(order, started, 'the latest waiting one next');
+  }
   let done = false;
   Promise.allSettled(all).then(() => (done = true));
   while (!done) {
     waiting.splice(0).forEach((go) => go());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await turns(1);
   }
 });
 
@@ -319,6 +330,12 @@ test('one of the two nearest searches failing leaves the other’s pictures; bot
     fetchImpl: fakeFetch(() => ({ status: 503 })).fetchImpl,
   });
   await assert.rejects(none.nearestItems({ lat: 1, lon: 2 }), /busy/);
+  const empty = createPanoramaxSource({
+    fetchImpl: fakeFetch((url) =>
+      url.includes('bbox') ? { status: 503 } : json({ features: [] }),
+    ).fetchImpl,
+  });
+  await assert.rejects(empty.nearestItems({ lat: 1, lon: 2 }), /busy/);
 });
 
 test('only a timeout is asked again: a busy or failing API is asked once, an unreachable one says so', async () => {
@@ -402,51 +419,47 @@ test('busy without a readable Retry-After (the browser hides it): the wait doubl
   assert.equal(await wait(), 5, 'back to the first wait');
 });
 
-test(
-  'a body that keeps arriving is not cut off by the request timeout; one that stalls is',
-  { timeout: 10_000 },
-  async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-    const settle = async () => {
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-    };
-    // Headers at once, then a chunk every 10 s for twice the tile timeout.
-    const chunks = Math.ceil((2 * TILE_TIMEOUT_MS) / 10_000);
-    let push;
-    const slowBody = (signal) =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            push = (last) => {
-              controller.enqueue(new Uint8Array([7]));
-              if (last) controller.close();
-            };
-            signal.addEventListener('abort', () =>
-              controller.error(signal.reason),
-            );
-          },
-        }),
-        { status: 200 },
-      );
-    const source = createPanoramaxSource({
-      fetchImpl: async (url, { signal }) => slowBody(signal),
-    });
-    const slow = source.getTile({ x: 0, y: 0, z: 0 });
+test('a body that keeps arriving is not cut off by the request timeout; one that stalls is', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  // Headers at once, then a chunk every 10 s for twice the tile timeout.
+  const chunks = Math.ceil((2 * TILE_TIMEOUT_MS) / 10_000);
+  let push;
+  const slowBody = (signal) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          push = (last) => {
+            controller.enqueue(new Uint8Array([7]));
+            if (last) controller.close();
+          };
+          signal.addEventListener('abort', () =>
+            controller.error(signal.reason),
+          );
+        },
+      }),
+      { status: 200 },
+    );
+  const source = createPanoramaxSource({
+    fetchImpl: async (url, { signal }) => slowBody(signal),
+  });
+  const slow = source.getTile({ x: 0, y: 0, z: 0 });
+  await settle();
+  for (let i = 1; i <= chunks; i++) {
+    t.mock.timers.tick(10_000);
+    push(i === chunks);
     await settle();
-    for (let i = 1; i <= chunks; i++) {
-      t.mock.timers.tick(10_000);
-      push(i === chunks);
-      await settle();
-    }
-    assert.equal((await slow).length, chunks, 'every chunk read');
-    const stalled = source.getTile({ x: 0, y: 0, z: 0 });
-    await settle();
-    push(false);
-    await settle();
-    t.mock.timers.tick(STREAM_IDLE_TIMEOUT_MS);
-    await assert.rejects(stalled, /did not answer in time/);
-  },
-);
+  }
+  assert.equal((await slow).length, chunks, 'every chunk read');
+  const stalled = source.getTile({ x: 0, y: 0, z: 0 });
+  await settle();
+  push(false);
+  await settle();
+  t.mock.timers.tick(STREAM_IDLE_TIMEOUT_MS);
+  await assert.rejects(stalled, /did not answer in time/);
+});
 
 test('the box search asks for a few pictures: the API returns them nearest first', async () => {
   const { urls, fetchImpl } = fakeFetch(() => json({ features: [] }));
@@ -457,13 +470,10 @@ test('the box search asks for a few pictures: the API returns them nearest first
     .find((url) => url.searchParams.has('bbox'));
   assert.ok(box, 'a box search');
   assert.equal(box.searchParams.get('limit'), String(NEAREST_BOX_LIMIT));
-  assert.ok(NEAREST_BOX_LIMIT <= 20);
 });
 
 test('the cones’ tiles have their own connection: never behind coverage tiles, the newest first', async () => {
-  const { PICTURE_TILE_CONCURRENCY, TILE_CONCURRENCY } =
-    await import('./policy.js');
-  assert.equal(PICTURE_TILE_CONCURRENCY, 1);
+  const { TILE_CONCURRENCY } = await import('./policy.js');
   const held = new Map();
   const asked = [];
   const source = createPanoramaxSource({

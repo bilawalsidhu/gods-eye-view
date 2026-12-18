@@ -76,15 +76,19 @@ export function createTesting({
     flightState._viewer = viewer;
     parts.rendering._disposeModelSets();
     if (draw) parts.rendering._createModelSets(viewer, { draw });
-    flightState._icons = createContactIcons();
+    parts.icons._disposeIcons();
+    if (draw) parts.icons._createIcons(viewer);
+    else flightState._icons = createContactIcons();
     flightState._icons.show = iconLayer?.show ?? true;
     _seedIconForTest(icao24, icon, tracked);
     flightState._models.clear();
     for (const [key, model] of models)
       flightState._models.set(key, _modelRecordForTest(model, meta));
     flightState._detectionObjects = new Map();
-    flightState.records.data = new Map([[icao24, meta]]);
-    flightState._positionHistory = new Map([[icao24, history]]);
+    flightState.records.data.clear();
+    flightState.records.data.set(icao24, meta);
+    flightState._positionHistory.clear();
+    flightState._positionHistory.set(icao24, history);
     flightState.records.missingPolls = new Map();
     flightState._displayCourse.clear();
     flightState.records.geoidNCache.clear();

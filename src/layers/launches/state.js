@@ -1,19 +1,13 @@
 import { worldClock, worldTimeFor } from '../../time/worldClock.js';
 import { SATELLITE_SETTLE_TIMEOUT_MS } from './policy.js';
 
-export function createState({ services }) {
-  const { setOverlayEntries, setOverlaySourceVisible, clearOverlaySource } =
-    services.overlays;
+export function createState() {
   const state = {};
-
-  state.DEFAULT_OVERLAY_HOST = Object.freeze({
-    setEntries: setOverlayEntries,
-    setVisible: setOverlaySourceVisible,
-    clearSource: clearOverlaySource,
-  });
 
   // The layer's draw sets by name, while it is initialised.
   state._missionSets = null;
+  /** Scene time (epoch ms) of the last update frame the mission moved on. */
+  state._missionSceneMs = Number.NaN;
 
   state._count = 0;
 
@@ -58,6 +52,7 @@ export function createState({ services }) {
   state._enabled = false;
 
   state._selectedLaunchId = null;
+  state._holdEntryFlight = null;
 
   state._explicitSelection = false;
 
@@ -133,11 +128,7 @@ export function createState({ services }) {
 
   state._missionOverlayRecords = new Map();
 
-  state._missionOverlayHost = state.DEFAULT_OVERLAY_HOST;
-
   state._selectedMissionOverlayTimeText = null;
-
-  state._missionZoomAnchorRemover = null;
 
   state._missionZoomAnchorId = null;
 
@@ -181,7 +172,6 @@ export function createState({ services }) {
 
   state._pendingLaunchIds = new Set();
 
-  state._pathDistanceCache = new WeakMap();
   state._sourceController = new AbortController();
   return state;
 }

@@ -6,7 +6,10 @@ Alps" resolves to the real range geometry; area annotations read the
 countries, states and provinces (`src/data/adminBoundaries.js`); the News
 layer reads the countries and the disputed areas
 (`server/providers/news/areas.js`); and Data Library imagery draws its
-coverage outlines from the countries (`src/library/outlines.js`).
+coverage outlines from the countries (`src/library/outlines.js`). The
+Cockpit's orbital view draws its map overlay from the countries, seas,
+islands (`regions.json`) and populated places
+(`src/ui/cockpitOrbitalGeo.js`).
 
 | File | Source dataset | Features |
 |------|----------------|----------|

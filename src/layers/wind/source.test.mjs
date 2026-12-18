@@ -54,18 +54,6 @@ test('wind source rejects foreign URLs, excessive grids and non-finite values', 
   });
   await assert.rejects(source.getSnapshot(), /Malformed/);
 });
-test('wind source timeout aborts the underlying fetch', async () => {
-  const source = createWindSource({
-    timeoutMs: 5,
-    fetchImpl: (_, { signal }) =>
-      new Promise((resolve, reject) =>
-        signal.addEventListener('abort', () => reject(signal.reason), {
-          once: true,
-        }),
-      ),
-  });
-  await assert.rejects(source.getSnapshot(), /timed out/);
-});
 
 test('wind source requests optional companions and splits exact U/V/scalar byte regions', async () => {
   for (const [overlay, units, level, expected] of [

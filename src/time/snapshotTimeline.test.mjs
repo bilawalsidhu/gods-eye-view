@@ -65,10 +65,10 @@ function harness({
     id: 'flights',
     clock,
     source: () => source,
-    load: (atMs, { signal, replace }) =>
+    load: (atMs, { signal, replace, applying }) =>
       new Promise((resolve, reject) => {
         calls.push({ type: 'load', atMs, replace });
-        pending.push({ atMs, replace, signal, resolve, reject });
+        pending.push({ atMs, replace, signal, applying, resolve, reject });
       }),
     clear: () => calls.push({ type: 'clear' }),
     resumeLive: () => {
@@ -376,6 +376,30 @@ test('a layer never has two loads out: the older is aborted before a newer start
   assert.equal(h.pending.length, 3);
   h.follower.stop();
   assert.equal(live(), 0);
+});
+
+test('a reload says when the snapshot it asked for is shown, or that it is not', async () => {
+  const h = harness();
+  h.follower.start();
+  assert.equal(await h.follower.reload(), false, 'live: nothing to reload');
+  h.clock.seek(WALL - 600_000);
+  await flush();
+  await h.answer();
+  let shown;
+  h.follower.reload().then((value) => (shown = value));
+  await flush();
+  assert.equal(shown, undefined, 'not before it is answered');
+  await h.answer(0, { reachMs: WALL - 590_000 });
+  assert.equal(shown, true);
+  const failed = h.follower.reload();
+  await flush();
+  await h.answer(0, false);
+  assert.equal(await failed, false, 'a failed load');
+  const dropped = h.follower.reload();
+  await flush();
+  h.clock.seek(WALL - 900_000);
+  assert.equal(await dropped, false, 'dropped for a newer one');
+  h.follower.stop();
 });
 
 test('a source that tells of a better answer has the paused time loaded again, not a playing one', async () => {
@@ -737,4 +761,35 @@ test('a layer answers how far an applied snapshot’s fixes reach', () => {
     fixes: [{ atMs: k === 0 ? 900 : 100 + k }],
   }));
   assert.deepEqual(snapshotAnswer({ records }), { reachMs: 118 });
+});
+
+test("knowsAt holds where the loaded snapshots' fixes reach, from as their rows apply, and not while a jump loads", async () => {
+  const SPAN = 120_000;
+  const h = harness({ spanMs: SPAN });
+  h.follower.start();
+  const at = WALL - 1_200_000;
+  h.clock.seek(at);
+  await flush();
+  assert.equal(h.follower.knowsAt(at), false, 'nothing is loaded yet');
+  await h.answer();
+  assert.equal(h.follower.knowsAt(at), true);
+  assert.equal(h.follower.knowsAt(at + SPAN), true, 'its fixes reach on');
+  assert.equal(h.follower.knowsAt(at + SPAN + 1), false);
+  assert.equal(h.follower.knowsAt(at - SPAN), true, 'and reach back');
+  assert.equal(h.follower.knowsAt(at - SPAN - 1), false);
+  // A jump far back: until its snapshot lands, nothing is known there, nor
+  // at the time shown before it.
+  const far = WALL - 3_000_000;
+  h.clock.seek(far);
+  await flush();
+  assert.equal(h.follower.knowsAt(far), false);
+  assert.equal(h.follower.knowsAt(at), false);
+  // Known as its rows apply, before the load answers: they are planned then.
+  h.pending[0].applying();
+  assert.equal(h.follower.knowsAt(far), true);
+  assert.equal(h.follower.knowsAt(at), false);
+  await h.answer();
+  assert.equal(h.follower.knowsAt(far), true);
+  h.follower.stop();
+  assert.equal(h.follower.knowsAt(far), false, 'a stopped layer knows nothing');
 });

@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -5,6 +6,7 @@ import {
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
 import { t } from '../../i18n/index.js';
+import { isSpotlightActive } from '../../data/spotlight.js';
 
 export function createSelection({
   layerState,
@@ -34,6 +36,7 @@ export function createSelection({
     if (layerState._clickSubscription || !layerState._viewer) return;
     const input = inputFor(layerState._viewer);
     layerState._clickSubscription = input.onClick((event) => {
+      if (cockpitHoldsCamera()) return;
       // The card or label painted on top takes the click, read once per
       // click so every layer agrees: ours acts whatever is drawn under it;
       // another layer's is that layer's click.
@@ -126,6 +129,12 @@ export function createSelection({
     return keyed.byKey.get(fireDetectionKey(record)) ?? null;
   }
 
+  /** Draw again after the held fires changed the shown set. */
+  function rerender() {
+    if (layerState._enabled) components.rendering.renderCurrentLod(true);
+    layerState._panel?.invalidate();
+  }
+
   /**
    * Select a fire: show its detail label and mark it selected in the shared
    * context store so voice "what's selected" resolves to it.
@@ -134,6 +143,7 @@ export function createSelection({
 
   function selectFire(fire, publishSelection = true) {
     layerState._selectedFire = fire;
+    if (components.ingestion.syncHeld()) rerender();
     try {
       registerFireContext(fire);
       layerState._contextIds.add(fireDetectionKey(fire));
@@ -142,13 +152,36 @@ export function createSelection({
       // context store unavailable — the selection label still works
     }
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
+  }
+
+  /**
+   * Select a detection picked in Context by its key, as a click on its
+   * marker does; the caller moves the camera. Whether it is selected.
+   * @param {string} id A fire detection key.
+   */
+  function pickById(id) {
+    const key = String(id ?? '');
+    if (!layerState._enabled || !key.startsWith('firms:')) return false;
+    const [fire] = components.ingestion.firesWithKeys(new Set([key]));
+    if (!fire) return false;
+    if (fire !== layerState._selectedFire) selectFire(fire);
+    return true;
+  }
+
+  function isSelected(id) {
+    const fire = layerState._selectedFire;
+    return Boolean(fire && fireDetectionKey(fire) === String(id));
   }
 
   function clearFireSelection() {
-    if (!layerState._selectedFire) return;
+    const previous = layerState._selectedFire;
+    if (!previous) return;
     layerState._selectedFire = null;
     clearSelectedEntityContextForLayer(id);
+    if (components.ingestion.syncHeld()) rerender();
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**
@@ -206,7 +239,7 @@ export function createSelection({
       layerName: name,
       source: 'NASA FIRMS',
       // Hidden with the layer: the context store reads its `show`.
-      dataSource: layerState._cells,
+      dataSource: layerState._visibility,
       // i18n-ignore: English entity label; the voice card translates it (shownEntityLabel)
       label: `Fire · FRP ${components.model.formatFrp(fire.frp)} MW`,
       latitude: fire.lat,
@@ -265,6 +298,8 @@ export function createSelection({
     standInFire,
     selectFire,
     clearFireSelection,
+    pickById,
+    isSelected,
     refreshContextRegistrations,
     registerFireContext,
     clearContextRegistrations,
