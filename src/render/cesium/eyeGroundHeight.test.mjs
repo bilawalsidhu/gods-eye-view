@@ -5,7 +5,6 @@ import {
   EARTH_GROUND_CEILING_M,
   FLOOR_CLEARANCE_M,
   GROUND_CEILING_M,
-  groundClearAt,
   reuseEyeGroundHeight,
   useTerrainFloor,
 } from './eyeGroundHeight.js';
@@ -966,100 +965,4 @@ test('above the ceilings tile loads read nothing, and the first frame below foll
   scene.tileLoads();
   scene.frameAt(3, EARTH_GROUND_CEILING_M - 1, 0);
   assert.equal(scene.reads, below + 3, 'which tile loads read again');
-});
-
-test('any point is told clear of the ground where, and only where, the eye’s read is spared there', () => {
-  const scene = followingScene({ height: 20_000, ground: groundOf });
-  const floor = terrainFloor();
-  useTerrainFloor(scene, floor);
-  const reads = scene.reads;
-  let clear = 0;
-  for (const [lon, height] of cityFlight()) {
-    const told = groundClearAt(scene, lon, 40.7, height);
-    assert.equal(told, clearOfGround(lon, height), `${lon}, ${height} m`);
-    // Where it is clear, no ground stands that high.
-    if (told) {
-      clear++;
-      assert.ok(groundOf(Cesium.Cartographic.fromDegrees(lon, 40.7)) < height);
-    }
-  }
-  assert.ok(clear > 100);
-  assert.equal(scene.reads, reads, 'the scene is not read');
-  assert.equal(floor.warmed.length, 0, 'no floor is asked for');
-  // A coarse tile on the vertical widens the clearance.
-  scene.tiles._selectedTiles.push(drawnTile(-74.014, 1_000, 5_000));
-  assert.equal(groundClearAt(scene, -74.014, 40.7, 2_000), false);
-  assert.equal(groundClearAt(scene, -74.014, 40.7, 2_700), true);
-  assert.equal(groundClearAt(scene, -74.014, 40.7, 12_000), true, 'ceiling');
-});
-
-test('a point is not told clear where the floor cannot tell: cold cells, no floor, a shown globe, another world', () => {
-  const at = (setUp, height = 2_000) => {
-    const scene = followingScene({ height, ground: groundOf });
-    setUp(scene);
-    return groundClearAt(scene, -74.02, 40.7, height);
-  };
-  assert.equal(
-    at((scene) => useTerrainFloor(scene, terrainFloor())),
-    true,
-  );
-  const cold = terrainFloor({ cached: () => false });
-  assert.equal(
-    at((scene) => useTerrainFloor(scene, cold)),
-    false,
-    'cold',
-  );
-  assert.equal(cold.warmed.length, 0, 'and not asked for');
-  assert.equal(
-    at(() => {}),
-    false,
-    'no floor',
-  );
-  assert.equal(
-    at(() => {}, 12_000),
-    true,
-    'the ceiling with no floor',
-  );
-  assert.equal(
-    at((scene) => {
-      useTerrainFloor(scene, terrainFloor());
-      scene.globe = scene._globe = { show: true };
-    }),
-    false,
-    'a shown globe',
-  );
-  assert.equal(
-    at((scene) => {
-      useTerrainFloor(scene, terrainFloor());
-      scene.verticalExaggeration = 2;
-    }),
-    false,
-    'exaggerated',
-  );
-  assert.equal(
-    at((scene) => {
-      useTerrainFloor(scene, {
-        topM() {
-          throw new Error('floor down');
-        },
-        warm: () => Promise.resolve(),
-      });
-    }),
-    false,
-    'a floor that throws',
-  );
-  assert.equal(
-    at(() => {}, GROUND_CEILING_M + 1),
-    true,
-    'any world above',
-  );
-  const scene = followingScene({ height: 2_000, ground: groundOf });
-  useTerrainFloor(scene, terrainFloor());
-  for (const [lon, lat, height] of [
-    [NaN, 40.7, 2_000],
-    [-74.02, undefined, 2_000],
-    [-74.02, 40.7, NaN],
-  ])
-    assert.equal(groundClearAt(scene, lon, lat, height), false);
-  assert.equal(groundClearAt(null, -74.02, 40.7, 20_000), false);
 });

@@ -12,11 +12,7 @@
  *   of view as Cesium's `fov`, which spans the wider side of the canvas;
  * - `viewport()` is the canvas's CSS size, `pickPosition` and
  *   `sampleHeightNow` the query port's, `requestRender` the frame port's,
- *   `itemPosition` where the draw port draws an item it moves itself;
- * - `groundClear(point, height)` tells, without reading the scene, where no
- *   ground can stand at or above a height: by the rule that spares Cesium's
- *   own read under the eye (`groundClearAt`, `eyeGroundHeight.js`), so a
- *   controller keeping its eye above the ground need not sample it there.
+ *   `itemPosition` where the draw port draws an item it moves itself.
  *
  * Cesium's own camera controls are kept off for as long as the port lives
  * (a hold on its `ScreenSpaceCameraController`'s input, which Cesium's own
@@ -32,7 +28,7 @@
 import * as Cesium from 'cesium';
 import { acquireCameraInput } from './cameraInput.js';
 import { sameEye } from './common.js';
-import { groundClearAt, reuseEyeGroundHeight } from './eyeGroundHeight.js';
+import { reuseEyeGroundHeight } from './eyeGroundHeight.js';
 
 /**
  * The input port's events for a controller made before the port: listeners
@@ -221,8 +217,6 @@ export function createControlledCamera({
         }
       : {}),
     ...(itemPosition ? { itemPosition } : {}),
-    groundClear: (point, height) =>
-      groundClearAt(scene, point?.lon, point?.lat, height),
   };
   const relay = inputRelay();
   const made = factory({

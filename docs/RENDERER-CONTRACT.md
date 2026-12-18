@@ -47,12 +47,7 @@ A camera controller takes the camera events from `render/camera/events`
 and the geodesy it needs (`geodesicAt`, `horizonFrom` and the rest) from
 `gods-eye-view/geo`, so it measures and fires exactly as the stub does. `CameraControllerFactory`
 (`camera.d.ts`) types such a controller: what it is given (`NativeCamera`)
-and what it gives back (the camera port and its two frame steps). A native
-camera may tell where no ground can stand at or above a height
-(`NativeCamera.groundClear`), without reading the scene: the Cesium one does
-by the rule that spares its own read of the ground under the camera
-(`groundClearAt`, `src/render/cesium/eyeGroundHeight.js`), so a controller
-keeping its eye above the ground need not sample it there.
+and what it gives back (the camera port and its two frame steps).
 
 ## Ports
 

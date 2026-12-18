@@ -39,11 +39,6 @@
  *   are asked for only where the floor could spare a read, one patch around
  *   the eye at a time and at most `FLOOR_WARMS_PER_MINUTE` a minute. A
  *   still eye whose cells come is looked at again where it was read.
- *
- * The same rule tells, for any point, whether ground can stand at or above
- * it (`groundClearAt`): a camera controller keeping its eye above the
- * ground need not read the scene where it cannot (the native camera's
- * `groundClear`, `controlledCamera.js`).
  */
 import * as Cesium from 'cesium';
 import {
@@ -170,88 +165,6 @@ function coarsestOnRay(primitives, ray) {
 /** Each scene's terrain floor (`useTerrainFloor`). */
 const terrainFloors = new WeakMap();
 
-/** Whether the scene is Earth's, 3D for good, drawn at true height. */
-function trueEarth(scene) {
-  return (
-    scene.scene3DOnly === true &&
-    scene.mode === Cesium.SceneMode.SCENE3D &&
-    scene.verticalExaggeration === 1 &&
-    Cesium.Ellipsoid.WGS84.equals(scene.ellipsoid)
-  );
-}
-
-/** What `floorRule` tells: a ceiling holds, or a block of cells is cold. */
-const ABOVE_CEILING = Infinity;
-const FLOOR_COLD = -Infinity;
-
-/**
- * The rule by which no ground can stand at or above `cartographic` (its
- * height, metres above the ellipsoid) in `scene`: `ABOVE_CEILING` where a
- * ceiling says so; the terrain floor's top over the point's block where
- * the floor says so; `FLOOR_COLD` where the floor could but its block is
- * not cached; NaN where ground may stand there. Reads nothing of the
- * scene but the tiles it draws, asks for nothing, allocates nothing.
- * @param {object} scene Cesium Scene.
- * @param {object} cartographic Cesium Cartographic (radians).
- * @returns {number}
- */
-function floorRule(scene, cartographic) {
-  const height = cartographic.height;
-  if (height > GROUND_CEILING_M) return ABOVE_CEILING;
-  if (!trueEarth(scene)) return NaN;
-  if (height > EARTH_GROUND_CEILING_M) return ABOVE_CEILING;
-  // A shown globe draws fill meshes and coarse terrain the floor does not
-  // bound; its read copies nothing back from the GPU anyway.
-  if (scene.globe?.show === true) return NaN;
-  if (!(height > LOWEST_GROUND_M + FLOOR_CLEARANCE_M)) return NaN;
-  const floor = terrainFloors.get(scene);
-  if (!floor) return NaN;
-  let top;
-  try {
-    top = floor.topM(
-      Cesium.Math.toDegrees(cartographic.latitude),
-      Cesium.Math.toDegrees(cartographic.longitude),
-    );
-  } catch {
-    return NaN;
-  }
-  if (!Number.isFinite(top)) return FLOOR_COLD;
-  if (!(height > top + FLOOR_CLEARANCE_M)) return NaN;
-  // A tile drawn coarse (a parent standing in for children not loaded or
-  // not asked for) can span a valley far above the floor: by as much as
-  // its geometric error.
-  const coarse = coarsestTileOnVertical(
-    scene.primitives,
-    cartographic,
-    scene.ellipsoid,
-  );
-  return height > top + FLOOR_CLEARANCE_M + coarse ? top : NaN;
-}
-
-const clearScratch = new Cesium.Cartographic();
-
-/**
- * Whether no ground can stand at or above `height` metres (above the
- * ellipsoid) over `lon`, `lat` (degrees) in `scene`, by the rule that
- * spares the read under the camera (the ceilings, or the terrain floor
- * handed with `useTerrainFloor`, its clearance and the drawn tiles'
- * coarseness): true only where that rule says so, false wherever the scene
- * would have to be read to tell. Reads only cached floor cells, asks for
- * none, allocates nothing.
- * @param {object} scene Cesium Scene.
- * @param {number} lon
- * @param {number} lat
- * @param {number} height
- * @returns {boolean}
- */
-export function groundClearAt(scene, lon, lat, height) {
-  if (!scene || !Number.isFinite(lon) || !Number.isFinite(lat)) return false;
-  if (!Number.isFinite(height)) return false;
-  const at = Cesium.Cartographic.fromDegrees(lon, lat, height, clearScratch);
-  const rule = floorRule(scene, at);
-  return rule === rule && rule !== FLOOR_COLD;
-}
-
 /**
  * Bound the ground under `scene`'s camera by `floor`, for as long as it is
  * kept; without one only the ceilings spare reads.
@@ -292,6 +205,16 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   let spared = false;
   /** Until when reads are not kept, after a spared stretch ends. */
   let unkeptUntil = -Infinity;
+
+  /** Whether the scene is Earth's, 3D for good, drawn at true height. */
+  function trueEarth() {
+    return (
+      scene.scene3DOnly === true &&
+      scene.mode === Cesium.SceneMode.SCENE3D &&
+      scene.verticalExaggeration === 1 &&
+      Cesium.Ellipsoid.WGS84.equals(scene.ellipsoid)
+    );
+  }
 
   /** Ask for the floor around a point, within the warm budget. */
   function warm(floor, lat, lon) {
@@ -337,23 +260,39 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
    */
   function clearOfGround(cartographic) {
     landed = false;
-    const rule = floorRule(scene, cartographic);
-    // Ground may stand over the eye: read as Cesium does.
-    if (rule !== rule) return false;
-    if (rule === FLOOR_COLD) {
-      // The floor could spare the read once its cells come.
-      const floor = terrainFloors.get(scene);
-      warm(
-        floor,
-        Cesium.Math.toDegrees(cartographic.latitude),
-        Cesium.Math.toDegrees(cartographic.longitude),
-      );
+    const height = cartographic.height;
+    if (height > GROUND_CEILING_M) return true;
+    if (!trueEarth()) return false;
+    if (height > EARTH_GROUND_CEILING_M) return true;
+    // A shown globe draws fill meshes and coarse terrain the floor does not
+    // bound; its read copies nothing back from the GPU anyway.
+    if (scene.globe?.show === true) return false;
+    if (!(height > LOWEST_GROUND_M + FLOOR_CLEARANCE_M)) return false;
+    const floor = terrainFloors.get(scene);
+    if (!floor) return false;
+    const lat = Cesium.Math.toDegrees(cartographic.latitude);
+    const lon = Cesium.Math.toDegrees(cartographic.longitude);
+    let top;
+    try {
+      top = floor.topM(lat, lon);
+    } catch {
       return false;
     }
-    // Under a ceiling's answer the height kept stands; under the floor's it
-    // is the floor's, so a height kept from elsewhere cannot tell the eye
-    // underground.
-    if (rule !== ABOVE_CEILING) setGroundHeightUnderCamera(scene, rule);
+    if (!Number.isFinite(top)) {
+      warm(floor, lat, lon);
+      return false;
+    }
+    if (!(height > top + FLOOR_CLEARANCE_M)) return false;
+    // A tile drawn coarse (a parent standing in for children not loaded or
+    // not asked for) can span a valley far above the floor: by as much as
+    // its geometric error.
+    const coarse = coarsestTileOnVertical(
+      scene.primitives,
+      cartographic,
+      scene.ellipsoid,
+    );
+    if (!(height > top + FLOOR_CLEARANCE_M + coarse)) return false;
+    setGroundHeightUnderCamera(scene, top);
     return true;
   }
 
