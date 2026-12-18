@@ -470,6 +470,12 @@ export const DATA_CREDITS = [
       'camera list via the <a href="https://opendatahub.com/" target="_blank" rel="noopener">Open Data Hub</a> (NOI Techpark)',
   },
   {
+    key: 'usgs-hivis-cctv',
+    html:
+      'Stream and river cameras (United States): images, fetched live, from the ' +
+      '<a href="https://apps.usgs.gov/hivis/" target="_blank" rel="noopener">U.S. Geological Survey (HIVIS)</a>, public domain',
+  },
+  {
     key: 'gbfs',
     html:
       'Bikeshare availability: GBFS operator feeds ' +

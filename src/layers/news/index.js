@@ -37,6 +37,7 @@ import {
   NEWS_CARD_MIN_SOURCES,
   NEWS_CATEGORIES,
   NEWS_DETAIL_MAX_HEIGHT_M,
+  NEWS_FEED_MAX,
   NEWS_FEED_PAGE,
   NEWS_FOCUS_HEIGHT_M,
   NEWS_IN_VIEW_MAX_HEIGHT_M,
@@ -1371,7 +1372,7 @@ export function createNewsLayer({
       feed = {
         // Kept for the server's whole window (the shown one filters the
         // view), so the rows between the head and the cursor are never lost.
-        ...mergeFeedPage(feed, page, mode, now(), undefined, maxWindowMs),
+        ...mergeFeedPage(feed, page, mode, now(), NEWS_FEED_MAX, maxWindowMs),
         loading: false,
         error: null,
       };
@@ -1664,9 +1665,13 @@ export function createNewsLayer({
   /**
    * When the reports behind the list's times were published (ms, newest
    * first, before the time range narrows them), and from when those times
-   * are whole: the window's start, or the oldest report loaded while older
-   * pages are unread (Local lists at most its limit). Null while the list
-   * shows nothing (Local zoomed out, or a key missing).
+   * are whole, never before the window's start: the window's start; or,
+   * while older pages are unread, the oldest report loaded (a page never
+   * splits one time's reports); or, once the feed holds NEWS_FEED_MAX and
+   * may have cut a time's reports, just after the oldest report kept.
+   * Local always gives the window's start, though it lists at most its
+   * limit. Null while the list shows nothing (Local zoomed out, or a key
+   * missing).
    */
   function listTimes(at, passing) {
     const start = at - windowMs;
@@ -1678,10 +1683,10 @@ export function createNewsLayer({
     }
     if (needs.conflicts) return { times: null, from: null };
     const oldest = feed.items.at(-1);
-    return {
-      times: passing.map(timeOf),
-      from: feed.nextBefore && oldest ? Math.max(start, timeOf(oldest)) : start,
-    };
+    let from = start;
+    if (feed.items.length >= NEWS_FEED_MAX) from = timeOf(oldest) + 1;
+    else if (feed.nextBefore && oldest) from = timeOf(oldest);
+    return { times: passing.map(timeOf), from: Math.max(start, from) };
   }
   const listKey = (list) => list.map((r) => r.id).join('\u0000');
   /** The reports Prev and Next step through: those the News list shows, in
