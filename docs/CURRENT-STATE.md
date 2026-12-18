@@ -360,8 +360,11 @@ off by default. `/api/shipwrecks` downloads EMODnet Human Activities'
 `emodnet:heritageshipwrecks` WFS layer (about 7,000 wrecks in European waters
 compiled from SHOM, Ireland's National Monuments Service, Historic England and
 the Oxford Roman Economy Project; CC BY 4.0) and a Wikidata SPARQL query for
-shipwreck items with a coordinate and at least one Wikipedia article (about
-1,450 worldwide; CC0). For Norway it adds two national registers.
+shipwreck items with a coordinate and at least one Wikipedia article, plus
+ships that are not shipwreck items but record a shipwrecking (P793 Q906512),
+placed where that event says they sank, else at the ship's coordinate (about
+1,750 worldwide; CC0; labels fall back to Norwegian, Swedish, Danish and
+Finnish after the other languages). For Norway it adds two national registers.
 Kartverket's "Vrak og hefter i sjøkart" (CC BY 4.0) lists every wreck in
 Norway's nautical charts, about 1,500 along the coast, in the North,
 Norwegian and Barents Seas and at Svalbard: the proxy orders the national GML
@@ -375,10 +378,16 @@ heritage register (Askeladden, NLOD) lists about 2,000 ship-find sites
 (`wfs.geonorge.no/skwms1/wfs.kulturminner`): the centre of each site, its
 name (most often the place), protection status and its Kulturminnesøk page,
 which the card opens. Sites marked removed (`FJE`) are skipped, and the
-register's free text, which can name finders and owners, is not read. A
-Kartverket or Riksantikvaren wreck whose name is, or contains, a Wikidata
-wreck's name within 10 km is merged into that Wikidata record, which takes its
-year, depth and protected status. A source that answered well is asked again after 24 hours;
+register's free text, which can name finders and owners, is not read. The
+two registers share many wrecks, mostly unnamed on the chart: a charted wreck
+and a ship-find site within 50 m of each other, or within 1 km when one name
+is, or contains, the other, are one record that keeps Riksantikvaren's name,
+protection and page and takes the chart's depth and wreck type (each record
+pairs once, nearest first). A Kartverket or Riksantikvaren wreck whose name
+is, or contains, a Wikidata wreck's name within 10 km is then merged into that
+Wikidata record, which takes its year, depth and protected status; each
+Wikidata wreck takes at most one record of each source, nearest first, and a
+Wikidata name of one short word must match the whole name. A source that answered well is asked again after 24 hours;
 one that failed is asked again after 15 minutes. Each source keeps its own last
 good records: a source that fails, answers with nothing usable, or answers with
 less than half of its last good set keeps serving its earlier records as stale

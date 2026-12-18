@@ -69,16 +69,19 @@ const SOURCE_NAMES = Object.freeze({
 
 /** Where a wreck's record comes from, every source when it is in several. */
 export function shipwreckSourceLabel(record) {
-  if (record.source === 'wikidata') {
-    const also = String(record.alsoIn || '')
-      .split(',')
-      .map((name) => SOURCE_NAMES[name])
-      .filter(Boolean);
-    return ['Wikidata', ...also].join(' · ');
-  }
-  if (SOURCE_NAMES[record.source] && record.source !== 'emodnet')
-    return SOURCE_NAMES[record.source];
-  return record.originator ? `EMODnet (${record.originator})` : 'EMODnet';
+  const also = String(record.alsoIn || '')
+    .split(',')
+    .map((name) => SOURCE_NAMES[name])
+    .filter(Boolean);
+  const own =
+    record.source === 'wikidata'
+      ? 'Wikidata'
+      : record.source === 'emodnet' || !SOURCE_NAMES[record.source]
+        ? record.originator
+          ? `EMODnet (${record.originator})`
+          : 'EMODnet'
+        : SOURCE_NAMES[record.source];
+  return [own, ...also].join(' · ');
 }
 
 /**

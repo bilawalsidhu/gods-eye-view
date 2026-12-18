@@ -37,8 +37,10 @@ export const SHIPWRECK_SOURCES = Object.freeze([
 /**
  * Wikidata (CC0): shipwreck items that have at least one Wikipedia article,
  * so the worldwide set stays to notable wrecks and skips bulk register
- * imports, plus sinking events ("sinking of the RMS Titanic"), which are where
- * Wikidata keeps the death toll. Dates, the end of service (P576) included,
+ * imports; ships that are not shipwreck items but record a shipwrecking
+ * (P793 Q906512), placed where the event says they sank, else at the ship's
+ * own coordinate; and sinking events ("sinking of the RMS Titanic"), which are
+ * where Wikidata keeps the death toll. Dates, the end of service (P576) included,
  * come with their precision so a month-precise date is not shown as the 1st.
  * Only ship and event facts are read: no items about people.
  */
@@ -50,6 +52,18 @@ export const WIKIDATA_QUERY = `SELECT ?item ?itemLabel ?itemDescription ?coord ?
     OPTIONAL { ?item p:P576 [ a wikibase:BestRank ; psv:P576 [ wikibase:timeValue ?end ; wikibase:timePrecision ?endPrecision ] ] }
     OPTIONAL { ?item wdt:P31 ?type . FILTER(?type != wd:Q852190) }
   } UNION {
+    ?item p:P793 ?shipwrecking ; wikibase:sitelinks ?links .
+    ?shipwrecking ps:P793 wd:Q906512 .
+    FILTER(?links > 0)
+    FILTER NOT EXISTS { ?item wdt:P31/wdt:P279* wd:Q852190 }
+    OPTIONAL { ?shipwrecking pq:P625 ?sankAt }
+    OPTIONAL { ?item wdt:P625 ?itemAt }
+    BIND(COALESCE(?sankAt, ?itemAt) AS ?coord)
+    FILTER(BOUND(?coord))
+    OPTIONAL { ?shipwrecking pqv:P585 [ wikibase:timeValue ?sunk ; wikibase:timePrecision ?sunkPrecision ] }
+    OPTIONAL { ?item p:P576 [ a wikibase:BestRank ; psv:P576 [ wikibase:timeValue ?end ; wikibase:timePrecision ?endPrecision ] ] }
+    OPTIONAL { ?item wdt:P31 ?type }
+  } UNION {
     ?item wdt:P31/wdt:P279* wd:Q906512 ; wdt:P625 ?coord .
     BIND("event" AS ?event)
     OPTIONAL { ?item p:P585/psv:P585 [ wikibase:timeValue ?sunk ; wikibase:timePrecision ?sunkPrecision ] }
@@ -57,7 +71,7 @@ export const WIKIDATA_QUERY = `SELECT ?item ?itemLabel ?itemDescription ?coord ?
   }
   OPTIONAL { ?item wdt:P1120 ?deaths }
   OPTIONAL { ?enwiki schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul,fr,de,es,it,pt,ru,uk,ja,zh,ar". }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul,fr,de,es,it,pt,ru,uk,ja,zh,ar,nb,nn,sv,da,fi". }
 }`;
 
 const MAX_TEXT = 160;
@@ -417,6 +431,63 @@ function addAlsoIn(record, source) {
   record.alsoIn = known.join(',');
 }
 
+/** A charted wreck and a heritage site this close are one wreck, names or not. */
+const SAME_SITE_KM = 0.05;
+/** ...and this close when their names agree. */
+const SAME_NAMED_SITE_KM = 1;
+
+/**
+ * Kartverket's charted wrecks and Riksantikvaren's ship finds list many of
+ * the same wrecks, mostly unnamed on the chart. A pair within 50 m, or within
+ * 1 km when one name is, or contains, the other, is one wreck: the heritage
+ * record is kept (it has a name, protection and a page) and takes the chart's
+ * depth and wreck type. Pairs are taken nearest first, each record once.
+ * @returns {{kartverket: object[], riksantikvaren: object[]}}
+ */
+export function mergeChartedWithHeritage(kartverket = [], riksantikvaren = []) {
+  const keyOf = new Map(
+    [...kartverket, ...riksantikvaren].map((record) => [
+      record,
+      nameKey(record.name),
+    ]),
+  );
+  const namesAgree = (a, b) => {
+    const ka = keyOf.get(a);
+    const kb = keyOf.get(b);
+    if (!ka || !kb) return false;
+    return sameCharted(ka, kb, ` ${kb} `) || sameCharted(kb, ka, ` ${ka} `);
+  };
+  const pairs = [];
+  for (const chart of kartverket)
+    for (const site of riksantikvaren) {
+      // A cheap box first: 1 km is about 0.009 degrees of latitude.
+      if (Math.abs(chart.lat - site.lat) > 0.01) continue;
+      const km = greatCircleKm(chart, site);
+      if (
+        km <= SAME_SITE_KM ||
+        (km <= SAME_NAMED_SITE_KM && namesAgree(chart, site))
+      )
+        pairs.push({ chart, site, km });
+    }
+  pairs.sort((a, b) => a.km - b.km);
+  const usedCharts = new Set();
+  const usedSites = new Set();
+  for (const { chart, site } of pairs) {
+    if (usedCharts.has(chart) || usedSites.has(site)) continue;
+    usedCharts.add(chart);
+    usedSites.add(site);
+    site.name ||= chart.name;
+    site.depth ??= chart.depth;
+    site.notes ||= chart.notes;
+    if (!hasWhen(site) && hasWhen(chart)) takeWhen(site, chart);
+    addAlsoIn(site, 'kartverket');
+  }
+  return {
+    kartverket: kartverket.filter((record) => !usedCharts.has(record)),
+    riksantikvaren,
+  };
+}
+
 /**
  * One list from every source. A wreck in Wikidata and another source (same
  * name, a few km apart) keeps the Wikidata record, which links an article,
@@ -460,7 +531,8 @@ export function mergeShipwreckRecords(
   const named = wikidata
     .map((record) => ({ record, key: nameKey(record.name) }))
     .filter(({ key }) => key.length >= 4);
-  for (const list of [kartverket, riksantikvaren]) {
+  const norway = mergeChartedWithHeritage(kartverket, riksantikvaren);
+  for (const list of [norway.kartverket, norway.riksantikvaren]) {
     // Every name match in range, nearest first; each Wikidata wreck takes at
     // most one record of each source, so a second site nearby (an anchor, a
     // neighbouring hull) keeps its own marker.
@@ -488,6 +560,9 @@ export function mergeShipwreckRecords(
       twin.protected ||= record.protected;
       twin.country ||= record.country;
       addAlsoIn(twin, record.source);
+      // A heritage site that already took a charted wreck brings it along.
+      for (const also of String(record.alsoIn || '').split(','))
+        if (also) addAlsoIn(twin, also);
     }
     for (const record of list) if (!merged.has(record)) kept.push(record);
   }

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeShipwreck, positionLine } from './cards.js';
+import {
+  describeShipwreck,
+  positionLine,
+  shipwreckSourceLabel,
+} from './cards.js';
 import { EMODNET_PAGE_URL } from './records.js';
 
 test('a Wikidata card shows the ship facts and links its article', () => {
@@ -59,5 +63,24 @@ test('position lines read the accuracy', () => {
   assert.match(
     positionLine({ positionNote: 'x' }),
     /centre of the protected area/,
+  );
+});
+
+test('the source line names every source a wreck is in', () => {
+  assert.equal(
+    shipwreckSourceLabel({ source: 'riksantikvaren', alsoIn: 'kartverket' }),
+    'Riksantikvaren · Kartverket',
+  );
+  assert.equal(
+    shipwreckSourceLabel({
+      source: 'wikidata',
+      alsoIn: 'riksantikvaren,kartverket',
+    }),
+    'Wikidata · Riksantikvaren · Kartverket',
+  );
+  assert.equal(shipwreckSourceLabel({ source: 'kartverket' }), 'Kartverket');
+  assert.equal(
+    shipwreckSourceLabel({ source: 'emodnet', originator: 'SHOM' }),
+    'EMODnet (SHOM)',
   );
 });

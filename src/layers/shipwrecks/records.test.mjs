@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  mergeChartedWithHeritage,
   mergeShipwreckRecords,
   normalizeEmodnetFeatures,
   normalizeKartverketRows,
@@ -480,4 +481,42 @@ test('a short Wikidata name must match the whole charted name', () => {
     { id: 'lynx', lat: 61.45, lon: 4.98, name: 'Lynx' },
   ]);
   assert.equal(mergeShipwreckRecords([], wikidata(), [], exact).length, 1);
+});
+
+test('a charted wreck and a heritage site at one spot are one wreck', () => {
+  const charts = normalizeKartverketRows([
+    { id: 'same', lat: 59.7, lon: 10.6, type: 'farligVrak', depth: 30 },
+    { id: 'named', lat: 58.0, lon: 7.0, nameEn: 'D/S Romanby' },
+    { id: 'apart', lat: 60.0, lon: 5.0, type: 'ikkeFarligVrak' },
+    { id: 'second', lat: 59.7004, lon: 10.6, type: 'strandetVrak' },
+  ]);
+  const sites = normalizeRiksantikvarenRows([
+    { id: 'a', lat: 59.7001, lon: 10.6, name: 'Drøbak 3', protection: 'AUT' },
+    { id: 'b', lat: 58.004, lon: 7.0, name: 'Romanby' },
+    { id: 'c', lat: 60.003, lon: 5.0, name: 'Bergen 9' },
+  ]);
+  const { kartverket, riksantikvaren } = mergeChartedWithHeritage(
+    charts,
+    sites,
+  );
+  assert.deepEqual(
+    kartverket.map((r) => r.id),
+    ['kartverket:apart', 'kartverket:second'],
+    '330 m apart with other names stays two; a site takes only its nearest chart',
+  );
+  const [a, b] = riksantikvaren;
+  assert.equal(a.depth, 30);
+  assert.equal(a.notes, 'Dangerous wreck');
+  assert.equal(a.alsoIn, 'kartverket');
+  assert.equal(b.alsoIn, 'kartverket', 'names agree within 1 km');
+  assert.equal(riksantikvaren[2].alsoIn, undefined);
+});
+
+test('the query also reads ships that record a shipwrecking, where they sank', () => {
+  assert.match(WIKIDATA_QUERY, /\?shipwrecking ps:P793 wd:Q906512/);
+  assert.match(
+    WIKIDATA_QUERY,
+    /BIND\(COALESCE\(\?sankAt, \?itemAt\) AS \?coord\)/,
+  );
+  assert.match(WIKIDATA_QUERY, /wikibase:language "[^"]*\bnb,nn\b/);
 });
