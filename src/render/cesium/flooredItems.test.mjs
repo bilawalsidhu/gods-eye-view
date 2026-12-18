@@ -651,7 +651,7 @@ test('a still eye with nothing queued visits no set', () => {
   assert.equal(calls.length, 0);
 });
 
-test('a ground read that throws in a frame is tried again next frame, the eye still', () => {
+test('a ground read that throws in a frame is tried again as the eye moves', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
   const reported = [];
   const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
@@ -667,6 +667,9 @@ test('a ground read that throws in a frame is tried again next frame, the eye st
   assert.equal(reported.length, 1, 'reported once a frame');
   assert.equal(fake.items.get('a').pos.height, 100, 'on its floor meanwhile');
   scene.getHeight = read;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 100, 'the eye still: not tried');
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 310);
   port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 90);
   assert.equal(fake.items.get('b').pos.height, 90);
@@ -798,6 +801,7 @@ test('one item whose read keeps throwing holds back no other', () => {
   assert.equal(fake.items.get('b').pos.height, 90);
   assert.equal(fake.items.get('c').pos.height, 90);
   scene.getHeight = read;
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 310);
   port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 90, 'a clamped once it reads');
   assert.equal(live(scene).length, 3);
@@ -820,4 +824,21 @@ test('each distinct read error is reported once', () => {
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
   for (let i = 0; i < 4; i++) port.beforeRender();
   assert.deepEqual(reported.sort(), ['A', 'B']);
+});
+
+test('a read that keeps throwing costs a still frame nothing', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene, report: () => {} });
+  const fake = fakeHandle();
+  port.wrap(fake.handle, referenceOf);
+  let reads = 0;
+  scene.getHeight = () => {
+    reads += 1;
+    throw new TypeError('no read');
+  };
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  const after = reads;
+  for (let i = 0; i < 10; i++) port.beforeRender();
+  assert.equal(reads, after, 'not read again on still frames');
 });
