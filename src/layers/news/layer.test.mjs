@@ -1822,8 +1822,10 @@ test('report pins stand on the ground floor at a height of their own, drawn over
     'a marker is drawn',
   );
   for (const { item } of pins) {
-    // Never clamped: a clamped pin reads the drawn scene under it.
-    assert.equal(item.height, 'absolute', item.id);
+    // Clamped with its floor given: the renderer stands it there while the
+    // eye is far, and clamps it only up close.
+    assert.equal(item.height, 'clampGround', item.id);
+    assert.ok(Number.isFinite(item.floor), item.id);
     assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY, item.id);
   }
   // Each at the floor of its own place.
@@ -1836,6 +1838,7 @@ test('report pins stand on the ground floor at a height of their own, drawn over
     near(marker.item.pos, fromDegrees(lon, lat, groundFloor.heightAt(lat))),
     'on its floor',
   );
+  assert.equal(marker.item.floor, groundFloor.heightAt(lat), 'its floor given');
   const halo = pins.find(({ item }) => item.id === 'news:report:major~0~halo');
   assert.ok(halo, 'the pressing report has a halo');
   assert.ok(near(halo.item.pos, marker.item.pos), 'the halo rings it');
@@ -1880,7 +1883,10 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
   await flush();
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the pins are drawn once their floor is read');
-  for (const { item } of pins) assert.equal(item.height, 'absolute', item.id);
+  for (const { item } of pins) {
+    assert.equal(item.height, 'clampGround', item.id);
+    assert.ok(Number.isFinite(item.floor), item.id);
+  }
   const cards = handed.at(-1);
   assert.ok(cards.length > 0, 'the cards come with them');
   for (const card of cards)
@@ -1930,8 +1936,9 @@ test("the selected report's card waits for its marker's floor too", async (t) =>
   );
   const { lat, lon } = reportMarkerPosition(report('major'), 0);
   const floor = fromDegrees(lon, lat, groundFloor.heightAt(lat));
+  // At the marker as drawn (a getter, read each frame), at its floor here.
   for (const entry of cards)
-    assert.ok(near(entry.position, floor), `${entry.id} on the floor`);
+    assert.ok(near(entry.position(), floor), `${entry.id} on the floor`);
   layer.disable();
 });
 
