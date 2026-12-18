@@ -914,3 +914,23 @@ test('a refused write leaves an item that read at last on its ground', () => {
   assert.equal(fake.items.get('a').pos.height, 90);
   assert.equal(live(scene).length, 1);
 });
+
+test('a frame write the set refuses is written again next frame', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  const port = createFlooredItems({ scene, report: () => {} });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  refusing = true;
+  port.beforeRender();
+  refusing = false;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 90);
+});

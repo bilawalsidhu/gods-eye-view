@@ -83,6 +83,8 @@ export function createFlooredItems({ scene, report = uncaught }) {
   const live = new Set();
   /** The sets with entries to write again. */
   const pending = new Set();
+  /** Those of them a frame writes (kept, so a frame allocates nothing). */
+  const running = [];
   /** Ground read errors thrown since the last frame, to report. */
   const failed = [];
   /** The messages of read errors reported (each once), at most `REPORTED_MAX`. */
@@ -327,8 +329,14 @@ export function createFlooredItems({ scene, report = uncaught }) {
         if (!moved.size) return;
         const list = [];
         for (const entry of moved) list.push(drawn(entry));
-        moved.clear();
-        inner.upsert(list);
+        try {
+          inner.upsert(list);
+          moved.clear();
+        } catch (error) {
+          // Refused: written again next frame, and reported.
+          pending.add(api);
+          readFailed(error);
+        }
       },
       drop() {
         for (const entry of entries.values()) unfollow(entry);
@@ -552,10 +560,15 @@ export function createFlooredItems({ scene, report = uncaught }) {
         eye && !Cesium.Cartesian3.equals(eye, lookedFrom)
           ? Cesium.Cartesian3.clone(eye, lookedFrom)
           : null;
-      // A still eye: only the sets with writes queued.
+      // A still eye: only the sets with writes queued (a set whose write is
+      // refused queues itself again).
+      if (pending.size) {
+        for (const set of pending) running.push(set);
+        pending.clear();
+      }
       if (looked) for (const set of live) set.frame(looked);
-      else if (pending.size) for (const set of pending) set.frame(null);
-      if (pending.size) pending.clear();
+      else for (const set of running) set.frame(null);
+      running.length = 0;
       // Reads that threw: each error reported once.
       if (failed.length) {
         for (const error of failed) report(error);
