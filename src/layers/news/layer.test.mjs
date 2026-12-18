@@ -1873,6 +1873,7 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
   await flush();
   // Not read yet: no pin and no card, and the floors are asked for.
   assert.equal(reportPins(items).length, 0, 'no pin before its floor');
+  assert.ok(handed.length > 0, 'the host is handed the cards');
   assert.ok(
     handed.every((cards) => cards.length === 0),
     'no card before its floor',
@@ -1888,6 +1889,84 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
   assert.ok(cards.length > 0, 'the cards come with them');
   for (const card of cards)
     assert.equal(card.height, groundFloor.heightAt(card.lat), card.id);
+  layer.disable();
+});
+
+test("the layer's own cards wait for their marker's floor too, the selected report's included", async (t) => {
+  const groundFloor = fakeGroundFloor({ warm: false });
+  const reports = [
+    report('major', {
+      severity: 3,
+      event: {
+        size: 3,
+        severity: 3,
+        lastAt: '2026-10-28T09:30:00.000Z',
+        sides: [],
+        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+      },
+    }),
+  ];
+  const { layer, entries } = fixture(t, {
+    height: 500_000,
+    groundFloor,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.setParams({ reportId: 'major' });
+  await flush();
+  const cardsIn = (list) =>
+    (list ?? []).filter(
+      (entry) =>
+        entry.id.startsWith('event-card:') ||
+        entry.id.startsWith('selected-report:'),
+    );
+  assert.equal(cardsIn(entries.at(-1)).length, 0, 'no card at sea level');
+  groundFloor.release();
+  await flush();
+  const cards = cardsIn(entries.at(-1));
+  assert.ok(
+    cards.some((entry) => entry.id === 'selected-report:major'),
+    "the selected report's card",
+  );
+  const { lat, lon } = reportMarkerPosition(report('major'), 0);
+  const floor = fromDegrees(lon, lat, groundFloor.heightAt(lat));
+  for (const entry of cards)
+    assert.ok(near(entry.position, floor), `${entry.id} on the floor`);
+  layer.disable();
+});
+
+test("zoomed out, a host's picture card asks for no floor and stands at height 0 until one is read", async (t) => {
+  const groundFloor = fakeGroundFloor({ warm: false });
+  const reports = [
+    report('major', {
+      severity: 3,
+      event: {
+        size: 1,
+        lastAt: '2026-10-28T09:00:00.000Z',
+        sides: [],
+        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+      },
+    }),
+  ];
+  const handed = [];
+  const { layer } = fixture(t, {
+    height: 20_000_000,
+    groundFloor,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+    pictureCards: (cards) => handed.push(cards),
+  });
+  layer.enable();
+  await layer.update();
+  layer.setParams({ filters: { minSeverity: 0 } });
+  await flush();
+  const cards = handed.at(-1);
+  assert.deepEqual(
+    cards.map((card) => [card.id, card.height]),
+    [['major', 0]],
+  );
+  assert.equal(groundFloor.resolves.length, 0, 'no floor asked for');
   layer.disable();
 });
 

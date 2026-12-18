@@ -219,11 +219,12 @@ function reportPlace(geo) {
  * pictured event on the map, at every height (zoomed out too, where the
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * height, publishedAt, severity, color, image, video, credit }`, at its
- * marker: `height` is the marker's in metres, its ground floor), and the
+ * marker: `height` is the marker's floor in metres above the ellipsoid, 0
+ * without `groundFloor`, where the marker clamps to the ground), and the
  * selected report's id or null, whose own card the layer still draws at its
  * marker; it is called with no cards when the layer is turned off. With
- * `groundFloor`, an event whose marker's floor is not read yet has no card
- * until it is. Its second argument
+ * `groundFloor`, close up, an event whose marker's floor is not read yet has
+ * no card until it is; zoomed out, its card has height 0 until then. Its second argument
  * also says whether the layer shows its close-up view (`detail`: below
  * NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
  *
@@ -427,6 +428,12 @@ export function createNewsLayer({
       pos: fromDegrees(lon, lat, floor),
       clamp: 'absolute',
     };
+  }
+
+  /** Where a pin would stand seen from afar: on its floor if cached, else 0. */
+  function farPlacement(report) {
+    const { lat, lon } = reportMarkerPosition(report, 0);
+    return { lat, lon, height: floorOf(lat, lon) ?? 0 };
   }
 
   /** The pin's ECEF position, null while its floor is not cached. */
@@ -922,7 +929,7 @@ export function createNewsLayer({
   // most severe then newest first, at its marker. The host chooses which
   // stand; a click on one calls setParams({ reportId, focus: true }). None
   // for a report outside the time range.
-  function hostCards(drawn) {
+  function hostCards(drawn, detail) {
     const events = new Set();
     return drawn
       .filter(
@@ -946,8 +953,10 @@ export function createNewsLayer({
         return true;
       })
       .flatMap((report) => {
-        // At its marker, on the marker's floor: none while that is not read.
-        const at = pinPlacement(report, 0);
+        // At its marker, on the marker's floor. Close up, none while that is
+        // not read; zoomed out, where the markers are not drawn and a height
+        // makes no difference, no floor is asked for.
+        const at = detail ? pinPlacement(report, 0) : farPlacement(report);
         if (!at) return [];
         const picture = eventPicture(report);
         return [
@@ -1071,7 +1080,7 @@ export function createNewsLayer({
     renderCountryBadges(list, drawn, labels);
     // Zoomed out, the host's cards come from more reports than are drawn.
     const carded = drawPictureCards ? (detail ? drawn : cardable()) : [];
-    const cards = enabled && drawPictureCards ? hostCards(carded) : [];
+    const cards = enabled && drawPictureCards ? hostCards(carded, detail) : [];
     const cardIds = new Set(cards.map((card) => card.id));
     // The host drawing the far view draws every report there, not only cards.
     const farReports = enabled && hostFar ? hostReports(carded) : null;
@@ -1119,8 +1128,7 @@ export function createNewsLayer({
       report,
       report.pins[selectedPin] ? selectedPin : 0,
     );
-    // At its marker's floor, where that is read.
-    entity.__localBaseCartesian = fromDegrees(lon, lat, floorOf(lat, lon) ?? 0);
+    entity.__localBaseCartesian = fromDegrees(lon, lat);
     registerEntityContext(entity, {
       // Where voice's in-view scan projects it.
       targetPosition: entity.__localBaseCartesian,
