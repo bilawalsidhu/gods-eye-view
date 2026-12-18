@@ -3651,3 +3651,60 @@ test('lightning layer updates opacity live on camera height changes without refe
   );
   layer.destroy();
 });
+
+for (const id of ['weather-radar', 'weather-lightning', 'weather-satellite'])
+  test(`turned off, ${id} has let its frames go and says so to Smart Layers`, async () => {
+    const h = layerHarness({ id });
+    const update = h.layer.update();
+    await flush();
+    h.stages.at(-1).finish(true);
+    await update;
+    assert.equal(h.layer.getStats().count, 1);
+    const cleared = h.clears();
+    h.layer.disable();
+    assert.ok(h.clears() > cleared);
+    assert.equal(h.layer.getStats().count, 0);
+    assert.equal(h.layer.releasesMemoryOnDisable, true);
+    h.layer.destroy();
+  });
+
+test('a frame that lands as the layer turns off is not restaged by a host switch while off', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(times[2]));
+  let host;
+  const h = renderingHarness({ getHost: () => host, decodeImage: shellDecode });
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  h.viewer.camera = { moveEnd: event() };
+  bindRenderer(h.viewer, { camera: cameraOver(h.viewer) });
+  const eventTarget = target();
+  const layer = createWeatherLayer({
+    id: 'weather-radar',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    eventTarget,
+    matchMedia: () => target({ matches: false }),
+    createRendering: () => h.rendering,
+  });
+  layer.init(h.viewer);
+  layer.attachShellServices({ imageryHost: () => host });
+  layer.enable();
+  const update = layer.update();
+  await flush();
+  assert.equal(h.providers.length, 1, 'the frame is staging on the globe');
+  // The frame commits, and the layer turns off before `setFrame` returns.
+  h.settle();
+  layer.disable();
+  await update;
+  await flush();
+  assert.equal(h.layers.length, 0);
+  host = { collection: new ImageryLayerCollection(), kind: 'tileset' };
+  eventTarget.emit('gev:map-stack-changed');
+  await flush();
+  h.renderShells();
+  await flush();
+  assert.equal(h.shells().length, 0, 'no shell is staged while off');
+  const diagnostics = h.rendering.getDiagnostics();
+  assert.equal(diagnostics.imageryCount, 0);
+  assert.equal(diagnostics.cache.bytes, 0, 'no imagery is cached while off');
+  assert.equal(diagnostics.time, null);
+  layer.destroy();
+});

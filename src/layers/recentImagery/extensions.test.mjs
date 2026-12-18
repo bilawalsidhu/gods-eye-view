@@ -217,6 +217,37 @@ test('a registered satellite keeps its short name for day cards', () => {
   assert.equal(ARCHIVE_SATELLITES.S1C.short, 'S-1C');
 });
 
+test('a registered satellite keeps its mission, which heads it in the satellite dropdown', () => {
+  assert.throws(
+    () =>
+      registerRecentImageryExtensions({
+        products: { X1: testProduct() },
+        satellites: {
+          MT3: { name: 'M', mission: 3, norad: 3, family: 'm', code: 'm3' },
+        },
+      }),
+    /satellite MT3 mission must be text/,
+  );
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    satellites: {
+      MT2: {
+        name: 'Meteosat-12',
+        mission: 'Meteosat',
+        norad: 2,
+        family: 'meteosat',
+        code: 'm2',
+      },
+    },
+  });
+  assert.equal(ARCHIVE_SATELLITES.MT2.mission, 'Meteosat');
+});
+
+test('Core’s satellites name their missions', () => {
+  assert.equal(ARCHIVE_SATELLITES.S2B.mission, 'Sentinel-2');
+  assert.equal(ARCHIVE_SATELLITES.L9.mission, 'Landsat');
+});
+
 test("a registered credit's {year} is its day's year, as Sentinel-2 credits carry", () => {
   registerRecentImageryExtensions({
     products: {
@@ -250,4 +281,53 @@ test('a credit with a placeholder other than {year} is refused', () => {
       }),
     /credit/,
   );
+});
+
+test('a layer display may name a layer per product, and must name one for each', () => {
+  const layerDisplay = (gibsLayer) =>
+    testDisplay({ recipe: { type: 'layer', gibsLayer } });
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [layerDisplay({ X1: 'X1_OTHER' })],
+  });
+  assert.deepEqual(imageryExtensions().displays[0].recipe.gibsLayer, {
+    X1: 'X1_OTHER',
+  });
+  resetRecentImageryExtensionsForTests();
+  for (const gibsLayer of [{}, { X1: '' }, { X2: 'X2_OTHER' }])
+    assert.throws(
+      () =>
+        registerRecentImageryExtensions({
+          products: { X1: testProduct() },
+          displays: [layerDisplay(gibsLayer)],
+        }),
+      /gibsLayer/,
+    );
+});
+
+test('a layer display may name its own tile grid level, one or one per product', () => {
+  const layerDisplay = (maxLevel) =>
+    testDisplay({
+      recipe: { type: 'layer', gibsLayer: { X1: 'X1_OTHER' }, maxLevel },
+    });
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [layerDisplay({ X1: 6 })],
+  });
+  assert.deepEqual(imageryExtensions().displays[0].recipe.maxLevel, { X1: 6 });
+  resetRecentImageryExtensionsForTests();
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [layerDisplay(6)],
+  });
+  resetRecentImageryExtensionsForTests();
+  for (const maxLevel of [-1, 23, 6.5, '6', { X2: 6 }, { X1: 30 }])
+    assert.throws(
+      () =>
+        registerRecentImageryExtensions({
+          products: { X1: testProduct() },
+          displays: [layerDisplay(maxLevel)],
+        }),
+      /maxLevel/,
+    );
 });

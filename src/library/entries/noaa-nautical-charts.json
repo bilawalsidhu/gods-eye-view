@@ -1,0 +1,35 @@
+{
+  "id": "noaa-nautical-charts",
+  "kind": "tiles",
+  "family": "movement",
+  "title": "US nautical charts (NOAA)",
+  "provider": "NOAA",
+  "description": "NOAA's official nautical charts of US coastal and navigable waters, drawn from its Electronic Navigational Charts and refreshed weekly. Not for navigation.",
+  "icon": "⚓",
+  "maintainer": "github:daikaginza",
+  "coverage": {
+    "countries": ["US"],
+    "bbox": [-180, -15, 180, 72]
+  },
+  "source": {
+    "format": "bbox",
+    "url": "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer?service=WMS&request=GetMap&version=1.3.0&layers=0,1,2,3,4,5,6,7,8,9,10,11,12&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+    "fetch": "browser-direct",
+    "cacheSeconds": 86400,
+    "minZoom": 5,
+    "maxZoom": 16
+  },
+  "display": {
+    "opacity": 1
+  },
+  "licence": {
+    "name": "NOAA Coast Survey data: CC0 1.0 public domain",
+    "url": "https://nauticalcharts.noaa.gov/data/data-licensing.html"
+  },
+  "attribution": {
+    "text": "NOAA Office of Coast Survey, NOAA Chart Display Service",
+    "url": "https://nauticalcharts.noaa.gov/data/gis-data-and-services.html"
+  },
+  "status": "community",
+  "reviewed": "2026-12-13"
+}

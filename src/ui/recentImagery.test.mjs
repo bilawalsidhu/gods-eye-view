@@ -31,8 +31,18 @@ import {
   response,
   settle,
 } from '../layers/recentImagery/testDoubles.mjs';
+import { setDayView } from './recentImagery/dayView.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import {
+  registerRecentImageryExtensions,
+  resetRecentImageryExtensionsForTests,
+} from '../layers/recentImagery/extensions.js';
+import { initImageryBoxTool } from './imageryBoxTool.js';
+import { boxToolFakes } from '../layers/recentImagery/testDoubles.mjs';
+import { resetPointerOwnership } from '../data/inputOwnership.js';
+import { createImageryBoxPreview } from '../layers/recentImagery/rendering.js';
+import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
@@ -1993,8 +2003,13 @@ test('each day shows its cloud figure and a bar that long', async (t) => {
 
 test("in the list the day on the map reads '· on the map' and names its satellites in full", async (t) => {
   const KEY = 'gev.recentImagery.dayView';
+  // The choice is one for the page: start on Pictures, and leave it there.
+  setDayView('pictures');
   localStorage.removeItem(KEY);
-  t.after(() => localStorage.removeItem(KEY));
+  t.after(() => {
+    setDayView('pictures');
+    localStorage.removeItem(KEY);
+  });
   const f = fixture(t, { placeControls: false });
   await f.ready();
   f.layer.setVisibleRange(0, 3);
@@ -2021,8 +2036,13 @@ test("in the list the day on the map reads '· on the map' and names its satelli
 
 test('the days show as pictures or as a list, and the choice is remembered', async (t) => {
   const KEY = 'gev.recentImagery.dayView';
+  // The choice is one for the page: start on Pictures, and leave it there.
+  setDayView('pictures');
   localStorage.removeItem(KEY);
-  t.after(() => localStorage.removeItem(KEY));
+  t.after(() => {
+    setDayView('pictures');
+    localStorage.removeItem(KEY);
+  });
   const f = fixture(t, { placeControls: false });
   await f.ready();
   assert.equal(f.root.dataset.dayView, 'pictures');
@@ -2338,7 +2358,7 @@ test('in a run the readout names its sections and drops its own heading', async 
   );
 });
 
-test('the satellite chips wrap onto more lines, with no expand toggle', async (t) => {
+test('the satellites are one dropdown above the days, reading Any', async (t) => {
   const f = fixture(t);
   f.layer.enable();
   f.layer.setBox(BOX);
@@ -2351,16 +2371,20 @@ test('the satellite chips wrap onto more lines, with no expand toggle', async (t
     node.classList.contains('ri-satellites'),
   );
   assert.equal(Boolean(filter), true);
-  assert.equal(filter.classList.contains('is-expanded'), true);
+  const field = filter.find((node) =>
+    node.classList.contains('run-setup__picks'),
+  );
+  assert.equal(field.textContent.trim(), 'Any');
+  assert.equal(field.getAttribute('aria-expanded'), 'false');
   assert.equal(
-    Boolean(
-      filter.find((node) => node.classList.contains('city-filter__toggle')),
-    ),
-    false,
+    f.root.findAll((node) => node.classList.contains('city-filter__chip'))
+      .length,
+    0,
+    'no chips',
   );
 });
 
-test('each day names its satellites, and chips above the days filter by satellite as the camera list’s cities do', async (t) => {
+test('each day names its satellites, and ticks in the satellite dropdown, grouped by mission, filter the days', async (t) => {
   const f = fixture(t);
   f.layer.enable();
   f.layer.setBox(BOX);
@@ -2396,25 +2420,126 @@ test('each day names its satellites, and chips above the days filter by satellit
     /Sentinel-2B \+ Sentinel-2C · 30 m/,
     'screen readers hear the full names',
   );
-  const chips = () =>
-    f.root.findAll((node) => node.classList.contains('city-filter__chip'));
+  const has = (name) => (node) => node.classList.contains(name);
+  const field = () => f.root.find(has('run-setup__picks'));
+  const list = () => f.root.find(has('run-setup__picks-list'));
+  field().click();
+  await settle();
+  assert.equal(field().getAttribute('aria-expanded'), 'true');
   assert.deepEqual(
-    chips().map((chip) => chip.textContent.trim()),
-    ['All', 'Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+    list()
+      .findAll(has('run-setup__picks-group'))
+      .map((node) => node.textContent.trim()),
+    ['Sentinel-2 · 30 m', 'Landsat · 30 m'],
+    'missions head their satellites, with the finest resolution of their days',
   );
-  chips()
-    .find((chip) => chip.textContent.trim() === 'Landsat 9')
-    .click();
+  const pick = (name) =>
+    list()
+      .findAll(has('run-setup__pick'))
+      .find((node) => node.textContent.trim() === name)
+      .querySelector('input');
+  assert.deepEqual(
+    list()
+      .findAll(has('run-setup__pick'))
+      .map((node) => node.textContent.trim()),
+    ['Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+  );
+  pick('Landsat 9').click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'L9');
+  assert.equal(field().textContent.trim(), 'Landsat 9');
   assert.deepEqual(
     f.cards().map((card) => card.dataset.key),
     ['L30:2026-09-19'],
   );
-  chips()[0].click();
+  assert.ok(list(), 'the list stays open for more ticks');
+  pick('Sentinel-2C').click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'S2C,L9');
+  assert.equal(field().textContent.trim(), 'Selected: 2');
+  assert.deepEqual(
+    f.cards().map((card) => card.dataset.key),
+    ['L30:2026-09-19', 'S30:2026-09-18'],
+  );
+  f.root.findAll(has('run-setup__picks-clear'))[0].click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'any');
+  assert.equal(field().textContent.trim(), 'Any');
   assert.equal(f.cards().length, 3);
+  f.root.find(has('run-setup__picks-done')).click();
+  await settle();
+  assert.equal(list(), null, 'Done closes the list');
+});
+
+test('days from one satellite still show the dropdown, reading that satellite’s name', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('S30', '2026-09-19'), satellites: ['S2B'] },
+  ]);
+  await settle();
+  const field = f.root.find((node) =>
+    node.classList.contains('run-setup__picks'),
+  );
+  assert.equal(field?.textContent.trim(), 'Sentinel-2B');
+});
+
+test('a press in the satellite list that moves focus to the panel around it keeps the list open', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S30', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('L30', '2026-09-19'), satellites: ['L9'] },
+  ]);
+  await settle();
+  const has = (name) => (node) => node.classList.contains(name);
+  const field = f.root.find(has('run-setup__picks'));
+  field.click();
+  await settle();
+  // A press on a tick's label focuses the nearest focusable ancestor.
+  field.dispatchEvent(
+    new FocusEvent('focusout', { bubbles: true, relatedTarget: f.root }),
+  );
+  await settle();
+  assert.ok(f.root.find(has('run-setup__picks-list')));
+});
+
+test('a mission’s tick ticks all its satellites, and unticks them', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    { ...candidate('S2', '2026-09-20'), satellites: ['S2B'] },
+    { ...candidate('S2', '2026-09-19'), satellites: ['S2C'] },
+    { ...candidate('L30', '2026-09-18'), satellites: ['L9'] },
+  ]);
+  await settle();
+  const has = (name) => (node) => node.classList.contains(name);
+  f.root.find(has('run-setup__picks')).click();
+  await settle();
+  const mission = (name) =>
+    f.root
+      .findAll(has('run-setup__picks-group'))
+      .find((node) => node.textContent.trim().startsWith(name))
+      .querySelector('input');
+  assert.equal(
+    f.root
+      .findAll(has('run-setup__picks-group'))
+      .map((node) => node.textContent.trim())[0],
+    'Sentinel-2 · 10 m',
+  );
+  mission('Sentinel-2').click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'S2B,S2C');
+  assert.equal(mission('Sentinel-2').checked, true);
+  assert.equal(mission('Landsat').checked, false);
+  assert.equal(f.cards().length, 2);
+  mission('Sentinel-2').click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'any');
 });
 
 test('a measured 10 m card reads cloud here; unmeasured, the tile figure as the tile’s', () => {
@@ -2479,8 +2604,13 @@ test('START HERE drops the scene-cloud warning for a day measured at the site', 
 
 test('a retained B pin in Image mode is not labelled on the map', async (t) => {
   const KEY = 'gev.recentImagery.dayView';
+  // The choice is one for the page: start on Pictures, and leave it there.
+  setDayView('pictures');
   localStorage.removeItem(KEY);
-  t.after(() => localStorage.removeItem(KEY));
+  t.after(() => {
+    setDayView('pictures');
+    localStorage.removeItem(KEY);
+  });
   const f = fixture(t, { placeControls: false });
   await f.ready();
   f.layer.setVisibleRange(0, 3);
@@ -2503,4 +2633,248 @@ test('a retained B pin in Image mode is not labelled on the map', async (t) => {
   assert.equal(f.snap().pins.b.key, L16, 'precondition: the B pin is retained');
   assert.equal(date(S18), 'Sep 18 · on the map', 'A is shown');
   assert.equal(date(L16), 'Sep 16', 'the retained B day is not on the map');
+});
+
+// ---- the satellite dropdown while it is open ---------------------------------
+const hasClass = (name) => (node) => node.classList.contains(name);
+const tookBy = (product, day, satellites) => ({
+  ...candidate(product, day),
+  satellites,
+});
+const picksField = (f) => f.root.find(hasClass('run-setup__picks'));
+const picksList = (f) => f.root.find(hasClass('run-setup__picks-list'));
+const pickInput = (f, name) =>
+  picksList(f)
+    .findAll(hasClass('run-setup__pick'))
+    .find((node) => node.textContent.trim() === name)
+    ?.querySelector('input');
+const picksHeads = (f) =>
+  picksList(f)
+    .findAll(hasClass('run-setup__picks-group'))
+    .map((node) => node.textContent.trim().replace(/\s+/gu, ' '));
+const pressEscape = (target) =>
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+
+test('unticking a ticked satellite no day names keeps its row and the focus in the open list', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setParams({ satellite: 'L9' });
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    tookBy('S30', '2026-09-20', ['S2B']),
+    tookBy('S30', '2026-09-18', ['S2C']),
+  ]);
+  await settle();
+  picksField(f).click();
+  await settle();
+  const input = pickInput(f, 'Landsat 9');
+  input.focus();
+  input.click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'any');
+  assert.equal(input.isConnected, true, 'the row stays while the list is open');
+  assert.equal(document.activeElement, input);
+  pressEscape(document.activeElement);
+  await settle();
+  assert.equal(picksList(f), null, 'Escape still closes the list');
+  picksField(f).click();
+  await settle();
+  assert.equal(
+    pickInput(f, 'Landsat 9'),
+    undefined,
+    'reopened, the list shows only the satellites in play',
+  );
+});
+
+test('a mission heading that changes resolution keeps the focused checkbox', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    tookBy('S2', '2026-09-20', ['S2B']),
+    tookBy('S30', '2026-09-19', ['S2C']),
+  ]);
+  await settle();
+  picksField(f).click();
+  await settle();
+  const input = pickInput(f, 'Sentinel-2C');
+  input.focus();
+  assert.deepEqual(picksHeads(f), ['Sentinel-2 · 10 m']);
+  f.thumbnails.probe('S2:2026-09-20', 'empty');
+  await settle();
+  assert.deepEqual(picksHeads(f), ['Sentinel-2 · 30 m']);
+  assert.equal(
+    input.isConnected,
+    true,
+    'the focused checkbox survives the heading change',
+  );
+  assert.equal(document.activeElement, input, 'focus stays on it');
+  assert.deepEqual(
+    picksList(f)
+      .findAll(hasClass('run-setup__pick'))
+      .map((node) => node.textContent.trim()),
+    ['Sentinel-2B', 'Sentinel-2C'],
+    'a row the days dropped stays in its place while open',
+  );
+});
+
+async function tickThenFocusPanel(t) {
+  const f = fixture(t);
+  f.list.tabIndex = -1; // as the run panel's section
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    tookBy('S30', '2026-09-20', ['S2B']),
+    tookBy('L30', '2026-09-19', ['L9']),
+  ]);
+  await settle();
+  picksField(f).click();
+  await settle();
+  const input = pickInput(f, 'Landsat 9');
+  input.focus();
+  input.click();
+  await settle();
+  // In the browser a press on a tick's label hands focus to that panel.
+  f.list.focus();
+  await settle();
+  return { f, input };
+}
+
+test('focus handed to the panel around the satellite list comes back, so Escape still closes it', async (t) => {
+  const { f, input } = await tickThenFocusPanel(t);
+  assert.ok(picksList(f), 'the list stays open');
+  assert.equal(document.activeElement, input, 'focus is back on the tick');
+  pressEscape(document.activeElement);
+  await settle();
+  assert.equal(picksList(f), null);
+});
+
+test('focus moving to an unrelated control closes the satellite list', async (t) => {
+  const { f } = await tickThenFocusPanel(t);
+  const other = document.createElement('button');
+  document.body.appendChild(other);
+  t.after(() => other.remove());
+  other.focus();
+  await settle();
+  assert.equal(picksList(f), null);
+});
+
+test('with SELECT BOX armed, Escape in the open satellite list closes the list and leaves the tool armed', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    tookBy('S30', '2026-09-20', ['S2B']),
+    tookBy('L30', '2026-09-19', ['L9']),
+  ]);
+  await settle();
+  resetPointerOwnership();
+  const fakes = boxToolFakes();
+  const cancels = [];
+  const box = initImageryBoxTool({
+    viewer: fakes.viewer,
+    pickWorld: fakes.pickWorld,
+    createPreview: (viewer, dragBox) =>
+      createImageryBoxPreview(viewer, dragBox, { draw: fakeDrawPort() }),
+    documentRef: document,
+    onBox() {},
+    onCancel: (reason) => cancels.push(reason),
+    onEscape: () => false,
+  });
+  t.after(() => {
+    box.cancel?.();
+    resetPointerOwnership();
+  });
+  box.start();
+  picksField(f).click();
+  await settle();
+  const input = pickInput(f, 'Landsat 9');
+  input.focus();
+  pressEscape(input);
+  await settle();
+  assert.equal(picksList(f), null, 'the first Escape closes the list');
+  assert.deepEqual(cancels, []);
+  assert.equal(box.isActive(), true);
+  pressEscape(document.activeElement);
+  assert.equal(cancels.length, 1, 'the next Escape cancels the box');
+  assert.equal(box.isActive(), false);
+});
+
+test('a satellite with no mission comes first in the list, not under another mission', async (t) => {
+  registerRecentImageryExtensions({
+    products: {
+      X1: {
+        label: 'X1 TEST',
+        name: 'Test one',
+        source: 'xone',
+        sensor: 'Test sensor',
+        resolutionM: 30,
+        gibsLayer: 'TEST_LAYER',
+        maxLevel: 12,
+        format: 'png',
+        cmrCollection: 'C1-TEST',
+        kind: 'test',
+        cloud: false,
+        linkLetter: 'X',
+        credit: 'Test credit',
+      },
+    },
+    satellites: {
+      GZ1: { name: 'Geo-1', norad: 99001, family: 'geo', code: 'z1' },
+    },
+  });
+  t.after(() => resetRecentImageryExtensionsForTests());
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    tookBy('L30', '2026-09-19', ['L9']),
+    tookBy('L30', '2026-09-18', ['GZ1']),
+  ]);
+  await settle();
+  picksField(f).click();
+  await settle();
+  const rows = [...picksList(f).children].map(
+    (node) =>
+      `${node.className.includes('picks-group') ? 'HEAD' : 'row'}:${node.textContent.trim().replace(/\s+/gu, ' ')}`,
+  );
+  assert.deepEqual(rows.slice(0, 3), [
+    'row:Geo-1',
+    'HEAD:Landsat · 30 m',
+    'row:Landsat 9',
+  ]);
+});
+
+test('a mission head keeps its resolution in plain case, and Done reads as an action', async (t) => {
+  const css = readFileSync(
+    new URL('./styles/layers.css', import.meta.url),
+    'utf8',
+  );
+  const at = css.indexOf('.run-setup__picks-list .run-setup__picks-note {');
+  assert.ok(at >= 0);
+  assert.match(css.slice(at, css.indexOf('}', at)), /text-transform: none;/);
+  await setLocale('de');
+  t.after(() => setLocale('en'));
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    tookBy('S30', '2026-09-20', ['S2B']),
+    tookBy('L30', '2026-09-19', ['L9']),
+  ]);
+  await settle();
+  picksField(f).click();
+  await settle();
+  const note = picksList(f).find(hasClass('run-setup__picks-note'));
+  assert.match(note.textContent.trim(), /^· 30\s?m$/u);
+  assert.equal(
+    f.root.find(hasClass('run-setup__picks-done')).textContent.trim(),
+    'Fertig',
+  );
 });

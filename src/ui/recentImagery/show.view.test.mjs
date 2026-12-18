@@ -411,7 +411,7 @@ test('choosing a preset is kept per kind', async (t) => {
   assert.equal(layer.getParams().show, 'vh');
 });
 
-test('before/after: the side that cannot make the preset says it shows true colour', async (t) => {
+test('before/after: the side that cannot make the preset names the preset it shows', async (t) => {
   register();
   const { $, layer } = await mount(t, [
     candidate('S2', '2026-09-18'),
@@ -426,5 +426,144 @@ test('before/after: the side that cannot make the preset says it shows true colo
   await settle();
   const text = (slot) => $(`#ri-slot-${slot} .ri-slot-value`).textContent;
   assert.doesNotMatch(text('a'), /true colour/);
-  assert.match(text('b'), / · true colour/);
+  assert.match(text('b'), / · True colour$/);
+});
+
+// A second product of the test kind whose days make none of X1's presets,
+// as a NISAR day makes none of Sentinel-1's.
+function registerWithSecondProduct() {
+  const product = (letter, name, source) => ({
+    label: `${letter}1 TEST`,
+    name,
+    source,
+    sensor: 'Test sensor',
+    resolutionM: 30,
+    gibsLayer: 'TEST_LAYER',
+    maxLevel: 12,
+    format: 'png',
+    cmrCollection: 'C1-TEST',
+    kind: 'test',
+    cloud: false,
+    linkLetter: letter,
+    credit: 'Test credit',
+  });
+  const only = { unavailable: 'Needs an X1 day.', unavailableHint: 'X1 only' };
+  registerRecentImageryExtensions({
+    products: {
+      X1: product('X', 'Test one', 'xone'),
+      Y1: product('Y', 'Test two', 'ytwo'),
+    },
+    kindLabels: { test: 'Test kind' },
+    displays: [
+      {
+        id: 'vv',
+        label: 'VV',
+        kinds: ['test'],
+        products: ['X1'],
+        notes: 'VV notes.',
+        default: true,
+        ...only,
+        recipe: { type: 'channels', expr: { grey: 'r' } },
+      },
+      {
+        id: 'vh',
+        label: 'VH',
+        kinds: ['test'],
+        products: ['X1'],
+        notes: 'VH notes.',
+        ...only,
+        recipe: { type: 'channels', expr: { grey: 'g' } },
+      },
+      {
+        id: 'ycol',
+        label: 'Y colour',
+        kinds: ['test'],
+        products: ['Y1'],
+        notes: 'Y colour notes.',
+        unavailable: 'Needs a Y1 day.',
+        recipe: { type: 'tile' },
+      },
+    ],
+  });
+}
+
+test('SHOW follows the day: a day that cannot make the pick shows what it can, and the pick comes back', async (t) => {
+  registerWithSecondProduct();
+  const { field, chips, notes, openNotes, layer, answer } = await mount(t);
+  layer.setKind('test');
+  await answer([
+    { ...candidate('X1', '2026-09-20'), cloud: null },
+    { ...candidate('Y1', '2026-09-19'), cloud: null },
+  ]);
+  layer.setShow('vh');
+  layer.setParams({ a: 'X1:2026-09-20' });
+  await settle();
+  const name = () => field().querySelector('.ri-show-name').textContent;
+  assert.equal(name(), 'VH');
+
+  layer.setParams({ a: 'Y1:2026-09-19' });
+  await settle();
+  assert.equal(name(), 'Y colour', 'SHOW names what the map shows');
+  assert.deepEqual(
+    (await chips()).map((chip) => [chip.text, chip.disabled, chip.checked]),
+    [
+      ['VV', true, false],
+      ['VH', true, false],
+      ['Y colour', false, true],
+    ],
+  );
+  field().click();
+  await settle();
+  await openNotes();
+  assert.match(notes().textContent, /Y colour notes\./);
+  assert.doesNotMatch(notes().textContent, /Needs an X1 day/);
+  assert.equal(layer.getParams().show, 'vh', 'the pick is kept');
+
+  layer.setParams({ a: 'X1:2026-09-20' });
+  await settle();
+  assert.equal(name(), 'VH', 'back on a day that can make it');
+});
+
+test('SHOW follows the day: each before/after side names the preset it draws with', async (t) => {
+  registerWithSecondProduct();
+  const { $, layer, answer } = await mount(t);
+  layer.setKind('test');
+  await answer([
+    { ...candidate('X1', '2026-09-20'), cloud: null },
+    { ...candidate('Y1', '2026-09-19'), cloud: null },
+  ]);
+  layer.setShow('vh');
+  layer.setParams({ mode: 2, a: 'X1:2026-09-20', b: 'Y1:2026-09-19' });
+  await settle();
+  const text = (slot) => $(`#ri-slot-${slot} .ri-slot-value`).textContent;
+  assert.doesNotMatch(text('a'), /colour/);
+  assert.match(text('b'), / · Y colour/);
+});
+
+test('SHOW follows the day: confirming the shown stand-in keeps the pick', async (t) => {
+  registerWithSecondProduct();
+  const { $, field, pick, layer, answer } = await mount(t);
+  layer.setKind('test');
+  await answer([
+    { ...candidate('X1', '2026-09-20'), cloud: null },
+    { ...candidate('Y1', '2026-09-19'), cloud: null },
+  ]);
+  layer.setShow('vh');
+  layer.setParams({ a: 'Y1:2026-09-19' });
+  await settle();
+  // A click on the checked row.
+  await pick('Y colour');
+  assert.equal(layer.getParams().show, 'vh');
+  assert.equal($('#ri-show-list'), null, 'the list closes');
+  // Enter to open, Enter on the active (checked) row.
+  const key = (el, k) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key(field(), 'Enter');
+  await settle();
+  key($('#ri-show-list'), 'Enter');
+  await settle();
+  assert.equal(layer.getParams().show, 'vh');
+  layer.setParams({ a: 'X1:2026-09-20' });
+  await settle();
+  assert.equal(field().querySelector('.ri-show-name').textContent, 'VH');
 });

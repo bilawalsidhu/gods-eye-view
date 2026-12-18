@@ -9,6 +9,7 @@ import * as picking from '../../data/pickRegistry.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
 import { ENRICH_DISPATCH_GAP_MS, ENRICH_MAX_INFLIGHT } from './policy.js';
 import { turns } from '../../testSupport/until.mjs';
+import { setFlightLevelRule } from '../../data/flightLevelRule.js';
 
 function services() {
   const names = [
@@ -197,6 +198,37 @@ test('a flight that never reported an altitude reads as unknown, not FL328', () 
   assert.equal(
     tracking._contextSubjectMetadata('abc123').properties.altitude,
     'Alt unknown',
+  );
+});
+
+test('a followed flight shows a flight level only for a pressure altitude', (t) => {
+  const tracking = createTracking({
+    flightState: {
+      feed: { _lastSource: 'Fixture aircraft', _backoff: 0 },
+      records: {
+        data: new Map([['abc123', { altitude: 11_064.24, velocity: 120 }]]),
+        missingPolls: new Map(),
+      },
+    },
+    services: {
+      ...services(),
+      aircraftPresentation: { isTr3b: () => false },
+    },
+    parts: {
+      queries: {
+        _describeFlight: () => ({ altitudeM: 11_064.24, onGround: false }),
+        _contactLabel: () => 'AAL1',
+      },
+      motion: { _signalLost: () => null },
+    },
+    layer: {},
+  });
+  t.after(() => setFlightLevelRule(null));
+  assert.equal(tracking._trackedLabelText('abc123'), 'AAL1 · FL363 · 233 kts');
+  setFlightLevelRule(() => false);
+  assert.equal(
+    tracking._trackedLabelText('abc123'),
+    'AAL1 · 36300 ft · 233 kts',
   );
 });
 

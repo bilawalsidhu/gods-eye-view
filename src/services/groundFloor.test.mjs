@@ -336,3 +336,178 @@ test('a new copy’s first take is whole though the shared terrain cache was ask
   assert.equal(floor.cachedGroundFloor(30.5, -100.25), 42);
   assert.equal(copy.cachedGroundFloor(30.5, -100.25), 42);
 });
+
+test('a kept floor point reads as cachedGroundFloor does: the same answers, the cache left in the same order', async () => {
+  const next = random(11);
+  const warm = Array.from({ length: 120 }, () => ({
+    lat: Number((40 + next()).toFixed(3)),
+    lon: Number((-75 + next()).toFixed(3)),
+    h: Math.round(next() * 9000) / 10,
+  }));
+  const coords = [
+    ...warm.map(({ lat, lon }) => ({ lat: lat + 3e-4, lon: lon - 2e-4 })),
+    ...Array.from({ length: 60 }, () => ({
+      lat: 40 + next(),
+      lon: -75 + next(),
+    })),
+    ...edgeCoordinates().map((d) => ({ lat: d, lon: -d })),
+    // Out of the packed key range, and not finite.
+    { lat: 1e12, lon: 5 },
+    { lat: 5, lon: -1e13 },
+    { lat: Number.NaN, lon: 1 },
+  ];
+  // Every cell read warm too, edges and far-out keys included, so each is
+  // compared by value, not as null to null.
+  const { coarseFloorCoord } = createGroundFloor({
+    terrain: { cachedRealEllipsoidalGround: () => null },
+  });
+  const cells = coords
+    .filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon))
+    .map(({ lat, lon }, i) => ({
+      ...coarseFloorCoord(lat, lon),
+      h: 50 + i / 4,
+    }));
+  const make = async () => {
+    // The warm heights last, so they stand where a cell is listed twice.
+    const terrain = await warmTerrain([...cells, ...warm]);
+    const floor = createGroundFloor({ terrain });
+    for (let i = 0; i < warm.length; i += 7)
+      floor.reportMeshFloorCell(warm[i].lat, warm[i].lon, warm[i].h + 2.25);
+    // Cells with several readings, each read at the one nearest the point.
+    for (let i = 3; i < warm.length; i += 7)
+      for (const [dLat, dLon, dh] of [
+        [-4e-4, -4e-4, 1.5],
+        [4e-4, 1e-4, 7.25],
+        [0, 4e-4, 3],
+      ])
+        assert.ok(
+          floor.reportValidatedMeshFloorCell(
+            warm[i].lat + dLat,
+            warm[i].lon + dLon,
+            warm[i].h + dh,
+          ),
+        );
+    return { terrain, floor };
+  };
+  const a = await make();
+  const b = await make();
+  const points = coords.map(({ lat, lon }) => b.floor.floorPoint(lat, lon));
+  const out = new Float64Array(1);
+  for (const preferred of [true, false, true]) {
+    a.floor.setMeshFloorPreferred(preferred);
+    b.floor.setMeshFloorPreferred(preferred);
+    for (let round = 0; round < 3; round++)
+      for (let k = 0; k < coords.length; k++) {
+        const i = (k * 37 + round * 11) % coords.length;
+        const want = a.floor.cachedGroundFloor(coords[i].lat, coords[i].lon);
+        const point = points[i];
+        if (point === null) {
+          assert.equal(want, null, `${coords[i].lat},${coords[i].lon}`);
+          continue;
+        }
+        const got = b.floor.readFloorPoint(point, out) ? out[0] : null;
+        assert.ok(Object.is(got, want), `${coords[i].lat},${coords[i].lon}`);
+      }
+    assert.deepEqual(
+      b.terrain.takeCacheChanges(true),
+      a.terrain.takeCacheChanges(true),
+      `every cell read, kept recent in the same order (mesh preferred ${preferred})`,
+    );
+  }
+});
+
+test('a kept floor point over a terrain without the keyed read reads as cachedGroundFloor does', async () => {
+  const warm = [{ lat: 10.123, lon: 20.456, h: 321.5 }];
+  const real = await warmTerrain(warm);
+  // Terrain doubles: the degree read alone, and the cell read without a key.
+  const doubles = {
+    degrees: {
+      cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+      resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+    },
+    cells: {
+      cachedRealEllipsoidalGround: real.cachedRealEllipsoidalGround,
+      cachedRealEllipsoidalGroundAtCell: real.cachedRealEllipsoidalGroundAtCell,
+      resolveEllipsoidalGround: real.resolveEllipsoidalGround,
+    },
+  };
+  for (const [name, terrain] of Object.entries(doubles)) {
+    const floor = createGroundFloor({ terrain });
+    const out = new Float64Array(1);
+    for (const [lat, lon] of [
+      [10.1231, 20.4559],
+      [11, 21],
+    ]) {
+      const want = floor.cachedGroundFloor(lat, lon);
+      const got = floor.readFloorPoint(floor.floorPoint(lat, lon), out)
+        ? out[0]
+        : null;
+      assert.ok(Object.is(got, want), name);
+    }
+    assert.equal(
+      floor.readFloorPoint(floor.floorPoint(10.1231, 20.4559), out),
+      true,
+      name,
+    );
+    assert.equal(out[0], 321.5, name);
+  }
+});
+
+test('the floor revision moves when a read could answer differently, and only then', async () => {
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map(() => ({ ellipsoid: 12 }));
+      },
+    },
+  });
+  const floor = createGroundFloor({ terrain });
+  const start = floor.floorRevision();
+  floor.cachedGroundFloor(10, 20);
+  assert.equal(floor.floorRevision(), start, 'a read changes nothing');
+  await floor.resolveGroundFloorCells([{ lat: 10, lon: 20 }]);
+  const warmed = floor.floorRevision();
+  assert.ok(warmed > start, 'a DEM cell landed');
+  floor.setMeshFloorPreferred(true);
+  floor.reportMeshFloorCell(10, 20, 15);
+  assert.ok(floor.floorRevision() > warmed, 'a mesh cell landed');
+  const meshed = floor.floorRevision();
+  floor.setMeshFloorPreferred(true);
+  assert.equal(floor.floorRevision(), meshed, 'unchanged preference');
+  floor.setMeshFloorPreferred(false);
+  assert.ok(floor.floorRevision() > meshed, 'mesh cells stop applying');
+});
+
+test('floorRevision changes with every floor change and only then', () => {
+  const store = new Map();
+  let revision = 0;
+  const terrain = {
+    cachedRealEllipsoidalGround: (lat, lon) =>
+      store.get(`${lat.toFixed(3)},${lon.toFixed(3)}`) ?? null,
+    cacheRevision: () => revision,
+  };
+  const floor = createGroundFloor({ terrain });
+  store.set('10.000,20.000', 100);
+  let last = floor.floorRevision();
+  const changed = () => {
+    const now = floor.floorRevision();
+    const moved = now !== last;
+    last = now;
+    return moved;
+  };
+  assert.ok(Number.isFinite(last));
+  assert.equal(floor.reportValidatedMeshFloorCell(10, 20, 101), true);
+  assert.equal(changed(), true, 'a new cell');
+  floor.reportValidatedMeshFloorCell(10, 20, 101);
+  assert.equal(changed(), false, 'the same reading again');
+  floor.reportValidatedMeshFloorCell(10, 20, 100.5);
+  assert.equal(changed(), true, 'lowered');
+  floor.reportValidatedMeshFloorCell(10.0003, 20, 102);
+  assert.equal(changed(), true, 'another spot');
+  floor.setMeshFloorPreferred(true);
+  assert.equal(changed(), false, 'as it was');
+  floor.setMeshFloorPreferred(false);
+  assert.equal(changed(), true);
+  revision++;
+  assert.equal(changed(), true, 'the terrain cache');
+});

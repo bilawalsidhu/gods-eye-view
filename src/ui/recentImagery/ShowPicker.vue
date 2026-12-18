@@ -52,7 +52,9 @@ async function close() {
 }
 function pick(option) {
   if (!option || option.disabled) return;
-  emit('pick', option.value);
+  // The checked row may be a stand-in for a pick this day cannot make:
+  // choosing it again keeps the pick.
+  if (option.value !== props.show.value) emit('pick', option.value);
   void close();
 }
 function move(step) {

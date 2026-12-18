@@ -254,8 +254,10 @@ export interface Renderer {
   /**
    * Resolves once what is in view has loaded and the last presented frame
    * shows it (no redraw of the renderer's own is pending), or the timeout
-   * passes, or a load failed for good. `blockers` names what was still loading or
-   * failed (`'tiles'`, `'imagery:<id>'`, `'models'`, ...); empty when settled.
+   * passes, or a load failed for good. `blockers` names what was still loading
+   * or failed (e.g. `'tiles'`, `'imagery:<id>'`, `'models'`, or `'draw'` for
+   * shape or field geometry still building or failed). It is empty when
+   * settled.
    */
   whenSettled(options?: { timeoutMs?: number }): Promise<SettleResult>;
   /** Follows the container's size. */
