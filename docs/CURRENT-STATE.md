@@ -613,8 +613,8 @@ columns, a JSON record list read from `source.records` with named or guessed
 lat/lon fields, or a paged ArcGIS FeatureServer query) renders through the same
 GeoJSON layer as Datacenters and Dams, with the manifest's label, up to two
 card fields and an optional `rank` field that orders a capped set and feeds the
-layer's level-of-detail priority (0–600, below the named/unnamed gap). A capped
-dataset reads PARTIAL. A dataset with `source.view` is view-bounded,
+layer's level-of-detail priority (0–600, below the named/unnamed gap); without
+one, feed order sets that priority. A capped dataset reads PARTIAL. A dataset with `source.view` is view-bounded,
 for layers too large to load whole (FEMA USA Structures: ~135 million
 footprints): below `view.maxAltitudeM` it queries ArcGIS for what intersects a
 window around the point the camera looks at (half the camera height each way,
