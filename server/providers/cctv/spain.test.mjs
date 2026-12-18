@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 
 import { createCctvCatalog } from './catalog.js';
+import { SPAIN_IMAGE_ORIGIN } from './constants.js';
+import { fetchWithinHost } from './media.js';
 import {
   isLikelySpainCoordinate,
   loadSpainSources,
@@ -422,4 +424,30 @@ test('CCTV_SPAIN_ENABLED=0 makes no DGT request', async (t) => {
     false,
   );
   assert.ok(!sources.some((c) => c.cityId === 'spain'));
+});
+
+test('a redirect on the DGT frame host stays inside camarasEtraffic/', async () => {
+  const frame = `${SPAIN_IMAGE_ORIGIN}176130.jpg`;
+  const redirectTo = (location) => async (url) =>
+    url === frame
+      ? new Response(null, { status: 302, headers: { location } })
+      : new Response('frame', { headers: { 'content-type': 'image/jpeg' } });
+  for (const location of [
+    'https://etraffic.dgt.es/other/176130.jpg',
+    '/camarasEtraffic/../../admin/x.jpg',
+    'https://evil.example/camarasEtraffic/176130.jpg',
+    'http://etraffic.dgt.es/camarasEtraffic/176130.jpg',
+  ]) {
+    assert.equal(
+      await fetchWithinHost(frame, {}, redirectTo(location)),
+      null,
+      location,
+    );
+  }
+  const followed = await fetchWithinHost(
+    frame,
+    {},
+    redirectTo('/camarasEtraffic/176131.jpg'),
+  );
+  assert.equal(await followed.text(), 'frame');
 });

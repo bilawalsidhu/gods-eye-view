@@ -685,3 +685,6 @@ export const CCTV_MEDIA_FETCH_TIMEOUT_MS = 15 * 1000;
 export const CCTV_MEDIA_IDLE_TIMEOUT_MS = 30 * 1000;
 /** Declared size ceiling for fixed media responses. */
 export const CCTV_MEDIA_MAX_BODY_BYTES = 64 * 1024 * 1024;
+
+/** The only directory Spain DGT camera frames may come from. */
+export const SPAIN_IMAGE_ORIGIN = 'https://etraffic.dgt.es/camarasEtraffic/';
