@@ -20,6 +20,8 @@ import {
   fakeInputUnderLabel,
 } from '../../input/testDoubles.mjs';
 import { NEWS_OVERLAY_SOURCE_ID, reportMarkerPosition } from './model.js';
+import { createGroundFloor } from '../../services/groundFloor.js';
+import { createTerrainHeights } from '../../services/terrainHeights.js';
 
 const NOW = Date.parse('2026-10-28T10:00:00Z');
 const hotspotsPayload = {
@@ -1968,12 +1970,13 @@ test("zoomed out, a host's picture card asks for no floor and stands at height 0
   layer.disable();
 });
 
-test('a floor read that brings no floor is not asked again in a loop, and its pins stay out', async (t) => {
+test('a floor read that brings no floor is not asked again in a loop, and its pins clamp to the ground until one does', async (t) => {
   const groundFloor = fakeGroundFloor({ warm: false, fails: true });
   const { layer, items } = fixture(t, { height: 500_000, groundFloor });
   layer.enable();
   await layer.update();
   await flush();
+  assert.equal(reportPins(items).length, 0, 'no pin before the first read');
   // Each read fails. A read asks again only for a render made while it
   // ran: once the layer is still, the reads stop.
   let reads = -1;
@@ -1985,7 +1988,68 @@ test('a floor read that brings no floor is not asked again in a loop, and its pi
   }
   assert.equal(groundFloor.resolves.length, reads, 'no loop of reads');
   assert.ok(reads <= 3, `${reads} reads`);
-  assert.equal(reportPins(items).length, 0, 'no pin at sea level');
+  // Drawn as without a ground floor, never at sea level.
+  const clamped = reportPins(items);
+  assert.ok(clamped.length > 0, 'the pins are drawn');
+  for (const { item } of clamped)
+    assert.equal(item.height, 'clampGround', item.id);
+  // A later render asks again; the floor it brings takes the pins over.
+  groundFloor.warm = true;
+  await layer.update();
+  await flush();
+  const pins = reportPins(items);
+  assert.ok(pins.length > 0, 'the pins stay drawn');
+  for (const { item } of pins) assert.equal(item.height, 'absolute', item.id);
+  layer.disable();
+});
+
+test('with the terrain heights unreachable, a report keeps its marker and its card', async (t) => {
+  let asked = 0;
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights() {
+        asked += 1;
+        throw new TypeError('Failed to fetch');
+      },
+    },
+  });
+  const groundFloor = createGroundFloor({ terrain });
+  const handed = [];
+  const reports = [
+    report('major', {
+      severity: 3,
+      event: {
+        size: 3,
+        severity: 3,
+        lastAt: '2026-10-28T09:30:00.000Z',
+        sides: [],
+        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+      },
+    }),
+  ];
+  const { layer, items } = fixture(t, {
+    height: 500_000,
+    groundFloor,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+    pictureCards: (cards) => handed.push(cards),
+  });
+  layer.enable();
+  await layer.update();
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await layer.update();
+  }
+  assert.ok(asked > 0, 'the heights were asked for');
+  const { lat, lon } = reportMarkerPosition(report('major'), 0);
+  assert.equal(groundFloor.cachedGroundFloor(lat, lon), null);
+  const pins = reportPins(items);
+  assert.ok(pins.length > 0, 'the report has a marker');
+  for (const { item } of pins)
+    assert.equal(item.height, 'clampGround', item.id);
+  assert.deepEqual(
+    handed.at(-1).map((card) => [card.id, card.height]),
+    [['major', 0]],
+  );
   layer.disable();
 });
 
