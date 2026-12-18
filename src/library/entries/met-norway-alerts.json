@@ -1,0 +1,52 @@
+{
+  "id": "met-norway-alerts",
+  "kind": "dataset",
+  "family": "weather",
+  "title": "Norway weather warnings (MET Norway)",
+  "provider": "MET Norway",
+  "description": "Active official weather warnings for Norwegian land and sea areas from MET Norway MetAlerts 2.0, coloured by risk matrix level.",
+  "icon": "⚠",
+  "maintainer": "github:trygvehhh",
+  "coverage": {
+    "countries": ["NO"],
+    "bbox": [-10.0, 56.0, 35.0, 81.0]
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://api.met.no/weatherapi/metalerts/2.0/current.json",
+    "fetch": "browser-direct",
+    "cacheSeconds": 600,
+    "maxBytes": 4194304,
+    "maxFeatures": 500
+  },
+  "display": {
+    "color": "#ecc94b",
+    "label": "area",
+    "fields": ["eventAwarenessName", "severity"],
+    "colorBy": {
+      "field": "riskMatrixColor",
+      "colors": {
+        "Red": "#e53e3e",
+        "Orange": "#ed8936",
+        "Yellow": "#ecc94b",
+        "Green": "#38a169"
+      },
+      "labels": {
+        "Red": "Red (extreme)",
+        "Orange": "Orange (severe)",
+        "Yellow": "Yellow (moderate)",
+        "Green": "Green (normal)"
+      }
+    }
+  },
+  "licence": {
+    "name": "NLOD 2.0 / CC BY 4.0 (MET Norway)",
+    "url": "https://api.met.no/doc/License"
+  },
+  "attribution": {
+    "text": "Data from MET Norway (MetAlerts 2.0, entry contributed by @trygvehhh)",
+    "url": "https://api.met.no/weatherapi/metalerts/2.0/documentation"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

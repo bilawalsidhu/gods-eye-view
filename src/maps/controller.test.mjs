@@ -1651,3 +1651,12 @@ test('a hung imagery attempt that lands after its deadline is released, never ca
   await settle();
   assert.equal(good.destroyed, true);
 });
+
+test('a saved view records the map drawn', async () => {
+  const { controller } = publicFixture();
+  assert.equal(controller.getSavedId(), controller.getActiveId());
+  await controller.setStack('esri-imagery');
+  await settle();
+  assert.equal(controller.getActiveId(), 'esri-imagery');
+  assert.equal(controller.getSavedId(), 'esri-imagery');
+});

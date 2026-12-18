@@ -1238,3 +1238,83 @@ test('tracked non-station satellite stays welded to the follow camera drawn inst
   f.parts.rendering._setTrackedDotAlphaFactor(1);
   assert.deepEqual(f.trackedDot().color, POINT_STYLES.visual.color);
 });
+
+test('the companion revision moves exactly when the companions the model suppresses change', (t) => {
+  const f = fixture(t);
+  let seen = f.model._companionRevision();
+  assert.equal(seen, 0, 'nothing handed yet');
+  /** Whether the revision moved since the last look. */
+  const moved = () => {
+    const now = f.model._companionRevision();
+    const changed = now !== seen;
+    seen = now;
+    return changed;
+  };
+
+  // Docked at globe range: the companion is handed over.
+  f.cameraAt(22_000_000);
+  f.tick();
+  assert.equal(f.model._suppressesCompanion(COMPANION), true);
+  assert.equal(moved(), true, 'handed over');
+  f.tick();
+  f.tick();
+  assert.equal(moved(), false, 'the same companions: no change');
+
+  // The station hidden: the companion is given back, once.
+  let stationVisible = false;
+  f.parts.controls._pointVisible = (id) =>
+    id === STATION ? stationVisible : true;
+  f.tick();
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+  assert.equal(moved(), true, 'given back');
+  f.tick();
+  assert.equal(moved(), false, 'nothing left to give back');
+  stationVisible = true;
+  f.tick();
+  assert.equal(moved(), true, 'handed over again');
+
+  // The companion undocks (about 20 km off), then docks again.
+  const elements = f.state._catalog.get(COMPANION).satrec;
+  f.state._catalog.get(COMPANION).satrec = twoline2satrec(
+    '1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927',
+    '2 25544  51.6416 247.4627 0006703 130.5360 325.1988 15.72125391563537',
+  );
+  f.tick();
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+  assert.equal(moved(), true, 'undocked: given back');
+  f.state._catalog.get(COMPANION).satrec = elements;
+  f.tick();
+  assert.equal(moved(), true, 'docked again');
+
+  // A rebuild without the companion: it is pruned.
+  f.parts.rendering._removePoint(COMPANION);
+  f.state._catalog.delete(COMPANION);
+  f.state._catalogRevision = (f.state._catalogRevision || 0) + 1;
+  f.model._reconcileCompanions();
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+  assert.equal(moved(), true, 'pruned');
+
+  // A rebuild with another companion.
+  const NEW_COMPANION = 59001;
+  f.state._catalog.delete(COMPANION);
+  f.state._catalog.set(NEW_COMPANION, {
+    satrec: ISS,
+    group: 'stations',
+    name: 'CREW DRAGON',
+  });
+  f.parts.rendering._addPoint(NEW_COMPANION, f.stationPos, POINT_STYLES.iss);
+  f.state._catalogRevision = (f.state._catalogRevision || 0) + 1;
+  f.model._reconcileCompanions();
+  assert.equal(f.model._suppressesCompanion(NEW_COMPANION), true);
+  assert.equal(moved(), true, 'the new one handed over');
+  f.model._reconcileCompanions();
+  assert.equal(moved(), false, 'reconciled again: no change');
+
+  // The layer off: every companion given back, once.
+  f.state._enabled = false;
+  f.model._updateStationModel();
+  assert.equal(f.model._suppressesCompanion(NEW_COMPANION), false);
+  assert.equal(moved(), true, 'released');
+  f.model._updateStationModel();
+  assert.equal(moved(), false, 'nothing held: no change');
+});

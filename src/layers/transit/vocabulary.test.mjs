@@ -61,7 +61,7 @@ test('detection labels carry the operator vocabulary within the field width', ()
   assert.ok(klass.length <= 20, 'fits the detection class field');
   assert.equal(transitDetectionClass('tram', hsl()), 'TRAM HSL');
   // Ambient metric emits stale state only (silence while en route or stopped
-  // at a normal stop/signal, STALE when fix is stale).
+  // at a normal stop/signal, the fix's age, 5M AGO, when it is stale).
   assert.equal(
     transitDetectionMetric(
       { sample: { latestReportAgeMs: 0, phase: 'playing', motion: 'moving' } },
@@ -82,17 +82,26 @@ test('detection labels carry the operator vocabulary within the field width', ()
   );
   assert.equal(
     transitDetectionMetric(
-      { sample: { latestReportAgeMs: 300_000, phase: 'playing', motion: 'moving' } },
+      {
+        sample: {
+          latestReportAgeMs: 300_000,
+          phase: 'playing',
+          motion: 'moving',
+        },
+      },
       'tram',
       0,
       ttc(),
     ),
-    'STALE',
+    '5M AGO',
   );
 });
 
 test('transit detection strips CR- commuter rail prefixes and suppresses orphan empty ids', () => {
-  assert.equal(transitDetectionId({ id: 'v1', routeId: 'CR-Fitchburg' }), 'FITCHBURG');
+  assert.equal(
+    transitDetectionId({ id: 'v1', routeId: 'CR-Fitchburg' }),
+    'FITCHBURG',
+  );
   assert.equal(transitDetectionId({ id: 'v2' }), '');
 });
 

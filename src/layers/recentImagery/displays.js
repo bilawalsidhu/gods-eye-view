@@ -91,3 +91,17 @@ export function layerFor(recipe, productKey) {
     ? recipe.gibsLayer
     : recipe.gibsLayer?.[productKey];
 }
+
+/**
+ * The tile grid level a `layer` recipe's layer is published to for
+ * `productKey`, when it differs from the product's own; else undefined.
+ * @param {{ type?: string, maxLevel?: number | Record<string, number> } | null | undefined} recipe
+ * @param {string} productKey
+ * @returns {number | undefined}
+ */
+export function levelFor(recipe, productKey) {
+  if (recipe?.type !== 'layer') return undefined;
+  return typeof recipe.maxLevel === 'number'
+    ? recipe.maxLevel
+    : recipe.maxLevel?.[productKey];
+}

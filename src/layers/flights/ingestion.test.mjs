@@ -89,9 +89,41 @@ test('civil acquisition publishes source time and uses a replaced source on the 
   assert.equal(calls, 1);
   assert.equal(probe.feed._lastUpdate, 1250);
   assert.equal(probe.feed._backoff, true);
-  assert.equal(probe.feed._lastError, 'Source snapshot time unavailable');
+  // Old data, or data of unknown time, is no failed refresh.
+  assert.equal(probe.feed._lastError, null);
+  assert.equal(probe.feed._timeUnknown, false);
   assert.deepEqual(probe.labels, ['First', 'Second']);
   assert.equal(probe.restores.length, 2);
+});
+
+test('a snapshot of unknown time keeps the last known time, reads Cached and is no error', async () => {
+  const probe = setup({
+    async getSnapshot() {
+      return {
+        records: [],
+        source: 'First',
+        observedAtMs: 1234,
+        coverage: 'worldwide',
+      };
+    },
+  });
+  await probe.update(null);
+  probe.feed._source = {
+    async getSnapshot() {
+      return {
+        records: [],
+        source: 'First',
+        observedAtMs: null,
+        stale: true,
+        freshness: 'unknown',
+      };
+    },
+  };
+  await probe.update(null);
+  assert.equal(probe.feed._lastUpdate, 1234);
+  assert.equal(probe.feed._timeUnknown, true);
+  assert.equal(probe.feed._lastError, null);
+  assert.equal(probe.feed._backoff, true);
 });
 
 test('the feed is asked for the flights around the camera port’s ground point', () => {
@@ -247,4 +279,29 @@ test('a worldwide count leaves out simulated records', () => {
     countReal([{ id: 'a' }, { id: 'santa', simulated: true }, { id: 'b' }]),
     2,
   );
+});
+
+test('a source reason reaches the row as its error, by either option name', async () => {
+  for (const name of ['snapshotError', 'staleError']) {
+    const feed = {
+      _source: {
+        async getSnapshot() {
+          return { records: [], observedAtMs: 1000, reason: 'Refreshing' };
+        },
+      },
+      _activeUpdateControllers: new Set(),
+      _trackingRefreshEpoch: 0,
+      _retryAt: 0,
+    };
+    const { methods } = createIngestion({
+      feed,
+      getQuery: () => ({}),
+      applySnapshot: () => ({ count: 0, ids: new Set() }),
+      setSourceLabel: () => {},
+      applyPendingTrackingRestore: () => {},
+      [name]: (snapshot) => snapshot.reason,
+    });
+    await methods.update(null);
+    assert.equal(feed._lastError, 'Refreshing', name);
+  }
 });

@@ -133,6 +133,10 @@ export function buildAwarenessContextSnapshot(
       label: cohort.label,
       source: cohort.source,
       sourceStatus: cohort.sourceStatus || null,
+      sourceDataAt: Number.isFinite(cohort.sourceDataAt)
+        ? cohort.sourceDataAt
+        : null,
+      sourceAtMs: Number.isFinite(cohort.sourceAtMs) ? cohort.sourceAtMs : null,
       coverage: cohort.coverage || null,
       relationship: cohort.summary.relationship,
       count: cohort.summary.count,

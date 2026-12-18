@@ -6033,7 +6033,7 @@ test('analyst_query and get_current_view_state carry stale feed provenance', asy
   const view = await runner('get_current_view_state');
   assert.equal(view.layers[0].feedState, 'stale');
   assert.equal(view.feedProvenance.overall, 'stale');
-  assert.match(view.feedProvenance.note, /STALE/);
+  assert.match(view.feedProvenance.note, /is cached, last updated/);
 
   const query = await runner('analyst_query', {
     layers: ['flights'],
@@ -12806,9 +12806,9 @@ test('the Spotlight chip translates generated labels at render time and preserve
   });
   assert.equal(await chip(), 'Flights spotlight');
   await setLocale('es');
-  assert.equal(await chip(), 'Vuelos destacados');
+  assert.equal(await chip(), 'Vuelos resaltados');
   await runner('spotlight_entities', { operator: 'Delta' });
-  assert.equal(await chip(), 'Vuelos de Delta');
+  assert.equal(await chip(), 'Vuelos · Delta');
   await runner('spotlight_entities', {
     operator: 'Delta',
     label: 'Flights spotlight',
@@ -13575,6 +13575,49 @@ test('outsideView diagnostic stays read-only and never overwrites Spotlight or f
   assert.equal(followUp.count, 0);
 });
 
+test('analyst_query paints no "only" spotlight when nothing matched only because the filtered value is unknown', async (t) => {
+  const routeless = (callsign, lat, lon) => ({
+    id: callsign,
+    icao24: callsign.toLowerCase(),
+    callsign,
+    operator: 'Delta Air Lines',
+    aircraftClass: 'airliner',
+    lat,
+    lon,
+    routeDestination: null,
+  });
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 40.64, lon: -73.78, height: 80_000 },
+    modules: {
+      flights: [
+        routeless('DAL1', 40.65, -73.79),
+        routeless('DAL2', 40.7, -73.8),
+      ],
+    },
+  });
+  const before = getSpotlightState();
+
+  const answer = await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    filters: [
+      { field: 'operator', op: 'contains', value: 'Delta' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+    show: 'only',
+  });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.count, 0);
+  assert.deepEqual(answer.unknownValues, [
+    { field: 'routeDestination', records: 2 },
+  ]);
+  assert.match(answer.unknownValuesNote, /2 with no routeDestination/);
+  assert.match(answer.spotlightSkipped, /Nothing was highlighted or hidden/);
+  assert.equal(answer.spotlight, undefined);
+  assert.equal(getSpotlightState().mode, before.mode);
+  assert.equal(getSpotlightState().spec, before.spec);
+});
+
 test('analyst_query atomically refuses Cockpit camera lock before touching layers or Spotlight', async (t) => {
   const { run, toggled } = makeSpotlightRunner(t, {
     styleManager: { getCockpitState: () => ({ active: true }) },
@@ -14338,7 +14381,7 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
   const frFire = getSpotlightState();
   assert.equal(
     sayWords(frFire.labelWords, frFire.label),
-    'Incendies · >100 MW',
+    'Feux actifs · >100 MW',
   );
 
   await runner.run('analyst_query', {
@@ -14348,7 +14391,10 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
     show: 'highlight',
   });
   const frTanker = getSpotlightState();
-  assert.equal(sayWords(frTanker.labelWords, frTanker.label), 'Pétroliers');
+  assert.equal(
+    sayWords(frTanker.labelWords, frTanker.label),
+    'Navires-citernes',
+  );
 
   await runner.run('spotlight_entities', {
     layer: 'ais-live-vessels',

@@ -1045,3 +1045,66 @@ test('a day that cannot make the pick draws the first registered preset it can',
   assert.match(a.spec.url, /S30_ALT/);
   assert.match(b.spec.url, /L30_ALT/);
 });
+
+test('an hour of frames draws its open step and redraws when the step moves', () => {
+  registerRecentImageryExtensions({
+    products: {
+      GX: {
+        label: 'GX',
+        name: 'Weather test',
+        source: 'weather',
+        sensor: 'Test imager',
+        resolutionM: 1000,
+        gibsLayer: 'TEST_GEO_LAYER',
+        maxLevel: 7,
+        format: 'png',
+        cmrCollection: null,
+        overview: true,
+        kind: 'weather',
+        cloud: false,
+        linkLetter: 'W',
+        credit: 'Test credit',
+        frames: { stepMinutes: 10, hours: 6, latencyMinutes: 30 },
+      },
+    },
+  });
+  try {
+    const { renderer, globe } = fixture();
+    const hour = {
+      key: 'GX:2026-12-14T17',
+      product: 'GX',
+      day: '2026-12-14',
+      hour: 17,
+      granules: [],
+    };
+    renderer.showSlot('a', { ...hour, minute: 20 }, BOX, {});
+    const first = globe.layers[0];
+    assert.match(first.spec.url, /\/default\/2026-12-14T17:20:00Z\//);
+    renderer.showSlot('a', { ...hour, minute: 20 }, BOX, {});
+    assert.equal(globe.layers[0], first);
+    renderer.showSlot('a', { ...hour, minute: 30 }, BOX, {});
+    assert.equal(globe.layers.includes(first), false);
+    assert.match(globe.layers[0].spec.url, /\/default\/2026-12-14T17:30:00Z\//);
+  } finally {
+    resetRecentImageryExtensionsForTests();
+  }
+});
+
+test('a layer recipe with its own level draws that grid and stops there', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({
+    type: 'layer',
+    gibsLayer: { S30: 'S30_COARSE', L30: 'L30_OTHER' },
+    maxLevel: { S30: 6 },
+  });
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(
+    a.spec.url,
+    /\/S30_COARSE\/default\/2026-09-18\/GoogleMapsCompatible_Level6\//,
+  );
+  assert.equal(a.spec.maxLevel, 6);
+  // The product without a level of its own keeps the product's grid.
+  assert.match(b.spec.url, /GoogleMapsCompatible_Level12\//);
+});

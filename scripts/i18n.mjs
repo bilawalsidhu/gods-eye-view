@@ -9,7 +9,7 @@
 // lists it. zh-Hant is not translated: it is generated from zh-CN, and the
 // check fails when it differs.
 //
-// Messages are the English literals passed to t(), tn() and msg() in src/,
+// Messages are the English literals passed to t(), tn(), msg() and msgn() in src/,
 // plus the markup opted in with data-i18n* in index.html and the Vue views.
 // It also lists UI text that is not marked at all (see findUnmarked).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ const SAME_AS_ENGLISH = path.join(ROOT, 'src/i18n/same-as-english.json');
 
 const STRING = String.raw`'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|\`(?:\\.|[^\`\\$])*\``;
 const CALL = new RegExp(
-  String.raw`\bt\(\s*(${STRING})\s*,\s*\{\s*context:\s*(${STRING})|\b(t|msg)\(\s*(${STRING})|\btn\(\s*[^,]+?,\s*(${STRING})\s*,\s*(${STRING})`,
+  String.raw`\bt\(\s*(${STRING})\s*,\s*\{\s*context:\s*(${STRING})|\b(t|msg)\(\s*(${STRING})|\b(?:tn|msgn)\(\s*[^,]+?,\s*(${STRING})\s*,\s*(${STRING})`,
   'g',
 );
 
@@ -250,7 +250,7 @@ function defaultValue(source, nameStart, valueStart) {
   const after = source.slice(end).trimStart()[0];
   return Boolean(after) && ',)]}'.includes(after);
 }
-const MARKERS = /\b(?:t|tn|msg)\(/y;
+const MARKERS = /\b(?:t|tn|msg|msgn)\(/y;
 
 /** The expression starting at `start`, up to its end at bracket depth 0. */
 function expressionAt(source, start) {
@@ -296,7 +296,7 @@ function skipString(source, i) {
 }
 
 /** String literals that sit in value position: not inside any call or index,
- * not compared, and not already passed to t/tn/msg. */
+ * not compared, and not already passed to t/tn/msg/msgn. */
 function valueLiterals(expression) {
   const literals = [];
   let callDepth = 0;
@@ -402,7 +402,7 @@ export function unmarkedScript(file, original) {
 
 /**
  * UI text that is not marked for translation: markup without data-i18n* and
- * string literals that reach the page without t(), tn() or msg().
+ * string literals that reach the page without t(), tn(), msg() or msgn().
  * Opt-outs: see unmarkedMarkup; in code, `// i18n-ignore` on or above the line.
  * @returns {{where: string, text: string}[]}
  */

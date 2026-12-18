@@ -775,18 +775,27 @@ export function createIconSet({ capacity = 1024, epoch, rebased } = {}) {
       writeExtra(row, GROUND_FROM, from);
       writeExtra(row, GROUND_TO, to);
     },
-    /** The segment's ends the ground is taken along, ECEF. */
-    groundSpan(row) {
+    /**
+     * The segment's ends the ground is taken along, ECEF: written into
+     * `result` (two `{x, y, z}`) when given, else new.
+     */
+    groundSpan(row, result = [{}, {}]) {
       const o = row * EXTRA_STRIDE;
-      return [SPAN_FROM, SPAN_TO].map((at) => ({
-        x: extras[o + at],
-        y: extras[o + at + 1],
-        z: extras[o + at + 2],
-      }));
+      const [from, to] = result;
+      from.x = extras[o + SPAN_FROM];
+      from.y = extras[o + SPAN_FROM + 1];
+      from.z = extras[o + SPAN_FROM + 2];
+      to.x = extras[o + SPAN_TO];
+      to.y = extras[o + SPAN_TO + 1];
+      to.z = extras[o + SPAN_TO + 2];
+      return result;
     },
-    groundHeights(row) {
+    /** The ground's heights under the ends, into `result` when given. */
+    groundHeights(row, result = [0, 0]) {
       const o = row * EXTRA_STRIDE;
-      return [extras[o + GROUND_FROM], extras[o + GROUND_TO]];
+      result[0] = extras[o + GROUND_FROM];
+      result[1] = extras[o + GROUND_TO];
+      return result;
     },
 
     /** Where the row is at `tau` (seconds since the epoch). */

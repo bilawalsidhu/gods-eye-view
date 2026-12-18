@@ -173,7 +173,7 @@ const flightsBlock = computed(() => {
 const tones = computed(() => {
   void tick.value;
   void store.layerRevision;
-  return new Map(store.liveLayers().map((row) => [row.id, presentLayerRow(row).tone]));
+  return new Map(store.liveLayers().map((row) => [row.id, presentLayerRow(row)]));
 });
 const nearCards = computed(() => {
   const item = props.name || store.card?.title || '';
@@ -218,7 +218,8 @@ const nearCards = computed(() => {
         seen: seenAlone.get(group.layerId),
       },
     );
-    const tone = tones.value.get(group.layerId) || 'nominal';
+    const feed = tones.value.get(group.layerId);
+    const tone = feed?.tone || 'nominal';
     const unlisted = (Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted(group.overhead);
     const empty = !rows.length && !beyond.length;
     const fold = overheadFold({ count, overhead: group.overhead, settled: !group.readFailed && !group.loading });
@@ -232,7 +233,7 @@ const nearCards = computed(() => {
       name: shownLayerName(group.layerName, group.layerId),
       icon: group.icon,
       tone,
-      toneText: inspectorFeedLabel(tone),
+      toneText: inspectorFeedLabel(tone, feed),
       headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(beyondOnly ? beyond.length : fold.count),
       stateWord: Boolean(group.readFailed || group.loading),
       scope: group.readFailed || group.loading || inSwath.value ? '' : (fold.overheadOnly ? overheadLabel : fold.both ? [groupLabel('nearby'), overheadLabel].join(' · ') : groupLabel(empty || beyondOnly ? 'none' : 'nearby')),
