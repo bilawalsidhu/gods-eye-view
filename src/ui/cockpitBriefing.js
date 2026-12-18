@@ -1,5 +1,5 @@
 /** Regional briefing requests, pages and rotation for the Cockpit controller. */
-import { formatNumber, t, msg } from '../i18n/index.js';
+import { formatNumber, getLocale, t, tn, msg } from '../i18n/index.js';
 import {
   COCKPIT_BRIEF_ROTATE_MS,
   COCKPIT_REGIONAL_REFRESH_MS,
@@ -9,8 +9,9 @@ import {
   formatCockpitWindDirection,
 } from './cockpitPresentation.js';
 import {
-  COCKPIT_BRIEF_PAGES,
   CYCLE_HELP_KEYS,
+  briefCycleTarget,
+  cockpitBriefPages,
   createBriefState,
   newsWindowFooter,
 } from './cockpitBriefPages.js';
@@ -48,11 +49,17 @@ export function publishBriefView() {
   });
 }
 
+/** The pages on offer now: three, or four with LIVE while a stream is. */
+function briefPages() {
+  return cockpitBriefPages(this.briefLiveOffered === true);
+}
+
 export function showBriefPage(index, { manual = false } = {}) {
   if (this.destroyed) return;
-  const count = COCKPIT_BRIEF_PAGES.length;
+  const pages = briefPages.call(this);
+  const count = pages.length;
   this.briefPageIndex = ((Number(index) % count) + count) % count;
-  const page = COCKPIT_BRIEF_PAGES[this.briefPageIndex];
+  const page = pages[this.briefPageIndex];
   Object.assign(this.brief, {
     pageIndex: this.briefPageIndex,
     pageId: page.id,
@@ -94,11 +101,32 @@ export function relocalizeBrief() {
     this.brief.local = { ...local, coordinates: this.brief.local.coordinates };
   }
   Object.assign(this.brief, cycleWords(this.briefAutoRotateEnabled));
+  // The place is named in the language it was asked in: drop a request
+  // still out in the old one and ask again on the next update, keeping
+  // this brief until the new one arrives.
+  this.regionalBriefAbort?.abort();
+  this.regionalBriefAbort = null;
+  this.regionalBriefRequestToken += 1;
+  this.regionalBriefFetchedAt = 0;
   this.showBriefPage(this.briefPageIndex);
   if (this.regionalBrief)
     this.renderRegionalBrief(this.regionalBrief, this.lastSubjectInfo);
   else if (this.brief.news.state)
     this.renderRegionalBriefStatus(this.brief.news.state, this.lastSubjectInfo);
+}
+
+/**
+ * Offer or withdraw the LIVE page, as the ridden subject's stream comes and
+ * goes. A LIVE page shown as its stream goes falls back to Live Signals;
+ * otherwise the shown page stays and its position counts the pages anew.
+ */
+export function setBriefLiveOffered(offered) {
+  if (this.destroyed) return;
+  const next = offered === true;
+  if (next === this.briefLiveOffered) return;
+  this.briefLiveOffered = next;
+  const count = cockpitBriefPages(next).length;
+  this.showBriefPage(this.briefPageIndex < count ? this.briefPageIndex : 0);
 }
 
 export function setBriefAutoRotate(enabled) {
@@ -129,7 +157,13 @@ export function startBriefRotation({ reset = false } = {}) {
       this.signalStream?.contains(document.activeElement) === true;
     const isInteracting = hasPointer || hasFocus;
     if (!isInteracting) {
-      this.showBriefPage(this.briefPageIndex + 1);
+      // The cycle never turns to the LIVE page, and waits while it is shown:
+      // video starts and stops on request only.
+      const target = briefCycleTarget(
+        briefPages.call(this),
+        this.briefPageIndex,
+      );
+      if (target !== null) this.showBriefPage(target);
     }
     this.startBriefRotation();
   }, COCKPIT_BRIEF_ROTATE_MS);
@@ -203,6 +237,7 @@ export function maybeRefreshRegionalBrief(info) {
   this.services
     .fetchRegionalBrief(point.latitude, point.longitude, {
       signal: controller.signal,
+      language: getLocale(),
     })
     .then((payload) => {
       if (
@@ -300,7 +335,12 @@ function regionalNewsView(payload) {
     status: articles.length
       ? ''
       : answered
-        ? t('NO NEWS IN THE LAST {hours} H', { hours })
+        ? tn(
+            hours,
+            'NO NEWS IN THE LAST {hours} H',
+            'NO NEWS IN THE LAST {hours} H',
+            { hours },
+          )
         : t('REGIONAL NEWS UNAVAILABLE'),
     footer: newsWindowFooter(source, hours),
     articles,

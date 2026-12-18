@@ -1,11 +1,11 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { eastNorthUp, frameVector } from '../../geo/frames.js';
-import { distance, vec } from '../../geo/vector.js';
+import { clamp, distance, toRadians, vec } from '../../geo/vector.js';
+import { greatCircleKm } from '../../geoDistance.js';
 import {
   FRUSTUM_GROUND_CLEARANCE_M,
   PROBE_MIN_RANGE_M,
   PROBE_CLEARANCE_M,
-  COVERAGE_NEIGHBOR_RADIUS_KM,
   COVERAGE_NEIGHBOR_LIMIT,
   PLANE_FOOTPRINT_LIFT_CAP_M,
 } from './policy.js';
@@ -13,6 +13,7 @@ import {
 import {
   planeDimensions,
   poseHash,
+  projectPoint,
   requiredPlaneLift,
 } from '../../data/cctvFootprint.js';
 
@@ -91,11 +92,11 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * V2 core geometry (design §2a): computes the pitched frustum pyramid — mount
-   * point, far-cap (monitor plane) center, and the 4 far-plane corners — purely
-   * from the calibrated pose + a caller-supplied ground altitude. ZERO scene
-   * queries: ground sampling happens in the caller (one-shot snap), and the
-   * obstruction probe passes its clamp in as `rangeOverrideM`.
+   * Computes the pitched frustum pyramid — mount point, far-cap (monitor plane)
+   * center, and the 4 far-plane corners — purely from the calibrated pose + a
+   * caller-supplied ground altitude. ZERO scene queries: ground sampling
+   * happens in the caller (one-shot snap), and the obstruction probe passes its
+   * clamp in as `rangeOverrideM`.
    *
    * Math (spherical small-angle offsets; sub-centimetre at ≤2.2 km ranges):
    *   mountAlt  = groundAltM + mountHeightM
@@ -138,47 +139,26 @@ export function createGeometry({ state: layerState, services, parts, source }) {
       Number.isFinite(override) && override > 0
         ? Math.min(poseRange, override)
         : poseRange;
-    const pitchDeg = parts.model.clamp(
+    const pitchDeg = clamp(
       parts.model.safeNumber(camera.pitchDeg, -17),
       -89,
       89,
     );
-    const fovDeg = parts.model.clamp(
-      parts.model.safeNumber(camera.fovDeg, 74),
-      8,
-      160,
-    );
+    const fovDeg = clamp(parts.model.safeNumber(camera.fovDeg, 74), 8, 160);
     const heading = parts.model.safeNumber(camera.headingDeg, 0);
     const mountAlt = ground + parts.model.safeNumber(camera.mountHeightM, 24);
     const dims = planeDimensions({ rangeM: R, pitchDeg, fovDeg });
 
-    const capLL = parts.model.projectPoint(
-      camera.lat,
-      camera.lon,
-      heading,
-      dims.horiz,
-    );
+    const capLL = projectPoint(camera.lat, camera.lon, heading, dims.horiz);
     const capAlt = mountAlt + dims.vert;
-    const capL = parts.model.projectPoint(
-      capLL.lat,
-      capLL.lon,
-      heading - 90,
-      dims.halfW,
-    );
-    const capR = parts.model.projectPoint(
-      capLL.lat,
-      capLL.lon,
-      heading + 90,
-      dims.halfW,
-    );
+    const capL = projectPoint(capLL.lat, capLL.lon, heading - 90, dims.halfW);
+    const capR = projectPoint(capLL.lat, capLL.lon, heading + 90, dims.halfW);
     // Ground clearance: ONE rigid lift for the whole rectangle, sized by the
-    // support point with the largest deficit against the ground measured
-    // under it (a 3×3 grid over the plane; see footprint.js). Points without
-    // a measurement fall back to the ground at the mount, so with no
-    // footprint data the bottom edge still clears the mount's ground — the
-    // old center-only clamp left the bottom edge tens of metres underground
-    // (owner field test 2026-09-13). The rectangle stays rigid and the
-    // wireframe rays still terminate exactly on its corners.
+    // support point with the largest deficit against the ground measured under
+    // it (a 3×3 grid over the plane; see footprint.js). Points without a
+    // measurement fall back to the ground at the mount, so with no footprint
+    // data the bottom edge still clears the mount's ground. The rectangle stays
+    // rigid and the wireframe rays still terminate on its corners.
     // Two lifts: what the mount's own ground demands (always honoured), plus
     // whatever the measured footprint adds, capped so a building under the
     // far edge cannot send the plane into the sky.
@@ -203,12 +183,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
       footprintExtraM > 0 ? measured.limitingKey : base.limitingKey;
     const capAltLifted = capAlt + liftM;
     const corner = (base, sign) => {
-      const ll = parts.model.projectPoint(
-        base.lat,
-        base.lon,
-        heading,
-        sign * dims.upHoriz,
-      );
+      const ll = projectPoint(base.lat, base.lon, heading, sign * dims.upHoriz);
       return {
         lat: ll.lat,
         lon: ll.lon,
@@ -241,7 +216,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
 
   /**
    * Resolves the obstruction probe's effective-range clamp just short of a hit,
-   * with the field-derived 12 m floor used by the original H6 monitor.
+   * with a 12 m floor.
    * @param {number} rangeM Nominal camera range.
    * @param {number} hitDistanceM Distance to the first obstruction.
    * @returns {number|null} Clamp range, or null when the hit does not shorten it.
@@ -286,8 +261,8 @@ export function createGeometry({ state: layerState, services, parts, source }) {
    */
 
   function frustumFrameEcef(camera, atPos) {
-    const h = parts.model.toRad(camera.headingDeg);
-    const p = parts.model.toRad(camera.pitchDeg);
+    const h = toRadians(camera.headingDeg);
+    const p = toRadians(camera.pitchDeg);
     const enu = eastNorthUp(atPos);
     // ENU components: view axis + the perpendicular "up" of the pitched cap.
     const dirEnu = vec(
@@ -359,7 +334,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
 
   /**
    * Refreshes a record's frustum geometry with a regime-aware, ONE-SHOT ground
-   * resolution (Task 5, spec §2). Per regime:
+   * resolution. Per regime:
    *
    *  - `terrain-globe` (any globe stack): `cachedGroundFloor` returns its DEM
    *    floor because mesh floors are regime-disabled. The exact Re:Earth prior
@@ -387,6 +362,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     warmGroundFloor([point]);
 
     if (regime === 'terrain-globe') {
+      parts.ground.requestExactGround(record);
       const cachedFloor = cachedGroundFloor(point.lat, point.lon);
       const ground = Number.isFinite(cachedFloor)
         ? cachedFloor
@@ -436,47 +412,112 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * A lower bound on `greatCircleKm` per degree of latitude (its radius gives
+   * 111.195 km): a camera further in latitude alone than the furthest kept
+   * neighbour is skipped without the trigonometry.
+   */
+  const MIN_KM_PER_LAT_DEG = 111.1;
+
+  /**
    * Determines which camera coverage overlays should be visible based on
    * proximity to the active camera. Limits visibility to
-   * COVERAGE_NEIGHBOR_LIMIT cameras within COVERAGE_NEIGHBOR_RADIUS_KM.
+   * COVERAGE_NEIGHBOR_LIMIT cameras: the active one, then the nearest, ties in
+   * catalog order (what sorting the whole catalog by distance gave).
+   *
+   * The nearest are kept in a bounded list in one pass, without sorting or
+   * allocating per camera, and the answer is kept until the active camera,
+   * the catalog or a camera's position (`_cameraPositionRevision`) changes.
    * @param {Object|null} activeRecord - The active camera record.
    * @returns {Set<string>} Set of visible camera IDs.
    */
 
   function buildCoverageVisibleSet(activeRecord) {
-    if (!layerState._records.length) return new Set();
+    const records = layerState._records;
+    if (!records?.length) return new Set();
     // Coverage emphasis is relative to a selected camera. Without one, do not
     // invent an arbitrary catalog-order cohort.
     if (!activeRecord) return new Set();
 
-    const ranked = layerState._records.map((record) => {
+    const activeCamera = activeRecord.camera;
+    const activeId = activeCamera.id;
+    const activeLat = activeCamera.lat;
+    const activeLon = activeCamera.lon;
+    const posRev = layerState._cameraPositionRevision || 0;
+    const cached = layerState._coverageVisibleCache;
+    if (
+      cached &&
+      cached.records === records &&
+      cached.length === records.length &&
+      cached.positionRevision === posRev &&
+      cached.activeRecord === activeRecord &&
+      cached.activeId === activeId &&
+      cached.lat === activeLat &&
+      cached.lon === activeLon
+    ) {
+      return new Set(cached.ids);
+    }
+
+    // LIMIT neighbours, as the active camera may not be in the catalog.
+    const maxNeighbors = Math.max(0, COVERAGE_NEIGHBOR_LIMIT);
+    const topIds = [];
+    const topDists = [];
+    let worstDist = Number.POSITIVE_INFINITY;
+    let sawActive = false;
+    const finiteActiveLat = Number.isFinite(activeLat);
+
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
       if (record === activeRecord) {
-        return { record, distKm: -1 };
+        sawActive = true;
+        continue;
       }
-      return {
-        record,
-        distKm: parts.model.haversineKm(
-          activeRecord.camera.lat,
-          activeRecord.camera.lon,
-          record.camera.lat,
-          record.camera.lon,
-        ),
-      };
-    });
+      if (maxNeighbors === 0) continue;
+      const cam = record.camera;
+      if (
+        finiteActiveLat &&
+        topDists.length === maxNeighbors &&
+        Number.isFinite(cam.lat) &&
+        Math.abs(cam.lat - activeLat) * MIN_KM_PER_LAT_DEG > worstDist
+      ) {
+        continue;
+      }
+      const distKm = greatCircleKm(activeCamera, cam);
+      if (topDists.length === maxNeighbors && !(distKm < worstDist)) continue;
+      let insertAt = topDists.length;
+      if (insertAt < maxNeighbors) {
+        topIds.push(cam.id);
+        topDists.push(distKm);
+      } else {
+        insertAt = maxNeighbors - 1;
+        topIds[insertAt] = cam.id;
+        topDists[insertAt] = distKm;
+      }
+      while (insertAt > 0 && distKm < topDists[insertAt - 1]) {
+        topDists[insertAt] = topDists[insertAt - 1];
+        topIds[insertAt] = topIds[insertAt - 1];
+        insertAt -= 1;
+      }
+      topDists[insertAt] = distKm;
+      topIds[insertAt] = cam.id;
+      if (topDists.length === maxNeighbors) {
+        worstDist = topDists[maxNeighbors - 1];
+      }
+    }
 
-    ranked.sort((a, b) => a.distKm - b.distKm);
-
-    const primary = ranked.filter(
-      (entry) =>
-        entry.distKm <= COVERAGE_NEIGHBOR_RADIUS_KM || entry.distKm === -1,
-    );
-    const fallback = ranked;
-    const chosen = (
-      primary.length >= COVERAGE_NEIGHBOR_LIMIT ? primary : fallback
-    )
-      .slice(0, COVERAGE_NEIGHBOR_LIMIT)
-      .map((entry) => entry.record.camera.id);
-    return new Set(chosen);
+    const ids = sawActive
+      ? [activeId, ...topIds.slice(0, Math.max(0, maxNeighbors - 1))]
+      : topIds;
+    layerState._coverageVisibleCache = {
+      records,
+      length: records.length,
+      positionRevision: posRev,
+      activeRecord,
+      activeId,
+      lat: activeLat,
+      lon: activeLon,
+      ids,
+    };
+    return new Set(ids);
   }
 
   /**
@@ -497,16 +538,20 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     if (cached?.key === key && cached.records === layerState._records)
       return cached.count;
     let count = 0;
+    const targetCamera = targetRecord.camera;
+    const finiteTargetLat = Number.isFinite(lat);
     for (const record of layerState._records) {
       if (record === targetRecord) continue;
-      const dKm = parts.model.haversineKm(
-        targetRecord.camera.lat,
-        targetRecord.camera.lon,
-        record.camera.lat,
-        record.camera.lon,
-      );
-      const overlapKm =
-        ((targetRecord.camera.rangeM + record.camera.rangeM) / 1000) * 0.92;
+      const cam = record.camera;
+      const overlapKm = ((rangeM + cam.rangeM) / 1000) * 0.92;
+      if (
+        finiteTargetLat &&
+        Number.isFinite(cam.lat) &&
+        Math.abs(cam.lat - lat) * MIN_KM_PER_LAT_DEG > overlapKm
+      ) {
+        continue;
+      }
+      const dKm = greatCircleKm(targetCamera, cam);
       if (dKm <= overlapKm) count++;
     }
     layerState._neighborCountCache = {
@@ -518,11 +563,11 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * §9.1 activation obstruction probe (LOCKED owner decision): on camera
-   * ACTIVATION only, cast ONE ray against the scene along the frustum axis
-   * (mount → cap-center direction). If it hits the tiles closer than the pose
-   * range, clamp the plane's effective range just short of the first hit so the
-   * "big and dramatic" true end cap never clips into downtown buildings.
+   * Activation obstruction probe: on camera ACTIVATION only, cast ONE ray
+   * against the scene along the frustum axis (mount → cap-center direction). If
+   * it hits the tiles closer than the pose range, clamp the plane's effective
+   * range just short of the first hit so the "big and dramatic" true end cap
+   * never clips into downtown buildings.
    *
    * On a globe map it also casts along the same axis against the globe's
    * terrain (flat ground at the mount's ground when terrain is missed or met
@@ -565,7 +610,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
       const inRange = (d) => Number.isFinite(d) && d > 0 && d < camera.rangeM;
       return Promise.all([
         parts.rendering.obstructionHit(mountPos, dir),
-        parts.rendering.terrainHit?.(mountPos, dir) ?? null,
+        parts.rendering.terrainHit(mountPos, dir),
       ])
         .then(([hit, terrain]) => {
           if (record.probeToken !== token) return;
@@ -738,7 +783,6 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     materializeCctvCoverageEntities,
     materializeCctvActiveCoverageEntities,
     materializeCctvVisibleCoverageEntities,
-    registerCoverageEntities,
     ensureActiveCoverageEntities,
     ensureVisibleCoverageEntities,
     destroyCoverageEntities,

@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 /**
- * Rendered acceptance for UTILITIES ▸ Import: real files through the real file
+ * Rendered acceptance for TOOLS ▸ Import: real files through the real file
  * input and a real drop, read in the page and drawn through the renderer's
- * draw sets.
+ * draw sets. TOOLS holds the picker and the hint; the files are listed in
+ * Context ▸ Areas, one group per file, with Hide/Show and a ⋮ menu (Zoom to
+ * all, Remove file).
  *
  * Proves: GeoJSON, KML, KMZ (with a packed icon and ground overlay) and GPX
- * each become one row and its own draw sets; the imported shape actually paints
- * on the globe in its row's color (a GeoJSON `stroke`/`fill` does not override
- * it) and stops painting when hidden; no import makes the page request
+ * each become one file group in Areas and its own draw sets; the imported
+ * shape actually paints on the globe in its file's color (a GeoJSON
+ * `stroke`/`fill` does not override it) and stops painting when hidden; Zoom
+ * to all flies to the file; no import makes the page request
  * anything named in it (network link, remote icon, remote style, palette
  * icon, balloon or extended-data HTML, maki marker) or anything outside the
  * page for it; no drawn item keeps more than its name; dated KML and GPX
  * leave the app's clock alone and still draw now; a GPX track keeps its two
  * segments apart; keyboard focus survives hide/show; a dropped file imports
  * like a picked one; a file that is not geodata is refused with a reason and
- * leaves nothing behind; Remove takes every draw set away; no page errors.
+ * leaves nothing behind; Remove file takes every draw set away; no page errors.
  *
  * Usage: dev server up (`npm run dev`), then `node scripts/qa-geo-import.mjs`.
  * QA_BASE_URL (default http://localhost:4173), QA_SHOT_DIR, QA_HEADFUL=1.
@@ -243,9 +246,37 @@ const state = () =>
           n += 1;
       return n;
     })(),
-    rows: document.querySelectorAll('#geo-import-list .geo-import-row').length,
+    // Context ▸ Areas: the listed files' groups, and every group there.
+    groups: (() => {
+      const ids = new Set(window.__gevGeoImport.list().map((file) => file.id));
+      return [...document.querySelectorAll('[data-area-group]')].filter((el) =>
+        ids.has(el.dataset.areaGroup),
+      ).length;
+    })(),
+    allGroups: document.querySelectorAll('[data-area-group]').length,
     hint: document.getElementById('geo-import-hint')?.textContent || '',
   }));
+/** A file's group in Context ▸ Areas. */
+const fileGroup = (id) => `[data-area-group="${id}"]`;
+/** Show Context and its Areas tab, and wait for the file groups. */
+async function openAreas() {
+  await page.waitForSelector('#context-tab-areas', {
+    visible: true,
+    timeout: 10_000,
+  });
+  await page.click('#context-tab-areas');
+  await page.waitForSelector('[data-area-group]', {
+    visible: true,
+    timeout: 10_000,
+  });
+}
+/** Run one item of a file group's ⋮ menu; the menu closes after it. */
+async function fromFileMenu(id, item) {
+  await page.click(`${fileGroup(id)} [data-area-more]`);
+  const button = `${fileGroup(id)} [data-area-menu="${item}"]`;
+  await page.waitForSelector(button, { visible: true, timeout: 5_000 });
+  await page.click(button);
+}
 
 try {
   await page.setViewport({ width: 1280, height: 860 });
@@ -285,6 +316,12 @@ try {
           '.panel-collapse-btn[data-collapse-target="utilities-panel"]',
         )
         ?.click();
+    // Context is open for every pixel count, so they all see the same globe.
+    window.__godsEyeView.styleManager.setPanelCollapsed(
+      'global-context-panel',
+      false,
+      { persist: false, syncShare: false },
+    );
   });
   await page.waitForFunction(
     () =>
@@ -292,15 +329,30 @@ try {
         .width > 0,
     { timeout: 10_000 },
   );
+  await wait(800);
   const before = await state();
+  const tools = await page.evaluate(() => {
+    const panel = document.getElementById('utilities-panel');
+    const input = document.getElementById('geo-import-input');
+    return {
+      picker:
+        input?.type === 'file' &&
+        input.multiple &&
+        /\.kmz/.test(input.accept) &&
+        panel?.contains(input),
+      hint: panel?.contains(document.getElementById('geo-import-hint')),
+      // Files are listed in Areas, not on the left.
+      noList: !document.getElementById('geo-import-list'),
+    };
+  });
   check(
-    'Import is in the UTILITIES panel with an empty, hidden list',
-    before.rows === 0 &&
-      !(await page.evaluate(() =>
-        document
-          .getElementById('geo-import-list')
-          .classList.contains('visible'),
-      )),
+    'Import is in TOOLS with its picker and an empty hint, and no file list there',
+    tools.picker &&
+      tools.hint &&
+      tools.noList &&
+      before.hint === '' &&
+      before.groups === 0,
+    JSON.stringify(tools),
   );
   const cyanBefore = await cyanPixels();
   await page.evaluate(() => {
@@ -334,11 +386,12 @@ try {
       () => true,
       () => false,
     );
+  if (imported) await openAreas();
   const after = await state();
   check(
-    'four picked files become four rows and their draw sets',
+    'four picked files become four file groups in Areas and their draw sets',
     imported &&
-      after.rows === 4 &&
+      after.groups === 4 &&
       // Each file draws in up to three sets: pins, lines and shapes.
       after.dataSources >= before.dataSources + 4,
     JSON.stringify(
@@ -485,26 +538,27 @@ try {
     `${cyanBefore} → ${cyanShown}`,
   );
 
+  // Hide and Show on the file's group in Areas.
   const parkId = after.files[0].id;
-  await page.click(
-    `#geo-import-list [data-import-id="${parkId}"] button[data-action="toggle"]`,
-  );
+  const toggleSelector = `${fileGroup(parkId)} [data-area-visibility]`;
+  await page.click(toggleSelector);
   const cyanHidden = await cyanPixels();
   check(
-    'hiding it stops it painting',
-    cyanHidden < cyanShown / 3,
+    'hiding it in Areas stops it painting',
+    cyanHidden < cyanShown / 3 &&
+      (await page.evaluate(
+        (id) => window.__gevGeoImport.list().find((f) => f.id === id)?.visible,
+        parkId,
+      )) === false,
     `${cyanShown} → ${cyanHidden}`,
   );
-  await page.click(
-    `#geo-import-list [data-import-id="${parkId}"] button[data-action="toggle"]`,
-  );
+  await page.click(toggleSelector);
   check(
     'showing it again paints it again',
     (await cyanPixels()) > cyanHidden * 4,
   );
 
   // Keyboard: focus stays on the same control when the list is rebuilt.
-  const toggleSelector = `#geo-import-list [data-import-id="${parkId}"] button[data-action="toggle"]`;
   await page.focus(toggleSelector);
   await page.keyboard.press('Enter');
   const focusAfterHide = await page.evaluate(
@@ -521,6 +575,40 @@ try {
   check(
     'keyboard focus stays on the toggle through hide and show',
     focusAfterHide && focusAfterShow,
+  );
+
+  // Zoom to all, from the file's ⋮ menu: the camera leaves the far side of
+  // the globe and comes to the park.
+  await page.evaluate(() => {
+    const viewer = window.__godsEyeView.viewer;
+    viewer.camera.cancelFlight?.();
+    viewer.camera.setView({
+      destination: window.__CESIUM__.Cartesian3.fromDegrees(60, 0, 20_000_000),
+    });
+  });
+  await fromFileMenu(parkId, 'zoom');
+  const zoomed = await page
+    .waitForFunction(
+      (view) => {
+        const { Cartesian3 } = window.__CESIUM__;
+        const camera = window.__godsEyeView.viewer.camera;
+        return (
+          Cartesian3.distance(
+            camera.positionWC,
+            Cartesian3.fromDegrees(view.lon, view.lat),
+          ) < 60_000
+        );
+      },
+      { timeout: 15_000 },
+      VIEW,
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    'Zoom to all in the file’s ⋮ menu flies to the file, and the menu closes',
+    zoomed && !(await page.$(`${fileGroup(parkId)} [data-area-menu]`)),
   );
 
   // Dropped onto the globe, as a person drags from their file manager.
@@ -572,16 +660,23 @@ try {
     refused.hint,
   );
 
-  // Remove every file through its row button.
-  for (const { id } of refused.files)
-    await page.click(
-      `#geo-import-list [data-import-id="${id}"] button[data-action="remove"]`,
+  // Remove every file through its group's ⋮ menu in Areas.
+  for (const [index, { id }] of refused.files.entries()) {
+    await fromFileMenu(id, 'remove');
+    await page.waitForFunction(
+      (left) => window.__gevGeoImport.list().length === left,
+      { timeout: 10_000 },
+      refused.files.length - index - 1,
     );
+  }
+  await wait(500);
   const cleared = await state();
   check(
-    'Remove takes every draw set away',
-    cleared.rows === 0 && cleared.dataSources === before.dataSources,
-    `${cleared.dataSources} vs ${before.dataSources}`,
+    'Remove file takes every file group and draw set away',
+    cleared.files.length === 0 &&
+      cleared.allGroups === 0 &&
+      cleared.dataSources === before.dataSources,
+    `${cleared.allGroups} groups; ${cleared.dataSources} vs ${before.dataSources} draw sets`,
   );
   await wait(1500);
   check(

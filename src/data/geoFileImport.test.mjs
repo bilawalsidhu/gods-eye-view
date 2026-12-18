@@ -24,6 +24,7 @@ import {
   resolveKmzPath,
 } from './geoFileImport.js';
 import { readKmlFeatures } from './geoImportFeatures.js';
+import { settleImportedDrawing } from './geoImportPins.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 
@@ -826,6 +827,46 @@ test('GPX past the point limit is refused while reading, before anything is draw
   );
 });
 
+test('a point-limit refusal words its feature count with its plural', async () => {
+  const line = (length) => ({
+    type: 'Feature',
+    geometry: {
+      type: 'LineString',
+      coordinates: Array.from({ length }, () => [0, 0]),
+    },
+  });
+  const refusal = async (features) => {
+    try {
+      await loadGeoFile(
+        new File(
+          [JSON.stringify({ type: 'FeatureCollection', features })],
+          'big.geojson',
+        ),
+        { viewer: {} },
+      );
+    } catch (error) {
+      return error;
+    }
+    assert.fail('no refusal');
+  };
+  const half = MAX_IMPORT_POSITIONS / 2 + 1;
+  for (const [features, count, shown] of [
+    [[line(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
+    [[line(half), line(half)], 2, 'features'],
+  ]) {
+    const error = await refusal(features);
+    assert.ok(error instanceof GeoImportError);
+    assert.deepEqual(error.values, {
+      limit: MAX_IMPORT_POSITIONS,
+      features: count,
+    });
+    assert.equal(
+      error.template(error.values),
+      `That file has more than ${MAX_IMPORT_POSITIONS} points (the limit) across ${count} ${shown}.`,
+    );
+  }
+});
+
 test('GeoJSON features and vertices are counted before loading, without recursion', () => {
   const line = Array.from({ length: 50 }, (_, i) => [i / 10, 1]);
   const fc = {
@@ -896,6 +937,25 @@ test('multipart GeoJSON is refused before loading when it expands past the entit
     const size = countGeoJsonGeometry({ type: 'Feature', geometry });
     assert.equal(size.over, 'entities');
   }
+});
+
+test('a file over the map-object cap is refused with its count worded as a plural', async () => {
+  const entityCount = MAX_IMPORT_ENTITIES + 1;
+  await assert.rejects(
+    settleImportedDrawing({ features: [], entityCount, drawable: true }, {}),
+    (error) => {
+      assert.ok(error instanceof GeoImportError);
+      assert.deepEqual(error.values, {
+        count: entityCount,
+        limit: MAX_IMPORT_ENTITIES,
+      });
+      assert.equal(
+        error.template({ count: '20,001', limit: '20,000' }),
+        'That file has 20,001 map objects; the limit is 20,000.',
+      );
+      return true;
+    },
+  );
 });
 
 test('GPX points with missing or blank coordinates are skipped rather than placed at zero', () => {

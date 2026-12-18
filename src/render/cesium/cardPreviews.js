@@ -14,8 +14,13 @@
  * made calls its `onFailed`.
  */
 import * as Cesium from 'cesium';
-import { webglContext } from './internals.js';
+import {
+  environmentMapSettled,
+  renderPending,
+  webglContext,
+} from './internals.js';
 import { createEsriImagery } from './mapImagery.js';
+import { loopAnimation } from './drawModels.js';
 
 /**
  * Destroy a preview's widget and free its WebGL context. A browser keeps
@@ -57,27 +62,65 @@ function createWidget(container, options) {
 }
 
 /**
- * Stops a hidden widget's render loop once `ready()` says it has something
- * to rest on; shown again, it draws once at once.
+ * Runs a widget's render loop while `shouldRun(active)` says something on it
+ * still changes, and rests it on its last frame otherwise. The owner calls
+ * `check()` at the end of each drawn frame, so a frame that leaves work
+ * pending keeps the loop going; a loop switched on outside a frame, or a
+ * widget made active again, draws at once so there is no gap.
  */
-function renderLoopSwitch(widget, ready = () => true) {
+function renderLoopSwitch(widget, shouldRun = (active) => active) {
   let active = true;
+  const check = () => {
+    if (!widget.isDestroyed()) widget.useDefaultRenderLoop = shouldRun(active);
+  };
+  const drawOnce = () => {
+    if (widget.isDestroyed() || widget.useDefaultRenderLoop) return;
+    widget.resize();
+    widget.render();
+  };
   const sync = () => {
     if (widget.isDestroyed()) return;
-    const run = active || !ready();
-    if (run && !widget.useDefaultRenderLoop) {
-      widget.resize();
-      widget.render();
-    }
-    widget.useDefaultRenderLoop = run;
+    if (shouldRun(active)) drawOnce();
+    check();
   };
   return {
+    get active() {
+      return active;
+    },
+    check,
     sync,
+    drawOnce,
     set(next) {
+      const resume = next && !active;
       active = Boolean(next);
       sync();
+      if (resume) drawOnce();
     },
   };
+}
+
+/**
+ * Calls `onResize` when the container changes size. A resting widget no
+ * longer checks its size each frame, so this is how it learns of one.
+ * @returns {ResizeObserver|null}
+ */
+function observeSize(container, onResize) {
+  if (!globalThis.ResizeObserver) return null;
+  const observer = new ResizeObserver(() => onResize());
+  observer.observe(container);
+  return observer;
+}
+
+/**
+ * Whether the scene's entities are all drawn as they are: their geometry
+ * built and swapped in (the widget's clock may not animate until then), and
+ * every billboard's image in.
+ */
+function entitiesSettled(widget) {
+  return (
+    widget.clock?.canAnimate !== false &&
+    widget.dataSourceDisplay?.defaultDataSource?.clustering?.ready !== false
+  );
 }
 
 const reducedMotion = () =>
@@ -139,21 +182,30 @@ void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
  * give another view the same time.
  * @param {HTMLElement} container
  * @param {{gltf: Uint8Array|ArrayBuffer, basePath?: string, heading?: number,
- *   viewRange?: number}} model The GLB's bytes; the heading (degrees) it
- *   starts facing; how far the camera stands, in bounding radii.
+ *   viewRange?: number, animation?: string}} model The GLB's bytes; the
+ *   heading (degrees) it starts facing; how far the camera stands, in
+ *   bounding radii; the glTF animation it loops, as the globe loops it
+ *   (none plays without one, or when the GLB lacks it).
  * @param {{onPhase?: (phase: string) => void, onCycle?: (ms: number) => void,
- *   onFailed?: () => void}} [events]
+ *   onReady?: () => void, onFailed?: () => void}} [events]
  */
 function modelPreview(
   container,
-  { gltf, basePath, heading = 0, viewRange = 1.9 },
-  { onPhase = () => {}, onCycle = () => {}, onFailed = () => {} } = {},
+  { gltf, basePath, heading = 0, viewRange = 1.9, animation },
+  {
+    onPhase = () => {},
+    onCycle = () => {},
+    onReady = () => {},
+    onFailed = () => {},
+  } = {},
 ) {
   let widget = null;
   let model = null;
   let loaded = false;
+  let still = reducedMotion();
   let removeTick = null;
   let loop = null;
+  let resize = null;
   const fail = () => {
     if (!widget) return;
     onFailed();
@@ -174,7 +226,16 @@ function modelPreview(
       ),
       intensity: 2.4,
     });
-    loop = renderLoopSwitch(widget, () => loaded);
+    // Shown, it draws every frame while it turns. Still (under reduced
+    // motion), it rests once nothing on it can change: no glTF animation
+    // playing, nothing loading or asking for another frame, and its lighting
+    // done.
+    loop = renderLoopSwitch(
+      widget,
+      (active) => !loaded || (active && (!still || !settled())),
+    );
+    scene.postRender.addEventListener(() => loop.check());
+    resize = observeSize(container, () => loop.active && loop.drawOnce());
   } catch {
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
@@ -189,6 +250,20 @@ function modelPreview(
   });
   const origin = Cesium.Cartesian3.fromDegrees(0, 0, 0);
 
+  function settled() {
+    if (model?.ready !== true || model.activeAnimations?.length > 0)
+      return false;
+    if (renderPending(widget.scene)) return false;
+    const lighting = model.environmentMapManager;
+    return (
+      !lighting ||
+      !Cesium.DynamicEnvironmentMapManager.isDynamicUpdateSupported(
+        widget.scene,
+      ) ||
+      environmentMapSettled(lighting)
+    );
+  }
+
   const start = (sphere) => {
     // The craft reaches about 0.6 of its bounding radius from the centre.
     shader.setUniform('u_half', sphere.radius * 0.6);
@@ -198,7 +273,6 @@ function modelPreview(
     let cycleMs = 0;
     let lastFrame = performance.now();
     let holdMs = null;
-    const still = reducedMotion();
     const range = sphere.radius * viewRange;
     const pitch = Cesium.Math.toRadians(-18);
     const ease = (x) => x * x * (3 - 2 * x);
@@ -246,9 +320,13 @@ function modelPreview(
     };
     frame();
     removeTick = widget.scene.preRender.addEventListener(frame);
+    const stop = widget.scene.postRender.addEventListener(() => {
+      stop();
+      loaded = true;
+      onReady();
+      loop.sync();
+    });
     widget.render();
-    loaded = true;
-    loop.sync();
   };
 
   Cesium.Model.fromGltfAsync({
@@ -266,7 +344,9 @@ function modelPreview(
     }
     model = widget.scene.primitives.add(made);
     model.readyEvent.addEventListener(() => {
-      if (widget) start(model.boundingSphere);
+      if (!widget) return;
+      if (animation) loopAnimation(model, animation);
+      start(model.boundingSphere);
     });
     model.errorEvent?.addEventListener?.(fail);
   }, fail);
@@ -281,9 +361,13 @@ function modelPreview(
   }
 
   return {
-    setActive: (active) => loop.set(active),
+    setActive(active) {
+      if (active) still = reducedMotion();
+      loop.set(active);
+    },
     update() {},
     destroy() {
+      resize?.disconnect();
       removeTick?.();
       removeTick = null;
       const gone = widget;
@@ -441,11 +525,17 @@ function planePose(at, deg) {
  * @param {{from: {code?: string, lat: number, lon: number},
  *   to: {code?: string, lat: number, lon: number},
  *   at?: {lat: number, lon: number}|null}} route
- * @param {{onFailed?: () => void}} [events]
+ * @param {{onReady?: () => void, onFailed?: () => void}} [events]
  */
-function routePreview(container, route, { onFailed = () => {} } = {}) {
+function routePreview(
+  container,
+  route,
+  { onReady = () => {}, onFailed = () => {} } = {},
+) {
   let widget = null;
   let loop = null;
+  let shown = true;
+  let resize = null;
   let { from, to } = route;
   let plane = null;
   let flownLine = null;
@@ -453,6 +543,8 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
   let removeGrow = null;
   /** True while the plane flies in from the origin; moves wait for it. */
   let flyingIn = false;
+  // Check the new camera view's tile queue after Cesium has drawn it.
+  let framed = false;
   /** The craft's latest position, kept through the fly-in and the load. */
   let latest = route.at;
 
@@ -469,6 +561,7 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
     const { entities, scene } = widget;
     removeGrow?.();
     removeGrow = null;
+    flyingIn = false;
     entities.removeAll();
     plane = flownLine = null;
     const pin = (place, color) =>
@@ -543,6 +636,8 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
       const opened = performance.now();
       flyingIn = true;
       const grow = () => {
+        // A paused card draws the current position even while tiles are loading.
+        if (!loop.active) began = -Infinity;
         if (began === null) {
           if (!scene.globe.tilesLoaded && performance.now() - opened < 1500)
             return;
@@ -582,6 +677,8 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
       new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(-62), range),
     );
     scene.requestRender();
+    framed = false;
+    loop?.sync();
   };
 
   try {
@@ -595,7 +692,28 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
     scene.globe.baseColor = Cesium.Color.fromCssColorString('#0b1820');
     scene.globe.showGroundAtmosphere = false;
     scene.globe.enableLighting = false;
-    loop = renderLoopSwitch(widget);
+    // Shown, keep drawing until the route is framed, the plane has flown in
+    // and the bundled imagery is in. While it plays, also until its lines
+    // and images are drawn and nothing asks for another frame; then it rests
+    // until the route, the craft or the size changes.
+    const ready = () =>
+      !shown || (framed && !flyingIn && scene.globe.tilesLoaded);
+    loop = renderLoopSwitch(
+      widget,
+      (active) =>
+        !ready() ||
+        (active && shown && (!entitiesSettled(widget) || renderPending(scene))),
+    );
+    resize = observeSize(
+      container,
+      () => loop.active && shown && loop.drawOnce(),
+    );
+    scene.postRender.addEventListener(() => {
+      const firstFrame = !framed && aheadLine;
+      framed = true;
+      if (firstFrame) onReady();
+      loop.check();
+    });
   } catch {
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
@@ -626,6 +744,13 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
 
   return {
     setActive: (active) => loop.set(active),
+    setShown(next) {
+      if (!widget || shown === next) return;
+      shown = next;
+      // Shown again, it draws at once; its frame says whether to go on.
+      if (shown) loop.drawOnce();
+      loop.check();
+    },
     /**
      * A new route redraws; the craft moving along it only moves its plane
      * and the two lines, without replaying the opening draw.
@@ -639,8 +764,10 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
         return;
       }
       move(latest);
+      if (shown) loop.drawOnce();
     },
     destroy() {
+      resize?.disconnect();
       removeGrow?.();
       removeGrow = null;
       const gone = widget;
@@ -656,27 +783,49 @@ function routePreview(container, route, { onFailed = () => {} } = {}) {
 const MIN_EYE_M = 60;
 
 /**
+ * The cockpit view's eye height: the reported altitude, else the height the
+ * craft is drawn at, never below the floor.
+ * @param {{altitudeM?: number|null, renderAltitudeM?: number|null}} craft
+ * @returns {number}
+ */
+export function cockpitEyeHeightM(craft) {
+  const eyeM = Number.isFinite(craft?.altitudeM)
+    ? craft.altitudeM
+    : craft?.renderAltitudeM;
+  return Math.max(MIN_EYE_M, Number.isFinite(eyeM) ? eyeM : 0);
+}
+
+/**
  * What the crew sees: the view ahead from the aircraft's own position,
  * height and heading, a little nose down, over Esri World Imagery (the
  * app's keyless basemap) on a plain ellipsoid with the sky's haze. It draws
  * only when asked: a still, moved along with the craft while it shows.
  * @param {HTMLElement} container
- * @param {{lat: number, lon: number, altitudeM?: number|null,
+ * @param {{lat: number, lon: number, altitudeM?: number|null, renderAltitudeM?: number|null,
  *   heading?: number|null}} craft
- * @param {{onFailed?: () => void}} [events]
+ * @param {{onFailed?: () => void, onReady?: () => void}} [events] `onReady`
+ *   each time a shown view has its imagery on and all its tiles in.
  */
-function cockpitPreview(container, craft, { onFailed = () => {} } = {}) {
+function cockpitPreview(
+  container,
+  craft,
+  { onFailed = () => {}, onReady = () => {} } = {},
+) {
   let widget = null;
   let loop = null;
   let active = false;
   let at = craft;
+  // Ready means the imagery is on and its tiles are in, not only the plain
+  // globe under it.
+  let imageryOn = false;
+  let tilesLeft = 1;
+  const maybeReady = () => {
+    if (active && imageryOn && tilesLeft === 0) onReady();
+  };
   const place = () => {
     if (!widget || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon))
       return;
-    const height = Math.max(
-      MIN_EYE_M,
-      Number.isFinite(at.altitudeM) ? at.altitudeM : 0,
-    );
+    const height = cockpitEyeHeightM(at);
     widget.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(at.lon, at.lat, height),
       orientation: {
@@ -701,10 +850,13 @@ function cockpitPreview(container, craft, { onFailed = () => {} } = {}) {
     scene.globe.showGroundAtmosphere = true;
     scene.fog.enabled = true;
     scene.camera.frustum.fov = Cesium.Math.toRadians(70);
-    // Tiles arriving ask for a frame, so the still fills in as they load.
-    scene.globe.tileLoadProgressEvent.addEventListener(() =>
-      scene.requestRender(),
-    );
+    // Tiles arriving ask for a frame, so the still fills in as they load;
+    // once none are left to come, a shown view is ready.
+    scene.globe.tileLoadProgressEvent.addEventListener((left) => {
+      scene.requestRender();
+      tilesLeft = left;
+      maybeReady();
+    });
     place();
     // Hidden, it draws nothing at all, not even as tiles arrive.
     loop = renderLoopSwitch(widget);
@@ -717,6 +869,7 @@ function cockpitPreview(container, craft, { onFailed = () => {} } = {}) {
     (imagery) => {
       if (!widget) return;
       widget.scene.imageryLayers.addImageryProvider(imagery);
+      imageryOn = true;
       widget.scene.requestRender();
     },
     () => widget && onFailed(),
@@ -726,7 +879,10 @@ function cockpitPreview(container, craft, { onFailed = () => {} } = {}) {
       active = Boolean(next);
       if (!widget) return;
       loop.set(active);
-      if (active) place();
+      if (!active) return;
+      place();
+      // Shown again with its tiles already in: ready at once.
+      maybeReady();
     },
     /** While it shows, the view keeps up with the craft. */
     update(next) {

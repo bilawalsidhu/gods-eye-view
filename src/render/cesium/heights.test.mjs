@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { heightsFor } from './heights.js';
+import {
+  heightsFor,
+  holdFrameCredits,
+  releaseFrameCredits,
+  restoreFrameCamera,
+} from './heights.js';
 
 const AUSTIN = { lon: -97.74, lat: 30.27 };
 
@@ -33,6 +38,34 @@ test('now reads the drawn surface, seeing through what the caller excludes', () 
     Math.abs(Cesium.Math.toDegrees(carto.longitude) - AUSTIN.lon) < 1e-9,
   );
   assert.equal(exclude, own);
+});
+
+test("a ray pick leaves the frame state on the view's camera, not the pick's own", () => {
+  const view = { name: 'view' };
+  const pick = { name: 'pick' };
+  const frameState = { camera: view };
+  const leavePick = () => {
+    frameState.camera = pick;
+  };
+  const s = scene({
+    camera: view,
+    frameState,
+    sampleHeight() {
+      leavePick();
+      return 150;
+    },
+    clampToHeight() {
+      leavePick();
+      throw new Error('no depth');
+    },
+  });
+  assert.equal(heightsFor(s).now(AUSTIN), 150);
+  assert.equal(frameState.camera, view);
+  // A pick that throws is a miss, and still hands the camera back.
+  assert.equal(heightsFor(s).clampNow(new Cesium.Cartesian3(1, 2, 3)), null);
+  assert.equal(frameState.camera, view);
+  // A scene without a frame state (a fake) is left alone.
+  assert.doesNotThrow(() => restoreFrameCamera({}));
 });
 
 test('now takes a Cartographic as it is', () => {
@@ -188,4 +221,56 @@ test('one service per scene', () => {
   const s = scene();
   assert.equal(heightsFor(s), heightsFor(s));
   assert.notEqual(heightsFor(s), heightsFor(scene()));
+});
+
+/** A credit display that keeps what each frame is given, as Cesium's does. */
+function creditDisplay() {
+  const frame = [];
+  class Display {
+    addCreditToNextFrame(credit) {
+      frame.push(credit);
+    }
+  }
+  return { display: new Display(), frame };
+}
+
+test("a height read adds nothing to the frame's credits; the frame's own still land", () => {
+  const { display, frame } = creditDisplay();
+  const s = scene({
+    frameState: { creditDisplay: display },
+    // The pick draws tiles under the point, each owing its credit.
+    sampleHeight() {
+      display.addCreditToNextFrame('tile under the point');
+      return 150;
+    },
+    clampToHeight() {
+      display.addCreditToNextFrame('tile under the position');
+      throw new Error('no depth');
+    },
+  });
+  display.addCreditToNextFrame('drawn tile');
+  assert.equal(heightsFor(s).now(AUSTIN), 150);
+  // A pick that throws still gives the display back.
+  assert.equal(heightsFor(s).clampNow(new Cesium.Cartesian3(1, 2, 3)), null);
+  display.addCreditToNextFrame('drawn overlay');
+  assert.deepEqual(frame, ['drawn tile', 'drawn overlay']);
+  assert.equal(Object.hasOwn(display, 'addCreditToNextFrame'), false);
+});
+
+test('held frame credits nest, and the display keeps a method of its own', () => {
+  const { display, frame } = creditDisplay();
+  const own = (credit) => frame.push(`own:${credit}`);
+  display.addCreditToNextFrame = own;
+  const s = { frameState: { creditDisplay: display } };
+  holdFrameCredits(s);
+  holdFrameCredits(s);
+  display.addCreditToNextFrame('inner pick');
+  releaseFrameCredits(s);
+  display.addCreditToNextFrame('outer pick');
+  releaseFrameCredits(s);
+  // A release with no hold changes nothing.
+  releaseFrameCredits(s);
+  display.addCreditToNextFrame('frame');
+  assert.deepEqual(frame, ['own:frame']);
+  assert.equal(display.addCreditToNextFrame, own);
 });

@@ -19,6 +19,7 @@
  * Provider-neutral and Cesium-free: the pick is injected.
  */
 import { findCamera } from '../render/rendererOf.js';
+import { spokenLabel } from './speech.js';
 
 /** Movement below this many CSS pixels is still the same dwell. */
 const POINTER_DWELL_PX = 12;
@@ -38,8 +39,6 @@ const POINTER_DWELL_REUSE_MS = 1000;
 export const POINTER_OPEN_MIC_RECENT_MS = 5000;
 /** A held push-to-talk snapshot serves speech starts this long. */
 export const POINTER_HOLD_MS = 20000;
-
-const LABEL_MAX = 48;
 
 function round(value, digits) {
   const scale = 10 ** digits;
@@ -81,15 +80,6 @@ export function cameraPoseKey(viewer) {
   ].join(',');
 }
 
-/** Bound and de-control a label before it goes to the model or the card. */
-function pointerLabel(value, max = LABEL_MAX) {
-  const clean = String(value ?? '')
-    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
-}
-
 /**
  * Build a snapshot from one pick. A pick with neither an entity nor a ground
  * point (open sky, a failed pick) is not a referent.
@@ -110,7 +100,7 @@ export function buildPointerSnapshot({
     ? {
         layerId: String(pick.entity.layerId),
         id: String(pick.entity.id ?? ''),
-        label: pointerLabel(pick.entity.label || pick.entity.id),
+        label: spokenLabel(pick.entity.label || pick.entity.id),
         kind: String(pick.entity.kind || 'feature'),
       }
     : null;
@@ -180,7 +170,7 @@ export function formatPointerContext(snapshot) {
 export function pointerChip(snapshot) {
   if (!snapshot?.fresh) return null;
   if (snapshot.entity)
-    return { kind: 'this', label: pointerLabel(snapshot.entity.label, 32) };
+    return { kind: 'this', label: spokenLabel(snapshot.entity.label, 32) };
   if (snapshot.lat === null || snapshot.lon === null) return null;
   return {
     kind: 'here',

@@ -14,11 +14,43 @@ import { presentResult } from './resultDisplay.js';
 
 /** The numbered rows visible in the voice card and therefore resolvable later. */
 export const MAX_DISPLAYED_REFERENTS = 5;
+const REFERENT_PLACE_LIMIT = 48;
 
 function finite(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function formatFrpMwLabel(frp) {
+  if (!(frp > 0)) return '';
+  return frp >= 10 ? String(Math.round(frp)) : frp.toFixed(1);
+}
+
+function formatFallbackReferentLabel(entry, layerId) {
+  if (layerId === 'earthquakes') {
+    const mag = finite(entry.magnitude ?? entry.mag);
+    if (mag !== null) {
+      const title = `M${mag.toFixed(1)}`;
+      const where =
+        typeof entry.place === 'string'
+          ? entry.place.replace(/\s+/g, ' ').trim()
+          : '';
+      if (!where) return title;
+      const short =
+        where.length > REFERENT_PLACE_LIMIT
+          ? `${where.slice(0, REFERENT_PLACE_LIMIT - 1).trimEnd()}…`
+          : where;
+      return `${title} · ${short}`;
+    }
+  }
+  if (layerId === 'local-firms') {
+    const frp = finite(entry.frp);
+    if (frp !== null && frp > 0) {
+      return `${formatFrpMwLabel(frp)} MW fire`;
+    }
+  }
+  return '';
 }
 
 function normalize(entry, index) {
@@ -27,22 +59,29 @@ function normalize(entry, index) {
   // display `id` such as a callsign is only a label, and two contacts can
   // share one. Vessels can share an MMSI too, so a vessel's key is its
   // `vesselId` when the row names one.
+  const layerId = entry.layerId ?? entry.layerKey ?? null;
   const id =
-    entry.icao24 ??
-    entry.vesselId ??
-    entry.mmsi ??
-    entry.noradId ??
-    entry.id ??
-    null;
-  const label = String(
-    entry.label ?? entry.callsign ?? entry.name ?? entry.id ?? id ?? '',
+    layerId === 'local-firms' && entry.key
+      ? entry.key
+      : (entry.icao24 ??
+        entry.vesselId ??
+        entry.mmsi ??
+        entry.noradId ??
+        entry.id ??
+        null);
+  const explicitLabel = String(
+    entry.label ?? entry.callsign ?? entry.name ?? '',
   ).trim();
+  const label =
+    explicitLabel ||
+    formatFallbackReferentLabel(entry, layerId) ||
+    String(entry.id ?? id ?? '').trim();
   if (!label && id === null) return null;
   return {
     n: index + 1,
     id: id === null ? null : String(id),
     label: label || String(id),
-    layerId: entry.layerId ?? entry.layerKey ?? null,
+    layerId,
     lat: finite(entry.lat ?? entry.latitude),
     lon: finite(entry.lon ?? entry.longitude),
   };

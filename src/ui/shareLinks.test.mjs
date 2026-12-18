@@ -284,6 +284,7 @@ test('a /share/<code> address opens its place view through the start-up restore'
   const result = await restore(page);
   assert.equal(result.status, 'settled');
   assert.equal(result.share.camera, 'applied');
+  assert.equal(result.thing, false, 'a view, not a thing');
   assert.equal(page.restores[0].style, 'noir');
   assert.deepEqual(page.restores[0].panelState.specs, [
     { id: 'data-panel', collapsed: false, pinned: null },
@@ -398,7 +399,7 @@ test('a thing view turns its layer on, follows by id and frames the shared offse
     parsed.layerState.options.flights.selectedFlightsTrackingId,
     'a1b2c3',
   );
-  await restore(page);
+  assert.equal((await restore(page)).thing, true, 'a share of a thing');
   // The opening flight goes where following the fix puts the camera.
   const camera = followCameraFor(FIX, OFFSET);
   const destination = Cesium.Cartographic.fromCartesian(
@@ -703,6 +704,22 @@ test('long links and hash navigation are unaffected by a share code start', asyn
   assert.equal(page.restores[1].style, 'normal');
 });
 
+test('a v2 link whose layer selection is malformed says so once the restore settles', async (t) => {
+  const page = openPage(t, 'http://localhost/#v=2&lat=10&lon=20&l=unknown');
+  await flush();
+  assert.deepEqual(page.notices, [], 'not before the restore settles');
+  await restore(page);
+  assert.deepEqual(page.notices, [
+    { message: 'Shared layer selection could not be restored' },
+  ]);
+});
+
+test('a v2 link whose layer selection decodes shows no notice', async (t) => {
+  const page = openPage(t, 'http://localhost/#v=2&lat=10&lon=20&l=e');
+  await restore(page);
+  assert.deepEqual(page.notices, []);
+});
+
 const VESSEL_UUID = '0770e3ca-b896-c307-f499-4f9df2b8f86b';
 const VESSEL_AT = { lat: 51.93012, lon: 4.05118, alt: 46.6 };
 
@@ -804,6 +821,100 @@ test('a selected vessel is the subject when the camera follows nothing', (t) => 
   );
 });
 
+test('a link made following a vessel opens following it; one with it only selected, and an old link, select it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
+  const offset = { range: 2600, heading: 40, pitch: -30 };
+  const { vessel, camera } = cameraAround(offset);
+  installPage(t, 'https://gev.example/');
+  const viewer = bindFakeCesiumCamera(fakeViewer());
+  viewer.camera.positionWC = camera;
+  followingPort(viewer);
+  const MMSI = '366999712';
+  const vesselTarget = (id) => ({
+    key: `ais-live-vessels:${id}`,
+    position: () => vessel,
+    displayPosition: () => vessel,
+  });
+  const manager = new ShareLinkManager(viewer);
+  t.after(() => manager.destroy());
+  let selectedVessel = null;
+  manager.setFollowSubjectProvider(({ nowMs }) =>
+    readShareFollowSubject({
+      viewer,
+      nowMs,
+      readSelectedVessel: () => selectedVessel,
+    }),
+  );
+  const linkView = () => {
+    const href = manager.buildLink({ nowMs: NOW_MS });
+    const { code } = parseSharePath(new URL(href).pathname);
+    return decodeShareView(code, { nowMs: NOW_MS }).state.view;
+  };
+
+  // The app the links open in, with the vessel in its feed.
+  const page = openPage(t, 'http://localhost/');
+  const calls = [];
+  page.owner._dataManager = {
+    layers: new Map([
+      [
+        'ais-live-vessels',
+        {
+          module: {
+            hasContact: (id) => id === MMSI,
+            selectById: (id) => calls.push(['select', id]) > 0,
+            trackById: (id) => {
+              calls.push(['follow', id]);
+              rendererOf(page.viewer).camera.follow(vesselTarget(id));
+              return true;
+            },
+          },
+        },
+      ],
+    ]),
+  };
+  const offsets = [];
+  page.owner.applyFollowOffset = (followed, shared) => {
+    offsets.push([followed.key, shared]);
+    return () => {};
+  };
+  const open = async (view) => {
+    calls.length = 0;
+    offsets.length = 0;
+    rendererOf(page.viewer).camera.follow(null);
+    return page.owner._restoreSharedVessel(view, () => true);
+  };
+
+  // Followed: the link says so, and opens following it from its offset.
+  rendererOf(viewer).camera.follow(vesselTarget(MMSI));
+  const followedView = linkView();
+  assert.deepEqual(followedView.entity, { kind: 'vessel', id: MMSI });
+  assert.equal(followedView.followed, true);
+  assert.equal(await open(followedView), true);
+  assert.deepEqual(calls, [['follow', MMSI]]);
+  assert.equal(followedOf(page.viewer)?.key, `ais-live-vessels:${MMSI}`);
+  assert.deepEqual(offsets, [
+    [`ais-live-vessels:${MMSI}`, followedView.offset],
+  ]);
+
+  // Only selected: the link does not say so, and opens selecting it.
+  rendererOf(viewer).camera.follow(null);
+  selectedVessel = { id: MMSI, position: vessel, observedAtMs: NOW_MS };
+  const selectedView = linkView();
+  assert.deepEqual(selectedView.entity, { kind: 'vessel', id: MMSI });
+  assert.equal(selectedView.followed, undefined);
+  assert.equal(await open(selectedView), true);
+  assert.deepEqual(calls, [['select', MMSI]]);
+  assert.equal(followedOf(page.viewer), null);
+
+  // A link made before links said so only selects.
+  const old = decodeShareView('AUCAw4sZahUYoPH_rgEoqBQwFDg7QLioJEi3snRz', {
+    nowMs: NOW_MS,
+  });
+  assert.equal(await open(old.state.view), true);
+  assert.deepEqual(calls, [['select', MMSI]]);
+  assert.equal(followedOf(page.viewer), null);
+});
+
 test('a followed aircraft or satellite keeps priority over a selected vessel', () => {
   const { vessel, camera } = cameraAround({
     range: 2400,
@@ -874,4 +985,50 @@ test('a link to a UUID vessel at a world time selects it once its snapshot has i
   await flush();
   assert.deepEqual(selected, [VESSEL_UUID]);
   assert.deepEqual(page.notices, []);
+});
+
+test('a cold satellite share link invokes syncTrackedCard when tracking succeeds, without calling it on cancel or unavailability', async (t) => {
+  const layerState = createDefaultLayerState();
+  layerState.enabledLayerIds = ['satellites'];
+  const satCode = encodeShareView({
+    view: {
+      kind: 'thing',
+      entity: { kind: 'satellite', id: '25544' },
+      offset: { range: 2_500_000, heading: 0, pitch: -45 },
+      lastKnown: { ...FIX, alt: 420_000, observedAtMs: NOW_MS - 60_000 },
+    },
+    layerState,
+    sharedAtMs: NOW_MS - 60_000,
+  });
+  const synced = [];
+  const page = openPage(t, `http://localhost/share/${satCode}`, {
+    tracking: (owner) => {
+      owner._handleShareTrackingRestoreStatus({
+        layerId: 'satellites',
+        targetId: '25544',
+        classification: 'followed',
+      });
+      return { classification: 'followed' };
+    },
+  });
+  page.owner.syncTrackedCard = (result) => synced.push(result);
+  await restore(page);
+  assert.deepEqual(
+    synced.map((r) => [r.layerId, r.targetId, r.classification]),
+    [['satellites', '25544', 'followed']],
+  );
+
+  // Non-followed outcomes must not trigger passive card sync.
+  synced.length = 0;
+  page.owner._handleShareTrackingRestoreStatus({
+    layerId: 'satellites',
+    targetId: '25544',
+    classification: 'cancelled',
+  });
+  page.owner._handleShareTrackingRestoreStatus({
+    layerId: 'satellites',
+    targetId: '25544',
+    classification: 'source-unavailable',
+  });
+  assert.deepEqual(synced, []);
 });

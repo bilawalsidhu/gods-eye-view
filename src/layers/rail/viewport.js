@@ -2,19 +2,23 @@ import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  ACTIVATION_EXIT_ALTITUDE_M,
-  CAMERA_DEBOUNCE_MS,
-  CAMERA_PERCENTAGE_CHANGED,
-  RANGE_SLACK_KM,
+  isDrawnRailPositionSource,
   isLiveRailPositionSource,
-  railCatalogRetryDelayMs,
 } from './policy.js';
+import { scheduleRetryDelayMs } from './schedules.js';
 import {
   RAIL_ENABLED_FEEDS,
   railFeedNeedsSchedulePack,
   railFeedsInRange,
 } from '../../data/railFeeds.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  ACTIVATION_EXIT_ALTITUDE_M,
+  CAMERA_DEBOUNCE_MS,
+  CAMERA_PERCENTAGE_CHANGED,
+  RANGE_SLACK_KM,
+} from '../../data/transitPolicy.js';
+import { realClock, runAtOnce } from '../../data/layerClock.js';
 
 /**
  * Camera-driven feed activation: only the feeds whose coverage circle contains
@@ -25,6 +29,8 @@ import {
  */
 export function createViewport({ state, services, parts, source }) {
   const { governorRequestRender } = services.render;
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
 
   function cameraAltitude() {
     const height = findCamera(state._viewer)?.pose().height;
@@ -70,14 +76,17 @@ export function createViewport({ state, services, parts, source }) {
    * Read the server's feed catalog once per layer instance. It leaves out
    * the feeds whose packs are not built, which are then never polled; until
    * it answers (or with a source that has no catalog), only the feeds that
-   * need no pack are used. A feed it lists without live positions is never
-   * polled: no train is placed from a timetable. A catalog that fails is
-   * asked for again after railCatalogRetryDelayMs while the layer is on.
+   * need no pack are used. A feed it lists with positions this layer does
+   * not draw (isDrawnRailPositionSource) is never polled: this layer places
+   * no train from a timetable itself, though a server may serve trains it
+   * placed (`schedule`). A catalog that fails is
+   * asked for again after scheduleRetryDelayMs (schedules.js) while the
+   * layer is on.
    */
   function loadCatalog() {
     if (state._catalog || state._catalogRequest) return;
     if (typeof source.getFeeds !== 'function') return;
-    clearTimeout(state._catalogRetryTimer);
+    clock().clear(state._catalogRetryTimer);
     state._catalogRetryTimer = null;
     const controller = new AbortController();
     const request = { controller };
@@ -92,25 +101,24 @@ export function createViewport({ state, services, parts, source }) {
             Number.isFinite(feed?.center?.lat) &&
             Number.isFinite(feed?.center?.lon) &&
             Number.isFinite(feed?.loadRadiusKm) &&
-            isLiveRailPositionSource(feed?.positions),
+            isDrawnRailPositionSource(feed?.positions),
         );
         state._catalog = Object.freeze(usable);
         state._catalogFailures = 0;
         state._catalogRequest = null;
-        logCatalog(usable);
+        console.log(`[Data:Rail] Catalog lists ${usable.length} train feeds`);
         runProximityCheck();
       } catch (error) {
         if (error?.name === 'AbortError' || state._catalogRequest !== request)
           return;
-        state._catalogRequest = null;
         state._catalogFailures += 1;
-        const delay = railCatalogRetryDelayMs(state._catalogFailures);
+        const delay = scheduleRetryDelayMs(state._catalogFailures);
         console.warn(
           `[Data:Rail] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
           error?.message || error,
         );
         if (!state._enabled) return;
-        state._catalogRetryTimer = setTimeout(() => {
+        state._catalogRetryTimer = clock().timeout(() => {
           state._catalogRetryTimer = null;
           if (state._enabled) loadCatalog();
         }, delay);
@@ -120,15 +128,10 @@ export function createViewport({ state, services, parts, source }) {
     })();
   }
 
-  /** Say once how many live feeds the catalog lists. */
-  function logCatalog(feeds) {
-    console.log(`[Data:Rail] Catalog lists ${feeds.length} live train feeds`);
-  }
-
   function cancelCatalog() {
     state._catalogRequest?.controller.abort();
     state._catalogRequest = null;
-    clearTimeout(state._catalogRetryTimer);
+    clock().clear(state._catalogRetryTimer);
     state._catalogRetryTimer = null;
   }
 
@@ -136,11 +139,14 @@ export function createViewport({ state, services, parts, source }) {
     if (globalThis.document?.visibilityState === 'hidden') return;
     if (!state._enabled || !state._viewer) return;
     // The feeds in use until now are marked seen before any is let go.
-    parts.routes.releaseIdleFeeds(Date.now());
+    parts.routes.releaseIdleFeeds(clock().wall());
     const altitude = cameraAltitude();
     state._altitudeGateOpen = state._altitudeGateOpen
       ? altitude <= ACTIVATION_EXIT_ALTITUDE_M
       : altitude <= ACTIVATION_ENTER_ALTITUDE_M;
+    // Too high for trains: the globe marks every feed the layer can load.
+    state._coverage?.place(pollableFeeds());
+    state._coverage?.show(!state._altitudeGateOpen);
     const center = state._altitudeGateOpen ? cameraCenter() : null;
     const desired = new Map();
     if (center) {
@@ -173,8 +179,6 @@ export function createViewport({ state, services, parts, source }) {
         ? selected.feedId
         : null;
     if (held) desired.set(held, state._activeFeeds.get(held));
-    const released = state._heldFeedId !== held ? state._heldFeedId : null;
-    state._heldFeedId = held;
     for (const feedId of [...state._activeFeeds.keys()]) {
       if (desired.has(feedId)) continue;
       state._inFlight.get(feedId)?.controller.abort();
@@ -182,22 +186,47 @@ export function createViewport({ state, services, parts, source }) {
       state._activeFeeds.delete(feedId);
       state._feedStatus.delete(feedId);
       parts.ingestion.removeFeedTrains(feedId);
+      // A host that keeps copies per feed lets this feed's go.
+      parts.ingestion.retireRecords?.(feedId);
     }
-    if (held) parts.ingestion.removeFeedTrains(held, state._selectedKey);
-    // A feed the selection held that the view wants again brings its other
-    // trains back now, not at the next poll.
-    if (released && desired.has(released))
-      void parts.ingestion.pollFeed(desired.get(released), state._generation);
+    // The feed held for the selection, and one it lets go, change after
+    // any answer the host still has to take (`afterTakes`), as they would
+    // had it been taken when it came; at once when the host gives none.
+    const generation = state._generation;
+    (parts.ingestion.afterTakes ?? runAtOnce)(() => {
+      if (!state._enabled || generation !== state._generation) return;
+      // Still held only while the selected train still needs it: a train on
+      // it, on a feed the view does not want for itself.
+      const still = state._trains.get(state._selectedKey);
+      const holds =
+        held &&
+        still &&
+        (still.feedId === held || !desired.has(still.feedId)) &&
+        state._activeFeeds.has(still.feedId)
+          ? held
+          : null;
+      const released = state._heldFeedId !== holds ? state._heldFeedId : null;
+      state._heldFeedId = holds;
+      if (holds) parts.ingestion.removeFeedTrains(holds, state._selectedKey);
+      // A feed the selection held that the view wants again brings its
+      // other trains back now, not at the next poll.
+      if (released && desired.has(released))
+        void parts.ingestion.pollFeed(desired.get(released), generation);
+    });
     for (const [feedId, feed] of desired) {
       if (state._activeFeeds.has(feedId)) continue;
       state._activeFeeds.set(feedId, feed);
       void parts.ingestion.pollFeed(feed, state._generation);
     }
-    parts.ingestion.sweepAgedTrains(Date.now());
+    // As of now, after any answer the host still has to take.
+    const sweptAt = clock().wall();
+    (parts.ingestion.afterTakes ?? runAtOnce)(() =>
+      parts.ingestion.sweepAgedTrains(sweptAt),
+    );
     parts.routes.onCamera();
     parts.routes.applyNetwork();
     parts.rendering.syncRenderHold();
-    state._dataManager?.refreshLayerStats?.();
+    state._panel?.invalidate();
     governorRequestRender('rail-proximity');
   }
 
@@ -205,8 +234,18 @@ export function createViewport({ state, services, parts, source }) {
     // The network's altitude fade follows the zoom without the debounce; it
     // only writes when the fade crosses a step.
     parts.routes.onCamera();
-    clearTimeout(state._cameraDebounceTimer);
-    state._cameraDebounceTimer = setTimeout(() => {
+    clock().clear(state._cameraDebounceTimer);
+    // Retiring above the activation ceiling must not starve behind continuous
+    // zoom-out frames, or local city trains leak into orbital views.
+    if (
+      state._altitudeGateOpen &&
+      cameraAltitude() > ACTIVATION_EXIT_ALTITUDE_M
+    ) {
+      state._cameraDebounceTimer = null;
+      runProximityCheck();
+      return;
+    }
+    state._cameraDebounceTimer = clock().timeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();
     }, CAMERA_DEBOUNCE_MS);
@@ -253,8 +292,8 @@ export function createViewport({ state, services, parts, source }) {
    */
   function requestProximityCheck() {
     if (!state._enabled) return;
-    clearTimeout(state._cameraDebounceTimer);
-    state._cameraDebounceTimer = setTimeout(() => {
+    clock().clear(state._cameraDebounceTimer);
+    state._cameraDebounceTimer = clock().timeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();
     }, 0);

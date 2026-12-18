@@ -9,6 +9,7 @@ import {
   importFeatureName,
 } from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
+import { tn } from '../i18n/index.js';
 
 export { GeoImportError, MAX_IMPORT_ENTITIES, importFeatureName };
 
@@ -269,9 +270,13 @@ function overLimitError({ over, features }) {
   if (features)
     return new GeoImportError(
       `That file has more than ${limit} points (the limit) across ${features.toLocaleString()} features.`,
-      msg(
-        'That file has more than {limit} points (the limit) across {features} features.',
-      ),
+      (values) =>
+        tn(
+          features,
+          'That file has more than {limit} points (the limit) across {features} feature.',
+          'That file has more than {limit} points (the limit) across {features} features.',
+          values,
+        ),
       { limit: MAX_IMPORT_POSITIONS, features },
     );
   return new GeoImportError(

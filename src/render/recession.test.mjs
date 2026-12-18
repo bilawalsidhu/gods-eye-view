@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   RECEDE_DEFAULTS,
+  heightShrink,
   limbDistanceM,
   recedeFactors,
   recedeFrame,
@@ -24,6 +25,9 @@ test('a set that does not recede has no parameters; an empty one takes the defau
     globeViewBlendStartM: 3_500_000,
     globeViewBlendEndM: 4_500_000,
     earthRadiusM: 6_378_137,
+    shrinkFromM: Infinity,
+    shrinkPower: 0,
+    shrinkFloor: 1,
   });
 });
 
@@ -36,6 +40,9 @@ test('parameters are clamped to what draws, and the blend band kept in order', (
     globeViewBlendStartM: 5_000_000,
     globeViewBlendEndM: 10,
     earthRadiusM: -4,
+    shrinkFromM: -10,
+    shrinkPower: -2,
+    shrinkFloor: 0,
   });
   assert.equal(p.startLimbRatio, 0.99);
   assert.equal(p.scaleFloor, 0.05);
@@ -44,6 +51,9 @@ test('parameters are clamped to what draws, and the blend band kept in order', (
   assert.equal(p.globeViewBlendStartM, 5_000_000);
   assert.equal(p.globeViewBlendEndM, 5_000_001);
   assert.equal(p.earthRadiusM, 1);
+  assert.equal(p.shrinkFromM, 1);
+  assert.equal(p.shrinkPower, 0);
+  assert.equal(p.shrinkFloor, 0.05);
   // Not numbers: the base's.
   assert.deepEqual(recedeParams({ scaleFloor: 'x', alphaFloor: NaN }), {
     ...RECEDE_DEFAULTS,
@@ -92,4 +102,34 @@ test('the alpha a receding item draws with: focus times haze, never under the co
   near(recededAlpha(1, 0.35, p), 0.35, 'haze alone');
   assert.equal(recededAlpha(0.5, 1, p), 0.5);
   assert.equal(recededAlpha(2, 1, p), 1);
+});
+
+test('icons shrink with the eye height only from shrinkFromM, down to the floor', () => {
+  const p = recedeParams({
+    shrinkFromM: 1_000_000,
+    shrinkPower: 0.4,
+    shrinkFloor: 0.5,
+  });
+  assert.equal(heightShrink(500_000, p), 1);
+  assert.equal(heightShrink(1_000_000, p), 1);
+  near(heightShrink(3_000_000, p), (1 / 3) ** 0.4, '3,000 km');
+  assert.equal(heightShrink(40_000_000, p), 0.5);
+  // By default nothing shrinks.
+  assert.equal(heightShrink(40_000_000, recedeParams({})), 1);
+});
+
+test('the frame carries the shrink into every icon scale, receding or not', () => {
+  const p = recedeParams({
+    shrinkFromM: 1_000_000,
+    shrinkPower: 0.4,
+    shrinkFloor: 0.5,
+  });
+  // Over the blend band nothing recedes toward the limb, but icons shrink.
+  const high = recedeFrame(12_000_000, p);
+  assert.equal(high.active, false);
+  near(recedeFactors(5_000_000, high, p).scale, high.shrink, 'not receding');
+  // Under it, the limb factor and the shrink multiply.
+  const low = recedeFrame(2_000_000, p);
+  const atLimb = recedeFactors(low.limbM, low, p).scale;
+  near(atLimb, p.scaleFloor * heightShrink(2_000_000, p), 'at the limb');
 });

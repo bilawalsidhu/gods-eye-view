@@ -1,8 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DataLayerManager } from '../data/manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import { CCTV_FOCUS_RESULT } from '../layers/cctv/index.js';
 import { controlCctv, createGevActionRunner } from './gevActions.js';
+import { withVisibilityIntent } from '../testSupport/voiceRunnerFakes.mjs';
 
 const originalWindow = globalThis.window;
 before(() => {
@@ -22,19 +23,11 @@ function viewerFixture() {
   };
 }
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 function runnerFixture(t, dataManager, options = {}) {
   const runner = createGevActionRunner({
     viewer: viewerFixture(),
     styleManager: {},
-    dataManager,
+    dataManager: withVisibilityIntent(dataManager),
     ...options,
   });
   t.after(() => runner.dispose());
@@ -96,7 +89,11 @@ async function lifecycleFixture(t, targetEnabled) {
       return moduleEnabled;
     },
     gate(outcome = true) {
-      const gate = { entered: deferred(), release: deferred(), outcome };
+      const gate = {
+        entered: Promise.withResolvers(),
+        release: Promise.withResolvers(),
+        outcome,
+      };
       gates.push(gate);
       nextGate = gate;
       return gate;
@@ -141,7 +138,6 @@ for (const action of ['enable', 'disable']) {
   ]) {
     test(
       `CCTV ${action}: ${outcome} preserves the manager outcome`,
-      { timeout: 2000 },
       async (t) => {
         const h = await lifecycleFixture(t, targetEnabled);
         const controller = new AbortController();
@@ -252,7 +248,6 @@ for (const action of ['enable', 'disable']) {
 
   test(
     `CCTV ${action}: already-aborted caller cannot enter lifecycle work`,
-    { timeout: 2000 },
     async (t) => {
       const h = await lifecycleFixture(t, targetEnabled);
       const controller = new AbortController();
@@ -275,7 +270,6 @@ for (const action of ['enable', 'disable']) {
 
 test(
   'CCTV toggles retain missing-module errors without calling visibility',
-  { timeout: 2000 },
   async (t) => {
     for (const layers of [new Map(), new Map([['cctv', {}]])]) {
       const runner = runnerFixture(t, {
@@ -311,7 +305,6 @@ test('exported controlCctv refuses toggles without calling the manager', async (
 
 test(
   'CCTV fallback managers report rejection, transitional state, and uncertainty',
-  { timeout: 2000 },
   async (t) => {
     for (const enabled of [true, false]) {
       const action = enabled ? 'enable' : 'disable';
@@ -365,7 +358,6 @@ test(
 
 test(
   'CCTV visibility composes only its outer speech envelope',
-  { timeout: 2000 },
   async (t) => {
     let enabled = false;
     const calls = [];
@@ -407,7 +399,6 @@ test(
 
 test(
   'CCTV non-toggle actions retain camera navigation and durable coverage',
-  { timeout: 2000 },
   async (t) => {
     const calls = [];
     const cameras = [
@@ -417,8 +408,12 @@ test(
     let activeCameraId = 'a';
     let coverageMode = 'viewshed';
     const module = {
+      getAnalystRecords: () => cameras,
       getUIState: () => ({
-        cameras,
+        count: cameras.length,
+        get cameras() {
+          assert.fail('voice selection only needs camera IDs and names');
+        },
         activeCameraId,
         activeCamera: cameras.find((camera) => camera.id === activeCameraId),
         coverageMode,
@@ -429,10 +424,14 @@ test(
         activeCameraId = id;
         return true;
       },
-      cycleCamera(step) {
-        calls.push(['cycle', step]);
-        activeCameraId = step > 0 ? 'b' : 'a';
-        return activeCameraId;
+      // Next and previous take the layer's own nearby-camera walk.
+      stepNearbyCamera(direction) {
+        calls.push(['step', direction]);
+        activeCameraId = activeCameraId === 'a' ? 'b' : 'a';
+        return {
+          cameraId: activeCameraId,
+          focusResult: CCTV_FOCUS_RESULT.TRACKING_HOLDS_VIEW,
+        };
       },
       focusNearest(options) {
         calls.push(['nearest', options]);
@@ -484,10 +483,8 @@ test(
     assert.deepEqual(calls, [
       ['select', 'b'],
       ['focus', 'b', 1.8],
-      ['cycle', 1],
-      ['focus', 'b', 1.8],
-      ['cycle', -1],
-      ['focus', 'a', 1.8],
+      ['step', 1],
+      ['step', -1],
       ['nearest', { focus: false }],
       ['focus', 'a', 1.8],
       ['focus', 'a', undefined],

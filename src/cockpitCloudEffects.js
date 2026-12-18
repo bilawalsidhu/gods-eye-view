@@ -6,6 +6,7 @@ import {
   deriveWeatherEffectProfile,
   weatherAltitudeFactors,
 } from './weatherEffectsMath.js';
+import { prefersReducedMotion } from './reducedMotion.js';
 
 const WEATHER_REFRESH_MS = 5 * 60_000;
 const CLOUD_FRAME_MS = 1000 / 12;
@@ -166,22 +167,13 @@ export function cockpitCloudRenderSize(width, height) {
   };
 }
 
-/** Resolve the persisted cockpit-weather preference; missing values default off. */
-export function cockpitWeatherEnabledFromStoredValue(value) {
-  return value === '1';
-}
-
-/**
- * Whether the cloud pass runs for a Cockpit subject's layer. Not in orbit:
- * the pass fades out above 24 km (weatherAltitudeFactors), so a satellite
- * would pay for it and see nothing. The saved preference is left as it is
- * for the next aircraft or bridge; cloud cover from orbit is the Weather
- * layer's.
- * @param {string|null|undefined} layerId
- */
-export function cockpitCloudsShowFor(layerId) {
-  return layerId !== 'satellites';
-}
+// How near the drawn strength must be to its target before an invisible
+// sky stops asking for frames: further frames would move it by less than this,
+// which no pixel of a later fade-in can show.
+const SETTLED_STRENGTH = 1e-6;
+// While nothing is visible, the loop looks again once a second (the weather
+// refresh check runs once a second either way).
+const IDLE_TICK_MS = 1000;
 
 /**
  * Weather-backed volumetric cloud pass that exists only while cockpit mode is
@@ -201,6 +193,8 @@ class CockpitCloudEffectsController {
     this.locations = null;
     this.frame = null;
     this.refreshTimer = null;
+    // The once-a-second tick while the sky shows no cloud (see tick()).
+    this.idleTimer = null;
     this.startupTimer = null;
     this.lastFrameMs = 0;
     this.lastRefreshCheckMs = 0;
@@ -214,9 +208,7 @@ class CockpitCloudEffectsController {
     this.pending = null;
     this.abort = null;
     this.destroyed = false;
-    this.reducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches;
+    this.reducedMotion = prefersReducedMotion();
     this.enabled = this.readEnabledPreference();
 
     this.onResize = () => this.resize();
@@ -225,7 +217,8 @@ class CockpitCloudEffectsController {
       const active =
         event?.detail?.active ??
         document.body.classList.contains('cockpit-mode');
-      this.orbit = active && !cockpitCloudsShowFor(event?.detail?.layerId);
+      // No cloud pass in orbit: it fades out above 24 km (weatherAltitudeFactors).
+      this.orbit = active && event?.detail?.layerId === 'satellites';
       if (active && this.enabled) this.start();
       else this.stop();
     };
@@ -243,9 +236,7 @@ class CockpitCloudEffectsController {
 
   readEnabledPreference() {
     try {
-      return cockpitWeatherEnabledFromStoredValue(
-        localStorage.getItem(WEATHER_ENABLED_STORAGE_KEY),
-      );
+      return localStorage.getItem(WEATHER_ENABLED_STORAGE_KEY) === '1';
     } catch {
       return false;
     }
@@ -358,6 +349,7 @@ class CockpitCloudEffectsController {
       this.destroyed ||
       !this.enabled ||
       this.frame !== null ||
+      this.idleTimer !== null ||
       this.suspended ||
       this.orbit
     )
@@ -377,9 +369,32 @@ class CockpitCloudEffectsController {
     }, 450);
   }
 
+  /** Drop the idle tick. */
+  clearIdle() {
+    if (this.idleTimer !== null) window.clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  /** Whether nothing is drawn and nothing is fading: one tick a second will do. */
+  settledInvisible() {
+    return (
+      this.strength <= 0.035 &&
+      this.targetStrength <= 0.035 &&
+      Math.abs(this.targetStrength - this.strength) < SETTLED_STRENGTH
+    );
+  }
+
+  /** A new target while idle: frames again from the next one, as before. */
+  wakeIfIdle() {
+    if (this.idleTimer === null || this.settledInvisible()) return;
+    this.clearIdle();
+    this.frame = requestAnimationFrame((time) => this.tick(time));
+  }
+
   stop() {
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
+    this.clearIdle();
     if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);
@@ -446,6 +461,7 @@ class CockpitCloudEffectsController {
         if (error?.name !== 'AbortError') {
           this.targetStrength = 0;
           this.canvas.dataset.sourceStatus = 'unavailable';
+          this.wakeIfIdle();
         }
         return null;
       })
@@ -478,6 +494,7 @@ class CockpitCloudEffectsController {
       if (visible) this.render(0);
       else this.clear();
     }
+    this.wakeIfIdle();
   }
 
   tick(timeMs) {
@@ -496,6 +513,7 @@ class CockpitCloudEffectsController {
       this.frame = null;
       if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
+      this.clearIdle();
       return;
     }
 
@@ -535,6 +553,17 @@ class CockpitCloudEffectsController {
         this.refreshTimer = null;
         this.tick(performance.now());
       }, 1000);
+      return;
+    }
+    // No cloud drawn and none fading in or out: every frame would only clear
+    // the clear canvas again. Tick once a second for the weather check;
+    // applyWeather() brings the frames back when cloud is due.
+    if (this.settledInvisible()) {
+      this.frame = null;
+      this.idleTimer = window.setTimeout(() => {
+        this.idleTimer = null;
+        this.tick(performance.now());
+      }, IDLE_TICK_MS);
       return;
     }
     this.frame = requestAnimationFrame((time) => this.tick(time));
@@ -590,6 +619,7 @@ class CockpitCloudEffectsController {
       // too, plus the startup refresh timer; refresh() is suspend-guarded.
       if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
+      this.clearIdle();
       if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);
       this.startupTimer = null;
     } else if (document.body.classList.contains('cockpit-mode')) {

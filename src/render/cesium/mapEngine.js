@@ -91,7 +91,9 @@ export const cesiumMapEngine = Object.freeze({
    * @returns {Promise<{tileset: object|null, route: string, errors: Error[]}>}
    */
   loadPhotoreal: (host, credentials) =>
-    loadPhotorealisticTileset(Cesium, credentials),
+    loadPhotorealisticTileset(Cesium, credentials, {
+      requestRender: () => cesiumMapEngine.requestRender(host),
+    }),
 });
 
 provideMapEngine(cesiumMapEngine);

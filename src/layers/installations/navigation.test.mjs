@@ -117,7 +117,6 @@ test('an aborting real ingestion cannot clear the next scheduled view key', asyn
   const pending = [];
   const parts = {
     rendering: { renderRecords() {}, warmInstallationFloors() {} },
-    model: { installationWithinViewport: () => true },
   };
   const ctx = {
     state,

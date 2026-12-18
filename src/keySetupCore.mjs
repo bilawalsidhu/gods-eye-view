@@ -14,7 +14,11 @@
  */
 
 import { msg } from './i18n/marker.js';
-import { hasProxySignals } from './localRequestGate.mjs';
+import {
+  hasProxySignals,
+  isExactOrigin,
+  requestAuthority,
+} from './localRequestGate.mjs';
 
 /** Longest accepted key/token value. Real provider keys are all far shorter. */
 export const KEY_SETUP_VALUE_LIMIT = 512;
@@ -29,8 +33,10 @@ export const KEY_SETUP_APPEND_HEADER =
 /**
  * Provider credentials, in display order — most magic per
  * minute first. `tier` mirrors the README's color legend: 'metered' (🔴) is a
- * billing-enabled account, 'free' (🟡) is a register-and-paste key, and
- * 'paid' (🔴) is an optional paid higher-rate token.
+ * billing-enabled account, 'free' (🟡) is a register-and-paste key,
+ * 'paid' (🔴) is an optional paid higher-rate token, and 'closed' (no dot, no
+ * `getUrl`) is a provider that issues no new keys; a key already held still
+ * works, so its field stays.
  * `clientExposed` marks the keys that are injected into the browser
  * bundle by design (restrict them at the provider, per SECURITY.md).
  * `hidden` keeps advanced configuration out of the panel and missing-key count.
@@ -76,10 +82,11 @@ export const KEY_SETUP_KEYS = Object.freeze([
   Object.freeze({
     id: 'aisstream',
     title: 'AISSTREAM', // i18n-ignore: provider product name
-    unlocks: msg('Live ships, worldwide'),
-    getUrl: 'https://aisstream.io',
+    unlocks: msg(
+      'Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026',
+    ),
     envVars: Object.freeze(['AISSTREAM_API_KEY']),
-    tier: 'free',
+    tier: 'closed',
   }),
   Object.freeze({
     id: 'firms',
@@ -87,6 +94,16 @@ export const KEY_SETUP_KEYS = Object.freeze([
     unlocks: msg('Live active-fire detections'),
     getUrl: 'https://firms.modaps.eosdis.nasa.gov/api/map_key/',
     envVars: Object.freeze(['FIRMS_MAP_KEY']),
+    tier: 'free',
+  }),
+  Object.freeze({
+    id: 'openaq',
+    title: 'OPENAQ', // i18n-ignore: provider product name
+    unlocks: msg(
+      'Air-quality observations worldwide. Free account key; coverage depends on reporting stations.',
+    ),
+    getUrl: 'https://explore.openaq.org/register',
+    envVars: Object.freeze(['OPENAQ_API_KEY']),
     tier: 'free',
   }),
   Object.freeze({
@@ -211,21 +228,12 @@ function trustedKeySetupHostnames(env) {
  * adds operator-listed names for a trusted peer; loopback requests pass none.
  */
 function localAuthority(hostHeader, protocol, extraHostnames = new Set()) {
-  const raw = String(hostHeader || '')
-    .trim()
-    .toLowerCase();
-  const scheme = String(protocol || '').toLowerCase();
-  if (!raw || !['http:', 'https:'].includes(scheme) || /[\s/?#@]/.test(raw))
-    return null;
-  try {
-    const parsed = new URL(`${scheme}//${raw}`);
-    const hostname = parsed.hostname.toLowerCase();
-    return LOCAL_HOSTNAMES.has(hostname) || extraHostnames.has(hostname)
-      ? parsed.origin
-      : null;
-  } catch {
-    return null;
-  }
+  const authority = requestAuthority(hostHeader, protocol);
+  if (!authority) return null;
+  const { hostname } = new URL(authority);
+  return LOCAL_HOSTNAMES.has(hostname) || extraHostnames.has(hostname)
+    ? authority
+    : null;
 }
 
 /** True only for a subprocess that exited normally and successfully. */
@@ -412,14 +420,7 @@ export function admitKeySetupRequest({
         code: 'origin-unrecognized',
       };
     }
-    const exactOrigin =
-      parsedOrigin.username === '' &&
-      parsedOrigin.password === '' &&
-      parsedOrigin.pathname === '/' &&
-      parsedOrigin.search === '' &&
-      parsedOrigin.hash === '' &&
-      parsedOrigin.origin === authority;
-    if (!exactOrigin) {
+    if (!isExactOrigin(parsedOrigin, authority)) {
       return {
         ok: false,
         status: 403,

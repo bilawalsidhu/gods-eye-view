@@ -14,6 +14,7 @@
  */
 import { cssColor } from '../render/color.js';
 import { findDraw } from '../render/rendererOf.js';
+import { TRAIL_DRAW_ORDER } from './spriteOrder.js';
 
 const ALPHA_STOPS = [
   [0, 0.8],
@@ -77,9 +78,19 @@ function runsOf(segments) {
 export function createContactTrailRenderer(viewer) {
   const draw = findDraw(viewer);
   const prefix = `transit-trail:${++trailSeq}`;
-  const body = draw?.lines({ id: `${prefix}:body`, pickable: false }) ?? null;
+  const body =
+    draw?.lines({
+      id: `${prefix}:body`,
+      pickable: false,
+      drawOrder: TRAIL_DRAW_ORDER,
+    }) ?? null;
   const headLines =
-    draw?.lines({ id: `${prefix}:head`, pickable: false, show: false }) ?? null;
+    draw?.lines({
+      id: `${prefix}:head`,
+      pickable: false,
+      show: false,
+      drawOrder: TRAIL_DRAW_ORDER,
+    }) ?? null;
   /** What the head draws now, for diagnostics: its start to the vehicle. */
   const endpoint = { x: 0, y: 0, z: 0 };
   const headPositions = [null, endpoint];
