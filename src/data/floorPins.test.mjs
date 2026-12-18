@@ -1,5 +1,6 @@
-// Pins on the ground floor: a fixed height read from the floor's cache, none
-// until it is read, never clamped while a floor is given.
+// Pins on the ground floor: clamped items given their floor, read from the
+// floor's cache (the renderer stands them on it while the eye is far), none
+// until it is read; without a ground floor, clamped with no floor.
 //
 // Run with: npm test
 import test from 'node:test';
@@ -22,14 +23,15 @@ function pinsOn(groundFloor, { live = () => true } = {}) {
   return { pins, redraws: () => redraws };
 }
 
-test('a pin stands at its floor, at a height of its own', () => {
+test('a pin is given its floor, to stand on while the eye is far', () => {
   const floor = fakeGroundFloor();
   const { pins } = pinsOn(floor);
   assert.equal(pins.grounded, true);
   pins.begin();
   assert.deepEqual(pins.place(12, 30), {
     height: floor.heightAt(12),
-    clamp: 'absolute',
+    clamp: 'clampGround',
+    floor: floor.heightAt(12),
   });
   pins.warm();
   assert.equal(floor.resolves.length, 0, 'a warm floor is not asked for');
@@ -116,7 +118,8 @@ test('a peek places a pin as place does, but asks for no floor', async () => {
   assert.equal(pins.revision(), 1);
   assert.deepEqual(pins.peek(12, 30), {
     height: floor.heightAt(12),
-    clamp: 'absolute',
+    clamp: 'clampGround',
+    floor: floor.heightAt(12),
   });
   assert.deepEqual(pinsOn(null).pins.peek(12, 30), {
     height: 0,

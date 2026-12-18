@@ -93,7 +93,8 @@ const intensityText = (storm) => {
 /**
  * Advisory status and coherent forecast geometry; selected through the shared row list.
  * `groundFloor` (the application's ground floor) stands the storm and forecast points on
- * their places' floors (`createCycloneRendering`); without it they clamp to the drawn ground.
+ * their places' floors seen from afar, clamped up close (`createCycloneRendering`); without it
+ * they clamp to the drawn ground.
  */
 export function createCyclonesLayer({
   feed,

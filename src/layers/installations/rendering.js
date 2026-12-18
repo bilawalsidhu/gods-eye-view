@@ -377,8 +377,9 @@ export function createRendering({
   /**
    * A site's dot. The selected site's is hidden here and drawn larger, in
    * white, by the selected set (`selectedDotItem`), so its own set never
-   * changes look. It stands on its ground-floor cell (`heightM`), read from
-   * the floor's cache and never from the drawn scene, drawn over
+   * changes look. It is given its ground-floor cell's height (`heightM`),
+   * read from the floor's cache, and stands on it while the eye is far from
+   * the ground, clamping up close (`PointItem.floor`), drawn over
    * everything; while that cell is not read (`grounded`) it is hidden, never
    * drawn at sea level, until the floor's second paint
    * (`warmInstallationFloors`) puts it there.
@@ -391,7 +392,10 @@ export function createRendering({
         lat: record.latitude,
         height: rendered.heightM,
       },
-      height: 'absolute',
+      // A hidden dot is not clamped: it reads nothing up close.
+      ...(rendered.grounded
+        ? { height: 'clampGround', floor: rendered.heightM }
+        : { height: 'absolute' }),
       // No dot at a point the names pack may yet replace (`markerPending`).
       show:
         rendered.grounded &&

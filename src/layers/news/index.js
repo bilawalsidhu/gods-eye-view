@@ -388,9 +388,10 @@ export function createNewsLayer({
   const askedHours = () =>
     windowMs < maxWindowMs ? windowMs / 3_600_000 : undefined;
 
-  // A pin stands at the ground floor's height for its place (`groundFloor`,
-  // its cache only: no read of the drawn scene), drawn at that height with
-  // no clamping. A pin whose floor is not cached yet is left out, with its
+  // A pin is given the ground floor's height for its place (`groundFloor`,
+  // its cache only: no read of the drawn scene) and stands on it while the
+  // eye is far from it, clamping up close (`Placed.floor`, the renderer's
+  // to switch). A pin whose floor is not cached yet is left out, with its
   // cards, until it is, never drawn at sea level under a city; its floor is
   // asked for after the render (`warmFloors`). With no ground floor given,
   // pins clamp to the ground as the scene draws it.
@@ -403,8 +404,9 @@ export function createNewsLayer({
 
   /**
    * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
-   * draw item's `pos` and `clamp` (its `height`); null while its floor is
-   * not cached (it is then asked for).
+   * draw item's `pos`, `clamp` (its `height`) and `floor` (none without a
+   * ground floor); null while its floor is not cached (it is then asked
+   * for).
    */
   function pinPlacement(report, pin = 0) {
     const { lat, lon } = reportMarkerPosition(report, pin);
@@ -426,7 +428,8 @@ export function createNewsLayer({
       lon,
       height: floor,
       pos: fromDegrees(lon, lat, floor),
-      clamp: 'absolute',
+      clamp: 'clampGround',
+      floor,
     };
   }
 
@@ -730,12 +733,13 @@ export function createNewsLayer({
       for (const [pin] of report.pins.entries()) {
         const placement = pinPlacement(report, pin);
         if (!placement) continue;
-        const { pos: position, clamp: height } = placement;
+        const { pos: position, clamp: height, floor } = placement;
         if (pressing)
           list.place('halos', {
             id: `${REPORT_PREFIX}${report.id}~${pin}~halo`,
             pos: position,
             height,
+            floor,
             pixelSize: look.size * 2.4,
             color: rgba(css, 0.22 * dim),
             outlineColor: rgba(css, 0.6 * dim),
@@ -748,6 +752,7 @@ export function createNewsLayer({
             id,
             pos: position,
             height,
+            floor,
             image: sprite,
             size: [
               Math.round(size * SPRITE_SCALE),
@@ -761,6 +766,7 @@ export function createNewsLayer({
             id,
             pos: position,
             height,
+            floor,
             pixelSize: size,
             color: dim < 1 ? rgba(css, dim) : rgba(css),
             outlineColor: isSelected

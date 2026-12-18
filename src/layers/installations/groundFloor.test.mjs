@@ -33,13 +33,15 @@ function harness(t, floor) {
   return { h, dot, warms: () => warms };
 }
 
-test("a site's dot stands on its floor, at a height of its own, drawn over everything", (t) => {
+test("a site's dot is given its floor, drawn over everything", (t) => {
   const floor = fakeGroundFloor();
   const { h, dot } = harness(t, floor);
   h.parts.rendering.renderRecords();
   const item = dot();
-  // A fixed height: a clamped dot reads the drawn scene under it.
-  assert.equal(item.height, 'absolute');
+  // Clamped with its floor: the renderer stands it there while the eye is
+  // far, and clamps it only up close.
+  assert.equal(item.height, 'clampGround');
+  assert.equal(item.floor, floorAltitudeM(null, floor.heightAt(12)));
   assert.equal(item.show, true);
   assert.equal(
     item.pos.height,
@@ -59,7 +61,8 @@ test("a site's dot waits for its floor, never at sea level, and stands on it onc
   const floor = fakeGroundFloor({ warm: false });
   const { h, dot, warms } = harness(t, floor);
   h.parts.rendering.renderRecords();
-  assert.equal(dot().height, 'absolute', 'never clamped');
+  assert.equal(dot().height, 'absolute', 'hidden, never clamped');
+  assert.equal(dot().floor, undefined);
   assert.equal(dot().show, false, 'hidden before its floor');
   h.parts.rendering.warmInstallationFloors(h.state.records);
   await Promise.resolve();
@@ -67,8 +70,8 @@ test("a site's dot waits for its floor, never at sea level, and stands on it onc
   assert.equal(warms(), 1);
   const item = dot();
   assert.equal(item.show, true, 'shown once the floor is read');
-  assert.equal(item.height, 'absolute');
-  assert.equal(item.pos.height, floorAltitudeM(null, floor.heightAt(12)));
+  assert.equal(item.height, 'clampGround');
+  assert.equal(item.floor, floorAltitudeM(null, floor.heightAt(12)));
 });
 
 test('a selected site whose floor is not read draws no selected dot at sea level', (t) => {
@@ -85,6 +88,6 @@ test('a selected site whose floor is not read draws no selected dot at sea level
   h.parts.rendering.renderRecords({ claimSelection: true });
   const shown = h.draw.set(h.state.sets.selected.id).items.get('base');
   assert.equal(shown.show, true);
-  assert.equal(shown.height, 'absolute');
-  assert.equal(shown.pos.height, floorAltitudeM(null, floor.heightAt(12)));
+  assert.equal(shown.height, 'clampGround');
+  assert.equal(shown.floor, floorAltitudeM(null, floor.heightAt(12)));
 });

@@ -505,7 +505,7 @@ test('a JTWC danger area is drawn apart from any cone, with a dashed edge and it
 
 const pointItems = (h) => [...h.sets.points.items.values()];
 
-test('on the ground floor, storm and forecast points stand at their own floors, drawn over everything', async () => {
+test('on the ground floor, storm and forecast points are given their own floors, drawn over everything', async () => {
   const floor = fakeGroundFloor();
   const h = harness({ groundFloor: floor });
   assert.equal(await h.rendering.setSnapshot({ storms: [storm()] }), true);
@@ -515,8 +515,10 @@ test('on the ground floor, storm and forecast points stand at their own floors, 
     ['cyclone:ep152026:center', 'cyclone:ep152026:forecast:1'],
   );
   for (const point of points) {
-    // A fixed height: a clamped point reads the drawn scene under it.
-    assert.equal(point.height, 'absolute', point.id);
+    // Clamped with its floor: the renderer stands it there while the eye
+    // is far, and clamps it only up close.
+    assert.equal(point.height, 'clampGround', point.id);
+    assert.equal(point.floor, floor.heightAt(point.pos.lat), point.id);
     assert.equal(point.pos.height, floor.heightAt(point.pos.lat), point.id);
     assert.equal(point.disableDepthTest, Number.POSITIVE_INFINITY, point.id);
   }
@@ -527,8 +529,8 @@ test('on the ground floor, storm and forecast points stand at their own floors, 
   h.rendering.setSelection('ep152026');
   const chosen = h.sets.points.items.get('cyclone:ep152026:center');
   assert.equal(chosen.pixelSize, CYCLONE_MARKER_PX.selected);
-  assert.equal(chosen.height, 'absolute');
-  assert.equal(chosen.pos.height, floor.heightAt(15));
+  assert.equal(chosen.height, 'clampGround');
+  assert.equal(chosen.floor, floor.heightAt(15));
   await settleFloors();
   assert.equal(floor.resolves.length, 0, 'warm floors are not asked for');
   h.rendering.destroy();
@@ -551,8 +553,8 @@ test('a storm point waits for its floor, never at sea level, and stands on it on
   const points = pointItems(h);
   assert.equal(points.length, 2, 'drawn once the floor is read');
   for (const point of points) {
-    assert.equal(point.height, 'absolute', point.id);
-    assert.equal(point.pos.height, floor.heightAt(point.pos.lat), point.id);
+    assert.equal(point.height, 'clampGround', point.id);
+    assert.equal(point.floor, floor.heightAt(point.pos.lat), point.id);
   }
   h.rendering.destroy();
 });

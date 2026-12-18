@@ -181,14 +181,16 @@ function onFloor(groundFloor) {
   return { layer, points, host };
 }
 
-test('on the ground floor, each place stands at its own floor, drawn over everything', async () => {
+test('on the ground floor, each place is given its own floor, drawn over everything', async () => {
   const floor = fakeGroundFloor();
   const { layer, points, host } = onFloor(floor);
   assert.equal(points.items.size, 2);
   for (const record of RECORDS) {
     const point = points.items.get(`osm-place:${record.id}`);
-    // A fixed height: a clamped point reads the drawn scene under it.
-    assert.equal(point.height, 'absolute', record.id);
+    // Clamped with its floor: the renderer stands it there while the eye
+    // is far, and clamps it only up close.
+    assert.equal(point.height, 'clampGround', record.id);
+    assert.equal(point.floor, floor.heightAt(record.lat), record.id);
     assert.deepEqual(point.pos, {
       lon: record.lon,
       lat: record.lat,
@@ -231,7 +233,8 @@ test('a place waits for its floor, never at sea level, and stands on it once rea
   assert.equal(points.items.size, 2, 'drawn once the floor is read');
   assert.equal(named(), 1, 'its name with it');
   for (const point of points.items.values()) {
-    assert.equal(point.height, 'absolute');
+    assert.equal(point.height, 'clampGround');
+    assert.equal(point.floor, floor.heightAt(point.pos.lat));
     assert.equal(point.pos.height, floor.heightAt(point.pos.lat));
   }
   layer.destroy();

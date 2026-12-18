@@ -62,9 +62,10 @@ const WHITE = [1, 1, 1, 1];
  * use.
  *
  * With `groundFloor` (the application's ground floor: `cachedGroundFloor`,
- * `resolveGroundFloorCells`) a point stands at its place's floor, read from
- * that cache and never from the drawn scene, and waits off the map until
- * that floor is read; without it points clamp to the drawn ground.
+ * `resolveGroundFloorCells`) a point is given its place's floor, read from
+ * that cache, and stands on it while the eye is far from the ground,
+ * clamping up close (`PointItem.floor`); it waits off the map until that
+ * floor is read. Without it points clamp to the drawn ground.
  */
 export function createCycloneRendering({
   viewer,
@@ -123,7 +124,7 @@ export function createCycloneRendering({
     };
   }
 
-  /** A clamped point on its floor, or null while that is not read. */
+  /** A clamped point given its floor, or null while that is not read. */
   function onFloor(item) {
     const at = floors.place(item.pos.lat, item.pos.lon);
     return (
@@ -131,6 +132,7 @@ export function createCycloneRendering({
         ...item,
         pos: { ...item.pos, height: at.height },
         height: at.clamp,
+        floor: at.floor,
       }
     );
   }

@@ -55,6 +55,7 @@ import {
   restoreFrameCamera,
 } from './heights.js';
 import { createModelSets } from './drawModels.js';
+import { createFlooredItems } from './flooredItems.js';
 import {
   buildWasSetAside,
   dropFailedBuildError,
@@ -975,6 +976,8 @@ export function createCesiumDraw({
         ? (atlases.get(ref.atlas)?.[ref.slot] ?? ref)
         : ref,
   });
+  // Clamped points and icons standing on their floors (`flooredItems.js`).
+  const floored = createFlooredItems({ scene });
   let setSeq = 0;
   // Bumped whenever what height queries see through may have changed: a
   // set made, rebuilt, restyled or gone, or items added or removed (icons
@@ -1363,6 +1366,12 @@ export function createCesiumDraw({
         handle.upsert([...record.inertialDraped.values()]);
       };
     }
+    // Clamped points and icons given a floor stand on it while the eye is
+    // far, and clamp near (`flooredItems.js`).
+    if (kind === 'points' || kind === 'icons')
+      floored.wrap(handle, (height) =>
+        heightReferenceOf(height, record.spec.clampTo),
+      );
     // A disposed set does nothing on later calls: one would draw what
     // nothing removes.
     record.disposed = portDisposed;
@@ -7622,6 +7631,8 @@ export function createCesiumDraw({
       ),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {
+      // Floored items move first: the horizon cull tests where they stand.
+      floored.beforeRender();
       if (surfaceDepthSupported() !== lastSurfaceDepthSupported)
         orderHosts(true);
       pulsing = runPulses();
@@ -7684,6 +7695,7 @@ export function createCesiumDraw({
     dispose({ removeHosts = false } = {}) {
       portDisposed = true;
       clampListeners.clear();
+      floored.dispose();
       // Fields go with the port, and their frame listeners with them.
       fieldPart.dispose();
       // Part shaders and their textures go with it too.

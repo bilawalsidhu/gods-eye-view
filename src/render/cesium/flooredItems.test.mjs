@@ -1,0 +1,406 @@
+// Clamped points and icons given a floor: on the floor while the eye is far,
+// clamped as Cesium clamps them once it is near, switched in place.
+//
+// Run with: npm test
+import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
+import test from 'node:test';
+import { createCesiumDraw } from './draw.js';
+import {
+  createFlooredItems,
+  FLOOR_FAR_M,
+  FLOOR_NEAR_M,
+} from './flooredItems.js';
+
+const H = Cesium.HeightReference;
+const referenceOf = (height) =>
+  height === 'relativeGround' ? H.RELATIVE_TO_GROUND : H.CLAMP_TO_GROUND;
+
+/** An eye `metres` straight above (lon, lat) at `floor`. */
+const eyeAbove = (lon, lat, floor, metres) =>
+  Cesium.Cartesian3.fromDegrees(lon, lat, floor + metres);
+
+/**
+ * A scene with what floored items touch: its camera's eye, height reads
+ * (counted) and follows of the ground.
+ */
+function fakeScene({ eye, ground = 87 } = {}) {
+  const scene = {
+    camera: { positionWC: eye ?? new Cesium.Cartesian3(2e7, 0, 0) },
+    ground,
+    reads: [],
+    follows: [],
+    getHeight(cartographic, reference) {
+      scene.reads.push(reference);
+      return typeof scene.ground === 'function'
+        ? scene.ground(cartographic)
+        : scene.ground;
+    },
+    updateHeight(cartographic, callback, reference) {
+      const follow = { cartographic, callback, reference, live: true };
+      scene.follows.push(follow);
+      return () => {
+        follow.live = false;
+      };
+    },
+    requestRender() {},
+  };
+  return scene;
+}
+
+/** A set's handle that keeps what it is handed. */
+function fakeHandle() {
+  const calls = [];
+  const items = new Map();
+  return {
+    calls,
+    items,
+    handle: {
+      set(list) {
+        calls.push(['set', list]);
+        items.clear();
+        for (const item of list) items.set(item.id, item);
+      },
+      upsert(list, options) {
+        calls.push(['upsert', list, options]);
+        for (const item of list) items.set(item.id, item);
+      },
+      remove(ids) {
+        calls.push(['remove', ids]);
+        for (const id of ids) items.delete(id);
+      },
+      clear() {
+        calls.push(['clear']);
+        items.clear();
+      },
+      setOptions(options) {
+        calls.push(['setOptions', options]);
+      },
+      dispose() {
+        calls.push(['dispose']);
+      },
+    },
+  };
+}
+
+function floored(scene) {
+  const port = createFlooredItems({ scene });
+  const inner = fakeHandle();
+  const handle = port.wrap(inner.handle, referenceOf);
+  return { port, handle, ...inner };
+}
+
+const pin = (id, lon, lat, floor, extra = {}) => ({
+  id,
+  pos: { lon, lat, height: floor },
+  height: 'clampGround',
+  floor,
+  pixelSize: 9,
+  color: '#fff',
+  disableDepthTest: Number.POSITIVE_INFINITY,
+  ...extra,
+});
+
+const live = (scene) => scene.follows.filter((follow) => follow.live);
+
+test('far from the eye, a floored item stands at its floor, unclamped, and reads nothing', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 120, 20_000) });
+  const { handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 120)]);
+  const item = items.get('a');
+  assert.equal(item.height, 'absolute', 'a fixed height');
+  assert.deepEqual(item.pos, { lon: 10, lat: 20, height: 120 });
+  assert.equal('floor' in item, false, 'handed on without its floor');
+  assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY, 'on top');
+  assert.equal(item.pixelSize, 9, 'its look as given');
+  assert.equal(scene.reads.length, 0, 'no read');
+  assert.equal(scene.follows.length, 0, 'no follow');
+});
+
+test('near the eye, a floored item stands exactly where the clamp puts it, and follows the ground', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 120, 300), ground: 87.25 });
+  const { port, handle, items, calls } = floored(scene);
+  handle.set([pin('a', 10, 20, 120)]);
+  const item = items.get('a');
+  assert.equal(item.height, 'absolute');
+  assert.deepEqual(item.pos, { lon: 10, lat: 20, height: 87.25 }, 'clamped');
+  assert.deepEqual(scene.reads, [H.CLAMP_TO_GROUND], 'one read, as a clamp');
+  assert.equal(live(scene).length, 1, 'and its follow');
+  assert.equal(live(scene)[0].reference, H.CLAMP_TO_GROUND);
+  // A tile loads under it: the follow answers, and the next frame moves it.
+  const follow = live(scene)[0];
+  follow.callback(new Cesium.Cartographic(0, 0, 91.5));
+  calls.length = 0;
+  port.beforeRender();
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ['upsert'],
+  );
+  assert.equal(items.get('a').pos.height, 91.5, 'on the ground that loaded');
+  // The same item written again where it stood: no new read.
+  handle.set([pin('a', 10, 20, 120, { color: '#000' })]);
+  assert.equal(scene.reads.length, 1);
+  assert.equal(items.get('a').pos.height, 91.5);
+  assert.equal(items.get('a').color, '#000');
+});
+
+test('near, a read that finds no ground leaves the item at its floor', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 120, 300), ground: null });
+  const { handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 120)]);
+  assert.equal(items.get('a').pos.height, 120);
+});
+
+test('an item relative to the ground stands its height above the floor, or above the clamped ground', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 120, 20_000), ground: 80 });
+  const { port, handle, items } = floored(scene);
+  const ring = {
+    ...pin('r', 10, 20, 120),
+    pos: { lon: 10, lat: 20, height: 15 },
+    height: 'relativeGround',
+  };
+  handle.set([ring]);
+  assert.equal(items.get('r').pos.height, 135, 'floor + 15 m');
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 400);
+  port.beforeRender();
+  assert.equal(items.get('r').pos.height, 95, 'ground + 15 m');
+  assert.deepEqual(scene.reads, [H.RELATIVE_TO_GROUND]);
+});
+
+test('the switch holds within its band: near below FLOOR_NEAR_M, far past FLOOR_FAR_M', () => {
+  const at = (metres) => eyeAbove(10, 20, 120, metres);
+  const scene = fakeScene({ eye: at(FLOOR_FAR_M + 500), ground: 100 });
+  const { port, handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 120)]);
+  const heightAt = (metres) => {
+    scene.camera.positionWC = at(metres);
+    port.beforeRender();
+    return items.get('a').pos.height;
+  };
+  assert.equal(items.get('a').pos.height, 120, 'far');
+  assert.equal(heightAt((FLOOR_NEAR_M + FLOOR_FAR_M) / 2), 120, 'still far');
+  assert.equal(heightAt(FLOOR_NEAR_M + 1), 120, 'still far at the edge');
+  assert.equal(scene.reads.length, 0);
+  assert.equal(heightAt(FLOOR_NEAR_M - 1), 100, 'near');
+  assert.equal(scene.reads.length, 1);
+  assert.equal(heightAt((FLOOR_NEAR_M + FLOOR_FAR_M) / 2), 100, 'still near');
+  assert.equal(heightAt(FLOOR_FAR_M - 1), 100, 'still near at the edge');
+  assert.equal(heightAt(FLOOR_NEAR_M - 500), 100);
+  assert.equal(scene.reads.length, 1, 'no read while it stays near');
+  assert.equal(heightAt(FLOOR_FAR_M + 1), 120, 'far again');
+  assert.equal(live(scene).length, 0, 'its follow gone');
+  assert.equal(scene.reads.length, 1, 'going far reads nothing');
+  assert.equal(heightAt((FLOOR_NEAR_M + FLOOR_FAR_M) / 2), 120, 'far');
+  assert.equal(scene.reads.length, 1);
+});
+
+test('a switch moves each item where it is drawn: written in place, never set, removed or cleared, shown throughout', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 120, 20_000), ground: 90 });
+  const { port, handle, items, calls } = floored(scene);
+  const list = [
+    pin('a', 10, 20, 120),
+    pin('b', 10.001, 20, 121),
+    { id: 'plain', pos: { lon: 0, lat: 0 }, pixelSize: 4, color: '#fff' },
+  ];
+  handle.set(list);
+  calls.length = 0;
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 500);
+  port.beforeRender();
+  assert.equal(calls.length, 1, 'one write');
+  const [name, written] = calls[0];
+  assert.equal(name, 'upsert', 'in place');
+  assert.deepEqual(written.map((item) => item.id).sort(), ['a', 'b']);
+  for (const item of written) {
+    assert.equal(item.show, undefined, 'shown as it was');
+    assert.equal(item.pos.height, 90);
+  }
+  assert.equal(items.size, 3, 'every item still there');
+  calls.length = 0;
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 20_000);
+  port.beforeRender();
+  assert.deepEqual(
+    calls.map(([call]) => call),
+    ['upsert'],
+  );
+  assert.equal(items.get('a').pos.height, 120);
+  assert.equal(items.get('b').pos.height, 121);
+  // A still eye: nothing to do.
+  calls.length = 0;
+  port.beforeRender();
+  assert.equal(calls.length, 0);
+});
+
+test('coming near reads once for each item that comes near, and only those', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000) });
+  const { port, handle } = floored(scene);
+  handle.set([
+    pin('near-1', 10, 20, 100),
+    pin('near-2', 10.002, 20, 100),
+    pin('near-3', 10, 20.002, 100),
+    // About 11 km away.
+    pin('far-1', 10.1, 20, 100),
+    pin('far-2', 10, 20.1, 100),
+  ]);
+  assert.equal(scene.reads.length, 0);
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 600);
+  port.beforeRender();
+  assert.equal(scene.reads.length, 3, 'the burst: one read per near item');
+  assert.equal(live(scene).length, 3);
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 20_000);
+  port.beforeRender();
+  assert.equal(scene.reads.length, 3, 'nothing read going far');
+  assert.equal(live(scene).length, 0);
+});
+
+test('items not floored pass through as given', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300) });
+  const { handle, items } = floored(scene);
+  const clamped = { ...pin('c', 10, 20, 100) };
+  delete clamped.floor;
+  const absolute = { ...pin('d', 10, 20, 100), height: 'absolute' };
+  handle.set([clamped, absolute]);
+  assert.equal(items.get('c'), clamped, 'clamped at any distance');
+  assert.equal(items.get('d'), absolute);
+  assert.equal(scene.reads.length, 0);
+});
+
+test('an item gone, or moved, lets its follow go', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300) });
+  const { handle } = floored(scene);
+  handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
+  assert.equal(live(scene).length, 2);
+  handle.set([pin('a', 10, 20, 100)]);
+  assert.equal(live(scene).length, 1, 'b left the set');
+  handle.upsert([pin('a', 10.0005, 20, 100)]);
+  assert.equal(live(scene).length, 1, 'a moved: followed where it is');
+  assert.equal(scene.follows.length, 3);
+  handle.remove(['a']);
+  assert.equal(live(scene).length, 0);
+  handle.upsert([pin('c', 10, 20, 100)]);
+  handle.clear();
+  assert.equal(live(scene).length, 0);
+  handle.upsert([pin('d', 10, 20, 100)]);
+  handle.dispose();
+  assert.equal(live(scene).length, 0);
+});
+
+test('an item at an ECEF position is placed by its longitude and latitude', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000) });
+  const { handle, items } = floored(scene);
+  const ecef = Cesium.Cartesian3.fromDegrees(10, 20, 100);
+  handle.set([
+    { ...pin('a', 0, 0, 100), pos: { x: ecef.x, y: ecef.y, z: ecef.z } },
+  ]);
+  const { pos } = items.get('a');
+  assert.ok(Math.abs(pos.lon - 10) < 1e-9);
+  assert.ok(Math.abs(pos.lat - 20) < 1e-9);
+  assert.equal(pos.height, 100);
+});
+
+/** A scene with what the draw port touches, and a movable eye. */
+function drawScene(eye) {
+  const added = [];
+  const scene = {
+    ...fakeScene({ eye, ground: 90 }),
+    added,
+    postRender: new Cesium.Event(),
+    preRender: new Cesium.Event(),
+    frameState: { mode: Cesium.SceneMode.SCENE3D },
+    primitives: {
+      add: (primitive) => (added.push(primitive), primitive),
+      remove: (primitive) => {
+        const at = added.indexOf(primitive);
+        if (at >= 0) added.splice(at, 1);
+        return at >= 0;
+      },
+      length: 0,
+    },
+    isDestroyed: () => false,
+  };
+  // The spread copied the methods; the reads and follows are this scene's.
+  scene.getHeight = function (cartographic, reference) {
+    this.reads.push(reference);
+    return this.ground;
+  };
+  scene.updateHeight = function (cartographic, callback, reference) {
+    const follow = { cartographic, callback, reference, live: true };
+    this.follows.push(follow);
+    return () => {
+      follow.live = false;
+    };
+  };
+  return scene;
+}
+
+const heightOf = (position) =>
+  Cesium.Cartographic.fromCartesian(position).height;
+
+test('drawn by the Cesium port, a floored point keeps its primitive across the switch, shown', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => {
+      throw error;
+    },
+  });
+  const set = part.port.points({ id: 'pins', clampTo: 'both' });
+  set.set([pin('a', 10, 20, 120)]);
+  const host = scene.added[0];
+  assert.ok(
+    host instanceof Cesium.PointPrimitiveCollection,
+    'a point, not a dot',
+  );
+  const point = host.get(0);
+  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6, 'on its floor');
+  assert.equal(point.show, true);
+  assert.equal(point.disableDepthTestDistance, Number.POSITIVE_INFINITY);
+  assert.equal(scene.reads.length, 0);
+
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
+  part.beforeRender();
+  assert.equal(scene.added[0], host, 'the same collection');
+  assert.equal(host.get(0), point, 'the same point');
+  assert.equal(point.show, true, 'shown across the switch');
+  assert.ok(Math.abs(heightOf(point.position) - 90) < 1e-6, 'clamped');
+  assert.equal(scene.reads.length, 1);
+  assert.equal(point.id.id, 'a', 'picked as before');
+
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 20_000);
+  part.beforeRender();
+  assert.equal(host.get(0), point);
+  assert.equal(point.show, true);
+  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6, 'on its floor');
+  set.dispose();
+  assert.equal(live(scene).length, 0);
+});
+
+test('drawn by the Cesium port, a floored icon keeps its billboard across the switch, shown', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => {
+      throw error;
+    },
+    capabilities: new Set(),
+  });
+  const set = part.port.icons({ id: 'markers', clampTo: 'both' });
+  const icon = {
+    ...pin('a', 10, 20, 120),
+    image: 'data:image/png;base64,iVBORw0KGgo=',
+    size: [16, 16],
+  };
+  set.set([icon]);
+  const host = scene.added[0];
+  assert.ok(host instanceof Cesium.BillboardCollection);
+  const billboard = host.get(0);
+  assert.equal(billboard.heightReference, H.NONE, 'unclamped');
+  assert.ok(Math.abs(heightOf(billboard.position) - 120) < 1e-6);
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
+  part.beforeRender();
+  assert.equal(scene.added[0], host);
+  assert.equal(host.get(0), billboard, 'the same billboard');
+  assert.equal(billboard.show, true);
+  assert.equal(billboard.heightReference, H.NONE);
+  assert.ok(Math.abs(heightOf(billboard.position) - 90) < 1e-6, 'clamped');
+  set.dispose();
+});

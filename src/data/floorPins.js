@@ -1,9 +1,14 @@
 /**
  * Pins that stand on the application's ground floor (`groundFloor`:
- * `cachedGroundFloor`, `resolveGroundFloorCells`) instead of clamping to the
- * drawn scene. A pin clamped to the ground is kept there by the renderer
- * reading the scene under it each time a tile loads there; one at a fixed
- * height reads nothing. The floor is read from the cache only. A pin whose
+ * `cachedGroundFloor`, `resolveGroundFloorCells`) while the eye is far, and
+ * clamp to the drawn scene up close. A pin clamped to the ground is kept
+ * there by the renderer reading the scene under it each time a tile loads
+ * there; one at a fixed height reads nothing. Each pin is drawn clamped with
+ * its floor given (the draw item's `floor`): the renderer draws it at that
+ * floor while the eye is far from the ground, where the floor is within a
+ * few pixels of the drawn surface, and clamps it near, where it can be off
+ * by tens of metres (`src/render/cesium/flooredItems.js`). The floor is
+ * read from the cache only. A pin whose
  * floor is not cached yet is left out until it is, never drawn at sea
  * level: its floor is asked for after the render (`warm`), and the pins are
  * drawn again when the read brought one of them a floor. A read that brought
@@ -66,13 +71,14 @@ export function createFloorPins({ groundFloor, redraw, live }) {
     },
 
     /**
-     * A pin's height (metres above the ellipsoid) and the draw item's
-     * `height`: on its floor, `absolute`; without a ground floor, 0 and
-     * `clampGround`; null while its floor is not cached (it is then asked
-     * for at the next `warm`).
+     * A pin's height (metres above the ellipsoid), the draw item's `height`
+     * and its `floor`: on its floor, `clampGround` with that floor; without
+     * a ground floor, 0 and `clampGround` with no floor (clamped at any
+     * distance); null while its floor is not cached (it is then asked for at
+     * the next `warm`).
      * @param {number} lat
      * @param {number} lon
-     * @returns {{height: number, clamp: string}|null}
+     * @returns {{height: number, clamp: string, floor?: number}|null}
      */
     place(lat, lon) {
       if (!groundFloor) return { height: 0, clamp: 'clampGround' };
@@ -81,7 +87,7 @@ export function createFloorPins({ groundFloor, redraw, live }) {
         cold.push({ lat, lon });
         return null;
       }
-      return { height: floor, clamp: 'absolute' };
+      return { height: floor, clamp: 'clampGround', floor };
     },
 
     /**
@@ -90,12 +96,14 @@ export function createFloorPins({ groundFloor, redraw, live }) {
      * again for a floor a read failed to bring.
      * @param {number} lat
      * @param {number} lon
-     * @returns {{height: number, clamp: string}|null}
+     * @returns {{height: number, clamp: string, floor?: number}|null}
      */
     peek(lat, lon) {
       if (!groundFloor) return { height: 0, clamp: 'clampGround' };
       const floor = floorOf(lat, lon);
-      return floor === null ? null : { height: floor, clamp: 'absolute' };
+      return floor === null
+        ? null
+        : { height: floor, clamp: 'clampGround', floor };
     },
 
     /** The ground floor's revision (`floorRevision`): it moves when a floor lands. */
