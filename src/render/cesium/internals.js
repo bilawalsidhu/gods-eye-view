@@ -439,6 +439,16 @@ export function muteTilesetGroundFollow(scene) {
 }
 
 /**
+ * The tiles a 3D tileset selected in its last update, those it draws and
+ * that `Cesium3DTileset#pick` (its height reads) intersects.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {object[]|undefined} Cesium3DTile, not to be changed.
+ */
+export function selectedTiles(tileset) {
+  return tileset?._selectedTiles;
+}
+
+/**
  * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
  * own collision and clamping find it (`Scene#getHeight`, marked private).
  * `anchoredZoom.js` keeps an anchored zoom's eye above it.
