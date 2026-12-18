@@ -26,7 +26,9 @@
  * only moves the item where it is drawn, on the primitive that draws it,
  * shown throughout: no frame lacks it. Coming near reads once for each item
  * that does; going far reads nothing. Where a read finds no ground the item
- * stays at its floor.
+ * stays at its floor. The follows are Cesium's own (`Scene#updateHeight`),
+ * with what that does: as for its clamped billboards, a scene holding two
+ * 3D tilesets of one id keeps only the last's removal of a follow.
  */
 import * as Cesium from 'cesium';
 import { uncaught } from './common.js';
@@ -258,14 +260,17 @@ export function createFlooredItems({ scene, report = uncaught }) {
         }
         // Raised or lowered across the band, shown or hidden: it switches
         // now.
+        // (A near one whose read threw is read again.)
         const near = nearOf(was, eyeOf());
-        if (near !== was.near) {
+        if (near !== was.near || (near && !was.remove)) {
           was.near = near;
           if (near) follow(was);
           else unfollow(was);
         }
         return was;
       }
+      // Its band as it was: a new floor or place keeps near what was near.
+      const wasNear = was?.near === true;
       if (was) unfollow(was);
       const entry = {
         item,
@@ -288,6 +293,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
         remove: null,
       };
       created?.push(entry);
+      entry.near = wasNear;
       entry.near = nearOf(entry, eyeOf());
       if (entry.near) follow(entry);
       return entry;
@@ -513,8 +519,9 @@ export function createFlooredItems({ scene, report = uncaught }) {
           if (near) {
             entry.near = true;
             follow(entry);
-            queue(entry);
           }
+          // Written as it now stands (a switch queued meanwhile included).
+          queue(entry);
         }
       return result;
     };

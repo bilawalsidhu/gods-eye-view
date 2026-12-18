@@ -842,3 +842,50 @@ test('a read that keeps throwing costs a still frame nothing', () => {
   for (let i = 0; i < 10; i++) port.beforeRender();
   assert.equal(reads, after, 'not read again on still frames');
 });
+
+test('a new floor keeps a near item near, inside the band', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { port, handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 100)]);
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 2_250);
+  port.beforeRender();
+  assert.equal(items.get('a').pos.height, 90, 'in the band: still near');
+  handle.set([pin('a', 10, 20, 101)]);
+  assert.equal(items.get('a').pos.height, 90, 'a new floor: still clamped');
+  assert.equal(live(scene).length, 1);
+});
+
+test('a write of the same item reads again for a near one whose read threw', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { handle, items } = floored(scene);
+  const read = scene.getHeight;
+  scene.getHeight = () => {
+    throw new TypeError('no read');
+  };
+  handle.set([pin('a', 10, 20, 100)]);
+  assert.equal(items.get('a').pos.height, 100);
+  scene.getHeight = read;
+  handle.upsert([pin('a', 10, 20, 100)]);
+  assert.equal(items.get('a').pos.height, 90);
+  assert.equal(live(scene).length, 1);
+});
+
+test('a new clamp target keeps a switch to far queued', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  let clampTo = 'both';
+  const port = createFlooredItems({ scene });
+  const inner = fakeHandle();
+  inner.handle.setOptions = (options) => {
+    clampTo = options.clampTo ?? clampTo;
+  };
+  port.wrap(inner.handle, () =>
+    clampTo === 'tiles' ? H.CLAMP_TO_3D_TILE : H.CLAMP_TO_GROUND,
+  );
+  inner.handle.set([pin('a', 10, 20, 100)]);
+  // Hidden in place (as GPU columns would), then a new clamp target.
+  inner.handle.upsert([pin('a', 10, 20, 100, { show: false })]);
+  inner.handle.setOptions({ clampTo: 'tiles' });
+  port.beforeRender();
+  assert.equal(inner.items.get('a').pos.height, 100, 'on its floor');
+  assert.equal(live(scene).length, 0);
+});
