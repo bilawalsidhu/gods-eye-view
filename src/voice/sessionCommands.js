@@ -141,6 +141,10 @@ export function createVoiceCommands({
   }
   // Retain the existing controller's inspection surface for browser tools.
   const controls = adapter.controller || session;
+  if (controls === session) {
+    controls.runner = runner;
+    controls.sendTextCommand = session.sendText;
+  }
   controls.session = session;
   controls.ui = ui;
   const updateStatus = session.subscribe((event) => {

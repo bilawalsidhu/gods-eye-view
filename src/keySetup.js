@@ -1,3 +1,5 @@
+import { collectAiSettings } from './localAiSettings.js';
+import { hasLocalDownloads } from './voice/localDownloads.js';
 import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 import { useProviderSettingsStore } from './ui/stores/providerSettings.js';
 import { applicationPinia } from './ui/vueRuntime.js';
@@ -261,6 +263,7 @@ export async function initKeySetup({
   let disposed = false;
   // Pasted keys live only here until Save.
   const fields = {};
+  const aiEdits = {};
   const state = {
     available: null,
     ready: false,
@@ -283,6 +286,7 @@ export async function initKeySetup({
       chip: state.chip && { ...state.chip },
       dialog: { ...state.dialog },
       fields: { ...fields },
+      aiEdits: { ...aiEdits },
       auth: { ...state.auth },
     });
   };
@@ -313,8 +317,9 @@ export async function initKeySetup({
     state.chip = {
       label,
       title: t('Project keys: {status}', { status: label }),
-      hidden: status.setCount >= status.total,
+      hidden: !status.ai && status.setCount >= status.total,
     };
+    state.ai = status.ai;
     state.rows = (status.keys || []).map(presentRow);
     state.auth = { ...state.auth, mode: readStoredCloudVoiceAuthMode() };
     publish();
@@ -391,6 +396,12 @@ export async function initKeySetup({
   // destination is interpolated so the {store} phrase stays one spelling.
   const submitUpdates = async (updates, doneMessageKey) => {
     if (disposed || busy) return;
+    if (hasLocalDownloads()) {
+      say(
+        t('Wait for model downloads to finish, or cancel them before saving.'),
+      );
+      return;
+    }
     const googleWasUnset = !status?.keys?.find(
       (key) => key.id === 'google-maps',
     )?.set;
@@ -411,6 +422,7 @@ export async function initKeySetup({
         return;
       }
       for (const envVar of Object.keys(fields)) delete fields[envVar];
+      for (const name of Object.keys(aiEdits)) delete aiEdits[name];
       state.generation += 1;
       render(payload.status);
       if (googleWasUnset && payload.saved?.includes('GOOGLE_MAPS_API_KEY')) {
@@ -456,8 +468,14 @@ export async function initKeySetup({
     const updates = collectKeyUpdates(
       Object.entries(fields).map(([envVar, value]) => ({ envVar, value })),
     );
+    if (status.ai)
+      Object.assign(updates, collectAiSettings(status.ai, aiEdits));
     if (!Object.keys(updates).length) {
-      say(t('Paste at least one key first.'));
+      say(
+        status.ai
+          ? t('Paste a key or change an AI setting first.')
+          : t('Paste at least one key first.'),
+      );
       return;
     }
     await submitUpdates(
@@ -584,6 +602,10 @@ export async function initKeySetup({
     apply,
     remove,
     toggleAuth: () => void toggleAuth(),
+    setAiField(name, value) {
+      aiEdits[name] = value;
+      publish();
+    },
     setField(envVar, value) {
       fields[envVar] = String(value ?? '');
       publish();

@@ -573,7 +573,13 @@
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/localAiSettings.js",
+      "src/ui/views/LocalAiSettings.vue",
+      "src/voice/localDownloads.js",
+      "src/voice/localModelCache.js",
+      "src/voice/localModelStorage.js",
+      "src/voice/localModels.json"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -1099,7 +1105,9 @@
       "src/voice/actionSchemas.js",
       "src/voice/areaCandidateContract.js",
       "src/voice/layerManifest.js",
-      "src/voice/voiceCost.js"
+      "src/voice/voiceCost.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": []
   },
@@ -1114,7 +1122,9 @@
       "server/standalone/key-setup.js",
       "src/i18n/marker.js",
       "src/keySetupCore.mjs",
-      "src/localRequestGate.mjs"
+      "src/localRequestGate.mjs",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": []
   },
@@ -1288,7 +1298,9 @@
       "src/localRequestGate.mjs",
       "src/mapStackChips.js",
       "src/ui/mapSource.js",
-      "src/ui/mapSourceControls.js"
+      "src/ui/mapSourceControls.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": []
   },
@@ -1377,7 +1389,9 @@
       "src/geo/vector.js",
       "src/ui/ageTick.js",
       "src/time/worldClock.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": ["vue"]
   },
@@ -2225,7 +2239,9 @@
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -5108,7 +5124,9 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/sources/retryAfter.js"
+      "src/sources/retryAfter.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -6945,7 +6963,15 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json",
+      "src/localAiSettings.js",
+      "src/ui/views/LocalAiSettings.vue",
+      "src/voice/localDownloads.js",
+      "src/voice/localModelCache.js",
+      "src/voice/localModelStorage.js",
+      "src/voice/localModels.json"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7958,7 +7984,9 @@
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": [
       "@jtarrio/signals",
@@ -9114,7 +9142,9 @@
       "src/library/proxy.js",
       "src/library/source.js",
       "src/localRequestGate.mjs",
-      "src/sources/httpBody.js"
+      "src/sources/httpBody.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": ["fzstd", "hyparquet"]
   },
@@ -10102,7 +10132,9 @@
       "src/tools/schema.js",
       "src/tools/surfaces.js",
       "src/tools/views.js",
-      "src/view/index.js"
+      "src/view/index.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": ["h3-js", "satellite.js"]
   },
@@ -10303,7 +10335,9 @@
       "src/ui/keyGuidance.js",
       "src/ui/layerNames.js",
       "src/ui/statusText.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": ["cesium"]
   },
@@ -10348,7 +10382,9 @@
       "src/loadingFeedback.js",
       "src/localRequestGate.mjs",
       "src/render/rendererOf.js",
-      "src/time/ageUnit.js"
+      "src/time/ageUnit.js",
+      "src/voice/localConfig.js",
+      "src/voice/localProfiles.json"
     ],
     "external": []
   },

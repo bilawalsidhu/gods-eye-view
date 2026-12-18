@@ -1,4 +1,5 @@
 <script setup>
+import LocalAiSettings from './LocalAiSettings.vue';
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
@@ -17,6 +18,8 @@ const { picker } = storeToRefs(useLocaleStore());
 // rows; until it does, the chip stays hidden and the dialog closed. When the
 // setup endpoint is not there, the owner reports it unavailable and both go.
 const { view, controls } = storeToRefs(useProviderSettingsStore());
+const local = (key) => key.id === 'openai' &&
+  (view.value.aiEdits?.GEV_AI_PROVIDER ?? view.value.ai?.GEV_AI_PROVIDER?.value) === 'local';
 const available = computed(() => view.value?.available !== false);
 const chip = computed(() => view.value?.chip ?? null);
 const dialog = computed(() => view.value?.dialog ?? { hidden: true, visible: false });
@@ -59,25 +62,26 @@ const removeTitle = (title) =>
       <section v-for="key in view?.rows ?? []" :key="`${key.id}:${view.generation}`" class="key-setup-row" :data-key-id="key.id" :data-set="String(key.set)" :data-managed="key.managed || undefined">
         <div class="key-setup-row-head">
           <span class="key-setup-led" aria-hidden="true"></span>
-          <strong>{{ key.title }}</strong>
-          <span class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
+          <strong>{{ key.id === 'openai' && view.ai ? t('AI ASSISTANT') : key.title }}</strong>
+          <span v-if="!local(key)" class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
           <span v-if="key.clientExposed" class="key-setup-exposed" :title="t('This key runs in the browser by design — restrict it at the provider (see SECURITY.md)')">{{ t('browser-side') }}</span>
-          <span v-if="key.external" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</span>
-          <a v-if="key.getUrl" class="key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
+          <span v-if="key.external && !local(key)" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</span>
+          <a v-if="key.getUrl && !local(key)" class="key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
         </div>
-        <p class="key-setup-unlocks">{{ key.unlocks }}</p>
-        <div v-if="!key.external" class="key-setup-fields">
+        <p v-if="!local(key)" class="key-setup-unlocks">{{ key.unlocks }}</p>
+        <div v-if="!key.external && !local(key)" class="key-setup-fields">
           <input v-for="envVar in key.envVars" :key="envVar" type="password" autocomplete="off" spellcheck="false" :data-env-var="envVar" :aria-label="envVar" :placeholder="key.set ? t('{envVar} saved — paste to replace', { envVar }) : t('paste {envVar}', { envVar })" v-field-value="view.fields[envVar] ?? ''" @input="controls?.setField(envVar, $event.target.value)" />
           <UiButton v-if="key.managed === 'file'" class="key-setup-remove" :data-key-setup-remove="JSON.stringify(key.envVars)" :title="removeTitle(key.title)" @click="controls?.remove(key.envVars)">{{ t('REMOVE') }}</UiButton>
         </div>
-        <div v-if="key.id === 'openai'" class="key-setup-cloud-auth">
+        <div v-if="key.id === 'openai' && !local(key)" class="key-setup-cloud-auth">
           <span class="key-setup-cloud-auth-state">{{ view.auth.mode === 'oauth' ? t('VOICE AUTH · CHATGPT OAUTH') : t('VOICE AUTH · API KEY') }}</span>
           <UiButton class="key-setup-cloud-auth-toggle" data-cloud-voice-auth-toggle="true" :title="view.auth.mode === 'oauth' ? t('Use OPENAI_API_KEY for the next cloud voice session') : t('Use the signed-in local ChatGPT/Codex OAuth session for the next cloud voice session')" :aria-disabled="String(view.auth.busy)" @click="controls?.toggleAuth()">{{ view.auth.mode === 'oauth' ? t('USE API KEY') : t('USE CHATGPT OAUTH') }}</UiButton>
         </div>
+        <LocalAiSettings v-if="key.id === 'openai' && view.ai" :settings="view.ai" :edits="view.aiEdits" :set-field="controls.setAiField" />
       </section>
     </div>
     <div class="key-setup-footer">
-      <UiButton class="key-setup-apply" data-key-setup-apply :aria-disabled="view?.saving == null ? undefined : String(view.saving)" @click="controls?.apply()">{{ t('SAVE KEYS') }}</UiButton>
+      <UiButton class="key-setup-apply" data-key-setup-apply :aria-disabled="view?.saving == null ? undefined : String(view.saving)" @click="controls?.apply()">{{ view?.ai ? t('SAVE SETTINGS') : t('SAVE KEYS') }}</UiButton>
       <span class="key-setup-hint">{{ t('ESC to close') }}</span>
     </div>
     <p class="key-setup-note" data-key-setup-status role="status" aria-live="polite" v-status-text="statusText"></p>

@@ -206,6 +206,7 @@ export function createBrowserViteConfig({
       // Only the startup language's catalog loads with the page.
       localeChunksPlugin(),
     ],
+    worker: { format: 'es' },
     ...(publicDir === undefined ? {} : { publicDir }),
     // A production build must not clean the dependency cache a running dev
     // server is still serving optimized module URLs from.
@@ -218,6 +219,9 @@ export function createBrowserViteConfig({
       // them at startup so first use cannot invalidate already-transformed
       // URLs with Vite's "Outdated Optimize Dep" 504 response.
       include: [
+        '@huggingface/transformers',
+        'onnxruntime-web/webgpu',
+        '@diffusionstudio/piper-wasm',
         '@jtarrio/signals/demod/demodulator.js',
         '@jtarrio/signals/demod/modes.js',
         '@jtarrio/webrtlsdr/rtlsdr.js',

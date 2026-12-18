@@ -1,3 +1,4 @@
+import { createConfiguredSession } from '../voice/configuredSession.js';
 import { createAssetDirectorySource } from '../director/packs/source.js';
 import { createApplicationTools } from '../app/tools.js';
 import { startStandaloneChrome } from './startupChrome.js';
@@ -19,7 +20,9 @@ export function createStandaloneTools(options) {
     workflowCatalog: loadWorkflowCatalog,
     ...options,
     voice: {
-      supportedProviders: ['openai', 'gemini'],
+      ...(import.meta.env?.GEV_LOCAL_AI
+        ? { createSession: createConfiguredSession }
+        : { supportedProviders: ['openai', 'gemini'] }),
       panel: true,
       toolCatalog: loadToolCatalog,
       ...options?.voice,
