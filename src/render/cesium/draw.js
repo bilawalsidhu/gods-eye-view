@@ -1398,6 +1398,9 @@ export function createCesiumDraw({
         (height) => heightReferenceOf(height, record.spec.clampTo),
         capabilities.has('flooredItems'),
       );
+    // Any other set tells no floored height.
+    else if (capabilities.has('flooredItems'))
+      handle.flooredHeight = () => null;
     // A disposed set does nothing on later calls: one would draw what
     // nothing removes.
     record.disposed = portDisposed;
