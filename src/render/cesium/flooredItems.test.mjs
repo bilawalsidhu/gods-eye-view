@@ -1424,3 +1424,67 @@ test('a refused upsert puts back what it touched: moved, made or let go, each as
     assert.equal(fake.items.get(id).pos.height, 100, id);
   assert.equal(live(scene).length, 0);
 });
+
+test('a refused write of other items reads again a near item whose read threw, as a write of every item did', () => {
+  for (const floored of [false, true]) {
+    const scene = fakeScene({ eye: eyeAbove(10, 20, 10, 300), ground: 90 });
+    const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
+    const fake = fakeHandle();
+    let refusing = false;
+    const realUpsert = fake.handle.upsert;
+    fake.handle.upsert = (list, options) => {
+      if (refusing) throw new TypeError('refused');
+      return realUpsert(list, options);
+    };
+    port.wrap(fake.handle, referenceOf);
+    const read = scene.getHeight;
+    scene.getHeight = () => {
+      throw new TypeError('no read');
+    };
+    fake.handle.set([pin('a', 10, 20, 10)]);
+    // A frame looks from the eye, which stays still from then on.
+    port.beforeRender();
+    scene.getHeight = read;
+    assert.equal(fake.items.get('a').pos.height, 10, 'on its floor');
+    refusing = true;
+    // Another item, not floored (handed on as it is), or floored.
+    const other = floored
+      ? pin('b', 10.0001, 20, 10)
+      : { id: 'b', pos: { lon: 10, lat: 20, height: 0 }, height: 'absolute' };
+    assert.throws(() => fake.handle.upsert([other]));
+    refusing = false;
+    port.beforeRender();
+    assert.equal(fake.items.get('a').pos.height, 90, `${floored}: read again`);
+  }
+});
+
+test('a refused write that let an item go puts the items back in their order, read in it', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 10, 20_000), ground: 90 });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([
+    pin('a', 10, 20, 10),
+    pin('b', 10.00001, 20, 10),
+    pin('c', 10.00002, 20, 10),
+  ]);
+  refusing = true;
+  assert.throws(() =>
+    fake.handle.upsert([{ ...pin('a', 10, 20, 10), height: 'absolute' }]),
+  );
+  refusing = false;
+  const order = [];
+  scene.getHeight = (cartographic) => {
+    order.push(Cesium.Math.toDegrees(cartographic.longitude).toFixed(5));
+    return 90;
+  };
+  scene.camera.positionWC = eyeAbove(10, 20, 10, 300);
+  port.beforeRender();
+  assert.deepEqual(order, ['10.00000', '10.00001', '10.00002']);
+});

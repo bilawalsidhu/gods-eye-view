@@ -115,7 +115,8 @@ export function createFlooredItems({
   /**
    * The sets with entries to write again, each once (its `queued`), and how
    * many; and the list a frame takes them from, swapped with it. Kept
-   * arrays whose places are written over, never emptied: a frame allocates
+   * arrays whose places are written over, never emptied (`length = 0`
+   * would let their storage go): a frame allocates
    * nothing for them.
    */
   let pending = [];
@@ -299,7 +300,8 @@ export function createFlooredItems({
      *  allocates nothing). */
     const frameList = [];
     const frameEntries = [];
-    /** How many a frame writes (kept arrays, written over, never emptied). */
+    /** How many a frame writes (kept arrays, written over, shortened in
+     *  place to what is written, never emptied). */
     let frameCount = 0;
     /** Whether a frame was asked for to write a refused frame again. */
     let retried = false;
@@ -357,7 +359,6 @@ export function createFlooredItems({
       return base + (entry.relative ? entry.above : 0);
     }
 
-    /** Where it is drawn at `t`: on its way while blending, else settled. */
     /**
      * Where it is drawn at the time in `frameNumbers[at]`: on its way while
      * blending, else settled (`settledHeight`); into `frameNumbers[3]`, as
@@ -809,24 +810,33 @@ export function createFlooredItems({
       writing = true;
       writeNo += 1;
       const prior = entries;
+      ordered = null;
       try {
         return run();
       } catch (error) {
         // Made by this write, kept or not yet: let go.
         for (const entry of created) release(entry);
-        for (const entry of touched) restore(entry);
-        // A set replaces the map whole; an upsert changed ids in it.
+        // A set replaces the map whole; an upsert that let an id go put
+        // back as it was ordered; one that only changed ids, undone.
         if (entries !== prior) entries = prior;
+        else if (ordered) entries = ordered;
         else
           for (let i = idsChanged.length - 2; i >= 0; i -= 2) {
             const had = idsChanged[i + 1];
             if (had) entries.set(idsChanged[i], had);
             else entries.delete(idsChanged[i]);
           }
+        // Each entry as it was, in its order: one the write touched put
+        // back; any other near one whose read threw is read again, as a
+        // follow lost to the refusal would be.
+        for (const entry of entries.values())
+          if (entry.savedIn === writeNo) restore(entry);
+          else retryFollow(entry);
         track();
         throw error;
       } finally {
         writing = false;
+        ordered = null;
         // What they were is not held past the write.
         for (const entry of touched) {
           entry.savedItem = null;
@@ -836,6 +846,35 @@ export function createFlooredItems({
         touched.length = 0;
         idsChanged.length = 0;
       }
+    }
+
+    /**
+     * The set's map as it was before an upsert that lets an id go from it
+     * (`upsertFloored`): Map order is the order ground reads are taken in,
+     * and an id let go and put back would go last. Null otherwise.
+     */
+    let ordered = null;
+
+    /**
+     * An entry a refused write left as it was: on a blend, it moves on in
+     * the next frame; near with no follow (its read threw), it is read
+     * again and written; near with no ground, written again.
+     */
+    function retryFollow(entry) {
+      if (!Number.isNaN(entry.since)) {
+        blending.add(entry);
+        queueSet(api);
+      }
+      if (entry.near && !entry.remove) {
+        follow(entry);
+        queue(entry);
+      } else if (entry.near && entry.ground === undefined) queue(entry);
+    }
+
+    /** A write refused outside a transaction (`untouched`): its entries as `transact` leaves them. */
+    function refusedUntouched(error) {
+      for (const entry of entries.values()) retryFollow(entry);
+      throw error;
     }
 
     /** An entry touched by a refused write, put back as it was (`save`). */
@@ -906,6 +945,13 @@ export function createFlooredItems({
       return drawn(entry);
     }
 
+    /** Whether an upsert of `list` lets an id of a floored entry go. */
+    function letsIdGo(list) {
+      for (let i = 0; i < list.length; i++)
+        if (!floored(list[i]) && entries.has(list[i]?.id)) return true;
+      return false;
+    }
+
     /** Whether a write of `list` leaves every floored entry as it is. */
     function untouched(list) {
       for (let i = 0; i < list.length; i++) {
@@ -936,7 +982,11 @@ export function createFlooredItems({
     }
     /** An upsert of items some of which are floored, or were. */
     function upsertFloored(list, options) {
+      // An item floored before and not now lets its id go: the map as it
+      // is ordered is kept, to be put back if the write is refused.
+      const lets = letsIdGo(list);
       return transact(() => {
+        if (lets) ordered = new Map(entries);
         const out = list.map((item) => write(item, entries, entries));
         track();
         return inner.upsert(out, options);
@@ -951,8 +1001,16 @@ export function createFlooredItems({
       // Nothing floored, before or now, among them (a pulse rewriting other
       // items of the set on every frame): as the set takes it.
       untouched(list)
-        ? inner.upsert(list, options)
+        ? upsertUntouched(list, options)
         : upsertFloored(list, options);
+    /** An upsert of none of the floored items, refused as a transaction is. */
+    function upsertUntouched(list, options) {
+      try {
+        return inner.upsert(list, options);
+      } catch (error) {
+        return refusedUntouched(error);
+      }
+    }
     handle.remove = (ids) => {
       if (!entries.size) return inner.remove(ids);
       for (const id of ids) {
