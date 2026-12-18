@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { gunzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { setTimeout as delay } from 'node:timers/promises';
+import { until } from '../testSupport/until.mjs';
 import * as providers from '../../server/providers/live.js';
 import * as portable from '../../src/data/adsbLolFallback.js';
 
@@ -232,6 +232,8 @@ const regionalFallback = () =>
   });
 
 test('OpenSky 429 starts the cooldown from headers and cancels the body unread', async (t) => {
+  // Its windows are read on a clock held still, not the live one.
+  t.mock.method(Date, 'now', () => 1_800_000_000_000);
   environment(t, openSkyAnonEnv);
   t.mock.method(console, 'warn', () => {});
   t.mock.method(console, 'error', () => {});
@@ -363,6 +365,8 @@ test('military aircraft route preserves fresh cache and stale response after ups
 test('AIS preview route ingests through the socket, returns tracks and disposes before restart', async (t) => {
   const upstream = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await once(upstream, 'listening');
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const sockets = [];
   t.after(async () => {
     for (const socket of sockets) socket.terminate();
@@ -371,14 +375,32 @@ test('AIS preview route ingests through the socket, returns tracks and disposes 
   environment(t, {
     AISSTREAM_API_KEY: 'fixture-key',
     AISSTREAM_URL: `ws://127.0.0.1:${upstream.address().port}`,
-    AISSTREAM_BOUNDING_BOXES: undefined,
+    AISSTREAM_BOUNDING_BOXES: '[[[29,-98],[31,-96]]]',
     AISSTREAM_MESSAGE_TYPES: undefined,
     AISSTREAM_SILENCE_TIMEOUT_MS: '0',
   });
   upstream.on('connection', (socket) => {
     sockets.push(socket);
     socket.on('message', (raw) => {
-      assert.equal(JSON.parse(raw).APIKey, 'fixture-key');
+      const subscription = JSON.parse(raw);
+      assert.equal(subscription.APIKey, 'fixture-key');
+      const mmsi = sockets.length === 1 ? 123456789 : 123456790;
+      assert.deepEqual(
+        subscription.BoundingBoxes,
+        sockets.length === 1
+          ? [
+              [
+                [29, -98],
+                [31, -96],
+              ],
+            ]
+          : [
+              [
+                [-90, -180],
+                [90, 180],
+              ],
+            ],
+      );
       for (const [lat, epoch] of [
         [30, Math.floor(Date.now() / 1000) - 120],
         [30.01, Math.floor(Date.now() / 1000) - 60],
@@ -387,14 +409,14 @@ test('AIS preview route ingests through the socket, returns tracks and disposes 
           JSON.stringify({
             MessageType: 'PositionReport',
             MetaData: {
-              MMSI: 123456789,
+              MMSI: mmsi,
               latitude: lat,
               longitude: -97,
               time_utc: new Date(epoch * 1000).toISOString(),
             },
             Message: {
               PositionReport: {
-                UserID: 123456789,
+                UserID: mmsi,
                 Sog: 10,
                 Cog: 90,
                 TrueHeading: 511,
@@ -408,29 +430,50 @@ test('AIS preview route ingests through the socket, returns tracks and disposes 
   const plugin = providers.aisLiveProxy();
   t.after(() => plugin.closeBundle());
   const request = install(plugin, true);
-  let res;
-  for (let i = 0; i < 100; i++) {
-    res = await request('/api/vessels');
-    if (JSON.parse(res.body).rows.length) break;
-    await delay(10);
-  }
-  const data = JSON.parse(res.body);
+  // Both reports are sent at once but read one at a time: wait for the second
+  // in the track, not only the first in the snapshot.
+  let history;
+  await until(async () => {
+    history = await request('/api/vessels', '/track?mmsi=123456789');
+    return JSON.parse(history.body).samples?.length === 2;
+  });
+  assert.equal(JSON.parse(history.body).samples.length, 2);
+  const data = JSON.parse((await request('/api/vessels')).body);
   assert.equal(data.status, 'live');
   assert.equal(data.rows[0].mmsi, '123456789');
   assert.equal(data.rows[0].heading, null);
-  const history = await request('/api/vessels', '/track?mmsi=123456789');
-  assert.equal(JSON.parse(history.body).samples.length, 2);
   assert.equal(
     (await request('/api/vessels', '/track?mmsi=bad')).statusCode,
     400,
   );
   assert.equal(sockets.length, 1);
   plugin.closeBundle();
-  for (let i = 0; i < 100 && sockets[0].readyState !== 3; i++) await delay(10);
+  await until(() => sockets[0].readyState === 3);
   assert.equal(sockets[0].readyState, 3);
+  now += 1000;
+  delete process.env.AISSTREAM_BOUNDING_BOXES;
+  assert.equal(
+    plugin.api.readLayerCount(),
+    null,
+    'a harbor fix is not a worldwide snapshot',
+  );
   const restarted = install(plugin);
-  await restarted('/api/vessels');
-  for (let i = 0; i < 100 && sockets.length < 2; i++) await delay(10);
+  let retained;
+  await until(async () => {
+    retained = JSON.parse((await restarted('/api/vessels')).body).rows;
+    return retained.length === 2;
+  });
+  assert.deepEqual(retained.map((row) => row.mmsi).sort(), [
+    '123456789',
+    '123456790',
+  ]);
+  assert.deepEqual(plugin.api.readLayerCount(), { count: 1, at: now });
+  delete process.env.AISSTREAM_API_KEY;
+  assert.equal(
+    plugin.api.readLayerCount(),
+    null,
+    'removing the key immediately hides the count',
+  );
   assert.equal(sockets.length, 2);
 });
 
@@ -473,6 +516,8 @@ test('military aircraft route serves stale cache on an upstream 429 and cools do
 });
 
 test('military aircraft route relays an upstream 429 when nothing is cached', async (t) => {
+  // Its windows are read on a clock held still, not the live one.
+  t.mock.method(Date, 'now', () => 1_800_000_000_000);
   t.mock.method(console, 'warn', () => {});
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -537,6 +582,8 @@ test('military fallback cancels a stalled 5xx body and starts cooldown at receip
 });
 
 test('military cooldown bounds untrusted Retry-After and defaults server errors', async (t) => {
+  // Its windows are read on a clock held still, not the live one.
+  t.mock.method(Date, 'now', () => 1_800_000_000_000);
   t.mock.method(console, 'warn', () => {});
   for (const [status, raw, seconds] of [
     [429, '1', 5],
@@ -558,6 +605,8 @@ test('military cooldown bounds untrusted Retry-After and defaults server errors'
 });
 
 test('track backfill proxy returns 502 on an oversized upstream body and caches it as an error', async (t) => {
+  // Its windows are read on a clock held still, not the live one.
+  t.mock.method(Date, 'now', () => 1_800_000_000_000);
   const tracks = install(providers.trackBackfillProxies(), true);
   let callCount = 0;
   t.mock.method(globalThis, 'fetch', async () => {

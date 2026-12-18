@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import {
   LOCALE_SEARCH_THRESHOLD,
   TYPEAHEAD_RESET_MS,
-  applyLocaleChoice,
   buildLocaleOptions,
   createLocalNameReader,
   createLocalePickerModel,
@@ -52,6 +51,7 @@ test('the current language comes first, the rest by their own names', () => {
       'fr',
       'it',
       'pt',
+      'sv',
       'he',
       'ar',
       'zh-CN',
@@ -74,6 +74,7 @@ test('the current language comes first, the rest by their own names', () => {
       'fr',
       'it',
       'pt',
+      'sv',
       'ru',
       'uk',
       'he',
@@ -98,6 +99,7 @@ test('the current language comes first, the rest by their own names', () => {
       'fr',
       'it',
       'pt',
+      'sv',
       'ru',
       'uk',
       'he',
@@ -123,6 +125,7 @@ test('the current language comes first, the rest by their own names', () => {
       'fr',
       'it',
       'pt',
+      'sv',
       'ru',
       'uk',
       'he',
@@ -236,7 +239,6 @@ test('search folds case and diacritics, and matches either name or the code', ()
 });
 
 test('the search field appears only above the threshold', () => {
-  assert.equal(LOCALE_SEARCH_THRESHOLD, 8);
   assert.equal(
     createLocalePickerModel({ current: 'en' }).searchable,
     LOCALES.length > LOCALE_SEARCH_THRESHOLD,
@@ -258,18 +260,6 @@ test('the search field appears only above the threshold', () => {
     }).searchable,
     true,
   );
-});
-
-test('choosing the current language changes nothing; another switches', () => {
-  const calls = [];
-  const actions = {
-    current: 'ru',
-    switchLocale: (locale) => calls.push(`switch:${locale}`),
-  };
-  assert.equal(applyLocaleChoice('ru', actions), 'unchanged');
-  assert.deepEqual(calls, []);
-  assert.equal(applyLocaleChoice('es', actions), 'switched');
-  assert.deepEqual(calls, ['switch:es']);
 });
 
 test('navigation keys move without wrapping', () => {

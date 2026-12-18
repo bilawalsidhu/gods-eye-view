@@ -474,15 +474,15 @@ test('reveals sustained loading and then a bounded completion state', () => {
   );
 });
 
-test('terminal loading feedback centers its label without an empty detail slot', () => {
+test('terminal loading feedback, KEY REQUIRED included, centers its label without an empty detail slot', () => {
   const css = readStylesheet(new URL('../style.css', import.meta.url));
   assert.match(
     css,
-    /#global-loading-status:is\(\s*\[data-state='complete'\],\s*\[data-state='cancelled'\],\s*\[data-state='error'\]\s*\)\s*\{[\s\S]*?justify-content:\s*center;[\s\S]*?text-align:\s*center;/,
+    /#global-loading-status:is\(\s*\[data-state='complete'\],\s*\[data-state='cancelled'\],\s*\[data-state='key-required'\],\s*\[data-state='error'\]\s*\)\s*\{[\s\S]*?justify-content:\s*center;[\s\S]*?text-align:\s*center;/,
   );
   assert.match(
     css,
-    /#global-loading-status:is\(\s*\[data-state='complete'\],\s*\[data-state='cancelled'\],\s*\[data-state='error'\]\s*\)\s*#global-loading-detail\s*\{\s*display:\s*none;/,
+    /#global-loading-status:is\(\s*\[data-state='complete'\],\s*\[data-state='cancelled'\],\s*\[data-state='key-required'\],\s*\[data-state='error'\]\s*\)\s*#global-loading-detail\s*\{\s*display:\s*none;/,
   );
 });
 
@@ -509,13 +509,21 @@ test('surfaces cancellation and failure terminal states', () => {
     0,
   );
   const visible = reduceLoadingFeedback(pending, summary, 200);
-  assert.equal(
-    reduceLoadingFeedback(visible, aggregateLayerLoading([]), 250, {
+  const cancelledState = reduceLoadingFeedback(
+    visible,
+    aggregateLayerLoading([]),
+    250,
+    {
       type: 'visibility-cancelled',
       layerId: 'a',
       cancelled: true,
-    }).terminal,
-    'cancelled',
+    },
+  );
+  assert.equal(cancelledState.terminal, 'cancelled');
+  assert.equal(
+    presentLoadingFeedback(cancelledState, aggregateLayerLoading([]), 250),
+    null,
+    'expected zoom/layer aborts dismiss silently instead of flashing LOAD CANCELLED',
   );
   assert.equal(
     reduceLoadingFeedback(visible, aggregateLayerLoading([]), 250, {
@@ -618,7 +626,7 @@ test('AIS first-connect grace expiry reports failure even without a terminal man
   );
 });
 
-test('participant stats failure outranks a simultaneous visibility completion', () => {
+test('a participant waiting for its key outranks a simultaneous visibility completion', () => {
   const enabling = aggregateLayerLoading([
     {
       id: 'ais-live-vessels',
@@ -645,7 +653,97 @@ test('participant stats failure outranks a simultaneous visibility completion', 
     enabled: true,
   });
 
-  assert.equal(state.terminal, 'error');
+  assert.equal(state.terminal, 'key-required');
+  const view = presentLoadingFeedback(state, missingKey, 250);
+  assert.equal(view.label, 'KEY REQUIRED');
+  assert.equal(view.state, 'key-required');
+  assert.equal(
+    state.hideAt,
+    250 + LOADING_FAILURE_DWELL_MS,
+    'shown long enough to read',
+  );
+});
+
+test('a keyless layer’s refresh failing ends KEY REQUIRED, and another layer’s LOAD FAILED', () => {
+  const refreshEnd = (layer) => {
+    const refreshing = aggregateLayerLoading([
+      {
+        ...layer,
+        enabled: true,
+        lifecycleState: 'enabled',
+        stats: { ...layer.stats, refreshing: true },
+      },
+    ]);
+    let state = reduceLoadingFeedback(
+      createLoadingFeedbackState(),
+      refreshing,
+      0,
+    );
+    state = reduceLoadingFeedback(state, refreshing, 200);
+    const done = aggregateLayerLoading([
+      { ...layer, enabled: true, lifecycleState: 'enabled' },
+    ]);
+    state = reduceLoadingFeedback(state, done, 300, {
+      type: 'refresh-failed',
+      layerId: layer.id,
+      error: new Error(layer.stats.error),
+    });
+    return presentLoadingFeedback(state, done, 300).label;
+  };
+  assert.equal(
+    refreshEnd({
+      id: 'ais-live-vessels',
+      stats: { keyRequired: true, error: 'AISSTREAM_API_KEY not set' },
+    }),
+    'KEY REQUIRED',
+  );
+  assert.equal(
+    refreshEnd({ id: 'ais-live-vessels', stats: { error: 'feed down' } }),
+    'LOAD FAILED',
+  );
+});
+
+test('a missing key ends a batch KEY REQUIRED, and another layer failing still ends it LOAD FAILED', () => {
+  const loading = (ids) =>
+    aggregateLayerLoading(
+      ids.map((id) => ({ id, lifecycleState: 'enabling' })),
+    );
+  const ended = (layers) => {
+    let state = reduceLoadingFeedback(
+      createLoadingFeedbackState(),
+      loading(layers.map((layer) => layer.id)),
+      0,
+    );
+    state = reduceLoadingFeedback(
+      state,
+      loading(layers.map((layer) => layer.id)),
+      200,
+    );
+    const done = aggregateLayerLoading(
+      layers.map((layer) => ({
+        ...layer,
+        enabled: true,
+        lifecycleState: 'enabled',
+      })),
+    );
+    state = reduceLoadingFeedback(state, done, 300);
+    return presentLoadingFeedback(state, done, 300).label;
+  };
+  // A keyless layer's own error is the missing key.
+  const keyless = {
+    id: 'ais-live-vessels',
+    stats: { keyRequired: true, error: 'AISSTREAM_API_KEY not set' },
+  };
+  assert.equal(ended([keyless]), 'KEY REQUIRED');
+  assert.equal(
+    ended([keyless, { id: 'quakes', stats: { count: 3 } }]),
+    'KEY REQUIRED',
+  );
+  assert.equal(
+    ended([keyless, { id: 'flights', stats: { error: 'Failed' } }]),
+    'LOAD FAILED',
+  );
+  assert.equal(ended([{ id: 'quakes', stats: { count: 3 } }]), 'LOAD COMPLETE');
 });
 
 test('retains the worst terminal outcome until every concurrent load drains', () => {
@@ -684,7 +782,7 @@ test('retains the worst terminal outcome until every concurrent load drains', ()
   );
 });
 
-test('retains cancellation across overlapping success and resets it for a later epoch', () => {
+test('prefers completed peer over silent cancellation and resets outcome for a later epoch', () => {
   const both = aggregateLayerLoading([
     { id: 'a', name: 'A', lifecycleState: 'enabling' },
     { id: 'b', name: 'B', lifecycleState: 'enabling' },
@@ -703,7 +801,7 @@ test('retains cancellation across overlapping success and resets it for a later 
     layerId: 'b',
     enabled: true,
   });
-  assert.equal(state.terminal, 'cancelled');
+  assert.equal(state.terminal, 'complete');
 
   const next = aggregateLayerLoading([
     { id: 'c', name: 'C', lifecycleState: 'enabling' },
@@ -1228,4 +1326,46 @@ test('ALPR retry success does not inherit its prior error, including turning the
   });
   assert.equal(stopping.error, null);
   assert.equal(stopping.unavailable, false);
+});
+
+test('mixed complete and cancelled batch shows LOAD COMPLETE instead of going silent', () => {
+  const active = aggregateLayerLoading([
+    {
+      id: 'flights',
+      name: 'Flights',
+      enabled: true,
+      lifecycleState: 'enabling',
+      stats: { loading: true, count: 0, lastUpdate: null },
+    },
+    {
+      id: 'rail',
+      name: 'Rail',
+      enabled: true,
+      lifecycleState: 'enabling',
+      stats: { loading: true, count: 0, lastUpdate: null },
+    },
+  ]);
+  let state = reduceLoadingFeedback(createLoadingFeedbackState(), active, 0);
+  state = reduceLoadingFeedback(state, active, 250);
+  const onlyFlights = aggregateLayerLoading([
+    {
+      id: 'flights',
+      name: 'Flights',
+      enabled: true,
+      lifecycleState: 'enabling',
+      stats: { loading: true, count: 0, lastUpdate: null },
+    },
+  ]);
+  state = reduceLoadingFeedback(state, onlyFlights, 300, {
+    type: 'visibility-cancelled',
+    layerId: 'rail',
+    cancelled: true,
+  });
+  const idle = aggregateLayerLoading([]);
+  state = reduceLoadingFeedback(state, idle, 400, {
+    type: 'visibility',
+    layerId: 'flights',
+  });
+  assert.equal(state.terminal, 'complete');
+  assert.equal(presentLoadingFeedback(state, idle, 400)?.label, 'LOAD COMPLETE');
 });

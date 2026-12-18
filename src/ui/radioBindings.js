@@ -1,4 +1,5 @@
-import { t, msg } from '../i18n/index.js';
+import { t } from '../i18n/index.js';
+import { cockpitLauncherFocusTarget } from './cockpitLauncherFocus.js';
 import {
   showRadioEnableBusy,
   showRadioTuner,
@@ -27,10 +28,13 @@ export function bindRadioControls() {
     this.store?.publishUtility({ ...this._cockpitDisclosure });
     if (displayOpen) this.actions.revealStyleParameters();
     if (!expanded && returnFocus) {
-      (kind === 'display'
-        ? this._cockpitDisplayToggleBtn
-        : this._cockpitRadioToggleBtn
-      )?.focus({ preventScroll: true });
+      const toggle =
+        kind === 'display'
+          ? this._cockpitDisplayToggleBtn
+          : this._cockpitRadioToggleBtn;
+      cockpitLauncherFocusTarget(toggle?.ownerDocument, kind, toggle)?.focus({
+        preventScroll: true,
+      });
     }
     if (
       !displayOpen &&
@@ -91,7 +95,9 @@ export function bindRadioControls() {
         : t('No station available'),
     });
     if (syncStatic)
-      this.radio.previewTuningStation(station?.id || null, { rotate });
+      this.radio.previewTuningStation(station?.id || null, {
+        rotate: rotate && !this.actions.isCockpitActive?.(),
+      });
     return station;
   };
   const setTunerDirectory = (pool) => {
@@ -236,7 +242,7 @@ export function bindRadioControls() {
       }
     }
   };
-  const cycleRadio = (direction, { rotate = true } = {}) => {
+  const cycleRadio = (direction) => {
     this._radioTunerBandPinnedForNavigation = true;
     const pool = this._radioTunerPool.length
       ? this._radioTunerPool
@@ -244,7 +250,8 @@ export function bindRadioControls() {
     // Silent unless a stream is active; an active stream follows the selection.
     const { audioState } = this.radio.getUIState();
     const cycled = this.radio.cycleStation(direction, {
-      rotate,
+      // The Cockpit has no globe to turn to the station.
+      rotate: !this.actions.isCockpitActive?.(),
       stationIds: pool.map((station) => station.id),
       autoplay: ['loading', 'buffering', 'playing'].includes(audioState),
       origin: 'user',
@@ -254,16 +261,14 @@ export function bindRadioControls() {
       return;
     }
   };
-  // Both Enable buttons render from the Radio store; before its first render
-  // there is nothing shown to mark, so the button is marked directly.
+  // Cockpit's Enable button renders from the Radio store; before its first
+  // render there is nothing shown to mark, so the button is marked directly.
   const setTriggerBusy = (trigger, busy) => {
-    const where =
-      trigger === this._radioEnableBtn
-        ? 'panel'
-        : trigger === this._cockpitRadioEnableBtn
-          ? 'cockpit'
-          : null;
-    if (where && showRadioEnableBusy.call(this, busy, where)) return;
+    if (
+      trigger === this._cockpitRadioEnableBtn &&
+      showRadioEnableBusy.call(this, busy)
+    )
+      return;
     trigger.setAttribute('aria-disabled', String(busy));
     trigger.setAttribute('aria-busy', String(busy));
   };
@@ -275,11 +280,11 @@ export function bindRadioControls() {
     if (busyTriggers.has(trigger)) return;
     if (trigger.getAttribute('aria-busy') === 'true') return;
     const enabling = !this.actions.isEnabled();
-    const revealAfterEnable = enabling && trigger === this._radioEnableBtn;
     busyTriggers.add(trigger);
     setTriggerBusy(trigger, true);
     try {
-      const toggled = await this.actions.runUserAction(
+      // A rejection or a semantic false shows its toast in runUserAction.
+      await this.actions.runUserAction(
         (notificationToken) =>
           this.actions.setEnabled(enabling, {
             origin: 'user',
@@ -294,27 +299,9 @@ export function bindRadioControls() {
           }),
         },
       );
-      if (this.destroyed || toggled === false) return;
-      if (
-        enabling &&
-        trigger === this._radioEnableBtn &&
-        !document
-          .getElementById('global-context-panel')
-          ?.classList.contains('collapsed')
-      ) {
-        this.actions.setPanelCollapsed('radio-panel', false, {
-          explicit: true,
-        });
-      }
-      if (revealAfterEnable)
-        await this._revealRadioControlsAfterExplicitEnable(trigger);
     } finally {
       busyTriggers.delete(trigger);
-      if (!this.destroyed) {
-        setTriggerBusy(trigger, false);
-        if (revealAfterEnable && trigger.isConnected)
-          trigger.focus({ preventScroll: true });
-      }
+      if (!this.destroyed) setTriggerBusy(trigger, false);
     }
   };
   this.listen(
@@ -342,6 +329,10 @@ export function bindRadioControls() {
       const displayOpen = this._cockpitDisclosureOpen('display');
       const radioOpen = this._cockpitDisclosureOpen('radio');
       if (!displayOpen && !radioOpen) return;
+      // A tuner gesture cancels on its own Escape; closing first would blur
+      // the tuner and commit the preview.
+      if (this._radioTunerDragging) return;
+      if (event.target?.closest?.('[data-owns-escape]')) return;
       const nestedPanel = event.target?.closest?.(
         '.panel-collapsible:not(.collapsed), #param-slider-panel:not(.collapsed)',
       );
@@ -425,8 +416,13 @@ export function bindRadioControls() {
   );
   // The directory order is catalog/filter authority, not camera authority.
   // Globe motion therefore never rebuilds or re-ranks the frequency band.
-  this._radioSelectedHandler = () =>
-    this.actions.setPanelCollapsed('radio-panel', false);
+  // A station picked on the globe opens Context; ContextView shows its
+  // list.
+  this._radioSelectedHandler = () => {
+    if (this.actions.isCockpitActive?.()) return;
+    this.actions.setPanelCollapsed('global-context-panel', false);
+    this.actions.revealPanel?.('global-context-panel');
+  };
   this.listen(document, 'gev:radio-selected', this._radioSelectedHandler);
   // The Radio panel's and Cockpit's controls, and the tuner slider's events,
   // call these through the store.
@@ -435,15 +431,23 @@ export function bindRadioControls() {
   // must never start the map-view rotation/fallback flights that would
   // compete with its preUpdate pose.
   this._storeToken = this.store?.connect?.({
-    /** @param {'panel'|'cockpit'} where Which Enable button was pressed. */
-    toggleRadio: (where) =>
-      void toggleRadio(
-        where === 'cockpit'
-          ? this._cockpitRadioEnableBtn
-          : this._radioEnableBtn,
-      ),
+    /** Cockpit's Radio Enable button. */
+    toggleRadio: () => {
+      if (this._cockpitRadioEnableBtn)
+        void toggleRadio(this._cockpitRadioEnableBtn);
+    },
     toggleCockpitRadio: () =>
       setCockpitDisclosure('radio', !this._cockpitDisclosureOpen('radio')),
+    /**
+     * Open or close the cockpit's Display or Radio panel; opening one closes
+     * the other.
+     * @param {'display'|'radio'} kind
+     * @param {{ returnFocus?: boolean }} [options]
+     */
+    toggleCockpitUtility: (kind, { returnFocus = false } = {}) => {
+      const open = !this._cockpitDisclosureOpen(kind);
+      setCockpitDisclosure(kind, open, { returnFocus: !open && returnFocus });
+    },
     /**
      * @param {string} filter
      * @returns {string} The station tag the filter shows afterwards.
@@ -546,8 +550,10 @@ export function bindRadioControls() {
         finishTuner(false);
     },
     tunerKeyDown: (event) => {
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape' && this._radioTunerDragging) {
         event.preventDefault();
+        event.stopPropagation();
         finishTuner(false);
         return;
       }

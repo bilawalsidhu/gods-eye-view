@@ -23,6 +23,8 @@
  * attempt waits at most the maximum backoff plus the jitter spread.
  */
 
+import { parseRetryAfterMs } from '../sources/retryAfter.js';
+
 export const TERRAIN_RETRY_ATTEMPTS = 3;
 const TERRAIN_RETRY_STATUSES = Object.freeze([429, 502, 503, 504]);
 export const TERRAIN_RETRY_BASE_MS = 750;
@@ -37,24 +39,6 @@ const REQUEST_CANCELLED = 4;
 function requestCancelled(resource) {
   const request = resource?.request;
   return request?.cancelled === true || request?.state === REQUEST_CANCELLED;
-}
-
-/**
- * Parses a `Retry-After` header (delay-seconds or HTTP-date) into a wait in
- * milliseconds relative to `nowMs`. Returns null for absent or unparseable
- * values; a date already in the past yields 0.
- * @param {string|number|null|undefined} value
- * @param {number} nowMs
- * @returns {number|null}
- */
-export function parseRetryAfter(value, nowMs) {
-  if (value == null) return null;
-  const text = String(value).trim();
-  if (!text) return null;
-  if (/^\d+$/.test(text)) return Number(text) * 1000;
-  const at = Date.parse(text);
-  if (!Number.isFinite(at)) return null;
-  return Math.max(0, at - nowMs);
 }
 
 function headerValue(headers, name) {
@@ -112,14 +96,11 @@ export function createTerrainRetryPolicy({
       TERRAIN_RETRY_MAX_MS,
       TERRAIN_RETRY_BASE_MS * 2 ** attempt,
     );
-    const retryAfter = parseRetryAfter(
+    const retryAfter = parseRetryAfterMs(
       headerValue(error?.responseHeaders, 'retry-after'),
       started,
     );
-    const delay = Math.min(
-      TERRAIN_RETRY_MAX_MS,
-      Math.max(backoff, retryAfter ?? 0),
-    );
+    const delay = Math.min(TERRAIN_RETRY_MAX_MS, Math.max(backoff, retryAfter));
     if (cooldownUntil <= started) inWindow = 0;
     inWindow += 1;
     if (started + delay > cooldownUntil) cooldownUntil = started + delay;

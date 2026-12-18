@@ -142,7 +142,7 @@ const media = ({ image, video }) =>
   video ? ['video'] : image ? ['photo'] : [];
 
 /** A Liveuamap item as a report of the Conflicts section. */
-export function liveuamapReport(item) {
+function liveuamapReport(item) {
   const id = `lum-${item.id}`;
   const report = {
     id,
@@ -642,9 +642,16 @@ export function createKeyedNews({
       await firstAnswer(inFlight.get('gdelt'));
     if (!current()) return { failed: true };
     const dayAgo = new Date(now() - DAY_MS).toISOString();
+    // Exports are read in parallel, so reports of one time arrive in any
+    // order: the most mentioned comes first, then by id.
     const reports = [...gdelt.reports.values()]
       .filter((r) => r.publishedAt >= dayAgo)
-      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+      .sort(
+        (a, b) =>
+          b.publishedAt.localeCompare(a.publishedAt) ||
+          b.mentions - a.mentions ||
+          a.id.localeCompare(b.id),
+      )
       .slice(0, MAX_GDELT_REPORTS);
     if (reports.length !== gdelt.reports.size) {
       const kept = new Set(reports);
@@ -904,6 +911,14 @@ export function createKeyedNews({
       if (path === '/feed') return feed(params);
       if (path === '/outline') return outline(params);
       return { status: 404, body: { error: 'not_found' } };
+    },
+    /** Settles once no read started so far is still running, the background ones too. */
+    async idle() {
+      for (;;) {
+        const running = [...inFlight.values(), gdelt.titling].filter(Boolean);
+        if (!running.length) return;
+        await Promise.allSettled(running);
+      }
     },
   };
 }
