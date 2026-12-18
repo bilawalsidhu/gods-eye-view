@@ -281,6 +281,8 @@ export function createStubRenderer(options = {}) {
     camera.port.followFrame = camera.eyeFrame;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
+  if (capabilities.has('eyeHeight'))
+    camera.port.eyeHeight = () => camera.port.pose().height;
   camera.port.setView({
     destination: { lon: -97.7431, lat: 30.2672, height: 15000000 },
   });
