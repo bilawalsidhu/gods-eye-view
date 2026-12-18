@@ -6934,7 +6934,10 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7945,7 +7948,10 @@
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js"
     ],
     "external": [
       "@jtarrio/signals",

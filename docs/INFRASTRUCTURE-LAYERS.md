@@ -116,3 +116,11 @@ Dataset files and source/license notices remain under `src/data/local_data/`.
 Their input counts are 4,352 datacenter features and 706 dam features. A multipart
 geometry draws as several parts, each with its own stem; part and stem counts are
 different measurements from feature counts.
+
+The lower-level GeoJSON factory also accepts `loadFeatures({signal})` instead of
+a dataset `url`. The callback returns an array of GeoJSON features, receives the
+layer's abort signal and owns acquisition. Concurrent enables share its pending
+load; successful features remain cached until destruction. The same failure,
+late-result and scene-resource cleanup rules apply. This seam lets the CABA
+inventory use a supplied source without changing the two bundled layers returned
+by `createInfrastructureLayers`.

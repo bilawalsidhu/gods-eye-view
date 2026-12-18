@@ -5814,5 +5814,8 @@
     "few": "{count} клітинки",
     "many": "{count} клітинок",
     "other": "{count} клітинки"
-  }
+  },
+  "CABA inventory unavailable": "Реєстр CABA недоступний",
+  "CABA Traffic Enforcement": "Контроль дорожнього руху CABA",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · реєстр місць розташування"
 }

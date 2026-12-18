@@ -5634,5 +5634,8 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "CABA Traffic Enforcement": "אכיפת תנועה בבואנוס איירס",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · רשימת מיקומים",
+  "CABA inventory unavailable": "רשימת המיקומים של CABA אינה זמינה"
 }

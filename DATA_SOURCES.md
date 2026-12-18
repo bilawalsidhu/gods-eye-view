@@ -927,3 +927,15 @@ of 50 or more, which cannot be mg/m³ and keeps its label. Each view colours, ra
 legend on one scale (the US AQI, or the pollutant's EEA hourly bands). It is the
 one index everywhere: no network's own index is used or shown, and Canada's
 AQHI is retired.
+
+## Buenos Aires Data — CABA fixed traffic enforcement locations
+
+- **Publisher:** Gobierno de la Ciudad de Buenos Aires / Buenos Aires Data.
+- **Dataset:** [Cámaras fijas de control vehicular](https://data.buenosaires.gob.ar/dataset/camaras-fijas-control-vehicular).
+- **Resource:** [Official CSV download](https://data.buenosaires.gob.ar/dataset/camaras-fijas-control-vehicular/resource/juqdkmgo-311-resource/download).
+- **License:** [CC BY 2.5 Argentina](https://creativecommons.org/licenses/by/2.5/ar/), as declared by the portal (checked 2026-10-14).
+- **Use:** runtime download, cached for 24 hours by the local provider; CSV converted to GeoJSON points. No bundled snapshot or imagery.
+- **Required attribution:** “Gobierno de la Ciudad de Buenos Aires / Buenos Aires Data”, linked to the dataset and license. The Data attribution popover notes the CSV-to-points conversion.
+- **Coverage:** published fixed traffic enforcement locations in CABA. The source excludes cameras enforcing exclusive public-transport lanes and entry into restricted areas. It does not establish complete CCTV coverage or identify all devices as ALPR.
+- **Freshness:** the portal resource metadata reports 2025-07-23; this is not a per-device observation. The app separately records catalog retrieval time and reports operating status and imagery as not provided.
+- **Implementation and verification:** [CABA traffic enforcement](docs/CABA-TRAFFIC-ENFORCEMENT.md). Coordinates are checked for decimal-comma parsing and plausible CABA bounds. Invalid/empty downloads produce an unavailable state.

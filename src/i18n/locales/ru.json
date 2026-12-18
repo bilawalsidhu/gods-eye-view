@@ -5814,5 +5814,8 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "CABA inventory unavailable": "Реестр CABA недоступен",
+  "CABA Traffic Enforcement": "Контроль дорожного движения CABA",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · реестр местоположений"
 }

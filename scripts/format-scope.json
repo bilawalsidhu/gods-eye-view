@@ -1973,5 +1973,9 @@
   "src/data/detectionSolve.test.mjs",
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
-  "src/data/detectionAllocation.test.mjs"
+  "src/data/detectionAllocation.test.mjs",
+  "src/layers/trafficEnforcement/records.test.mjs",
+  "src/layers/trafficEnforcement/source.test.mjs",
+  "server/providers/cabaTraffic.test.mjs",
+  "scripts/qa-caba-traffic.mjs"
 ]

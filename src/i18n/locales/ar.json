@@ -6177,5 +6177,8 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "CABA inventory unavailable": "جرد CABA غير متاح",
+  "CABA Traffic Enforcement": "مواقع الرقابة المرورية في CABA",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · جرد المواقع"
 }

@@ -5634,5 +5634,8 @@
     "one": "{count} celda",
     "many": "{count} de celdas",
     "other": "{count} celdas"
-  }
+  },
+  "CABA inventory unavailable": "Inventario de CABA no disponible",
+  "CABA Traffic Enforcement": "Fiscalización de tránsito de CABA",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · inventario de ubicaciones"
 }

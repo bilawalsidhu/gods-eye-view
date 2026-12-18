@@ -46,6 +46,8 @@ import { windProxy } from './wind.js';
 import { libraryProxy } from './library.js';
 import { layerCountsEndpoint } from './common/layerCounts.js';
 
+import { cabaTrafficProxy } from './cabaTraffic.js';
+
 /**
  * Construct the local provider plugins in their established order.
  * `realtime` configures OpenAI; `gemini` explicitly opts into Gemini Live.
@@ -100,6 +102,7 @@ function localProviderPlugins({
     airQualityModelProxy(),
     mapillaryProxy(),
     firePerimetersProxy(),
+    cabaTrafficProxy(),
     gnssIntegrityProxy(),
     libraryProxy(),
     ghostMapsProxy(),

@@ -47,6 +47,7 @@ export const LAYER_NAME_KEYS = Object.freeze({
   'weather-lightning': msg('Lightning density'),
   'weather-cyclones': msg('Cyclone advisories'),
   'air-quality': msg('Air quality'),
+  'caba-traffic-enforcement': msg('CABA Traffic Enforcement'),
   directions: msg('Directions'),
   'alpr-cameras': msg('ALPR Cameras'),
   'sea-marks': msg('Sea Marks'),
@@ -149,6 +150,7 @@ const SOURCE_LABEL_KEYS = new Map(
     msg('NOAA nowCOAST · OBSERVED'),
     msg('OSM routing'),
     msg('Mapped camera locations'),
+    msg('Buenos Aires Data · location inventory'),
     msg('OpenStreetMap · community mapped'),
   ].map((key) => [key, key]),
 );

@@ -5454,5 +5454,8 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "CABA Traffic Enforcement": "Trafikövervakning i CABA",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · platsförteckning",
+  "CABA inventory unavailable": "Platsförteckningen för CABA är inte tillgänglig"
 }
