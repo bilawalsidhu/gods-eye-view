@@ -571,7 +571,11 @@ test('a storm point whose floor read brings none is not asked again in a loop, a
   await settleFloors();
   floor.release();
   await settleFloors();
-  assert.equal(floor.resolves.length, 1, 'one read');
+  assert.equal(
+    floor.resolves.length,
+    2,
+    'asked once more by the clamped redraw, then no more',
+  );
   const points = pointItems(h);
   assert.equal(points.length, 2);
   for (const point of points) {

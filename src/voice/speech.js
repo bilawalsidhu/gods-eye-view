@@ -1061,17 +1061,18 @@ function analystQuery(result) {
     outsideCount > 0
       ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
       : '';
-  // Left out of the count for a filtered field they have no value for: the
-  // count is then not all there are.
-  const unknown = (
-    Array.isArray(result.unknownValues) ? result.unknownValues : []
-  )
-    .filter(({ records }) => Number(records) > 0)
-    .map(
-      ({ field, records }) =>
-        ` ${Number(records).toLocaleString('en-US')} not counted: ${UNKNOWN_VALUE_WORDS[field] || 'value'} unknown.`,
-    )
-    .join('');
+  // Records with no value for a filtered field are not counted; say how many.
+  const unknownWords = [
+    ...new Set(
+      (result.unknownValues || []).map(
+        ({ field }) => UNKNOWN_VALUE_WORDS[field] || 'value',
+      ),
+    ),
+  ];
+  const unknownRecords = result.summary?.unknownRecords;
+  const unknown = unknownRecords
+    ? ` ${unknownRecords.toLocaleString('en-US')} not counted: ${unknownWords.join(' or ')} unknown.`
+    : '';
   return {
     say: `${answer}${result.partial ? ` ${missing}` : ''}${unknown}${outside}${filtered}`,
   };

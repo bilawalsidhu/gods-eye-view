@@ -31,6 +31,7 @@
  * @module data/analystEngine
  */
 
+import { isAircraftLayer } from './aircraftLayerIds.js';
 import { feedProvenanceEnvelope } from './layerSnapshot.js';
 import { greatCircleKm } from '../geoDistance.js';
 import {
@@ -890,7 +891,9 @@ export async function selectAnalystRows(
   // without a known destination) is not a non-match: its value is unknown.
   // Counted per field, so an answer of 0 can say the filter, not the area,
   // emptied it. A row of a layer that has no such field (a vessel, for a
-  // flight's destination) is a non-match.
+  // flight's destination) is a non-match. An aircraft has the fields of every
+  // queried aircraft layer: a military feed carries no route, so its route is
+  // unknown, not absent.
   const checkable = filters.map(
     ({ field }) =>
       !INDIRECT_FILTER_FIELDS.has(field) &&
@@ -898,10 +901,15 @@ export async function selectAnalystRows(
       field !== AGE_FIELD,
   );
   const anyCheckable = checkable.some(Boolean);
+  const aircraft = groups.map(({ key }) => key).filter(isAircraftLayer);
   const layerFields = new Map(
-    groups.map(({ key }) => [key, new Set(analystFieldsFor([key]))]),
+    groups.map(({ key }) => [
+      key,
+      new Set(analystFieldsFor(isAircraftLayer(key) ? aircraft : [key])),
+    ]),
   );
   const unknown = {};
+  let unknownRecords = 0;
   const countUnknown = (key, row) => {
     const missing = new Set();
     for (const [i, test] of passes.tests.entries()) {
@@ -916,6 +924,7 @@ export async function selectAnalystRows(
       missing.add(field);
     }
     for (const field of missing) unknown[field] = (unknown[field] || 0) + 1;
+    if (missing.size) unknownRecords++;
   };
   const sortField = sortBy === 'distance' ? 'distanceKm' : sortBy;
   const sortType =
@@ -967,7 +976,7 @@ export async function selectAnalystRows(
     matched.push({ key, rows: kept });
   }
   const summary = { count };
-  if (Object.keys(unknown).length) summary.unknown = unknown;
+  if (unknownRecords) Object.assign(summary, { unknown, unknownRecords });
   if (sortField && sortBy !== 'distance' && Number.isFinite(min)) {
     summary[`${sortBy}Min`] = min;
     summary[`${sortBy}Max`] = max;
@@ -1447,6 +1456,7 @@ export function createAnalystEngine(providers) {
         : {}),
       ...(standingCaveat ? { caveat: standingCaveat } : {}),
     };
+    const caveat = [...unknownNotes, standingCaveat].filter(Boolean).join('; ');
 
     const result = {
       ok: true,
@@ -1459,15 +1469,8 @@ export function createAnalystEngine(providers) {
       items: selection.items,
       summary: selection.summary,
       scopeLabel,
-      // For on-screen text; the model speaks the count and scopeLabel only.
-      display: unknownNotes.length
-        ? {
-            ...standingDisplay,
-            caveat: [...unknownNotes, standingCaveat]
-              .filter(Boolean)
-              .join('; '),
-          }
-        : standingDisplay,
+      // For on-screen text; the spoken line (src/voice/speech.js) does not read it.
+      display: { ...standingDisplay, ...(caveat ? { caveat } : {}) },
       coverage: {
         layersQueried,
         records: totals,

@@ -737,6 +737,17 @@ test('analyst: rows with no value for a filtered field are reported as unknown, 
   // DAL3 is a real non-match (going to ATL); UAL4 fails the airline filter.
   assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
   assert.deepEqual(r.summary.unknown, { routeDestination: 2 });
+  assert.equal(r.summary.unknownRecords, 2);
+  // Two unknown fields on one record: it is left out once.
+  const both = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'routeOrigin', op: 'eq', value: 'LAX' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.deepEqual(both.summary.unknown, { routeOrigin: 3, routeDestination: 3 });
+  assert.equal(both.summary.unknownRecords, 3);
   assert.match(r.display.caveat, /^routeDestination is unknown for 2 records that match the rest of the query/);
 
   const known = await engine.query({
@@ -792,7 +803,7 @@ test('analyst: a follow-up states the unknown values of its own filters, not the
     narrowed.display.caveat,
     `routeDestination is unknown for 2 records that match the rest of the query, so they are not counted; ${first.display.caveat}`,
   );
-  // The next follow-up counts its own unknowns again, once.
+  // The next follow-up keeps the caveat but not the previous query's unknown note.
   const again = await capped.query({ followUp: true, filters: [JFK] });
   assert.equal(again.unknownValues, undefined);
   assert.equal(again.display.caveat, first.display.caveat);
@@ -839,6 +850,19 @@ test('analyst: a filter on a field one layer lacks does not count the other laye
     // Only the flight without a destination: the other layer has no such field.
     assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 1 }], other);
   }
+  // Military aircraft carry no route in their feed: theirs is unknown too.
+  const engine = createAnalystEngine({
+    getRecords: (key) =>
+      key === 'flights' ? flights : key === 'military' ? [{ id: 'RCH1', callsign: 'RCH1', lat: 40.65, lon: -73.7 }] : [],
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const r = await engine.query({
+    layers: ['flights', 'military'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+  });
+  assert.equal(r.count, 1);
+  assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
 });
 
 test('analyst: satellites and local infrastructure are queryable layers', async () => {

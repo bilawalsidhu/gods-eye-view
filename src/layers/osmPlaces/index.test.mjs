@@ -249,7 +249,11 @@ test('a floor read that brings no floor is not asked again in a loop, and its pl
   await settleFloors();
   floor.release();
   await settleFloors();
-  assert.equal(floor.resolves.length, 1, 'one read');
+  assert.equal(
+    floor.resolves.length,
+    2,
+    'asked once more by the clamped redraw, then no more',
+  );
   assert.equal(points.items.size, 2);
   for (const point of points.items.values()) {
     assert.equal(point.height, 'clampGround');

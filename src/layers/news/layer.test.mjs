@@ -1852,21 +1852,24 @@ test('report pins stand on the ground floor at a height of their own, drawn over
   layer.disable();
 });
 
+// A major event with a picture: its card stands at its marker.
+const picturedMajor = () => [
+  report('major', {
+    severity: 3,
+    event: {
+      size: 3,
+      severity: 3,
+      lastAt: '2026-10-28T09:30:00.000Z',
+      sides: [],
+      image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+    },
+  }),
+];
+
 test('a report pin and its card wait for its floor, never at sea level, and stand on it once read', async (t) => {
   const groundFloor = fakeGroundFloor({ warm: false });
   const handed = [];
-  const reports = [
-    report('major', {
-      severity: 3,
-      event: {
-        size: 3,
-        severity: 3,
-        lastAt: '2026-10-28T09:30:00.000Z',
-        sides: [],
-        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
-      },
-    }),
-  ];
+  const reports = picturedMajor();
   const { layer, items } = fixture(t, {
     height: 500_000,
     groundFloor,
@@ -1904,18 +1907,7 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
 // the selected report's card stands for them.
 test("the selected report's card waits for its marker's floor too", async (t) => {
   const groundFloor = fakeGroundFloor({ warm: false });
-  const reports = [
-    report('major', {
-      severity: 3,
-      event: {
-        size: 3,
-        severity: 3,
-        lastAt: '2026-10-28T09:30:00.000Z',
-        sides: [],
-        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
-      },
-    }),
-  ];
+  const reports = picturedMajor();
   const { layer, entries } = fixture(t, {
     height: 500_000,
     groundFloor,
@@ -2006,9 +1998,12 @@ test('a floor read that brings no floor is not asked again in a loop, and its pi
     assert.equal(item.height, 'clampGround', item.id);
     assert.equal(item.floor, undefined, item.id);
   }
-  // A later render asks again; the pins stand on the floor it brings.
-  groundFloor.warm = true;
+  // A later render asks again; the pins stand on the floor that read brings.
   await layer.update();
+  await flush();
+  assert.equal(groundFloor.resolves.length, reads + 1, 'asked again');
+  groundFloor.warm = true;
+  groundFloor.release();
   await flush();
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the pins stay drawn');
@@ -2029,18 +2024,7 @@ test('with the terrain heights unreachable, a report keeps its marker and its ca
   });
   const groundFloor = createGroundFloor({ terrain });
   const handed = [];
-  const reports = [
-    report('major', {
-      severity: 3,
-      event: {
-        size: 3,
-        severity: 3,
-        lastAt: '2026-10-28T09:30:00.000Z',
-        sides: [],
-        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
-      },
-    }),
-  ];
+  const reports = picturedMajor();
   const { layer, items } = fixture(t, {
     height: 500_000,
     groundFloor,
@@ -2049,10 +2033,11 @@ test('with the terrain heights unreachable, a report keeps its marker and its ca
   });
   layer.enable();
   await layer.update();
-  for (let i = 0; i < 5; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await layer.update();
-  }
+  // The failed read first loads the geoid model: wait for the marker, not
+  // for a time.
+  const deadline = Date.now() + 5_000;
+  while (!reportPins(items).length && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 10));
   assert.ok(asked > 0, 'the heights were asked for');
   const { lat, lon } = reportMarkerPosition(report('major'), 0);
   assert.equal(groundFloor.cachedGroundFloor(lat, lon), null);

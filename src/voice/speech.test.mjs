@@ -492,19 +492,24 @@ test('analyst speech says how many records an unknown value left out of the coun
     attachVoiceResult('analyst_query', {
       ...raw,
       unknownValues: [{ field: 'routeDestination', records: 2 }],
+      summary: { count: 0, unknownRecords: 2 },
     }).say,
     '0 aircraft in view. 2 not counted: destination unknown.',
   );
+  // One sentence for every field, counting each record once.
+  const both = attachVoiceResult('analyst_query', {
+    ...raw,
+    unknownValues: [
+      { field: 'routeOrigin', records: 1 },
+      { field: 'verticalRateMps', records: 1200 },
+    ],
+    summary: { count: 0, unknownRecords: 1200 },
+  }).say;
   assert.equal(
-    attachVoiceResult('analyst_query', {
-      ...raw,
-      unknownValues: [
-        { field: 'routeOrigin', records: 1 },
-        { field: 'verticalRateMps', records: 1200 },
-      ],
-    }).say,
-    '0 aircraft in view. 1 not counted: origin unknown. 1,200 not counted: value unknown.',
+    both,
+    '0 aircraft in view. 1,200 not counted: origin or value unknown.',
   );
+  assertSpeakable(both);
   assert.equal(attachVoiceResult('analyst_query', raw).say, '0 aircraft in view.');
 });
 

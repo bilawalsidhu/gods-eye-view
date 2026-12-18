@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
+  catalogPath,
   checkCatalog,
   checkZhHant,
   extractMessages,
   findUnmarked,
   markedTemplate,
   readCatalog,
-  repeatedCatalogEntries,
   repeatedEntries,
   shippedLocales,
   toZhHant,
@@ -29,16 +30,17 @@ test('every catalog file is a shipped locale and every non-English locale has a 
 
 for (const locale of shippedLocales()) {
   test(`${locale} catalog matches the code (npm run i18n)`, () => {
+    const source = readFileSync(catalogPath(locale), 'utf8');
     const { missing, stale, errors } = checkCatalog(
       locale,
-      readCatalog(locale),
+      JSON.parse(source),
       messages,
     );
     assert.deepEqual(
       { missing, stale, errors },
       { missing: [], stale: [], errors: [] },
     );
-    assert.deepEqual(repeatedCatalogEntries(locale), []);
+    assert.deepEqual(repeatedEntries(source), []);
   });
 }
 
