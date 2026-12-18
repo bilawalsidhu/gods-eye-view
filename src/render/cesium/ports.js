@@ -104,9 +104,6 @@ export function cesiumCapabilities(scene, only) {
     'lineBreaks',
     // Shape and line sets say when their latest write is drawn (`draw.js`).
     'setDrawn',
-    // Floored points and icons tell the height they are drawn at
-    // (`flooredItems.js`).
-    'flooredItems',
     'followFrame',
     'pointVisibility',
     'eyeHeight',

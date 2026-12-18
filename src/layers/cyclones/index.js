@@ -90,17 +90,11 @@ const intensityText = (storm) => {
   return '';
 };
 
-/**
- * Advisory status and coherent forecast geometry; selected through the shared row list.
- * `groundFloor` (the application's ground floor) stands the storm and forecast points on
- * their places' floors seen from afar, clamped up close (`createCycloneRendering`); without it
- * they clamp to the drawn ground.
- */
+/** Advisory status and coherent forecast geometry; selected through the shared row list. */
 export function createCyclonesLayer({
   feed,
   overlayHost,
   context = null,
-  groundFloor = null,
   createRendering = createCycloneRendering,
   matchMedia = globalThis.matchMedia?.bind(globalThis),
   openLink = (url) => globalThis.open?.(url, '_blank', 'noopener,noreferrer'),
@@ -267,7 +261,7 @@ export function createCyclonesLayer({
       // The panels' handle: invalidated when the row or readout changed.
       listener = panel ? () => panel.invalidate() : null;
       viewer = nextViewer;
-      rendering = createRendering({ viewer, overlayHost, groundFloor });
+      rendering = createRendering({ viewer, overlayHost });
     },
     attachShellServices(services) {
       runNavigation =

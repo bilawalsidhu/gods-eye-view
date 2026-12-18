@@ -260,10 +260,7 @@ export function createApplicationCatalog({
         }),
         createApplicationDirections({ source: sources.directions }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
-        createOsmPlacesLayer({
-          overlayHost,
-          groundFloor: surface.groundFloor,
-        }),
+        createOsmPlacesLayer({ overlayHost }),
         vessels,
         installations,
         createApplicationAwareness({
@@ -291,7 +288,6 @@ export function createApplicationCatalog({
         createCyclonesLayer({
           context: typeof window !== 'undefined' ? context : null,
           feed: sources.cyclones,
-          groundFloor: surface.groundFloor,
         }),
         ...createOsmOverlayLayers(),
         ...createInfrastructureLayers(
