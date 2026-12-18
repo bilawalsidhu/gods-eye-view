@@ -116,6 +116,10 @@ export function nowLabelLeft(pct, size, gap = 6) {
 /** The time a satellite's row shows, sorts and is grouped by. */
 export const satelliteTime = (item) => item.time ?? item.window.from;
 
+/** "3 passes", in the page language. */
+export const passCountText = (n) =>
+  tn(n, '{count} pass', '{count} passes', { count: formatNumber(n) });
+
 /**
  * A satellite's row under its name: when, how far (or how high) and, with
  * more than one, how many passes it has in the window.
@@ -123,12 +127,7 @@ export const satelliteTime = (item) => item.time ?? item.window.from;
 export function satelliteLine(item) {
   const parts = [passClock(satelliteTime(item)), passFigure(item)];
   const { passes } = item.pass;
-  if (passes > 1)
-    parts.push(
-      tn(passes, '{count} pass', '{count} passes', {
-        count: formatNumber(passes),
-      }),
-    );
+  if (passes > 1) parts.push(passCountText(passes));
   return parts.join(' · ');
 }
 

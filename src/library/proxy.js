@@ -4,7 +4,7 @@
  * library routes the browser asks for.
  *
  *   GET <base>/catalog                   what this server offers, per entry
- *   GET <base>/data/<id>[?bbox=w,s,e,n]  a dataset's features
+ *   GET <base>/data/<id>[?bbox=w,s,e,n]  a dataset's features (a grid's grid)
  *   GET <base>/tile/<id>/<z>/<x>/<y>     one tile's image
  *   GET <base>/index/<id>                a partitioned GeoParquet's index
  *

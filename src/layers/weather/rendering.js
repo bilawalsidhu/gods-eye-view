@@ -697,6 +697,8 @@ export function createWeatherRendering({
   let alpha = 0.7;
   let hidden = false;
   let shown = null;
+  // Bumped by `clear`: a frame that lands after it is not the shown frame.
+  let cleared = 0;
   let restaging = null;
   // The last refreshed manifest, so a frame shown after it keeps its credit.
   let refreshed = null;
@@ -777,8 +779,11 @@ export function createWeatherRendering({
       restaging = null;
       const target = active === 'shell' ? shellFor(snapshot.product) : globe;
       const before = refreshed;
+      const owner = cleared;
       const ok = await target.setFrame(snapshot, time, options);
-      if (ok) {
+      // Cleared while it landed (the layer turned off): nothing is retained
+      // for a later host switch to restage.
+      if (ok && owner === cleared) {
         // Keep a refresh that arrived while this frame loaded.
         const latest =
           refreshed !== before && refreshed?.product === snapshot.product
@@ -811,6 +816,7 @@ export function createWeatherRendering({
       renderer()?.setAlpha(value);
     },
     clear() {
+      ++cleared;
       restaging = null;
       shown = null;
       refreshed = null;

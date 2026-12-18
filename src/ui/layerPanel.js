@@ -35,6 +35,7 @@ import {
   msg,
   onLocaleChange,
   t,
+  tn,
 } from '../i18n/index.js';
 
 function weatherProductControls(controls) {
@@ -1247,10 +1248,12 @@ export class LayerPanel {
         Number.isInteger(rawRowCount) &&
         acceptedRowCount >= 0 &&
         rawRowCount > acceptedRowCount
-          ? t('{accepted} of {raw} records accepted', {
-              accepted: acceptedRowCount,
-              raw: rawRowCount,
-            })
+          ? tn(
+              acceptedRowCount,
+              '{accepted} of {raw} records accepted',
+              '{accepted} of {raw} records accepted',
+              { accepted: acceptedRowCount, raw: rawRowCount },
+            )
           : t('incomplete snapshot');
       return t('{state} · {source} · {detail} · {ago}', {
         state: stateLabel,

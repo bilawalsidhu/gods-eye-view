@@ -1249,3 +1249,28 @@ test('a live named storm is not added again from remembered rows', async (t) => 
     `same storm added again as ${extra.map((r) => r.key)}`,
   );
 });
+
+test('turned off, the layer has let its advisories go and says so to Smart Layers', async () => {
+  let cleared = 0;
+  const layer = createCyclonesLayer({
+    feed: { getSnapshot: async () => snapshot() },
+    createRendering: () => ({
+      setSnapshot: () => true,
+      setSelection() {},
+      getDiagnostics: () => ({}),
+      clear() {
+        cleared++;
+      },
+      destroy() {},
+    }),
+  });
+  layer.init({});
+  layer.enable();
+  await layer.update();
+  assert.equal(layer.getStats().count, 1);
+  layer.disable();
+  assert.equal(cleared, 1);
+  assert.equal(layer.getStats().count, 0);
+  assert.equal(layer.releasesMemoryOnDisable, true);
+  layer.destroy();
+});

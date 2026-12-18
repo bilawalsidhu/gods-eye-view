@@ -375,19 +375,54 @@ const NOTE_PATTERNS = [
       }),
   ],
   [
+    /^(\w+) is unknown for ([\d,]+) records? that match(?:es)? the rest of the query, so (?:it is|they are) not counted$/,
+    ([, field, n]) => {
+      const count = countOf(n);
+      const values = { count: formatNumber(count) };
+      if (field === 'routeDestination')
+        return tn(
+          count,
+          'destination unknown for {count} matching flight, not counted',
+          'destination unknown for {count} matching flights, not counted',
+          values,
+        );
+      if (field === 'routeOrigin')
+        return tn(
+          count,
+          'origin unknown for {count} matching flight, not counted',
+          'origin unknown for {count} matching flights, not counted',
+          values,
+        );
+      return tn(
+        count,
+        'value unknown for {count} matching record, not counted',
+        'value unknown for {count} matching records, not counted',
+        values,
+      );
+    },
+  ],
+  [
     /^counted the first ([\d,]+) loaded records$/,
     ([, returned]) =>
-      t('counted the first {returned} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted the first {returned} loaded record',
+        'counted the first {returned} loaded records',
+        { returned: formatNumber(countOf(returned)) },
+      ),
   ],
   [
     /^counted ([\d,]+) of ([\d,]+) loaded records$/,
     ([, returned, total]) =>
-      t('counted {returned} of {total} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-        total: formatNumber(Number(total.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted {returned} of {total} loaded records',
+        'counted {returned} of {total} loaded records',
+        {
+          returned: formatNumber(countOf(returned)),
+          total: formatNumber(countOf(total)),
+        },
+      ),
   ],
   [
     // The layer card's line, for a network still discovering its stations.

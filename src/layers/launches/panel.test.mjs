@@ -216,7 +216,7 @@ test('the selected mission is presented with its rows and returns to the top', (
     type: 'UNSPECIFIED',
     destination: 'UNAVAILABLE',
   });
-  assert.equal(first.payloadsMore, '+1 additional payload records');
+  assert.equal(first.payloadsMore, '+1 additional payload record');
   assert.deepEqual(first.stages, [
     {
       name: 'B1080',

@@ -65,7 +65,6 @@ import { installLayerReleaseTrim } from '../sceneCommandRelease.js';
 import {
   getRenderGovernorDiagnostics,
   governorRequestRender,
-  FOLLOW_FRAME_RATE,
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
@@ -85,7 +84,9 @@ import { overlayHost } from './layers/overlayHost.js';
  * Data Library out: no catalog is asked, and no Browse button is drawn.
  * `areaPageSection({ element, area, signal })` draws an application's own
  * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
- * returned `areas.setAttention(on)` puts a dot on the Areas tab. The
+ * returned `areas.setAttention(on)` puts a dot on the Areas tab.
+ * `areaLayerDetail(layerId)` says how a layer's row in What's inside now
+ * opens: its splits, rows or own component (see `./areaHost.js`). The
  * returned `keep` lets a host keep the person's shapes, files, groups and
  * ended runs across a reload (see `./keepHost.js`).
  */
@@ -101,6 +102,7 @@ export function createApplicationTools({
   sceneDataPacks,
   drawMarkActions = [],
   areaPageSection = null,
+  areaLayerDetail = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -339,6 +341,7 @@ export function createApplicationTools({
   defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
+    layerDetail: areaLayerDetail,
   });
   defer(() => areaHost.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
@@ -505,10 +508,10 @@ export function createApplicationTools({
   defer(() => destroyScopeMask());
 
   // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation.
+  // every frame — tracking anything is a per-frame animation. It asks for no
+  // rate of its own: a followed scene draws at the Display panel's cap.
   const removeTrackingListener = onFollowChanged(viewer, (followed) => {
-    if (followed)
-      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
+    if (followed) holdContinuousRender('tracked-entity');
     else releaseContinuousRender('tracked-entity');
   });
 

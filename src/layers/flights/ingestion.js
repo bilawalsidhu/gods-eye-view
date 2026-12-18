@@ -7,7 +7,31 @@ const msg = (text) => text;
 /** A live poll that a later-started one, already applied, replaced. */
 const SUPERSEDED = Symbol('superseded');
 
-/** Own acquisition, cancellation, freshness and backoff independently of rendering. */
+/** Every real aircraft in a snapshot's records; null when it has none. */
+function countRecords(snapshot) {
+  return Array.isArray(snapshot.records) ? countReal(snapshot.records) : null;
+}
+
+/**
+ * Own acquisition, cancellation, freshness and backoff independently of
+ * rendering.
+ *
+ * `applyLive(snapshot, viewer, wanted)`, when given, applies a live poll (not
+ * one at a time, nor the handover) in place of `applySnapshot`, and may do so
+ * later: it resolves what `applySnapshot` returns, or null when it dropped
+ * the poll, which it does when `wanted()` says no once it can apply it.
+ * `wanted()` saying yes holds the poll's place until its apply answers: an
+ * older poll asked meanwhile is told no, so an older poll never applies over
+ * a newer one. A poll that ends up not applied holds no place, but an older
+ * poll told no while it held one is not asked again: when callers apply
+ * concurrently, that cycle draws nothing, until the next poll.
+ * With `applyLive`, the feed's status (source, error, retry time) is only
+ * ever replaced by the same or a newer poll's, as it lands, fails or
+ * applies, so the newest poll's status stands even where an older poll's
+ * used to be left.
+ * `countWorldwide(snapshot)` counts a snapshot of every aircraft (the
+ * world's count); by default, the real aircraft among its records.
+ */
 export function createIngestion({
   feed,
   getQuery = () => ({}),
@@ -20,6 +44,8 @@ export function createIngestion({
   // Its earlier name, still taken.
   staleError,
   snapshotError = staleError ?? (() => null),
+  applyLive = null,
+  countWorldwide = countRecords,
 }) {
   const methods = {
     async update(viewer, { signal = null } = {}) {
@@ -118,23 +144,44 @@ export function createIngestion({
       // The clock left the live edge while this poll was out.
       if (!timed && followsClock()) return;
       if (superseded()) return SUPERSEDED;
-      feed._lastStatus = snapshot.status ?? 200;
-      const sourceEpochMs = snapshot.observedAtMs;
-      feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
-      feed._retryAt = 0;
-      // An old snapshot, or one of unknown time, is no failed refresh: the
-      // row says how old it is (or Cached). Only a reason the source gives
-      // (`snapshotError`) or a failed request is an error.
-      feed._lastError = snapshotError(snapshot);
-      feed._lastSource = snapshot.source;
-      feed._lastCoverage = snapshot.coverage;
-      setSourceLabel(feed._lastSource);
+      const sourceEpochMs = holdsStatus(seq)
+        ? takeStatus(snapshot, seq)
+        : snapshot.observedAtMs;
       if (timed) applying?.();
+      const live = !timed && !handover ? applyLive : null;
       const accepted = timed
         ? applySnapshot(snapshot, viewer, { replace })
         : handover
           ? applySnapshot(snapshot, viewer, { handover: true })
-          : applySnapshot(snapshot, viewer);
+          : live
+            ? await live(snapshot, viewer, () => {
+                if (
+                  updateSignal.aborted ||
+                  superseded() ||
+                  followsClock() ||
+                  seq < newestClaim()
+                )
+                  return false;
+                // A yes holds this poll's place while it applies: an older
+                // poll is not wanted meanwhile, so it never applies over it.
+                if (newestClaim() !== seq) claims.push(seq);
+                return true;
+              })
+            : applySnapshot(snapshot, viewer);
+      if (live) {
+        // Applied later, a poll can be dropped meanwhile: aborted, a
+        // later-started one applied first, or the clock left the live edge.
+        if (!accepted) {
+          updateSignal.throwIfAborted();
+          return superseded() ? SUPERSEDED : undefined;
+        }
+        // A later-started poll applied after this one: its numbers stand.
+        if (superseded()) return SUPERSEDED;
+        // An older poll's status landed while this one was applied: this
+        // poll's stands instead. A newer poll's, a failure with its retry
+        // time included, is never replaced by an older one's.
+        if (statusPoll < seq) takeStatus(snapshot, seq);
+      }
       // Mirror the request (lat/lon to 4 decimals, standalone.js) and the
       // server's 0.25° snap of the ADS-B fallback anchor (opensky.js
       // fetchAdsbLolPointFallback). Read the request, not the camera, which
@@ -158,9 +205,7 @@ export function createIngestion({
       // Every aircraft in a snapshot of the world, before any category or
       // layer hides one: the world's count (layerCounts ownWorldwideCount).
       feed._worldwideCount =
-        feed._loadedCountArea === null && Array.isArray(snapshot.records)
-          ? countReal(snapshot.records)
-          : null;
+        feed._loadedCountArea === null ? countWorldwide(snapshot) : null;
       // Freshness belongs to the source snapshot, not the moment this browser
       // received a cached 200 response.
       // A snapshot of unknown time keeps the last known one; its own age
@@ -171,8 +216,10 @@ export function createIngestion({
         epoch: trackingRefreshEpoch,
         status: 'accepted',
         ids: accepted.ids,
-        source: feed._lastSource,
-        coverage: feed._lastCoverage,
+        // Applied live, a newer poll's status may be the one shown: the
+        // outcome names the snapshot whose ids these are.
+        source: live ? snapshot.source : feed._lastSource,
+        coverage: live ? snapshot.coverage : feed._lastCoverage,
       };
       console.log(`[Data:${label}] Updated: ${feed._count} aircraft`);
       applyPendingTrackingRestore();
@@ -185,6 +232,9 @@ export function createIngestion({
       // An older poll's failure does not mark the fresher data as failed.
       if (superseded()) return SUPERSEDED;
       console.warn(`[Data:${label}] Fetch error:`, e);
+      // A newer poll's status stands over an older poll's failure.
+      if (!holdsStatus(seq)) return false;
+      statusPoll = seq;
       feed._backoff = true;
       // A snapshot at a time is asked again by the clock's follower.
       if (!timed)
@@ -202,7 +252,58 @@ export function createIngestion({
       return false;
     } finally {
       feed._activeUpdateControllers.delete(resourceController);
+      // Applied, dropped or failed, this poll's place is no longer held.
+      if (applyLive && seq) releaseClaim(seq);
     }
+  }
+
+  // Live polls whose applyLive was told they are wanted and has not
+  // answered yet, oldest first: only these, and polls applied
+  // (`_appliedSeq`), turn an older poll away.
+  const claims = [];
+
+  function newestClaim() {
+    return claims.length ? claims[claims.length - 1] : 0;
+  }
+
+  function releaseClaim(seq) {
+    const at = claims.indexOf(seq);
+    if (at < 0) return;
+    for (let i = at + 1; i < claims.length; i++) claims[i - 1] = claims[i];
+    claims.length--;
+  }
+
+  // The poll whose status the feed shows (0: one at a time).
+  let statusPoll = 0;
+
+  /**
+   * Whether poll `seq` may write the feed's status. With `applyLive`, polls
+   * apply out of order, so only the same or a newer poll's status replaces
+   * the one shown; a snapshot at a time always writes. Without it, every
+   * poll writes as it lands.
+   */
+  function holdsStatus(seq) {
+    return !applyLive || seq === 0 || statusPoll <= seq;
+  }
+
+  /**
+   * A landed snapshot's status: how it was answered, its age and source.
+   * Returns the snapshot's own time.
+   */
+  function takeStatus(snapshot, seq) {
+    statusPoll = seq;
+    feed._lastStatus = snapshot.status ?? 200;
+    const sourceEpochMs = snapshot.observedAtMs;
+    feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
+    feed._retryAt = 0;
+    // An old snapshot, or one of unknown time, is no failed refresh: the
+    // row says how old it is (or Cached). Only a reason the source gives
+    // (`snapshotError`) or a failed request is an error.
+    feed._lastError = snapshotError(snapshot);
+    feed._lastSource = snapshot.source;
+    feed._lastCoverage = snapshot.coverage;
+    setSourceLabel(feed._lastSource);
+    return sourceEpochMs;
   }
 
   function abortActiveUpdates() {
