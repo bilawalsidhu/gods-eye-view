@@ -945,13 +945,16 @@ export function createAircraftIcons({
    * (`regime.unseen`) is not drawn until its warm-up begins.
    * @param {string} icao24
    * @param {{fromCourseDeg?: number|null, rewound?: boolean,
-   *   handover?: boolean}} [options]
+   *   handover?: boolean, shownAgain?: boolean}} [options]
    *   `fromCourseDeg`: nose to glide from when the row's own motion is not
    *   what was on screen (tracking handoff). `rewound`: the time drawn moved
    *   back before the row's motion; it is drawn where it was then, with no
    *   easing from where it is drawn now. `handover`: the clock came back to
    *   live and this is the contact's first live fix: it eases from where it
    *   is drawn onto its live path, however its last plan ran out.
+   *   `shownAgain`: thinning has just shown the row again, its plan run out
+   *   while it was hidden (the layer's own motion takes no notice; a host's
+   *   planner may start it where it is now).
    */
   function _planIcon(
     icao24,
