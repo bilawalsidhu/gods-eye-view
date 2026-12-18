@@ -139,7 +139,14 @@ export function aisLiveProxy() {
           AISSTREAM_CACHE_MAX,
           AISSTREAM_CACHE_MAX,
         );
-        const { rows, truncated } = aisStreamRows(maxRows);
+        const {
+          rows,
+          truncated,
+          worldwideVesselCount,
+          worldwideVesselCountAt,
+        } = aisStreamRows(maxRows);
+        const totalCount =
+          truncated && _aisSubscriptionWorldwide ? worldwideVesselCount : null;
 
         const feed = aisStreamStatusSnapshot();
 
@@ -150,6 +157,9 @@ export function aisLiveProxy() {
           JSON.stringify({
             rows,
             source: 'AISStream',
+            truncated,
+            totalCount,
+            totalCountAt: totalCount ? worldwideVesselCountAt : null,
             countScope: aisCountScope({
               worldwide: _aisSubscriptionWorldwide,
               truncated,
@@ -407,6 +417,8 @@ function disposeAisStream() {
     _aisStreamTickTimer = null;
   }
   if (_aisAdapter) _aisAdapter.dispose();
+  _aisSubscriptionWorldwide = false;
+  _aisSubscribedAt = null;
   // Drop the cached policy and re-arm LAZILY. Re-deriving budgets here would
   // read process.env before the restarted server's loadEnv() has repopulated
   // it, caching the outgoing configuration; the next ensure() runs after that.

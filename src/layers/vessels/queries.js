@@ -1207,6 +1207,13 @@ export function createQueries({
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
         loadedCountArea: state.feed.loadedCountArea,
+        capped: Boolean(state.feed.countCap),
+        ...(state.feed.countCap
+          ? {
+              cappedShownCount: vesselState.shownShipCount,
+              ...state.feed.countCap,
+            }
+          : { totalCount: null }),
         loading: state.feed.loading || waitingForFirstPosition,
         loadingLabel: waitingForFirstPosition
           ? t('awaiting first AIS position…')

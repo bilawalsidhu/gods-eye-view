@@ -469,6 +469,8 @@
   "{severity} only": "{severity}のみ",
   "Max cloud {max}%": "雲量の上限 {max}%",
   "{shown} of {total} shown": "{total}件中{shown}件を表示",
+  "{shown} of {total}": "{total} 件中 {shown} 件",
+  "{n} shown": "{n} 件を表示",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}の情報源",
   "{source} · {ago}": "{source} · {ago}",

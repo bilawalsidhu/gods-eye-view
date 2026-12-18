@@ -1,4 +1,5 @@
 import {
+  epoch,
   finite,
   httpError,
   LiveSourceError,
@@ -403,11 +404,33 @@ export function createVesselSource({
         if (payload?.status === 'missing-key') error.code = 'key-required';
         throw error;
       }
+      const capped =
+        typeof payload?.truncated === 'boolean'
+          ? payload.truncated
+          : payload?.countScope === 'truncated';
+      const totalCount =
+        capped &&
+        Number.isSafeInteger(payload.totalCount) &&
+        payload.totalCount > 0
+          ? payload.totalCount
+          : null;
       return {
         ...vesselSnapshot(payload, { source: feedSource(response, 'Vessels') }),
         // Require the endpoint to confirm worldwide coverage before Context
         // uses it to certify a count.
-        loadedCountArea: payload.countScope === 'worldwide' ? null : undefined,
+        loadedCountArea:
+          !capped && payload?.countScope === 'worldwide' ? null : undefined,
+        capped,
+        totalCount,
+        totalCountAt:
+          totalCount && typeof payload.totalCountAt === 'string'
+            ? epoch(Date.parse(payload.totalCountAt))
+            : null,
+        // Only a response's own total is compared with its rows. A cut that
+        // omits it never borrows the separately configured summary.
+        totalCountWorldwide:
+          totalCount !== null &&
+          ['truncated', 'worldwide'].includes(payload.countScope),
         status: response.status,
       };
     },

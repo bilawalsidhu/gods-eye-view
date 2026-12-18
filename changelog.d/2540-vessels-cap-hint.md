@@ -1,0 +1,1 @@
+- When a vessel feed reaches its row limit, Data Layers shows how many ships are visible out of the feed's total, and keeps that count visible while the feed refreshes. Context shows that count alongside the worldwide total only when the same response reports that total (manjunath22466, #2540).
