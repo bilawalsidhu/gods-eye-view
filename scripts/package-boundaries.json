@@ -6917,7 +6917,20 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/layers/magnetosphere/index.js",
+      "src/layers/magnetosphere/source.js",
+      "src/layers/magnetosphere/rendering.js",
+      "src/layers/magnetosphere/geometry.js",
+      "src/layers/magnetosphere/trace.js",
+      "src/layers/magnetosphere/field.js",
+      "src/layers/magnetosphere/magnetopause.js",
+      "src/layers/magnetosphere/t89.js",
+      "src/layers/magnetosphere/t96.js",
+      "src/layers/magnetosphere/bessel.js",
+      "src/layers/magnetosphere/external.js",
+      "src/layers/magnetosphere/gsm.js",
+      "src/data/local_data/igrf/igrf-coefficients.json"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7928,7 +7941,20 @@
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/layers/magnetosphere/index.js",
+      "src/layers/magnetosphere/source.js",
+      "src/layers/magnetosphere/rendering.js",
+      "src/layers/magnetosphere/geometry.js",
+      "src/layers/magnetosphere/trace.js",
+      "src/layers/magnetosphere/field.js",
+      "src/layers/magnetosphere/magnetopause.js",
+      "src/layers/magnetosphere/t89.js",
+      "src/layers/magnetosphere/t96.js",
+      "src/layers/magnetosphere/bessel.js",
+      "src/layers/magnetosphere/external.js",
+      "src/layers/magnetosphere/gsm.js",
+      "src/data/local_data/igrf/igrf-coefficients.json"
     ],
     "external": [
       "@jtarrio/signals",
