@@ -38,6 +38,7 @@ import emodnetVesselDensity from './entries/emodnet-vessel-density.json' with { 
 import epaSuperfundSites from './entries/epa-superfund-sites.json' with { type: 'json' };
 import epaToxicReleaseFacilities from './entries/epa-toxic-release-facilities.json' with { type: 'json' };
 import epcEnglandWales from './entries/epc-england-wales.json' with { type: 'json' };
+import farsFatalCrashes2023 from './entries/fars-fatal-crashes-2023.json' with { type: 'json' };
 import femaUsaStructures from './entries/fema-usa-structures.json' with { type: 'json' };
 import gbifOccurrenceDensity from './entries/gbif-occurrence-density.json' with { type: 'json' };
 import gdacsDisasterAlerts from './entries/gdacs-disaster-alerts.json' with { type: 'json' };
@@ -91,8 +92,12 @@ import ncStatewideImagery from './entries/nc-statewide-imagery.json' with { type
 import nctcogTx from './entries/nctcog-tx.json' with { type: 'json' };
 import ndStatewideImagery from './entries/nd-statewide-imagery.json' with { type: 'json' };
 import newOrleansRpcLa from './entries/new-orleans-rpc-la.json' with { type: 'json' };
+import ngmdbMapviewDetail from './entries/ngmdb-mapview-detail.json' with { type: 'json' };
+import ngmdbMapviewOverview from './entries/ngmdb-mapview-overview.json' with { type: 'json' };
+import ngmdbNationalGeology from './entries/ngmdb-national-geology.json' with { type: 'json' };
 import nhStatewideImagery from './entries/nh-statewide-imagery.json' with { type: 'json' };
 import njStatewideImagery from './entries/nj-statewide-imagery.json' with { type: 'json' };
+import noaaAwcMetars from './entries/noaa-awc-metars.json' with { type: 'json' };
 import noaaNauticalCharts from './entries/noaa-nautical-charts.json' with { type: 'json' };
 import noaaTideStations from './entries/noaa-tide-stations.json' with { type: 'json' };
 import nrwDop from './entries/nrw-dop.json' with { type: 'json' };
@@ -159,6 +164,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   epaSuperfundSites,
   epaToxicReleaseFacilities,
   epcEnglandWales,
+  farsFatalCrashes2023,
   femaUsaStructures,
   gbifOccurrenceDensity,
   gdacsDisasterAlerts,
@@ -212,8 +218,12 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   nctcogTx,
   ndStatewideImagery,
   newOrleansRpcLa,
+  ngmdbMapviewDetail,
+  ngmdbMapviewOverview,
+  ngmdbNationalGeology,
   nhStatewideImagery,
   njStatewideImagery,
+  noaaAwcMetars,
   noaaNauticalCharts,
   noaaTideStations,
   nrwDop,
