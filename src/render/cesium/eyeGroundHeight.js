@@ -83,6 +83,8 @@ const LOWEST_GROUND_M = -500;
  */
 const FLOOR_WARMS_PER_MINUTE = 6;
 const FLOOR_WARM_BURST = 2;
+/** How often a still eye that reads as Cesium does is looked at again, ms. */
+const STILL_CHECK_MS = 1_000;
 
 /**
  * @typedef {object} TerrainFloor
@@ -197,6 +199,8 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   let warmLon = NaN;
   /** A warm has landed since the floor was last looked at. */
   let landed = false;
+  /** When a still eye was last looked at (`stillAfterWarm`). */
+  let stillCheckAt = -Infinity;
   /** The eye spared its read since the last one. */
   let spared = false;
   /** Until when reads are not kept, after a spared stretch ends. */
@@ -356,11 +360,14 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   }
 
   /**
-   * A still eye whose floor has just come: clear of the ground now, its
-   * tiles stop following it. Only where it was last read, so a camera set
-   * between frames waits for Cesium to mark it moved.
+   * A still eye whose floor has just come, or that has stayed still for
+   * STILL_CHECK_MS since it was last looked at (the warm budget refills,
+   * other layers' warms land): clear of the ground now, its tiles stop
+   * following it. Only where it was last read, so a camera set between
+   * frames waits for Cesium to mark it moved.
    */
   function stillAfterWarm() {
+    stillCheckAt = now();
     const { positionCartographic, positionWC } = scene.camera;
     if (!Cesium.Cartesian3.equals(readFrom, positionWC)) return;
     if (clearOfGround(positionCartographic)) spare();
@@ -370,7 +377,7 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
     get(stale, settle) {
       if (stale) return !usable(settle);
       if (spared) return stillSpared();
-      if (landed) stillAfterWarm();
+      if (landed || !(now() - stillCheckAt < STILL_CHECK_MS)) stillAfterWarm();
       return false;
     },
     cleared() {

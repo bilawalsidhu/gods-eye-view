@@ -497,6 +497,45 @@ test('a still eye whose floor comes stops its tiles reading, as the read it had 
   assert.equal(scene._cameraUnderground, false);
 });
 
+test('a still eye that ran out of warms, or whose floor another layer brings, is looked at again', async () => {
+  let cached = false;
+  const floor = terrainFloor({ cached: () => cached });
+  const scene = followingScene({ height: 2_000, ground: groundOf });
+  scene.frameAt(-74.02, 2_000);
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  useTerrainFloor(scene, floor);
+  // Panning over ground never cached spends the warms, then stops.
+  for (let i = 1; i <= 60; i++) {
+    t += 600;
+    scene.frameAt(-74.02 + i * 0.0006, 2_000);
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  const spent = floor.warmed.length;
+  const lon = -74.02 + 60 * 0.0006;
+  scene.frameAt(lon, 2_000);
+  // Still, a minute on: asked again once the budget allows.
+  for (let i = 0; i < 100; i++) {
+    t += 600;
+    scene.frameAt(lon, 2_000);
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  assert.ok(floor.warmed.length > spent, `${floor.warmed.length} warms`);
+  // The floor comes from elsewhere: within a second its tiles stop reading.
+  cached = true;
+  t += 1_000;
+  scene.frameAt(lon, 2_000);
+  const at = scene.reads;
+  for (let i = 0; i < 5; i++) {
+    scene.tileLoads();
+    scene.frameAt(lon, 2_000);
+  }
+  assert.equal(scene.reads, at);
+  assert.equal(scene.follows(), 0);
+});
+
 test('a camera set between frames out of the floor regime is read on that frame', () => {
   // Still at 2 km, then placed low between two frames. Cesium answers that
   // frame from the height it read where the eye was, and reads on the next;
