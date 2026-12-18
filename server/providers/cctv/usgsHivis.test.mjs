@@ -376,6 +376,7 @@ test('CCTV catalog merges the USGS cameras and CCTV_USGS_HIVIS_ENABLED=0 skips t
     CCTV_SOURCES_FILE: undefined,
     CCTV_SOURCES_JSON: undefined,
     CCTV_FORCE_AUSTIN: undefined,
+    CCTV_MONTE_HERMOSO_ENABLED: '0',
     CCTV_PREFER_AUSTIN: undefined,
     CCTV_MAX_SOURCES: undefined,
     CCTV_CALTRANS_DISTRICTS: undefined,
