@@ -2,6 +2,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { sphereFromPoints } from '../../geo/sphere.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
+import { createFloorPins, pinAnchor } from '../../data/floorPins.js';
 import {
   CYCLONE_ACCENT,
   CYCLONE_DANGER_ACCENT,
@@ -54,13 +55,23 @@ const WHITE = [1, 1, 1, 1];
 
 /**
  * Static renderer draw sets with the renderer's horizon cull; no timers or
- * clock. Points are clamped and drawn over depth, so the points set culls
- * them past the horizon; tracks, cones and their outlines drape on the
- * ground, where the globe hides the far side. Storm names and lead hours
+ * clock. Points stand on the ground and are drawn over depth, so the points
+ * set culls them past the horizon; tracks, cones and their outlines drape on
+ * the ground, where the globe hides the far side. Storm names and lead hours
  * are published to the shared overlay host at the same anchors the points
  * use.
+ *
+ * With `groundFloor` (the application's ground floor: `cachedGroundFloor`,
+ * `resolveGroundFloorCells`) a point is given its place's floor, read from
+ * that cache, and stands on it while the eye is far from the ground,
+ * clamping up close (`PointItem.floor`); it waits off the map until that
+ * floor is read. Without it points clamp to the drawn ground.
  */
-export function createCycloneRendering({ viewer, overlayHost }) {
+export function createCycloneRendering({
+  viewer,
+  overlayHost,
+  groundFloor = null,
+}) {
   const labels = createCycloneLabels({ host: overlayHost });
   const draw = drawOf(viewer);
   const prefix = `${CYCLONE_SET_PREFIX}:${++renderings}`;
@@ -92,6 +103,12 @@ export function createCycloneRendering({ viewer, overlayHost }) {
   });
   let counts = emptyCounts();
   let itemCount = 0;
+  // Points on the ground floor, drawn again when a floor they waited for lands.
+  const floors = createFloorPins({
+    groundFloor,
+    redraw: () => drawPoints(),
+    live: () => committed && !destroyed,
+  });
 
   function centerItem(storm) {
     const chosen = storm.id === selected;
@@ -107,8 +124,31 @@ export function createCycloneRendering({ viewer, overlayHost }) {
     };
   }
 
+  /** A clamped point given its floor, or null while that is not read. */
+  function onFloor(item) {
+    const at = floors.place(item.pos.lat, item.pos.lon);
+    return (
+      at && {
+        ...item,
+        pos: { ...item.pos, height: at.height },
+        height: at.clamp,
+        floor: at.floor,
+      }
+    );
+  }
+
   function drawPoints() {
-    points.set([...[...centers.values()].map(centerItem), ...forecasts]);
+    floors.begin();
+    const items = [];
+    for (const item of [
+      ...[...centers.values()].map(centerItem),
+      ...forecasts,
+    ]) {
+      const placed = onFloor(item);
+      if (placed) items.push(placed);
+    }
+    points.set(items);
+    floors.warm();
   }
 
   // Only the centers show the selection: a change redraws the points set.
@@ -154,7 +194,15 @@ export function createCycloneRendering({ viewer, overlayHost }) {
           name: storm.name,
           classification: storm.classification,
           windKt: storm.windKt,
-          position: center,
+          // At its point as drawn, following it as it switches between its
+          // floor and the drawn ground.
+          position: pinAnchor(
+            () => points,
+            `cyclone:${storm.id}:center`,
+            at.lon,
+            at.lat,
+            floors.peek(at.lat, at.lon)?.height ?? 0,
+          ),
           forecasts: [],
           dangerArea: null,
         };
@@ -253,7 +301,16 @@ export function createCycloneRendering({ viewer, overlayHost }) {
               outlineColor: BLACK,
               outlineWidth: 1,
             });
-            label.forecasts.push({ tauHours: point.tauHours, position: p });
+            label.forecasts.push({
+              tauHours: point.tauHours,
+              position: pinAnchor(
+                () => points,
+                `cyclone:${storm.id}:forecast:${index}`,
+                pos.lon,
+                pos.lat,
+                floors.peek(pos.lat, pos.lon)?.height ?? 0,
+              ),
+            });
             nextCounts.forecastPoints++;
           }
         }

@@ -1250,6 +1250,22 @@ test('a live named storm is not added again from remembered rows', async (t) => 
   );
 });
 
+test("the layer hands its ground floor to the storm points' rendering", () => {
+  const groundFloor = { cachedGroundFloor: () => 0 };
+  let handed;
+  const layer = createCyclonesLayer({
+    feed: { getSnapshot: async () => snapshot() },
+    groundFloor,
+    createRendering: (args) => {
+      handed = args.groundFloor;
+      return { clear() {}, destroy() {} };
+    },
+  });
+  layer.init({});
+  assert.equal(handed, groundFloor);
+  layer.destroy();
+});
+
 test('turned off, the layer has let its advisories go and says so to Smart Layers', async () => {
   let cleared = 0;
   const layer = createCyclonesLayer({
