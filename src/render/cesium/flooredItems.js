@@ -199,6 +199,12 @@ export function createFlooredItems({
     function heightAt(entry, t) {
       const to = settledHeight(entry);
       if (Number.isNaN(entry.since)) return to;
+      // A blend to start in the first frame drawn (after a refused one):
+      // from where the item is drawn, now.
+      if (entry.since === -Infinity) {
+        entry.from = entry.shown;
+        entry.since = t;
+      }
       const k = blendMs > 0 ? (t - entry.since) / blendMs : 1;
       if (!(k < 1)) {
         entry.since = NaN;
@@ -461,9 +467,20 @@ export function createFlooredItems({
           // is drawn (a blend that ended in it too), so a later frame moves
           // it no step. One frame is asked for, the first time; a set that
           // keeps refusing is tried again on frames drawn anyway.
-          for (let i = 0; i < frameEntries.length; i++)
-            if (i < movedCount) moved.add(frameEntries[i]);
-            else blend(frameEntries[i]);
+          for (let i = 0; i < frameEntries.length; i++) {
+            const entry = frameEntries[i];
+            if (i < movedCount) moved.add(entry);
+            // Not where it should stand: it glides there from where it is
+            // drawn, starting in the frame the write is taken (whenever).
+            if (
+              entry.item.show !== false &&
+              Number.isFinite(entry.shown) &&
+              entry.shown !== settledHeight(entry)
+            ) {
+              entry.since = -Infinity;
+              blending.add(entry);
+            }
+          }
           pending.add(api);
           readFailed(error);
           refused = !retried;
@@ -482,6 +499,7 @@ export function createFlooredItems({
         for (const entry of entries.values()) release(entry);
         entries = new Map();
         blending.clear();
+        retried = false;
         moved.clear();
         track();
       },

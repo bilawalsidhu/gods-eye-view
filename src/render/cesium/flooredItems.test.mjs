@@ -1233,3 +1233,26 @@ test('a refused last blend frame is asked for once, and glides on from where it 
   port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 90);
 });
+
+test('after refused frames and a pause, the item glides on from where it is drawn', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  let refusing = false;
+  const { port, fake, clock } = blended(scene, { refuse: () => refusing });
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  port.beforeRender();
+  clock.ms += FLOOR_BLEND_MS / 2;
+  port.beforeRender();
+  const midway = fake.items.get('a').pos.height;
+  refusing = true;
+  clock.ms += 16;
+  port.beforeRender();
+  clock.ms += 16;
+  port.beforeRender();
+  refusing = false;
+  clock.ms += 600;
+  port.beforeRender();
+  const next = fake.items.get('a').pos.height;
+  assert.ok(Math.abs(next - midway) < 2, `no step: ${midway} -> ${next}`);
+});
