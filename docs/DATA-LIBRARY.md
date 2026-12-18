@@ -26,7 +26,7 @@ licence that allows this use, and the manifest must say what it is.
 
 | Kind | What it is | Renders through |
 | --- | --- | --- |
-| `dataset` | Vector features: `geojson`, `geojsonl`, `csv` (lat/lon columns), `json` (a record list with lat/lon fields), `arcgis` (a FeatureServer or MapServer layer, paged) or `geoparquet` (one file, or a partitioned set on S3) | The GeoJSON layer Datacenters and Dams use; view-bounded and GeoParquet sets draw as ground-clamped dots and polygons |
+| `dataset` | Vector features: `geojson`, `geojsonl`, `csv` (lat/lon columns), `json` (a record list with lat/lon fields), `arcgis` (a FeatureServer or MapServer layer, paged) or `geoparquet` (one file, or a partitioned set on S3); or a `grid` of values (`[lon, lat, value]` records on a regular lattice, see [Grids](#grids)) | The GeoJSON layer Datacenters and Dams use; view-bounded and GeoParquet sets draw as ground-clamped dots and polygons; a grid drapes as one image on the active map's imagery host |
 | `tiles` | Raster tiles: `xyz` with a `{z}/{x}/{y}` template (`{reverseY}` for TMS rows), or `bbox` with a `{bbox-epsg-3857}` template (WMS GetMap, ArcGIS `export`/`exportImage`) | The active map's imagery host (globe or Google 3D tiles) |
 | `pack` | A source pack an existing host layer already loads (today: CCTV) | The host layer, switched on by its own environment variable |
 
@@ -98,14 +98,16 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `id`, `kind`, `family`, `title` (≤ 60), `provider` (≤ 32), `description` (≤ 240), `maintainer`, `status` | yes | `family` is one of movement, cameras, infrastructure, events, weather, environment, imagery. `provider` is the short name the panel row shows. |
 | `coverage` | yes | `global: true`, ISO 3166-1 alpha-2 `countries`, and/or a `bbox` `[west, south, east, north]`. |
 | `source.url` | yes | https, a real hostname, no credentials or fragment. |
-| `source.format` | yes | Datasets: `geojson`, `geojsonl`, `csv`, `json`, `arcgis`, `geoparquet`. Tiles: `xyz` (`{z}`, `{x}` and `{y}` or `{reverseY}`) or `bbox` (one `{bbox-epsg-3857}`, filled with the tile's Web Mercator bounds in metres, as MapLibre does). Packs: `host`. |
-| `source.records` | no | JSON only: the property path to the record list, such as `stations` for `{ "stations": [ … ] }`. Omit when the response is the list itself. |
+| `source.format` | yes | Datasets: `geojson`, `geojsonl`, `csv`, `json`, `arcgis`, `geoparquet`, `grid`. Tiles: `xyz` (`{z}`, `{x}` and `{y}` or `{reverseY}`) or `bbox` (one `{bbox-epsg-3857}`, filled with the tile's Web Mercator bounds in metres, as MapLibre does). Packs: `host`. |
+| `source.records` | no | JSON and grid only: the property path to the record list, such as `stations` for `{ "stations": [ … ] }`. Omit when the response is the list itself. |
+| `source.cellDegrees` | no | Grid only: the lattice's cell size in degrees on both axes, above 0.01 and at most 10. Without it, each axis takes the gap most common between its distinct positions; a grid whose size so found is outside those bounds, or fewer than half of whose records sit on that lattice, is refused, and a grid of one row or one column needs it. |
+| `source.maxCells` | no | Grid only: the most `[lon, lat, value]` records it reads, default 262,144, at most 1,048,576. More, or a box of more than four times as many cells, is refused rather than cut; so is a box more than four times the cells with a value. |
 | `source.fetch` | datasets, tiles | `browser-direct` when the upstream sends CORS headers and needs no key; otherwise `proxied`. |
-| `source.query` | no | Query parameters added to the URL. For `arcgis`, `where` and `outFields`; geometry is always WGS84 GeoJSON. |
+| `source.query` | no | Query parameters added to the URL. For `arcgis`, `where` and `outFields`; geometry is always WGS84 GeoJSON. Not for grids. |
 | `source.columns` | no | CSV or JSON: `{ "lat": "…", "lon": "…" }` when the fields are not lat/latitude/y and lon/lng/longitude/x. |
 | `source.cacheSeconds` | no | 60–86,400, default 3,600. How long the proxy keeps a response. |
 | `source.maxBytes` | no | Body cap, default 16 MiB, at most 32 MiB. |
-| `source.maxFeatures` | no | Feature cap, default 10,000, at most 20,000. A capped dataset reads PARTIAL. |
+| `source.maxFeatures` | no | Feature cap, default 10,000, at most 20,000. A capped dataset reads PARTIAL. Grids take `source.maxCells` instead. |
 | `source.maxPages` | no | ArcGIS pages to follow, default 5, at most 10. |
 | `source.view` | no | `{ "maxAltitudeM": 300–50000, "sample": [w, s, e, n] }`. Makes a huge ArcGIS layer view-bounded: below that camera height it loads what is in view, one page at a time; above it the row asks the viewer to zoom in. Needs `arcgis` or `geoparquet`, and `browser-direct`. `sample` is where Zoom to layer lands and what `library:probe` queries. |
 | `source.partitions` | no | GeoParquet only: `{ "listUrl": "<S3 ListObjectsV2 URL with prefix>", "keyBase": "<URL keys are relative to>" }`, both on the source host. Needs `source.view`. The library indexes each file by its footer bbox and reads only the files in view. |
@@ -114,20 +116,99 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.tileSize` | no | Tiles: 256 (default) or 512 px. |
 | `source.bounded` | no | Tiles with `coverage.bbox`: `true` requests tiles inside the bbox only. Required for aerial imagery, whose servers paint a fill (white, a flat ocean, a coarse world mosaic) everywhere they have no photos. A 4xx tile answer is treated as "no imagery here", never retried or counted as an error. |
 | `source.key` | no | `{ "id": "<key registry id>", "in": "query" \| "header", "name": "…" }`. The id must exist in `src/keySetupCore.mjs`. A keyed entry must be `proxied`, so the key never reaches the browser. |
-| `display.color`, `display.label`, `display.fields` (≤ 4, two shown) | no | Datasets only, except `opacity`. |
+| `display.color`, `display.label`, `display.fields` (≤ 4, two shown) | no | Datasets other than grids. |
 | `display.rank` | no | `{ "field": "…", "order": "desc" \| "asc" }`. Keeps the most important features when capped and lets the map prefer them at global zoom. Numbers or ISO dates. Without it, a zoomed-out view shows whichever features come first. |
 | `display.colorBy` | no | View-bounded datasets: `{ "field": "…", "colors": { "<value>": "#rrggbb" }, "labels": { "<value>": "…" } }`, up to 12 values. Colours each feature by value; the row legend lists each label with the count in view. |
-| `display.legend` | no | `[{ "label": "…", "color": "#rrggbb" }]`, up to 12: a static legend, such as a tile layer's colour scale. Take the colours from the provider's own legend or colour map. |
+| `display.legend` | no | `[{ "label": "…", "color": "#rrggbb" }]`, up to 16: a static legend, such as a tile layer's colour scale. Take the colours from the provider's own legend or colour map. Not for grids: their legend is the ramp stops that carry a label. |
+| `display.threshold` | grids | The lowest value drawn. Cells without a value stay transparent, and so do cells below it, except where the smoothing towards a neighbour at or above it colours part of one (see [Grids](#grids)). |
+| `display.ramp` | grids | 2–16 stops `{ "value": …, "color": "#rrggbb", "opacity": …, "label": "…" }`, values strictly ascending. `opacity` is above 0 and at most 1, default 1, so every cell drawn shows; `label` (≤ 40) puts the stop in the row legend. |
 | `display.outline` | no | Tiles: `countries` outlines every part of each covered country, `coverage` only the parts inside `coverage.bbox`, `bbox` the bbox rectangle itself (a state, county or city inside a country). Use it for aerial imagery so its edge shows. |
 | `display.aerial` | no | Tiles: `true` for aerial or satellite photography. It drapes above every other imagery layer, including core overlays, and stays there when another layer is switched on. Pair it with `source.bounded`. |
 | `display.noDataColor` | no | Tiles: `#rrggbb` of the provider's no-imagery fill, drawn transparent (within a small tolerance for JPEG noise along its edge). Measure it from a tile outside the coverage; do not guess. Globe maps only: Google 3D tiles ignore it. |
-| `display.opacity` | no | Tiles: (0, 1]. |
+| `display.opacity` | no | Tiles and grids: (0, 1]. A grid multiplies each stop's opacity by it. |
 | `imagery` | no | Tiles: what a photo layer is. `type` (`ortho`, `satellite-mosaic`, `oblique`, `historic`), `resolution` as the provider publishes it ("10 cm (plains) / 25 cm (Alps)"), `resolutionM` (the finest, in metres), `trueOrtho`, and optional `vintage` ("2021–present"), `updateCycle`, `orthoQuality` and `registry` (an https link to where the metadata came from). Browse shows it as a spec list on the card. |
 | `pack` | packs | `{ "host": "cctv", "env": "CCTV_EXAMPLE_ENABLED" }`. Packs are always `licence.operatorOptIn: true`. |
 | `licence` | yes | `name`, an https `url`, and `operatorOptIn: true` when the terms need the operator's own agreement or consent. |
 | `attribution` | yes | `text` and an optional https `url`; shown in the Data attribution popover while the entry is in use. |
 | `regionsServed` | no | ISO codes, when the upstream only answers from some countries. |
 | `reviewed` | no | `YYYY-MM-DD` of the last licence and endpoint review. |
+
+## Grids
+
+A `grid` dataset is a field of numbers on a regular lattice, such as a
+model's value at every whole degree, drawn as one coloured image rather than
+as points. The upstream sends JSON: a list of `[lon, lat, value]` records,
+the body itself or the list at `source.records` (the shape of NOAA SWPC's
+OVATION aurora forecast).
+
+```json
+"source": {
+  "format": "grid",
+  "url": "https://data.example.org/forecast.json",
+  "fetch": "browser-direct",
+  "records": "coordinates",
+  "cellDegrees": 1,
+  "maxCells": 100000,
+  "cacheSeconds": 600,
+  "maxBytes": 4194304
+},
+"display": {
+  "threshold": 3,
+  "ramp": [
+    { "value": 3, "color": "#2bd94f", "opacity": 0.15, "label": "Low" },
+    { "value": 50, "color": "#f2e94e", "opacity": 0.6 },
+    { "value": 90, "color": "#e8453c", "opacity": 0.8, "label": "High" }
+  ],
+  "opacity": 0.9
+}
+```
+
+- Longitudes wrap into −180…180, so a grid published on 0–359 reads as a
+  ±180 one. A record starts with three numbers, `[lon, lat, value]` (more
+  elements are ignored). One that does not, has a latitude beyond ±90, or
+  sits off the lattice the other records share (or nearest a lattice point
+  beyond ±90 or ±180) is skipped and counted; a later record for a cell
+  replaces an earlier one.
+- More records than `source.maxCells`, a box of more than four times as
+  many cells, or a box more than four times the cells with a value (a few
+  scattered points are not a field) is refused, never cut short.
+  `source.maxBytes` caps the body as for any dataset.
+- Each pixel takes the value at its centre, bilinear between the four nearest
+  cells (the nearest cell's beside a gap), so a 1° field reads smooth: up to
+  eight pixels a cell side, at most 4,096 pixels a side and 4,194,304 in
+  all. Values at or above `display.threshold` take the ramp's colour and
+  opacity, interpolated between stops (the first stop's below it, the last
+  stop's above it), times `display.opacity`. Every cell at or above the
+  threshold shows, however faint the ramp: where the field dips below it
+  inside such a cell, it takes the threshold's colour. The smoothing also
+  colours part of a cell below the threshold next to one above it; a cell
+  without a value stays clear.
+- The image drapes on the active map's imagery host, the globe or Google 3D
+  tiles, above Active Fires' heat and the air-quality field and under wind,
+  clouds, radar, lightning and aerial photos. Every refresh
+  (`cacheSeconds`) paints a new image; a failed one keeps the last. While
+  the map source has nowhere to drape, nothing downloads; a load that fell
+  due meanwhile runs when a surface is back.
+- A grid whose columns go once round the world drapes over the whole world
+  and wraps at the antimeridian, so no seam shows. A regional grid whose
+  values sit closer together round the antimeridian than across their box
+  (one across ±180, or touching 180°, which wraps to −180) becomes
+  world-wide too, mostly empty; how sparse it is counts from its narrowest
+  box round the antimeridian. Across ±180, choose a cell size that divides
+  360°: on any other, the records past it fall off the lattice and are
+  skipped.
+- The row counts the cells at or above the threshold ("270 cells"), says
+  when there are none, and lists the ramp stops that carry a label as its
+  legend.
+- A `proxied` grid is read on the server and sent as one dense grid
+  (`{ "type": "grid", west, south, east, north, width, height, cellDegrees,
+  values, cells, above, skipped }`, `values` row by row from the north-west,
+  `null` where there is no value); the page checks it against its own
+  manifest before drawing it.
+- `library:probe` reports a grid's cells, those at or above the threshold
+  and the records skipped, and fails a grid with nothing at or above its
+  threshold (`empty`), or a body that is not a grid, with its HTTP status
+  and why.
 
 ## Aerial imagery from the Open Imagery Register
 

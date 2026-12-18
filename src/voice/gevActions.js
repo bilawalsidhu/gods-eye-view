@@ -10025,6 +10025,15 @@ async function runAnalystQuery(
     ...(result.areaId ? { areaId: result.areaId } : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
     ...(result.window ? { window: result.window } : {}),
+    // Records left out because a filtered field has no value on them (most
+    // live flights carry no route): the count excludes them, so it is not
+    // "none". Drop that filter, or say the value is unknown.
+    ...(result.unknownValues
+      ? {
+          unknownValues: result.unknownValues,
+          unknownValuesNote: `Not counted: ${result.unknownValues.map(({ field, records }) => `${records} with no ${field}`).join(', ')}. They match the rest of the query; do not report the count as all there are. Answer without that filter, or say the value is unknown for them.`,
+        }
+      : {}),
     // Every count names its scope in words; a bare number is what made two
     // honest answers look like a contradiction.
     scopeLabel: result.scopeLabel,
@@ -10046,7 +10055,15 @@ async function runAnalystQuery(
       : {}),
     ...(countsReconciliation ? { countsReconciliation } : {}),
   };
-  if (effectiveSpotlightMode && isCurrent()) {
+  // Nothing matched only because a filtered value is unknown (flights with
+  // no route): an "only" chip would read 0 in area and hide every flight,
+  // so nothing is painted and the model is told why.
+  const unknownOnly = result.count === 0 && Boolean(result.unknownValues);
+  if (effectiveSpotlightMode && unknownOnly) {
+    response.spotlightSkipped =
+      'Nothing was highlighted or hidden: no record matched, and the filtered value is unknown for the ones listed in unknownValues.';
+  }
+  if (effectiveSpotlightMode && !unknownOnly && isCurrent()) {
     const appliedSpotlight = applyAnalystSpotlight(
       dataManager,
       args,

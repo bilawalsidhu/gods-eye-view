@@ -300,7 +300,7 @@ test('every chip reads as a plural category name in its own context, apart from 
     assert.deepEqual(labels(), [
       'АВИАЛАЙНЕРЫ',
       'РЕГИОНАЛЬНЫЕ',
-      'БИЗНЕС',
+      'БИЗНЕС-ДЖЕТЫ',
       'ЛЁГКИЕ',
       'ВЕРТОЛЁТЫ',
       'НАЗЕМНЫЕ',

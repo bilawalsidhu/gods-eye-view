@@ -16,6 +16,11 @@ import { horizonFrom } from '../geo/horizon.js';
 export const CONTEXT_AREA = Symbol('Context area');
 export const CONTEXT_LINES = Symbol('Context lines');
 export const CONTEXT_FEATURE = Symbol('Context feature');
+/**
+ * True on a record whose position, area and outline never change: Context's
+ * index then works out its bounds once and keeps them, not on every rebuild.
+ */
+export const CONTEXT_STATIC = Symbol('Context static geometry');
 
 const finitePoint = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
 

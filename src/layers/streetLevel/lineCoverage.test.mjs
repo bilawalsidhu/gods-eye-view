@@ -28,6 +28,7 @@ import {
   KEY_REJECTED_MESSAGE,
   PICK_PREFIX,
   RATE_LIMITED_MESSAGE,
+  photoPickId,
 } from './providers/mapillary/policy.js';
 import {
   lonToTileX,
@@ -83,7 +84,7 @@ function tileCentre(lon, lat) {
 }
 
 /** A viewer looking straight down on a 0.004° square around `view`, drawing on a fake draw port. */
-function fakeViewer(view, { draw = fakeDrawPort() } = {}) {
+function fakeViewer(view, { draw = fakeDrawPort(), capabilities } = {}) {
   const viewer = {
     view,
     draw,
@@ -111,7 +112,10 @@ function fakeViewer(view, { draw = fakeDrawPort() } = {}) {
       },
     },
   };
-  bindRenderer(viewer, streetPorts(viewer, { camera: true, draw }));
+  bindRenderer(viewer, {
+    ...streetPorts(viewer, { camera: true, draw }),
+    ...(capabilities ? { capabilities } : {}),
+  });
   return viewer;
 }
 
@@ -128,11 +132,16 @@ function deferredSource() {
   };
 }
 
-function setup({ zoomFor, draw } = {}) {
-  const centre = tileCentre(-121.4944, 38.5816);
+function setup({
+  zoomFor,
+  draw,
+  capabilities,
+  at = [-121.4944, 38.5816],
+} = {}) {
+  const centre = tileCentre(...at);
   const viewer = fakeViewer(
     { lon: centre.lon, lat: centre.lat, height: 900 },
-    draw ? { draw } : {},
+    { ...(draw ? { draw } : {}), capabilities },
   );
   const source = deferredSource();
   const state = {
@@ -229,10 +238,13 @@ test('sequence lines are draped on the globe and on 3D tiles alike', async () =>
   assert.equal(line.widthPx, COVERAGE_TUNING.lineWidthPx);
   assert.equal(line.style.kind, 'solid');
   assert.equal(line.style.color[3], 0.92);
-  assert.equal(line.positions.length, 2);
+  // Flat positions: x, y and z for each of its two points.
+  assert.ok(line.positions instanceof Float64Array);
+  assert.equal(line.positions.length, 6);
   const start = Cesium.Cartesian3.fromDegrees(centre.lon - 0.001, centre.lat);
+  const first = new Cesium.Cartesian3(...line.positions.subarray(0, 3));
   // Within the tile encoding's rounding.
-  assert.ok(Cesium.Cartesian3.distance(line.positions[0], start) < 1);
+  assert.ok(Cesium.Cartesian3.distance(first, start) < 1);
   coverage.clear();
   assert.equal(drawnLineSets(viewer, { empty: true }).length, 0);
 });
@@ -1022,8 +1034,8 @@ test('a tile that lands with the selected sequence is highlighted, its own line 
   coverage.clear();
 });
 
-test("a zoom change drops the old zoom's lines", async () => {
-  const { viewer, source, state, coverage, bytes } = setup();
+test("a zoom change keeps the old zoom's lines until the new zoom's cover them, a failed tile included", async () => {
+  const { viewer, source, state, coverage, bytes, centre } = setup();
   coverage.refresh();
   source.calls[0].resolve(bytes);
   await settle();
@@ -1032,8 +1044,335 @@ test("a zoom change drops the old zoom's lines", async () => {
   viewer.view.height = 3000; // zoom out to z13
   coverage.refresh();
   assert.equal(state.coverage.zoom, 13);
-  assert.equal(old.disposed, true);
   assert.ok(state.coverage.pending.size > 0, 'the new zoom is loading');
+  assert.equal(old.disposed, false, 'the z14 lines stay meanwhile');
+  assert.equal(coverage.stats().count, 1, 'and still count');
+  // The z13 tile the z14 tile lies in, and the others.
+  const under = `13/${centre.tile.x >> 1}/${centre.tile.y >> 1}`;
+  const z13 = source.calls.filter((call) => call.z === 13);
+  assert.ok(z13.some((call) => call.key === under));
+  for (const call of z13)
+    if (call.key !== under) call.resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(old.disposed, false, 'the tile over it is still loading');
+  // It fails: nothing covers the old lines, so they stay.
+  z13.find((call) => call.key === under).reject(new Error('down'));
+  await settle();
+  assert.equal(old.disposed, false, 'no hole where the read failed');
+  assert.equal(state.coverage.outgoing.size, 1);
+  // Asked again, it loads: the old lines go.
+  coverage.refresh();
+  source.calls.at(-1).resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(old.disposed, true);
+  assert.equal(state.coverage.outgoing.size, 0);
+  coverage.clear();
+});
+
+test('back to a zoom whose lines still show, they are the current ones again', async () => {
+  const { viewer, source, state, coverage, bytes, tileKey } = setup();
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  const [z14] = drawnLineSets(viewer, { empty: true });
+  viewer.view.height = 3000; // z13, still loading
+  coverage.refresh();
+  viewer.view.height = 900; // back to z14 before z13 lands
+  coverage.refresh();
+  assert.equal(state.coverage.tiles.has(tileKey), true);
+  assert.equal(z14.disposed, false, 'drawn, not read again');
+  assert.equal(source.calls.filter((call) => call.key === tileKey).length, 1);
+  assert.equal(state.coverage.outgoing.size, 0);
+  coverage.clear();
+  assert.equal(z14.disposed, true);
+});
+
+/** Mapillary's coverage with photo dots, over `setup()`'s source. */
+function photoCoverage(state, source) {
+  return createLineCoverage({
+    state,
+    fetchTile: async (tile, { signal }) =>
+      decodeCoverageTile(
+        await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
+        tile,
+      ),
+    zoomFor: mapillaryZoomFor,
+    colors: COLORS,
+    pickPrefix: PICK_PREFIX.sequence,
+    renderKey: 'mapillary-coverage',
+    tuning: COVERAGE_TUNING,
+    messages: { rateLimited: RATE_LIMITED_MESSAGE },
+    photos: { pickId: photoPickId, pixelSize: 4 },
+  });
+}
+
+/** Two photos at the tile's centre and 0.0005° east, the second a newer 360°. */
+function photoTile(centre) {
+  return encodeCoverageTile(centre.tile, {
+    images: [
+      {
+        id: 1,
+        lon: centre.lon,
+        lat: centre.lat,
+        capturedAt: 100,
+        sequenceId: 'a',
+      },
+      {
+        id: 2,
+        lon: centre.lon + 0.0005,
+        lat: centre.lat,
+        capturedAt: 200,
+        isPano: true,
+        sequenceId: 'b',
+      },
+    ],
+  });
+}
+
+const liveDots = (viewer) =>
+  [...viewer.draw.sets.values()].filter(
+    (set) => set.kind === 'points' && !set.disposed,
+  );
+
+/**
+ * A shared ground floor as `services.groundFloor` gives it: cells warm once
+ * `resolveGroundFloorCells` asks for them, from `ground(lon, lat)`; every warm
+ * or `move` bumps the revision. `reads` counts floor reads.
+ */
+function fakeGroundFloor(ground) {
+  const cells = new Map();
+  const key = ({ lat, lon }) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const floor = {
+    reads: 0,
+    revision: 0,
+    floorRevision: () => floor.revision,
+    floorPoint: (lat, lon) => ({ lat, lon }),
+    readFloorPoint(point, out) {
+      floor.reads++;
+      const height = cells.get(key(point));
+      if (height === undefined) return false;
+      out[0] = height;
+      return true;
+    },
+    async resolveGroundFloorCells(points) {
+      for (const point of points)
+        cells.set(key(point), ground(point.lon, point.lat));
+      floor.revision++;
+    },
+    /** The floor under a point changed (a finer cell landed). */
+    move(point, height) {
+      cells.set(key(point), height);
+      floor.revision++;
+    },
+  };
+  return floor;
+}
+
+test('each photo dot stands on its own ground-floor cell once warm, clamped until then', async () => {
+  const { viewer, source, state, centre } = setup();
+  // A 40 m roof at the centre photo, a street at 2 m beside it.
+  const floor = fakeGroundFloor((lon) => (lon < centre.lon + 0.0002 ? 40 : 2));
+  state.services.groundFloor = floor;
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await settle();
+  const [set] = liveDots(viewer);
+  assert.ok(set.spec.id.startsWith('street-level:'), 'its picks are ours');
+  await settle();
+  assert.deepEqual([...set.items.keys()], ['mly:photo:2:b', 'mly:photo:1:a']);
+  const { toLonLatH } = await import('../../geo/index.js');
+  const heightOf = (id) => toLonLatH(set.items.get(id).pos).height;
+  assert.ok(Math.abs(heightOf('mly:photo:1:a') - 41.5) < 0.01, 'on the roof');
+  assert.ok(Math.abs(heightOf('mly:photo:2:b') - 3.5) < 0.01, 'on the street');
+  const item = set.items.get('mly:photo:1:a');
+  assert.equal(item.height, 'absolute', 'not clamped');
+  assert.equal(item.color, COLORS.coverage);
+  assert.equal(item.meta.pick, 'mly:photo:1:a');
+  // Nothing changed: a camera move reads and writes nothing.
+  const { reads } = floor;
+  const writes = set.writes;
+  coverage.refresh();
+  assert.equal(floor.reads, reads);
+  assert.equal(set.writes, writes);
+  // The floor under one dot changed: only that dot is written.
+  floor.move({ lon: centre.lon + 0.0005, lat: centre.lat }, 7);
+  coverage.refresh();
+  assert.equal(set.writes, writes + 1);
+  assert.ok(Math.abs(heightOf('mly:photo:2:b') - 8.5) < 0.01);
+  assert.ok(Math.abs(heightOf('mly:photo:1:a') - 41.5) < 0.01);
+  // The imagery filter thins the dots as it thins the lines.
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.deepEqual([...set.items.keys()], ['mly:photo:2:b']);
+  coverage.clear();
+  assert.equal(set.disposed, true);
+});
+
+test('photo dots are clamped only with no ground floor at all', async () => {
+  const { viewer, source, state, centre } = setup();
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await settle();
+  const [set] = liveDots(viewer);
+  assert.equal(set.items.get('mly:photo:1:a').height, 'clampGround');
+  coverage.clear();
+});
+
+test('a map click finds the nearest dot, an earlier zoom included, one still waiting for its ground (clamped) too', async () => {
+  const { viewer, source, state, centre } = setup();
+  const floor = fakeGroundFloor(() => 10);
+  const resolve = floor.resolveGroundFloorCells;
+  let land = null;
+  floor.resolveGroundFloorCells = (points) =>
+    new Promise((done) => {
+      land = () => resolve(points).then(done);
+    });
+  state.services.groundFloor = floor;
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await settle();
+  const near = { lon: centre.lon + 0.0001, lat: centre.lat };
+  assert.equal(
+    coverage.photoNear(near, 50).image.id,
+    '1',
+    'drawn clamped meanwhile',
+  );
+  land();
+  await settle();
+  assert.equal(coverage.photoNear(near, 50).image.id, '1');
+  assert.equal(
+    coverage.photoNear({ lon: centre.lon + 0.01, lat: centre.lat }, 50),
+    null,
+    'none within 50 m',
+  );
+  // An earlier zoom's dots are drawn until the new zoom loads: still found.
+  viewer.view.height = 3000;
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 1);
+  assert.equal(coverage.photoNear(near, 50).image.id, '1');
+  coverage.clear();
+});
+
+test('far north the search still reaches 50 m east and west of a tile', async () => {
+  const { source, state, centre } = setup({ at: [25.0, 70.0] });
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  // A photo on the tile's west edge; a click 45 m west of it, off the tile.
+  const { west } = tileBounds(centre.tile.x, centre.tile.y, 14);
+  const bytes = encodeCoverageTile(centre.tile, {
+    images: [{ id: 5, lon: west + 1e-6, lat: centre.lat, capturedAt: 1 }],
+  });
+  source.calls[0].resolve(bytes);
+  await settle();
+  const metresPerDegree = 111_320 * Math.cos((centre.lat * Math.PI) / 180);
+  const click = { lon: west - 45 / metresPerDegree, lat: centre.lat };
+  const found = coverage.photoNear(click, 50);
+  assert.equal(found?.image.id, '5');
+  coverage.clear();
+});
+
+test('panning at one zoom off the highlighted line draws the highlight again from what is left', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  state.sequence.selectedId = 'seq-1';
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  coverage.highlight('seq-1');
+  assert.ok(state.coverage.highlight);
+  viewer.view.lon += 0.05; // same zoom, far off the tile
+  coverage.refresh();
+  assert.equal(state.coverage.tiles.size, 0);
+  assert.equal(state.coverage.highlight, null, 'none of its geometry is kept');
+  coverage.clear();
+});
+
+test('zooms switched faster than they load never draw more than three times the tile budget', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  // From a tile corner, so each zoom wants several tiles.
+  const { tile } = tileCentre(viewer.view.lon, viewer.view.lat);
+  const corner = tileBounds(tile.x, tile.y, 14);
+  viewer.view.lat = corner.north;
+  viewer.view.lon = corner.west;
+  const answered = new Set();
+  // Through three zooms and back, one tile of each loaded and the rest still
+  // loading at every switch.
+  for (const height of [900, 3000, 8000, 900, 3000, 8000, 900]) {
+    viewer.view.height = height;
+    coverage.refresh();
+    const next = source.calls.find(
+      (call) =>
+        !answered.has(call) &&
+        !call.signal?.aborted &&
+        call.z === state.coverage.zoom,
+    );
+    if (next) {
+      answered.add(next);
+      next.resolve(bytes);
+    }
+    await settle();
+    assert.ok(
+      state.coverage.tiles.size + state.coverage.outgoing.size <=
+        3 * COVERAGE_TUNING.maxTiles,
+    );
+  }
+  coverage.clear();
+});
+
+test('earlier-zoom tiles the camera leaves go at once, and a refused key drops them', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  viewer.view.height = 3000; // z13, loading: the z14 tile stays meanwhile
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 1);
+  viewer.view.lon += 0.5; // far away at z13: the z14 tile is not in view
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 0, 'pruned by position');
+  // Again, then the key is refused: the earlier zoom goes with it.
+  viewer.view.lon -= 0.5;
+  viewer.view.height = 900;
+  coverage.refresh();
+  await settle();
+  const z14 = source.calls.filter((call) => call.z === 14).at(-1);
+  z14.resolve(bytes);
+  await settle();
+  viewer.view.height = 3000;
+  coverage.refresh();
+  assert.equal(state.coverage.outgoing.size, 1);
+  source.calls
+    .at(-1)
+    .reject(Object.assign(new Error('rejected'), { keyRejected: true }));
+  await settle();
+  assert.equal(state.coverage.blocked, 'rejected');
+  assert.equal(state.coverage.outgoing.size, 0);
+  coverage.clear();
+  coverage.unblock();
+});
+
+test('the highlight is drawn again from the current tiles once the earlier zoom goes', async () => {
+  const { viewer, source, state, coverage, bytes } = setup();
+  state.sequence.selectedId = 'seq-1';
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  coverage.highlight('seq-1');
+  viewer.view.height = 3000;
+  coverage.refresh();
+  const old = [...state.coverage.outgoing.values()][0];
+  assert.ok(
+    state.coverage.highlight.sequences.has(old),
+    'drawn from the z14 tile',
+  );
+  // The z13 tiles load, without seq-1: the highlight keeps nothing of z14.
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(state.coverage.outgoing.size, 0);
+  assert.equal(state.coverage.highlight, null, 'nothing of it is drawn now');
   coverage.clear();
 });
 
@@ -1309,4 +1648,540 @@ test('sky after a partial read keeps the remembered count', async () => {
     7,
     'no new read: the remembered count stays',
   );
+});
+
+/**
+ * The line sets on screen: a set's lines show once it said `drawn` (draped
+ * lines are built in the background), until it is disposed. `drawNow`
+ * draws every set not drawn yet, as the renderer's next frames do.
+ */
+function screen(viewer) {
+  const drawn = new Set();
+  const live = () =>
+    [...viewer.draw.sets.values()].filter(
+      (set) => set.kind === 'lines' && !set.disposed,
+    );
+  return {
+    lines: () =>
+      live()
+        .filter((set) => drawn.has(set.spec.id))
+        .reduce((count, set) => count + set.items.size, 0),
+    /** Draw one set, as the renderer does when its build ends first. */
+    drawOne(id) {
+      drawn.add(id);
+      viewer.draw.drawn(id);
+    },
+    drawNow() {
+      for (const set of live())
+        if (!drawn.has(set.spec.id)) {
+          drawn.add(set.spec.id);
+          viewer.draw.drawn(set.spec.id);
+        }
+    },
+  };
+}
+
+test('lines stay on screen through z14, z13 and z12, every tile drawn before the one under it goes', async () => {
+  const { viewer, source, state, coverage, centre } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const shown = screen(viewer);
+  // Each zoom's tile under the view holds a line there; the others are empty.
+  const answer = (z) => {
+    for (const call of source.calls.filter(
+      (c) => c.z === z && !c.answered && !c.signal?.aborted,
+    )) {
+      call.answered = true;
+      const tile = {
+        x: lonToTileX(centre.lon, z),
+        y: latToTileY(centre.lat, z),
+        z,
+      };
+      call.resolve(
+        call.key === `${z}/${tile.x}/${tile.y}`
+          ? encodeCoverageTile(tile, {
+              sequences: [
+                {
+                  id: `seq-${z}`,
+                  parts: [
+                    [
+                      [centre.lon - 0.001, centre.lat],
+                      [centre.lon + 0.001, centre.lat],
+                    ],
+                  ],
+                },
+              ],
+            })
+          : new Uint8Array(0),
+      );
+    }
+  };
+  const counts = [];
+  const look = (what) => {
+    counts.push([what, shown.lines()]);
+  };
+  coverage.refresh();
+  answer(14);
+  await settle();
+  shown.drawNow();
+  look('z14 drawn');
+
+  // Out to z13: its tile loads, its lines are not drawn yet.
+  viewer.view.height = 3000;
+  coverage.refresh();
+  look('z13 asked');
+  answer(13);
+  await settle();
+  look('z13 loaded, building');
+  assert.equal(state.coverage.outgoing.size, 1, 'z14 stays while z13 builds');
+
+  // Out to z12 before z13 is drawn.
+  viewer.view.height = 8000;
+  coverage.refresh();
+  assert.equal(state.coverage.zoom, 12);
+  look('z12 asked');
+  answer(12);
+  await settle();
+  look('z12 loaded, building');
+
+  // The renderer draws what is built: only now do the older lines go.
+  shown.drawNow();
+  look('z12 drawn');
+  assert.equal(state.coverage.outgoing.size, 0, 'every older tile let go');
+  for (const [what, lines] of counts) assert.ok(lines > 0, `${what}: ${lines}`);
+  coverage.clear();
+});
+
+test('a z13 tile drawn lets the z14 tile under it go; one still building keeps it', async () => {
+  const { viewer, source, state, coverage, bytes } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const shown = screen(viewer);
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  shown.drawNow();
+  viewer.view.height = 3000;
+  coverage.refresh();
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(new Uint8Array(0));
+  await settle();
+  // Empty tiles draw no lines: they cover at once.
+  assert.equal(state.coverage.outgoing.size, 0);
+  assert.equal(shown.lines(), 0, 'z13 has no lines here');
+  coverage.clear();
+});
+
+test('a dot whose ground read failed is drawn clamped and found, then lifted once the read is asked again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => {
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+  };
+  const { viewer, source, state, centre } = setup();
+  const floor = fakeGroundFloor(() => 10);
+  const warm = floor.resolveGroundFloorCells;
+  floor.FLOOR_RETRY_MS = 60_000;
+  floor.down = true;
+  floor.asked = 0;
+  // The terrain service is down: a read falls back, the cells stay cold. A
+  // fallback is stored once (the revision moves), then waits out its retry.
+  let fellBack = false;
+  floor.resolveGroundFloorCells = async (points) => {
+    floor.asked++;
+    if (!floor.down) return warm(points);
+    if (!fellBack) floor.revision++;
+    fellBack = true;
+  };
+  state.services.groundFloor = floor;
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await flush();
+  const [set] = liveDots(viewer);
+  assert.deepEqual(
+    [...set.items.values()].map((item) => item.height),
+    ['clampGround', 'clampGround'],
+    'shown on the ground meanwhile',
+  );
+  const near = { lon: centre.lon + 0.0001, lat: centre.lat };
+  assert.equal(coverage.photoNear(near, 50)?.image.id, '1', 'a click finds it');
+  const asked = floor.asked;
+  t.mock.timers.tick(30_000);
+  await flush();
+  assert.equal(floor.asked, asked, 'not asked again while the read waits');
+  floor.down = false;
+  t.mock.timers.tick(32_000);
+  await flush();
+  assert.equal(floor.asked, asked + 1, 'asked again once the wait is over');
+  const { toLonLatH } = await import('../../geo/index.js');
+  const item = set.items.get('mly:photo:1:a');
+  assert.equal(item.height, 'absolute', 'lifted onto its ground');
+  assert.ok(Math.abs(toLonLatH(item.pos).height - 11.5) < 0.01);
+  coverage.clear();
+});
+
+test('a click finds a dot across the date line', async () => {
+  // The z14 tile at the date line's east side (x = 0), as in Fiji.
+  const { source, state, centre } = setup({ at: [-179.995, -16.8] });
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  const { west } = tileBounds(centre.tile.x, centre.tile.y, 14);
+  assert.equal(west, -180);
+  const bytes = encodeCoverageTile(centre.tile, {
+    images: [{ id: 7, lon: west + 1e-6, lat: centre.lat, capturedAt: 1 }],
+  });
+  source.calls[0].resolve(bytes);
+  await settle();
+  const metresPerDegree = 111_320 * Math.cos((centre.lat * Math.PI) / 180);
+  // 35 m west of it, on the other side of the line.
+  const click = { lon: 180 - 35 / metresPerDegree, lat: centre.lat };
+  const found = coverage.photoNear(click, 50);
+  assert.equal(found?.image.id, '7');
+  assert.ok(found.metres < 40);
+  coverage.clear();
+});
+
+/** A line across the view centre `at`, in tile `tile`. */
+function lineTile(tile, at, id = 'seq-line') {
+  return encodeCoverageTile(tile, {
+    sequences: [
+      {
+        id,
+        parts: [
+          [
+            [at.lon - 0.0005, at.lat],
+            [at.lon + 0.0005, at.lat],
+          ],
+        ],
+      },
+    ],
+  });
+}
+
+test('a tile whose lines are written again by a filter change covers nothing until they say drawn', async () => {
+  const { viewer, source, state, coverage } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const shown = screen(viewer);
+  // The corner shared by four z14 tiles of one z13 tile (odd x and y: its
+  // north-west corner is the z13 tile's centre).
+  const { tile } = tileCentre(viewer.view.lon, viewer.view.lat);
+  const x = tile.x | 1;
+  const y = tile.y | 1;
+  const corner = tileBounds(x, y, 14);
+  viewer.view.lon = corner.west;
+  viewer.view.lat = corner.north;
+  const parent = { x: x >> 1, y: y >> 1, z: 13 };
+  viewer.view.height = 3000;
+  coverage.refresh();
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(
+      call.key === `13/${parent.x}/${parent.y}`
+        ? lineTile(parent, viewer.view)
+        : new Uint8Array(0),
+    );
+  await settle();
+  shown.drawNow();
+  const parentSets = drawnLineSets(viewer, { empty: true });
+  assert.equal(parentSets.length, 1);
+  // In to z14: one child loads and is drawn, the others still load.
+  viewer.view.height = 900;
+  coverage.refresh();
+  const children = source.calls.filter((c) => c.z === 14);
+  assert.ok(children.length > 1, `children: ${children.length}`);
+  const [first, ...rest] = children;
+  const [, fx, fy] = first.key.split('/').map(Number);
+  first.resolve(lineTile({ x: fx, y: fy, z: 14 }, viewer.view));
+  await settle();
+  shown.drawNow();
+  assert.equal(parentSets[0].disposed, false, 'the others still load');
+  // A filter change writes the drawn child's lines again; the others then
+  // land empty. The parent stays until the child's new lines say drawn.
+  coverage.rebuild();
+  for (const call of rest) call.resolve(new Uint8Array(0));
+  await settle();
+  assert.equal(parentSets[0].disposed, false, 'no blank while it rebuilds');
+  assert.equal(state.coverage.outgoing.size, 1);
+  for (const set of drawnLineSets(viewer, { empty: true }))
+    if (!set.disposed) viewer.draw.drawn(set.spec.id);
+  assert.equal(state.coverage.outgoing.size, 0, 'then the parent goes');
+  coverage.clear();
+});
+
+test('a filter that leaves the new tile no lines lets the old tile go at once', async () => {
+  const { viewer, source, state, coverage, bytes, centre } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const shown = screen(viewer);
+  coverage.refresh();
+  source.calls[0].resolve(bytes);
+  await settle();
+  shown.drawNow();
+  viewer.view.height = 3000;
+  coverage.refresh();
+  const under = `13/${centre.tile.x >> 1}/${centre.tile.y >> 1}`;
+  for (const call of source.calls.filter((c) => c.z === 13))
+    call.resolve(
+      call.key === under
+        ? lineTile(
+            { x: centre.tile.x >> 1, y: centre.tile.y >> 1, z: 13 },
+            viewer.view,
+          )
+        : new Uint8Array(0),
+    );
+  await settle();
+  assert.equal(state.coverage.outgoing.size, 1, 'z13 still building');
+  // Only 360° lines now: the z13 tile has none to draw, and covers at once.
+  state.filter = { pano: 'pano', sinceDays: 0 };
+  coverage.rebuild();
+  assert.equal(state.coverage.outgoing.size, 0);
+  coverage.clear();
+});
+
+test('a warm that finds the cell still waiting never puts the retry later', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => {
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+  };
+  const { source, state, centre } = setup();
+  const floor = fakeGroundFloor(() => 10);
+  const warm = floor.resolveGroundFloorCells;
+  floor.FLOOR_RETRY_MS = 60_000;
+  floor.down = true;
+  floor.asked = 0;
+  let fellBack = false;
+  floor.resolveGroundFloorCells = async (points) => {
+    floor.asked++;
+    if (!floor.down) return warm(points);
+    if (!fellBack) floor.revision++;
+    fellBack = true;
+  };
+  state.services.groundFloor = floor;
+  const coverage = photoCoverage(state, source);
+  coverage.refresh();
+  source.calls[0].resolve(photoTile(centre));
+  await flush();
+  const asked = floor.asked;
+  // Halfway through the wait, the floor changes elsewhere: the tile looks
+  // again and finds its cell still waiting.
+  t.mock.timers.tick(30_000);
+  floor.revision++;
+  coverage.refresh();
+  await flush();
+  const revisits = floor.asked - asked;
+  assert.ok(revisits >= 1, 'it looked again');
+  floor.down = false;
+  // The first retry, 61 s after the first read, still comes then.
+  t.mock.timers.tick(32_000);
+  await flush();
+  assert.equal(floor.asked, asked + revisits + 1, 'retried on time');
+  coverage.clear();
+});
+
+test('past the tile cap, quick zooms down to z11 never leave the screen without lines', async () => {
+  const { viewer, source, state } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  // Two tiles a zoom, so every switch passes twice the cap.
+  const coverage = createLineCoverage({
+    state,
+    fetchTile: async (tile, { signal }) =>
+      decodeCoverageTile(
+        await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
+        tile,
+      ),
+    zoomFor: mapillaryZoomFor,
+    colors: COLORS,
+    pickPrefix: PICK_PREFIX.sequence,
+    renderKey: 'mapillary-coverage',
+    tuning: { ...COVERAGE_TUNING, maxTiles: 2 },
+    messages: { rateLimited: RATE_LIMITED_MESSAGE },
+  });
+  // A z11 tile corner (a corner at every finer zoom): each zoom wants several.
+  const x11 = lonToTileX(viewer.view.lon, 11);
+  const y11 = latToTileY(viewer.view.lat, 11);
+  const corner = tileBounds(x11, y11, 11);
+  viewer.view.lon = corner.west;
+  viewer.view.lat = corner.north;
+  const shown = screen(viewer);
+  // Every tile holds a line at its centre.
+  const answer = (z) => {
+    for (const call of source.calls.filter(
+      (c) => c.z === z && !c.answered && !c.signal?.aborted,
+    )) {
+      call.answered = true;
+      const [, x, y] = call.key.split('/').map(Number);
+      const b = tileBounds(x, y, z);
+      call.resolve(
+        lineTile(
+          { x, y, z },
+          { lon: (b.west + b.east) / 2, lat: (b.south + b.north) / 2 },
+          `s-${call.key}`,
+        ),
+      );
+    }
+  };
+  const counts = [];
+  const look = (what) => counts.push([what, shown.lines()]);
+  coverage.refresh();
+  answer(14);
+  await settle();
+  shown.drawNow();
+  look('z14 drawn');
+  for (const [height, z] of [
+    [3000, 13],
+    [8000, 12],
+    [30_000, 11],
+  ]) {
+    viewer.view.height = height;
+    coverage.refresh();
+    assert.equal(state.coverage.zoom, z);
+    look(`z${z} asked`);
+    answer(z);
+    await settle();
+    look(`z${z} loaded, building`);
+    assert.ok(state.coverage.tiles.size + state.coverage.outgoing.size <= 6);
+  }
+  shown.drawNow();
+  look('z11 drawn');
+  for (const [what, lines] of counts) assert.ok(lines > 0, `${what}: ${lines}`);
+  coverage.clear();
+});
+
+/** One tile's coverage, one tile wanted a zoom, over `setup()`'s source. */
+function oneTileCoverage(state, source) {
+  return createLineCoverage({
+    state,
+    fetchTile: async (tile, { signal }) =>
+      decodeCoverageTile(
+        await source.getTile('coverage', tile.z, tile.x, tile.y, { signal }),
+        tile,
+      ),
+    zoomFor: mapillaryZoomFor,
+    colors: COLORS,
+    pickPrefix: PICK_PREFIX.sequence,
+    renderKey: 'mapillary-coverage',
+    tuning: { ...COVERAGE_TUNING, maxTiles: 1, maxSequences: 1000 },
+    messages: { rateLimited: RATE_LIMITED_MESSAGE },
+  });
+}
+
+/** `count` short lines across tile `key`'s centre: past 120, two line sets. */
+function linesTile(key, count) {
+  const [z, x, y] = key.split('/').map(Number);
+  const b = tileBounds(x, y, z);
+  const lon = (b.west + b.east) / 2;
+  const lat = (b.south + b.north) / 2;
+  const sequences = [];
+  for (let i = 0; i < count; i++)
+    sequences.push({
+      id: `s-${key}-${i}`,
+      parts: [
+        [
+          [lon - 0.0005, lat + i * 1e-5],
+          [lon + 0.0005, lat + i * 1e-5],
+        ],
+      ],
+    });
+  return encodeCoverageTile({ x, y, z }, { sequences });
+}
+
+/** The line sets live now, in the order they were made. */
+const liveLineSets = (viewer) =>
+  [...viewer.draw.sets.values()].filter(
+    (set) => set.kind === 'lines' && !set.disposed,
+  );
+
+/**
+ * Up to z12 on one tile a zoom (twice the cap is 2): z14 loads (drawn when
+ * `drawZ14`), z13 loads 121 lines in two sets of which only the first is
+ * drawn, z12 loads. Returns the lines on screen at each step.
+ */
+async function partlyDrawnZooms({
+  viewer,
+  source,
+  state,
+  coverage,
+  shown,
+  drawZ14,
+}) {
+  const answer = (z, count) => {
+    for (const call of source.calls.filter((c) => c.z === z && !c.answered)) {
+      call.answered = true;
+      call.resolve(linesTile(call.key, count));
+    }
+  };
+  const counts = [];
+  coverage.refresh();
+  answer(14, 1);
+  await settle();
+  if (drawZ14) shown.drawNow();
+  counts.push(['z14', shown.lines()]);
+  viewer.view.height = 3000;
+  coverage.refresh();
+  const before = new Set(liveLineSets(viewer));
+  answer(13, 121);
+  await settle();
+  const z13 = liveLineSets(viewer).filter((set) => !before.has(set));
+  assert.equal(z13.length, 2, 'two sets');
+  shown.drawOne(z13[0].spec.id);
+  counts.push(['z13 half drawn', shown.lines()]);
+  viewer.view.height = 8000;
+  coverage.refresh();
+  answer(12, 1);
+  await settle();
+  counts.push(['z12 loaded, building', shown.lines()]);
+  return counts;
+}
+
+test('past the tile cap, a tile with some of its lines drawn stays; one that drew nothing goes first', async () => {
+  const { viewer, source, state } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const coverage = oneTileCoverage(state, source);
+  const shown = screen(viewer);
+  const counts = await partlyDrawnZooms({
+    viewer,
+    source,
+    state,
+    coverage,
+    shown,
+    drawZ14: false,
+  });
+  assert.deepEqual(
+    [...state.coverage.outgoing.values()].map((entry) => entry.tile.z),
+    [13],
+    'the z14 tile, never drawn, went',
+  );
+  for (const [what, lines] of counts.slice(1))
+    assert.ok(lines >= 120, `${what}: ${lines}`);
+  coverage.clear();
+});
+
+test('a filter change past the tile cap keeps the tiles still drawing their old lines', async () => {
+  const { viewer, source, state } = setup({
+    capabilities: new Set(['setDrawn']),
+  });
+  const coverage = oneTileCoverage(state, source);
+  const shown = screen(viewer);
+  const counts = await partlyDrawnZooms({
+    viewer,
+    source,
+    state,
+    coverage,
+    shown,
+    drawZ14: true,
+  });
+  const total = () => state.coverage.tiles.size + state.coverage.outgoing.size;
+  assert.equal(total(), 3, 'between twice and three times the cap');
+  // A filter change writes every tile's lines again, none drawn yet: the
+  // outgoing tiles still draw their old lines, and stay.
+  coverage.rebuild();
+  assert.equal(state.coverage.outgoing.size, 2, 'none still drawing goes');
+  counts.push(['rebuilt', shown.lines()]);
+  shown.drawNow();
+  counts.push(['z12 drawn', shown.lines()]);
+  for (const [what, lines] of counts) assert.ok(lines > 0, `${what}: ${lines}`);
+  assert.equal(state.coverage.outgoing.size, 0, 'then they go');
+  coverage.clear();
 });

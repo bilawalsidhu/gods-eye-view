@@ -1,6 +1,10 @@
 <script setup>
-import { computed } from 'vue';
-import { formatNumber, t, tn } from '../../i18n/index.js';
+import { computed, onBeforeUnmount, shallowRef } from 'vue';
+import { formatDate, formatNumber, t, tn } from '../../i18n/index.js';
+import {
+  _contextListSections,
+  _onContextListSections,
+} from '../contextCard.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiEmpty from '../kit/UiEmpty.vue';
@@ -20,7 +24,10 @@ import NewsCard from './NewsCard.vue';
 // A section read from a key the server lacks (or whose allowance for the day
 // is spent) says which key instead. It
 // renders the `feed` view the news layer publishes and acts only through
-// `onParams`.
+// `onParams`. A time range under the filters (`filters.range`) narrows the
+// list to the reports published in it and heads it with the span, in UTC.
+// The app's own sections (addContextListSection in ../contextCard.js) show
+// under Filters, with the view and `onParams`.
 const props = defineProps({
   view: { type: Object, default: null },
   visible: { type: Boolean, default: true },
@@ -28,6 +35,46 @@ const props = defineProps({
 });
 
 const filters = computed(() => props.view?.filters ?? {});
+const appSections = shallowRef(_contextListSections('news'));
+onBeforeUnmount(
+  _onContextListSections('news', (list) => (appSections.value = list)),
+);
+const HOUR_MINUTE = Object.freeze({
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'UTC',
+});
+const DAY_HOUR_MINUTE = Object.freeze({
+  ...HOUR_MINUTE,
+  month: 'short',
+  day: 'numeric',
+});
+const DAY_MS = 86_400_000;
+// The chosen span, as the list's head reads it: "15:00 – 18:00 UTC", or with
+// dates on both ends when it crosses midnight UTC ("Dec 15, 13:00 – Dec 16, 13:00 UTC").
+const rangeTitle = computed(() => {
+  const range = filters.value.range;
+  if (!range) return '';
+  const crossesDay =
+    Math.floor(range.from / DAY_MS) !== Math.floor(range.to / DAY_MS);
+  const options = crossesDay ? DAY_HOUR_MINUTE : HOUR_MINUTE;
+  return t('{from} – {to} UTC', {
+    from: formatDate(range.from, options),
+    to: formatDate(range.to, options),
+  });
+});
+const listTitle = computed(() => {
+  if (rangeTitle.value) return rangeTitle.value;
+  return local.value ? t('Local') : t('Latest', { context: 'news list' });
+});
+// A span in the past is not the live feed: its dot goes grey.
+const listTone = computed(() => {
+  const shown = list.value;
+  if (shown.loading) return 'loading';
+  if (shown.error) return 'attention';
+  return filters.value.range ? 'paused' : 'nominal';
+});
 const local = computed(() => filters.value.section === 'local');
 const sections = computed(() =>
   [
@@ -117,6 +164,7 @@ const listKey = computed(() =>
     filters.value.category,
     props.view.windowHours,
     local.value ? props.view.inView.area : null,
+    filters.value.range,
   ]),
 );
 const listState = computed(() => {
@@ -130,6 +178,8 @@ const empty = computed(() => {
   if (local.value && !view.inView.active)
     return { title: t('Zoom in to see local news') };
   if (list.value.key) return list.value.key;
+  if (filters.value.range)
+    return { title: t('No news matches these filters in this time range') };
   const hours = { hours: formatNumber(view.windowHours) };
   return {
     title: local.value
@@ -230,12 +280,19 @@ const clear = () => props.onParams({ clear: true });
         />
       </div>
     </details>
+    <div
+      v-for="section in appSections"
+      :key="section.key"
+      class="news-readout__app-section"
+    >
+      <component :is="section.component" :view="view" :on-params="onParams" />
+    </div>
 
     <ContextListCard
       id="news"
-      :title="local ? t('Local') : t('Latest', { context: 'news list' })"
+      :title="listTitle"
       icon="newspaper"
-      :tone="list.loading ? 'loading' : list.error ? 'attention' : 'nominal'"
+      :tone="listTone"
       :query="listKey"
       :items="list.items"
       :state="listState"

@@ -272,3 +272,14 @@ html[dir='rtl'] .run-detail__steps-open .ui-icon {
 html[dir='rtl'] .run-detail__steps-row[open] .run-detail__steps-open {
   transform: rotate(-90deg);
 }
+
+/* An area's opened layer row: the chevron points the reading way, and down
+   when open. */
+html[dir='rtl'] .area-inside__chevron {
+  transform: scaleX(-1);
+}
+html[dir='rtl']
+  .area-inside__toggle[aria-expanded='true']
+  .area-inside__chevron {
+  transform: scaleX(-1) rotate(90deg);
+}
