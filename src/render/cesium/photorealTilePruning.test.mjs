@@ -1009,8 +1009,45 @@ test('attached, an ageing pass that unloaded nothing waits before the next', () 
     kept._touchedFrame = i + 1;
     scene.clock.advance(2_000);
   }
-  // 30 ticks, the frame 10 s back known from the sixth: an idle ageing pass
-  // about every six ticks, not every tick.
-  assert.ok(counted.passes <= 6, `${counted.passes} passes`);
-  assert.ok(counted.passes >= 3, `${counted.passes} passes`);
+  // 30 ticks over the limit: the window shortens to the recent frames (three
+  // ticks), and an idle ageing pass then waits that long: about one pass in
+  // three ticks, not one a tick.
+  assert.ok(counted.passes <= 12, `${counted.passes} passes`);
+  assert.ok(counted.passes >= 6, `${counted.passes} passes`);
+});
+
+test('attached, a tree still over its limit after ageing shortens the window, down to the recent frames', () => {
+  // A minute's window, but a tree always over its limit: content left 10 s
+  // ago goes well within the minute.
+  const left = cached(1);
+  const nested = external({}, left);
+  const set = cachedTileset(tile({}, nested));
+  const scene = attached(set, { ageOutTiles: 1, ageOutMs: 60_000 });
+  let tick = 0;
+  for (; tick < 40; tick += 1) {
+    scene.draw();
+    // Reached for the first 20 s, then left behind.
+    if (tick < 10) left._touchedFrame = tick + 1;
+    scene.clock.advance(2_000);
+    if (nested.children.length === 0) break;
+  }
+  assert.equal(nested.children.length, 0);
+  // Left at tick 10: gone within a few halvings of the window, not after a
+  // minute (tick 40).
+  assert.ok(tick < 20, `gone at tick ${tick}`);
+  assert.ok(tick > 10, `gone at tick ${tick}`);
+});
+
+test('attached, the shortest window is the recent frames: content reached since stays', () => {
+  const kept = cached(1);
+  const nested = external({}, kept);
+  const set = cachedTileset(tile({}, nested));
+  const scene = attached(set, { ageOutTiles: 1, ageOutMs: 60_000 });
+  for (let i = 0; i < 40; i += 1) {
+    scene.draw();
+    // Reached every other tick: always within the last two ticks.
+    if (i % 2 === 0) kept._touchedFrame = i + 1;
+    scene.clock.advance(2_000);
+  }
+  assert.equal(nested.children.length, 1);
 });

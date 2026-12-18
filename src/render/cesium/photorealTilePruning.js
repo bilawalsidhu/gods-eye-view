@@ -22,7 +22,8 @@
  * header in it, for as long as the cache holds it: with a desktop budget of
  * 1.5 GB, that is the whole of a long flight round the world. So once the
  * tree holds more than `AGE_OUT_TILES` tiles, a pass is also given
- * `staleBefore`, a frame about `AGE_OUT_MS` back: a nested tileset whose
+ * `staleBefore`, a frame about `AGE_OUT_MS` back (less while the tree stays
+ * over the limit: see `attachTileTreePruning`): a nested tileset whose
  * tiles nothing has reached since that frame, with none loading, processing
  * or in a tile list, has its cached content unloaded as Cesium unloads it
  * over budget, and is pruned. Only places the camera left that long ago go,
@@ -369,7 +370,10 @@ export function pruneTileTree(
  * traversals have not reached since that frame may go. While the tree
  * holds more than `ageOutTiles` tiles, every tick may start a pass, given
  * the frame recorded `ageOutMs` back as `staleBefore`: cached content no
- * traversal reached since then goes too. A pass works `sliceMs` at a time,
+ * traversal reached since then goes too. Each such pass that leaves the tree
+ * over the limit halves that window, down to the frame `olderThan` names, so
+ * a flight that crosses more than the limit in `ageOutMs` stays bounded; the
+ * window doubles back each tick the tree is under three quarters of it. A pass works `sliceMs` at a time,
  * `sliceGapMs` apart. A tree with nothing left to prune later and unchanged
  * counts costs no pass. Stops when the tileset is destroyed. A pass that
  * throws lets the error through to the timer, and the next tick starts a
@@ -416,9 +420,15 @@ export function attachTileTreePruning(
   const agedFrames = [];
   // Never later than the frame `olderThan` names.
   const agedTicks = Math.max(Math.ceil(ageOutMs / intervalMs) + 1, passesBack);
-  // An ageing pass that unloaded nothing waits for changed counts, or for
-  // `ageOutMs` more, before the next: a big tree in one area would otherwise
-  // be walked whole every tick for nothing.
+  // How many ticks back `staleBefore` is taken: `ageOutMs` while the tree
+  // keeps under its limit, halved after each ageing pass that leaves it over
+  // (a fast flight crosses more than the limit in a minute), down to the
+  // frame `olderThan` names; doubled back once the tree is well under.
+  let ageWindow = agedTicks;
+  // An ageing pass that unloaded nothing, with the window as short as it
+  // goes or the tree back under its limit, waits for changed counts, or for
+  // the window's length, before the next: a big tree in one area would
+  // otherwise be walked whole every tick.
   let agedPassIdle = false;
   let ticksSinceAgedPass = 0;
   const latestFrame = () => frame;
@@ -452,13 +462,19 @@ export function attachTileTreePruning(
     // smaller.)
     if (frame === olderThan) return;
     ticksSinceAgedPass += 1;
+    const total = tileset.statistics.numberOfTilesTotal;
+    if (total < ageOutTiles * 0.75)
+      ageWindow = Math.min(agedTicks, ageWindow * 2);
     const ageing =
-      tileset.statistics.numberOfTilesTotal > ageOutTiles &&
-      agedFrames.length === agedTicks &&
+      total > ageOutTiles &&
+      agedFrames.length >= passesBack &&
       (!agedPassIdle ||
         counts() !== countsAfterPass ||
-        ticksSinceAgedPass >= agedTicks - 1);
-    const staleBefore = ageing ? agedFrames[0] : undefined;
+        ticksSinceAgedPass >= ageWindow);
+    const staleBefore = ageing
+      ? // The oldest known, while fewer ticks than the window have passed.
+        agedFrames[Math.max(0, agedFrames.length - ageWindow)]
+      : undefined;
     if (
       staleBefore === undefined &&
       !keptAsRecent &&
@@ -493,7 +509,13 @@ export function attachTileTreePruning(
     running = false;
     countsAfterPass = counts();
     keptAsRecent = pruner.keptAsRecent;
-    if (passAges) agedPassIdle = pruner.totals.unloaded === unloadedBefore;
+    if (passAges) {
+      const over = tileset.statistics.numberOfTilesTotal > ageOutTiles;
+      if (over) ageWindow = Math.max(passesBack, Math.ceil(ageWindow / 2));
+      agedPassIdle =
+        pruner.totals.unloaded === unloadedBefore &&
+        (!over || ageWindow === passesBack);
+    }
   }
 
   function detach() {
