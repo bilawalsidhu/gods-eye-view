@@ -1274,13 +1274,17 @@ export function createCesiumDraw({
     // `columns`: column updates of an icon set, on the GPU.
     if (kind === 'icons' && capabilities.has('columns'))
       handle.setColumns = (columns) => {
+        // The columns replace the items, floored ones too.
+        record.floored?.drop();
         onGpu(record, [], false, true);
         record.gpu.columns(columns);
         patched();
       };
     // Any other set takes columns as the rows they make, replacing its items.
     else if (capabilities.has('columns'))
-      handle.setColumns = (columns) => handle.set(columnRows(columns, items));
+      handle.setColumns = (columns) =>
+        // From the items as given: a floored one keeps its floor and clamp.
+        handle.set(columnRows(columns, record.floored?.given ?? items));
     // `iconMoves`: icons on the GPU moved by their motion alone; any other
     // set answers that it cannot.
     if (capabilities.has('iconMoves'))
@@ -1369,7 +1373,7 @@ export function createCesiumDraw({
     // Clamped points and icons given a floor stand on it while the eye is
     // far, and clamp near (`flooredItems.js`).
     if (kind === 'points' || kind === 'icons')
-      floored.wrap(handle, (height) =>
+      record.floored = floored.wrap(handle, (height) =>
         heightReferenceOf(height, record.spec.clampTo),
       );
     // A disposed set does nothing on later calls: one would draw what

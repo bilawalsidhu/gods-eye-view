@@ -404,3 +404,60 @@ test('drawn by the Cesium port, a floored icon keeps its billboard across the sw
   assert.ok(Math.abs(heightOf(billboard.position) - 90) < 1e-6, 'clamped');
   set.dispose();
 });
+
+test('a follow pending for an item moved since writes nothing over it', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { port, handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 100)]);
+  live(scene)[0].callback(new Cesium.Cartographic(0, 0, 95));
+  handle.upsert([pin('a', 10.001, 20, 100)]);
+  port.beforeRender();
+  assert.equal(items.get('a').pos.lon, 10.001, 'where it was moved to');
+  assert.equal(items.get('a').pos.height, 90);
+});
+
+test('an id sent twice in one write is followed once, as the last one', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300) });
+  const { handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 100), pin('a', 10.001, 20, 100)]);
+  assert.equal(live(scene).length, 1);
+  assert.equal(items.get('a').pos.lon, 10.001);
+  handle.dispose();
+  assert.equal(live(scene).length, 0, 'nothing left following');
+});
+
+test('an item raised or lowered across the band switches without the eye moving', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 3_000), ground: 90 });
+  const { handle, items } = floored(scene);
+  const ring = (above) => ({
+    ...pin('r', 10, 20, 100),
+    pos: { lon: 10, lat: 20, height: above },
+    height: 'relativeGround',
+  });
+  handle.set([ring(2_000)]);
+  assert.equal(live(scene).length, 1, '1,000 m from the eye: near');
+  assert.equal(items.get('r').pos.height, 2_090);
+  handle.set([ring(0)]);
+  assert.equal(live(scene).length, 0, '3,000 m from the eye: far');
+  assert.equal(items.get('r').pos.height, 100);
+});
+
+test('rows made from columns keep a floored point floored', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => {
+      throw error;
+    },
+    capabilities: new Set(['columns']),
+  });
+  const set = part.port.points({ id: 'pins', clampTo: 'both' });
+  set.set([pin('a', 10, 20, 120)]);
+  set.setColumns({ ids: ['a'], shown: new Uint8Array([1]) });
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
+  part.beforeRender();
+  const point = scene.added[0].get(0);
+  assert.ok(Math.abs(heightOf(point.position) - 90) < 1e-6, 'clamped near');
+  assert.equal(scene.reads.length, 1);
+  set.dispose();
+});
