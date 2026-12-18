@@ -1140,3 +1140,37 @@ test('a hidden item is not moved frame by frame', () => {
   port.beforeRender();
   assert.equal(frames(), asked, 'no frames asked for a hidden item');
 });
+
+test('the same ground told again moves nothing and asks for no frame', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { port, fake, clock, frames } = blended(scene);
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  const asked = frames();
+  for (let i = 0; i < 5; i++) {
+    live(scene)[0].callback(new Cesium.Cartographic(0, 0, 90));
+    port.beforeRender();
+  }
+  assert.equal(frames(), asked);
+  assert.equal(fake.items.get('a').pos.height, 90);
+});
+
+test('a height above the ground changed glides there', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { port, fake, clock } = blended(scene);
+  const ring = (above) => ({
+    ...pin('r', 10, 20, 100),
+    pos: { lon: 10, lat: 20, height: above },
+    height: 'relativeGround',
+  });
+  fake.handle.set([ring(10)]);
+  port.beforeRender();
+  assert.equal(fake.items.get('r').pos.height, 100);
+  fake.handle.set([ring(50)]);
+  assert.equal(fake.items.get('r').pos.height, 100, 'no step');
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  assert.equal(fake.items.get('r').pos.height, 140);
+});

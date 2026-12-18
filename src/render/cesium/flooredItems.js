@@ -272,6 +272,8 @@ export function createFlooredItems({
             (clamped) => {
               if (entry.remove !== stop) return;
               if (!Number.isFinite(clamped?.height)) return;
+              // The same ground again (tiles streaming in): nothing to move.
+              if (clamped.height === entry.ground) return;
               entry.ground = clamped.height;
               // Glides there from where it is drawn: a first ground (a tile
               // loaded under it after it came near) or one moved mid-blend
@@ -327,6 +329,11 @@ export function createFlooredItems({
         was.reference === reference
       ) {
         was.item = item;
+        // Hidden: written where it stands, its blend let go.
+        if (item.show === false && blending.has(was)) {
+          was.since = NaN;
+          blending.delete(was);
+        }
         if (relative && was.above !== at.height) {
           was.above = at.height;
           Cesium.Cartesian3.fromDegrees(
@@ -336,6 +343,8 @@ export function createFlooredItems({
             undefined,
             was.at,
           );
+          // Raised or lowered above its ground: it glides there.
+          blend(was);
         }
         // Raised or lowered across the band, shown or hidden: it switches
         // now.
@@ -428,26 +437,32 @@ export function createFlooredItems({
           frameList.push(drawn(entry));
           frameEntries.push(entry);
         }
+        const blendFrom = frameList.length;
         for (const entry of blending) {
           if (moved.has(entry) || !entry.out) continue;
-          const height = heightAt(entry, t);
-          entry.out.pos.height = height;
-          entry.shown = height;
+          entry.out.pos.height = heightAt(entry, t);
           frameList.push(entry.out);
           frameEntries.push(entry);
         }
+        let refused = false;
         try {
           inner.upsert(frameList);
           moved.clear();
+          // Drawn where they were written.
+          for (let i = blendFrom; i < frameList.length; i++)
+            frameEntries[i].shown = frameList[i].pos.height;
         } catch (error) {
-          // Refused: every item of it written again next frame (a blend that
-          // ended in it too), and reported.
+          // Refused: every item of it written again in the next frame, asked
+          // for (a blend that ended in it too; where each is drawn is kept
+          // as it was), and reported.
           for (const entry of frameEntries) moved.add(entry);
           pending.add(api);
           readFailed(error);
+          refused = true;
         }
         frameList.length = 0;
         frameEntries.length = 0;
+        if (refused) return true;
         // Still on their way: the next frame moves them on.
         if (!blending.size) return false;
         pending.add(api);
