@@ -86,8 +86,6 @@ const AREA_NAMES = [
   ['zh-CN', 'natural', 'Bay of Bengal', '孟加拉湾'],
   ['zh-CN', 'natural', 'Gulf of Finland', '芬兰湾'],
   ['zh-CN', 'natural', 'Strait of Gibraltar', '直布罗陀海峡'],
-  // zh-Hant keeps the transliterated 里 of zh-CN (马里 → 馬里).
-  ['zh-Hant', 'country', 'Mali', '馬里'],
   // Where NAME_<LANG> names another, a wider or a narrower place.
   ['ru', 'natural', 'Bali Sea', 'море Бали'],
   ['uk', 'natural', 'Gulf of Buli', 'затока Булі'],

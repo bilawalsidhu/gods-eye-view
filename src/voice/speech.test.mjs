@@ -724,6 +724,25 @@ test('street-level failure cards are in the interface language; speech stays Eng
   }
 });
 
+test("ar: a tool error drops a place name's own bidi controls and keeps the translation's isolates", () => {
+  setLocale('ar');
+  try {
+    const [line] = envelope('show_street_level', {
+      ok: false,
+      action: 'show_street_level',
+      providerName: 'Mapillary',
+      label: 'Alexanderplatz',
+      stage: 'imagery',
+      noImagery: true,
+      error: 'No Mapillary imagery near \u202EAlexanderplatz\u202C',
+    }).display.lines;
+    assert.doesNotMatch(line, /[\u202A-\u202E]/);
+    assert.ok(line.includes('\u2068Alexanderplatz\u2069'), JSON.stringify(line));
+  } finally {
+    setLocale('en');
+  }
+});
+
 test('street-level speech names the source and the place, and says which step failed', () => {
   const ok = envelope('show_street_level', {
     ok: true,

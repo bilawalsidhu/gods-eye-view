@@ -307,12 +307,14 @@ export function encodeUnit({ polygons, decimals }) {
   return polygons.map((poly) => poly.map((ring) => encodeRing(ring, decimals)));
 }
 
+/** Returns the polygons of a GeoJSON Polygon or MultiPolygon, or an empty list for any other geometry. */
 export function geojsonPolygons(geometry) {
   if (geometry?.type === 'Polygon') return [geometry.coordinates];
   if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
   return [];
 }
 
+/** The [west, south, east, north] box around the outer rings of `polygons` (lon/lat). */
 export function bboxOf(polygons) {
   let w = Infinity;
   let s = Infinity;

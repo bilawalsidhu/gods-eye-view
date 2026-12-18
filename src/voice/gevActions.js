@@ -3423,7 +3423,6 @@ export function createGevActionRunner({
               count: null,
               complete: false,
               coverageStatus: 'loading',
-              layersStillLoading: loadingIds,
               scopeLabel,
               listed: 0,
               items: [],
@@ -3452,6 +3451,7 @@ export function createGevActionRunner({
               ),
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
+              layersStillLoading: loadingIds,
             };
           }
           return {

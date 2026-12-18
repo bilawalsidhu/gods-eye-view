@@ -91,7 +91,11 @@ const OVERRIDES = Object.freeze({
   'bass strait': { ar: 'مضيق باس' },
   'bight of benin': { ru: 'Бенинский залив', uk: 'Бенінська затока' },
   'bohol sea': { ru: 'море Бохоль' },
-  'canal do norte': { ja: 'Canal do Norte', 'zh-CN': 'Canal do Norte' },
+  'canal do norte': {
+    ja: 'Canal do Norte',
+    uk: 'Канал-до-Норте',
+    'zh-CN': 'Canal do Norte',
+  },
   'canal do sul': { ja: 'Canal do Sul', 'zh-CN': 'Canal do Sul' },
   // 裡海 is the usual Traditional name. toZhHantPlace alone would give 里海.
   'caspian sea': { 'zh-Hant': '裡海' },
@@ -114,7 +118,11 @@ const OVERRIDES = Object.freeze({
   'cumberland sound': { ru: 'залив Камберленд' },
   cyprus: { de: 'Zypern' },
   czechia: { es: 'Chequia', it: 'Cechia' },
-  'dhekelia sovereign base area': { uk: 'Декелія' },
+  'dhekelia sovereign base area': {
+    ar: 'ديكيليا',
+    uk: 'Декелія',
+    'zh-CN': '泽凯利亚主权基地区',
+  },
   'disko bay': { ru: 'залив Диско', uk: 'затока Діско' },
   'federated states of micronesia': {
     he: 'מדינות מיקרונזיה המאוגדות',
@@ -211,6 +219,7 @@ const OVERRIDES = Object.freeze({
   'queen charlotte sound': { he: 'Queen Charlotte Sound' },
   'saint barthelemy': { pt: 'São Bartolomeu' },
   'saint helena': { es: 'Santa Elena', ru: 'Святая Елена', uk: 'Свята Єлена' },
+  'saint martin': { ar: 'سان مارتين' },
   'samar sea': { uk: 'море Самар' },
   'selat bali': { ar: 'مضيق بالي' },
   'sint maarten': {
@@ -360,8 +369,9 @@ function overlap(a, b) {
 const SAME_PLACE = 0.5;
 
 /**
- * Places that read the same in a language although their outlines differ:
- * NAME_<LANG> of one of them names the other, or a wider or narrower place.
+ * Places that read the same in a language although their bounding boxes
+ * overlap less than SAME_PLACE. NAME_<LANG> of one of them names the other,
+ * or a wider or narrower place.
  */
 export function nameClashes(boxes, names, locale) {
   const byName = new Map();

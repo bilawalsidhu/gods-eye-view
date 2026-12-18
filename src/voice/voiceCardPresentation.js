@@ -297,11 +297,12 @@ export function formatResultCardView(resultState) {
   ];
   // Analyst notes carry count/scope/provenance qualifications. Preserve their
   // full sanitized text in at most six existing rows, joining overflow into
-  // the last row. Other tool cards retain their compact note contract.
+  // the last row. Keep t()'s bidi isolates as the title and lines do.
+  // Other tool cards retain their compact note contract.
   const completeNotes = display?.preserveNotes
     ? [
         ...new Set(
-          allNotes.map((note) => spokenLabel(note, Infinity)).filter(Boolean),
+          allNotes.map((note) => cardLine(note, Infinity)).filter(Boolean),
         ),
       ]
     : null;

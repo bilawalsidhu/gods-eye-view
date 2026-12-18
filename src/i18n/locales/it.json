@@ -397,7 +397,7 @@
   "{layers} still loading for the drawn area": "Caricamento ancora in corso per l’area disegnata: {layers}",
   "{layers} still loading for the outlined area": "Caricamento ancora in corso per l’area delimitata: {layers}",
   "{layers} still loading for this area": "Caricamento ancora in corso per quest’area: {layers}",
-  "{layers} still loading for {area}": "Caricamento ancora in corso per {area}: {layers}",
+  "{layers} still loading for {area}": "Caricamento ancora in corso per l’area {area}: {layers}",
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "audio {level} dBFS",
   "{local} local, {utc} UTC": "{local} ora locale, {utc} UTC",

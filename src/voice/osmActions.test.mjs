@@ -24,7 +24,7 @@ function kathmanduArea({ level } = {}) {
   return store.put({
     geometry: [[square(85.2, 27.6, 85.3, 27.8)]],
     name: 'Kathmandu',
-    ...(level ? { level } : {}),
+    level,
     source: 'osm',
     sourceId: 'osm:r1',
   });

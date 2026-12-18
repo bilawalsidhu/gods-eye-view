@@ -25,6 +25,7 @@ import {
 } from './speech.js';
 import {
   formatDate,
+  formatList,
   formatNumber,
   getLocale,
   msg,
@@ -34,7 +35,7 @@ import {
 } from '../i18n/index.js';
 import {
   layerNameForId,
-  shownLayerName,
+  panelLayerName,
   sourceLabel,
 } from '../ui/layerNames.js';
 import {
@@ -173,6 +174,13 @@ const FIXED_SCOPES = new Map(
 const UNNAMED_AREAS = new Map([
   [UNNAMED_DRAWN_AREA, msg('inside the drawn area')],
   [UNNAMED_OUTLINED_AREA, msg('inside the outlined area')],
+]);
+
+/** gevActions' fixed area names in a "still loading" note, as whole phrases. */
+const STILL_LOADING_AREAS = new Map([
+  ['this area', msg('{layers} still loading for this area')],
+  [UNNAMED_DRAWN_AREA, msg('{layers} still loading for the drawn area')],
+  [UNNAMED_OUTLINED_AREA, msg('{layers} still loading for the outlined area')],
 ]);
 
 /**
@@ -548,14 +556,10 @@ function shownStillLoading(note, result) {
   // English keeps the engine's text, which names each layer as the layer list does.
   if (!match || getLocale() === 'en' || !Array.isArray(ids) || !ids.length)
     return null;
-  const layers = ids.map((id) => shownLayerName('', id)).join(', ');
-  const area = match[1].replace(/\p{Bidi_Control}/gu, '').trim();
-  if (area === 'this area')
-    return t('{layers} still loading for this area', { layers });
-  if (area === UNNAMED_DRAWN_AREA)
-    return t('{layers} still loading for the drawn area', { layers });
-  if (area === UNNAMED_OUTLINED_AREA)
-    return t('{layers} still loading for the outlined area', { layers });
+  const layers = formatList(ids.map((id) => panelLayerName(id)));
+  const area = match[1];
+  const fixed = STILL_LOADING_AREAS.get(area);
+  if (fixed) return t(fixed, { layers });
   return t('{layers} still loading for {area}', {
     layers,
     area: localizeAreaName(area, result.display?.areaLevel),

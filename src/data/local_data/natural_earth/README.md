@@ -181,8 +181,8 @@ Loaded by `src/data/naturalEarthNames.js` for `localizeAreaName`
 change. English never loads a file. Only an area whose level is `country`
 or `natural` is named from it. A natural region (a mountain range, a desert)
 keeps its English name unless a country or sea has the same name. A drawing
-keeps its name. Any other area (a state,
-an outline) is translated only when its name is a preset city.
+keeps its name. Any other area (a state, an outline) is translated only when
+its name is a preset city.
 
 **Source:** `NAME_<LANG>` of `ne_10m_admin_0_countries`,
 `ne_10m_admin_0_map_units` (England, Scotland, Wales and Northern Ireland)

@@ -47,7 +47,8 @@ const NATURAL_EARTH_LEVELS = new Set(['country', 'natural']);
 /**
  * Translate a Natural Earth country or sea when `level` is country or natural.
  * A natural region keeps its English name unless a country or sea has the
- * same name. A drawing keeps the name the person gave it. Other names follow localizePlaceName.
+ * same name. A drawing keeps the name the person gave it. Other names follow
+ * localizePlaceName.
  * @param {string} name English area name, e.g. `Baltic Sea`.
  * @param {?string} level The area's level: 'country', 'natural', 'admin1', 'drawn', …
  * @returns {string}

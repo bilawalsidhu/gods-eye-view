@@ -251,13 +251,59 @@ test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
       },
     };
     const loading = presentResult('analyst_query', loadingResult).display;
-    assert.match(loading.title, / inom det ritade området$/);
+    assert.match(loading.title, /^Laddar .+ inom det ritade området$/);
     assert.deepEqual(loading.notes, [
       'Livefartyg laddas fortfarande för det ritade området',
     ]);
     setLocale('en');
     assert.deepEqual(presentResult('analyst_query', loadingResult).display.notes, [
       'Live Vessels still loading for the drawn area',
+    ]);
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('sv: the loading note names the area as its level says', async () => {
+  const loadingOver = (name, areaLevel) =>
+    presentResult('analyst_query', {
+      ok: true,
+      count: null,
+      complete: false,
+      coverageStatus: 'loading',
+      layersStillLoading: ['ais-live-vessels'],
+      scopeLabel: `over ${name}`,
+      listed: 0,
+      items: [],
+      summary: { count: null },
+      display: {
+        scope: `over ${name}`,
+        areaLevel,
+        caveat: `Live AIS Vessels still loading for ${name}`,
+      },
+      coverage: {
+        layersQueried: [
+          {
+            layerKey: 'ais-live-vessels',
+            status: 'loading',
+            returned: 0,
+            total: null,
+            truncated: false,
+          },
+        ],
+        records: { returned: 0, total: null, truncated: false },
+        scope: `region:${name}`,
+      },
+    }).display.notes;
+  setLocale('sv');
+  try {
+    await preloadPlaceNames();
+    assert.deepEqual(loadingOver('Baltic Sea', 'natural'), [
+      'Livefartyg laddas fortfarande för Östersjön',
+    ]);
+    // A drawing keeps the name the person gave it.
+    assert.deepEqual(loadingOver('Baltic Sea', 'drawn'), [
+      'Livefartyg laddas fortfarande för Baltic Sea',
     ]);
   } finally {
     setLocale('en');
@@ -307,6 +353,59 @@ test('ar: the title and the scope line keep the area name isolated, even when sh
     }
   } finally {
     setLocale('en');
+  }
+});
+
+test('he/ar: the loading note keeps the area name isolated on the card', () => {
+  for (const locale of ['he', 'ar']) {
+    setLocale(locale);
+    try {
+      const name = '12 West';
+      const { view } = cardFor('analyst_query', {
+        ok: true,
+        action: 'analyst_query',
+        show: 'highlight',
+        count: null,
+        complete: false,
+        coverageStatus: 'loading',
+        layersStillLoading: ['ais-live-vessels'],
+        scopeLabel: `over ${name}`,
+        listed: 0,
+        items: [],
+        summary: { count: null },
+        display: {
+          scope: `over ${name}`,
+          areaLevel: 'drawn',
+          caveat: `Live AIS Vessels still loading for ${name}`,
+        },
+        coverage: {
+          layersQueried: [
+            {
+              layerKey: 'ais-live-vessels',
+              status: 'loading',
+              returned: 0,
+              total: null,
+              truncated: false,
+            },
+          ],
+          records: { returned: 0, total: null, truncated: false },
+          scope: `region:${name}`,
+        },
+        feedState: 'loading',
+      });
+      assert.ok(
+        view.result.title.includes('\u206812 West\u2069'),
+        'title keeps the isolates',
+      );
+      const note = view.result.notes.find((n) => n.includes('12 West'));
+      assert.ok(note, 'a loading note names the area');
+      assert.ok(
+        note.includes('\u206812 West\u2069'),
+        `note keeps the isolates: ${JSON.stringify(note)}`,
+      );
+    } finally {
+      setLocale('en');
+    }
   }
 });
 
