@@ -6917,7 +6917,11 @@
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/magneticLocalTime.js",
+      "src/layers/aurora/source.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7928,7 +7932,10 @@
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/magneticLocalTime.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "@jtarrio/signals",
