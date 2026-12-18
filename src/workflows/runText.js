@@ -2,8 +2,8 @@
  * Words for runs in the page language. A run keeps its text as data (a
  * camera's name, as given) or as English source text with values,
  * `{text, values}`, which is translated here, where it is shown. A count
- * with its plural is written in the page language when the run ends (see
- * coreWorkflows.js), since the catalog check reads plurals only from tn().
+ * with its plural is kept as `msgn()` data, `{text, one, count, values}`,
+ * and worded here with tn().
  */
 import {
   formatDate,
@@ -11,6 +11,7 @@ import {
   getLocale,
   msg,
   t,
+  tn,
   translateKnown,
 } from '../i18n/index.js';
 
@@ -22,10 +23,11 @@ const TIME = {
 };
 
 /**
- * @param {string|{text: string, values?: object}|null|undefined} value A
- *   string is shown as given; `{text, values}` is translated. A number value
- *   is formatted, a `{time}` value (ISO) is shown as a local time, and a
- *   `{text}` value is translated in its turn (a compass code, `NNE`).
+ * @param {string|{text: string, values?: object, one?: string, count?: number}|null|undefined} value A
+ *   string is shown as given; `{text, values}` is translated, and
+ *   `{text, one, count, values}` (msgn()) is worded for its count with tn().
+ *   A number value is formatted, a `{time}` value (ISO) is shown as a local
+ *   time, and a `{text}` value is worded in its turn (a compass code, `NNE`).
  */
 export function runText(value) {
   if (value == null) return '';
@@ -40,7 +42,12 @@ export function runText(value) {
           : typeof item?.text === 'string'
             ? runText(item)
             : item;
-  return t(value.text, values);
+  return typeof value.one === 'string'
+    ? tn(value.count, value.one, value.text, {
+        count: formatNumber(value.count),
+        ...values,
+      })
+    : t(value.text, values);
 }
 
 /** An ISO time as a short local date and time; '' when it is not a time. */
@@ -220,4 +227,38 @@ export function runStatusText(run) {
     default:
       return '';
   }
+}
+
+const RERUN_FAILED = msg('Run again failed · {reason}');
+
+/**
+ * Why a run's last Run again failed, while the run shows its earlier result
+ * (runs.js `rerunError`); empty when it did not, or while it runs.
+ */
+export function rerunFailureText(run) {
+  if (!run?.rerunError || run.status === 'queued' || run.status === 'running')
+    return '';
+  return t(RERUN_FAILED, { reason: failureText(run.rerunError) });
+}
+
+// What Run again finds, by workflow, as the kept line says it. Each reads as
+// one message so a language can order the sentence its own way.
+const KEPT_LINES = {
+  recent_imagery: msg('Kept from your last visit · Run again for new days'),
+  satellite_passes: msg('Kept from your last visit · Run again for new passes'),
+  satellite_pass: msg('Kept from your last visit · Run again for new passes'),
+  live_cameras: msg('Kept from your last visit · Run again for new cameras'),
+  directions: msg('Kept from your last visit · Run again for a new route'),
+};
+const KEPT_LINE_OTHER = msg(
+  'Kept from your last visit · Run again for a new result',
+);
+
+/** The line a run kept from an earlier visit shows, in the page language. */
+export function keptLineOf(run) {
+  return t(
+    Object.hasOwn(KEPT_LINES, run?.workflowId)
+      ? KEPT_LINES[run.workflowId]
+      : KEPT_LINE_OTHER,
+  );
 }

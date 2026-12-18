@@ -119,7 +119,32 @@ function cctvRecordNeedsActivation(cameraId, activeCameraId, record) {
   return cameraId !== activeCameraId || record?.activationDone !== true;
 }
 
-export function createModel({ state: layerState, services, parts, source }) {
+/**
+ * The eye's height above the ellipsoid, metres, NaN when it cannot be
+ * read: through the camera port's `eyeHeight` where it has one, which makes
+ * no pose of the caller's own (gates read it on drawn frames).
+ * @param {object} viewer
+ * @returns {number}
+ */
+export function eyeHeightOf(viewer) {
+  const camera = findCamera(viewer);
+  const height =
+    typeof camera?.eyeHeight === 'function'
+      ? camera.eyeHeight()
+      : camera?.pose?.()?.height;
+  return Number.isFinite(height) ? height : NaN;
+}
+
+export function createModel({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   const { focusPassIsNeeded, getFocusTarget } = services.focus;
 
   /**
@@ -177,6 +202,13 @@ export function createModel({ state: layerState, services, parts, source }) {
    * @param {Object} camera - Mutable camera record.
    */
 
+  /** The normalised default calibration, made once and frozen. */
+  let normalizedDefault = null;
+  const sharedDefault = () =>
+    (normalizedDefault ??= Object.freeze(
+      parts.calibration.normalizeCalibration(DEFAULT_CAMERA_CALIBRATION),
+    ));
+
   function ensureCameraPose(camera) {
     if (!camera) return;
     if (!camera.basePose) {
@@ -191,11 +223,18 @@ export function createModel({ state: layerState, services, parts, source }) {
       };
     }
 
-    const nextCalibration = parts.calibration.normalizeCalibration(
-      camera.calibration || DEFAULT_CAMERA_CALIBRATION,
-    );
+    // A camera with no calibration of its own shares one frozen default,
+    // the same values: a catalog of tens of thousands of cameras made one
+    // each, and again on every call.
+    const own = camera.calibration;
+    const nextCalibration =
+      !own || own === DEFAULT_CAMERA_CALIBRATION || own === sharedDefault()
+        ? sharedDefault()
+        : parts.calibration.normalizeCalibration(own);
     camera.calibration = nextCalibration;
 
+    const prevLat = camera.lat;
+    const prevLon = camera.lon;
     const base = camera.basePose;
     const offsets = offsetDegrees(
       base.lat,
@@ -204,6 +243,10 @@ export function createModel({ state: layerState, services, parts, source }) {
     );
     camera.lat = base.lat + offsets.latOffset;
     camera.lon = base.lon + offsets.lonOffset;
+    if (camera.lat !== prevLat || camera.lon !== prevLon) {
+      layerState._cameraPositionRevision =
+        (layerState._cameraPositionRevision || 0) + 1;
+    }
     camera.headingDeg = normalizeHeading(
       base.headingDeg + nextCalibration.headingDeg,
     );
@@ -251,9 +294,19 @@ export function createModel({ state: layerState, services, parts, source }) {
     return Number.isFinite(pose?.lat) ? pose : null;
   }
 
-  /** Whether the viewer is at or below the regional/metro CCTV prefetch ceiling. */
-  function isPrefetchAltitudeAllowed() {
-    return allowsCctvFramePrefetch(eyePose()?.height);
+  /** The eye's height (`eyeHeightOf`), metres, or NaN. */
+  function eyeHeight() {
+    return eyeHeightOf(layerState._viewer);
+  }
+
+  /**
+   * Whether the viewer is at or below the regional/metro CCTV prefetch
+   * ceiling.
+   * @param {number} [eyeHeightM] - The eye's height when the caller has read
+   *   it (`eyeHeight`); read here otherwise.
+   */
+  function isPrefetchAltitudeAllowed(eyeHeightM = eyeHeight()) {
+    return allowsCctvFramePrefetch(eyeHeightM);
   }
 
   /** Whether `cameraId` is an explicitly user-selected (non-provisional) active camera. */
@@ -321,22 +374,35 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Whether the projection rAF has work: an actively projected camera or a
-   * focus fade. The tick stops itself when idle; enable, setActiveCamera,
-   * showProjection and a focus target re-arm it.
+   * Whether the active camera's monitor plane has work: a still to refresh,
+   * draw and swap, or a video to hold frames for. Stills are served on the
+   * animation frame their own events and a timer at their next due time
+   * ask for (`projection.serviceStill`), not every animation frame.
+   * @param {number} [eyeHeightM] - The eye's height when the caller has read
+   *   it (`eyeHeight`); read here, if needed, otherwise.
+   * @returns {boolean}
+   */
+  function projectionWorkIsNeeded(eyeHeightM) {
+    if (!layerState._enabled || !layerState._viewer) return false;
+    const active = parts.selection.getActiveRecord();
+    return Boolean(
+      layerState._showProjection &&
+      active &&
+      !isBrowserOverlayCamera(active.camera) &&
+      (isExplicitActiveCamera(active.camera.id) ||
+        isPrefetchAltitudeAllowed(eyeHeightM)),
+    );
+  }
+
+  /**
+   * Whether the projection rAF has work: a focus fade. The tick stops itself
+   * when idle; a focus target re-arms it. The plane's own work runs without
+   * it (`projectionWorkIsNeeded`), and the tick does it too while it runs.
    * @returns {boolean} Whether the loop currently has work.
    */
 
   function projectionLoopIsNeeded() {
     if (!layerState._enabled || !layerState._viewer) return false;
-    const active = parts.selection.getActiveRecord();
-    if (
-      layerState._showProjection &&
-      active &&
-      !isBrowserOverlayCamera(active.camera) &&
-      (isExplicitActiveCamera(active.camera.id) || isPrefetchAltitudeAllowed())
-    )
-      return true;
     return focusPassIsNeeded(
       getFocusTarget(),
       layerState._activeFocusStyleCount,
@@ -366,7 +432,7 @@ export function createModel({ state: layerState, services, parts, source }) {
       return;
     const eyeHeight = eyePose()?.height;
     const allowAmbient =
-      !Number.isFinite(eyeHeight) || eyeHeight <= CCTV_AMBIENT_CARD_FADE_END_M;
+      !Number.isFinite(eyeHeight) || eyeHeight <= ambientFadeEndM;
     const allowActive =
       layerState._activeCameraCardEnabled &&
       Boolean(layerState._activeCameraId) &&
@@ -433,6 +499,7 @@ export function createModel({ state: layerState, services, parts, source }) {
 
   return {
     eyePose,
+    eyeHeight,
     isPrefetchAltitudeAllowed,
     isExplicitActiveCamera,
     normalizeFeedType,
@@ -449,6 +516,7 @@ export function createModel({ state: layerState, services, parts, source }) {
     currentViewContext,
     projectionTilesReady,
     planeOrientationFor,
+    projectionWorkIsNeeded,
     projectionLoopIsNeeded,
     cardFrameTick,
     cctvRecordNeedsActivation,

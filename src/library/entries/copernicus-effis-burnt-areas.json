@@ -1,0 +1,41 @@
+{
+  "id": "copernicus-effis-burnt-areas",
+  "kind": "tiles",
+  "family": "events",
+  "title": "Wildfire burnt areas (Copernicus EFFIS)",
+  "provider": "Copernicus EFFIS",
+  "description": "Near-real-time wildfire burnt-area perimeters mapped across Europe, the Mediterranean and North Africa by the European Forest Fire Information System.",
+  "icon": "🔥",
+  "maintainer": "github:Sartor87",
+  "coverage": {
+    "bbox": [-25.0, 25.0, 50.0, 72.0]
+  },
+  "source": {
+    "format": "bbox",
+    "url": "https://maps.effis.emergency.copernicus.eu/effis?service=WMS&request=GetMap&version=1.3.0&layers=effis.nrt.ba&styles=&crs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256&format=image/png&transparent=true",
+    "fetch": "browser-direct",
+    "cacheSeconds": 3600,
+    "minZoom": 3,
+    "maxZoom": 14,
+    "bounded": true
+  },
+  "display": {
+    "opacity": 0.8,
+    "legend": [
+      {
+        "label": "Burnt area (current season)",
+        "color": "#e53e3e"
+      }
+    ]
+  },
+  "licence": {
+    "name": "CC BY 4.0 (European Commission / Copernicus EFFIS)",
+    "url": "https://forest-fire.emergency.copernicus.eu/about-effis/data-license"
+  },
+  "attribution": {
+    "text": "European Commission, Joint Research Centre — Copernicus EFFIS (entry contributed by @Sartor87)",
+    "url": "https://forest-fire.emergency.copernicus.eu/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

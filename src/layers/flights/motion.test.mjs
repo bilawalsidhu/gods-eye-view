@@ -10,6 +10,7 @@ import { createQueries } from './queries.js';
 import { createQueries as createMilitaryQueries } from '../military/queries.js';
 import { layerPlacement } from '../../data/placementProvider.js';
 import { observeLiveAircraft } from './placed.js';
+import * as placedModule from './placed.js';
 
 function fixture(placement = null) {
   const flightState = {
@@ -573,3 +574,61 @@ test('the trail head reads the tracked position only from the frame it is drawn 
     assert.equal(motion._trackedTrailCached(), null, 'a frame before');
   }
 });
+
+for (const [layerName, create] of [
+  ['Flights', createMotion],
+  ['Military', createMilitaryMotion],
+]) {
+  test(`${layerName}: a placement module that owns a contact it has not placed yet answers null: the contact is not drawn on the layer’s own motion`, () => {
+    const now = Date.UTC(2026, 11, 17, 12);
+    const history = [
+      {
+        time: Cesium.JulianDate.fromDate(new Date(now - 60_000)),
+        position: Cesium.Cartesian3.fromDegrees(-97, 30, 1000),
+        track: 90,
+        velocity: 100,
+      },
+      {
+        time: Cesium.JulianDate.fromDate(new Date(now - 30_000)),
+        position: Cesium.Cartesian3.fromDegrees(-96.97, 30, 1000),
+        track: 90,
+        velocity: 100,
+      },
+    ];
+    const drawnWith = (placed) => {
+      const flightState = {
+        records: {
+          data: new Map([['abc123', { velocity: 100, true_track: 90 }]]),
+        },
+        _positionHistory: new Map([['abc123', history]]),
+        _focusEvidenceIds: new Set(),
+        _scratchArc: {},
+        _scratchOffset: { x: 0, y: 0, z: 0 },
+        _scratchRenderTime: { dayNumber: 0, secondsOfDay: 0 },
+        now: () => now,
+      };
+      const motion = create({
+        flightState,
+        // A placement with no answer for it.
+        services: {
+          groundFloor: {},
+          camera: {},
+          focus: {},
+          placement: { place: () => null },
+        },
+        parts: {},
+        ...(placed ? { placed } : {}),
+      });
+      return {
+        position: motion._deadReckon('abc123', new Cesium.Cartesian3()),
+        flightState,
+      };
+    };
+    // Core's own placement module (no answer: false): its own motion draws it.
+    assert.ok(drawnWith(null).position);
+    // A host's that owns it but has no place yet (null): not drawn.
+    const owned = drawnWith({ ...placedModule, placeLiveAircraft: () => null });
+    assert.equal(owned.position, null);
+    assert.equal(owned.flightState._drSpeedMps, null);
+  });
+}

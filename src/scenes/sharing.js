@@ -141,7 +141,9 @@ export function createSceneSharing(director) {
       );
     if (report.bundledBytes)
       dialog.text(
-        t(
+        tn(
+          report.bundledBytes,
+          '{bytes} bundled byte verified. Files stay in memory for this session. Reimport the bundle after reloading the app.',
           '{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.',
           { bytes: report.bundledBytes },
         ),

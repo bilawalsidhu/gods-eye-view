@@ -122,18 +122,20 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.icons = null;
     if (services.placement)
       for (const id of state.records.byId.keys()) services.placement.forget(id);
-    state.records.all = [];
-    state.records.byId = new Map();
-    state.records.unkeyed = [];
+    state.records.reset();
     state.clickSubscription = null;
     state.keyTarget = null;
     state.keydownHandler = null;
     state.trackedEntityRemover = null;
+    // Its frame pass let go of, not only forgotten: the next enable installs
+    // another, and two would run.
+    state.preRenderRemover?.();
     state.preRenderRemover = null;
     components.rendering.cancelTrailingVisibilityPass();
     state.lastVisibilityUpdate = 0;
     state.lastFocusUpdate = 0;
     state.activeFocusCount = 0;
+    state.focusTransitioning = false;
     state.activeLabelCount = 0;
     state.selectedRecord = null;
     state.trail = null;
@@ -176,6 +178,8 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       const activeViewer = viewer || state.viewer;
       components.rendering.ensureCollections(activeViewer);
       components.selection.installInteraction(activeViewer);
+      // Its frame pass again (let go of while it was off).
+      components.rendering.installRuntime(activeViewer);
       components.rendering.setVisible(true);
       // Height-datum fix: warm the geoid grid once per layer-enable, never
       // blocking a poll. The first refresh may land pre-resolve (N = 0), and
@@ -231,11 +235,18 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       vesselState._thinner.clear();
       vesselState._thinHigh = false;
       state.feed.enabled = false;
+      // Off, detection never asks for the vessels: the objects made for it
+      // and the last list handed it go now, not with the layer.
+      components.queries?.forgetDetection?.();
       components.rendering.forgetStationGround();
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');
       components.rendering.cancelTrailingVisibilityPass();
       components.rendering.cancelPlacementFrame();
+      // No frame pass while off, as the aircraft layers stop theirs: it is
+      // made again by the next enable.
+      state.preRenderRemover?.();
+      state.preRenderRemover = null;
       unregisterPickOwner('ais-live-vessels');
       components.rendering.setVisible(false);
       vesselState._vesselOverlayHost.clearSource(VESSEL_OVERLAY_SOURCE_ID);
@@ -268,9 +279,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         for (const id of state.records.byId.keys())
           services.placement.forget(id);
       }
-      state.records.all = [];
-      state.records.byId = new Map();
-      state.records.unkeyed = [];
+      state.records.reset();
       vesselState.categoryCounts = new Map();
       state.feed.loaded = false;
       state.feed.count = 0;

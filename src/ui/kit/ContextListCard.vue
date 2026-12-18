@@ -96,7 +96,7 @@ const props = defineProps({
   title: { type: String, required: true },
   /** A Material Symbols name. */
   icon: { type: String, default: '' },
-  /** The feed dot: `nominal`, `loading`, `stale`, …, with its words. */
+  /** The feed dot: `nominal`, `loading`, `stale`, `attention`, …, with its words. */
   tone: { type: String, default: 'nominal' },
   toneText: { type: String, default: '' },
   items: { type: Array, default: () => [] },

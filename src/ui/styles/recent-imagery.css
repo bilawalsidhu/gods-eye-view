@@ -166,6 +166,17 @@
   color: inherit;
   text-align: start;
 }
+/* A kept run's day is read-only, not a button. It takes the type a button
+   gets from the browser, so it reads as the live day does: `caption` is the
+   standard font for controls, and each engine then keeps its own button
+   keyword and drops the one it does not know. */
+.recent-imagery-readout div.ri-card-open {
+  font: caption;
+  font: -moz-button;
+  font: -webkit-small-control;
+  line-height: normal;
+  letter-spacing: normal;
+}
 .recent-imagery-readout .ri-card-open .ri-thumb {
   grid-row: 1 / -1;
   height: 37px;
@@ -781,4 +792,98 @@ body.gev-imagery-box .cesium-widget canvas {
   #context-lists #recent-imagery-panel-body {
     max-height: 48vh;
   }
+}
+
+/* The time strip of an hour of frames: every step of the hours listed,
+   oldest left. A short tick marks each hour, a longer, brighter one each
+   UTC midnight; the open step is an accent bar. */
+.recent-imagery-readout .ri-time {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recent-imagery-readout .ri-time-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.recent-imagery-readout .ri-time-head > .ri-label:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.recent-imagery-readout .ri-time-play {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--accent);
+}
+.recent-imagery-readout .ri-time-play:focus-visible,
+.recent-imagery-readout .ri-time-strip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.recent-imagery-readout .ri-time-strip {
+  position: relative;
+  display: flex;
+  /* Oldest left in every locale, so the arrow keys follow the screen. */
+  direction: ltr;
+  height: 24px;
+  border: 1px solid var(--glass-border);
+  border-radius: 3px;
+  background: rgba(10, 16, 22, 0.6);
+  overflow: hidden;
+}
+.recent-imagery-readout .ri-time-step {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.recent-imagery-readout .ri-time-step:hover {
+  background: rgba(199, 214, 222, 0.08);
+}
+.recent-imagery-readout .ri-time-step[data-tick]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 7px;
+  background: rgba(199, 214, 222, 0.35);
+}
+.recent-imagery-readout .ri-time-step[data-tick='day']::before {
+  top: 0;
+  height: auto;
+  background: rgba(199, 214, 222, 0.8);
+}
+.recent-imagery-readout .ri-time-step.is-current::after {
+  content: '';
+  position: absolute;
+  inset: 1px auto 1px 50%;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* The satellite dropdown spans the panel; its list as wide as the field. */
+.recent-imagery-readout .ri-satellites {
+  margin-bottom: 8px;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks-list {
+  left: 0;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.recent-imagery-readout
+  .ri-satellites
+  .run-setup__picks[aria-expanded='true']::after {
+  content: '▴';
+}
+.recent-imagery-readout .ri-satellites .run-setup__pick {
+  padding: 2px 8px;
 }
