@@ -30,6 +30,11 @@ export { markBaseTileset };
 
 /** Ion's world terrain asset. */
 const WORLD_TERRAIN_ASSET = 1;
+/**
+ * A photoreal tileset parked (hidden, kept to show again) this long gives up
+ * its loaded tiles: their memory is freed, and they load again when shown.
+ */
+export const PARKED_TRIM_MS = 120_000;
 const ROUTES = {
   'google-direct': 'google',
   'google-token': 'google',
@@ -175,6 +180,8 @@ export function createCesiumGlobe(
    * loading it anew (Google counts each load).
    */
   let parked = null;
+  /** The pending trim of the parked tileset's loaded tiles. */
+  let parkedTrim = null;
   /**
    * The tileset turned off in this turn of the event loop: a globe shown
    * in the same turn takes its place (see `beginHandoff`).
@@ -251,6 +258,23 @@ export function createCesiumGlobe(
     destroyTileset(tileset);
   }
 
+  /**
+   * The parked tileset, still hidden, gives up its loaded tiles: a hidden
+   * tileset draws none of them, and Cesium unloads them on its next frame.
+   * They load again as they are needed once it is shown.
+   */
+  function trimParked() {
+    parkedTrim = null;
+    const tileset = parked?.tileset;
+    if (tileset && !tileset.isDestroyed() && !tileset.show)
+      tileset.trimLoadedTiles?.();
+  }
+
+  function cancelParkedTrim() {
+    clearTimeout(parkedTrim);
+    parkedTrim = null;
+  }
+
   /** Hide the photoreal tileset, kept for its spec to show again. */
   function parkPhotoreal() {
     if (!photoreal) return;
@@ -263,6 +287,9 @@ export function createCesiumGlobe(
     };
     photoreal = null;
     photorealSpec = null;
+    cancelParkedTrim();
+    parkedTrim = setTimeout(trimParked, PARKED_TRIM_MS);
+    parkedTrim.unref?.();
     if (handoff && !handoff.lingering) {
       // The globe shown over it is still loading: drawn until it has.
       handoff.lingering = tileset;
@@ -324,6 +351,7 @@ export function createCesiumGlobe(
     const kept = parked;
     if (!kept || kept.spec !== spec || kept.tileset.isDestroyed()) return null;
     parked = null;
+    cancelParkedTrim();
     removePhotoreal();
     photoreal = kept.tileset;
     photorealSpec = spec;
@@ -755,6 +783,7 @@ export function createCesiumGlobe(
     dispose() {
       if (disposed) return;
       disposed = true;
+      cancelParkedTrim();
       endHandoff();
       photorealGen += 1;
       if (parked) {

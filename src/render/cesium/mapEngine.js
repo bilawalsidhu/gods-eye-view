@@ -20,14 +20,6 @@ import {
 } from './mapImagery.js';
 import { createKeylessTerrain, createWorldTerrain } from './mapTerrain.js';
 
-/**
- * A tileset hidden this long gives up its loaded tiles: their memory is
- * freed, and they load again when it is shown.
- */
-export const HIDDEN_TILESET_TRIM_MS = 120_000;
-/** Each hidden tileset's pending trim. */
-const trimTimers = new WeakMap();
-
 export const cesiumMapEngine = Object.freeze({
   imagery: Object.freeze({
     osm: createOsmImagery,
@@ -58,21 +50,6 @@ export const cesiumMapEngine = Object.freeze({
   tilesetShown: (tileset) => tileset?.show === true,
   showTileset(tileset, shown) {
     tileset.show = shown;
-    if (shown) {
-      clearTimeout(trimTimers.get(tileset));
-      trimTimers.delete(tileset);
-      return;
-    }
-    // Hidden again while a trim is pending: that trim still stands.
-    if (trimTimers.has(tileset)) return;
-    const timer = setTimeout(() => {
-      trimTimers.delete(tileset);
-      // A hidden tileset draws nothing, so every loaded tile is unused.
-      if (!tileset.show && !tileset.isDestroyed?.())
-        tileset.trimLoadedTiles?.();
-    }, HIDDEN_TILESET_TRIM_MS);
-    timer.unref?.();
-    trimTimers.set(tileset, timer);
   },
   /** Below every other imagery layer, at `index`. */
   addImageryLayer(host, layer, index) {
