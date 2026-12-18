@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
-import { reuseEyeGroundHeight } from './eyeGroundHeight.js';
+import { GROUND_CEILING_M, reuseEyeGroundHeight } from './eyeGroundHeight.js';
 
 /** What Cesium's own `initializeFrame` touches, its ground reads counted. */
 function fakeScene({ height, ground }) {
@@ -98,6 +98,40 @@ test('over no ground loaded it is looked for twice a second, not on every move',
   scene.frame(1);
   assert.equal(scene.reads, 2);
   assert.equal(scene._globeHeight, 0);
+});
+
+test('above the ceiling nothing is read, and the first frame below reads afresh', () => {
+  const scene = fakeScene({ height: 1_500_000, ground: 0 });
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  for (let i = 0; i < 100; i++) {
+    t += 16;
+    scene.frame(10_000);
+  }
+  assert.equal(scene.reads, 0);
+  assert.equal(scene._cameraUnderground, false);
+  scene.frame(0, GROUND_CEILING_M - 1_500_000 - 1);
+  assert.equal(scene.reads, 1);
+});
+
+test('above the ceiling the eye is told underground as Cesium tells it, with no read', () => {
+  // A descent from orbit to the ceiling over ground that rises and falls
+  // (Cesium's own reading on every frame, the kept one on none).
+  const own = fakeScene({ height: 2_000_000, ground: 0 });
+  const kept = fakeScene({ height: 2_000_000, ground: 0 });
+  let t = 0;
+  reuseEyeGroundHeight(kept, () => t);
+  const frames = 110;
+  for (let i = 0; i < frames; i++) {
+    t += 16;
+    own.ground = kept.ground = 8_850 * Math.sin(i / 9);
+    own.frame(300, -17_000);
+    kept.frame(300, -17_000);
+    assert.equal(kept._cameraUnderground, own._cameraUnderground, `frame ${i}`);
+  }
+  assert.ok(kept.camera.positionCartographic.height > GROUND_CEILING_M);
+  assert.equal(own.reads, frames);
+  assert.equal(kept.reads, 0);
 });
 
 test('given back, the flag is Cesium’s plain field again, the height due a read', () => {

@@ -97,6 +97,12 @@ test('the tilt and compass buttons show the published camera', async (t) => {
     north.getAttribute('aria-label'),
     'Reset map to north up. Current heading 47 degrees',
   );
+  store.publishCamera({ tilted: false, heading: 1 });
+  await nextTick();
+  assert.equal(
+    north.getAttribute('aria-label'),
+    'Reset map to north up. Current heading 1 degree',
+  );
 
   // A disposed shell hands the next one an unmeasured compass.
   store.publishCamera(null);

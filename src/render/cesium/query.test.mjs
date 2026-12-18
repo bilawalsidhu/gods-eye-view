@@ -89,8 +89,21 @@ test('a viewer of its own, with no renderer bound, is queried through a built po
   assert.equal(query.pickEllipsoid(0, 0), null);
   assert.equal(query.isOccluded({ x: 6378137, y: 0, z: 0 }), false);
   assert.equal(query.isOccluded({ x: -6378137, y: 0, z: 0 }), true);
-  // The horizon follows the eye.
+  // isOccludedAt, of a point given in numbers, answers as isOccluded.
+  for (const p of [
+    { x: 6378137, y: 0, z: 0 },
+    { x: -6378137, y: 0, z: 0 },
+    { x: 0, y: 6378137, z: 1000 },
+    { x: 1e7, y: -3e6, z: 2e6 },
+  ])
+    assert.equal(
+      query.isOccludedAt(Float64Array.of(p.x, p.y, p.z)),
+      query.isOccluded(p),
+    );
+  // The horizon follows the eye, asked first by numbers.
   Cesium.Cartesian3.fromElements(-2e7, 0, 0, scene.camera.positionWC);
+  assert.equal(query.isOccludedAt(Float64Array.of(6378137, 0, 0)), true);
+  assert.equal(query.isOccludedAt(Float64Array.of(-6378137, 0, 0)), false);
   assert.equal(query.isOccluded({ x: 6378137, y: 0, z: 0 }), true);
   assert.equal(query.isOccluded({ x: -6378137, y: 0, z: 0 }), false);
   Cesium.Cartesian3.fromElements(2e7, 0, 0, scene.camera.positionWC);
@@ -112,6 +125,66 @@ test('terrain heights answer without depth textures; the drawn surface does not'
   const point = { lon: 1, lat: 2 };
   assert.equal(query.sampleHeightNow(point, { against: 'terrain' }), 2600);
   assert.equal(query.sampleHeightNow(point), null);
+});
+
+test('the surface, when the globe is all of it, is the terrain’s height, read without a depth sample', () => {
+  const viewer = fakeViewer();
+  const { scene } = viewer;
+  scene.globe = { show: true, getHeight: () => 2600 };
+  // The scene's primitives, readable as Cesium's are.
+  const held = [];
+  scene.primitives.get = (i) => held[i];
+  Object.defineProperty(scene.primitives, 'length', { get: () => held.length });
+  const query = queryOf(viewer);
+  const point = { lon: 1, lat: 2 };
+  const samples = () => scene.sampled.length;
+
+  // Lines and models over the globe are not ground: the globe answers.
+  held.push({ show: true });
+  assert.equal(query.sampleHeightNow(point), 2600);
+  assert.equal(samples(), 0);
+
+  // A shown tileset is surface the globe does not know: sampled.
+  const tileset = Object.create(Cesium.Cesium3DTileset.prototype);
+  Object.defineProperty(tileset, 'show', { value: true, writable: true });
+  held.push(tileset);
+  assert.equal(query.sampleHeightNow(point), 12);
+  assert.equal(samples(), 1);
+  tileset.show = false;
+  assert.equal(query.sampleHeightNow(point), 2600);
+  assert.equal(samples(), 1);
+
+  // A tileset held in a collection counts too.
+  held.pop();
+  const collection = new Cesium.PrimitiveCollection({
+    destroyPrimitives: false,
+  });
+  tileset.show = true;
+  collection.add(tileset);
+  held.push(collection);
+  assert.equal(query.sampleHeightNow(point), 12);
+  assert.equal(samples(), 2);
+  held.pop();
+
+  // A set drawn as ground is sampled, unless the caller sees through it.
+  const ground = drawOf(viewer).points({
+    id: 'ground',
+    includeInHeightQueries: true,
+  });
+  ground.set([{ id: 'a', pos: { lon: 0, lat: 0 }, pixelSize: 4 }]);
+  held.push(...scene.added);
+  assert.equal(query.sampleHeightNow(point), 12);
+  assert.equal(samples(), 3);
+  assert.equal(query.sampleHeightNow(point, { exclude: ['ground'] }), 2600);
+  assert.equal(samples(), 3);
+
+  // Against tiles, or with the globe hidden, the scene is sampled.
+  ground.dispose();
+  query.sampleHeightNow(point, { against: 'tiles' });
+  assert.equal(samples(), 4);
+  scene.globe.show = false;
+  query.sampleHeightNow(point);
+  assert.equal(samples(), 5);
 });
 
 test('nothing to query, no port', () => {
@@ -448,4 +521,97 @@ test('projectMany takes the batch path only in 3D, and matches Cesium under an o
     transforms.worldToWindowCoordinates = original;
     viewer.scene.frameState.mode = Cesium.SceneMode.SCENE3D;
   }
+});
+
+test("isOccludedAt answers as Cesium's EllipsoidalOccluder for eyes and points of every kind", () => {
+  const viewer = fakeViewer();
+  const { scene } = viewer;
+  const query = queryOf(viewer);
+  const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+  let seed = 3;
+  const random = () =>
+    (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const R = 6378137;
+  const onSphere = (radius) => {
+    const z = 2 * random() - 1;
+    const a = 2 * Math.PI * random();
+    const r = Math.sqrt(1 - z * z) * radius;
+    return new Cesium.Cartesian3(r * Math.cos(a), r * Math.sin(a), z * radius);
+  };
+  let checked = 0;
+  let occluded = 0;
+  const h = new Float64Array(7);
+  // Eyes from below the surface to far out; points on, under and above it,
+  // many of them near the limb.
+  for (const eyeRadius of [
+    R * 0.999,
+    R + 300,
+    R + 2e4,
+    R * 1.5,
+    R * 4,
+    R * 60,
+  ]) {
+    for (let e = 0; e < 12; e++) {
+      const eye = onSphere(eyeRadius);
+      Cesium.Cartesian3.clone(eye, scene.camera.positionWC);
+      const reference = new Cesium.EllipsoidalOccluder(ellipsoid, eye);
+      for (let k = 0; k < 300; k++) {
+        const point = onSphere(
+          R * (0.998 + 0.006 * random()) + (k % 7 === 0 ? 1e6 : 0),
+        );
+        const want = !reference.isPointVisible(point);
+        const xyz = Float64Array.of(point.x, point.y, point.z);
+        assert.equal(
+          query.isOccludedAt(xyz),
+          want,
+          `eye ${eyeRadius} ${e} point ${k}`,
+        );
+        assert.equal(query.isOccluded(point), want);
+        // Its numbers, the same sums worked by a caller: the same answer.
+        assert.equal(query.horizonInto(h), true);
+        const tx = xyz[0] * h[0] - h[3];
+        const ty = xyz[1] * h[1] - h[4];
+        const tz = xyz[2] * h[2] - h[5];
+        const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+        assert.equal(
+          h[6] < 0
+            ? dot > 0
+            : dot > h[6] && (dot * dot) / (tx * tx + ty * ty + tz * tz) > h[6],
+          want,
+        );
+        checked++;
+        if (want) occluded++;
+      }
+    }
+  }
+  assert.ok(
+    occluded > checked * 0.2 && occluded < checked * 0.8,
+    `${occluded} of ${checked}`,
+  );
+  // The eye moved and asked first by point (`isOccluded` rebuilds the
+  // occluder), then by numbers; and a globe of another ellipsoid.
+  const mars = new Cesium.Ellipsoid(3396190, 3396190, 3376200);
+  for (const [globe, radius] of [
+    [undefined, R],
+    [{ ellipsoid: mars }, 3396190],
+  ]) {
+    scene.globe = globe;
+    const shape = globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+    for (let e = 0; e < 20; e++) {
+      const eye = onSphere(radius * (1.01 + random()));
+      Cesium.Cartesian3.clone(eye, scene.camera.positionWC);
+      const reference = new Cesium.EllipsoidalOccluder(shape, eye);
+      const first = onSphere(radius);
+      assert.equal(query.isOccluded(first), !reference.isPointVisible(first));
+      for (let k = 0; k < 100; k++) {
+        const point = onSphere(radius * (0.999 + 0.002 * random()));
+        assert.equal(
+          query.isOccludedAt(Float64Array.of(point.x, point.y, point.z)),
+          !reference.isPointVisible(point),
+          `globe ${radius} eye ${e} point ${k}`,
+        );
+      }
+    }
+  }
+  scene.globe = undefined;
 });

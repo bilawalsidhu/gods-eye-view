@@ -35,16 +35,16 @@ It reports inspection of eight live frames and eight covers on 2026-10-14,
 21:36:23–21:36:49 in `America/Argentina/Cordoba`, with OSM maps, Esri satellite
 imagery and official ATM references. It does not include operator GPS data.
 
-| Camera | Published place | Meaning in the preliminary report |
-| --- | --- | --- |
-| cam01 | Parque La Cantera / Puente, Posadas | Park reference |
-| cam02 | El Arco, RN 12 km 1326 | Checkpoint reference |
-| cam03 | Centinela, RN 14 km 785, San José | Checkpoint reference |
-| cam04 | Costanera / Pedernera | Unconfirmed association with an OSM camera node |
-| cam05 | El Brete, Posadas | Beach reference |
-| cam06 | Coastal roundabout / international bridge | Unconfirmed association with an OSM camera node |
-| cam07 | Zaimán / Puente | Unresolved; no coordinate |
-| cam08 | Monumento Andrés Guacurarí, Posadas | Observed landmark, not the camera viewpoint |
+| Camera | Published place                           | Meaning in the preliminary report               |
+| ------ | ----------------------------------------- | ----------------------------------------------- |
+| cam01  | Parque La Cantera / Puente, Posadas       | Park reference                                  |
+| cam02  | El Arco, RN 12 km 1326                    | Checkpoint reference                            |
+| cam03  | Centinela, RN 14 km 785, San José         | Checkpoint reference                            |
+| cam04  | Costanera / Pedernera                     | Unconfirmed association with an OSM camera node |
+| cam05  | El Brete, Posadas                         | Beach reference                                 |
+| cam06  | Coastal roundabout / international bridge | Unconfirmed association with an OSM camera node |
+| cam07  | Zaimán / Puente                           | Unresolved; no coordinate                       |
+| cam08  | Monumento Andrés Guacurarí, Posadas       | Observed landmark, not the camera viewpoint     |
 
 `reference_point` and `candidate_camera_position` are never read as installation
 positions by the source loader. Decimal places are not measured camera accuracy.

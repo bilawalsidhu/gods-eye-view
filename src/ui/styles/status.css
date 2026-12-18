@@ -182,7 +182,10 @@
   display: none;
 }
 #global-loading-label {
+  min-width: 0;
+  overflow: hidden;
   color: rgba(184, 244, 255, 0.92);
+  white-space: nowrap;
 }
 #global-loading-detail {
   min-width: 34px;
@@ -431,29 +434,23 @@ html:not([lang='en']) #global-loading-detail {
   transition: width var(--gev-flap-total, 500ms)
     cubic-bezier(0.2, 0.75, 0.25, 1);
 }
-/* The old leaf hinges down and away on the cell's midline. */
+/* The old leaf hinges down and clears completely at the midpoint. */
 @keyframes gev-flap-out {
   0% {
     transform: rotateX(0deg);
     opacity: 1;
   }
-  48% {
-    transform: rotateX(-88deg);
-    opacity: 0.5;
-  }
+  50%,
   100% {
     transform: rotateX(-90deg);
     opacity: 0;
   }
 }
-/* The new leaf waits for the old one to clear, then drops in and settles
-   with a single small overshoot — the mechanical clack. */
+/* The new leaf stays hidden until the old one clears at 50%, then drops in
+   and settles with a single small overshoot — the mechanical clack. */
 @keyframes gev-flap-in {
-  0% {
-    transform: rotateX(90deg);
-    opacity: 0;
-  }
-  46% {
+  0%,
+  50% {
     transform: rotateX(90deg);
     opacity: 0;
   }
