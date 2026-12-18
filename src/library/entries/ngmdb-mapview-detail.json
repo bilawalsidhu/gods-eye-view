@@ -1,0 +1,36 @@
+{
+  "id": "ngmdb-mapview-detail",
+  "kind": "tiles",
+  "family": "environment",
+  "title": "US geologic maps, 1:24,000 detail (USGS NGMDB)",
+  "provider": "USGS NGMDB",
+  "description": "Scanned USGS geologic map sheets at 1:24,000 from the NGMDB MapView collection, shown once you zoom in past the state level. Coverage follows the published quadrangles.",
+  "icon": "▩",
+  "maintainer": "github:aishotthesheriff",
+  "coverage": {
+    "countries": ["US"],
+    "bbox": [-180, 13, -64, 72]
+  },
+  "source": {
+    "format": "xyz",
+    "url": "https://ngmdb.usgs.gov/imagery/rest/services/mvCaches/mvCache24K/ImageServer/tile/{z}/{y}/{x}",
+    "fetch": "proxied",
+    "cacheSeconds": 86400,
+    "minZoom": 11,
+    "maxZoom": 15,
+    "bounded": true
+  },
+  "display": {
+    "opacity": 1
+  },
+  "licence": {
+    "name": "USGS National Geologic Map Database: U.S. public domain",
+    "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+  },
+  "attribution": {
+    "text": "USGS NGMDB MapView — historical geologic map sheets",
+    "url": "https://ngmdb.usgs.gov/mapview/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-07"
+}

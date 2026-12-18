@@ -397,9 +397,12 @@ export function createAnimation({ state: layerState, services, parts }) {
   }
 
   function syncRenderDemand() {
-    // Hidden dots (`dots` off) need no frames; lines-only views idle at 0 Hz.
+    // Hidden dots (`dots` off or detail cross-faded invisible) need no frames;
+    // lines-only and pre-warming views idle at 0 Hz.
+    const detailVisible = !(layerState._detailOpacity <= 0.02);
     const needed = Boolean(
       layerState._enabled &&
+      detailVisible &&
       ((layerState._showDots !== false && layerState._dots.length) ||
         parts.rendering.heatPulsing?.()),
     );
@@ -694,6 +697,10 @@ export function createAnimation({ state: layerState, services, parts }) {
    * so 2D detection brackets stay pixel-locked between 125 ms label solves.
    */
   function animate() {
+    // The map draws every frame; the dots move, and their pace is read, on
+    // update frames only, as their pace holds them (renderGovernor.js
+    // isUpdateFrame).
+    if (services.render?.isUpdateFrame?.('traffic') === false) return;
     syncRenderDemand();
     if (!layerState._renderHeld) return;
     const now = Date.now();
@@ -792,6 +799,7 @@ export function createAnimation({ state: layerState, services, parts }) {
     layerState._bucketCounts = { free: 0, slow: 0, jam: 0, sim: 0 };
     layerState._closedRoads = 0;
     syncRenderDemand();
+    layerState._detailHooks?.onDetailChange?.();
   }
 
   return {

@@ -3,7 +3,6 @@ import { t, tn, formatNumber, translateKnown } from '../../i18n/index.js';
 import { msg } from '../../i18n/marker.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import { wildlifeIconicGroup } from './model.js';
-import { formatAge } from '../../data/ageFormat.js';
 import { isRecentWildlifeSighting } from './records.js';
 import { wildlifeEyeHeight } from './view.js';
 import {
@@ -277,9 +276,6 @@ export function createControls({ state, services, parts }) {
         (grid ? (state.gridTotal ?? 0) : state.renderedRows.length);
       const loading = state.loading && !state.lastUpdate;
       const refreshing = state.loading && !!state.lastUpdate;
-      const age = state.lastUpdate
-        ? formatAge(services.now() - state.lastUpdate)
-        : '';
       const minutes = state.lastUpdate
         ? Math.max(0, (services.now() - state.lastUpdate) / 60_000)
         : 0;
@@ -311,7 +307,8 @@ export function createControls({ state, services, parts }) {
           : refreshing
             ? t('refreshing...')
             : state.stale
-              ? t('STALE · cached {age}', { age })
+              ? // The row's age says how old cached sightings are.
+                ''
               : state.lastUpdate
                 ? t('LIVE · updated {age}', { age: liveAge })
                 : '',

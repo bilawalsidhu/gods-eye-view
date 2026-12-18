@@ -22,6 +22,7 @@ import {
 import { createCesiumCamera, createPointsVisibility } from './camera.js';
 import { createCesiumPorts } from './ports.js';
 import { bindRenderer, cameraOf } from '../rendererOf.js';
+import { checkPortShape } from '../contract/index.js';
 
 /** Records the headless scene cannot answer: they need the query port. */
 const QUERY_RECORDS = new Set([
@@ -365,6 +366,31 @@ test('visiblePoints is there only with its capability, and unknown outside 3D', 
   assert.equal(typeof ports.camera.visiblePoints(points, 200), 'boolean');
 });
 
+test('eyeHeight is there only with its capability, and is the pose height', (t) => {
+  const { scene, camera } = headlessCamera();
+  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
+    scene[name] = new Cesium.Event();
+  scene.primitives = { add() {}, remove() {} };
+  scene.requestRender = () => {};
+  const viewer = { scene, clock: { currentTime: Cesium.JulianDate.now() } };
+  const without = createCesiumPorts(viewer, { capabilities: new Set() });
+  assert.equal(without.camera.eyeHeight, undefined);
+  without.dispose();
+  const ports = createCesiumPorts(viewer, {
+    capabilities: new Set(['eyeHeight']),
+  });
+  t.after(() => ports.dispose());
+  camera.setView({ destination: Cesium.Cartesian3.fromDegrees(10, 20, 4321) });
+  const height = ports.camera.pose().height;
+  assert.ok(Math.abs(height - 4321) < 1e-3);
+  // Read without a pose of its own (`pose()` copies one for each caller).
+  const pose = t.mock.method(ports.camera, 'pose');
+  assert.equal(ports.camera.eyeHeight(), height);
+  camera.setView({ destination: Cesium.Cartesian3.fromDegrees(10, 20, 999) });
+  assert.ok(Math.abs(ports.camera.eyeHeight() - 999) < 1e-3, 'read anew');
+  assert.equal(pose.mock.callCount(), 0);
+});
+
 const point = (lon, lat, altitude = 20) =>
   Cesium.Cartesian3.fromDegrees(lon, lat, altitude);
 const down = Cesium.Cartesian3.negate(
@@ -664,4 +690,51 @@ test('followFrame is there only with its capability', () => {
   assert.equal(make(new Set()).followFrame, undefined);
   assert.equal(typeof make(new Set(['followFrame'])).followFrame, 'function');
   assert.equal(typeof make(undefined).followFrame, 'function');
+});
+
+test("a camera controller's eyeHeight is there only with its capability; without one of its own it is the controller's pose height", (t) => {
+  const { scene } = headlessCamera();
+  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
+    scene[name] = new Cesium.Event();
+  scene.primitives = { add() {}, remove() {} };
+  scene.requestRender = () => {};
+  const viewer = { scene, clock: { currentTime: Cesium.JulianDate.now() } };
+  /** A controller whose port reads a fixed pose, with `eyeHeight` or not. */
+  const controller =
+    (own) =>
+    ({ native }) => ({
+      port: {
+        native,
+        pose: () => ({ lat: 1, lon: 2, height: 1234 }),
+        ...(own ? { eyeHeight: () => 77 } : {}),
+        controls: { suspend: () => () => {} },
+      },
+      frame: { beforeUpdate() {}, afterUpdate() {} },
+      destroy() {},
+    });
+  const make = (own, list) => {
+    const capabilities = new Set(list);
+    const ports = createCesiumPorts(viewer, {
+      capabilities,
+      cameraController: controller(own),
+    });
+    t.after(() => ports.dispose());
+    // The contract's shape check: eyeHeight there exactly with its
+    // capability.
+    assert.deepEqual(
+      checkPortShape(ports.camera, 'camera', capabilities).filter((problem) =>
+        problem.includes('eyeHeight'),
+      ),
+      [],
+    );
+    return ports.camera;
+  };
+  assert.equal(make(true, []).eyeHeight, undefined, 'its own, stripped');
+  assert.equal(make(false, []).eyeHeight, undefined);
+  assert.equal(make(true, ['eyeHeight']).eyeHeight(), 77, 'its own kept');
+  assert.equal(
+    make(false, ['eyeHeight']).eyeHeight(),
+    1234,
+    "else the controller's pose height",
+  );
 });

@@ -243,13 +243,13 @@ export const VIEW_SCALE_BUDGETS = Object.freeze({
 
 /** Monotonically non-increasing bounding-box budgets from district → globe. */
 export const VIEW_SCALE_BOX_BUDGETS = Object.freeze({
-  district: Object.freeze({ 0: 9, 25: 70, 50: 160, 75: 260, 100: 420 }),
-  city: Object.freeze({ 0: 8, 25: 66, 50: 150, 75: 245, 100: 330 }),
-  metro: Object.freeze({ 0: 7, 25: 62, 50: 140, 75: 230, 100: 240 }),
-  regional: Object.freeze({ 0: 7, 25: 60, 50: 135, 75: 215, 100: 215 }),
-  country: Object.freeze({ 0: 6, 25: 56, 50: 125, 75: 195, 100: 200 }),
-  continental: Object.freeze({ 0: 5, 25: 40, 50: 88, 75: 140, 100: 168 }),
-  globe: Object.freeze({ 0: 4, 25: 22, 50: 50, 75: 84, 100: 160 }),
+  district: Object.freeze({ 0: 9, 25: 70, 50: 320, 75: 520, 100: 760 }),
+  city: Object.freeze({ 0: 8, 25: 66, 50: 290, 75: 470, 100: 620 }),
+  metro: Object.freeze({ 0: 7, 25: 62, 50: 260, 75: 420, 100: 500 }),
+  regional: Object.freeze({ 0: 7, 25: 60, 50: 240, 75: 380, 100: 440 }),
+  country: Object.freeze({ 0: 6, 25: 56, 50: 220, 75: 350, 100: 400 }),
+  continental: Object.freeze({ 0: 5, 25: 40, 50: 185, 75: 295, 100: 340 }),
+  globe: Object.freeze({ 0: 4, 25: 22, 50: 145, 75: 235, 100: 300 }),
 });
 
 const REFERENCE_VIEWPORT_AREA = 1_440_000;

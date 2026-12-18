@@ -454,12 +454,14 @@ export function createModel({ state: layerState, services, parts }) {
       });
       return { mode, error: degraded, loadingLabel: degraded };
     }
-    // Cached proxy tiles (TomTom budget spent or upstream failing) are not live.
+    // Cached proxy tiles (TomTom budget spent or upstream failing) are not
+    // live: the label says so, and the row's age (by the oldest tile,
+    // `oldestTileAt`) says how old they are.
     if (liveMode && stale && !fetching) {
       return {
         mode,
         error: null,
-        loadingLabel: t('STALE · Roads: {source} · Flow: cached TomTom tiles', {
+        loadingLabel: t('Roads: {source} · Flow: cached TomTom tiles', {
           source: roadSource,
         }),
       };
