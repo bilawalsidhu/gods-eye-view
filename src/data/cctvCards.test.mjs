@@ -266,3 +266,24 @@ test('allowsCctvFramePrefetch gates background prefetch above the regional/metro
   assert.equal(allowsCctvFramePrefetch(null), true);
   assert.equal(allowsCctvFramePrefetch(NaN), true);
 });
+
+test('createCctvThumbnailOverlayEntry honors optional ambient fade altitude overrides', () => {
+  const frameSlot = createFrameSlot();
+  const base = {
+    id: 'cam-1',
+    position: { x: 1, y: 2, z: 3 },
+    title: 'Market St',
+    frameSlot,
+  };
+  const def = createCctvThumbnailOverlayEntry(base);
+  assert.equal(def.altitudeFadeStart, 1_600);
+  assert.equal(def.altitudeFadeEnd, 2_000);
+
+  const custom = createCctvThumbnailOverlayEntry({
+    ...base,
+    ambientFadeStartM: 3_200,
+    ambientFadeEndM: 4_200,
+  });
+  assert.equal(custom.altitudeFadeStart, 3_200);
+  assert.equal(custom.altitudeFadeEnd, 4_200);
+});

@@ -1,9 +1,9 @@
 import { classifyAircraft, isStationClass } from '../../data/aircraftClass.js';
-import { fromRadians, toCartographicRadians } from '../../geo/ellipsoid.js';
+import * as ownHistoryWrites from './historyWrites.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { frustumPlanes, sphereOutside } from '../../geo/frustum.js';
 import { horizonFrom } from '../../geo/horizon.js';
-import { copyInto, distanceSquared, vec } from '../../geo/vector.js';
+import { distanceSquared, vec } from '../../geo/vector.js';
 import { parsePlanespottersPhoto } from '../../data/planespottersPhoto.js';
 import {
   ENRICH_AMBIENT_BUDGET_CEIL,
@@ -17,13 +17,22 @@ const AMBIENT_CULL_RADIUS_M = 1;
 /** Photo lookups whose outcome is remembered per session, oldest dropped first. */
 const PHOTO_CACHE_LIMIT = 500;
 
+/**
+ * The layer's enrichment: lookups that add to a contact's record.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (./historyWrites.js's, by default), for a caller
+ *   that keeps a copy of the histories.
+ */
 export function createEnrichment({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { stand: standHistory } = historyWrites;
   const { isMilitaryIcao } = services.militaryRegistry;
   const { isTr3b } = services.aircraftPresentation;
   const _enqueueEnrich = flightState._enrich.enqueue;
@@ -40,11 +49,7 @@ export function createEnrichment({
     flightState._grounded.add(icao24);
     flightState._groundSnap.forget(icao24);
     // A station is fixed: each fix it was drawn from stands on the ground.
-    for (const entry of flightState._positionHistory.get(icao24) ?? []) {
-      const carto = entry?.position && toCartographicRadians(entry.position);
-      if (!carto) continue;
-      copyInto(fromRadians(carto.lon, carto.lat, grounded.toM), entry.position);
-    }
+    standHistory(flightState._positionHistory, icao24, grounded.toM);
     return true;
   }
 

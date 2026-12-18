@@ -289,6 +289,33 @@ test('the layer switched off elsewhere lets the run go', async (t) => {
   assert.equal(f.runs.get(run.runId).liveOn, false);
 });
 
+test('the layer switched off elsewhere keeps the run its route, cleared as the layer goes off', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  // The manager's switch-off clears the route before it reports (disable()).
+  await f.dataManager.setEnabled(LAYER, false, { origin: 'voice' });
+  const { keptView } = f.runs.get(run.runId);
+  assert.deepEqual(keptView?.route, ROUTE.geometry);
+  assert.equal(keptView.turns.length, 1);
+});
+
+test('a route changed after the run succeeded moves its readout on', async (t) => {
+  const f = setup(t);
+  const run = f.start();
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  f.runs.keptRecords();
+  const before = f.runs.get(run.runId).readoutRev;
+  // Travel changed on the layer: it routes again.
+  f.layer.state.route = { ...ROUTE, durationS: 6000 };
+  f.layer.setParams({});
+  assert.notEqual(f.runs.get(run.runId).readoutRev, before);
+});
+
 test('a newer run takes the map: the earlier one lets go', async (t) => {
   const f = setup(t);
   const first = f.start();
@@ -357,4 +384,67 @@ test('a drive avoids what Setup ticks; a walk avoids nothing', async (t) => {
   assert.deepEqual(f.layer.state.avoid, [], 'Avoid hidden for a walk is not sent');
   f.layer.finish('ready');
   await f.runs.done(walk.runId);
+});
+
+test('keep returns plain data: the route line, its turns, totals and travel', async (t) => {
+  const f = setup(t);
+  const run = f.start('foot');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const live = f.registry.get(DIRECTIONS_WORKFLOW).live;
+  const view = structuredClone(live.keep(f.runs.get(run.runId)));
+  assert.deepEqual(view.route, ROUTE.geometry);
+  assert.equal(view.turns.length, 1);
+  assert.equal(view.distanceM, 94000);
+  assert.equal(view.durationS, 4800);
+  assert.equal(view.travel, 'foot');
+  const [track] = live.artifacts(view);
+  assert.equal(track.kind, 'track');
+  assert.deepEqual(track.positions[0], { lat: FROM.lat, lon: FROM.lon });
+});
+
+test('a kept run keeps its readout when the map is let go', async (t) => {
+  const f = setup(t);
+  const run = f.start('car');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const [kept] = f.runs.keptRecords();
+  assert.equal(kept.keptView.route.length, 2);
+});
+
+test('Show on a restored kept run draws its kept route line', async (t) => {
+  const f = setup(t);
+  const run = f.start('car');
+  await f.tick();
+  f.layer.finish('ready');
+  await f.runs.done(run.runId);
+  const records = f.runs.keptRecords();
+  // After a reload: a new registry and runs, the record restored.
+  const drawn = [];
+  const registry = createWorkflowRegistry();
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts: {
+      set: (runId, list) => drawn.push(['set', runId, list]),
+      show: () => 1,
+      hide() {},
+      clear() {},
+      shown: () => true,
+    },
+  });
+  const install = installDirectionsWorkflow({
+    workflows: { registry, runs },
+    dataManager: fakeManager(fakeLayer()),
+    publish() {},
+    connect: () => () => {},
+  });
+  t.after(() => install?.destroy());
+  runs.restore(records);
+  runs.showArtifacts(run.runId);
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0][2][0].kind, 'track');
+  assert.equal(drawn[0][2][0].positions.length, 2);
 });

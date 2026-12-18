@@ -30,25 +30,25 @@ a second marker for the same stream. This does not verify the physical mount.
 
 ## Included feeds
 
-| Operator / group                                                   | Players |    HLS |  Still images |
-| ------------------------------------------------------------------ | ------: | -----: | ------------: |
-| Buenos Aires: Argentina News, UADE, Buenos Aires Panorama          |       3 |      0 |             0 |
-| Bahía Blanca / Ingeniero White: port, Amigos de White, Club Galván |       4 |      0 |             0 |
-| Claromecó, Necochea, Power Pinamar, Daireaux                       |       5 |      0 |             0 |
-| Las Grutas and Innovación Cipolletti                               |       3 |      0 |             0 |
-| Tierra del Fuego Live: Ushuaia, Río Grande, Tolhuin                |       3 |      0 |             0 |
-| Portal 5900 Villa María and SISE Puente General Belgrano           |       2 |      0 |             0 |
-| Municipalidad de Neuquén                                           |       0 |      7 |             0 |
-| Telpin: Pinamar, Ostende, Cariló                                   |       0 |      9 |             0 |
-| Ciudad de Mendoza and Las Leñas                                    |       0 |      3 |             0 |
-| Cerro Bayo | 0 | 0 | 5 |
-| Multimedios: Pringles, Monte Hermoso (two), Sierra railway station | 0 | 4 | 0 |
-| Municipalidad de Tandil: Lago del Fuerte | 0 | 1 | 0 |
-| Tucumán Turismo / Mar del Plata Webcam (Twitch) | 2 | 0 | 0 |
-| Veladero (Angelcam) / Finca La Anita (Roundshot) | 3 | 0 | 0 |
-| Comodoro Turismo / Las Heras, Santa Cruz (IPCamLive stills) | 0 | 0 | 4 / 5 |
-| The Vines Resort & Spa | 0 | 0 | 1 |
-| **Total** | **25** | **24** | **15** |
+| Operator / group                                                   | Players |    HLS | Still images |
+| ------------------------------------------------------------------ | ------: | -----: | -----------: |
+| Buenos Aires: Argentina News, UADE, Buenos Aires Panorama          |       3 |      0 |            0 |
+| Bahía Blanca / Ingeniero White: port, Amigos de White, Club Galván |       4 |      0 |            0 |
+| Claromecó, Necochea, Power Pinamar, Daireaux                       |       5 |      0 |            0 |
+| Las Grutas and Innovación Cipolletti                               |       3 |      0 |            0 |
+| Tierra del Fuego Live: Ushuaia, Río Grande, Tolhuin                |       3 |      0 |            0 |
+| Portal 5900 Villa María and SISE Puente General Belgrano           |       2 |      0 |            0 |
+| Municipalidad de Neuquén                                           |       0 |      7 |            0 |
+| Telpin: Pinamar, Ostende, Cariló                                   |       0 |      9 |            0 |
+| Ciudad de Mendoza and Las Leñas                                    |       0 |      3 |            0 |
+| Cerro Bayo                                                         |       0 |      0 |            5 |
+| Multimedios: Pringles, Monte Hermoso (two), Sierra railway station |       0 |      4 |            0 |
+| Municipalidad de Tandil: Lago del Fuerte                           |       0 |      1 |            0 |
+| Tucumán Turismo / Mar del Plata Webcam (Twitch)                    |       2 |      0 |            0 |
+| Veladero (Angelcam) / Finca La Anita (Roundshot)                   |       3 |      0 |            0 |
+| Comodoro Turismo / Las Heras, Santa Cruz (IPCamLive stills)        |       0 |      0 |        4 / 5 |
+| The Vines Resort & Spa                                             |       0 |      0 |            1 |
+| **Total**                                                          |  **25** | **24** |       **15** |
 
 Per-feed operator links, credits, location sources and verification dates are in
 the configuration. These are deliberately public tourist, weather, traffic and
@@ -111,14 +111,14 @@ The [dated survey](data/cctv-argentina-survey-2026-10-15.json) preserves the
 cameras. Eighteen findings now supply **21 additions** to the runtime pack;
 Pringles' operator page supplies four distinct feeds. The remaining 97 are:
 
-| Disposition | Findings |
-| --- | ---: |
-| Discarded: express republication restrictions | 61 |
-| Discarded: no verified current public feed | 9 |
-| Unavailable at verification | 16 |
-| Stale images | 2 |
-| Rotating broadcast without one camera location | 1 |
-| Misiones, covered by #1145 | 8 |
+| Disposition                                    | Findings |
+| ---------------------------------------------- | -------: |
+| Discarded: express republication restrictions  |       61 |
+| Discarded: no verified current public feed     |        9 |
+| Unavailable at verification                    |       16 |
+| Stale images                                   |        2 |
+| Rotating broadcast without one camera location |        1 |
+| Misiones, covered by #1145                     |        8 |
 
 The original **11 inaccessible sources** were rechecked: two Neuquén manifests
 still returned 404, three YouTube broadcasts had ended, one YouTube channel was

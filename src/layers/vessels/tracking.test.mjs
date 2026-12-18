@@ -66,13 +66,18 @@ function setup({ geoidN = 40, track = null, clockAt = null, ground } = {}) {
     },
   };
   const renders = [];
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const tracking = createTracking({
     vesselState,
     services: {
       ...(ground ? { ground } : {}),
       geoid: { geoidHeight: () => geoidN },
       trails: { createTrail: () => trail },
-      render: { governorRequestRender: (reason) => renders.push(reason) },
+      render: {
+        governorRequestRender: (reason) => renders.push(reason),
+        isUpdateFrame: () => frame.update,
+      },
     },
     parts,
     layer: {},
@@ -81,6 +86,7 @@ function setup({ geoidN = 40, track = null, clockAt = null, ground } = {}) {
   return {
     tracking,
     vesselState,
+    frame,
     drawn,
     heads,
     synced,
@@ -560,6 +566,38 @@ test('following the clock, the trail ends at the vessel: fixes after its time wa
   tracking.drawSelectedVesselTrail();
   assert.equal(drawn.at(-1).length, 3);
   assert.equal(heads.at(-1), null, 'no head with the vessel on its fix');
+});
+
+test("the selected vessel's trail head is drawn on update frames only", async () => {
+  const T = 1_800_000_000_000;
+  const track = {
+    records: [
+      { latitude: 51.8, longitude: 4.0, observedAtMs: T - 120_000 },
+      { latitude: 51.81, longitude: 4.0, observedAtMs: T - 60_000 },
+    ],
+  };
+  const { tracking, vesselState, frame, heads, visuals } = setup({
+    track,
+    clockAt: T,
+  });
+  const record = {
+    id: 'v',
+    reference: 'v',
+    lat: 51.83,
+    lon: 4.0,
+    lastPositionEpoch: (T + 120_000) / 1000,
+  };
+  vesselState.state.selectedRecord = record;
+  visuals.set(record, { drawnLat: 51.815, drawnLon: 4.0, drawnAtMs: T });
+  tracking.startSelectedVesselTrail(record);
+  await settle();
+  const drawnHeads = heads.length;
+  frame.update = false;
+  tracking.drawSelectedVesselTrail();
+  assert.equal(heads.length, drawnHeads, 'the map draws; the head holds');
+  frame.update = true;
+  tracking.drawSelectedVesselTrail();
+  assert.equal(heads.length, drawnHeads + 1);
 });
 
 test('a clock jump keeps the trail drawn to the new time until the track at it arrives', async () => {

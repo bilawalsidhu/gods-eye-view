@@ -465,6 +465,19 @@ test('a held train keeps the selection and moves, hidden, when its category is t
   assert.ok(app.state()._moving.has(app.entry(T1)), 'playing again');
 });
 
+test('the trains move on update frames only, while the map draws every frame', async (t) => {
+  const app = await onTheLine(t);
+  app.run(1000);
+  assert.ok(app.state()._moving.has(app.entry(T1)), 'playing');
+  app.setUpdateFrame(false);
+  const held = app.entry(T1).path.drawS;
+  app.run(1000);
+  assert.equal(app.entry(T1).path.drawS, held, 'between update frames');
+  app.setUpdateFrame(true);
+  app.run(250);
+  assert.ok(app.entry(T1).path.drawS > held, 'moves on the next update frame');
+});
+
 test('a ride let go with restore does not focus a train its category hides', async (t) => {
   const app = await onTheLine(t);
   // The documented provider: hold on entry; on exit, release, then focus
