@@ -860,6 +860,7 @@
       "server/providers/cctv/constants.js",
       "server/providers/cctv/groundHeights.js",
       "server/providers/cctv/lithuania.js",
+      "server/providers/cctv/luxembourg.js",
       "server/providers/cctv/media.js",
       "server/providers/cctv/normalize.js",
       "server/providers/cctv/ottawa.js",
