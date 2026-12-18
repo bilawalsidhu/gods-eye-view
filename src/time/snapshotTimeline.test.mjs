@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorldClock } from './worldClock.js';
 import {
   createSnapshotTimeline,
+  SNAPSHOT_END_ASK_MS,
   SNAPSHOT_HOLD_MARGIN_MS,
   SNAPSHOT_PREFETCH_MS,
   SNAPSHOT_RETRY_MS,
@@ -19,6 +20,7 @@ function harness({
   spanMs,
   stepMs = STEP,
   live = () => true,
+  satellites = false,
 } = {}) {
   const t = {
     wall: WALL,
@@ -34,6 +36,10 @@ function harness({
     requestFrame: null,
     cancelFrame: null,
   });
+  // Satellites, which the app follows past the follower's coverage. The raw
+  // clock stops at no coverage end either way, so this only records it; the
+  // store's stop at the end of the timeline (worldTime.js) is not modelled.
+  if (satellites) clock.follow('satellites');
   let span =
     coverage === undefined ? { start: WALL - 3_600_000, end: WALL } : coverage;
   const coverageListeners = new Set();
@@ -98,14 +104,26 @@ function harness({
         timer.fn();
       }
     },
+    // `value` may be a function of the load it answers.
     async answer(index = 0, value = true) {
-      pending.splice(index, 1)[0].resolve(value);
+      const load = pending.splice(index, 1)[0];
+      load.resolve(typeof value === 'function' ? value(load) : value);
       await flush();
     },
   };
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const loads = (calls) => calls.filter((call) => call.type === 'load');
+/** Answers as real sources do: the fixes reach a little short of the time asked for. */
+const shortOfAsked = ({ atMs }) => ({ reachMs: atMs - 3_000 });
+/** A Flights-like layer (60 s step, 10 min span) on a clock that also follows Satellites. */
+const FLIGHTS = { stepMs: 60_000, spanMs: 600_000, satellites: true };
+/** A 16 ms frame: time moves on and the clock tells its listeners. */
+async function frame(h, ms = 16) {
+  h.advance(ms);
+  h.clock.coverageChanged();
+  await flush();
+}
 
 test('a source with no timeline never follows the clock nor asks for a time', async () => {
   const h = harness({ timeline: false });
@@ -792,4 +810,559 @@ test("knowsAt holds where the loaded snapshots' fixes reach, from as their rows 
   assert.equal(h.follower.knowsAt(far), true);
   h.follower.stop();
   assert.equal(h.follower.knowsAt(far), false, 'a stopped layer knows nothing');
+});
+
+/** A coverage whose end is the wall clock, as at the live edge. */
+function liveEdge(options) {
+  const h = harness(options);
+  h.setCoverage({
+    start: WALL - 3_600_000,
+    get end() {
+      return h.t.wall;
+    },
+  });
+  return h;
+}
+
+/** A live-edge layer playing on from the step at WALL, which it has loaded. */
+async function playingAtLiveEdge(options) {
+  const h = liveEdge(options);
+  h.follower.start();
+  h.clock.seek(WALL);
+  await flush();
+  await h.answer();
+  h.clock.play();
+  return h;
+}
+
+test('played from live with answers straight back, the moving end is not asked for again at once', async () => {
+  const h = liveEdge({ spanMs: 10 * 60_000, stepMs: 60_000 });
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  // Each answer comes back a millisecond of wall time after it is asked for;
+  // the cap stops a loop that would never end.
+  for (let i = 0; i < 50 && h.pending.length; i += 1) {
+    h.advance(1);
+    await h.answer(h.pending.length - 1);
+  }
+  assert.deepEqual(
+    loads(h.calls).map((call) => call.atMs),
+    [WALL, WALL + 1],
+  );
+  h.follower.stop();
+});
+
+test('playing at a coverage end that moves with the wall clock asks for it at most once a second', async () => {
+  const h = await playingAtLiveEdge();
+  for (let i = 0; i < 5; i += 1) {
+    h.advance(3);
+    h.clock.coverageChanged();
+    await flush();
+    if (h.pending.length) await h.answer(h.pending.length - 1);
+  }
+  assert.equal(loads(h.calls).length, 2, 'the step, then its end once');
+  // The end was asked for 3 ms after play began, 12 ms ago.
+  h.advance(SNAPSHOT_END_ASK_MS - 13);
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(loads(h.calls).length, 2);
+  h.advance(1);
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(loads(h.calls).length, 3);
+  h.follower.stop();
+});
+
+test('after a jump, the moving end is asked for again once the step has loaded', async () => {
+  const h = await playingAtLiveEdge();
+  h.advance(3);
+  h.clock.coverageChanged();
+  await flush();
+  await h.answer(h.pending.length - 1);
+  // The end was asked for just now; the jump's step loads, then the end again.
+  h.clock.seek(WALL + 3);
+  await flush();
+  await h.answer(h.pending.length - 1);
+  assert.deepEqual(
+    loads(h.calls).map((call) => call.atMs),
+    [WALL, WALL + 3, WALL, WALL + 3],
+  );
+  h.follower.stop();
+});
+
+test('played from live with answers that take 150 ms, play stays one answer behind the wall clock and stands still only for the first load', async () => {
+  const h = liveEdge({ spanMs: 10 * 60_000, stepMs: 60_000 });
+  // Mid-minute, as a real press of Play is.
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  let last = h.clock.now();
+  let stood = 0;
+  for (let i = 0; i < 400; i += 1) {
+    for (const p of h.pending) p.due ??= h.t.mono + 150;
+    h.advance(16);
+    for (const p of h.pending.filter((p) => p.due <= h.t.mono)) {
+      h.pending.splice(h.pending.indexOf(p), 1);
+      // Real answers carry their fixes' reach, a little short of the time asked.
+      p.resolve({ reachMs: p.atMs - 3_000 });
+    }
+    await flush();
+    h.clock.coverageChanged();
+    await flush();
+    const now = h.clock.now();
+    if (now === last) stood += 16;
+    last = now;
+  }
+  h.follower.stop();
+  // The jump's own load holds play for about 150 ms; nothing else may.
+  assert.ok(
+    stood <= 150 + 2 * 16,
+    `the clock stood still for ${stood} ms in all`,
+  );
+  // One answer and a frame behind (main falls two answers behind).
+  assert.ok(
+    h.t.wall - h.clock.now() <= 150 + 16 && h.t.wall >= h.clock.now(),
+    `play is ${h.t.wall - h.clock.now()} ms behind the wall clock`,
+  );
+  // The moving end is asked for again about once a second.
+  assert.ok(loads(h.calls).length >= 6, `${loads(h.calls).length} loads`);
+  assert.ok(loads(h.calls).at(-1).atMs > h.t.wall - 2 * SNAPSHOT_END_ASK_MS);
+});
+
+test('playing at the live edge, a seek back within the loaded fixes asks for the moving end once the older step has loaded', async () => {
+  const h = await playingAtLiveEdge({ spanMs: 10 * 60_000, stepMs: 60_000 });
+  h.advance(100);
+  h.clock.coverageChanged();
+  await flush();
+  await h.answer();
+  h.advance(5);
+  // Within the loaded fixes: the step at WALL is asked for again in place of every contact.
+  h.clock.seek(WALL + 104);
+  await flush();
+  await h.answer();
+  h.clock.coverageChanged();
+  await flush();
+  assert.deepEqual(
+    loads(h.calls).map(({ atMs, replace }) => [atMs - WALL, replace]),
+    [
+      [0, true],
+      [100, false],
+      [0, true],
+      [105, false],
+    ],
+  );
+  h.follower.stop();
+});
+
+test('a full step covered while the end waits to be asked for loads at once', async () => {
+  const h = await playingAtLiveEdge();
+  h.advance(3);
+  h.clock.coverageChanged();
+  await flush();
+  await h.answer();
+  h.setCoverage({ start: WALL - 3_600_000, end: WALL + 3 + STEP });
+  await flush();
+  assert.deepEqual(
+    loads(h.calls).map((call) => call.atMs),
+    [WALL, WALL + 3, WALL + 3 + STEP],
+  );
+  h.follower.stop();
+});
+
+test('the moving end waits out a second of monotonic time, however far the wall clock moves', async () => {
+  const h = await playingAtLiveEdge();
+  h.advance(3);
+  h.clock.coverageChanged();
+  await flush();
+  await h.answer();
+  h.t.wall += 2 * SNAPSHOT_END_ASK_MS;
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(loads(h.calls).length, 2);
+  h.advance(SNAPSHOT_END_ASK_MS);
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(loads(h.calls).length, 3);
+  h.follower.stop();
+});
+
+for (const latency of [150, 320]) {
+  test(`60x play from live with Satellites and ${latency} ms answers runs past now, held for one answer at most (as on main)`, async () => {
+    const h = liveEdge(FLIGHTS);
+    h.advance(30_000); // mid-minute, as a real press of Play is
+    h.follower.start();
+    h.clock.play({ rate: 60 });
+    await flush();
+    // Answers arrive between 16 ms frames.
+    let nextFrame = h.t.mono + 16;
+    let frames = 0;
+    let aheadAt4s = null;
+    let last = h.clock.now();
+    let still = 0;
+    let longest = 0;
+    while (frames < 400) {
+      for (const p of h.pending) p.due ??= h.t.mono + latency;
+      const due = h.pending.reduce((m, p) => Math.min(m, p.due), Infinity);
+      if (due < nextFrame) {
+        h.advance(due - h.t.mono);
+        while (h.pending.length && h.pending[0].due <= h.t.mono)
+          await h.answer(0, shortOfAsked);
+        continue;
+      }
+      h.advance(nextFrame - h.t.mono);
+      nextFrame += 16;
+      frames += 1;
+      h.clock.coverageChanged();
+      await flush();
+      const now = h.clock.now();
+      still = now === last ? still + 16 : 0;
+      longest = Math.max(longest, still);
+      last = now;
+      if (frames === 250)
+        aheadAt4s = h.clock.timeFor('satellites')() - h.t.wall;
+    }
+    // Only the jump's own step holds play: one answer at most, in all.
+    assert.ok(longest <= latency, `the clock stood still for ${longest} ms`);
+    assert.ok(
+      aheadAt4s >= 59 * 4_000 - 60 * latency,
+      `Satellites time is ${aheadAt4s} ms from now at 4 s`,
+    );
+    h.follower.stop();
+  });
+}
+
+test('with fixes past each snapshot, a failed request for a fixed coverage end does not hold play at that end', async () => {
+  const E = WALL - 270_000; // a historical end, mid-minute
+  const h = harness({
+    ...FLIGHTS,
+    coverage: { start: WALL - 3_600_000, end: E },
+  });
+  h.follower.start();
+  h.clock.seek(E - 1_000);
+  await flush();
+  await h.answer(0, shortOfAsked); // the step before E; its fixes end 3 s short of it
+  h.clock.play();
+  await flush();
+  assert.equal(h.pending[0]?.atMs, E, 'the coverage end is asked for');
+  h.advance(1_000); // play lands exactly on E while E loads, so it waits there; E then fails
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(h.clock.getState().buffering, true, 'play waits at E');
+  await h.answer(0, false);
+  assert.equal(h.clock.getState().buffering, false, 'the failure lets play go');
+  for (let i = 0; i < 125; i += 1) await frame(h);
+  assert.ok(
+    h.clock.now() - E >= 900,
+    `play stands at E + ${h.clock.now() - E} ms`,
+  );
+  assert.equal(loads(h.calls).length, 2, 'no retry before SNAPSHOT_RETRY_MS');
+  h.follower.stop();
+});
+
+test('with fixes past each snapshot, a failed request for the moving end does not hold play at the live edge', async () => {
+  const h = liveEdge(FLIGHTS);
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  h.advance(1);
+  await h.answer(0, shortOfAsked);
+  h.advance(12); // play reaches the moving end it asked for while that loads
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(h.clock.getState().buffering, true, 'play waits at that end');
+  await h.answer(0, false);
+  assert.equal(h.clock.getState().buffering, false, 'the failure lets play go');
+  const at = h.clock.now();
+  for (let i = 0; i < 125; i += 1) await frame(h);
+  assert.ok(
+    h.clock.now() - at >= 1_900,
+    `play moved ${h.clock.now() - at} ms in 2 s`,
+  );
+  assert.equal(loads(h.calls).length, 2, 'no retry before SNAPSHOT_RETRY_MS');
+  h.follower.stop();
+});
+
+test('a moving end the source drops for a newer request is asked for again on the next frame', async () => {
+  const h = liveEdge(FLIGHTS);
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  h.advance(1);
+  await h.answer(0, shortOfAsked);
+  h.advance(12);
+  assert.equal(loads(h.calls).length, 2, 'the step, then the moving end');
+  h.pending
+    .shift()
+    .reject(Object.assign(new Error('dropped'), { name: 'AbortError' }));
+  await flush();
+  assert.equal(
+    loads(h.calls).length,
+    2,
+    'not asked again before the clock moves',
+  );
+  await frame(h);
+  assert.equal(loads(h.calls).length, 3, 'the moving end is asked for again');
+  assert.ok(loads(h.calls).at(-1).atMs > loads(h.calls)[1].atMs);
+  h.follower.stop();
+});
+
+test('coverage that becomes unknown while the end waits to be asked for does not stop play', async () => {
+  const h = liveEdge(FLIGHTS);
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  h.advance(1);
+  await h.answer(0, shortOfAsked);
+  h.advance(12);
+  await h.answer(0, shortOfAsked); // the moving end; the next ask now waits a second
+  h.setCoverage(null);
+  await flush();
+  const at = h.clock.now();
+  for (let i = 0; i < 625; i += 1) await frame(h);
+  assert.ok(
+    h.clock.now() - at >= 9_900,
+    `play moved ${h.clock.now() - at} ms in 10 s`,
+  );
+  assert.equal(
+    h.calls.filter((c) => c.type === 'clear').length,
+    0,
+    'contacts kept',
+  );
+  h.follower.stop();
+});
+
+test('a seek back made after the end answered starts a quiet replacement and does not leave play at the old end gate', async () => {
+  const h = liveEdge(FLIGHTS);
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  h.advance(1);
+  await h.answer(0, shortOfAsked);
+  h.advance(12);
+  await h.answer(0, shortOfAsked); // the moving end, 30 s past WALL
+  h.advance(2);
+  // Back to the older step itself, where the gate set before the end was
+  // asked for holds play: within the loaded fixes, before the newest snapshot.
+  h.clock.seek(WALL);
+  await flush();
+  assert.ok(
+    h.pending.some((p) => p.atMs === WALL && p.replace),
+    'the older step is asked for in place of every contact',
+  );
+  for (let i = 0; i < 750; i += 1) await frame(h); // the replacement stays pending
+  assert.ok(
+    h.clock.now() - WALL >= 11_900,
+    `play moved ${h.clock.now() - WALL} ms in 12 s`,
+  );
+  assert.equal(h.clock.getState().buffering, false);
+  h.follower.stop();
+});
+
+test('played from live with answers that take 320 ms, play falls one answer behind the wall clock, not two', async () => {
+  const h = liveEdge(FLIGHTS);
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  let answered = null;
+  for (let i = 0; i < 400; i += 1) {
+    for (const p of h.pending) p.due ??= h.t.mono + 320;
+    await frame(h);
+    while (h.pending.length && h.pending[0].due <= h.t.mono) {
+      answered = h.pending[0].atMs;
+      await h.answer(0, shortOfAsked);
+    }
+  }
+  const behind = h.t.wall - h.clock.now();
+  assert.ok(
+    behind >= 0 && behind <= 320,
+    `play is ${behind} ms behind the wall clock`,
+  );
+  // The moving end is still asked for and answered about once a second.
+  assert.ok(
+    answered > h.t.wall - 2 * SNAPSHOT_END_ASK_MS,
+    `the newest answer is ${h.t.wall - answered} ms old`,
+  );
+  h.follower.stop();
+});
+
+test('played from live into a coverage end floored to 100 ms, with answers that take 320 ms, play lags no more than an answer and a floor step', async () => {
+  const h = harness(FLIGHTS);
+  h.setCoverage({
+    start: WALL - 3_600_000,
+    get end() {
+      return Math.floor(h.t.wall / 100) * 100;
+    },
+  });
+  h.advance(30_000);
+  h.follower.start();
+  h.clock.play();
+  await flush();
+  let answered = null;
+  for (let i = 0; i < 400; i += 1) {
+    for (const p of h.pending) p.due ??= h.t.mono + 320;
+    await frame(h);
+    while (h.pending.length && h.pending[0].due <= h.t.mono) {
+      answered = h.pending[0].atMs;
+      await h.answer(0, shortOfAsked);
+    }
+  }
+  const behind = h.t.wall - h.clock.now();
+  assert.ok(
+    behind >= 0 && behind <= 320 + 100,
+    `play is ${behind} ms behind the wall clock`,
+  );
+  assert.equal(h.calls.filter((c) => c.type === 'clear').length, 0);
+  // The floored end is still asked for and answered about once a second.
+  assert.ok(
+    answered > h.t.wall - 2 * SNAPSHOT_END_ASK_MS,
+    `the newest answer is ${h.t.wall - answered} ms old`,
+  );
+  h.follower.stop();
+});
+
+test('above 1x from the past, play runs on past a coverage end that moves with the wall clock, and the layer clears', async () => {
+  const h = liveEdge(FLIGHTS);
+  h.follower.start();
+  h.clock.seek(WALL - 120_000);
+  await flush();
+  await h.answer(0, shortOfAsked);
+  h.clock.play({ rate: 60 });
+  await flush();
+  // Answers take 150 ms and arrive between 16 ms frames.
+  let nextFrame = h.t.mono + 16;
+  // Where play and the coverage end stood when the layer first cleared, and
+  // the loads asked for before it.
+  let firstClear = null;
+  const noteClear = () => {
+    const at = h.calls.findIndex((c) => c.type === 'clear');
+    if (firstClear || at < 0) return;
+    firstClear = {
+      cursor: h.clock.now(),
+      end: h.t.wall,
+      loaded: loads(h.calls.slice(0, at)),
+    };
+  };
+  for (let frames = 0; frames < 600;) {
+    for (const p of h.pending) p.due ??= h.t.mono + 150;
+    const due = h.pending.reduce((m, p) => Math.min(m, p.due), Infinity);
+    if (due < nextFrame) {
+      h.advance(due - h.t.mono);
+      while (h.pending.length && h.pending[0].due <= h.t.mono) {
+        await h.answer(0, shortOfAsked);
+        noteClear();
+      }
+      continue;
+    }
+    h.advance(nextFrame - h.t.mono);
+    nextFrame += 16;
+    frames += 1;
+    h.clock.coverageChanged();
+    await flush();
+    noteClear();
+  }
+  // Between the asks for the moving end nothing holds play, so it passes now.
+  assert.equal(h.calls.filter((c) => c.type === 'clear').length, 1);
+  assert.ok(
+    firstClear.cursor > firstClear.end,
+    `the layer cleared with play ${firstClear.cursor - firstClear.end} ms from the coverage end`,
+  );
+  assert.ok(
+    firstClear.loaded.some((call) => call.atMs > WALL),
+    'the moving end was asked for before the layer cleared',
+  );
+  assert.ok(
+    h.clock.now() > h.t.wall,
+    `play is ${h.clock.now() - h.t.wall} ms from now`,
+  );
+  h.follower.stop();
+});
+
+test('only an ask for the coverage end starts the wait: the end is asked for at once after a full step answers', async () => {
+  const h = harness({
+    stepMs: 1_000,
+    coverage: { start: WALL - 3_600_000, end: WALL + 1_500 },
+  });
+  h.follower.start();
+  h.clock.seek(WALL);
+  await flush();
+  await h.answer();
+  h.clock.play();
+  await flush();
+  assert.equal(h.pending[0]?.atMs, WALL + 1_000, 'a full step is asked for');
+  h.advance(16);
+  await h.answer();
+  assert.deepEqual(
+    loads(h.calls).map((call) => call.atMs),
+    [WALL, WALL + 1_000, WALL + 1_500],
+  );
+  h.follower.stop();
+});
+
+test('a full step still loading holds play at once when play is already past the hold point, as on main', async () => {
+  const S = WALL - 300_000;
+  const h = harness(FLIGHTS);
+  h.follower.start();
+  h.clock.seek(S + 30_000);
+  await flush();
+  // The step's fixes end 5 s past it, so play is already past its hold point.
+  await h.answer(0, { reachMs: S + 5_000 });
+  h.clock.play();
+  await flush();
+  assert.equal(
+    h.pending[0]?.atMs,
+    S + 60_000,
+    'the next full step is asked for',
+  );
+  await frame(h);
+  assert.equal(h.clock.getState().buffering, true);
+  h.follower.stop();
+});
+
+test('answers that resolve at once do not chain asks for the moving end within one task', async () => {
+  const h = harness({ stepMs: 60_000, spanMs: 600_000 });
+  const asked = [];
+  const follower = createSnapshotTimeline({
+    id: 'flights-cached',
+    clock: h.clock,
+    source: () => ({
+      getSnapshot() {},
+      timeline: {
+        // The moving end, read from a clock that moves on with every answer.
+        coverage: () => ({ start: WALL - 3_600_000, end: h.t.wall }),
+        stepMs: 60_000,
+        spanMs: 600_000,
+        subscribe: () => () => {},
+      },
+    }),
+    load: (atMs) => {
+      asked.push(atMs);
+      // Cap a chain that would never end, as a cached source's would.
+      if (asked.length > 50) return new Promise(() => {});
+      h.t.wall += 1;
+      h.t.mono += 1;
+      return Promise.resolve({ reachMs: atMs });
+    },
+    clear: () => {},
+    resumeLive: () => true,
+    now: () => h.t.mono,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  });
+  h.advance(30_000);
+  follower.start();
+  h.clock.play();
+  await flush();
+  assert.deepEqual(
+    asked,
+    [WALL, WALL + 30_001],
+    'the step at WALL, then the moving end once',
+  );
+  follower.stop();
 });
