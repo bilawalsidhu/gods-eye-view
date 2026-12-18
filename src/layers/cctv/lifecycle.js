@@ -266,6 +266,8 @@ export function createLifecycle({
     layerState._cameraWalk = null;
     layerState._viewRecords = [];
     layerState._coverageVisibleIds = new Set();
+    layerState._coverageVisibleCache = null;
+    layerState._cameraPositionRevision = 0;
     layerState._neighborCountCache = null;
     layerState._coverageCohort = null;
     layerState._viewUnpublished = false;
@@ -287,6 +289,18 @@ export function createLifecycle({
     layerState._glowClusters = new Map();
     layerState._feedTallyCache = null;
   }
+  /**
+   * The page hidden or shown: the cards follow, and the active still's
+   * timer stops while nothing is drawn and resumes when the page shows.
+   */
+  function handleVisibilityChange() {
+    parts.cards.handleVisibilityChange();
+    if (typeof document !== 'undefined' && document.hidden) {
+      parts.projection.clearStillTimer();
+    } else if (layerState._enabled) {
+      parts.projection.startProjectionLoop();
+    }
+  }
   const methods = {
     /**
      * Initializes the CCTV layer: loads camera sources, builds the catalog,
@@ -300,10 +314,7 @@ export function createLifecycle({
       const sourceAbort = new AbortController();
       layerState._sourceAbort = sourceAbort;
       if (typeof document !== 'undefined')
-        document.addEventListener(
-          'visibilitychange',
-          parts.cards.handleVisibilityChange,
-        );
+        document.addEventListener('visibilitychange', handleVisibilityChange);
       layerState._viewer = viewer;
       // Cameras in use (a docked one playing) keep their records until the
       // new catalog's replace them.
@@ -738,7 +749,7 @@ export function createLifecycle({
       if (typeof document !== 'undefined')
         document.removeEventListener(
           'visibilitychange',
-          parts.cards.handleVisibilityChange,
+          handleVisibilityChange,
         );
       unregisterPickOwner('cctv');
       unregisterClickClaim?.('cctv');

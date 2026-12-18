@@ -1126,3 +1126,52 @@ test('a failed flow tile carries the server reason for its label', async () => {
     });
   }
 });
+
+test('road tiles are read again once the decoded tile other readers share is released too', async (t) => {
+  clearSharedOpenFreeMapTiles();
+  t.after(clearSharedOpenFreeMapTiles);
+  const tileUrls = [];
+  const source = createTrafficSource({
+    tileFetchImpl: async (url) => {
+      if (url.endsWith('/planet'))
+        return Response.json({
+          tiles: ['https://tiles.openfreemap.org/test/{z}/{x}/{y}.pbf'],
+        });
+      tileUrls.push(url);
+      return new Response(
+        readFileSync(
+          new URL(
+            '../../data/fixtures/ofm-austin-14-3743-6745.pbf',
+            import.meta.url,
+          ),
+        ),
+      );
+    },
+  });
+  const roadCount = async () =>
+    (await (await source.requestOsmRoads(bounds)).json()).roads.length;
+  assert.ok(await roadCount());
+  assert.equal(tileUrls.length, 1);
+
+  // The source's own tiles alone: the shared decoded tile still answers.
+  source.resetFlowTileCache();
+  assert.ok(await roadCount());
+  assert.equal(tileUrls.length, 1);
+
+  source.resetFlowTileCache();
+  source.releaseSharedRoadTiles();
+  assert.ok(await roadCount());
+  assert.equal(tileUrls.length, 2);
+});
+
+test('releasing shared road tiles asks a host tile source only for what it offers', () => {
+  const calls = [];
+  const full = createTrafficSource({
+    mapTiles: { releaseSharedDecoded: () => calls.push('shared') },
+  });
+  full.releaseSharedRoadTiles();
+  assert.deepEqual(calls, ['shared']);
+  assert.doesNotThrow(() =>
+    createTrafficSource({ mapTiles: {} }).releaseSharedRoadTiles(),
+  );
+});

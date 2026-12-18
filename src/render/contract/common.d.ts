@@ -185,6 +185,8 @@ export type Capability =
   | 'occlusionTest'
   /** Conservative camera visibility of a point set (`camera.visiblePoints`). */
   | 'pointVisibility'
+  /** The eye's height read without a pose (`camera.eyeHeight`). */
+  | 'eyeHeight'
   /** Outward user zooms that keep the Earth framed (`controls.keepEarthFramed`). */
   | 'keepEarthFramed'
   /** Explore-mode north-up heading lock on user gestures (`controls.northLocked`). */

@@ -92,6 +92,10 @@ optional:
   cannot tell (not a 3D scene, an empty point set, or a non-finite point or
   camera vector), and callers count that as visible. Supply a finite,
   nonnegative margin smaller than the shortest WGS84 radius.
+- `camera.eyeHeight()` (capability `eyeHeight`) is the eye's height above
+  the ellipsoid in metres, `pose().height`, read without making a pose of
+  the caller's own: a check on every drawn frame allocates nothing while the
+  camera stands.
 - `globe.surfaceVersion()` (capability `surfaceIdentity`) is a number that
   changes whenever what surface heights answer against changes (base,
   terrain or photoreal route swapped, the globe shown or hidden) and never

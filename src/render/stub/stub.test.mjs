@@ -76,6 +76,13 @@ test('point visibility capability is optional and the stub reports unknown', () 
   assert.equal(withVisibility.camera.visiblePoints([], 200), null);
 });
 
+test('eye height capability is optional and the stub reads its pose', () => {
+  const without = createStubRenderer({ capabilities: [] });
+  const withHeight = createStubRenderer({ capabilities: ['eyeHeight'] });
+  assert.equal(without.camera.eyeHeight, undefined);
+  assert.equal(withHeight.camera.eyeHeight(), withHeight.camera.pose().height);
+});
+
 test('a frame runs the contract’s steps in order', () => {
   const r = createStubRenderer();
   r.frame.requestRender('test');

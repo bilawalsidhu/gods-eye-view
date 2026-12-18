@@ -71,6 +71,7 @@ test('capabilities follow what the scene supports', () => {
   const effects = [
     'followFrame',
     'pointVisibility',
+    'eyeHeight',
     'followAutodetect',
     'cameraChangeThreshold',
     'holdChanges',
@@ -269,7 +270,11 @@ const point = (id) => ({
 });
 
 test('height queries see through very large sets, built once per change', () => {
-  const { widget, calls } = fakeWidget();
+  // Over 3D tiles drawn in place of the globe: the scene is sampled (over
+  // the globe alone, the globe answers).
+  const { widget, calls } = fakeWidget({
+    globe: { show: false, getHeight: () => 0 },
+  });
   const ports = createCesiumPorts(widget, { capabilities: all });
   const big = ports.draw.points({ id: 'big' });
   big.set(Array.from({ length: 150_000 }, (_, i) => point(String(i))));
