@@ -226,6 +226,16 @@ export interface Placed {
   id: string;
   pos: Position;
   height?: HeightMode;
+  /**
+   * Points and icons: the ground's height under a clamped item
+   * (`clampGround`, `relativeGround`), metres above the ellipsoid, as the
+   * application knows it without reading the drawn scene (its ground
+   * floor). A renderer may draw the item unclamped at it while the eye is
+   * far from the ground (`relativeGround`: `pos.height` above it), where
+   * clamping would read the scene under it, and clamp it as `height` says
+   * up close, keeping it drawn across the switch. Ignored otherwise.
+   */
+  floor?: number;
   meta?: Meta;
   show?: boolean;
   /** `false`: this item never takes part in picks. */
@@ -950,6 +960,14 @@ export interface DrawSet<T> {
   ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
+  /**
+   * Points and icons: the height, metres above the ellipsoid, a clamped
+   * item given a `floor` is drawn at now (its floor, its clamped ground, or
+   * between them while it switches), for what is drawn at it (a label)
+   * to follow; null for any other item. Optional: without it, what follows
+   * an item stands at its floor.
+   */
+  flooredHeight?(id: string): number | null;
   /** Items in the set. */
   size(): number;
   show: boolean;

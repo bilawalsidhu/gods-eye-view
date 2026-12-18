@@ -1168,7 +1168,7 @@ function fakeGroundFloor(ground) {
   return floor;
 }
 
-test('each photo dot stands on its own ground-floor cell once warm, clamped until then', async () => {
+test('each photo dot stands on its own ground-floor cell once warm, hidden until then', async () => {
   const { viewer, source, state, centre } = setup();
   // A 40 m roof at the centre photo, a street at 2 m beside it.
   const floor = fakeGroundFloor((lon) => (lon < centre.lon + 0.0002 ? 40 : 2));
@@ -1220,7 +1220,7 @@ test('photo dots are clamped only with no ground floor at all', async () => {
   coverage.clear();
 });
 
-test('a map click finds the nearest dot, an earlier zoom included, one still waiting for its ground (clamped) too', async () => {
+test('a map click finds the nearest dot, an earlier zoom included, not one still waiting for its ground (hidden)', async () => {
   const { viewer, source, state, centre } = setup();
   const floor = fakeGroundFloor(() => 10);
   const resolve = floor.resolveGroundFloorCells;
@@ -1235,13 +1235,17 @@ test('a map click finds the nearest dot, an earlier zoom included, one still wai
   source.calls[0].resolve(photoTile(centre));
   await settle();
   const near = { lon: centre.lon + 0.0001, lat: centre.lat };
-  assert.equal(
-    coverage.photoNear(near, 50).image.id,
-    '1',
-    'drawn clamped meanwhile',
-  );
+  const [set] = liveDots(viewer);
+  for (const item of set.items.values()) {
+    // Never clamped, and not at sea level: hidden until its ground lands.
+    assert.equal(item.height, 'absolute', item.id);
+    assert.equal(item.show, false, item.id);
+  }
+  assert.equal(coverage.photoNear(near, 50), null, 'hidden meanwhile');
   land();
   await settle();
+  for (const item of set.items.values())
+    assert.notEqual(item.show, false, `${item.id} shown on its ground`);
   assert.equal(coverage.photoNear(near, 50).image.id, '1');
   assert.equal(
     coverage.photoNear({ lon: centre.lon + 0.01, lat: centre.lat }, 50),
@@ -1772,7 +1776,7 @@ test('a z13 tile drawn lets the z14 tile under it go; one still building keeps i
   coverage.clear();
 });
 
-test('a dot whose ground read failed is drawn clamped and found, then lifted once the read is asked again', async (t) => {
+test('a dot whose ground read failed is hidden and not found, then shown on its ground once the read is asked again', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const flush = async () => {
     for (let i = 0; i < 50; i++) await Promise.resolve();
@@ -1799,12 +1803,15 @@ test('a dot whose ground read failed is drawn clamped and found, then lifted onc
   await flush();
   const [set] = liveDots(viewer);
   assert.deepEqual(
-    [...set.items.values()].map((item) => item.height),
-    ['clampGround', 'clampGround'],
-    'shown on the ground meanwhile',
+    [...set.items.values()].map((item) => [item.height, item.show]),
+    [
+      ['absolute', false],
+      ['absolute', false],
+    ],
+    'hidden meanwhile, never clamped',
   );
   const near = { lon: centre.lon + 0.0001, lat: centre.lat };
-  assert.equal(coverage.photoNear(near, 50)?.image.id, '1', 'a click finds it');
+  assert.equal(coverage.photoNear(near, 50), null, 'a click does not find it');
   const asked = floor.asked;
   t.mock.timers.tick(30_000);
   await flush();
@@ -1815,8 +1822,10 @@ test('a dot whose ground read failed is drawn clamped and found, then lifted onc
   assert.equal(floor.asked, asked + 1, 'asked again once the wait is over');
   const { toLonLatH } = await import('../../geo/index.js');
   const item = set.items.get('mly:photo:1:a');
-  assert.equal(item.height, 'absolute', 'lifted onto its ground');
+  assert.equal(item.height, 'absolute', 'on its ground');
+  assert.notEqual(item.show, false, 'shown');
   assert.ok(Math.abs(toLonLatH(item.pos).height - 11.5) < 0.01);
+  assert.equal(coverage.photoNear(near, 50)?.image.id, '1', 'a click finds it');
   coverage.clear();
 });
 
