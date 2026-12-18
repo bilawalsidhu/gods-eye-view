@@ -889,3 +889,28 @@ test('a new clamp target keeps a switch to far queued', () => {
   assert.equal(inner.items.get('a').pos.height, 100, 'on its floor');
   assert.equal(live(scene).length, 0);
 });
+
+test('a refused write leaves an item that read at last on its ground', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const port = createFlooredItems({ scene, report: () => {} });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  const read = scene.getHeight;
+  scene.getHeight = () => {
+    throw new TypeError('no read');
+  };
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  scene.getHeight = read;
+  refusing = true;
+  assert.throws(() => fake.handle.upsert([pin('a', 10, 20, 100)]));
+  refusing = false;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 90);
+  assert.equal(live(scene).length, 1);
+});

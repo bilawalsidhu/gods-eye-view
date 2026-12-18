@@ -432,9 +432,11 @@ export function createFlooredItems({ scene, report = uncaught }) {
             queue(entry);
           } else if (!state.near && (entry.remove || entry.near))
             unfollow(entry);
-          // Still followed: its queued ground stays queued.
-          else if (state.queued) {
-            if (state.near) entry.ground = state.ground;
+          // Still followed: its queued ground stays queued; one followed
+          // by the write after a read that threw is written at its ground.
+          else if (state.queued || (state.near && state.ground === undefined)) {
+            if (state.near && state.ground !== undefined)
+              entry.ground = state.ground;
             queue(entry);
           }
           // Far as it was, a queued write (a switch to far) stays queued.
