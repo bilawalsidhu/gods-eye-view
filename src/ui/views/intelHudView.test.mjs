@@ -539,8 +539,8 @@ test('setIdentity overrides and restores two-tone header and $0 local geography 
       name: 'San Francisco',
       country: 'US',
       distanceKm: 1.5,
-      lat: 37.79,
-      lon: -122.39,
+      latitude: 37.79,
+      longitude: -122.39,
     }),
   });
   await nextTick();
@@ -722,4 +722,204 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
   await nextTick();
   assert.equal(root.hasAttribute('data-recording'), false);
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
+});
+
+test('HUD drops a cached city carrying latitude/longitude once panning beyond 0.5 degrees before lookup settles', async (t) => {
+  let monoMs = 0;
+  let pending = null;
+  let calls = 0;
+  const { hud, camera, root } = mount(t, {
+    monotonicNow: () => monoMs,
+    cityLookup: () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve({
+          name: 'Uppsala',
+          country: 'SE',
+          latitude: 59.85,
+          longitude: 17.639,
+          distanceKm: 1,
+        });
+      }
+      return new Promise((resolve, reject) => {
+        pending = { resolve, reject };
+      });
+    },
+  });
+  camera.setPose({ lat: 59.8586, lon: 17.6389, height: 15_000 });
+  hud.setMode('on');
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(
+    root.querySelector('.hud-where-primary')?.textContent,
+    'UPPSALA, SE',
+  );
+
+  // Immediately after panning > 0.5 deg while the second lookup is still pending,
+  // the cached city carrying latitude/longitude must already be evicted.
+  camera.setPose({ lat: 59.3293, lon: 18.0686, height: 15_000 });
+  hud._updateCameraData();
+  await nextTick();
+  assert.equal(calls, 2);
+  assert.equal(root.querySelector('.hud-where-primary')?.textContent, 'EUROPE');
+
+  pending.reject(new Error('place lookup failed'));
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(root.querySelector('.hud-where-primary')?.textContent, 'EUROPE');
+});
+
+test('HUD keeps a cached city within 0.5 degrees across the antimeridian while next lookup is pending', async (t) => {
+  let monoMs = 0;
+  let calls = 0;
+  const { hud, camera, root } = mount(t, {
+    monotonicNow: () => monoMs,
+    cityLookup: () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve({
+          name: 'Savusavu',
+          country: 'FJ',
+          latitude: -16.8,
+          longitude: 179.9,
+          distanceKm: 12,
+        });
+      }
+      return new Promise(() => {});
+    },
+  });
+  camera.setPose({ lat: -16.8, lon: 179.9, height: 15_000 });
+  hud.setMode('on');
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(
+    root.querySelector('.hud-where-primary')?.textContent,
+    'SAVUSAVU, FJ',
+  );
+
+  camera.setPose({ lat: -16.8, lon: -179.95, height: 15_000 });
+  hud._updateCameraData();
+  await nextTick();
+  assert.equal(calls, 2);
+  assert.equal(
+    root.querySelector('.hud-where-primary')?.textContent,
+    'SAVUSAVU, FJ',
+  );
+});
+
+test('in-flight sub-orbital cityLookup rejection or resolution does not overwrite an orbital region readout', async (t) => {
+  for (const outcome of ['reject', 'resolve']) {
+    let monoMs = 0;
+    let pending = null;
+    const { hud, camera, root } = mount(t, {
+      monotonicNow: () => monoMs,
+      cityLookup: () =>
+        new Promise((resolve, reject) => {
+          pending = { resolve, reject };
+        }),
+    });
+
+    camera.setPose({ lat: 59.8586, lon: 17.6389, height: 15_000 });
+    hud.setMode('on');
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+    assert.equal(
+      root.querySelector('.hud-where-primary')?.textContent,
+      'EUROPE',
+    );
+    assert.ok(pending, `expected pending sub-orbital lookup (${outcome})`);
+
+    // Zoom to orbital altitude over North America before the Europe lookup settles.
+    camera.setPose({ lat: 40, lon: -100, height: 3_000_000 });
+    hud._updateCameraData();
+    await nextTick();
+    assert.equal(
+      root.querySelector('.hud-where-primary')?.textContent,
+      'NORTH AMERICA',
+    );
+
+    if (outcome === 'reject') {
+      pending.reject(new Error('place lookup failed'));
+    } else {
+      pending.resolve({
+        name: 'Uppsala',
+        country: 'SE',
+        latitude: 59.85,
+        longitude: 17.639,
+        distanceKm: 1,
+      });
+    }
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+    assert.equal(
+      root.querySelector('.hud-where-primary')?.textContent,
+      'NORTH AMERICA',
+    );
+    hud.destroy();
+  }
+});
+
+test('HUD clears a nearby cached city on lookup failure within 0.5 degrees and retries after 15s cooldown', async (t) => {
+  let monoMs = 0;
+  let calls = 0;
+  let mode = 'uppsala';
+  const { hud, camera, root } = mount(t, {
+    monotonicNow: () => monoMs,
+    cityLookup: async () => {
+      calls += 1;
+      if (mode === 'fail') throw new Error('place lookup failed');
+      if (mode === 'uppsala') {
+        return {
+          name: 'Uppsala',
+          country: 'SE',
+          latitude: 59.85,
+          longitude: 17.639,
+          distanceKm: 1,
+        };
+      }
+      return {
+        name: 'Stockholm urban area',
+        country: 'SE',
+        latitude: 59.31,
+        longitude: 18.046,
+        distanceKm: 6.65,
+      };
+    },
+  });
+  camera.setPose({ lat: 59.8586, lon: 17.6389, height: 15_000 });
+  hud.setMode('on');
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(calls, 1);
+  assert.equal(
+    root.querySelector('.hud-where-primary')?.textContent,
+    'UPPSALA, SE',
+  );
+
+  // Within 0.5 degrees of Uppsala: failure must clear stale Uppsala rather than keep it.
+  mode = 'fail';
+  camera.setPose({ lat: 59.365, lon: 18.0, height: 15_000 });
+  hud._updateCameraData();
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(calls, 2);
+  assert.equal(root.querySelector('.hud-where-primary')?.textContent, 'EUROPE');
+
+  // Retries are suppressed inside the 15s cooldown window.
+  monoMs += 5_000;
+  hud._updateCameraData();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(calls, 2);
+
+  // After 15s cooldown expires, subsequent tick retries and recovers the new city.
+  monoMs += 10_000;
+  mode = 'stockholm';
+  hud._updateCameraData();
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(calls, 3);
+  assert.equal(
+    root.querySelector('.hud-where-primary')?.textContent,
+    'STOCKHOLM URBAN AREA, SE',
+  );
 });

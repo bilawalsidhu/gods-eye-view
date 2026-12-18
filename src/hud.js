@@ -20,7 +20,7 @@
  * Color theming for the `classic` style is driven by the active shader mode
  * via CSS custom properties. Readouts update on independent fixed cadences.
  */
-import { toDegrees, toRadians } from './geo/index.js';
+import { toDegrees, toRadians, wrapLongitude } from './geo/index.js';
 import { findCamera, findQuery } from './render/rendererOf.js';
 import { groundAtViewCentre } from './render/viewCentre.js';
 import {
@@ -107,6 +107,8 @@ const HUD_GEOID_CELL_DEG = 0.01;
  * panning smoothly does not re-query the spatial index on every 4 Hz tick.
  */
 const HUD_WHERE_CELL_DEG = 0.05;
+/** Monotonic cooldown before retrying a failed offline city lookup in the same cell. */
+const HUD_WHERE_RETRY_MS = 15_000;
 
 /**
  * Format a replay clock delta against wall time for the top-right badge.
@@ -266,6 +268,7 @@ export class IntelHUD {
     this._whereCellKey = null;
     this._whereCity = null;
     this._whereSeq = 0;
+    this._whereRetry = null;
 
     this._onCameraMoveStart = () => {
       this._moving = true;
@@ -688,9 +691,9 @@ export class IntelHUD {
   /**
    * Resolve the cheap $0 "Where in the world" line for the view center (or
    * camera footprint fallback). Returns an immediate synchronous result from
-   * cached bundled city or coarse region, and schedules a non-blocking offline
-   * `wikidataCities` lookup whenever the view enters a new ~5.5 km cell below
-   * orbital altitude.
+   * cached bundled city or coarse region, resets the city cache above orbital
+   * altitude, and schedules a non-blocking offline `wikidataCities` lookup on
+   * entering a new ~5.5 km cell (throttled for 15 s after lookup failures).
    * @param {number} camLatDeg
    * @param {number} camLonDeg
    * @param {number} altM
@@ -702,60 +705,79 @@ export class IntelHUD {
     const lon = Number.isFinite(ground?.lon) ? ground.lon : camLonDeg;
 
     if (Number.isFinite(altM) && altM >= HUD_WHERE_ORBITAL_ALT_M) {
+      if (this._whereCellKey !== null || this._whereCity !== null) {
+        this._whereCellKey = null;
+        this._whereCity = null;
+        this._whereSeq += 1;
+      }
       return formatHudWhereLine({ lat, lon, altitudeM: altM });
     }
+
+    const formatWhere = (altitudeM) =>
+      formatHudWhereLine({
+        city: this._whereCity?.name ?? null,
+        countryCode: this._whereCity?.country ?? null,
+        distanceKm: this._whereCity?.distanceKm ?? null,
+        lat,
+        lon,
+        altitudeM,
+      });
 
     const cellKey = `${Math.round(lat / HUD_WHERE_CELL_DEG)}:${Math.round(lon / HUD_WHERE_CELL_DEG)}`;
     if (cellKey !== this._whereCellKey) {
       if (
         this._whereCity &&
-        (Math.abs(lat - (this._whereCity.lat ?? lat)) > 0.5 ||
-          Math.abs(lon - (this._whereCity.lon ?? lon)) > 0.5)
+        (Math.abs(lat - (this._whereCity.latitude ?? lat)) > 0.5 ||
+          Math.abs(wrapLongitude(lon - (this._whereCity.longitude ?? lon))) >
+            0.5)
       ) {
         this._whereCity = null;
       }
-      this._whereCellKey = cellKey;
-      const seq = ++this._whereSeq;
-      if (typeof this._cityLookup === 'function') {
-        Promise.resolve()
-          .then(() =>
-            this._cityLookup(lat, lon, {
-              radiusKm: HUD_WHERE_MAX_CITY_KM,
-              nearKm: 25,
-            }),
-          )
-          .then((city) => {
-            if (this._destroyed || seq !== this._whereSeq) return;
-            this._whereCity = city ?? null;
+      const retryElapsed =
+        this._whereRetry?.cellKey === cellKey
+          ? this._monotonicNow() - this._whereRetry.at
+          : null;
+      const cooling =
+        retryElapsed !== null &&
+        retryElapsed >= 0 &&
+        retryElapsed < HUD_WHERE_RETRY_MS;
+      if (!cooling) {
+        this._whereCellKey = cellKey;
+        this._whereRetry = null;
+        const seq = ++this._whereSeq;
+        if (typeof this._cityLookup === 'function') {
+          const presentWhere = () => {
             if (!this._visible || !this._displayed) return;
-            const liveAlt = this._latestMetrics?.altM ?? altM;
-            const formatted = formatHudWhereLine({
-              city: this._whereCity?.name ?? null,
-              countryCode: this._whereCity?.country ?? null,
-              distanceKm: this._whereCity?.distanceKm ?? null,
-              lat,
-              lon,
-              altitudeM: liveAlt,
-            });
+            const formatted = formatWhere(this._latestMetrics?.altM ?? altM);
             this._present({
               wherePrimary: formatted.primary,
               whereSecondary: formatted.secondary,
             });
-          })
-          .catch(() => {
-            /* keep synchronous regional fallback */
-          });
+          };
+          Promise.resolve()
+            .then(() =>
+              this._cityLookup(lat, lon, {
+                radiusKm: HUD_WHERE_MAX_CITY_KM,
+                nearKm: 25,
+              }),
+            )
+            .then((city) => {
+              if (this._destroyed || seq !== this._whereSeq) return;
+              this._whereCity = city ?? null;
+              presentWhere();
+            })
+            .catch(() => {
+              if (this._destroyed || seq !== this._whereSeq) return;
+              this._whereCity = null;
+              this._whereCellKey = null;
+              this._whereRetry = { cellKey, at: this._monotonicNow() };
+              presentWhere();
+            });
+        }
       }
     }
 
-    return formatHudWhereLine({
-      city: this._whereCity?.name ?? null,
-      countryCode: this._whereCity?.country ?? null,
-      distanceKm: this._whereCity?.distanceKm ?? null,
-      lat,
-      lon,
-      altitudeM: altM,
-    });
+    return formatWhere(altM);
   }
 
   /**

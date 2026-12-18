@@ -19772,3 +19772,176 @@ test('aircraft crossing 30,000 m keeps radius ring height across refreshes', asy
   cards.clear();
   await nextTick();
 });
+
+test('ViewContext retries a failed place lookup after cooldown without retrying resolved ocean cells', async (t) => {
+  let monoMs = 100_000;
+  t.mock.method(globalThis.performance, 'now', () => monoMs);
+
+  const { registerHooks } = await import('node:module');
+  const { fileURLToPath } = await import('node:url');
+  const { compileVueModule } = await import('../../build/vueLoader.js');
+
+  let mode = 'reject';
+  let calls = 0;
+  globalThis.__gevRetryNearestCity = async () => {
+    calls += 1;
+    if (mode === 'reject') throw new Error('place lookup unavailable');
+    if (mode === 'null') return null;
+    return {
+      name: 'Stockholm urban area',
+      country: 'SE',
+      latitude: 59.31,
+      longitude: 18.046,
+    };
+  };
+
+  const viewContextUrl = new URL(
+    './views/panels/ViewContext.vue',
+    import.meta.url,
+  ).href;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === './views/panels/ViewContext.vue?retry-test') {
+        return { url: 'gev-test:ViewContextRetry.vue', shortCircuit: true };
+      }
+      if (context.parentURL === 'gev-test:ViewContextRetry.vue') {
+        if (specifier.endsWith('wikidataCities.js')) {
+          return { url: 'gev-test:wikidataCitiesRetry', shortCircuit: true };
+        }
+        return next(specifier, { ...context, parentURL: viewContextUrl });
+      }
+      return next(specifier, context);
+    },
+    load(url, context, next) {
+      if (url === 'gev-test:ViewContextRetry.vue') {
+        const filename = fileURLToPath(viewContextUrl);
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: compileVueModule(fs.readFileSync(filename, 'utf8'), filename),
+        };
+      }
+      if (url === 'gev-test:wikidataCitiesRetry') {
+        return {
+          format: 'module',
+          shortCircuit: true,
+          source: `
+            export * from '${new URL('../data/cityIndex.js', import.meta.url).href}';
+            export const nearestCity = (...args) => globalThis.__gevRetryNearestCity(...args);
+          `,
+        };
+      }
+      return next(url, context);
+    },
+  });
+
+  document.body.replaceChildren();
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  store.setViewContextShown(true, Symbol('retry-test'));
+  store.connect({ dataManager: () => null, openPanel: () => {} });
+
+  const { default: IsolatedViewContext } =
+    await import('./views/panels/ViewContext.vue?retry-test');
+  const host = document.body.appendChild(document.createElement('div'));
+  const app = createApp(IsolatedViewContext).use(pinia);
+  app.mount(host);
+
+  t.after(() => {
+    app.unmount();
+    store.connect(null);
+    store.setViewContextShown(false, null);
+    chrome.detach(owner);
+    hooks.deregister();
+    delete globalThis.__gevRetryNearestCity;
+  });
+
+  const placeTitle = () =>
+    host.querySelector('.view-context__title--place span')?.textContent?.trim();
+
+  store.setView(localView({ lat: 59.33, lon: 18.07 }));
+  await turn();
+  await nextTick();
+  assert.equal(calls, 1);
+  assert.equal(placeTitle(), 'This view');
+
+  // Within the 15s cooldown, inspector pulses do not hammer a failing lookup.
+  monoMs += 5_000;
+  store.pulseInspector();
+  await turn();
+  await nextTick();
+  assert.equal(calls, 1);
+
+  // Once cooldown expires, the next pulse retries and recovers the city name.
+  monoMs += 10_000;
+  mode = 'city';
+  store.pulseInspector();
+  await turn();
+  await nextTick();
+  assert.equal(calls, 2);
+  assert.equal(placeTitle(), 'Near Stockholm urban area, Sweden');
+
+  // A resolved null (open ocean) stays cached across subsequent pulses.
+  mode = 'null';
+  store.setView(localView({ lat: 0, lon: 0 }));
+  await turn();
+  await nextTick();
+  assert.equal(calls, 3);
+  assert.equal(placeTitle(), 'This view');
+  monoMs += 20_000;
+  store.pulseInspector();
+  await turn();
+  await nextTick();
+  assert.equal(calls, 3);
+
+  // Moving to a different 0.01-deg cell during cooldown queries immediately.
+  mode = 'reject';
+  store.setView(localView({ lat: 59.35, lon: 18.07 }));
+  await turn();
+  await nextTick();
+  assert.equal(calls, 4);
+  assert.equal(placeTitle(), 'This view');
+  monoMs += 2_000;
+  mode = 'city';
+  store.setView(localView({ lat: 59.85, lon: 17.64 }));
+  await turn();
+  await nextTick();
+  assert.equal(calls, 5);
+  assert.equal(placeTitle(), 'Near Stockholm urban area, Sweden');
+
+  // Globe scale renders no place name, so inspector pulses must not retry failed lookups there;
+  // returning to local view at the failed cell recovers immediately after cooldown.
+  mode = 'reject';
+  store.setView(localView({ lat: 59.33, lon: 18.07 }));
+  await turn();
+  await nextTick();
+  assert.equal(calls, 6);
+  assert.equal(placeTitle(), 'This view');
+
+  store.setView({
+    center: { lat: 59.33, lon: 18.07 },
+    heightM: 12_000_000,
+    rect: WHOLE_GLOBE,
+  });
+  await turn();
+  await nextTick();
+  monoMs += 20_000;
+  store.pulseInspector();
+  await turn();
+  await nextTick();
+  store.pulseInspector();
+  await turn();
+  await nextTick();
+  assert.equal(calls, 6);
+
+  mode = 'city';
+  store.setView(localView({ lat: 59.33, lon: 18.07 }));
+  await turn();
+  await nextTick();
+  assert.equal(calls, 7);
+  assert.equal(placeTitle(), 'Near Stockholm urban area, Sweden');
+});
