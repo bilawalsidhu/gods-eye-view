@@ -8,4 +8,4 @@
   one wreck, and a Norwegian record naming a Wikidata wreck nearby merges into
   it. Wikidata also adds ships that record a shipwrecking without being
   shipwreck items (about 190 worldwide), and names fall back to Norwegian,
-  Swedish, Danish and Finnish labels.
+  Swedish, Danish and Finnish labels (#1).
