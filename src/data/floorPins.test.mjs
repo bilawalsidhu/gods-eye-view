@@ -120,3 +120,41 @@ test('a peek places a pin as place does, but asks for no floor', async () => {
     clamp: 'clampGround',
   });
 });
+
+test('floors asked for meanwhile are asked for after a read that brought one, whatever the redraw reads', async () => {
+  // Cells that warm one by one: each read warms the points it asked for.
+  const warmCells = new Set();
+  const key = (lat, lon) => `${lat},${lon}`;
+  const resolves = [];
+  let release = () => {};
+  const floor = {
+    cachedGroundFloor: (lat, lon) =>
+      warmCells.has(key(lat, lon)) ? 1_000 + lat : null,
+    resolveGroundFloorCells: (points) => {
+      resolves.push(points);
+      return new Promise((resolve) => {
+        release = () => {
+          for (const p of points) warmCells.add(key(p.lat, p.lon));
+          resolve();
+        };
+      });
+    },
+  };
+  // A redraw that only reads the cache, as a caller drawing every frame does.
+  const pins = createFloorPins({
+    groundFloor: floor,
+    redraw: () => pins.peek(12, 30),
+    live: () => true,
+  });
+  pins.begin();
+  pins.place(12, 30);
+  pins.warm();
+  await settleFloors();
+  // Another frame, another place, while the first read runs.
+  pins.begin();
+  pins.place(13, 31);
+  pins.warm();
+  release();
+  await settleFloors();
+  assert.deepEqual(resolves, [[{ lat: 12, lon: 30 }], [{ lat: 13, lon: 31 }]]);
+});

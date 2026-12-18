@@ -40,8 +40,18 @@ export function createFloorPins({ groundFloor, redraw, live }) {
       .then(() => {
         warming = false;
         if (!live()) return;
-        if (points.some(({ lat, lon }) => floorOf(lat, lon) !== null)) redraw();
-        else warm();
+        if (points.some(({ lat, lon }) => floorOf(lat, lon) !== null)) {
+          // The floors asked for by renders made meanwhile: a redraw that
+          // places again asks for them itself; one that only reads the
+          // cache (`peek`) leaves them to be asked here.
+          const meanwhile = cold;
+          redraw();
+          if (!cold.length && !warming)
+            cold = meanwhile.filter(
+              ({ lat, lon }) => floorOf(lat, lon) === null,
+            );
+        }
+        warm();
       });
   }
 
