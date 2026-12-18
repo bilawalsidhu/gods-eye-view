@@ -198,7 +198,8 @@ export function drawnScope(marks = []) {
 
 /**
  * Where a run can start now, best first: the selected item with a
- * position, the drawn pins and shapes (newest first), the view. A moving item (an
+ * position, the drawn pins and shapes (newest first), the view, then the
+ * outlines resolve_area drew. A moving item (an
  * aircraft, a ship, a satellite) is marked `moving`; a view with no ground
  * in it is no place.
  * @param {{card?: object, view?: object, marks?: object[]}} now
@@ -247,8 +248,8 @@ export function runScopes({ card, view, marks } = {}) {
   // Every drawn shape, the newest under its own key `drawn`: the one whose
   // card is open first, marked `selected`, then newest first; each carries
   // its size, or a pin where it is, for Setup to show.
-  const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
-    key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
+  const option = ({ mark, scope }, key) => ({
+    key,
     label: t('Drawn: {name}', { name: scope.name }),
     detail:
       scope.geometry === 'point'
@@ -257,10 +258,22 @@ export function runScopes({ card, view, marks } = {}) {
     markId: mark.id,
     ...(mark.id === selectedMarkId ? { selected: true } : {}),
     scope,
-  }));
+  });
+  // An outline resolve_area drew (`origin: 'area'`) is not the person's
+  // shape: it never takes the `drawn` key or "here", and comes after the
+  // view, where run_workflow's areaId still finds it.
+  const found = drawnScopes(marks);
+  const drawn = found
+    .filter(({ mark }) => mark.origin !== 'area')
+    .map((each, index) =>
+      option(each, index === 0 ? 'drawn' : `drawn:${each.mark.id}`),
+    );
+  const resolved = found
+    .filter(({ mark }) => mark.origin === 'area')
+    .map((each) => option(each, `area:${each.mark.id}`));
   scopes.push(
-    ...drawn.filter((option) => option.selected),
-    ...drawn.filter((option) => !option.selected),
+    ...[...drawn, ...resolved].filter((each) => each.selected),
+    ...drawn.filter((each) => !each.selected),
   );
   const rect = view?.rect;
   if (
@@ -282,6 +295,7 @@ export function runScopes({ card, view, marks } = {}) {
         name: t('This view'),
       },
     });
+  scopes.push(...resolved.filter((each) => !each.selected));
   return scopes;
 }
 

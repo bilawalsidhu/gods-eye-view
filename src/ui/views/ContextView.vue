@@ -24,7 +24,6 @@ import { useRunsStore } from '../stores/runs.js';
 import { useAreasStore } from '../stores/areas.js';
 import { useDrawnShapeCards } from '../drawnShapeCards.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
-import DirectionsCard from './panels/DirectionsCard.vue';
 import EntityCard from './panels/EntityCard.vue';
 import ViewContext from './panels/ViewContext.vue';
 import MissionDetail from './panels/MissionDetail.vue';
@@ -301,11 +300,13 @@ const cameraSettingsShown = computed(() => cameraSettingsAvailable.value &&
   Boolean(settingsCameraId.value) && settingsCameraId.value === entityCard.value.identity.id &&
   settingsCameraId.value === cctvState.view?.activeCameraId);
 // Analysis runs (src/workflows/): their tab shows while the session has
-// runs or a workflow's Setup is open, and is the active one from a run
-// started, a Setup opened or a press on it until something else is shown.
+// runs, a workflow's Setup is open or the host has a note for them (one
+// saying no saved run came back has no run to show it with), and is the
+// active one from a run started, a Setup opened or a press on it until
+// something else is shown.
 const runsStore = useRunsStore();
-const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision, setupWorkflowId } = storeToRefs(runsStore);
-const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value));
+const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision, setupWorkflowId, hostNote: runsHostNote } = storeToRefs(runsStore);
+const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value) || Boolean(runsHostNote.value));
 const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
 const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
 // Areas: drawn shapes and imported files' features. The tab shows while
@@ -1248,8 +1249,6 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
           <div id="context-tab-panel" :hidden="tab === 'lists'" :role="tabIds.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="tabIds.length > 1 ? `context-tab-${tab === 'lists' ? 'inspect' : tab}` : undefined">
             <template v-if="tab === 'lists'"></template>
             <div v-else-if="showInspect" id="context-tab-view">
-              <!-- TOOLS ▸ Directions' settings, above the card or Globe view while it is on. -->
-              <DirectionsCard />
               <!-- Keep the viewer attached until placement can move it to the accepted card. -->
               <div
                 v-show="streetLevel.view?.viewer?.openingPaidPhoto"
