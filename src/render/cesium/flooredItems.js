@@ -231,12 +231,13 @@ export function createFlooredItems({
     }
 
     /** The item as it is handed on: unclamped, at the height chosen. */
-    function drawn(entry) {
+    function drawn(entry, told = true) {
       const { floor, ...item } = entry.item;
       const height = heightAt(entry, now());
       item.pos = { lon: entry.lon, lat: entry.lat, height };
       item.height = 'absolute';
-      entry.shown = height;
+      // A frame tells where it is drawn once its write is taken.
+      if (told) entry.shown = height;
       entry.out = item;
       return item;
     }
@@ -434,10 +435,9 @@ export function createFlooredItems({
         // Written anew (looks or places changed), and moved on their way.
         const t = now();
         for (const entry of moved) {
-          frameList.push(drawn(entry));
+          frameList.push(drawn(entry, false));
           frameEntries.push(entry);
         }
-        const blendFrom = frameList.length;
         for (const entry of blending) {
           if (moved.has(entry) || !entry.out) continue;
           entry.out.pos.height = heightAt(entry, t);
@@ -449,12 +449,12 @@ export function createFlooredItems({
           inner.upsert(frameList);
           moved.clear();
           // Drawn where they were written.
-          for (let i = blendFrom; i < frameList.length; i++)
+          for (let i = 0; i < frameList.length; i++)
             frameEntries[i].shown = frameList[i].pos.height;
         } catch (error) {
-          // Refused: every item of it written again in the next frame, asked
-          // for (a blend that ended in it too; where each is drawn is kept
-          // as it was), and reported.
+          // Refused: every item of it written again in the next frame drawn
+          // (a blend that ended in it too; where each is drawn is kept as it
+          // was; no frame is asked for), and reported once.
           for (const entry of frameEntries) moved.add(entry);
           pending.add(api);
           readFailed(error);
@@ -462,7 +462,7 @@ export function createFlooredItems({
         }
         frameList.length = 0;
         frameEntries.length = 0;
-        if (refused) return true;
+        if (refused) return false;
         // Still on their way: the next frame moves them on.
         if (!blending.size) return false;
         pending.add(api);
@@ -505,7 +505,12 @@ export function createFlooredItems({
               height: entry.item.height,
               floor: entry.item.floor,
             };
-            // Its look written with it from now on (a blend under way too).
+            // Its look written with it from now on (a blend under way too);
+            // hidden by them, it stops moving.
+            if (row.show === false && blending.has(entry)) {
+              entry.since = NaN;
+              blending.delete(entry);
+            }
             queue(entry);
           }
           // Hidden or shown by them: it switches now.

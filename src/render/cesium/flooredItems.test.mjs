@@ -1174,3 +1174,26 @@ test('a height above the ground changed glides there', () => {
   port.beforeRender();
   assert.equal(fake.items.get('r').pos.height, 140);
 });
+
+test('a set that keeps refusing is not asked for frames, and tells where its item is drawn', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  let refusing = false;
+  const { port, fake, clock, frames } = blended(scene, {
+    refuse: () => refusing,
+  });
+  fake.handle.set([pin('a', 10, 20, 100)]);
+  port.beforeRender();
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  port.beforeRender();
+  const told = fake.handle.flooredHeight('a');
+  refusing = true;
+  clock.ms += FLOOR_BLEND_MS;
+  port.beforeRender();
+  const asked = frames();
+  for (let i = 0; i < 5; i++) port.beforeRender();
+  assert.equal(frames(), asked, 'no frames asked while refused');
+  assert.equal(fake.handle.flooredHeight('a'), told, 'where it is drawn');
+  refusing = false;
+  port.beforeRender();
+  assert.equal(fake.handle.flooredHeight('a'), 90);
+});
