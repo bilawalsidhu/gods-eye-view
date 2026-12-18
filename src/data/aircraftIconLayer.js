@@ -703,12 +703,25 @@ export function createAircraftIcons({
   /** The display time the rows were last checked against. */
   let replannedAt = -Infinity;
 
+  /**
+   * The time the icons move at, on the live clock: the render governor's
+   * last update frame, so they move on those only, as the fleet's own work
+   * does, while the map draws every frame.
+   */
+  const updateFrameTime = services.render?.updateFrameTime
+    ? () => services.render.updateFrameTime(layerId)
+    : null;
   /** The motion clock for whether the layer follows the world clock. */
   const motionClock = (scene) =>
     scene
       ? { kind: 'scene' }
       : // The layer's pace asks for the frames its moving rows need.
-        { kind: 'live', delayMs: displayDelay.currentMs, frames: 'owner' };
+        {
+          kind: 'live',
+          delayMs: displayDelay.currentMs,
+          frames: 'owner',
+          ...(updateFrameTime ? { at: updateFrameTime } : {}),
+        };
 
   /**
    * Once a frame: move the display delay on, and put the set's motion on
@@ -932,13 +945,16 @@ export function createAircraftIcons({
    * (`regime.unseen`) is not drawn until its warm-up begins.
    * @param {string} icao24
    * @param {{fromCourseDeg?: number|null, rewound?: boolean,
-   *   handover?: boolean}} [options]
+   *   handover?: boolean, shownAgain?: boolean}} [options]
    *   `fromCourseDeg`: nose to glide from when the row's own motion is not
    *   what was on screen (tracking handoff). `rewound`: the time drawn moved
    *   back before the row's motion; it is drawn where it was then, with no
    *   easing from where it is drawn now. `handover`: the clock came back to
    *   live and this is the contact's first live fix: it eases from where it
    *   is drawn onto its live path, however its last plan ran out.
+   *   `shownAgain`: thinning has just shown the row again, its plan run out
+   *   while it was hidden (the layer's own motion takes no notice; a host's
+   *   planner may start it where it is now).
    */
   function _planIcon(
     icao24,

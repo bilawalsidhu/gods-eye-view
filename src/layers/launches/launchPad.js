@@ -66,7 +66,11 @@ function launchPadZoneImage() {
   return (zoneImage = { canvas, key: 'launch-pad-zone' });
 }
 
-export function createLaunchPad({ state: layerState, parts }) {
+export function createLaunchPad({ state: layerState, services = {}, parts }) {
+  // Its frame work runs on update frames only (renderGovernor.js).
+  const isUpdateFrame = services.render?.isUpdateFrame
+    ? () => services.render.isUpdateFrame('rocket-launches')
+    : () => true;
   function zoneSet() {
     return layerState._missionSets?.pad ?? null;
   }
@@ -111,6 +115,7 @@ export function createLaunchPad({ state: layerState, parts }) {
 
   /** Before each frame: the rings' labels, and the selected pad's zone. */
   function updateLaunchPadZone() {
+    if (!isUpdateFrame()) return;
     if (!layerState._enabled || !parts.rendering.missionsShown()) {
       hideLaunchPadZone();
       return;

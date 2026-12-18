@@ -178,9 +178,11 @@ export function boundLibraryFeatures(
     if (validLibraryGeometry(candidate?.geometry)) valid.push(candidate);
     else dropped += 1;
   }
+  // Without a rank, feed order is the importance, so a zoomed-out view shows
+  // the features that come first, not only the ones nearest the camera.
   const ranked = display?.rank
     ? rankCandidates(valid, display.rank)
-    : valid.map((feature) => ({ feature, value: null }));
+    : valid.map((feature, index) => ({ feature, value: index }));
   const kept = ranked.slice(0, maxFeatures);
   const scored = kept.filter(({ value }) => value !== null).length;
   const features = kept.map(({ feature, value }, position) => {
@@ -196,11 +198,10 @@ export function boundLibraryFeatures(
       properties.__gevSourceId = String(id);
     // Importance for the map's level of detail: the top feature earns the
     // most, the least important ranked feature none.
-    if (display?.rank)
-      properties.__gevRank =
-        value === null || scored < 2
-          ? 0
-          : Math.round(LIBRARY_RANK_MAX * (1 - position / (scored - 1)));
+    properties.__gevRank =
+      value === null || scored < 2
+        ? 0
+        : Math.round(LIBRARY_RANK_MAX * (1 - position / (scored - 1)));
     return { type: 'Feature', geometry: feature.geometry, properties };
   });
   return { features, dropped, truncated: ranked.length > maxFeatures };

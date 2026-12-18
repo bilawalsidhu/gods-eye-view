@@ -104,6 +104,7 @@ test('an unused nested tileset is put back to unloaded and the tiles under it de
   assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
     pruned: 1,
     destroyed: 3,
+    unloaded: 0,
   });
 
   assert.deepEqual(nested.children, []);
@@ -135,6 +136,7 @@ test('a nested tileset with drawn content anywhere under it is kept', () => {
   assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
     pruned: 0,
     destroyed: 0,
+    unloaded: 0,
   });
   assert.equal(nested.children.length, 1);
   assert.equal(nested._contentState, READY);
@@ -148,6 +150,7 @@ test('a nested tileset with a tile loading or processing under it is kept', () =
     assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
       pruned: 0,
       destroyed: 0,
+      unloaded: 0,
     });
     assert.equal(busy.destroyed, false);
   }
@@ -166,6 +169,7 @@ test('a nested tileset a traversal reached since the frame given is kept, as is 
   assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
     pruned: 0,
     destroyed: 0,
+    unloaded: 0,
   });
   // A frame earlier, both go.
   assert.equal(pruneTileTree(set, { olderThan: 8 }).pruned, 2);
@@ -194,6 +198,7 @@ test('the root and tiles without a loaded nested tileset are never put back', ()
   assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
     pruned: 0,
     destroyed: 0,
+    unloaded: 0,
   });
 });
 
@@ -206,6 +211,7 @@ test('nested tilesets inside unused ones go first, then the one around them', ()
   assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
     pruned: 2,
     destroyed: 5,
+    unloaded: 0,
   });
   assert.equal(innerContent.destroyed, true);
   assert.equal(inner.destroyed, true);
@@ -220,6 +226,7 @@ test('a nested tileset kept for its drawn tile still loses unused ones inside it
   assert.deepEqual(pruneTileTree(set, { olderThan: 5 }), {
     pruned: 1,
     destroyed: 3,
+    unloaded: 0,
   });
   assert.equal(outer.children.length, 2);
   assert.deepEqual(inner.children, []);
@@ -251,7 +258,7 @@ test('a pass stopped by its budget carries on where it stopped and finishes', ()
   }
   assert.ok(steps > 5, `took ${steps} steps`);
   assert.equal(pruner.busy, false);
-  assert.deepEqual(pruner.totals, { pruned: 20, destroyed: 200 });
+  assert.deepEqual(pruner.totals, { pruned: 20, destroyed: 200, unloaded: 0 });
   assert.equal(set.statistics.numberOfTilesTotal, before - 200);
   assert.ok(set.root.children.every((t) => t.children.length === 0));
 });
@@ -288,7 +295,7 @@ test('a tile Cesium destroyed between slices starts the pass over', () => {
   nested.destroy();
   set.root.children = [];
   assert.equal(pruner.step(), true);
-  assert.deepEqual(pruner.totals, { pruned: 0, destroyed: 0 });
+  assert.deepEqual(pruner.totals, { pruned: 0, destroyed: 0, unloaded: 0 });
 });
 
 /** Timers run by hand: `run()` fires what is due at `at`. */
@@ -656,6 +663,7 @@ test('with real Cesium tiles, a pruned nested tileset loads again under the same
   assert.deepEqual(pruneTileTree(set, { olderThan: 1, frame: 1 }), {
     pruned: 1,
     destroyed: 3,
+    unloaded: 0,
   });
   assert.ok(under.every((t) => t.isDestroyed()));
   assert.equal(content.isDestroyed(), true);
@@ -677,4 +685,369 @@ test('with real Cesium tiles, a pruned nested tileset loads again under the same
   assert.equal(again.children.length, 2);
   assert.ok(again.children.every((t) => t.hasUnloadedRenderableContent));
   assert.equal(set.statistics.numberOfTilesTotal, 5);
+});
+
+/**
+ * A tileset stand-in with a cache, as Cesium's: `unloadTile` takes a tile off
+ * the list and calls back; the statistics count what is loaded.
+ */
+function cachedTileset(root) {
+  const set = tileset(root);
+  set.unloadEvents = [];
+  set.decremented = [];
+  set._statistics = set.statistics;
+  set._statistics.numberOfTilesWithContentReady = 0;
+  set._statistics.decrementLoadCounts = (content) =>
+    set.decremented.push(content);
+  set.tileUnload = { raiseEvent: (t) => set.unloadEvents.push(t) };
+  set._cache = {
+    unloadTile(ts, t, callback) {
+      if (t.cacheNode === undefined) return;
+      t.cacheNode = undefined;
+      callback(ts, t);
+    },
+  };
+  return set;
+}
+
+/** A tile whose drawn content is in the cache, last reached in `touched`. */
+function cached(touched) {
+  const made = tile({ touched, cacheNode: {} });
+  made.content = made._content;
+  made.unloadContent = () => {
+    made._content.destroy();
+    made._contentState = UNLOADED;
+  };
+  return made;
+}
+
+test('given staleBefore, cached content nothing reached since goes, with its nested tileset', () => {
+  const old = [cached(2), cached(3)];
+  const nested = external(
+    { touched: 3 },
+    tile({ state: UNLOADED, touched: 3 }, ...old),
+  );
+  const set = cachedTileset(tile({ touched: 10 }, nested));
+  set.statistics.numberOfTilesWithContentReady = 2;
+  assert.deepEqual(
+    pruneTileTree(set, { olderThan: 8, staleBefore: 4, frame: 10 }),
+    { pruned: 1, destroyed: 3, unloaded: 2 },
+  );
+  assert.ok(old.every((t) => t.cacheNode === undefined));
+  assert.ok(old.every((t) => t._content.destroyed));
+  assert.deepEqual(set.unloadEvents, old.reverse());
+  assert.equal(set.decremented.length, 2);
+  assert.equal(set.statistics.numberOfTilesWithContentReady, 0);
+  assert.deepEqual(nested.children, []);
+  assert.equal(nested._contentState, UNLOADED);
+});
+
+test('without staleBefore, or reached since it, cached content keeps its nested tileset', () => {
+  for (const options of [
+    { olderThan: 8, frame: 10 },
+    { olderThan: 8, staleBefore: 3, frame: 10 },
+  ]) {
+    const nested = external({}, cached(2), cached(3));
+    const set = cachedTileset(tile({}, nested));
+    assert.deepEqual(pruneTileTree(set, options), {
+      pruned: 0,
+      destroyed: 0,
+      unloaded: 0,
+    });
+    assert.equal(nested.children.length, 2);
+    assert.ok(nested.children.every((t) => t.cacheNode !== undefined));
+  }
+});
+
+test('cached content stays beside a tile loading, processing or in a tileset list', () => {
+  const makers = [
+    () => [tile({ state: LOADING })],
+    () => [tile({ state: PROCESSING })],
+    // Loaded content outside the cache is not Cesium's to unload.
+    () => [tile({})],
+  ];
+  for (const make of makers) {
+    const nested = external({}, cached(1), ...make());
+    const set = cachedTileset(tile({}, nested));
+    const totals = pruneTileTree(set, {
+      olderThan: 8,
+      staleBefore: 4,
+      frame: 10,
+    });
+    assert.deepEqual(totals, { pruned: 0, destroyed: 0, unloaded: 0 });
+  }
+  const selected = cached(1);
+  const nested = external({}, cached(1), selected);
+  const set = cachedTileset(tile({}, nested));
+  set._selectedTiles = [selected];
+  assert.equal(
+    pruneTileTree(set, { olderThan: 8, staleBefore: 4, frame: 10 }).unloaded,
+    0,
+  );
+});
+
+test('an old nested tileset goes from inside one kept for content reached since staleBefore', () => {
+  const inner = external({}, cached(1), cached(2));
+  const fresh = cached(9);
+  const outer = external({}, tile({ state: UNLOADED }, inner), fresh);
+  const set = cachedTileset(tile({}, outer));
+  assert.deepEqual(
+    pruneTileTree(set, { olderThan: 8, staleBefore: 4, frame: 10 }),
+    { pruned: 1, destroyed: 2, unloaded: 2 },
+  );
+  assert.deepEqual(inner.children, []);
+  assert.equal(outer.children.length, 2);
+  assert.notEqual(fresh.cacheNode, undefined);
+});
+
+test('a nested tileset only aged-out content kept is pruned whole, with the one inside it', () => {
+  const inner = external({}, cached(1));
+  const outer = external({}, tile({ state: UNLOADED }, inner), cached(2));
+  const set = cachedTileset(tile({}, outer));
+  assert.deepEqual(
+    pruneTileTree(set, { olderThan: 8, staleBefore: 4, frame: 10 }),
+    { pruned: 2, destroyed: 4, unloaded: 2 },
+  );
+  assert.deepEqual(outer.children, []);
+});
+
+test('across a wrap, staleBefore keeps content reached on both sides of it', () => {
+  // Frame numbers wrapped from 15,000,000 to 1 since frame 14,999,990.
+  for (const touched of [14_999_995, 3]) {
+    const nested = external({}, cached(touched));
+    const set = cachedTileset(tile({}, nested));
+    const totals = pruneTileTree(set, {
+      olderThan: 8,
+      staleBefore: 14_999_990,
+      frame: 10,
+    });
+    assert.equal(totals.unloaded, 0);
+  }
+  const nested = external({}, cached(14_999_980));
+  const set = cachedTileset(tile({}, nested));
+  assert.equal(
+    pruneTileTree(set, { olderThan: 8, staleBefore: 14_999_990, frame: 10 })
+      .unloaded,
+    1,
+  );
+});
+
+test('attached, cached content ages out only while the tree is over its tile limit', () => {
+  for (const [limit, gone] of [
+    [100, false],
+    [3, true],
+  ]) {
+    const nested = external({}, cached(1), cached(1));
+    const set = cachedTileset(tile({}, nested));
+    const scene = attached(set, { ageOutTiles: limit, ageOutMs: 10_000 });
+    // 2 s ticks: the frame 10 s back is known after six, and nothing in the
+    // nested tileset is reached after frame 1. An ageing pass that found
+    // nothing old enough waits another 10 s: within twice `ageOutMs`.
+    for (let i = 0; i < 12; i += 1) {
+      scene.draw();
+      scene.clock.advance(2_000);
+    }
+    assert.equal(nested.children.length === 0, gone, `limit ${limit}`);
+  }
+});
+
+test('attached, content reached within ageOutMs stays, however big the tree', () => {
+  const kept = cached(1);
+  const nested = external({}, kept);
+  const set = cachedTileset(tile({}, nested));
+  const scene = attached(set, { ageOutTiles: 1, ageOutMs: 10_000 });
+  for (let i = 0; i < 8; i += 1) {
+    scene.draw();
+    kept._touchedFrame = i + 1;
+    scene.clock.advance(2_000);
+  }
+  assert.equal(nested.children.length, 1);
+  assert.notEqual(kept.cacheNode, undefined);
+});
+
+test('with real Cesium tiles and cache, aged-out content is unloaded as Cesium unloads it', async () => {
+  const box = [0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 100];
+  const rootJson = {
+    asset: { version: '1.1' },
+    geometricError: 1000,
+    root: {
+      boundingVolume: { box },
+      geometricError: 500,
+      refine: 'REPLACE',
+      children: [
+        {
+          boundingVolume: { box },
+          geometricError: 100,
+          content: { uri: 'nested.json' },
+        },
+      ],
+    },
+  };
+  const nestedJson = {
+    asset: { version: '1.1' },
+    geometricError: 100,
+    root: {
+      boundingVolume: { box },
+      geometricError: 50,
+      children: [
+        {
+          boundingVolume: { box },
+          geometricError: 0,
+          content: { uri: 'a.glb' },
+        },
+      ],
+    },
+  };
+  const set = new Cesium.Cesium3DTileset({});
+  set._root = set.loadTileset(
+    new Cesium.Resource({ url: 'https://tiles.invalid/root.json' }),
+    rootJson,
+  );
+  const holder = set.root.children[0];
+  const bytes = new TextEncoder().encode(JSON.stringify(nestedJson)).buffer;
+  const own = holder._contentResource;
+  own.clone = function () {
+    const copy = Cesium.Resource.prototype.clone.call(this);
+    copy.fetchArrayBuffer = () => Promise.resolve(bytes.slice(0));
+    return copy;
+  };
+  await holder.requestContent();
+  holder.process(set, { commandList: [] });
+  const leaf = holder.children[0].children[0];
+  // Content as a loaded glTF's counts it, in the cache as Cesium puts it.
+  let destroyed = false;
+  const content = {
+    featuresLength: 0,
+    pointsLength: 0,
+    trianglesLength: 0,
+    geometryByteLength: 1000,
+    texturesByteLength: 500,
+    batchTableByteLength: 0,
+    isDestroyed: () => destroyed,
+    destroy() {
+      destroyed = true;
+    },
+  };
+  leaf._content = content;
+  leaf._contentState = READY;
+  leaf._touchedFrame = 2;
+  set.statistics.incrementLoadCounts(content);
+  set.statistics.numberOfTilesWithContentReady += 1;
+  set._cache.add(leaf);
+  const unloads = [];
+  set.tileUnload.addEventListener((t) => unloads.push(t));
+
+  assert.deepEqual(
+    pruneTileTree(set, { olderThan: 8, staleBefore: 4, frame: 10 }),
+    { pruned: 1, destroyed: 2, unloaded: 1 },
+  );
+  assert.equal(destroyed, true);
+  assert.deepEqual(unloads, [leaf]);
+  assert.equal(leaf.cacheNode, undefined);
+  // Only the sentinel is left in the cache's list.
+  assert.equal(set._cache._list.length, 1);
+  assert.equal(set.statistics.numberOfTilesWithContentReady, 0);
+  assert.equal(set.statistics.geometryByteLength, 0);
+  assert.equal(set.statistics.texturesByteLength, 0);
+  assert.equal(set.statistics.numberOfTilesTotal, 2);
+  assert.equal(holder.hasUnloadedRenderableContent, true);
+});
+
+test('a cached tile not ready (a refresh under way, cancelled or failed) keeps its nested tileset', () => {
+  for (const state of [4, FAILED]) {
+    const odd = cached(1);
+    odd._contentState = state;
+    const nested = external({}, cached(1), odd);
+    const set = cachedTileset(tile({}, nested));
+    assert.deepEqual(
+      pruneTileTree(set, { olderThan: 8, staleBefore: 4, frame: 10 }),
+      { pruned: 0, destroyed: 0, unloaded: 0 },
+    );
+  }
+});
+
+test('cached content reached between slices keeps its nested tileset from ageing out', () => {
+  const late = cached(1);
+  const nested = external({}, cached(1), late, unloaded(), unloaded());
+  const set = cachedTileset(tile({}, nested));
+  const pruner = createTileTreePruner(set, { checkEvery: 1 });
+  pruner.begin({ olderThan: 8, staleBefore: 4, latestFrame: () => 10 });
+  // The walk stops after its first tile, and a frame reaches `late`.
+  assert.equal(
+    pruner.step(() => true),
+    false,
+  );
+  late._touchedFrame = 10;
+  while (!pruner.step()) {}
+  assert.deepEqual(pruner.totals, { pruned: 0, destroyed: 0, unloaded: 0 });
+  assert.equal(nested.children.length, 4);
+});
+
+test('aged-out tiles leave the cache as they are destroyed, in the slices that destroy them', () => {
+  const tiles = Array.from({ length: 6 }, () => cached(1));
+  const nested = external({}, ...tiles);
+  const set = cachedTileset(tile({}, nested));
+  const pruner = createTileTreePruner(set, { checkEvery: 1 });
+  pruner.begin({ olderThan: 8, staleBefore: 4, latestFrame: () => 10 });
+  let slices = 0;
+  let steps = 0;
+  // Each slice stops after two work units.
+  while (!pruner.step(() => ++steps % 2 === 0)) slices += 1;
+  assert.ok(slices > 3, `${slices} slices`);
+  assert.deepEqual(pruner.totals, { pruned: 1, destroyed: 6, unloaded: 6 });
+  assert.ok(tiles.every((t) => t.cacheNode === undefined && t.destroyed));
+});
+
+test('attached, an ageing pass that unloaded nothing waits before the next', () => {
+  // A tree over the limit with nothing old enough: content reached each tick.
+  const kept = cached(1);
+  const set = cachedTileset(tile({}, external({}, kept)));
+  const counted = countPasses(set);
+  const scene = attached(set, { ageOutTiles: 1, ageOutMs: 10_000 });
+  for (let i = 0; i < 30; i += 1) {
+    scene.draw();
+    kept._touchedFrame = i + 1;
+    scene.clock.advance(2_000);
+  }
+  // 30 ticks over the limit: the window shortens to the recent frames (three
+  // ticks), and an idle ageing pass then waits that long: about one pass in
+  // three ticks, not one a tick.
+  assert.ok(counted.passes <= 12, `${counted.passes} passes`);
+  assert.ok(counted.passes >= 6, `${counted.passes} passes`);
+});
+
+test('attached, a tree still over its limit after ageing shortens the window, down to the recent frames', () => {
+  // A minute's window, but a tree always over its limit: content left 10 s
+  // ago goes well within the minute.
+  const left = cached(1);
+  const nested = external({}, left);
+  const set = cachedTileset(tile({}, nested));
+  const scene = attached(set, { ageOutTiles: 1, ageOutMs: 60_000 });
+  let tick = 0;
+  for (; tick < 40; tick += 1) {
+    scene.draw();
+    // Reached for the first 20 s, then left behind.
+    if (tick < 10) left._touchedFrame = tick + 1;
+    scene.clock.advance(2_000);
+    if (nested.children.length === 0) break;
+  }
+  assert.equal(nested.children.length, 0);
+  // Left at tick 10: gone within a few halvings of the window, not after a
+  // minute (tick 40).
+  assert.ok(tick < 20, `gone at tick ${tick}`);
+  assert.ok(tick > 10, `gone at tick ${tick}`);
+});
+
+test('attached, the shortest window is the recent frames: content reached since stays', () => {
+  const kept = cached(1);
+  const nested = external({}, kept);
+  const set = cachedTileset(tile({}, nested));
+  const scene = attached(set, { ageOutTiles: 1, ageOutMs: 60_000 });
+  for (let i = 0; i < 40; i += 1) {
+    scene.draw();
+    // Reached every other tick: always within the last two ticks.
+    if (i % 2 === 0) kept._touchedFrame = i + 1;
+    scene.clock.advance(2_000);
+  }
+  assert.equal(nested.children.length, 1);
 });
