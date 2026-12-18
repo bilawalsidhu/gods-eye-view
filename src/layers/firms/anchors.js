@@ -28,10 +28,65 @@ export const FIRE_ANCHOR_LIFT_M = 5;
 export function createFireAnchors({
   cachedGroundFloor,
   resolveGroundFloorCells,
+  floorPoint = null,
+  readFloorPoint = null,
+  floorRevision = null,
+  pinFloorPoint = null,
+  unpinFloorPoint = null,
 }) {
   function fireAnchorHeight(lat, lon) {
     const floor = cachedGroundFloor(lat, lon);
     return floor != null ? floor + FIRE_ANCHOR_LIFT_M : 0;
+  }
+
+  /**
+   * A fire's point for {@link fireAnchorHeightAt}, made once and kept with the
+   * fire; null for a coordinate that is not finite, or a floor that keeps no
+   * points (then `fireAnchorHeight` it is).
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {object|null}
+   */
+  function fireAnchorPoint(lat, lon) {
+    return floorPoint && readFloorPoint ? floorPoint(lat, lon) : null;
+  }
+
+  /**
+   * `fireAnchorHeight(lat, lon)` of the point's coordinate, read the same
+   * way, written to `out[0]`: read for every fire on every frame, it hands
+   * back no number to be boxed.
+   * @param {object} point From {@link fireAnchorPoint}.
+   * @param {Float64Array} out
+   */
+  function fireAnchorHeightAt(point, out) {
+    if (readFloorPoint(point, out)) out[0] += FIRE_ANCHOR_LIFT_M;
+    else out[0] = 0;
+  }
+
+  /**
+   * A count that changes whenever an anchor height read here could answer
+   * differently, or null when the floor keeps none (then every read may).
+   * @returns {number|null}
+   */
+  function fireAnchorRevision() {
+    const revision = floorRevision?.();
+    return Number.isFinite(revision) ? revision : null;
+  }
+
+  /**
+   * Keep the floor cell a fire's point (`fireAnchorPoint`) reads however
+   * cold, so a caller that reads it only when `fireAnchorRevision` changes
+   * does not see it let go meanwhile; false when the floor pins nothing.
+   * @param {object} point
+   * @returns {boolean}
+   */
+  function pinFireAnchor(point) {
+    return point && pinFloorPoint ? pinFloorPoint(point) : false;
+  }
+
+  /** Let go of a pin of `pinFireAnchor`. */
+  function unpinFireAnchor(point) {
+    if (point && unpinFloorPoint) unpinFloorPoint(point);
   }
 
   /** @type {?Promise<boolean>} Tail of the batch chain — batches run strictly
@@ -88,5 +143,14 @@ export function createFireAnchors({
     _chain = null;
   }
 
-  return { fireAnchorHeight, warmFireAnchorFloors, _resetFireAnchorsForTest };
+  return {
+    fireAnchorHeight,
+    fireAnchorPoint,
+    fireAnchorHeightAt,
+    fireAnchorRevision,
+    pinFireAnchor,
+    unpinFireAnchor,
+    warmFireAnchorFloors,
+    _resetFireAnchorsForTest,
+  };
 }

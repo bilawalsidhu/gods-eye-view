@@ -13,7 +13,6 @@ import { followRootClass } from '../rail/rootClass.js';
 import SceneDialog from './panels/SceneDialog.vue';
 import SceneOptions from './SceneOptions.vue';
 import SceneShotList from './SceneShotList.vue';
-import DirectionsControls from './panels/DirectionsControls.vue';
 import DrawControls from './panels/DrawControls.vue';
 import GeoImport from './panels/GeoImport.vue';
 import WorkflowsSection from './panels/WorkflowsSection.vue';
@@ -104,7 +103,7 @@ onBeforeUnmount(() => stopOpenClass?.());
   <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
     <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
       <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
-      <div class="utilities-tools"><GeoImport /><DrawControls /><DirectionsControls /></div>
+      <div class="utilities-tools"><GeoImport /><DrawControls /></div>
       <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
     </section>
     <section class="tools-section" data-section="imagery" :aria-label="t('Imagery')">

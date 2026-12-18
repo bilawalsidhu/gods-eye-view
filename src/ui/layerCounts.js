@@ -28,7 +28,8 @@ export const usesLoadedCount = (id, tone) =>
  * hour. Null otherwise, while the layer counts what it
  * loaded (`usesLoadedCount`), and while it has counted nothing.
  * @param {string} id @param {string|null|undefined} tone
- * @param {{worldwideCount?: number|null, lastUpdate?: number, loadedCountArea?: object|null, atMs?: number}|null|undefined} stats - The layer's, while it is on.
+ * @param {{worldwideCount?: number|null, lastUpdate?: number, dataAt?: number|null, loadedCountArea?: object|null, atMs?: number}|null|undefined} stats - The layer's, while it is on.
+ * @returns {{count: number, at: number|null}|null} `at` null: a snapshot of unknown time.
  */
 export function ownWorldwideCount(id, tone, stats) {
   if (!stats || stats.loadedCountArea !== null || usesLoadedCount(id, tone))
@@ -38,7 +39,12 @@ export function ownWorldwideCount(id, tone, stats) {
   // The world's count, not what is drawn: hidden categories and contacts
   // another layer draws still count.
   const count = stats.worldwideCount;
-  if (!(count > 0) || !Number.isFinite(stats.lastUpdate)) return null;
+  if (!(count > 0)) return null;
+  // A snapshot of unknown time (`dataAt` null) counts at no known time: any
+  // dated summary wins over it.
+  if (Object.hasOwn(stats, 'dataAt') && stats.dataAt === null)
+    return { count, at: null };
+  if (!Number.isFinite(stats.lastUpdate)) return null;
   return { count, at: stats.lastUpdate };
 }
 
@@ -46,6 +52,7 @@ export function ownWorldwideCount(id, tone, stats) {
 function newerCount(own, summary) {
   if (!own) return summary ?? null;
   if (!summary || !Number.isFinite(summary.at)) return own;
+  if (own.at === null) return summary;
   return own.at >= summary.at ? own : summary;
 }
 

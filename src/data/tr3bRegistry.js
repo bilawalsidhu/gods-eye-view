@@ -38,6 +38,19 @@ export const TR3B_CLASS = 'tr3b';
 
 /** @param {*} id Raw contact id. @returns {string} Normalized registry key. */
 function key(id) {
+  // A string with nothing to trim or lower (as the feeds' ids are) is its
+  // own key: checked by its characters, which makes no new string.
+  if (typeof id === 'string') {
+    let plain = true;
+    for (let i = 0; i < id.length; i++) {
+      const c = id.charCodeAt(i);
+      if (c <= 32 || (c >= 65 && c <= 90) || c > 127) {
+        plain = false;
+        break;
+      }
+    }
+    if (plain) return id;
+  }
   return String(id ?? '')
     .trim()
     .toLowerCase();
@@ -49,6 +62,10 @@ function key(id) {
  * @returns {boolean}
  */
 export function isTr3b(id) {
+  // Asked for every contact every frame: with none converted (nearly
+  // always) a string is asked nothing more. Anything else is still made a
+  // key, as it always was (its conversion may throw, or do more).
+  if (_converted.size === 0 && typeof id === 'string') return false;
   const k = key(id);
   return k ? _converted.has(k) : false;
 }

@@ -10,6 +10,7 @@ import {
   boundedImport,
 } from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
+import { tn } from '../i18n/index.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { heightsOf } from '../queries/heights.js';
 import {
@@ -583,7 +584,13 @@ export async function settleImportedDrawing(read, viewer, signal) {
   if (entityCount > MAX_IMPORT_ENTITIES)
     throw new GeoImportError(
       `That file has ${entityCount.toLocaleString()} map objects; the limit is ${MAX_IMPORT_ENTITIES.toLocaleString()}.`,
-      msg('That file has {count} map objects; the limit is {limit}.'),
+      (values) =>
+        tn(
+          entityCount,
+          'That file has {count} map object; the limit is {limit}.',
+          'That file has {count} map objects; the limit is {limit}.',
+          values,
+        ),
       {
         count: entityCount,
         limit: MAX_IMPORT_ENTITIES,

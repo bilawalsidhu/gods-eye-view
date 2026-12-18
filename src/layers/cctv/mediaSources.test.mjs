@@ -258,6 +258,7 @@ test('a plane waiting for video draws its stills in the projection loop', (t) =>
     refreshProjectionTextures() {},
   });
   parts.model.projectionLoopIsNeeded = () => true;
+  parts.model.projectionWorkIsNeeded = () => false;
   parts.rendering.refreshCctvFocusStyles = () => {};
   parts.selection = { getActiveRecord: () => record };
   state._projectionRaf = 0;

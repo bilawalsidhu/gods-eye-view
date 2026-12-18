@@ -334,5 +334,15 @@ export function createControls({ state, parts }) {
     },
   };
 
-  return { methods, notify };
+  /**
+   * Let go of what is kept for detection (the last list handed it and the
+   * pooled objects it is made from, each holding a train's marker position):
+   * off, the layer is never asked.
+   */
+  function forgetDetection() {
+    detectResult.length = 0;
+    detectPool.length = 0;
+  }
+
+  return { methods, notify, forgetDetection };
 }

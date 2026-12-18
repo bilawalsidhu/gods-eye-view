@@ -33,7 +33,7 @@ export function shippedCatalogLocales(dir = LOCALES_DIR) {
  * share a chunk, and shipped catalogs with no chunk when the translator is in
  * the bundle.
  * @param {Record<string, {type: string, fileName: string, isEntry?: boolean,
- *   imports?: string[], modules?: Record<string, unknown>}>} bundle Rollup's
+ *   imports?: string[], modules?: Record<string, unknown>}>} bundle Rolldown's
  *   output bundle.
  * @param {readonly string[]} [locales] Shipped catalog locales.
  * @returns {string[]} One sentence per problem; empty when all is well.
@@ -86,7 +86,7 @@ export function localeChunksPlugin() {
     name: 'locale-chunks',
     apply: 'build',
     generateBundle(outputOptions, bundle) {
-      if (outputOptions.inlineDynamicImports) return;
+      if (outputOptions.codeSplitting === false) return;
       const problems = localeChunkProblems(bundle);
       if (problems.length)
         this.error(

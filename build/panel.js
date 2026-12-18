@@ -24,9 +24,9 @@ export function panelBuildConfig(config) {
       emptyOutDir: true,
       modulePreload: false,
       cssCodeSplit: false,
-      rollupOptions: {
-        ...config.build?.rollupOptions,
-        output: { inlineDynamicImports: true },
+      rolldownOptions: {
+        ...config.build?.rolldownOptions,
+        output: { codeSplitting: false },
       },
     },
   };
