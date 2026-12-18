@@ -467,6 +467,17 @@ export function isLikelyIcelandCoordinate(lat, lon) {
   );
 }
 
+/** Luxembourg bounding box (the country is roughly 49.45..50.18 N, 5.73..6.53 E). */
+export function isLikelyLuxembourgCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 49.4 &&
+    lat <= 50.2 &&
+    lon >= 5.7 &&
+    lon <= 6.6
+  );
+}
+
 /**
  * Decode numeric HTML character references, decimal ("&#237;") and hex
  * ("&#xED;") alike, the entity form the Catalonia feed uses for accented

@@ -22,6 +22,10 @@ import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
 import {
+  LUXEMBOURG_SOURCE_KIND,
+  isLuxembourgUnavailableImage,
+} from './cctv/luxembourg.js';
+import {
   ILLINOIS_SOURCE_KIND,
   isIllinoisUnavailableImage,
 } from './cctv/illinois.js';
@@ -717,8 +721,10 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
                 label: source.provider || 'MLIT river cameras',
                 message: 'Provider camera under adjustment',
               }
-            : source?.sourceKind === ILLINOIS_SOURCE_KIND &&
-                isIllinoisUnavailableImage(upstreamImage)
+            : (source?.sourceKind === LUXEMBOURG_SOURCE_KIND &&
+                  isLuxembourgUnavailableImage(upstreamImage)) ||
+                (source?.sourceKind === ILLINOIS_SOURCE_KIND &&
+                  isIllinoisUnavailableImage(upstreamImage))
               ? {
                   status: 'CAMERA UNAVAILABLE',
                   label: source.provider,
