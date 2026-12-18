@@ -771,3 +771,53 @@ test('a ground read that keeps throwing is reported once, and asks for no frame'
   assert.equal(frames, 0, 'no frame asked for');
   assert.equal(fake.items.get('a').pos.height, 100);
 });
+
+test('one item whose read keeps throwing holds back no other', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  const port = createFlooredItems({ scene, report: () => {} });
+  const fake = fakeHandle();
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([
+    pin('a', 10, 20, 100),
+    pin('b', 10.001, 20, 100),
+    pin('c', 10, 20.001, 100),
+  ]);
+  const read = scene.getHeight;
+  scene.getHeight = (cartographic, reference) => {
+    if (
+      Math.abs(Cesium.Math.toDegrees(cartographic.longitude) - 10) < 1e-9 &&
+      Math.abs(Cesium.Math.toDegrees(cartographic.latitude) - 20) < 1e-9
+    )
+      throw new TypeError('no read at a');
+    return read.call(scene, cartographic, reference);
+  };
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  port.beforeRender();
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 100, 'a on its floor');
+  assert.equal(fake.items.get('b').pos.height, 90);
+  assert.equal(fake.items.get('c').pos.height, 90);
+  scene.getHeight = read;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 90, 'a clamped once it reads');
+  assert.equal(live(scene).length, 3);
+});
+
+test('each distinct read error is reported once', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const reported = [];
+  const port = createFlooredItems({
+    scene,
+    report: (e) => reported.push(e.message),
+  });
+  const fake = fakeHandle();
+  port.wrap(fake.handle, referenceOf);
+  let n = 0;
+  scene.getHeight = () => {
+    n += 1;
+    throw new TypeError(n % 2 ? 'A' : 'B');
+  };
+  fake.handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
+  for (let i = 0; i < 4; i++) port.beforeRender();
+  assert.deepEqual(reported.sort(), ['A', 'B']);
+});

@@ -81,17 +81,20 @@ export function createFlooredItems({ scene, report = uncaught }) {
   const live = new Set();
   /** The sets with entries to write again. */
   const pending = new Set();
-  /** A ground read that threw this frame, or null. */
-  let failed = null;
-  /** The message of the last read error reported: one reported once. */
-  let reportedMessage = null;
+  /** Ground read errors thrown since the last frame, to report. */
+  const failed = [];
+  /** The messages of read errors reported (each once), at most `REPORTED_MAX`. */
+  const reported = new Set();
+  const REPORTED_MAX = 16;
+  /** A read threw: the distances are looked at again in the next frame drawn. */
+  let retry = false;
   /**
    * A ground read threw: the item stays on its floor, and is tried again in
-   * the next frame drawn (no frame is asked for), the error reported once.
+   * the next frame drawn (no frame is asked for), each error reported once.
    */
   function readFailed(error) {
-    failed ??= error;
-    lookedFrom.x = NaN;
+    retry = true;
+    if (failed.length < REPORTED_MAX) failed.push(error);
   }
   /** Where the eye was when distances were last looked at. */
   const lookedFrom = new Cesium.Cartesian3(NaN, NaN, NaN);
@@ -180,8 +183,8 @@ export function createFlooredItems({ scene, report = uncaught }) {
       try {
         ground = surfaceHeight(scene, cartographic, entry.reference);
       } catch (error) {
-        // Not followed: far, on its floor; tried again next frame.
-        entry.near = false;
+        // Near but not followed: on its floor, tried again next frame.
+        entry.ground = undefined;
         readFailed(error);
         return;
       }
@@ -204,8 +207,6 @@ export function createFlooredItems({ scene, report = uncaught }) {
           );
         } catch (error) {
           entry.remove = null;
-          entry.near = false;
-          entry.ground = undefined;
           readFailed(error);
         }
     }
@@ -303,12 +304,13 @@ export function createFlooredItems({ scene, report = uncaught }) {
         if (eye)
           for (const entry of entries.values()) {
             const near = nearOf(entry, eye);
-            if (near === entry.near) continue;
+            // Unchanged, but for a near one whose read threw: tried again.
+            if (near === entry.near && (!near || entry.remove)) continue;
             entry.near = near;
             if (near) {
               follow(entry);
-              // Its read threw: left far, and looked at again next frame.
-              if (!entry.near) continue;
+              // Its read threw again: on its floor, tried next frame.
+              if (!entry.remove) continue;
             } else unfollow(entry);
             queue(entry);
           }
@@ -416,8 +418,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
             entry.near = true;
             // Followed again, at the ground it had (a queued one included).
             follow(entry);
-            if (entry.near && state.ground !== undefined)
-              entry.ground = state.ground;
+            if (state.ground !== undefined) entry.ground = state.ground;
             queue(entry);
           } else if (!state.near && entry.remove) unfollow(entry);
           // Still followed: its queued ground stays queued.
@@ -533,25 +534,25 @@ export function createFlooredItems({ scene, report = uncaught }) {
         return;
       }
       const eye = eyeOf();
+      const again = retry;
+      retry = false;
       const looked =
-        eye && !Cesium.Cartesian3.equals(eye, lookedFrom)
+        eye && (again || !Cesium.Cartesian3.equals(eye, lookedFrom))
           ? Cesium.Cartesian3.clone(eye, lookedFrom)
           : null;
       // A still eye: only the sets with writes queued.
       if (looked) for (const set of live) set.frame(looked);
       else if (pending.size) for (const set of pending) set.frame(null);
       if (pending.size) pending.clear();
-      if (failed) {
-        // A ground read threw: looked at again in the next frame drawn,
-        // still or not, and reported once.
-        const error = failed;
-        failed = null;
-        lookedFrom.x = NaN;
-        const message = String(error?.message ?? error);
-        if (message !== reportedMessage) {
-          reportedMessage = message;
+      // Reads that threw: each error reported once.
+      if (failed.length) {
+        for (const error of failed) {
+          const message = String(error?.message ?? error);
+          if (reported.has(message) || reported.size >= REPORTED_MAX) continue;
+          reported.add(message);
           report(error);
         }
+        failed.length = 0;
       }
     },
     /** Every follow stops. */
