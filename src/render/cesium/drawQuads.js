@@ -65,7 +65,7 @@ export function createQuadSets({
   requestRender,
 }) {
   /** Materials replaced this frame, destroyed once it has drawn. */
-  let retired = [];
+  const retired = [];
 
   /** Media events after which a video draws again, with no frame asked. */
   const VIDEO_EVENTS = ['play', 'playing', 'canplay', 'loadeddata', 'seeked'];
@@ -100,6 +100,7 @@ export function createQuadSets({
     if (record.host && !record.host.isDestroyed?.()) return record.host;
     const host = new Cesium.PrimitiveCollection();
     const quads = new Map();
+    const activeQuads = new Set();
     // Materials hold their textures, which primitives leave alone: the
     // host destroys them as it goes.
     const destroyHost = host.destroy.bind(host);
@@ -108,11 +109,14 @@ export function createQuadSets({
         freeMaterial(entry.material);
         unwatchVideo(entry);
         unfollowFrames(entry);
+        entry.source = entry.item = entry.image = null;
       }
       quads.clear();
+      activeQuads.clear();
       return destroyHost();
     };
     record.quads = quads;
+    record.activeQuads = activeQuads;
     replaceHost(record, host);
     return host;
   }
@@ -168,7 +172,7 @@ export function createQuadSets({
     // loads the image on its first draw.
     entry.image = item.source?.image;
     holdImage(entry.material, entry.image);
-    entry.videoSize = null;
+    entry.videoWidth = entry.videoHeight = null;
     entry.fill = host.add(
       new Cesium.Primitive({
         geometryInstances: new Cesium.GeometryInstance({
@@ -216,6 +220,8 @@ export function createQuadSets({
     entry.pickable = allowPicking;
     entry.outlineKey = outlineKey(item.outline);
     entry.uploadFrames = 2;
+    if (entry.fill.show) record.activeQuads?.add(entry);
+    else record.activeQuads?.delete(entry);
     watchVideo(entry);
   }
 
@@ -224,16 +230,19 @@ export function createQuadSets({
     if (!entry) return;
     record.quads.delete(id);
     unbuild(record, entry);
+    entry.item = null;
   }
 
   function unbuild(record, entry) {
     unfollowFrames(entry);
+    record.activeQuads?.delete(entry);
     const host = record.host;
     for (const primitive of [entry.fill, entry.outline])
       if (primitive && host && !host.isDestroyed()) host.remove(primitive);
     freeMaterial(entry.material);
     unwatchVideo(entry);
     entry.fill = entry.outline = entry.material = null;
+    entry.source = entry.image = null;
   }
 
   /** A new material for an entry, the old one freed once the frame drew. */
@@ -243,7 +252,7 @@ export function createQuadSets({
     entry.image = entry.item.source?.image;
     holdImage(entry.material, entry.image);
     entry.fill.appearance.material = entry.material;
-    entry.videoSize = null;
+    entry.videoWidth = entry.videoHeight = null;
     entry.uploadFrames = 2;
     if (old) retired.push(old);
   }
@@ -270,6 +279,12 @@ export function createQuadSets({
     const show = item.show !== false;
     matrixOf(item, entry.fill.modelMatrix);
     entry.fill.show = show;
+    if (show) {
+      record.activeQuads?.add(entry);
+    } else {
+      unfollowFrames(entry);
+      record.activeQuads?.delete(entry);
+    }
     if (entry.outline) {
       Cesium.Matrix4.clone(entry.fill.modelMatrix, entry.outline.modelMatrix);
       entry.outline.show = show;
@@ -325,18 +340,29 @@ export function createQuadSets({
     source instanceof globalThis.HTMLVideoElement;
 
   /**
-   * Each frame, before it draws: a video whose size changed since its
+   * Each frame, before it draws: a shown video whose size changed since its
    * texture was made is read at its new size.
    */
   function beforeRender(sets) {
     for (const record of sets) {
       if (record.kind !== 'quads' || !record.quads) continue;
-      for (const entry of record.quads.values()) {
+      if (record.spec?.show === false || record.host?.show === false) continue;
+      const entries = record.activeQuads ?? record.quads.values();
+      for (const entry of entries) {
         const video = entry.source;
-        if (!entry.fill || !isVideo(video) || video.readyState < 2) continue;
-        const size = `${video.videoWidth}x${video.videoHeight}`;
-        if (entry.videoSize === null) entry.videoSize = size;
-        else if (entry.videoSize !== size) rebind(entry);
+        if (!entry.fill?.show || !isVideo(video) || video.readyState < 2)
+          continue;
+        // The size its texture was made at, kept as numbers: nothing is
+        // made each frame to compare it.
+        const { videoWidth, videoHeight } = video;
+        if (entry.videoWidth == null) {
+          entry.videoWidth = videoWidth;
+          entry.videoHeight = videoHeight;
+        } else if (
+          entry.videoWidth !== videoWidth ||
+          entry.videoHeight !== videoHeight
+        )
+          rebind(entry);
       }
     }
   }
@@ -380,14 +406,17 @@ export function createQuadSets({
    * next frame is wanted now.
    */
   function afterRender(sets) {
-    for (const material of retired) freeMaterial(material);
-    retired = [];
+    if (retired.length) {
+      for (const material of retired) freeMaterial(material);
+      retired.length = 0;
+    }
     let playing = false;
     for (const record of sets) {
       if (record.kind !== 'quads' || !record.quads) continue;
       const setShown =
         record.spec.show !== false && record.host?.show !== false;
-      for (const entry of record.quads.values()) {
+      const entries = record.activeQuads ?? record.quads.values();
+      for (const entry of entries) {
         if (!setShown || !entry.fill?.show) {
           unfollowFrames(entry);
           continue;

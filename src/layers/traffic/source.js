@@ -176,6 +176,14 @@ export function createTrafficSource({
       flow.resetFlowTileCache();
       mapTiles.clear();
     },
+    /**
+     * Let go of the decoded road tiles other OpenFreeMap readers share, which
+     * `resetFlowTileCache` keeps for them. After both, the next road request
+     * reads its tiles again.
+     */
+    releaseSharedRoadTiles() {
+      mapTiles.releaseSharedDecoded?.();
+    },
     async requestOsmRoads(
       box,
       { majorOnly = false, signal, onTile, coverage = box.coverage } = {},

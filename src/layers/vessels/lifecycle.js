@@ -135,6 +135,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.lastVisibilityUpdate = 0;
     state.lastFocusUpdate = 0;
     state.activeFocusCount = 0;
+    state.focusTransitioning = false;
     state.activeLabelCount = 0;
     state.selectedRecord = null;
     state.trail = null;

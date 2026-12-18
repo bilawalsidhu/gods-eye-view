@@ -148,3 +148,35 @@ test('ar: the analyst card title keeps the bidi isolates around its values', () 
     setLocale('en');
   }
 });
+
+test('an unknown-value caveat shows in the UI language with a readable label', () => {
+  const notesFor = (caveat) =>
+    cardFor('analyst_query', { ...radius, display: { ...radius.display, caveat } })
+      .view.result.notes;
+  const many =
+    'routeDestination is unknown for 23 records that match the rest of the query, so they are not counted';
+  assert.ok(
+    notesFor(many).includes('destination unknown for 23 matching flights, not counted'),
+  );
+  assert.ok(
+    notesFor(
+      'routeOrigin is unknown for 1 record that matches the rest of the query, so it is not counted',
+    ).includes('origin unknown for 1 matching flight, not counted'),
+  );
+  assert.ok(
+    notesFor(
+      'verticalRateMps is unknown for 2 records that match the rest of the query, so they are not counted',
+    ).includes('value unknown for 2 matching records, not counted'),
+  );
+  setLocale('de');
+  try {
+    const notes = notesFor(many);
+    assert.ok(
+      notes.includes('Ziel unbekannt bei 23 passenden Flügen, nicht gezählt'),
+      JSON.stringify(notes),
+    );
+    assert.doesNotMatch(JSON.stringify(notes), /routeDestination/);
+  } finally {
+    setLocale('en');
+  }
+});

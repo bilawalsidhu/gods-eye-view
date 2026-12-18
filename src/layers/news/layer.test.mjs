@@ -19,7 +19,11 @@ import {
   MISSION_LABEL,
   fakeInputUnderLabel,
 } from '../../input/testDoubles.mjs';
-import { NEWS_OVERLAY_SOURCE_ID } from './model.js';
+import {
+  NEWS_FEED_MAX,
+  NEWS_OVERLAY_SOURCE_ID,
+  reportMarkerPosition,
+} from './model.js';
 
 const NOW = Date.parse('2026-10-28T10:00:00Z');
 const hotspotsPayload = {
@@ -69,6 +73,7 @@ function fixture(
     showReportList,
     underLabel = false,
     hitTestOverlay = () => null,
+    groundFloor,
   } = {},
 ) {
   const calls = { feed: [], hotspots: 0, outline: 0 };
@@ -181,6 +186,7 @@ function fixture(
     },
     ...(pictureCards ? { pictureCards } : {}),
     ...(hostFarView ? { hostFarView } : {}),
+    ...(groundFloor ? { groundFloor } : {}),
   });
   // The context store announces selections on `window`, which Node lacks.
   const originalWindow = globalThis.window;
@@ -1751,7 +1757,7 @@ test('a click on a marker selects its report, on a beacon chooses its hotspot, o
     String(item.id).startsWith('news:report:major~'),
   );
   assert.ok(marker, 'the report has a marker');
-  // Drawn over terrain, clamped to the ground, at an ECEF position.
+  // Drawn over everything, clamped to the ground, at an ECEF position.
   assert.equal(marker.height, 'clampGround');
   assert.equal(marker.disableDepthTest, Number.POSITIVE_INFINITY);
   assert.ok(Number.isFinite(marker.pos.x));
@@ -1767,6 +1773,231 @@ test('a click on a marker selects its report, on a beacon chooses its hotspot, o
   });
   layer.disable();
   assert.equal(clickHandlers.size, 0);
+});
+
+// A ground floor (`groundFloor`'s shape) whose cells are warm once `warm`
+// holds; its floor at a place is 1,000 m plus the latitude, so each pin's
+// height says where it was read. `resolveGroundFloorCells` waits for
+// `release()`, then warms them, unless told to fail.
+function fakeGroundFloor({ warm = true, fails = false } = {}) {
+  let release = () => {};
+  const floor = {
+    warm,
+    resolves: [],
+    heightAt: (lat) => 1_000 + lat,
+    cachedGroundFloor: (lat) => (floor.warm ? floor.heightAt(lat) : null),
+    resolveGroundFloorCells: (points) => {
+      floor.resolves.push(points);
+      return new Promise((resolve) => {
+        release = () => {
+          if (!fails) floor.warm = true;
+          resolve();
+        };
+      });
+    },
+    release: () => release(),
+  };
+  return floor;
+}
+
+const reportPins = (items) =>
+  ['halos', 'points', 'icons'].flatMap((part) =>
+    items(part)
+      .filter((item) => String(item.id).startsWith('news:report:'))
+      .map((item) => ({ part, item })),
+  );
+
+const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-3;
+
+test('report pins stand on the ground floor at a height of their own, drawn over everything', async (t) => {
+  const groundFloor = fakeGroundFloor();
+  const { layer, items } = fixture(t, { height: 500_000, groundFloor });
+  layer.enable();
+  await layer.update();
+  await flush();
+  const pins = reportPins(items);
+  // A halo rings the pressing report's marker; markers are icons or dots.
+  assert.ok(
+    pins.some(({ part }) => part === 'halos'),
+    'a halo is drawn',
+  );
+  assert.ok(
+    pins.some(({ part }) => part !== 'halos'),
+    'a marker is drawn',
+  );
+  for (const { item } of pins) {
+    // Clamped with its floor given: the renderer stands it there while the
+    // eye is far, and clamps it only up close.
+    assert.equal(item.height, 'clampGround', item.id);
+    assert.ok(Number.isFinite(item.floor), item.id);
+    assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY, item.id);
+  }
+  // Each at the floor of its own place.
+  const { lat, lon } = reportMarkerPosition(report('major'), 0);
+  const marker = pins.find(
+    ({ part, item }) => part !== 'halos' && item.id === 'news:report:major~0',
+  );
+  assert.ok(marker, "the major report's marker is drawn");
+  assert.ok(
+    near(marker.item.pos, fromDegrees(lon, lat, groundFloor.heightAt(lat))),
+    'on its floor',
+  );
+  assert.equal(marker.item.floor, groundFloor.heightAt(lat), 'its floor given');
+  const halo = pins.find(({ item }) => item.id === 'news:report:major~0~halo');
+  assert.ok(halo, 'the pressing report has a halo');
+  assert.ok(near(halo.item.pos, marker.item.pos), 'the halo rings it');
+  assert.equal(groundFloor.resolves.length, 0, 'warm floors are not asked');
+  layer.disable();
+});
+
+test('a report pin and its card wait for its floor, never at sea level, and stand on it once read', async (t) => {
+  const groundFloor = fakeGroundFloor({ warm: false });
+  const handed = [];
+  const reports = [
+    report('major', {
+      severity: 3,
+      event: {
+        size: 3,
+        severity: 3,
+        lastAt: '2026-10-28T09:30:00.000Z',
+        sides: [],
+        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+      },
+    }),
+  ];
+  const { layer, items } = fixture(t, {
+    height: 500_000,
+    groundFloor,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+    pictureCards: (cards) => handed.push(cards),
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  // Not read yet: no pin and no card, and the floors are asked for.
+  assert.equal(reportPins(items).length, 0, 'no pin before its floor');
+  assert.ok(handed.length > 0, 'the host is handed the cards');
+  assert.ok(
+    handed.every((cards) => cards.length === 0),
+    'no card before its floor',
+  );
+  assert.ok(groundFloor.resolves.flat().length > 0, 'the floors are asked');
+  // The read brings them: the pins and cards stand on their floors.
+  groundFloor.release();
+  await flush();
+  const pins = reportPins(items);
+  assert.ok(pins.length > 0, 'the pins are drawn once their floor is read');
+  for (const { item } of pins) {
+    assert.equal(item.height, 'clampGround', item.id);
+    assert.ok(Number.isFinite(item.floor), item.id);
+  }
+  const cards = handed.at(-1);
+  assert.ok(cards.length > 0, 'the cards come with them');
+  for (const card of cards)
+    assert.equal(card.height, groundFloor.heightAt(card.lat), card.id);
+  layer.disable();
+});
+
+// The layer's own picture cards are drawn on a canvas, which Node lacks:
+// the selected report's card stands for them.
+test("the selected report's card waits for its marker's floor too", async (t) => {
+  const groundFloor = fakeGroundFloor({ warm: false });
+  const reports = [
+    report('major', {
+      severity: 3,
+      event: {
+        size: 3,
+        severity: 3,
+        lastAt: '2026-10-28T09:30:00.000Z',
+        sides: [],
+        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+      },
+    }),
+  ];
+  const { layer, entries } = fixture(t, {
+    height: 500_000,
+    groundFloor,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.setParams({ reportId: 'major' });
+  await flush();
+  const cardsIn = (list) =>
+    (list ?? []).filter(
+      (entry) =>
+        entry.id.startsWith('event-card:') ||
+        entry.id.startsWith('selected-report:'),
+    );
+  assert.equal(cardsIn(entries.at(-1)).length, 0, 'no card at sea level');
+  groundFloor.release();
+  await flush();
+  const cards = cardsIn(entries.at(-1));
+  assert.ok(
+    cards.some((entry) => entry.id === 'selected-report:major'),
+    "the selected report's card",
+  );
+  const { lat, lon } = reportMarkerPosition(report('major'), 0);
+  const floor = fromDegrees(lon, lat, groundFloor.heightAt(lat));
+  // At the marker as drawn (a getter, read each frame), at its floor here.
+  for (const entry of cards)
+    assert.ok(near(entry.position(), floor), `${entry.id} on the floor`);
+  layer.disable();
+});
+
+test("zoomed out, a host's picture card asks for no floor and stands at height 0 until one is read", async (t) => {
+  const groundFloor = fakeGroundFloor({ warm: false });
+  const reports = [
+    report('major', {
+      severity: 3,
+      event: {
+        size: 1,
+        lastAt: '2026-10-28T09:00:00.000Z',
+        sides: [],
+        image: { url: 'https://example.com/major.jpg', publisher: 'Example' },
+      },
+    }),
+  ];
+  const handed = [];
+  const { layer } = fixture(t, {
+    height: 20_000_000,
+    groundFloor,
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+    pictureCards: (cards) => handed.push(cards),
+  });
+  layer.enable();
+  await layer.update();
+  layer.setParams({ filters: { minSeverity: 0 } });
+  await flush();
+  const cards = handed.at(-1);
+  assert.deepEqual(
+    cards.map((card) => [card.id, card.height]),
+    [['major', 0]],
+  );
+  assert.equal(groundFloor.resolves.length, 0, 'no floor asked for');
+  layer.disable();
+});
+
+test('a floor read that brings no floor is not asked again in a loop, and its pins stay out', async (t) => {
+  const groundFloor = fakeGroundFloor({ warm: false, fails: true });
+  const { layer, items } = fixture(t, { height: 500_000, groundFloor });
+  layer.enable();
+  await layer.update();
+  await flush();
+  // Each read fails. A read asks again only for a render made while it
+  // ran: once the layer is still, the reads stop.
+  let reads = -1;
+  for (let i = 0; i < 5 && groundFloor.resolves.length !== reads; i++) {
+    reads = groundFloor.resolves.length;
+    groundFloor.release();
+    await flush();
+    await flush();
+  }
+  assert.equal(groundFloor.resolves.length, reads, 'no loop of reads');
+  assert.ok(reads <= 3, `${reads} reads`);
+  assert.equal(reportPins(items).length, 0, 'no pin at sea level');
+  layer.disable();
 });
 
 test("a click on a mission label over a report's card never opens the card, and keeps the report", async (t) => {
@@ -2118,6 +2349,41 @@ test('with older pages unread, the times are whole only from the oldest report l
   assert.equal(view.timesFrom, Date.parse('2026-10-28T04:00:00Z'));
 });
 
+test('a feed cut to its limit has whole times only from the oldest report kept', async (t) => {
+  // One report a minute, one more than the feed keeps, and no older page.
+  const minutesAgo = (minutes) => NOW - minutes * 60_000;
+  const { layer } = fixture(t, {
+    source: {
+      getFeed: async () => ({
+        reports: Array.from({ length: NEWS_FEED_MAX + 1 }, (_, index) =>
+          report(`minute-${index + 1}`, {
+            publishedAt: new Date(minutesAgo(index + 1)).toISOString(),
+          }),
+        ),
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  let view = layer.getRowControls().feed;
+  assert.equal(view.hasMore, false);
+  assert.equal(view.times.length, NEWS_FEED_MAX);
+  // The report dropped is older, so the window is not whole.
+  assert.equal(view.timesFrom, minutesAgo(NEWS_FEED_MAX) + 1);
+  // The filters do not change the bound: it comes from the whole feed.
+  layer.setParams({ filters: { minSeverity: 3 } });
+  await settle();
+  view = layer.getRowControls().feed;
+  assert.deepEqual(view.times, []);
+  assert.equal(view.timesFrom, minutesAgo(NEWS_FEED_MAX) + 1);
+  // A shorter window starts after the oldest report kept.
+  layer.setParams({ filters: { hours: 1 } });
+  await settle();
+  assert.equal(layer.getRowControls().feed.timesFrom, NOW - 3_600_000);
+});
+
 test('markers published outside a time range dim, and come back when it clears', async (t) => {
   const { layer, items } = fixture(t, { source: hourly(), height: 500_000 });
   layer.enable();
@@ -2349,4 +2615,30 @@ test('a report pinned at several places gives every place with its record', asyn
     { lat: 50, lon: 30.5 },
     { lat: 46.5, lon: 30.7 },
   ]);
+});
+
+test('a cap that splits reports of one time does not mark that time whole', async (t) => {
+  const tied = '2026-10-28T04:00:00.000Z';
+  const reports = [
+    ...Array.from({ length: NEWS_FEED_MAX - 1 }, (_, index) =>
+      report(`newer-${index}`, {
+        publishedAt: new Date(NOW - (index + 1) * 30_000).toISOString(),
+      }),
+    ),
+    // A GDELT export's reports share its quarter hour.
+    report('tied-a', { publishedAt: tied }),
+    report('tied-b', { publishedAt: tied }),
+  ];
+  const { layer } = fixture(t, {
+    source: { getFeed: async () => ({ reports, nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const view = layer.getRowControls().feed;
+  assert.equal(view.hasMore, false);
+  assert.equal(view.times.length, NEWS_FEED_MAX);
+  assert.equal(view.times.filter((ms) => ms === Date.parse(tied)).length, 1);
+  // One 04:00 report was dropped, so 04:00 itself is not whole.
+  assert.ok(view.timesFrom > Date.parse(tied));
 });

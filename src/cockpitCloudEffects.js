@@ -167,6 +167,14 @@ export function cockpitCloudRenderSize(width, height) {
   };
 }
 
+// How near the drawn strength must be to its target before an invisible
+// sky stops asking for frames: further frames would move it by less than this,
+// which no pixel of a later fade-in can show.
+const SETTLED_STRENGTH = 1e-6;
+// While nothing is visible, the loop looks again once a second (the weather
+// refresh check runs once a second either way).
+const IDLE_TICK_MS = 1000;
+
 /**
  * Weather-backed volumetric cloud pass that exists only while cockpit mode is
  * active. It owns no Cesium fog/post-process stages and cannot affect map mode.
@@ -185,6 +193,8 @@ class CockpitCloudEffectsController {
     this.locations = null;
     this.frame = null;
     this.refreshTimer = null;
+    // The once-a-second tick while the sky shows no cloud (see tick()).
+    this.idleTimer = null;
     this.startupTimer = null;
     this.lastFrameMs = 0;
     this.lastRefreshCheckMs = 0;
@@ -339,6 +349,7 @@ class CockpitCloudEffectsController {
       this.destroyed ||
       !this.enabled ||
       this.frame !== null ||
+      this.idleTimer !== null ||
       this.suspended ||
       this.orbit
     )
@@ -358,9 +369,32 @@ class CockpitCloudEffectsController {
     }, 450);
   }
 
+  /** Drop the idle tick. */
+  clearIdle() {
+    if (this.idleTimer !== null) window.clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  /** Whether nothing is drawn and nothing is fading: one tick a second will do. */
+  settledInvisible() {
+    return (
+      this.strength <= 0.035 &&
+      this.targetStrength <= 0.035 &&
+      Math.abs(this.targetStrength - this.strength) < SETTLED_STRENGTH
+    );
+  }
+
+  /** A new target while idle: frames again from the next one, as before. */
+  wakeIfIdle() {
+    if (this.idleTimer === null || this.settledInvisible()) return;
+    this.clearIdle();
+    this.frame = requestAnimationFrame((time) => this.tick(time));
+  }
+
   stop() {
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.frame = null;
+    this.clearIdle();
     if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);
@@ -427,6 +461,7 @@ class CockpitCloudEffectsController {
         if (error?.name !== 'AbortError') {
           this.targetStrength = 0;
           this.canvas.dataset.sourceStatus = 'unavailable';
+          this.wakeIfIdle();
         }
         return null;
       })
@@ -459,6 +494,7 @@ class CockpitCloudEffectsController {
       if (visible) this.render(0);
       else this.clear();
     }
+    this.wakeIfIdle();
   }
 
   tick(timeMs) {
@@ -477,6 +513,7 @@ class CockpitCloudEffectsController {
       this.frame = null;
       if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
+      this.clearIdle();
       return;
     }
 
@@ -516,6 +553,17 @@ class CockpitCloudEffectsController {
         this.refreshTimer = null;
         this.tick(performance.now());
       }, 1000);
+      return;
+    }
+    // No cloud drawn and none fading in or out: every frame would only clear
+    // the clear canvas again. Tick once a second for the weather check;
+    // applyWeather() brings the frames back when cloud is due.
+    if (this.settledInvisible()) {
+      this.frame = null;
+      this.idleTimer = window.setTimeout(() => {
+        this.idleTimer = null;
+        this.tick(performance.now());
+      }, IDLE_TICK_MS);
       return;
     }
     this.frame = requestAnimationFrame((time) => this.tick(time));
@@ -571,6 +619,7 @@ class CockpitCloudEffectsController {
       // too, plus the startup refresh timer; refresh() is suspend-guarded.
       if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
+      this.clearIdle();
       if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);
       this.startupTimer = null;
     } else if (document.body.classList.contains('cockpit-mode')) {

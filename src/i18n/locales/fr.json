@@ -5613,5 +5613,26 @@
     "many": "{back} le pouvaient il y a moins de {hoursBack} h",
     "other": "{back} le pouvaient il y a moins de {hoursBack} h"
   },
-  "Show {count} more": "Afficher {count} de plus"
+  "Show {count} more": "Afficher {count} de plus",
+  "destination unknown for {count} matching flights, not counted": {
+    "one": "destination inconnue pour {count} vol correspondant, non compté",
+    "many": "destination inconnue pour {count} de vols correspondants, non comptés",
+    "other": "destination inconnue pour {count} vols correspondants, non comptés"
+  },
+  "origin unknown for {count} matching flights, not counted": {
+    "one": "origine inconnue pour {count} vol correspondant, non compté",
+    "many": "origine inconnue pour {count} de vols correspondants, non comptés",
+    "other": "origine inconnue pour {count} vols correspondants, non comptés"
+  },
+  "value unknown for {count} matching records, not counted": {
+    "one": "valeur inconnue pour {count} enregistrement correspondant, non compté",
+    "many": "valeur inconnue pour {count} d’enregistrements correspondants, non comptés",
+    "other": "valeur inconnue pour {count} enregistrements correspondants, non comptés"
+  },
+  "No values high enough to show": "Aucune valeur assez élevée pour être affichée",
+  "{count} cells": {
+    "one": "{count} cellule",
+    "many": "{count} de cellules",
+    "other": "{count} cellules"
+  }
 }

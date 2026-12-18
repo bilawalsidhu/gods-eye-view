@@ -281,6 +281,8 @@ export function createStubRenderer(options = {}) {
     camera.port.followFrame = camera.eyeFrame;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
+  if (capabilities.has('eyeHeight'))
+    camera.port.eyeHeight = () => camera.port.pose().height;
   camera.port.setView({
     destination: { lon: -97.7431, lat: 30.2672, height: 15000000 },
   });
@@ -638,6 +640,23 @@ export function createStubRenderer(options = {}) {
         }
         if (options?.requestRender !== false) requestRender('draw');
         return true;
+      };
+    // `flooredItems`: a floored point or icon stands at its floor here (the
+    // stub reads no ground, so it never clamps).
+    if (capabilities.has('flooredItems'))
+      handle.flooredHeight = (id) => {
+        if (kind !== 'points' && kind !== 'icons') return null;
+        const item = record.items.get(id);
+        if (
+          !item ||
+          (item.height !== 'clampGround' && item.height !== 'relativeGround') ||
+          !Number.isFinite(item.floor)
+        )
+          return null;
+        return (
+          item.floor +
+          (item.height === 'relativeGround' ? (item.pos?.height ?? 0) : 0)
+        );
       };
     // A clustered set clusters again in the next frame drawn after a change.
     record.version = 0;

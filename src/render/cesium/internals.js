@@ -95,6 +95,35 @@ export function renderPending(scene) {
 }
 
 /**
+ * Whether a model's dynamic environment map has nothing left to do: no
+ * stage dirty, no compute command queued and no shader change waiting to be
+ * drawn. It builds over several frames after the model is ready (radiance
+ * map, specular convolutions, irradiance, then spherical harmonics read
+ * back), each stage changing the model's lighting, and asks for none of
+ * those frames itself; a widget that rests early keeps the unlit model.
+ * One that cannot update (not enabled, or the model has its own lighting)
+ * never changes, so it is settled.
+ * @param {object} manager Cesium DynamicEnvironmentMapManager.
+ * @returns {boolean}
+ */
+export function environmentMapSettled(manager) {
+  if (!manager.enabled || !manager.shouldUpdate) return true;
+  return !(
+    manager._shouldReset ||
+    manager._radianceMapDirty ||
+    manager._radianceCommandsDirty ||
+    manager._convolutionsCommandsDirty ||
+    manager._irradianceCommandDirty ||
+    manager._irradianceTextureDirty ||
+    manager._sphericalHarmonicCoefficientsDirty ||
+    manager._shouldRegenerateShaders ||
+    manager._radianceMapComputeCommands?.some(Boolean) ||
+    manager._convolutionComputeCommands?.some(Boolean) ||
+    manager._irradianceComputeCommand
+  );
+}
+
+/**
  * Calls `cb` each time Cesium completes a request or a worker task, in any
  * scene. A scene redraws on its own after each (its `requestRenderAfterFrame`
  * listeners): a terrain picker build after the camera moves, say, which no
@@ -325,8 +354,10 @@ export function customShaderTexture(shader, uniform) {
  * one read for several frames this way. Not enumerable: `destroyObject` reads
  * every enumerable field of a scene it has already half taken apart.
  * @param {object} scene Cesium Scene.
- * @param {{get: (stale: boolean) => boolean, cleared: () => void}} answer
- *   What Cesium is told of its own flag, and a call after each ground read.
+ * @param {{get: (stale: boolean, settle: () => void) => boolean,
+ *   cleared: () => void}} answer What Cesium is told of its own flag (`get`
+ *   may `settle` it, clearing it as a read would, without `cleared`), and a
+ *   call after each ground read.
  * @returns {() => void} Give the flag back, set. Nothing is done to a scene
  *   without the flag.
  */
@@ -334,10 +365,13 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
   const own = Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
   if (!own?.configurable || !('value' in own)) return () => {};
   let stale = own.value;
+  const settle = () => {
+    stale = false;
+  };
   Object.defineProperty(scene, '_globeHeightDirty', {
     configurable: true,
     enumerable: false,
-    get: () => get(stale),
+    get: () => get(stale, settle),
     set(value) {
       stale = value;
       if (!value) cleared();
@@ -356,6 +390,62 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
  */
 export function groundHeightUnderCamera(scene) {
   return scene._globeHeight;
+}
+
+/**
+ * Set the ground height Cesium keeps under its camera (`Scene#globeHeight`),
+ * the one `Scene.initializeFrame` tells the camera underground by.
+ * @param {object} scene Cesium Scene.
+ * @param {number|undefined} height Metres above the ellipsoid.
+ */
+export function setGroundHeightUnderCamera(scene, height) {
+  scene._globeHeight = height;
+}
+
+/**
+ * Stop the 3D tilesets refreshing the ground height under the camera as
+ * their tiles load. After each read under the camera `Scene.initializeFrame`
+ * follows the ground under the eye (`Scene#updateHeight` at the camera's own
+ * `positionCartographic`); each tileset keeps that follow in its
+ * `_addHeightCallbacks` and, after a frame that selects a new tile under the
+ * eye, reads the height again (`Scene#getHeight`, which copies tile geometry
+ * back from the GPU). Here the tilesets' entries for the camera lose their
+ * callback, as Cesium's own removal does; the globe's follow (which reads no
+ * GPU memory) and every other follow (clamped billboards and models) are
+ * left as they are. The next read under the camera removes these entries
+ * and follows afresh. Allocates nothing.
+ * @param {object} scene Cesium Scene.
+ * @returns {number} How many it muted.
+ */
+export function muteTilesetGroundFollow(scene) {
+  const eye = scene?.camera?.positionCartographic;
+  const primitives = scene?.primitives;
+  if (!eye || !primitives) return 0;
+  let muted = 0;
+  // Cesium follows on the scene's own primitives, not nested ones.
+  for (let i = 0; i < primitives.length; i++) {
+    const primitive = primitives.get(i);
+    if (primitive?.isCesium3DTileset !== true) continue;
+    const follows = primitive._addHeightCallbacks;
+    if (!Array.isArray(follows)) continue;
+    for (let j = 0; j < follows.length; j++) {
+      const follow = follows[j];
+      if (follow.positionCartographic !== eye || !follow.callback) continue;
+      follow.callback = undefined;
+      muted++;
+    }
+  }
+  return muted;
+}
+
+/**
+ * The tiles a 3D tileset selected in its last update, those it draws and
+ * that `Cesium3DTileset#pick` (its height reads) intersects.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {object[]|undefined} Cesium3DTile, not to be changed.
+ */
+export function selectedTiles(tileset) {
+  return tileset?._selectedTiles;
 }
 
 /**
@@ -487,6 +577,30 @@ export function unloadExternalTileset(tile) {
   tile.hasTilesetContent = false;
   tile.hasRenderableContent = true;
   tile.children = [];
+}
+
+/**
+ * Unload a cached 3D tile's content as Cesium does when its cache is over
+ * budget (`Cesium3DTileset.js` `unloadTile`, through `Cesium3DTilesetCache`
+ * `unloadTile`): off the cache list, `tileUnload` raised, the load counts
+ * taken down, the content freed. A tile not in the cache is left as it is.
+ * `photorealTilePruning.js` calls it for tiles nothing has reached for a
+ * while, before it prunes the nested tileset holding them.
+ * @param {object} tileset Cesium3DTileset.
+ * @param {object} tile Cesium3DTile.
+ * @returns {boolean} Whether the tile was in the cache.
+ */
+export function unloadCachedTile(tileset, tile) {
+  if (tile.cacheNode === undefined) return false;
+  tileset._cache.unloadTile(tileset, tile, unloadTileContent);
+  return true;
+}
+
+function unloadTileContent(tileset, tile) {
+  tileset.tileUnload.raiseEvent(tile);
+  tileset._statistics.decrementLoadCounts(tile.content);
+  --tileset._statistics.numberOfTilesWithContentReady;
+  tile.unloadContent();
 }
 
 /**
