@@ -538,3 +538,160 @@ test('clear prevents an old generation from starting tile I/O', async () => {
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(requests, 0);
 });
+
+test('releasing stored shared tiles lets them go and leaves a load in flight to finish', async () => {
+  const shared = createSharedDecodedTileCache();
+  let releases = 0;
+  shared.set(
+    'resident',
+    {
+      releaseSharedCacheEntry() {
+        releases++;
+      },
+    },
+    12,
+  );
+  let loaderStarted;
+  let resolveLoader;
+  const started = new Promise((resolve) => {
+    loaderStarted = resolve;
+  });
+  const loaderResult = new Promise((resolve) => {
+    resolveLoader = resolve;
+  });
+  const pending = shared.load('late', null, async () => {
+    loaderStarted();
+    return loaderResult;
+  });
+  await started;
+
+  shared.releaseStored();
+  assert.deepEqual(shared.stats(), { entries: 0, bytes: 0 });
+  assert.equal(releases, 1);
+  assert.equal(shared.get('resident'), null);
+
+  resolveLoader({ value: { late: true }, size: 16 });
+  assert.deepEqual((await pending).value, { late: true });
+  assert.deepEqual(shared.stats(), { entries: 1, bytes: 16 });
+});
+
+test('a consumer that releases the shared decoded tiles reads its tile again and aborts no one', async () => {
+  const sharedDecodedCache = createSharedDecodedTileCache();
+  const requested = [];
+  let releaseOutline;
+  let outlineStarted;
+  const outlineReady = new Promise((resolve) => {
+    releaseOutline = resolve;
+  });
+  const started = new Promise((resolve) => {
+    outlineStarted = resolve;
+  });
+  const common = {
+    ...options,
+    template: meta.tiles[0],
+    sharedDecodedCache,
+    decode: () => ({ roads: ['road'], outlines: ['outline'] }),
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.endsWith('/14/3744/6745.pbf')) {
+        outlineStarted();
+        await outlineReady;
+      }
+      return new Response(new Uint8Array([1, 2, 3]));
+    },
+  };
+  const roads = createVectorTileSource({
+    ...common,
+    selectDecoded: (value) => value.roads,
+  });
+  const outlines = createVectorTileSource({
+    ...common,
+    selectDecoded: (value) => value.outlines,
+  });
+  const roadTiles = [{ z: 14, x: 3743, y: 6745 }];
+  await roads.fetchBounds(box, { zoom: 14, tiles: roadTiles });
+  assert.equal(requested.length, 1);
+
+  // A cleared consumer alone still finds its tile decoded in the shared cache.
+  roads.clear();
+  await roads.fetchBounds(box, { zoom: 14, tiles: roadTiles });
+  assert.equal(requested.length, 1);
+
+  const outlineResult = outlines.fetchBounds(box, {
+    zoom: 14,
+    tiles: [{ z: 14, x: 3744, y: 6745 }],
+  });
+  await started;
+  roads.clear();
+  roads.releaseSharedDecoded();
+  assert.deepEqual(sharedDecodedCache.stats(), { entries: 0, bytes: 0 });
+  releaseOutline();
+  assert.deepEqual((await outlineResult).tiles, [['outline']]);
+
+  await roads.fetchBounds(box, { zoom: 14, tiles: roadTiles });
+  assert.equal(
+    requested.filter((url) => url.endsWith('/14/3743/6745.pbf')).length,
+    2,
+  );
+});
+
+test('a source without a shared decoded cache releases nothing', () => {
+  const source = createVectorTileSource({
+    ...options,
+    template: meta.tiles[0],
+    fetchImpl: async () => new Response(new Uint8Array([1])),
+  });
+  assert.doesNotThrow(() => source.releaseSharedDecoded());
+});
+
+test('releasing the shared tiles keeps another consumer loading the identical tile and its result', async () => {
+  const sharedDecodedCache = createSharedDecodedTileCache();
+  const requested = [];
+  let respond;
+  let fetchStarted;
+  const responded = new Promise((resolve) => {
+    respond = resolve;
+  });
+  const started = new Promise((resolve) => {
+    fetchStarted = resolve;
+  });
+  const common = {
+    ...options,
+    template: meta.tiles[0],
+    sharedDecodedCache,
+    decode: () => ({ roads: ['road'], outlines: ['outline'] }),
+    fetchImpl: async (url) => {
+      requested.push(url);
+      fetchStarted();
+      await responded;
+      return new Response(new Uint8Array([1, 2, 3]));
+    },
+  };
+  const roads = createVectorTileSource({
+    ...common,
+    selectDecoded: (value) => value.roads,
+  });
+  const outlines = createVectorTileSource({
+    ...common,
+    selectDecoded: (value) => value.outlines,
+  });
+  const tiles = [{ z: 14, x: 3743, y: 6745 }];
+  // Street Traffic and outlines read the same tile in one shared load.
+  const roadResult = roads.fetchBounds(box, { zoom: 14, tiles });
+  roadResult.catch(() => {});
+  const outlineResult = outlines.fetchBounds(box, { zoom: 14, tiles });
+  await started;
+  // Street Traffic switches off and releases its memory while it loads.
+  roads.clear();
+  roads.releaseSharedDecoded();
+  respond();
+  assert.deepEqual((await outlineResult).tiles, [['outline']]);
+  assert.equal(requested.length, 1, 'one download for both readers');
+  assert.equal(sharedDecodedCache.stats().entries, 1, 'the load stores it');
+  // Outlines read it again from their own slice: nothing is fetched.
+  assert.deepEqual(
+    (await outlines.fetchBounds(box, { zoom: 14, tiles })).tiles,
+    [['outline']],
+  );
+  assert.equal(requested.length, 1);
+});
