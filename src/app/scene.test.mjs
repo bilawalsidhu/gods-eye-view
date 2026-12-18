@@ -70,11 +70,12 @@ test('the scene runs on a renderer with only the required members', async (t) =>
     'Esri imagery through the port',
   );
   assert.equal(scene.mapStackController.getDrapeSurface(), 'globe');
-  // The credits show in the application's own line: nothing of Esri's on
-  // it, the Esri base's and the data credits in the list it opens.
+  // The credits show in the application's own line: Esri is pinned inline while
+  // Esri World Imagery is active, and the split drawer lists both active and
+  // catalog data credits.
   const line = document.getElementById('gev-credits');
   assert.ok(line, 'a credits line');
-  assert.doesNotMatch(line.textContent, /Esri/);
+  assert.match(line.textContent, /Powered by Esri/);
   assert.match(
     document.getElementById('gev-credits-panel').textContent,
     /Esri/,
@@ -84,10 +85,11 @@ test('the scene runs on a renderer with only the required members', async (t) =>
     'the data credits',
   );
 
-  // Switching stacks goes through the port too.
+  // Switching stacks goes through the port too, and Esri leaves the inline bar.
   await scene.mapStackController.setStack('osm');
   assert.equal(scene.mapStackController.getActiveId(), 'osm');
   assert.equal(renderer.globe.imagery.list().length, 1, 'Esri gave way');
+  assert.doesNotMatch(line.textContent, /Esri/);
 
   for (const fn of deferred.splice(0).reverse()) await fn();
   assert.equal(scene.viewer.isDestroyed(), true);

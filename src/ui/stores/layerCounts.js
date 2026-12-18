@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { shallowRef } from 'vue';
 
-const emptySnapshot = () => ({ counts: {}, lastAttemptAt: null });
+const emptySnapshot = () => ({ counts: {}, settled: {}, lastAttemptAt: null });
 
 /** Keep Inspector totals and cooldown across Inspector mounts. */
 export const useLayerCountsStore = defineStore('gev-layer-counts', () => {

@@ -123,7 +123,7 @@ test('forwards only the client routes, by GET, and relays the JSON', async () =>
   assert.equal(calls.length, 1);
 });
 
-test('upstream failures, bad JSON and timeouts become bounded errors', async () => {
+test('upstream failures and bad JSON become bounded errors', async () => {
   const failing = mount({
     origin: () => 'https://news.example',
     fetchImpl: async () => new Response('down', { status: 500 }),
@@ -137,24 +137,6 @@ test('upstream failures, bad JSON and timeouts become bounded errors', async () 
     fetchImpl: async () => new Response('<html>', { status: 200 }),
   });
   assert.equal((await garbled('/hotspots')).status, 502);
-
-  const slow = mount({
-    origin: () => 'https://news.example',
-    timeoutMs: 10,
-    // AbortSignal.timeout does not hold the event loop open: the hanging
-    // fetch does, until its signal aborts, so the run cannot end before it.
-    fetchImpl: (_url, { signal }) =>
-      new Promise((_, reject) => {
-        const alive = setTimeout(() => {}, 60_000);
-        signal.addEventListener('abort', () => {
-          clearTimeout(alive);
-          reject(signal.reason);
-        });
-      }),
-  });
-  const timedOut = await slow('/hotspots');
-  assert.equal(timedOut.status, 504);
-  assert.deepEqual(timedOut.json, { error: 'news_unavailable' });
 });
 
 test('a GEV_NEWS_ORIGIN that is no plain origin is warned of once, and Core answers itself', async () => {

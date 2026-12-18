@@ -35,7 +35,23 @@ test('layer toggles confirm the resulting state and fold only material feed tags
     },
     { layerId: 'flights', enabled: true },
   );
-  assert.equal(on.say, 'Flights on, stale.');
+  assert.equal(on.say, 'Flights on, not updating.');
+  // Data that stopped updating says how old it is, and the chip shows it.
+  const aged = envelope(
+    'set_layer_visibility',
+    {
+      ok: true,
+      action: 'set_layer_visibility',
+      layerId: 'flights',
+      label: 'Flights',
+      enabled: true,
+      feedState: 'stale',
+      ageSec: 180,
+    },
+    { layerId: 'flights', enabled: true },
+  );
+  assert.equal(aged.say, 'Flights on, updated 3 minutes ago.');
+  assert.deepEqual(aged.display.chips, [{ label: '3 min ago' }]);
   const fallback = envelope(
     'set_layer_visibility',
     {
@@ -217,7 +233,17 @@ test('nearest-aircraft results name the aircraft, distance and altitude briefly'
     feed: { state: 'stale' },
     aircraft: { callsign: 'AAL1', distanceKm: 3.26 },
   });
-  assert.equal(stale.say, 'Selected AAL1, 3.3 km from Austin, stale.');
+  assert.equal(stale.say, 'Selected AAL1, 3.3 km from Austin, not updating.');
+  const aged = envelope('select_nearest_aircraft', {
+    ok: true,
+    location: 'Austin',
+    feed: { state: 'stale', ageSec: 3600 },
+    aircraft: { callsign: 'AAL1', distanceKm: 3.26 },
+  });
+  assert.equal(
+    aged.say,
+    'Selected AAL1, 3.3 km from Austin, updated 1 hour ago.',
+  );
 });
 
 test('nearest-aircraft results leave out an altitude the feed did not report', () => {
@@ -279,7 +305,7 @@ test('frame_overhead keeps the essential scope audible and lists referents', () 
     layerId: 'satellites',
     error: 'The satellites layer is not enabled',
   });
-  assert.equal(off.say, 'The satellites layer is off. Turn it on?');
+  assert.equal(off.say, 'The satellites layer is off.');
   const empty = envelope('frame_overhead', {
     ok: false,
     layerId: 'flights',
@@ -351,7 +377,7 @@ test('view state speaks enabled layers only and is a silent lookup by default', 
   });
   assert.equal(
     view.say,
-    'Camera 40 km up. Thermal style. Flights and Fires on. Flights stale.',
+    'Camera 40 km up. Thermal style. Flights and Fires on. Flights not updating.',
   );
   assert.equal(view.schedule, 'silent');
   assertSpeakable(view.say);
@@ -412,6 +438,46 @@ test('annotation speech names only what failed and never announces drawing', () 
   assert.deepEqual(pending.display.notes, ['Tracing outlines']);
 });
 
+test('annotation speech names far matches and an unmeasured line', () => {
+  const far = envelope('annotate_map', {
+    ok: false,
+    failedLabels: ['the Capitol'],
+    farMatches: [
+      {
+        target: 'the Capitol',
+        name: 'United States Capitol, Washington, DC',
+        distanceKm: 2101,
+      },
+    ],
+    items: [{ ok: false }],
+  });
+  assert.equal(
+    far.say,
+    "Couldn't place the Capitol. None near the view; found far away: United States Capitol, Washington, DC — 2,101 km away.",
+  );
+  const unmeasured = envelope('annotate_map', {
+    ok: false,
+    failedLabels: ['Nowhere'],
+    measured: false,
+    items: [{ ok: false }],
+  });
+  assert.equal(unmeasured.say, "Couldn't place Nowhere. Nothing was measured.");
+});
+
+test('analyst speech counts matches outside an empty view', () => {
+  const result = envelope('analyst_query', {
+    ok: true,
+    action: 'analyst_query',
+    count: 0,
+    complete: true,
+    scopeLabel: 'in view',
+    layers: ['ais-live-vessels'],
+    items: [],
+    outsideView: { count: 2, nearest: [] },
+  });
+  assert.match(result.say, / 2 outside the view\.$/);
+});
+
 test('analyst speech preserves exact counts, lower bounds and partial status', () => {
   const raw = {
     ok: true,
@@ -447,7 +513,7 @@ test('analyst speech preserves exact counts, lower bounds and partial status', (
     'combined Contacts aircraft layers retain their shared semantic noun',
   );
   for (const [feedState, spoken] of [
-    ['stale', '3 aircraft anywhere in the loaded data, stale.'],
+    ['stale', '3 aircraft anywhere in the loaded data, not updating.'],
     ['degraded', '3 aircraft anywhere in the loaded data, degraded.'],
     [
       'unavailable',
@@ -462,10 +528,31 @@ test('analyst speech preserves exact counts, lower bounds and partial status', (
     assert.equal(result.say, spoken);
     assert.equal(
       presentResult('analyst_query', result).display.chips[0].label,
-      feedState,
+      feedState === 'stale' ? 'Cached' : feedState,
       'speech and card carry the same material feed state',
     );
   }
+  // Data that stopped updating says how old the oldest of it is.
+  const aged = attachVoiceResult('analyst_query', {
+    ...raw,
+    feedState: 'stale',
+    feedProvenance: {
+      overall: 'stale',
+      layers: [
+        { feedState: 'stale', ageSec: 120 },
+        { feedState: 'stale', ageSec: 600 },
+        { feedState: 'nominal', ageSec: 5 },
+      ],
+    },
+  });
+  assert.equal(
+    aged.say,
+    '3 aircraft anywhere in the loaded data, updated 10 minutes ago.',
+  );
+  assert.equal(
+    presentResult('analyst_query', aged).display.chips[0].label,
+    '10 min ago',
+  );
   const longScope = `within the selected operational corridor ${'north-east '.repeat(8).trim()}`;
   const longResult = attachVoiceResult('analyst_query', {
     ...raw,
@@ -580,37 +667,57 @@ test('street-level failure cards are in the interface language; speech stays Eng
         ...extra,
       });
     const lines = (error, extra) => card(error, extra).display.lines;
-    assert.deepEqual(lines('Google Street View needs its key', { stage: 'key' }), [
-      'Google Street View braucht seinen Schlüssel',
-    ]);
     assert.deepEqual(
-      lines('Google Street View needs the photoreal map, which is not available', { stage: 'map' }),
-      ['Google Street View braucht die Karte „Google 3D“, die nicht verfügbar ist'],
+      lines('Google Street View needs its key', { stage: 'key' }),
+      ['Google Street View braucht seinen Schlüssel'],
     );
-    assert.deepEqual(lines('Mapillary could not be switched on', { stage: 'provider' }), [
-      'Mapillary konnte nicht eingeschaltet werden',
-    ]);
-    assert.deepEqual(lines('Street Level could not be enabled', { stage: 'layer' }), [
-      'Straßenebene konnte nicht eingeschaltet werden',
-    ]);
     assert.deepEqual(
-      lines('Latitude must be within ±90° and longitude within ±180°', { stage: 'location' }),
-      ['Der Breitengrad muss innerhalb von ±90° und der Längengrad innerhalb von ±180° liegen'],
+      lines(
+        'Google Street View needs the photoreal map, which is not available',
+        { stage: 'map' },
+      ),
+      [
+        'Google Street View braucht die Karte „Google 3D“, die nicht verfügbar ist',
+      ],
     );
-    assert.deepEqual(lines('Mapillary imagery could not be opened', { stage: 'imagery' }), [
-      'Bilder von Mapillary konnten nicht geöffnet werden',
-    ]);
+    assert.deepEqual(
+      lines('Mapillary could not be switched on', { stage: 'provider' }),
+      ['Mapillary konnte nicht eingeschaltet werden'],
+    );
+    assert.deepEqual(
+      lines('Street Level could not be enabled', { stage: 'layer' }),
+      ['Straßenebene konnte nicht eingeschaltet werden'],
+    );
+    assert.deepEqual(
+      lines('Latitude must be within ±90° and longitude within ±180°', {
+        stage: 'location',
+      }),
+      [
+        'Der Breitengrad muss innerhalb von ±90° und der Längengrad innerhalb von ±180° liegen',
+      ],
+    );
+    assert.deepEqual(
+      lines('Mapillary imagery could not be opened', { stage: 'imagery' }),
+      ['Bilder von Mapillary konnten nicht geöffnet werden'],
+    );
     // The filter clause wraps the reason, already in the interface language,
     // and names the filters as their chips do.
-    const filtered = card('No Mapillary imagery near Paris with the 360° and SINCE filters on', {
-      stage: 'imagery',
-      noImagery: true,
-      filter: { label: '360° and SINCE filters' },
-    });
+    const filtered = card(
+      'No Mapillary imagery near Paris with the 360° and SINCE filters on',
+      {
+        stage: 'imagery',
+        noImagery: true,
+        filter: { label: '360° and SINCE filters' },
+      },
+    );
     assert.deepEqual(filtered.display.lines, [
       'Keine Bilder von Mapillary in der Nähe von Paris (aktive Filter: 360°, SEIT)',
     ]);
-    assert.match(filtered.say, /with the 360° and SINCE filters on/, 'speech stays English');
+    assert.match(
+      filtered.say,
+      /with the 360° and SINCE filters on/,
+      'speech stays English',
+    );
   } finally {
     setLocale('en');
   }
@@ -675,9 +782,15 @@ test('street-level speech names the source and the place, and says which step fa
     providerName: 'Google Street View',
     label: '10th St, Sacramento',
   });
-  assert.equal(armed.say, 'Google Street View is ready at 10th St, Sacramento: press OPEN to load it.');
+  assert.equal(
+    armed.say,
+    'Google Street View is ready at 10th St, Sacramento: press OPEN to load it.',
+  );
   assertSpeakable(armed.say);
-  assert.deepEqual(armed.display.lines, ['10th St, Sacramento', 'Press OPEN to load the photo']);
+  assert.deepEqual(armed.display.lines, [
+    '10th St, Sacramento',
+    'Press OPEN to load the photo',
+  ]);
   const unfound = envelope('show_street_level', {
     ok: false,
     stage: 'location',
@@ -739,13 +852,19 @@ test('the capture month is a UTC month whatever the timezone, and labels name th
   );
   assert.equal(out, 'Captured May 2024');
   const { narrationLabel } = await import('./speech.js');
-  assert.equal(narrationLabel('show_street_level', { query: 'Eiffel Tower' }), 'Eiffel Tower');
+  assert.equal(
+    narrationLabel('show_street_level', { query: 'Eiffel Tower' }),
+    'Eiffel Tower',
+  );
   assert.equal(narrationLabel('show_street_level', {}), '');
   assert.equal(
     planStepLabel('show_street_level', { latitude: 1, longitude: 2 }),
     'Street level at this spot',
   );
-  assert.equal(planStepLabel('show_street_level', {}), 'Street level at the view centre');
+  assert.equal(
+    planStepLabel('show_street_level', {}),
+    'Street level at the view centre',
+  );
 });
 
 test('the plan step names KartaView as a source', () => {
@@ -807,7 +926,10 @@ test('the street-level card words "the view centre" and "this spot" as phrases, 
       'Straßenebene an dieser Stelle',
     );
     assert.equal(
-      planStepLabel('show_street_level', { query: 'Alexanderplatz', provider: 'kartaview' }),
+      planStepLabel('show_street_level', {
+        query: 'Alexanderplatz',
+        provider: 'kartaview',
+      }),
       'KartaView: Alexanderplatz',
     );
     assert.equal(
@@ -821,12 +943,18 @@ test('the street-level card words "the view centre" and "this spot" as phrases, 
 
 test('the street-level plan step names the place as show_street_level finds it', () => {
   // A pointed or numbered thing is located later, by deixis.
-  assert.equal(planStepLabel('show_street_level', { referent: 2 }), 'Street Level');
+  assert.equal(
+    planStepLabel('show_street_level', { referent: 2 }),
+    'Street Level',
+  );
   assert.equal(
     planStepLabel('show_street_level', { referent: 2, provider: 'mapillary' }),
     'Mapillary',
   );
-  assert.equal(planStepLabel('show_street_level', { query: ' Pointer ' }), 'Street Level');
+  assert.equal(
+    planStepLabel('show_street_level', { query: ' Pointer ' }),
+    'Street Level',
+  );
   // One coordinate alone is no spot: the action looks at the view centre.
   assert.equal(
     planStepLabel('show_street_level', { latitude: 10 }),

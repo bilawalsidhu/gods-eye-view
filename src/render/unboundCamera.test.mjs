@@ -127,6 +127,12 @@ const DRAW_FROM_CALLER = new Set([
   // Its layer draws and reads the view through the ports alone, and its mesh
   // floor sampler asks the camera, globe and query ports.
   './layers/transit/standalone',
+  // A layer's contact trails draw through `findDraw`, and none until the
+  // caller's viewer has its draw port.
+  './data/contact-trail-renderer',
+  // Its coverage outlines draw through `drawOf`; it reads the eye through
+  // `cameraOf`.
+  './data/coverage-markers',
   // Its badges, density glow and privacy cells draw through `drawOf`; it
   // takes clicks, projects and reads the eye and the globe through the ports.
   './layers/wildlife-sightings',
@@ -145,6 +151,89 @@ const DRAW_FROM_CALLER = new Set([
   // The application's tools (scene director, annotations, embed views,
   // Import): they draw, fly and take clicks through the ports.
   './application/tools',
+  // It loads no factory: Cockpit moves the camera on the frame port's
+  // preUpdate (`frameOf` throws, naming the export, until the caller has
+  // loaded it), and its orbital view draws the sensor's swath and reach
+  // through `findDraw`, drawing nothing without a draw port.
+  './ui/cockpit',
+  // The application shell and what assembles it reach Cockpit's swath; their
+  // own controls fly, read the eye and shade the globe through the ports.
+  './ui/shell',
+  './ui/composition',
+  './application/controls',
+  // Parts of the Flights and Vessels layers a host builds itself
+  // (`layerFactories`): drawn in that host's scene, whose renderer it binds.
+  './app/layers/fleet-models',
+  './app/layers/overlay-host',
+  './data/aircraft-model-layer',
+  './data/click-select',
+  './data/fleet-model-instances',
+  './data/focus-deemphasis',
+  './data/pick-registry',
+  './data/followed',
+  './data/rendered-frames',
+  './data/tracked-aircraft-icon',
+  './data/tracked-readout',
+  './data/trail-renderer',
+  './overlays/world-overlay',
+  './render/renderer-of',
+  './render/view-centre',
+  './world-focus',
+  // The icon layer the Military layer is built from, which a host builds
+  // itself too: it draws, projects and picks through the ports of the scene
+  // whose renderer that host binds.
+  './data/aircraft-icon-layer',
+  // The modules of the Flights, Military, Satellites, Vessels, Transit and
+  // Rail layers, which a host builds its own layers from: they draw, project
+  // and pick through the ports of the scene whose renderer that host binds.
+  './layers/flights/enrichment',
+  './layers/flights/evidence',
+  './layers/flights/icons',
+  './layers/flights/lifecycle',
+  './layers/flights/motion',
+  './layers/flights/queries',
+  './layers/flights/rendering',
+  './layers/flights/snapshot-renderer',
+  './layers/flights/testing',
+  './layers/flights/thinning',
+  './layers/flights/tracking',
+  './layers/military/icons',
+  './layers/military/lifecycle',
+  './layers/military/motion',
+  './layers/military/queries',
+  './layers/military/rendering',
+  './layers/military/snapshot-renderer',
+  './layers/military/testing',
+  './layers/military/tracking',
+  './layers/satellites/cockpit-subject',
+  './layers/satellites/interaction',
+  './layers/satellites/iss-model',
+  './layers/satellites/lifecycle',
+  './layers/satellites/rendering',
+  './layers/satellites/station-model',
+  './layers/satellites/station-panel',
+  './layers/satellites/testing',
+  './layers/satellites/tiangong-model',
+  './layers/satellites/tracking',
+  './layers/satellites/view-sprites',
+  './layers/vessels/camera-area',
+  './layers/vessels/evidence',
+  './layers/vessels/lifecycle',
+  './layers/vessels/queries',
+  './layers/vessels/rendering',
+  './layers/vessels/selection',
+  './layers/vessels/tracking',
+  './layers/transit/height',
+  './layers/transit/queries',
+  './layers/transit/rendering',
+  './layers/transit/selection',
+  './layers/transit/testing',
+  './layers/transit/trails',
+  './layers/transit/viewport',
+  './layers/rail/rendering',
+  './layers/rail/route-display',
+  './layers/rail/selection',
+  './layers/rail/viewport',
 ]);
 
 /**
@@ -157,10 +246,6 @@ const CAMERA_FROM_CALLER = new Set([
   // The click dispatcher: it takes input, picks and grounds through
   // `findInput`, `findQuery` and the adapter's native clicks.
   './input',
-  // It loads no factory: Cockpit moves the camera on the frame port's
-  // preUpdate, and
-  // `frameOf` throws, naming the export, until the caller has loaded it.
-  './ui/cockpit',
   './ui/navigation',
   // Its Quebec camera overlay reads the eye, projects and redraws through
   // `findCamera`, `findQuery` and `findFrame`, and shows nothing without them.
@@ -185,11 +270,8 @@ const CAMERA_FROM_CALLER = new Set([
   // the eye, shade the globe and set styles through the ports alone; the
   // application's renderer is bound to its viewer, and a viewer with no
   // renderer bound gets its ports from `./render/cesium/unbound`.
-  './ui/shell',
-  './ui/composition',
   './ui/hud',
   './ui/visual-settings',
-  './application/controls',
   './application/data',
   // The opening flies the camera of the viewer it is given (`findCamera`),
   // and plays nothing without one; the view over the visitor's country only
@@ -208,6 +290,9 @@ const CAMERA_FROM_CALLER = new Set([
   './ui/share-restoration',
   // It reads the eye from the camera port's pose, and none without one.
   './agent/world-packet',
+  // It shows its data's credits through `findCredits`, and none without the
+  // caller's port.
+  './data/data-credits',
 ]);
 
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -223,8 +308,28 @@ function browserTarget(declaration) {
   return null;
 }
 
+// Files do not change during a run, so each is read and parsed once, each
+// specifier resolved once and each graph walked once: every test walks every
+// public entry's graph, and without these the file took four minutes.
+const sources = new Map();
+const specifiers = new Map();
+const resolved = new Map();
+const graphs = new Map();
+
+/** A repository file's text, read once. */
+function sourceOf(file) {
+  if (!sources.has(file))
+    sources.set(file, readFileSync(path.join(root, file), 'utf8'));
+  return sources.get(file);
+}
+
 function specifiersOf(file) {
-  let code = readFileSync(path.join(root, file), 'utf8');
+  if (!specifiers.has(file)) specifiers.set(file, parseSpecifiers(file));
+  return specifiers.get(file);
+}
+
+function parseSpecifiers(file) {
+  let code = sourceOf(file);
   if (file.endsWith('.vue')) {
     const { descriptor } = parseSfc(code, { filename: file });
     code = [descriptor.script, descriptor.scriptSetup]
@@ -263,6 +368,12 @@ function specifiersOf(file) {
 
 /** A relative specifier as a repository file, or null when it is a package. */
 function resolve(from, specifier) {
+  const key = `${path.dirname(from)}\0${specifier}`;
+  if (!resolved.has(key)) resolved.set(key, resolveUncached(from, specifier));
+  return resolved.get(key);
+}
+
+function resolveUncached(from, specifier) {
   const bare = specifier.split('?')[0];
   if (!bare.startsWith('.')) return null;
   const base = path.join(path.dirname(from), bare);
@@ -281,6 +392,12 @@ function resolve(from, specifier) {
  * what has loaded once the entry has, before any lazy import resolves.
  */
 function reachable(entry, { eager = false } = {}) {
+  const key = `${entry}\0${eager}`;
+  if (!graphs.has(key)) graphs.set(key, walkGraph(entry, eager));
+  return graphs.get(key);
+}
+
+function walkGraph(entry, eager) {
   const seen = new Set([entry]);
   const queue = [entry];
   while (queue.length) {
@@ -350,9 +467,7 @@ function checkLookupFactory(
   const calls = (file) =>
     !file.startsWith('src/render/') &&
     /\.(m?js|vue)$/.test(file) &&
-    new RegExp(`\\b${lookup}\\b`).test(
-      readFileSync(path.join(root, file), 'utf8'),
-    );
+    new RegExp(`\\b${lookup}\\b`).test(sourceOf(file));
   for (const [key, declaration] of Object.entries(pkg.exports)) {
     const target = browserTarget(declaration);
     if (typeof target !== 'string' || !target.startsWith('./src/')) continue;
@@ -438,7 +553,7 @@ test('every public entry that reaches a findDraw caller loads the unbound draw f
   const callsFindDraw = (file) =>
     !file.startsWith('src/render/') &&
     /\.(m?js|vue)$/.test(file) &&
-    /\b(findDraw|drawOf)\(/.test(readFileSync(path.join(root, file), 'utf8'));
+    /\b(findDraw|drawOf)\(/.test(sourceOf(file));
   assert.equal(
     pkg.exports['./render/cesium/unbound'],
     `./${UNBOUND}`,

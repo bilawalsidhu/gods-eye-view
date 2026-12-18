@@ -1,9 +1,10 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { msg, t } from '../../../i18n/index.js';
+import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { useDisplayStore } from '../../stores/display.js';
+import { STYLE_PRESET_BUTTONS } from '../../visualPresets.js';
 
 // The visual presets and map source at the top of the Visual panel. The same
 // choices the command dock's tray offers, through the same Display store
@@ -11,50 +12,9 @@ import { useDisplayStore } from '../../stores/display.js';
 const display = useDisplayStore();
 const { style, mapSource, mapSourceControls, mapLayers } = storeToRefs(display);
 
-const STYLES = [
-  {
-    name: 'normal',
-    icon: '◯',
-    label: msg('Normal'),
-    key: '1',
-    title: msg('Show the globe without a visual filter.'),
-  },
-  {
-    name: 'retro',
-    icon: '▦',
-    label: msg('CRT'),
-    key: '2',
-    title: msg('Emulate a green phosphor CRT with scanlines and screen curvature.'),
-  },
-  {
-    name: 'surveillance',
-    icon: '🌙',
-    label: msg('NVG'),
-    key: '3',
-    title: msg('Simulate night-vision goggles with green intensification and a tube vignette.'),
-  },
-  {
-    name: 'thermal',
-    icon: '🌡️',
-    label: msg('FLIR'),
-    key: '4',
-    title: msg('Simulate FLIR-style thermal contrast. Turn up Ironbow for color.'),
-  },
-  {
-    name: 'anime',
-    icon: '✦',
-    label: msg('Anime'),
-    key: '5',
-    title: msg('Apply bright cel-shaded color and illustrated outlines.'),
-  },
-  {
-    name: 'noir',
-    icon: '◐',
-    label: msg('Noir'),
-    key: '6',
-    title: msg('Apply high-contrast monochrome film-noir grading.'),
-  },
-];
+// The buttons and their 1-6 keys come in the one mode order
+// (`STYLE_ORDER`), which the keys and Cockpit's vision selector follow too.
+const STYLES = STYLE_PRESET_BUTTONS;
 
 function selectMapSource(chip) {
   if (!chip.available) return;

@@ -17,7 +17,12 @@
  * @module voice/resultDisplay
  */
 
-import { analystNounFor, spokenLabel } from './speech.js';
+import {
+  analystNounFor,
+  boundedLabel,
+  MAX_ANALYST_HEADLINE,
+  spokenLabel,
+} from './speech.js';
 import {
   formatDate,
   formatNumber,
@@ -31,6 +36,7 @@ import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
 import { localizePlaceName } from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 /** Split "a; b" caveat text into separate notes. */
 function notesOf(...values) {
@@ -49,8 +55,6 @@ function notesOf(...values) {
   ];
 }
 
-/** The count/scope headline shared by the analyst card and spoken answer. */
-const ANALYST_HEADLINE_MAX = 64;
 // The card's headline wraps, and a translation runs longer than the English:
 // "Al menos 12 aeronaves militares en un radio de 40 km de Los Ángeles" is 67.
 // English keeps the spoken bound, so its card title still equals `say`.
@@ -63,14 +67,6 @@ const LEVEL_WORDS = Object.freeze({
   district: msg('neighbourhood'),
   natural: msg('natural region'),
 });
-
-function boundedHeadline(value, max = ANALYST_HEADLINE_MAX) {
-  const text = String(value || '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
 
 /** Candidate lines for a clarification: "1 · Punjab — state or province, India". */
 function candidateLines(candidates) {
@@ -212,16 +208,32 @@ function shownAnalystHeadline(result) {
   const keys = (result?.coverage?.layersQueried || []).map(
     (layer) => layer.layerKey,
   );
-  const count = Number(result?.count) || 0;
-  const counted = shownCount(count, analystNounFor(keys));
+  const noun = analystNounFor(keys);
+  const scope = shownScope(result?.scopeLabel);
+  const rawCount = result?.count;
+  const hasCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount));
+  if (!hasCount || result?.coverageStatus === 'loading') {
+    const loadingItems = t('Loading {feeds}', { feeds: noun });
+    return boundedLabel(
+      scope
+        ? t('{items} {scope}', { items: loadingItems, scope })
+        : loadingItems,
+      getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
+    );
+  }
+  const count = Number(rawCount);
+  const counted = shownCount(count, noun);
   const items =
     result?.complete === false
       ? t('At least {items}', { items: counted })
       : counted;
-  const scope = shownScope(result?.scopeLabel);
-  return boundedHeadline(
+  return boundedLabel(
     scope ? t('{items} {scope}', { items, scope }) : items,
-    getLocale() === 'en' ? ANALYST_HEADLINE_MAX : SHOWN_HEADLINE_MAX,
+    getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
   );
 }
 
@@ -363,19 +375,54 @@ const NOTE_PATTERNS = [
       }),
   ],
   [
+    /^(\w+) is unknown for ([\d,]+) records? that match(?:es)? the rest of the query, so (?:it is|they are) not counted$/,
+    ([, field, n]) => {
+      const count = countOf(n);
+      const values = { count: formatNumber(count) };
+      if (field === 'routeDestination')
+        return tn(
+          count,
+          'destination unknown for {count} matching flight, not counted',
+          'destination unknown for {count} matching flights, not counted',
+          values,
+        );
+      if (field === 'routeOrigin')
+        return tn(
+          count,
+          'origin unknown for {count} matching flight, not counted',
+          'origin unknown for {count} matching flights, not counted',
+          values,
+        );
+      return tn(
+        count,
+        'value unknown for {count} matching record, not counted',
+        'value unknown for {count} matching records, not counted',
+        values,
+      );
+    },
+  ],
+  [
     /^counted the first ([\d,]+) loaded records$/,
     ([, returned]) =>
-      t('counted the first {returned} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted the first {returned} loaded record',
+        'counted the first {returned} loaded records',
+        { returned: formatNumber(countOf(returned)) },
+      ),
   ],
   [
     /^counted ([\d,]+) of ([\d,]+) loaded records$/,
     ([, returned, total]) =>
-      t('counted {returned} of {total} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-        total: formatNumber(Number(total.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted {returned} of {total} loaded records',
+        'counted {returned} of {total} loaded records',
+        {
+          returned: formatNumber(countOf(returned)),
+          total: formatNumber(countOf(total)),
+        },
+      ),
   ],
   [
     // The layer card's line, for a network still discovering its stations.
@@ -435,7 +482,7 @@ function shownNote(text) {
   }
   // A layer's empty note can be its coverage note ("Fly below 2,850 km to a
   // covered region") or its status line, English pieces joined by " · "
-  // ("feeds 1090, 978 stale · 0 heard", "TTC 0 (95s old)").
+  // ("feed 1090 updated 4 min ago · 0 heard", "TTC 0 (95s old)").
   return translateStatusMessage(text);
 }
 
@@ -443,13 +490,20 @@ function shownNote(text) {
 const FEED_STATE_LABELS = Object.freeze({
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function shownFeedState(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows how old the oldest of it is ("3 min ago"), Cached when not known.
+ */
+function shownFeedState(state, provenance) {
+  if (state === 'stale') {
+    const ageSec = staleProvenanceAgeSec(provenance);
+    return ageSec === null ? t('Cached') : dataAgeText(ageSec * 1000);
+  }
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
@@ -472,6 +526,14 @@ function analystCard(result, args = {}) {
         .filter(Boolean),
     ),
   ].map((label) => ({ label }));
+  const rawCount = result.count;
+  const totalCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount))
+      ? Number(rawCount)
+      : null;
   return {
     display: {
       title: shownAnalystHeadline(result),
@@ -482,7 +544,7 @@ function analystCard(result, args = {}) {
       ].filter(Boolean),
       chips: [
         ...(result.feedState && result.feedState !== 'nominal'
-          ? [{ label: shownFeedState(result.feedState) }]
+          ? [{ label: shownFeedState(result.feedState, provenance) }]
           : []),
         // A partial feed state already says it.
         ...(result.partial && result.feedState !== 'partial'
@@ -505,6 +567,10 @@ function analystCard(result, args = {}) {
       sources: sources.map(({ label }) => ({ label: sourceLabel(label) })),
     },
     referents: Array.isArray(result.items) ? result.items : [],
+    totalCount,
+    complete: result.complete !== false,
+    ...(result.coverageStatus ? { coverageStatus: result.coverageStatus } : {}),
+    ...(result.show ? { show: result.show } : {}),
     resultSet: true,
   };
 }
@@ -576,11 +642,15 @@ function imageryCard(result) {
   return {
     display: {
       title: shown
-        ? `${spokenLabel(shown.source, 32)} · ${shown.date}`
+        ? result.before && result.before.source !== shown.source
+          ? `${spokenLabel(result.before.source, 32)} · ${result.before.date} → ${spokenLabel(shown.source, 32)} · ${shown.date}`
+          : `${spokenLabel(shown.source, 32)} · ${result.before ? `${result.before.date} → ` : ''}${shown.date}`
         : t('No matching imagery'),
       lines: lines.filter(Boolean),
       chips:
-        shown && !shown.onMap ? [{ label: shownFeedState('loading') }] : [],
+        shown && (!shown.onMap || result.before?.onMap === false)
+          ? [{ label: shownFeedState('loading') }]
+          : [],
       notes: notesOf(display.caveat).map(shownNote),
     },
     referents: [],
@@ -618,6 +688,8 @@ function osmCard(result) {
       sources: display.source ? [{ label: display.source }] : [],
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
+    totalCount: Number.isFinite(count) ? count : null,
+    complete: result.complete !== false,
     resultSet: true,
   };
 }

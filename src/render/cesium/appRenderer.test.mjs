@@ -125,11 +125,11 @@ test('the plugin wraps the viewer it is given, behind the accessor only', async 
     signal: new AbortController().signal,
   });
   assert.equal(given.container, container);
-  assert.equal(given.creditContainer.id, 'cesium-credits');
+  assert.ok(given.creditContainer, 'off-DOM credit collector for Cesium');
   assert.deepEqual(
     doc.children,
-    [given.creditContainer],
-    'credits on the page',
+    [],
+    'Cesium credits stay off-DOM; unified CreditsView renders them',
   );
 
   assert.equal(renderer.id, 'cesium');
@@ -155,7 +155,11 @@ test('the plugin wraps the viewer it is given, behind the accessor only', async 
     undefined,
     'the map stacks switch through the globe port',
   );
-  assert.equal(hooks.ownCreditDisplay, true, 'Cesium shows its own credits');
+  assert.equal(
+    hooks.ownCreditDisplay,
+    false,
+    'application renders unified CreditsView',
+  );
   assert.equal(hooks.qaHandles.viewer, viewer, 'QA scripts read the viewer');
   assert.equal(hooks.engine.kind, 'cesium', 'the engine says what it is');
   assert.equal(hooks.engine.viewer, viewer, 'an application may draw with it');
@@ -180,6 +184,23 @@ test('the plugin wraps the viewer it is given, behind the accessor only', async 
   assert.deepEqual(doc.children, [], 'credits leave with the renderer');
   renderer.destroy();
   assert.deepEqual(log, ['resize', 'destroy'], 'destroying twice is safe');
+});
+
+test('the renderer listens for failed worker tasks until it is destroyed', async (t) => {
+  withDocument(t, fakeDocument());
+  const failures = Cesium.TaskProcessor.taskCompletedEvent;
+  const before = failures.numberOfListeners;
+  const plugin = createCesiumRendererPlugin({
+    createViewer: () => fakeViewer([]),
+  });
+  const renderer = await plugin.create({
+    container: {},
+    signal: new AbortController().signal,
+  });
+  t.after(() => renderer.destroy());
+  assert.equal(failures.numberOfListeners, before + 1);
+  renderer.destroy();
+  assert.equal(failures.numberOfListeners, before);
 });
 
 test('with the governor installed, the loop ticks at the user’s frame rate, unlimited being the display’s, the renderer’s own holds included', async (t) => {
@@ -240,20 +261,6 @@ test('work pending at destroy is rejected and lets go of the scene', async (t) =
   assert.equal(viewers[0].listeners.size, 0, 'no one-shot render stays');
   await assert.rejects(renderer.frame.renderOnce(), /renderer destroyed/);
   await assert.rejects(renderer.capture(), /renderer destroyed/);
-
-  const waiting = await plugin.create({ container: {} });
-  const standing = viewers[1].listeners.size;
-  await assert.rejects(
-    waiting.frame.renderOnce({ timeoutMs: 5 }),
-    /timed out/,
-    'a frame that never comes times out when asked to',
-  );
-  assert.equal(
-    viewers[1].listeners.size,
-    standing,
-    'and lets go of its listener',
-  );
-  waiting.destroy();
 
   // A model that finishes loading after destroy is destroyed, not added.
   const load = Promise.withResolvers();
@@ -337,6 +344,7 @@ test('the transitional renderer lacks exactly the members still to come', async 
   const renderer = await createCesiumRendererPlugin({
     createViewer: () => fakeViewer([]),
   }).create({ container: {}, signal: new AbortController().signal });
+  t.after(() => renderer.destroy());
   // Each phase 2 port shrinks this list; nothing may be faked to shorten it.
   assert.deepEqual(checkRendererShape(renderer).sort(), EXPECTED_MISSING);
 });

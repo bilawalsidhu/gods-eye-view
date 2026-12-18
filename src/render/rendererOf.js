@@ -70,6 +70,10 @@ function unboundPorts(member) {
       }
       return entry?.port ?? null;
     },
+    /** What the port built over `host` lists, if it lists any. */
+    capabilities(host) {
+      return (host && built.get(host)?.capabilities) || null;
+    },
   };
 }
 
@@ -333,6 +337,20 @@ export function findCredits(host) {
  */
 export function findDraw(host) {
   return unboundDraws.find(host);
+}
+
+/**
+ * The capabilities of what draws through `findDraw(host)`: the bound
+ * renderer's, else those the draw port built over `host` lists, else none.
+ * @param {object|null|undefined} host
+ * @returns {ReadonlySet<import('./contract/common').Capability>}
+ */
+export function drawCapabilitiesOf(host) {
+  return (
+    rendererOf(host)?.capabilities ??
+    unboundDraws.capabilities(host) ??
+    new Set()
+  );
 }
 
 /** Why `host` has no port to `what` (draw with, query). */

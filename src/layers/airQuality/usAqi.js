@@ -343,7 +343,10 @@ function extraWithin(extra, used) {
  * as the newest. Ozone's 1-hour mean (`hourValues`) and SO2's 24-hour
  * average (`dayValues`) count with the value they go with. A station marked
  * `monitor: false` (a low-cost sensor) gets no index: the categories are
- * defined for reference and equivalent monitors.
+ * defined for reference and equivalent monitors. Nor does a station with a
+ * PM2.5 or PM10 value (or one left out) but no usable PM whose gases alone
+ * read 100 or below: they would rate air its particles may make unhealthy.
+ * A higher gas index is kept, as PM could only raise it.
  * @returns {{aqi: {index: number, leading: string} | null,
  *   used: object, excluded: Object<string, string>, observedMs: number|null}}
  *   `excluded` gives each value left out its reason: `'units'` or
@@ -385,10 +388,24 @@ export function stationIndex({
   }
   const { fresh, old, newest } = spread;
   for (const key of old) reasons[key] = 'too-old';
-  const aqi = usAqi(fresh, {
+  const rated = usAqi(fresh, {
     hourValues: extraWithin(hourValues, fresh),
     dayValues: extraWithin(dayValues, fresh),
   });
+  // A station that measures particles is not rated "Good" or "Moderate" on
+  // its gases alone: late or incomplete PM hours would leave, say, a
+  // NO2-only "Good". Above that the gases' index stands, as PM could only
+  // raise it.
+  const measuresPm = ['pm25', 'pm10'].some(
+    (key) => key in (values ?? {}) || key in reasons,
+  );
+  const aqi =
+    measuresPm &&
+    fresh.pm25 === undefined &&
+    fresh.pm10 === undefined &&
+    rated?.index <= US_AQI_LIMITS[1]
+      ? null
+      : rated;
   const leadingTime = aqi ? valueTimes[aqi.leading] : undefined;
   return {
     aqi,
@@ -440,8 +457,11 @@ function newer(a, b) {
   return a.reason === 'flagged' && b.reason !== 'flagged';
 }
 
-/** An hourly mean below this data coverage (45 minutes) counts as missing. */
-const HOUR_MIN_COVERAGE = 75;
+/**
+ * Minimum hourly data coverage, percent (75 % = 45 min); a mean below it counts
+ * as missing.
+ */
+export const HOURLY_MIN_COVERAGE = 75;
 
 /**
  * The averaging periods, in minutes, each pollutant's table is rated on
@@ -665,7 +685,7 @@ export function aqiStations(readings) {
       // so it never enters a NowCast or 8-hour mean.
       const covered =
         !Number.isFinite(reading.coveragePercent) ||
-        reading.coveragePercent >= HOUR_MIN_COVERAGE;
+        reading.coveragePercent >= HOURLY_MIN_COVERAGE;
       const fault = value !== null && value > AQI_CEILINGS[key];
       const hour = {
         ...candidate,

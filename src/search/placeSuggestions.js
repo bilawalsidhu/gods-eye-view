@@ -92,6 +92,8 @@ export function createPlaceSuggester({
 
   return {
     enabled,
+    /** Whether suggestions are held off after a failed request. */
+    paused: () => Date.now() < shared.pausedUntil,
     async suggest(query, { signal } = {}) {
       signal?.throwIfAborted();
       const text = String(query ?? '')
@@ -154,11 +156,10 @@ export function createPlaceSuggester({
             },
             { signal, timeoutMs: TIMEOUT_MS },
           );
-        } catch (error) {
+        } catch {
           signal?.throwIfAborted();
           // A refusal, a timeout or a failed request (a refusal sent without
           // CORS headers arrives as one) all hold suggestions off a while.
-          void error;
           shared.pausedUntil = Date.now() + PAUSE_AFTER_REFUSAL_MS;
           return [];
         }
@@ -205,6 +206,8 @@ export function createPlaceSuggester({
             latitude: normalized.lat,
             longitude: normalized.lng,
             type: (osmType === 'administrative' ? type : osmType || type) || '',
+            // The kind the camera frames it by (geocodeNavigationMode).
+            types: normalized.types,
             state: state || null,
             country: country || null,
             countryCode: /^[a-z]{2}$/i.test(countryCode ?? '')

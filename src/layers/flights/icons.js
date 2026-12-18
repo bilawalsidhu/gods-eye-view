@@ -1,6 +1,5 @@
 import { courseSlewCapDps } from '../../data/motionModel.js';
-import { createAircraftIcons } from '../../data/aircraftIconLayer.js';
-import { placeAircraftAt } from './placed.js';
+import { createAircraftIcons as ownCreateAircraftIcons } from '../../data/aircraftIconLayer.js';
 import { motionCourse } from '../../render/motion/iconMotion.js';
 import { distanceSquared, norm180 } from '../../geo/vector.js';
 import {
@@ -11,6 +10,7 @@ import {
   STALE_ALPHA,
   followsClock,
 } from './policy.js';
+import { flightThinTuning } from './thinTuning.js';
 
 /** Pinned grounded rows rewrite only past this displayed move (m²) or turn (°). */
 const PIN_MOVE_SQ_M = 1;
@@ -20,31 +20,35 @@ const PIN_TURN_DEG = 0.1;
  * The flights layer's contacts as one icon set (`createAircraftIcons`), plus
  * the grounded floor: a floor-pinned row holds a CPU position, so it is not
  * planned, and settling a grounded contact puts it straight onto the floor.
+ * @param {object} context The layer's parts context.
+ * @param {Function} [context.createAircraftIcons] Builds the layer's icon set
+ *   (data/aircraftIconLayer.js's, by default), for a caller that keeps its own.
+ * @param {object} [context.placed] Where the layer's aircraft are placed,
+ *   handed to the icon set (layers/flights/placed.js's, by default).
  */
-export function createIcons({ flightState, services, parts, resolveAsset }) {
+export function createIcons({
+  flightState,
+  services,
+  parts,
+  resolveAsset,
+  createAircraftIcons = ownCreateAircraftIcons,
+  placed,
+}) {
   const icons = createAircraftIcons({
     state: flightState,
     services,
     parts,
     resolveAsset,
+    placed,
     layerId: 'flights',
     displayDelay: flightState._displayDelay,
     followsClock: () => followsClock(flightState),
     staleAlpha: STALE_ALPHA,
     courseMaxDps: COURSE_MAX_DPS,
     cockpitContactSizePx: COCKPIT_CONTACT_SIZE_PX,
-    // A host-supplied placement, if any, draws a live contact where it places it.
-    placeAt: services.placement
-      ? (icao24, wallMs, info, history, out) =>
-          placeAircraftAt(
-            services.placement,
-            icao24,
-            wallMs,
-            info,
-            history,
-            out,
-          )
-      : null,
+    farScale: () => flightThinTuning.farScale,
+    heightShrink: () => flightThinTuning.heightShrink,
+    fleetAlpha: () => flightThinTuning.fleetAlpha,
     holdsPlan: (icao24) =>
       flightState._focusEvidenceIds.has(icao24) ||
       flightState._floorPinned.has(icao24),
@@ -61,8 +65,19 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
       flightState._displayFloorState.delete(icao24);
       flightState._grounded.delete(icao24);
       flightState._floorPinned.delete(icao24);
+      flightState._thinningHashes.delete(icao24);
     },
   });
+
+  /**
+   * Forward thinning trigger to `parts.thinning.refresh()` (kept as a method on
+   * `parts.icons` so snapshot rendering and tests stay decoupled).
+   */
+  function _applyAltitudeThinning(_t, nowMs = Date.now(), pose = null) {
+    icons._syncFarScale?.();
+    icons._syncFleetAlpha?.();
+    parts.thinning?.refresh(nowMs, pose);
+  }
 
   /**
    * Grounded contacts stand on the floor under where they are DRAWN, which the
@@ -86,7 +101,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     let index = -1;
     for (const icao24 of flightState._grounded) {
       if (icao24 === flightState._trackedIcao) continue;
-      if (!set.has(icao24)) continue;
+      if (!set.has(icao24) || set.thinned(icao24)) continue;
       index += 1;
       if (
         index % FLOOR_FAR_EVERY_TICKS !== turn &&
@@ -159,5 +174,5 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     );
   }
 
-  return { ...icons, _floorGroundedIcons };
+  return { ...icons, _floorGroundedIcons, _applyAltitudeThinning };
 }

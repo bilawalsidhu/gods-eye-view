@@ -14,16 +14,22 @@
 // own. The walk works the same for all of them.
 
 import { isAircraftLayer } from '../data/aircraftLayerIds.js';
-import { h, render as renderVue } from 'vue';
+import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from '../exclusiveSurfaces.js';
-import { LABEL_LAYERS } from './contextLayerTabs.js';
+import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
+import { LABEL_LAYERS } from './labelLayers.js';
+import {
+  CAMERA_SETTINGS_EVENT,
+  ESCAPE_OWNING_DIALOGS,
+} from './contextEvents.js';
 import OmnibarGuide from './views/panels/OmnibarGuide.vue';
 
 const LEFT_RAIL = '.ui-rail--left .ui-rail__item';
 const RIGHT_RAIL = '.ui-rail--right .ui-rail__item';
 const MOBILE_PANELS = {
   'data-panel': 'layers',
+  // The Layers sheet holds TOOLS too (src/ui/mobileSheets.js).
+  'utilities-panel': 'layers',
   'pp-toggles': 'more',
   'global-context-panel': 'context',
 };
@@ -65,8 +71,6 @@ function cameraAltitude() {
 
 const pressed = (selector) =>
   $(selector)?.getAttribute('aria-pressed') === 'true';
-const screenIsOwned = (doc) =>
-  EXCLUSIVE_SURFACE_CLASSES.some((name) => doc.body.classList.contains(name));
 
 /** Steps that open a side panel from its rail, unless it is already open. */
 function openPanelSteps(rail, item, label) {
@@ -91,23 +95,16 @@ function openVisualSteps() {
   return openPanelSteps(LEFT_RAIL, 'pp-toggles', t('Visual'));
 }
 
-/** Steps that bring up a section of Context's Properties tab. */
-function propertiesSteps(section, text) {
-  const pane = `#context-tab-${section}`;
-  const tab = () => $('#context-tab-btn-props');
+/** Steps that bring up a group of settings in the Visual panel. */
+function visualSettingsSteps(control, text) {
+  const group = () => $(control)?.closest('.pp-toggle-group') || $(control);
   return [
-    ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
+    ...openVisualSteps(),
     {
-      targets: () => [tab()],
-      text: () => t('Open Properties: settings for the layers that are on'),
-      skip: () => !tab(),
-      done: () => tab()?.getAttribute('aria-selected') === 'true',
-    },
-    {
-      prepare: () => $(pane)?.scrollIntoView?.({ block: 'center' }),
-      targets: () => [$(pane)?.closest('.context-props__section') || $(pane)],
+      prepare: () => group()?.scrollIntoView?.({ block: 'center' }),
+      targets: () => [group()],
       text,
-      skip: () => !$(pane)?.offsetParent,
+      skip: () => !group()?.offsetParent,
     },
   ];
 }
@@ -152,10 +149,9 @@ export function layerSettingsGuide(layer) {
             }),
       skip: () => !$(controls),
     },
-    // Labels and 3D models now sit in Context's Properties while their
-    // layers are on.
+    // Labels and 3D models are Visual settings.
     ...(LABEL_LAYERS.has(layer.id)
-      ? propertiesSteps('labels', () =>
+      ? visualSettingsSteps('#detection-toggle', () =>
           t(
             'Labels tag {layer} on the map. Density sets how many are labelled; Fade and Outside set how they thin out beyond the scope.',
             {
@@ -165,11 +161,32 @@ export function layerSettingsGuide(layer) {
         )
       : []),
     ...(isAircraftLayer(layer.id)
-      ? propertiesSteps('aircraft', () =>
+      ? visualSettingsSteps('#models3d-toggle', () =>
           t(
             '3D models: Proximity shows them up close only, All shows every aircraft as a model.',
           ),
         )
+      : []),
+    // A camera's own tools are Context's Camera settings tab, there while
+    // its card is open.
+    ...(layer.id === 'cctv'
+      ? [
+          {
+            prepare: async () => {
+              if (typeof CustomEvent === 'function')
+                globalThis.document?.dispatchEvent(
+                  new CustomEvent(CAMERA_SETTINGS_EVENT),
+                );
+              await nextTick();
+            },
+            targets: () => [$('#context-tab-camera')],
+            text: () =>
+              t(
+                "Camera settings in Context holds the open camera's projection, coverage, auto-hop and calibration.",
+              ),
+            skip: () => !$('#context-tab-camera'),
+          },
+        ]
       : []),
   ];
 }
@@ -185,11 +202,17 @@ export function layerGuide(
   isEnabled,
   { readAltitude = cameraAltitude } = {},
 ) {
-  const rowSelector = `[data-layer-id="${layer.id}"]`;
-  return [
-    // The walk asks for Data layers to be opened (or skips that when it is
-    // open); it closes no panel the visitor has open.
-    ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
+  // Recent Imagery is a workflow where TOOLS lists it as one: its row opens
+  // Setup, and Run turns it on.
+  const imageryRun =
+    layer.id === 'recent-imagery' && Boolean($(IMAGERY_WORKFLOW_ROW));
+  const rowSelector = imageryRun
+    ? IMAGERY_WORKFLOW_ROW
+    : `[data-layer-id="${layer.id}"]`;
+  // A row in TOOLS (Recent Imagery, Directions) has no finder to search.
+  const inTools =
+    $(rowSelector)?.closest('[data-panel-id]')?.id === 'utilities-panel';
+  const findSteps = [
     {
       // A filter left on from before could hide the row; start from the full list.
       prepare: () => {
@@ -212,13 +235,32 @@ export function layerGuide(
       skip: () => isEnabled(layer.id) || !$(SEARCH_INPUT),
       done: () => hasSearchQuery() && !rowHidden(rowSelector),
     },
-    {
-      prepare: () => $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
-      targets: () => [$(rowSelector), $(`${rowSelector} .data-toggle-btn`)],
-      text: () => t('Turn on {layer} with its switch', { layer: layer.shown }),
-      skip: () => isEnabled(layer.id),
-      done: () => isEnabled(layer.id),
-    },
+  ];
+  return [
+    // The walk asks for the row's panel to be opened (or skips that when it
+    // is open); it closes no panel the visitor has open.
+    ...(inTools
+      ? openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Tools'))
+      : [
+          ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
+          ...findSteps,
+        ]),
+    ...(imageryRun
+      ? imageryRunSteps(layer, () => isEnabled(layer.id))
+      : [
+          {
+            prepare: () =>
+              $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
+            targets: () => [
+              $(rowSelector),
+              $(`${rowSelector} .data-toggle-btn`),
+            ],
+            text: () =>
+              t('Turn on {layer} with its switch', { layer: layer.shown }),
+            skip: () => isEnabled(layer.id),
+            done: () => isEnabled(layer.id),
+          },
+        ]),
     {
       // Too close to see them: zoom out (any way) or press the globe view.
       targets: () => [$('#reset-globe-view')],
@@ -237,15 +279,93 @@ export function layerGuide(
         !VIEW_ALTITUDE[layer.id] || readAltitude() >= VIEW_ALTITUDE[layer.id],
       done: () => readAltitude() >= VIEW_ALTITUDE[layer.id],
     },
+    // The end: Recent Imagery's days are in its run in Context; other layers
+    // offer the settings that shape them.
+    ...(layer.id === 'recent-imagery'
+      ? imageryListSteps(() => isEnabled(layer.id))
+      : [
+          {
+            text: () =>
+              t('{layer} is on. Want to fine-tune what it shows?', {
+                layer: layer.shown,
+              }),
+            offer: {
+              label: () => t('Show settings'),
+              steps: () => layerSettingsGuide(layer),
+            },
+          },
+        ]),
+  ];
+}
+
+const IMAGERY_WORKFLOW_ROW = '[data-workflow="recent_imagery"]';
+const IMAGERY_SETUP = '#workflow-setup-recent_imagery';
+
+/** Recent Imagery's TOOLS row opens its Setup; Run searches This view. */
+function imageryRunSteps(layer, isOn) {
+  const setup = () => $(IMAGERY_SETUP);
+  const runButton = () => $(`${IMAGERY_SETUP} [data-workflow-action="run"]`);
+  return [
     {
-      // The end: offer the settings that shape this layer.
+      prepare: () =>
+        $(IMAGERY_WORKFLOW_ROW)?.scrollIntoView?.({ block: 'center' }),
+      targets: () => [$(IMAGERY_WORKFLOW_ROW)],
+      text: () => t('Open {panel}', { panel: layer.shown }),
+      skip: () => isOn() || Boolean(setup()),
+      done: () => isOn() || Boolean(setup()),
+    },
+    {
+      targets: () => [runButton()],
       text: () =>
-        t('{layer} is on. Want to fine-tune what it shows?', {
-          layer: layer.shown,
+        t('Press {action} to look for images of the area in view', {
+          action: t('Run'),
         }),
-      offer: {
-        label: () => t('Show settings'),
-        steps: () => layerSettingsGuide(layer),
+      skip: () => isOn() || !runButton(),
+      done: isOn,
+    },
+  ];
+}
+
+function imageryListSteps(isOn) {
+  const off = () => !isOn();
+  // The readout's body, wherever it shows (its run's panel in Runs).
+  const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
+  const hasDay = () => Boolean(inList('.ri-card'));
+  const readout = () => inList('.recent-imagery-readout');
+  let pickOnEntry;
+  // With the mode's slots pinned, clicking a day only focuses it.
+  const slotsFull = () =>
+    Boolean(inList('#ri-slot-a[data-state="pinned"]')) &&
+    (readout()?.dataset.mode !== 'ab' ||
+      Boolean(inList('#ri-slot-b[data-state="pinned"]')));
+  // A pinned day's chip would hide it, or end the A / B comparison.
+  const otherDayChip = () =>
+    inList('.ri-card:not(.pinned) .ri-chip[data-slot="a"]:not([disabled])');
+  // Outside A / B a day's tile shows it as A, and the readout hides the chips.
+  const otherDay = () =>
+    readout()?.dataset.mode === 'ab'
+      ? otherDayChip()
+      : otherDayChip()?.closest('.ri-card').querySelector('.ri-card-open');
+  const pager = () => inList('.context-list-card__pager--paged');
+  return [
+    ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
+    {
+      prepare: () => {
+        pickOnEntry = readout()?.dataset.dayPick;
+      },
+      // The days' rows; with the slots pinned, another day, or the next
+      // page.
+      targets: () => [
+        slotsFull() ? otherDay() || pager() : inList('.ri-strip ul'),
+      ],
+      text: () => t('Pick a day to show it on the map'),
+      liveText: true,
+      skip: () => off() || !hasDay(),
+      done: () => {
+        // The day shown is the only one to pick.
+        if (slotsFull() && hasDay() && !otherDayChip() && !pager()) return true;
+        const state = readout()?.dataset;
+        return state?.dayPickShown === 'true' && state.dayPick !== pickOnEntry;
       },
     },
   ];
@@ -370,10 +490,13 @@ export const FEATURE_GUIDES = Object.freeze({
         ),
     },
   ],
+  // The settings of the layers that are on: their labels and how dense they
+  // are, and 3D models, are Visual settings; each layer's own options are on
+  // its Data Layers row.
   properties: () =>
-    propertiesSteps('labels', () =>
+    visualSettingsSteps('#detection-toggle', () =>
       t(
-        'Properties holds the settings for the layers that are on, each layer marked by a coloured dot',
+        'Labels for the layers that are on: Density sets how many are labelled. Each layer’s own options are on its Data Layers row',
       ),
     ),
   north: () => [
@@ -409,7 +532,7 @@ export const FEATURE_GUIDES = Object.freeze({
   // Drawing, and measuring with it: a line shows its length and an area its
   // size while it is drawn (src/annotations/drawMode.js).
   draw: () => [
-    ...openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Utilities')),
+    ...openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Tools')),
     {
       prepare: () => $('#draw-group')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('#draw-toggle')],
@@ -446,7 +569,7 @@ let active = null;
 export function startGuide(steps, { title = '' } = {}) {
   active?.stop();
   const doc = globalThis.document;
-  if (!doc?.body || screenIsOwned(doc) || !steps?.length) return;
+  if (!doc?.body || exclusiveSurfaceActive(doc) || !steps?.length) return;
   // What the view renders: the owner writes it for each step, then paints.
   // The view never binds what is set on the elements: the guide's `visible`
   // class, the callout's entrance replay, place and side, and the rings'
@@ -556,7 +679,7 @@ export function startGuide(steps, { title = '' } = {}) {
 
   async function run(at) {
     if (stopped) return;
-    if (screenIsOwned(doc)) return stop();
+    if (exclusiveSurfaceActive(doc)) return stop();
     current = null;
     index = at;
     const step = live[index];
@@ -608,15 +731,16 @@ export function startGuide(steps, { title = '' } = {}) {
     const [target] = current.targets?.() || [];
     if (target?.contains(event.target) && !current.done) advance();
   }
-  // Only Escape is the walk's: it ends the walk and nothing else (the
-  // Omnibar or a panel behind it stays as it is). Every other key goes on to
-  // the page untouched.
+  // Escape ends the guide unless a dialog owns it. Other keys pass through.
   function onKey(event) {
-    if (screenIsOwned(doc)) {
+    if (exclusiveSurfaceActive(doc)) {
       stop();
       return;
     }
     if (event.key !== 'Escape' || event.isComposing) return;
+    // A dialog that keeps its own Esc (a camera's enlarged view) takes it:
+    // one Esc closes that, and the walk goes on.
+    if (doc.querySelector(ESCAPE_OWNING_DIALOGS)) return;
     event.preventDefault();
     event.stopPropagation();
     stop();
@@ -638,9 +762,16 @@ export function startGuide(steps, { title = '' } = {}) {
     });
   }
   const place = () => {
-    if (screenIsOwned(doc)) return stop();
+    if (exclusiveSurfaceActive(doc)) return stop();
     if (!current) return;
     if (current.done?.()) advance();
+    // A step's words may follow the state it waits on (an empty search).
+    // Only the callout follows: the status line says each step once.
+    const text = current.liveText ? current.text() : view.text;
+    if (text !== view.text) {
+      view.text = text;
+      paint();
+    }
     const targets = (current.targets?.() || []).filter(Boolean);
     const [main, ...rest] = targets.map((element) =>
       element.getBoundingClientRect(),
@@ -688,7 +819,33 @@ export function startGuide(steps, { title = '' } = {}) {
     const gap = 18;
     const right = main.right + pad + gap;
     const onRight = right + width < innerWidth - 12;
-    const left = onRight ? right : Math.max(12, main.left - pad - gap - width);
+    const besideLeft = main.left - pad - gap - width;
+    if (!onRight && besideLeft < 12) {
+      // When neither side fits, leave the control clear above or below.
+      const below = main.bottom + pad + gap;
+      const above = main.top - pad - gap - height;
+      const under =
+        below + height <= innerHeight - 12 ||
+        innerHeight - main.bottom >= main.top;
+      const middle = main.left + main.width / 2;
+      const left = Math.max(
+        12,
+        Math.min(innerWidth - width - 12, middle - width / 2),
+      );
+      const top = Math.max(
+        12,
+        Math.min(innerHeight - height - 12, under ? below : above),
+      );
+      callout.dataset.side = under ? 'below' : 'above';
+      callout.style.setProperty(
+        '--gev-guide-arrow-x',
+        `${Math.min(width - 18, Math.max(18, middle - left))}px`,
+      );
+      callout.style.left = `${left}px`;
+      callout.style.top = `${top}px`;
+      return;
+    }
+    const left = onRight ? right : besideLeft;
     const centre = main.top + main.height / 2;
     const top = Math.max(
       12,

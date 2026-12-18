@@ -1074,3 +1074,49 @@ test('a cancelled ask stops between rungs and never reaches Nominatim', async ()
   assert.equal(run.calls.base, 0);
   assert.equal(nominatim.asks.length, 0);
 });
+
+test('regionOutline: a city outline must contain the resolved place', async () => {
+  const asks = [];
+  const square = (west, south) => [
+    [west, south],
+    [west + 0.2, south],
+    [west + 0.2, south + 0.2],
+    [west, south + 0.2],
+    [west, south],
+  ];
+  let polygons = [[square(-118.4, 33.9)]];
+  const rungs = createOutlineRungs({
+    tiles: {},
+    nominatim: {
+      lookup: async (ask) => {
+        asks.push(ask);
+        return { polygons, name: 'Los Angeles' };
+      },
+    },
+  });
+  const found = await rungs.regionOutline({
+    query: 'Los Angeles',
+    scope: 'city',
+    lat: 34.0,
+    lon: -118.3,
+  });
+  assert.deepEqual(found, { polygons, name: 'Los Angeles' });
+  assert.equal(asks[0].kind, 'city');
+  polygons = [[square(-100, 20)]];
+  assert.equal(
+    await rungs.regionOutline({
+      query: 'Los Angeles',
+      scope: 'city',
+      lat: 34.0,
+      lon: -118.3,
+    }),
+    null,
+  );
+  await rungs.regionOutline({
+    query: 'California',
+    scope: 'state',
+    lat: 34.0,
+    lon: -118.3,
+  });
+  assert.equal(asks[2].kind, 'admin');
+});

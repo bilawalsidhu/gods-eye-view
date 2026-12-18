@@ -4,6 +4,7 @@ import { initAirQualityTestLayer } from '../../testSupport/airQualityViewer.mjs'
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale, t } from '../../i18n/index.js';
+import { inLocale } from '../../testSupport/inLocale.mjs';
 import { layerNameForId, localizeLayerName } from '../../ui/layerNames.js';
 import { LayerPanel } from '../../ui/layerPanel.js';
 import { translateFeedError } from '../../ui/statusText.js';
@@ -12,15 +13,6 @@ import { createDefaultAirQualityProviders } from './providers.js';
 import { interpretHourly, hourlyLegend } from './interpretation.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { onAqiPeriods } from '../../testSupport/airQualityViewer.mjs';
-
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    return run();
-  } finally {
-    setLocale('en');
-  }
-}
 
 /** OpenAQ's default provider definition, read as one national answer. */
 const OPENAQ = {

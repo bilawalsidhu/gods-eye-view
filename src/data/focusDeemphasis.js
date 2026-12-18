@@ -1,4 +1,11 @@
 import { findCamera, findQuery } from '../render/rendererOf.js';
+import {
+  hasLayerSpotlight,
+  isSpotlightActive,
+  isSpotlightMatch,
+  subscribeSpotlight,
+} from './spotlight.js';
+import { hypot3 } from '../geo/vector.js';
 
 /**
  * Focus-aware sprite treatment shared by the live contact layers.
@@ -47,22 +54,89 @@ function resolvedParams(overrides) {
   return { ..._params, ...overrides };
 }
 
-function focusTargetEmphasisResolved(
+/**
+ * Pure focus decision for one ambient sprite.
+ *
+ * `previouslyCompeting` is state, not tuning: it expands the exit edge by
+ * `hysteresisPx` without moving the entry edge. Farther sprites dim fully;
+ * nearer treatment deliberately remains a runtime tuning choice.
+ *
+ * @param {{x:number,y:number}|null} spriteScreenPosition
+ * @param {number} spriteCameraDistance
+ * @param {object|null} target
+ * @param {typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS} tuning Full tuning, as getFocusDeemphasisParams() returns.
+ * @param {boolean} [previouslyCompeting=false]
+ * @param {number} [spriteHalfWidthPx=0] Ambient visual half-width.
+ * @param {number} [spriteHalfHeightPx=spriteHalfWidthPx] Ambient visual half-height.
+ * @param {boolean} [previouslyFarther=previouslyCompeting] Prior distance-side state.
+ * @returns {number} Target emphasis in [dimFloor, 1].
+ */
+export function focusTargetEmphasis(
   spriteScreenPosition,
   spriteCameraDistance,
   target,
   tuning,
+  previouslyCompeting = false,
+  spriteHalfWidthPx = 0,
+  spriteHalfHeightPx = spriteHalfWidthPx,
+  previouslyFarther = previouslyCompeting,
+) {
+  // Anything not a number reads as NaN: not finite, as Number.isFinite read it.
+  _emphasisNumbers[0] =
+    typeof spriteCameraDistance === 'number' ? spriteCameraDistance : NaN;
+  _emphasisNumbers[1] =
+    typeof spriteHalfWidthPx === 'number' ? spriteHalfWidthPx : NaN;
+  _emphasisNumbers[2] =
+    typeof spriteHalfHeightPx === 'number' ? spriteHalfHeightPx : NaN;
+  targetEmphasisOfNumbers(
+    spriteScreenPosition,
+    target,
+    tuning,
+    previouslyCompeting,
+    previouslyFarther,
+  );
+  return _emphasisNumbers[3];
+}
+
+/**
+ * `focusTargetEmphasis`'s numbers, in and out: the sprite's camera distance,
+ * half-width and half-height (px), then the emphasis. A call the optimizer
+ * does not inline boxes each number passed to it and the one it returns, a
+ * new heap number each, and `advanceSpriteFocus` asks for every sprite every
+ * pass; through this array none is. Its readers take plain data (the
+ * published target, spread tuning, {x, y} positions): a getter there that
+ * asked for another sprite's emphasis would overwrite it mid-read.
+ */
+const _emphasisNumbers = new Float64Array(4);
+
+/**
+ * `focusTargetEmphasis` on the numbers in `_emphasisNumbers` (distance,
+ * half-width, half-height), its answer written to `_emphasisNumbers[3]`.
+ */
+function targetEmphasisOfNumbers(
+  spriteScreenPosition,
+  target,
+  tuning,
   previouslyCompeting,
-  spriteHalfWidthPx,
-  spriteHalfHeightPx,
   previouslyFarther,
 ) {
-  if (!target?.screenRect || !spriteScreenPosition) return 1;
+  // Its numbers read before anything else, its answer written on the way
+  // out: nothing read in between (a getter asking for another sprite's
+  // emphasis) can change either.
+  const spriteCameraDistance = _emphasisNumbers[0];
+  const spriteHalfWidthPx = _emphasisNumbers[1];
+  const spriteHalfHeightPx = _emphasisNumbers[2];
+  if (!target?.screenRect || !spriteScreenPosition) {
+    _emphasisNumbers[3] = 1;
+    return;
+  }
   if (
     !Number.isFinite(spriteScreenPosition.x) ||
     !Number.isFinite(spriteScreenPosition.y)
-  )
-    return 1;
+  ) {
+    _emphasisNumbers[3] = 1;
+    return;
+  }
 
   // Published rects already contain their publication-time padding. The
   // delta keeps direct pure-function calls and runtime A/B overrides honest.
@@ -87,10 +161,16 @@ function focusTargetEmphasisResolved(
     spriteScreenPosition.x <= rect.right + expansionX &&
     spriteScreenPosition.y >= rect.top - expansionY &&
     spriteScreenPosition.y <= rect.bottom + expansionY;
-  if (!inside) return 1;
+  if (!inside) {
+    _emphasisNumbers[3] = 1;
+    return;
+  }
 
-  const floor = clamp(tuning.dimFloor, 0.01, 1);
-  if (tuning.nearerBehavior === 'dim') return floor;
+  const floor = Math.min(1, Math.max(0.01, tuning.dimFloor));
+  if (tuning.nearerBehavior === 'dim') {
+    _emphasisNumbers[3] = floor;
+    return;
+  }
 
   const distanceBand = Number.isFinite(target.cameraDistance)
     ? Math.max(0, target.cameraDistance * tuning.distanceHysteresisRatio)
@@ -102,30 +182,78 @@ function focusTargetEmphasisResolved(
     !Number.isFinite(spriteCameraDistance) ||
     !Number.isFinite(fartherThreshold) ||
     spriteCameraDistance >= fartherThreshold;
-  if (farther) return floor;
-  if (tuning.nearerBehavior === 'partial') return floor + (1 - floor) * 0.5;
-  return 1;
+  if (farther) {
+    _emphasisNumbers[3] = floor;
+    return;
+  }
+  // The behaviour read before the answer is written.
+  const partial = tuning.nearerBehavior === 'partial';
+  _emphasisNumbers[3] = partial ? floor + (1 - floor) * 0.5 : 1;
 }
 
-function smoothFocusEmphasisResolved(current, target, elapsedMs, tuning) {
-  const from = clamp(
-    Number.isFinite(current) ? current : 1,
-    tuning.dimFloor,
-    1,
+/** Slack (CSS px) for a place worked out apart from the renderer's projection. */
+const FOCUS_REACH_SLACK_PX = 2;
+
+/**
+ * Whether a sprite at full emphasis, drawn around `x`, `y` (CSS px), may
+ * compete with `target`: false only where `focusTargetEmphasis` is 1 whatever
+ * the sprite's distance, so a layer pass may leave it out without projecting
+ * it. The place may be the caller's own reckoning, within a pixel or two of
+ * the renderer's.
+ * @param {object|null} target
+ * @param {number} x
+ * @param {number} y
+ * @param {number} halfWidthPx Ambient visual half-width.
+ * @param {number} halfHeightPx Ambient visual half-height.
+ * @returns {boolean}
+ */
+export function focusTargetMayReach(target, x, y, halfWidthPx, halfHeightPx) {
+  const rect = target?.screenRect;
+  if (!rect) return false;
+  const padding =
+    _params.paddingPx -
+    (Number.isFinite(target.paddingPx) ? target.paddingPx : 0) +
+    FOCUS_REACH_SLACK_PX;
+  const reachX = padding + Math.max(0, halfWidthPx);
+  const reachY = padding + Math.max(0, halfHeightPx);
+  // Anything not a number is not ruled out.
+  return !(
+    x < rect.left - reachX ||
+    x > rect.right + reachX ||
+    y < rect.top - reachY ||
+    y > rect.bottom + reachY
   );
-  const to = clamp(Number.isFinite(target) ? target : 1, tuning.dimFloor, 1);
+}
+
+/**
+ * Pure time-based easing step. Attack means motion toward de-emphasis;
+ * release means restoration toward full emphasis.
+ * @param {number} current
+ * @param {number} target
+ * @param {number} elapsedMs
+ * @param {typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS} tuning Full tuning, as getFocusDeemphasisParams() returns.
+ * @returns {number}
+ */
+export function smoothFocusEmphasis(current, target, elapsedMs, tuning) {
+  const from = Math.min(
+    1,
+    Math.max(tuning.dimFloor, Number.isFinite(current) ? current : 1),
+  );
+  const to = Math.min(
+    1,
+    Math.max(tuning.dimFloor, Number.isFinite(target) ? target : 1),
+  );
   if (Math.abs(to - from) < Number.EPSILON) return to;
   const duration = to < from ? tuning.attackMs : tuning.releaseMs;
   if (duration <= 0) return to;
-  const t = clamp(
-    (Number.isFinite(elapsedMs) ? elapsedMs : 0) / duration,
-    0,
+  const t = Math.min(
     1,
+    Math.max(0, (Number.isFinite(elapsedMs) ? elapsedMs : 0) / duration),
   );
   // Cubic ease-out reaches the exact endpoint at the configured duration and
   // stays continuous when a moving contact reverses direction mid-transition.
   const eased = 1 - (1 - t) ** 3;
-  return clamp(from + (to - from) * eased, tuning.dimFloor, 1);
+  return Math.min(1, Math.max(tuning.dimFloor, from + (to - from) * eased));
 }
 
 /**
@@ -162,11 +290,6 @@ export function setFocusDeemphasisParams(patch = {}) {
 /** @returns {typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS} Current runtime tuning. */
 export function getFocusDeemphasisParams() {
   return _params;
-}
-
-/** Restore production defaults. Primarily useful for deterministic QA. */
-export function resetFocusDeemphasisParams() {
-  _params = { ...DEFAULT_FOCUS_DEEMPHASIS_PARAMS };
 }
 
 /**
@@ -218,7 +341,7 @@ export function publishFocusTargetAt({
     ownerLayer,
     id,
     screen: query.project(displayPosition),
-    cameraDistance: Math.hypot(
+    cameraDistance: hypot3(
       displayPosition.x - eye.x,
       displayPosition.y - eye.y,
       displayPosition.z - eye.z,
@@ -276,6 +399,22 @@ function publishFocusRect({
 }
 
 const _focusAppearListeners = new Set();
+let _wasSpotlightActive = isSpotlightActive();
+
+subscribeSpotlight((state) => {
+  const nowActive = Boolean(state?.active);
+  const appeared = !_wasSpotlightActive && nowActive;
+  _wasSpotlightActive = nowActive;
+  if (appeared && !_focusTarget) {
+    for (const listener of _focusAppearListeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.warn('[focus] appear listener error:', e);
+      }
+    }
+  }
+});
 
 /**
  * Notify on the null→set edge of the shared focus target. Consumers that
@@ -310,57 +449,71 @@ export function getFocusTarget() {
 }
 
 /**
- * Pure focus decision for one ambient sprite.
+ * Pure spotlight emphasis decision for one contact sprite.
+ * Returns `1` when spotlight is inactive for `layerId` or when the contact
+ * matches the spotlight; returns `dimFloor` (default `0.25`) otherwise.
  *
- * `previouslyCompeting` is state, not tuning: it expands the exit edge by
- * `hysteresisPx` without moving the entry edge. Farther sprites dim fully;
- * nearer treatment deliberately remains a runtime tuning choice.
- *
- * @param {{x:number,y:number}|null} spriteScreenPosition
- * @param {number} spriteCameraDistance
- * @param {object|null} target
- * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [params]
- * @param {boolean} [previouslyCompeting=false]
- * @param {number} [spriteHalfWidthPx=0] Ambient visual half-width.
- * @param {number} [spriteHalfHeightPx=spriteHalfWidthPx] Ambient visual half-height.
- * @param {boolean} [previouslyFarther=previouslyCompeting] Prior distance-side state.
- * @returns {number} Target emphasis in [dimFloor, 1].
- */
-export function focusTargetEmphasis(
-  spriteScreenPosition,
-  spriteCameraDistance,
-  target,
-  params,
-  previouslyCompeting = false,
-  spriteHalfWidthPx = 0,
-  spriteHalfHeightPx = spriteHalfWidthPx,
-  previouslyFarther = previouslyCompeting,
-) {
-  const tuning = resolvedParams(params);
-  return focusTargetEmphasisResolved(
-    spriteScreenPosition,
-    spriteCameraDistance,
-    target,
-    tuning,
-    previouslyCompeting,
-    spriteHalfWidthPx,
-    spriteHalfHeightPx,
-    previouslyFarther,
-  );
-}
-
-/**
- * Pure time-based easing step. Attack means motion toward de-emphasis;
- * release means restoration toward full emphasis.
- * @param {number} current
- * @param {number} target
- * @param {number} elapsedMs
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object|null} [record=null]
  * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [params]
  * @returns {number}
  */
-export function smoothFocusEmphasis(current, target, elapsedMs, params) {
+export function spotlightTargetEmphasis(
+  layerId,
+  entityId,
+  record = null,
+  params = undefined,
+) {
+  if (!hasLayerSpotlight(layerId)) return 1;
+  if (isSpotlightMatch(layerId, entityId, record)) return 1;
   const tuning = resolvedParams(params);
-  return smoothFocusEmphasisResolved(current, target, elapsedMs, tuning);
+  return clamp(tuning.dimFloor, 0.01, 1);
+}
+
+/**
+ * Zero-allocation incremental spotlight alpha step for a contact sprite.
+ * Smoothly eases non-matching contacts down to `dimFloor` (default `0.25`,
+ * `300 ms` attack) while holding matched contacts at `1.0` and smoothly
+ * releasing back to `1.0` (`600 ms` release) when spotlight clears or changes.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {number} currentAlpha Current sprite emphasis alpha in `[dimFloor, 1]`.
+ * @param {number} dtMs Elapsed milliseconds since the previous sample.
+ * @param {object|null} [record=null] Optional live contact record for predicate fallback.
+ * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [params]
+ * @returns {number} Next emphasis alpha in `[dimFloor, 1]`.
+ */
+export function spotlightSpriteAlpha(
+  layerId,
+  entityId,
+  currentAlpha,
+  dtMs,
+  record = null,
+  params = undefined,
+) {
+  const tuning = resolvedParams(params);
+  const floor = clamp(tuning.dimFloor, 0.01, 1);
+  const from = clamp(
+    Number.isFinite(currentAlpha) ? currentAlpha : 1,
+    floor,
+    1,
+  );
+  const desired =
+    hasLayerSpotlight(layerId) && !isSpotlightMatch(layerId, entityId, record)
+      ? floor
+      : 1;
+  if (Math.abs(desired - from) < Number.EPSILON) return desired;
+  const duration = desired < from ? tuning.attackMs : tuning.releaseMs;
+  if (duration <= 0) return desired;
+  const dt = Math.max(0, Number.isFinite(dtMs) ? dtMs : 0);
+  const range = 1 - floor;
+  if (range <= 0) return desired;
+  const step = range * (dt / duration);
+  return desired < from
+    ? Math.max(desired, from - step)
+    : Math.min(desired, from + step);
 }
 
 /**
@@ -375,6 +528,9 @@ export function smoothFocusEmphasis(current, target, elapsedMs, params) {
  * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [input.params]
  * @param {number} [input.spriteHalfWidthPx=0]
  * @param {number} [input.spriteHalfHeightPx=input.spriteHalfWidthPx]
+ * @param {string|null} [input.layerId=null] Optional layer id for multi-entity spotlight de-emphasis.
+ * @param {string|number|null} [input.entityId=null] Optional entity id for multi-entity spotlight matching.
+ * @param {object|null} [input.record=null] Optional live contact record for spotlight predicate fallback.
  *
  * IMPORTANT: the returned object is a module-owned mutable singleton. Consume
  * every needed property before the next call; never retain it as a snapshot.
@@ -390,12 +546,16 @@ export function advanceSpriteFocus(
     params,
     spriteHalfWidthPx = 0,
     spriteHalfHeightPx = spriteHalfWidthPx,
+    layerId = null,
+    entityId = null,
+    record = null,
   },
 ) {
   const tuning = resolvedParams(params);
+  const spotlightApplies = layerId !== null && hasLayerSpotlight(layerId);
   let state = _spriteStates.get(sprite);
   if (!state) {
-    if (!target) {
+    if (!target && !spotlightApplies) {
       _advanceResult.factor = 1;
       _advanceResult.changed = false;
       _advanceResult.transitioning = false;
@@ -419,29 +579,43 @@ export function advanceSpriteFocus(
   // retarget and, paired with range hysteresis, prevents boundary chatter
   // from continually restarting at 1.0.
   const oldElapsedMs = Math.max(0, nowMs - state.transitionStartMs);
-  const current = smoothFocusEmphasisResolved(
+  const current = smoothFocusEmphasis(
     state.transitionFrom,
     state.desired,
     oldElapsedMs,
     tuning,
   );
-  const desired = focusTargetEmphasisResolved(
+  // focusTargetEmphasis, its numbers through _emphasisNumbers (no number
+  // passed to the call or returned from it is boxed).
+  const competing = state.desired < 1;
+  _emphasisNumbers[0] =
+    typeof cameraDistance === 'number' ? cameraDistance : NaN;
+  _emphasisNumbers[1] =
+    typeof spriteHalfWidthPx === 'number' ? spriteHalfWidthPx : NaN;
+  _emphasisNumbers[2] =
+    typeof spriteHalfHeightPx === 'number' ? spriteHalfHeightPx : NaN;
+  targetEmphasisOfNumbers(
     screenPosition,
-    cameraDistance,
     target,
     tuning,
-    state.desired < 1,
-    spriteHalfWidthPx,
-    spriteHalfHeightPx,
+    competing,
     state.wasFarther,
   );
+  const targetDesired = _emphasisNumbers[3];
+  const spotlightDesired = spotlightApplies
+    ? isSpotlightMatch(layerId, entityId, record)
+      ? 1
+      : clamp(tuning.dimFloor, 0.01, 1)
+    : 1;
+  const desired =
+    targetDesired < spotlightDesired ? targetDesired : spotlightDesired;
   if (desired !== state.desired) {
     state.transitionFrom = current;
     state.transitionStartMs = nowMs;
     state.desired = desired;
   }
   const elapsedMs = Math.max(0, nowMs - state.transitionStartMs);
-  const next = smoothFocusEmphasisResolved(
+  const next = smoothFocusEmphasis(
     state.transitionFrom,
     desired,
     elapsedMs,
@@ -451,12 +625,14 @@ export function advanceSpriteFocus(
   state.factor = next;
   state.desired = desired;
   state.wasFarther =
+    Boolean(target) &&
     tuning.nearerBehavior !== 'dim' &&
-    Math.abs(desired - tuning.dimFloor) <= tuning.writeEpsilon;
+    Math.abs(targetDesired - tuning.dimFloor) <= tuning.writeEpsilon;
   const transitioning = Math.abs(next - desired) > tuning.writeEpsilon;
   const active = Math.abs(next - 1) > tuning.writeEpsilon;
 
-  if (!target && !transitioning && next === 1) _spriteStates.delete(sprite);
+  if (!target && !spotlightApplies && !transitioning && next === 1)
+    _spriteStates.delete(sprite);
   _advanceResult.factor = next;
   _advanceResult.changed = changed;
   _advanceResult.transitioning = transitioning;
@@ -470,12 +646,14 @@ export function advanceSpriteFocus(
  * returned to identity, even when no target remains.
  * @param {object|null} target
  * @param {number} activeCount Count of emphasis factors outside the 1.0 deadband.
+ * @param {string} [layerId] Optional layer id to scope the active-spotlight check.
  * @returns {boolean}
  */
-export function focusPassIsNeeded(target, activeCount) {
+export function focusPassIsNeeded(target, activeCount, layerId) {
   return (
     (target !== null && target !== undefined) ||
-    (Number.isFinite(activeCount) && activeCount > 0)
+    (Number.isFinite(activeCount) && activeCount > 0) ||
+    (layerId !== undefined ? hasLayerSpotlight(layerId) : isSpotlightActive())
   );
 }
 

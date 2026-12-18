@@ -11,6 +11,25 @@ import { hudQuantity, LOCALIZED_LOCALITY } from '../hudLocalityFormat.js';
 import { formatCockpitDistance } from '../ui/cockpitPresentation.js';
 import { READOUT_WORDS } from '../layers/recentImagery/display.js';
 import { cctvSourceStatusLabel } from '../ui/cctvFrames.js';
+import { stepLabel } from '../ui/omnibarRows.js';
+
+test('Traditional Chinese layer plan steps name the target state', () => {
+  const previous = getLocale();
+  try {
+    setLocale('zh-Hant');
+    const layer = { shown: 'CCTV' };
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: false, layer }),
+      'CCTV：關',
+    );
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: true, layer }),
+      'CCTV：開',
+    );
+  } finally {
+    setLocale(previous);
+  }
+});
 
 test('Traditional Chinese resolves from URL, saved preference and browser language', () => {
   assert.equal(

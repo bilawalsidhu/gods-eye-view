@@ -115,8 +115,10 @@ export function createTesting({
     for (const [key, model] of models)
       flightState._models.set(key, _modelRecordForTest(model, meta));
     flightState._detectionObjects = new Map();
-    flightState.records.data = new Map([[icao24, meta]]);
-    flightState._positionHistory = new Map([[icao24, history]]);
+    flightState.records.data.clear();
+    flightState.records.data.set(icao24, meta);
+    flightState._positionHistory.clear();
+    flightState._positionHistory.set(icao24, history);
     flightState.records.missingPolls = new Map();
     flightState._displayCourse.clear();
     flightState.records.geoidNCache.clear();
@@ -237,17 +239,13 @@ export function createTesting({
     );
   }
 
-  /** Forget every enrichment lookup and the dispatch clock, so a test that
-   *  moved `Date.now` leaves no future-dated drip or cool-down behind. */
+  /** Abort the layer lifetime as teardown does, then forget every enrichment
+   *  lookup and the dispatch clock, so a test that moved `Date.now` leaves no
+   *  future-dated drip or cool-down behind. */
   function _resetEnrichmentForTest() {
-    flightState._enrichQueue.length = 0;
-    flightState._enrichSeen.clear();
-    flightState._enrichRetryAfter.clear();
-    flightState._enrichLastDispatchMs = 0;
-    if (flightState._enrichDripTimer) {
-      clearTimeout(flightState._enrichDripTimer);
-      flightState._enrichDripTimer = null;
-    }
+    flightState.lifetime.abort();
+    flightState.lifetime = new AbortController();
+    flightState._enrich.reset();
   }
 
   /** Exercise the exact fleet admission and return the admitted model's record. */

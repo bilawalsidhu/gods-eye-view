@@ -3,6 +3,7 @@
 const msg = (text) => text;
 import { normalizeIdSwitches, patchRequestedIdSwitches } from './idSwitches.js';
 import { normalizeSatelliteClassMask } from './satelliteClassMask.js';
+import { imageryExtensions } from './imageryExtensions.js';
 import reservationRows from './layerStateTokenReservations.json' with { type: 'json' };
 
 const VALID_DISPOSITIONS = new Set([
@@ -11,7 +12,7 @@ const VALID_DISPOSITIONS = new Set([
   'enabled+mirrored-options',
 ]);
 
-export const LAYER_STATE_VERSION = 2;
+const LAYER_STATE_VERSION = 2;
 export const LAYER_STATE_TOKEN_ALPHABET =
   '0123456789abcdefghijklmnopqrstuvwxyz';
 const LAYER_STATE_TOKEN_PATTERN = /^[a-z0-9]{1,2}$/;
@@ -39,6 +40,8 @@ export const LAYER_RESTORE_ORIGINS = Object.freeze({
   share: 'share-restore',
   local: 'local-restore',
 });
+/** Non-explicit origin for Smart Layers automatic enables and retires. */
+export const SMART_LAYER_ORIGIN = 'smart';
 
 const RADIO_FILTER_CODES = Object.freeze({
   all: 'a',
@@ -158,6 +161,42 @@ function trackingIdOption(key, token, defaultValue = null) {
   });
 }
 
+/**
+ * A list of codes kept as one canonical string: upper case, each once, in
+ * the order given, joined by `-` (`DAL-UAL`); '' is none. Takes the list or
+ * its string. A value that is not a list of valid codes (or has more than
+ * `max`) normalizes to '' and does not decode.
+ */
+function codeListOption(key, token, pattern, { max = 20 } = {}) {
+  const read = (value) => {
+    const list =
+      typeof value === 'string'
+        ? value === ''
+          ? []
+          : value.split('-')
+        : Array.isArray(value)
+          ? value
+          : null;
+    if (!list) return null;
+    const codes = [];
+    for (const item of list) {
+      if (typeof item !== 'string') return null;
+      const code = item.trim().toUpperCase();
+      if (!pattern.test(code)) return null;
+      if (!codes.includes(code)) codes.push(code);
+    }
+    return codes.length > max ? null : codes.join('-');
+  };
+  return Object.freeze({
+    key,
+    token,
+    defaultValue: '',
+    normalize: (value) => read(value) ?? '',
+    encode: (value) => value,
+    decode: (value) => (typeof value === 'string' ? read(value) : null),
+  });
+}
+
 function enumOption(
   key,
   token,
@@ -177,6 +216,67 @@ function enumOption(
     normalize: (value) => normalizeEnum(values, value),
     encode: (value) => codes[value],
     decode: (value) => reverse[value] || null,
+  });
+}
+
+/**
+ * An enum an app can extend at start-up (Recent Imagery extensions):
+ * `entries()` gives `[value, code]` pairs and is read on every call, so a
+ * value registered after this module loaded still round-trips.
+ */
+function dynamicEnumOption(key, token, defaultValue, entries) {
+  const find = (value, side) =>
+    entries().find((pair) => pair[side] === value) ?? null;
+  return Object.freeze({
+    key,
+    token,
+    defaultValue,
+    normalize: (value) => find(value, 0)?.[0] ?? null,
+    encode: (value) => find(value, 0)?.[1],
+    decode: (value) => find(value, 1)?.[0] ?? null,
+  });
+}
+
+/**
+ * Recent Imagery's ticked satellites: 'any', or their ids joined by `,` in
+ * the order `entries()` gives (`S2C,L9`); a link carries their codes joined
+ * by `-` (`2c-l9`). Takes one id, the joined ids or a list. Any unknown id
+ * or code makes the whole value invalid.
+ */
+function satelliteListOption(key, token, entries) {
+  const ids = (list) => {
+    const known = entries();
+    if (!list.every((id) => known.some((pair) => pair[0] === id))) return null;
+    return known.map((pair) => pair[0]).filter((id) => list.includes(id));
+  };
+  return Object.freeze({
+    key,
+    token,
+    defaultValue: 'any',
+    normalize: (value) => {
+      if (value === 'any') return 'any';
+      const list = Array.isArray(value)
+        ? value
+        : typeof value === 'string' && value
+          ? value.split(',')
+          : null;
+      const picked = list && ids(list);
+      return picked?.length ? picked.join(',') : null;
+    },
+    encode: (value) =>
+      value
+        .split(',')
+        .map((id) => entries().find((pair) => pair[0] === id)?.[1])
+        .join('-'),
+    decode: (value) => {
+      if (value === 'a') return 'any'; // older links spelled Any out
+      const codes = typeof value === 'string' ? value.split('-') : [];
+      const list = codes.map(
+        (code) => entries().find((pair) => pair[1] === code)?.[0],
+      );
+      if (!list.length || list.some((id) => !id)) return null;
+      return ids(list).join(',');
+    },
   });
 }
 
@@ -237,21 +337,46 @@ function boundedIntegerOption(key, token, defaultValue, { min, max }) {
 }
 
 /**
- * Recent Imagery day: runtime key `S30:2026-09-18`, URL form `S20260918`.
- * The calendar is checked both ways, and "today" is never consulted, so a
- * link decodes the same whenever it is opened.
+ * Recent Imagery day: runtime key `S30:2026-09-18`, URL form `S20260918`; Sentinel-2 10 m uses `E`.
+ * An app's registered products bring their own letters. The calendar is
+ * checked both ways, and "today" is never consulted, so a link decodes the
+ * same whenever it is opened.
  */
-const IMAGERY_LETTERS = Object.freeze({ S30: 'S', L30: 'L', VIIRS: 'V' });
-const IMAGERY_PRODUCTS = Object.freeze({ S: 'S30', L: 'L30', V: 'VIIRS' });
+const IMAGERY_LETTERS = Object.freeze({
+  S30: 'S',
+  L30: 'L',
+  VIIRS: 'V',
+  S2: 'E',
+});
+// A day, or an hour of frames (`T14`): `X1:2026-12-10T14` ↔ `X20261210T14`.
+const IMAGERY_KEY = /^([A-Z0-9]{2,6}):(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}))?$/;
+const IMAGERY_PIN = /^([A-Z])(\d{4})(\d{2})(\d{2})(?:T(\d{2}))?$/;
 
-function imageryKey(product, year, month, day) {
+function imageryLetter(product) {
+  if (Object.hasOwn(IMAGERY_LETTERS, product)) return IMAGERY_LETTERS[product];
+  const { products } = imageryExtensions();
+  return Object.hasOwn(products, product) ? products[product].linkLetter : null;
+}
+
+function imageryProduct(letter) {
+  const pairs = [
+    ...Object.entries(IMAGERY_LETTERS),
+    ...Object.entries(imageryExtensions().products).map(([name, spec]) => [
+      name,
+      spec.linkLetter,
+    ]),
+  ];
+  return pairs.find((pair) => pair[1] === letter)?.[0] ?? null;
+}
+
+function imageryKey(product, year, month, day, hour) {
   const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
   const iso = Number.isFinite(time)
     ? new Date(time).toISOString().slice(0, 10)
     : '';
-  return product && iso === `${year}-${month}-${day}`
-    ? `${product}:${iso}`
-    : null;
+  if (!product || iso !== `${year}-${month}-${day}`) return null;
+  if (hour === undefined) return `${product}:${iso}`;
+  return Number(hour) <= 23 ? `${product}:${iso}T${hour}` : null;
 }
 
 function imageryPinOption(key, token) {
@@ -260,21 +385,28 @@ function imageryPinOption(key, token) {
     token,
     defaultValue: null,
     normalize: (value) => {
-      const match = /^(S30|L30|VIIRS):(\d{4})-(\d{2})-(\d{2})$/.exec(
+      const match = IMAGERY_KEY.exec(
         typeof value === 'string' ? value.trim() : '',
       );
-      return match ? imageryKey(match[1], match[2], match[3], match[4]) : null;
+      return match && imageryLetter(match[1])
+        ? imageryKey(match[1], match[2], match[3], match[4], match[5])
+        : null;
     },
     encode: (value) => {
-      const [product, day] = value.split(':');
-      return `${IMAGERY_LETTERS[product]}${day.replaceAll('-', '')}`;
+      const [product, ...rest] = value.split(':');
+      const day = rest.join(':');
+      return `${imageryLetter(product)}${day.replaceAll('-', '')}`;
     },
     decode: (value) => {
-      const match = /^([SLV])(\d{4})(\d{2})(\d{2})$/.exec(
-        typeof value === 'string' ? value : '',
-      );
+      const match = IMAGERY_PIN.exec(typeof value === 'string' ? value : '');
       return match
-        ? imageryKey(IMAGERY_PRODUCTS[match[1]], match[2], match[3], match[4])
+        ? imageryKey(
+            imageryProduct(match[1]),
+            match[2],
+            match[3],
+            match[4],
+            match[5],
+          )
         : null;
     },
   });
@@ -318,7 +450,19 @@ const OPTION_GROUPS = Object.freeze({
       },
     ),
   ]),
-  // Active Fires intensity filter (HAL-676). `minFrp` is whole megawatts on
+  // Vessel category toggles: every category shown. The keys mirror VESSEL_CATEGORIES in vesselTypes.js
+  // (pinned by the vessel category tests); spelled out here because this
+  // file runs in isolation in the token-ledger tests.
+  'ais-live-vessels': Object.freeze([
+    booleanOption('tankers', 't', true),
+    booleanOption('cargo', 'c', true),
+    booleanOption('passenger', 'p', true),
+    booleanOption('fishing', 'f', true),
+    booleanOption('service', 's', true),
+    booleanOption('leisure', 'l', true),
+    booleanOption('other', 'x', true),
+  ]),
+  // Active Fires intensity filter. `minFrp` is whole megawatts on
   // the codec side; the panel's log slider rounds to it. Both default to
   // "show everything": many of the strongest fires are rated low confidence.
   // The bounds and modes mirror MIN_FRP_MW_MAX / FIRMS_CONFIDENCE_MODES in
@@ -332,8 +476,23 @@ const OPTION_GROUPS = Object.freeze({
       high: 'h',
     }),
   ]),
+  // Transit category toggles (layers/transit/categories.js), all shown by
+  // default. The keys mirror TRANSIT_CATEGORIES (pinned by the transit
+  // category tests); spelled out here because this file runs in isolation in
+  // the token-ledger tests.
+  transit: Object.freeze([
+    booleanOption('bus', 'b', true),
+    booleanOption('tram', 't', true),
+    booleanOption('metro', 'm', true),
+    booleanOption('rail', 'r', true),
+    booleanOption('ferry', 'f', true),
+    booleanOption('cable', 'c', true),
+    booleanOption('other', 'o', true),
+  ]),
+  // Rail category toggles (RAIL_CATEGORIES). `t` was the urban rail
+  // category, now drawn by Transit: a link that carries it still opens, with
+  // the token ignored, so `t` is never given to another rail option.
   rail: Object.freeze([
-    booleanOption('transit', 't', true),
     booleanOption('local', 'l', true),
     booleanOption('regional', 'r', true),
     booleanOption('national', 'n', true),
@@ -362,9 +521,13 @@ const OPTION_GROUPS = Object.freeze({
       osm: 'o',
       hybrid: 'h',
     }),
-    // Street Traffic row toggles: flow-colored road lines, moving dots.
+    // Street Traffic row toggles: glowing flow-colored road lines, moving markers.
     booleanOption('lines', 'l', false),
     booleanOption('dots', 'd', true),
+    enumOption('dotStyle', 's', 'vehicles', ['vehicles', 'dots'], {
+      vehicles: 'v',
+      dots: 'd',
+    }),
   ]),
   'weather-lightning': Object.freeze([
     enumOption('opacity', 'o', 'strong', ['light', 'strong'], {
@@ -410,25 +573,16 @@ const OPTION_GROUPS = Object.freeze({
     booleanOption('paused', 'p', false),
   ]),
   flights: Object.freeze([
-    // Owner directive 2026-08-22: the fleet's 3D models are DEFAULT-ON in
-    // PROXIMITY mode. Proximity is itself the altitude/count gate — models only
-    // materialize once the camera is close enough and only for the nearest
-    // contacts in view — so "on" costs nothing at globe scale, and an operator
-    // who wants every in-view plane still opts into `all` deliberately.
-    // This default must stay in lockstep with `_models3dEnabled` in BOTH flight
-    // layers, `this._models3dEnabled` in ui.js, and the `active` / `visible`
-    // classes in index.html: the fresh-boot path skips restoration entirely (see
-    // `start()` below), so nothing ever pushes this value into the layers — those
-    // four initializers ARE the agreement, and they are pinned together in
-    // layerState.test.mjs.
+    // Fleet 3D models default to proximity mode. Only nearby contacts get models once the
+    // camera is close, so the default costs nothing at globe scale.
     //
-    // `absentValue: false` is what keeps the flip out of links already in the
-    // wild. Schema v2 shipped with OFF as the omitted default, so `v=2&l=f`
-    // MEANS off — and it has to keep meaning that. Moving the default without
-    // this would have silently turned 3D on for every existing v2 link, and
-    // `v=2&l=f&lo=f.m.a` (an OFF link that remembered mode All) would have come
-    // back as ON+All. The price is that ON is now written explicitly (`f.e.1`)
-    // instead of ridden in on the omission; see `absentTokenValue`.
+    // Fresh boots skip restoration. This default must match both flight layers' state.js,
+    // src/ui/aircraftDisplay.js and the pressed state of #models3d-toggle in
+    // DisplayPanel.vue. layerState.test.mjs checks the layers and displayPanel.test.mjs
+    // checks the panel.
+    //
+    // In schema v2 an omitted models3d means off. absentValue: false preserves existing
+    // links, and on is written explicitly (f.e.1). See absentTokenValue.
     booleanOption('models3d', 'e', true, { absentValue: false }),
     enumOption('models3dMode', 'm', 'proximity', ['proximity', 'all'], {
       proximity: 'p',
@@ -436,6 +590,20 @@ const OPTION_GROUPS = Object.freeze({
     }),
     trackingIdOption('selectedFlightsTrackingId', 't', null),
     trackingIdOption('selectedMilitaryTrackingId', 'u', null),
+    // Flights category toggles (layers/flights/categories.js), all shown by
+    // default.
+    booleanOption('airliners', 'a', true),
+    booleanOption('regional', 'r', true),
+    booleanOption('bizjets', 'b', true),
+    booleanOption('light', 'l', true),
+    booleanOption('helicopters', 'h', true),
+    booleanOption('ground', 'g', true),
+    booleanOption('other', 'o', true),
+    // The airline and type filter (layers/flights/categories.js): ICAO
+    // airline and type designators; none by default, so a link from before
+    // it filters nothing.
+    codeListOption('airlines', 'c', /^[A-Z]{3}$/),
+    codeListOption('types', 'y', /^[A-Z0-9]{2,4}$/),
   ]),
   satellites: Object.freeze([
     enumOption('catalog', 'c', 'core', ['core', 'dense'], {
@@ -447,7 +615,7 @@ const OPTION_GROUPS = Object.freeze({
     Object.freeze({
       key: 'classes',
       token: 'k',
-      defaultValue: 'sitpd',
+      defaultValue: 'sintpd',
       normalize: normalizeSatelliteClassMask,
       encode: (value) => value,
       decode: (value) =>
@@ -478,7 +646,74 @@ const OPTION_GROUPS = Object.freeze({
     shareOnlyOption(
       boundedIntegerOption('split', 'p', 50, { min: 0, max: 100 }),
     ),
+    // Older links enable the 250 m tier with this flag.
     booleanOption('viirs', 'v', false),
+    // A picked DETAIL tier or the exact sources a voice request chose.
+    shareOnlyOption(
+      enumOption(
+        'detail',
+        'd',
+        'auto',
+        [
+          'auto',
+          '10m',
+          '30m',
+          '250m',
+          'hls',
+          'viirs',
+          's2+viirs',
+          'hls+viirs',
+          'none',
+        ],
+        {
+          auto: 'a',
+          '10m': '10',
+          '30m': '30',
+          '250m': '250',
+          hls: 'h',
+          viirs: 'v',
+          's2+viirs': 'ev',
+          'hls+viirs': 'hv',
+          none: 'n',
+        },
+      ),
+    ),
+    // The Max cloud limit on listed days, in percent.
+    shareOnlyOption(
+      enumOption('maxCloud', 'c', 'any', ['any', '50', '20', '10'], {
+        any: 'a',
+        50: '50',
+        20: '20',
+        10: '10',
+      }),
+    ),
+    // The satellite filter on listed days (src/data/archiveSatellites.js);
+    // an app's registered satellites bring their own codes.
+    shareOnlyOption(
+      satelliteListOption('satellite', 'k', () => [
+        ['S2A', '2a'],
+        ['S2B', '2b'],
+        ['S2C', '2c'],
+        ['L8', 'l8'],
+        ['L9', 'l9'],
+        ['N21', 'n21'],
+        ...Object.entries(imageryExtensions().satellites).map(([id, spec]) => [
+          id,
+          spec.code,
+        ]),
+      ]),
+    ),
+    // The kind of imagery on screen; only an app that registered other
+    // kinds (radar) has more than optical.
+    dynamicEnumOption('kind', 'o', 'optical', () =>
+      ['optical', ...imageryExtensions().kinds].map((kind) => [kind, kind]),
+    ),
+    // The display preset on screen ('' = the kind's default view).
+    dynamicEnumOption('show', 'h', '', () =>
+      ['', ...imageryExtensions().displays.map((display) => display.id)].map(
+        (id) => [id, id],
+      ),
+    ),
   ]),
   'street-level': Object.freeze([
     // Preserve the published Mapillary token; custom switches use stable IDs.
@@ -518,6 +753,12 @@ const OPTION_GROUPS = Object.freeze({
       encode: (value) => String(Math.round(value * 100)),
       decode: (value) =>
         /^\d{1,3}$/.test(value) ? normalizeVolume(Number(value) / 100) : null,
+    }),
+    // What Radio plays: the internet station directory, or a local USB
+    // receiver (RTL-SDR) with no stations fetched or drawn.
+    enumOption('source', 's', 'internet', ['internet', 'local'], {
+      internet: 'i',
+      local: 'l',
     }),
   ]),
 });
@@ -645,7 +886,8 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   Object.freeze({
     id: 'ais-live-vessels',
     token: 'a',
-    disposition: 'enabled-only',
+    disposition: 'enabled+options',
+    optionOwner: 'ais-live-vessels',
   }),
   Object.freeze({
     id: 'alpr-cameras',
@@ -775,7 +1017,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled+options',
     optionOwner: 'traffic',
   }),
-  Object.freeze({ id: 'transit', token: 'j', disposition: 'enabled-only' }),
+  Object.freeze({
+    id: 'transit',
+    token: 'j',
+    disposition: 'enabled+options',
+    optionOwner: 'transit',
+  }),
   Object.freeze({
     id: 'weather-cyclones',
     token: 'y',

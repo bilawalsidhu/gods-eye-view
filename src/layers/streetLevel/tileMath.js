@@ -1,15 +1,13 @@
 /** Web-Mercator tile math for Street Level coverage, without Cesium. */
 
+import { VectorTileFeature } from '@mapbox/vector-tile';
+import { isGeoPoint, wrapLon } from '../../geoDistance.js';
+export { wrapLon };
+
 const MAX_LAT = 85.05112878;
 
 function clampLat(lat) {
   return Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
-}
-
-/** Wrap a longitude, or a difference of two, into [-180, 180]: the short way round. */
-export function wrapLon(lon) {
-  if (lon >= -180 && lon <= 180) return lon;
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
 }
 
 /** Fractional tile column of a longitude in [-180, 180] at zoom z. */
@@ -142,12 +140,122 @@ export function tileLocalToLonLat(px, py, extent, x, y, z) {
   return [lon, lat];
 }
 
-/** Sequence-tile zoom for a camera height above ground (m); Mapillary stops at z14. */
-export function coverageZoomForHeight(heightM) {
+/**
+ * Coverage-tile zoom for a camera height above ground (m): the zoom of the
+ * first `[maxHeightM, zoom]` band (lowest first) the height is at or under;
+ * null above the last band, or for a height that is not finite.
+ */
+export function zoomForHeight(heightM, bands) {
   if (!Number.isFinite(heightM)) return null;
-  if (heightM > 60_000) return null;
-  if (heightM > 12_000) return 11;
-  if (heightM > 5_000) return 12;
-  if (heightM > 1_800) return 13;
-  return 14;
+  for (const [maxHeightM, zoom] of bands)
+    if (heightM <= maxHeightM) return zoom;
+  return null;
+}
+
+/** Count geometry points before decoding, using vector-tile's _pbf and _geometry offsets. */
+export function featurePointCount(feature, limit) {
+  if (feature._geometry < 0) return 0;
+  const pbf = feature._pbf;
+  pbf.pos = feature._geometry;
+  const end = pbf.readVarint() + pbf.pos;
+  if (end > pbf.length) throw new Error('Incomplete vector tile geometry');
+  let points = 0;
+  while (pbf.pos < end) {
+    const command = pbf.readVarint();
+    const kind = command & 7;
+    const repetitions = Math.floor(command / 8);
+    if (kind !== 1 && kind !== 2 && kind !== 7)
+      throw new Error('Unknown vector tile geometry command');
+    // ClosePath also allocates a point in loadGeometry.
+    points += repetitions;
+    if (points > limit) return limit + 1;
+    if (kind === 7) continue;
+    for (let i = 0; i < repetitions; i++) {
+      pbf.readSVarint();
+      pbf.readSVarint();
+      if (pbf.pos > end) throw new Error('Incomplete vector tile geometry');
+    }
+  }
+  return points;
+}
+
+/**
+ * A layer's feature `i` with only its type and geometry read: its tags are
+ * skipped, not decoded (vector-tile's private _pbf/_features layout).
+ */
+export function geometryFeature(layer, i) {
+  const pbf = layer._pbf;
+  pbf.pos = layer._features[i];
+  const end = pbf.readVarint() + pbf.pos;
+  if (end > pbf.length) throw new Error('Incomplete vector tile feature');
+  let type = 0;
+  let geometry = -1;
+  while (pbf.pos < end) {
+    const tag = pbf.readVarint();
+    if (tag === 24) type = pbf.readVarint();
+    else if (tag === 34) {
+      geometry = pbf.pos;
+      pbf.skip(tag);
+    } else pbf.skip(tag);
+    if (pbf.pos > end) throw new Error('Incomplete vector tile field');
+  }
+  return {
+    type,
+    extent: layer.extent,
+    _pbf: pbf,
+    _geometry: geometry,
+    loadGeometry: VectorTileFeature.prototype.loadGeometry,
+  };
+}
+
+/** Add a vector tile's accepted point features to degree-cell sums. */
+export function binTilePoints(
+  layer,
+  { x, y, z },
+  { cellDegrees, maxPoints, includePoint = () => true, addPoint },
+) {
+  let remaining = maxPoints;
+  for (let i = 0; i < layer.length; i++) {
+    const feature = geometryFeature(layer, i);
+    if (feature.type !== 1) continue;
+    remaining -= featurePointCount(feature, remaining);
+    if (remaining < 0) throw new Error('Vector tile point limit exceeded');
+    for (const ring of feature.loadGeometry()) {
+      for (const point of ring) {
+        if (!includePoint(point, layer.extent)) continue;
+        const [lon, lat] = tileLocalToLonLat(
+          point.x,
+          point.y,
+          layer.extent,
+          x,
+          y,
+          z,
+        );
+        if (!isGeoPoint({ lat, lon })) continue;
+        const key = `${Math.floor(lon / cellDegrees)},${Math.floor(lat / cellDegrees)}`;
+        addPoint(key, lon, lat);
+      }
+    }
+  }
+}
+
+/** Add a point to its cell as `[lonSum, latSum, count, pointLon, pointLat]`: the sums and one real point of the cell. */
+export function addTileCell(cells, key, lon, lat) {
+  const cell = cells.get(key);
+  if (cell) {
+    cell[0] += lon;
+    cell[1] += lat;
+    cell[2]++;
+  } else cells.set(key, [lon, lat, 1, lon, lat]);
+}
+
+/** addTileCell's sums as [lon, lat, count, pointLon, pointLat]: each cell's mean point, its count and one real point of the cell. */
+export function tileCellMeans(cells) {
+  return [...cells.values()].map(([lonSum, latSum, n, pointLon, pointLat]) => [
+    lonSum / n,
+    latSum / n,
+    n,
+    pointLon,
+    pointLat,
+  ]);
 }

@@ -1,7 +1,10 @@
 import { nextTick } from 'vue';
 import { useOmnibarStore } from '../ui/stores/omnibar.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
-import { bindAssistantPanelLayout, bindLayoutDock } from './panelLayout.js';
+import {
+  bindAssistantPanelLayout,
+  createAssistantPanelPlacement,
+} from './panelLayout.js';
 import { bindChatControl } from './chatControl.js';
 import { bindVoiceMiniPreview } from './voiceMiniPreview.js';
 import { createVoiceControl, voiceStatusLabel } from './control.js';
@@ -292,39 +295,33 @@ export function createVoiceCommands({
           ?.focus?.({ focusVisible: false }),
       );
   }
+  // Voice and chat share one spot: docked at the bottom-start corner, or
+  // where the person dragged either of them.
+  const placement = panelMount ? createAssistantPanelPlacement({ ui }) : null;
   const layouts = panelMount
     ? [
-        bindLayoutDock(ui),
         bindAssistantPanelLayout({
           ui,
           name: 'chatPanel',
-          minimize: () => chat?.minimize({ focus: false }),
+          placement,
+          handle:
+            '.gev-chat-header, #gev-chat-mini-reply > header, #gev-chat-panel[data-minimized="true"] #gev-chat-form',
         }),
         bindAssistantPanelLayout({
           ui,
           name: 'voicePanel',
-          minimize: minimizeVoicePanel,
+          placement,
+          handle: '.gev-voice-panel-header',
         }),
+        () => placement.destroy(),
         ui.on('voice-minimize', () => {
           if (ui.state.voicePanel.minimized)
             ui.update('voicePanel', { minimized: false });
           else minimizeVoicePanel();
         }),
       ]
-    : [];
-  // A voice or chat selection shows in the right rail's Context panel, as a
-  // click's does: its card opens there, and the assistant panel docked over
-  // the rail steps down to its bar, where the latest reply stays readable. A
-  // panel above the dock leaves the rail in view, so it stays as it is.
-  const dockedOverRail = (name) => {
-    const panel = ui.element(name);
-    return Boolean(
-      panel &&
-      !panel.hidden &&
-      panel.dataset?.placement === 'docked' &&
-      !panel.dataset.minimized,
-    );
-  };
+    : // The card floating on the control docks at the same corner.
+      [bindAssistantPanelLayout({ ui, name: 'card' })];
   // The Context card generation each selection was asked at, by call, so a
   // slow selection never replaces a card picked since.
   const askedAt = new Map();
@@ -348,15 +345,6 @@ export function createVoiceCommands({
         since,
         cockpitActive: cockpitActive(),
       });
-      if (!panelMount) return;
-      if (adapter.getStartOptions?.().textOnly) {
-        if (ui.state.chat.open && dockedOverRail('chatPanel'))
-          chat?.minimize({ focus: false });
-      } else if (
-        panelMount.panel.snapshot().panelOpen &&
-        dockedOverRail('voicePanel')
-      )
-        minimizeVoicePanel();
     }),
   );
   const unbindMiniPreview = panelMount

@@ -390,9 +390,11 @@ export class RealtimeInput {
       nextSpeaker,
       keepVisualizerSpeaker,
     );
+    this.speaker = nextSpeaker;
     this.ui.update('root', { speaker: nextSpeaker });
     if (shouldPauseRadioForVoice({ speaker: nextSpeaker }))
       this.pauseRadioForVoice();
+    else this.releaseRadioForVoice?.();
   }
 
   resetSession() {

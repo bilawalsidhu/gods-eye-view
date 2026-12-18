@@ -8,16 +8,17 @@
 import { isWorldTime } from '../time/worldClock.js';
 
 /** The kinds a lookup may answer with, and the layer each is shown in. */
-export const LOOKUP_LAYERS = Object.freeze({
+const LOOKUP_LAYERS = Object.freeze({
   aircraft: 'flights',
   vessel: 'ais-live-vessels',
   camera: 'cctv',
   satellite: 'satellites',
+  installation: 'military-installations',
 });
 /** The most matches the search box lists from one answer. */
-export const MAX_LOOKUP_MATCHES = 8;
+const MAX_LOOKUP_MATCHES = 8;
 /** How long a picked match may take to arrive in its layer, in ms. */
-export const LOOKUP_ARRIVAL_MS = 20_000;
+const LOOKUP_ARRIVAL_MS = 20_000;
 /** How often the layer is asked again while a picked match is on its way, in ms. */
 export const LOOKUP_RECHECK_MS = 500;
 
@@ -55,6 +56,12 @@ export function lookupMatches(answer) {
       Math.abs(lon) <= 180;
     if (!id || seen.has(`${layerId}:${id}`) || (placed && !located)) continue;
     seen.add(`${layerId}:${id}`);
+    const bbox =
+      Array.isArray(item.bbox) &&
+      item.bbox.length === 4 &&
+      item.bbox.every((n) => Number.isFinite(Number(n)))
+        ? item.bbox.map(Number)
+        : null;
     matches.push({
       kind,
       id,
@@ -67,6 +74,10 @@ export function lookupMatches(answer) {
         kind === 'vessel'
           ? text(item.mmsi) || (/^\d{9}$/.test(id) ? id : null)
           : null,
+      ...(bbox ? { bbox } : {}),
+      ...(typeof item.distinct === 'boolean'
+        ? { distinct: item.distinct }
+        : {}),
       placed,
       at: placed && isWorldTime(item.at) ? item.at : null,
     });
@@ -80,10 +91,22 @@ const same = (a, b) =>
   b != null &&
   String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
+/** Extract the typed OSM element key (`r130448`, `w60546523`) from an installation id. */
+export function installationElementKey(value) {
+  const id = String(value ?? '').trim();
+  const bundled = /^osm:military:([nwr]\d+)$/i.exec(id);
+  if (bundled) return bundled[1].toLowerCase();
+  const overpass = /^osm:(node|way|relation):(\d+)$/i.exec(id);
+  if (overpass) return `${overpass[1][0].toLowerCase()}${overpass[2]}`;
+  return /^[nwr]\d+$/i.test(id) ? id.toLowerCase() : null;
+}
+
 /**
  * The id the layer holds a match under, or null: the record its layer finds
- * for the match's id whose own id is that id, else the record it finds for
- * the match's MMSI whose MMSI is that MMSI. Never a record found by name.
+ * for the match's id whose own id is that id (or, for mapped installations,
+ * shares its OSM element key or alias/member identity), else the record it
+ * finds for the match's MMSI whose MMSI is that MMSI. Never a record found
+ * by name.
  */
 export function loadedId(dataManager, match) {
   const module = dataManager?.layers?.get?.(match?.layerId)?.module;
@@ -101,6 +124,22 @@ export function loadedId(dataManager, match) {
     const key = ownId(byId);
     // A layer that finds its records by id alone says no more than that.
     if (key == null || same(key, match.id)) return match.id;
+    if (match.kind === 'installation') {
+      const wanted = installationElementKey(match.id);
+      const matchesSite =
+        wanted &&
+        (installationElementKey(key) === wanted ||
+          same(byId.osmKey, wanted) ||
+          (byId.aliasIds || []).some(
+            (alias) => installationElementKey(alias) === wanted,
+          ) ||
+          (byId.namedMembers || []).some(
+            (member) =>
+              same(member?.osmKey, wanted) ||
+              installationElementKey(member?.id) === wanted,
+          ));
+      if (matchesSite) return String(key);
+    }
   }
   if (!match.mmsi) return null;
   const byMmsi = query(match.mmsi);
@@ -113,7 +152,7 @@ export function loadedId(dataManager, match) {
  * or after one of its loads (or a recheck), within `timeoutMs`. Null when it never arrives,
  * the layer goes off, or `signal` aborts.
  */
-export function waitForLoaded(
+function waitForLoaded(
   dataManager,
   match,
   { signal = null, timeoutMs = LOOKUP_ARRIVAL_MS } = {},
@@ -165,7 +204,7 @@ export function waitForLoaded(
  * @param {{kind: string, id: string, name: ?string, detail?: ?string, lat: ?number, lon: ?number, layerId: string, mmsi?: ?string, placed?: boolean}} options.match
  * @param {object} options.dataManager The layers.
  * @param {(id: string, enabled: boolean) => Promise<boolean>|boolean} options.setLayer
- * @param {(lat: number, lon: number) => unknown} options.centre
+ * @param {(lat: number, lon: number, options?: {onCancel: Function}) => unknown} options.centre Calls onCancel when its flight is stopped.
  * @param {(ms: number) => unknown} [options.seek] Moves the world clock.
  * @param {AbortSignal} [options.signal]
  * @param {number} [options.timeoutMs]
@@ -213,9 +252,26 @@ export async function findMatch({
   const now = moved ? null : loadedId(dataManager, match);
   if (now) return { ok: true, identity: identity(now), picked: false };
   // Once, at the position the lookup gave: the layer loads around the view.
-  centre(match.lat, match.lon);
-  const id = await waitForLoaded(dataManager, match, { signal, timeoutMs });
-  if (signal?.aborted) return { ok: false, reason: 'cancelled' };
+  const stopped = new AbortController();
+  const onCancel = () => stopped.abort();
+  signal?.addEventListener('abort', onCancel, { once: true });
+  let id;
+  try {
+    centre(match.lat, match.lon, {
+      onCancel,
+      ...(match.kind === 'installation'
+        ? { kind: 'installation', ...(match.bbox ? { bbox: match.bbox } : {}) }
+        : {}),
+    });
+    id = await waitForLoaded(dataManager, match, {
+      signal: stopped.signal,
+      timeoutMs,
+    });
+  } finally {
+    signal?.removeEventListener('abort', onCancel);
+  }
+  if (stopped.signal.aborted || signal?.aborted)
+    return { ok: false, reason: 'cancelled' };
   if (!id) return { ok: false, reason: 'not-loaded' };
   let picked = false;
   try {

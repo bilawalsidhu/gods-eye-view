@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 
 import { inputFor, pickAt } from './dispatcher.js';
 import { bindRenderer, findInput } from '../render/rendererOf.js';
@@ -668,12 +669,12 @@ test('a move carries its pick-buffer position, sensor-corrected as a click is', 
     height: 200,
   });
   const stage = { enabled: true, uniforms: { intensity: 1, pixelation: 4 } };
-  registerStyleStages(h.viewer.scene, { surveillance: stage });
+  registerStyleStages(h.viewer, { surveillance: stage });
   const seen = [];
   h.input.onPointer('move', (event) => seen.push(event));
   h.handler.fire(TYPES.MOUSE_MOVE, { endPosition: { x: 300, y: 50 } });
   const expected = sensorPickPosition(
-    h.viewer.scene,
+    h.viewer,
     { x: 300, y: 50 },
     h.viewer.scene.canvas,
   );
@@ -682,6 +683,55 @@ test('a move carries its pick-buffer position, sensor-corrected as a click is', 
     [expected.x, expected.y],
   );
   assert.deepEqual([seen[0].endPosition.x, seen[0].endPosition.y], [300, 50]);
+});
+
+test('a move with a modifier held reaches only the subscribers that asked for one', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  const plain = [];
+  const all = [];
+  h.input.onPointer('move', (event) => plain.push(event.endPosition.x));
+  h.input.onPointer('move', (event) => all.push(event.endPosition.x), {
+    modified: true,
+  });
+  h.handler.fire(TYPES.MOUSE_MOVE, { endPosition: { x: 1, y: 0 } });
+  h.handler.getInputAction(
+    TYPES.MOUSE_MOVE,
+    Cesium.KeyboardEventModifier.SHIFT,
+  )({ endPosition: { x: 2, y: 0 } });
+  assert.deepEqual(plain, [1]);
+  assert.deepEqual(all, [1, 2]);
+});
+
+test('a left release with a modifier held reaches only the up subscribers that asked for one', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  const plain = [];
+  const all = [];
+  h.input.onPointer('up', (event) => plain.push(event.position.x));
+  h.input.onPointer('up', (event) => all.push(event.position.x), {
+    modified: true,
+  });
+  h.handler.fire(TYPES.LEFT_UP, { position: { x: 1, y: 0 } });
+  for (const modifier of [
+    Cesium.KeyboardEventModifier.SHIFT,
+    Cesium.KeyboardEventModifier.CTRL,
+    Cesium.KeyboardEventModifier.ALT,
+  ])
+    h.handler.getInputAction(
+      TYPES.LEFT_UP,
+      modifier,
+    )({
+      position: { x: 2, y: 0 },
+    });
+  // Another button's release, modified or not, is no left release.
+  h.handler.getInputAction(
+    TYPES.RIGHT_UP,
+    Cesium.KeyboardEventModifier.SHIFT,
+  )?.({ position: { x: 3, y: 0 } });
+  h.handler.fire(TYPES.RIGHT_UP, { position: { x: 3, y: 0 } });
+  assert.deepEqual(plain, [1]);
+  assert.deepEqual(all, [1, 2, 2, 2]);
 });
 
 test('the dispatcher is the package input export', async () => {

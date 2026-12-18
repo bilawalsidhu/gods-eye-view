@@ -28,14 +28,13 @@ import {
   QUERY_LIMIT,
   QUERY_SNAP_DEGREES,
   QUERY_REUSE_MS,
-  alprRetryDelayMs,
   boxContains,
   buildOverpassQuery,
   snapAlprBox,
-  destinationPointDeg,
   isAlprSurveillanceType,
   normalizeAlprNode,
 } from './alprCameras.js';
+import { destinationPoint } from '../geoDistance.js';
 import { readEntityRecord } from './entityRecords.js';
 import { alprMarkers } from '../layers/alpr/markerState.js';
 
@@ -98,17 +97,10 @@ test('normalizeAlprNode: a present-but-blank direction tag reads as missing, not
   assert.equal(record.directionDeg, null);
 });
 
-test('destinationPointDeg: due-north offset increases latitude, keeps longitude', () => {
-  const dest = destinationPointDeg(30, -97, 0, 100);
-  assert.ok(dest.latitude > 30);
-  assert.ok(Math.abs(dest.longitude - -97) < 1e-6);
-});
-
-test('alprRetryDelayMs: doubles from a 30s floor to a 240s ceiling', () => {
-  assert.equal(alprRetryDelayMs(0), 30000);
-  assert.equal(alprRetryDelayMs(30000), 60000);
-  assert.equal(alprRetryDelayMs(200000), 240000);
-  assert.equal(alprRetryDelayMs(240000), 240000);
+test('destinationPoint: due-north offset increases latitude, keeps longitude', () => {
+  const dest = destinationPoint(30, -97, 0, 100);
+  assert.ok(dest.lat > 30);
+  assert.ok(Math.abs(dest.lon - -97) < 1e-6);
 });
 
 test('isAlprSurveillanceType: accepts semicolon multi-values and mixed case, rejects other cameras', () => {
@@ -816,10 +808,15 @@ test('empty mapped coverage, stale data and a saturated response remain distinct
   }
 });
 
-test('selected readout samples the rendered ground, not zero elevation or the direction line midpoint', async () => {
+test('selected readout samples the rendered ground close-in once, not at wide altitude or every second', async () => {
   const h = cameraHarness();
   try {
     let samples = 0;
+    h.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+      -97.7431,
+      30.2672,
+      500,
+    );
     h.viewer.scene.sampleHeightSupported = true;
     h.viewer.scene.sampleHeight = () => {
       samples += 1;
@@ -849,11 +846,15 @@ test('selected readout samples the rendered ground, not zero elevation or the di
     assert.equal(samples, 1, 'no per-frame raycasts');
     h.advance(1000);
     h.viewer.scene.postRender.raiseEvent();
-    assert.equal(samples, 2);
+    assert.equal(
+      samples,
+      1,
+      'accepted surface height is kept without recurring 1 Hz depth passes',
+    );
     h.click(null);
     h.advance(1000);
     h.viewer.scene.postRender.raiseEvent();
-    assert.equal(samples, 2, 'no terrain sampling without a selection');
+    assert.equal(samples, 1, 'no terrain sampling without a selection');
   } finally {
     h.restore();
   }
@@ -1546,4 +1547,34 @@ test('ALPR display tags collapse controls and cap final text without erasing Uni
   assert.equal(record.manufacturer, '😀'.repeat(90));
   assert.equal(record.cameraType, null);
   assert.equal(record.zone, 'traffic zone');
+});
+
+test('a Context pick selects the camera on the map as its marker click does', async () => {
+  const h = cameraHarness();
+  try {
+    await alprCamerasLayer.update();
+    const unselectedSize = h.icon('alpr:42').size[0];
+    assert.equal(alprCamerasLayer.selectById('alpr:404'), false);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    assert.equal(getSelectedEntityContext()?.id, 'alpr:42');
+    assert.equal(h.icon('alpr:42').size[0], 60);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    const record = alprCamerasLayer
+      .getAnalystRecords()
+      .find((r) => r.id === 'alpr:42');
+    assert.equal(record.name, 'ALPR-0042');
+    assert.equal(record.ref, null);
+    assert.equal(
+      getSelectedEntityContext().source,
+      'OSM mapped · Public map data',
+    );
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), true);
+    assert.equal(alprCamerasLayer.isSelected('alpr:404'), false);
+    alprCamerasLayer.clearSelection();
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), false);
+    assert.equal(h.icon('alpr:42').size[0], unselectedSize);
+    assert.notEqual(getSelectedEntityContext()?.id, 'alpr:42');
+  } finally {
+    h.restore();
+  }
 });

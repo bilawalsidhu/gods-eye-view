@@ -11,6 +11,7 @@ import { bindFakeCesiumCredits } from '../testSupport/fakeCreditsPort.mjs';
 
 test('every credit carries a unique key and some markup to render', () => {
   const keys = DATA_CREDITS.map((entry) => entry.key);
+  assert.ok(keys.includes('copernicus-sentinel'));
   assert.equal(
     new Set(keys).size,
     keys.length,
@@ -34,6 +35,13 @@ test("Canada's retired AQHI has no credit: no layer reads ECCC data", () => {
     ).map((entry) => entry.key),
     [],
   );
+});
+
+test('main attribution credits Open-Meteo for Context and Cockpit weather', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'open-meteo');
+  assert.match(credit.html, /Context and Cockpit/);
+  assert.match(credit.html, /href="https:\/\/open-meteo\.com\/en\/licence"/);
+  assert.match(credit.html, /CC BY 4\.0/);
 });
 
 test('adsbdb is credited and carries its published route-data restriction', () => {
@@ -63,10 +71,14 @@ test('Planespotters is credited with a plain followable link', () => {
   assert.doesNotMatch(credit.html, /nofollow/);
 });
 
-test('Open Vessel Photos is credited with a plain followable link', () => {
-  const credit = DATA_CREDITS.find((entry) => entry.key === 'openvesselphotos');
-  assert.ok(credit, 'the selected vessel photos come from Open Vessel Photos');
-  assert.match(credit.html, /href="https:\/\/openvesselphotos\.org"/);
+test('Wikimedia Commons and Wikidata are credited with plain followable links', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'wikimedia-commons',
+  );
+  assert.ok(credit, 'the selected vessel photos come from Wikimedia Commons');
+  assert.match(credit.html, /href="https:\/\/commons\.wikimedia\.org"/);
+  assert.match(credit.html, /href="https:\/\/www\.wikidata\.org"/);
+  assert.match(credit.html, /credited beside it/);
   assert.doesNotMatch(credit.html, /nofollow/);
 });
 
@@ -191,7 +203,7 @@ test('a credit with several links becomes one credit per link, in order', async 
     ['© OpenMapTiles', 'https://openmaptiles.org'],
   ]);
   assert.deepEqual(read(html('nasa-gibs'))[1], [
-    'HLS product page',
+    'HLS Sentinel-2 days: Contains modified Copernicus Sentinel data',
     'https://lpdaac.usgs.gov/products/hlss30v002/',
   ]);
   assert.deepEqual(read(html('wfigs')), [
@@ -332,4 +344,41 @@ test('the OpenAQ credit says where each station names its network and licence', 
     credit.html,
     /The originating network and its licence are named in each station’s details\.$/,
   );
+});
+
+test('the classified satellites credit the amateur observers and their keeper', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'amateur-optical-tracking',
+  );
+  assert.ok(credit, 'the classified satellites come from amateur observers');
+  assert.match(credit.html, /Amateur Optical Tracking \(SeeSat-L\)/);
+  assert.match(credit.html, /Mike McCants/);
+  assert.match(credit.html, /href="https:\/\/www\.mmccants\.org\/"/);
+});
+
+test('Recent Imagery’s NASA days credit the data behind each picture, not only GIBS', async () => {
+  // HLS S30 is Sentinel-2 (Copernicus notice), HLS L30 is Landsat (USGS asks
+  // for a source statement), VIIRS true colour is a LANCE product (LANCE asks
+  // for its acknowledgement). Each statement stays with its own link.
+  const { creditsFromMarkup } = await import('./dataCredits.js');
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'nasa-gibs');
+  const entries = creditsFromMarkup(credit.html).map(({ text, href }) => [
+    text,
+    href,
+  ]);
+  assert.match(entries[0][0], /Global Imagery Browse Services \(GIBS\)/);
+  assert.deepEqual(entries.slice(1), [
+    [
+      'HLS Sentinel-2 days: Contains modified Copernicus Sentinel data',
+      'https://lpdaac.usgs.gov/products/hlss30v002/',
+    ],
+    [
+      'HLS Landsat days: Landsat image courtesy of the U.S. Geological Survey',
+      'https://lpdaac.usgs.gov/products/hlsl30v002/',
+    ],
+    [
+      "VIIRS days: We acknowledge the use of data and/or imagery from NASA's Land, Atmosphere Near real-time Capability for Earth observations (LANCE), part of NASA's Earth Science Data and Information System (ESDIS).",
+      'https://www.earthdata.nasa.gov/data/projects/lance',
+    ],
+  ]);
 });

@@ -726,7 +726,11 @@ test('the full-width rail cannot inherit a height that overrides its floor', () 
     gate,
     rail.indexOf("layoutMode = 'mobile'", gate) + 40,
   );
-  assert.match(mobileBranch, /stack\.classList\.remove\('layout-focus'\)/);
+  // remove(), or toggle(…, false), which writes only on a change.
+  assert.match(
+    mobileBranch,
+    /stack\.classList\.(remove\('layout-focus'\)|toggle\('layout-focus', false\))/,
+  );
   assert.match(
     mobileBranch,
     /stack\.style\.removeProperty\('--right-stack-max-height'\)/,

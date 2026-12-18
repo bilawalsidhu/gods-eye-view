@@ -18,6 +18,7 @@ export function fakeGlobePort({ settled = () => true } = {}) {
   let globeVisible = true;
 
   function add(spec, index) {
+    const signals = new Set();
     const listeners = { tileError: new Set(), frameReady: new Set() };
     const layer = {
       spec,
@@ -46,6 +47,8 @@ export function fakeGlobePort({ settled = () => true } = {}) {
       remove() {
         if (layer.removed) return;
         layer.removed = true;
+        for (const controller of signals) controller.abort();
+        signals.clear();
         layers.splice(layers.indexOf(layer), 1);
         listeners.tileError.clear();
         listeners.frameReady.clear();
@@ -54,14 +57,21 @@ export function fakeGlobePort({ settled = () => true } = {}) {
        * Ask for a tile as the renderer would: `admit` decides, and an issued
        * request runs `fetch` (the renderer's own fetch) then `tileTransform`.
        * @param {{x: number, y: number, level: number}} tile
-       * @param {() => Promise<unknown> | undefined} fetch
+       * @param {(signal: AbortSignal) => Promise<unknown> | undefined} fetch gets a signal aborted when the layer is removed.
        */
       request(tile, fetch) {
         const issue = () => {
-          const started = fetch();
-          if (!started || !spec.tileTransform) return started;
-          return Promise.resolve(started).then((image) =>
-            spec.tileTransform(tile, image),
+          const controller = new AbortController();
+          const started = fetch(controller.signal);
+          if (!started) return started;
+          signals.add(controller);
+          const request = spec.tileTransform
+            ? Promise.resolve(started).then((image) =>
+                spec.tileTransform(tile, image),
+              )
+            : started;
+          return Promise.resolve(request).finally(() =>
+            signals.delete(controller),
           );
         };
         return spec.admit ? spec.admit(tile, issue) : issue();

@@ -9,7 +9,9 @@ import { createPinia } from 'pinia';
 import { createPhotoViewer } from '../../../layers/streetLevel/photoViewer.js';
 import { subscribePhotoViewers } from '../../../layers/streetLevel/photoViewers.js';
 import { useStreetLevelPhotoStore } from '../../stores/streetLevelPhoto.js';
+import ContextView from '../ContextView.vue';
 import StreetLevelPhotoViewer from './StreetLevelPhotoViewer.vue';
+import { until } from '../../../testSupport/until.mjs';
 
 const PHOTOS = {
   f: { id: 'f', sequenceId: 's', lon: 1, lat: 2, heading: 0, isPano: false },
@@ -29,14 +31,14 @@ const SOURCES = {
  * The view in an app, a viewer per provider published to its store as the
  * street-level layer does, and a panel host.
  */
-function mount(t, options = {}, providerIds = ['panoramax']) {
+function mount(t, options = {}, providerIds = ['panoramax'], component = StreetLevelPhotoViewer) {
   document.body.replaceChildren();
   const wrap = document.body.appendChild(document.createElement('div'));
   wrap.className = 'sl-viewer-wrap';
   const host = wrap.appendChild(document.createElement('div'));
   host.id = 'sl-viewer';
   const pinia = createPinia();
-  const app = createApp(StreetLevelPhotoViewer).use(pinia);
+  const app = createApp(component).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   const store = useStreetLevelPhotoStore(pinia);
   const renderers = [];
@@ -83,7 +85,7 @@ function mount(t, options = {}, providerIds = ['panoramax']) {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('the viewer draws in its host with the markup its stylesheet reads', async (t) => {
-  const { viewer, host } = mount(t);
+  const { viewer, host } = mount(t, {}, ['panoramax'], ContextView);
   await viewer.mount(host);
   const root = host.querySelector(':scope > .sl-photo-viewer');
   assert.ok(root, 'drawn in the host');
@@ -284,13 +286,12 @@ test('a mount overtaken before it is drawn closes, and never shows later', async
   const overtaken = kartaView.mount(host);
   const current = panoramax.mount(host);
   // It settles, rather than wait for a draw that never comes.
-  const outcome = await Promise.race([
-    overtaken.then(
-      () => 'mounted',
-      (error) => error.message,
-    ),
-    new Promise((resolve) => setTimeout(() => resolve('still pending'), 100)),
-  ]);
+  let outcome = 'still pending';
+  overtaken.then(
+    () => (outcome = 'mounted'),
+    (error) => (outcome = error.message),
+  );
+  await until(() => outcome !== 'still pending');
   assert.match(outcome, /viewer was closed/);
   await current;
   await nextTick();

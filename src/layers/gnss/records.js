@@ -21,6 +21,12 @@
  *   gpsjam.org; the one-aircraft discount is the only small-sample guard.
  * - Window: a GEV-defined rolling 30 minutes over the views the user visits.
  */
+import {
+  CONTEXT_AREA,
+  CONTEXT_LINES,
+  CONTEXT_STATIC,
+  contextLine,
+} from '../../data/contextGeometry.js';
 import { cellToBoundary, cellToLatLng, latLngToCell } from 'h3-js';
 
 /** Position source can switch to MLAT after GPS loss; quality must remain aircraft-reported. */
@@ -28,9 +34,9 @@ const QUALIFYING_TYPES = new Set(['adsb_icao', 'mlat']);
 /** Restrict to decoded DO-260A/B quality fields; readsb does not decode v3 quality as v3. */
 const QUALIFYING_VERSIONS = new Set([1, 2]);
 /** NIC below 7: containment radius of 0.2 NM or more (below the US 91.227 ADS-B Out minimum). GEV threshold. */
-export const GNSS_NIC_THRESHOLD = 7;
+const GNSS_NIC_THRESHOLD = 7;
 /** NACp below 8: position uncertainty of 93 m or more (below the US 91.227 minimum). GEV threshold. */
-export const GNSS_NACP_THRESHOLD = 8;
+const GNSS_NACP_THRESHOLD = 8;
 /** Positions older than this are not current evidence of the local sky. */
 const MAX_POSITION_AGE_S = 60;
 /** H3 resolution of the cells, gpsjam.org's grid: hexagons of about 1,770 km² (22.6 km edge). */
@@ -42,10 +48,10 @@ export const GNSS_MEDIUM_PERCENT = 2;
 export const GNSS_HIGH_PERCENT = 10;
 
 /** Primary cell state: what the data shows (low navigation accuracy). */
-export const GNSS_ANOMALY_STATE = 'navigation-integrity-anomaly';
-export const GNSS_NOMINAL_STATE = 'nominal';
+const GNSS_ANOMALY_STATE = 'navigation-integrity-anomaly';
+const GNSS_NOMINAL_STATE = 'nominal';
 /** Secondary, unvalidated reading of an anomaly cell. */
-export const GNSS_INTERPRETATION = 'suspected-gnss-interference';
+const GNSS_INTERPRETATION = 'suspected-gnss-interference';
 
 /** The per-aircraft rule; GEV-defined and not validated against known events. */
 export const GNSS_CLASSIFIER = Object.freeze({
@@ -60,9 +66,13 @@ export const GNSS_CLASSIFIER = Object.freeze({
  * Machine-readable provenance of the cell output: which part of the method
  * comes from where, and which parts are unvalidated.
  *
- * @param {{windowMs?: number}} [options] The window the layer actually uses.
+ * @param {{windowMs?: number, scope?: string}} [options] The window's duration
+ *   and scope: 'visited-view' for the layer, 'single-snapshot' for one snapshot.
  */
-export function gnssProvenance({ windowMs = GNSS_WINDOW_MS } = {}) {
+export function gnssProvenance({
+  windowMs = GNSS_WINDOW_MS,
+  scope = 'visited-view',
+} = {}) {
   return Object.freeze({
     classifier: GNSS_CLASSIFIER,
     aggregation: Object.freeze({
@@ -76,7 +86,7 @@ export function gnssProvenance({ windowMs = GNSS_WINDOW_MS } = {}) {
     }),
     window: Object.freeze({
       minutes: windowMs / 60_000,
-      scope: 'visited-view',
+      scope,
       definedBy: 'GEV',
     }),
     state: Object.freeze({
@@ -90,9 +100,6 @@ export function gnssProvenance({ windowMs = GNSS_WINDOW_MS } = {}) {
     }),
   });
 }
-
-/** Provenance at the default window. */
-export const GNSS_PROVENANCE = gnssProvenance();
 
 const HEX_PATTERN = /^~?[0-9a-f]{6}$/;
 
@@ -267,13 +274,19 @@ export function pruneGnssObservations(
  * high cells are navigation-integrity anomalies.
  */
 export function gnssIntegrityLevel(total, degraded) {
-  const percent = total > 0 ? (100 * Math.max(0, degraded - 1)) / total : 0;
+  const raw = total > 0 ? (100 * Math.max(0, degraded - 1)) / total : 0;
+  // Classify the unrounded score. Show a hundredth when a tenth would cross a band edge.
   const level =
-    percent > GNSS_HIGH_PERCENT
+    raw > GNSS_HIGH_PERCENT
       ? 'high'
-      : percent >= GNSS_MEDIUM_PERCENT
+      : raw >= GNSS_MEDIUM_PERCENT
         ? 'medium'
         : 'low';
+  let percent = Math.round(raw * 10) / 10;
+  if (level === 'low' && percent >= GNSS_MEDIUM_PERCENT)
+    percent = Math.floor(raw * 100) / 100;
+  if (level === 'high' && percent <= GNSS_HIGH_PERCENT)
+    percent = Math.ceil(raw * 100) / 100;
   const anomaly = level !== 'low';
   return {
     percent,
@@ -281,6 +294,64 @@ export function gnssIntegrityLevel(total, degraded) {
     state: anomaly ? GNSS_ANOMALY_STATE : GNSS_NOMINAL_STATE,
     interpretation: anomaly ? GNSS_INTERPRETATION : null,
   };
+}
+
+/** Cells whose Context geometry is kept at once (`contextGeometryOf`). */
+const CONTEXT_GEOMETRY_KEPT = 4096;
+/**
+ * Each read cell's Context area and outline, by record: let go with its
+ * record (a window replaced, the layer off), and past CONTEXT_GEOMETRY_KEPT
+ * for the cells read longest ago (`keptOrder`, weakly held, oldest first).
+ */
+const contextGeometry = new WeakMap();
+const keptOrder = [];
+let keptStart = 0;
+
+/**
+ * A cell's Context area (its ring as `[lon, lat]` pairs, closed) and outline
+ * (`contextLine` of the ring), made from its `boundary` when first read and
+ * kept for the most recently made cells only: a window of tens of thousands
+ * of cells kept four copies of every hexagon for Context.
+ * @param {{boundary: {lat: number, lon: number}[]}} cell
+ */
+function contextGeometryOf(cell) {
+  let geometry = contextGeometry.get(cell);
+  if (geometry) return geometry;
+  // Inspect intersects the drawn cell even when its centre is outside the view.
+  const ring = [...cell.boundary, cell.boundary[0]];
+  geometry = {
+    area: ring.map(({ lon, lat }) => [lon, lat]),
+    lines: [contextLine(ring)],
+  };
+  contextGeometry.set(cell, geometry);
+  keptOrder.push(new WeakRef(cell));
+  if (keptOrder.length - keptStart > CONTEXT_GEOMETRY_KEPT) {
+    const oldest = keptOrder[keptStart].deref();
+    keptOrder[keptStart++] = undefined;
+    if (oldest) contextGeometry.delete(oldest);
+    // Compacted now and then, so the queue stays near its size.
+    if (keptStart > CONTEXT_GEOMETRY_KEPT) {
+      keptOrder.splice(0, keptStart);
+      keptStart = 0;
+    }
+  }
+  return geometry;
+}
+
+/** A cell record (`binGnssCells`): its Context geometry made when read. */
+class GnssCellRecord {
+  get [CONTEXT_AREA]() {
+    return contextGeometryOf(this).area;
+  }
+
+  get [CONTEXT_LINES]() {
+    return contextGeometryOf(this).lines;
+  }
+
+  /** A cell never moves: Context keeps its bounds. */
+  get [CONTEXT_STATIC]() {
+    return true;
+  }
 }
 
 /**
@@ -313,21 +384,53 @@ export function binGnssCells(store) {
       aircraft,
       degraded,
     );
-    cells.push({
+    const boundary = cellToBoundary(id).map(([lat, lon]) => ({ lat, lon }));
+    // Its Context area and outline are made from `boundary` when read
+    // (`GnssCellRecord`).
+    const cell = Object.assign(new GnssCellRecord(), {
       id,
       lat,
       lon,
-      boundary: cellToBoundary(id).map(([lat, lon]) => ({ lat, lon })),
+      boundary,
       aircraft,
       degraded,
       observedAt,
-      percentDegraded: Math.round(percent * 10) / 10,
+      percentDegraded: percent,
       level,
       state,
       interpretation,
     });
+    cells.push(cell);
   }
   return cells.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * A sampled cell as the record its card is built from: the score and band
+ * its legend names, the aircraft it rests on, the window they were sampled
+ * over and when it was last sampled. It is a sample of the aircraft that
+ * reported, not a measurement of the area.
+ *
+ * @param {ReturnType<typeof binGnssCells>[number]} cell
+ * @param {{windowMs?: number, source?: string}} [options]
+ */
+export function gnssAreaRecord(
+  cell,
+  { windowMs = GNSS_WINDOW_MS, source = 'adsb.lol' } = {},
+) {
+  return {
+    id: cell.id,
+    lat: cell.lat,
+    lon: cell.lon,
+    lowAccuracyPct: cell.percentDegraded,
+    scoreBand: cell.level,
+    sampledAircraft: cell.aircraft,
+    lowAccuracyAircraft: cell.degraded,
+    h3Cell: cell.id,
+    sampleWindowMin: windowMs / 60_000,
+    observedAtMs: cell.observedAt,
+    source,
+  };
 }
 
 /** Legend colors: gpsjam's green / amber / red convention. */

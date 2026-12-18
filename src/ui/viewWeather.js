@@ -3,13 +3,99 @@ import { requestWithDeadline } from '../sources/requestDeadline.js';
 const pageVisible = () => globalThis.document?.visibilityState !== 'hidden';
 const SETTLE_MS = 400;
 const READ_TIMEOUT_MS = 15_000;
-const RETRY_MS = 60_000;
+const CARD_WEATHER_FRESH_MS = 5 * 60_000;
+const WEATHER_RETRY_MS = 60_000;
 const REFRESH_MS = 11 * 60_000;
 // The point-weather request sends coordinates to five decimal places.
 export function weatherPoint(center) {
   return Number.isFinite(center?.lat) && Number.isFinite(center?.lon)
     ? `${Number(center.lat.toFixed(5))},${Number(center.lon.toFixed(5))}`
     : '';
+}
+
+function weatherAtRequestedPoint(brief, point) {
+  const coords = brief?.coordinates;
+  return (
+    !coords ||
+    weatherPoint({ lat: coords.latitude, lon: coords.longitude }) === point
+  );
+}
+
+// Hosts may share weather across a cell, but its zone belongs to the observed point.
+async function readPointWeather(read, point, signal) {
+  const brief = await requestWithDeadline(read, {
+    signal,
+    timeoutMs: READ_TIMEOUT_MS,
+  }).catch(() => null);
+  const reading = Number.isFinite(brief?.weather?.temperatureC)
+    ? brief.weather
+    : null;
+  const zone =
+    reading && weatherAtRequestedPoint(brief, point)
+      ? {
+          point,
+          timeZone: reading.timeZone,
+          utcOffsetSeconds: reading.utcOffsetSeconds,
+        }
+      : null;
+  return {
+    reading,
+    zone,
+    freshnessAt: reading ? freshnessOf(reading, brief) : null,
+  };
+}
+
+const pointMemos = new WeakMap();
+const MISS = Object.freeze({ reading: null, zone: null, freshnessAt: null });
+/**
+ * Point weather shared by a card and the assistant: one read per point in
+ * flight, its reading kept CARD_WEATHER_FRESH_MS, no new read for
+ * WEATHER_RETRY_MS after a miss. Each reader passes its own signal; the read
+ * is cancelled only once every reader has left (a hidden card, a withheld
+ * position), and readPointWeather's deadline bounds it.
+ */
+export function sharedPointWeather(owner, point, read, signal) {
+  if (signal?.aborted) return Promise.resolve(MISS);
+  let memo = pointMemos.get(owner);
+  if (!memo) pointMemos.set(owner, (memo = new Map()));
+  const now = Date.now();
+  const known = memo.get(point);
+  if (known?.inFlight) return join(known, signal);
+  if (known?.result && now - known.readAt < CARD_WEATHER_FRESH_MS)
+    return Promise.resolve(known.result);
+  if (known?.retryAt > now) return Promise.resolve(MISS);
+  const controller = new AbortController();
+  const entry = { users: 0, settled: false };
+  entry.leave = () => {
+    if (--entry.users > 0 || entry.settled) return;
+    controller.abort();
+    if (memo.get(point) === entry) memo.delete(point);
+  };
+  entry.inFlight = readPointWeather(read, point, controller.signal).then(
+    (result) => {
+      entry.settled = true;
+      if (!controller.signal.aborted) {
+        const at = Date.now();
+        memo.set(
+          point,
+          result.reading
+            ? { result, readAt: at }
+            : { retryAt: at + WEATHER_RETRY_MS },
+        );
+      }
+      return result;
+    },
+  );
+  memo.delete(point);
+  memo.set(point, entry);
+  while (memo.size > 8) memo.delete(memo.keys().next().value);
+  return join(entry, signal);
+}
+
+function join(entry, signal) {
+  entry.users++;
+  signal?.addEventListener('abort', entry.leave, { once: true });
+  return entry.inFlight;
 }
 
 function freshnessOf(reading, brief) {
@@ -20,7 +106,13 @@ function freshnessOf(reading, brief) {
 }
 
 /** Own the Inspector observation and its scheduler for one Context bridge. */
-export function createViewWeather({ read, publish, readCurrentInput }) {
+export function createViewWeather({
+  read,
+  publish,
+  readCurrentInput,
+  setTimeout: scheduleTimeout = (...args) => globalThis.setTimeout(...args),
+  clearTimeout: cancelTimeout = (...args) => globalThis.clearTimeout(...args),
+}) {
   let point = '';
   let mountId = null;
   let deadline = null;
@@ -50,7 +142,7 @@ export function createViewWeather({ read, publish, readCurrentInput }) {
     if (!active) return;
     const request = active;
     active = null;
-    if (request.timer !== null) clearTimeout(request.timer);
+    if (request.timer !== null) cancelTimeout(request.timer);
     request.controller.abort();
   }
 
@@ -83,57 +175,29 @@ export function createViewWeather({ read, publish, readCurrentInput }) {
     const { signal } = request.controller;
     setState({ pending: true });
     if (active !== request) return;
-    let brief = null;
-    try {
-      brief = await requestWithDeadline(
-        async (bounded) => {
-          try {
-            return await read(center.lat, center.lon, {
-              signal: bounded,
-              exactPoint: true,
-            });
-          } finally {
-            // Sample the live camera before a queued update can move it back.
-            currentInputFor(request);
-          }
-        },
-        { signal, timeoutMs: READ_TIMEOUT_MS },
-      );
-    } catch {
-      // Failed and timed-out reads use the same retry as missing observations.
-    }
-    completeRead(request, brief);
-  }
-
-  function completeRead(request, brief) {
+    const { reading, zone, freshnessAt } = await readPointWeather(
+      async (bounded) => {
+        try {
+          return await read(center.lat, center.lon, {
+            signal: bounded,
+            exactPoint: true,
+          });
+        } finally {
+          // Sample the live camera before a queued update can move it back.
+          currentInputFor(request);
+        }
+      },
+      request.point,
+      signal,
+    );
     if (!currentInputFor(request)) return;
-
     active = null;
-    const reading = Number.isFinite(brief?.weather?.temperatureC)
-      ? brief.weather
-      : null;
-    // A host may share weather across a cell. Its zone belongs only to the
-    // observation point. A host without coordinates serves the requested point.
-    const observedPoint = brief?.coordinates
-      ? weatherPoint({
-          lat: brief.coordinates.latitude,
-          lon: brief.coordinates.longitude,
-        })
-      : request.point;
-    const zone =
-      reading && observedPoint === request.point
-        ? {
-            point: request.point,
-            timeZone: reading.timeZone,
-            utcOffsetSeconds: reading.utcOffsetSeconds,
-          }
-        : null;
-    deadline = Date.now() + (reading ? REFRESH_MS : RETRY_MS);
+    deadline = Date.now() + (reading ? REFRESH_MS : WEATHER_RETRY_MS);
     setState({
       reading,
       failed: reading === null,
       zone,
-      freshnessAt: reading ? freshnessOf(reading, brief) : null,
+      freshnessAt,
       pending: false,
     });
   }
@@ -156,7 +220,7 @@ export function createViewWeather({ read, publish, readCurrentInput }) {
       timer: null,
     };
     active = request;
-    request.timer = setTimeout(() => void settle(request), SETTLE_MS);
+    request.timer = scheduleTimeout(() => void settle(request), SETTLE_MS);
   }
 
   function update(input) {

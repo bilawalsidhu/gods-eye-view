@@ -23,6 +23,7 @@ import { createIcons as militaryIcons } from '../layers/military/icons.js';
 import { createMotion as militaryMotion } from '../layers/military/motion.js';
 import { createTracking as militaryTracking } from '../layers/military/tracking.js';
 import { createMilitarySnapshotRenderer } from '../layers/military/snapshotRenderer.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 
 const flights = {
   createFlightState: flightsState,
@@ -41,7 +42,6 @@ const military = {
 
 const SEC = 1000;
 const DEG = Math.PI / 180;
-const EARTH_M = 6_371_008.8;
 
 /** A small deterministic generator, 0..1. */
 export function random(seed = 1) {
@@ -99,8 +99,8 @@ export function arrivalPath({
     const e = a.e + (b.e - a.e) * f;
     const n = a.n + (b.n - a.n) * f;
     return {
-      lat: lat0 + n / EARTH_M / DEG,
-      lon: lon0 + e / (EARTH_M * Math.cos(lat0 * DEG)) / DEG,
+      lat: lat0 + n / EARTH_RADIUS_M / DEG,
+      lon: lon0 + e / (EARTH_RADIUS_M * Math.cos(lat0 * DEG)) / DEG,
       heightM: Math.max(400, 3000 - 1.5 * tSec),
       trackDeg: (((a.track + (b.track - a.track) * f) % 360) + 360) % 360,
       speedMps,
@@ -206,7 +206,10 @@ function services(trails) {
 /**
  * Play `polls` through a layer and draw `frames` at `frameMs`.
  * @param {object} options
- * @param {'flights'|'military'} options.layer
+ * @param {'flights'|'military'|object} options.layer This package's Flights
+ *   or Military layer, or a layer of the same parts built elsewhere: its
+ *   `createFlightState`, `createIcons`, `createMotion`, `createTracking` and
+ *   `createSnapshotRenderer`, and optionally `createContactIcons`.
  * @param {number} options.startMs When every contact starts its path.
  * @param {Array} options.polls From `slowFeedPolls`.
  * @param {number} options.untilMs When the run stops.
@@ -229,7 +232,12 @@ export function runAircraftFeedSim({
   onFrame = null,
   reportedSpeedMps = null,
 }) {
-  const mod = layer === 'flights' ? flights : military;
+  const mod =
+    typeof layer === 'object'
+      ? layer
+      : layer === 'flights'
+        ? flights
+        : military;
   const truth = arrivalPath();
   // Each contact flies the same path from its own start: contact c starts
   // c km further south, so they never meet.
@@ -271,7 +279,7 @@ export function runAircraftFeedSim({
   const viewer = {};
   bindRenderer(viewer, renderer);
   flightState._viewer = viewer;
-  flightState._icons = createContactIcons();
+  flightState._icons = (mod.createContactIcons ?? createContactIcons)();
   const parts = {
     rendering: stub({
       _modelOwnsVisual: () => false,

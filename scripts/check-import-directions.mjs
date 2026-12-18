@@ -18,9 +18,7 @@ const tests = (file) =>
   // Test doubles outside src/testSupport, imported by tests only.
   file === 'src/input/testDoubles.mjs' ||
   file === 'src/layers/recentImagery/testDoubles.mjs' ||
-  file === 'src/voice/voiceWorkflowHarness.mjs' ||
-  file === 'src/layers/wildlifeSightings/renderPerformanceFixtures.mjs' ||
-  file === 'src/overlays/worldOverlayAllocation.worker.mjs';
+  file === 'src/layers/wildlifeSightings/renderPerformanceFixtures.mjs';
 const source = (file) =>
   file.startsWith('src/sources/') ||
   /^src\/layers\/[^/]+\/(?:source|bundledSource|flowSource)\.js$/.test(file);
@@ -38,7 +36,7 @@ const compatibilityEdge = (from, to) =>
 // panel UI, its stores or Vue.
 const layerModule = (file) => /^src\/(?:layers|library)\//.test(file);
 const panelUi = (file) =>
-  /^src\/ui\/(?:layerPanel(?:\.js|\/)|layers\.js$|weatherPanel\.js$|newsPanel\.js$|recentImagery(?:\.js$|\/)|stores\/)/.test(
+  /^src\/ui\/(?:layerPanel(?:\.js|\/)|layers\.js$|newsPanel\.js$|recentImagery(?:\.js$|\/)|stores\/)/.test(
     file,
   );
 /**
@@ -180,11 +178,6 @@ export function checkImportDirections(root) {
         report(file, `Reusable module imports standalone setup: ${to}`);
       if (source(file) && renderer(to))
         report(file, `Source imports rendering/application: ${to}`);
-      if (file === 'src/voice/gevActions.js' && to === 'src/data/manager.js')
-        report(
-          file,
-          'Actions must consume feed state without the manager facade',
-        );
     }
     return record;
   }

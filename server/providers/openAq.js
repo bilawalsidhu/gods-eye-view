@@ -72,6 +72,13 @@ const AQI_HOURLY = Object.freeze({
   CO: PM_NOWCAST_HOURS,
 });
 const AQI_LATEST = Object.freeze(['NO2', 'SO2']);
+/**
+ * A PM sensor with no hourly means in its NowCast's hours whose latest value
+ * is no older than this is in an outage, not gone: its station still counts
+ * as measuring particles (`aqiStationRows`). Older, the station is rated as
+ * the gas-only station it has become.
+ */
+const PM_OUTAGE_MS = 7 * 24 * HOUR;
 /** Sensors whose hourly means are kept; the least recently read go first. */
 const MAX_SENSOR_SERIES = 2000;
 /**
@@ -291,11 +298,16 @@ export function createOpenAqAcquisition({
    * one station with each pollutant on its averaging period (`aqiStations`).
    * For a past hour `at`, every pollutant comes from the hourly means up to
    * it: NO2 and SO2 from the newest within six hours, as the latest values
-   * are taken now.
+   * are taken now. Now, a PM pollutant whose sensor has no hours but a
+   * latest value within PM_OUTAGE_MS is marked `'nowcast'` (too few hours),
+   * so the station is not rated "Good" on its gases alone (`stationIndex`);
+   * the fact is known only where the latest values are read (a station with
+   * NO2 or SO2).
    */
   async function aqiStationRows(get, station, at = null) {
     const asOf = at ?? now();
     const rows = [];
+    let latest = null;
     for (const parameter of Object.keys(AQI_HOURLY)) {
       // The first sensor with a current hour (within the last three, the
       // NowCast's window) supplies the pollutant: one whose hours stopped
@@ -335,13 +347,33 @@ export function createOpenAqAcquisition({
       );
       if (data.results.length >= 1000)
         throw error(503, 'OpenAQ station exceeds acquisition limit');
+      latest = data.results;
       rows.push(
         ...normalizeOpenAqLatest(station, data.results, now()).filter((row) =>
           AQI_LATEST.includes(row.parameter),
         ),
       );
     }
-    return aqiStations(rows);
+    const folded = aqiStations(rows);
+    if (latest)
+      for (const parameter of ['PM2.5', 'PM10']) {
+        const key = AQI_POLLUTANTS[parameter];
+        const ids = new Set(
+          station.sensors
+            .filter((s) => s.parameter === parameter)
+            .map((s) => s.id),
+        );
+        const reported = latest.some(
+          (item) =>
+            ids.has(item?.sensorsId) &&
+            asOf - Date.parse(item.datetime?.utc) <= PM_OUTAGE_MS,
+        );
+        if (reported)
+          for (const row of folded)
+            if (!(key in row.values) && !(key in row.excluded))
+              row.excluded[key] = 'nowcast';
+      }
+    return folded;
   }
   const viewLatest = new Map();
   const views = new Map(),

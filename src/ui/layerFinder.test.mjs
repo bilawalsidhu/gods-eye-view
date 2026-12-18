@@ -12,9 +12,13 @@ import { createApp, nextTick } from 'vue';
 import { LayerPanel } from 'gods-eye-view/ui/layers';
 import { createGevActionRunner } from '../voice/gevActions.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { StyleManager } from './applicationShell.js';
+import { initMobileShell } from './mobileShell.js';
+import { usePanelChromeStore } from './stores/panelChrome.js';
 import LayerPanelsView from './views/LayerPanelsView.vue';
 import { mountApplicationViews } from './views/index.js';
 import { useLayerFinderStore } from './stores/layerFinder.js';
+import { findDataLayerRow } from './layerFinderFilter.js';
 
 const flush = async () => {
   await nextTick();
@@ -22,13 +26,12 @@ const flush = async () => {
   await nextTick();
 };
 
-function fixture(t) {
+function fixture(t, pinia = createPinia()) {
   document.body.replaceChildren();
   // Frames run at once, so the observers' batching does not hold a test up.
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
   const root = document.body.appendChild(document.createElement('div'));
-  const pinia = createPinia();
   const app = createApp(LayerPanelsView).use(pinia);
   app.mount(root);
   const finder = useLayerFinderStore(pinia);
@@ -378,6 +381,52 @@ test('stock search and voice use the mounted list Finder', async (t) => {
   assert.equal(finder.inputs().query, 'flights');
 });
 
+test('asking for Directions from Context reveals its row in the phone Layers sheet', async (t) => {
+  const pinia = createPinia();
+  const { layers, panel } = fixture(t, pinia);
+  t.mock.method(globalThis, 'matchMedia', () => ({ matches: true }));
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  const setPanelCollapsed = (id, collapsed) =>
+    chrome.publish(owner, id, { collapsed });
+  const phone = initMobileShell({ setPanelCollapsed, requestFrame: null });
+  t.after(() => phone.destroy());
+  const row = document.querySelector(
+    '#utilities-toggles [data-layer-id="directions"]',
+  );
+  const utilities = row.closest('[data-panel-id]');
+
+  phone.setSheet('layers');
+  assert.equal(panel.classList.contains('collapsed'), false);
+  assert.equal(utilities.classList.contains('collapsed'), true);
+  phone.setSheet('context');
+
+  const viewer = {};
+  t.after(bindRenderer(viewer, { canvas: document.createElement('canvas') }));
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager: {
+      _mobileShell: phone,
+      setPanelCollapsed,
+      revealPanel: StyleManager.prototype.revealPanel,
+    },
+    dataManager: {
+      layers: new Map(layers.map((layer) => [layer.id, { module: {} }])),
+      getAll: () => layers,
+    },
+  });
+  t.after(runner.dispose);
+  const scroll = t.mock.method(row, 'scrollIntoView');
+  const result = await runner('show_data_layers_menu', {
+    layerId: 'directions',
+  });
+  assert.equal(phone.getSheet(), 'layers');
+  assert.equal(utilities.classList.contains('collapsed'), false);
+  assert.equal(row.matches('.gev-voice-focus:not(.is-filtered)'), true);
+  assert.equal(result.focusedLayer?.id, 'directions');
+  assert.equal(scroll.mock.callCount(), 1);
+});
+
 test('the section index has a tick per group and drops filtered groups', async (t) => {
   const { search } = fixture(t);
   await flush();
@@ -421,7 +470,7 @@ test('suggested layers are picked out, switched on by nobody, and the chip shows
   assert.deepEqual(shown(), ['flights', 'ais-live-vessels', 'weather-radar']);
 });
 
-test('independent apps keep their own selection and Utilities rows stay visible', (t) => {
+test('independent apps keep their own selection and Tools rows stay visible', (t) => {
   const { finder, shown } = fixture(t);
   const other = useLayerFinderStore(createPinia());
   other.pick(['weather-radar']);
@@ -435,4 +484,26 @@ test('independent apps keep their own selection and Utilities rows stay visible'
       .classList.contains('is-filtered'),
     false,
   );
+});
+
+test('a layer row is found in Data layers, in Tools, or in Tools’ imagery list', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="data-toggles"><div data-layer-id="flights"></div></div>
+    <div id="utilities-toggles"><div data-layer-id="directions"></div></div>
+    <div id="tools-imagery-toggles"><div data-layer-id="recent-imagery"></div></div>`;
+  for (const id of ['flights', 'directions', 'recent-imagery'])
+    assert.equal(findDataLayerRow(doc, id)?.dataset.layerId, id);
+  assert.equal(findDataLayerRow(doc, 'nope'), null);
+});
+
+test('a layer whose row a TOOLS switch stands for is found at its switch', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="utilities-panel" data-panel-id="utilities">
+      <div class="utilities-tools"><button id="directions-toggle" data-tool-layer="directions"></button></div>
+      <div id="utilities-toggles"></div>
+    </div>`;
+  assert.equal(findDataLayerRow(doc, 'directions')?.id, 'directions-toggle');
+  assert.equal(findDataLayerRow(doc, 'flights'), null);
 });

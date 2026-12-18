@@ -15,7 +15,7 @@ import { RAIL_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
 import { publicRailCatalog } from '../../data/railFeeds.js';
 import { pointAtS } from '../../data/railPaths.js';
 import { fleetModelFakes } from '../../testSupport/fleetModelFakes.mjs';
-import { PLACED_WAKE_MS } from '../transit/movement.js';
+import { PLACED_WAKE_MS } from '../../data/transitMovement.js';
 
 const M_PER_DEG = 111_320;
 const LAT = 42.36;
@@ -463,6 +463,19 @@ test('a held train keeps the selection and moves, hidden, when its category is t
   app.layer.setParams({ regional: true });
   assert.equal(app.entry(T1).marker.show, true);
   assert.ok(app.state()._moving.has(app.entry(T1)), 'playing again');
+});
+
+test('the trains move on update frames only, while the map draws every frame', async (t) => {
+  const app = await onTheLine(t);
+  app.run(1000);
+  assert.ok(app.state()._moving.has(app.entry(T1)), 'playing');
+  app.setUpdateFrame(false);
+  const held = app.entry(T1).path.drawS;
+  app.run(1000);
+  assert.equal(app.entry(T1).path.drawS, held, 'between update frames');
+  app.setUpdateFrame(true);
+  app.run(250);
+  assert.ok(app.entry(T1).path.drawS > held, 'moves on the next update frame');
 });
 
 test('a ride let go with restore does not focus a train its category hides', async (t) => {

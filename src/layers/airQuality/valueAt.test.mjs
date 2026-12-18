@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AIR_QUALITY_VALUE_RADIUS_KM, createAirQualityLayer } from './index.js';
+import { createAirQualityLayer } from './index.js';
 import { interpretHourly } from './interpretation.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
@@ -104,7 +104,6 @@ test('getValueAt reads the nearest station within the radius', async (t) => {
   const durban = layer.getValueAt(-29.9, 31.0);
   assert.equal(plain(durban.detail), 'Durban · 5 km');
   assert.notEqual(durban.value, cape.value, 'each reads its own station');
-  assert.equal(AIR_QUALITY_VALUE_RADIUS_KM, 50);
   const none = {
     value: null,
     reason: 'No station within 50 km',
@@ -149,14 +148,21 @@ test('getValueAt gives a pollutant view as concentration and EEA band', async (t
   layer.destroy();
 });
 
-test('getValueAt marks an observation older than two hours as stale', async (t) => {
+test('getValueAt marks an observation older than three and a half hours as stale', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const layer = layerWith(stations({ observedMs: NOW - 3 * 3600_000 }));
+  // An hourly mean filed three hours after its hour is still live.
+  let layer = layerWith(stations({ observedMs: NOW - 3 * 3600_000 }));
+  layer.enable();
+  await layer.update();
+  await flush();
+  assert.equal(layer.getValueAt(-33.92, 18.42).stale, undefined);
+  layer.destroy();
+  layer = layerWith(stations({ observedMs: NOW - 4 * 3600_000 }));
   layer.enable();
   await layer.update();
   await flush();
   const old = layer.getValueAt(-33.92, 18.42);
-  assert.equal(old.at, NOW - 3 * 3600_000);
+  assert.equal(old.at, NOW - 4 * 3600_000);
   assert.equal(old.stale, true);
   layer.destroy();
 });

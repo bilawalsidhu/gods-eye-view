@@ -129,7 +129,7 @@ test('one its layer holds is answered at once, for a Context row pick', async ()
     match: ship,
     dataManager,
     setLayer,
-    centre: (...at) => centred.push(at),
+    centre: (lat, lon) => centred.push([lat, lon]),
   });
   assert.equal(found.ok, true);
   assert.equal(found.picked, false);
@@ -151,7 +151,7 @@ test('its layer is switched on, the camera centred once, and it is picked when t
     match: ship,
     dataManager,
     setLayer,
-    centre: (...at) => centred.push(at),
+    centre: (lat, lon) => centred.push([lat, lon]),
   });
   await Promise.resolve();
   await Promise.resolve();
@@ -206,6 +206,23 @@ test('a record that only shares its name is never taken for it', async () => {
     timeoutMs: 10,
   });
   assert.deepEqual(found, { ok: false, reason: 'not-loaded' });
+});
+
+test('cancelling the flight ends the lookup before the layer loads', async () => {
+  const { state, dataManager, setLayer, listeners } = layers({ enabled: true });
+  let cancelFlight;
+  const finding = findMatch({
+    match: ship,
+    dataManager,
+    setLayer,
+    centre: (_lat, _lon, { onCancel }) => {
+      cancelFlight = onCancel;
+    },
+  });
+  cancelFlight();
+  assert.deepEqual(await finding, { ok: false, reason: 'cancelled' });
+  assert.equal(listeners.size, 0);
+  assert.deepEqual(state.picks, []);
 });
 
 test('an aborted find picks nothing', async () => {
@@ -292,7 +309,7 @@ test('one with no position at the time asked is not waited for: the camera goes 
     match: { ...ship, placed: false },
     dataManager,
     setLayer,
-    centre: (...at) => centred.push(at),
+    centre: (lat, lon) => centred.push([lat, lon]),
   });
   assert.deepEqual(found, { ok: false, reason: 'unplaced' });
   assert.deepEqual(centred, [[30, 32]]);
@@ -303,7 +320,7 @@ test('one with no position at the time asked is not waited for: the camera goes 
     match: { ...ship, lat: null, lon: null, placed: false },
     dataManager,
     setLayer,
-    centre: (...at) => nowhere.push(at),
+    centre: (lat, lon) => nowhere.push([lat, lon]),
   });
   assert.deepEqual(nowhere, []);
 });
@@ -334,7 +351,7 @@ test('one placed at another time moves the world clock there, then is centred an
     match: { ...ship, at },
     dataManager,
     setLayer,
-    centre: (...where) => centred.push(where),
+    centre: (lat, lon) => centred.push([lat, lon]),
     seek: (ms) => seeks.push(ms),
   });
   assert.deepEqual(seeks, [at]);

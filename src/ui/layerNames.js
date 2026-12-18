@@ -106,6 +106,20 @@ export function layerNameForId(id) {
 }
 
 /**
+ * A layer's panel label in the active language: `PANEL_LABEL_KEYS` wins over
+ * `LAYER_NAME_KEYS`, falling back to `fallbackName` or `id`. Matches how
+ * `LayerPanel` labels each row.
+ * @param {string} id Layer id.
+ * @param {string} [fallbackName]
+ * @returns {string}
+ */
+export function panelLayerName(id, fallbackName = '') {
+  if (Object.hasOwn(PANEL_LABEL_KEYS, id)) return t(PANEL_LABEL_KEYS[id]);
+  if (Object.hasOwn(LAYER_NAME_KEYS, id)) return t(LAYER_NAME_KEYS[id]);
+  return fallbackName || String(id ?? '');
+}
+
+/**
  * A layer as shown: its English module name or its id, whichever is known,
  * in the active language; otherwise the text as given.
  * @param {string} [name] English `layer.name`, or an id when the layer had none.
@@ -113,6 +127,9 @@ export function layerNameForId(id) {
  * @returns {string}
  */
 export function shownLayerName(name, id) {
+  // One name per layer on every surface: the Data Layers panel's, where it
+  // has its own (Active Fires, Bike Share, Cameras…).
+  if (id && Object.hasOwn(PANEL_LABEL_KEYS, id)) return t(PANEL_LABEL_KEYS[id]);
   const text = String(name ?? '').trim();
   if (text && MODULE_NAME_KEYS.has(text)) return t(MODULE_NAME_KEYS.get(text));
   return layerNameForId(id || text) || text || String(id ?? '');
@@ -125,11 +142,11 @@ const SOURCE_LABEL_KEYS = new Map(
     msg('Flights'),
     msg('Military aircraft'),
     msg('Vessels'),
+    msg('Browser SDR · WebUSB'),
     msg('CCTV + Street View fallback'),
     msg('OpenStreetMap + optional Google Maps Places'),
     msg('GFS / ECMWF IFS · FORECAST'),
     msg('NOAA nowCOAST · OBSERVED'),
-    msg('NASA FIRMS · LIVE'),
     msg('OSM routing'),
     msg('Mapped camera locations'),
     msg('OpenStreetMap · community mapped'),
@@ -154,16 +171,19 @@ export function sourceLabel(source) {
 }
 
 /**
- * A provider name with the feed state it answered in, so a fallback or stale
- * snapshot does not read as the live primary feed.
+ * A provider name with the feed state it answered in, so a fallback or a
+ * snapshot that stopped updating does not read as the live primary feed:
+ * "adsb.lol · FALLBACK", "OpenSky · 3 min ago".
  * @param {string} source English source name.
  * @param {'fallback'|'stale'|null} status Feed state from `layerFeedState`.
+ * @param {string} [ageText] How old a stale snapshot is, as shown ("3 min
+ *   ago"); without it the snapshot reads Cached.
  * @returns {string}
  */
-export function sourceStatusLabel(source, status) {
+export function sourceStatusLabel(source, status, ageText = '') {
   const name = sourceLabel(source);
   if (status === 'fallback') return `${name} · ${t('FALLBACK')}`;
-  if (status === 'stale') return `${name} · ${t('STALE')}`;
+  if (status === 'stale') return `${name} · ${ageText || t('Cached')}`;
   return name;
 }
 

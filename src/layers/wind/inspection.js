@@ -1,6 +1,7 @@
 import { sampleWind, windSpeed } from './model.js';
 import { sampleScalar } from './fields.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
+import { hypot2 } from '../../geo/vector.js';
 
 // The reading stays English: AI tools read it too. Text is marked for i18n
 // extraction and translated where the WEATHER card shows it (presentation.js).
@@ -32,7 +33,7 @@ export const WIND_UNITS = Object.freeze({
 
 /** Meteorological bearing is where the wind comes FROM, not where it travels. */
 export function windFrom(u, v) {
-  if (Math.hypot(u, v) < 0.2) return 'Calm';
+  if (hypot2(u, v) < 0.2) return 'Calm';
   const bearing = ((Math.atan2(-u, -v) * 180) / Math.PI + 360) % 360;
   return DIRECTIONS[Math.round(bearing / 22.5) % 16];
 }
@@ -90,12 +91,16 @@ export function inspectWindAtCenter(
     : null;
   return {
     position: point,
+    lat,
+    lon,
     speed,
     from,
     units,
     coordinates: `${Math.abs(lat).toFixed(2)}°${lat < 0 ? 'S' : 'N'} · ${Math.abs(lon).toFixed(2)}°${lon < 0 ? 'W' : 'E'}`,
     wind: `${formatWindSpeed(speed, units)}${from === 'Calm' ? ' · calm' : ` from ${from}`}`,
     scalarKind: overlay,
+    // The sampled number; speed is formatted from `speed`.
+    scalar,
     scalarLabel:
       overlay === 'speed'
         ? msg('Wind speed')

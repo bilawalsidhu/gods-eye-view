@@ -16,10 +16,17 @@ export interface Credit {
   /** A logo, drawn in place of the text; the text names it. */
   logoUrl?: string;
   /**
-   * Shown on the map itself, rather than in the expanded list: only for a
-   * credit whose terms require the map (Google's, while its content shows).
+   * Shown on the map itself, rather than only in the expanded list: for
+   * credits whose terms require on-screen attribution (e.g. Google 3D Tiles,
+   * Esri World Imagery).
    */
   inline?: boolean;
+  /**
+   * Static directory entry registered unconditionally at startup (e.g.
+   * CesiumJS and the layer source catalog), listed under "All sources"
+   * rather than "On the map now".
+   */
+  catalog?: boolean;
 }
 
 export interface CreditsPort {

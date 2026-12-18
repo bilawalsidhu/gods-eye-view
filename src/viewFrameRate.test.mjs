@@ -5,15 +5,7 @@ import {
   frameRateOf,
   UNLIMITED_STOP,
 } from './viewFrameRate.js';
-
-function memoryStorage(initial = {}) {
-  const items = new Map(Object.entries(initial));
-  return {
-    items,
-    getItem: (key) => (items.has(key) ? items.get(key) : null),
-    setItem: (key, value) => items.set(key, String(value)),
-  };
-}
+import { memoryStorage } from './testSupport/memoryStorage.mjs';
 
 function fakeStore() {
   const shown = [];
@@ -43,7 +35,6 @@ test('60 until the user sets a rate; the slider runs 30 to 240, then unlimited',
     max: 250,
     step: 10,
   });
-  assert.equal(UNLIMITED_STOP, 250);
 });
 
 test("the user's rate is applied, kept across visits, and its last stop is unlimited", () => {

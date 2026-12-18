@@ -129,12 +129,18 @@ export interface ImagerySpec {
   retryStatuses?: number[];
   /**
    * Fetches a tile in place of the renderer, with the URL it would fetch.
-   * The renderer calls it, before its own decoding (in a worker, say).
+   * The renderer calls it, before its own decoding (in a worker, say). A
+   * tile it fetches takes one of the renderer's request slots for the URL's
+   * server (on Cesium, its request scheduler's) and holds it until the tile
+   * settles, while it `defer`s too. `cacheOnly` marks a look-ahead request:
+   * the renderer will not draw the answer, so the tile is wanted only where
+   * `fetchTile` keeps it, and the request should settle once it is kept.
    */
   fetchTile?: (request: {
     tile: TileRequest;
     url: string;
     signal: AbortSignal;
+    cacheOnly?: boolean;
   }) => Promise<TileFetch>;
   /** `imageHooks`: changes a tile's decoded image before it is drawn. */
   tileTransform?: (
@@ -145,9 +151,11 @@ export interface ImagerySpec {
    * `imageHooks`: decides each tile request on the main thread: call
    * `issue()` to fetch it, or return `undefined` to defer it and be asked
    * again on a later frame. Layers given the same function share its waits:
-   * while one of their tiles is in flight, its settling is that frame. `fetchTile`'s `defer` does the same anywhere.
-   * With both, `admit` decides first and an issued request goes through
-   * `fetchTile`; each defers on its own.
+   * while one of their tiles is in flight, its settling is that frame.
+   * `fetchTile`'s `defer` also asks again on a later frame, but the tile
+   * keeps its server's request slot while it waits. With both, `admit`
+   * decides first and an issued request goes through `fetchTile`; each
+   * defers on its own.
    */
   admit?: (
     tile: TileRequest,

@@ -1,3 +1,4 @@
+import { resultRowIdentity } from './resultRows.js';
 import {
   initialVoiceCardState,
   reduceVoiceCard,
@@ -21,7 +22,8 @@ export class VoiceCardControls {
    * @param {object} options
    * @param {object} options.ui The voice control presenter.
    * @param {number|null} [options.idleMs] How long an idle card stays shown;
-   *   null keeps it until the next turn, Stop or a dismissal.
+   *   null keeps it until the next turn, Stop or a dismissal, as a card
+   *   listing rows that open their items always does.
    * @param {Function} [options.setTimer]
    * @param {Function} [options.clearTimer]
    */
@@ -102,9 +104,18 @@ export class VoiceCardControls {
     this.render();
   }
 
+  /** Whether the card lists rows that open their items: those stay. */
+  holdsRows() {
+    return Boolean(
+      this.state.result?.referents?.some((row) => resultRowIdentity(row)),
+    );
+  }
+
   scheduleIdle() {
     this.cancelIdle();
-    if (this.idleMs === null) return;
+    // Clickable rows do not leave from under the pointer: the card keeps
+    // them until the next turn, Stop or a dismissal.
+    if (this.idleMs === null || this.holdsRows()) return;
     this.hideTimer = this.setTimer(() => {
       this.hideTimer = null;
       if (this.destroyed) return;

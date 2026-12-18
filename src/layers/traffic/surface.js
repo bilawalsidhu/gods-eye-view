@@ -4,6 +4,10 @@ import { heightsOf } from '../../queries/heights.js';
 import { fromDegreesInto, toLonLatH } from '../../geo/ellipsoid.js';
 import { distanceSquared } from '../../geo/vector.js';
 import {
+  approxDistanceKm,
+  approxDistanceM,
+} from '../../data/approxDistance.js';
+import {
   canvasOf,
   findCamera,
   findFrame,
@@ -99,7 +103,7 @@ function currentRenderedFrame(viewer) {
  * rendered-frame observer is recording for this same frame, which a frame
  * listener may run before.
  */
-export function drawnSurfaceReady(viewer) {
+function drawnSurfaceReady(viewer) {
   return surfaceTilesReady(viewer);
 }
 
@@ -122,6 +126,17 @@ export function viewerRoadSurface(viewer) {
   };
 }
 
+/**
+ * Ground-floor reads for one synchronous loop: the ground service's
+ * `floorReader()` when it has one, else each read asks the service.
+ */
+export function floorReaderOf(ground) {
+  return (
+    ground?.floorReader?.() ??
+    ((lat, lon) => ground?.cachedGroundFloor?.(lat, lon))
+  );
+}
+
 /** Preserve bends and insert height samples at most 150 m apart, splitting long roads. */
 export function roadSurfaceChunks(coordinates) {
   const chunks = [];
@@ -130,11 +145,7 @@ export function roadSurfaceChunks(coordinates) {
   for (let i = 1; i < coordinates.length; i++) {
     const a = coordinates[i - 1],
       b = coordinates[i];
-    const metres =
-      Math.hypot(
-        (b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180),
-        b[1] - a[1],
-      ) * 111320;
+    const metres = approxDistanceKm(a[1], a[0], b[1], b[0]) * 1000;
     const steps = Math.max(1, Math.ceil(metres / 150));
     for (let j = 1; j <= steps; j++) {
       const point =
@@ -171,11 +182,7 @@ export function roadHeightStations(coords) {
   for (let i = 1; i < coords.length; i++) {
     const a = coords[i - 1],
       b = coords[i];
-    const metres =
-      Math.hypot(
-        (b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180),
-        b[1] - a[1],
-      ) * 111320;
+    const metres = approxDistanceKm(a[1], a[0], b[1], b[0]) * 1000;
     distances.push(distances[i - 1] + metres);
     if (distances[i] - distances[anchor] > 150.001 && i - 1 > anchor) {
       anchor = i - 1;
@@ -223,13 +230,15 @@ export function renderedRoadHeight(
   lat,
   estimate,
   rendered = currentRenderedFrame(viewer),
+  maxAttempts = 4,
 ) {
   const query = findQuery(viewer);
   const canvas = canvasOf(viewer);
   if (!query || !rendered || !canvas?.clientWidth) return undefined;
   let height = validHeight(estimate) ? estimate : 0;
   const point = { x: 0, y: 0, z: 0 };
-  for (let attempt = 0; attempt < 4; attempt++) {
+  const attempts = Math.max(1, Math.min(4, maxAttempts | 0));
+  for (let attempt = 0; attempt < attempts; attempt++) {
     fromDegreesInto(lon, lat, height, point);
     const screen = query.project(point);
     if (
@@ -249,9 +258,7 @@ export function renderedRoadHeight(
     if (!hit) return undefined;
     const location = toLonLatH(hit);
     if (!location || !validHeight(location.height)) return undefined;
-    const dx = (location.lon - lon) * Math.cos((lat * Math.PI) / 180) * 111320;
-    const dy = (location.lat - lat) * 111320;
-    if (Math.hypot(dx, dy) <= 2) return location.height;
+    if (approxDistanceM(location, { lat, lon }) <= 2) return location.height;
     height = location.height;
   }
   return undefined;
@@ -273,11 +280,12 @@ export function detailBand(cameraLon, cameraLat, cameraHeight, lon, lat) {
   const distance = Math.sqrt(dx * dx + dy * dy + cameraHeight * cameraHeight);
   return Math.max(0, Math.floor(Math.log2(distance / 100)));
 }
-// Yield to rendering/input between bounded work slices without reserving
-// every slice for a separate vsync (which idles the remaining frame budget).
-const nextSlice = (hasSurface) =>
-  hasSurface && globalThis.scheduler?.yield
-    ? globalThis.scheduler.yield()
+// Yield across a paint boundary when visible so dense G6 road-clamping batches
+// never starve requestAnimationFrame / camera motion via continuation priority.
+const nextSlice = () =>
+  globalThis.document?.visibilityState === 'visible' &&
+  typeof globalThis.requestAnimationFrame === 'function'
+    ? new Promise((resolve) => globalThis.requestAnimationFrame(resolve))
     : new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Prepare only admitted roads in bounded slices; locally missing surfaces defer that road. */
@@ -286,7 +294,13 @@ export async function prepareRoadSurfaces(
   viewer,
   ground,
   signal,
-  { onReady, onMetrics, frameBudgetMs = 12, revalidate = false } = {},
+  {
+    onReady,
+    onMetrics,
+    frameBudgetMs = 4,
+    revalidate = false,
+    maxAttempts = 4,
+  } = {},
 ) {
   // Cached heights are only as good as the surface and detail they came
   // from: a provider switch drops them all, and a point now seen from a
@@ -314,6 +328,7 @@ export async function prepareRoadSurfaces(
     maxSliceMs: 0,
   };
   let sliceStart = performance.now();
+  let sliceSamples = 0;
   // What the view holds can only change between slices (no frame draws
   // within one), so each slice reads it once.
   let rendered, settled, globe;
@@ -361,12 +376,20 @@ export async function prepareRoadSurfaces(
         if (globe) sampled = heights.now(location, { against: 'terrain' });
         else {
           const estimate = toLonLatH(road.waypoints[i])?.height;
-          sampled = renderedRoadHeight(viewer, lon, lat, estimate, rendered);
+          sampled = renderedRoadHeight(
+            viewer,
+            lon,
+            lat,
+            estimate,
+            rendered,
+            maxAttempts,
+          );
           if (validHeight(sampled)) metrics.depthHits++;
         }
         if (!globe && !validHeight(sampled) && heights.supported().surface) {
           const sampleStart = performance.now();
           metrics.sampleCount++;
+          sliceSamples++;
           // A miss is the local mesh still missing. Draw sets, the dots
           // among them, are seen through.
           sampled = heights.now(location);
@@ -397,13 +420,16 @@ export async function prepareRoadSurfaces(
       }
       stationHeights[i] = height;
       const elapsed = performance.now() - sliceStart;
-      if (elapsed >= frameBudgetMs) {
+      // Yield immediately after a synchronous 3D-tile `sampleHeight` mini-render
+      // so interactive camera drag/zoom never chains multiple pick passes in one frame.
+      if (elapsed >= frameBudgetMs || sliceSamples >= 1) {
         metrics.maxSliceMs = Math.max(metrics.maxSliceMs, elapsed);
         // Before the first local mesh exists, give its tile/worker tasks the
         // normal queue priority instead of repeatedly probing an empty scene.
-        await nextSlice(metrics.cacheHits + metrics.depthHits > 0);
+        await nextSlice();
         readView();
         sliceStart = performance.now();
+        sliceSamples = 0;
       }
     }
     let station = 1;

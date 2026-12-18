@@ -1,56 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOpenAqAcquisition } from './openAq.js';
-
-const start = Date.parse('2026-10-20T12:00:00Z');
-const HOUR = 3600_000;
-const iso = (t) => new Date(t).toISOString();
+import { HOUR, fake, iso, latestRow, loc, start } from './openAq.fixture.mjs';
 
 /**
  * An OpenAQ stand-in with `stations` ({id, lat, lon}) measuring PM2.5, each
  * answering its latest value, or `answer(id)` (a Response) when it gives one.
  */
 function upstream(stations, { clock, answer = () => null } = {}) {
-  const paths = [];
-  const fetchImpl = async (raw) => {
-    const url = new URL(raw);
-    paths.push(url.pathname);
-    if (url.pathname === '/v3/locations') {
-      const [w, so, e, n] = url.searchParams.get('bbox').split(',').map(Number);
-      const page = Number(url.searchParams.get('page'));
-      return Response.json({
-        results: stations
-          .filter((s) => s.lon >= w && s.lon <= e && s.lat >= so && s.lat <= n)
-          .slice((page - 1) * 1000, page * 1000)
-          .map((s) => ({
-            id: s.id,
-            name: `S${s.id}`,
-            country: { code: 'XX', name: 'X' },
-            datetimeLast: { utc: iso(clock()) },
-            coordinates: { latitude: s.lat, longitude: s.lon },
-            isMonitor: true,
-            sensors: [
-              { id: s.id * 10, parameter: { name: 'pm25', units: 'µg/m³' } },
-            ],
-          })),
-      });
-    }
-    const id = Number(url.pathname.split('/')[3]);
-    return (
-      answer(id) ??
-      Response.json({
-        results: [
-          {
-            locationsId: id,
-            sensorsId: id * 10,
-            value: 5,
-            datetime: { utc: iso(clock()) },
-          },
-        ],
-      })
-    );
-  };
-  return { paths, fetchImpl };
+  const f = fake({
+    clock,
+    stations: () =>
+      stations.map((s) => ({
+        ...loc(s.id, s.lon, s.lat, clock()),
+        isMonitor: true,
+      })),
+    latest: (id) =>
+      answer(id) ?? Response.json({ results: [latestRow(id, clock())] }),
+  });
+  return { paths: f.calls, fetchImpl: f.fetchImpl };
 }
 
 test('passes that bring nothing new come further apart', async () => {
@@ -203,7 +171,6 @@ test('a 403 on one station fails that station; only a refusal naming the key ref
  * sent.
  */
 function aqiUpstream(stations, { clock }) {
-  const paths = [];
   const kinds = [
     ['pm25', 'µg/m³'],
     ['pm10', 'µg/m³'],
@@ -211,33 +178,28 @@ function aqiUpstream(stations, { clock }) {
     ['co', 'ppm'],
     ['no2', 'ppb'],
   ];
-  const fetchImpl = async (raw) => {
-    const url = new URL(raw);
-    paths.push(url.pathname + url.search);
-    if (url.pathname === '/v3/locations') {
-      const [w, so, e, n] = url.searchParams.get('bbox').split(',').map(Number);
-      const page = Number(url.searchParams.get('page'));
-      return Response.json({
-        results: stations
-          .filter((s) => s.lon >= w && s.lon <= e && s.lat >= so && s.lat <= n)
-          .slice((page - 1) * 1000, page * 1000)
-          .map((s) => ({
-            id: s.id,
-            name: `S${s.id}`,
-            country: { code: 'XX', name: 'X' },
-            datetimeLast: { utc: iso(clock()) },
-            coordinates: { latitude: s.lat, longitude: s.lon },
-            isMonitor: true,
-            sensors: kinds.map(([name, units], k) => ({
-              id: s.id * 10 + k,
-              parameter: { name, units },
-            })),
+  const f = fake({
+    clock,
+    stations: () =>
+      stations.map((s) => ({
+        ...loc(
+          s.id,
+          s.lon,
+          s.lat,
+          clock(),
+          kinds.map(([name, units], k) => ({
+            id: s.id * 10 + k,
+            parameter: { name, units },
           })),
-      });
-    }
-    const sensor = url.pathname.match(/sensors\/(\d+)\/hours/);
-    if (sensor) {
-      const [name, units] = kinds[Number(sensor[1]) % 10];
+        ),
+        isMonitor: true,
+      })),
+    latest: (id) =>
+      Response.json({
+        results: [{ ...latestRow(id, clock(), 10), sensorsId: id * 10 + 4 }],
+      }),
+    hours: (sensorId) => {
+      const [name, units] = kinds[sensorId % 10];
       const end = Math.floor(clock() / HOUR) * HOUR;
       return Response.json({
         results: Array.from({ length: 3 }, (_, i) => ({
@@ -252,20 +214,9 @@ function aqiUpstream(stations, { clock }) {
           },
         })),
       });
-    }
-    const id = Number(url.pathname.split('/')[3]);
-    return Response.json({
-      results: [
-        {
-          locationsId: id,
-          sensorsId: id * 10 + 4,
-          value: 10,
-          datetime: { utc: iso(clock()) },
-        },
-      ],
-    });
-  };
-  return { paths, fetchImpl };
+    },
+  });
+  return { paths: f.calls, fetchImpl: f.fetchImpl };
 }
 
 test('an AQI view keeps to its share at every request, not only between stations', async () => {

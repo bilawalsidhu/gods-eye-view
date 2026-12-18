@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
+import { presentResult } from './resultDisplay.js';
 import { attachVoiceResult as withSpeech } from './speech.js';
 import {
   initialVoiceCardState,
@@ -94,7 +95,9 @@ test('a station-discovery caveat shows in the UI language, as on the layer card'
     const { view } = cardFor('analyst_query', discovering);
     assert.doesNotMatch(JSON.stringify(view.result.notes), /loading stations/);
     assert.ok(
-      view.result.notes.some((note) => note.startsWith('OpenAQ: загрузка станций')),
+      view.result.notes.some((note) =>
+        note.startsWith('OpenAQ: загрузка станций'),
+      ),
       JSON.stringify(view.result.notes),
     );
   } finally {
@@ -117,4 +120,63 @@ test('en: the card keeps its English text and names layers', () => {
   ]);
   assert.ok(capped.notes.includes('counted 1,000 of 2,345 loaded records'));
   assert.ok(capped.notes.includes('the flights layer loads by viewport'));
+});
+
+test('en: a counted-records caveat words its count with its plural', () => {
+  const notesFor = (caveat) =>
+    cardFor('analyst_query', { ...radius, display: { ...radius.display, caveat } })
+      .view.result.notes;
+  assert.ok(
+    notesFor('counted the first 1 loaded records').includes(
+      'counted the first 1 loaded record',
+    ),
+  );
+  assert.ok(
+    notesFor('counted the first 2 loaded records').includes(
+      'counted the first 2 loaded records',
+    ),
+  );
+});
+
+test('ar: the analyst card title keeps the bidi isolates around its values', () => {
+  setLocale('ar');
+  try {
+    const { title } = presentResult('analyst_query', radius).display;
+    assert.match(title, /\u20681,234\u2069/);
+    assert.match(title, /\u2069 \u2068[^\u2068\u2069]+\u2069/);
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('an unknown-value caveat shows in the UI language with a readable label', () => {
+  const notesFor = (caveat) =>
+    cardFor('analyst_query', { ...radius, display: { ...radius.display, caveat } })
+      .view.result.notes;
+  const many =
+    'routeDestination is unknown for 23 records that match the rest of the query, so they are not counted';
+  assert.ok(
+    notesFor(many).includes('destination unknown for 23 matching flights, not counted'),
+  );
+  assert.ok(
+    notesFor(
+      'routeOrigin is unknown for 1 record that matches the rest of the query, so it is not counted',
+    ).includes('origin unknown for 1 matching flight, not counted'),
+  );
+  assert.ok(
+    notesFor(
+      'verticalRateMps is unknown for 2 records that match the rest of the query, so they are not counted',
+    ).includes('value unknown for 2 matching records, not counted'),
+  );
+  setLocale('de');
+  try {
+    const notes = notesFor(many);
+    assert.ok(
+      notes.includes('Ziel unbekannt bei 23 passenden Flügen, nicht gezählt'),
+      JSON.stringify(notes),
+    );
+    assert.doesNotMatch(JSON.stringify(notes), /routeDestination/);
+  } finally {
+    setLocale('en');
+  }
 });
