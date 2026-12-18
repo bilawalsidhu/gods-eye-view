@@ -689,6 +689,8 @@
   "server/providers/cctv/hk.test.mjs",
   "server/providers/cctv/vegvesen.test.mjs",
   "server/providers/cctv/a22.test.mjs",
+  "server/providers/cctv/usgsHivis.js",
+  "server/providers/cctv/usgsHivis.test.mjs",
   "server/providers/cctv/iceland.test.mjs",
   "server/providers/cctv/nyc.test.mjs",
   "server/providers/cctv/houston.test.mjs",
