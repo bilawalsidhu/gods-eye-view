@@ -1025,7 +1025,11 @@
       "src/nominatimGeocode.js",
       "src/sources/featureGeometry.js",
       "src/sources/httpBody.js",
-      "src/sources/rateLimit.js"
+      "src/sources/rateLimit.js",
+      "server/providers/regional/dmh.js",
+      "server/providers/regional/smn.js",
+      "server/providers/regional/smn-model.js",
+      "server/providers/regional/smn-zip.js"
     ],
     "external": []
   },
@@ -1696,7 +1700,8 @@
       "src/ui/panelRailGeometry.js",
       "src/ui/rail/panelContent.js",
       "src/ui/styleOrder.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/data/regionalModel.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2230,7 +2235,8 @@
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/data/regionalModel.js"
     ],
     "external": [
       "@mapbox/vector-tile",

@@ -5752,8 +5752,8 @@
   "Yes, low": "نعم، منخفض",
   "From {time} · {direction}": "من {time} · {direction}",
   "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
-  "Until {time} · {direction}": "حتى {time} · {direction}",
-  "Until {time} · {direction}, low": "حتى {time} · {direction}، منخفض",
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
   "{from}–{to}, low": "{from}–{to}، منخفض",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
@@ -6166,9 +6166,6 @@
     "many": "القيمة غير معروفة لـ {count} سجلًا مطابقًا، لم يُحتسب",
     "other": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب"
   },
-  "Until {time} · {direction}": "إلى {time} · {direction}",
-  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
-  "{from}–{to}, low": "{from}–{to}، منخفض",
   "No values high enough to show": "لا توجد قيم مرتفعة بما يكفي لعرضها",
   "{count} cells": {
     "zero": "{count} خلية",
@@ -6177,5 +6174,20 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "RH {percent}%": "الرطوبة النسبية {percent}%",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · رصد محطة",
+  "{station} · {distance} KM FROM LOCATION": "{station} · على بُعد {distance} كم من الموقع",
+  "{distance} KM FROM QUERY": "على بُعد {distance} كم من موقع الاستعلام",
+  "MODEL {time} UTC": "النموذج {time} UTC",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "وقت التقرير {time} · المنطقة الزمنية غير محددة",
+  "WIND {speed} KM/H {direction}": "الرياح {speed} كم/ساعة {direction}",
+  "UNKNOWN STATION": "محطة غير معروفة",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "المحطة الأرضية {id}؛ قد تختلف الظروف عند الموقع المحدد وارتفاع الطيران.",
+  "SMN OBS": "رصد SMN",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · الطقس غير متاح",
+  "Atmospheric model by Open-Meteo.com": "نموذج الغلاف الجوي من Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · رصد محطة SMN",
+  "SMN · {station} · {distance}": "SMN · {station} · {distance}"
 }

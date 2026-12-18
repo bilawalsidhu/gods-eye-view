@@ -5108,8 +5108,8 @@
   "From {time} · {direction}": "{time}から · {direction}",
   "From {time} · {direction}, low": "{time}から · {direction}、低空",
   "Until {time} · {direction}": "{time}まで · {direction}",
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低空",
-  "{from}–{to}, low": "{from}–{to}、低空",
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い",
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
   "{n} ac": "{n}エーカー",
@@ -5271,10 +5271,23 @@
   "value unknown for {count} matching records, not counted": {
     "other": "該当する{count}件は値が不明なため集計していません"
   },
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い",
   "No values high enough to show": "表示できるほど高い値はありません",
   "{count} cells": {
     "other": "{count} セル"
-  }
+  },
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "RH {percent}%": "相対湿度 {percent}%",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · 観測所の観測",
+  "{station} · {distance} KM FROM LOCATION": "{station} · 位置から {distance} KM",
+  "{distance} KM FROM QUERY": "照会地点から {distance} KM",
+  "MODEL {time} UTC": "モデル {time} UTC",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "報告時刻 {time} · タイムゾーン未指定",
+  "WIND {speed} KM/H {direction}": "風速 {speed} KM/H {direction}",
+  "UNKNOWN STATION": "不明な観測所",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "地上観測所 {id}。選択した位置や飛行高度では気象条件が異なる場合があります。",
+  "SMN OBS": "SMN 観測",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · 気象情報なし",
+  "Atmospheric model by Open-Meteo.com": "大気モデル提供: Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · SMN 観測所の観測",
+  "SMN · {station} · {distance}": "SMN · 観測所 {station} · {distance}"
 }

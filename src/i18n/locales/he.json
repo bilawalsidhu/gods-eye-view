@@ -5634,5 +5634,20 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · תצפית בתחנת SMN",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · זמן UTC",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · נתוני מזג האוויר אינם זמינים",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · תצפית בתחנה",
+  "RH {percent}%": "לחות יחסית {percent}%",
+  "WIND {speed} KM/H {direction}": "רוח {speed} קמ״ש {direction}",
+  "{station} · {distance} KM FROM LOCATION": "{station} · {distance} ק״מ מהמיקום",
+  "SMN OBS": "תצפית SMN",
+  "{distance} KM FROM QUERY": "{distance} ק״מ מנקודת החיפוש",
+  "SMN · {station} · {distance}": "SMN · תחנת {station} · {distance}",
+  "UNKNOWN STATION": "תחנה לא ידועה",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "תחנת קרקע {id}. התנאים במיקום הנבחר ובגובה הטיסה עשויים להיות שונים.",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "דווח בשעה {time} · אזור הזמן לא צוין",
+  "MODEL {time} UTC": "מודל {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "מודל אטמוספרי מאת Open-Meteo.com"
 }

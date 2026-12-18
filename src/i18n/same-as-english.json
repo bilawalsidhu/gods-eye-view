@@ -68,7 +68,9 @@
     "{utc} UTC",
     "▲ {frp} MW",
     "{n} MW",
-    "HUD"
+    "HUD",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "de": [
     "1 min/s",
@@ -348,7 +350,8 @@
     "Phase",
     "{h} h {m} min",
     "{n} min",
-    "{n} ac"
+    "{n} ac",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "es": [
     "1 min/s",
@@ -881,7 +884,8 @@
     "Cockpit",
     "HUD",
     "Guide",
-    "Style"
+    "Style",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "it": [
     "1 min/s",
@@ -1165,7 +1169,9 @@
     "camera feed|Replay",
     "REPLAY",
     "HUD",
-    "{n} ac"
+    "{n} ac",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "ja": [
     "1090 MHz",
@@ -1273,7 +1279,8 @@
     "{time} UTC",
     "Wikidata",
     "Wikipedia",
-    "HUD"
+    "HUD",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "pt": [
     "1 min/s",
@@ -1505,7 +1512,9 @@
     "{fps} fps",
     "Status",
     "HUD",
-    "{n} ac"
+    "{n} ac",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "ru": [
     "1900–1945",
@@ -1836,7 +1845,9 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1939,7 +1950,9 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2042,7 +2055,9 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "he": [
     "1090 MHz",

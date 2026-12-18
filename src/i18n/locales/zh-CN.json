@@ -5105,10 +5105,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次访问 · 重新运行以获取新的路线",
   "Kept from your last visit · Run again for a new result": "保留自上次访问 · 重新运行以获取新的结果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此时间段内没有符合这些筛选条件的新闻",
@@ -5271,13 +5271,23 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 条匹配记录的值未知，未计入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "没有足够高的值可显示",
   "{count} cells": {
     "other": "{count} 个网格单元"
-  }
+  },
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · SMN 气象站观测",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · 气象数据不可用",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · 气象站观测",
+  "RH {percent}%": "相对湿度 {percent}%",
+  "WIND {speed} KM/H {direction}": "风速 {speed} km/h {direction}",
+  "{station} · {distance} KM FROM LOCATION": "{station} · 距所选位置 {distance} km",
+  "SMN OBS": "SMN 观测",
+  "{distance} KM FROM QUERY": "距查询点 {distance} km",
+  "SMN · {station} · {distance}": "SMN · {station} · {distance}",
+  "UNKNOWN STATION": "未知气象站",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "地面气象站 {id}；所选位置及飞行高度处的气象条件可能不同。",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "报告时间 {time} · 时区未注明",
+  "MODEL {time} UTC": "模式 {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "大气模式由 Open-Meteo.com 提供"
 }

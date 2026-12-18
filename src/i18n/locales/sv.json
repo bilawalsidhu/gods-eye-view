@@ -5454,5 +5454,20 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · OBSERVATION FRÅN SMN-STATION",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC-TID",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · VÄDERDATA SAKNAS",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · STATIONSOBSERVATION",
+  "RH {percent}%": "RELATIV FUKTIGHET {percent}%",
+  "WIND {speed} KM/H {direction}": "VIND {speed} KM/H {direction}",
+  "{station} · {distance} KM FROM LOCATION": "{station} · {distance} KM FRÅN PLATSEN",
+  "SMN OBS": "SMN-OBS",
+  "{distance} KM FROM QUERY": "{distance} KM FRÅN SÖKPUNKTEN",
+  "SMN · {station} · {distance}": "SMN · Station {station} · {distance}",
+  "UNKNOWN STATION": "OKÄND STATION",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "Markstation {id}. Förhållandena kan skilja sig på den valda platsen och på flyghöjd.",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "RAPPORTERAT {time} · TIDSZON EJ ANGIVEN",
+  "MODEL {time} UTC": "MODELL {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "Atmosfärsmodell från Open-Meteo.com"
 }
