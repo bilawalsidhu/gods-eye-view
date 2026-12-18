@@ -586,6 +586,17 @@
   display: contents;
 }
 
+/* A long translated entry label and "Back to the run" take a row each
+   rather than run past the card. */
+#entity-card .entity-card__action-row--lead {
+  flex-wrap: wrap;
+}
+
+#entity-card .entity-card__action-row--lead > .entity-card__action {
+  flex: 1 1 auto;
+  width: auto;
+}
+
 :is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
   .entity-card__tiles--strip,
 .cctv-cal-grid {
