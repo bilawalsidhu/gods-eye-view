@@ -283,6 +283,14 @@ test('the query port’s picks and heights are the native camera’s', () => {
   assert.equal(make([]).native.pickPosition, undefined, 'none without one');
 });
 
+test('the native camera tells where no ground can stand by the rule that spares Cesium’s read', () => {
+  const { native } = make([]);
+  // A scene of no tilesets nor terrain floor: only the ceiling tells.
+  assert.equal(native.groundClear({ lon: 10, lat: 20 }, 2_000), false);
+  assert.equal(native.groundClear({ lon: 10, lat: 20 }, 150_000), true);
+  assert.equal(native.groundClear(null, 150_000), false);
+});
+
 test('a drawn item’s position is the draw port’s, where it has one', () => {
   const asked = [];
   const { native } = make([], {

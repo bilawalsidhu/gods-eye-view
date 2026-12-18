@@ -411,6 +411,13 @@ export interface NativeCamera {
   setPose(eye: ControllerEye): void;
   viewport(): { width: number; height: number };
   sampleHeightNow?(point: LonLat, options?: HeightOptions): number | null;
+  /**
+   * Whether no ground can stand at or above `height` metres above the
+   * ellipsoid over `point`, told without reading the scene: true only where
+   * the renderer can tell so (where it spares its own read of the ground
+   * under the camera); false wherever a sample would be needed to tell.
+   */
+  groundClear?(point: LonLat, height: number): boolean;
   pickPosition?(x: number, y: number): Ecef | null;
   /** Where the draw port draws an item it moves itself. */
   itemPosition?(
