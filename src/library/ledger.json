@@ -114,5 +114,8 @@
   ["spc-day1-convective-outlook", "34"],
   ["vegagerdin-road-weather", "35"],
   ["melbourne-pedestrian-counters", "36"],
-  ["noaa-awc-metars", "37"]
+  ["noaa-awc-metars", "37"],
+  ["ngmdb-mapview-detail", "38"],
+  ["ngmdb-mapview-overview", "39"],
+  ["ngmdb-national-geology", "3a"]
 ]

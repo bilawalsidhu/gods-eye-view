@@ -91,6 +91,9 @@ import ncStatewideImagery from './entries/nc-statewide-imagery.json' with { type
 import nctcogTx from './entries/nctcog-tx.json' with { type: 'json' };
 import ndStatewideImagery from './entries/nd-statewide-imagery.json' with { type: 'json' };
 import newOrleansRpcLa from './entries/new-orleans-rpc-la.json' with { type: 'json' };
+import ngmdbMapviewDetail from './entries/ngmdb-mapview-detail.json' with { type: 'json' };
+import ngmdbMapviewOverview from './entries/ngmdb-mapview-overview.json' with { type: 'json' };
+import ngmdbNationalGeology from './entries/ngmdb-national-geology.json' with { type: 'json' };
 import nhStatewideImagery from './entries/nh-statewide-imagery.json' with { type: 'json' };
 import njStatewideImagery from './entries/nj-statewide-imagery.json' with { type: 'json' };
 import noaaAwcMetars from './entries/noaa-awc-metars.json' with { type: 'json' };
@@ -213,6 +216,9 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   nctcogTx,
   ndStatewideImagery,
   newOrleansRpcLa,
+  ngmdbMapviewDetail,
+  ngmdbMapviewOverview,
+  ngmdbNationalGeology,
   nhStatewideImagery,
   njStatewideImagery,
   noaaAwcMetars,
