@@ -15,8 +15,8 @@ On a constrained device a layer Smart Layers retires stops counting toward
 the budget once its module confirms it holds no data: `releaseMemory` frees
 it (Street Traffic, Fire Perimeters, FIRMS Active Fires, Earthquakes,
 Transit, Rail, Live AIS Vessels), or `releasesMemoryOnDisable` says `disable`
-already did (Rain radar, Satellite clouds (`weather-satellite`), Lightning
-density, Cyclone advisories). Satellites, Flights and Military Flights confirm
+already did (Rain radar, Lightning density, Cyclone advisories; Satellite
+clouds declares it too, though Smart Layers never retires it). Satellites, Flights and Military Flights confirm
 neither and stay charged. Street Traffic's `releaseMemory` also empties the
 whole shared OpenFreeMap decoded-tile cache, here and whenever the layer has
 been off for 2 minutes on any device (`OFF_RELEASE_MS`).
@@ -11695,8 +11695,8 @@ on it.
   empties the whole shared decoded cache, including tiles other readers
   stored there. The other readers (installations, outlines, the card map and
   the cockpit chart's water) keep their own cloned slices and fetch and
-  decode a released tile again only if they need it; no load in flight is
-  aborted. Other tile sources retain
+  decode a released tile again only if they need it; no other reader's load
+  is aborted. Other tile sources retain
   the 64-tile/24 MiB defaults. Identical source-version/XYZ
   requests share one download/decode, with independent caller cancellation. Parsed road views have a separate 24 MiB/64-entry cap; incomplete
   views are not retained as complete snapshots. Buffer geometry is clipped and sub-12 m line slivers dropped; tile

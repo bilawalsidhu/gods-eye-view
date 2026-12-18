@@ -783,7 +783,7 @@ export function createWeatherRendering({
       const ok = await target.setFrame(snapshot, time, options);
       // Cleared while it landed (the layer turned off): nothing is retained
       // for a later host switch to restage.
-      if (ok && owner === cleared && !options.signal?.aborted) {
+      if (ok && owner === cleared) {
         // Keep a refresh that arrived while this frame loaded.
         const latest =
           refreshed !== before && refreshed?.product === snapshot.product
