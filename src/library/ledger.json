@@ -113,5 +113,6 @@
   ["noaa-nautical-charts", "33"],
   ["spc-day1-convective-outlook", "34"],
   ["vegagerdin-road-weather", "35"],
-  ["melbourne-pedestrian-counters", "36"]
+  ["melbourne-pedestrian-counters", "36"],
+  ["noaa-awc-metars", "37"]
 ]
