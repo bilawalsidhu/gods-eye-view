@@ -8,7 +8,7 @@
  * and supplies the actual drawing surface.
  */
 import { formatNumber, t } from '../i18n/index.js';
-import { strokeCenter } from '../overlays/pixelSnap.js';
+import { snapToHalfPixel, strokeCenter } from '../overlays/pixelSnap.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -290,6 +290,101 @@ export function paintDetectionBracket(
   ctx.lineWidth = coreWidth;
   ctx.stroke(path);
   ctx.restore?.();
+}
+
+/**
+ * Additive-feel thin rectangle + strong satellite/plane corner-reticle painter
+ * for street vehicle bounding boxes on the normal-blend canvas. Strokes a
+ * whisper-thin hairline perimeter beneath strong corner L-ticks with subtle
+ * additive corner luminance and zero dark `#05080C` casing so dense corridors
+ * stay crisp and unified with orbital and airborne reticles.
+ * @param {CanvasRenderingContext2D} ctx - Shared normal-blend context.
+ * @param {Path2D} path - Batched pixel-snapped thin rectangle geometry.
+ * @param {string} color - Tier colour.
+ * @param {number} [alpha=1] - Composed frame opacity in `[0, 1]`.
+ * @param {Path2D|null} [cornerPath=null] - Batched strong L-corner geometry.
+ * @param {number} [coreWidth=1.05] - Base core width (1.05 ambient, 1.3 protected).
+ */
+export function paintDetectionFrame(
+  ctx,
+  path,
+  color,
+  alpha = 1,
+  cornerPath = null,
+  coreWidth = 1.05,
+) {
+  ctx.save?.();
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  ctx.strokeStyle = color;
+  // Pass 1: thin hairline perimeter rectangle
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = alpha * 0.34;
+  ctx.lineWidth = 0.8;
+  ctx.stroke(path);
+  const strongPath = cornerPath || path;
+  // Pass 2: subtle additive luminance strictly at the strong corners
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = alpha * 0.16;
+  ctx.lineWidth = 2.4;
+  ctx.stroke(strongPath);
+  // Pass 3: crisp strong corners matching satellite/aircraft reticles
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = alpha * 0.96;
+  ctx.lineWidth = Math.max(coreWidth, 1.2);
+  ctx.stroke(strongPath);
+  ctx.restore?.();
+}
+
+/**
+ * Appends one pixel-snapped closed hairline rectangle subpath to `sink`, and
+ * when `cornerSink` is provided, appends four matching L-shaped corner arms on
+ * the exact same snapped pixel edges so the strong corners align 1:1 with the
+ * thin bounding box.
+ * @param {{rect: Function}} sink - Path2D or compatible recorder for the thin box.
+ * @param {number} sx - Screen X centre of the box.
+ * @param {number} sy - Screen Y centre of the box.
+ * @param {number} halfW - Half-width of the box.
+ * @param {number} halfH - Half-height of the box.
+ * @param {{moveTo: Function, lineTo: Function}|null} [cornerSink=null] - Optional recorder for strong L-corners.
+ */
+export function appendDetectionFrame(
+  sink,
+  sx,
+  sy,
+  halfW,
+  halfH,
+  cornerSink = null,
+) {
+  const x0 = snapToHalfPixel(sx - halfW);
+  const y0 = snapToHalfPixel(sy - halfH);
+  const x1 = Math.max(x0 + 1, snapToHalfPixel(sx + halfW));
+  const y1 = Math.max(y0 + 1, snapToHalfPixel(sy + halfH));
+  const w = x1 - x0;
+  const h = y1 - y0;
+  sink.rect(x0, y0, w, h);
+  if (!cornerSink) return;
+  const minSpan = Math.min(w, h);
+  const seg = Math.min(
+    minSpan * 0.42,
+    Math.max(2, Math.min(5, Math.floor(minSpan * 0.28))),
+  );
+  // top-left
+  cornerSink.moveTo(x0, y0 + seg);
+  cornerSink.lineTo(x0, y0);
+  cornerSink.lineTo(x0 + seg, y0);
+  // top-right
+  cornerSink.moveTo(x1 - seg, y0);
+  cornerSink.lineTo(x1, y0);
+  cornerSink.lineTo(x1, y0 + seg);
+  // bottom-right
+  cornerSink.moveTo(x1, y1 - seg);
+  cornerSink.lineTo(x1, y1);
+  cornerSink.lineTo(x1 - seg, y1);
+  // bottom-left
+  cornerSink.moveTo(x0 + seg, y1);
+  cornerSink.lineTo(x0, y1);
+  cornerSink.lineTo(x0, y1 - seg);
 }
 
 /** Backwards-compatible alias routing legacy callers through the unified painter. */

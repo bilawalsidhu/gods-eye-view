@@ -178,6 +178,16 @@ export function createSharedDecodedTileCache({
       cache.clear();
       cacheBytes = 0;
     },
+    /**
+     * Let every stored tile go and leave the loads in flight alone: they
+     * finish and store their tiles. A consumer keeps what it read; its next
+     * read of a tile let go here fetches and decodes it again.
+     */
+    releaseStored() {
+      for (const entry of cache.values()) release(entry);
+      cache.clear();
+      cacheBytes = 0;
+    },
     stats: () => ({ entries: cache.size, bytes: cacheBytes }),
   };
 }
@@ -664,6 +674,13 @@ export function createVectorTileSource({
       for (const controller of active) controller.abort();
       cache.clear();
       cacheBytes = 0;
+    },
+    /**
+     * Let go of the decoded tiles this source shares with other consumers,
+     * which `clear` keeps for them. No request of theirs is aborted.
+     */
+    releaseSharedDecoded() {
+      sharedDecodedCache?.releaseStored();
     },
   };
 }

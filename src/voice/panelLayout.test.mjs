@@ -415,3 +415,41 @@ test('a minimized chat panel drags from its mini-reply header and respects mini-
   assert.equal(moved.left, start.left + 200);
   assert.equal(moved.top, 8 + 110);
 });
+
+test('a minimized chat moves beside a start-side drawer its latest reply would cover', async (t) => {
+  const fixture = page(t);
+  const bar = { width: 240, height: 50 };
+  fixture.panel.dataset.minimized = 'true';
+  fixture.panel.getBoundingClientRect = () => {
+    const left = ROOT.left + parseFloat(fixture.panel.style.left || '0');
+    const bottom =
+      ROOT.top + ROOT.height - parseFloat(fixture.panel.style.bottom || '0');
+    return box(left, bottom - bar.height, bar.width, bar.height);
+  };
+  fixture.panel.insertAdjacentHTML(
+    'beforeend',
+    '<aside id="gev-chat-mini-reply"><header>GEV</header></aside>',
+  );
+  // The latest reply floats 150px tall, 6px above the bar.
+  fixture.$('#gev-chat-mini-reply').getBoundingClientRect = () => {
+    const p = fixture.panel.getBoundingClientRect();
+    return box(p.left, p.top - 156, p.width, 150);
+  };
+  const drawer = fixture.$('#layers-panel');
+  drawer.hidden = false;
+  // A short drawer that ends above the bar (top 640 - 16 - 50 = 574) but
+  // below the reply's top (574 - 156 = 418).
+  drawer.getBoundingClientRect = () => box(100, 200, 360, 300);
+  await bind(t, fixture);
+  const rect = placed(fixture.panel);
+  assert.equal(rect.left, 100 + 360 + 12);
+  // Clear of the HUD readout there, so it sits on the dock's line.
+  assert.equal(rect.bottom, 790 - 16);
+
+  // A drawer that ends above the reply leaves the chat in its corner.
+  drawer.getBoundingClientRect = () => box(100, 200, 360, 200);
+  window.dispatchEvent(new Event('resize'));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  assert.equal(placed(fixture.panel).left, 100);
+  assert.equal(placed(fixture.panel).bottom, 640 - 16);
+});

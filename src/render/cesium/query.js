@@ -232,17 +232,66 @@ export function createCesiumQuery({
   }
 
   /** Whether a set drawn as ground is in the scene, other than `exclude`. */
-  const groundSets = (exclude) =>
-    [...drawPart.sets.values()].some(
-      (record) =>
+  function groundSets(exclude) {
+    for (const record of drawPart.sets.values())
+      if (
         record.spec.includeInHeightQueries &&
         record.host?.show !== false &&
-        !exclude?.includes(record.spec.id),
-    );
+        !exclude?.includes(record.spec.id)
+      )
+        return true;
+    return false;
+  }
 
   const heights = () => heightsFor(scene);
   const can = (capability) => capabilities.has(capability);
   const globeShown = () => Boolean(scene.globe?.show);
+
+  /**
+   * The draw sets' own collections (`host`, `retiring`), as of
+   * `drawHostsVersion`: they hold the sets' items, never a tileset, so
+   * `tilesetShown` does not open them (a set of models holds one per item).
+   */
+  let drawHosts = new WeakSet();
+  let drawHostsVersion = -1;
+  function isDrawHost(primitive) {
+    if (drawHostsVersion !== drawPart.version()) {
+      drawHosts = new WeakSet();
+      for (const record of drawPart.sets.values()) {
+        if (record.host) drawHosts.add(record.host);
+        if (record.retiring) drawHosts.add(record.retiring);
+      }
+      drawHostsVersion = drawPart.version();
+    }
+    return drawHosts.has(primitive);
+  }
+
+  /** Whether `host` holds a shown 3D tileset, in collections too. */
+  function tilesetShown(host) {
+    const n = host?.length ?? 0;
+    for (let i = 0; i < n; i++) {
+      const primitive = host.get(i);
+      if (!primitive || primitive.show === false) continue;
+      if (primitive instanceof Cesium.Cesium3DTileset) return true;
+      if (
+        primitive instanceof Cesium.PrimitiveCollection &&
+        !isDrawHost(primitive) &&
+        tilesetShown(primitive)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the drawn surface is the globe alone: shown, with no 3D tiles
+   * and no set drawn as ground (other than `exclude`) over it. Its height
+   * is then the globe's, which Cesium reads from the tiles it draws; a
+   * depth sample of the scene costs a draw and a read-back, and finds only
+   * what is not ground (lines, models) besides.
+   */
+  const surfaceIsGlobe = (exclude) =>
+    globeShown() && !tilesetShown(scene.primitives) && !groundSets(exclude);
 
   /**
    * `fn` with the globe hidden, so a pick or sample sees tiles and sets
@@ -345,6 +394,45 @@ export function createCesiumQuery({
   let occluderEllipsoid = null;
   const occluderEye = new Cesium.Cartesian3(NaN, NaN, NaN);
   const occludedPoint = new Cesium.Cartesian3();
+  /**
+   * `isOccludedAt`'s horizon in numbers, worked out from the eye as Cesium's
+   * `EllipsoidalOccluder` works it out: the ellipsoid's inverse radii
+   * [0..2], the eye in its scaled space [3..5] and the squared distance to
+   * its limb there [6].
+   */
+  const occluderNumbers = new Float64Array(7);
+  /** The eye and ellipsoid `occluderNumbers` were last worked out for. */
+  const numbersEye = new Cesium.Cartesian3(NaN, NaN, NaN);
+  let numbersEllipsoid = null;
+  /**
+   * `occluderNumbers` for the eye and ellipsoid now, worked out again when
+   * either has moved, as an `EllipsoidalOccluder` made for them works them
+   * out (none is made: a moving eye would make one each frame).
+   */
+  function horizonNumbers() {
+    const ellipsoid = scene.globe?.ellipsoid ?? Cesium.Ellipsoid.WGS84;
+    const eye = camera.positionWC;
+    const h = occluderNumbers;
+    if (
+      numbersEllipsoid !== ellipsoid ||
+      !Cesium.Cartesian3.equals(numbersEye, eye)
+    ) {
+      numbersEllipsoid = ellipsoid;
+      Cesium.Cartesian3.clone(eye, numbersEye);
+      // As the occluder's `cameraPosition` does: the eye's components
+      // times the inverse radii, and that point's squared length less one.
+      const inverse = ellipsoid.oneOverRadii;
+      h[0] = inverse.x;
+      h[1] = inverse.y;
+      h[2] = inverse.z;
+      h[3] = numbersEye.x * h[0];
+      h[4] = numbersEye.y * h[1];
+      h[5] = numbersEye.z * h[2];
+      h[6] = h[3] * h[3] + h[4] * h[4] + h[5] * h[5] - 1.0;
+    }
+    return h;
+  }
+
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
@@ -512,10 +600,46 @@ export function createCesiumQuery({
       occludedPoint.z = position.z;
       return !occluder.isPointVisible(occludedPoint);
     },
+    /**
+     * `isOccluded` of the point in `xyz[0..2]`: for a per-contact caller
+     * that has its point in numbers. A point read here, where points of every
+     * kind are read, would have each number boxed.
+     * @param {Float64Array} xyz
+     */
+    isOccludedAt(xyz) {
+      const h = horizonNumbers();
+      // `occluder.isPointVisible` of the point, the same sums in the same
+      // order on numbers: Cesium's vector functions, shared by every caller
+      // in the app, box each number they read from a point.
+      const tx = xyz[0] * h[0] - h[3];
+      const ty = xyz[1] * h[1] - h[4];
+      const tz = xyz[2] * h[2] - h[5];
+      const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+      const limb = h[6];
+      return limb < 0
+        ? dot > 0
+        : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+    },
+    /**
+     * The seven numbers `isOccludedAt` tests a point with, for this eye,
+     * into `out[0..6]`: the ellipsoid's inverse radii, the eye in its scaled
+     * space and the squared distance to its limb there. A caller testing
+     * many points for one eye works `isOccludedAt`'s sums on them itself.
+     * @param {Float64Array} out
+     * @returns {true}
+     */
+    horizonInto(out) {
+      const h = horizonNumbers();
+      for (let i = 0; i < 7; i++) out[i] = h[i];
+      return true;
+    },
     sampleHeightNow(point, { against = 'surface', exclude } = {}) {
       // Terrain answers from the globe's own tiles, without depth textures.
       if (against === 'terrain') return heightNow(point, against);
       if (!can('sampleHeight')) return null;
+      // The surface, when the globe is all of it, is the terrain's height.
+      if (against === 'surface' && surfaceIsGlobe(exclude))
+        return heightNow(point, 'terrain');
       return heightNow(point, against, seeThrough(exclude));
     },
     /**

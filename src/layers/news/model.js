@@ -706,7 +706,29 @@ export function normalizeFilters(next = {}, hotspots = [], previous = {}) {
       : 'conflicts',
     // A shorter window than the server's; null shows all it serves.
     hours: NEWS_WINDOW_CHOICES.includes(merged.hours) ? merged.hours : null,
+    // A span of publication times the list keeps to (`{from, to}`, ms,
+    // from inclusive, to exclusive); null lists the whole window.
+    range: timeRange(merged.range),
   };
+}
+
+/** `{from, to}` in ms when `range` is a span that starts before it ends. */
+function timeRange(range) {
+  const from = range?.from;
+  const to = range?.to;
+  return Number.isFinite(from) && Number.isFinite(to) && from < to
+    ? { from, to }
+    : null;
+}
+
+/**
+ * Whether a report was published inside `range` (`{from, to}`, ms; to
+ * exclusive). Every report is when there is no range.
+ */
+export function inTimeRange(report, range) {
+  if (!range) return true;
+  const at = Date.parse(report?.publishedAt || '');
+  return Number.isFinite(at) && at >= range.from && at < range.to;
 }
 
 /** Whether a report passes the filters the server does not apply. */

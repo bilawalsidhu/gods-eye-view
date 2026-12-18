@@ -183,11 +183,11 @@ export function createApplicationRequestServices({
       },
     },
     regional: {
-      async getBrief(latitude, longitude, options) {
-        return requireOk(
-          await request(pointUrl(urls.regional, latitude, longitude), options),
-          'Regional brief',
-        );
+      /** @param {{signal?: AbortSignal, language?: string}} [options] */
+      async getBrief(latitude, longitude, { language, ...options } = {}) {
+        let url = pointUrl(urls.regional, latitude, longitude);
+        if (language) url += `&${new URLSearchParams({ lang: language })}`;
+        return requireOk(await request(url, options), 'Regional brief');
       },
     },
     weather: {

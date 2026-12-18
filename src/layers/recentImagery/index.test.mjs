@@ -3572,6 +3572,9 @@ test('with a Landsat satellite chosen, a capped Earth Search page does not hide 
     day: '2026-09-12',
     resolutionM: 30,
   });
+  // With a Sentinel-2 ticked as well, a 10 m day past the cap may still win.
+  layer.setParams({ satellite: 'L9,S2B' });
+  assert.equal(layer.clearDayIn(answer, BOX), null);
 });
 
 test('clearDayIn cannot tell when Earth Search failed and a 30 m day is clear', async () => {

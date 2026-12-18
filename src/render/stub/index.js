@@ -281,6 +281,8 @@ export function createStubRenderer(options = {}) {
     camera.port.followFrame = camera.eyeFrame;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
+  if (capabilities.has('eyeHeight'))
+    camera.port.eyeHeight = () => camera.port.pose().height;
   camera.port.setView({
     destination: { lon: -97.7431, lat: 30.2672, height: 15000000 },
   });
@@ -947,9 +949,12 @@ export function createStubRenderer(options = {}) {
   /** The time a set's motion segments are evaluated at. */
   function motionTime(set) {
     const clockSpec = set.spec.motionClock;
-    return clockSpec?.kind === 'scene'
-      ? sceneTime
-      : wallTime() - (clockSpec?.delayMs ?? 0);
+    const own = clockSpec?.at ? clockSpec.at() : Number.NaN;
+    if (clockSpec?.kind === 'scene')
+      return Number.isFinite(own) ? own : sceneTime;
+    return (
+      (Number.isFinite(own) ? own : wallTime()) - (clockSpec?.delayMs ?? 0)
+    );
   }
 
   function itemPosition(set, item, aheadMs = 0) {

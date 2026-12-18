@@ -177,20 +177,40 @@ const SENSORS = indexImagingSensors({
   ],
 });
 
+/** A frame at 60 frames a second. */
+const FRAME_MS = 16;
+/**
+ * The fixture's clock starts here, in the test elements' own month and away
+ * from the ground-track tests' windows, so a window is never read at now.
+ */
+const FIXTURE_NOW = Date.UTC(2026, 9, 17, 12);
+
 /**
  * The whole layer over a fake draw port. `companionAnomaly` places the
  * companion on the ISS (DOCKED) or apart from it (APART); `refresh` brings
  * it new elements with the layer's five-minute catalog update.
  *
  * @param {object} t The test context.
- * @param {{companionAnomaly?: string, realFocus?: boolean}} [options]
+ * @param {{companionAnomaly?: string, realFocus?: boolean,
+ *   imagingSprites?: boolean, now?: number}} [options]
  *   `realFocus` publishes through the shared focus rectangle, with a query
- *   port that projects every point to the screen centre.
+ *   port that projects every point to the screen centre; `now` is where the
+ *   fixture's clock starts, which moves only as the test moves it.
  */
 async function fixture(
   t,
-  { companionAnomaly = DOCKED, realFocus = false, imagingSprites = false } = {},
+  {
+    companionAnomaly = DOCKED,
+    realFocus = false,
+    imagingSprites = false,
+    now = FIXTURE_NOW,
+  } = {},
 ) {
+  // The clock moves only when a frame does: the dots are placed every 200 ms
+  // and the tracked ISS every frame, both at the world clock's time, so a
+  // stall on a busy machine put the ISS 2 km from its docked companion (it
+  // flies 2 km in 260 ms) and the first docked scan let the companion go.
+  t.mock.timers.enable({ apis: ['Date'], now });
   const elements = { companionAnomaly };
   const source = {
     async readGroup(group) {
@@ -312,8 +332,13 @@ async function fixture(
         console.log = log;
       }
     },
+    /** The clock moves on `ms`, no frame drawn. */
+    advance(ms) {
+      t.mock.timers.tick(ms);
+    },
     nextFrame() {
       frameNumber += 1;
+      t.mock.timers.tick(FRAME_MS);
       frame.step({ frame: frameNumber, time: Date.now() });
     },
     /** A frame on the docked scan's beat (once a second). */
@@ -656,8 +681,6 @@ test('untracking a held subject gives its marks back', async (t) => {
 });
 
 test('an imaging satellite keeps its orbital subject and regains its dot beyond the sprite band', async (t) => {
-  let now = Date.UTC(2026, 9, 17);
-  t.mock.method(Date, 'now', () => now);
   const f = await fixture(t, { imagingSprites: true });
   assert.equal(f.track(IMAGER), true);
   f.nextFrame();
@@ -668,7 +691,7 @@ test('an imaging satellite keeps its orbital subject and regains its dot beyond 
     position: { x: pos.x + range, y: pos.y, z: pos.z },
   }));
   const tick = () => {
-    now += BUDGET_DISSOLVE_MS + 1;
+    f.advance(BUDGET_DISSOLVE_MS + 1);
     f.nextFrame();
   };
 
