@@ -519,6 +519,30 @@ export function unloadExternalTileset(tile) {
 }
 
 /**
+ * Unload a cached 3D tile's content as Cesium does when its cache is over
+ * budget (`Cesium3DTileset.js` `unloadTile`, through `Cesium3DTilesetCache`
+ * `unloadTile`): off the cache list, `tileUnload` raised, the load counts
+ * taken down, the content freed. A tile not in the cache is left as it is.
+ * `photorealTilePruning.js` calls it for tiles nothing has reached for a
+ * while, before it prunes the nested tileset holding them.
+ * @param {object} tileset Cesium3DTileset.
+ * @param {object} tile Cesium3DTile.
+ * @returns {boolean} Whether the tile was in the cache.
+ */
+export function unloadCachedTile(tileset, tile) {
+  if (tile.cacheNode === undefined) return false;
+  tileset._cache.unloadTile(tileset, tile, unloadTileContent);
+  return true;
+}
+
+function unloadTileContent(tileset, tile) {
+  tileset.tileUnload.raiseEvent(tile);
+  tileset._statistics.decrementLoadCounts(tile.content);
+  --tileset._statistics.numberOfTilesWithContentReady;
+  tile.unloadContent();
+}
+
+/**
  * Put a tileset's failed tiles back to unloaded, so Cesium asks for the ones
  * in view again: it requests only unloaded tiles, and leaves a failed one
  * failed for good. `google3d.js` calls it some time after tiles fail. Walks
