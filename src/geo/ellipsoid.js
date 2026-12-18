@@ -133,8 +133,20 @@ export const fromDegrees = (lon, lat, height = 0) =>
  * @returns {T}
  */
 export function fromDegreesInto(lon, lat, height, out) {
-  const lonR = toRadians(lon);
-  const latR = toRadians(lat);
+  return fromRadiansInto(toRadians(lon), toRadians(lat), height, out);
+}
+
+/**
+ * `fromRadians` written into `out` (any object with x, y, z) without
+ * allocating. Same steps in the same order, so the same bits.
+ * @template {{x: number, y: number, z: number}} T
+ * @param {number} lonR
+ * @param {number} latR
+ * @param {number} height
+ * @param {T} out
+ * @returns {T}
+ */
+export function fromRadiansInto(lonR, latR, height, out) {
   const cosLat = Math.cos(latR);
   let nx = cosLat * Math.cos(lonR);
   let ny = cosLat * Math.sin(lonR);

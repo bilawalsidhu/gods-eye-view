@@ -49,6 +49,14 @@ export function groupOutageText(failed) {
   return other ? `${other.source} feed unavailable` : null;
 }
 
+/**
+ * The layer's catalog reads. `services.stage(name, 'start' | 'end')`, when
+ * given, is told where each poll spends its time: 'satellites.poll.read' around
+ * each group's element-set parse, 'satellites.poll.take' around taking the new
+ * catalog into the layer. Each start has its end, even when what it marks
+ * throws. Errors thrown by `stage` are ignored: the poll runs exactly as
+ * without it. Without it nothing is told.
+ */
 export function createIngestion({
   state: layerState,
   services,
@@ -56,6 +64,19 @@ export function createIngestion({
   source,
   extraGroups = [],
 }) {
+  /**
+   * Tell `services.stage`, when given, that a poll stage starts or ends.
+   * What it throws is dropped, so the poll runs as it would without it.
+   */
+  function _stage(name, edge) {
+    try {
+      const stage = services.stage;
+      if (typeof stage === 'function') stage.call(services, name, edge);
+    } catch {
+      // Marks only describe the poll; they never change it.
+    }
+  }
+
   const catalogGroups = resolveCatalogGroups(
     extraGroups?.length ? extraGroups : source?.extraGroups,
   );
@@ -271,7 +292,13 @@ export function createIngestion({
                 signal: updateSignal,
               });
               if (!res.ok) return { ...groupDef, entries: [], ok: false };
-              const entries = parts.orbits.parseTLE(res.text);
+              let entries;
+              _stage('satellites.poll.read', 'start');
+              try {
+                entries = parts.orbits.parseTLE(res.text);
+              } finally {
+                _stage('satellites.poll.read', 'end');
+              }
               updateSignal.throwIfAborted();
               return {
                 ...groupDef,
@@ -352,175 +379,182 @@ export function createIngestion({
         layerState._partialFailedCount = failedGroups.length;
 
         // Clear existing
-        parts.rendering._clearPoints();
-        parts.rendering._clearOrbitPaths(viewer);
-        layerState._catalog.clear();
-        // The detection overlay caches one record per satellite and stamps its
-        // id/class at creation only. A rebuild can re-tag a satellite (a failed
-        // group shifts which one wins dedupe), so the cache must go with the
-        // catalog or those labels stay stale for the life of the session.
-        layerState._detectionObjects.clear();
-        layerState._coreIds = [];
-        layerState._coreCursor = 0;
-        layerState._denseIds = [];
-        layerState._denseStale = false;
-        layerState._denseCursor = 0;
-        layerState._denseLoadController?.abort();
-        layerState._denseLoadController = null;
-        layerState._denseLoadToken++; // cancel any in-flight dense load against the old catalog
-        parts.labels._syncIssOverlay();
+        _stage('satellites.poll.take', 'start');
+        // Every start has its end, whatever throws in between.
+        try {
+          parts.rendering._clearPoints();
+          parts.rendering._clearOrbitPaths(viewer);
+          layerState._catalog.clear();
+          // The detection overlay caches one record per satellite and stamps its
+          // id/class at creation only. A rebuild can re-tag a satellite (a failed
+          // group shifts which one wins dedupe), so the cache must go with the
+          // catalog or those labels stay stale for the life of the session.
+          layerState._detectionObjects.clear();
+          layerState._coreIds = [];
+          layerState._coreCursor = 0;
+          layerState._denseIds = [];
+          layerState._denseStale = false;
+          layerState._denseCursor = 0;
+          layerState._denseLoadController?.abort();
+          layerState._denseLoadController = null;
+          layerState._denseLoadToken++; // cancel any in-flight dense load against the old catalog
+          parts.labels._syncIssOverlay();
 
-        const nowMs = layerState.now();
-        const now = new Date(nowMs);
-        const gmst = gstime(now);
+          const nowMs = layerState.now();
+          const now = new Date(nowMs);
+          const gmst = gstime(now);
 
-        // Process all element sets in configured group order
-        const allEntries = [];
-        for (const r of results) {
-          for (const e of r.entries)
-            allEntries.push({
-              ...e,
-              group: r.tag,
-              stale: r.stale,
-              source: r.source,
-            });
-        }
-
-        // Every group each element set came in, keyed by its catalog number:
-        // the shown tag is the first, but classification reads them all.
-        const groupsByNumber = new Map();
-        for (const entry of allEntries) {
-          const number = elementsCatalogNumber(entry);
-          const groups = groupsByNumber.get(number);
-          if (!groups) groupsByNumber.set(number, [entry.group]);
-          else if (!groups.includes(entry.group)) groups.push(entry.group);
-        }
-
-        // Deduplicate by NORAD ID — first (most specific) group tag wins
-        const seen = new Set();
-        let coreStale = false;
-
-        for (const entry of allEntries) {
-          const satrec = satrecFromElements(entry);
-          if (!satrec || satrec.error !== 0) continue;
-
-          const noradId = noradIdFromSatnum(satrec.satnum);
-          if (seen.has(noradId)) continue;
-          seen.add(noradId);
-
-          // Store in catalog
-          const launchYear = elementsLaunchYear(entry);
-          const ucs = layerState._ucs?.get(noradId) || null;
-          const satcat = layerState._satcat.get(noradId) || null;
-          // The amateur observers' group says something only of the
-          // satellites it alone carries: where a CelesTrak set won, its
-          // CelesTrak groups classify it (`classified` would make a
-          // geostationary comsat imaging).
-          const groups = (
-            groupsByNumber.get(elementsCatalogNumber(entry)) || [entry.group]
-          ).filter(
-            (group) => group !== 'classified' || entry.group === 'classified',
-          );
-          const constellation = resolveSatelliteConstellation({
-            noradId,
-            name: entry.name,
-            group: entry.group,
-            groups,
-          });
-          const satelliteClass = classifySatellite({
-            noradId,
-            name: entry.name,
-            group: entry.group,
-            groups: classificationGroupsFor(groups),
-            ucs,
-            satcat,
-            launchYear,
-          });
-          const countryCode = resolveSatelliteCountryCode({
-            ucs,
-            satcat,
-            satelliteClass,
-            constellation,
-          });
-          const orbitClass = satelliteOrbitClass(satrec);
-          // Seed the orbit sample right here so the first rendered frame
-          // reckons from it without a redundant full-catalog SGP4 pass.
-          const orbitSample = sampleOrbit(satrec, nowMs);
-          let initialPosition = null;
-          if (orbitSample) {
-            initialPosition = reckonEarthFixed(orbitSample, nowMs, gmst, {
-              x: 0,
-              y: 0,
-              z: 0,
-            });
-          } else {
-            const pos = parts.orbits.propagatePosition(satrec, now);
-            if (pos)
-              initialPosition = fromDegrees(
-                pos.longitude,
-                pos.latitude,
-                pos.altitude,
-              );
+          // Process all element sets in configured group order
+          const allEntries = [];
+          for (const r of results) {
+            for (const e of r.entries)
+              allEntries.push({
+                ...e,
+                group: r.tag,
+                stale: r.stale,
+                source: r.source,
+              });
           }
 
-          layerState._catalog.set(noradId, {
-            name: entry.name,
-            satrec,
-            group: entry.group,
-            groups,
-            constellation,
-            countryCode,
-            orbitClass,
-            // satellite.js does not keep the designator the year match reads.
-            launchYear,
-            // TLE lines only for a cache written before the switch to OMM.
-            line1: entry.line1,
-            line2: entry.line2,
-            cosparId: elementsCosparId(entry),
-            satelliteClass,
-            // Who the elements come from, where it is not CelesTrak.
-            ...(entry.source ? { source: entry.source } : {}),
-            ucs,
-            satcat,
-            sensor: matchImagingSensor(layerState._sensors, {
+          // Every group each element set came in, keyed by its catalog number:
+          // the shown tag is the first, but classification reads them all.
+          const groupsByNumber = new Map();
+          for (const entry of allEntries) {
+            const number = elementsCatalogNumber(entry);
+            const groups = groupsByNumber.get(number);
+            if (!groups) groupsByNumber.set(number, [entry.group]);
+            else if (!groups.includes(entry.group)) groups.push(entry.group);
+          }
+
+          // Deduplicate by NORAD ID — first (most specific) group tag wins
+          const seen = new Set();
+          let coreStale = false;
+
+          for (const entry of allEntries) {
+            const satrec = satrecFromElements(entry);
+            if (!satrec || satrec.error !== 0) continue;
+
+            const noradId = noradIdFromSatnum(satrec.satnum);
+            if (seen.has(noradId)) continue;
+            seen.add(noradId);
+
+            // Store in catalog
+            const launchYear = elementsLaunchYear(entry);
+            const ucs = layerState._ucs?.get(noradId) || null;
+            const satcat = layerState._satcat.get(noradId) || null;
+            // The amateur observers' group says something only of the
+            // satellites it alone carries: where a CelesTrak set won, its
+            // CelesTrak groups classify it (`classified` would make a
+            // geostationary comsat imaging).
+            const groups = (
+              groupsByNumber.get(elementsCatalogNumber(entry)) || [entry.group]
+            ).filter(
+              (group) => group !== 'classified' || entry.group === 'classified',
+            );
+            const constellation = resolveSatelliteConstellation({
               noradId,
               name: entry.name,
-            }),
-            ...(orbitSample ? { orbitSample } : {}),
-          });
+              group: entry.group,
+              groups,
+            });
+            const satelliteClass = classifySatellite({
+              noradId,
+              name: entry.name,
+              group: entry.group,
+              groups: classificationGroupsFor(groups),
+              ucs,
+              satcat,
+              launchYear,
+            });
+            const countryCode = resolveSatelliteCountryCode({
+              ucs,
+              satcat,
+              satelliteClass,
+              constellation,
+            });
+            const orbitClass = satelliteOrbitClass(satrec);
+            // Seed the orbit sample right here so the first rendered frame
+            // reckons from it without a redundant full-catalog SGP4 pass.
+            const orbitSample = sampleOrbit(satrec, nowMs);
+            let initialPosition = null;
+            if (orbitSample) {
+              initialPosition = reckonEarthFixed(orbitSample, nowMs, gmst, {
+                x: 0,
+                y: 0,
+                z: 0,
+              });
+            } else {
+              const pos = parts.orbits.propagatePosition(satrec, now);
+              if (pos)
+                initialPosition = fromDegrees(
+                  pos.longitude,
+                  pos.latitude,
+                  pos.altitude,
+                );
+            }
 
-          coreStale ||= entry.stale;
+            layerState._catalog.set(noradId, {
+              name: entry.name,
+              satrec,
+              group: entry.group,
+              groups,
+              constellation,
+              countryCode,
+              orbitClass,
+              // satellite.js does not keep the designator the year match reads.
+              launchYear,
+              // TLE lines only for a cache written before the switch to OMM.
+              line1: entry.line1,
+              line2: entry.line2,
+              cosparId: elementsCosparId(entry),
+              satelliteClass,
+              // Who the elements come from, where it is not CelesTrak.
+              ...(entry.source ? { source: entry.source } : {}),
+              ucs,
+              satcat,
+              sensor: matchImagingSensor(layerState._sensors, {
+                noradId,
+                name: entry.name,
+              }),
+              ...(orbitSample ? { orbitSample } : {}),
+            });
 
-          if (!initialPosition) continue;
+            coreStale ||= entry.stale;
 
-          layerState._coreIds.push(noradId);
+            if (!initialPosition) continue;
 
-          // Add its dot (styling from the shared table, WS-D3)
-          // Hidden classes keep their dot, so a toggle needs no rebuild.
-          parts.rendering._addPoint(
-            noradId,
-            initialPosition,
-            parts.controls._pointStyleFor(noradId, entry.group),
-            parts.controls._classVisible(noradId),
-          );
+            layerState._coreIds.push(noradId);
+
+            // Add its dot (styling from the shared table, WS-D3)
+            // Hidden classes keep their dot, so a toggle needs no rebuild.
+            parts.rendering._addPoint(
+              noradId,
+              initialPosition,
+              parts.controls._pointStyleFor(noradId, entry.group),
+              parts.controls._classVisible(noradId),
+            );
+          }
+
+          if (layerState._catalog.has(ISS_NORAD))
+            parts.labels._syncIssOverlay();
+          // Tracking carries on over the new catalog: the tracked satellite's
+          // dot stays hidden, its ring is drawn again, and whether it is docked
+          // is judged from the new elements.
+          parts.tracking._reconcileTrackedMarks();
+
+          layerState._coreStale = coreStale;
+          layerState._count = layerState._points.size;
+          layerState._catalogRevision++;
+          layerState._lastUpdate = Date.now();
+          layerState._lastPropagation = Date.now();
+          layerState._lastTrackingRefreshOutcome = {
+            epoch: trackingRefreshEpoch,
+            status: failed.length ? 'partial' : 'accepted',
+            failedGroups: [...failed],
+          };
+        } finally {
+          _stage('satellites.poll.take', 'end');
         }
-
-        if (layerState._catalog.has(ISS_NORAD)) parts.labels._syncIssOverlay();
-        // Tracking carries on over the new catalog: the tracked satellite's
-        // dot stays hidden, its ring is drawn again, and whether it is docked
-        // is judged from the new elements.
-        parts.tracking._reconcileTrackedMarks();
-
-        layerState._coreStale = coreStale;
-        layerState._count = layerState._points.size;
-        layerState._catalogRevision++;
-        layerState._lastUpdate = Date.now();
-        layerState._lastPropagation = Date.now();
-        layerState._lastTrackingRefreshOutcome = {
-          epoch: trackingRefreshEpoch,
-          status: failed.length ? 'partial' : 'accepted',
-          failedGroups: [...failed],
-        };
         console.log(
           `[Data:Satellites] ${layerState._count} satellites active, ISS path shown`,
         );

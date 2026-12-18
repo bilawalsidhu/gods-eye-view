@@ -1878,7 +1878,19 @@ export function installEntityContext({
   const offCard = _connectContextCard({
     // Nothing opens in Cockpit, as for a click.
     select: (item) => !inCockpit() && store.select(item),
-    clear: () => store.clear(),
+    clear: (match) => {
+      if (match && typeof match === 'object') {
+        if (!store.card) return false;
+        if (match.layerId && store.card.layerId !== match.layerId) return false;
+        if (
+          match.id != null &&
+          String(store.card.identity?.id ?? '') !== String(match.id)
+        )
+          return false;
+      }
+      store.clear();
+      return true;
+    },
   });
 
   // Drawn shapes take no picks: a click on one lands on the ground under it,

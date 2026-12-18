@@ -2673,6 +2673,31 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
   assert.equal(imageryOptions('1.b.V20991231').b, 'VIIRS:2099-12-31');
 });
 
+test('recent-imagery links carry several ticked satellites, joined by -, in display order', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'].satellite = 'L9,S2C';
+  const encoded = encode(state);
+  assert.match(encoded, /1\.k\.2c-l9/);
+  assert.equal(
+    decodeLayerStateParams(new URLSearchParams(encoded)).options[
+      'recent-imagery'
+    ].satellite,
+    'S2C,L9',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9').satellite,
+    'L9',
+    'one satellite as before',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9-zz').satellite,
+    'any',
+    'an unknown code drops the filter',
+  );
+  assert.equal(imageryOptions('1.k.a').satellite, 'any');
+});
+
 test('recent-imagery rejects impossible days and out-of-range edges instead of rolling or clamping them', () => {
   for (const bad of [
     'S20260230',

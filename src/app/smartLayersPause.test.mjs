@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import WelcomeView from '../ui/views/WelcomeView.vue';
+import { applySpotlight, clearSpotlight } from '../data/spotlight.js';
 import { useFirstRunStore } from '../ui/stores/firstRun.js';
 import { createSmartLayersController } from '../smartLayers/controller.js';
 import { LAYER_POLICY, SETTLE_MS } from '../smartLayers/policy.js';
@@ -165,4 +166,29 @@ test('R3 #12: direct DOM removal of #first-run-launcher wakes Smart Layers via M
   for (let i = 0; i < 15; i++) await Promise.resolve();
   assert.equal(controller.getState().phase, 'active');
   assert.equal(manager.isEnabled('earthquakes'), true);
+});
+
+test('active Spotlight pauses Smart Layers and clearing Spotlight resumes evaluation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  applySpotlight({
+    mode: 'isolate',
+    layers: ['flights'],
+    operator: 'Example',
+  });
+  t.after(() => clearSpotlight());
+
+  assert.equal(isCoreSmartLayersPaused({ doc: document }), true);
+  let changes = 0;
+  const stop = observeCoreSmartLayersPause({
+    doc: document,
+    pinia: null,
+    onChange: () => {
+      changes += 1;
+    },
+  });
+  t.after(stop);
+
+  clearSpotlight();
+  assert.equal(isCoreSmartLayersPaused({ doc: document }), false);
+  assert.ok(changes >= 1);
 });

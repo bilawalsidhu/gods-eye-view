@@ -204,6 +204,9 @@ const isNumberPoint = (p) =>
   typeof p.y === 'number' &&
   typeof p.z === 'number';
 
+/** `copy`'s segment, packed for `fillLerpFrom` and `fillArcFrom`. */
+const PACKED_SCRATCH = new Float64Array(10);
+
 /**
  * One icon's motion, kept in a shape of its own for reading every frame:
  * its segment's numbers (and its own position) copied in once, with what
@@ -282,17 +285,27 @@ export class MotionPath {
           this.kind = AS_EVALUATED;
           return;
         }
-        this.kind = LERP;
-        const t0 = +segment.t0;
-        this.t0 = t0;
-        this.span = Math.max(segment.t1 - t0, LERP_STEP_MS);
         const { from, to } = segment;
-        this.fromX = +from.x;
-        this.fromY = +from.y;
-        this.fromZ = +from.z;
-        this.legX = to.x - from.x;
-        this.legY = to.y - from.y;
-        this.legZ = to.z - from.z;
+        // Every field read before the scratch is written: a getter that
+        // fills another path would write the scratch first.
+        const fx = from.x;
+        const fy = from.y;
+        const fz = from.z;
+        const tx = to.x;
+        const ty = to.y;
+        const tz = to.z;
+        const t0 = segment.t0;
+        const t1 = segment.t1;
+        const packed = PACKED_SCRATCH;
+        packed[0] = fx;
+        packed[1] = fy;
+        packed[2] = fz;
+        packed[3] = tx;
+        packed[4] = ty;
+        packed[5] = tz;
+        packed[6] = t0;
+        packed[7] = t1;
+        this.fillLerpFrom(packed, 0);
         return;
       }
       case 'arc': {
@@ -300,60 +313,31 @@ export class MotionPath {
           this.kind = AS_EVALUATED;
           return;
         }
-        this.kind = ARC;
-        this.t0 = +segment.t0;
-        this.minDtS = +segment.minDtS;
-        this.maxDtS = +segment.maxDtS;
-        let omega = (segment.turnRateDps || 0) * DEG;
-        if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
-        this.omega = omega;
-        this.speed = +(segment.speedMps || 0);
-        this.heading0 = (segment.trackDeg || 0) * DEG;
-        this.climb = +(segment.climbMps || 0);
-        const fix = segment.fix;
-        const fx = +fix.x;
-        const fy = +fix.y;
-        const fz = +fix.z;
-        this.fixX = fx;
-        this.fixY = fy;
-        this.fixZ = fz;
-        if (Math.abs(fx - 0) <= EPSILON14 && Math.abs(fy - 0) <= EPSILON14) {
-          // At a pole: east is +y, north points away from the pole.
-          const sign = Math.sign(fz) || 1;
-          this.ex = 0;
-          this.ey = 1;
-          this.ez = 0;
-          this.nx = -sign;
-          this.ny = 0;
-          this.nz = 0;
-          this.ux = 0;
-          this.uy = 0;
-          this.uz = sign;
-        } else {
-          const o = WGS84.oneOverRadiiSquared;
-          const gx = fx * o.x;
-          const gy = fy * o.y;
-          const gz = fz * o.z;
-          const gm = Math.sqrt(gx * gx + gy * gy + gz * gz);
-          const ux = gx / gm;
-          const uy = gy / gm;
-          const uz = gz / gm;
-          const ax = -fy;
-          const ay = fx;
-          const am = Math.sqrt(ax * ax + ay * ay + 0 * 0);
-          const ex = ax / am;
-          const ey = ay / am;
-          const ez = 0 / am;
-          this.ex = ex;
-          this.ey = ey;
-          this.ez = ez;
-          this.nx = uy * ez - uz * ey;
-          this.ny = uz * ex - ux * ez;
-          this.nz = ux * ey - uy * ex;
-          this.ux = ux;
-          this.uy = uy;
-          this.uz = uz;
-        }
+        const { fix } = segment;
+        // As the lerp's: read first. A falsy value is 0, as the evaluator
+        // takes it; any other is its number (NaN for one that is not).
+        const fx = fix.x;
+        const fy = fix.y;
+        const fz = fix.z;
+        const t0 = segment.t0;
+        const minDtS = segment.minDtS;
+        const maxDtS = segment.maxDtS;
+        const speed = segment.speedMps || 0;
+        const track = segment.trackDeg || 0;
+        const turn = segment.turnRateDps || 0;
+        const climb = segment.climbMps || 0;
+        const packed = PACKED_SCRATCH;
+        packed[0] = fx;
+        packed[1] = fy;
+        packed[2] = fz;
+        packed[3] = t0;
+        packed[4] = minDtS;
+        packed[5] = maxDtS;
+        packed[6] = speed;
+        packed[7] = track;
+        packed[8] = turn;
+        packed[9] = climb;
+        this.fillArcFrom(packed, 0, false);
         return;
       }
       case 'hold':
@@ -364,6 +348,139 @@ export class MotionPath {
         return;
       default:
         this.kind = AS_EVALUATED;
+    }
+  }
+
+  /**
+   * A lerp from `m[o..o+7]`, packed as from x, y, z, to x, y, z, t0, t1
+   * (`copy`'s arithmetic): a reader holding motion in typed columns fills a
+   * path from them, with no segment object and no number boxed into a call,
+   * and reads it with `atInto`.
+   * @param {Float64Array} m
+   * @param {number} o
+   */
+  fillLerpFrom(m, o) {
+    this.kind = LERP;
+    const t0 = m[o + 6];
+    this.t0 = t0;
+    this.span = Math.max(m[o + 7] - t0, LERP_STEP_MS);
+    this.fromX = m[o];
+    this.fromY = m[o + 1];
+    this.fromZ = m[o + 2];
+    this.legX = m[o + 3] - m[o];
+    this.legY = m[o + 4] - m[o + 1];
+    this.legZ = m[o + 5] - m[o + 2];
+  }
+
+  /**
+   * An arc from `m[o..o+9]`, packed as fix x, y, z, t0, minDtS, maxDtS,
+   * speedMps, trackDeg, turnRateDps, climbMps, as `fillLerpFrom`. With
+   * `nanAsZero`, a NaN speed, track, turn rate or climb is 0, as the
+   * evaluator takes a segment's `NaN || 0`; without, the numbers are taken
+   * as they are (`copy` has made them so already).
+   * @param {Float64Array} m
+   * @param {number} o
+   * @param {boolean} [nanAsZero]
+   */
+  fillArcFrom(m, o, nanAsZero = true) {
+    this.kind = ARC;
+    this.t0 = m[o + 3];
+    this.minDtS = m[o + 4];
+    this.maxDtS = m[o + 5];
+    const speed = m[o + 6];
+    const track = m[o + 7];
+    const turn = m[o + 8];
+    const climb = m[o + 9];
+    let omega = (nanAsZero ? turn || 0 : turn) * DEG;
+    if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
+    this.omega = omega;
+    this.speed = nanAsZero ? speed || 0 : speed;
+    this.heading0 = (nanAsZero ? track || 0 : track) * DEG;
+    this.climb = nanAsZero ? climb || 0 : climb;
+    const fx = m[o];
+    const fy = m[o + 1];
+    const fz = m[o + 2];
+    this.fixX = fx;
+    this.fixY = fy;
+    this.fixZ = fz;
+    if (Math.abs(fx - 0) <= EPSILON14 && Math.abs(fy - 0) <= EPSILON14) {
+      // At a pole: east is +y, north points away from the pole.
+      const sign = Math.sign(fz) || 1;
+      this.ex = 0;
+      this.ey = 1;
+      this.ez = 0;
+      this.nx = -sign;
+      this.ny = 0;
+      this.nz = 0;
+      this.ux = 0;
+      this.uy = 0;
+      this.uz = sign;
+    } else {
+      const r = WGS84.oneOverRadiiSquared;
+      const gx = fx * r.x;
+      const gy = fy * r.y;
+      const gz = fz * r.z;
+      const gm = Math.sqrt(gx * gx + gy * gy + gz * gz);
+      const ux = gx / gm;
+      const uy = gy / gm;
+      const uz = gz / gm;
+      const ax = -fy;
+      const ay = fx;
+      const am = Math.sqrt(ax * ax + ay * ay + 0 * 0);
+      const ex = ax / am;
+      const ey = ay / am;
+      const ez = 0 / am;
+      this.ex = ex;
+      this.ey = ey;
+      this.ez = ez;
+      this.nx = uy * ez - uz * ey;
+      this.ny = uz * ex - ux * ez;
+      this.nz = ux * ey - uy * ex;
+      this.ux = ux;
+      this.uy = uy;
+      this.uz = uz;
+    }
+  }
+
+  /**
+   * `at` for a lerp or an arc, into `out[at..at+2]`: a typed array's
+   * numbers are written without allocating, whatever objects other callers
+   * give `at`. False (and nothing written) for a path read as evaluated.
+   * @param {MotionClock} clock
+   * @param {Float64Array} out
+   * @param {number} [offset]
+   * @returns {boolean}
+   */
+  atInto(clock, out, offset = 0) {
+    const t = clock.t;
+    switch (this.kind) {
+      case LERP: {
+        const f = Math.min(1, Math.max(0, (t - this.t0) / this.span));
+        out[offset] = this.fromX + this.legX * f;
+        out[offset + 1] = this.fromY + this.legY * f;
+        out[offset + 2] = this.fromZ + this.legZ * f;
+        return true;
+      }
+      case ARC: {
+        const dt = Math.min(
+          this.maxDtS,
+          Math.max(this.minDtS, (t - this.t0) / 1000),
+        );
+        const half = this.omega * dt * 0.5;
+        const sincHalf =
+          Math.abs(half) < 1e-4 ? 1 - (half * half) / 6 : Math.sin(half) / half;
+        const reach = this.speed * dt * sincHalf;
+        const heading = this.heading0 + half;
+        const e = reach * Math.sin(heading);
+        const n = reach * Math.cos(heading);
+        const u = this.climb * dt;
+        out[offset] = this.fixX + this.ex * e + this.nx * n + this.ux * u;
+        out[offset + 1] = this.fixY + this.ey * e + this.ny * n + this.uy * u;
+        out[offset + 2] = this.fixZ + this.ez * e + this.nz * n + this.uz * u;
+        return true;
+      }
+      default:
+        return false;
     }
   }
 
