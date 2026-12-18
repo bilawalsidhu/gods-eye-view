@@ -215,6 +215,7 @@ export function createApplicationCatalog({
           now: worldClock.timeFor(NEWS_LAYER_ID),
           ...newsOptions,
           source: sources.news,
+          groundFloor: surface.groundFloor,
         }),
         createApplicationWildlifeSightings({
           source: sources['wildlife-sightings'],
