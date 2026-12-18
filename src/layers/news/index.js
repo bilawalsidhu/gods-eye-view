@@ -161,7 +161,7 @@ const rgba = (css, alpha) => {
 };
 const WHITE = Object.freeze([1, 1, 1, 1]);
 const BLACK_RIM = Object.freeze([0, 0, 0, 0.7]);
-// Markers and beacons draw over terrain at any distance.
+// Markers and beacons draw over terrain and 3D tiles at any distance.
 const OVER_TERRAIN = Number.POSITIVE_INFINITY;
 const emptyFeed = () => ({
   items: [],
@@ -218,9 +218,13 @@ function reportPlace(geo) {
  * instead of the layer: it is called on every render with one card per
  * pictured event on the map, at every height (zoomed out too, where the
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
- * publishedAt, severity, color, image, video, credit }`), and the selected
- * report's id or null, whose own card the layer still draws at its marker; it
- * is called with no cards when the layer is turned off. Its second argument
+ * height, publishedAt, severity, color, image, video, credit }`, at its
+ * marker: `height` is the marker's floor in metres above the ellipsoid, 0
+ * without `groundFloor`, where the marker clamps to the ground), and the
+ * selected report's id or null, whose own card the layer still draws at its
+ * marker; it is called with no cards when the layer is turned off. With
+ * `groundFloor`, close up, an event whose marker's floor is not read yet has
+ * no card until it is; zoomed out, its card has height 0 until then. Its second argument
  * also says whether the layer shows its close-up view (`detail`: below
  * NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
  *
@@ -230,6 +234,11 @@ function reportPlace(geo) {
  * report the view would mark, pictured or not (`reports`, in rank order:
  * `{ id, title, lat, lon, publishedAt, severity, color }`), to draw, for
  * example, as counts.
+ *
+ * `groundFloor` (the application's ground floor: `cachedGroundFloor`,
+ * `resolveGroundFloorCells`) places each report marker at its place's floor,
+ * read from that cache and never from the drawn scene, drawn over
+ * everything; without it markers clamp to the drawn ground.
  */
 
 export function createNewsLayer({
@@ -244,6 +253,7 @@ export function createNewsLayer({
   registerCredit = registerDynamicCredit,
   pictureCards: drawPictureCards = null,
   hostFarView = false,
+  groundFloor = null,
 } = {}) {
   if (
     typeof source?.getHotspots !== 'function' ||
@@ -378,9 +388,78 @@ export function createNewsLayer({
   const askedHours = () =>
     windowMs < maxWindowMs ? windowMs / 3_600_000 : undefined;
 
-  function markerCartesian(report, pin = 0) {
+  // A pin stands at the ground floor's height for its place (`groundFloor`,
+  // its cache only: no read of the drawn scene), drawn at that height with
+  // no clamping. A pin whose floor is not cached yet is left out, with its
+  // cards, until it is, never drawn at sea level under a city; its floor is
+  // asked for after the render (`warmFloors`). With no ground floor given,
+  // pins clamp to the ground as the scene draws it.
+  const floorOf = (lat, lon) => {
+    const floor = groundFloor?.cachedGroundFloor?.(lat, lon);
+    return Number.isFinite(floor) ? floor : null;
+  };
+  let coldFloors = [];
+  let floorsWarming = false;
+
+  /**
+   * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
+   * draw item's `pos` and `clamp` (its `height`); null while its floor is
+   * not cached (it is then asked for).
+   */
+  function pinPlacement(report, pin = 0) {
     const { lat, lon } = reportMarkerPosition(report, pin);
-    return fromDegrees(lon, lat);
+    if (!groundFloor)
+      return {
+        lat,
+        lon,
+        height: 0,
+        pos: fromDegrees(lon, lat),
+        clamp: 'clampGround',
+      };
+    const floor = floorOf(lat, lon);
+    if (floor === null) {
+      coldFloors.push({ lat, lon });
+      return null;
+    }
+    return {
+      lat,
+      lon,
+      height: floor,
+      pos: fromDegrees(lon, lat, floor),
+      clamp: 'absolute',
+    };
+  }
+
+  /** Where a pin would stand seen from afar: on its floor if cached, else 0. */
+  function farPlacement(report) {
+    const { lat, lon } = reportMarkerPosition(report, 0);
+    return { lat, lon, height: floorOf(lat, lon) ?? 0 };
+  }
+
+  /** The pin's ECEF position, null while its floor is not cached. */
+  const markerCartesian = (report, pin = 0) =>
+    pinPlacement(report, pin)?.pos ?? null;
+
+  // The floors of the pins the last render left out, asked for one read at
+  // a time. The pins are drawn again when the read brought one of them a
+  // floor; a read that brought none (the terrain service down) asks again
+  // only for a render made meanwhile, so it is not asked in a loop.
+  function warmFloors() {
+    const resolve = groundFloor?.resolveGroundFloorCells;
+    if (!coldFloors.length || floorsWarming || typeof resolve !== 'function')
+      return;
+    const points = coldFloors;
+    coldFloors = [];
+    floorsWarming = true;
+    Promise.resolve()
+      .then(() => resolve(points))
+      .catch(() => {})
+      .then(() => {
+        floorsWarming = false;
+        if (destroyed || !enabled) return;
+        if (points.some(({ lat, lon }) => floorOf(lat, lon) !== null)) render();
+        else warmFloors();
+      });
   }
 
   const cameraHeight = () =>
@@ -649,12 +728,14 @@ export function createNewsLayer({
       const sprite = markerSprite({ ...look, selected: isSelected });
       const pressing = isPressing(report, now());
       for (const [pin] of report.pins.entries()) {
-        const position = markerCartesian(report, pin);
+        const placement = pinPlacement(report, pin);
+        if (!placement) continue;
+        const { pos: position, clamp: height } = placement;
         if (pressing)
           list.place('halos', {
             id: `${REPORT_PREFIX}${report.id}~${pin}~halo`,
             pos: position,
-            height: 'clampGround',
+            height,
             pixelSize: look.size * 2.4,
             color: rgba(css, 0.22 * dim),
             outlineColor: rgba(css, 0.6 * dim),
@@ -666,7 +747,7 @@ export function createNewsLayer({
           list.place('icons', {
             id,
             pos: position,
-            height: 'clampGround',
+            height,
             image: sprite,
             size: [
               Math.round(size * SPRITE_SCALE),
@@ -679,7 +760,7 @@ export function createNewsLayer({
           list.place('points', {
             id,
             pos: position,
-            height: 'clampGround',
+            height,
             pixelSize: size,
             color: dim < 1 ? rgba(css, dim) : rgba(css),
             outlineColor: isSelected
@@ -791,9 +872,11 @@ export function createNewsLayer({
       );
       if (!image) continue;
       const color = severityStyle(report).color;
+      const position = markerCartesian(report, isSelected ? selectedPin : 0);
+      if (!position) continue;
       labels.push({
         id: `event-card:${report.id}`,
-        position: markerCartesian(report, isSelected ? selectedPin : 0),
+        position,
         variant: 'thumbnail',
         paintLane: 'thumbnail',
         title: '',
@@ -846,7 +929,7 @@ export function createNewsLayer({
   // most severe then newest first, at its marker. The host chooses which
   // stand; a click on one calls setParams({ reportId, focus: true }). None
   // for a report outside the time range.
-  function hostCards(drawn) {
+  function hostCards(drawn, detail) {
     const events = new Set();
     return drawn
       .filter(
@@ -869,19 +952,28 @@ export function createNewsLayer({
         events.add(event);
         return true;
       })
-      .map((report) => {
+      .flatMap((report) => {
+        // At its marker, on the marker's floor. Close up, none while that is
+        // not read; zoomed out, where the markers are not drawn and a height
+        // makes no difference, no floor is asked for.
+        const at = detail ? pinPlacement(report, 0) : farPlacement(report);
+        if (!at) return [];
         const picture = eventPicture(report);
-        return {
-          id: report.id,
-          title: report.titleEn || report.title,
-          ...reportMarkerPosition(report, 0),
-          publishedAt: report.event?.lastAt || report.publishedAt || null,
-          severity: reportSeverity(report),
-          color: severityStyle(report).color,
-          image: picture.url,
-          video: picture.video || null,
-          credit: picture.credit,
-        };
+        return [
+          {
+            id: report.id,
+            title: report.titleEn || report.title,
+            lat: at.lat,
+            lon: at.lon,
+            height: at.height,
+            publishedAt: report.event?.lastAt || report.publishedAt || null,
+            severity: reportSeverity(report),
+            color: severityStyle(report).color,
+            image: picture.url,
+            video: picture.video || null,
+            credit: picture.credit,
+          },
+        ];
       });
   }
 
@@ -912,9 +1004,11 @@ export function createNewsLayer({
   function selectedCard(report, labels) {
     if (!report?.pins.length) return;
     const pin = report.pins[selectedPin] ? selectedPin : 0;
+    const position = markerCartesian(report, pin);
+    if (!position) return;
     labels.push({
       id: `selected-report:${report.id}`,
-      position: markerCartesian(report, pin),
+      position,
       variant: 'card',
       title: shortTitle(report.titleEn || report.title),
       details: [
@@ -957,6 +1051,7 @@ export function createNewsLayer({
 
   function render() {
     if (!sets) return;
+    coldFloors = [];
     const list = drawList();
     const labels = [];
     const detail = detailMode();
@@ -985,7 +1080,7 @@ export function createNewsLayer({
     renderCountryBadges(list, drawn, labels);
     // Zoomed out, the host's cards come from more reports than are drawn.
     const carded = drawPictureCards ? (detail ? drawn : cardable()) : [];
-    const cards = enabled && drawPictureCards ? hostCards(carded) : [];
+    const cards = enabled && drawPictureCards ? hostCards(carded, detail) : [];
     const cardIds = new Set(cards.map((card) => card.id));
     // The host drawing the far view draws every report there, not only cards.
     const farReports = enabled && hostFar ? hostReports(carded) : null;
@@ -1018,6 +1113,7 @@ export function createNewsLayer({
     if (enabled)
       overlayHost.setEntries(NEWS_OVERLAY_SOURCE_ID, labels, { moving: false });
     requestRender();
+    warmFloors();
   }
 
   function registerContext(report) {
