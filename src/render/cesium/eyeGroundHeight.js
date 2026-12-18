@@ -102,9 +102,12 @@ const verticalHit = new Cesium.Interval();
  * would intersect: over every shown collidable tileset among `primitives`
  * (walked as `Scene#getHeight` walks them), the selected tiles whose content
  * sphere the vertical meets (as `Cesium3DTileset#pick` picks its candidates,
- * from `selectedTiles`). A tile's geometric error bounds how far its drawn
- * surface stands from the surface its finest tiles draw, so a coarse parent
- * standing in for children not loaded shows here. 0 with no such tile;
+ * from `selectedTiles`). A tile's geometric error is the error, in metres,
+ * its producer states for drawing it without its children; it is taken as
+ * how far its drawn surface may stand from the finest one, so a coarse
+ * parent standing in for children not loaded widens the clearance by it
+ * (an assumption about the tileset; the clearance's 1,580 m stays on top).
+ * 0 with no such tile;
  * Infinity where a tileset's selection cannot be read. Allocates nothing.
  * @param {object} primitives Cesium PrimitiveCollection.
  * @param {object} cartographic Cesium Cartographic.
@@ -196,8 +199,8 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   let landed = false;
   /** The eye spared its read since the last one. */
   let spared = false;
-  /** The next read is one a spared eye needed between frames. */
-  let unkept = false;
+  /** Until when reads are not kept, after a spared stretch ends. */
+  let unkeptUntil = -Infinity;
 
   /** Whether the scene is Earth's, 3D for good, drawn at true height. */
   function trueEarth() {
@@ -309,10 +312,10 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
    */
   function stillSpared() {
     if (!clearOfGround(scene.camera.positionCartographic)) {
-      // Read now, and not kept for the next move: Cesium would have kept
-      // a height read here, where this one stood in for the floor's.
+      // Read now, and not kept (see `usable`): Cesium would have kept a
+      // height read here, where this one stood in for the floor's.
       spared = false;
-      unkept = true;
+      unkeptUntil = now() + REUSE_MS;
       return true;
     }
     if (scene.scene3DOnly === true) muteTilesetGroundFollow(scene);
@@ -331,6 +334,15 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
       // `stillSpared` until the eye moves.
       settle();
       return true;
+    }
+    // Reads in the first REUSE_MS below a spared stretch are not kept: what
+    // Cesium would have read during the stretch is not known, so none is
+    // kept past where its reads would have run out. Each moving frame there
+    // is read, as Cesium reads it.
+    if (spared) {
+      spared = false;
+      unkeptUntil = now() + REUSE_MS;
+      return false;
     }
     if (!(now() - readAt < REUSE_MS)) return false;
     const ground = groundHeightUnderCamera(scene);
@@ -364,8 +376,8 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
     cleared() {
       spared = false;
       Cesium.Cartesian3.clone(scene.camera.positionWC, readFrom);
-      readAt = unkept ? NaN : now();
-      unkept = false;
+      const t = now();
+      readAt = t < unkeptUntil ? NaN : t;
     },
   });
 }

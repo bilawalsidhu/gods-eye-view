@@ -696,8 +696,10 @@ export function createGroundFloor({
    */
   function blockFloorTopM(lat, lon) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const latIndex = coarseCellIndex(lat);
-    const lonIndex = coarseCellIndex(lon);
+    // Rounded without formatting: at a cell's half either neighbour's block
+    // holds the point, and nothing is allocated.
+    const latIndex = Math.round(lat * 1000);
+    const lonIndex = Math.round(lon * 1000);
     if (
       !(Math.abs(latIndex) < BLOCK_LAT_INDEX_MAX) ||
       !(Math.abs(lonIndex) < BLOCK_LON_INDEX_MAX)

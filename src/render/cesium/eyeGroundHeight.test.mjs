@@ -570,6 +570,54 @@ test('a read a spared eye needed between frames is not kept for its next move', 
   assert.equal(kept._cameraUnderground, true);
 });
 
+test('reads just below a spared stretch are not kept, so the eye is told underground as Cesium tells it', () => {
+  // At 2 km no geometry is loaded yet (a read finds none); 450 ms later
+  // the eye is 50 m over the loaded street, then 3 m into the tower.
+  const run = (floor) => {
+    const scene = followingScene({ height: 2_000, ground: undefined });
+    let t = 0;
+    reuseEyeGroundHeight(scene, () => t);
+    if (floor) useTerrainFloor(scene, floor);
+    const answers = [];
+    const at = (ms, lon, height) => {
+      t = ms;
+      scene.frameAt(lon, height);
+      answers.push(scene._cameraUnderground);
+    };
+    at(0, -74.01, 2_000);
+    at(16, -74.01, 2_000);
+    scene.ground = groundOf;
+    at(450, -73.99948, 60);
+    at(466, -73.99948, 60);
+    at(510, -73.99952, 60);
+    at(526, -73.99952, 60);
+    at(542, -73.99952, 60);
+    return answers;
+  };
+  // Cesium's own, reading on every moving frame.
+  const own = followingScene({ height: 2_000, ground: undefined });
+  const cesium = [];
+  for (const [lon, height, loaded] of [
+    [-74.01, 2_000],
+    [-74.01, 2_000],
+    [-73.99948, 60, true],
+    [-73.99948, 60],
+    [-73.99952, 60],
+    [-73.99952, 60],
+    [-73.99952, 60],
+  ]) {
+    if (loaded) own.ground = groundOf;
+    own.frameAt(lon, height);
+    cesium.push(own._cameraUnderground);
+  }
+  const kept = run(terrainFloor());
+  assert.deepEqual(kept.slice(3), cesium.slice(3));
+  assert.equal(kept.at(-1), true);
+  // The code before this change kept its 0 ms read until 500 ms, so it
+  // too is told underground by then.
+  assert.equal(run(null).at(-1), true);
+});
+
 test('a tileset added in the floor regime stops reading once the eye moves', () => {
   const scene = followingScene({ height: 2_000, ground: groundOf });
   scene.frameAt(-74.02, 2_000);
