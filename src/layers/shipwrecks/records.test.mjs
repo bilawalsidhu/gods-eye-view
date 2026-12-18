@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   mergeShipwreckRecords,
   normalizeEmodnetFeatures,
+  normalizeKartverketRows,
+  normalizeRiksantikvarenRows,
   normalizeShipwreckSnapshot,
   normalizeWikidataResults,
   parseYear,
@@ -311,4 +313,117 @@ test('the query reads the end of service with its precision', () => {
 test('labels and links do not default to one other language', () => {
   assert.doesNotMatch(WIKIDATA_QUERY, /ptwiki|pt\.wikipedia/);
   assert.match(WIKIDATA_QUERY, /wikibase:language "en,mul,/);
+});
+
+test('Kartverket charted wrecks keep type and depth; a year only from "in 1944"', () => {
+  const records = normalizeKartverketRows([
+    {
+      id: 'a',
+      lat: 69.1,
+      lon: 18.5,
+      type: 'farligVrak',
+      nameNo: 'Lasteskipet "Maria"',
+      nameEn: 'Norwegian freighter "Rheinhausen", torpedoed in 1944.',
+      depth: 41,
+    },
+    {
+      id: 'b',
+      lat: 60,
+      lon: 5,
+      type: 'strandetVrak',
+      nameEn: 'UJ 1704',
+      depth: -2,
+    },
+    { id: 'a', lat: 60, lon: 5 },
+    { id: '', lat: 60, lon: 5 },
+  ]);
+  assert.equal(records.length, 2);
+  assert.equal(records[0].id, 'kartverket:a');
+  assert.equal(records[0].source, 'kartverket');
+  assert.equal(records[0].year, 1944);
+  assert.equal(records[0].notes, 'Dangerous wreck');
+  assert.equal(records[0].depth, 41);
+  assert.equal(records[1].year, null, 'a hull number is no year');
+  assert.equal(
+    records[1].depth,
+    null,
+    'a drying wreck has no depth below datum',
+  );
+  assert.equal(records[1].notes, 'Stranded wreck');
+});
+
+test('Riksantikvaren ship finds: removed sites skipped, only Kulturminnesøk links', () => {
+  const records = normalizeRiksantikvarenRows([
+    {
+      id: '1-1',
+      lat: 59.9,
+      lon: 10.75,
+      name: 'Sørenga 7',
+      protection: 'AUT',
+      url: 'https://kulturminnesok.no/ra/lokalitet/1',
+    },
+    { id: '2-1', lat: 59, lon: 10, name: 'Gone', protection: 'FJE' },
+    {
+      id: '3-1',
+      lat: 59,
+      lon: 10,
+      name: 'Isegran',
+      protection: 'IKKEV',
+      url: 'https://example.com/x',
+    },
+  ]);
+  assert.deepEqual(
+    records.map((r) => [r.id, r.protected, r.url, r.country]),
+    [
+      [
+        'riksantikvaren:1-1',
+        true,
+        'https://kulturminnesok.no/ra/lokalitet/1',
+        'Norway',
+      ],
+      ['riksantikvaren:3-1', false, null, 'Norway'],
+    ],
+  );
+});
+
+test('a Norwegian record naming a Wikidata wreck nearby merges into it', () => {
+  const wikidata = [
+    {
+      id: 'wikidata:Q1',
+      source: 'wikidata',
+      lat: 56.7,
+      lon: 4.95,
+      name: 'SS Douglas',
+      year: null,
+      date: null,
+      dating: null,
+      depth: null,
+    },
+  ];
+  const kartverket = normalizeKartverketRows([
+    {
+      id: 'k',
+      lat: 56.71,
+      lon: 4.95,
+      nameEn: 'Most probably SS Douglas that was torpedoed in 1916',
+      depth: 61,
+    },
+    { id: 'far', lat: 60, lon: 5, nameEn: 'SS Douglas' },
+  ]);
+  const riksantikvaren = normalizeRiksantikvarenRows([
+    { id: 'r', lat: 56.7, lon: 4.96, name: 'Douglas', protection: 'AUT' },
+  ]);
+  const merged = mergeShipwreckRecords(
+    [],
+    wikidata,
+    kartverket,
+    riksantikvaren,
+  );
+  assert.equal(merged.length, 2, 'the far namesake stays its own wreck');
+  const ship = merged.find((r) => r.id === 'wikidata:Q1');
+  assert.equal(ship.year, 1916);
+  assert.equal(ship.depth, 61);
+  assert.equal(ship.protected, true);
+  assert.equal(ship.alsoIn, 'kartverket,riksantikvaren');
+  assert.ok(merged.some((r) => r.id === 'kartverket:far'));
 });

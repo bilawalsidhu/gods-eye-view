@@ -1774,8 +1774,7 @@
   "Emergency (squawk 7700)": "חירום (סקוואק 7700)",
   "Emergency declared": "הוכרז מצב חירום",
   "Emergency: {kind}": "חירום: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (מימי אירופה) · Wikidata (כל העולם)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet אינו זמין; מוצג Wikidata בלבד",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (מים אירופיים) · Wikidata (כל העולם) · Kartverket ו-Riksantikvaren (נורווגיה)",
   "Empty": "ריק",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "הדמיית CRT פוספור ירוק עם קווי סריקה ועקמומיות מסך.",
   "ENABLE": "הפעלה",
@@ -1818,7 +1817,7 @@
   "Estimated session cost": "העלות המוערכת של ההפעלה",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "עלות ההפעלה המוערכת על {modelId} — {responses} תשובות. מזהיר ב-{warn}, מסיים את ההפעלה ב-{cap}.",
   "Europe": "אירופה",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "ספינות טרופות אירופיות בעלות ערך מורשת מגיעות מ-EMODnet Human Activities; ספינות טרופות בולטות מכל העולם מגיעות מ-Wikidata. הצבע מראה מתי הספינה טבעה; הסמן גדל ככל שמספר ההרוגים עולה. לחץ על סמן כדי לפתוח את הכרטיס שלו.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "ספינות טרופות של מורשת אירופית מגיעות מ-EMODnet Human Activities; ספינות טרופות בולטות ברחבי העולם מגיעות מ-Wikidata; ספינות טרופות המסומנות במפות הימיות של נורווגיה מגיעות מ-Kartverket, וממצאי ספינות בה מ-Riksantikvaren. הצבע מראה מתי טבעה הספינה; גודל הסמן גדל עם מספר ההרוגים. לחצו על סמן לכרטיס שלו.",
   "European Space Agency (ESA)": "סוכנות החלל האירופית (ESA)",
   "Event age": "גיל האירוע",
   "event age filter|All": "הכול",
@@ -4972,7 +4971,6 @@
   "Widebodies": "מטוסי גוף רחב",
   "Widebody": "מטוס גוף רחב",
   "Wikidata": "ויקינתונים",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata אינו זמין; מוצג EMODnet בלבד",
   "Wikipedia": "ויקיפדיה",
   "Wildfire": "שריפת יער",
   "Wildfires": "שריפות יער",
@@ -5634,5 +5632,6 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "חלק ממקורות הספינות הטרופות אינם זמינים; מוצגים האחרים"
 }

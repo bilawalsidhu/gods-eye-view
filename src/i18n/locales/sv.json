@@ -1684,8 +1684,7 @@
   "Emergency (squawk 7700)": "Nödläge (squawk 7700)",
   "Emergency declared": "Nödläge utlyst",
   "Emergency: {kind}": "Nödläge: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (europeiska vatten) · Wikidata (hela världen)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet är otillgängligt; visar bara Wikidata",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (europeiska vatten) · Wikidata (hela världen) · Kartverket och Riksantikvaren (Norge)",
   "Empty": "Tomt",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Efterlikna en grön fosfor-CRT med sveplinjer och skärmkrökning.",
   "ENABLE": "AKTIVERA",
@@ -1728,7 +1727,7 @@
   "Estimated session cost": "Uppskattad sessionskostnad",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "Uppskattad sessionskostnad med {modelId} – {responses} svar. Varnar vid {warn}, avslutar sessionen vid {cap}.",
   "Europe": "Europa",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Kulturhistoriska vrak i Europa kommer från EMODnet Human Activities; kända vrak i hela världen kommer från Wikidata. Färgen visar när fartyget sjönk; markörens storlek ökar med antalet omkomna. Klicka på en markör för att visa dess kort.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Europeiska kulturarvsvrak kommer från EMODnet Human Activities; kända vrak över hela världen från Wikidata; Norges sjökortsförda vrak från Kartverket och landets skeppsfynd från Riksantikvaren. Färgen visar när fartyget sjönk; markörens storlek växer med antalet döda. Klicka på en markör för dess kort.",
   "European Space Agency (ESA)": "Europeiska rymdorganisationen (ESA)",
   "Event age": "Händelsernas ålder",
   "event age filter|All": "Alla",
@@ -4862,7 +4861,6 @@
   "Widebodies": "Bredkroppsplan",
   "Widebody": "Bredkroppsplan",
   "Wikidata": "Wikidata",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata är otillgängligt; visar bara EMODnet",
   "Wikipedia": "Wikipedia",
   "Wildfire": "Skogsbrand",
   "Wildfires": "Skogsbränder",
@@ -5454,5 +5452,6 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "Vissa källor för skeppsvrak är inte tillgängliga; övriga visas"
 }

@@ -1684,8 +1684,7 @@
   "Emergency (squawk 7700)": "Notfall (Squawk 7700)",
   "Emergency declared": "Notfall erklärt",
   "Emergency: {kind}": "Notfall: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (europäische Gewässer) · Wikidata (weltweit)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet nicht verfügbar; nur Wikidata wird angezeigt",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (europäische Gewässer) · Wikidata (weltweit) · Kartverket und Riksantikvaren (Norwegen)",
   "Empty": "Leer",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Grüne Phosphor-Röhre mit Scanlines und Bildschirmkrümmung nachahmen.",
   "ENABLE": "EIN",
@@ -1728,7 +1727,7 @@
   "Estimated session cost": "Geschätzte Sitzungskosten",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "Geschätzte Sitzungskosten mit {modelId}. {responses} Antwort(en). Warnung bei {warn}, Sitzungsende bei {cap}.",
   "Europe": "Europa",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Europäische Kulturerbe-Wracks stammen von EMODnet Human Activities, bekannte Wracks weltweit von Wikidata. Die Farbe zeigt, wann das Schiff sank; die Markierung wächst mit der Zahl der Todesopfer. Für die Infokarte eine Markierung anklicken.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Europäische Kulturerbe-Wracks stammen von EMODnet Human Activities; bekannte Wracks weltweit von Wikidata; Norwegens in Seekarten verzeichnete Wracks von Kartverket und seine Schiffsfunde von Riksantikvaren. Die Farbe zeigt, wann das Schiff sank; die Markergröße wächst mit der Zahl der Toten. Klicken Sie auf einen Marker für seine Karte.",
   "European Space Agency (ESA)": "Europäische Weltraumorganisation (ESA)",
   "Event age": "Ereignisalter",
   "event age filter|All": "Alle",
@@ -4862,7 +4861,6 @@
   "Widebodies": "Großraumflugzeuge",
   "Widebody": "Großraumflugzeug",
   "Wikidata": "Wikidata",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata nicht verfügbar; nur EMODnet wird angezeigt",
   "Wikipedia": "Wikipedia",
   "Wildfire": "Waldbrand",
   "Wildfires": "Waldbrände",
@@ -5454,5 +5452,6 @@
   "{count} cells": {
     "one": "{count} Zelle",
     "other": "{count} Zellen"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "Einige Schiffswrack-Quellen sind nicht verfügbar; die übrigen werden angezeigt"
 }

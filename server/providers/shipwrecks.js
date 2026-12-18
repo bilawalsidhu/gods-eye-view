@@ -3,13 +3,20 @@ import {
   WIKIDATA_QUERY,
   mergeShipwreckRecords,
   normalizeEmodnetFeatures,
+  normalizeKartverketRows,
+  normalizeRiksantikvarenRows,
   normalizeWikidataResults,
 } from '../../src/layers/shipwrecks/records.js';
 import { coalesceProxyRequest, readResponseJsonCapped } from './common/http.js';
+import { fetchKartverketWreckRows } from './kartverketWrecks.js';
+import { fetchRiksantikvarenWreckRows } from './riksantikvarenWrecks.js';
 import { clientKey, makeRateLimiter } from './common/rate-limit.js';
 
 const MIB = 1024 * 1024;
-/** EMODnet republishes the wreck layer about once a year; Wikidata daily at most. */
+/**
+ * EMODnet republishes the wreck layer about once a year; Wikidata, Kartverket
+ * and Riksantikvaren daily at most.
+ */
 const REFRESH_MS = 24 * 60 * 60 * 1000;
 /** A source's last good records keep being served this long, marked stale. */
 const STALE_MAX_MS = 7 * REFRESH_MS;
@@ -47,7 +54,11 @@ const WIKIDATA_URL =
 const USER_AGENT =
   "God's Eye View shipwrecks layer (https://github.com/bilawalsidhu/gods-eye-view)";
 
-/** Fixed-origin, cached EMODnet + Wikidata shipwreck snapshot for dev and preview. */
+/**
+ * Fixed-origin, cached shipwreck snapshot for dev and preview: EMODnet
+ * (Europe), Wikidata (worldwide), Kartverket's charted wrecks and
+ * Riksantikvaren's ship finds (Norway).
+ */
 export function shipwrecksProxy({
   fetchImpl = (...args) => globalThis.fetch(...args),
   now = () => Date.now(),
@@ -58,6 +69,8 @@ export function shipwrecksProxy({
   const sources = {
     emodnet: { load: fetchEmodnet, good: null, retryAt: 0 },
     wikidata: { load: fetchWikidata, good: null, retryAt: 0 },
+    kartverket: { load: fetchKartverket, good: null, retryAt: 0 },
+    riksantikvaren: { load: fetchRiksantikvaren, good: null, retryAt: 0 },
   };
   let snapshot = null;
   const inFlight = new Map();
@@ -92,6 +105,32 @@ export function shipwrecksProxy({
     const records = normalizeWikidataResults(payload);
     // Wikidata lists over a thousand wrecks; none at all is a broken answer.
     if (!records.length) throw new Error('invalid_wikidata_results');
+    return records;
+  }
+
+  async function fetchKartverket() {
+    const records = normalizeKartverketRows(
+      await fetchKartverketWreckRows({
+        fetchImpl,
+        userAgent: USER_AGENT,
+        signal: AbortSignal.timeout(90_000),
+      }),
+    );
+    // Norway's charts hold some 1,500 wrecks; none is a broken answer.
+    if (!records.length) throw new Error('invalid_kartverket_layer');
+    return records;
+  }
+
+  async function fetchRiksantikvaren() {
+    const records = normalizeRiksantikvarenRows(
+      await fetchRiksantikvarenWreckRows({
+        fetchImpl,
+        userAgent: USER_AGENT,
+        signal: AbortSignal.timeout(90_000),
+      }),
+    );
+    // The register holds some 2,000 ship finds; none is a broken answer.
+    if (!records.length) throw new Error('invalid_riksantikvaren_layer');
     return records;
   }
 
@@ -143,20 +182,25 @@ export function shipwrecksProxy({
       if (!fresh(state, at)) stale = true;
       fetchedAt = Math.min(fetchedAt ?? Infinity, state.good.fetchedAt);
     }
-    if (!sourceFlags.emodnet && !sourceFlags.wikidata) return null;
-    const key = `${sourceFlags.emodnet && sources.emodnet.good.fetchedAt}:${
-      sourceFlags.wikidata && sources.wikidata.good.fetchedAt
-    }`;
+    if (!Object.values(sourceFlags).some(Boolean)) return null;
+    const key = Object.keys(sources)
+      .map((name) => sourceFlags[name] && sources[name].good.fetchedAt)
+      .join(':');
     if (snapshot?.key !== key) {
-      // The merge writes EMODnet facts into Wikidata records: work on copies
-      // so a source's kept records stay as fetched.
+      // The merge writes other sources' facts into Wikidata records: work on
+      // copies so a source's kept records stay as fetched.
       const copy = (name) =>
         sourceFlags[name]
           ? sources[name].good.records.map((record) => ({ ...record }))
           : [];
       snapshot = {
         key,
-        records: mergeShipwreckRecords(copy('emodnet'), copy('wikidata')),
+        records: mergeShipwreckRecords(
+          copy('emodnet'),
+          copy('wikidata'),
+          copy('kartverket'),
+          copy('riksantikvaren'),
+        ),
       };
     }
     return {

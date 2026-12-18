@@ -1594,8 +1594,7 @@
   "Emergency (squawk 7700)": "緊急情況（應答機編碼 7700）",
   "Emergency declared": "已宣布緊急情況",
   "Emergency: {kind}": "緊急情況：{kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet（歐洲海域）· Wikidata（全球）",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet 不可用；僅顯示 Wikidata",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet（歐洲海域）· Wikidata（全球）· Kartverket 和 Riksantikvaren（挪威）",
   "Empty": "空載",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "模擬帶掃描線和屏幕弧度的綠色熒光 CRT。",
   "ENABLE": "啟用",
@@ -1638,7 +1637,7 @@
   "Estimated session cost": "預估會話費用",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "{modelId} 的預估會話費用——{responses} 次響應。達到 {warn} 時警告，達到 {cap} 時結束會話。",
   "Europe": "歐洲",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "歐洲歷史沉船來自 EMODnet Human Activities；全球知名沉船來自 Wikidata。顏色表示船隻沉沒的時期，標記大小隨遇難人數增加。點擊標記查看卡片。",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "歐洲文化遺產沉船來自 EMODnet Human Activities；全球知名沉船來自 Wikidata；挪威海圖標註的沉船來自 Kartverket，其船隻遺存來自 Riksantikvaren。顏色表示沉沒時間；標記大小隨死亡人數增大。點擊標記查看卡片。",
   "European Space Agency (ESA)": "歐洲航天局（ESA）",
   "Event age": "事件時間",
   "event age filter|All": "全部",
@@ -4752,7 +4751,6 @@
   "Widebodies": "寬體機",
   "Widebody": "寬體機",
   "Wikidata": "維基數據",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata 不可用；僅顯示 EMODnet",
   "Wikipedia": "維基百科",
   "Wildfire": "野火",
   "Wildfires": "山火",
@@ -5279,5 +5277,6 @@
   "No values high enough to show": "沒有足夠高的值可顯示",
   "{count} cells": {
     "other": "{count} 個網格單元"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "部分沉船數據源不可用；正在顯示其他數據源"
 }

@@ -1774,8 +1774,7 @@
   "Emergency (squawk 7700)": "Urgence (squawk 7700)",
   "Emergency declared": "Urgence déclarée",
   "Emergency: {kind}": "Urgence : {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (eaux européennes) · Wikidata (monde)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet indisponible ; seul Wikidata est affiché",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (eaux européennes) · Wikidata (monde entier) · Kartverket et Riksantikvaren (Norvège)",
   "Empty": "Vide",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Émuler un écran CRT à phosphore vert avec lignes de balayage et courbure d'écran.",
   "ENABLE": "ACTIVER",
@@ -1818,7 +1817,7 @@
   "Estimated session cost": "Coût estimé de la session",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "Coût estimé de la session sur {modelId} — {responses} réponse(s). Alerte à {warn}, fin de session à {cap}.",
   "Europe": "Europe",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Les épaves patrimoniales européennes viennent d'EMODnet Human Activities ; les épaves notables du monde entier viennent de Wikidata. La couleur indique quand le navire a coulé ; le marqueur grossit avec le nombre de morts. Cliquez sur un marqueur pour voir sa fiche.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Les épaves patrimoniales européennes proviennent d’EMODnet Human Activities ; les épaves notables du monde entier, de Wikidata ; les épaves cartographiées de Norvège, de Kartverket, et ses découvertes de navires, de Riksantikvaren. La couleur indique quand le navire a coulé ; la taille du repère augmente avec le nombre de morts. Cliquez sur un repère pour afficher sa fiche.",
   "European Space Agency (ESA)": "Agence spatiale européenne (ESA)",
   "Event age": "Ancienneté",
   "event age filter|All": "Tous",
@@ -4972,7 +4971,6 @@
   "Widebodies": "Gros-porteurs",
   "Widebody": "Gros-porteur",
   "Wikidata": "Wikidata",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata indisponible ; seul EMODnet est affiché",
   "Wikipedia": "Wikipédia",
   "Wildfire": "Incendie",
   "Wildfires": "Incendies",
@@ -5634,5 +5632,6 @@
     "one": "{count} cellule",
     "many": "{count} de cellules",
     "other": "{count} cellules"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "Certaines sources d’épaves sont indisponibles ; les autres sont affichées"
 }

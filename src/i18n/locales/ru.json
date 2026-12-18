@@ -1864,8 +1864,7 @@
   "Emergency (squawk 7700)": "Аварийная ситуация (сквок 7700)",
   "Emergency declared": "Объявлена аварийная ситуация",
   "Emergency: {kind}": "Аварийная ситуация: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (воды Европы) · Wikidata (весь мир)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet недоступен; показана только Wikidata",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (европейские воды) · Wikidata (весь мир) · Kartverket и Riksantikvaren (Норвегия)",
   "Empty": "Пусто",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Имитирует CRT-экран с зелёным люминофором, строками развёртки и кривизной экрана.",
   "ENABLE": "ВКЛЮЧИТЬ",
@@ -1908,7 +1907,7 @@
   "Estimated session cost": "Оценочная стоимость сессии",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "Оценочная стоимость сессии на {modelId} — ответов: {responses}. Предупреждение при {warn}, завершение сессии при {cap}.",
   "Europe": "Европа",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Исторические затонувшие суда Европы — из EMODnet Human Activities, известные кораблекрушения по всему миру — из Wikidata. Цвет показывает, когда судно затонуло; маркер растёт с числом погибших. Нажмите на маркер, чтобы открыть карточку.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Затонувшие суда европейского наследия — из EMODnet Human Activities; известные затонувшие суда по всему миру — из Wikidata; нанесённые на морские карты затонувшие суда Норвегии — из Kartverket, а находки судов в ней — из Riksantikvaren. Цвет показывает, когда судно затонуло; размер маркера растёт с числом погибших. Нажмите на маркер, чтобы открыть карточку.",
   "European Space Agency (ESA)": "Европейское космическое агентство (ЕКА)",
   "Event age": "Возраст события",
   "event age filter|All": "Все",
@@ -5082,7 +5081,6 @@
   "Widebodies": "Широкофюзеляжные",
   "Widebody": "Широкофюзеляжный самолёт",
   "Wikidata": "Викиданные",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata недоступна; показан только EMODnet",
   "Wikipedia": "Википедия",
   "Wildfire": "Лесной пожар",
   "Wildfires": "Лесные пожары",
@@ -5814,5 +5812,6 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "Некоторые источники о кораблекрушениях недоступны; показаны остальные"
 }

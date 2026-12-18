@@ -1,5 +1,9 @@
 import { formatDate, formatNumber, msg, t } from '../../i18n/index.js';
-import { EMODNET_PAGE_URL } from './records.js';
+import {
+  EMODNET_PAGE_URL,
+  KARTVERKET_PAGE_URL,
+  KULTURMINNESOK_PAGE_URL,
+} from './records.js';
 
 export const ERA_LABELS = Object.freeze({
   'before-1900': msg('Before 1900'),
@@ -45,23 +49,36 @@ export function positionLine(record) {
 
 /**
  * The link a click on the card opens: the Wikipedia (or Wikidata) page, the
- * wreck's own page when EMODnet lists one, else EMODnet's portal.
+ * wreck's own page when EMODnet or Riksantikvaren lists one, else the
+ * source's landing page.
  * @param {object} record
  * @returns {string}
  */
 function cardLink(record) {
-  return record?.url || EMODNET_PAGE_URL;
+  if (record?.url) return record.url;
+  if (record?.source === 'kartverket') return KARTVERKET_PAGE_URL;
+  if (record?.source === 'riksantikvaren') return KULTURMINNESOK_PAGE_URL;
+  return EMODNET_PAGE_URL;
 }
 
-/** Where a wreck's record comes from, both sources when it is in both. */
+const SOURCE_NAMES = Object.freeze({
+  emodnet: 'EMODnet',
+  kartverket: 'Kartverket',
+  riksantikvaren: 'Riksantikvaren',
+});
+
+/** Where a wreck's record comes from, every source when it is in several. */
 export function shipwreckSourceLabel(record) {
-  return record.source === 'wikidata'
-    ? record.alsoIn === 'emodnet'
-      ? 'Wikidata · EMODnet'
-      : 'Wikidata'
-    : record.originator
-      ? `EMODnet (${record.originator})`
-      : 'EMODnet';
+  if (record.source === 'wikidata') {
+    const also = String(record.alsoIn || '')
+      .split(',')
+      .map((name) => SOURCE_NAMES[name])
+      .filter(Boolean);
+    return ['Wikidata', ...also].join(' · ');
+  }
+  if (SOURCE_NAMES[record.source] && record.source !== 'emodnet')
+    return SOURCE_NAMES[record.source];
+  return record.originator ? `EMODnet (${record.originator})` : 'EMODnet';
 }
 
 /**

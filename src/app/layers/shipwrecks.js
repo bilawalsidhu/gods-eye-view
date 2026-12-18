@@ -3,7 +3,7 @@ import * as picking from '../../data/pickRegistry.js';
 import { openExternal, overlayHost } from './overlayHost.js';
 import { isPointerFree } from '../../data/inputOwnership.js';
 
-/** Wire the EMODnet + Wikidata shipwrecks layer into the application catalog. */
+/** Wire the shipwrecks layer (EMODnet, Wikidata, Kartverket, Riksantikvaren) into the application catalog. */
 export function createApplicationShipwrecks(options) {
   return createShipwrecksLayer({
     overlayHost,

@@ -15,6 +15,7 @@ import {
   shipwreckSourceLabel,
 } from './cards.js';
 import { SHIPWRECK_ERAS, eraOf } from './eras.js';
+import { SHIPWRECK_SOURCES } from './records.js';
 import { inInlandWater } from './inlandWaters.js';
 import {
   inPeriod,
@@ -39,15 +40,18 @@ const MAX_SHOWN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
  * When the shown wrecks leave the map if the page cannot refresh, on this
  * page's clock: the age the proxy reports (its own clock) is subtracted from
  * the limit, so the two clocks are never compared, and the newest source
- * decides. A wreck both sources list is one merged record, so the snapshot
+ * decides. A wreck several sources list is one merged record, so the snapshot
  * goes as a whole, not per source. With no age reported, the snapshot counts
  * as fresh when it arrives.
  */
 export function snapshotDeadline(snapshot, at) {
   const limit = snapshot.maxAgeMs ?? MAX_SHOWN_AGE_MS;
-  const ages = ['emodnet', 'wikidata']
-    .filter((name) => snapshot.sources?.[name] !== false)
-    .map((name) => snapshot.ages?.[name] ?? 0);
+  // Without a source list (an older snapshot), the two original sources count.
+  const ages = (
+    snapshot.sources
+      ? SHIPWRECK_SOURCES.filter((name) => snapshot.sources[name] === true)
+      : ['emodnet', 'wikidata']
+  ).map((name) => snapshot.ages?.[name] ?? 0);
   const newest = ages.length ? Math.min(...ages) : 0;
   return at + limit - newest;
 }
@@ -378,7 +382,7 @@ export function createShipwrecksLayer({
     id: SHIPWRECKS_LAYER_ID,
     name: 'Shipwrecks',
     icon: '⚓',
-    source: 'EMODnet · Wikidata',
+    source: 'EMODnet · Wikidata · Kartverket · Riksantikvaren',
     // The proxy refreshes once a day; this only notices a new snapshot.
     updateInterval: 6 * 60 * 60 * 1000,
 
@@ -433,12 +437,9 @@ export function createShipwrecksLayer({
           _pins.length > 0;
         _snapshot = snapshot;
         _deadline = snapshotDeadline(snapshot, now());
-        _lastError =
-          snapshot.sources.emodnet && snapshot.sources.wikidata
-            ? null
-            : snapshot.sources.emodnet
-              ? msg('Wikidata unavailable; showing EMODnet only')
-              : msg('EMODnet unavailable; showing Wikidata only');
+        _lastError = SHIPWRECK_SOURCES.every((name) => snapshot.sources[name])
+          ? null
+          : msg('Some shipwreck sources are unavailable; showing the others');
         if (!unchanged) rebuild(snapshot.records);
         notifyRow();
         return true;
@@ -505,9 +506,11 @@ export function createShipwrecksLayer({
             count: formatNumber(counts[era]),
           }),
         })),
-        info: t('EMODnet (European waters) · Wikidata (worldwide)'),
+        info: t(
+          'EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)',
+        ),
         infoTitle: t(
-          'European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.',
+          "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.",
         ),
       };
     },

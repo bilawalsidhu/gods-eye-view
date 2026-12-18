@@ -2044,8 +2044,7 @@
   "Emergency (squawk 7700)": "حالة طوارئ (الرمز 7700)",
   "Emergency declared": "أُعلنت حالة طوارئ",
   "Emergency: {kind}": "طوارئ: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (المياه الأوروبية) · Wikidata (العالم)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet غير متاح؛ يُعرض Wikidata فقط",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (المياه الأوروبية) · Wikidata (العالم) · Kartverket وRiksantikvaren (النرويج)",
   "Empty": "فارغة",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "محاكاة شاشة CRT فوسفورية خضراء مع خطوط المسح وانحناء الشاشة.",
   "ENABLE": "تفعيل",
@@ -2088,7 +2087,7 @@
   "Estimated session cost": "التكلفة التقديرية للجلسة",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "التكلفة التقديرية للجلسة على {modelId} — عدد الاستجابات: {responses}. تنبيه عند {warn}، وتنتهي الجلسة عند {cap}.",
   "Europe": "أوروبا",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "يأتي حطام السفن التراثي الأوروبي من EMODnet Human Activities، ويأتي الحطام البارز في العالم من Wikidata. يبيّن اللون متى غرقت السفينة، ويكبر حجم العلامة مع عدد الوفيات. انقر على علامة لعرض بطاقتها.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "تأتي حطامات التراث الأوروبي من EMODnet Human Activities؛ وتأتي الحطامات البارزة حول العالم من Wikidata؛ وتأتي حطامات النرويج المدرجة في الخرائط البحرية من Kartverket ومكتشفات السفن فيها من Riksantikvaren. يُظهر اللون وقت غرق السفينة؛ ويكبر حجم العلامة مع عدد الوفيات. انقر على علامة لعرض بطاقتها.",
   "European Space Agency (ESA)": "وكالة الفضاء الأوروبية (ESA)",
   "Event age": "عمر الحدث",
   "event age filter|All": "الكل",
@@ -5302,7 +5301,6 @@
   "Widebodies": "طائرات عريضة البدن",
   "Widebody": "طائرة عريضة البدن",
   "Wikidata": "ويكي بيانات",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata غير متاح؛ يُعرض EMODnet فقط",
   "Wikipedia": "ويكيبيديا",
   "Wildfire": "حريق غابات",
   "Wildfires": "حرائق الغابات",
@@ -6177,5 +6175,6 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "بعض مصادر حطام السفن غير متاحة؛ يُعرض الباقي"
 }

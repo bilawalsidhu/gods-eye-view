@@ -353,7 +353,7 @@ across the antimeridian, so they cannot use the strict ±180 check as-is, and
 `src/sources/adsbRecords.js` and `server/providers/common/geo.js` keep their own
 implementations.
 
-## Shipwrecks — EMODnet and Wikidata
+## Shipwrecks — EMODnet, Wikidata, Kartverket and Riksantikvaren
 
 The Events group includes **Shipwrecks** (`shipwrecks`, share-link token `01`),
 off by default. `/api/shipwrecks` downloads EMODnet Human Activities'
@@ -361,7 +361,24 @@ off by default. `/api/shipwrecks` downloads EMODnet Human Activities'
 compiled from SHOM, Ireland's National Monuments Service, Historic England and
 the Oxford Roman Economy Project; CC BY 4.0) and a Wikidata SPARQL query for
 shipwreck items with a coordinate and at least one Wikipedia article (about
-1,450 worldwide; CC0). A source that answered well is asked again after 24 hours;
+1,450 worldwide; CC0). For Norway it adds two national registers.
+Kartverket's "Vrak og hefter i sjøkart" (CC BY 4.0) lists every wreck in
+Norway's nautical charts, about 1,500 along the coast, in the North,
+Norwegian and Barents Seas and at Svalbard: the proxy orders the national GML
+file from Geonorge's download API (`nedlasting.geonorge.no`, following
+redirects only on that host, zip capped at 16 MiB) and reads each wreck's
+position (an area's centre), type (dangerous, non-dangerous, stranded,
+scattered remains, mast showing; shown as the card's note), charted depth and,
+for a few dozen, a name; obstructions (`hefter`) are skipped. Riksantikvaren's
+heritage register (Askeladden, NLOD) lists about 2,000 ship-find sites
+(`lokalitetsart` 20168), read through one filtered Geonorge WFS request
+(`wfs.geonorge.no/skwms1/wfs.kulturminner`): the centre of each site, its
+name (most often the place), protection status and its Kulturminnesøk page,
+which the card opens. Sites marked removed (`FJE`) are skipped, and the
+register's free text, which can name finders and owners, is not read. A
+Kartverket or Riksantikvaren wreck whose name is, or contains, a Wikidata
+wreck's name within 10 km is merged into that Wikidata record, which takes its
+year, depth and protected status. A source that answered well is asked again after 24 hours;
 one that failed is asked again after 15 minutes. Each source keeps its own last
 good records: a source that fails, answers with nothing usable, or answers with
 less than half of its last good set keeps serving its earlier records as stale
@@ -369,7 +386,7 @@ for up to seven days, and never removes the other source's wrecks. When the
 page cannot refresh, the wrecks it shows are marked stale, and it removes them
 once even the newest source is past seven days, counted from the ages the
 proxy reported (so the page and server clocks are never compared; a wreck
-both sources list is one record, so nothing is removed per source). EMODnet rows the portal took from
+several sources list is one record, so nothing is removed per source). EMODnet rows the portal took from
 wrecksite.eu are skipped (that site is not openly licensed). A Wikidata wreck
 with the same name within 3 km of an EMODnet wreck is merged into one record
 that keeps the article link and takes EMODnet's year, sinking text, depth and
@@ -394,7 +411,8 @@ and waters, vessel type, what happened, least depth and its quality, how well
 the position is known, period notes or the Wikidata description, cargo or
 finds, protected status and source.
 Clicking the card opens the Wikipedia article (else the Wikidata item), the
-wreck's own web page when EMODnet lists one, else EMODnet's portal. Voice does
+wreck's own web page when EMODnet or Riksantikvaren lists one, Kartverket's
+dataset page for a charted wreck, else EMODnet's portal. Voice does
 not toggle this layer yet (prompt budget, as for the airspace layer).
 
 ## Wildlife Sightings — iNaturalist and Acartia
@@ -7830,7 +7848,7 @@ its criteria cannot be silently ignored.
 | Ski Pistes ⛷ (`ski-pistes`)          | OpenSnowMap piste raster tiles (keyless; CC BY-SA tiles, OSM data ODbL; no bulk download)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `src/data/osmOverlays.js`                                                                                                    | — (browser-direct tiles)                                                                                                     | on view (Cesium tile requests; no polling)                                                                                                                                            |
 | Fire Perimeters 🔥                   | NIFC WFIGS current interagency perimeters (keyless, paged past the 2000-record cap); InciWeb catalog + incident page origin and update time checks for verified incident-page links                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/layers/perimeters/` via `src/app/layers/perimeters.js`                                                                  | `/api/fire-perimeters` + `/api/fire-perimeters/inciweb/*`                                                                    | 5 min (server caches: catalog 1 h; publication 30 min)                                                                                                                                |
 | Prohibited & Restricted Airspace 🚫  | FAA Special Use Airspace prohibited (P) and restricted (R) zones (keyless FeatureServer, simplified geometry)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/layers/droneAirspace/` via `src/app/layers/droneAirspace.js`                                                            | `/api/drone-airspace`                                                                                                        | 1 h (server cache 1 h; stale-on-error)                                                                                                                                                |
-| Shipwrecks ⚓ (`shipwrecks`)         | EMODnet Human Activities heritage shipwrecks (European waters, keyless WFS, CC BY 4.0) and Wikidata (notable wrecks worldwide, keyless, CC0)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/layers/shipwrecks/` via `src/app/layers/shipwrecks.js`                                                                  | `/api/shipwrecks`                                                                                                            | 6 h page check; server refresh once a day (stale-on-error up to 7 days)                                                                                                               |
+| Shipwrecks ⚓ (`shipwrecks`)         | EMODnet Human Activities heritage shipwrecks (European waters, keyless WFS, CC BY 4.0), Wikidata (notable wrecks worldwide, keyless, CC0), Kartverket charted wrecks and Riksantikvaren ship finds (Norway, keyless, CC BY 4.0 and NLOD)                                                                                                                                                                                                                                                                                                                                                                   | `src/layers/shipwrecks/` via `src/app/layers/shipwrecks.js`                                                                  | `/api/shipwrecks`                                                                                                            | 6 h page check; server refresh once a day (stale-on-error up to 7 days)                                                                                                               |
 | News ◆ (`news`)                      | The last 24 h of reports in two sections, Conflicts and Local, with hotspots, outlines and disputed areas: from a news server (`GEV_NEWS_ORIGIN`), else Core's own reading of GDELT 2.0 events (no key), Liveuamap (`LIVEUAMAP_API_KEY`) and World News API (`WORLDNEWSAPI_KEY`)                                                                                                                                                                                                                                                                                                                           | `src/layers/news/`; panel `src/ui/newsPanel.js`, `src/ui/news/`; server `server/providers/news.js`, `server/providers/news/` | `/api/news/hotspots`, `/api/news/feed`, `/api/news/outline` (forwarded to `GEV_NEWS_ORIGIN` when set, else answered by Core) | 2 min map refresh; Local re-read when the camera settles 0.8 s in a new half-degree cell below 3,000 km                                                                               |
 | Wildlife Sightings 🦉                | iNaturalist wildlife observed within 48 h (whales 7 d), per view; Acartia Salish Sea marine mammal coverage (keyless)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/wildlifeSightings/` via `src/app/layers/wildlifeSightings.js`                                                    | `/api/inaturalist/observations`, `/api/inaturalist/grid`, `/api/acartia/sightings`                                           | camera moveEnd (600 ms debounce; enable settles 300 ms) + 5 min (observations 5 / 10 min; tiles 15 min; stale ≤ 1 h / 24 h)                                                           |
 

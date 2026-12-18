@@ -1774,8 +1774,7 @@
   "Emergency (squawk 7700)": "Emergencia (squawk 7700)",
   "Emergency declared": "Emergencia declarada",
   "Emergency: {kind}": "Emergencia: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (aguas europeas) · Wikidata (todo el mundo)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet no disponible; solo se muestra Wikidata",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (aguas europeas) · Wikidata (todo el mundo) · Kartverket y Riksantikvaren (Noruega)",
   "Empty": "Vacío",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Emula un CRT de fósforo verde con líneas de barrido y curvatura de pantalla.",
   "ENABLE": "ACTIVAR",
@@ -1818,7 +1817,7 @@
   "Estimated session cost": "Costo estimado de la sesión",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "Costo de sesión estimado en {modelId} — {responses} respuesta(s). Avisa a {warn} y cierra la sesión a {cap}.",
   "Europe": "Europa",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Los pecios históricos europeos proceden de EMODnet Human Activities; los naufragios notables de todo el mundo, de Wikidata. El color indica cuándo se hundió el barco; el marcador crece con el número de muertos. Haz clic en un marcador para ver su tarjeta.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "Los pecios del patrimonio europeo proceden de EMODnet Human Activities; los naufragios notables de todo el mundo, de Wikidata; los pecios cartografiados de Noruega, de Kartverket, y sus hallazgos de barcos, de Riksantikvaren. El color indica cuándo se hundió el barco; el tamaño del marcador crece con las muertes. Haz clic en un marcador para ver su ficha.",
   "European Space Agency (ESA)": "Agencia Espacial Europea (ESA)",
   "Event age": "Antigüedad",
   "event age filter|All": "Todos",
@@ -4972,7 +4971,6 @@
   "Widebodies": "Aviones de fuselaje ancho",
   "Widebody": "Avión de fuselaje ancho",
   "Wikidata": "Wikidata",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata no disponible; solo se muestra EMODnet",
   "Wikipedia": "Wikipedia",
   "Wildfire": "Incendio forestal",
   "Wildfires": "Incendios forestales",
@@ -5634,5 +5632,6 @@
     "one": "{count} celda",
     "many": "{count} de celdas",
     "other": "{count} celdas"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "Algunas fuentes de naufragios no están disponibles; se muestran las demás"
 }

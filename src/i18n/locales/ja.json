@@ -1594,8 +1594,7 @@
   "Emergency (squawk 7700)": "緊急事態（スコーク7700）",
   "Emergency declared": "緊急事態を宣言",
   "Emergency: {kind}": "緊急：{kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet（欧州海域） · Wikidata（世界）",
-  "EMODnet unavailable; showing Wikidata only": "EMODnetを利用できません。Wikidataのみ表示しています",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet（欧州海域）· Wikidata（全世界）· Kartverket と Riksantikvaren（ノルウェー）",
   "Empty": "乗客なし",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "走査線と画面の湾曲を備えた、緑色蛍光体のCRTを再現します。",
   "ENABLE": "有効化",
@@ -1638,7 +1637,7 @@
   "Estimated session cost": "セッションの推定コスト",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "{modelId}でのセッション推定コスト：応答{responses}件。{warn}で警告し、{cap}でセッションを終了します。",
   "Europe": "ヨーロッパ",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "欧州の歴史的な難破船はEMODnet Human Activities、世界の著名な難破船はWikidataによります。色は沈没した時期を示し、マーカーは死者数に応じて大きくなります。マーカーをクリックするとカードが開きます。",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "欧州の文化遺産の沈没船は EMODnet Human Activities、世界の著名な沈没船は Wikidata、ノルウェーの海図に記載された沈没船は Kartverket、同国の船舶遺物は Riksantikvaren から取得しています。色は沈没した時期を、マーカーの大きさは死者数を示します。マーカーをクリックするとカードが開きます。",
   "European Space Agency (ESA)": "欧州宇宙機関（ESA）",
   "Event age": "経過日数",
   "event age filter|All": "すべて",
@@ -4752,7 +4751,6 @@
   "Widebodies": "ワイドボディ機",
   "Widebody": "ワイドボディ機",
   "Wikidata": "Wikidata",
-  "Wikidata unavailable; showing EMODnet only": "Wikidataを利用できません。EMODnetのみ表示しています",
   "Wikipedia": "Wikipedia",
   "Wildfire": "山火事",
   "Wildfires": "山火事",
@@ -5276,5 +5274,6 @@
   "No values high enough to show": "表示できるほど高い値はありません",
   "{count} cells": {
     "other": "{count} セル"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "一部の難破船データソースを利用できません。他のソースを表示しています"
 }

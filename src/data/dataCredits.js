@@ -608,7 +608,11 @@ export const DATA_CREDITS = [
       'Shipwrecks (Europe): <a href="https://emodnet.ec.europa.eu/en/human-activities" target="_blank" rel="noopener">EMODnet Human Activities</a> ' +
       '(data originator AND-International, compiled from SHOM, Ireland&rsquo;s National Monuments Service, Historic England and the Oxford Roman Economy Project), ' +
       'licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>' +
-      ' · Shipwrecks (worldwide): <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a> (CC0)',
+      ' · Shipwrecks (worldwide): <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a> (CC0)' +
+      ' · Shipwrecks (Norway, nautical charts): <a href="https://kartkatalog.geonorge.no/metadata/a5821b74-096d-4923-aa3c-387cfa0e6218" target="_blank" rel="noopener">&copy; Kartverket, Vrak og hefter i sj&oslash;kart</a>, ' +
+      'licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>' +
+      ' · Ship finds (Norway): <a href="https://kulturminnesok.no/" target="_blank" rel="noopener">Riksantikvaren</a> (Askeladden), ' +
+      'licensed under the <a href="https://data.norge.no/nlod/no/1.0" target="_blank" rel="noopener">Norwegian Licence for Open Government Data (NLOD)</a>',
   },
   {
     key: 'drivebc-cctv',

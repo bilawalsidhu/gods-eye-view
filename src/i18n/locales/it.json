@@ -1774,8 +1774,7 @@
   "Emergency (squawk 7700)": "Emergenza (squawk 7700)",
   "Emergency declared": "Emergenza dichiarata",
   "Emergency: {kind}": "Emergenza: {kind}",
-  "EMODnet (European waters) · Wikidata (worldwide)": "EMODnet (acque europee) · Wikidata (mondo)",
-  "EMODnet unavailable; showing Wikidata only": "EMODnet non disponibile; solo Wikidata",
+  "EMODnet (European waters) · Wikidata (worldwide) · Kartverket and Riksantikvaren (Norway)": "EMODnet (acque europee) · Wikidata (tutto il mondo) · Kartverket e Riksantikvaren (Norvegia)",
   "Empty": "Vuoto",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Emula un CRT a fosfori verdi con scanline e curvatura dello schermo.",
   "ENABLE": "ATTIVA",
@@ -1818,7 +1817,7 @@
   "Estimated session cost": "Costo stimato della sessione",
   "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": "Costo stimato della sessione su {modelId}. Risposte: {responses}. Avviso a {warn}; la sessione termina a {cap}.",
   "Europe": "Europa",
-  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "I relitti storici europei provengono da EMODnet Human Activities; i relitti noti di tutto il mondo da Wikidata. Il colore indica quando la nave è affondata; il marcatore cresce con il numero di vittime. Fai clic su un marcatore per la sua scheda.",
+  "European heritage wrecks come from EMODnet Human Activities; notable wrecks worldwide come from Wikidata; Norway's charted wrecks come from Kartverket and its ship finds from Riksantikvaren. Colour shows when the ship sank; marker size grows with deaths. Click a marker for its card.": "I relitti del patrimonio europeo provengono da EMODnet Human Activities; i relitti noti di tutto il mondo da Wikidata; i relitti cartografati della Norvegia da Kartverket e i suoi ritrovamenti di navi da Riksantikvaren. Il colore indica quando la nave è affondata; la dimensione del marcatore cresce con il numero di morti. Fai clic su un marcatore per la sua scheda.",
   "European Space Agency (ESA)": "Agenzia Spaziale Europea (ESA)",
   "Event age": "Età degli eventi",
   "event age filter|All": "Tutti",
@@ -4972,7 +4971,6 @@
   "Widebodies": "Aerei a fusoliera larga",
   "Widebody": "Aereo a fusoliera larga",
   "Wikidata": "Wikidata",
-  "Wikidata unavailable; showing EMODnet only": "Wikidata non disponibile; solo EMODnet",
   "Wikipedia": "Wikipedia",
   "Wildfire": "Incendio boschivo",
   "Wildfires": "Incendi boschivi",
@@ -5634,5 +5632,6 @@
     "one": "{count} cella",
     "many": "{count} di celle",
     "other": "{count} celle"
-  }
+  },
+  "Some shipwreck sources are unavailable; showing the others": "Alcune fonti dei relitti non sono disponibili; vengono mostrate le altre"
 }
