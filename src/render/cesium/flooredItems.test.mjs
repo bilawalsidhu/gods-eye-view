@@ -1488,3 +1488,36 @@ test('a refused write that let an item go puts the items back in their order, re
   port.beforeRender();
   assert.deepEqual(order, ['10.00000', '10.00001', '10.00002']);
 });
+
+test('a refused write of an item at no place it can stand puts the items back in their order', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 10, 20_000), ground: 90 });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
+  const fake = fakeHandle();
+  let refusing = false;
+  const realUpsert = fake.handle.upsert;
+  fake.handle.upsert = (list, options) => {
+    if (refusing) throw new TypeError('refused');
+    return realUpsert(list, options);
+  };
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([
+    pin('a', 10, 20, 10),
+    pin('b', 10.00001, 20, 10),
+    pin('c', 10.00002, 20, 10),
+  ]);
+  refusing = true;
+  assert.throws(() =>
+    fake.handle.upsert([
+      { ...pin('a', 10, 20, 10), pos: { x: 0, y: 0, z: 0 } },
+    ]),
+  );
+  refusing = false;
+  const order = [];
+  scene.getHeight = (cartographic) => {
+    order.push(Cesium.Math.toDegrees(cartographic.longitude).toFixed(5));
+    return 90;
+  };
+  scene.camera.positionWC = eyeAbove(10, 20, 10, 300);
+  port.beforeRender();
+  assert.deepEqual(order, ['10.00000', '10.00001', '10.00002']);
+});

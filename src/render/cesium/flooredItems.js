@@ -948,7 +948,12 @@ export function createFlooredItems({
     /** Whether an upsert of `list` lets an id of a floored entry go. */
     function letsIdGo(list) {
       for (let i = 0; i < list.length; i++)
-        if (!floored(list[i]) && entries.has(list[i]?.id)) return true;
+        if (
+          entries.has(list[i]?.id) &&
+          // Unfloored, or floored at no place it can stand: let go.
+          (!floored(list[i]) || placeOf(list[i].pos) === null)
+        )
+          return true;
       return false;
     }
 
