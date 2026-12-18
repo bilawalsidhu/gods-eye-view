@@ -545,8 +545,9 @@ export function createQueries({
     /**
      * The FRP walk as a detection source: the same fires, in the same order
      * (the selected fire first, then by power up to `maxCount`), each at its
-     * anchor, made again only when the fires, the selected fire, the cap or
-     * the anchor heights change (`fireAnchorRevision`). The floor cells its
+     * anchor, made again only when the fires, the selected fire or the cap
+     * change; when only the anchor heights change (`fireAnchorRevision`)
+     * just its points are read again. The floor cells its
      * fires read are pinned (`pinFireAnchor`) while they are listed, so they
      * stay however long nothing reads them. Null (objects instead,
      * `getDetectableObjects`) at orbital heights and for `drawnOnly` asks;
@@ -583,13 +584,12 @@ export function createQueries({
       const selectedFire = layerState._selectedFire;
       const revision = services.anchors?.fireAnchorRevision?.() ?? null;
       if (
-        revision === null ||
         detect.fires !== fires ||
         detect.selected !== selectedFire ||
-        detect.maxCount !== maxCount ||
-        detect.revision !== revision
+        detect.maxCount !== maxCount
       )
         walkInto(fires, selectedFire, maxCount);
+      else if (revision === null || detect.revision !== revision) moveWalk();
       detect.revision = revision;
       detect.used = true;
       return detect.source;
@@ -916,6 +916,26 @@ export function createQueries({
     detect.fires = fires;
     detect.selected = selectedFire;
     detect.maxCount = maxCount;
+  }
+
+  /**
+   * The walk again when only the anchors changed (the same fires, selection
+   * and cap): the same fires stay listed in the same slots and order, so
+   * only their points are read again (a point that did not move changes
+   * nothing in the source).
+   */
+  function moveWalk() {
+    const src = detect.source;
+    for (let i = 0; i < detect.slots.length; i++) {
+      const slot = detect.slots[i];
+      const fire = detect.bySlot[slot];
+      const position = components.model.firePosition(fire);
+      if (fire._pinnedPoint !== fire._anchorPoint) {
+        unpinListed(fire);
+        pinListed(fire);
+      }
+      src.setPoint(slot, position);
+    }
   }
 
   /** Let go of the walk: its fires, their pins and its source's slots. */

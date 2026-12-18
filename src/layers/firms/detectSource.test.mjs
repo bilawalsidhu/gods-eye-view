@@ -306,3 +306,37 @@ test('two records of one detection are listed, pinned and ordered once, and let 
   layer.resetCaches();
   assert.equal(layer.counts.pinned.size, 0, 'every pin let go');
 });
+
+test('a change of the anchors alone moves the listed points and lists nothing again', () => {
+  const layer = firmsLayer(200);
+  layer.layerState._selectedFire = layer.fires[170];
+  const source = layer.methods.getDetectionSource(QUERY);
+  const order = [...source.order.subarray(0, source.count)];
+  let slotsAsked = 0;
+  const slotFor = source.slotFor;
+  source.slotFor = function (id) {
+    slotsAsked++;
+    return slotFor.call(this, id);
+  };
+  const pinned = new Map(layer.counts.pinned);
+  layer.revision.value++;
+  layer.height.value = 900;
+  const reads = layer.counts.reads;
+  assert.equal(layer.methods.getDetectionSource(QUERY), source);
+  assert.equal(slotsAsked, 0, 'no fire listed again');
+  assert.equal(layer.counts.reads, reads + 200, 'every listed fire read');
+  assert.deepEqual([...source.order.subarray(0, source.count)], order);
+  assert.deepEqual(layer.counts.pinned, pinned, 'pins unchanged');
+  assert.deepEqual(
+    rows(source),
+    objects(layer.methods.getDetectableObjects(QUERY)),
+  );
+  // With no revision (a floor that keeps none) every paint reads them again.
+  layer.revision.value = undefined;
+  layer.height.value = 40;
+  assert.deepEqual(
+    rows(layer.methods.getDetectionSource(QUERY)),
+    objects(layer.methods.getDetectableObjects(QUERY)),
+  );
+  assert.equal(slotsAsked, 0);
+});
