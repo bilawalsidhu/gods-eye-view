@@ -3403,7 +3403,9 @@ test('the installations layer draws its site dots, outlines and selected dot on 
       ],
     ],
   });
-  const records = [record('a', -97), record('b', -98)];
+  // In view of the fake scene's eye (over 0°, 0°): the dot sets are culled
+  // past the horizon.
+  const records = [record('a', 3), record('b', 2)];
   const state = {
     viewer,
     enabled: true,
@@ -3454,12 +3456,9 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   const dotsId = state.sets.dots.id;
   const dots = billboards(dotsId);
   assert.equal(dots.length, 2);
-  assert.ok(dots.every((dot) => dot instanceof Cesium.Billboard));
-  assert.ok(
-    dots.every(
-      (dot) => dot.heightReference === Cesium.HeightReference.CLAMP_TO_GROUND,
-    ),
-  );
+  // On the ground floor, not clamped: points, which read nothing from the
+  // drawn scene.
+  assert.ok(dots.every((dot) => dot instanceof Cesium.PointPrimitive));
   assert.ok(dots.every((dot) => dot.id.meta?.installationId));
   // Selecting a site hides its dot where it is and draws the selected one
   // in its own set: no other dot is drawn again.
@@ -3474,7 +3473,7 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   assert.equal(after.find((dot) => dot.id.id === 'b').show, false);
   assert.equal(after.find((dot) => dot.id.id === 'a').show, true);
   const [selected] = billboards(state.sets.selected.id);
-  assert.ok(selected instanceof Cesium.Billboard);
+  assert.ok(selected instanceof Cesium.PointPrimitive);
   assert.equal(selected.id.id, 'b');
   assert.equal(selected.id.meta, dots.find((dot) => dot.id.id === 'b').id.meta);
   rendering.detach();
