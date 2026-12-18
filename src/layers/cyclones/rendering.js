@@ -2,7 +2,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { sphereFromPoints } from '../../geo/sphere.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
-import { createFloorPins } from '../../data/floorPins.js';
+import { createFloorPins, pinAnchor } from '../../data/floorPins.js';
 import {
   CYCLONE_ACCENT,
   CYCLONE_DANGER_ACCENT,
@@ -194,7 +194,15 @@ export function createCycloneRendering({
           name: storm.name,
           classification: storm.classification,
           windKt: storm.windKt,
-          position: center,
+          // At its point as drawn, following it as it switches between its
+          // floor and the drawn ground.
+          position: pinAnchor(
+            () => points,
+            `cyclone:${storm.id}:center`,
+            at.lon,
+            at.lat,
+            floors.peek(at.lat, at.lon)?.height ?? 0,
+          ),
           forecasts: [],
           dangerArea: null,
         };
@@ -293,7 +301,16 @@ export function createCycloneRendering({
               outlineColor: BLACK,
               outlineWidth: 1,
             });
-            label.forecasts.push({ tauHours: point.tauHours, position: p });
+            label.forecasts.push({
+              tauHours: point.tauHours,
+              position: pinAnchor(
+                () => points,
+                `cyclone:${storm.id}:forecast:${index}`,
+                pos.lon,
+                pos.lat,
+                floors.peek(pos.lat, pos.lon)?.height ?? 0,
+              ),
+            });
             nextCounts.forecastPoints++;
           }
         }

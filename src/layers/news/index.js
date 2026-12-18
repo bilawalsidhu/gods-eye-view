@@ -92,6 +92,7 @@ import {
 } from './model.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
+import { pinAnchor, pinHeight } from '../../data/floorPins.js';
 
 const FEED_UNAVAILABLE = msg('News feed unavailable');
 // The providers a server without a news pipeline reads each section from,
@@ -220,7 +221,10 @@ function reportPlace(geo) {
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * height, publishedAt, severity, color, image, video, credit }`, at its
  * marker: `height` is the marker's floor in metres above the ellipsoid, 0
- * without `groundFloor`, where the marker clamps to the ground), and the
+ * without `groundFloor`, where the marker clamps to the ground; `heightNow()`
+ * the height the marker is drawn at this frame, between its floor and the
+ * drawn ground while it switches as the camera comes within 2 km or goes,
+ * for a host that keeps its card at the marker), and the
  * selected report's id or null, whose own card the layer still draws at its
  * marker; it is called with no cards when the layer is turned off. With
  * `groundFloor`, close up, an event whose marker's floor is not read yet has
@@ -439,9 +443,32 @@ export function createNewsLayer({
     return { lat, lon, height: floorOf(lat, lon) ?? 0 };
   }
 
-  /** The pin's ECEF position, null while its floor is not cached. */
-  const markerCartesian = (report, pin = 0) =>
-    pinPlacement(report, pin)?.pos ?? null;
+  // The pin's height as its set draws it (between its floor and the drawn
+  // ground while it switches), for what stands at it: icons or dots.
+  const pinSets = {
+    flooredHeight: (id) =>
+      sets?.icons?.flooredHeight?.(id) ??
+      sets?.points?.flooredHeight?.(id) ??
+      null,
+  };
+  const pinSetsOf = () => pinSets;
+
+  /**
+   * Where a card or label stands at a report's pin: a position that follows
+   * the pin as drawn (`pinAnchor`); null while its floor is not cached.
+   */
+  function markerAnchor(report, pin = 0) {
+    const at = pinPlacement(report, pin);
+    if (!at) return null;
+    if (!groundFloor) return at.pos;
+    return pinAnchor(
+      pinSetsOf,
+      `${REPORT_PREFIX}${report.id}~${pin}`,
+      at.lon,
+      at.lat,
+      at.height,
+    );
+  }
 
   // The floors of the pins the last render left out, asked for one read at
   // a time. The pins are drawn again when the read brought one of them a
@@ -878,7 +905,7 @@ export function createNewsLayer({
       );
       if (!image) continue;
       const color = severityStyle(report).color;
-      const position = markerCartesian(report, isSelected ? selectedPin : 0);
+      const position = markerAnchor(report, isSelected ? selectedPin : 0);
       if (!position) continue;
       labels.push({
         id: `event-card:${report.id}`,
@@ -972,6 +999,13 @@ export function createNewsLayer({
             lat: at.lat,
             lon: at.lon,
             height: at.height,
+            // The height its marker is drawn at now: it moves between the
+            // floor and the drawn ground as the camera comes near or goes.
+            heightNow: pinHeight(
+              pinSetsOf,
+              `${REPORT_PREFIX}${report.id}~0`,
+              at.height,
+            ),
             publishedAt: report.event?.lastAt || report.publishedAt || null,
             severity: reportSeverity(report),
             color: severityStyle(report).color,
@@ -1010,7 +1044,7 @@ export function createNewsLayer({
   function selectedCard(report, labels) {
     if (!report?.pins.length) return;
     const pin = report.pins[selectedPin] ? selectedPin : 0;
-    const position = markerCartesian(report, pin);
+    const position = markerAnchor(report, pin);
     if (!position) return;
     labels.push({
       id: `selected-report:${report.id}`,

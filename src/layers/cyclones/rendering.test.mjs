@@ -417,9 +417,11 @@ test('labels publish committed anchors to the shared overlay and follow selectio
     'no selection, no lead-hour labels',
   );
   assert.equal(h.overlay.entry('storm:near').title, 'Near');
+  // A getter read each frame: the point as drawn (here at height 0).
+  const xyz = (p) => ({ x: p.x, y: p.y, z: p.z });
   assert.deepEqual(
-    h.overlay.entry('storm:near').position,
-    anchor(point('cyclone:near:center')),
+    xyz(h.overlay.entry('storm:near').position()),
+    xyz(anchor(point('cyclone:near:center'))),
     'labels sit at the anchors the points use',
   );
   assert.equal(h.overlay.entry('storm:near').horizonCull, true);
@@ -428,8 +430,8 @@ test('labels publish committed anchors to the shared overlay and follow selectio
   assert.equal(h.overlay.entry('storm:near').variant, 'selected');
   assert.equal(h.overlay.entry('storm:ep152026').variant, 'card');
   assert.deepEqual(
-    h.overlay.entry('lead:near:12').position,
-    anchor(point('cyclone:near:forecast:1')),
+    xyz(h.overlay.entry('lead:near:12').position()),
+    xyz(anchor(point('cyclone:near:forecast:1'))),
   );
   assert.equal(h.overlay.entry('lead:near:12').maxDistance, 4_000_000);
   assert.equal(h.overlay.entry('lead:ep152026:12'), null);

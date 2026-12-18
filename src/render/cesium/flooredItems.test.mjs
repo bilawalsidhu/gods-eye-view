@@ -8,6 +8,7 @@ import test from 'node:test';
 import { createCesiumDraw } from './draw.js';
 import {
   createFlooredItems,
+  FLOOR_BLEND_MS,
   FLOOR_FAR_M,
   FLOOR_NEAR_M,
 } from './flooredItems.js';
@@ -62,7 +63,8 @@ function fakeHandle() {
         for (const item of list) items.set(item.id, item);
       },
       upsert(list, options) {
-        calls.push(['upsert', list, options]);
+        // A copy: a frame's list is reused once written.
+        calls.push(['upsert', [...list], options]);
         for (const item of list) items.set(item.id, item);
       },
       remove(ids) {
@@ -84,7 +86,7 @@ function fakeHandle() {
 }
 
 function floored(scene) {
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const inner = fakeHandle();
   const handle = port.wrap(inner.handle, referenceOf);
   return { port, handle, ...inner };
@@ -335,76 +337,6 @@ function drawScene(eye) {
 const heightOf = (position) =>
   Cesium.Cartographic.fromCartesian(position).height;
 
-test('drawn by the Cesium port, a floored point keeps its primitive across the switch, shown', () => {
-  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
-  const part = createCesiumDraw({
-    scene,
-    report: (error) => {
-      throw error;
-    },
-  });
-  const set = part.port.points({ id: 'pins', clampTo: 'both' });
-  set.set([pin('a', 10, 20, 120)]);
-  const host = scene.added[0];
-  assert.ok(
-    host instanceof Cesium.PointPrimitiveCollection,
-    'a point, not a dot',
-  );
-  const point = host.get(0);
-  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6, 'on its floor');
-  assert.equal(point.show, true);
-  assert.equal(point.disableDepthTestDistance, Number.POSITIVE_INFINITY);
-  assert.equal(scene.reads.length, 0);
-
-  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
-  part.beforeRender();
-  assert.equal(scene.added[0], host, 'the same collection');
-  assert.equal(host.get(0), point, 'the same point');
-  assert.equal(point.show, true, 'shown across the switch');
-  assert.ok(Math.abs(heightOf(point.position) - 90) < 1e-6, 'clamped');
-  assert.equal(scene.reads.length, 1);
-  assert.equal(point.id.id, 'a', 'picked as before');
-
-  scene.camera.positionWC = eyeAbove(10, 20, 120, 20_000);
-  part.beforeRender();
-  assert.equal(host.get(0), point);
-  assert.equal(point.show, true);
-  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6, 'on its floor');
-  set.dispose();
-  assert.equal(live(scene).length, 0);
-});
-
-test('drawn by the Cesium port, a floored icon keeps its billboard across the switch, shown', () => {
-  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
-  const part = createCesiumDraw({
-    scene,
-    report: (error) => {
-      throw error;
-    },
-    capabilities: new Set(),
-  });
-  const set = part.port.icons({ id: 'markers', clampTo: 'both' });
-  const icon = {
-    ...pin('a', 10, 20, 120),
-    image: 'data:image/png;base64,iVBORw0KGgo=',
-    size: [16, 16],
-  };
-  set.set([icon]);
-  const host = scene.added[0];
-  assert.ok(host instanceof Cesium.BillboardCollection);
-  const billboard = host.get(0);
-  assert.equal(billboard.heightReference, H.NONE, 'unclamped');
-  assert.ok(Math.abs(heightOf(billboard.position) - 120) < 1e-6);
-  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
-  part.beforeRender();
-  assert.equal(scene.added[0], host);
-  assert.equal(host.get(0), billboard, 'the same billboard');
-  assert.equal(billboard.show, true);
-  assert.equal(billboard.heightReference, H.NONE);
-  assert.ok(Math.abs(heightOf(billboard.position) - 90) < 1e-6, 'clamped');
-  set.dispose();
-});
-
 test('a follow pending for an item moved since writes nothing over it', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   const { port, handle, items } = floored(scene);
@@ -444,17 +376,21 @@ test('an item raised or lowered across the band switches without the eye moving'
 
 test('rows made from columns keep a floored point floored', () => {
   const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  const clock = { ms: 0 };
   const part = createCesiumDraw({
     scene,
     report: (error) => {
       throw error;
     },
     capabilities: new Set(['columns']),
+    now: () => clock.ms,
   });
   const set = part.port.points({ id: 'pins', clampTo: 'both' });
   set.set([pin('a', 10, 20, 120)]);
   set.setColumns({ ids: ['a'], shown: new Uint8Array([1]) });
   scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
+  part.beforeRender();
+  clock.ms += FLOOR_BLEND_MS;
   part.beforeRender();
   const point = scene.added[0].get(0);
   assert.ok(Math.abs(heightOf(point.position) - 90) < 1e-6, 'clamped near');
@@ -478,7 +414,7 @@ test('a hidden item reads nothing up close, and clamps once shown', () => {
 test('a new clamp target is followed afresh', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   let clampTo = 'both';
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const inner = fakeHandle();
   const handle = inner.handle;
   handle.setOptions = (options) => {
@@ -527,7 +463,7 @@ test('a write the set refuses leaves the follows as they were', () => {
     throw new TypeError('refused');
   };
   // A fresh wrapper over a handle that refuses every write after the first.
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const fake = fakeHandle();
   let refusing = false;
   const realSet = fake.handle.set;
@@ -565,7 +501,7 @@ test('an id written unfloored then floored in one write is followed', () => {
 
 test('icon columns written on the GPU keep the floors of rows they restyle, with what they wrote', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const fake = fakeHandle();
   const tracked = port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
@@ -582,7 +518,7 @@ test('icon columns written on the GPU keep the floors of rows they restyle, with
 
 test('position columns let go of the floors of the rows they place only', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const fake = fakeHandle();
   const tracked = port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
@@ -608,7 +544,7 @@ test('position columns let go of the floors of the rows they place only', () => 
 
 test('icons moved on the GPU are floored no more; the others keep their floors', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const fake = fakeHandle();
   const tracked = port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10, 20, 100)]);
@@ -618,7 +554,7 @@ test('icons moved on the GPU are floored no more; the others keep their floors',
 
 test('a refused write keeps a ground a follow brought', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const fake = fakeHandle();
   let refusing = false;
   const realUpsert = fake.handle.upsert;
@@ -654,7 +590,11 @@ test('a still eye with nothing queued visits no set', () => {
 test('a ground read that throws in a frame is tried again as the eye moves', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
   const reported = [];
-  const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
+  const port = createFlooredItems({
+    scene,
+    blendMs: 0,
+    report: (e) => reported.push(e),
+  });
   const fake = fakeHandle();
   port.wrap(fake.handle, referenceOf);
   fake.handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
@@ -679,7 +619,11 @@ test('a ground read that throws in a frame is tried again as the eye moves', () 
 test('a ground read that throws leaves the item on its floor, and is tried again next frame', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   const reported = [];
-  const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
+  const port = createFlooredItems({
+    scene,
+    blendMs: 0,
+    report: (e) => reported.push(e),
+  });
   const fake = fakeHandle();
   port.wrap(fake.handle, referenceOf);
   let reads = 0;
@@ -705,7 +649,7 @@ test('a ground read that throws leaves the item on its floor, and is tried again
 test('a new clamp target whose read throws is followed next frame', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   let clampTo = 'both';
-  const port = createFlooredItems({ scene, report: () => {} });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
   const inner = fakeHandle();
   inner.handle.setOptions = (options) => {
     clampTo = options.clampTo ?? clampTo;
@@ -734,7 +678,7 @@ test('a new clamp target whose read throws is followed next frame', () => {
 
 test('a refused write that would hide an item keeps the ground queued for it', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const fake = fakeHandle();
   let refusing = false;
   const realUpsert = fake.handle.upsert;
@@ -762,7 +706,11 @@ test('a ground read that keeps throwing is reported once, and asks for no frame'
     frames += 1;
   };
   const reported = [];
-  const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
+  const port = createFlooredItems({
+    scene,
+    blendMs: 0,
+    report: (e) => reported.push(e),
+  });
   const fake = fakeHandle();
   port.wrap(fake.handle, referenceOf);
   scene.getHeight = () => {
@@ -777,7 +725,7 @@ test('a ground read that keeps throwing is reported once, and asks for no frame'
 
 test('one item whose read keeps throwing holds back no other', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
-  const port = createFlooredItems({ scene, report: () => {} });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
   const fake = fakeHandle();
   port.wrap(fake.handle, referenceOf);
   fake.handle.set([
@@ -812,6 +760,7 @@ test('each distinct read error is reported once', () => {
   const reported = [];
   const port = createFlooredItems({
     scene,
+    blendMs: 0,
     report: (e) => reported.push(e.message),
   });
   const fake = fakeHandle();
@@ -828,7 +777,7 @@ test('each distinct read error is reported once', () => {
 
 test('a read that keeps throwing costs a still frame nothing', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene, report: () => {} });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
   const fake = fakeHandle();
   port.wrap(fake.handle, referenceOf);
   let reads = 0;
@@ -873,7 +822,7 @@ test('a write of the same item reads again for a near one whose read threw', () 
 test('a new clamp target keeps a switch to far queued', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
   let clampTo = 'both';
-  const port = createFlooredItems({ scene });
+  const port = createFlooredItems({ scene, blendMs: 0 });
   const inner = fakeHandle();
   inner.handle.setOptions = (options) => {
     clampTo = options.clampTo ?? clampTo;
@@ -892,7 +841,7 @@ test('a new clamp target keeps a switch to far queued', () => {
 
 test('a refused write leaves an item that read at last on its ground', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
-  const port = createFlooredItems({ scene, report: () => {} });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
   const fake = fakeHandle();
   let refusing = false;
   const realUpsert = fake.handle.upsert;
@@ -917,7 +866,7 @@ test('a refused write leaves an item that read at last on its ground', () => {
 
 test('a frame write the set refuses is written again next frame', () => {
   const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
-  const port = createFlooredItems({ scene, report: () => {} });
+  const port = createFlooredItems({ scene, blendMs: 0, report: () => {} });
   const fake = fakeHandle();
   let refusing = false;
   const realUpsert = fake.handle.upsert;
@@ -933,4 +882,157 @@ test('a frame write the set refuses is written again next frame', () => {
   refusing = false;
   port.beforeRender();
   assert.equal(fake.items.get('a').pos.height, 90);
+});
+
+/**
+ * Frames at 60 fps across a switch on the Cesium port: the heights the point
+ * is drawn at, each frame, until it settles.
+ */
+function framesAcross(part, scene, point, clock, eye) {
+  scene.camera.positionWC = eye;
+  const heights = [];
+  for (let f = 0; f * 16 <= FLOOR_BLEND_MS + 32; f++) {
+    part.beforeRender();
+    heights.push(heightOf(point.position));
+    clock.ms += 16;
+  }
+  return heights;
+}
+
+test('drawn by the Cesium port, a floored point moves smoothly between floor and clamp, on its own primitive, shown', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  let frames = 0;
+  scene.requestRender = () => {
+    frames += 1;
+  };
+  const clock = { ms: 1_000 };
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => {
+      throw error;
+    },
+    capabilities: new Set(['flooredItems']),
+    now: () => clock.ms,
+  });
+  const set = part.port.points({ id: 'pins', clampTo: 'both' });
+  set.set([pin('a', 10, 20, 120)]);
+  const host = scene.added[0];
+  assert.ok(host instanceof Cesium.PointPrimitiveCollection, 'a point');
+  const point = host.get(0);
+  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6, 'on its floor');
+  assert.equal(point.disableDepthTestDistance, Number.POSITIVE_INFINITY);
+  part.beforeRender();
+
+  // Coming near: the clamp's one read, then the floor-to-ground blend.
+  const inward = framesAcross(
+    part,
+    scene,
+    point,
+    clock,
+    eyeAbove(10, 20, 120, 300),
+  );
+  assert.equal(scene.reads.length, 1, 'one read for the switch, none after');
+  assert.ok(Math.abs(inward[0] - 120) < 1e-6, 'starts where it stood');
+  assert.ok(Math.abs(inward.at(-1) - 90) < 1e-6, 'ends clamped exactly');
+  // Never more than a bounded step a frame: 30 m over 400 ms, eased (at
+  // most 1.5 times the even pace), is under 2 m a 16 ms frame.
+  for (let i = 1; i < inward.length; i++) {
+    const step = Math.abs(inward[i] - inward[i - 1]);
+    assert.ok(step < 2, `frame ${i}: ${step} m`);
+  }
+  assert.ok(
+    inward.some((h) => h < 119 && h > 91),
+    'drawn on its way',
+  );
+  assert.equal(host.get(0), point, 'the same point throughout');
+  assert.equal(point.show, true, 'shown throughout');
+  assert.ok(frames > 0, 'frames asked for while it moves');
+  assert.equal(set.flooredHeight('a'), 90, 'its height told');
+
+  // Settled: a still frame writes nothing and asks for no frame.
+  const askedBefore = frames;
+  part.beforeRender();
+  assert.equal(frames, askedBefore);
+
+  // Going far: back to the floor the same way, reading nothing.
+  const outward = framesAcross(
+    part,
+    scene,
+    point,
+    clock,
+    eyeAbove(10, 20, 120, 20_000),
+  );
+  assert.equal(scene.reads.length, 1);
+  assert.ok(Math.abs(outward[0] - 90) < 1e-6);
+  assert.ok(Math.abs(outward.at(-1) - 120) < 1e-6, 'on its floor again');
+  for (let i = 1; i < outward.length; i++)
+    assert.ok(Math.abs(outward[i] - outward[i - 1]) < 2, `frame ${i}`);
+  assert.equal(host.get(0), point);
+  set.dispose();
+  assert.equal(live(scene).length, 0);
+});
+
+test('a switch reversed mid-way turns back from where the item is drawn', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  const clock = { ms: 0 };
+  const part = createCesiumDraw({
+    scene,
+    report: () => {},
+    now: () => clock.ms,
+  });
+  const set = part.port.points({ id: 'pins', clampTo: 'both' });
+  set.set([pin('a', 10, 20, 120)]);
+  const point = scene.added[0].get(0);
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 300);
+  part.beforeRender();
+  clock.ms += FLOOR_BLEND_MS / 2;
+  part.beforeRender();
+  const midway = heightOf(point.position);
+  assert.ok(midway < 119 && midway > 91);
+  scene.camera.positionWC = eyeAbove(10, 20, 120, 20_000);
+  part.beforeRender();
+  assert.ok(Math.abs(heightOf(point.position) - midway) < 1e-6, 'no jump');
+  clock.ms += FLOOR_BLEND_MS;
+  part.beforeRender();
+  assert.ok(Math.abs(heightOf(point.position) - 120) < 1e-6);
+  set.dispose();
+});
+
+test('drawn by the Cesium port, a floored icon moves on its own billboard, shown', () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 20_000));
+  const clock = { ms: 0 };
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => {
+      throw error;
+    },
+    capabilities: new Set(),
+    now: () => clock.ms,
+  });
+  const set = part.port.icons({ id: 'markers', clampTo: 'both' });
+  set.set([
+    {
+      ...pin('a', 10, 20, 120),
+      image: 'data:image/png;base64,iVBORw0KGgo=',
+      size: [16, 16],
+    },
+  ]);
+  const host = scene.added[0];
+  assert.ok(host instanceof Cesium.BillboardCollection);
+  const billboard = host.get(0);
+  assert.equal(billboard.heightReference, H.NONE, 'unclamped');
+  part.beforeRender();
+  const heights = framesAcross(
+    part,
+    scene,
+    billboard,
+    clock,
+    eyeAbove(10, 20, 120, 300),
+  );
+  for (let i = 1; i < heights.length; i++)
+    assert.ok(Math.abs(heights[i] - heights[i - 1]) < 2, `frame ${i}`);
+  assert.ok(Math.abs(heights.at(-1) - 90) < 1e-6, 'clamped');
+  assert.equal(host.get(0), billboard, 'the same billboard');
+  assert.equal(billboard.show, true);
+  set.dispose();
 });

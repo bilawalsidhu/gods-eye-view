@@ -430,8 +430,14 @@ is placed where Cesium's own clamp places a billboard, by the same reads
 (one as it comes near, then one each time a tile loads under it); on its
 floor it reads nothing. The item reaches its set unclamped at the height
 chosen, so a switch moves it on the primitive that draws it and it is shown
-in every frame across the switch. A renderer that ignores `floor` clamps
-the item at any distance.
+in every frame across the switch. A switch is not a step: the item moves
+from where it is drawn to its new height over 400 ms (`FLOOR_BLEND_MS`,
+eased), written each frame with no read and nothing allocated, frames asked
+for while it moves; it then stands where the clamp (or its floor) puts it.
+With the capability `flooredItems`, `DrawSet.flooredHeight(id)` tells the
+height an item is drawn at now, blend included, so a label or card drawn at
+it follows it (`pinAnchor`, `src/data/floorPins.js`). A renderer that
+ignores `floor` clamps the item at any distance.
 
 A set clamped as an overlay (`clampTo: 'overlay'`) draws its clamped flat
 fills and outlines, and its draped lines, as a flat layer over everything:

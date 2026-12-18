@@ -1936,8 +1936,9 @@ test("the selected report's card waits for its marker's floor too", async (t) =>
   );
   const { lat, lon } = reportMarkerPosition(report('major'), 0);
   const floor = fromDegrees(lon, lat, groundFloor.heightAt(lat));
+  // At the marker as drawn (a getter, read each frame), at its floor here.
   for (const entry of cards)
-    assert.ok(near(entry.position, floor), `${entry.id} on the floor`);
+    assert.ok(near(entry.position(), floor), `${entry.id} on the floor`);
   layer.disable();
 });
 

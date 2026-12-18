@@ -11445,8 +11445,12 @@ camera is more than 2,500 m from it, where clamping would read the 3D tiles
 under it each time a tile loads there, and clamps it once the camera comes
 within 2,000 m, where the floor (a ~111 m cell) can be tens of metres off the
 drawn surface (`src/render/cesium/flooredItems.js`). The switch moves each
-item in place, shown throughout, and reads once for each item that comes
-near. Street Level photo dots stay on their floor at any distance (a view can
+item in place, shown throughout, from where it is drawn to its new height
+over 400 ms, and reads once for each item that comes near. Their labels and
+cards (OSM Places names, cyclone storm and lead-hour labels, News event
+cards, the selected report's card, and a host's picture cards through
+`heightNow()`) follow the point as drawn, blend included
+(`DrawSet.flooredHeight`, `pinAnchor`). Street Level photo dots stay on their floor at any distance (a view can
 draw tens of thousands); Directions markers and the Street Level position
 marker clamp at any distance.
 

@@ -166,3 +166,24 @@ test('floors asked for meanwhile are asked for after a read that brought one, wh
   // Only the one the first read did not bring.
   assert.deepEqual(resolves, [[{ lat: 12, lon: 30 }], [{ lat: 13, lon: 31 }]]);
 });
+
+test("a pin's anchor follows the height its set draws it at, else stands at its own", async () => {
+  const { pinAnchor, pinHeight } = await import('./floorPins.js');
+  const { fromDegrees } = await import('../geo/ellipsoid.js');
+  let drawnAt = null;
+  const set = { flooredHeight: (id) => (id === 'pin' ? drawnAt : null) };
+  const anchor = pinAnchor(() => set, 'pin', 30, 12, 1_012);
+  const height = pinHeight(() => set, 'pin', 1_012);
+  const at = (h) => fromDegrees(30, 12, h);
+  const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-6;
+  assert.ok(near(anchor(), at(1_012)), 'its own height, untold');
+  assert.equal(height(), 1_012);
+  drawnAt = 1_003.5;
+  const first = anchor();
+  assert.ok(near(first, at(1_003.5)), 'as drawn, mid-switch');
+  assert.equal(height(), 1_003.5);
+  drawnAt = 998;
+  assert.equal(anchor(), first, 'one object, written again: nothing allocated');
+  assert.ok(near(first, at(998)));
+  assert.ok(near(pinAnchor(() => null, 'pin', 30, 12, 5)(), at(5)), 'no set');
+});

@@ -977,7 +977,17 @@ export function createCesiumDraw({
         : ref,
   });
   // Clamped points and icons standing on their floors (`flooredItems.js`).
-  const floored = createFlooredItems({ scene, report });
+  const floored = createFlooredItems({
+    scene,
+    report,
+    now,
+    // Items switching between floor and clamp are drawn on, frame by frame.
+    requestRender: () => {
+      if (!live()) return;
+      if (requestFrame) requestFrame('floored items');
+      else scene.requestRender();
+    },
+  });
   let setSeq = 0;
   // Bumped whenever what height queries see through may have changed: a
   // set made, rebuilt, restyled or gone, or items added or removed (icons
@@ -1383,8 +1393,10 @@ export function createCesiumDraw({
     // Clamped points and icons given a floor stand on it while the eye is
     // far, and clamp near (`flooredItems.js`).
     if (kind === 'points' || kind === 'icons')
-      record.floored = floored.wrap(handle, (height) =>
-        heightReferenceOf(height, record.spec.clampTo),
+      record.floored = floored.wrap(
+        handle,
+        (height) => heightReferenceOf(height, record.spec.clampTo),
+        capabilities.has('flooredItems'),
       );
     // A disposed set does nothing on later calls: one would draw what
     // nothing removes.
@@ -7768,6 +7780,7 @@ provideUnboundDraw((viewer) => {
     'fields',
     'modelParts',
     'setDrawn',
+    'flooredItems',
   ]);
   const part = createCesiumDraw({ scene, report: uncaught, capabilities });
   unboundParts.set(part.port, part);

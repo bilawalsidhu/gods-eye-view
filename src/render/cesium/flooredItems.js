@@ -26,7 +26,15 @@
  * only moves the item where it is drawn, on the primitive that draws it,
  * shown throughout: no frame lacks it. Coming near reads once for each item
  * that does; going far reads nothing. Where a read finds no ground the item
- * stays at its floor. The follows are Cesium's own (`Scene#updateHeight`),
+ * stays at its floor.
+ *
+ * A switch is not a step: an item drawn already moves from where it is
+ * drawn to its new height over `FLOOR_BLEND_MS` (eased), written each frame
+ * on its primitive, then stands where the clamp (or its floor) puts it, so
+ * the hand-over moves it no further. The blend reads nothing per frame and
+ * allocates nothing; frames are asked for while one runs. `flooredHeight(id)`
+ * on the set answers the height an item is drawn at now, blend included,
+ * for labels that follow it. The follows are Cesium's own (`Scene#updateHeight`),
  * with what that does: as for its clamped billboards, a scene holding two
  * 3D tilesets of one id keeps only the last's removal of a follow.
  */
@@ -38,6 +46,9 @@ import { surfaceHeight } from './internals.js';
 export const FLOOR_NEAR_M = 2_000;
 /** Metres from the eye past which a clamped one stands on its floor again. */
 export const FLOOR_FAR_M = 2_500;
+
+/** How long a switch between floor and clamp moves an item, ms. */
+export const FLOOR_BLEND_MS = 400;
 
 const NEAR_SQUARED = FLOOR_NEAR_M * FLOOR_NEAR_M;
 const FAR_SQUARED = FLOOR_FAR_M * FLOOR_FAR_M;
@@ -75,10 +86,17 @@ function placeOf(pos) {
  * `wrap` takes a set's handle and hands its floored items on unclamped;
  * `beforeRender` runs each frame before it draws: it tells which items are
  * near and moves those that changed.
- * @param {{scene: object, report?: (error: unknown) => void}} options
- *   `report` hears a ground read that threw (the item stays on its floor).
+ * @param {{scene: object, report?: (error: unknown) => void, now?: () => number, requestRender?: () => void, blendMs?: number}} options
+ *   `report` hears a ground read that threw (the item stays on its floor);
+ *   `now` is the clock blends run on, ms; `blendMs` how long one runs.
  */
-export function createFlooredItems({ scene, report = uncaught }) {
+export function createFlooredItems({
+  scene,
+  report = uncaught,
+  now = () => performance.now(),
+  requestRender = () => scene.requestRender?.(),
+  blendMs = FLOOR_BLEND_MS,
+}) {
   /** The sets holding floored items. */
   const live = new Set();
   /** The sets with entries to write again. */
@@ -134,9 +152,10 @@ export function createFlooredItems({ scene, report = uncaught }) {
    * costs nothing more per write.
    * @param {object} handle The set's handle (changed in place).
    * @param {(height: string) => number} referenceOf
+   * @param {boolean} [tellsHeight] Whether the handle tells `flooredHeight` (`flooredItems`).
    * @returns {{itemOf: (id: string) => object|undefined, columns: Function, moved: Function}}
    */
-  function wrap(handle, referenceOf) {
+  function wrap(handle, referenceOf, tellsHeight = true) {
     const inner = {
       set: handle.set,
       upsert: handle.upsert,
@@ -158,19 +177,55 @@ export function createFlooredItems({ scene, report = uncaught }) {
     /** Entries to write again before the next frame draws. */
     const moved = new Set();
 
-    /** The item as it is handed on: unclamped, at the height chosen. */
-    function drawn(entry) {
-      const { floor, ...item } = entry.item;
+    /** The entries moving between floor and clamp. */
+    const blending = new Set();
+    /** The items a frame writes (kept, so a frame allocates nothing). */
+    const frameList = [];
+
+    /** Where the entry stands once settled: its ground near, else its floor. */
+    function settledHeight(entry) {
       const base =
         entry.near && Number.isFinite(entry.ground)
           ? entry.ground
           : entry.floor;
-      item.pos = {
-        lon: entry.lon,
-        lat: entry.lat,
-        height: base + (entry.relative ? entry.above : 0),
-      };
+      return base + (entry.relative ? entry.above : 0);
+    }
+
+    /** Where it is drawn at `t`: on its way while blending, else settled. */
+    function heightAt(entry, t) {
+      const to = settledHeight(entry);
+      if (Number.isNaN(entry.since)) return to;
+      const k = blendMs > 0 ? (t - entry.since) / blendMs : 1;
+      if (!(k < 1)) {
+        entry.since = NaN;
+        blending.delete(entry);
+        return to;
+      }
+      const eased = k <= 0 ? 0 : k * k * (3 - 2 * k);
+      return entry.from + (to - entry.from) * eased;
+    }
+
+    /**
+     * It switched (or its ground first came): an item drawn already moves
+     * from where it is drawn to where it now stands, over FLOOR_BLEND_MS.
+     */
+    function blend(entry) {
+      if (Number.isFinite(entry.shown)) {
+        entry.from = entry.shown;
+        entry.since = now();
+        blending.add(entry);
+      }
+      queue(entry);
+    }
+
+    /** The item as it is handed on: unclamped, at the height chosen. */
+    function drawn(entry) {
+      const { floor, ...item } = entry.item;
+      const height = heightAt(entry, now());
+      item.pos = { lon: entry.lon, lat: entry.lat, height };
       item.height = 'absolute';
+      entry.shown = height;
+      entry.out = item;
       return item;
     }
 
@@ -219,6 +274,13 @@ export function createFlooredItems({ scene, report = uncaught }) {
         }
     }
 
+    /** Let go of for good (removed, replaced): no follow, no blend. */
+    function release(entry) {
+      unfollow(entry);
+      entry.since = NaN;
+      blending.delete(entry);
+    }
+
     /** No longer clamped (far), and nothing left to write for it. */
     function unfollow(entry) {
       const stop = entry.remove;
@@ -236,7 +298,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
     function entryOf(item, was) {
       const at = placeOf(item.pos);
       if (!at) {
-        if (was) unfollow(was);
+        if (was) release(was);
         return null;
       }
       const relative = item.height === 'relativeGround';
@@ -265,15 +327,17 @@ export function createFlooredItems({ scene, report = uncaught }) {
         // (A near one whose read threw is read again.)
         const near = nearOf(was, eyeOf());
         if (near !== was.near || (near && !was.remove)) {
+          const ground = was.ground;
           was.near = near;
           if (near) follow(was);
           else unfollow(was);
+          if (was.ground !== ground || near !== true) blend(was);
         }
         return was;
       }
       // Its band as it was: a new floor or place keeps near what was near.
       const wasNear = was?.near === true;
-      if (was) unfollow(was);
+      if (was) release(was);
       const entry = {
         item,
         lon: at.lon,
@@ -293,11 +357,23 @@ export function createFlooredItems({ scene, report = uncaught }) {
         cartographic: null,
         ground: undefined,
         remove: null,
+        // Where it was last drawn, and the blend it is on (none: NaN).
+        shown: NaN,
+        from: NaN,
+        since: NaN,
+        out: null,
       };
+      // Raised or lowered in place (a new floor): it moves there, not jumps.
+      if (was && was.lon === at.lon && was.lat === at.lat) {
+        entry.shown = was.shown;
+        entry.out = was.out;
+      }
       created?.push(entry);
       entry.near = wasNear;
       entry.near = nearOf(entry, eyeOf());
       if (entry.near) follow(entry);
+      if (Number.isFinite(entry.shown) && entry.shown !== settledHeight(entry))
+        blend(entry);
       return entry;
     }
 
@@ -324,23 +400,37 @@ export function createFlooredItems({ scene, report = uncaught }) {
               // Its read threw again: on its floor, tried as the eye moves.
               if (!entry.remove) continue;
             } else unfollow(entry);
-            queue(entry);
+            blend(entry);
           }
-        if (!moved.size) return;
-        const list = [];
-        for (const entry of moved) list.push(drawn(entry));
+        if (!moved.size && !blending.size) return false;
+        // Written anew (looks or places changed), and moved on their way.
+        const t = now();
+        for (const entry of moved) frameList.push(drawn(entry));
+        for (const entry of blending) {
+          if (moved.has(entry) || !entry.out) continue;
+          const height = heightAt(entry, t);
+          entry.out.pos.height = height;
+          entry.shown = height;
+          frameList.push(entry.out);
+        }
         try {
-          inner.upsert(list);
+          inner.upsert(frameList);
           moved.clear();
         } catch (error) {
           // Refused: written again next frame, and reported.
           pending.add(api);
           readFailed(error);
         }
+        frameList.length = 0;
+        // Still on their way: the next frame moves them on.
+        if (!blending.size) return false;
+        pending.add(api);
+        return true;
       },
       drop() {
-        for (const entry of entries.values()) unfollow(entry);
+        for (const entry of entries.values()) release(entry);
         entries = new Map();
+        blending.clear();
         moved.clear();
         track();
       },
@@ -362,7 +452,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
             for (let i = start; i <= end; i++) placed.add(String(ids[i]));
         for (const [id, entry] of entries) {
           if (!listed.has(id) || placed.has(id)) {
-            unfollow(entry);
+            release(entry);
             entries.delete(id);
             continue;
           }
@@ -381,7 +471,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
               entry.near = true;
               follow(entry);
             } else unfollow(entry);
-            queue(entry);
+            blend(entry);
           }
         }
         track();
@@ -390,7 +480,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
       movedOnGpu(id) {
         const entry = entries.get(id);
         if (!entry) return;
-        unfollow(entry);
+        release(entry);
         entries.delete(id);
         track();
       },
@@ -417,9 +507,9 @@ export function createFlooredItems({ scene, report = uncaught }) {
         return run();
       } catch (error) {
         // Made by this write, kept or not yet: let go.
-        for (const entry of created) if (!was.has(entry)) unfollow(entry);
+        for (const entry of created) if (!was.has(entry)) release(entry);
         for (const entry of entries.values())
-          if (!was.has(entry)) unfollow(entry);
+          if (!was.has(entry)) release(entry);
         for (const [entry, state] of was) {
           entry.item = state.item;
           if (entry.above !== state.above) {
@@ -466,7 +556,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
       const was = into.get(item.id) ?? from.get(item.id);
       const entry = floored(item) ? entryOf(item, was) : null;
       if (!entry) {
-        if (was) unfollow(was);
+        if (was) release(was);
         into.delete(item.id);
         return item;
       }
@@ -485,7 +575,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
             // One sent twice: the last is drawn, the first let go (`write`).
             const out = list.map((item) => write(item, next, entries));
             for (const [id, entry] of entries)
-              if (next.get(id) !== entry) unfollow(entry);
+              if (next.get(id) !== entry) release(entry);
             entries = next;
             track();
             return inner.set(out);
@@ -505,7 +595,7 @@ export function createFlooredItems({ scene, report = uncaught }) {
       for (const id of ids) {
         const was = entries.get(id);
         if (!was) continue;
-        unfollow(was);
+        release(was);
         entries.delete(id);
       }
       track();
@@ -539,6 +629,13 @@ export function createFlooredItems({ scene, report = uncaught }) {
       api.drop();
       return inner.dispose();
     };
+    // The height an item is drawn at now (between floor and clamp while it
+    // switches), for what follows it: null for one not floored.
+    if (tellsHeight)
+      handle.flooredHeight = (id) => {
+        const shown = entries.get(id)?.shown;
+        return Number.isFinite(shown) ? shown : null;
+      };
     return {
       itemOf: (id) => entries.get(id)?.item,
       columns: api.columns,
@@ -566,9 +663,13 @@ export function createFlooredItems({ scene, report = uncaught }) {
         for (const set of pending) running.push(set);
         pending.clear();
       }
-      if (looked) for (const set of live) set.frame(looked);
-      else for (const set of running) set.frame(null);
+      let moving = false;
+      if (looked) {
+        for (const set of live) if (set.frame(looked)) moving = true;
+      } else for (const set of running) if (set.frame(null)) moving = true;
       running.length = 0;
+      // Items on their way between floor and clamp: drawn on next frame too.
+      if (moving) requestRender();
       // Reads that threw: each error reported once.
       if (failed.length) {
         for (const error of failed) report(error);

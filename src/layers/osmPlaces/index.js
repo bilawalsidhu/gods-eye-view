@@ -1,11 +1,10 @@
-import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf } from '../../render/rendererOf.js';
 import { msg } from '../../i18n/marker.js';
 import { OSM_PLACES_LAYER_ID } from './model.js';
 import { createNominatimStatus } from '../../sources/nominatimStatus.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { ambientLabelEntry } from '../../data/ambientLabelOverlay.js';
-import { createFloorPins } from '../../data/floorPins.js';
+import { createFloorPins, pinAnchor } from '../../data/floorPins.js';
 export * from './model.js';
 
 const OVERLAY_SOURCE_ID = OSM_PLACES_LAYER_ID;
@@ -86,7 +85,14 @@ export function createOsmPlacesLayer({
         overlay.push(
           ambientLabelEntry({
             id: record.id,
-            position: fromDegrees(record.lon, record.lat, at.height),
+            // At its point as drawn, following it as it switches.
+            position: pinAnchor(
+              () => points,
+              `osm-place:${record.id}`,
+              record.lon,
+              record.lat,
+              at.height,
+            ),
             title: record.name.slice(0, 40),
             accent: COLOR,
             priority: LABEL_LIMIT - overlay.length,

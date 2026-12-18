@@ -11,7 +11,8 @@
   more than about 2 km from them, drawn over everything, instead of
   clamping to the drawn scene, which read the tiles under each one every
   time a tile loaded there. Closer in they clamp to the drawn surface as
-  before, so they sit exactly on it; the switch moves each in place and
-  never hides it. A point whose floor is not read yet waits off the map,
+  before, so they sit exactly on it; the switch glides each from one height
+  to the other over 0.4 s, never hiding it, and their names and cards move
+  with them. A point whose floor is not read yet waits off the map,
   never at sea level. A Street Level photo dot waiting for its floor is
   hidden, and a map click does not find it (samehkhamis, #2560).

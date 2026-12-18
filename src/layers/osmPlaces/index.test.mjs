@@ -209,7 +209,7 @@ test('on the ground floor, each place is given its own floor, drawn over everyth
   assert.equal(entries.length, 1, 'one named place');
   const { toLonLatH } = await import('../../geo/index.js');
   assert.ok(
-    Math.abs(toLonLatH(entries[0].position).height - floor.heightAt(27.7)) <
+    Math.abs(toLonLatH(entries[0].position()).height - floor.heightAt(27.7)) <
       1e-3,
   );
   assert.equal(floor.resolves.length, 0, 'warm floors are not asked for');

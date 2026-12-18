@@ -960,6 +960,14 @@ export interface DrawSet<T> {
   ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
+  /**
+   * Points and icons: the height, metres above the ellipsoid, a clamped
+   * item given a `floor` is drawn at now (its floor, its clamped ground, or
+   * between them while it switches), for what is drawn at it (a label)
+   * to follow; null for any other item. Optional: without it, what follows
+   * an item stands at its floor.
+   */
+  flooredHeight?(id: string): number | null;
   /** Items in the set. */
   size(): number;
   show: boolean;

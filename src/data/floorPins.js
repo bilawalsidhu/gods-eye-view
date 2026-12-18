@@ -1,3 +1,36 @@
+import { fromDegreesInto } from '../geo/ellipsoid.js';
+
+/**
+ * A position (ECEF, `{x, y, z}`) for what is drawn at a pin, a label or a
+ * card, that follows the pin as its set draws it: at the height the set
+ * says it is drawn at now (`flooredHeight`, between its floor and the drawn
+ * ground while it switches), else at `height`. Read each frame by the
+ * overlay, it allocates nothing: the same object is written each time.
+ * @param {() => object|null} setOf The pin's draw set, or null.
+ * @param {string} id The pin's item id.
+ * @param {number} lon
+ * @param {number} lat
+ * @param {number} height Where it stands without its set's answer.
+ * @returns {() => {x: number, y: number, z: number}}
+ */
+export function pinAnchor(setOf, id, lon, lat, height) {
+  const out = { x: 0, y: 0, z: 0 };
+  return () =>
+    fromDegreesInto(lon, lat, setOf()?.flooredHeight?.(id) ?? height, out);
+}
+
+/**
+ * The height a pin is drawn at now (`flooredHeight` of its set), else
+ * `height`: for a host placing its own card at the pin.
+ * @param {() => object|null} setOf
+ * @param {string} id
+ * @param {number} height
+ * @returns {() => number}
+ */
+export function pinHeight(setOf, id, height) {
+  return () => setOf()?.flooredHeight?.(id) ?? height;
+}
+
 /**
  * Pins that stand on the application's ground floor (`groundFloor`:
  * `cachedGroundFloor`, `resolveGroundFloorCells`) while the eye is far, and
