@@ -78,11 +78,12 @@ export function createOsmPlacesLayer({
           // from showing through the globe.
           disableDepthTest: floors.grounded ? Number.POSITIVE_INFINITY : 2500,
         });
-      if (record.name && overlay.length < LABEL_LIMIT)
+      // A name stands at its point, and waits with it for its floor.
+      if (at && record.name && overlay.length < LABEL_LIMIT)
         overlay.push(
           ambientLabelEntry({
             id: record.id,
-            position: fromDegrees(record.lon, record.lat),
+            position: fromDegrees(record.lon, record.lat, at.height),
             title: record.name.slice(0, 40),
             accent: COLOR,
             priority: LABEL_LIMIT - overlay.length,

@@ -8,7 +8,9 @@
  * level: its floor is asked for after the render (`warm`), and the pins are
  * drawn again when the read brought one of them a floor. A read that brought
  * none (the terrain service down) asks again only for a render made
- * meanwhile, so it is not asked in a loop. Without a ground floor every pin
+ * meanwhile, so it is not asked in a loop: a caller that draws on every
+ * frame asks (`place`) only when what it draws changes, and reads the cache
+ * alone (`peek`) on the frames between. Without a ground floor every pin
  * clamps to the ground as the scene draws it.
  *
  * @param {object} options

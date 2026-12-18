@@ -164,8 +164,9 @@ test('the layer has no row to switch on: only a search draws on it', () => {
 function onFloor(groundFloor) {
   const viewer = {};
   const { draw } = bindFakeDraw(viewer);
+  const host = fakeOverlayHost();
   const layer = createOsmPlacesLayer({
-    overlayHost: fakeOverlayHost(),
+    overlayHost: host,
     overpassConfigured: async () => true,
     groundFloor,
   });
@@ -177,12 +178,12 @@ function onFloor(groundFloor) {
     area: 'Kathmandu',
   });
   const [points] = draw.sets.values();
-  return { layer, points };
+  return { layer, points, host };
 }
 
-test('on the ground floor, each place stands at its own floor, drawn over everything', () => {
+test('on the ground floor, each place stands at its own floor, drawn over everything', async () => {
   const floor = fakeGroundFloor();
-  const { layer, points } = onFloor(floor);
+  const { layer, points, host } = onFloor(floor);
   assert.equal(points.items.size, 2);
   for (const record of RECORDS) {
     const point = points.items.get(`osm-place:${record.id}`);
@@ -199,14 +200,27 @@ test('on the ground floor, each place stands at its own floor, drawn over everyt
     assert.equal(point.color, '#7fe3ff');
   }
   assert.equal(points.spec.horizonCull, true, 'hidden past the horizon');
+  // The name stands at its point.
+  const [, entries] = host.calls
+    .findLast(([name]) => name === 'setEntries')
+    .slice(1);
+  assert.equal(entries.length, 1, 'one named place');
+  const { toLonLatH } = await import('../../geo/index.js');
+  assert.ok(
+    Math.abs(toLonLatH(entries[0].position).height - floor.heightAt(27.7)) <
+      1e-3,
+  );
   assert.equal(floor.resolves.length, 0, 'warm floors are not asked for');
   layer.destroy();
 });
 
 test('a place waits for its floor, never at sea level, and stands on it once read', async () => {
   const floor = fakeGroundFloor({ warm: false });
-  const { layer, points } = onFloor(floor);
+  const { layer, points, host } = onFloor(floor);
   assert.equal(points.items.size, 0, 'none before its floor');
+  const named = () =>
+    host.calls.findLast(([name]) => name === 'setEntries')[2].length;
+  assert.equal(named(), 0, 'no name before its point');
   await settleFloors();
   assert.deepEqual(
     floor.resolves.flat(),
@@ -215,6 +229,7 @@ test('a place waits for its floor, never at sea level, and stands on it once rea
   floor.release();
   await settleFloors();
   assert.equal(points.items.size, 2, 'drawn once the floor is read');
+  assert.equal(named(), 1, 'its name with it');
   for (const point of points.items.values()) {
     assert.equal(point.height, 'absolute');
     assert.equal(point.pos.height, floor.heightAt(point.pos.lat));
