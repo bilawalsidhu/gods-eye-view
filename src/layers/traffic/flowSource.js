@@ -74,7 +74,17 @@ export function createFlowTileSource({
       entry?.release();
       const segments = decodeFlowTile(bytes, z, x, y, { strict: true })
         .filter(isDrivableFlowSegment)
-        .flatMap((segment) => clipFlowSegment(segment, tileToBBox(z, x, y)));
+        .flatMap((segment) => {
+          const stamped =
+            mark && (mark.fetchedAt != null || mark.stale === true)
+              ? {
+                  ...segment,
+                  fetchedAt: mark.fetchedAt ?? null,
+                  stale: mark.stale === true,
+                }
+              : segment;
+          return clipFlowSegment(stamped, tileToBBox(z, x, y));
+        });
       if (mark) freshness.set(segments, mark);
       return segments;
     },
@@ -107,7 +117,7 @@ export function createFlowTileSource({
       return response;
     },
     ttlMs: 120_000,
-    maxTiles: 16,
+    maxTiles: 24,
   });
   let partial = false;
   /**
@@ -115,11 +125,14 @@ export function createFlowTileSource({
    * for this request, whether any came from the proxy's stale cache, and when
    * the oldest tile was fetched.
    */
-  async function fetchFlowDetail(bounds, { signal, zoom = 12 } = {}) {
+  async function fetchFlowDetail(
+    bounds,
+    { signal, zoom = 12, tiles: selection } = {},
+  ) {
     const result = await tiles.fetchBounds(bounds, {
       zoom,
       signal,
-      tiles: bounds.coverage?.coarse,
+      tiles: bounds.coverage?.coarse ?? selection,
     });
     partial = result.partial;
     const segments = bounds.coverage

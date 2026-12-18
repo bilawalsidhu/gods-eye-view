@@ -1,6 +1,6 @@
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
-import { liftGroundedHistory } from '../../data/timelineHistory.js';
+import * as ownHistoryWrites from '../flights/historyWrites.js';
 import {
   motionCourse,
   motionPosition,
@@ -36,7 +36,7 @@ import {
   recoveryMs,
   limitCourseStep,
 } from '../../data/motionModel.js';
-import { placeLiveAircraft } from '../flights/placed.js';
+import * as ownPlaced from '../flights/placed.js';
 import {
   modelVisualAnchor,
   modelAnchorWorld,
@@ -71,13 +71,27 @@ const RECORD_FIELDS = { speed: 'speedMps', track: 'track' };
 /** Whether two ECEF points are the same point, component for component. */
 const samePoint = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
 
+/**
+ * The layer's motion: where each contact is drawn each frame.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (../flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (../flights/historyWrites.js's, by default), for a
+ *   caller that keeps a copy of the histories.
+ */
 export function createMotion({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { placeLiveAircraft } = placed;
+  const { lift: liftHistory } = historyWrites;
   const {
     nearFarScalarValueAtDistance,
     clearFocusTarget,
@@ -136,18 +150,25 @@ export function createMotion({
     const out = result || vec();
     // A host-supplied placement decides where a live contact is drawn; with
     // none, or no answer for this contact, the layer's own motion below does.
-    if (
-      placeLiveAircraft(
-        flightState,
-        services.placement,
-        icao24,
-        info,
-        history,
-        out,
-        services.groundFloor?.cachedGroundFloor,
-      )
-    )
-      return out;
+    // A host's placement module may answer null instead: it owns the contact
+    // but has no place for it yet, so it is not drawn at all (the layer's own
+    // motion would draw it at another delay than the placement's).
+    const placedHere = placeLiveAircraft(
+      flightState,
+      services.placement,
+      icao24,
+      info,
+      history,
+      out,
+      services.groundFloor?.cachedGroundFloor,
+    );
+    if (placedHere) return out;
+    if (placedHere === null) {
+      flightState._drCourseDeg = null;
+      flightState._drSpeedMps = null;
+      flightState._drCourseHold = false;
+      return null;
+    }
     // Render behind real time, as late as the feed is (displayDelayMs), so we
     // interpolate between two KNOWN fixes whenever possible.
     const renderTime =
@@ -218,6 +239,22 @@ export function createMotion({
         knowsAt,
       },
     );
+  }
+
+  /**
+   * When the plane's newest position report was made, ms; without a report
+   * in its history, when it was last heard from; null without either.
+   * @param {string} icao24
+   * @returns {number|null}
+   */
+  function _lastReportEpochMs(icao24) {
+    const newest = flightState._positionHistory.get(icao24)?.at(-1);
+    if (newest)
+      return Number.isFinite(newest.reportEpochMs)
+        ? newest.reportEpochMs
+        : fixEpochMs(newest);
+    const contactMs = flightState.records.data.get(icao24)?.lastContactEpochMs;
+    return Number.isFinite(contactMs) ? contactMs : null;
   }
 
   /**
@@ -720,8 +757,9 @@ export function createMotion({
         continue;
       const drawnM = info.renderAltitudeM;
       info.renderAltitudeM = lifted;
-      liftGroundedHistory(
-        flightState._positionHistory.get(icao24),
+      liftHistory(
+        flightState._positionHistory,
+        icao24,
         fromDegrees(info.rawLon, info.rawLat, lifted),
         drawnM,
         lifted,
@@ -762,6 +800,7 @@ export function createMotion({
     _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
     _signalLost,
+    _lastReportEpochMs,
     _extrapolateFix,
     _isTrackWarmingUp,
     _trackedFocusSizePx,

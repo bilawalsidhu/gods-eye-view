@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
+import { worldCellKeyOf } from './worldHierarchy.js';
 
 test('an orbital badge survives threshold chatter and splits after a sustained loss', () => {
   const groups = new DetectionBracketGroups();
@@ -101,7 +102,19 @@ test('an airport/air cluster badge steps off live aircraft fuselages when its ce
   groups.begin(frame, 10, { minCount: 2 });
   for (let i = 0; i < 2; i++) {
     const cell = groups.sample(frame, pos, 400, 300, 14, 14, 'AIR');
-    groups.add(cell, 'flights', `a${i}`, '#39d0ff', 1, 400, 300, 14, 14, 0, false);
+    groups.add(
+      cell,
+      'flights',
+      `a${i}`,
+      '#39d0ff',
+      1,
+      400,
+      300,
+      14,
+      14,
+      0,
+      false,
+    );
   }
   // Aircraft sit right at the centroid (400, 300).
   const overlapsAir = (cx, cy, hw, hh) =>
@@ -124,4 +137,72 @@ test('an airport/air cluster badge steps off live aircraft fuselages when its ce
     'air cluster badge steps cleanly off the live aircraft fuselages',
   );
   assert.ok(badge.y < 300, 'prefers stepping above the fuselages first');
+});
+
+test('sampleAtXYZ of a point in numbers makes the cells sampleAt makes of the point', () => {
+  const frame = {
+    width: 1600,
+    height: 900,
+    viewProjectionMatrix: Float64Array.from([
+      1e-6, 0, 0, 0, 0, 1e-6, 0, 0, 0, 0, -1e-6, -1e-7, 0, 0, 0, 1,
+    ]),
+  };
+  const byObject = new DetectionBracketGroups();
+  const byNumbers = new DetectionBracketGroups();
+  for (const g of [byObject, byNumbers]) {
+    g.begin(frame, 400);
+    g.level = 9;
+  }
+  // Each cell's key and sums, as the point itself gives them.
+  const expected = new Map();
+  const box = new Float64Array(4);
+  const xyz = new Float64Array(3);
+  let seed = 7;
+  const random = () =>
+    (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  for (let i = 0; i < 200; i++) {
+    const p = {
+      x: 6378137 * (0.9 + random() * 0.1),
+      y: (random() - 0.5) * 2e5,
+      z: (random() - 0.5) * 2e5,
+    };
+    box[0] = random() * 1600;
+    box[1] = random() * 900;
+    box[2] = 4 + random() * 10;
+    box[3] = 4 + random() * 10;
+    const type = i % 3 ? 'AIR' : 'SEA';
+    const a = byObject.sampleAt(frame, p, box, type);
+    xyz[0] = p.x;
+    xyz[1] = p.y;
+    xyz[2] = p.z;
+    const b = byNumbers.sampleAtXYZ(frame, xyz, box, type);
+    assert.equal(b.key, a.key);
+    const key = worldCellKeyOf(p, 9);
+    assert.equal(a.key, key);
+    const e = expected.get(key) ?? { x: 0, y: 0, z: 0 };
+    e.x += p.x;
+    e.y += p.y;
+    e.z += p.z;
+    expected.set(key, e);
+  }
+  for (const [key, e] of expected) {
+    const c = byNumbers.cells.get(key);
+    assert.equal(c.sumX, e.x);
+    assert.equal(c.sumY, e.y);
+    assert.equal(c.sumZ, e.z);
+    assert.ok(Number.isFinite(c.area), 'its area worked out');
+  }
+  const cells = (g) =>
+    [...g.cells.values()].map((c) => ({
+      key: c.key,
+      count: c.count,
+      airCount: c.airCount,
+      footprint: c.footprint,
+      sumX: c.sumX,
+      sumY: c.sumY,
+      sumZ: c.sumZ,
+      area: c.area,
+    }));
+  assert.deepEqual(cells(byNumbers), cells(byObject));
+  assert.ok(byObject.cells.size > 1);
 });

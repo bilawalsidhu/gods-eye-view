@@ -1,6 +1,6 @@
 import {
   aircraftLayerModelSpec,
-  aircraftModelSpecCacheKey,
+  aircraftSpecCacheEntry,
   modelAircraftOfClass,
 } from '../flights/modelSpec.js';
 import { isEmergency } from '../../data/aircraftEmergency.js';
@@ -13,14 +13,22 @@ import {
   MODEL_WHITE,
 } from './policy.js';
 import * as policy from './policy.js';
-import { createAircraftModels } from '../../data/aircraftModelLayer.js';
+import { createAircraftModels as ownCreateAircraftModels } from '../../data/aircraftModelLayer.js';
 
+/**
+ * The layer's rendering: its models and how its contacts are drawn.
+ * @param {object} context The layer's parts context.
+ * @param {Function} [context.createAircraftModels] Builds the layer's model
+ *   set (data/aircraftModelLayer.js's, by default), for a caller that keeps
+ *   its own.
+ */
 export function createRendering({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  createAircraftModels = ownCreateAircraftModels,
 }) {
   const { tr3bIconKind } = services.aircraftPresentation;
 
@@ -29,8 +37,8 @@ export function createRendering({
    *  transmitter, classed a station, draws the ground station's mast. */
   function _modelSpec(meta) {
     meta = modelAircraftOfClass(meta, meta?.klass);
-    const key = aircraftModelSpecCacheKey(meta);
-    let spec = flightState._specCache.get(key);
+    const entry = aircraftSpecCacheEntry(flightState._specCache, meta);
+    let spec = entry.spec;
     if (spec) return spec;
     const base = aircraftLayerModelSpec(meta);
     spec = Object.freeze({
@@ -38,7 +46,7 @@ export function createRendering({
       headingOffsetDeg: MODEL_HEADING_OFFSET_DEG,
     });
     // Not cached before the model set loads: the answer changes once it has.
-    if (spec.model) flightState._specCache.set(key, spec);
+    if (spec.model) entry.spec = spec;
     return spec;
   }
 

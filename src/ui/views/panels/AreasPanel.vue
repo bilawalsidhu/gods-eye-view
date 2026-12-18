@@ -68,7 +68,7 @@ const summary = computed(() => {
     ].join(' · ');
   const parts = [];
   if (model.value.drawnCount)
-    parts.push(t('{n} drawn', { n: formatNumber(model.value.drawnCount) }));
+    parts.push(tn(model.value.drawnCount, '{n} drawn', '{n} drawn', { n: formatNumber(model.value.drawnCount) }));
   if (model.value.fileCount)
     parts.push(
       tn(model.value.fileCount, '{count} file ({features})', '{count} files ({features})', {

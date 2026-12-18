@@ -137,7 +137,8 @@ factories loaded (`gods-eye-view/render/cesium/unbound`), or `inputFor` throws.
 `onPointer(type, fn, { lease, modified })` subscribes to `down`, `move`, `up`,
 `click` or `dblclick`; with a lease it runs only while that lease is current.
 Only unmodified presses and moves arrive; a `move` subscriber with `modified`
-also hears moves made with Shift, Ctrl or Alt held. A tool
+also hears moves made with Shift, Ctrl or Alt held, and an `up` subscriber
+with it left-button releases made with one held. A tool
 takes its lease with `claimPointer(ownerId, { onLost })` from the same export
 (and gives it back with `releasePointer(lease)`), which also keeps every
 ambient subscriber off its clicks; `isPointerFree()` and `pointerOwner()`
@@ -446,6 +447,9 @@ or `requestServices.weather.getConditions` when supplied. If a host supplies onl
 Otherwise the composed shell uses the page-scoped point-weather service.
 The bare `ui/shell` takes the host's `services.fetchSpotWeather` and falls
 back to a supplied `services.fetchRegionalBrief`.
+The Cockpit calls `fetchRegionalBrief(latitude, longitude, { signal, language })`
+with the page's locale as `language`; `regional.getBrief` from
+`application/requests` sends it as `lang`, which `regionalBriefProxy` ignores.
 `application/requests` supplies the existing HTTP protocols with
 configurable endpoints and a scoped transport. Changing an endpoint works only
 for a compatible protocol; another protocol supplies a service adapter.

@@ -13,7 +13,12 @@ import {
 /** Numbers each layer instance's draw sets apart. */
 let instances = 0;
 
-export function createLifecycle({ state: layerState, parts, source }) {
+export function createLifecycle({
+  state: layerState,
+  services = {},
+  parts,
+  source,
+}) {
   const { resetFlowTileCache } = source;
 
   const methods = {
@@ -46,7 +51,15 @@ export function createLifecycle({ state: layerState, parts, source }) {
             blend: 'translucent',
             pickable: false,
             drawOrder: spriteDrawOrder('traffic'),
-            motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
+            motionClock: {
+              kind: 'live',
+              delayMs: 0,
+              frames: 'owner',
+              // Moved on update frames only, as the pace holds them.
+              ...(services.render?.updateFrameTime
+                ? { at: () => services.render.updateFrameTime('traffic') }
+                : {}),
+            },
             show: false,
           })
         : draw.points({
@@ -125,7 +138,9 @@ export function createLifecycle({ state: layerState, parts, source }) {
         source.prefetch?.();
       parts.animation.syncRenderDemand();
       layerState._lastAnimTime = 0;
-      if (layerState._dotSet) layerState._dotSet.show = layerState._showDots;
+      if (layerState._dotSet)
+        layerState._dotSet.show =
+          layerState._showDots && (layerState._detailOpacity ?? 1) > 0.02;
 
       const camera = cameraOf(viewer);
       layerState._preRenderRemover = frameOf(viewer).on(
@@ -287,15 +302,17 @@ export function createLifecycle({ state: layerState, parts, source }) {
     },
 
     /**
-     * Reclaim cached road tile snapshots, flow tile caches, and draped heat
-     * lines while the layer is disabled so constrained retirement frees memory
-     * while keeping draw-set handles alive for clean re-enable.
+     * Reclaim cached road tile snapshots, flow tile caches, the source's
+     * decoded road tiles (the shared copy too), and draped heat lines while
+     * the layer is disabled so constrained retirement frees memory while
+     * keeping draw-set handles alive for clean re-enable.
      */
     releaseMemory() {
       if (layerState._enabled) return false;
       parts.rendering.removeHeatLines();
       layerState._tileCache.clear();
       resetFlowTileCache();
+      source.releaseSharedRoadTiles?.();
       layerState._count = 0;
       layerState._lastUpdate = null;
       return true;

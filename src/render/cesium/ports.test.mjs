@@ -9,7 +9,7 @@ import {
   listenerList,
   viewSheetScale,
 } from './ports.js';
-import { updateCameraChanged } from './internals.js';
+import { dropFailedBuildError, updateCameraChanged } from './internals.js';
 import { createNativeClick } from './nativeClick.js';
 
 test('view sheets are halved on a device short of memory, whole elsewhere', () => {
@@ -71,6 +71,7 @@ test('capabilities follow what the scene supports', () => {
   const effects = [
     'followFrame',
     'pointVisibility',
+    'eyeHeight',
     'followAutodetect',
     'cameraChangeThreshold',
     'holdChanges',
@@ -269,7 +270,11 @@ const point = (id) => ({
 });
 
 test('height queries see through very large sets, built once per change', () => {
-  const { widget, calls } = fakeWidget();
+  // Over 3D tiles drawn in place of the globe: the scene is sampled (over
+  // the globe alone, the globe answers).
+  const { widget, calls } = fakeWidget({
+    globe: { show: false, getHeight: () => 0 },
+  });
   const ports = createCesiumPorts(widget, { capabilities: all });
   const big = ports.draw.points({ id: 'big' });
   big.set(Array.from({ length: 150_000 }, (_, i) => point(String(i))));
@@ -1106,6 +1111,50 @@ test('whenSettled settles once shown tiles have loaded under a hidden globe', as
     });
   } finally {
     clearInterval(ticker);
+    ports.dispose();
+  }
+});
+
+test("whenSettled names a field's build as 'draw': a timeout while it rebuilds, a failure once it fails, nothing once hidden", async () => {
+  const { widget, scene, raise } = tickingWidget();
+  const list = [];
+  // A raster shell's surface asks its collection whether it holds it.
+  scene.primitives = Object.assign(listedPrimitives(list), {
+    contains: (p) => list.includes(p),
+  });
+  scene.globe = { show: false, tilesLoaded: true };
+  scene.requestRender = () => setTimeout(() => raise('postRender'), 1);
+  const ports = createCesiumPorts(widget, {
+    capabilities: new Set(['fields']),
+  });
+  const image = () => ({ canvas: { width: 64, height: 32 }, key: 'k' });
+  // The newest surface's worker build fails, and the next frame sees it.
+  const failStage = () => {
+    dropFailedBuildError(list.at(-1));
+    raise('postRender');
+  };
+  try {
+    const field = ports.draw.field({
+      kind: 'rasterShell',
+      id: 'shell',
+      image: image(),
+      rectangle: { west: -100, south: 20, east: -60, north: 40 },
+      heightM: 6_000,
+    });
+    failStage();
+    field.update({ image: image() });
+    const rebuilding = await ports.whenSettled({ timeoutMs: 100 });
+    assert.equal(rebuilding.state, 'timeout');
+    assert.ok(rebuilding.blockers.includes('draw'), 'still building');
+    failStage();
+    assert.deepEqual(await ports.whenSettled({ timeoutMs: 100 }), {
+      state: 'failed',
+      blockers: ['draw'],
+    });
+    field.show = false;
+    const hidden = await ports.whenSettled({ timeoutMs: 100 });
+    assert.ok(!hidden.blockers.includes('draw'), 'nothing shown has failed');
+  } finally {
     ports.dispose();
   }
 });

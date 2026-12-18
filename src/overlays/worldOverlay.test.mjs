@@ -52,6 +52,8 @@ import {
   setOverlayTheme,
   setLiveContactLookup,
   setProtectedBracketLookup,
+  setAnnotationCalloutRects,
+  subscribeAnnotationCalloutRects,
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
 import { NATIVE_CARD_THEME_PLATES } from './worldOverlayTokens.js';
@@ -3129,9 +3131,18 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const calloutDrawIdx = env.ctx.calls.findIndex(
     (call) => call[0] === 'fillText' && call[1] === 'UAL123',
   );
-  assert.ok(trafficBracketIdx >= 0, 'surface traffic brackets paint on z6 shared canvas');
-  assert.ok(thumbDrawIdx >= 0, 'ambient CCTV thumbnail paints on z6 shared canvas');
-  assert.ok(calloutDrawIdx >= 0, 'detection callout paints on z6 shared canvas');
+  assert.ok(
+    trafficBracketIdx >= 0,
+    'surface traffic brackets paint on z6 shared canvas',
+  );
+  assert.ok(
+    thumbDrawIdx >= 0,
+    'ambient CCTV thumbnail paints on z6 shared canvas',
+  );
+  assert.ok(
+    calloutDrawIdx >= 0,
+    'detection callout paints on z6 shared canvas',
+  );
   assert.ok(
     trafficBracketIdx < thumbDrawIdx && thumbDrawIdx < calloutDrawIdx,
     `expected traffic brackets (${trafficBracketIdx}) < ambient CCTV thumbnail (${thumbDrawIdx}) < detection callouts (${calloutDrawIdx})`,
@@ -3158,7 +3169,8 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   const rect = getOverlayPaintRect('cctv', 'cam-i80');
   assert.ok(rect);
   assert.equal(
-    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ?? false,
+    calloutOccupied?.collidesExcludingOwner?.(rect, 'flights', 'UAL123', 4) ??
+      false,
     false,
     'ambient CCTV thumbnail does not block live detection callout placement',
   );
@@ -3168,7 +3180,9 @@ test('ambient CCTV thumbnail paints above z5 brackets yet below z6 detection cal
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    dimmedDrawAlpha > 0 && dimmedDrawAlpha <= 0.36 && normalDrawAlpha > dimmedDrawAlpha * 2,
+    dimmedDrawAlpha > 0 &&
+      dimmedDrawAlpha <= 0.36 &&
+      normalDrawAlpha > dimmedDrawAlpha * 2,
     `ambient CCTV thumbnail preserves 0.35x live-contact dimming (dimmed=${dimmedDrawAlpha}, normal=${normalDrawAlpha})`,
   );
 
@@ -5049,6 +5063,59 @@ test('badges that have not moved solve and paint nothing again', () => {
     env.postRender.raise();
     assert.ok(getWorldOverlayDiagnostics().solveRevision > solved);
   } finally {
+    env.cleanup();
+  }
+});
+
+test('subscribeAnnotationCalloutRects notifies synchronously without waking a dormant canvas and survives destroy/re-init cleanly', () => {
+  const env = installMockEnvironment({ width: 800, height: 600, dpr: 2 });
+  initWorldOverlay(env.viewer);
+  const snapshots = [];
+  const stop = subscribeAnnotationCalloutRects((bounds) => {
+    snapshots.push(bounds.count);
+  });
+  try {
+    setAnnotationCalloutRects(
+      env.viewer,
+      [{ x: 100, y: 120, w: 140, h: 42 }],
+      1,
+    );
+    env.postRender.raise();
+    const canvas = env.document.getElementById('world-overlay-canvas');
+    assert.deepEqual(snapshots, [0, 1]);
+    assert.equal(canvas.width, 0, 'dormant canvas stays unsized');
+    assert.equal(
+      env.ctx.calls.filter((c) => c[0] === 'clearRect').length,
+      0,
+      'zero full-canvas clears when only annotation observer is active',
+    );
+    // Destroy clears bounds immediately without detaching observer; re-init resumes delivery.
+    destroyWorldOverlay();
+    assert.equal(snapshots[snapshots.length - 1], 0);
+    initWorldOverlay(env.viewer);
+    setAnnotationCalloutRects(
+      env.viewer,
+      [{ x: 500, y: 400, w: 120, h: 36 }],
+      1,
+    );
+    assert.equal(snapshots[snapshots.length - 1], 1);
+    // A subscriber that throws on initial sync is never retained to poison
+    // subsequent publications or destroy.
+    assert.throws(() => {
+      subscribeAnnotationCalloutRects(() => {
+        throw new Error('boom');
+      });
+    }, /boom/);
+    assert.doesNotThrow(() => {
+      setAnnotationCalloutRects(
+        env.viewer,
+        [{ x: 120, y: 140, w: 80, h: 24 }],
+        1,
+      );
+      destroyWorldOverlay();
+    });
+  } finally {
+    stop();
     env.cleanup();
   }
 });

@@ -81,12 +81,62 @@ export function focusTargetEmphasis(
   spriteHalfHeightPx = spriteHalfWidthPx,
   previouslyFarther = previouslyCompeting,
 ) {
-  if (!target?.screenRect || !spriteScreenPosition) return 1;
+  // Anything not a number reads as NaN: not finite, as Number.isFinite read it.
+  _emphasisNumbers[0] =
+    typeof spriteCameraDistance === 'number' ? spriteCameraDistance : NaN;
+  _emphasisNumbers[1] =
+    typeof spriteHalfWidthPx === 'number' ? spriteHalfWidthPx : NaN;
+  _emphasisNumbers[2] =
+    typeof spriteHalfHeightPx === 'number' ? spriteHalfHeightPx : NaN;
+  targetEmphasisOfNumbers(
+    spriteScreenPosition,
+    target,
+    tuning,
+    previouslyCompeting,
+    previouslyFarther,
+  );
+  return _emphasisNumbers[3];
+}
+
+/**
+ * `focusTargetEmphasis`'s numbers, in and out: the sprite's camera distance,
+ * half-width and half-height (px), then the emphasis. A call the optimizer
+ * does not inline boxes each number passed to it and the one it returns, a
+ * new heap number each, and `advanceSpriteFocus` asks for every sprite every
+ * pass; through this array none is. Its readers take plain data (the
+ * published target, spread tuning, {x, y} positions): a getter there that
+ * asked for another sprite's emphasis would overwrite it mid-read.
+ */
+const _emphasisNumbers = new Float64Array(4);
+
+/**
+ * `focusTargetEmphasis` on the numbers in `_emphasisNumbers` (distance,
+ * half-width, half-height), its answer written to `_emphasisNumbers[3]`.
+ */
+function targetEmphasisOfNumbers(
+  spriteScreenPosition,
+  target,
+  tuning,
+  previouslyCompeting,
+  previouslyFarther,
+) {
+  // Its numbers read before anything else, its answer written on the way
+  // out: nothing read in between (a getter asking for another sprite's
+  // emphasis) can change either.
+  const spriteCameraDistance = _emphasisNumbers[0];
+  const spriteHalfWidthPx = _emphasisNumbers[1];
+  const spriteHalfHeightPx = _emphasisNumbers[2];
+  if (!target?.screenRect || !spriteScreenPosition) {
+    _emphasisNumbers[3] = 1;
+    return;
+  }
   if (
     !Number.isFinite(spriteScreenPosition.x) ||
     !Number.isFinite(spriteScreenPosition.y)
-  )
-    return 1;
+  ) {
+    _emphasisNumbers[3] = 1;
+    return;
+  }
 
   // Published rects already contain their publication-time padding. The
   // delta keeps direct pure-function calls and runtime A/B overrides honest.
@@ -111,10 +161,16 @@ export function focusTargetEmphasis(
     spriteScreenPosition.x <= rect.right + expansionX &&
     spriteScreenPosition.y >= rect.top - expansionY &&
     spriteScreenPosition.y <= rect.bottom + expansionY;
-  if (!inside) return 1;
+  if (!inside) {
+    _emphasisNumbers[3] = 1;
+    return;
+  }
 
-  const floor = clamp(tuning.dimFloor, 0.01, 1);
-  if (tuning.nearerBehavior === 'dim') return floor;
+  const floor = Math.min(1, Math.max(0.01, tuning.dimFloor));
+  if (tuning.nearerBehavior === 'dim') {
+    _emphasisNumbers[3] = floor;
+    return;
+  }
 
   const distanceBand = Number.isFinite(target.cameraDistance)
     ? Math.max(0, target.cameraDistance * tuning.distanceHysteresisRatio)
@@ -126,9 +182,13 @@ export function focusTargetEmphasis(
     !Number.isFinite(spriteCameraDistance) ||
     !Number.isFinite(fartherThreshold) ||
     spriteCameraDistance >= fartherThreshold;
-  if (farther) return floor;
-  if (tuning.nearerBehavior === 'partial') return floor + (1 - floor) * 0.5;
-  return 1;
+  if (farther) {
+    _emphasisNumbers[3] = floor;
+    return;
+  }
+  // The behaviour read before the answer is written.
+  const partial = tuning.nearerBehavior === 'partial';
+  _emphasisNumbers[3] = partial ? floor + (1 - floor) * 0.5 : 1;
 }
 
 /** Slack (CSS px) for a place worked out apart from the renderer's projection. */
@@ -175,24 +235,25 @@ export function focusTargetMayReach(target, x, y, halfWidthPx, halfHeightPx) {
  * @returns {number}
  */
 export function smoothFocusEmphasis(current, target, elapsedMs, tuning) {
-  const from = clamp(
-    Number.isFinite(current) ? current : 1,
-    tuning.dimFloor,
+  const from = Math.min(
     1,
+    Math.max(tuning.dimFloor, Number.isFinite(current) ? current : 1),
   );
-  const to = clamp(Number.isFinite(target) ? target : 1, tuning.dimFloor, 1);
+  const to = Math.min(
+    1,
+    Math.max(tuning.dimFloor, Number.isFinite(target) ? target : 1),
+  );
   if (Math.abs(to - from) < Number.EPSILON) return to;
   const duration = to < from ? tuning.attackMs : tuning.releaseMs;
   if (duration <= 0) return to;
-  const t = clamp(
-    (Number.isFinite(elapsedMs) ? elapsedMs : 0) / duration,
-    0,
+  const t = Math.min(
     1,
+    Math.max(0, (Number.isFinite(elapsedMs) ? elapsedMs : 0) / duration),
   );
   // Cubic ease-out reaches the exact endpoint at the configured duration and
   // stays continuous when a moving contact reverses direction mid-transition.
   const eased = 1 - (1 - t) ** 3;
-  return clamp(from + (to - from) * eased, tuning.dimFloor, 1);
+  return Math.min(1, Math.max(tuning.dimFloor, from + (to - from) * eased));
 }
 
 /**
@@ -524,16 +585,23 @@ export function advanceSpriteFocus(
     oldElapsedMs,
     tuning,
   );
-  const targetDesired = focusTargetEmphasis(
+  // focusTargetEmphasis, its numbers through _emphasisNumbers (no number
+  // passed to the call or returned from it is boxed).
+  const competing = state.desired < 1;
+  _emphasisNumbers[0] =
+    typeof cameraDistance === 'number' ? cameraDistance : NaN;
+  _emphasisNumbers[1] =
+    typeof spriteHalfWidthPx === 'number' ? spriteHalfWidthPx : NaN;
+  _emphasisNumbers[2] =
+    typeof spriteHalfHeightPx === 'number' ? spriteHalfHeightPx : NaN;
+  targetEmphasisOfNumbers(
     screenPosition,
-    cameraDistance,
     target,
     tuning,
-    state.desired < 1,
-    spriteHalfWidthPx,
-    spriteHalfHeightPx,
+    competing,
     state.wasFarther,
   );
+  const targetDesired = _emphasisNumbers[3];
   const spotlightDesired = spotlightApplies
     ? isSpotlightMatch(layerId, entityId, record)
       ? 1

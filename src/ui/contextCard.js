@@ -64,9 +64,23 @@ export function openContextCard(item) {
   }
 }
 
-/** Close the Context card. */
-export function closeContextCard() {
-  connected?.clear();
+/**
+ * Close the Context card. When `match` is given (`{ layerId?, id? }`), only
+ * closes the card if the open card matches so a retiring layer never dismisses
+ * another layer's active card.
+ * @param {{ layerId?: string, id?: string|number }|null} [match]
+ * @returns {boolean} Whether a card was closed (or cleared unconditionally).
+ */
+export function closeContextCard(match) {
+  if (!connected) return false;
+  if (match && typeof match === 'object') {
+    const normalized = {
+      ...(match.layerId ? { layerId: String(match.layerId) } : {}),
+      ...(match.id != null ? { id: String(match.id) } : {}),
+    };
+    return connected.clear(normalized) !== false;
+  }
+  return connected.clear() !== false;
 }
 
 /**
@@ -123,6 +137,63 @@ function sectionsChanged() {
       cb(sections);
     } catch (error) {
       console.warn('[contextCard] a section listener failed', error);
+    }
+  }
+}
+
+/** Host sections on a Context list, by the list's id, in the order added. */
+const listSections = new Map();
+const listSectionListeners = new Set();
+
+/**
+ * Add a section of the host's own to a Context list, under its filters. Only
+ * the News list (`news`) shows them now. The component gets `view`, the view
+ * the list renders (for News, the layer's feed view: its `filters`, `items`,
+ * `times`, `timesFrom`, `asOf`, `hasMore`, `loading`), and `onParams(params)`,
+ * which sets the list's layer params as the list's own controls do.
+ * @param {string} listId
+ * @param {object|Function} component A Vue component.
+ * @returns {() => void} Remove it again.
+ */
+export function addContextListSection(listId, component) {
+  if (typeof listId !== 'string' || !listId)
+    throw new TypeError('addContextListSection needs a list id');
+  if (!component || !['object', 'function'].includes(typeof component))
+    throw new TypeError('addContextListSection needs a component');
+  const entry = { key: `list-section-${sectionKey++}`, component };
+  listSections.set(listId, [...(listSections.get(listId) ?? []), entry]);
+  listSectionsChanged(listId);
+  return () => {
+    const list = listSections.get(listId) ?? [];
+    if (!list.includes(entry)) return;
+    listSections.set(
+      listId,
+      list.filter((each) => each !== entry),
+    );
+    listSectionsChanged(listId);
+  };
+}
+
+/** A list's host sections as `{key, component}`, in order (the list reads them). */
+export function _contextListSections(listId) {
+  return listSections.get(listId) ?? [];
+}
+
+/** Hear a list's host sections change: `cb(sections)` (the list). */
+export function _onContextListSections(listId, cb) {
+  const entry = { listId, cb };
+  listSectionListeners.add(entry);
+  return () => listSectionListeners.delete(entry);
+}
+
+function listSectionsChanged(listId) {
+  const list = _contextListSections(listId);
+  for (const entry of [...listSectionListeners]) {
+    if (entry.listId !== listId) continue;
+    try {
+      entry.cb(list);
+    } catch (error) {
+      console.warn('[contextCard] a list section listener failed', error);
     }
   }
 }
