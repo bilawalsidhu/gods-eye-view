@@ -397,6 +397,19 @@ function nameKey(name) {
 /** Same name, or a Wikidata name inside a charted description, this close: one wreck. */
 const CHARTED_TWIN_KM = 10;
 
+/**
+ * Whether a charted or heritage name (`key`, `padded` with spaces) names this
+ * Wikidata wreck: the same name, or a distinctive Wikidata name (two words or
+ * more, or one of six letters or more) inside a longer description. A short
+ * single word ("Lynx") must match the whole name, so a site that only
+ * mentions it is not taken for that wreck.
+ */
+function sameCharted(wikidataKey, key, padded) {
+  if (wikidataKey === key) return true;
+  const distinctive = wikidataKey.includes(' ') || wikidataKey.length >= 6;
+  return distinctive && padded.includes(` ${wikidataKey} `);
+}
+
 /** Note that a Wikidata record is also listed by another source. */
 function addAlsoIn(record, source) {
   const known = record.alsoIn ? String(record.alsoIn).split(',') : [];
@@ -447,25 +460,36 @@ export function mergeShipwreckRecords(
   const named = wikidata
     .map((record) => ({ record, key: nameKey(record.name) }))
     .filter(({ key }) => key.length >= 4);
-  for (const record of [...kartverket, ...riksantikvaren]) {
-    const key = nameKey(record.name);
-    const padded = ` ${key} `;
-    const twin =
-      key &&
-      named.find(
-        (candidate) =>
-          (candidate.key === key || padded.includes(` ${candidate.key} `)) &&
-          greatCircleKm(candidate.record, record) <= CHARTED_TWIN_KM,
-      )?.record;
-    if (!twin) {
-      kept.push(record);
-      continue;
+  for (const list of [kartverket, riksantikvaren]) {
+    // Every name match in range, nearest first; each Wikidata wreck takes at
+    // most one record of each source, so a second site nearby (an anchor, a
+    // neighbouring hull) keeps its own marker.
+    const pairs = [];
+    for (const record of list) {
+      const key = nameKey(record.name);
+      if (!key) continue;
+      const padded = ` ${key} `;
+      for (const candidate of named) {
+        if (!sameCharted(candidate.key, key, padded)) continue;
+        const km = greatCircleKm(candidate.record, record);
+        if (km <= CHARTED_TWIN_KM)
+          pairs.push({ record, twin: candidate.record, km });
+      }
     }
-    if (!hasWhen(twin)) takeWhen(twin, record);
-    twin.depth ??= record.depth;
-    twin.protected ||= record.protected;
-    twin.country ||= record.country;
-    addAlsoIn(twin, record.source);
+    pairs.sort((a, b) => a.km - b.km);
+    const merged = new Set();
+    const taken = new Set();
+    for (const { record, twin } of pairs) {
+      if (merged.has(record) || taken.has(twin)) continue;
+      merged.add(record);
+      taken.add(twin);
+      if (!hasWhen(twin)) takeWhen(twin, record);
+      twin.depth ??= record.depth;
+      twin.protected ||= record.protected;
+      twin.country ||= record.country;
+      addAlsoIn(twin, record.source);
+    }
+    for (const record of list) if (!merged.has(record)) kept.push(record);
   }
   return [...wikidata, ...kept];
 }

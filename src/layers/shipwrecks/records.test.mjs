@@ -427,3 +427,57 @@ test('a Norwegian record naming a Wikidata wreck nearby merges into it', () => {
   assert.equal(ship.alsoIn, 'kartverket,riksantikvaren');
   assert.ok(merged.some((r) => r.id === 'kartverket:far'));
 });
+
+test('a Wikidata wreck takes one record per source; the rest keep their markers', () => {
+  const wikidata = () => [
+    {
+      id: 'wikidata:Q2',
+      source: 'wikidata',
+      lat: 59.7,
+      lon: 10.59,
+      name: 'Blücher',
+      year: 1940,
+      date: null,
+      dating: null,
+      depth: null,
+    },
+  ];
+  const sites = normalizeRiksantikvarenRows([
+    { id: 'anchor', lat: 59.72, lon: 10.6, name: 'Blücher, anker' },
+    { id: 'hull', lat: 59.701, lon: 10.59, name: 'Blücher' },
+  ]);
+  const merged = mergeShipwreckRecords([], wikidata(), [], sites);
+  assert.deepEqual(
+    merged.map((r) => r.id).sort(),
+    ['riksantikvaren:anchor', 'wikidata:Q2'],
+    'the nearest site merges; the anchor stays its own marker',
+  );
+});
+
+test('a short Wikidata name must match the whole charted name', () => {
+  const wikidata = () => [
+    {
+      id: 'wikidata:Q3',
+      source: 'wikidata',
+      lat: 61.41,
+      lon: 4.98,
+      name: 'Lynx',
+      year: 1944,
+      date: null,
+      dating: null,
+      depth: null,
+    },
+  ];
+  const mention = normalizeRiksantikvarenRows([
+    { id: 'lighter', lat: 61.45, lon: 4.98, name: 'Lynx-bukta, lekter' },
+  ]);
+  assert.equal(
+    mergeShipwreckRecords([], wikidata(), [], mention).length,
+    2,
+    'a site that only mentions the word stays its own wreck',
+  );
+  const exact = normalizeRiksantikvarenRows([
+    { id: 'lynx', lat: 61.45, lon: 4.98, name: 'Lynx' },
+  ]);
+  assert.equal(mergeShipwreckRecords([], wikidata(), [], exact).length, 1);
+});
