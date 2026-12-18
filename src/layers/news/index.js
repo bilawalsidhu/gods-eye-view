@@ -225,7 +225,8 @@ function reportPlace(geo) {
  * selected report's id or null, whose own card the layer still draws at its
  * marker; it is called with no cards when the layer is turned off. With
  * `groundFloor`, close up, an event whose marker's floor is not read yet has
- * no card until it is; zoomed out, its card has height 0 until then. Its second argument
+ * no card until its first read lands (at height 0 if that brought no floor);
+ * zoomed out, its card has height 0 until then. Its second argument
  * also says whether the layer shows its close-up view (`detail`: below
  * NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
  *
@@ -239,7 +240,8 @@ function reportPlace(geo) {
  * `groundFloor` (the application's ground floor: `cachedGroundFloor`,
  * `resolveGroundFloorCells`) places each report marker at its place's floor,
  * read from that cache and never from the drawn scene, drawn over
- * everything; without it markers clamp to the drawn ground.
+ * everything; without it, or where a read brought no floor, markers clamp to
+ * the drawn ground.
  */
 
 export function createNewsLayer({
@@ -392,42 +394,48 @@ export function createNewsLayer({
   // A pin stands at the ground floor's height for its place (`groundFloor`,
   // its cache only: no read of the drawn scene), drawn at that height with
   // no clamping. A pin whose floor is not cached yet is left out, with its
-  // cards, until it is, never drawn at sea level under a city; its floor is
-  // asked for after the render (`warmFloors`). With no ground floor given,
-  // pins clamp to the ground as the scene draws it.
+  // cards, until its first read lands, never drawn at sea level under a
+  // city; its floor is asked for after the render (`warmFloors`). A pin
+  // whose read brought no floor (the terrain service down) clamps to the
+  // ground until a later read brings one. With no ground floor given, pins
+  // clamp to the ground as the scene draws it.
   const floorOf = (lat, lon) => {
     const floor = groundFloor?.cachedGroundFloor?.(lat, lon);
     return Number.isFinite(floor) ? floor : null;
   };
   let coldFloors = [];
   let floorsWarming = false;
+  // The places a read brought no floor for.
+  const floorless = new Set();
+  const placeKey = (lat, lon) => `${lat},${lon}`;
 
   /**
    * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
    * draw item's `pos` and `clamp` (its `height`); null while its floor is
-   * not cached (it is then asked for).
+   * not cached and its first read has not landed. A floor not cached is
+   * asked for.
    */
   function pinPlacement(report, pin = 0) {
     const { lat, lon } = reportMarkerPosition(report, pin);
-    if (!groundFloor)
+    const floor = groundFloor ? floorOf(lat, lon) : null;
+    if (floor !== null)
       return {
         lat,
         lon,
-        height: 0,
-        pos: fromDegrees(lon, lat),
-        clamp: 'clampGround',
+        height: floor,
+        pos: fromDegrees(lon, lat, floor),
+        clamp: 'absolute',
       };
-    const floor = floorOf(lat, lon);
-    if (floor === null) {
+    if (groundFloor) {
       coldFloors.push({ lat, lon });
-      return null;
+      if (!floorless.has(placeKey(lat, lon))) return null;
     }
     return {
       lat,
       lon,
-      height: floor,
-      pos: fromDegrees(lon, lat, floor),
-      clamp: 'absolute',
+      height: 0,
+      pos: fromDegrees(lon, lat),
+      clamp: 'clampGround',
     };
   }
 
@@ -437,14 +445,14 @@ export function createNewsLayer({
     return { lat, lon, height: floorOf(lat, lon) ?? 0 };
   }
 
-  /** The pin's ECEF position, null while its floor is not cached. */
+  /** The pin's ECEF position, null while the pin is left out. */
   const markerCartesian = (report, pin = 0) =>
     pinPlacement(report, pin)?.pos ?? null;
 
   // The floors of the pins the last render left out, asked for one read at
   // a time. The pins are drawn again when the read brought one of them a
-  // floor; a read that brought none (the terrain service down) asks again
-  // only for a render made meanwhile, so it is not asked in a loop.
+  // floor, or was the first to bring one of them none; any other read asks
+  // again only for a render made meanwhile, so it is not asked in a loop.
   function warmFloors() {
     const resolve = groundFloor?.resolveGroundFloorCells;
     if (!coldFloors.length || floorsWarming || typeof resolve !== 'function')
@@ -458,7 +466,18 @@ export function createNewsLayer({
       .then(() => {
         floorsWarming = false;
         if (destroyed || !enabled) return;
-        if (points.some(({ lat, lon }) => floorOf(lat, lon) !== null)) render();
+        let redraw = false;
+        for (const { lat, lon } of points) {
+          const key = placeKey(lat, lon);
+          if (floorOf(lat, lon) !== null) {
+            floorless.delete(key);
+            redraw = true;
+          } else if (!floorless.has(key)) {
+            floorless.add(key);
+            redraw = true;
+          }
+        }
+        if (redraw) render();
         else warmFloors();
       });
   }
@@ -954,8 +973,9 @@ export function createNewsLayer({
         return true;
       })
       .flatMap((report) => {
-        // At its marker, on the marker's floor. Close up, none while that is
-        // not read; zoomed out, where the markers are not drawn and a height
+        // At its marker, on the marker's floor. Close up, none until the
+        // floor's first read lands, then at height 0 if that brought no
+        // floor; zoomed out, where the markers are not drawn and a height
         // makes no difference, no floor is asked for.
         const at = detail ? pinPlacement(report, 0) : farPlacement(report);
         if (!at) return [];
@@ -1893,6 +1913,7 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
+      floorless.clear();
       hotspotsRead = false;
       listOrder = null;
       listOrderFor = '';
