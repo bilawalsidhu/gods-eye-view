@@ -786,3 +786,6 @@ export const USGS_HIVIS_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
  * that shoot in daylight only. */
 export const USGS_HIVIS_MAX_IMAGE_AGE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_USGS_HIVIS_MAX_SOURCES = 500;
+
+/** The only directory Spain DGT camera frames may come from. */
+export const SPAIN_IMAGE_ORIGIN = 'https://etraffic.dgt.es/camarasEtraffic/';
