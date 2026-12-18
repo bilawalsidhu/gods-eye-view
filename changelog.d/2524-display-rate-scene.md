@@ -5,3 +5,7 @@
   update), from 3 a second up to every frame, so a selected aircraft seen
   close moves every frame while a far-off fleet updates 3 to 30 times a
   second (Sameh Khamis, #2524).
+- Live vessel placement still runs at most 30 times a second at any Frame
+  rate, and Wind's particles are painted as before (at most 30 times a second,
+  and on each frame the camera moves), so a fast Frame rate costs no more of
+  each frame than before.
