@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, shallowRef, watch } from 'vue';
-import { formatNumber, t } from '../../../i18n/index.js';
+import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { listCardMemory } from '../../kit/ContextListCard.vue';
 import { LIST_PAGE_SIZE } from '../../contextNearby.js';
 import { clearCardShown, setCardShown } from '../../cardsShown.js';
@@ -174,7 +174,7 @@ onBeforeUnmount(() => {
       <NearbyLists v-if="overhead.length" :lists="[group(overhead, first + above.length, false)]" :title="overheadLabel" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
       <p v-if="dividerShown" class="layer-card__divider" role="separator">{{ divider }}</p>
       <NearbyLists v-if="below.length" :lists="[group(below, first + above.length + overhead.length, false)]" :title="divider || name" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
-      <p v-if="rowsEnd && more > 0" class="view-context__tile-age layer-card__end">{{ t('{n} more in range, farther out', { n: formatNumber(more) }) }}</p>
+      <p v-if="rowsEnd && more > 0" class="view-context__tile-age layer-card__end">{{ tn(more, '{n} more in range, farther out', '{n} more in range, farther out', { n: formatNumber(more) }) }}</p>
       <p v-if="rowsEnd && end" class="view-context__tile-age layer-card__end">{{ end }}</p>
     </div>
     <!-- Rows left out by the layer's filter continue on the same pager. -->

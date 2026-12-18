@@ -56,7 +56,11 @@ test('growing the atlas zeroes its replaced backing canvas, and releaseCanvas/en
     assert.equal(atlas.width, 2048);
     assert.notEqual(atlas.canvas, firstCanvas);
     assert.equal(firstCanvas.width, 0, 'replaced backing canvas width zeroed');
-    assert.equal(firstCanvas.height, 0, 'replaced backing canvas height zeroed');
+    assert.equal(
+      firstCanvas.height,
+      0,
+      'replaced backing canvas height zeroed',
+    );
     assert.equal(atlas.ready(tenth), true);
 
     // Releasing the backing canvas zeroes it while keeping slots and ready state intact.
@@ -85,9 +89,540 @@ test('growing the atlas zeroes its replaced backing canvas, and releaseCanvas/en
     assert.equal(rebuilt.draws, 10, 'all 10 cached images redrawn');
     assert.equal(notified, 0, 'ensureCanvas does not re-trigger listeners');
     assert.ok(atlas.version > versionBefore);
-    assert.equal(atlas.ensureCanvas(), rebuilt, 'subsequent call reuses canvas');
+    assert.equal(
+      atlas.ensureCanvas(),
+      rebuilt,
+      'subsequent call reuses canvas',
+    );
   } finally {
     if (savedOffscreen === undefined) delete globalThis.OffscreenCanvas;
     else globalThis.OffscreenCanvas = savedOffscreen;
   }
+});
+
+/**
+ * A canvas that records what is drawn where: `x,y` → `{ image, paint, size }`,
+ * `paint` being the image's `paint` as it was when drawn (its pixels then).
+ */
+function recordingCanvas(log) {
+  return class {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.contents = new Map();
+      log.canvases += 1;
+    }
+    getContext() {
+      return {
+        clearRect: () => {
+          log.clears += 1;
+          this.contents.clear();
+        },
+        drawImage: (image, x, y, w, h) => {
+          log.draws += 1;
+          assert.equal(w, h);
+          this.contents.set(`${x},${y}`, {
+            image,
+            paint: image.paint,
+            size: w,
+          });
+        },
+      };
+    }
+  };
+}
+
+/** Images that load when the test says: `pending` holds them until then. */
+function deferredImages(pending) {
+  return class {
+    constructor(width) {
+      this.size = width;
+    }
+    set src(url) {
+      this.url = url;
+      pending.push(this);
+    }
+  };
+}
+
+function withGlobals(globals, run) {
+  const saved = {};
+  for (const name of Object.keys(globals)) {
+    saved[name] = globalThis[name];
+    globalThis[name] = globals[name];
+  }
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    run();
+  } finally {
+    console.warn = warn;
+    for (const [name, value] of Object.entries(saved))
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+  }
+}
+
+/** A seeded generator in [0, 1). */
+function random(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Whether images of these sizes fit, largest first on shelves, in a 4096 px
+ * square: the atlas always packed every loaded image so, growing up to 4096,
+ * and an image arriving that did not fit was left out.
+ */
+function fitsLargestFirst(sizes) {
+  const cells = sizes.map((px) => px + 4).sort((a, b) => b - a);
+  let x = 0;
+  let y = 0;
+  let shelf = 0;
+  for (const cell of cells) {
+    if (x + cell > 4096) {
+      x = 0;
+      y += shelf;
+      shelf = 0;
+    }
+    if (y + cell > 4096) return false;
+    x += cell;
+    shelf = Math.max(shelf, cell);
+  }
+  return true;
+}
+
+/** The atlas's padding around each image, in pixels. */
+const PADDING_PX = 2;
+
+/** A slot's rectangle, padding and all, lies inside a `size` px canvas. */
+function assertCellInside(rects, slot, size) {
+  const o = slot * 4;
+  const left = rects[o] * size - PADDING_PX;
+  const top = rects[o + 1] * size - PADDING_PX;
+  const right = rects[o + 2] * size + PADDING_PX;
+  const bottom = rects[o + 3] * size + PADDING_PX;
+  assert.ok(left >= 0 && top >= 0, `slot ${slot} starts inside the canvas`);
+  assert.ok(right <= size, `slot ${slot} ends inside the canvas width`);
+  assert.ok(bottom <= size, `slot ${slot} ends inside the canvas height`);
+}
+
+/**
+ * A renderer's atlas upload, as `iconSetPrimitive`'s `_syncAtlas` makes it:
+ * nothing while the version is the one it holds, else the canvas, then the
+ * version, a texture per context and version (copied from the canvas when
+ * first made), and the slots' rectangles. Every upload is checked: each
+ * ready slot's rectangle holds that slot's image in the texture, and a
+ * version's texture holds the same in every context.
+ */
+function uploads(atlas, imageOfSlot) {
+  const textures = new Map();
+  const made = { count: 0 };
+  const contexts = new Map();
+  function check(texture, rects) {
+    let ready = 0;
+    for (let slot = 0; slot < atlas.size; slot++) {
+      const o = slot * 4;
+      if (!(rects[o + 2] > 0)) continue;
+      ready += 1;
+      const x = rects[o] * texture.size;
+      const y = rects[o + 1] * texture.size;
+      const drawnThere = texture.contents.get(`${x},${y}`);
+      assert.ok(drawnThere, `slot ${slot} is drawn where its rectangle is`);
+      assertCellInside(rects, slot, texture.size);
+      assert.equal(drawnThere.image, imageOfSlot(slot));
+      assert.equal((rects[o + 2] - rects[o]) * texture.size, drawnThere.size);
+      assert.equal(
+        (rects[o + 3] - rects[o + 1]) * texture.size,
+        drawnThere.size,
+      );
+    }
+    // Nothing else is drawn, and nothing drawn overlaps.
+    assert.equal(texture.contents.size, ready);
+    const cells = [...texture.contents].map(([at, { size }]) => {
+      const [x, y] = at.split(',').map(Number);
+      return { x, y, size };
+    });
+    for (let i = 0; i < cells.length; i++)
+      for (let j = i + 1; j < cells.length; j++) {
+        const a = cells[i];
+        const b = cells[j];
+        assert.ok(
+          a.x + a.size <= b.x ||
+            b.x + b.size <= a.x ||
+            a.y + a.size <= b.y ||
+            b.y + b.size <= a.y,
+          'packed images do not overlap',
+        );
+      }
+  }
+  return {
+    made,
+    /** Draw a frame in `context`. */
+    sync(context) {
+      const held = contexts.get(context) ?? { version: -1 };
+      if (atlas.version === held.version) return;
+      const canvas = atlas.ensureCanvas();
+      if (!canvas) return;
+      const version = atlas.version;
+      const key = `${context}|${version}`;
+      let texture = textures.get(key);
+      if (!texture) {
+        texture = { contents: new Map(canvas.contents), size: canvas.width };
+        textures.set(key, texture);
+        made.count += 1;
+        for (const [other, sameVersion] of textures)
+          if (other.endsWith(`|${version}`) && sameVersion !== texture)
+            assert.deepEqual(texture, sameVersion, 'a version is one image');
+      }
+      contexts.set(context, { version });
+      check(texture, atlas.rects);
+    },
+    /** Every renderer lets the atlas go (its textures with it). */
+    releaseAll() {
+      contexts.clear();
+      textures.clear();
+      atlas.releaseCanvas();
+    },
+  };
+}
+
+test('a burst of loads draws the canvas once when read: one clear, one draw an image, one version, one upload', () => {
+  const log = { canvases: 0, clears: 0, draws: 0 };
+  const pending = [];
+  withGlobals(
+    {
+      OffscreenCanvas: recordingCanvas(log),
+      Image: deferredImages(pending),
+    },
+    () => {
+      const atlas = createAtlas();
+      for (let i = 0; i < 150; i++)
+        assert.equal(atlas.slot(`burst-${i}.png`, 32), i);
+      const images = pending.splice(0);
+      const gl = uploads(atlas, (slot) => images[slot]);
+      let told = 0;
+      atlas.onChange(() => told++);
+      for (let i = 0; i < 100; i++) {
+        images[i].onload();
+        assert.equal(atlas.ready(i), true, 'ready as soon as placed');
+      }
+      assert.equal(told, 100, 'every load is told');
+      assert.equal(atlas.version, 1, 'one version for the burst');
+      assert.equal(log.draws, 0, 'nothing drawn before the canvas is read');
+      gl.sync('a');
+      assert.deepEqual(log, { canvases: 1, clears: 1, draws: 100 });
+      assert.equal(gl.made.count, 1);
+
+      // More images: drawn after those already there, nothing cleared.
+      for (let i = 100; i < 150; i++) images[i].onload();
+      assert.equal(atlas.version, 2);
+      gl.sync('a');
+      assert.deepEqual(log, { canvases: 1, clears: 1, draws: 150 });
+      assert.equal(gl.made.count, 2);
+    },
+  );
+});
+
+test('a source the caller gives is drawn as it is when given: painting over it after does not change the atlas', () => {
+  const log = { canvases: 0, clears: 0, draws: 0 };
+  const pending = [];
+  withGlobals(
+    {
+      OffscreenCanvas: recordingCanvas(log),
+      Image: deferredImages(pending),
+    },
+    () => {
+      const atlas = createAtlas();
+      const sources = [];
+      const gl = uploads(atlas, (slot) => sources[slot]);
+      // A keyed canvas painted red, given, then cleared before any frame.
+      const canvas = { paint: 'red' };
+      sources[0] = canvas;
+      atlas.slot('keyed:glyph', 32, canvas);
+      assert.equal(log.draws, 1, 'drawn when given');
+      canvas.paint = 'clear';
+      const at = (slot) => {
+        const o = slot * 4;
+        const drawnIn = atlas.ensureCanvas();
+        return drawnIn.contents.get(
+          `${atlas.rects[o] * drawnIn.width},${atlas.rects[o + 1] * drawnIn.width}`,
+        );
+      };
+      assert.equal(at(0).paint, 'red', 'the pixels it had when given');
+      gl.sync('a');
+
+      // Given in a burst, each is drawn when given and keeps its pixels;
+      // the renderer still uploads once.
+      const made = gl.made.count;
+      for (let i = 1; i <= 20; i++) {
+        sources[i] = { paint: `glyph-${i}` };
+        atlas.slot(`keyed:${i}`, 24, sources[i]);
+        sources[i].paint = 'repainted';
+      }
+      assert.equal(log.clears, 1, 'drawn after the last, nothing cleared');
+      for (let i = 1; i <= 20; i++) assert.equal(at(i).paint, `glyph-${i}`);
+      gl.sync('a');
+      assert.equal(gl.made.count, made + 1);
+
+      // An image loading meanwhile still waits for the read, and a source
+      // given after it draws it too: one draw each, and one version for both,
+      // bumped by the load before either is drawn.
+      atlas.slot('loaded.png', 24);
+      const [loaded] = pending.splice(0);
+      sources[21] = loaded;
+      const before = atlas.version;
+      loaded.onload();
+      assert.equal(atlas.version, before + 1);
+      const draws = log.draws;
+      const version = atlas.version;
+      sources[22] = { paint: 'late' };
+      atlas.slot('keyed:late', 24, sources[22]);
+      sources[22].paint = 'repainted';
+      assert.equal(log.draws - draws, 2);
+      assert.equal(atlas.version, version);
+      assert.equal(at(22).paint, 'late');
+      gl.sync('a');
+    },
+  );
+});
+
+test('mixed sizes: placed after the last image while they fit, laid out again (and grown) when not, every upload matching its rectangles', () => {
+  const log = { canvases: 0, clears: 0, draws: 0 };
+  withGlobals({ OffscreenCanvas: recordingCanvas(log) }, () => {
+    const atlas = createAtlas();
+    const images = [];
+    const gl = uploads(atlas, (slot) => images[slot]);
+    const add = (px) => {
+      const image = { px };
+      images.push(image);
+      return atlas.slot(`mixed-${images.length}.png`, px, image);
+    };
+    // Small first, so the next large one does not fit the shelf left.
+    for (const px of [16, 48, 24, 64, 32]) add(px);
+    gl.sync('a');
+    assert.equal(log.clears, 1);
+    for (let i = 0; i < 8; i++) add(300);
+    gl.sync('a');
+    assert.equal(log.clears, 1, 'still after the last image: no redraw');
+    assert.equal(atlas.width, 1024);
+    // A ninth 300 px image has no shelf left after the small ones', but
+    // every image laid out again, largest first, fits the same size.
+    add(300);
+    assert.equal(atlas.width, 1024);
+    gl.sync('a');
+    assert.equal(log.clears, 2, 'laid out again, drawn again');
+    // Past what 1024 px holds: grown, laid out again.
+    for (let i = 0; i < 8; i++) add(200);
+    gl.sync('a');
+    assert.equal(atlas.width, 2048);
+    for (let slot = 0; slot < images.length; slot++)
+      assert.equal(atlas.ready(slot), true);
+  });
+});
+
+test('a released canvas is drawn whole again when read, an image arriving meanwhile with it', () => {
+  const log = { canvases: 0, clears: 0, draws: 0 };
+  const pending = [];
+  withGlobals(
+    {
+      OffscreenCanvas: recordingCanvas(log),
+      Image: deferredImages(pending),
+    },
+    () => {
+      const atlas = createAtlas();
+      const images = [];
+      const gl = uploads(atlas, (slot) => images[slot]);
+      for (let i = 0; i < 4; i++) {
+        images.push({ i });
+        atlas.slot(`kept-${i}.png`, 40, images[i]);
+      }
+      gl.sync('a');
+      const first = atlas.canvas;
+      gl.releaseAll();
+      assert.equal(atlas.canvas, null);
+      assert.equal(first.width, 0, 'released canvas zeroed');
+      atlas.slot('late.png', 40);
+      const [late] = pending.splice(0);
+      images.push(late);
+      const versionBefore = atlas.version;
+      late.onload();
+      assert.ok(atlas.version > versionBefore);
+      assert.equal(atlas.ready(4), true);
+      const drawsBefore = log.draws;
+      gl.sync('a');
+      assert.equal(log.draws - drawsBefore, 5, 'all five drawn again');
+      assert.notEqual(atlas.canvas, first);
+      // Released with nothing arriving: drawn again on the next read, at a
+      // new version.
+      gl.releaseAll();
+      const version = atlas.version;
+      gl.sync('b');
+      assert.ok(atlas.version > version);
+      assert.equal(log.draws - drawsBefore, 10);
+    },
+  );
+});
+
+test('random loads, failures, releases and two contexts: every upload matches its rectangles, and which images have room is what packing them all decides', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const log = { canvases: 0, clears: 0, draws: 0 };
+    const pending = [];
+    withGlobals(
+      {
+        OffscreenCanvas: recordingCanvas(log),
+        Image: deferredImages(pending),
+      },
+      () => {
+        const next = random(seed);
+        const atlas = createAtlas();
+        const images = [];
+        const gl = uploads(atlas, (slot) => images[slot]);
+        const loadedSizes = [];
+        let told = 0;
+        atlas.onChange(() => told++);
+        const arrive = (slot, px) => {
+          const fits = fitsLargestFirst([...loadedSizes, px]);
+          if (fits) loadedSizes.push(px);
+          return fits;
+        };
+        const waiting = [];
+        for (let step = 0; step < 400 && atlas.size < 176; step++) {
+          const r = next();
+          // Mostly small icons, some large, a few past the start size.
+          const px =
+            next() < 0.7
+              ? 8 + Math.floor(next() * 120)
+              : next() < 0.9
+                ? 128 + Math.floor(next() * 400)
+                : 900 + Math.floor(next() * 400);
+          if (r < 0.35) {
+            const image = { px };
+            const slot = atlas.slot(`r${seed}-${step}.png`, px, image);
+            images[slot] = image;
+            const fits = arrive(slot, px);
+            assert.equal(atlas.ready(slot), fits, `seed ${seed} step ${step}`);
+            assert.equal(atlas.failed(slot), !fits);
+          } else if (r < 0.55) {
+            const slot = atlas.slot(`r${seed}-${step}.png`, px);
+            const [image] = pending.splice(0);
+            images[slot] = image;
+            waiting.push({ slot, px, image });
+          } else if (r < 0.7 && waiting.length > 0) {
+            const at = Math.floor(next() * waiting.length);
+            const [{ slot, px, image }] = waiting.splice(at, 1);
+            const before = told;
+            if (next() < 0.1) {
+              image.onerror();
+              assert.equal(atlas.failed(slot), true);
+            } else {
+              image.onload();
+              const fits = arrive(slot, px);
+              assert.equal(atlas.ready(slot), fits);
+              assert.equal(atlas.failed(slot), !fits);
+            }
+            assert.equal(told, before + 1);
+          } else if (r < 0.85) gl.sync('a');
+          else if (r < 0.97) gl.sync('b');
+          else gl.releaseAll();
+        }
+        gl.sync('a');
+        gl.sync('b');
+        assert.ok(
+          loadedSizes.length < atlas.size,
+          'some images had no room, so the largest size was reached',
+        );
+      },
+    );
+  }
+});
+
+test('which images have room at the largest size is what packing every image largest first decides, whatever order they arrive in', () => {
+  withGlobals({ OffscreenCanvas: recordingCanvas({ canvases: 0 }) }, () => {
+    // This order fits after the last image at 4096 px where packing them all,
+    // largest first, does not: the atlas leaves it out, as it always did.
+    const order = [
+      878, 634, 990, 701, 250, 22, 78, 110, 780, 292, 702, 316, 800, 238, 617,
+      784, 714, 280, 61, 964, 989, 613, 309, 300, 698, 252, 23, 268, 79, 311,
+      144, 400, 316, 62, 874, 1017, 700, 543, 48, 985, 282, 24, 1003, 258,
+    ];
+    const next = random(7);
+    const orders = [order];
+    for (let trial = 0; trial < 300; trial++)
+      orders.push(
+        Array.from({ length: 60 }, () =>
+          Math.floor(next() < 0.5 ? 200 + next() * 900 : 20 + next() * 300),
+        ),
+      );
+    for (const sizes of orders) {
+      const atlas = createAtlas();
+      const loaded = [];
+      sizes.forEach((px, i) => {
+        const slot = atlas.slot(`order-${i}.png`, px, {});
+        const fits = fitsLargestFirst([...loaded, px]);
+        if (fits) loaded.push(px);
+        assert.equal(atlas.ready(slot), fits, `${px} px, ${i}th of ${sizes}`);
+      });
+    }
+  });
+});
+
+test('every image, padding and all, lies inside the canvas: exact fits stay at their size, one pixel over grows it (or has no room at the largest)', () => {
+  withGlobals({ OffscreenCanvas: recordingCanvas({ canvases: 0 }) }, () => {
+    const allInside = (atlas) => {
+      const size = atlas.ensureCanvas().width;
+      assert.equal(size, atlas.width);
+      for (let slot = 0; slot < atlas.size; slot++)
+        if (atlas.ready(slot)) assertCellInside(atlas.rects, slot, size);
+    };
+    const cell = 2 * PADDING_PX;
+    for (const size of [1024, 2048, 4096]) {
+      // One image whose cell is the whole canvas, then one a pixel wider.
+      const whole = createAtlas();
+      const fits = whole.slot('whole.png', size - cell, {});
+      assert.equal(whole.ready(fits), true);
+      assert.equal(whole.width, size, `${size}: exact fit`);
+      allInside(whole);
+      const over = createAtlas();
+      const wider = over.slot('wider.png', size - cell + 1, {});
+      if (size < 4096) {
+        assert.equal(over.ready(wider), true);
+        assert.equal(over.width, size * 2, `${size}: one pixel over grows`);
+        allInside(over);
+      } else {
+        assert.equal(over.ready(wider), false, 'no room at the largest');
+        assert.equal(over.failed(wider), true);
+      }
+
+      // A grid of four by four whose cells fill the canvas exactly (grown to
+      // it as they arrive), then one image more, the smallest: no room is left.
+      const grid = createAtlas();
+      const quarter = size / 4 - cell;
+      for (let i = 0; i < 16; i++) grid.slot(`grid-${i}.png`, quarter, {});
+      for (let slot = 0; slot < grid.size; slot++)
+        assert.equal(grid.ready(slot), true, `${size}: grid image ${slot}`);
+      assert.equal(grid.width, size, `${size}: the grid fits exactly`);
+      allInside(grid);
+      const extra = grid.slot('grid-extra.png', 1, {});
+      if (size < 4096) {
+        assert.equal(grid.ready(extra), true);
+        assert.equal(grid.width, size * 2, `${size}: past the grid grows`);
+      } else assert.equal(grid.ready(extra), false, 'no room at the largest');
+      allInside(grid);
+
+      // The last of a shelf one pixel wider than the room left: it goes on
+      // the next shelf, inside the canvas.
+      const shelf = createAtlas();
+      for (let i = 0; i < 3; i++) shelf.slot(`shelf-${i}.png`, quarter, {});
+      const last = shelf.slot('shelf-last.png', quarter + 1, {});
+      assert.equal(shelf.ready(last), true);
+      allInside(shelf);
+    }
+  });
 });

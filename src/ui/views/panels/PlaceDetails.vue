@@ -84,7 +84,7 @@ const estimateReason = () => t('Estimated from altitude, climb or descent, and g
 function trafficFigure(field) {
   const figures = airportTrafficFigures(traffic.value, flightsRow.value, trafficReadFailed.value);
   const { count, estimated } = figures[field];
-  const status = figures.tone === 'nominal' ? '' : inspectorFeedLabel(figures.tone);
+  const status = figures.tone === 'nominal' ? '' : inspectorFeedLabel(figures.tone, figures);
   if (!estimated && count === null) return { number: status };
   if (!estimated) return { number: formatNumber(count), title: status || undefined };
   const title = count === null

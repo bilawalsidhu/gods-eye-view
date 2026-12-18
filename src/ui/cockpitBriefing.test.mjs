@@ -16,6 +16,7 @@ import {
 import {
   maybeRefreshRegionalBrief,
   publishBriefView,
+  relocalizeBrief,
   renderRegionalBrief,
   renderRegionalBriefStatus,
   setBriefAutoRotate,
@@ -109,6 +110,24 @@ function fixture(t) {
 }
 
 const INFO = { latitude: 30.25, longitude: -97.75 };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The controller's regional-brief state over the fixture's owner, with
+// the services a test gives.
+function regionalOwner(owner, services) {
+  Object.assign(owner, {
+    active: true,
+    regionalBriefSubjectId: null,
+    regionalBriefAbort: null,
+    regionalBriefRequestToken: 0,
+    regionalBriefFetchedAt: 0,
+    regionalBrief: null,
+    renderRegionalBrief,
+    renderRegionalBriefStatus,
+    relocalizeBrief,
+  });
+  owner.services = { ...owner.services, ...services };
+}
 
 test('before the controller presents, the card shows the state it starts in', (t) => {
   const { $, text, visiblePages, current } = fixture(t);
@@ -632,26 +651,15 @@ test('articles outside the window are dropped even when a server sends them', as
 test('a failed refresh keeps the earlier articles as cached, and clears only when there are none', async (t) => {
   const { $, text, owner } = fixture(t);
   const answers = [];
-  Object.assign(owner, {
-    active: true,
-    regionalBriefSubjectId: null,
-    regionalBriefAbort: null,
-    regionalBriefRequestToken: 0,
-    regionalBriefFetchedAt: 0,
-    regionalBrief: null,
-    renderRegionalBrief,
-    renderRegionalBriefStatus,
-  });
-  owner.services = {
-    ...owner.services,
+  regionalOwner(owner, {
     regionalDistanceM: () => 0,
     fetchRegionalBrief: () => answers.shift()(),
-  };
+  });
   const refresh = async (answer, info = { ...INFO, icao24: 'abc123' }) => {
     answers.push(answer);
     owner.regionalBriefFetchedAt = 0;
     maybeRefreshRegionalBrief.call(owner, info);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
     await nextTick();
   };
   const rows = () => document.querySelectorAll('#cockpit-news-list li').length;
@@ -760,6 +768,43 @@ test('the card is labelled in the UI language', async (t) => {
   assert.equal(text('#cockpit-brief-kicker'), 'НОВОСТИ РЕГИОНА');
 });
 
+test('the brief is asked for in the page language, its place kept until the new one comes', async (t) => {
+  t.after(() => setLocale('en'));
+  const { owner } = fixture(t);
+  const asked = [];
+  const answers = [];
+  regionalOwner(owner, {
+    regionalDistanceM: () => 0,
+    fetchRegionalBrief: (_lat, _lon, options) => {
+      asked.push(options.language);
+      return new Promise((resolve) => answers.push(resolve));
+    },
+  });
+  const answer = (label) =>
+    answers.shift()({
+      status: 'ready',
+      newsStatus: 'empty',
+      articles: [],
+      place: { label },
+    });
+  const info = { ...INFO, icao24: 'abc123' };
+  owner.lastSubjectInfo = info;
+  maybeRefreshRegionalBrief.call(owner, info);
+  answer('English place');
+  await settle();
+  assert.equal(owner.brief.local.place, 'ENGLISH PLACE');
+  await setLocale('sv');
+  relocalizeBrief.call(owner);
+  maybeRefreshRegionalBrief.call(owner, info);
+  assert.deepEqual(asked, ['en', 'sv']);
+  // The place stays until the answer in the new language replaces it.
+  await settle();
+  assert.equal(owner.brief.local.place, 'ENGLISH PLACE');
+  answer('Svensk plats');
+  await settle();
+  assert.equal(owner.brief.local.place, 'SVENSK PLATS');
+});
+
 test('the card and its toggle render the collapse the controller presents', async (t) => {
   const { $, owner } = fixture(t);
   const store = useCockpitStore();
@@ -793,23 +838,12 @@ test('the card and its toggle render the collapse the controller presents', asyn
 test("a refresh that fails after a move never shows the last location's brief as current", async (t) => {
   const { $, text, owner } = fixture(t);
   const answers = [];
-  Object.assign(owner, {
-    active: true,
-    regionalBriefSubjectId: null,
-    regionalBriefAbort: null,
-    regionalBriefRequestToken: 0,
-    regionalBriefFetchedAt: 0,
-    regionalBrief: null,
-    renderRegionalBrief,
-    renderRegionalBriefStatus,
-  });
-  owner.services = {
-    ...owner.services,
+  regionalOwner(owner, {
     // One degree of latitude stands for a move past the refresh distance.
     regionalDistanceM: (from, to) =>
       from ? Math.abs(from.latitude - to.latitude) * 111_000 : Infinity,
     fetchRegionalBrief: () => answers.shift()(),
-  };
+  });
   const refresh = async (answer, latitude) => {
     answers.push(answer);
     owner.regionalBriefFetchedAt = 0;
@@ -818,7 +852,7 @@ test("a refresh that fails after a move never shows the last location's brief as
       icao24: 'abc123',
       latitude,
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
     await nextTick();
   };
   const rows = () => document.querySelectorAll('#cockpit-news-list li').length;

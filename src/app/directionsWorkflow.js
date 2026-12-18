@@ -16,6 +16,36 @@ import DirectionsRunPanel from '../ui/views/panels/DirectionsRunPanel.vue';
 import { placeIsSet } from '../workflows/registry.js';
 import { runFrame } from './workflows.js';
 
+/**
+ * What a run keeps of its route to show it after a reload: the line, the
+ * turns and the totals, as plain data. Null while the layer has no route.
+ * @param {?object} state The layer's snapshot.
+ */
+export function keepRouteView(state) {
+  const route = state?.route;
+  if (!route) return null;
+  return {
+    route: route.geometry.map(([lon, lat]) => [lon, lat]),
+    turns: route.steps.map((step) => ({ ...step })),
+    stepsTruncated: route.stepsTruncated === true,
+    distanceM: route.distanceM,
+    durationS: route.durationS,
+    travel: route.mode ?? state.mode ?? null,
+  };
+}
+
+/** The map overlay of a kept route: its line. */
+export function routeArtifacts(view) {
+  if (!Array.isArray(view?.route) || view.route.length < 2) return [];
+  return [
+    {
+      kind: 'track',
+      positions: view.route.map(([lon, lat]) => ({ lat, lon })),
+      label: '',
+    },
+  ];
+}
+
 export const DIRECTIONS_WORKFLOW = 'directions';
 /** Setup's Avoid ticks, each the road kind the route avoids where it can. */
 const AVOID_PARAMS = Object.freeze({
@@ -49,9 +79,13 @@ export function installDirectionsWorkflow({
   if (!workflows || typeof layer?.subscribe !== 'function') return null;
   const { registry, runs } = workflows;
 
+  // The holding run's route as the layer last showed it: switched off
+  // elsewhere, the layer clears it before the manager says so.
+  let lastRoute = null;
   // Turning the layer off for `stop` or a refusal is not "off elsewhere".
   let ownOff = 0;
   const turnOff = async () => {
+    lastRoute = null;
     layer.setParams({ clear: true });
     if (!dataManager.isEnabled?.(DIRECTIONS_LAYER)) return;
     ownOff += 1;
@@ -104,6 +138,7 @@ export function installDirectionsWorkflow({
             .filter(([param]) => params[param] === true)
             .map(([, kind]) => kind)
         : [];
+    lastRoute = null;
     layer.setParams({ clear: true, mode, avoid });
     layer.placeEndpoint('a', { lat: from.lat, lon: from.lon });
     layer.placeEndpoint('b', { lat: to.lat, lon: to.lon });
@@ -197,7 +232,13 @@ export function installDirectionsWorkflow({
         ...(index === 0 ? { heading: msg('Avoid (Drive)') } : {}),
       })),
     ],
-    live: { start, stop: () => turnOff(), panel: DirectionsRunPanel },
+    live: {
+      start,
+      stop: () => turnOff(),
+      keep: () => keepRouteView(layer.getSnapshot()) ?? lastRoute,
+      artifacts: routeArtifacts,
+      panel: DirectionsRunPanel,
+    },
   };
   const unregister = registry.register(def);
   presentation?.setRowHidden?.(DIRECTIONS_LAYER, true);
@@ -214,7 +255,14 @@ export function installDirectionsWorkflow({
   });
 
   const present = () => publish(directionsRunView(layer.getSnapshot()));
-  const stopLayer = layer.subscribe(present);
+  const onLayer = () => {
+    lastRoute = keepRouteView(layer.getSnapshot()) ?? lastRoute;
+    // A route changed after the run succeeded: a keep hook hears of it.
+    const holder = runs.liveRun(DIRECTIONS_WORKFLOW);
+    if (holder) runs.readoutChanged?.(holder.runId);
+    present();
+  };
+  const stopLayer = layer.subscribe(onLayer);
   const stopLocale = onLocaleChange(present);
   // The panel's turns and FLY come back as the layer's params.
   const disconnect = connect({

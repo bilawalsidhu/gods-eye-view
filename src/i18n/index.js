@@ -389,6 +389,14 @@ export function msg(text) {
   return text;
 }
 
+/**
+ * Mark a count-dependent message stored in data and worded later with
+ * tn(): `{text, one, count, values}`, `text` the English plural.
+ */
+export function msgn(count, one, other, values) {
+  return { text: other, one, count, values };
+}
+
 const pluralRulesCache = new Map();
 
 function pluralRules(locale) {

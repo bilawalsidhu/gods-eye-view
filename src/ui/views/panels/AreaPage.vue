@@ -309,7 +309,7 @@ function openRun(run) {
     </div>
     <div v-if="pageSection" ref="sectionHost" class="area-page__host-section" data-area-page-section></div>
     <DrawnShapeControls v-if="drawn && area.mark.actions?.length" :mark-id="area.mark.id" :hide-toggle="false" :name-row="false" :remove-button="false" />
-    <AreaInside v-if="outline" :geometry="outline" />
+    <AreaInside v-if="outline" :geometry="outline" :area="{ id: props.areaId, source: area?.source, title }" />
     <section v-if="here.length" class="area-page__runs" :aria-label="t('Runs here')">
       <h4 class="drawn-shape-workflows__head" data-area-runs-head>{{ t('Runs here · {n}', { n: formatNumber(here.length) }) }}</h4>
       <ul class="area-page__run-list">
