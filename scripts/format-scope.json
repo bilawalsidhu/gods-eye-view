@@ -171,6 +171,8 @@
   "server/providers/cctv/luxembourg.test.mjs",
   "server/providers/cctv/taiwan.js",
   "server/providers/cctv/taiwan.test.mjs",
+  "server/providers/cctv/singapore.js",
+  "src/data/cctvSingapore.test.mjs",
   "server/providers/cctv/constants.js",
   "server/providers/cctv/media.js",
   "server/providers/cctv/normalize.js",

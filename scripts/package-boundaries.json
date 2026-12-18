@@ -866,6 +866,7 @@
       "server/providers/cctv/normalize.js",
       "server/providers/cctv/ottawa.js",
       "server/providers/cctv/quebec.js",
+      "server/providers/cctv/singapore.js",
       "server/providers/cctv/range.js",
       "server/providers/cctv/sources.js",
       "server/providers/cctv/stream.js",
