@@ -16,7 +16,8 @@
  * between so an item does not switch back and forth at one distance: an
  * item comes near within `FLOOR_NEAR_M` of the eye and goes far again past
  * `FLOOR_FAR_M`. Distances are looked at in the frames the eye has moved,
- * and when an item is written.
+ * and when an item is written. A hidden item (`show: false`) stays on its
+ * floor, reading nothing.
  *
  * Every floored item reaches its set as an unclamped item (`absolute`) at
  * the height chosen here: at its floor while far, and while near where
@@ -91,6 +92,8 @@ export function createFlooredItems({ scene }) {
 
   /** Whether an entry is near the eye, from where it was. */
   function nearOf(entry, eye) {
+    // A hidden item is not drawn: it reads nothing.
+    if (entry.item.show === false) return false;
     if (!eye) return entry.near;
     const squared = Cesium.Cartesian3.distanceSquared(eye, entry.at);
     return entry.near ? !(squared > FAR_SQUARED) : squared < NEAR_SQUARED;
@@ -207,13 +210,14 @@ export function createFlooredItems({ scene }) {
             undefined,
             was.at,
           );
-          // Raised or lowered, it may have crossed the band.
-          const near = nearOf(was, eyeOf());
-          if (near !== was.near) {
-            was.near = near;
-            if (near) follow(was);
-            else unfollow(was);
-          }
+        }
+        // Raised or lowered across the band, shown or hidden: it switches
+        // now.
+        const near = nearOf(was, eyeOf());
+        if (near !== was.near) {
+          was.near = near;
+          if (near) follow(was);
+          else unfollow(was);
         }
         return was;
       }

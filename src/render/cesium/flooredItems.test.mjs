@@ -461,3 +461,62 @@ test('rows made from columns keep a floored point floored', () => {
   assert.equal(scene.reads.length, 1);
   set.dispose();
 });
+
+test('a hidden item reads nothing up close, and clamps once shown', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  const { handle, items } = floored(scene);
+  handle.set([pin('a', 10, 20, 100, { show: false })]);
+  assert.equal(scene.reads.length, 0);
+  assert.equal(items.get('a').pos.height, 100);
+  handle.upsert([pin('a', 10, 20, 100)]);
+  assert.equal(scene.reads.length, 1);
+  assert.equal(items.get('a').pos.height, 90);
+  handle.upsert([pin('a', 10, 20, 100, { show: false })]);
+  assert.equal(live(scene).length, 0, 'hidden again: its follow gone');
+});
+
+test('a new clamp target is followed afresh', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 300), ground: 90 });
+  let clampTo = 'both';
+  const port = createFlooredItems({ scene });
+  const inner = fakeHandle();
+  const handle = inner.handle;
+  handle.setOptions = (options) => {
+    clampTo = options.clampTo ?? clampTo;
+  };
+  port.wrap(handle, () =>
+    clampTo === 'tiles' ? H.CLAMP_TO_3D_TILE : H.CLAMP_TO_GROUND,
+  );
+  handle.set([pin('a', 10, 20, 100)]);
+  assert.deepEqual(
+    live(scene).map((follow) => follow.reference),
+    [H.CLAMP_TO_GROUND],
+  );
+  handle.setOptions({ clampTo: 'tiles' });
+  assert.deepEqual(
+    live(scene).map((follow) => follow.reference),
+    [H.CLAMP_TO_3D_TILE],
+  );
+  assert.deepEqual(scene.reads, [H.CLAMP_TO_GROUND, H.CLAMP_TO_3D_TILE]);
+});
+
+test("the port's disposal lets every follow go", () => {
+  const scene = drawScene(eyeAbove(10, 20, 120, 300));
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => {
+      throw error;
+    },
+  });
+  part.port.points({ id: 'pins' }).set([pin('a', 10, 20, 120)]);
+  part.port.icons({ id: 'markers' }).set([
+    {
+      ...pin('b', 10, 20, 120),
+      image: 'data:image/png;base64,iVBORw0KGgo=',
+      size: [16, 16],
+    },
+  ]);
+  assert.equal(live(scene).length, 2);
+  part.dispose();
+  assert.equal(live(scene).length, 0);
+});
