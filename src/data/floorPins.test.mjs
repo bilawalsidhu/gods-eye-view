@@ -150,11 +150,13 @@ test('floors asked for meanwhile are asked for after a read that brought one, wh
   pins.place(12, 30);
   pins.warm();
   await settleFloors();
-  // Another frame, another place, while the first read runs.
+  // Another frame, the same place and another, while the first read runs.
   pins.begin();
+  pins.place(12, 30);
   pins.place(13, 31);
   pins.warm();
   release();
   await settleFloors();
+  // Only the one the first read did not bring.
   assert.deepEqual(resolves, [[{ lat: 12, lon: 30 }], [{ lat: 13, lon: 31 }]]);
 });
