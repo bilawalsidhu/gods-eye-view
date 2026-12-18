@@ -165,6 +165,8 @@
   "server/providers/cctv/lithuania.js",
   "server/providers/cctv/catalogPair.js",
   "server/providers/cctv/lithuania.test.mjs",
+  "server/providers/cctv/mndot.js",
+  "src/data/cctvMndot.test.mjs",
   "server/providers/cctv/taiwan.js",
   "server/providers/cctv/taiwan.test.mjs",
   "server/providers/cctv/constants.js",
