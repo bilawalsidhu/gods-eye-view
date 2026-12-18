@@ -5454,5 +5454,6 @@
   "{count} cells": {
     "one": "{count} Zelle",
     "other": "{count} Zellen"
-  }
+  },
+  "Street photo": "Straßenfoto"
 }

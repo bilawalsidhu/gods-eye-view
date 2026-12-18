@@ -5454,5 +5454,6 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "Street photo": "Gatufoto"
 }

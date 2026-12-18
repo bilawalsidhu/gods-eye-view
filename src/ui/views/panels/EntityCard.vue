@@ -819,6 +819,11 @@ watch(
             <UiButton v-if="imageryHereLabel" class="entity-card__action entity-card__action--imagery" data-imagery-here @click="openImageryHere">
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
+            <UiButton v-if="store.canStreetLevel()" class="entity-card__action entity-card__action--street" data-street-photo @click="store.streetLevel()">
+              <UiIcon name="streetview" :size="null" />{{ t('Street photo') }}
+            </UiButton>
+            <!-- A Street photo that opened nothing says why (no key, no imagery near). -->
+            <p v-if="store.streetLevelNotice()" class="entity-card__action-notice" role="status">{{ store.streetLevelNotice() }}</p>
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>

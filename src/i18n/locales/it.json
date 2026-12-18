@@ -5634,5 +5634,6 @@
     "one": "{count} cella",
     "many": "{count} di celle",
     "other": "{count} celle"
-  }
+  },
+  "Street photo": "Foto stradale"
 }

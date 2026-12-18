@@ -10,6 +10,7 @@
  */
 import {
   DEFAULT_GRID_MAX_CELLS,
+  LIBRARY_CSV_DEFAULTS,
   MAX_GRID_CELL_DEG,
   MIN_GRID_CELL_DEG,
 } from './manifest.js';
@@ -226,10 +227,16 @@ export function parseLibraryJson(text) {
 
 /**
  * Split CSV text into rows (RFC 4180: quoted fields, doubled quotes, CRLF).
+ * `delimiter` is the field separator: many portals that write decimal
+ * commas separate fields with semicolons.
  * @param {string} text
+ * @param {{ delimiter?: string }} [options]
  * @returns {string[][]}
  */
-export function parseCsvRows(text) {
+export function parseCsvRows(
+  text,
+  { delimiter = LIBRARY_CSV_DEFAULTS.delimiter } = {},
+) {
   const rows = [];
   let row = [];
   let field = '';
@@ -247,7 +254,7 @@ export function parseCsvRows(text) {
       continue;
     }
     if (char === '"' && field === '') quoted = true;
-    else if (char === ',') {
+    else if (char === delimiter) {
       row.push(field);
       field = '';
     } else if (char === '\n' || char === '\r') {
@@ -264,8 +271,25 @@ export function parseCsvRows(text) {
   return rows;
 }
 
-function csvCandidates(text, columns) {
-  const rows = parseCsvRows(text);
+/**
+ * One coordinate cell as a number, or NaN (which drops the feature). The
+ * whole cell must be the number: a prefix parse would read "-34,62" as -34,
+ * kilometres from the point, and an empty cell must not read as 0.
+ * @param {unknown} raw
+ * @param {'.'|','} decimal
+ */
+function csvCoordinate(raw, decimal) {
+  let cell = String(raw ?? '').trim();
+  if (decimal === ',') {
+    if (cell.includes('.')) return Number.NaN;
+    cell = cell.replace(',', '.');
+  }
+  return cell ? Number(cell) : Number.NaN;
+}
+
+function csvCandidates(text, columns, csvSettings = {}) {
+  const { delimiter, decimal } = { ...LIBRARY_CSV_DEFAULTS, ...csvSettings };
+  const rows = parseCsvRows(text, { delimiter });
   if (rows.length < 1) throw new LibraryFormatError('CSV has no header');
   const header = rows[0].map((name) => name.trim());
   const lower = header.map((name) => name.toLowerCase());
@@ -283,8 +307,8 @@ function csvCandidates(text, columns) {
       if (index !== latIndex && index !== lonIndex && name)
         properties[name] = values[index] ?? '';
     });
-    const lat = Number.parseFloat(values[latIndex]);
-    const lon = Number.parseFloat(values[lonIndex]);
+    const lat = csvCoordinate(values[latIndex], decimal);
+    const lon = csvCoordinate(values[lonIndex], decimal);
     return {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [lon, lat] },
@@ -813,7 +837,7 @@ export function probeLibraryGrid(text, entry) {
 export function parseLibraryBody(format, text, source = {}, display = {}) {
   if (format === 'csv')
     return {
-      candidates: csvCandidates(text, source.columns),
+      candidates: csvCandidates(text, source.columns, source.csv),
       exceededTransferLimit: false,
     };
   if (format === 'geojsonl') {

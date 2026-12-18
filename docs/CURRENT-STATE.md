@@ -609,7 +609,9 @@ entry without hosting data. Manifests are validated strictly when
 fails the unit suite. Authoring guide: [DATA-LIBRARY.md](DATA-LIBRARY.md).
 
 Three kinds ship. A `dataset` (GeoJSON, GeoJSON Lines, CSV with lat/lon
-columns, a JSON record list read from `source.records` with named or guessed
+columns, its delimiter and decimal mark set by `source.csv` for portals that
+write `;` and `,`, a coordinate cell that is not wholly a number dropping its
+row rather than truncating, a JSON record list read from `source.records` with named or guessed
 lat/lon fields, or a paged ArcGIS FeatureServer query) renders through the same
 GeoJSON layer as Datacenters and Dams, with the manifest's label, up to two
 card fields and an optional `rank` field that orders a capped set and feeds the
@@ -1621,7 +1623,7 @@ Turning Cameras on, or loading with them on, picks nothing: the layer's own
 opening camera, one it restores from last time (`openingCamera` in its UI
 state) and timed auto-hop steps open no card. Voice's `cctv-panel`, "cameras" and "cctv" open
 Context; share links that carry CCTV panel state (code 3, `v`) decode and
-that state is ignored. The Dock is a button on a camera's card (pressed
+that state is ignored. A Data Library feature's card offers Street photo, which runs `show_street_level` at the feature's position: the lit Street Level source's nearest photo there, as the voice action opens it. The Dock is a button on a camera's card (pressed
 while docked; pressing again undocks). Card, Camera tools, Pinned tab and mini player
 buttons share one look: outlined rounded
 rectangles with uppercase mono labels, cyan when on, pressed or leading

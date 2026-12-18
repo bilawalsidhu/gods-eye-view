@@ -1,0 +1,49 @@
+{
+  "id": "buenos-aires-enforcement-cameras",
+  "kind": "dataset",
+  "family": "cameras",
+  "title": "Buenos Aires traffic enforcement cameras",
+  "provider": "GCBA",
+  "description": "Where the City of Buenos Aires' fixed traffic enforcement cameras stand (about 320): speed, video analytics and heavy-vehicle control. Positions and camera type only: the city publishes no pictures.",
+  "icon": "◉",
+  "maintainer": "github:sixshootercat",
+  "coverage": { "countries": ["AR"], "bbox": [-58.54, -34.71, -58.33, -34.52] },
+  "source": {
+    "format": "csv",
+    "url": "https://cdn.buenosaires.gob.ar/datosabiertos/datasets/transporte-y-obras-publicas/camaras-fijas-control-vehicular/camaras-fijas-de-control-vehicular.csv",
+    "fetch": "proxied",
+    "columns": { "lat": "latitud", "lon": "longitud" },
+    "csv": { "delimiter": ";", "decimal": "," },
+    "cacheSeconds": 86400,
+    "maxBytes": 1048576,
+    "maxFeatures": 1000
+  },
+  "display": {
+    "color": "#e53e3e",
+    "label": "ubicación",
+    "fields": ["tipo_de_fiscalizador", "id_equipo"],
+    "colorBy": {
+      "field": "tipo_de_fiscalizador",
+      "colors": {
+        "Cinemómetro": "#e53e3e",
+        "Analítica de video": "#f6ad55",
+        "Control de pesados": "#9f7aea"
+      },
+      "labels": {
+        "Cinemómetro": "Speed",
+        "Analítica de video": "Video analytics",
+        "Control de pesados": "Heavy vehicles"
+      }
+    }
+  },
+  "licence": {
+    "name": "CC BY 2.5 Argentina",
+    "url": "https://creativecommons.org/licenses/by/2.5/ar/"
+  },
+  "attribution": {
+    "text": "Gobierno de la Ciudad de Buenos Aires, Dirección General Control de la Movilidad (BA Data)",
+    "url": "https://data.buenosaires.gob.ar/dataset/camaras-fijas-control-vehicular"
+  },
+  "status": "community",
+  "reviewed": "2026-11-29"
+}
