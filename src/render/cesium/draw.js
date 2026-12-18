@@ -55,7 +55,6 @@ import {
   restoreFrameCamera,
 } from './heights.js';
 import { createModelSets } from './drawModels.js';
-import { createFlooredItems } from './flooredItems.js';
 import {
   buildWasSetAside,
   dropFailedBuildError,
@@ -976,18 +975,6 @@ export function createCesiumDraw({
         ? (atlases.get(ref.atlas)?.[ref.slot] ?? ref)
         : ref,
   });
-  // Clamped points and icons standing on their floors (`flooredItems.js`).
-  const floored = createFlooredItems({
-    scene,
-    report,
-    now,
-    // Items switching between floor and clamp are drawn on, frame by frame.
-    requestRender: () => {
-      if (!live()) return;
-      if (requestFrame) requestFrame('floored items');
-      else scene.requestRender();
-    },
-  });
   let setSeq = 0;
   // Bumped whenever what height queries see through may have changed: a
   // set made, rebuilt, restyled or gone, or items added or removed (icons
@@ -1285,31 +1272,17 @@ export function createCesiumDraw({
     if (kind === 'icons' && capabilities.has('columns'))
       handle.setColumns = (columns) => {
         onGpu(record, [], false, true);
-        const runs = record.gpu.columns(columns);
-        // Rows the columns place or leave out are floored no more.
-        record.floored?.columns(columns, runs, (id) => items.get(id));
+        record.gpu.columns(columns);
         patched();
       };
     // Any other set takes columns as the rows they make, replacing its items.
     else if (capabilities.has('columns'))
-      handle.setColumns = (columns) =>
-        // From the items as given: a floored one keeps its floor and clamp.
-        handle.set(
-          columnRows(columns, {
-            get: (id) => record.floored?.itemOf(id) ?? items.get(id),
-          }),
-        );
+      handle.setColumns = (columns) => handle.set(columnRows(columns, items));
     // `iconMoves`: icons on the GPU moved by their motion alone; any other
     // set answers that it cannot.
     if (capabilities.has('iconMoves'))
       handle.moveIcons = (count, at, options) => {
-        // Floored icons moved stand where they were moved: told by id as
-        // the GPU takes each move.
-        if (
-          kind !== 'icons' ||
-          !record.gpu?.move(count, at, record.floored?.movedOnGpu)
-        )
-          return false;
+        if (kind !== 'icons' || !record.gpu?.move(count, at)) return false;
         patched(options?.requestRender !== false);
         return true;
       };
@@ -1390,17 +1363,6 @@ export function createCesiumDraw({
         handle.upsert([...record.inertialDraped.values()]);
       };
     }
-    // Clamped points and icons given a floor stand on it while the eye is
-    // far, and clamp near (`flooredItems.js`).
-    if (kind === 'points' || kind === 'icons')
-      record.floored = floored.wrap(
-        handle,
-        (height) => heightReferenceOf(height, record.spec.clampTo),
-        capabilities.has('flooredItems'),
-      );
-    // Any other set tells no floored height.
-    else if (capabilities.has('flooredItems'))
-      handle.flooredHeight = () => null;
     // A disposed set does nothing on later calls: one would draw what
     // nothing removes.
     record.disposed = portDisposed;
@@ -7660,8 +7622,6 @@ export function createCesiumDraw({
       ),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {
-      // Floored items move first: the horizon cull tests where they stand.
-      floored.beforeRender();
       if (surfaceDepthSupported() !== lastSurfaceDepthSupported)
         orderHosts(true);
       pulsing = runPulses();
@@ -7724,7 +7684,6 @@ export function createCesiumDraw({
     dispose({ removeHosts = false } = {}) {
       portDisposed = true;
       clampListeners.clear();
-      floored.dispose();
       // Fields go with the port, and their frame listeners with them.
       fieldPart.dispose();
       // Part shaders and their textures go with it too.
@@ -7783,7 +7742,6 @@ provideUnboundDraw((viewer) => {
     'fields',
     'modelParts',
     'setDrawn',
-    'flooredItems',
   ]);
   const part = createCesiumDraw({ scene, report: uncaught, capabilities });
   unboundParts.set(part.port, part);
