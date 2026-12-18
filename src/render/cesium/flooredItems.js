@@ -29,6 +29,7 @@
  * stays at its floor.
  */
 import * as Cesium from 'cesium';
+import { uncaught } from './common.js';
 import { surfaceHeight } from './internals.js';
 
 /** Metres from the eye within which a floored item clamps. */
@@ -72,13 +73,16 @@ function placeOf(pos) {
  * `wrap` takes a set's handle and hands its floored items on unclamped;
  * `beforeRender` runs each frame before it draws: it tells which items are
  * near and moves those that changed.
- * @param {{scene: object}} options
+ * @param {{scene: object, report?: (error: unknown) => void}} options
+ *   `report` hears a ground read that threw (the item stays on its floor).
  */
-export function createFlooredItems({ scene }) {
+export function createFlooredItems({ scene, report = uncaught }) {
   /** The sets holding floored items. */
   const live = new Set();
   /** The sets with entries to write again. */
   const pending = new Set();
+  /** A ground read that threw this frame, or null. */
+  let failed = null;
   /** Where the eye was when distances were last looked at. */
   const lookedFrom = new Cesium.Cartesian3(NaN, NaN, NaN);
 
@@ -290,7 +294,14 @@ export function createFlooredItems({ scene }) {
             const near = nearOf(entry, eye);
             if (near === entry.near) continue;
             entry.near = near;
-            if (near) follow(entry);
+            if (near)
+              try {
+                follow(entry);
+              } catch (error) {
+                // Left far (`follow`); the eye is looked at again next frame.
+                failed = error;
+                continue;
+              }
             else unfollow(entry);
             queue(entry);
           }
@@ -505,7 +516,7 @@ export function createFlooredItems({ scene }) {
     /** Each frame, before it draws. */
     beforeRender() {
       if (!live.size) {
-        pending.clear();
+        if (pending.size) pending.clear();
         return;
       }
       const eye = eyeOf();
@@ -516,7 +527,15 @@ export function createFlooredItems({ scene }) {
       // A still eye: only the sets with writes queued.
       if (looked) for (const set of live) set.frame(looked);
       else if (pending.size) for (const set of pending) set.frame(null);
-      pending.clear();
+      if (pending.size) pending.clear();
+      if (failed) {
+        // A ground read threw: looked at again next frame, still or not,
+        // and reported.
+        const error = failed;
+        failed = null;
+        lookedFrom.x = NaN;
+        report(error);
+      }
     },
     /** Every follow stops. */
     dispose() {

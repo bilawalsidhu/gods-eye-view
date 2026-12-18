@@ -977,7 +977,7 @@ export function createCesiumDraw({
         : ref,
   });
   // Clamped points and icons standing on their floors (`flooredItems.js`).
-  const floored = createFlooredItems({ scene });
+  const floored = createFlooredItems({ scene, report });
   let setSeq = 0;
   // Bumped whenever what height queries see through may have changed: a
   // set made, rebuilt, restyled or gone, or items added or removed (icons

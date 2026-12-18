@@ -680,3 +680,25 @@ test('a still eye with nothing queued visits no set', () => {
   port.beforeRender();
   assert.equal(calls.length, 0);
 });
+
+test('a ground read that throws in a frame is tried again next frame, the eye still', () => {
+  const scene = fakeScene({ eye: eyeAbove(10, 20, 100, 20_000), ground: 90 });
+  const reported = [];
+  const port = createFlooredItems({ scene, report: (e) => reported.push(e) });
+  const fake = fakeHandle();
+  port.wrap(fake.handle, referenceOf);
+  fake.handle.set([pin('a', 10, 20, 100), pin('b', 10.001, 20, 100)]);
+  const read = scene.getHeight;
+  scene.getHeight = () => {
+    throw new TypeError('no read');
+  };
+  scene.camera.positionWC = eyeAbove(10, 20, 100, 300);
+  port.beforeRender();
+  assert.equal(reported.length, 1, 'reported once a frame');
+  assert.equal(fake.items.get('a').pos.height, 100, 'on its floor meanwhile');
+  scene.getHeight = read;
+  port.beforeRender();
+  assert.equal(fake.items.get('a').pos.height, 90);
+  assert.equal(fake.items.get('b').pos.height, 90);
+  assert.equal(live(scene).length, 2);
+});
