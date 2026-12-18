@@ -1828,10 +1828,8 @@ test('report pins stand on the ground floor at a height of their own, drawn over
     'a marker is drawn',
   );
   for (const { item } of pins) {
-    // Clamped with its floor given: the renderer stands it there while the
-    // eye is far, and clamps it only up close.
-    assert.equal(item.height, 'clampGround', item.id);
-    assert.ok(Number.isFinite(item.floor), item.id);
+    // Never clamped: a clamped pin reads the drawn scene under it.
+    assert.equal(item.height, 'absolute', item.id);
     assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY, item.id);
   }
   // Each at the floor of its own place.
@@ -1844,7 +1842,6 @@ test('report pins stand on the ground floor at a height of their own, drawn over
     near(marker.item.pos, fromDegrees(lon, lat, groundFloor.heightAt(lat))),
     'on its floor',
   );
-  assert.equal(marker.item.floor, groundFloor.heightAt(lat), 'its floor given');
   const halo = pins.find(({ item }) => item.id === 'news:report:major~0~halo');
   assert.ok(halo, 'the pressing report has a halo');
   assert.ok(near(halo.item.pos, marker.item.pos), 'the halo rings it');
@@ -1892,10 +1889,7 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
   await flush();
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the pins are drawn once their floor is read');
-  for (const { item } of pins) {
-    assert.equal(item.height, 'clampGround', item.id);
-    assert.ok(Number.isFinite(item.floor), item.id);
-  }
+  for (const { item } of pins) assert.equal(item.height, 'absolute', item.id);
   const cards = handed.at(-1);
   assert.ok(cards.length > 0, 'the cards come with them');
   for (const card of cards)
@@ -1934,9 +1928,8 @@ test("the selected report's card waits for its marker's floor too", async (t) =>
   );
   const { lat, lon } = reportMarkerPosition(report('major'), 0);
   const floor = fromDegrees(lon, lat, groundFloor.heightAt(lat));
-  // At the marker as drawn (a getter, read each frame), at its floor here.
   for (const entry of cards)
-    assert.ok(near(entry.position(), floor), `${entry.id} on the floor`);
+    assert.ok(near(entry.position, floor), `${entry.id} on the floor`);
   layer.disable();
 });
 
@@ -1991,13 +1984,11 @@ test('a floor read that brings no floor is not asked again in a loop, and its pi
   }
   assert.equal(groundFloor.resolves.length, reads, 'no loop of reads');
   assert.ok(reads <= 3, `${reads} reads`);
-  // Drawn as without a ground floor: clamped at any distance, no floor.
+  // Drawn as without a ground floor: clamped to the drawn ground.
   const clamped = reportPins(items);
   assert.ok(clamped.length > 0, 'the pins are drawn');
-  for (const { item } of clamped) {
+  for (const { item } of clamped)
     assert.equal(item.height, 'clampGround', item.id);
-    assert.equal(item.floor, undefined, item.id);
-  }
   // A later render asks again; the pins stand on the floor that read brings.
   await layer.update();
   await flush();
@@ -2007,8 +1998,7 @@ test('a floor read that brings no floor is not asked again in a loop, and its pi
   await flush();
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the pins stay drawn');
-  for (const { item } of pins)
-    assert.ok(Number.isFinite(item.floor), item.id);
+  for (const { item } of pins) assert.equal(item.height, 'absolute', item.id);
   layer.disable();
 });
 
@@ -2043,13 +2033,11 @@ test('with the terrain heights unreachable, a report keeps its marker and its ca
   assert.equal(groundFloor.cachedGroundFloor(lat, lon), null);
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the report has a marker');
-  for (const { item } of pins) {
+  for (const { item } of pins)
     assert.equal(item.height, 'clampGround', item.id);
-    assert.equal(item.floor, undefined, item.id);
-  }
   assert.deepEqual(
-    handed.at(-1).map((card) => [card.id, card.height, card.heightNow()]),
-    [['major', 0, 0]],
+    handed.at(-1).map((card) => [card.id, card.height]),
+    [['major', 0]],
   );
   layer.disable();
 });
