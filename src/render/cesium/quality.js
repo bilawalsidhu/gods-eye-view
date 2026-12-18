@@ -430,6 +430,14 @@ export function createCesiumQuality(
             width: globalThis.screen?.width ?? 0,
             height: globalThis.screen?.height ?? 0,
           },
+          // In a frame, the inner width is the frame's and the outer one the
+          // top window's: their ratio is not the page zoom.
+          ...(globalThis.top === globalThis && {
+            window: {
+              innerWidth: globalThis.innerWidth ?? 0,
+              outerWidth: globalThis.outerWidth ?? 0,
+            },
+          }),
           hardwareConcurrency: nav?.hardwareConcurrency,
           deviceMemory: nav?.deviceMemory,
           touchOnly:

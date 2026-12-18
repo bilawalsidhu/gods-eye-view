@@ -1,5 +1,7 @@
 import { Readable } from 'node:stream';
-import { hashSeed, escapeXml, pinnedCameraUrl } from './normalize.js';
+import { discardBody } from '../common/http.js';
+import { fnv1a } from '../../../src/data/fnv1a.js';
+import { escapeXml, pinnedCameraUrl } from './normalize.js';
 import {
   A22_IMAGE_ORIGIN,
   CALGARY_IMAGE_ORIGIN,
@@ -15,13 +17,18 @@ import {
   NSW_IMAGE_ORIGIN,
   NSW_IMAGE_USER_AGENT,
   OTTAWA_IMAGE_ORIGIN,
+  SINGAPORE_IMAGE_ORIGIN,
   TALLINN_IMAGE_ORIGIN,
   TARKTEE_IMAGE_ORIGIN,
   ICELAND_IMAGE_ORIGIN,
+  ILLINOIS_IMAGE_ORIGIN,
+  LUXEMBOURG_IMAGE_ORIGIN,
+  SPAIN_IMAGE_ORIGIN,
   TAIWAN_HIGHWAY_IMAGE_ORIGINS,
   TFL_IMAGE_ORIGIN,
   WARENDORF_IMAGE_ORIGINS,
   WSDOT_IMAGE_ORIGIN,
+  USGS_HIVIS_IMAGE_ORIGIN,
 } from './constants.js';
 /**
  * Generate a synthetic SVG billboard image for a CCTV camera placeholder.
@@ -39,7 +46,7 @@ import {
  * @returns {string} SVG markup string.
  */
 export function buildSyntheticCctvSvg({ cameraId, label, city, status }) {
-  const seed = hashSeed(`${cameraId}:${label}:${city}`);
+  const seed = fnv1a(`${cameraId}:${label}:${city}`);
   const hue = seed % 360;
   const hue2 = (hue + 46) % 360;
   const now = new Date();
@@ -151,6 +158,36 @@ export function cctvRasterImageType(contentType) {
 }
 
 /**
+ * Image directories whose frames come as `application/octet-stream`. The
+ * data.gov.sg traffic images do (checked 2026-11-11), so the raster-type rule
+ * alone would refuse every Singapore frame. A frame from a directory listed
+ * here is accepted only when its body starts with the JPEG signature, and it
+ * is sent as `image/jpeg`. Every other origin keeps the raster-type rule.
+ */
+const CCTV_OCTET_STREAM_JPEG_PREFIXES = Object.freeze([SINGAPORE_IMAGE_ORIGIN]);
+
+/**
+ * Whether an `application/octet-stream` frame from this URL may be read as a
+ * JPEG. Pinned by parsed URL (scheme, exact host, default port, no
+ * credentials, path inside the directory), never by a string match.
+ *
+ * @param {string} url
+ * @returns {boolean}
+ */
+export function cctvOctetStreamJpegAllowed(url) {
+  return CCTV_OCTET_STREAM_JPEG_PREFIXES.some((prefix) =>
+    pinnedCameraUrl(url, prefix),
+  );
+}
+
+/** Whether a buffered body starts with the JPEG signature `FF D8 FF`. */
+function startsWithJpegSignature(body) {
+  return (
+    body.length >= 3 && body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff
+  );
+}
+
+/**
  * The type to relay a live feed as, or null when the upstream type does not
  * match the feed kind. MJPEG keeps its part boundary, without which the body
  * cannot be split into frames.
@@ -226,11 +263,7 @@ export async function proxyMediaResponse(
       'Cache-Control': 'no-store',
     });
     res.end(JSON.stringify({ error: 'Upstream media exceeds size cap' }));
-    try {
-      await upstream.body?.cancel();
-    } catch {
-      /* no-op */
-    }
+    await discardBody(upstream);
     return;
   }
 
@@ -346,11 +379,7 @@ export function watchDownstreamClose(res) {
 async function readCappedResponseBytes(upstream, maxBytes) {
   const declared = Number(upstream.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
-    try {
-      await upstream.body?.cancel();
-    } catch {
-      /* no-op */
-    }
+    await discardBody(upstream);
     return null;
   }
   if (!upstream.body) return null;
@@ -368,11 +397,7 @@ async function readCappedResponseBytes(upstream, maxBytes) {
   if (typeof upstream.body[Symbol.asyncIterator] === 'function') {
     for await (const chunk of upstream.body) {
       if (!keep(chunk)) {
-        try {
-          await upstream.body.cancel();
-        } catch {
-          /* no-op */
-        }
+        await discardBody(upstream);
         return null;
       }
     }
@@ -529,6 +554,8 @@ for (const prefix of [
   TALLINN_IMAGE_ORIGIN,
   TARKTEE_IMAGE_ORIGIN,
   ICELAND_IMAGE_ORIGIN,
+  ILLINOIS_IMAGE_ORIGIN,
+  LUXEMBOURG_IMAGE_ORIGIN,
   ...WARENDORF_IMAGE_ORIGINS,
   NSW_IMAGE_ORIGIN,
   OTTAWA_IMAGE_ORIGIN,
@@ -539,7 +566,10 @@ for (const prefix of [
   A22_IMAGE_ORIGIN,
   TRIPCHECK_IMAGE_ORIGIN,
   MLIT_RIVER_IMAGE_ORIGIN,
+  SINGAPORE_IMAGE_ORIGIN,
+  SPAIN_IMAGE_ORIGIN,
   ...TAIWAN_HIGHWAY_IMAGE_ORIGINS,
+  USGS_HIVIS_IMAGE_ORIGIN,
 ]) {
   const host = new URL(prefix).hostname;
   CCTV_PINNED_PREFIXES_BY_HOST.set(host, [
@@ -586,11 +616,7 @@ export async function fetchWithinHost(url, init, fetchImpl = fetch) {
     const status = Number(upstream?.status);
     if (!(status >= 300 && status < 400)) return upstream;
     const location = upstream.headers.get('location');
-    try {
-      await upstream.body?.cancel();
-    } catch {
-      /* no-op */
-    }
+    await discardBody(upstream);
     if (!location || hop === MAX_SAME_HOST_REDIRECTS) return null;
     let next;
     try {
@@ -632,7 +658,7 @@ export function cctvUpstreamUserAgent(url) {
 }
 
 /** Largest single JPEG the MJPEG first-frame reader will buffer. */
-export const CCTV_MJPEG_FRAME_MAX_BYTES = 2 * 1024 * 1024;
+const CCTV_MJPEG_FRAME_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
  * Read one bounded JPEG part from an open MJPEG response, then stop the stream.
@@ -658,11 +684,7 @@ async function readFirstMjpegFrame(upstream, maxBytes) {
     !Number.isSafeInteger(frameMax) ||
     frameMax < 4
   ) {
-    try {
-      await upstream.body?.cancel();
-    } catch {
-      /* no-op */
-    }
+    await discardBody(upstream);
     return null;
   }
 
@@ -857,6 +879,9 @@ async function readFirstMjpegFrame(upstream, maxBytes) {
  *   answer and keep its first JPEG. Only sources registered as MJPEG stills
  *   (the Taiwan Highway Bureau feeds) set it; any other host answering
  *   multipart falls through to the next fallback.
+ * An `application/octet-stream` answer is read only for a directory in
+ * CCTV_OCTET_STREAM_JPEG_PREFIXES, and only when it starts with the JPEG
+ * signature.
  * @returns {Promise<{ok:true,body:Buffer,contentType:string}|null>}
  */
 export async function fetchCctvImageFromUpstream(
@@ -886,11 +911,7 @@ export async function fetchCctvImageFromUpstream(
     );
     if (!upstream) return null;
     if (!upstream.ok) {
-      try {
-        await upstream.body?.cancel();
-      } catch {
-        /* no-op */
-      }
+      await discardBody(upstream);
       return null;
     }
     const upstreamType = upstream.headers.get('content-type');
@@ -900,12 +921,18 @@ export async function fetchCctvImageFromUpstream(
       if (!body) return null;
       return { ok: true, body, contentType };
     }
+    // Redirects already stay inside the pinned directory (fetchWithinHost),
+    // so the requested URL decides which origin answered.
+    if (
+      parseMediaType(upstreamType)?.essence === 'application/octet-stream' &&
+      cctvOctetStreamJpegAllowed(url)
+    ) {
+      const body = await readCappedResponseBytes(upstream, maxBytes);
+      if (!body || !startsWithJpegSignature(body)) return null;
+      return { ok: true, body, contentType: 'image/jpeg' };
+    }
     if (!allowMjpeg || !cctvLiveMediaType('mjpeg', upstreamType)) {
-      try {
-        await upstream.body?.cancel();
-      } catch {
-        /* no-op */
-      }
+      await discardBody(upstream);
       return null;
     }
     const body = await readFirstMjpegFrame(upstream, maxBytes);

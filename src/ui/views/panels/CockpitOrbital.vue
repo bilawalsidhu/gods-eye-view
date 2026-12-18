@@ -7,20 +7,56 @@ import {
   formatTleEpochUtc,
   tleAgeParts,
 } from '../../cockpitPresentation.js';
-import {
-  ownerMark,
-  preloadOwnerFlags,
-  regionName,
-  shownOwnerMark,
-} from '../../ownerFlag.js';
+import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
+import { countryName } from '../../../data/wikidataCities.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
+import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 // The orbital view's HUD: a nadir reticle over the picture, the satellite's
 // identity and orbit, and the optical zoom. The Cockpit controller presents
 // it, drives the zoom step's blur and lock tick, and keeps the zoom buttons'
 // listeners; this view only reflects the store.
 
-const { orbital } = storeToRefs(useCockpitStore());
+const cockpit = useCockpitStore();
+const { orbital } = storeToRefs(cockpit);
+const previousSatellite = computed(() => orbital.value?.navigation?.previous);
+const nextSatellite = computed(() => orbital.value?.navigation?.next);
+
+const navigationPending = computed(() => orbital.value?.navigation?.pending === true);
+const previousOff = computed(() => !previousSatellite.value && !navigationPending.value);
+const nextOff = computed(() => !nextSatellite.value && !navigationPending.value);
+
+function rideSatellite(target) {
+  if (target) cockpit.act('rideOrbitalSatellite', target.id);
+}
+
+// A moved Closest satellites row regains focus. Riding or removing the row
+// hands focus to the readout's panel toggle.
+const previousButton = ref(null);
+const nextButton = ref(null);
+const readoutToggle = ref(null);
+function rideContact(target, event) {
+  const row = event?.currentTarget;
+  if (row) handFocus({ $el: row }, () => readoutToggle.value);
+  rideSatellite(target);
+}
+watch(
+  () => orbital.value?.navigation?.closest?.map(({ id }) => id).join(),
+  () => {
+    const row = document.activeElement?.closest?.('.cockpit-orbital-contact');
+    if (row)
+      nextTick(() => {
+        // Preserve focus if another hand-off already moved it.
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        (row.isConnected ? row : readoutToggle.value?.$el)?.focus({
+          preventScroll: true,
+        });
+      });
+  },
+  { flush: 'pre' },
+);
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -65,10 +101,11 @@ const maxZoom = computed(
 const atWidest = computed(() => zoom.value <= Math.min(...zoomSteps.value));
 const atTightest = computed(() => zoom.value >= maxZoom.value);
 
-// The imaging sensor's swath: a strip drawn to scale across the view, its
-// width as a readout, and the SENSOR step that zooms the view to it. Off
-// nadir the strip stays, the readout scales as the view's swath does (≈),
-// and the SENSOR step, a nadir framing, is hidden.
+// The imaging sensor's Swath and Reach, drawn on the ground by the Cockpit:
+// their widths as readouts (~ where no source confirmed them), and the SENSOR
+// step that zooms the view to its narrowest swath. Off nadir the readouts
+// stay as they are, since the bands on the ground do not move with the
+// view, and the SENSOR step, a nadir framing, is hidden.
 const sensor = computed(() => orbital.value?.sensor || null);
 // Track-up turns the frame to the ground track; north's pointer turns back.
 const trackUp = computed(() => orbital.value?.trackUp === true);
@@ -86,28 +123,43 @@ const northLetterStyle = computed(() => {
     : null;
 });
 
-const sensorStripStyle = computed(() => {
-  const fraction = sensor.value?.stripFraction;
-  return finite(fraction) && fraction > 0
-    ? { width: `${(fraction * 100).toFixed(3)}%` }
-    : null;
-});
 const sensorText = computed(() => {
   const km = sensor.value?.swathKm;
   if (!finite(km)) return '';
-  const look = orbital.value?.look;
-  if (look?.offset === true) {
-    const scale = look.swathScale;
-    if (!finite(scale)) return '';
-    return t('SENSOR SWATH ≈ {value} KM', {
-      value: formatNumber(km * scale, { maximumFractionDigits: 1 }),
-    });
-  }
-  // As published: 13.1 km, 185 km.
+  // As published, the width of the Swath drawn on the ground: 13.1 km,
+  // 185 km. Tilting the view does not change where the sensor images.
   return t('SENSOR SWATH {value} KM', {
-    value: formatNumber(km, { maximumFractionDigits: 1 }),
+    value: `${sensor.value.swathApprox ? '~' : ''}${formatNumber(km, { maximumFractionDigits: 1 })}`,
   });
 });
+// Where it can point: either side of the track, or to one side for a radar.
+const REACH_SIDES = { right: 'RIGHT', left: 'LEFT' };
+const reachText = computed(() => {
+  const km = sensor.value?.reachKm;
+  if (!finite(km)) return '';
+  const value = `${sensor.value.reachApprox ? '~' : ''}${formatNumber(Math.round(km))}`;
+  const side = REACH_SIDES[sensor.value.reachSide];
+  return side
+    ? t('REACH {side} {value} KM', { side: t(side), value })
+    : t('REACH ±{value} KM', { value });
+});
+// The Swath of a satellite that images only where it is tasked is where its
+// sensor would look straight down, not where it is imaging.
+const swathTitle = computed(() =>
+  [
+    t('Swath: what the sensor sees in its standard mode (straight down for optical)'),
+    sensor.value?.tasked ? t('Not where it is imaging now') : '',
+  ]
+    .filter(Boolean)
+    .join('\n'),
+);
+const sensorStepLabel = computed(() =>
+  sensor.value?.zoomMode
+    ? t('Zoom to the imaging sensor swath ({mode})', {
+        mode: sensor.value.zoomMode,
+      })
+    : t('Zoom to the imaging sensor swath'),
+);
 const sensorStepShown = computed(
   () =>
     finite(sensor.value?.zoom) &&
@@ -118,14 +170,15 @@ const sensorStepShown = computed(
 // A focused control that turns off (a zoom button at the end of its range,
 // SENSOR as the view tilts away) hands focus on instead of dropping it to the
 // page. The watchers run before the re-render, while it still has focus.
+// Each ref holds a UiButton, whose element is its `$el`.
 const zoomInButton = ref(null);
 const zoomOutButton = ref(null);
 const sensorButton = ref(null);
 const nadirButton = ref(null);
 const handFocus = (from, to) => {
-  if (!from || document.activeElement !== from) return;
+  if (!from?.$el || document.activeElement !== from.$el) return;
   nextTick(() =>
-    (to() ?? document.getElementById('map-view-switch'))?.focus({
+    (to()?.$el ?? document.getElementById('map-view-switch'))?.focus({
       preventScroll: true,
     }),
   );
@@ -142,9 +195,19 @@ watch(
 );
 watch(
   sensorStepShown,
-  (shown) => !shown && handFocus(sensorButton.value, () => nadirButton.value),
+  // NADIR sits in the details, hidden while they are collapsed.
+  (shown) =>
+    !shown &&
+    handFocus(sensorButton.value, () =>
+      readoutCollapsed.value ? null : nadirButton.value,
+    ),
   { flush: 'pre' },
 );
+
+// While a hop is under way the buttons wait (aria-disabled) and keep focus.
+// One that turns off for good hands focus to the panel toggle.
+watch(nextOff, (off) => off && handFocus(nextButton.value, () => readoutToggle.value), { flush: 'pre' });
+watch(previousOff, (off) => off && handFocus(previousButton.value, () => readoutToggle.value), { flush: 'pre' });
 
 // At nadir the footprint; tilted, the approximate width at the view's
 // centre, marked ≈.
@@ -174,7 +237,7 @@ const placeText = computed(() => {
   if (!place) return '';
   if (place.kind !== 'country') return place.name || '';
   const country =
-    (place.countryCode && regionName(place.countryCode, getLocale())) ||
+    (place.countryCode && countryName(place.countryCode, getLocale(), null)) ||
     place.name ||
     '';
   const region = place.division
@@ -185,41 +248,38 @@ const placeText = computed(() => {
     : region;
 });
 
-// The owner's flag, or a text badge for an owner without one.
-const mark = computed(() =>
-  ownerMark(orbital.value?.owner, { locale: getLocale() }),
-);
-// The flag sheet loads at startup; a sheet that would not load (offline, a
-// stale asset after a deploy) is asked again for the next flag, and until it
-// comes the code shows as a badge, never no owner at all.
-const flagsReady = ref(false);
-const flagsFailed = ref(false);
-watch(
-  // Keyed on the satellite too: after a failed load, the next ride asks
-  // again even when its owner is the same country.
-  () =>
-    mark.value?.kind === 'flag'
-      ? `${mark.value.code}:${orbital.value?.noradId ?? ''}`
-      : null,
-  async (key) => {
-    if (!key || flagsReady.value) return;
-    const ready = await preloadOwnerFlags();
-    flagsReady.value = ready;
-    flagsFailed.value = !ready;
-  },
-  { immediate: true },
-);
-const shownMark = computed(() =>
-  shownOwnerMark(mark.value, {
-    ready: flagsReady.value,
-    failed: flagsFailed.value,
-  }),
-);
+// Over water, the first land along the ground track: its country in the
+// reader's language (an island it names first), how far and how soon.
+const landfallText = computed(() => {
+  const landfall = orbital.value?.landfall;
+  if (!landfall || !finite(landfall.distanceKm)) return '';
+  const country =
+    (landfall.countryCode &&
+      countryName(landfall.countryCode, getLocale(), null)) ||
+    landfall.name ||
+    '';
+  const where = landfall.island
+    ? t('{division}, {country}', { division: landfall.island, country })
+    : country;
+  return [
+    where,
+    t('{value} KM', {
+      value: formatNumber(Math.round(landfall.distanceKm)),
+    }),
+    landfall.eta || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+});
+
+const shownMark = useShownOwnerMark(() => orbital.value?.owner, () => orbital.value?.noradId);
 
 // NORAD · COSPAR · TLE epoch, and the two element lines on request.
 const identParts = computed(() => {
   const o = orbital.value;
   if (!o) return [];
+  // A module with no catalog entry (the Cupola) shows its facts instead.
+  if (Array.isArray(o.facts) && o.facts.length) return [...o.facts];
   const parts = [];
   if (o.noradId !== null && o.noradId !== undefined && o.noradId !== '')
     parts.push(t('NORAD {id}', { id: String(o.noradId) }));
@@ -240,6 +300,7 @@ const tleText = computed(() => {
   return tle?.line1 && tle?.line2 ? `${tle.line1}\n${tle.line2}` : '';
 });
 const tleOpen = ref(false);
+const readoutCollapsed = ref(false);
 // Another satellite starts with its element set folded.
 watch(
   () => orbital.value?.noradId ?? null,
@@ -250,6 +311,11 @@ watch(
 
 // The off-nadir tilt; an untilted view shows no readout or reset.
 const look = computed(() => orbital.value?.look || { offset: false });
+// Riding the station from a mount on its 3D model: the view's name, or null
+// for the straight-down picture every other satellite has.
+const mount = computed(() => orbital.value?.mount ?? null);
+// The station offers several views; with two or more, the arrows step through them.
+const mountViews = computed(() => orbital.value?.mountViews ?? 0);
 // A ground focus names its target in a polite live region; the angle,
 // which changes every update, is left out of it.
 const focusText = computed(() => {
@@ -270,7 +336,11 @@ const lensStyle = computed(() => {
   <section id="cockpit-orbital" class="cockpit-orbital" :class="{ 'cockpit-orbital-focusing': transition.active }" :style="lensStyle" :aria-label="t('Orbital view')" :hidden="!orbital">
     <template v-if="orbital">
       <div class="cockpit-orbital-lens" aria-hidden="true"></div>
-      <div class="cockpit-orbital-reticle" :class="{ 'cockpit-orbital-reticle-lock': transition.lockTick }" aria-hidden="true">
+      <!-- The map overlay: outlines and callouts the Cockpit paints after each frame (src/ui/cockpitOrbitalGeoOverlay.js). -->
+      <canvas v-if="mount === null" id="cockpit-orbital-geo" class="cockpit-orbital-geo" aria-hidden="true"></canvas>
+      <div v-if="mount === null" id="cockpit-orbital-geo-labels" class="cockpit-orbital-geo-labels" aria-hidden="true"></div>
+      <!-- The nadir reticle and its north pointer; a view from the station has no ground point at its centre. -->
+      <div v-if="mount === null" class="cockpit-orbital-reticle" :class="{ 'cockpit-orbital-reticle-lock': transition.lockTick }" aria-hidden="true">
         <span class="cockpit-orbital-bracket cockpit-orbital-bracket-tl"></span>
         <span class="cockpit-orbital-bracket cockpit-orbital-bracket-tr"></span>
         <span class="cockpit-orbital-bracket cockpit-orbital-bracket-bl"></span>
@@ -282,54 +352,84 @@ const lensStyle = computed(() => {
           <span v-if="trackUp" class="cockpit-orbital-north-letter" :style="northLetterStyle">{{ t('N') }}</span>
         </span>
       </div>
-      <!-- The imaging sensor's swath, to scale across the view. -->
-      <div v-if="sensorStripStyle" class="cockpit-orbital-sensor-strip" :style="sensorStripStyle" aria-hidden="true"></div>
       <!-- Under the vision selector: where the ground track is. -->
-      <p v-if="placeText" id="cockpit-orbital-over" class="cockpit-orbital-over"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></p>
-      <div class="cockpit-orbital-readout">
-        <p class="cockpit-orbital-kicker">{{ look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
-        <div class="cockpit-orbital-title">
-          <span v-if="shownMark?.kind === 'flag'" class="cockpit-orbital-flag" role="img" :aria-label="shownMark.label" :title="shownMark.label" :style="shownMark.style"></span>
-          <span v-else-if="shownMark?.kind === 'badge'" class="cockpit-orbital-owner-badge" :title="shownMark.title">{{ shownMark.label }}</span>
-          <p class="cockpit-orbital-name">{{ orbital.name }}</p>
-        </div>
-        <p v-if="orbital.operator" class="cockpit-orbital-operator">{{ orbital.operator }}</p>
-        <p v-if="orbital.classLabel" class="cockpit-orbital-class">{{ orbital.classLabel }}</p>
-        <div v-if="identText" class="cockpit-orbital-ident">
-          <!-- Wraps between parts, never inside a date. -->
-          <span class="cockpit-orbital-ident-text"><template v-for="(part, index) in identParts" :key="index"><template v-if="index"> · </template><span class="cockpit-orbital-ident-part">{{ part }}</span></template></span>
-          <button v-if="tleText" id="cockpit-orbital-tle-toggle" type="button" class="cockpit-orbital-tle-toggle" :aria-expanded="String(tleOpen)" aria-controls="cockpit-orbital-tle" :aria-label="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" :title="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" @click="tleOpen = !tleOpen">{{ t('TLE') }}</button>
-        </div>
-        <pre v-if="tleText" v-show="tleOpen" id="cockpit-orbital-tle" class="cockpit-orbital-tle" :aria-label="t('Two-line element set')">{{ tleText }}</pre>
-        <dl class="cockpit-orbital-data">
-          <div class="cockpit-orbital-datum">
-            <dt>{{ t('ALTITUDE') }}</dt>
-            <dd class="cockpit-orbital-altitude">{{ altitudeText }}</dd>
+      <p v-if="placeText || landfallText" id="cockpit-orbital-over" class="cockpit-orbital-over"><template v-if="placeText"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></template> <span v-if="landfallText" class="cockpit-orbital-landfall"><span>{{ t('LAND AHEAD') }}</span> <em>{{ landfallText }}</em></span></p>
+      <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Satellite')" :data-collapsed="String(readoutCollapsed)">
+        <header class="cockpit-card-header cockpit-orbital-summary">
+          <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
+          <nav class="cockpit-card-actions" :aria-label="t('Step between satellites')">
+            <UiButton ref="previousButton" :label="t('Previous')" :title="previousSatellite?.label" :disabled="previousOff" :aria-disabled="navigationPending && !previousSatellite ? 'true' : undefined" @click="rideSatellite(previousSatellite)">
+              <UiIcon name="skip_previous" :size="null" />
+            </UiButton>
+            <UiButton ref="nextButton" :label="t('Next')" :title="nextSatellite?.label" :disabled="nextOff" :aria-disabled="navigationPending && !nextSatellite ? 'true' : undefined" @click="rideSatellite(nextSatellite)">
+              <UiIcon name="skip_next" :size="null" />
+            </UiButton>
+            <UiButton ref="readoutToggle" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">
+              <UiIcon :name="readoutCollapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
+            </UiButton>
+          </nav>
+        </header>
+        <div v-show="!readoutCollapsed" id="cockpit-orbital-details">
+          <div class="cockpit-orbital-title">
+            <OwnerFlag :mark="shownMark" picture-class="cockpit-orbital-flag" badge-class="cockpit-orbital-owner-badge" :badge-as-image="false" />
+            <p class="cockpit-orbital-name">{{ orbital.name }}</p>
           </div>
-          <div v-if="velocityText" class="cockpit-orbital-datum">
-            <dt>{{ t('ORBITAL VELOCITY') }}</dt>
-            <dd class="cockpit-orbital-velocity">{{ velocityText }}</dd>
+          <p v-if="orbital.operator" class="cockpit-orbital-operator">{{ orbital.operator }}</p>
+          <p v-if="orbital.classLabel" class="cockpit-orbital-class">{{ orbital.classLabel }}</p>
+          <div v-if="identText" class="cockpit-orbital-ident">
+            <!-- Wraps between parts, never inside a date. -->
+            <span class="cockpit-orbital-ident-text"><template v-for="(part, index) in identParts" :key="index"><template v-if="index"> · </template><span class="cockpit-orbital-ident-part">{{ part }}</span></template></span>
+            <UiButton v-if="tleText" id="cockpit-orbital-tle-toggle" class="cockpit-orbital-tle-toggle" :aria-expanded="String(tleOpen)" aria-controls="cockpit-orbital-tle" :aria-label="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" :title="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" @click="tleOpen = !tleOpen">{{ t('TLE') }}</UiButton>
           </div>
-          <div class="cockpit-orbital-datum">
-            <dt>{{ t('SUB-SATELLITE POINT') }}</dt>
-            <dd class="cockpit-orbital-subpoint">{{ subPointText }}</dd>
+          <pre v-if="tleText" v-show="tleOpen" id="cockpit-orbital-tle" class="cockpit-orbital-tle" :aria-label="t('Two-line element set')">{{ tleText }}</pre>
+          <dl class="cockpit-orbital-data">
+            <div class="cockpit-orbital-datum">
+              <dt>{{ t('ALTITUDE') }}</dt>
+              <dd class="cockpit-orbital-altitude">{{ altitudeText }}</dd>
+            </div>
+            <div v-if="velocityText" class="cockpit-orbital-datum">
+              <dt>{{ t('ORBITAL VELOCITY') }}</dt>
+              <dd class="cockpit-orbital-velocity">{{ velocityText }}</dd>
+            </div>
+            <div class="cockpit-orbital-datum">
+              <dt>{{ t('SUB-SATELLITE POINT') }}</dt>
+              <dd class="cockpit-orbital-subpoint">{{ subPointText }}</dd>
+            </div>
+          </dl>
+          <p v-if="mount === null" class="cockpit-orbital-north">{{ trackUp ? t('TRACK UP') : t('NORTH UP') }}</p>
+          <!-- A station view: which one it is, and the step to the next. -->
+          <div v-if="mount !== null && mountViews > 1" class="cockpit-orbital-look cockpit-orbital-views">
+            <UiButton id="cockpit-orbital-view-previous" class="cockpit-orbital-nadir cockpit-orbital-view-step" :aria-label="t('Previous station view')" :title="t('Previous station view')"><UiIcon name="chevron_left" :size="null" /></UiButton>
+            <span id="cockpit-orbital-view-name" class="cockpit-orbital-look-readout" aria-live="polite">{{ mount }}</span>
+            <UiButton id="cockpit-orbital-view-next" class="cockpit-orbital-nadir cockpit-orbital-view-step" :aria-label="t('Next station view')" :title="t('Next station view')"><UiIcon name="chevron_right" :size="null" /></UiButton>
           </div>
-        </dl>
-        <p class="cockpit-orbital-north">{{ trackUp ? t('TRACK UP') : t('NORTH UP') }}</p>
-        <!-- Shown only while the view is tilted off nadir: where it looks and the way back. -->
-        <div v-if="look.offset" class="cockpit-orbital-look">
-          <span id="cockpit-orbital-look-readout" class="cockpit-orbital-look-readout" :aria-live="look.focus ? 'off' : 'polite'">{{ look.readout }}</span>
-          <button id="cockpit-orbital-nadir" ref="nadirButton" type="button" class="cockpit-orbital-nadir" :aria-label="t('Return the view to nadir')" :title="t('Return to nadir (Home or 0)')" aria-keyshortcuts="Home 0">{{ t('NADIR') }}</button>
+          <!-- Shown only while the view is tilted off nadir: where it looks and the way back. -->
+          <div v-if="look.offset" class="cockpit-orbital-look">
+            <span id="cockpit-orbital-look-readout" class="cockpit-orbital-look-readout" :aria-live="look.focus ? 'off' : 'polite'">{{ look.readout }}</span>
+            <UiButton id="cockpit-orbital-nadir" ref="nadirButton" class="cockpit-orbital-nadir" :aria-label="mount !== null ? t('Return to the default view') : t('Return the view to nadir')" :title="mount !== null ? t('Return to the default view') : t('Return to nadir (Home or 0)')" aria-keyshortcuts="Home 0">{{ mount !== null ? t('RESET') : t('NADIR') }}</UiButton>
+          </div>
+          <p id="cockpit-orbital-focus" class="cockpit-orbital-focus" aria-live="polite">{{ focusText }}</p>
+          <section v-if="orbital.navigation?.closest?.length" class="cockpit-orbital-contacts" :aria-label="t('Closest satellites')">
+            <h3>{{ t('Closest satellites') }}</h3>
+            <ol>
+              <li v-for="satellite in orbital.navigation.closest" :key="satellite.id">
+                <UiButton class="cockpit-orbital-contact" @click="rideContact(satellite, $event)">
+                  <span :title="satellite.label">{{ satellite.label }}</span>
+                  <span>{{ satellite.distance }}</span>
+                </UiButton>
+              </li>
+            </ol>
+          </section>
         </div>
-        <p id="cockpit-orbital-focus" class="cockpit-orbital-focus" aria-live="polite">{{ focusText }}</p>
-      </div>
+      </aside>
       <div class="cockpit-orbital-optics">
-        <button id="cockpit-orbital-zoom-out" ref="zoomOutButton" type="button" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _">−</button>
+        <UiButton id="cockpit-orbital-zoom-out" ref="zoomOutButton" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _">−</UiButton>
         <span class="cockpit-orbital-zoom" aria-live="polite">{{ zoomText }}</span>
-        <button id="cockpit-orbital-zoom-in" ref="zoomInButton" type="button" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ =">+</button>
+        <UiButton id="cockpit-orbital-zoom-in" ref="zoomInButton" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ =">+</UiButton>
         <span v-if="swathText" class="cockpit-orbital-swath">{{ swathText }}</span>
-        <span v-if="sensorText" class="cockpit-orbital-swath cockpit-orbital-sensor-swath">{{ sensorText }}</span>
-        <button v-if="sensorStepShown" id="cockpit-orbital-sensor" ref="sensorButton" type="button" class="cockpit-orbital-sensor-step" :aria-label="t('Zoom to the imaging sensor swath')" :title="t('Zoom to the imaging sensor swath')">{{ t('SENSOR') }}</button>
+        <span v-if="sensorText" class="cockpit-orbital-swath cockpit-orbital-sensor-swath" :title="swathTitle">{{ sensorText }}</span>
+        <span v-if="reachText" class="cockpit-orbital-swath cockpit-orbital-sensor-reach" :title="t('Reach: where it can point')">{{ reachText }}</span>
+        <UiButton v-if="sensorStepShown" id="cockpit-orbital-sensor" ref="sensorButton" class="cockpit-orbital-sensor-step" :aria-label="sensorStepLabel" :title="sensorStepLabel">{{ t('SENSOR') }}</UiButton>
       </div>
     </template>
   </section>

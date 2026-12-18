@@ -45,7 +45,7 @@ export function createRadioLayer({ services, source }) {
     {},
     parts.controls.methods,
     parts.lifecycle.methods,
-    parts.ingestion?.methods,
+    parts.ingestion.methods,
     {
       radioGlobeLabel: parts.labels.radioGlobeLabel,
       createRadioSelectedOverlayEntry:
@@ -80,12 +80,10 @@ export function createRadioLayer({ services, source }) {
       radioStationCameraPlan: parts.navigation.radioStationCameraPlan,
       radioGlobeNeedsRecentering: parts.navigation.radioGlobeNeedsRecentering,
       radioGlobeRecenterHeight: parts.navigation.radioGlobeRecenterHeight,
-      buildRadioTunerBand: parts.tuning.buildRadioTunerBand,
       radioTuningStaticShouldPlay:
         parts.tuningNoise.radioTuningStaticShouldPlay,
       getRadioAcceptedCatalogSnapshot:
         parts.presentation.getRadioAcceptedCatalogSnapshot,
-      radioStationResolutionMatches: parts.model.radioStationResolutionMatches,
       getRadioUIState: parts.presentation.getRadioUIState,
       subscribeToRadio: parts.presentation.subscribeToRadio,
       subscribeToRadioPlaybackControls:

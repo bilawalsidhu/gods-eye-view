@@ -9,6 +9,30 @@ import {
 } from '../conformance/index.js';
 import { toEcef } from './math.js';
 
+test('only a single-image layer without a URL accepts a canvas', () => {
+  const { imagery } = createStubRenderer().globe;
+  const image = { width: 4, height: 2 };
+  assert.throws(() => imagery.add({ kind: 'xyz', image }), /single-image/);
+  assert.throws(
+    () => imagery.add({ kind: 'single-image', url: 'tile.png', image }),
+    /not both/,
+  );
+});
+
+test("an imagery layer's credit is owed while the layer is on", () => {
+  const renderer = createStubRenderer();
+  const credit = { text: 'Example imagery', href: 'https://example.com' };
+  const layer = renderer.globe.imagery.add({
+    kind: 'xyz',
+    url: 'https://example.com/{z}/{x}/{y}.png',
+    credit,
+  });
+  assert.deepEqual(renderer.credits.list(), [credit]);
+  layer.remove();
+  layer.remove();
+  assert.deepEqual(renderer.credits.list(), []);
+});
+
 test('the stub passes the conformance suite', async () => {
   const report = await runConformance(createStubHarness());
   const failed = report.results.filter((r) => r.status === 'fail');
@@ -20,7 +44,7 @@ test('the stub passes the conformance suite', async () => {
     .filter((r) => r.status === 'skip')
     .map((r) => r.id);
   // It draws only models into pixels, so the sweep's, a lit shape's, a line outline's, a
-  // split line's, a draped outlined line's and the blends' (over a drawn shape), video tiles', the weather's pixels (drawn, and by scene time) and an encoded capture go unread; its camera takes no user gestures: the drag and wheel scripts are for a
+  // split line's, a draped outlined line's, an aged line's, a time-windowed line's (in runs too) and the blends' (over a drawn shape), video tiles', the weather's pixels (drawn, and by scene time) and an encoded capture go unread; its camera takes no user gestures: the drag and wheel scripts are for a
   // camera that does (a controller over it, say).
   assert.deepEqual(skipped, [
     'effects.screenModulation.pixels',
@@ -29,6 +53,9 @@ test('the stub passes the conformance suite', async () => {
     'draw.sets.blend',
     'draw.lines.split',
     'draw.lines.outlineDraped',
+    'draw.lines.ageFade',
+    'draw.lines.timeWindow',
+    'draw.lines.breaks.timeWindow',
     'draw.models.blend',
     'draw.models.paint',
     'globe.imagery.video',
@@ -38,6 +65,22 @@ test('the stub passes the conformance suite', async () => {
     'effects.setStyleParams',
     ...CAMERA_SCRIPTS.filter(usesInput).map((s) => `camera.trace.${s.name}`),
   ]);
+});
+
+test('point visibility capability is optional and the stub reports unknown', () => {
+  const without = createStubRenderer({ capabilities: [] });
+  const withVisibility = createStubRenderer({
+    capabilities: ['pointVisibility'],
+  });
+  assert.equal(without.camera.visiblePoints, undefined);
+  assert.equal(withVisibility.camera.visiblePoints([], 200), null);
+});
+
+test('eye height capability is optional and the stub reads its pose', () => {
+  const without = createStubRenderer({ capabilities: [] });
+  const withHeight = createStubRenderer({ capabilities: ['eyeHeight'] });
+  assert.equal(without.camera.eyeHeight, undefined);
+  assert.equal(withHeight.camera.eyeHeight(), withHeight.camera.pose().height);
 });
 
 test('a frame runs the contract’s steps in order', () => {
@@ -150,6 +193,34 @@ test('a draped rectangle across the antimeridian picks on both sides of it, turn
   shapes.set([rect(Math.PI / 2)]);
   assert.ok(picked(180, 0.75), 'a quarter turn stands it north to south');
   assert.ok(!picked(179.5, 0), 'and narrows it');
+  r.destroy();
+});
+
+test("the stub draws a set's motion at its clock's own time, when it gives one", () => {
+  const r = createStubRenderer();
+  const t0 = r.frame.time();
+  const from = toEcef({ lon: -97.74, lat: 30.27, height: 1000 });
+  const to = toEcef({ lon: -97.7, lat: 30.27, height: 1000 });
+  const set = r.draw.icons({
+    id: 'held',
+    motionClock: { kind: 'scene', at: () => t0 },
+  });
+  set.set([
+    {
+      id: 'm',
+      pos: from,
+      image: 'data:,',
+      size: [16, 16],
+      motion: { kind: 'lerp', from, to, t0, t1: t0 + 60000 },
+    },
+  ]);
+  r.frame.setTime(t0 + 30000);
+  const at = (p) => [p.x, p.y, p.z];
+  assert.deepEqual(
+    at(r.testing.drawnPosition({ set: 'held', id: 'm' })),
+    at(from),
+    'at its own time, not the scene time',
+  );
   r.destroy();
 });
 
@@ -411,5 +482,38 @@ test('the stub keeps a set’s `recede` as given and as changed', () => {
   assert.deepEqual(r.testing.setRecord('m').spec.recede, {});
   models.setOptions({ recede: null });
   assert.equal(r.testing.setRecord('m').spec.recede, null);
+  r.destroy();
+});
+
+test('an icon set draws views from at most two sheets: a write naming a third changes nothing', () => {
+  const r = createStubRenderer({ capabilities: ['viewSheets'] });
+  const sheet = (image, extra = {}) => ({
+    image,
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    ...extra,
+  });
+  r.draw.views('grey', sheet('grey.webp'));
+  r.draw.views('colour', sheet('colour.webp', { colour: true }));
+  r.draw.views('third', sheet('third.webp'));
+  const set = r.draw.icons({ id: 'views' });
+  const view = (id, views, extra = {}) => ({
+    id,
+    pos: { lon: 0, lat: 0 },
+    image: { views, first: 0, fallback: 'own.png', ...extra },
+    rotationMode: 'course',
+  });
+  set.set([view('a', 'grey'), view('b', 'colour', { upright: true })]);
+  assert.throws(() => set.upsert([view('c', 'third')]), /more than 2 sheets/);
+  assert.throws(
+    () => set.set([view('a', 'grey'), view('c', 'third')]),
+    /more than 2 sheets/,
+  );
+  assert.deepEqual([...r.testing.setRecord('views').items.keys()], ['a', 'b']);
+  set.upsert([view('c', 'colour')]);
+  assert.equal(r.testing.setRecord('views').items.size, 3);
   r.destroy();
 });

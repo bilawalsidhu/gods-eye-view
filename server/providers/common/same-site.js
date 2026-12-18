@@ -1,4 +1,98 @@
+import { BlockList, isIP } from 'node:net';
 import { admitSameSiteRequest } from '../../../src/localRequestGate.mjs';
+
+/** The address as an integer; IPv6 goes through URL so an embedded IPv4 folds to hex. */
+function addressValue(address, family) {
+  if (family === 4)
+    return address
+      .split('.')
+      .reduce((n, octet) => (n << 8n) | BigInt(octet), 0n);
+  const host = new URL(`http://[${address}]`).hostname.slice(1, -1);
+  const [head, tail = ''] = host.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const hextets = [
+    ...left,
+    ...Array(8 - left.length - right.length).fill('0'),
+    ...right,
+  ];
+  return hextets.reduce((n, hextet) => (n << 16n) | BigInt(`0x${hextet}`), 0n);
+}
+
+/**
+ * Parse comma- or space-separated IPv4 and IPv6 addresses and CIDR blocks
+ * from GEV_TRUSTED_PROXY_IPS. A CIDR block must start at its network address.
+ * Ignore every other entry so a typo cannot widen trust, including an IPv6
+ * zone id (fe80::1%eth0): BlockList drops the zone, so the entry would match
+ * the address on every interface.
+ * @param {string|undefined} envValue
+ * @returns {BlockList}
+ */
+export function parseTrustedProxyIps(envValue) {
+  const list = new BlockList();
+  for (const token of String(envValue || '').split(/[\s,]+/)) {
+    const [address, prefix, extra] = token.split('/');
+    const family = isIP(address);
+    if (!family || extra !== undefined || address.includes('%')) continue;
+    const type = family === 6 ? 'ipv6' : 'ipv4';
+    try {
+      if (prefix === undefined) list.addAddress(address, type);
+      else {
+        const bits = family === 6 ? 128 : 32;
+        if (!/^(?:0|[1-9]\d{0,2})$/.test(prefix)) continue;
+        const length = Number(prefix);
+        if (length > bits) continue;
+        const value = addressValue(address, family);
+        if (value & ((1n << BigInt(bits - length)) - 1n)) continue; // host bits set
+        list.addSubnet(address, length, type);
+      }
+    } catch {
+      // Skip only an entry node:net refuses, so one bad entry cannot fail the list.
+    }
+  }
+  return list;
+}
+
+let trustedProxies = { source: undefined, list: undefined };
+
+function configuredTrustedProxies() {
+  const source = process.env.GEV_TRUSTED_PROXY_IPS || '';
+  if (trustedProxies.source !== source)
+    trustedProxies = { source, list: parseTrustedProxyIps(source) };
+  return trustedProxies.list;
+}
+
+/** An IPv4-mapped socket peer also matches its IPv4 entry in the list. */
+export function isTrustedProxyPeer(
+  remoteAddress,
+  list = configuredTrustedProxies(),
+) {
+  const address = String(remoteAddress || '');
+  const family = isIP(address);
+  if (!family) return false;
+  return list.check(address, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+/**
+ * Build the pure gate's input from the socket peer and request headers.
+ * A trusted peer can supply the scheme in X-Forwarded-Proto.
+ * @param {import('node:http').IncomingMessage} req
+ */
+export function sameSiteGateInput(req) {
+  const isTrustedProxy = isTrustedProxyPeer(req.socket?.remoteAddress);
+  return {
+    hostHeader: req.headers?.host,
+    protocol: isTrustedProxy
+      ? forwardedProtocol(req)
+      : req.socket?.encrypted
+        ? 'https:'
+        : 'http:',
+    origin: req.headers?.origin,
+    secFetchSite: req.headers?.['sec-fetch-site'],
+    proxyHeaders: req.headers || {},
+    isTrustedProxy,
+  };
+}
 
 /**
  * Cross-site request gate for cost-bearing and log endpoints. Feeds the
@@ -8,18 +102,13 @@ import { admitSameSiteRequest } from '../../../src/localRequestGate.mjs';
  * Refuses cross-site browser requests (foreign or opaque Origin, a
  * Sec-Fetch-Site other than same-origin/none, or reverse-proxy headers) while
  * keeping loopback non-browser tools and the HOST=0.0.0.0 LAN opt-in working.
+ * A peer listed in GEV_TRUSTED_PROXY_IPS (read per request) may forward one hop.
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
  * @returns {boolean} True when a 403 was sent.
  */
 export function admitSameSite(req, res) {
-  const verdict = admitSameSiteRequest({
-    hostHeader: req.headers?.host,
-    protocol: req.socket?.encrypted ? 'https:' : 'http:',
-    origin: req.headers?.origin,
-    secFetchSite: req.headers?.['sec-fetch-site'],
-    proxyHeaders: req.headers || {},
-  });
+  const verdict = admitSameSiteRequest(sameSiteGateInput(req));
   if (verdict.ok) return false;
   res.statusCode = verdict.status;
   res.setHeader('Content-Type', 'application/json');

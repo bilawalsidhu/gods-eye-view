@@ -15,6 +15,7 @@ export function createInteraction({
   const {
     resolvePickId,
     isOwnedByOtherLayer,
+    isUnderOtherCard,
     registerPickOwner,
     unregisterPickOwner,
   } = services.picking;
@@ -29,6 +30,9 @@ export function createInteraction({
    */
   function pickedRadioStationAt(event) {
     if (!event) return null;
+    // Another layer's card or label painted on top is that layer's click,
+    // read once per click so every layer agrees: no station under it acts.
+    if (isUnderOtherCard?.(event, [RADIO_OVERLAY_SOURCE_ID])) return null;
 
     const stationFromPick = (picked) => {
       const stationId = parts.rendering.radioStationIdFromPick(picked);
@@ -54,6 +58,8 @@ export function createInteraction({
   }
 
   function radioPresentationAllowed() {
+    // A local receiver shows no stations at all.
+    if (layerState._source === 'local') return false;
     if (!layerState._managerLifecyclePresentation) return layerState._enabled;
     return (
       layerState._enabled &&
@@ -86,8 +92,7 @@ export function createInteraction({
       if (!radioPresentationAllowed()) return;
       const stationId = pickedRadioStationAt(event);
       if (!stationId) return;
-      layerState._playFallbackId = null;
-      layerState._playFallbackFocus = null;
+      parts.playback.clearPlayFallback();
       parts.selection.selectRadioStation(stationId, {
         autoplay: true,
         origin: 'user',
@@ -118,7 +123,6 @@ export function createInteraction({
     pickedRadioStationAt,
     radioPresentationAllowed,
     syncRadioLifecyclePresentation,
-    installInteraction,
     removeInteraction,
   };
 }

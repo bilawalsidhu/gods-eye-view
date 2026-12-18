@@ -89,6 +89,51 @@ export function placeTileFiles(rows, meta) {
   return files;
 }
 
+/**
+ * A pack file's new text, keeping the earlier build's `meta.built` when
+ * nothing else in the file changed, so rebuilding unchanged data leaves the
+ * file as it was. A file that does not hold all of its pack's data (the
+ * places index) is passed through this only when the rest of the pack is
+ * unchanged too.
+ * @param {string} text The new file, JSON with a `meta.built` stamp.
+ * @param {string | undefined} earlier The file as it is now, if there is one.
+ */
+export function keepBuiltIfUnchanged(text, earlier) {
+  if (!earlier) return text;
+  let before;
+  try {
+    before = JSON.parse(earlier);
+  } catch {
+    return text;
+  }
+  const after = JSON.parse(text);
+  if (typeof before?.meta?.built !== 'string' || !after.meta) return text;
+  const unstamped = (value) =>
+    JSON.stringify({ ...value, meta: { ...value.meta, built: null } });
+  if (unstamped(before) !== unstamped(after)) return text;
+  return `${JSON.stringify({ ...after, meta: { ...after.meta, built: before.meta.built } })}\n`;
+}
+
+/**
+ * Keeps the earlier build's `meta.built` in the places pack's index when the
+ * rebuild changed nothing: every tile and `files.js` the same text, no tile
+ * of the earlier build left out, and nothing else in the index changed. The
+ * index holds only row counts, so it alone cannot tell.
+ * @param {Map<string, string>} files The new pack, as placeTileFiles gives it; its index is replaced in place.
+ * @param {Map<string, string>} earlier The pack's files on disk now, by name.
+ */
+export function keepPackBuiltIfUnchanged(files, earlier) {
+  for (const name of earlier.keys())
+    if (name !== 'index.json' && !files.has(name)) return files;
+  for (const [name, text] of files)
+    if (name !== 'index.json' && earlier.get(name) !== text) return files;
+  files.set(
+    'index.json',
+    keepBuiltIfUnchanged(files.get('index.json'), earlier.get('index.json')),
+  );
+  return files;
+}
+
 const kmBetween = (a, b) =>
   greatCircleKm({ lat: a[1], lon: a[2] }, { lat: b[1], lon: b[2] });
 
@@ -100,22 +145,35 @@ const kmBetween = (a, b) =>
  * @param {Array<Array>} rows Largest first.
  */
 export function withoutNearTwins(rows) {
-  // Cells of 0.05 degrees (about 5 km), searched with their neighbours.
-  const cell = (lat, lon) => `${Math.floor(lat * 20)}_${Math.floor(lon * 20)}`;
+  // Cells of 0.05 degrees (about 5 km of latitude), searched with their
+  // neighbours. A cell narrows toward the poles, so as many longitude cells
+  // are searched as TWIN_KM spans there, wrapping at the antimeridian.
+  const CELLS = 20;
+  const AROUND = 360 * CELLS;
   const kept = new Map();
   return rows.filter((row) => {
     const name = foldName(row[0]);
-    const [la, lo] = cell(row[1], row[2]).split('_').map(Number);
+    const la = Math.floor(row[1] * CELLS);
+    const lo = Math.floor(row[2] * CELLS);
+    const cos = Math.cos(
+      (Math.min(89.9, Math.abs(row[1]) + 0.1) * Math.PI) / 180,
+    );
+    const span = Math.min(
+      AROUND / 2,
+      Math.ceil((TWIN_KM / (111.32 * cos)) * CELLS) + 1,
+    );
     for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++)
-        for (const other of kept.get(`${la + i}_${lo + j}`) || [])
+      for (let j = -span; j <= span; j++)
+        for (const other of kept.get(
+          `${la + i}_${(((lo + j) % AROUND) + AROUND) % AROUND}`,
+        ) || [])
           if (
             other.name === name &&
             other.row[4] === row[4] &&
             kmBetween(other.row, row) <= TWIN_KM
           )
             return false;
-    const key = `${la}_${lo}`;
+    const key = `${la}_${((lo % AROUND) + AROUND) % AROUND}`;
     if (!kept.has(key)) kept.set(key, []);
     kept.get(key).push({ name, row });
     return true;

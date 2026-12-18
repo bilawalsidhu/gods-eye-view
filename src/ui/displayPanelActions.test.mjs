@@ -1,25 +1,34 @@
 // src/ui/displayPanelActions.test.mjs — the Display panel's controls, the
-// clean-view exit and the dock's style buttons call the Display controls'
+// clean-view exit and the Visual panel's presets call the Display controls'
 // owner through the display store, and only while it is connected.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
-import { createPinia } from 'pinia';
+import { createPinia, getActivePinia } from 'pinia';
+import { useAreasStore } from './stores/areas.js';
 import { useDisplayStore } from './stores/display.js';
 import { DisplayBindings } from './displayBindings.js';
 import { VisualSettings } from './visualSettings.js';
 import CommandDockView from './views/CommandDockView.vue';
 import DisplayControlsView from './views/DisplayControlsView.vue';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 import DrawControls from './views/panels/DrawControls.vue';
+import DrawSettings from './views/panels/DrawSettings.vue';
 
 function mount(t) {
   document.body.replaceChildren();
   const pinia = createPinia();
   const store = useDisplayStore(pinia);
   const app = createApp({
-    // Draw sits in UTILITIES now; it answers through the same store.
-    render: () => [h(DisplayControlsView), h(CommandDockView), h(DrawControls)],
+    // Draw sits in TOOLS now; it answers through the same store.
+    // Its shape and colour are in Context (DrawSettings).
+    render: () => [
+      h(DisplayControlsView),
+      h(CommandDockView),
+      h(DrawControls),
+      h(DrawSettings),
+    ],
   }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
@@ -103,16 +112,40 @@ test('buttons, sliders, the layout select and the Scope checkbox call their acti
 test('the Draw controls call the draw tool and show what it publishes', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
+  const shown = [];
+  const listen = (event) => shown.push(event.detail);
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const areas = useAreasStore(getActivePinia());
+  areas.openArea('drawn:anno-1');
+  const revealed = areas.revealRevision;
   $('draw-toggle').click();
+  assert.deepEqual(shown, [], 'Inspect is not asked for');
+  assert.equal(areas.shown, true, 'turning Draw on shows Context ▸ Areas');
+  assert.equal(areas.openId, null, 'on its list, where Draw’s settings are');
+  assert.equal(areas.revealRevision, revealed + 1, 'brought forward');
+  assert.equal(
+    document.querySelector('[data-shape="rect"]').getAttribute('aria-label'),
+    'Box',
+    'the rectangle shape is called Box',
+  );
   document.querySelector('[data-shape="pin"]').click();
+  assert.equal(
+    document.querySelector('#draw-colors'),
+    null,
+    'one circle, no row of colours',
+  );
+  document.querySelector('#draw-mode-row .color-bubble__circle').click();
+  await nextTick();
   document.querySelector('#draw-colors [data-color="red"]').click();
-  $('draw-clear').click();
   assert.deepEqual(calls, [
     ['toggleDraw'],
     ['setDrawShape', 'pin'],
     ['setDrawColor', 'red'],
-    ['clearDraw'],
   ]);
+  assert.equal($('draw-clear'), null, 'the map’s own Clear clears the board');
   store.publishDraw({
     active: true,
     shape: 'line',
@@ -124,17 +157,28 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   const line = document.querySelector('[data-shape="line"]');
   assert.equal(line.getAttribute('aria-checked'), 'true');
   assert.ok(line.classList.contains('active'));
-  const green = document.querySelector('#draw-colors [data-color="green"]');
-  assert.equal(green.getAttribute('aria-checked'), 'true');
-  assert.ok(green.classList.contains('active'));
+  assert.equal(
+    document.querySelector('#draw-mode-row .color-bubble__circle').dataset
+      .color,
+    'green',
+    'the circle shows the next shape’s colour',
+  );
   assert.equal($('draw-hint').textContent, 'Click to add points.');
   assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
+  $('draw-toggle').click();
+  assert.equal(
+    areas.revealRevision,
+    revealed + 1,
+    'turning Draw off leaves Context as it is',
+  );
 });
 
 test('style, allocation and model choices keep their ids and data attributes', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
-  document.querySelector('.style-btn[data-style="thermal"]').click();
+  document
+    .querySelector('#pp-toggles .visual-presets [data-style="thermal"]')
+    .click();
   $('detection-allocation-weighted').click();
   $('models3d-mode-all').click();
   $('models3d-mode-proximity').click();
@@ -154,7 +198,7 @@ test('style, allocation and model choices keep their ids and data attributes', a
     $('models3d-mode-proximity').getAttribute('aria-checked'),
     'true',
   );
-  store.publishModels3d({ pressed: true, mode: 'all', rowVisible: true });
+  store.publishModels3d({ pressed: true, mode: 'all' });
   await nextTick();
   assert.equal($('models3d-mode-all').getAttribute('aria-checked'), 'true');
   assert.ok($('models3d-mode-all').classList.contains('active'));
@@ -179,7 +223,6 @@ test('DisplayBindings answers the controls from init until destroy', (t) => {
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => false, cycleDetectionMode: () => {} },
-    elements: { _locationSearch: document.createElement('input') },
     operations: {
       _setScope: () => {},
       _setBloomEnabled: (enabled) => calls.push(['bloom', enabled]),
@@ -259,7 +302,7 @@ test('the Visual panel’s scope opacity, reset and presets call their actions',
     ['setStyle', 'noir'],
   ]);
   assert.deepEqual(selected, ['osm'], 'an unavailable source is not selected');
-  // The presets follow the published style, as the dock's do.
+  // The presets follow the published style.
   assert.equal(
     presets.querySelector('[data-style="normal"]').getAttribute('aria-pressed'),
     'true',
@@ -274,11 +317,6 @@ test('the Visual panel’s scope opacity, reset and presets call their actions',
     presets.querySelector('[data-style="normal"]').getAttribute('aria-pressed'),
     'false',
   );
-  // The dock keeps its own presets and map source beside them.
-  assert.ok(
-    document.querySelector('#control-panel .style-btn[data-style="noir"]'),
-  );
-  assert.ok($('map-stack-chips'));
 });
 
 test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {
@@ -287,9 +325,9 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => true, cycleDetectionMode: () => {} },
-    elements: { _locationSearch: document.createElement('input') },
     operations: {
       setStyle: (style, options) => calls.push(['style', style, options]),
+      _resetStyleParams: () => calls.push(['styleParams']),
       _applyGlobalPostDefaults: (options) =>
         calls.push(['postDefaults', options]),
       _setDetectionAllocation: (value) => calls.push(['allocation', value]),
@@ -321,9 +359,10 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   document.querySelector('#pp-toggles .pp-reset-btn').click();
   assert.deepEqual(calls, [
     ['claim', 'visual'],
-    ['style', 'normal', { userInitiated: true }],
+    ['style', 'normal', undefined],
+    ['styleParams'],
     ['postDefaults', { keepHudVariant: true }],
-    ['allocation', 'ELASTIC'],
+    ['allocation', 'WEIGHTED'],
     ['scope', { enabled: true, featherPct: 100, opacityPct: 100 }],
     ['models3d', true],
     ['models3dMode', 'proximity'],
@@ -353,4 +392,34 @@ test('a reset inside Contacts makes the shown detection what leaving puts back',
   };
   adopt.call(outside);
   assert.equal(outside._contactsDetectionRestore, null);
+});
+
+test('the HUD style select is shown for Tactical HUD and dispatches setHudStyle', async (t) => {
+  const store = mount(t);
+  const { calls } = recorder(store);
+  const base = {
+    bloom: { active: false, intensity: 50 },
+    sharpen: { active: false, intensity: 50 },
+    detection: { mode: 'OFF', enabled: false },
+    sonar: { enabled: false },
+    scope: { enabled: true, featherPct: 100, opacityPct: 100 },
+    celestial: false,
+  };
+  store.publish({
+    ...base,
+    hud: { visible: true, variant: 'tactical', style: 'dual-reg' },
+  });
+  await nextTick();
+  assert.equal($('hud-style-row').classList.contains('visible'), true);
+  assert.equal($('hud-style-select').value, 'dual-reg');
+
+  input($('hud-style-select'), 'vault', 'change');
+  assert.deepEqual(calls, [['setHudStyle', 'vault']]);
+
+  store.publish({
+    ...base,
+    hud: { visible: true, variant: 'minimal', style: 'vault' },
+  });
+  await nextTick();
+  assert.equal($('hud-style-row').classList.contains('visible'), false);
 });
