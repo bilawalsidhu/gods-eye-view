@@ -679,6 +679,63 @@ export function createGroundFloor({
       : cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
   }
 
+  /** Largest coarse cell indices `blockFloorTopM` reads around. */
+  const BLOCK_LAT_INDEX_MAX = 89_999;
+  const BLOCK_LON_INDEX_MAX = 179_999;
+
+  /**
+   * The highest real terrain height (never a geoid fallback, never a mesh
+   * reading) over a point's coarse cell and the eight cells around it,
+   * metres above the ellipsoid: null while any of the nine is not cached,
+   * and near a pole or the antimeridian. Reads the cache only, allocating
+   * nothing. A mesh reading of a cell lies at most MESH_FLOOR_ABOVE_PRIOR_M
+   * above that cell's terrain height. `warmFloorBlock` asks for missing cells.
+   * @param {number} lat
+   * @param {number} lon
+   * @returns {number|null}
+   */
+  function blockFloorTopM(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    if (
+      !(Math.abs(latIndex) < BLOCK_LAT_INDEX_MAX) ||
+      !(Math.abs(lonIndex) < BLOCK_LON_INDEX_MAX)
+    )
+      return null;
+    let top = -Infinity;
+    for (let i = latIndex - 1; i <= latIndex + 1; i++)
+      for (let j = lonIndex - 1; j <= lonIndex + 1; j++) {
+        const ground = groundAtCell
+          ? groundAtCell(i, j)
+          : cachedRealEllipsoidalGround(i / 1000, j / 1000);
+        if (ground == null) return null;
+        if (ground > top) top = ground;
+      }
+    return top;
+  }
+
+  /**
+   * Warm the nine cells `blockFloorTopM(lat, lon)` reads (`warmGroundFloor`).
+   * @param {number} lat
+   * @param {number} lon
+   */
+  function warmFloorBlock(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    if (
+      !(Math.abs(latIndex) < BLOCK_LAT_INDEX_MAX) ||
+      !(Math.abs(lonIndex) < BLOCK_LON_INDEX_MAX)
+    )
+      return;
+    const points = [];
+    for (let i = latIndex - 1; i <= latIndex + 1; i++)
+      for (let j = lonIndex - 1; j <= lonIndex + 1; j++)
+        points.push({ lat: i / 1000, lon: j / 1000 });
+    warmGroundFloor(points);
+  }
+
   /**
    * A point to read with `readFloorPoint` again and again: the keys
    * `cachedGroundFloor(lat, lon)` works out on every read, worked out once.
@@ -951,6 +1008,8 @@ export function createGroundFloor({
     cachedMeshFloor,
     _clearMeshFloorCellsForTest,
     cachedGroundFloor,
+    blockFloorTopM,
+    warmFloorBlock,
     floorPoint,
     readFloorPoint,
     pinFloorPoint,

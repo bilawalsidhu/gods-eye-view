@@ -388,6 +388,52 @@ export function groundHeightUnderCamera(scene) {
 }
 
 /**
+ * Set the ground height Cesium keeps under its camera (`Scene#globeHeight`),
+ * the one `Scene.initializeFrame` tells the camera underground by.
+ * @param {object} scene Cesium Scene.
+ * @param {number|undefined} height Metres above the ellipsoid.
+ */
+export function setGroundHeightUnderCamera(scene, height) {
+  scene._globeHeight = height;
+}
+
+/**
+ * Stop the 3D tilesets refreshing the ground height under the camera as
+ * their tiles load. After each read under the camera `Scene.initializeFrame`
+ * follows the ground under the eye (`Scene#updateHeight` at the camera's own
+ * `positionCartographic`); each tileset keeps that follow in its
+ * `_addHeightCallbacks` and, after a frame that selects a new tile under the
+ * eye, reads the height again (`Scene#getHeight`, which copies tile geometry
+ * back from the GPU). Here the tilesets' entries for the camera lose their
+ * callback, as Cesium's own removal does; the globe's follow (which reads no
+ * GPU memory) and every other follow (clamped billboards and models) are
+ * left as they are. The next read under the camera removes these entries
+ * and follows afresh. Allocates nothing.
+ * @param {object} scene Cesium Scene.
+ * @returns {number} How many it muted.
+ */
+export function muteTilesetGroundFollow(scene) {
+  const eye = scene?.camera?.positionCartographic;
+  const primitives = scene?.primitives;
+  if (!eye || !primitives) return 0;
+  let muted = 0;
+  // Cesium follows on the scene's own primitives, not nested ones.
+  for (let i = 0; i < primitives.length; i++) {
+    const primitive = primitives.get(i);
+    if (primitive?.isCesium3DTileset !== true) continue;
+    const follows = primitive._addHeightCallbacks;
+    if (!Array.isArray(follows)) continue;
+    for (let j = 0; j < follows.length; j++) {
+      const follow = follows[j];
+      if (follow.positionCartographic !== eye || !follow.callback) continue;
+      follow.callback = undefined;
+      muted++;
+    }
+  }
+  return muted;
+}
+
+/**
  * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
  * own collision and clamping find it (`Scene#getHeight`, marked private).
  * `anchoredZoom.js` keeps an anchored zoom's eye above it.

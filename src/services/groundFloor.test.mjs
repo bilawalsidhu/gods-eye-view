@@ -511,3 +511,79 @@ test('floorRevision changes with every floor change and only then', () => {
   revision++;
   assert.equal(changed(), true, 'the terrain cache');
 });
+
+test('blockFloorTopM is the highest real terrain over a cell and the eight around it, null while any is missing', async () => {
+  // NYC-like cells, one 300 m high at the block's corner, and the geoid
+  // fallback for a point the proxy refuses.
+  const points = [];
+  for (let i = -1; i <= 1; i++)
+    for (let j = -1; j <= 1; j++)
+      points.push({
+        lat: (40712 + i) / 1000,
+        lon: (-74006 + j) / 1000,
+        h: i === 1 && j === -1 ? 300 : -30 + i + j,
+      });
+  const terrain = await warmTerrain(points);
+  const floor = createGroundFloor({ terrain });
+  // Anywhere in the middle cell, both on and off its centre.
+  for (const [lat, lon] of [
+    [40.712, -74.006],
+    [40.71249, -74.00551],
+    [40.71151, -74.00649],
+  ])
+    assert.equal(floor.blockFloorTopM(lat, lon), 300);
+  // A cell at the edge of what is cached sees a missing neighbour.
+  assert.equal(floor.blockFloorTopM(40.713, -74.006), null);
+  assert.equal(floor.blockFloorTopM(Number.NaN, -74.006), null);
+  // Without the keyed read, by degrees, the same.
+  const byDegrees = createGroundFloor({
+    terrain: {
+      cachedRealEllipsoidalGround: terrain.cachedRealEllipsoidalGround,
+      resolveEllipsoidalGround: terrain.resolveEllipsoidalGround,
+    },
+  });
+  assert.equal(byDegrees.blockFloorTopM(40.712, -74.006), 300);
+});
+
+test('blockFloorTopM refuses blocks across the antimeridian or a pole', async () => {
+  const points = [];
+  for (const [lat, lon] of [
+    [0, 179.999],
+    [89.999, 0],
+  ])
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        points.push({
+          lat: Math.round(lat * 1000 + i) / 1000,
+          lon: Math.round(lon * 1000 + j) / 1000,
+          h: 0,
+        });
+  const floor = createGroundFloor({ terrain: await warmTerrain(points) });
+  assert.equal(floor.blockFloorTopM(0, 179.999), null);
+  assert.equal(floor.blockFloorTopM(89.999, 0), null);
+});
+
+test('warmFloorBlock asks for the nine cells blockFloorTopM reads, and then it answers', async () => {
+  const asked = [];
+  let answer;
+  const answered = new Promise((resolve) => (answer = resolve));
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        asked.push(...chunk.map(({ lat, lon }) => `${lat},${lon}`));
+        answer();
+        return chunk.map(() => ({ ellipsoid: 12 }));
+      },
+    },
+  });
+  const floor = createGroundFloor({ terrain });
+  assert.equal(floor.blockFloorTopM(40.7121, -74.0061), null);
+  floor.warmFloorBlock(40.7121, -74.0061);
+  await answered;
+  // The answer is stored once the promises behind it settle.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asked.length, 9);
+  assert.ok(asked.includes('40.711,-74.007'), asked.join(' '));
+  assert.ok(asked.includes('40.713,-74.005'), asked.join(' '));
+  assert.equal(floor.blockFloorTopM(40.7121, -74.0061), 12);
+});

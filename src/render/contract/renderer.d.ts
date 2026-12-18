@@ -77,6 +77,26 @@ export interface ApplicationHooks {
   }): () => void;
   /** The Context card's previews of a picked aircraft. */
   cardPreviews?: CardPreviews;
+  /**
+   * Bound the ground under the camera by the application's terrain floor,
+   * so the renderer reads its 3D tiles under the camera only near them.
+   * Returns its removal.
+   */
+  terrainFloor?(floor: TerrainFloor): () => void;
+}
+
+/**
+ * The application's terrain floor, read from its cache without waiting.
+ */
+export interface TerrainFloor {
+  /**
+   * The highest terrain height, metres above the WGS84 ellipsoid, over the
+   * point's coarse floor cell and the cells around it; null while any of
+   * them is not cached.
+   */
+  topM(lat: number, lon: number): number | null;
+  /** Ask for the cells `topM` reads around a point. */
+  warm(lat: number, lon: number): void;
 }
 
 /**
