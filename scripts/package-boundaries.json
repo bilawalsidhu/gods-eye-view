@@ -4216,7 +4216,12 @@
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "bikeshare-layer": {
-    "exports": ["./layers/bikeshare"],
+    "exports": [
+      "./layers/bikeshare",
+      "./layers/bikeshare/controls",
+      "./layers/bikeshare/queries",
+      "./layers/bikeshare/selection"
+    ],
     "modules": [
       "src/data/approxDistance.js",
       "src/data/contactPlayback.js",
