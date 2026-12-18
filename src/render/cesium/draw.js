@@ -1281,33 +1281,38 @@ export function createCesiumDraw({
         requestRender();
       },
     };
+    // A row as the set holds it, and an item as it was given (a floored
+    // one keeps its floor and clamp): made once, not on every columns write.
+    const rowOf = (id) => items.get(id);
+    const givenItems = {
+      get: (id) => record.floored?.itemOf(id) ?? items.get(id),
+    };
     // `columns`: column updates of an icon set, on the GPU.
     if (kind === 'icons' && capabilities.has('columns'))
       handle.setColumns = (columns) => {
         onGpu(record, [], false, true);
         const runs = record.gpu.columns(columns);
         // Rows the columns place or leave out are floored no more.
-        record.floored?.columns(columns, runs, (id) => items.get(id));
+        record.floored?.columns(columns, runs, rowOf);
         patched();
       };
     // Any other set takes columns as the rows they make, replacing its items.
     else if (capabilities.has('columns'))
       handle.setColumns = (columns) =>
-        // From the items as given: a floored one keeps its floor and clamp.
-        handle.set(
-          columnRows(columns, {
-            get: (id) => record.floored?.itemOf(id) ?? items.get(id),
-          }),
-        );
+        handle.set(columnRows(columns, givenItems));
     // `iconMoves`: icons on the GPU moved by their motion alone; any other
     // set answers that it cannot.
     if (capabilities.has('iconMoves'))
       handle.moveIcons = (count, at, options) => {
         // Floored icons moved stand where they were moved: told by id as
-        // the GPU takes each move.
+        // the GPU takes each move, while the set holds any.
         if (
           kind !== 'icons' ||
-          !record.gpu?.move(count, at, record.floored?.movedOnGpu)
+          !record.gpu?.move(
+            count,
+            at,
+            record.floored?.holds() ? record.floored.movedOnGpu : null,
+          )
         )
           return false;
         patched(options?.requestRender !== false);

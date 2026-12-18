@@ -233,14 +233,15 @@ export function createFlooredItems({
    * chosen for them. `referenceOf(height)` is Cesium's height reference for
    * an item's `height`, by what the set clamps to now. Returns `itemOf(id)`
    * (a floored item as it was given, for rows made from columns),
-   * `columns(columns, runs, rowOf)`, told of icon columns written on the GPU
-   * (`runs`: the index runs written; `rowOf(id)`: the row the set now holds), and `moved(count, at)`, told
-   * of icons moved on the GPU. A set holding no floored item, written none,
-   * costs nothing more per write.
+   * `holds()` (whether the set holds any floored item), `columns(columns,
+   * runs, rowOf)`, told of icon columns written on the GPU (`runs`: the
+   * index runs written; `rowOf(id)`: the row the set now holds), and
+   * `movedOnGpu(id)`, told of an icon moved on the GPU. A set holding no
+   * floored item, written none, costs nothing more per write.
    * @param {object} handle The set's handle (changed in place).
    * @param {(height: string) => number} referenceOf
    * @param {boolean} [tellsHeight] Whether the handle tells `flooredHeight` (`flooredItems`).
-   * @returns {{itemOf: (id: string) => object|undefined, columns: Function, moved: Function}}
+   * @returns {{itemOf: (id: string) => object|undefined, holds: () => boolean, columns: Function, movedOnGpu: (id: string) => void}}
    */
   function wrap(handle, referenceOf, tellsHeight = true) {
     const inner = {
@@ -277,6 +278,7 @@ export function createFlooredItems({
       entry.savedGround = entry.ground;
       entry.savedQueued = moved.has(entry);
       entry.savedShown = entry.shown;
+      entry.savedTold = entry.told;
       entry.savedOut = entry.out;
       entry.savedFrom = entry.from;
       entry.savedSince = entry.since;
@@ -425,7 +427,10 @@ export function createFlooredItems({
       item.pos = { lon: entry.lon, lat: entry.lat, height };
       item.height = 'absolute';
       // A frame tells where it is drawn once its write is taken.
-      if (told) entry.shown = height;
+      if (told) {
+        entry.shown = height;
+        entry.told = item.pos.height;
+      }
       entry.out = item;
       return item;
     }
@@ -597,6 +602,9 @@ export function createFlooredItems({
         out: null,
         // The eye's travel at which it is looked at again (`nearOf`).
         due: -Infinity,
+        // `shown` as it was written to the set, for `flooredHeight` (null
+        // before any).
+        told: null,
         // The write that journaled it last (`save`), and what it was then.
         savedIn: 0,
         savedNear: false,
@@ -605,6 +613,7 @@ export function createFlooredItems({
         savedGround: undefined,
         savedQueued: false,
         savedShown: NaN,
+        savedTold: null,
         savedOut: null,
         savedFrom: NaN,
         savedSince: NaN,
@@ -616,6 +625,7 @@ export function createFlooredItems({
         Math.abs(was.lat - at.lat) < 1e-9
       ) {
         entry.shown = was.shown;
+        entry.told = was.told;
         entry.out = was.out;
       }
       if (writing) {
@@ -677,8 +687,11 @@ export function createFlooredItems({
           if (moved.size) moved.clear();
           retried = false;
           // Drawn where they were written.
-          for (let i = 0; i < count; i++)
-            frameEntries[i].shown = frameList[i].pos.height;
+          for (let i = 0; i < count; i++) {
+            const height = frameList[i].pos.height;
+            frameEntries[i].shown = height;
+            frameEntries[i].told = height;
+          }
         } catch (error) {
           // Refused, and reported once. Each item is written again: one
           // written anew as it was, one on its way glides on from where it
@@ -833,6 +846,7 @@ export function createFlooredItems({
       entry.item = entry.savedItem;
       // Drawn where it was, on the blend it was on.
       entry.shown = entry.savedShown;
+      entry.told = entry.savedTold;
       entry.out = entry.savedOut;
       entry.from = entry.savedFrom;
       entry.since = entry.savedSince;
@@ -982,11 +996,17 @@ export function createFlooredItems({
     // switches), for what follows it: null for one not floored.
     if (tellsHeight)
       handle.flooredHeight = (id) => {
-        const shown = entries.get(id)?.shown;
-        return Number.isFinite(shown) ? shown : null;
+        const entry = entries.get(id);
+        // Its height as written to the set (`told`), not read off `shown`:
+        // read on every frame by what follows the item, a number read off
+        // a field of numbers is made anew per read.
+        if (!entry || !Number.isFinite(entry.told)) return null;
+        return entry.told;
       };
     return {
       itemOf: (id) => entries.get(id)?.item,
+      /** Whether the set holds any floored item. */
+      holds: () => entries.size > 0,
       columns: api.columns,
       // Bound once: handed to every GPU move.
       movedOnGpu: entriesMoved,

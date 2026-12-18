@@ -163,3 +163,76 @@ allocationTest(
     );
   },
 );
+
+// Labels and cards that follow floored items, read on every frame: a child
+// V8 of their own.
+const pinTest = predictableTests(
+  import.meta.url,
+  'labels following floored items allocate nothing in a predictable V8',
+);
+
+pinTest(
+  'labels and cards following floored items, read every frame, allocate nothing once the items stand still',
+  async () => {
+    const { pinAnchor, pinHeight } = await import('../../data/floorPins.js');
+    const clock = new Float64Array(1);
+    const eye = Cesium.Cartesian3.fromDegrees(-74, 40.75, 1_000);
+    const scene = {
+      camera: { positionWC: eye },
+      getHeight: () => 12.5,
+      updateHeight: () => () => {},
+      requestRender() {},
+    };
+    const port = createFlooredItems({
+      scene,
+      now: () => clock[0],
+      requestRender: () => {},
+    });
+    const handle = {
+      set() {},
+      upsert() {},
+      remove() {},
+      clear() {},
+      setOptions() {},
+      dispose() {},
+    };
+    port.wrap(handle, () => Cesium.HeightReference.CLAMP_TO_GROUND);
+    // Half near (clamped, at the ground read), half far (on their floor).
+    const places = Array.from({ length: 40 }, (_, i) => ({
+      id: `p${i}`,
+      lon: -74 + (i % 2 ? 0.3 : 0.0005) + (i % 5) * 0.0003,
+      lat: 40.75 + (i % 7) * 0.0002,
+    }));
+    handle.set(
+      places.map(({ id, lon, lat }) => ({
+        id,
+        pos: { lon, lat, height: 10.5 },
+        height: 'clampGround',
+        floor: 10.5,
+      })),
+    );
+    const anchors = places.map(({ id, lon, lat }) =>
+      pinAnchor(() => handle, id, lon, lat, 10.5),
+    );
+    const heights = places.map(({ id }) => pinHeight(() => handle, id, 10.5));
+    const sum = new Float64Array(1);
+    const frame = () => {
+      clock[0] += 16.5;
+      port.beforeRender();
+      for (let i = 0; i < anchors.length; i++) {
+        sum[0] += anchors[i]().z;
+        sum[0] += heights[i]();
+      }
+    };
+    // Settled: the near ones came near, their glides over.
+    for (let f = 0; f < 3_000; f++) frame();
+    assert.equal(heights[0](), 12.5, 'a near one on the ground read');
+    assert.equal(heights[1](), 10.5, 'a far one on its floor');
+    assert.deepEqual(
+      await allocationsUnderFrame(() => {
+        for (let f = 0; f < 400; f++) frame();
+      }),
+      [],
+    );
+  },
+);
