@@ -379,6 +379,7 @@ export function createCesiumGlobe(
     if (parked) {
       destroyTileset(parked.tileset);
       parked = null;
+      cancelParkedTrim();
     }
     photorealStatus = { route: 'none' };
     // The spec's own route first: its key, else its tokens, else the
