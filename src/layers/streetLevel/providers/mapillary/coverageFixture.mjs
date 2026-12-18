@@ -52,7 +52,8 @@ export function layerWriter(name, extent) {
           4,
           (v, out) => {
             if (typeof v === 'boolean') out.writeBooleanField(7, v);
-            else if (typeof v === 'number') out.writeVarintField(5, v);
+            else if (Number.isInteger(v)) out.writeVarintField(5, v);
+            else if (typeof v === 'number') out.writeDoubleField(3, v);
             else out.writeStringField(1, String(v));
           },
           value,
@@ -86,11 +87,13 @@ export function lineGeometry(parts) {
  * Encode a `mly1_public`-shaped tile from lon/lat features, for tests and
  * the hermetic QA gate.
  * @param {{x: number, y: number, z: number}} tile
- * @param {{sequences?: Array<{id: string, capturedAt?: number, isPano?: boolean, parts: Array<Array<[number, number]>>}>, extent?: number}} [content]
+ * @param {{sequences?: Array<{id: string, capturedAt?: number, isPano?: boolean, parts: Array<Array<[number, number]>>}>,
+ *   images?: Array<{id: number, lon: number, lat: number, capturedAt?: number, isPano?: boolean, sequenceId?: string, compassAngle?: number}>,
+ *   extent?: number}} [content]  `images` make the z14 `image` layer.
  */
 export function encodeCoverageTile(
   tile,
-  { sequences = [], extent = 4096 } = {},
+  { sequences = [], images = [], extent = 4096 } = {},
 ) {
   const pbf = new PbfWriter();
   if (sequences.length) {
@@ -109,6 +112,20 @@ export function encodeCoverageTile(
           is_pano: sequence.isPano === true,
         },
       );
+    pbf.writeMessage(3, (_, out) => layer.write(out), null);
+  }
+  if (images.length) {
+    const layer = layerWriter('image', extent);
+    for (const image of images) {
+      const [px, py] = lonLatToTileLocal([image.lon, image.lat], tile, extent);
+      layer.add(1, [9, zigzag(px), zigzag(py)], {
+        id: image.id,
+        captured_at: image.capturedAt ?? Date.now(),
+        is_pano: image.isPano === true,
+        sequence_id: image.sequenceId,
+        compass_angle: image.compassAngle,
+      });
+    }
     pbf.writeMessage(3, (_, out) => layer.write(out), null);
   }
   return new Uint8Array(pbf.finish());

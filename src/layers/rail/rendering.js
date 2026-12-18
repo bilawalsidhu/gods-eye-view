@@ -7,6 +7,7 @@ import {
   rendererOf,
 } from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
+import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import {
   fromDegreesInto,
   scaleToGeodeticSurface,
@@ -174,7 +175,17 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
   } = services.render;
+  // The layer's own update frames (renderGovernor.js): every frame while it
+  // holds with no rate.
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('rail')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('rail')
+    : null;
   const {
     cachedGroundFloor,
     warmGroundFloor,
@@ -225,6 +236,10 @@ export function createRendering({ state, services, parts }) {
       blend: 'translucent',
       show: false,
       drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     // On a renderer that draws view sheets a train with a course is the view
     // of one of its cars from where the eye is, not the round badge; zoomed
@@ -237,6 +252,17 @@ export function createRendering({ state, services, parts }) {
     );
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons.set([]);
+    // One marker per covered feed, shown while the camera is too high for
+    // trains (viewport.js): the globe shows where the layer has trains.
+    state._coverage = createCoverageMarkers({
+      viewer,
+      id: `rail:${instance}:coverage`,
+      layerId: 'rail',
+      drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+      color: RAIL_CATEGORY_COLORS.national,
+      requestRender: governorRequestRender,
+      navigation: () => state._runNavigation,
+    });
   }
 
   /** Show or hide the train icons (the layer on or off). */
@@ -257,6 +283,8 @@ export function createRendering({ state, services, parts }) {
     removals.length = 0;
     state._icons?.dispose();
     state._icons = null;
+    state._coverage?.dispose();
+    state._coverage = null;
   }
 
   /** The icon item a marker draws as, brought up to date. */
@@ -969,7 +997,8 @@ export function createRendering({ state, services, parts }) {
   function syncRenderHold() {
     const working = state._enabled && state._moving.size > 0;
     if (working && !state._renderHeld) {
-      holdContinuousRender('rail', { maxFps: 30 });
+      // Moving trains move on every frame drawn, at the Display Frame rate.
+      holdContinuousRender('rail');
       state._renderHeld = true;
     } else if (!working && state._renderHeld) {
       releaseContinuousRender('rail');
@@ -1008,6 +1037,9 @@ export function createRendering({ state, services, parts }) {
   }
 
   function onPreRender() {
+    // The map draws every frame; the trains move on update frames only, at
+    // their hold's rate (renderGovernor.js isUpdateFrame).
+    if (!isUpdateFrame()) return;
     viewMemo = null;
     advanceMoving();
     if (state._enabled && state._selectedKey !== null) cullSelected();

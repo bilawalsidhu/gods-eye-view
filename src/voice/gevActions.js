@@ -142,6 +142,7 @@ import {
 } from '../data/spotlight.js';
 import { voiceLayer, voiceLayerAliasMap } from './layerManifest.js';
 import { layerFeedState } from '../data/feedState.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 import {
   initCameraVerbs,
   moveCamera,
@@ -1210,6 +1211,10 @@ export function createGevActionRunner({
         label: layer?.name || layerId,
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
+        // How old data that stopped updating is, so the answer can say so.
+        ...(snapshot?.feedState === 'stale' && Number.isFinite(snapshot.ageSec)
+          ? { ageSec: snapshot.ageSec }
+          : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
         ...(radioAudio
           ? {
@@ -1330,12 +1335,18 @@ export function createGevActionRunner({
       const stats = layerModule?.getStats?.() || {};
       const source =
         String(stats.source || layerModule?.source || '').trim() || null;
+      const feedState = layerFeedState({ ...stats, source });
       const feed = {
-        state: layerFeedState({ ...stats, source }),
+        state: feedState,
         source,
         count: Number.isFinite(Number(stats.count))
           ? Number(stats.count)
           : null,
+        // How old data that stopped updating is, by the rule every surface
+        // ages it by, so the answer can say so.
+        ...(feedState === 'stale' && layerDataAgeMs(stats) !== null
+          ? { ageSec: Math.floor(layerDataAgeMs(stats) / 1000) }
+          : {}),
       };
 
       reportProgress('nearest', location.label);
@@ -2423,7 +2434,7 @@ export function createGevActionRunner({
         layerId && dataManager.layers.has(layerId)
           ? findDataLayerRow(document, CSS.escape(layerId))
           : null;
-      // Open the panel that holds the row: Directions lives in Tools.
+      // Open the panel that holds the row, Data Layers or Tools.
       const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
       setPanelOpen(styleManager, panelId, true);
       styleManager?.revealPanel?.(panelId);
@@ -3901,7 +3912,9 @@ export function createGevActionRunner({
     if (name === 'run_workflow')
       return runWorkflowAction(workflows, args, {
         placeSearch,
+        areaOf: (areaId) => voiceAreas.store.get(areaId),
         signal: runOptions.signal,
+        origin: runOptions.textChat === true ? 'chat' : 'voice',
       });
 
     if (name === 'control_cctv') {
@@ -4289,7 +4302,7 @@ function selectedCockpitTarget(dataManager) {
 
 // Abuse guards: a single tool call may not request more than this many marks,
 // each route no more waypoints than this, and free-text fields are clamped so a
-// runaway model call can't drive unbounded geocode/Overpass/OSRM/DOM work. These
+// runaway model call can't drive unbounded geocode/Overpass/routing/DOM work. These
 // mirror the tool-schema caps (defense-in-depth: a direct or schema-ignoring call
 // is still bounded here).
 const MAX_ANNOTATIONS_PER_CALL = 24;
@@ -4627,7 +4640,8 @@ export async function controlCctv(
       .trim()
       .toLowerCase();
     if (!query) throw new Error('control_cctv select needs cameraQuery');
-    const cams = cctv.getUIState?.()?.cameras || [];
+    const cams =
+      cctv.getAnalystRecords?.() ?? cctv.getUIState?.()?.cameras ?? [];
     const match =
       cams.find((cam) => String(cam.id || '').toLowerCase() === query) ||
       cams.find((cam) => String(cam.name || '').toLowerCase() === query) ||
@@ -10011,6 +10025,15 @@ async function runAnalystQuery(
     ...(result.areaId ? { areaId: result.areaId } : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
     ...(result.window ? { window: result.window } : {}),
+    // Records left out because a filtered field has no value on them (most
+    // live flights carry no route): the count excludes them, so it is not
+    // "none". Drop that filter, or say the value is unknown.
+    ...(result.unknownValues
+      ? {
+          unknownValues: result.unknownValues,
+          unknownValuesNote: `Not counted: ${result.unknownValues.map(({ field, records }) => `${records} with no ${field}`).join(', ')}. They match the rest of the query; do not report the count as all there are. Answer without that filter, or say the value is unknown for them.`,
+        }
+      : {}),
     // Every count names its scope in words; a bare number is what made two
     // honest answers look like a contradiction.
     scopeLabel: result.scopeLabel,
@@ -10032,7 +10055,15 @@ async function runAnalystQuery(
       : {}),
     ...(countsReconciliation ? { countsReconciliation } : {}),
   };
-  if (effectiveSpotlightMode && isCurrent()) {
+  // Nothing matched only because a filtered value is unknown (flights with
+  // no route): an "only" chip would read 0 in area and hide every flight,
+  // so nothing is painted and the model is told why.
+  const unknownOnly = result.count === 0 && Boolean(result.unknownValues);
+  if (effectiveSpotlightMode && unknownOnly) {
+    response.spotlightSkipped =
+      'Nothing was highlighted or hidden: no record matched, and the filtered value is unknown for the ones listed in unknownValues.';
+  }
+  if (effectiveSpotlightMode && !unknownOnly && isCurrent()) {
     const appliedSpotlight = applyAnalystSpotlight(
       dataManager,
       args,

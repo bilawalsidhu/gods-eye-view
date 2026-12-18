@@ -4,20 +4,16 @@
  * the routes `selectMapStartupRoute` (`src/maps/startupRoute.js`) names.
  */
 import { unloadFailedTiles } from './internals.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { attachTileTreePruning } from './photorealTilePruning.js';
 import { openingPlaying } from '../../app/openingState.js';
 
 export { selectMapStartupRoute } from '../../maps/startupRoute.js';
+export { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 
 const clean = (value) => String(value || '').trim();
 
 const MIB = 1024 * 1024;
-
-function isConstrainedMemoryClass({ touchOnly = false, deviceMemory } = {}) {
-  return (
-    Boolean(touchOnly) || (Number.isFinite(deviceMemory) && deviceMemory <= 4)
-  );
-}
 
 /**
  * The photorealistic tileset's memory budget for a device. Desktops keep
@@ -38,19 +34,6 @@ export function photorealCacheBudget(device = {}) {
   return isConstrainedMemoryClass(device)
     ? { cacheBytes: 160 * MIB, maximumCacheOverflowBytes: 32 * MIB }
     : { cacheBytes: 1536 * MIB, maximumCacheOverflowBytes: 1024 * MIB };
-}
-
-/**
- * What `photorealCacheBudget` reads of this browser: touch only as the
- * quality port's probe takes it, and the memory the browser reports.
- * @returns {{touchOnly: boolean, deviceMemory?: number}}
- */
-export function browserMemoryClass() {
-  const media = (query) => globalThis.matchMedia?.(query).matches === true;
-  return {
-    touchOnly: media('(pointer: coarse)') && !media('(any-pointer: fine)'),
-    deviceMemory: globalThis.navigator?.deviceMemory,
-  };
 }
 
 const browserBudget = () => photorealCacheBudget(browserMemoryClass());

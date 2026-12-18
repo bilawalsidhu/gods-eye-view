@@ -1,9 +1,19 @@
+import { layerDetailInside } from '../../data/areaLayerDetail.js';
 import { insertRanked } from '../../data/insertRanked.js';
+import { addHeldCameraSource } from '../../data/heldCameras.js';
 import { sentenceCase, upperFirst } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
 import { useSpaceMissionsStore } from './spaceMissions.js';
 import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
-import { computed, markRaw, ref, shallowRef, triggerRef, watch } from 'vue';
+import {
+  computed,
+  markRaw,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+} from 'vue';
 import { layerFeedState } from '../../data/feedState.js';
 import {
   CONTEXT_LINES,
@@ -35,7 +45,7 @@ import {
   overheadRangeKm,
 } from '../contextRadius.js';
 import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
-import { showImageryHere, startImageryRun } from '../imageryHere.js';
+import { openImagerySetup, showImageryHere } from '../imageryHere.js';
 import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -45,6 +55,7 @@ import {
   formatFact,
   inViewTest,
   layerBreakdown,
+  layerCountsInside,
   nearbyForLayer,
   layerRecordsNear,
   nearestRecordPoint,
@@ -657,6 +668,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const shell = shallowRef(null);
   /** The card model from `describeEntity`, or null. */
   const card = shallowRef(null);
+  // A camera card open while Cameras is off (from search, a pin) stays in
+  // use: the layer keeps its record when it frees its memory.
+  onScopeDispose(
+    addHeldCameraSource(() =>
+      card.value?.layerId === 'cctv' && card.value.identity?.id
+        ? [card.value.identity.id]
+        : [],
+    ),
+  );
   /** True once a moving item has dropped out of its feed. */
   const lost = ref(false);
   // Saved receiver coordinates may drive external reads only while the source is enabled.
@@ -815,13 +835,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * A Recent Imagery run on This view (Context ▸ Runs shows it). Without the
+   * Recent Imagery's Setup on This view (Context ▸ Runs shows it). Without the
    * workflow, the view becomes the box from the manager's viewer, which works
    * before the layer's first init, and the layer turns on as its switch does.
    */
   async function openViewImagery() {
     if (!viewImagery.value) return;
-    if (startImageryRun(useRunsStore(), 'view') !== null) return;
+    if (openImagerySetup(useRunsStore(), 'view') !== null) return 'setup';
     const dm = dataManager();
     const layer = dm?.layers?.get('recent-imagery')?.module;
     if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
@@ -1963,6 +1983,104 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
+   * Whether a layer's feed has a count to give, from its stats: `state` is
+   * 'unavailable', 'loading', or null when it counts; `tone` its feed state.
+   */
+  function feedCountState(stats) {
+    // A feed refreshing over loaded data still counts what it has.
+    const loaded =
+      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
+    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
+    if (
+      ['unavailable', 'degraded', 'stale'].includes(tone) ||
+      stats?.keyRequired ||
+      stats?.sourceUnavailable ||
+      (tone === 'fallback' &&
+        (stats?.stale || stats?.degraded || stats?.error)) ||
+      Number(stats?.status) >= 400
+    )
+      return { tone, state: 'unavailable' };
+    if (tone === 'loading' || !loaded) return { tone, state: 'loading' };
+    return { tone, state: null };
+  }
+
+  /**
+   * What each layer that is on has inside an outline now (layerCountsInside),
+   * read again as the layers change. For an area's page in Areas. `waiting`
+   * lists the layers with items that have no count yet, as countNear reads
+   * their feeds: `{layerId, name, state: 'loading'|'unavailable'}`.
+   * `inside` holds each counted layer's records inside, for detailInside.
+   */
+  function countInside(geometry) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    const dm = dataManager();
+    const counted = layerCountsInside(dm, geometry, {
+      shownLayerName,
+      withRecords: true,
+    });
+    const listed = new Set(counted.rows.map((row) => row.layerId));
+    const waiting = [];
+    for (const row of liveLayers(dm)) {
+      const module = layerModule(row.id);
+      const counts =
+        typeof module?.getAreaRecords === 'function' ||
+        (typeof module?.getAnalystRecords === 'function' &&
+          module.supportsAnalystRecords !== false);
+      if (listed.has(row.id) || !counts) continue;
+      const { state } = feedCountState(row.stats);
+      if (!state) continue;
+      const name = row.name || module.name || row.id;
+      waiting.push({
+        layerId: row.id,
+        name: shownLayerName ? shownLayerName(name, row.id) : name,
+        state,
+      });
+    }
+    return { ...counted, waiting };
+  }
+
+  /**
+   * One layer's items inside an outline (layerDetailInside), split as the
+   * application's `detail` says and picked by a bar, read again as the layers
+   * change. For an opened row of What's inside now; `found` is that layer's
+   * `inside` from countInside, so the outline is not tested twice.
+   */
+  function detailInside(layerId, geometry, pick, detail = null, found = null) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    return layerDetailInside(
+      dataManager(),
+      layerId,
+      geometry,
+      pick,
+      detail,
+      found,
+    );
+  }
+
+  /**
+   * Opens an item listed inside an area. A layer with its own
+   * `openAreaRecord(record, pin)` opens it as its own list does (News: the
+   * report selected on the map, its card as a click gives); any other opens
+   * as a Nearby row does. `pin` is which of the record's `positions` is
+   * inside. Returns whether a card opened.
+   */
+  function openInside(identity, record, pin = 0) {
+    const own = layerModule(identity?.layerId)?.openAreaRecord;
+    if (typeof own === 'function') {
+      try {
+        return own(record, pin) !== false;
+      } catch {
+        return false;
+      }
+    }
+    return Boolean(open(identity));
+  }
+
+  /**
    * Count a layer's loaded items within Context's Nearby radius of the
    * selected card, as Context's Nearby reads them. Returns {state:
    * 'unavailable'|'loading'|'not-loaded'}, or {state: 'count', value,
@@ -1984,20 +2102,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     )
       return unavailable;
     const stats = row.stats;
-    // A feed refreshing over loaded data still counts what it has.
-    const loaded =
-      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
-    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
-    if (
-      ['unavailable', 'degraded', 'stale'].includes(tone) ||
-      stats?.keyRequired ||
-      stats?.sourceUnavailable ||
-      (tone === 'fallback' &&
-        (stats?.stale || stats?.degraded || stats?.error)) ||
-      Number(stats?.status) >= 400
-    )
-      return unavailable;
-    if (tone === 'loading' || !loaded) return loading;
+    const { tone, state: feed } = feedCountState(stats);
+    if (feed === 'unavailable') return unavailable;
+    if (feed === 'loading') return loading;
     // A partial feed's count is no count of the radius.
     if (stats?.partial === true) return unavailable;
 
@@ -2968,10 +3075,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
   /**
    * Recent Imagery over the card's site (src/ui/imageryHere.js): a run on
-   * the selected site where the workflow is installed.
+   * the selected site's Setup where the workflow is installed.
    */
   const imageryHere = async () =>
-    startImageryRun(useRunsStore(), 'selected') ??
+    openImagerySetup(useRunsStore(), 'selected') ??
     showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
@@ -3080,6 +3187,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     setLayerParams,
     nearbySelected,
     countNear,
+    countInside,
+    detailInside,
+    openInside,
     alertsAt,
     liveLayers,
     allLayers,

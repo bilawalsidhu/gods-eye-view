@@ -36,6 +36,7 @@ import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
 import { localizePlaceName } from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 /** Split "a; b" caveat text into separate notes. */
 function notesOf(...values) {
@@ -374,19 +375,54 @@ const NOTE_PATTERNS = [
       }),
   ],
   [
+    /^(\w+) is unknown for ([\d,]+) records? that match(?:es)? the rest of the query, so (?:it is|they are) not counted$/,
+    ([, field, n]) => {
+      const count = countOf(n);
+      const values = { count: formatNumber(count) };
+      if (field === 'routeDestination')
+        return tn(
+          count,
+          'destination unknown for {count} matching flight, not counted',
+          'destination unknown for {count} matching flights, not counted',
+          values,
+        );
+      if (field === 'routeOrigin')
+        return tn(
+          count,
+          'origin unknown for {count} matching flight, not counted',
+          'origin unknown for {count} matching flights, not counted',
+          values,
+        );
+      return tn(
+        count,
+        'value unknown for {count} matching record, not counted',
+        'value unknown for {count} matching records, not counted',
+        values,
+      );
+    },
+  ],
+  [
     /^counted the first ([\d,]+) loaded records$/,
     ([, returned]) =>
-      t('counted the first {returned} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted the first {returned} loaded record',
+        'counted the first {returned} loaded records',
+        { returned: formatNumber(countOf(returned)) },
+      ),
   ],
   [
     /^counted ([\d,]+) of ([\d,]+) loaded records$/,
     ([, returned, total]) =>
-      t('counted {returned} of {total} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-        total: formatNumber(Number(total.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted {returned} of {total} loaded records',
+        'counted {returned} of {total} loaded records',
+        {
+          returned: formatNumber(countOf(returned)),
+          total: formatNumber(countOf(total)),
+        },
+      ),
   ],
   [
     // The layer card's line, for a network still discovering its stations.
@@ -446,7 +482,7 @@ function shownNote(text) {
   }
   // A layer's empty note can be its coverage note ("Fly below 2,850 km to a
   // covered region") or its status line, English pieces joined by " · "
-  // ("feeds 1090, 978 stale · 0 heard", "TTC 0 (95s old)").
+  // ("feed 1090 updated 4 min ago · 0 heard", "TTC 0 (95s old)").
   return translateStatusMessage(text);
 }
 
@@ -454,13 +490,20 @@ function shownNote(text) {
 const FEED_STATE_LABELS = Object.freeze({
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function shownFeedState(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows how old the oldest of it is ("3 min ago"), Cached when not known.
+ */
+function shownFeedState(state, provenance) {
+  if (state === 'stale') {
+    const ageSec = staleProvenanceAgeSec(provenance);
+    return ageSec === null ? t('Cached') : dataAgeText(ageSec * 1000);
+  }
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
@@ -501,7 +544,7 @@ function analystCard(result, args = {}) {
       ].filter(Boolean),
       chips: [
         ...(result.feedState && result.feedState !== 'nominal'
-          ? [{ label: shownFeedState(result.feedState) }]
+          ? [{ label: shownFeedState(result.feedState, provenance) }]
           : []),
         // A partial feed state already says it.
         ...(result.partial && result.feedState !== 'partial'
@@ -599,11 +642,15 @@ function imageryCard(result) {
   return {
     display: {
       title: shown
-        ? `${spokenLabel(shown.source, 32)} · ${shown.date}`
+        ? result.before && result.before.source !== shown.source
+          ? `${spokenLabel(result.before.source, 32)} · ${result.before.date} → ${spokenLabel(shown.source, 32)} · ${shown.date}`
+          : `${spokenLabel(shown.source, 32)} · ${result.before ? `${result.before.date} → ` : ''}${shown.date}`
         : t('No matching imagery'),
       lines: lines.filter(Boolean),
       chips:
-        shown && !shown.onMap ? [{ label: shownFeedState('loading') }] : [],
+        shown && (!shown.onMap || result.before?.onMap === false)
+          ? [{ label: shownFeedState('loading') }]
+          : [],
       notes: notesOf(display.caveat).map(shownNote),
     },
     referents: [],

@@ -1,6 +1,7 @@
-import { searchHls } from './catalog.js';
+import { searchCmr } from './catalog.js';
 import {
   CATALOG_DAYS,
+  kindOf,
   coverageFor,
   creditFor,
   gibsTemplate,
@@ -10,10 +11,15 @@ import {
   tenMetreAllowed,
   validateBox,
   wvsSnapshotUrl,
+  framesInView,
+  timeOf,
 } from './model.js';
+import { channelImage } from './channels.js';
+import { canShow, defaultDisplay } from './displays.js';
 import { createCogClient } from './cogClient.js';
 import { presenceByHalf } from './cogTiles.js';
 import { searchS2Days } from './stac.js';
+import { withRetry } from './retryFetch.js';
 
 /**
  * Deadline for one half's response headers, so a day whose other half
@@ -34,6 +40,31 @@ function requestBoxes(box) {
   );
 }
 
+/**
+ * Whether a picture has an opaque pixel; true where the browser cannot tell.
+ * @param {Blob} blob
+ * @returns {Promise<boolean>}
+ */
+export async function imageHasPixels(blob) {
+  if (
+    typeof globalThis.createImageBitmap !== 'function' ||
+    typeof globalThis.OffscreenCanvas !== 'function'
+  )
+    return true;
+  const bitmap = await globalThis.createImageBitmap(blob);
+  try {
+    const canvas = new globalThis.OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    if (!context) return true;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  } finally {
+    bitmap.close?.();
+  }
+}
+
 /** A response's Data-Present answer in lower case, or '' when it failed or has none. */
 export const dataPresent = (response) =>
   response?.ok
@@ -43,12 +74,20 @@ export const dataPresent = (response) =>
 /**
  * One half's snapshot fetch, raced against its own deadline so a half that
  * never answers, even over a transport that ignores AbortSignal, still
- * settles. Its deadline cancels only this half. The caller can cancel it
- * at any time, including while its body is being read.
+ * settles. Its deadline cancels only this half and also covers `read`,
+ * the work on the answer the half needs before it counts as answered. The
+ * caller can cancel it at any time, including while its body is being read.
  */
 function probeHalf(
   url,
-  { fetchImpl, signal, deadlineMs, setTimeoutImpl, clearTimeoutImpl },
+  {
+    fetchImpl,
+    signal,
+    deadlineMs,
+    setTimeoutImpl,
+    clearTimeoutImpl,
+    read = (response) => response,
+  },
 ) {
   const controller = new AbortController();
   return new Promise((resolve, reject) => {
@@ -84,7 +123,7 @@ function probeHalf(
       reject(error);
       return;
     }
-    promise.then(
+    promise.then(read).then(
       (value) => {
         finishTimeout();
         resolve(value);
@@ -121,7 +160,9 @@ function withHalves(response, { presentBoxes, emptyBoxes }) {
  * created stops at the last release and starts again on the next request.
  * The COG worker fetches Sentinel-2 previews and COG ranges straight from the
  * public `sentinel-cogs` bucket. These reads use the worker's own fetch
- * independently of `fetchImpl` and `stacFetchImpl`. `preconnect(origin)` is
+ * independently of `fetchImpl` and `stacFetchImpl`. The default fetches here
+ * and in the worker ask again when a host says it is busy (retryFetch.js);
+ * injected ones are used as given. `preconnect(origin)` is
  * called with that bucket's origin as a Sentinel-2 search starts, so the
  * connection is open when the first scene is read.
  * getThumbnail also sets presentBoxes and emptyBoxes (see withHalves),
@@ -130,17 +171,63 @@ function withHalves(response, { presentBoxes, emptyBoxes }) {
  * dateline box and no side of a VIIRS one.
  */
 export function createRecentImagerySource({
-  fetchImpl = (...args) => globalThis.fetch(...args),
+  fetchImpl = withRetry((...args) => globalThis.fetch(...args)),
   thumbnailUrl = wvsSnapshotUrl,
   halfDeadlineMs = DEFAULT_HALF_DEADLINE_MS,
   s2DeadlineMs = DEFAULT_S2_DEADLINE_MS,
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
   cog: suppliedCog,
-  stacFetchImpl = (...args) => globalThis.fetch(...args),
+  stacFetchImpl = withRetry((...args) => globalThis.fetch(...args)),
   preconnect = () => {},
+  recolour = channelImage,
+  hasPixels = imageHasPixels,
 } = {}) {
   const cog = suppliedCog === undefined ? createCogClient() : suppliedCog;
+  /**
+   * A thumbnail in its kind's default look when that is a channel recipe
+   * (grey radar); the served picture when redrawing fails.
+   */
+  async function inDefaultLook(candidate, response) {
+    const display = defaultDisplay(kindOf(candidate.product));
+    if (
+      display?.recipe.type !== 'channels' ||
+      !canShow(display, candidate.product) ||
+      dataPresent(response) !== 'true'
+    )
+      return response;
+    const served = await response.blob();
+    let body = served;
+    try {
+      body = await recolour(served, display.recipe.expr);
+    } catch (error) {
+      console.warn('[RecentImagery] thumbnail recolour failed:', error);
+    }
+    return withHalves(
+      new Response(body, {
+        status: response.status,
+        headers: response.headers,
+      }),
+      { presentBoxes: response.presentBoxes, emptyBoxes: response.emptyBoxes },
+    );
+  }
+  /**
+   * A WMS server sends no Data-Present answer: a picture with an opaque
+   * pixel has data, a clear one has none, and a failed answer says neither.
+   */
+  async function withPresence(candidate, response) {
+    if (!PRODUCTS[candidate?.product]?.wms || !response?.ok) return response;
+    const blob = await response.blob();
+    let present = null;
+    try {
+      present = Boolean(await hasPixels(blob));
+    } catch (error) {
+      console.warn('[RecentImagery] thumbnail pixel check failed:', error);
+    }
+    const headers = new Headers(response.headers);
+    if (present !== null) headers.set('Data-Present', String(present));
+    return new Response(blob, { status: response.status, headers });
+  }
   let users = 0;
   return {
     acquire() {
@@ -158,7 +245,7 @@ export function createRecentImagerySource({
     /** The COG worker client the renderer drapes Sentinel-2 through. */
     cog,
     /**
-     * HLS and VIIRS candidates plus, when `s2` is on, Sentinel-2 10 m ones
+     * HLS, VIIRS and daily-mosaic candidates plus, when `s2` is on, Sentinel-2 10 m ones
      * for boxes within the 10 m limit. A failed or timed-out Sentinel-2
      * search is an error entry. s2Cutoff is the day on or before which a cap,
      * failure or timeout may have left days out, or null. onEarly receives the
@@ -177,14 +264,34 @@ export function createRecentImagerySource({
       s2MaxItems,
       preconnect: wantPreconnect = true,
       onEarly,
+      products,
     } = {}) {
       const validated = validateBox(box);
+      // Only these products when given (a kind's own); else Core's optical
+      // ones as `s2` and `nasa` say.
+      const listed = Array.isArray(products) ? products : null;
+      const cmrProducts = listed
+        ? listed.filter((key) => PRODUCTS[key]?.cmrCollection)
+        : ['S30', 'L30'];
+      // Daily mosaics have no catalog: their days are listed, not searched.
+      // Of geostationary frames, only the satellite nearest the box.
+      const overview = listed
+        ? framesInView(
+            listed.filter(
+              (key) => PRODUCTS[key]?.overview && !PRODUCTS[key]?.cmrCollection,
+            ),
+            box,
+          )
+        : true;
       const searchS2 =
         wantS2 &&
+        (!listed || listed.includes('S2')) &&
         validated.ok &&
         tenMetreAllowed(validated.box) &&
         Number.isFinite(new Date(now).getTime());
-      const searchNasa = Boolean(wantNasa);
+      const searchNasa =
+        Boolean(wantNasa) &&
+        (cmrProducts.length > 0 || overview === true || overview.length > 0);
       if (searchS2 && wantPreconnect)
         try {
           preconnect(PRODUCTS.S2.stac.assetOrigin);
@@ -210,7 +317,16 @@ export function createRecentImagerySource({
       };
       s2?.then(settled, settled);
       const found = searchNasa
-        ? await searchHls({ box, days, now, signal, fetchImpl, maxRecords })
+        ? await searchCmr({
+            products: cmrProducts,
+            overview,
+            box,
+            days,
+            now,
+            signal,
+            fetchImpl,
+            maxRecords,
+          })
         : { candidates: [], truncated: false, errors: [] };
       if (!s2) return found;
       signal?.throwIfAborted();
@@ -276,7 +392,7 @@ export function createRecentImagerySource({
           probeHalf(
             thumbnailUrl({
               product: candidate.product,
-              day: candidate.day,
+              day: timeOf(candidate),
               box: half,
               width: size,
               height: size,
@@ -287,6 +403,7 @@ export function createRecentImagerySource({
               deadlineMs,
               setTimeoutImpl,
               clearTimeoutImpl,
+              read: (response) => withPresence(candidate, response),
             },
           ),
         ),
@@ -318,11 +435,15 @@ export function createRecentImagerySource({
       let shown = answers.indexOf('true');
       if (shown < 0) shown = answers.findIndex((answer) => answer !== 'false');
       if (shown < 0) shown = 0;
-      return withHalves(results[shown].value, {
-        presentBoxes: halvesWhere('true'),
-        emptyBoxes: halvesWhere('false'),
-      });
+      return inDefaultLook(
+        candidate,
+        withHalves(results[shown].value, {
+          presentBoxes: halvesWhere('true'),
+          emptyBoxes: halvesWhere('false'),
+        }),
+      );
     },
-    getTileTemplate: (product, day) => gibsTemplate(product, day),
+    getTileTemplate: (product, day, layer, level) =>
+      gibsTemplate(product, day, layer, level),
   };
 }

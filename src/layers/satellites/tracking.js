@@ -754,9 +754,18 @@ export function createTracking({ state: layerState, services, parts, source }) {
       ...(minRange > 0 ? { minRange } : {}),
     });
     // The one selection: any other layer's selected thing lets go.
+    // Its orbital speed barely changes over a zoom: the selection's own
+    // SGP4 sample sets how far short of it a wheel zoom stops.
+    const speedMps = initialPos?.speedMps;
     claimSelection('satellites', noradId, {
       subject: layerState._followTarget,
       origin,
+      zoomAnchor: () => ({
+        position: trackedPosition(),
+        ...(minRange > 0 ? { minRangeM: minRange } : {}),
+        speedMps,
+        clockId: 'satellites',
+      }),
     });
     if (follow) _followTracked();
     else if (center) _centerTracked();

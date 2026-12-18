@@ -30,7 +30,7 @@ import {
   scaleToGeodeticSurfaceInto,
   toLonLatH,
 } from '../../geo/ellipsoid.js';
-import { distance, sub } from '../../geo/vector.js';
+import { distance, hypot3, sub } from '../../geo/vector.js';
 import { drawOf, findCamera, findFrame } from '../../render/rendererOf.js';
 
 /** Pass to draw-port `upsert` inside `preRender` to avoid extra frames. */
@@ -72,7 +72,7 @@ export function awarenessRangeRingPositions(
     let nx = up[0] * cosA + along[0] * sinA;
     let ny = up[1] * cosA + along[1] * sinA;
     let nz = up[2] * cosA + along[2] * sinA;
-    const length = Math.hypot(nx, ny, nz);
+    const length = hypot3(nx, ny, nz);
     nx /= length;
     ny /= length;
     nz /= length;

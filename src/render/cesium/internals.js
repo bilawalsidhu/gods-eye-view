@@ -95,6 +95,35 @@ export function renderPending(scene) {
 }
 
 /**
+ * Whether a model's dynamic environment map has nothing left to do: no
+ * stage dirty, no compute command queued and no shader change waiting to be
+ * drawn. It builds over several frames after the model is ready (radiance
+ * map, specular convolutions, irradiance, then spherical harmonics read
+ * back), each stage changing the model's lighting, and asks for none of
+ * those frames itself; a widget that rests early keeps the unlit model.
+ * One that cannot update (not enabled, or the model has its own lighting)
+ * never changes, so it is settled.
+ * @param {object} manager Cesium DynamicEnvironmentMapManager.
+ * @returns {boolean}
+ */
+export function environmentMapSettled(manager) {
+  if (!manager.enabled || !manager.shouldUpdate) return true;
+  return !(
+    manager._shouldReset ||
+    manager._radianceMapDirty ||
+    manager._radianceCommandsDirty ||
+    manager._convolutionsCommandsDirty ||
+    manager._irradianceCommandDirty ||
+    manager._irradianceTextureDirty ||
+    manager._sphericalHarmonicCoefficientsDirty ||
+    manager._shouldRegenerateShaders ||
+    manager._radianceMapComputeCommands?.some(Boolean) ||
+    manager._convolutionComputeCommands?.some(Boolean) ||
+    manager._irradianceComputeCommand
+  );
+}
+
+/**
  * Calls `cb` each time Cesium completes a request or a worker task, in any
  * scene. A scene redraws on its own after each (its `requestRenderAfterFrame`
  * listeners): a terrain picker build after the camera moves, say, which no
@@ -108,9 +137,33 @@ export function renderPending(scene) {
 export function onEngineWorkCompleted({ RequestScheduler, TaskProcessor }, cb) {
   const offs = [
     RequestScheduler.requestCompletedEvent.addEventListener(() => cb()),
-    TaskProcessor.taskCompletedEvent.addEventListener(() => cb()),
+    onEngineTask({ TaskProcessor }, () => cb()),
   ];
   return () => offs.forEach((off) => off());
+}
+
+/**
+ * Caps primitive geometry at `limit` workers. Cesium makes one
+ * `createGeometry` processor for each CPU core but one (`Primitive.js`); each
+ * starts its worker on its first task and keeps it for the page's life. Apply before the first geometry
+ * task: a worker started earlier is never stopped. `_workerPath` names a
+ * processor's worker script.
+ * @param {{TaskProcessor: Function}} cesium The Cesium namespace.
+ * @param {number} limit Workers to build geometry in, 1 or more.
+ */
+export function capGeometryWorkers({ TaskProcessor }, limit) {
+  const schedule = TaskProcessor.prototype.scheduleTask;
+  const kept = [];
+  let turn = 0;
+  function scheduleWithinLimit(parameters, transferableObjects) {
+    let processor = this;
+    if (this._workerPath === 'createGeometry' && !kept.includes(this)) {
+      if (kept.length < limit) kept.push(this);
+      else processor = kept[turn++ % kept.length];
+    }
+    return schedule.call(processor, parameters, transferableObjects);
+  }
+  TaskProcessor.prototype.scheduleTask = scheduleWithinLimit;
 }
 
 /**
@@ -334,6 +387,67 @@ export function groundHeightUnderCamera(scene) {
   return scene._globeHeight;
 }
 
+/**
+ * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
+ * own collision and clamping find it (`Scene#getHeight`, marked private).
+ * `anchoredZoom.js` keeps an anchored zoom's eye above it.
+ * @param {object} scene Cesium Scene.
+ * @param {object} cartographic Cesium Cartographic.
+ * @param {number} [heightReference] Cesium HeightReference.
+ * @returns {number|undefined} Metres above the ellipsoid.
+ */
+export function surfaceHeight(scene, cartographic, heightReference) {
+  return typeof scene?.getHeight === 'function'
+    ? scene.getHeight(cartographic, heightReference)
+    : undefined;
+}
+
+/** The camera controller's coasts, one movement state per kind. */
+const CONTROLLER_COASTS = [
+  '_lastInertiaZoomMovement',
+  '_lastInertiaSpinMovement',
+  '_lastInertiaTranslateMovement',
+  '_lastInertiaTiltMovement',
+];
+
+/**
+ * Stop every coast the camera controller is running (its inertia states'
+ * `inertiaEnabled`, as Cesium itself turns one off when another kind of
+ * movement starts). The next movement of the user's turns its own back on.
+ * `anchoredZoom.js` stops them as an anchored zoom takes the camera.
+ * @param {object} controller ScreenSpaceCameraController.
+ */
+export function stopCameraCoasts(controller) {
+  for (const name of CONTROLLER_COASTS) {
+    const state = controller?.[name];
+    if (state) state.inertiaEnabled = false;
+  }
+}
+
+/**
+ * Forget the wheel movements the controller's event aggregator holds, for
+ * every modifier: one not yet taken (`CameraEventAggregator`'s `_update`,
+ * false while a movement waits for the next frame) and the last one, which
+ * zoom inertia replays (`_lastMovement`). So wheel events its zoom did not
+ * take are never zoomed or coasted on once it takes the wheel again. The
+ * next wheel event is taken and remembered as usual. `anchoredZoom.js` calls
+ * it as it gives Cesium the wheel back.
+ * @param {object} controller ScreenSpaceCameraController.
+ * @param {number} wheelType Cesium `CameraEventType.WHEEL`.
+ */
+export function forgetWheelMovements(controller, wheelType) {
+  const aggregator = controller?._aggregator;
+  if (!aggregator) return;
+  const key = String(wheelType);
+  const isWheel = (name) => name === key || name.startsWith(`${key}+`);
+  for (const [name, movement] of Object.entries(aggregator._lastMovement ?? {}))
+    if (isWheel(name) && movement) movement.valid = false;
+  const update = aggregator._update;
+  if (update)
+    for (const name of Object.keys(update))
+      if (isWheel(name)) update[name] = true;
+}
+
 /** Cesium's `Cesium3DTileContentState`, which it does not export. */
 export const TILE_CONTENT_STATE = Object.freeze({
   UNLOADED: 0,
@@ -405,6 +519,30 @@ export function unloadExternalTileset(tile) {
 }
 
 /**
+ * Unload a cached 3D tile's content as Cesium does when its cache is over
+ * budget (`Cesium3DTileset.js` `unloadTile`, through `Cesium3DTilesetCache`
+ * `unloadTile`): off the cache list, `tileUnload` raised, the load counts
+ * taken down, the content freed. A tile not in the cache is left as it is.
+ * `photorealTilePruning.js` calls it for tiles nothing has reached for a
+ * while, before it prunes the nested tileset holding them.
+ * @param {object} tileset Cesium3DTileset.
+ * @param {object} tile Cesium3DTile.
+ * @returns {boolean} Whether the tile was in the cache.
+ */
+export function unloadCachedTile(tileset, tile) {
+  if (tile.cacheNode === undefined) return false;
+  tileset._cache.unloadTile(tileset, tile, unloadTileContent);
+  return true;
+}
+
+function unloadTileContent(tileset, tile) {
+  tileset.tileUnload.raiseEvent(tile);
+  tileset._statistics.decrementLoadCounts(tile.content);
+  --tileset._statistics.numberOfTilesWithContentReady;
+  tile.unloadContent();
+}
+
+/**
  * Put a tileset's failed tiles back to unloaded, so Cesium asks for the ones
  * in view again: it requests only unloaded tiles, and leaves a failed one
  * failed for good. `google3d.js` calls it some time after tiles fail. Walks
@@ -426,4 +564,89 @@ export function unloadFailedTiles(tileset) {
     for (const child of tile.children) stack.push(child);
   }
   return count;
+}
+
+const setAsideBuilds = new WeakSet();
+
+function findBuildPart(primitive, matches) {
+  let part = primitive;
+  for (let depth = 0; part && depth < 3; depth += 1) {
+    if (matches(part)) return part;
+    part = part._primitive;
+  }
+  return null;
+}
+
+/**
+ * The Cesium `Primitive` in `primitive` whose asynchronous build failed and
+ * still holds the worker's error, or null. A failed build leaves the
+ * Primitive FAILED with that error (`_state`, `_error`), and
+ * `Primitive.update` throws it on every frame after. A ground or
+ * classification primitive builds in an inner `_primitive`, which is
+ * followed here.
+ * @param {object} primitive A Cesium primitive.
+ * @param {{Primitive: Function, PrimitiveState: object}} Cesium The Cesium namespace.
+ * @returns {object|null} The failed Cesium `Primitive`.
+ */
+export function failedBuildIn(primitive, { Primitive, PrimitiveState }) {
+  return findBuildPart(
+    primitive,
+    (part) =>
+      part instanceof Primitive &&
+      part._state === PrimitiveState.FAILED &&
+      part._error !== undefined,
+  );
+}
+
+/** Whether `dropFailedBuildError` set aside this primitive's build (or an inner one). */
+export function buildWasSetAside(primitive) {
+  return findBuildPart(primitive, (part) => setAsideBuilds.has(part)) !== null;
+}
+
+/**
+ * Clear `_error` so the FAILED Primitive draws nothing instead of throwing.
+ * Return the error. Its batch table exists, so `getGeometryInstanceAttributes`
+ * still works. Empty bounds arrays (unset after an early worker failure)
+ * make entity bounding-sphere lookups return none.
+ * @param {object} primitive A Cesium `Primitive` (`failedBuildIn`).
+ * @param {object} owner A ground, classification or regular primitive.
+ * @returns {unknown}
+ */
+export function dropFailedBuildError(primitive, owner = primitive) {
+  const error = primitive._error;
+  primitive._instanceBoundingSpheres ??= [];
+  primitive._instanceBoundingSpheresCV ??= [];
+  // GroundPrimitive also caches entity bounds on the outer primitive.
+  if (owner !== primitive && Array.isArray(owner._boundingSpheresKeys)) {
+    owner._boundingSpheresKeys.length = 0;
+    owner._boundingSpheres.length = 0;
+  }
+  if (primitive.releaseGeometryInstances)
+    primitive.geometryInstances = undefined;
+  setAsideBuilds.add(primitive);
+  primitive._error = undefined;
+  return error;
+}
+
+/**
+ * The collections inside an `OrderedGroundPrimitiveCollection`, one for each
+ * z-index, where entities keep their ground shapes; empty for anything else.
+ * @param {object} collection
+ * @returns {object[]}
+ */
+export function orderedGroundLayers(collection) {
+  const layers = collection?._collectionsArray;
+  return Array.isArray(layers) ? layers : [];
+}
+
+/**
+ * Calls `cb(error)` each time a Cesium worker task completes, in any scene.
+ * `TaskProcessor.taskCompletedEvent` (marked private) carries the error of a
+ * failed task and nothing on success.
+ * @param {{TaskProcessor: object}} cesium The Cesium namespace.
+ * @param {(error: unknown) => void} cb
+ * @returns {() => void} Removes the listener.
+ */
+export function onEngineTask({ TaskProcessor }, cb) {
+  return TaskProcessor.taskCompletedEvent.addEventListener(cb);
 }

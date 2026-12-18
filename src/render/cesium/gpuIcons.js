@@ -82,15 +82,17 @@ import {
   LERP_STEP_MS,
   motionEndsAt,
 } from '../motion/iconMotion.js';
-import { blobUrl, toCartesian } from './common.js';
+import { blobUrl, toCartesianInto } from './common.js';
 import { isViewRef } from '../../data/viewSheet.js';
 import { heightsFor } from './heights.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /** The capabilities GPU icon sets bring. */
 const GPU_ICON_CAPABILITIES = Object.freeze([
   'columns',
   'motionSegments',
   'courseGlide',
+  'iconMoves',
 ]);
 
 /**
@@ -99,6 +101,23 @@ const GPU_ICON_CAPABILITIES = Object.freeze([
  * display range, fade and offset.
  * @param {object} [scene] A Cesium scene; none (a test's) is taken as WebGL 2.
  */
+
+/**
+ * A draw-set item's pick id: `{set, id, meta}` with `meta` as the item now
+ * is. A class, so `meta` is one shared getter, not one made per row.
+ */
+class ItemPickId {
+  constructor(set, id, record) {
+    this.set = set;
+    this.id = id;
+    this._record = record;
+  }
+
+  get meta() {
+    return this._record.items.get(this.id)?.meta;
+  }
+}
+
 export function gpuIconCapabilities(scene) {
   return scene?.context?.webgl2 === false
     ? [...GPU_ICON_CAPABILITIES]
@@ -137,27 +156,308 @@ const SURFACE_SAMPLES_PER_FRAME = 8;
 const GROUND_REFRESH_MS = 5000;
 
 /**
- * An image's atlas key: a URL itself, SVG as a data URL, a blob as its
- * object URL, a generated canvas by its key; else null.
+ * An image's atlas key and own raster size (`resolveImage`), written here: a
+ * URL itself, SVG as a data URL, a blob as its object URL, a generated canvas
+ * by its key.
  */
-function imageUrl(image) {
-  if (typeof image === 'string') return image;
-  if (typeof image?.svg === 'string')
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image.svg)}`;
-  if (image?.blob) return blobUrl(image.blob);
-  if (image?.canvas && typeof image.key === 'string')
-    return `\u0000key\u0000${image.key}`;
-  return null;
+const resolvedImage = { url: '', px: null };
+
+/**
+ * `image`'s atlas key and own raster size (px; null: none given) in
+ * `resolvedImage`, read at once (the next call rewrites it); else null.
+ */
+function resolveImage(image) {
+  if (typeof image === 'string') {
+    resolvedImage.url = image;
+    resolvedImage.px = svgRasterPx(image);
+    return resolvedImage;
+  }
+  let url = null;
+  let px = null;
+  if (typeof image?.svg === 'string') {
+    const svg = resolveSvg(image);
+    url = svg.url;
+    px = svg.px;
+  } else if (image?.blob) url = blobUrl(image.blob);
+  else if (image?.canvas && typeof image.key === 'string')
+    url = `\u0000key\u0000${image.key}`;
+  if (url === null) return null;
+  resolvedImage.url = url;
+  resolvedImage.px = px;
+  return resolvedImage;
 }
 
-/** What a row's segment and course easing are written from. */
-function motionOf(item) {
+/** What a row's segment and course easing are written from: copies, a
+ *  segment's points too when `deep` (a move's, written in place later). */
+function motionOf(item, deep = false) {
   return {
     pos: item.pos ? { ...item.pos } : undefined,
     course: item.course,
-    motion: item.motion ? { ...item.motion } : undefined,
+    motion: item.motion
+      ? deep
+        ? segmentCopy(item.motion)
+        : { ...item.motion }
+      : undefined,
     courseGlide: item.courseGlide ? { ...item.courseGlide } : undefined,
   };
+}
+
+/**
+ * `value`'s fields (a point, `{ x, y, z }` or `{ lon, lat, height }`, or a
+ * course glide) in `own`, reused when it has the same fields, else in a new
+ * object.
+ */
+function copyFlat(own, value) {
+  // A point copied into a point: x, y and z by name. Copied by computed key,
+  // across every layer's shapes, each number read is boxed into a new one.
+  if (own && onlyXyz(own) && onlyXyz(value)) {
+    own.x = value.x;
+    own.y = value.y;
+    own.z = value.z;
+    return own;
+  }
+  if (own) {
+    let keys = 0;
+    let same = true;
+    for (const key in value) {
+      if (!Object.hasOwn(own, key)) {
+        same = false;
+        break;
+      }
+      keys++;
+    }
+    if (same) {
+      for (const key in own) keys--;
+      if (keys === 0) {
+        for (const key in value) own[key] = value[key];
+        return own;
+      }
+    }
+  }
+  return { ...value };
+}
+
+/** Whether a field's value is copied as it is (not an object of its own). */
+const plainValue = (value) => value === null || typeof value !== 'object';
+
+/** `copyFlat` for a course glide: its numbers by name when it has just them. */
+function copyGlide(own, value) {
+  if (own && onlyGlide(own) && onlyGlide(value)) {
+    own.fromCourseDeg = value.fromCourseDeg;
+    own.t0 = value.t0;
+    own.rateDps = value.rateDps;
+    return own;
+  }
+  return copyFlat(own, value);
+}
+
+/** Whether `value`'s own enumerable fields are a glide's three, no others. */
+function onlyGlide(value) {
+  let n = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key !== 'fromCourseDeg' && key !== 't0' && key !== 'rateDps')
+      return false;
+    n++;
+  }
+  return n === 3;
+}
+
+/** Whether `value`'s own enumerable fields are x, y and z, and no others. */
+function onlyXyz(value) {
+  let n = 0;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key !== 'x' && key !== 'y' && key !== 'z') return false;
+    n++;
+  }
+  return n === 3;
+}
+
+/**
+ * Copy `from`'s fields into `to`, in place: a point's numbers into a point of
+ * `to`'s own, kept in `points` by field (made once, kept while the field is
+ * undefined), any other value as it is. Fields `to` has and `from` lacks
+ * become undefined.
+ */
+function copyInto(to, from, points) {
+  for (const key in to) if (!(key in from)) to[key] = undefined;
+  for (const key in from) {
+    // A segment's numbers copied by name: read by computed key, a number is
+    // boxed into a new one (see copyFlat). An object there is copied below.
+    switch (key) {
+      case 't0':
+        if (plainValue(from.t0)) {
+          to.t0 = from.t0;
+          continue;
+        }
+        break;
+      case 't1':
+        if (plainValue(from.t1)) {
+          to.t1 = from.t1;
+          continue;
+        }
+        break;
+      case 'course0Deg':
+        if (plainValue(from.course0Deg)) {
+          to.course0Deg = from.course0Deg;
+          continue;
+        }
+        break;
+      case 'courseSlopeDeg':
+        if (plainValue(from.courseSlopeDeg)) {
+          to.courseSlopeDeg = from.courseSlopeDeg;
+          continue;
+        }
+        break;
+      case 'minDtS':
+        if (plainValue(from.minDtS)) {
+          to.minDtS = from.minDtS;
+          continue;
+        }
+        break;
+      case 'maxDtS':
+        if (plainValue(from.maxDtS)) {
+          to.maxDtS = from.maxDtS;
+          continue;
+        }
+        break;
+      case 'speedMps':
+        if (plainValue(from.speedMps)) {
+          to.speedMps = from.speedMps;
+          continue;
+        }
+        break;
+      case 'trackDeg':
+        if (plainValue(from.trackDeg)) {
+          to.trackDeg = from.trackDeg;
+          continue;
+        }
+        break;
+      case 'turnRateDps':
+        if (plainValue(from.turnRateDps)) {
+          to.turnRateDps = from.turnRateDps;
+          continue;
+        }
+        break;
+      case 'climbMps':
+        if (plainValue(from.climbMps)) {
+          to.climbMps = from.climbMps;
+          continue;
+        }
+        break;
+    }
+    const value = from[key];
+    if (value !== null && typeof value === 'object') {
+      const own = (points[key] = copyFlat(points[key], value));
+      to[key] = own;
+    } else to[key] = value;
+  }
+}
+
+/** What a row's ground was last written from: its mode and segment ends. */
+const createGroundKey = () => ({
+  mode: 0,
+  fx: 0,
+  fy: 0,
+  fz: 0,
+  tx: 0,
+  ty: 0,
+  tz: 0,
+});
+
+/** Whether two numbers read the same (NaN as NaN). */
+const sameNumber = (a, b) => a === b || (a !== a && b !== b);
+
+/** Whether a ground key holds `mode` and these segment ends. */
+function sameGroundKey(key, mode, from, to) {
+  return (
+    key.mode === mode &&
+    sameNumber(key.fx, from.x) &&
+    sameNumber(key.fy, from.y) &&
+    sameNumber(key.fz, from.z) &&
+    sameNumber(key.tx, to.x) &&
+    sameNumber(key.ty, to.y) &&
+    sameNumber(key.tz, to.z)
+  );
+}
+
+/** Write `mode` and these segment ends into a ground key. */
+function writeGroundKey(key, mode, from, to) {
+  key.mode = mode;
+  key.fx = from.x;
+  key.fy = from.y;
+  key.fz = from.z;
+  key.tx = to.x;
+  key.ty = to.y;
+  key.tz = to.z;
+}
+
+/** A UTC day, in ms. */
+const DAY_MS = 86_400_000;
+/** The furthest time from 1970 a Date holds, in ms. */
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
+/**
+ * A row's motion in objects of its own: `pos`, `course`, `motion` (one
+ * segment per kind, reused) and `courseGlide`; as `moveIcons` last gave it,
+ * or as the row's segment was last drawn from.
+ */
+function createMoved(id) {
+  return {
+    id,
+    pos: undefined,
+    course: undefined,
+    motion: undefined,
+    courseGlide: undefined,
+    ownPos: null,
+    ownGlide: null,
+    segments: new Map(),
+    // Each kind's points, by field (`copyInto`).
+    points: new Map(),
+    // Whether the row moves as this says: false once its item is handed over
+    // again, the objects kept for its next move.
+    active: false,
+  };
+}
+
+/** Copy `move`'s motion fields into `moved`, allocating nothing once a row
+ *  has had each kind of segment (and its position and glide their form). */
+function takeMove(moved, move) {
+  if (move.pos) moved.pos = moved.ownPos = copyFlat(moved.ownPos, move.pos);
+  else moved.pos = undefined;
+  moved.course = move.course;
+  if (move.courseGlide)
+    moved.courseGlide = moved.ownGlide = copyGlide(
+      moved.ownGlide,
+      move.courseGlide,
+    );
+  else moved.courseGlide = undefined;
+  const motion = move.motion;
+  if (!motion) {
+    moved.motion = undefined;
+    return;
+  }
+  let segment = moved.segments.get(motion.kind);
+  let points = moved.points.get(motion.kind);
+  if (!segment) {
+    moved.segments.set(motion.kind, (segment = {}));
+    moved.points.set(motion.kind, (points = {}));
+  }
+  copyInto(segment, motion, points);
+  moved.motion = segment;
+}
+
+/** A segment with each of its points copied, its undefined fields left out. */
+function segmentCopy(motion) {
+  const out = {};
+  for (const key in motion) {
+    const value = motion[key];
+    if (value === undefined) continue;
+    out[key] =
+      value !== null && typeof value === 'object' ? { ...value } : value;
+  }
+  return out;
 }
 
 /** Whether two `motionOf`s write the same segment. */
@@ -292,14 +592,89 @@ function sameLook(look, item) {
   );
 }
 
-/** SVG URLs' own raster sizes (px; null: none given), as parsed. */
-const svgSizes = new Map();
-const SVG_SIZES_KEPT = 128;
+/**
+ * A cache of at most `maxEntries` values and about `maxBytes` of what they
+ * hold (as their setter counts it), the least recently used let go first.
+ * A value larger than `maxBytes` is not kept.
+ */
+function createLru(maxEntries, maxBytes) {
+  const map = new Map();
+  let bytes = 0;
+  return {
+    get(key) {
+      const entry = map.get(key);
+      if (entry === undefined) return undefined;
+      map.delete(key);
+      map.set(key, entry);
+      return entry.value;
+    },
+    set(key, value, size) {
+      const known = map.get(key);
+      if (known !== undefined) {
+        bytes -= known.size;
+        map.delete(key);
+      }
+      if (size > maxBytes) return;
+      while (
+        map.size >= maxEntries ||
+        (map.size > 0 && bytes + size > maxBytes)
+      ) {
+        const [oldest, entry] = map.entries().next().value;
+        map.delete(oldest);
+        bytes -= entry.size;
+      }
+      map.set(key, { value, size });
+      bytes += size;
+    },
+  };
+}
+
+/** Entries each SVG cache keeps. */
+const SVG_CACHE_ENTRIES = 512;
+/**
+ * Bytes of strings each SVG cache keeps, counted two a character: the two
+ * caches together keep at most twice this.
+ */
+const SVG_CACHE_BYTES = 4 * 1024 * 1024;
+/** SVG data URLs' own raster sizes (px; null: none given), as parsed. */
+const svgSizes = createLru(SVG_CACHE_ENTRIES, SVG_CACHE_BYTES);
+/** SVG text's data URL and own raster size, by the text. */
+const svgTexts = createLru(SVG_CACHE_ENTRIES, SVG_CACHE_BYTES);
+/**
+ * An `{svg}` image's text when last resolved and what it resolved to, kept
+ * as long as the image object is: a layer writing the same objects again
+ * neither encodes nor hashes their text.
+ */
+const svgObjects = new WeakMap();
 /**
  * The largest an SVG is rasterised at its own size (px): past it, at this,
  * so an icon exported at 1024 px still packs.
  */
 const MAX_OWN_RASTER_PX = 256;
+const SVG_DATA_URL = /^data:image\/svg\+xml[;,]/i;
+const BASE64_HEADER = /;base64$/i;
+const XML_COMMENTS = /<!--[\s\S]*?-->/g;
+// The root tag, quoted values whole.
+const SVG_ROOT = /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+const SVG_WIDTH = /\swidth\s*=\s*["']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["']/i;
+const SVG_HEIGHT = /\sheight\s*=\s*["']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["']/i;
+
+/** SVG text's own raster size (as `svgRasterPx` gives it), or null. */
+function svgTextPx(text) {
+  const root = SVG_ROOT.exec(text.replace(XML_COMMENTS, ''))?.[0] ?? '';
+  const side = (pattern) => {
+    const m = pattern.exec(root);
+    return m ? Number(m[1]) : NaN;
+  };
+  const width = side(SVG_WIDTH);
+  const height = side(SVG_HEIGHT);
+  if (width > 0 && height > 0)
+    return Math.min(
+      MAX_OWN_RASTER_PX,
+      Math.max(1, Math.round(Math.max(width, height))),
+    );
+  return null;
+}
 
 /**
  * An SVG data URL's own raster size: the larger of its root's `width` and
@@ -307,46 +682,45 @@ const MAX_OWN_RASTER_PX = 256;
  * when it gives no such size.
  */
 export function svgRasterPx(url) {
-  if (!/^data:image\/svg\+xml[;,]/i.test(url)) return null;
+  if (!SVG_DATA_URL.test(url)) return null;
   let px = svgSizes.get(url);
   if (px !== undefined) return px;
   px = null;
   try {
     const comma = url.indexOf(',');
     const body = url.slice(comma + 1);
-    const text = /;base64$/i.test(url.slice(0, comma))
-      ? atob(body)
-      : decodeURIComponent(body);
-    // The root tag, comments aside, quoted values whole.
-    const root =
-      /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(
-        text.replace(/<!--[\s\S]*?-->/g, ''),
-      )?.[0] ?? '';
-    const side = (name) => {
-      const m = new RegExp(
-        `\\s${name}\\s*=\\s*["']\\s*([0-9]*\\.?[0-9]+)\\s*(px)?\\s*["']`,
-        'i',
-      ).exec(root);
-      return m ? Number(m[1]) : NaN;
-    };
-    const width = side('width');
-    const height = side('height');
-    if (width > 0 && height > 0)
-      px = Math.min(
-        MAX_OWN_RASTER_PX,
-        Math.max(1, Math.round(Math.max(width, height))),
-      );
+    px = svgTextPx(
+      BASE64_HEADER.test(url.slice(0, comma))
+        ? atob(body)
+        : decodeURIComponent(body),
+    );
   } catch {
     // Not decodable: drawn at the item's size.
   }
-  if (svgSizes.size >= SVG_SIZES_KEPT) svgSizes.clear();
-  svgSizes.set(url, px);
+  svgSizes.set(url, px, url.length * 2);
   return px;
 }
 
-/** The square raster size an image (its atlas URL) takes for an item. */
-function rasterPxOf(url, item) {
-  const own = url === null ? null : svgRasterPx(url);
+/**
+ * An `{svg}` image's data URL and own raster size (its text's, as its data
+ * URL decodes to that text).
+ */
+function resolveSvg(image) {
+  const svg = image.svg;
+  const known = svgObjects.get(image);
+  if (known !== undefined && known.svg === svg) return known.resolved;
+  let resolved = svgTexts.get(svg);
+  if (resolved === undefined) {
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    resolved = { url, px: svgTextPx(svg) };
+    svgTexts.set(svg, resolved, (svg.length + url.length) * 2);
+  }
+  svgObjects.set(image, { svg, resolved });
+  return resolved;
+}
+
+/** The square raster size an image of own size `own` takes for an item. */
+function rasterPxOf(own, item) {
   if (own !== null) return own;
   const [width = 0, height = 0] = item.size ?? [];
   return Math.max(1, Math.round(Math.max(width, height)));
@@ -358,7 +732,7 @@ function rasterPxOf(url, item) {
  *   toColor: (color: unknown) => Cesium.Color,
  *   imageOf: (record: object, image: unknown) => unknown,
  *   peekImage: (ref: {atlas: string, slot: string}) => unknown,
- *   viewsOf?: (id: string) => ({image: string, layout: object}|undefined),
+ *   viewsOf?: (id: string) => ({image: string, layout: object, colour?: boolean, scale?: number}|undefined),
  *   requestRender: (reason: string) => void}} options `date` is the epoch
  *   ms a `live` motion clock reads (null: the system clock's); `imageOf` reads an atlas slot
  *   through the draw port's atlases (undefined while it is not registered),
@@ -475,13 +849,15 @@ export function createGpuIcons({
         // An atlas slot as what it holds now (none yet draws once it does).
         const image =
           typeof given?.atlas === 'string' ? peekImage(given) : given;
-        const url = image === undefined ? null : imageUrl(image);
-        if (image !== undefined && url === null)
+        if (image === undefined) continue;
+        const resolved = resolveImage(image);
+        if (resolved === null)
           throw new TypeError(
             'an image is a URL, SVG, blob, keyed canvas or atlas slot',
           );
-        const px = rasterPxOf(url, item);
-        if (url !== null && !iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
+        const url = resolved.url;
+        const px = rasterPxOf(resolved.px, item);
+        if (!iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
       }
     }
     // As many as this scene's context addresses (all of them on WebGL 2).
@@ -500,34 +876,119 @@ export function createGpuIcons({
   function attach(record) {
     const spec = record.spec;
     const scratch = new Cesium.JulianDate();
-    // The motion clock's time now, and in the frame being drawn.
+    const renderScratch = new Cesium.JulianDate();
+    const clockDate = new Date(0);
+    // An epoch-ms time as a Julian date with nothing allocated: Cesium's
+    // fromDate makes an array a call, so the UTC day's start is converted
+    // once (leap seconds take effect at a day's start) and the rest added.
+    let clockDayMs = Number.NaN;
+    const clockDay = new Cesium.JulianDate();
+    function julianAt(ms, result) {
+      if (!(Math.abs(ms) <= MAX_DATE_MS)) {
+        clockDate.setTime(ms);
+        return Cesium.JulianDate.fromDate(clockDate, result);
+      }
+      const whole = Math.trunc(ms);
+      const day = Math.floor(whole / DAY_MS) * DAY_MS;
+      if (day !== clockDayMs) {
+        clockDate.setTime(day);
+        Cesium.JulianDate.fromDate(clockDate, clockDay);
+        clockDayMs = day;
+      }
+      return Cesium.JulianDate.addSeconds(
+        clockDay,
+        (whole - day) / 1000,
+        result,
+      );
+    }
+    // The motion clock's time now, and in the frame being drawn: the clock's
+    // own `at` when it gives a finite time, else the scene's or wall time.
     function clockTime(frameState, result = scratch) {
       const clock = spec.motionClock;
+      const own = clock?.at ? clock.at() : Number.NaN;
+      if (clock?.kind === 'scene' && Number.isFinite(own))
+        return julianAt(own, result);
       if (clock?.kind === 'scene')
         return Cesium.JulianDate.clone(
           frameState?.time ?? scene.frameState?.time ?? Cesium.JulianDate.now(),
           result,
         );
+      const wall = Number.isFinite(own) ? own : date ? date() : Date.now();
       return Cesium.JulianDate.addSeconds(
-        date
-          ? Cesium.JulianDate.fromDate(new Date(date()), result)
-          : Cesium.JulianDate.now(result),
+        julianAt(wall, result),
         -(clock?.delayMs ?? 0) / 1000,
         result,
       );
     }
-    // Its epoch starts at the clock, and the primitive keeps it near it.
-    const set = createIconSet({ epoch: clockTime() });
+    const clockGregorian = new Cesium.GregorianDate();
+    // Epoch ms of a Julian date, as `Cesium.JulianDate.toDate` gives it, with
+    // nothing allocated.
+    function msOf(julianDate) {
+      const g = Cesium.JulianDate.toGregorianDate(julianDate, clockGregorian);
+      return Date.UTC(
+        g.year,
+        g.month - 1,
+        g.day,
+        g.hour,
+        g.minute,
+        g.isLeapSecond ? g.second - 1 : g.second,
+        g.millisecond,
+      );
+    }
+    // Its epoch starts at the clock, and the primitive keeps it near it;
+    // each move of it writes the moving rows again (`rewriteMoving`).
+    const set = createIconSet({
+      epoch: clockTime(),
+      rebased: () => rewriteMoving(),
+    });
     const msScratch = new Cesium.JulianDate();
-    const tauOf = (ms) =>
-      set.seconds(Cesium.JulianDate.fromDate(new Date(ms), msScratch));
+    const dateScratch = new Date(0);
+    // Seconds since the set's epoch of an epoch-ms time. Cesium's fromDate
+    // makes an array a call, and segment ends are written for every move:
+    // the UTC day's start is converted once (leap seconds take effect at a
+    // day's start), the rest of the day added to it.
+    let dayStartMs = Number.NaN;
+    const dayStart = new Cesium.JulianDate();
+    const tauOf = (time) => {
+      // A time no Date holds goes the way it always went.
+      if (!(Math.abs(time) <= MAX_DATE_MS)) {
+        dateScratch.setTime(time);
+        return set.seconds(Cesium.JulianDate.fromDate(dateScratch, msScratch));
+      }
+      // Whole ms, as a Date keeps them.
+      const ms = Math.trunc(time);
+      const day = Math.floor(ms / DAY_MS) * DAY_MS;
+      if (day !== dayStartMs) {
+        dateScratch.setTime(day);
+        Cesium.JulianDate.fromDate(dateScratch, dayStart);
+        dayStartMs = day;
+      }
+      Cesium.JulianDate.addSeconds(dayStart, (ms - day) / 1000, msScratch);
+      return set.seconds(msScratch);
+    };
+    // Farthest squared ECEF radius written into the set (conservative across
+    // partial updates/removals, reset on empty/clear/dispose/full rewrite).
+    let maxRadiusSquared = 0;
+    function trackRadius(p) {
+      const r2 = p.x * p.x + p.y * p.y + p.z * p.z;
+      if (Number.isFinite(r2) && r2 > maxRadiusSquared) maxRadiusSquared = r2;
+    }
+
     const host = new IconSetPrimitive({
       set,
-      renderTime: (frameState) =>
-        clockTime(frameState, new Cesium.JulianDate()),
+      // Kept: the primitive reads it within its update and keeps none of it.
+      renderTime: (frameState) => clockTime(frameState, renderScratch),
+      // Dissolves run on a live clock's own time (its owner's update
+      // frames) when it gives a finite one.
+      wallTime: () =>
+        spec.motionClock?.kind === 'live' && spec.motionClock.at
+          ? spec.motionClock.at()
+          : Number.NaN,
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
       positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,
+      radialBoundsPaddingPx: () => spec.radialBoundsPaddingPx,
+      maxRadiusSquared: () => maxRadiusSquared,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
@@ -541,19 +1002,13 @@ export function createGpuIcons({
       // the item now is, hidden row by row for drill picks.
       pickObject: (id, _set, primitive) => ({
         primitive,
-        id: {
-          set: spec.id,
-          id,
-          get meta() {
-            return record.items.get(id)?.meta;
-          },
-        },
+        id: new ItemPickId(spec.id, id, record),
       }),
     });
     record.atlases ??= new Set();
     // Until when (epoch ms on the motion clock) a row may still move or turn.
     let movingUntil = -Infinity;
-    const clockMs = () => Cesium.JulianDate.toDate(clockTime()).getTime();
+    const clockMs = () => msOf(clockTime());
     // Rows drawn as part of a cluster, hidden.
     let clustered = new Set();
     // Active view-sheet slot (0 or 1) per row id, and live row counts per slot.
@@ -592,6 +1047,33 @@ export function createGpuIcons({
 
     // What each row's segment was last written from, by id.
     const written = new Map();
+    // Rows moved by `moveIcons` since their item was last handed over, by
+    // id: how they move now (`createMoved`).
+    const moved = new Map();
+    // What each row's segment and course easing were last drawn from, by
+    // id, in objects of its own (`createMoved`): written on every segment
+    // write, whatever wrote it, and read to write the row again when the
+    // set's epoch moves (`rewriteMoving`).
+    const drawn = new Map();
+    // A moved row's id, height and motion, as `writeGround` reads it.
+    const groundView = { id: undefined, height: undefined, motion: undefined };
+
+    /** What moves an item's row: the item, or the move given it since. */
+    const movingOf = (item) => {
+      const own = moved.get(item.id);
+      return own?.active ? own : item;
+    };
+
+    /** `item` for `writeGround`, moving as `moving`. */
+    function groundOf(item, moving) {
+      if (moving === item) return item;
+      groundView.id = item.id;
+      // Its height as last written: a move keeps the look.
+      const look = looks.get(item.id);
+      groundView.height = look ? look.height : item.height;
+      groundView.motion = moving.motion;
+      return groundView;
+    }
     // What each row's look was last written from, by id.
     const looks = new Map();
     // The items `check` just found drawing their row's look, by id, until the
@@ -626,7 +1108,7 @@ export function createGpuIcons({
         y = 0,
         z = 0,
       } = (item.rotationMode === 'axis' && item.alignedAxis) || {};
-      const length = Math.hypot(x, y, z);
+      const length = hypot3(x, y, z);
       return {
         course: item.rotationMode === 'course',
         rotation:
@@ -726,9 +1208,12 @@ export function createGpuIcons({
     function slotOf(image, item) {
       const resolved = imageOf(record, image);
       if (resolved === undefined) return -1;
-      const url = imageUrl(resolved);
-      if (url !== null)
-        return iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      const key = resolveImage(resolved);
+      if (key !== null) {
+        const url = key.url;
+        const px = rasterPxOf(key.px, item);
+        return iconAtlas.slot(url, px, resolved?.canvas);
+      }
       throw new TypeError(
         'an image is a URL, SVG, blob, keyed canvas or atlas slot',
       );
@@ -742,42 +1227,77 @@ export function createGpuIcons({
       return item.course ?? 0;
     }
 
+    // What `writeMotion` hands the segment writers, which copy it: reused.
+    const lerpArgs = {
+      from: new Cesium.Cartesian3(),
+      to: new Cesium.Cartesian3(),
+      t0: 0,
+      t1: 0,
+      course0Deg: 0,
+      courseSlopeDeg: 0,
+    };
+    const arcArgs = {
+      fix: new Cesium.Cartesian3(),
+      t0: 0,
+      minDt: 0,
+      maxDt: 0,
+      speedMps: 0,
+      trackDeg: 0,
+      turnRateDps: 0,
+      climbMps: 0,
+    };
+    const holdAt = new Cesium.Cartesian3();
+
     /** Write a row's segment. */
     function writeMotion(row, item) {
       const seg = set.segments;
       const motion = can('motionSegments') ? item.motion : undefined;
-      const pos = toCartesian(item.pos);
       switch (motion?.kind) {
         case 'lerp': {
           const t0 = tauOf(motion.t0);
           // Not after t0: a step 1 ms after it.
           const t1 = Math.max(tauOf(motion.t1), t0 + LERP_STEP_MS / 1000);
-          writeLerpSegment(seg, row, {
-            from: toCartesian(motion.from),
-            to: toCartesian(motion.to),
-            t0,
-            t1,
-            course0Deg: courseOf(item),
-            courseSlopeDeg: motion.courseSlopeDeg ?? 0,
-          });
+          toCartesianInto(motion.from, lerpArgs.from);
+          toCartesianInto(motion.to, lerpArgs.to);
+          trackRadius(lerpArgs.from);
+          trackRadius(lerpArgs.to);
+          lerpArgs.t0 = t0;
+          lerpArgs.t1 = t1;
+          lerpArgs.course0Deg = courseOf(item);
+          lerpArgs.courseSlopeDeg = motion.courseSlopeDeg ?? 0;
+          writeLerpSegment(seg, row, lerpArgs);
           return;
         }
         case 'arc': {
-          const t0 = tauOf(motion.t0);
-          writeArcSegment(seg, row, {
-            fix: toCartesian(motion.fix),
-            t0,
-            minDt: motion.minDtS,
-            maxDt: motion.maxDtS,
-            speedMps: motion.speedMps,
-            trackDeg: motion.trackDeg,
-            turnRateDps: motion.turnRateDps,
-            climbMps: motion.climbMps ?? 0,
-          });
+          toCartesianInto(motion.fix, arcArgs.fix);
+          trackRadius(arcArgs.fix);
+          const spanT = Math.max(
+            Math.abs(motion.minDtS || 0),
+            Math.abs(motion.maxDtS || 0),
+          );
+          if (spanT > 0) {
+            const fixR = hypot3(arcArgs.fix.x, arcArgs.fix.y, arcArgs.fix.z);
+            const maxDisp =
+              Math.hypot(motion.speedMps || 0, motion.climbMps || 0) * spanT;
+            const arcR = fixR + maxDisp;
+            const arcR2 = arcR * arcR;
+            if (Number.isFinite(arcR2) && arcR2 > maxRadiusSquared)
+              maxRadiusSquared = arcR2;
+          }
+          arcArgs.t0 = tauOf(motion.t0);
+          arcArgs.minDt = motion.minDtS;
+          arcArgs.maxDt = motion.maxDtS;
+          arcArgs.speedMps = motion.speedMps;
+          arcArgs.trackDeg = motion.trackDeg;
+          arcArgs.turnRateDps = motion.turnRateDps;
+          arcArgs.climbMps = motion.climbMps ?? 0;
+          writeArcSegment(seg, row, arcArgs);
           return;
         }
         default:
-          writeHoldSegment(seg, row, pos, courseOf(item));
+          toCartesianInto(item.pos, holdAt);
+          trackRadius(holdAt);
+          writeHoldSegment(seg, row, holdAt, courseOf(item));
       }
     }
 
@@ -796,11 +1316,12 @@ export function createGpuIcons({
         !added &&
         !look &&
         (confirmed.get(item.id) === item || sameLook(looks.get(item.id), item));
+      const moving = movingOf(item);
       if (same) {
         set.setFocus(row, item.focus ?? 1);
         writeShown(row, item);
-        writeSegment(row, item, false, motion);
-        writeGround(row, item);
+        writeSegment(row, moving, false, motion);
+        writeGround(row, groundOf(item, moving));
         return;
       }
       looks.set(item.id, lookOf(item));
@@ -893,8 +1414,8 @@ export function createGpuIcons({
       }
       writeShown(row, item);
       writeExtras(row, item);
-      writeSegment(row, item, added, motion);
-      writeGround(row, item);
+      writeSegment(row, moving, added, motion);
+      writeGround(row, groundOf(item, moving));
     }
 
     /** Whether a row shows: an empty range shows it nowhere. */
@@ -930,33 +1451,75 @@ export function createGpuIcons({
       if (!motion && !added) return;
       // A write moving it as it already moves (a restyle, a focus change)
       // keeps its segment and course easing as they are.
-      const from = motionOf(item);
+      const from = motionOf(item, moved.get(item.id) === item);
       if (!added && sameMotion(written.get(item.id), from)) return;
       written.set(item.id, from);
-      writeMotion(row, item);
-      // The row as the renderer reads it (copies, as `written`'s are): its
-      // motion, without a glide yet.
-      const along = {
-        pos: from.pos,
-        course: from.course,
-        motion: can('motionSegments') ? from.motion : undefined,
-      };
-      // A glide written with the offset the app reads, so a half turn goes the
-      // way `iconMotion` says.
-      const writeGlide = (g) =>
+      writeMoving(row, from);
+    }
+
+    // The row as the renderer reads it, reused (`writeMoving`).
+    const along = {
+      pos: undefined,
+      course: undefined,
+      motion: undefined,
+      courseGlide: undefined,
+    };
+
+    /**
+     * Write every moving row again from what it was last written from, once
+     * the set's epoch has moved (a half hour on, or a seek of the scene's
+     * clock): shifted, a float32 time keeps its rounding against the old
+     * epoch, so a segment written days from it, or a row written near it and
+     * brought back, would draw tens of metres off. Rewritten, each time is
+     * as exact as one written near the new epoch, and a segment written far
+     * from the epoch moves no other row's.
+     */
+    function rewriteMoving() {
+      maxRadiusSquared = 0;
+      for (let row = 0; row < set.count; row++) {
+        const id = set.idAt(row);
+        const kept = drawn.get(id);
+        if (!kept) continue;
+        writeMoving(row, kept);
+        // Its ground span too, taken along the segment as now written.
+        const item = record.items.get(id);
+        if (item) writeGround(row, groundOf(item, kept));
+      }
+      releaseRowViews();
+    }
+
+    /**
+     * Write a row's segment and course easing from `moving` (`pos`, `course`,
+     * `motion`, `courseGlide`), as they are now.
+     */
+    function writeMoving(row, from) {
+      // Drawn from values of its own, so a caller's objects changed in place
+      // later change nothing a rewrite draws.
+      const id = set.idAt(row);
+      let moving = drawn.get(id);
+      if (!moving) drawn.set(id, (moving = createMoved(id)));
+      if (from !== moving) takeMove(moving, from);
+      writeMotion(row, moving);
+      // Its motion, without a glide yet.
+      along.pos = moving.pos;
+      along.course = moving.course;
+      along.motion = can('motionSegments') ? moving.motion : undefined;
+      along.courseGlide = undefined;
+      let end = motionEndsAt(along);
+      const glide = can('courseGlide') ? moving.courseGlide : undefined;
+      if (glide) {
+        // Written with the offset the app reads, so a half turn goes the way
+        // `iconMotion` says.
         writeCourseGlide(
           set.segments,
           row,
-          g.fromCourseDeg,
-          tauOf(g.t0),
-          g.rateDps,
-          glideOffset(along.motion, along.course, g),
+          glide.fromCourseDeg,
+          tauOf(glide.t0),
+          glide.rateDps,
+          glideOffset(along.motion, along.course, glide),
         );
-      let end = motionEndsAt(along);
-      const glide = can('courseGlide') ? from.courseGlide : undefined;
-      if (glide) {
-        writeGlide(glide);
-        end = motionEndsAt({ ...along, courseGlide: glide });
+        along.courseGlide = glide;
+        end = motionEndsAt(along);
       }
       set.segmentWritten(row);
       if (end > movingUntil) movingUntil = end;
@@ -964,6 +1527,16 @@ export function createGpuIcons({
 
     // Clamped rows by id, those whose ground is still to sample, those never
     // sampled yet, and what each row's ground was last written from.
+    //
+    // `ground` stops walking the queue once the frame's surface samples run
+    // out and walks `unsampled` instead, which depends on this rule: every
+    // row in `unsampled` is also in `groundQueue`, in the same order. A row
+    // enters both together (in `writeGround`, new to the ground) and leaves
+    // both together (sampled, off the ground or removed); joining the queue
+    // again (a new span, a refresh, waiting for the surface) does not enter
+    // it in `unsampled`. After that early stop, queued rows whose row is
+    // gone or whose height mode is none are left for a later frame's walk to
+    // drop: only set membership waits, nothing drawn changes.
     const grounded = new Set();
     const groundQueue = new Set();
     const unsampled = new Set();
@@ -971,7 +1544,12 @@ export function createGpuIcons({
     let groundRefreshedAt = -Infinity;
     let tilesWereLoaded = false;
 
-    /** The two ends of a row's segment, ECEF. */
+    // A row's segment ends as `spanOf` writes them, reused (the set copies
+    // them).
+    const spanFrom = { x: 0, y: 0, z: 0 };
+    const spanTo = { x: 0, y: 0, z: 0 };
+
+    /** The two ends of a row's segment, ECEF, in `spanFrom` and `spanTo`. */
     function spanOf(row, item) {
       const motion = can('motionSegments') ? item.motion : undefined;
       let t0 = 0;
@@ -984,10 +1562,8 @@ export function createGpuIcons({
         t0 = t + motion.minDtS;
         t1 = t + motion.maxDtS;
       }
-      return [
-        set.position(row, t0, { x: 0, y: 0, z: 0 }),
-        set.position(row, t1, { x: 0, y: 0, z: 0 }),
-      ];
+      set.position(row, t0, spanFrom);
+      set.position(row, t1, spanTo);
     }
 
     /** A row's ground mode and segment ends, queued to sample when new. */
@@ -1003,16 +1579,72 @@ export function createGpuIcons({
         }
         return;
       }
-      const [from, to] = spanOf(row, item);
-      const key = `${mode}|${from.x}|${from.y}|${from.z}|${to.x}|${to.y}|${to.z}`;
+      spanOf(row, item);
       if (!grounded.has(item.id)) {
         grounded.add(item.id);
         unsampled.add(item.id);
       }
-      if (groundKeys.get(item.id) === key) return;
-      groundKeys.set(item.id, key);
-      set.setGround(row, mode, from, to);
+      let key = groundKeys.get(item.id);
+      if (key && sameGroundKey(key, mode, spanFrom, spanTo)) return;
+      if (!key) groundKeys.set(item.id, (key = createGroundKey()));
+      writeGroundKey(key, mode, spanFrom, spanTo);
+      set.setGround(row, mode, spanFrom, spanTo);
       groundQueue.add(item.id);
+    }
+
+    // A row's segment ends and ground heights as read, reused (sampling's
+    // apart from `onGround`'s, which a sampled frame could reach); and the
+    // rows taking the terrain for now, queued again after the frame's
+    // sampling.
+    const sampleEnds = [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ];
+    const sampleHeights = [0, 0];
+    const onEnds = [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ];
+    const onHeights = [0, 0];
+    const later = [];
+
+    /**
+     * Sample the ground under the row of `id` from `budget`, or leave it
+     * queued: whether its ground changed.
+     */
+    function groundRow(id, surface, budget) {
+      const row = set.row(id);
+      if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
+        groundQueue.delete(id);
+        grounded.delete(id);
+        unsampled.delete(id);
+        groundKeys.delete(id);
+        return false;
+      }
+      const from = set.groundSpan(row, sampleEnds)[0];
+      const to = sampleEnds[1];
+      const same = from.x === to.x && from.y === to.y && from.z === to.z;
+      const ends = same ? 1 : 2;
+      if (budget.ends < ends) return false;
+      const drawn = surface && budget.surface >= ends;
+      // Out of surface samples: a row never sampled takes the terrain
+      // for now and waits; the rest wait as they stand.
+      if (surface && !drawn && !unsampled.has(id)) return false;
+      groundQueue.delete(id);
+      if (surface && !drawn) later.push(id);
+      budget.ends -= ends;
+      if (drawn) budget.surface -= ends;
+      const h0 = groundHeight(from, drawn) ?? 0;
+      const h1 = same ? h0 : (groundHeight(to, drawn) ?? 0);
+      unsampled.delete(id);
+      set.groundHeights(row, sampleHeights);
+      if (
+        sampleHeights[0] === Math.fround(h0) &&
+        sampleHeights[1] === Math.fround(h1)
+      )
+        return false;
+      set.setGroundHeights(row, h0, h1);
+      return true;
     }
 
     /**
@@ -1020,8 +1652,11 @@ export function createGpuIcons({
      * between the heights under its segment's ends, by how far along it is.
      */
     function onGround(row, p) {
-      const [from, to] = set.groundSpan(row);
-      const [g0, g1] = set.groundHeights(row);
+      const from = set.groundSpan(row, onEnds)[0];
+      const to = onEnds[1];
+      set.groundHeights(row, onHeights);
+      const g0 = onHeights[0];
+      const g1 = onHeights[1];
       const sx = to.x - from.x;
       const sy = to.y - from.y;
       const sz = to.z - from.z;
@@ -1082,9 +1717,18 @@ export function createGpuIcons({
       return heights.now(carto, { against: 'terrain' });
     }
 
+    /** Let go of the last row `along` and `groundView` were filled from. */
+    function releaseRowViews() {
+      along.pos = along.course = along.motion = along.courseGlide = undefined;
+      groundView.id = groundView.height = groundView.motion = undefined;
+    }
+
     function removeRowState(id) {
+      releaseRowViews();
       set.remove(id);
+      moved.delete(id);
       written.delete(id);
+      drawn.delete(id);
       looks.delete(id);
       held.delete(id);
       grounded.delete(id);
@@ -1101,6 +1745,7 @@ export function createGpuIcons({
       columnIds = null;
       // Every row is written anew.
       movingUntil = -Infinity;
+      maxRadiusSquared = 0;
       written.clear();
       looks.clear();
       for (let row = set.count - 1; row >= 0; row--) {
@@ -1122,6 +1767,7 @@ export function createGpuIcons({
       /** Release atlas listeners, pending held looks and GPU resources when this set goes. */
       dispose() {
         disposed = true;
+        maxRadiusSquared = 0;
         clearHeld();
         rowSheet.clear();
         sheetCounts[0] = 0;
@@ -1129,6 +1775,9 @@ export function createGpuIcons({
         sheetDropped = false;
         record.sheets = null;
         written.clear();
+        moved.clear();
+        drawn.clear();
+        releaseRowViews();
         looks.clear();
         confirmed.clear();
         grounded.clear();
@@ -1152,11 +1801,45 @@ export function createGpuIcons({
         try {
           if (fresh) return sync();
           columnIds = null;
-          for (const item of items) writeRow(record.items.get(item.id) ?? item);
+          for (const item of items) {
+            // Handed over again: it moves as its item says.
+            const own = moved.get(item.id);
+            if (own) own.active = false;
+            writeRow(record.items.get(item.id) ?? item);
+          }
           releaseSheetResources();
         } finally {
           confirmed.clear();
         }
+      },
+      /** Every row's item was replaced (`set`): none moves by a move given. */
+      replaced() {
+        moved.clear();
+      },
+      /**
+       * Move rows by their motion alone (the contract's `moveIcons`): each
+       * id's row, if there is one, its look as it is. False when every row is
+       * to be written anew first.
+       */
+      move(count, at) {
+        if (fresh) return false;
+        // As after any write but columns: the next columns are read whole.
+        columnIds = null;
+        for (let k = 0; k < count; k++) {
+          const move = at(k);
+          const row = set.row(move.id);
+          if (row < 0) continue;
+          let own = moved.get(move.id);
+          if (!own) moved.set(move.id, (own = createMoved(move.id)));
+          takeMove(own, move);
+          own.active = true;
+          // Its next item write compares with nothing, so writes it.
+          written.delete(move.id);
+          writeMoving(row, own);
+          const item = record.items.get(move.id);
+          if (item) writeGround(row, groundOf(item, own));
+        }
+        return true;
       },
       /** Rows of items gone from the record's. */
       drop(ids) {
@@ -1167,7 +1850,10 @@ export function createGpuIcons({
           stopHeld?.();
           stopHeld = null;
         }
-        if (record.items.size === 0) movingUntil = -Infinity;
+        if (record.items.size === 0 || set.count === 0) {
+          movingUntil = -Infinity;
+          maxRadiusSquared = 0;
+        }
         releaseSheetResources();
       },
       /**
@@ -1217,6 +1903,19 @@ export function createGpuIcons({
           ) {
             const id = ids[i];
             const item = { ...(record.items.get(id) ?? { id }) };
+            // Moved since its item: it moves as it was moved.
+            const own = moved.get(id);
+            if (own?.active) {
+              delete item.pos;
+              delete item.course;
+              delete item.motion;
+              delete item.courseGlide;
+              if (own.pos) item.pos = { ...own.pos };
+              if (own.course !== undefined) item.course = own.course;
+              if (own.motion) item.motion = segmentCopy(own.motion);
+              if (own.courseGlide) item.courseGlide = { ...own.courseGlide };
+              own.active = false;
+            }
             if (p) item.pos = { x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2] };
             if (courses) item.course = courses[i];
             if (shown) item.show = shown[i] !== 0;
@@ -1229,6 +1928,7 @@ export function createGpuIcons({
             writeRow(item, { motion });
           }
         columnIds = ids;
+        if (set.count === 0) maxRadiusSquared = 0;
         releaseSheetResources();
       },
       /**
@@ -1276,39 +1976,22 @@ export function createGpuIcons({
         const surface =
           clampTo !== 'terrain' && scene.sampleHeightSupported === true;
         let changed = false;
-        const later = [];
+        // In the queue's order. Out of surface samples, the rows sampled
+        // before all wait, so only those never sampled are taken: they stand
+        // in the queue in `unsampled`'s order, and any before the row reached
+        // were taken (or wait for two ends where one is left, as they still
+        // do), so walking `unsampled` takes the rows the queue's rest would.
         for (const id of groundQueue) {
-          if (budget.ends < 1) break;
-          const row = set.row(id);
-          if (row < 0 || set.groundMode(row) === ICON_GROUND_NONE) {
-            groundQueue.delete(id);
-            grounded.delete(id);
-            unsampled.delete(id);
-            groundKeys.delete(id);
-            continue;
-          }
-          const [from, to] = set.groundSpan(row);
-          const same = from.x === to.x && from.y === to.y && from.z === to.z;
-          const ends = same ? 1 : 2;
-          if (budget.ends < ends) continue;
-          const drawn = surface && budget.surface >= ends;
-          // Out of surface samples: a row never sampled takes the terrain
-          // for now and waits; the rest wait as they stand.
-          if (surface && !drawn && !unsampled.has(id)) continue;
-          groundQueue.delete(id);
-          if (surface && !drawn) later.push(id);
-          budget.ends -= ends;
-          if (drawn) budget.surface -= ends;
-          const h0 = groundHeight(from, drawn) ?? 0;
-          const h1 = same ? h0 : (groundHeight(to, drawn) ?? 0);
-          unsampled.delete(id);
-          const [g0, g1] = set.groundHeights(row);
-          if (g0 !== Math.fround(h0) || g1 !== Math.fround(h1)) {
-            set.setGroundHeights(row, h0, h1);
-            changed = true;
-          }
+          if (budget.ends < 1 || (surface && budget.surface < 1)) break;
+          if (groundRow(id, surface, budget)) changed = true;
         }
+        if (surface && budget.surface < 1)
+          for (const id of unsampled) {
+            if (budget.ends < 1) break;
+            if (groundRow(id, surface, budget)) changed = true;
+          }
         for (const id of later) groundQueue.add(id);
+        later.length = 0;
         return changed;
       },
       /**
@@ -1364,11 +2047,7 @@ export function createGpuIcons({
       },
       /** Whether rows still move at the motion clock's time in `frameState`. */
       moving(frameState) {
-        return (
-          set.count > 0 &&
-          Cesium.JulianDate.toDate(clockTime(frameState)).getTime() <
-            movingUntil
-        );
+        return set.count > 0 && msOf(clockTime(frameState)) < movingUntil;
       },
       /** Whether a live-clock row is still moving: frames should keep coming. */
       animating() {
@@ -1435,9 +2114,11 @@ export function createGpuIcons({
     const warmOne = (image, item) => {
       const resolved = imageOf(record, image);
       if (resolved === undefined) return 'ready';
-      const url = imageUrl(resolved);
-      if (url === null) return 'ready';
-      const slot = iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      const key = resolveImage(resolved);
+      if (key === null) return 'ready';
+      const url = key.url;
+      const px = rasterPxOf(key.px, item);
+      const slot = iconAtlas.slot(url, px, resolved?.canvas);
       if (iconAtlas.failed(slot)) return 'failed';
       return iconAtlas.ready(slot) ? 'ready' : 'loading';
     };

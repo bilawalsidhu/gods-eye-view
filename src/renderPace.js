@@ -1,33 +1,57 @@
 /**
- * Draws a moving layer as often as its marks move on screen, in place of a
- * hold on the render loop for as long as the layer is on.
+ * Moves a moving layer's marks as often as they move on screen, in place of
+ * a hold on the render loop for as long as the layer is on.
  *
- * A mark should move at most PACE_STEP_PX between two draws, so a layer
- * needs `fastest on-screen speed / PACE_STEP_PX` draws a second. The pace
- * keeps that between PACE_MIN_HZ (animated marks never stall) and
- * PACE_MAX_HZ (room in the frame for everything else the scene draws).
- * Below PACE_HOLD_HZ it asks for one frame at a time on a timer, so the
- * loop stays on demand; from there it holds the loop at a rate the display
- * divides evenly (the render governor's rate per hold).
- *
- * The person steering the camera still draws at the display's rate: that is
- * the camera's hold, not a layer's (see renderGovernor.js).
+ * A mark should move at most PACE_STEP_PX between two updates, so a layer
+ * needs `fastest on-screen speed / PACE_STEP_PX` updates a second: the
+ * slowest rate at which its fastest mark in view still moves smoothly. The
+ * pace keeps that between PACE_MIN_HZ (animated marks never stall) and the
+ * Display panel's Frame rate (the render governor's `frameRateCap`; when
+ * unlimited, up to every frame). Below PACE_HOLD_HZ it asks for one frame
+ * at a time on a timer, so the loop stays on demand; from there it holds the
+ * loop, which then draws at the user's frame rate, and says how often the
+ * layer updates, a rate the display divides evenly (the render governor's
+ * update frames), or every frame once it needs more than the highest of
+ * those under the cap. The pace never lowers the map's frame rate: the
+ * layer skips its own work only on the frames between its updates, where
+ * it has nothing new to show (`take`, or the governor's `isUpdateFrame`).
  */
 
 /** The most a mark may move on screen between two draws, in pixels. */
 export const PACE_STEP_PX = 0.5;
 /** Draws a second however slowly the marks move. */
 export const PACE_MIN_HZ = 3;
-/** Draws a second however fast the marks move. */
-export const PACE_MAX_HZ = 30;
+/**
+ * The most often a layer's own CPU pass runs on a wall-clock wait (a pass
+ * that is not paced by update frames, such as the vessels' placement), a
+ * second, whatever the Display panel's Frame rate:
+ * the map draws every frame at that rate, and such a pass leaves what it drew
+ * as it is on the frames between.
+ */
+export const PACE_WORK_MAX_HZ = 30;
+/** The Frame rate read without a render governor (its DEFAULT_FRAME_RATE). */
+const PACE_DEFAULT_CAP = 60;
+/** The ceiling, in updates a second, while the Frame rate is unlimited: as
+ *  high as its slider goes, which is every frame in any case. */
+const PACE_UNLIMITED_HZ = 240;
+/**
+ * The most updates a second a pace asks for under the Display panel's
+ * Frame rate `cap` (0: unlimited): every frame drawn.
+ * @param {number} cap
+ * @returns {number}
+ */
+export function paceCeilingHz(cap) {
+  return cap > 0 ? cap : PACE_UNLIMITED_HZ;
+}
 /** From this many draws a second the pace holds the loop instead. */
 const PACE_HOLD_HZ = 12;
 /** Below this the hold is let go again (a gap, so it does not flap; above
  * a helicopter's rotor frames a second, 10, so a turning rotor alone draws
  * on the timer at its own rate). */
 const PACE_RELEASE_HZ = 11;
-/** Held rates, each dividing 60 and 120 evenly so draws come at even gaps. */
-const HELD_RATES = [15, 20, 30];
+/** Held update rates, each dividing 60 and 120 evenly so updates come at
+ *  even gaps; past the highest under the cap, every frame. */
+const HELD_RATES = [15, 20, 30, 60];
 /** Timers at or above this wait (ms) align onto a shared phase grid so idle
  *  orbital layers wake on the same tick instead of interleaving draws. */
 export const IDLE_COALESCE_MIN_MS = 100;
@@ -127,17 +151,36 @@ export function paceHzForSpeed(pxPerSec) {
   return pxPerSec / PACE_STEP_PX;
 }
 
-/** The held rate for a need of `hz` draws a second. */
-function heldRateFor(hz) {
-  for (const rate of HELD_RATES) if (hz <= rate) return rate;
-  return PACE_MAX_HZ;
+/** How far above the highest held rate a pace's need is kept (set). */
+const PACE_TOP_MARGIN = 1.1;
+
+/** The highest held rate below `ceilingHz`, or 0. */
+function topHeldRate(ceilingHz) {
+  let top = 0;
+  for (const rate of HELD_RATES) if (rate < ceilingHz) top = rate;
+  return top;
+}
+
+/**
+ * The held update rate for a need of `hz` updates a second under a ceiling
+ * of `ceilingHz` (the Frame rate): the slowest held rate that meets it and
+ * is below the ceiling, else 0, every frame drawn.
+ * @param {number} hz
+ * @param {number} ceilingHz
+ * @returns {number}
+ */
+export function heldRateFor(hz, ceilingHz) {
+  for (const rate of HELD_RATES)
+    if (hz <= rate && rate < ceilingHz) return rate;
+  return 0;
 }
 
 /**
  * @param {object} options
  * @param {string} options.owner The hold's owner id ('flights', 'satellites').
  * @param {object} [options.render] The render governor's calls
- *   (holdContinuousRender, releaseContinuousRender, governorRequestRender).
+ *   (holdContinuousRender, releaseContinuousRender, governorRequestRender,
+ *   isUpdateFrame, frameRateCap).
  * @param {Function} [options.setTimeout] Injectable timers for tests.
  * @param {Function} [options.clearTimeout]
  * @param {() => number} [options.now] Injectable wall clock (ms) for tests.
@@ -152,6 +195,10 @@ export function createRenderPace({
   const hold = render?.holdContinuousRender ?? (() => {});
   const release = render?.releaseContinuousRender ?? (() => {});
   const request = render?.governorRequestRender ?? (() => {});
+  const updateFrame = render?.isUpdateFrame
+    ? () => render.isUpdateFrame(owner)
+    : () => true;
+  const frameRateCap = render?.frameRateCap ?? (() => PACE_DEFAULT_CAP);
   const sharedIdle =
     schedule === globalThis.setTimeout &&
     unschedule === globalThis.clearTimeout &&
@@ -159,7 +206,7 @@ export function createRenderPace({
   let running = false;
   let hz = PACE_MIN_HZ;
   let held = false;
-  /** The rate the hold asked for, or -1 while not held. */
+  /** The update rate the hold asked for, or -1 while not held. */
   let heldFps = -1;
   let cancelTimer = null;
   let timerHz = 0;
@@ -200,18 +247,23 @@ export function createRenderPace({
    */
   function set(needHz) {
     if (!running) return;
+    const ceilingHz = paceCeilingHz(frameRateCap());
     const clamped = Math.min(
-      PACE_MAX_HZ,
+      ceilingHz,
       needHz >= PACE_MIN_HZ ? needHz : PACE_MIN_HZ,
     );
     // Up at once, down gently: the fastest mark leaving the view is no
-    // reason to step the next one.
+    // reason to step the next one. Past the highest held rate under the
+    // ceiling it is every frame however much more it needs, so it is kept
+    // just above that rate and comes down as soon as an old peak of 30 did.
     hz = clamped >= hz ? clamped : Math.max(clamped, hz * 0.9);
+    const topHz = topHeldRate(ceilingHz) * PACE_TOP_MARGIN;
+    if (hz > topHz && topHz >= PACE_HOLD_HZ) hz = topHz;
     const wantHold = held ? hz >= PACE_RELEASE_HZ : hz >= PACE_HOLD_HZ;
     if (wantHold) {
-      const maxFps = heldRateFor(hz);
-      if (!held || maxFps !== heldFps) hold(owner, { maxFps });
-      heldFps = maxFps;
+      const updateFps = heldRateFor(hz, ceilingHz);
+      if (!held || updateFps !== heldFps) hold(owner, { updateFps });
+      heldFps = updateFps;
       if (cancelTimer !== null) cancelTimer();
       cancelTimer = null;
     } else if (held) {
@@ -226,8 +278,10 @@ export function createRenderPace({
    * Whether the layer's marks should move in this frame, for a layer that
    * moves them itself (moving them asks for a frame, so a layer moving them
    * on every drawn frame keeps the loop drawing). Marks the move when true.
+   * Only on the governor's update frames: while held, on each of them.
    */
   function take() {
+    if (!updateFrame()) return false;
     const at = now();
     if (!running || held || due || at - movedMs >= 1000 / hz) {
       due = false;
@@ -271,6 +325,24 @@ export function createRenderPace({
 const VIEW_COS = 0.5;
 
 /**
+ * A move's two points as six numbers (ECEF metres), written by a reader into
+ * a screen speed's kept `move` before `seesMove`/`addMove`. `add(from, to)`
+ * reads the reader's own objects, and with readers of many shapes (Vec3s,
+ * satellite marks, literals) each number it reads is boxed; read from here,
+ * every line sees this one class.
+ */
+export class ScreenMove {
+  constructor() {
+    this.fromX = 0;
+    this.fromY = 0;
+    this.fromZ = 0;
+    this.toX = 0;
+    this.toY = 0;
+    this.toZ = 0;
+  }
+}
+
+/**
  * Reads how fast the fastest mark crosses the screen, from each mark's move
  * as an angle at the eye. Use: `begin` with the camera, `add` each mark's
  * two positions (ECEF), then `pxPerSec` with the time between them.
@@ -278,14 +350,46 @@ const VIEW_COS = 0.5;
  * that is applied too.
  */
 export function createScreenSpeed() {
-  let eye = null;
-  let dir = null;
-  let ex = 0;
-  let ey = 0;
-  let ez = 0;
-  let focal = 0;
-  let fastest2 = 0;
+  // The reading's numbers, in one kept typed array: a number in a closure
+  // variable is held boxed, so every new fastest move (and the camera's
+  // numbers, read per mark from the caller's own pose objects) would cost a
+  // new heap number. Written once a reading (begin), and the running fastest.
+  const k = new Float64Array(11);
+  const EX = 0;
+  const EY = 1;
+  const EZ = 2;
+  const FOCAL = 3;
+  const FASTEST2 = 4;
+  const EYE_X = 5;
+  const EYE_Y = 6;
+  const EYE_Z = 7;
+  const DIR_X = 8;
+  const DIR_Y = 9;
+  const DIR_Z = 10;
+  let seeing = false;
+  const move = new ScreenMove();
 
+  /** `inView` for the kept move's end (`move.toX`...). */
+  function moveInView() {
+    if (!seeing) return false;
+    const dx = move.toX - k[EYE_X];
+    const dy = move.toY - k[EYE_Y];
+    const dz = move.toZ - k[EYE_Z];
+    const range2 = dx * dx + dy * dy + dz * dz;
+    const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+    return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
+  }
+
+  /** Whether `to` is in front of the eye, within the view cone. */
+  function inView(to) {
+    if (!seeing || !to) return false;
+    const dx = to.x - k[EYE_X];
+    const dy = to.y - k[EYE_Y];
+    const dz = to.z - k[EYE_Z];
+    const range2 = dx * dx + dy * dy + dz * dz;
+    const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+    return along > 0 && along * along >= VIEW_COS * VIEW_COS * range2;
+  }
   return {
     /**
      * @param {{position: {x,y,z}, direction: {x,y,z}, fovy: number}|null} pose
@@ -296,45 +400,83 @@ export function createScreenSpeed() {
      * @returns {boolean} Whether there is a camera to read with.
      */
     begin(pose, heightPx, eyeMove = null) {
-      fastest2 = 0;
-      eye = pose?.position ?? null;
-      dir = pose?.direction ?? null;
-      if (!eye || !dir || !(pose.fovy > 0)) {
-        eye = null;
-        return false;
-      }
-      ex = eyeMove?.x ?? 0;
-      ey = eyeMove?.y ?? 0;
-      ez = eyeMove?.z ?? 0;
-      focal = (heightPx || 900) / 2 / Math.tan(pose.fovy / 2);
+      k[FASTEST2] = 0;
+      const eye = pose?.position ?? null;
+      const dir = pose?.direction ?? null;
+      seeing = false;
+      if (!eye || !dir || !(pose.fovy > 0)) return false;
+      seeing = true;
+      k[EYE_X] = eye.x;
+      k[EYE_Y] = eye.y;
+      k[EYE_Z] = eye.z;
+      k[DIR_X] = dir.x;
+      k[DIR_Y] = dir.y;
+      k[DIR_Z] = dir.z;
+      k[EX] = eyeMove?.x ?? 0;
+      k[EY] = eyeMove?.y ?? 0;
+      k[EZ] = eyeMove?.z ?? 0;
+      k[FOCAL] = (heightPx || 900) / 2 / Math.tan(pose.fovy / 2);
       return true;
     },
     /**
+     * Whether a move ending at `to` (ECEF metres) is in the view `add` reads:
+     * `add` counts no move that ends outside it. A reader can ask this first
+     * and work out where the mark starts only for those in view.
+     */
+    sees: (to) => inView(to),
+    /**
      * One mark's move from `from` to `to` (ECEF metres), made over `scale`
      * times less time than the moves `pxPerSec` is asked for: a mark whose
-     * drawn path ends sooner is read over what is left of it.
+     * drawn path ends sooner is read over what is left of it. A move that
+     * ends out of view (`sees`) is not counted.
      */
     add(from, to, scale = 1) {
-      if (!eye || !from || !to) return;
-      const dx = to.x - eye.x;
-      const dy = to.y - eye.y;
-      const dz = to.z - eye.z;
+      if (!from || !inView(to)) return;
+      const dx = to.x - k[EYE_X];
+      const dy = to.y - k[EYE_Y];
+      const dz = to.z - k[EYE_Z];
       const range2 = dx * dx + dy * dy + dz * dz;
-      const along = dx * dir.x + dy * dir.y + dz * dir.z;
-      if (!(along > 0) || along * along < VIEW_COS * VIEW_COS * range2) return;
-      const mx = (to.x - from.x) * scale - ex;
-      const my = (to.y - from.y) * scale - ey;
-      const mz = (to.z - from.z) * scale - ez;
+      const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+      const mx = (to.x - from.x) * scale - k[EX];
+      const my = (to.y - from.y) * scale - k[EY];
+      const mz = (to.z - from.z) * scale - k[EZ];
       // The angle the move subtends, stretched by 1 / cos² off the centre.
       const turn2 =
         ((mx * mx + my * my + mz * mz) * range2) /
         (along * along * along * along);
-      if (turn2 > fastest2) fastest2 = turn2;
+      if (turn2 > k[FASTEST2]) k[FASTEST2] = turn2;
+    },
+    /** The kept move a reader writes its two points into (`ScreenMove`). */
+    move,
+    /** `sees(to)` for the kept move's end. */
+    seesMove: () => moveInView(),
+    /**
+     * `add(from, to)` (a scale of 1) for the kept move: its numbers read from
+     * this one shape, whatever the readers' own points are.
+     */
+    addMove() {
+      if (!moveInView()) return;
+      const tx = move.toX;
+      const ty = move.toY;
+      const tz = move.toZ;
+      const dx = tx - k[EYE_X];
+      const dy = ty - k[EYE_Y];
+      const dz = tz - k[EYE_Z];
+      const range2 = dx * dx + dy * dy + dz * dz;
+      const along = dx * k[DIR_X] + dy * k[DIR_Y] + dz * k[DIR_Z];
+      const mx = (tx - move.fromX) * 1 - k[EX];
+      const my = (ty - move.fromY) * 1 - k[EY];
+      const mz = (tz - move.fromZ) * 1 - k[EZ];
+      // The angle the move subtends, stretched by 1 / cos² off the centre.
+      const turn2 =
+        ((mx * mx + my * my + mz * mz) * range2) /
+        (along * along * along * along);
+      if (turn2 > k[FASTEST2]) k[FASTEST2] = turn2;
     },
     /** The fastest mark's on-screen speed, for moves `seconds` apart. */
     pxPerSec(seconds) {
-      if (!eye || !(seconds > 0)) return 0;
-      return (Math.sqrt(fastest2) * focal) / seconds;
+      if (!seeing || !(seconds > 0)) return 0;
+      return (Math.sqrt(k[FASTEST2]) * k[FOCAL]) / seconds;
     },
   };
 }

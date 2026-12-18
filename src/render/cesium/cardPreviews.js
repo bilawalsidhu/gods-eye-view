@@ -14,7 +14,11 @@
  * made calls its `onFailed`.
  */
 import * as Cesium from 'cesium';
-import { webglContext } from './internals.js';
+import {
+  environmentMapSettled,
+  renderPending,
+  webglContext,
+} from './internals.js';
 import { createEsriImagery } from './mapImagery.js';
 import { loopAnimation } from './drawModels.js';
 
@@ -58,35 +62,65 @@ function createWidget(container, options) {
 }
 
 /**
- * Stops a hidden widget's render loop once `ready()` says it has something
- * to rest on; shown again, it draws once at once.
+ * Runs a widget's render loop while `shouldRun(active)` says something on it
+ * still changes, and rests it on its last frame otherwise. The owner calls
+ * `check()` at the end of each drawn frame, so a frame that leaves work
+ * pending keeps the loop going; a loop switched on outside a frame, or a
+ * widget made active again, draws at once so there is no gap.
  */
-function renderLoopSwitch(widget, ready = () => true) {
+function renderLoopSwitch(widget, shouldRun = (active) => active) {
   let active = true;
+  const check = () => {
+    if (!widget.isDestroyed()) widget.useDefaultRenderLoop = shouldRun(active);
+  };
+  const drawOnce = () => {
+    if (widget.isDestroyed() || widget.useDefaultRenderLoop) return;
+    widget.resize();
+    widget.render();
+  };
   const sync = () => {
     if (widget.isDestroyed()) return;
-    const run = active || !ready();
-    if (run && !widget.useDefaultRenderLoop) {
-      widget.resize();
-      widget.render();
-    }
-    widget.useDefaultRenderLoop = run;
+    if (shouldRun(active)) drawOnce();
+    check();
   };
   return {
     get active() {
       return active;
     },
+    check,
     sync,
-    drawOnce() {
-      if (widget.isDestroyed() || widget.useDefaultRenderLoop) return;
-      widget.resize();
-      widget.render();
-    },
+    drawOnce,
     set(next) {
+      const resume = next && !active;
       active = Boolean(next);
       sync();
+      if (resume) drawOnce();
     },
   };
+}
+
+/**
+ * Calls `onResize` when the container changes size. A resting widget no
+ * longer checks its size each frame, so this is how it learns of one.
+ * @returns {ResizeObserver|null}
+ */
+function observeSize(container, onResize) {
+  if (!globalThis.ResizeObserver) return null;
+  const observer = new ResizeObserver(() => onResize());
+  observer.observe(container);
+  return observer;
+}
+
+/**
+ * Whether the scene's entities are all drawn as they are: their geometry
+ * built and swapped in (the widget's clock may not animate until then), and
+ * every billboard's image in.
+ */
+function entitiesSettled(widget) {
+  return (
+    widget.clock?.canAnimate !== false &&
+    widget.dataSourceDisplay?.defaultDataSource?.clustering?.ready !== false
+  );
 }
 
 const reducedMotion = () =>
@@ -171,6 +205,7 @@ function modelPreview(
   let still = reducedMotion();
   let removeTick = null;
   let loop = null;
+  let resize = null;
   const fail = () => {
     if (!widget) return;
     onFailed();
@@ -191,7 +226,16 @@ function modelPreview(
       ),
       intensity: 2.4,
     });
-    loop = renderLoopSwitch(widget, () => loaded);
+    // Shown, it draws every frame while it turns. Still (under reduced
+    // motion), it rests once nothing on it can change: no glTF animation
+    // playing, nothing loading or asking for another frame, and its lighting
+    // done.
+    loop = renderLoopSwitch(
+      widget,
+      (active) => !loaded || (active && (!still || !settled())),
+    );
+    scene.postRender.addEventListener(() => loop.check());
+    resize = observeSize(container, () => loop.active && loop.drawOnce());
   } catch {
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
@@ -205,6 +249,20 @@ function modelPreview(
     fragmentShaderText: LOOK_SHADER,
   });
   const origin = Cesium.Cartesian3.fromDegrees(0, 0, 0);
+
+  function settled() {
+    if (model?.ready !== true || model.activeAnimations?.length > 0)
+      return false;
+    if (renderPending(widget.scene)) return false;
+    const lighting = model.environmentMapManager;
+    return (
+      !lighting ||
+      !Cesium.DynamicEnvironmentMapManager.isDynamicUpdateSupported(
+        widget.scene,
+      ) ||
+      environmentMapSettled(lighting)
+    );
+  }
 
   const start = (sphere) => {
     // The craft reaches about 0.6 of its bounding radius from the centre.
@@ -309,6 +367,7 @@ function modelPreview(
     },
     update() {},
     destroy() {
+      resize?.disconnect();
       removeTick?.();
       removeTick = null;
       const gone = widget;
@@ -476,6 +535,7 @@ function routePreview(
   let widget = null;
   let loop = null;
   let shown = true;
+  let resize = null;
   let { from, to } = route;
   let plane = null;
   let flownLine = null;
@@ -632,16 +692,27 @@ function routePreview(
     scene.globe.baseColor = Cesium.Color.fromCssColorString('#0b1820');
     scene.globe.showGroundAtmosphere = false;
     scene.globe.enableLighting = false;
-    // While paused and visible, keep drawing until the bundled imagery is in.
+    // Shown, keep drawing until the route is framed, the plane has flown in
+    // and the bundled imagery is in. While it plays, also until its lines
+    // and images are drawn and nothing asks for another frame; then it rests
+    // until the route, the craft or the size changes.
+    const ready = () =>
+      !shown || (framed && !flyingIn && scene.globe.tilesLoaded);
     loop = renderLoopSwitch(
       widget,
-      () => !shown || (framed && !flyingIn && scene.globe.tilesLoaded),
+      (active) =>
+        !ready() ||
+        (active && shown && (!entitiesSettled(widget) || renderPending(scene))),
+    );
+    resize = observeSize(
+      container,
+      () => loop.active && shown && loop.drawOnce(),
     );
     scene.postRender.addEventListener(() => {
       const firstFrame = !framed && aheadLine;
       framed = true;
       if (firstFrame) onReady();
-      if (widget?.useDefaultRenderLoop) loop.sync();
+      loop.check();
     });
   } catch {
     onFailed();
@@ -676,8 +747,9 @@ function routePreview(
     setShown(next) {
       if (!widget || shown === next) return;
       shown = next;
-      loop.sync();
+      // Shown again, it draws at once; its frame says whether to go on.
       if (shown) loop.drawOnce();
+      loop.check();
     },
     /**
      * A new route redraws; the craft moving along it only moves its plane
@@ -695,6 +767,7 @@ function routePreview(
       if (shown) loop.drawOnce();
     },
     destroy() {
+      resize?.disconnect();
       removeGrow?.();
       removeGrow = null;
       const gone = widget;

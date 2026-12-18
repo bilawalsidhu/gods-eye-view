@@ -59,6 +59,7 @@ import {
 import { recedeFrame, recedeParams } from '../recession.js';
 import { rawTexture, webglContext } from './internals.js';
 import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
+import { halveSheet } from './halveSheet.js';
 
 /** The parameters the uniforms hold while the set does not recede. */
 const NO_RECEDE = recedeParams({});
@@ -688,14 +689,14 @@ void main() {
 }
 `;
 
-/** The coarsest mip level a view sheet is sampled at (half-size cells). */
+/** The coarsest mip level a whole view sheet is sampled at (half-size cells); a halved sheet keeps level 0 only. */
 const VIEW_SHEET_MAX_LOD = 1;
 /** How long a view sheet's download may go without a byte before it fails. */
 const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's ref-counted view sheet textures, by URL and grey or colour. */
+/** Each context's ref-counted view sheet textures, by layout size, scale, URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
@@ -734,23 +735,30 @@ function releaseViewSheet(entry, user) {
  * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
  * only while at least one active primitive holds a reference. Releasing the
  * last holder aborts any in-flight load and destroys the GPU texture.
+ * A sheet with `scale` 0.5 is checked against its layout at full size,
+ * then halved by `halveSheet` (colour averaged by alpha, so edges keep their
+ * brightness) and kept at mip level 0 only: that level is as detailed as a
+ * whole sheet's level 1, and its own level 1 would blend neighbouring cells
+ * across their border. A browser that cannot halve it (no 2D
+ * `OffscreenCanvas`), or another scale, resizes it with `createImageBitmap`
+ * instead; a resize that fails or is ignored keeps the whole sheet with its
+ * mip levels. The shader reads the sheet's size from
+ * `textureSize`, not `cellPx`, so either size draws.
  */
 function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
   const url = sheet.image;
   const colour = sheet.colour === true;
-  const key = colour ? `colour ${url}` : url;
   const { columns, rows, cellPx } = sheet.layout;
-  const width = columns * cellPx;
-  const height = rows * cellPx;
+  const fullWidth = columns * cellPx;
+  const fullHeight = rows * cellPx;
+  const scale = sheet.scale > 0 && sheet.scale < 1 ? sheet.scale : 1;
+  const width = Math.round(fullWidth * scale);
+  const height = Math.round(fullHeight * scale);
+  const key = `${fullWidth}×${fullHeight}×${scale} ${colour ? 'colour ' : ''}${url}`;
   const cached = byUrl.get(key);
-  if (
-    cached &&
-    !cached.released &&
-    cached.width === width &&
-    cached.height === height
-  ) {
+  if (cached && !cached.released) {
     cached.users.add(user);
     return cached;
   }
@@ -761,8 +769,6 @@ function acquireViewSheet(context, sheet, user) {
     texture: null,
     listeners: new Set(),
     users: new Set([user]),
-    width,
-    height,
     controller: null,
     released: false,
   };
@@ -826,26 +832,68 @@ function acquireViewSheet(context, sheet, user) {
       if (entry.controller === controller) entry.controller = null;
     }
     if (entry.released || context.isDestroyed?.()) return;
-    const bitmap = await createImageBitmap(blob, {
+    let bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
     try {
       if (entry.released || context.isDestroyed?.()) return;
-      if (bitmap.width !== width || bitmap.height !== height)
+      if (bitmap.width !== fullWidth || bitmap.height !== fullHeight)
         throw new Error(
-          `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
+          `Image is ${bitmap.width}×${bitmap.height} px, expected ${fullWidth}×${fullHeight}`,
         );
+      // The half-size pixels, or null to upload `bitmap` as it is.
+      let half = null;
+      if (scale < 1) {
+        if (width * 2 === fullWidth && height * 2 === fullHeight) {
+          try {
+            half = await halveSheet(bitmap, {
+              channels: colour ? 4 : 2,
+              cancelled: () => entry.released || !!context.isDestroyed?.(),
+            });
+          } catch (error) {
+            console.warn(
+              `[iconSetPrimitive] View sheet resized by the browser (${error.message})`,
+            );
+          }
+          if (entry.released || context.isDestroyed?.()) return;
+        }
+        if (half) {
+          bitmap.close();
+          bitmap = null;
+        } else {
+          // Another scale, or no canvas to halve it on: the browser's resize
+          // averages colour plainly (edges a little darker), still smaller.
+          const whole = bitmap;
+          try {
+            bitmap = await createImageBitmap(whole, {
+              premultiplyAlpha: 'none',
+              colorSpaceConversion: 'none',
+              resizeWidth: width,
+              resizeHeight: height,
+            });
+          } catch (error) {
+            console.warn(
+              `[iconSetPrimitive] View sheet kept at full size (${error.message})`,
+            );
+            bitmap = null;
+          }
+          if (bitmap) whole.close();
+          else bitmap = whole;
+          if (entry.released || context.isDestroyed?.()) return;
+        }
+      }
+      const source = half ?? bitmap;
       const gl = webglContext({ context });
       if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if (Math.max(bitmap.width, bitmap.height) > limit)
+      if (Math.max(source.width, source.height) > limit)
         throw new Error(
           `View sheet is larger than this context's textures (${limit} px)`,
         );
       const texture = new Cesium.Texture({
         context,
-        source: bitmap,
+        source,
         pixelFormat: colour
           ? Cesium.PixelFormat.RGBA
           : Cesium.PixelFormat.LUMINANCE_ALPHA,
@@ -863,22 +911,20 @@ function acquireViewSheet(context, sheet, user) {
           destroyResource(texture);
           return;
         }
+        const maxLevel =
+          (half ?? bitmap).width < fullWidth ? 0 : VIEW_SHEET_MAX_LOD;
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
-        gl.texParameteri(
-          gl.TEXTURE_2D,
-          gl.TEXTURE_MAX_LEVEL,
-          VIEW_SHEET_MAX_LOD,
-        );
-        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, VIEW_SHEET_MAX_LOD);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        texture.generateMipmap();
+        if (maxLevel > 0) texture.generateMipmap();
         entry.texture = texture;
       } catch (error) {
         destroyResource(texture);
         throw error;
       }
     } finally {
-      bitmap.close();
+      bitmap?.close();
     }
     settle('ready');
   }
@@ -914,6 +960,8 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
   Cesium.Cartesian3.ZERO,
   6_500_000,
 );
+const EARTH_BOUNDS_RADIUS_SQ = EARTH_BOUNDS.radius * EARTH_BOUNDS.radius;
+const DEFAULT_ORBITAL_RADIAL_PADDING_PX = 20;
 
 /**
  * Small log-depth bias subtracted from an over-depth surface icon's depth so it
@@ -932,6 +980,8 @@ export function overDepthBias(drawOrder = 0) {
  * @param {{ set: object, renderTime: (frameState: object) => Cesium.JulianDate,
  *   requestRender?: () => void, cull?: () => boolean,
  *   positionBoundsPaddingPx?: () => number|undefined,
+ *   radialBoundsPaddingPx?: () => number|undefined,
+ *   maxRadiusSquared?: () => number,
  *   translucent?: () => boolean, drawOrder?: () => number,
  *   pickObject?: (id: string, set: object, primitive: object) => object }} options
  *   `renderTime` gives the instant to draw at (the layer's delayed clock), from
@@ -949,6 +999,46 @@ export function overDepthBias(drawOrder = 0) {
  *   (`{image, layout}`, `layout` as `viewLayout` returns; null: none),
  *   the same object until the sheet changes.
  */
+/**
+ * A row as its pick sees it (`primitive`): its id, and whether it shows, read
+ * and written on the set by id. A class, so the accessors are shared: a set
+ * of tens of thousands of rows made a getter and a setter for each.
+ */
+class RowFacade {
+  constructor(set, id) {
+    this._iconSet = set;
+    this.id = id;
+  }
+
+  get show() {
+    const at = this._iconSet.row(this.id);
+    return at >= 0 && this._iconSet.shown(at);
+  }
+
+  set show(value) {
+    const at = this._iconSet.row(this.id);
+    if (at >= 0) this._iconSet.setShown(at, value);
+  }
+}
+
+/**
+ * A row's pick object when the set's owner gives none: its id, the set that
+ * drew it (ownership for layers whose row ids are upstream ids a sibling may
+ * share), its `meta` as the row now has it, and its row (`primitive`).
+ */
+class RowPick {
+  constructor(id, set, facade) {
+    this.id = id;
+    this.iconSet = set;
+    this.primitive = facade;
+  }
+
+  get meta() {
+    const at = this.iconSet.row(this.id);
+    return at >= 0 ? this.iconSet.metaAt(at) : undefined;
+  }
+}
+
 export class IconSetPrimitive {
   constructor({
     set,
@@ -956,6 +1046,8 @@ export class IconSetPrimitive {
     requestRender,
     cull,
     positionBoundsPaddingPx,
+    radialBoundsPaddingPx,
+    maxRadiusSquared,
     recede,
     translucent,
     blend,
@@ -963,9 +1055,13 @@ export class IconSetPrimitive {
     pickObject,
     views,
     alpha,
+    wallTime = null,
   }) {
     this.set = set;
     this.renderTime = renderTime;
+    // The set's own wall clock (epoch ms; not finite: the page's), which
+    // dissolves run on.
+    this._wallMs = wallTime;
     this._requestRender = requestRender ?? null;
     this._onViewSheet = () => {
       if (!this._destroyed) this._requestRender?.();
@@ -994,7 +1090,13 @@ export class IconSetPrimitive {
     this._blank = null;
     this._cull = cull ?? (() => true);
     this._positionBoundsPaddingPx = positionBoundsPaddingPx;
+    this._radialBoundsPaddingPx = radialBoundsPaddingPx;
+    this._maxRadiusSquared = maxRadiusSquared;
     this._positionBounds = new Cesium.BoundingSphere();
+    this._radialBounds = new Cesium.BoundingSphere(
+      Cesium.Cartesian3.ZERO,
+      EARTH_BOUNDS.radius,
+    );
     this._rowBounds = new Cesium.BoundingSphere();
     // The set's `recede`, and the parameters last made from it.
     this._recede = recede ?? (() => null);
@@ -1143,7 +1245,10 @@ export class IconSetPrimitive {
     this._upload(context);
 
     this._tau = set.seconds(renderTime);
-    this._wallTime = wallClockSeconds();
+    const ownWallMs = this._wallMs ? this._wallMs() : Number.NaN;
+    this._wallTime = wallClockSeconds(
+      Number.isFinite(ownWallMs) ? ownWallMs : Date.now(),
+    );
     if (frameState.passes.render && this._wallTime < set.dissolveUntil)
       this._requestRender?.();
     this._syncCamera(frameState);
@@ -1180,27 +1285,66 @@ export class IconSetPrimitive {
   /** The volume Cesium culls and uses to assign this set to its depth frustums. */
   _drawBounds({ camera, context }) {
     const padding = this._positionBoundsPaddingPx?.();
-    if (!Number.isFinite(padding)) return EARTH_BOUNDS;
-    const row = this._rowBounds;
-    for (let i = 0; i < this.set.count; i++) {
-      this.set.position(i, this._tau, row.center);
-      row.radius = 0;
-      const mpp = camera.getPixelSize(
-        row,
-        context.drawingBufferWidth,
-        context.drawingBufferHeight,
-      );
-      // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
-      row.radius = 1 + mpp * Math.max(0, padding);
-      if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
-      else
-        Cesium.BoundingSphere.union(
-          this._positionBounds,
+    if (Number.isFinite(padding)) {
+      const row = this._rowBounds;
+      for (let i = 0; i < this.set.count; i++) {
+        this.set.position(i, this._tau, row.center);
+        row.radius = 0;
+        const mpp = camera.getPixelSize(
           row,
-          this._positionBounds,
+          context.drawingBufferWidth,
+          context.drawingBufferHeight,
         );
+        // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
+        row.radius = 1 + mpp * Math.max(0, padding);
+        if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
+        else
+          Cesium.BoundingSphere.union(
+            this._positionBounds,
+            row,
+            this._positionBounds,
+          );
+      }
+      return this._positionBounds;
     }
-    return this._positionBounds;
+    const radialPadding = this._radialBoundsPaddingPx?.();
+    const rawR2 = this._maxRadiusSquared?.() ?? 0;
+    const effectiveRadialPadding = Number.isFinite(radialPadding)
+      ? radialPadding
+      : rawR2 > EARTH_BOUNDS_RADIUS_SQ
+        ? DEFAULT_ORBITAL_RADIAL_PADDING_PX
+        : Number.NaN;
+    if (Number.isFinite(effectiveRadialPadding)) {
+      const maxR = Number.isFinite(rawR2) && rawR2 > 0 ? Math.sqrt(rawR2) : 0;
+      let guardM = 0;
+      if (maxR > 0 && camera?.getPixelSize && context) {
+        const probe = this._rowBounds;
+        const camPos = camera.positionWC ?? this._cameraPosition;
+        const camLen = Math.hypot(camPos.x, camPos.y, camPos.z);
+        if (camLen > 0) {
+          const scale = -maxR / camLen;
+          probe.center.x = camPos.x * scale;
+          probe.center.y = camPos.y * scale;
+          probe.center.z = camPos.z * scale;
+        } else {
+          probe.center.x = maxR;
+          probe.center.y = 0;
+          probe.center.z = 0;
+        }
+        probe.radius = 0;
+        const mpp = camera.getPixelSize(
+          probe,
+          context.drawingBufferWidth,
+          context.drawingBufferHeight,
+        );
+        if (Number.isFinite(mpp) && mpp > 0) {
+          guardM = 1 + mpp * Math.max(0, effectiveRadialPadding);
+        }
+      }
+      this._radialBounds.radius = Math.max(EARTH_BOUNDS.radius, maxR + guardM);
+      return this._radialBounds;
+    }
+    return EARTH_BOUNDS;
   }
 
   /**
@@ -1534,30 +1678,10 @@ export class IconSetPrimitive {
     let handle = set.handleAt(row);
     if (!handle) {
       const id = set.idAt(row);
-      const facade = {
-        id,
-        get show() {
-          const at = set.row(id);
-          return at >= 0 && set.shown(at);
-        },
-        set show(value) {
-          const at = set.row(id);
-          if (at >= 0) set.setShown(at, value);
-        },
-      };
+      const facade = new RowFacade(set, id);
       handle = {
         pickId: context.createPickId(
-          this._pickObject?.(id, set, facade) ?? {
-            id,
-            // Which set drew the pick: ownership for layers whose row ids are
-            // upstream ids a sibling may share.
-            iconSet: set,
-            get meta() {
-              const at = set.row(id);
-              return at >= 0 ? set.metaAt(at) : undefined;
-            },
-            primitive: facade,
-          },
+          this._pickObject?.(id, set, facade) ?? new RowPick(id, set, facade),
         ),
       };
       set.setHandle(row, handle);

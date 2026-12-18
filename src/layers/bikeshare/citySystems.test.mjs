@@ -100,6 +100,15 @@ const OUTERMOST = [
       { name: 'LC077 - Mall Sport', lat: -33.3707813, lon: -70.5073122 },
     ],
   },
+  // Buenos Aires (checked 2026-12-15).
+  {
+    cityId: 'buenos-aires-ecobici',
+    stations: [
+      { name: '154 - LINIERS', lat: -34.634808, lon: -58.527098 },
+      { name: '317 - ESCUELA RAGGIO', lat: -34.536691, lon: -58.4668133 },
+      { name: '051 - PLAZA SUDAMERICA', lat: -34.687767, lon: -58.475178 },
+    ],
+  },
   // Barcelona (checked 2026-10-16): AMBici spans the metropolitan area.
   {
     cityId: 'barcelona-bicing',

@@ -114,6 +114,8 @@ export function createLifecycle({
       layerState.request = null;
       layerState._loading = false;
       layerState._enabled = false;
+      // The detection walk lets go of its fires and their floor pins.
+      components.queries?.resetCaches?.();
       if (layerState._spotlightUnsub) {
         layerState._spotlightUnsub();
         layerState._spotlightUnsub = null;
@@ -179,6 +181,8 @@ export function createLifecycle({
       if (layerState._destroyed) return;
       layerState._destroyed = true;
       layerState._enabled = false;
+      // The detection walk lets go of its fires and their floor pins.
+      components.queries?.resetCaches?.();
       if (layerState._spotlightUnsub) {
         layerState._spotlightUnsub();
         layerState._spotlightUnsub = null;

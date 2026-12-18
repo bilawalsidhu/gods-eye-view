@@ -19,6 +19,7 @@
  */
 import * as Cesium from 'cesium';
 import { createCesiumInput } from './input.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCapabilities, createCesiumPorts } from './ports.js';
 
 export { toCartesian, toColor, toImage } from './ports.js';
@@ -92,6 +93,11 @@ export async function createCesiumSceneRenderer({
     !(ports.camera.controls && 'northLocked' in ports.camera.controls)
   )
     capabilities.delete('northLock');
+  if (
+    capabilities.has('zoomAnchor') &&
+    !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
+  )
+    capabilities.delete('zoomAnchor');
   const input = createCesiumInput(widget, {
     query: ports.query,
     report: ports.report,
@@ -100,6 +106,7 @@ export async function createCesiumSceneRenderer({
     ...(now ? { now } : {}),
   });
   ports.attachInput?.(input.port);
+  const releaseFailedBuilds = guardFailedBuilds(scene);
 
   // --- Renderer --------------------------------------------------------------
 
@@ -129,6 +136,7 @@ export async function createCesiumSceneRenderer({
     resize: () => widget.resize(),
     on: ports.on,
     destroy() {
+      releaseFailedBuilds();
       input.dispose();
       ports.dispose();
       widget.destroy();

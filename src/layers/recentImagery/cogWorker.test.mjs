@@ -22,6 +22,7 @@ import {
   utmScene,
 } from './testDoubles.mjs';
 import { fromArrayBuffer } from 'geotiff';
+import { turns, until } from '../../testSupport/until.mjs';
 
 const GRANULE = {
   id: 'S2B_39RWJ_20261201_0_L2A',
@@ -290,7 +291,7 @@ function toneHandler(tiffs, previewShare, options = {}) {
     const o = (128 * 256 + 128) * 4;
     return [...encoded.at(-1).rgba.subarray(o, o + 4)];
   };
-  return { handler, posts, opened, previews, centre };
+  return { handler, posts, encoded, opened, previews, centre };
 }
 
 const KNEED = [
@@ -356,19 +357,30 @@ test('one qualifying preview starts the bands without waiting for a stalled neig
   const { centre } = toneHandler({ ...desert.tiffs, ...coast.tiffs }, (url) =>
     url.includes('desert') ? 60 : stalled,
   );
-  const late = new Promise((resolve) => setTimeout(resolve, 1_000, 'late'));
+  // Drawn before the next turn of the event loop: nothing waits on the stall.
+  const late = new Promise((resolve) => setImmediate(resolve, 'late'));
   assert.deepEqual(
     await Promise.race([centre([coast.granule, desert.granule]), late]),
     KNEED,
   );
 });
 
-test('a preview that never answers is given up and the day stays on the TCI', async () => {
+test('a preview that never answers is given up and the day stays on the TCI', async (t) => {
+  // The preview deadline runs out only when the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { granule, tiffs } = brightScene('doha');
-  const { centre } = toneHandler(tiffs, () => new Promise(() => {}), {
+  const { centre, previews } = toneHandler(tiffs, () => new Promise(() => {}), {
     previewDeadlineMs: 20,
   });
-  assert.deepEqual(await centre([granule]), [10, 20, 30, 255]);
+  let drawn = null;
+  const pending = centre([granule]).then((value) => (drawn = value));
+  await until(() => previews.length === 1);
+  t.mock.timers.tick(19);
+  await turns();
+  assert.equal(drawn, null, 'still waiting on the preview');
+  t.mock.timers.tick(1);
+  await pending;
+  assert.deepEqual(drawn, [10, 20, 30, 255]);
 });
 
 test('a cancelled tile does not wait for the previews of its day', async () => {
@@ -381,7 +393,8 @@ test('a cancelled tile does not wait for the previews of its day', async () => {
     scenes: [granule],
   });
   await handler.handle({ id: 7, type: 'cancel' });
-  const late = new Promise((resolve) => setTimeout(resolve, 1_000, 'late'));
+  // Settled before the next turn of the event loop: no preview is waited on.
+  const late = new Promise((resolve) => setImmediate(resolve, 'late'));
   assert.notEqual(await Promise.race([tile, late]), 'late');
   assert.equal(posts.find((p) => p.message.id === 7)?.message.ok, false);
 });
@@ -405,6 +418,98 @@ test('a band that fails to open or read falls back to the TCI', async () => {
     assert.deepEqual(await centre([granule]), [10, 20, 30, 255], band);
     assert.equal(posts.at(-1).message.ok, true);
   }
+});
+
+/**
+ * A Qatar scene with its TCI, a 10 m-grid NIR band (100 px of 50 m) and a
+ * 20 m-grid SWIR band (50 px of 100 m), keyed by URL, and its granule.
+ */
+function bandScene(name, { nir = 3000, swir16 = 1000 } = {}) {
+  const tci = qatarGranule(`https://example.test/${name}/TCI.tif`);
+  const { origin } = utmScene({ epsg: 32639, lon: LON, lat: LAT, sizeM: 5000 });
+  const tiffs = { [tci.granule.assets.visual]: tci.tiff };
+  const assets = { ...tci.granule.assets };
+  for (const [key, value, width, pixel] of [
+    ['nir', nir, 100, 50],
+    ['swir16', swir16, 50, 100],
+  ]) {
+    const url = `https://example.test/${name}/${key}.tif`;
+    assets[key] = url;
+    tiffs[url] = fakeTiff([
+      fakeImage({
+        width,
+        height: width,
+        resolution: [pixel, -pixel, 0],
+        origin: [...origin, 0],
+        bands: [value],
+        uint16: true,
+      }),
+    ]);
+  }
+  return { granule: { ...tci.granule, assets }, tiffs };
+}
+
+const NDBI = Object.freeze({
+  bands: ['swir16', 'nir'],
+  op: 'nd',
+  ramp: [
+    [-1, '#000000'],
+    [1, '#ffffff'],
+  ],
+});
+
+test('a tile request without display draws as before', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  const { centre, opened } = toneHandler(tiffs, () => 5);
+  assert.deepEqual(await centre([granule]), [10, 20, 30, 255]);
+  assert.deepEqual(opened, [granule.assets.visual], 'no band is opened');
+});
+
+test('a bands display draws the day from its bands, a 20 m band among them', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  const { handler, encoded, opened, previews } = toneHandler(tiffs, () => 90);
+  await handler.handle({
+    id: 1,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+    display: NDBI,
+  });
+  const o = (128 * 256 + 128) * 4;
+  // (1000 − 3000) / 4000 = −0.5: a quarter of the way from black to white.
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [64, 64, 64, 255]);
+  assert.ok(!opened.includes(granule.assets.visual), 'the TCI is not read');
+  assert.deepEqual(previews, [], 'the bright-day test is skipped');
+});
+
+test('a scene without the display’s bands draws its TCI', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  const tciOnly = { ...granule, assets: { visual: granule.assets.visual } };
+  const { handler, encoded } = toneHandler(tiffs, () => 5);
+  await handler.handle({
+    id: 1,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [tciOnly],
+    display: NDBI,
+  });
+  const o = (128 * 256 + 128) * 4;
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
+});
+
+test('a display naming a band the worker does not read is ignored', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  const { handler, encoded, opened } = toneHandler(tiffs, () => 5);
+  await handler.handle({
+    id: 1,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+    display: { ...NDBI, bands: ['swir16', 'rededge1'] },
+  });
+  const o = (128 * 256 + 128) * 4;
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
+  assert.deepEqual(opened, [granule.assets.visual]);
 });
 
 test('levelsOf takes a 16-bit band only when asked for one', async () => {
@@ -550,7 +655,9 @@ test('cancel aborts a running request', async () => {
   const gate = new Promise((resolve) => (release = resolve));
   const image = await tiff.getImage(0);
   const read = image.readRasters.bind(image);
+  let reading = false;
   image.readRasters = async (options) => {
+    reading = true;
     await gate;
     return read(options);
   };
@@ -563,7 +670,7 @@ test('cancel aborts a running request', async () => {
     tile: tileAt(LON, LAT, 14),
     scenes: [granule],
   });
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await until(() => reading);
   await handler.handle({ id: 9, type: 'cancel' });
   release();
   await running;
@@ -944,7 +1051,8 @@ test('at most 4 previews load at once, and every image is closed after drawing',
     loadPreview: async (url) => {
       active += 1;
       peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      // Held for a turn of the event loop, so the loads overlap.
+      await new Promise((resolve) => setImmediate(resolve));
       active -= 1;
       return { url, close: () => closed.push(url) };
     },
@@ -989,8 +1097,10 @@ test('images are closed when drawing fails or the request is cancelled', async (
   const closed2 = [];
   let release;
   const gate = new Promise((resolve) => (release = resolve));
+  let loading = false;
   const cancelled = createCogHandler({
     loadPreview: async (url) => {
+      loading = true;
       await gate;
       return { url, close: () => closed2.push(url) };
     },
@@ -1004,7 +1114,7 @@ test('images are closed when drawing fails or the request is cancelled', async (
     size: 64,
     scenes: [previewScene('b', '2026-12-01T09:00:00Z')],
   });
-  await new Promise((resolve) => setTimeout(resolve, 1));
+  await until(() => loading);
   await cancelled.handle({ id: 2, type: 'cancel' });
   release();
   await running;
@@ -1372,4 +1482,38 @@ test('cloud-mask blocks never enter the decoded-tile cache', async () => {
   const { handler } = cloudHandler({ [url]: tiff });
   await handler.handle({ id: 1, type: 'cloud', box: SITE, scenes: [granule] });
   assert.equal(image.getTileOrStrip, own);
+});
+
+test('an export with a bands display draws the box from its bands', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  const { handler, posts, canvases } = exportHandler(tiffs);
+  await handler.handle({
+    id: 1,
+    type: 'export',
+    box: boxFromPin(LON, LAT, 2),
+    scenes: [granule],
+    credit: CREDIT,
+    display: NDBI,
+  });
+  assert.equal(posts[0].message.ok, true, posts[0].message.error);
+  // (1000 − 3000) / 4000 = −0.5: a quarter of the way from black to white,
+  // as the map's tiles draw it, not the TCI's [10, 20, 30].
+  assert.deepEqual(canvases[0].firstCentre, [64, 64, 64, 255]);
+});
+
+test('a bands export whose band cannot be read fails, not true colour', async () => {
+  const { granule, tiffs } = bandScene('doha');
+  delete tiffs[granule.assets.nir];
+  const { handler, posts } = exportHandler(tiffs);
+  await handler.handle({
+    id: 1,
+    type: 'export',
+    box: boxFromPin(LON, LAT, 2),
+    scenes: [granule],
+    credit: CREDIT,
+    display: NDBI,
+  });
+  // The map's tile would fall back to the TCI; the export must not download
+  // a different picture from the preset's.
+  assert.equal(posts[0].message.ok, false);
 });

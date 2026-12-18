@@ -64,6 +64,7 @@ const geoAt = (norad, ms) =>
           longitude: STARTS[norad] + ((ms - NOW) / 1000) * (7_600 / 111_000),
           latitude: 30.27,
           altitude: 400_000,
+          speedMps: 7_600,
         };
 
 function satellitesLayer(
@@ -627,4 +628,21 @@ test('releaseCameraOwnership stops satellite follow while keeping selection and 
   assert.equal(app.tracking._releaseCameraOwnership(), true);
   assert.equal(app.tracking._followTracked(), true);
   assert.equal(app.camera.followed, app.state._followTarget);
+});
+
+test('the selected satellite is a wheel-zoom anchor: where it is drawn, and its orbital speed', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  const anchor = currentSelection()?.zoomAnchor?.();
+  assert.ok(anchor, 'the selection carries an anchor');
+  const p = geoAt(25544, NOW);
+  assert.ok(
+    distance(
+      anchor.position,
+      fromDegrees(p.longitude, p.latitude, p.altitude),
+    ) < 1,
+    'its drawn position',
+  );
+  assert.equal(anchor.speedMps, 7_600);
+  assert.equal(anchor.clockId, 'satellites');
 });

@@ -527,6 +527,8 @@ export function createWeatherLayer({
     // The row and the Weather readout read the scene time; the panel reads
     // them again when it moves.
     panelFollowsTime: true,
+    /** `disable` drops the frames and the manifest: nothing is held while off. */
+    releasesMemoryOnDisable: true,
     init(nextViewer, { panel = null } = {}) {
       // The panels' handle: invalidated when the row or readout changed.
       listener = panel ? () => panel.invalidate() : null;
@@ -853,7 +855,7 @@ export function createWeatherLayer({
             (observationDelayed()
               ? t('Source observations delayed')
               : manifest?.stale
-                ? t('Stale source')
+                ? t('Cached source')
                 : loading
                   ? t('Loading next frame…')
                   : outside
@@ -921,7 +923,7 @@ export function createWeatherLayer({
         })),
         info: hostHidden
           ? shownHost
-          : `${infoHeading}\n${infoTime}${missing ? `\n${missing}` : ''}${manifest?.stale ? `\n${t('STALE · cached source metadata')}` : ''}${shownProblem ? `\n${shownProblem}` : ''}\n${infoCoverage}${outside ? `\n${t('Map center is outside source coverage')}` : ''}${infoMotion ? `\n${infoMotion}` : ''}`,
+          : `${infoHeading}\n${infoTime}${missing ? `\n${missing}` : ''}${manifest?.stale ? `\n${t('Cached source metadata')}` : ''}${shownProblem ? `\n${shownProblem}` : ''}\n${infoCoverage}${outside ? `\n${t('Map center is outside source coverage')}` : ''}${infoMotion ? `\n${infoMotion}` : ''}`,
         infoTitle: display.info ?? kind().infoTitle(),
       };
       controls.summary.settings = [
@@ -970,6 +972,9 @@ export function createWeatherLayer({
         count: shownTime() ? 1 : 0,
         countLabel: isLatest() ? t('Observed') : t('History'),
         lastUpdate: shownTime() ? Date.parse(shownTime()) : null,
+        // At a past time the frame's age counts from that time, as the
+        // layer's own readout does, not from the wall clock.
+        ...(clockState().mode === 'history' ? { atMs: worldNow() } : {}),
         loading,
         error: error || rendering?.getDiagnostics().error || null,
         stale: Boolean(manifest?.stale || observationDelayed()),

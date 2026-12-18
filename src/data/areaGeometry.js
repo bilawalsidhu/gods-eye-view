@@ -19,6 +19,8 @@
  * @module data/areaGeometry
  */
 
+import { hypot2 } from '../geo/vector.js';
+
 const EARTH_RADIUS_KM = 6371;
 const toRad = (degrees) => (degrees * Math.PI) / 180;
 
@@ -322,7 +324,7 @@ function dpRing(ring, tol) {
       const wy = ring[i][1] - ay;
       const t =
         c2 === 0 ? 0 : Math.max(0, Math.min(1, (vx * wx + vy * wy) / c2));
-      const d = Math.hypot(wx - t * vx, wy - t * vy);
+      const d = hypot2(wx - t * vx, wy - t * vy);
       if (d > worstD) {
         worstD = d;
         worst = i;

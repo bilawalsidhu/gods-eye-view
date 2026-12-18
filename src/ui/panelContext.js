@@ -96,6 +96,7 @@ import {
   viewMeasure,
   sayWords,
 } from './stores/entityCard.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 
 /**
  * What the Context panel shows now, as data for voice and chat: the open
@@ -1136,9 +1137,14 @@ function layerStates(cards, fields, missionsOn, now) {
       return {
         layerId: row.id,
         layerName: text(row.name),
-        status: noFrame ? 'stale' : tone === 'nominal' ? 'ok' : tone,
+        // No frame at the chosen time asks for attention, as Inspect's dot
+        // does; it is no data that stopped updating.
+        status: noFrame ? 'attention' : tone === 'nominal' ? 'ok' : tone,
         ...(text(detail) && { detail: text(detail) }),
-        updatedAgeMs: updatedAt === null ? null : Math.max(0, now - updatedAt),
+        // How old the data is by the rule every surface ages it by: at a
+        // past time it counts from that time, as Inspect's tile does.
+        updatedAgeMs:
+          updatedAt === null ? null : layerDataAgeMs(row.stats, now),
         ...(scale && {
           scale: { label: text(scale.label), range: text(scale.range) },
         }),
@@ -1225,7 +1231,12 @@ function viewLists(cards, missionsOn, query, counts, now) {
       if (query && list.status !== 'unavailable' && tone === 'unavailable')
         return { ...list, status: 'unavailable' };
       if (globe && !query) {
-        const known = worldwideCountOf(counts, group.layerId, tone);
+        const known = worldwideCountOf(
+          counts,
+          group.layerId,
+          tone,
+          row?.enabled ? row.stats : null,
+        );
         if (Number.isFinite(known?.count)) {
           const ageMs = Number.isFinite(known.at)
             ? Math.max(0, now - known.at)

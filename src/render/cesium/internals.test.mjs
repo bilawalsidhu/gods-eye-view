@@ -4,21 +4,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import * as Cesium from 'cesium';
 import {
   atEndOfTick,
   billboardLoadError,
   cameraFlightActive,
+  capGeometryWorkers,
   commandExtents,
   creditDisplayContents,
   customShaderTexture,
   defaultView,
+  dropFailedBuildError,
+  environmentMapSettled,
+  failedBuildIn,
+  forgetWheelMovements,
   globeTilesDrawn,
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
   onEngineWorkCompleted,
+  orderedGroundLayers,
   pickOffscreenView,
   renderPending,
+  stopCameraCoasts,
+  surfaceHeight,
   trimGlobeTiles,
   TILE_CONTENT_STATE,
   tileContentState,
@@ -86,6 +95,83 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTilesToStyle'],
     [ENGINE, 'Scene/Cesium3DTileset.js', '_emptyTiles'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
+    [ENGINE, 'Scene/Primitive.js', '_state'],
+    [ENGINE, 'Scene/Primitive.js', '_error'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheres'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheresCV'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheresKeys'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheres'],
+    [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/OrderedGroundPrimitiveCollection.js', '_collectionsArray'],
+    [ENGINE, 'Core/TaskProcessor.js', '_workerPath'],
+    [ENGINE, 'Scene/ScreenSpaceCameraController.js', '_aggregator'],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaZoomMovement',
+    ],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaSpinMovement',
+    ],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaTranslateMovement',
+    ],
+    [
+      ENGINE,
+      'Scene/ScreenSpaceCameraController.js',
+      '_lastInertiaTiltMovement',
+    ],
+    [ENGINE, 'Scene/CameraEventAggregator.js', '_lastMovement'],
+    [ENGINE, 'Scene/CameraEventAggregator.js', '_update'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_shouldReset'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_radianceMapDirty'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_radianceCommandsDirty'],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_convolutionsCommandsDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceCommandDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceTextureDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_sphericalHarmonicCoefficientsDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_shouldRegenerateShaders',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_radianceMapComputeCommands',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_convolutionComputeCommands',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceComputeCommand',
+    ],
   ];
   const missing = fields.filter(
     ([root, file, field]) =>
@@ -94,6 +180,26 @@ test('every private field the app reaches is still declared by the installed Ces
       ),
   );
   assert.deepEqual(missing, []);
+  // What `stopCameraCoasts` and `forgetWheelMovements` lean on: a coast
+  // runs only while its state is enabled, and replays only a valid last
+  // movement, keyed by event type and modifier.
+  const controllerSource = fs.readFileSync(
+    path.join(ENGINE, 'Scene/ScreenSpaceCameraController.js'),
+    'utf8',
+  );
+  assert.match(controllerSource, /!movementState\.inertiaEnabled/);
+  const aggregatorSource = fs.readFileSync(
+    path.join(ENGINE, 'Scene/CameraEventAggregator.js'),
+    'utf8',
+  );
+  assert.match(aggregatorSource, /if \(lastMovement\.valid\) \{/);
+  assert.match(aggregatorSource, /return !this\._update\[key\];/);
+  assert.match(aggregatorSource, /update\[key\] = false;/);
+  assert.match(aggregatorSource, /key \+= `\+\$\{modifier\}`/);
+  assert.match(
+    fs.readFileSync(path.join(ENGINE, 'Scene/Scene.js'), 'utf8'),
+    /\nScene\.prototype\.getHeight = function \(cartographic, heightReference\)/,
+  );
   const camera = fs.readFileSync(path.join(ENGINE, 'Scene/Camera.js'), 'utf8');
   assert.match(camera, /Camera\.prototype\._updateCameraChanged = function/);
   const billboard = fs.readFileSync(
@@ -110,7 +216,33 @@ test('every private field the app reaches is still declared by the installed Ces
     read('Core/TaskProcessor.js'),
     /\nTaskProcessor\.taskCompletedEvent = /,
   );
+  // What `capGeometryWorkers` relies on: a processor starts its worker in
+  // `scheduleTask`, and `Primitive.js` makes its `createGeometry` processors
+  // with no task limit.
+  assert.match(
+    read('Core/TaskProcessor.js'),
+    /TaskProcessor\.prototype\.scheduleTask = function \([^)]*\) \{\s*if \(!defined\(this\._worker\)\) \{\s*this\._worker = createWorker\(this\._workerPath\);/,
+  );
+  assert.match(
+    read('Scene/Primitive.js'),
+    /new TaskProcessor\("createGeometry"\)/,
+  );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
+  // A failed worker task raises its error, a done one nothing
+  // (`onEngineTask`).
+  assert.match(
+    read('Core/TaskProcessor.js'),
+    /taskCompletedEvent\.raiseEvent\(error\);\s*reject\(error\);\s*\} else \{\s*taskCompletedEvent\.raiseEvent\(\);/,
+    'TaskProcessor raises the error of a failed task',
+  );
+  // A failed build's error is thrown before the FAILED state returns early,
+  // so dropping the error leaves a FAILED Primitive drawing nothing
+  // (`failedBuildIn`, `dropFailedBuildError`).
+  assert.match(
+    read('Scene/Primitive.js'),
+    /if \(defined\(this\._error\)\) \{\s*throw this\._error;\s*\}[\s\S]{0,300}?if \(this\._state === PrimitiveState\.FAILED\) \{\s*return;\s*\}/,
+    'Primitive#update throws a failed build error, then returns for FAILED',
+  );
   assert.match(
     read('Scene/Cesium3DTileContentState.js'),
     /UNLOADED: 0,[^\n]*\n\s*LOADING: 1,[^\n]*\n\s*PROCESSING: 2,[^\n]*\n\s*READY: 3,[^\n]*\n\s*EXPIRED: 4,[^\n]*\n\s*FAILED: 5,/,
@@ -161,6 +293,53 @@ test('the helpers read and write exactly those fields', () => {
   assert.equal(renderPending({ _renderRequested: true }), true);
   assert.equal(renderPending({ _hdrDirty: true }), true);
   assert.equal(renderPending({ _logDepthBufferDirty: true }), true);
+  const lighting = (fields = {}) => ({
+    enabled: true,
+    shouldUpdate: true,
+    _radianceMapComputeCommands: new Array(6),
+    _convolutionComputeCommands: new Array(36),
+    ...fields,
+  });
+  assert.equal(environmentMapSettled(lighting()), true);
+  for (const field of [
+    '_shouldReset',
+    '_radianceMapDirty',
+    '_radianceCommandsDirty',
+    '_convolutionsCommandsDirty',
+    '_irradianceCommandDirty',
+    '_irradianceTextureDirty',
+    '_sphericalHarmonicCoefficientsDirty',
+    '_shouldRegenerateShaders',
+  ])
+    assert.equal(
+      environmentMapSettled(lighting({ [field]: true })),
+      false,
+      field,
+    );
+  const queued = lighting();
+  queued._convolutionComputeCommands[7] = {};
+  assert.equal(environmentMapSettled(queued), false);
+  assert.equal(
+    environmentMapSettled(
+      lighting({ _radianceMapComputeCommands: [undefined, {}] }),
+    ),
+    false,
+  );
+  assert.equal(
+    environmentMapSettled(lighting({ _irradianceComputeCommand: {} })),
+    false,
+  );
+  // One that cannot update never changes the lighting again.
+  assert.equal(
+    environmentMapSettled(lighting({ enabled: false, _shouldReset: true })),
+    true,
+  );
+  assert.equal(
+    environmentMapSettled(
+      lighting({ shouldUpdate: false, _shouldReset: true }),
+    ),
+    true,
+  );
   const time = {};
   assert.equal(lastRenderTime({ _lastRenderTime: time }), time);
   const clone = {};
@@ -229,6 +408,47 @@ test('the helpers read and write exactly those fields', () => {
   off();
   TaskProcessor.taskCompletedEvent.raise();
   assert.equal(calls.length, 2);
+});
+
+test('capGeometryWorkers keeps primitive geometry to the first processors that take a task, which take the others’ tasks in turn', () => {
+  // As Cesium's: a processor starts its worker with its first task.
+  const started = [];
+  function TaskProcessor(workerPath) {
+    this._workerPath = workerPath;
+  }
+  TaskProcessor.prototype.scheduleTask = function (parameters, transferables) {
+    if (!this._worker) {
+      this._worker = {};
+      started.push(this);
+    }
+    return { ranIn: this, parameters, transferables };
+  };
+  const geometry = Array.from(
+    { length: 5 },
+    () => new TaskProcessor('createGeometry'),
+  );
+  const combine = new TaskProcessor('combineGeometry');
+  capGeometryWorkers({ TaskProcessor }, 2);
+
+  const buffers = [new ArrayBuffer(8)];
+  const runs = geometry.map((processor, i) =>
+    processor.scheduleTask({ i }, buffers),
+  );
+  assert.deepEqual(
+    runs.map((run) => geometry.indexOf(run.ranIn)),
+    [0, 1, 0, 1, 0],
+  );
+  assert.deepEqual(
+    runs.map((run) => run.parameters),
+    [{ i: 0 }, { i: 1 }, { i: 2 }, { i: 3 }, { i: 4 }],
+  );
+  assert.ok(runs.every((run) => run.transferables === buffers));
+  // Later tasks: the two keep their own, the others' still go to them.
+  assert.equal(geometry[1].scheduleTask({}).ranIn, geometry[1]);
+  assert.equal(geometry[4].scheduleTask({}).ranIn, geometry[1]);
+  // Any other work keeps its own worker.
+  assert.equal(combine.scheduleTask({}).ranIn, combine);
+  assert.deepEqual(started, [geometry[0], geometry[1], combine]);
 });
 
 test('private Cesium fields are reached only through internals.js', () => {
@@ -440,4 +660,73 @@ test('Cesium keeps nested tilesets for good, and reloads a tile put back as befo
     tileset,
     /Cesium3DTileset\.prototype\.prePassesUpdate = function \(frameState\)/,
   );
+});
+
+test('failedBuildIn finds a failed build holding an error, inner ones too, and dropFailedBuildError clears it', () => {
+  const error = { statusCode: undefined };
+  const { FAILED, CREATING } = Cesium.PrimitiveState;
+  const failed = new Cesium.Primitive();
+  failed._state = FAILED;
+  failed._error = error;
+  assert.equal(failedBuildIn(failed, Cesium), failed);
+  assert.equal(failedBuildIn({ _primitive: failed }, Cesium), failed);
+  assert.equal(
+    failedBuildIn({ _primitive: { _primitive: failed } }, Cesium),
+    failed,
+  );
+  assert.equal(
+    failedBuildIn({ _state: FAILED, _error: undefined }, Cesium),
+    null,
+  );
+  assert.equal(
+    failedBuildIn({ _state: CREATING, _error: error }, Cesium),
+    null,
+  );
+  assert.equal(failedBuildIn(undefined, Cesium), null);
+  assert.equal(dropFailedBuildError(failed), error);
+  assert.equal(failed._error, undefined);
+  assert.equal(failed._state, FAILED);
+});
+
+test('orderedGroundLayers lists the collections of an ordered ground collection', () => {
+  const layers = [{}, {}];
+  assert.equal(orderedGroundLayers({ _collectionsArray: layers }), layers);
+  assert.deepEqual(orderedGroundLayers({}), []);
+  assert.deepEqual(orderedGroundLayers(undefined), []);
+});
+
+test('camera coasts stop, and wheel movements are forgotten for every modifier', () => {
+  const controller = {
+    _lastInertiaZoomMovement: { inertiaEnabled: true },
+    _lastInertiaSpinMovement: { inertiaEnabled: true },
+    _lastInertiaTiltMovement: { inertiaEnabled: true },
+    _aggregator: {
+      _lastMovement: {
+        1: { valid: true },
+        '1+2': { valid: true },
+        10: { valid: true },
+        '0+1': { valid: true },
+      },
+      _update: { 1: false, '1+2': false, 10: false },
+    },
+  };
+  stopCameraCoasts(controller);
+  assert.equal(controller._lastInertiaZoomMovement.inertiaEnabled, false);
+  assert.equal(controller._lastInertiaSpinMovement.inertiaEnabled, false);
+  assert.equal(controller._lastInertiaTiltMovement.inertiaEnabled, false);
+  forgetWheelMovements(controller, 1);
+  const last = controller._aggregator._lastMovement;
+  assert.deepEqual(
+    [last[1].valid, last['1+2'].valid, last[10].valid, last['0+1'].valid],
+    [false, false, true, true],
+  );
+  assert.deepEqual(controller._aggregator._update, {
+    1: true,
+    '1+2': true,
+    10: false,
+  });
+  stopCameraCoasts(undefined);
+  forgetWheelMovements({}, 1);
+  assert.equal(surfaceHeight({ getHeight: (c, r) => c.h + r }, { h: 5 }, 2), 7);
+  assert.equal(surfaceHeight({}, { h: 5 }), undefined);
 });

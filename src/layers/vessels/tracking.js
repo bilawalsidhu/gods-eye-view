@@ -3,7 +3,7 @@ import {
   fromDegreesInto,
   toLonLatH,
 } from '../../geo/ellipsoid.js';
-import { distance } from '../../geo/vector.js';
+import { distance, hypot2 } from '../../geo/vector.js';
 import { heightsOf } from '../../queries/heights.js';
 import { findCamera, findFrame, findGlobe } from '../../render/rendererOf.js';
 import { vesselViewArea } from './cameraArea.js';
@@ -82,7 +82,12 @@ export function createTracking({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { geoidHeight } = services.geoid;
   const { createTrail } = services.trails;
-  const { governorRequestRender } = services.render;
+  const { governorRequestRender, isUpdateFrame: isUpdateFrameOf = null } =
+    services.render;
+  // The vessels' own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('ais-vessels')
+    : () => true;
 
   /**
    * Geoid undulation N at (lat, lon), or null until the grid has loaded.
@@ -120,7 +125,7 @@ export function createTracking({ vesselState, services, parts: components }) {
     const last = record ? lastLevels.get(record) : undefined;
     if (!last) return undefined;
     const cosLat = Math.cos((lat * Math.PI) / 180);
-    const metres = Math.hypot(
+    const metres = hypot2(
       (lat - last.lat) * 111_320,
       (lon - last.lon) * 111_320 * cosLat,
     );
@@ -335,7 +340,7 @@ export function createTracking({ vesselState, services, parts: components }) {
         continue;
       let dLon = record.lon - area.lon;
       dLon -= 360 * Math.round(dLon / 360);
-      const km = Math.hypot(
+      const km = hypot2(
         (record.lat - area.lat) * 111.32,
         dLon * 111.32 * cosLat,
       );
@@ -569,7 +574,8 @@ export function createTracking({ vesselState, services, parts: components }) {
    * passed a fix, then the head to where the vessel is drawn now.
    */
   function drawSelectedVesselTrail() {
-    if (!state.trail || !state.trailId) return;
+    // On update frames only, as the vessels move (renderGovernor.js).
+    if (!state.trail || !state.trailId || !isUpdateFrame()) return;
     if (bodyCountAt(drawnTimeMs()) !== state.trailBodyCount) drawTrailBody();
     state.trail.setHead?.(trailHeadPositions());
   }

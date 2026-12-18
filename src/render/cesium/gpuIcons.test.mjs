@@ -17,10 +17,13 @@ import {
   ICON_VIEWS_SECOND,
 } from '../../data/iconSet.js';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
+import { SEGMENT_STRIDE, writeLerpSegment } from '../../data/iconSegment.js';
+import { LERP_STEP_MS } from '../motion/iconMotion.js';
 import { viewLayout } from '../../data/viewSheet.js';
 import {
   iconCourse,
   iconPosition,
+  motionCourse,
   motionPosition,
 } from '../motion/iconMotion.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
@@ -39,6 +42,8 @@ const AT = Cesium.Cartesian3.fromDegrees(4.1, 51.95, 2);
 const ecef = (c) => ({ x: c.x, y: c.y, z: c.z });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const julian = (ms) => Cesium.JulianDate.fromDate(new Date(ms));
+/** A fixed noon, for tests whose times must not hang on the wall clock. */
+const BASE_NOON = Date.UTC(2026, 0, 1, 12);
 
 /** The record's icon set, and where a row is drawn at epoch ms `ms`. */
 function rows(part, id) {
@@ -184,7 +189,169 @@ test('segments draw where the contract’s motion puts them, on the scene clock'
     }
 });
 
-test('a set’s motion clock is the frame’s scene time, or wall time less its delay', () => {
+test('a segment written far from the set’s epoch (a seek of days) is as exact as one near it', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:far', motionClock: { kind: 'scene' } });
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 500000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.17, 51.95, 500000));
+  const near = Date.now();
+  set.set([{ ...icon('near'), pos: fix }]);
+  // Ten days and 20 ms on, at about 7.5 km/s: float32 seconds that far from
+  // the epoch would put it about 150 m off.
+  const t0 = near + 10 * 86400000 + 20;
+  const motion = { kind: 'lerp', from: fix, to, t0, t1: t0 + 1000 };
+  set.upsert([{ ...icon('far'), pos: fix, motion }]);
+  const { set: rowsOf, position } = rows(part, 'gpu:far');
+  // A frame drawn then moves the set's epoch to its render time.
+  assert.equal(rowsOf.rebase(julian(t0)), true);
+  for (const dt of [0, 400, 1000]) {
+    const off = distance(
+      position('far', t0 + dt),
+      motionPosition(motion, fix, t0 + dt),
+    );
+    assert.ok(off < 0.5, `${dt} ms: ${off.toFixed(1)} m off`);
+  }
+});
+
+test('a segment written far from the set’s epoch moves no other row, there or back', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:keep', motionClock: { kind: 'scene' } });
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 500000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.17, 51.95, 500000));
+  // A row moving about 7.5 km/s now.
+  const now = Date.now();
+  const fast = { kind: 'lerp', from: fix, to, t0: now + 20, t1: now + 1020 };
+  set.set([{ ...icon('now'), pos: fix, motion: fast }]);
+  const { set: rowsOf, position } = rows(part, 'gpu:keep');
+  const times = [0, 400, 1000].map((dt) => fast.t0 + dt);
+  const drawn = () => times.map((ms) => ({ ...position('now', ms) }));
+  const before = drawn();
+  for (const [k, ms] of times.entries())
+    assert.ok(distance(before[k], motionPosition(fast, fix, ms)) < 0.5);
+
+  // Another row's segment starts ten days earlier.
+  const t0 = now - 10 * 86400000;
+  set.upsert([
+    {
+      ...icon('past'),
+      pos: fix,
+      motion: { kind: 'lerp', from: fix, to, t0, t1: t0 + 1000 },
+    },
+  ]);
+  const same = (label) => {
+    for (const [k, at] of drawn().entries()) {
+      const off = distance(at, before[k]);
+      assert.ok(off < 0.01, `${label}, ${k}: ${off.toFixed(2)} m off`);
+    }
+  };
+  same('after the far write');
+  // A frame drawn at the far row's time, then one back at the clock.
+  assert.equal(rowsOf.rebase(julian(t0)), true);
+  assert.equal(rowsOf.rebase(julian(now)), true);
+  same('there and back');
+});
+
+test('every row a rebase writes again draws what it drew, whatever upserts, moves and column writes came first', () => {
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 500000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.17, 51.95, 500000));
+  // A fixed epoch, so how far rows' float32 times round does not hang on the
+  // wall clock: 864000.02 s rounds to a sixteenth of a second.
+  const now = Date.UTC(2026, 0, 1);
+  // About 7.5 km/s, ten days ahead.
+  const far = now + 10 * 86400000 + 20;
+  const lerpAt = (t0, end = to) => ({
+    kind: 'lerp',
+    from: fix,
+    to: end,
+    t0,
+    t1: t0 + 1000,
+  });
+  const ahead = lerpAt(far);
+  const other = lerpAt(
+    far + 5000,
+    ecef(Cesium.Cartesian3.fromDegrees(4.03, 51.95, 500000)),
+  );
+  const hide = (set) =>
+    set.setColumns({ ids: ['m'], shown: new Uint8Array([0]) });
+  const move = (motion) => (set) =>
+    assert.equal(
+      set.moveIcons(1, () => ({ id: 'm', pos: fix, motion })),
+      true,
+    );
+  const upsert = (motion) => (set) =>
+    set.upsert([{ ...icon('m'), pos: fix, motion }]);
+  const orders = {
+    'move, then a column write of visibility alone': [move(ahead), hide],
+    'a column write of visibility alone, then move': [hide, move(ahead)],
+    'move, column write, move again': [move(other), hide, move(ahead)],
+    'move, then the item handed over again': [move(other), upsert(ahead)],
+    'column write, then the item handed over again': [
+      move(other),
+      hide,
+      upsert(ahead),
+    ],
+  };
+  for (const [label, steps] of Object.entries(orders)) {
+    const { part, draw } = drawOver();
+    const set = draw.icons({ id: 'gpu:order', motionClock: { kind: 'scene' } });
+    set.set([{ ...icon('m'), pos: fix, motion: lerpAt(now) }]);
+    const { set: rowsOf, position } = rows(part, 'gpu:order');
+    assert.equal(rowsOf.rebase(julian(now)), true);
+    for (const step of steps) step(set);
+    // A frame at the moved row's time, then one back at the clock, where a
+    // segment ten days off is as coarse as float32 seconds that far out
+    // are, and one at its time again.
+    for (const at of [far, now, far]) {
+      assert.equal(rowsOf.rebase(julian(at)), true);
+      if (at !== far) continue;
+      for (const dt of [0, 400, 1000]) {
+        const off = distance(
+          position('m', far + dt),
+          motionPosition(ahead, fix, far + dt),
+        );
+        assert.ok(off < 0.5, `${label}, ${dt} ms: ${off.toFixed(1)} m off`);
+      }
+    }
+  }
+});
+
+test('a segment’s points changed in place by its caller draw as they did after an upsert, and after a rebase', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:inplace', motionClock: { kind: 'scene' } });
+  const now = Date.now();
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 2));
+  const motion = {
+    kind: 'lerp',
+    from: ecef(AT),
+    to,
+    t0: now,
+    t1: now + 3600000,
+  };
+  const item = icon('m', { motion });
+  set.set([item]);
+  const { set: rowsOf, position } = rows(part, 'gpu:inplace');
+  const times = [0.6, 0.75, 0.9].map((f) => now + f * 3600000);
+  const drawnAt = () => times.map((ms) => ({ ...position('m', ms) }));
+  const before = drawnAt();
+  const same = (label) => {
+    for (const [k, at] of drawnAt().entries()) {
+      const off = distance(at, before[k]);
+      assert.ok(off < 0.01, `${label}, ${k}: ${off.toFixed(2)} m off`);
+    }
+  };
+  // Changed in place and handed over again: the row keeps the segment it
+  // has, as it always did, for the item compares as the one written.
+  to.x += 200;
+  set.upsert([item]);
+  same('handed over again');
+  // The frame's rebase a half hour on writes it again from what it drew.
+  assert.equal(rowsOf.rebase(julian(now + 1900000)), true);
+  same('after a rebase');
+});
+
+test('a set’s motion clock is the frame’s scene time, or wall time less its delay', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { scene, part, draw } = drawOver();
   const live = draw.icons({
     id: 'gpu:live',
@@ -192,9 +359,10 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   });
   live.set([icon('a', { motion: { kind: 'hold' } })]);
   const host = part.sets.get('gpu:live').host;
-  const lag =
-    Date.now() - Cesium.JulianDate.toDate(host.renderTime({})).getTime();
-  assert.ok(Math.abs(lag - 2000) < 50, `lags ${lag} ms`);
+  assert.equal(
+    Cesium.JulianDate.toDate(host.renderTime({})).getTime(),
+    now - 2000,
+  );
   const sceneSet = draw.icons({
     id: 'gpu:scene',
     motionClock: { kind: 'scene' },
@@ -208,7 +376,55 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
   assert.equal(scene.frameState.time instanceof Cesium.JulianDate, true);
 });
 
-test('a live clock’s new delay is read the next frame with nothing restyled', () => {
+test('a motion clock with its own time is read at that time, live less its delay', () => {
+  const { part, draw } = drawOver();
+  const at = Date.UTC(2024, 5, 1, 12);
+  const live = draw.icons({
+    id: 'gpu:live-at',
+    motionClock: { kind: 'live', delayMs: 2000, at: () => at },
+  });
+  live.set([icon('a', { motion: { kind: 'hold' } })]);
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:live-at').host.renderTime({}),
+    ).getTime(),
+    at - 2000,
+  );
+  const sceneSet = draw.icons({
+    id: 'gpu:scene-at',
+    motionClock: { kind: 'scene', at: () => at },
+  });
+  sceneSet.set([icon('a', { motion: { kind: 'hold' } })]);
+  const frameState = { time: julian(Date.UTC(2020, 0, 1)) };
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:scene-at').host.renderTime(frameState),
+    ).getTime(),
+    at,
+    'not the frame’s scene time',
+  );
+});
+
+test('a motion clock whose own time is not a number reads the renderer’s', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const { part, draw } = drawOver();
+  const live = draw.icons({
+    id: 'gpu:live-nan',
+    motionClock: { kind: 'live', delayMs: 2000, at: () => Number.NaN },
+  });
+  live.set([icon('a', { motion: { kind: 'hold' } })]);
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:live-nan').host.renderTime({}),
+    ).getTime(),
+    now - 2000,
+  );
+});
+
+test('a live clock’s new delay is read the next frame with nothing restyled', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const { part, draw } = drawOver();
   const live = draw.icons({
     id: 'gpu:delay',
@@ -221,14 +437,16 @@ test('a live clock’s new delay is read the next frame with nothing restyled', 
   record.gpu.restyle = () => ((restyles += 1), restyle());
   live.setOptions({ motionClock: { kind: 'live', delayMs: 5000 } });
   assert.equal(restyles, 0, 'a delay alone restyles nothing');
-  const lag =
-    Date.now() - Cesium.JulianDate.toDate(record.host.renderTime({})).getTime();
-  assert.ok(Math.abs(lag - 5000) < 50, `lags ${lag} ms`);
+  assert.equal(
+    Cesium.JulianDate.toDate(record.host.renderTime({})).getTime(),
+    now - 5000,
+  );
   live.setOptions({ motionClock: { kind: 'scene' } });
   assert.equal(restyles, 1, 'a clock of another kind still restyles');
 });
 
-test('rows moving on a live clock keep frames coming until their segments end', () => {
+test('rows moving on a live clock keep frames coming until their segments end', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:animate' });
   const now = Date.now();
@@ -241,6 +459,13 @@ test('rows moving on a live clock keep frames coming until their segments end', 
   const before = scene.renders;
   part.afterRender();
   assert.equal(scene.renders, before + 1, 'still moving: another frame');
+  t.mock.timers.tick(59_999);
+  part.afterRender();
+  assert.equal(scene.renders, before + 2, 'a millisecond before its end');
+  t.mock.timers.tick(1);
+  const ended = scene.renders;
+  part.afterRender();
+  assert.equal(scene.renders, ended, 'its segment over: no frames asked for');
   set.set([icon('a', { motion: { kind: 'hold' } })]);
   const held = scene.renders;
   part.afterRender();
@@ -257,7 +482,8 @@ test('rows moving on a live clock keep frames coming until their segments end', 
   assert.equal(scene.renders, onScene);
 });
 
-test('a live set whose owner asks for its frames asks for none itself', () => {
+test('a live set whose owner asks for its frames asks for none itself', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({
     id: 'gpu:owned',
@@ -581,7 +807,111 @@ test('clamped rows stand on the ground sampled under their segment ends, after a
   assert.deepEqual(s.groundHeights(a), [0, 0]);
 });
 
-test('ground samples are budgeted across frames, the drawn surface the fewest', () => {
+test('a clamped row’s ground is taken along its segment as a rebase writes it again', () => {
+  const { part, draw, scene } = drawOver();
+  // Terrain rising 10 m a hundredth of a degree east.
+  scene.globe = {
+    tilesLoaded: false,
+    getHeight: (carto) => Cesium.Math.toDegrees(carto.longitude) * 1000,
+  };
+  const set = draw.icons({ id: 'gpu:rebased-ground', clampTo: 'terrain' });
+  const from = Cesium.Cartesian3.fromDegrees(4, 52, 900);
+  const to = Cesium.Cartesian3.fromDegrees(5, 52, 900);
+  // A fixed epoch, and a segment 864000.02 s on: its float32 start rounds
+  // to a sixteenth of a second against that epoch.
+  const now = Date.UTC(2026, 0, 1);
+  const t0 = now + 10 * 86400000 + 20;
+  set.set([icon('h', { motion: { kind: 'hold' } })]);
+  const { set: s } = rows(part, 'gpu:rebased-ground');
+  assert.equal(s.rebase(julian(now)), true);
+  set.upsert([
+    icon('a', {
+      height: 'clampGround',
+      motion: { kind: 'lerp', from, to, t0, t1: t0 + 1000 },
+    }),
+  ]);
+  part.afterRender();
+  // A frame at its time: segment and ground both as written near it.
+  assert.equal(s.rebase(julian(t0)), true);
+  part.afterRender();
+  const a = s.row('a');
+  const [span0, span1] = s.groundSpan(a);
+  assert.ok(distance(span0, from) < 1, `${distance(span0, from)} m`);
+  assert.ok(distance(span1, to) < 1, `${distance(span1, to)} m`);
+  const [g0, g1] = s.groundHeights(a);
+  assert.ok(
+    Math.abs(g0 - 4000) < 0.1 && Math.abs(g1 - 5000) < 0.1,
+    `${g0} ${g1}`,
+  );
+});
+
+test('a clamped row’s moves write its ground from points kept for it', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:kept-ground', clampTo: 'terrain' });
+  const t0 = Date.now();
+  const lerp = (lon) => ({
+    kind: 'lerp',
+    from: ecef(Cesium.Cartesian3.fromDegrees(lon, 52, 900)),
+    to: ecef(Cesium.Cartesian3.fromDegrees(lon + 0.01, 52, 900)),
+    t0,
+    t1: t0 + 1000,
+  });
+  set.set([icon('a', { height: 'clampGround', motion: lerp(4) })]);
+  const { set: s } = rows(part, 'gpu:kept-ground');
+  const given = [];
+  const setGround = s.setGround;
+  s.setGround = (row, mode, from, to) => {
+    given.push(from, to);
+    return setGround(row, mode, from, to);
+  };
+  const move = (lon) =>
+    assert.equal(
+      set.moveIcons(1, () => ({ id: 'a', motion: lerp(lon) })),
+      true,
+    );
+  move(4.1);
+  move(4.2);
+  assert.equal(given.length, 4, 'written for each new span');
+  assert.equal(given[0], given[2], 'the same start point');
+  assert.equal(given[1], given[3], 'the same end point');
+  // The same span again: nothing written.
+  move(4.2);
+  assert.equal(given.length, 4);
+});
+
+test('a removed row’s motion is let go', async () => {
+  const v8 = await import('node:v8');
+  const vm = await import('node:vm');
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const { draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:released', clampTo: 'terrain' });
+  let ref;
+  // Made in a function of their own, so nothing here holds them. The set
+  // draws from copies of its own; an object a point carries is copied by
+  // reference, so it lives as long as those copies.
+  (() => {
+    const t0 = Date.now();
+    const marker = {};
+    ref = new WeakRef(marker);
+    const motion = {
+      kind: 'lerp',
+      from: { ...ecef(Cesium.Cartesian3.fromDegrees(4, 52, 900)), marker },
+      to: ecef(Cesium.Cartesian3.fromDegrees(4.01, 52, 900)),
+      t0,
+      t1: t0 + 1000,
+    };
+    set.set([icon('a', { height: 'clampGround', motion: { kind: 'hold' } })]);
+    set.moveIcons(1, () => ({ id: 'a', motion }));
+  })();
+  set.remove(['a']);
+  await new Promise((resolve) => setImmediate(resolve));
+  gc();
+  assert.equal(ref.deref(), undefined);
+});
+
+test('ground samples are budgeted across frames, the drawn surface the fewest', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { part, draw, scene } = drawOver();
   let terrain = 0;
   let surface = 0;
@@ -839,7 +1169,8 @@ test('re-registering an atlas rewrites the GPU rows drawing from it', () => {
   assert.ok(part.version() > before);
 });
 
-test('held rows still turning keep frames coming until their course settles', () => {
+test('held rows still turning keep frames coming until their course settles', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2024, 5, 1, 12) });
   const { scene, part, draw } = drawOver();
   const set = draw.icons({ id: 'gpu:turning' });
   const now = Date.now();
@@ -1596,7 +1927,12 @@ test('view sheets and iconTrueSize are offered on WebGL 2, not on WebGL 1', () =
   const webgl1 = gpuIconCapabilities({ context: { webgl2: false } });
   assert.equal(webgl1.includes('viewSheets'), false);
   assert.equal(webgl1.includes('iconTrueSize'), false);
-  assert.deepEqual(webgl1, ['columns', 'motionSegments', 'courseGlide']);
+  assert.deepEqual(webgl1, [
+    'columns',
+    'motionSegments',
+    'courseGlide',
+    'iconMoves',
+  ]);
 });
 
 test('trueSizeM, dissolve, tintToModel and alignGroundPlane write to style4 and lift the set onto the GPU', () => {
@@ -1752,4 +2088,312 @@ test('a look found as written by a refused write is compared again when next wri
   item.pixelOffset.y = 6;
   set.upsert([item]);
   assert.deepEqual(offsets, [[0, 6]], 'the look changed since is written');
+});
+
+test("a segment's times are Cesium's own for its whole ms, with fromDate asked once a UTC day the writes cross", () => {
+  const { scene, part, draw } = drawOver();
+  // The scene's time a fixed noon: the set's epoch, nothing from the wall
+  // clock.
+  scene.frameState = { ...scene.frameState, time: julian(BASE_NOON) };
+  const set = draw.icons({ id: 'gpu:times', motionClock: { kind: 'scene' } });
+  const fix = ecef(Cesium.Cartesian3.fromDegrees(4.1, 51.95, 12000));
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 12000));
+  // A fixed noon epoch: nothing hangs on the wall clock. Either side of it,
+  // whole and part ms, and across the day's end twelve hours on.
+  const base = BASE_NOON;
+  const dayEnd = Date.UTC(2026, 0, 2);
+  const starts = [0, 1, -1, 999.6, -1234.5, 60_000, -600_000.25];
+  for (const dt of [-1.5, -1, 0, 1]) starts.push(dayEnd + dt - base);
+  const lerp = (dt) => ({
+    kind: 'lerp',
+    from: fix,
+    to,
+    t0: base + dt,
+    t1: base + dt + 4000,
+    course0Deg: 0,
+  });
+  set.set(
+    starts.map((dt, i) => ({ ...icon(`r${i}`), pos: fix, motion: lerp(dt) })),
+  );
+  const { set: rowsSet } = rows(part, 'gpu:times');
+  assert.equal(rowsSet.seconds(julian(base)), 0, 'its epoch the fixed noon');
+  const fromDate = Cesium.JulianDate.fromDate;
+  let called = 0;
+  Cesium.JulianDate.fromDate = (...args) => {
+    called++;
+    return fromDate(...args);
+  };
+  try {
+    set.set(
+      starts.map((dt, i) => ({ ...icon(`r${i}`), pos: fix, motion: lerp(dt) })),
+    );
+  } finally {
+    Cesium.JulianDate.fromDate = fromDate;
+  }
+  // Each segment's two ends, in the order written: fromDate once per day
+  // the writes come to, none for a time in the day before it.
+  const days = starts.flatMap((dt) =>
+    [base + dt, base + dt + 4000].map((ms) =>
+      Math.floor(Math.trunc(ms) / 86_400_000),
+    ),
+  );
+  const dayChanges = days.filter(
+    (day, k) => k === 0 || day !== days[k - 1],
+  ).length;
+  assert.ok(
+    called <= dayChanges,
+    `fromDate at most once per day the writes come to: ${called} of ${dayChanges}`,
+  );
+  // Every row as Cesium's own times would write it: its start and span.
+  const want = new Float32Array(SEGMENT_STRIDE);
+  starts.forEach((dt, i) => {
+    const tau = (ms) => rowsSet.seconds(julian(Math.trunc(ms)));
+    const t0 = tau(base + dt);
+    writeLerpSegment(want, 0, {
+      from: fix,
+      to,
+      t0,
+      t1: Math.max(tau(base + dt + 4000), t0 + LERP_STEP_MS / 1000),
+      course0Deg: 0,
+      courseSlopeDeg: 0,
+    });
+    const at = rowsSet.row(`r${i}`) * SEGMENT_STRIDE;
+    const got = rowsSet.segments.subarray(at, at + SEGMENT_STRIDE);
+    for (let k = 0; k < SEGMENT_STRIDE; k++)
+      assert.ok(
+        Math.abs(got[k] - want[k]) <= 1e-6 * Math.max(1, Math.abs(want[k])),
+        `r${i} (${dt} ms), float ${k}: ${got[k]} vs ${want[k]}`,
+      );
+  });
+});
+
+test("a moved icon keeps its own copy of the item's motion and glide, whatever kind of point it was given, through its caller's later writes", () => {
+  const { scene, part, draw } = drawOver();
+  // The scene's time a fixed noon: the set's epoch, nothing from the wall
+  // clock.
+  scene.frameState = { ...scene.frameState, time: julian(BASE_NOON) };
+  const set = draw.icons({ id: 'gpu:copies', motionClock: { kind: 'scene' } });
+  const base = BASE_NOON;
+  class Vec3 {
+    constructor(x, y, z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+  }
+  const at = (lon, lat = 51.95, height = 12000) =>
+    Cesium.Cartesian3.fromDegrees(lon, lat, height);
+  // Points as layers hand them: plain, a class of their own, Cesium's.
+  const kinds = {
+    plain: (c) => ecef(c),
+    vec3: (c) => new Vec3(c.x, c.y, c.z),
+    cesium: (c) => Cesium.Cartesian3.clone(c),
+  };
+  const ids = Object.keys(kinds);
+  const itemOf = (
+    kind,
+    lonFrom,
+    lonTo,
+    t0,
+    rateDps,
+    lat,
+    height,
+    startDeg = 10,
+  ) => {
+    const make = kinds[kind];
+    return {
+      ...icon(kind),
+      pos: make(at(lonFrom, lat, height)),
+      motion: {
+        kind: 'lerp',
+        from: make(at(lonFrom, lat, height)),
+        to: make(at(lonTo, lat, height)),
+        t0,
+        t1: t0 + 10_000,
+      },
+      courseGlide: { fromCourseDeg: startDeg, t0, rateDps },
+    };
+  };
+  set.set(
+    ids.map((id) => ({
+      ...icon(id),
+      pos: ecef(at(4)),
+      motion: { kind: 'hold', courseDeg: 0 },
+    })),
+  );
+  const { set: rowsSet, position, course } = rows(part, 'gpu:copies');
+  assert.equal(rowsSet.seconds(julian(base)), 0, 'its epoch the fixed noon');
+  // A first move, then a second of other values: the row's own objects take
+  // the second's.
+  const first = ids.map((id) => itemOf(id, 4.1, 4.3, base, 3));
+  set.moveIcons(first.length, (k) => first[k]);
+  // Another latitude and height: every coordinate differs.
+  const second = ids.map((id) =>
+    itemOf(id, 4.2, 4.5, base + 2000, 5, 52.1, 13000, 30),
+  );
+  set.moveIcons(second.length, (k) => second[k]);
+  const t = base + 6000;
+  // The second glide turns from 30° at 5°/s from base + 2 s: half a second
+  // into it.
+  const turning = base + 2500;
+  const drawn = ids.map((id) => [position(id, t), course(id, turning)]);
+  // Still turning then: the second move's glide decides it.
+  const wantCourse = motionCourse(second[0].motion, undefined, turning, {
+    fromCourseDeg: 30,
+    t0: base + 2000,
+    rateDps: 5,
+  });
+  for (const id of ids)
+    assert.ok(
+      Math.abs(course(id, turning) - wantCourse) < 1e-3,
+      `${id} turning as the second glide says: ${course(id, turning)} vs ${wantCourse}`,
+    );
+  // The caller writes its objects again in place; a rebase then writes every
+  // row again from the row's own copies.
+  for (const item of second) {
+    item.pos.x += 1000;
+    item.motion.from.x += 1000;
+    item.motion.to.y += 1000;
+    item.motion.t0 += 1000;
+    item.courseGlide.rateDps = 99;
+    item.courseGlide.fromCourseDeg = 200;
+  }
+  assert.equal(rowsSet.rebase(julian(base + 3_600_000)), true);
+  ids.forEach((id, k) => {
+    const want = motionPosition(
+      {
+        kind: 'lerp',
+        from: ecef(at(4.2, 52.1, 13000)),
+        to: ecef(at(4.5, 52.1, 13000)),
+        t0: base + 2000,
+        t1: base + 12_000,
+      },
+      ecef(at(4.2, 52.1, 13000)),
+      t,
+    );
+    assert.ok(
+      distance(position(id, t), want) < 0.1,
+      `${id}: drawn where the second move has it`,
+    );
+    assert.ok(
+      distance(position(id, t), drawn[k][0]) < 1e-3,
+      `${id}: its position kept`,
+    );
+    assert.ok(
+      Math.abs(course(id, turning) - drawn[k][1]) < 1e-6,
+      `${id}: its glide kept`,
+    );
+  });
+});
+
+test('radialBoundsPaddingPx and orbital auto-expansion track O(1) max orbital radius across lerp, hold, moveIcons and reset on clear or full rewrite', () => {
+  const { part, draw } = drawOver();
+  const orbital = draw.icons({
+    id: 'gpu:satellites-moving',
+    motionClock: { kind: 'scene' },
+    radialBoundsPaddingPx: 20,
+  });
+  const implicitOrbital = draw.icons({
+    id: 'gpu:satellites-implicit',
+    motionClock: { kind: 'scene' },
+  });
+  const surface = draw.icons({
+    id: 'gpu:surface-moving',
+    motionClock: { kind: 'scene' },
+  });
+
+  const t0 = BASE_NOON;
+  const ground = { x: 6_378_137, y: 0, z: 0 };
+  const leo = { x: 7_000_000, y: 0, z: 0 };
+  const geo = { x: -42_164_000, y: 0, z: 0 };
+  const heo = { x: 0, y: 90_000_000, z: 0 };
+
+  orbital.set([
+    icon('sat-geo', {
+      pos: leo,
+      motion: { kind: 'lerp', from: leo, to: geo, t0, t1: t0 + 2000 },
+    }),
+  ]);
+  implicitOrbital.set([
+    icon('sat-implicit-geo', {
+      pos: geo,
+      motion: { kind: 'hold' },
+    }),
+  ]);
+  surface.set([
+    icon('surf-flight', {
+      pos: ground,
+      motion: { kind: 'hold' },
+    }),
+  ]);
+
+  const orbitalHost = part.sets.get('gpu:satellites-moving').host;
+  const implicitHost = part.sets.get('gpu:satellites-implicit').host;
+  const surfaceHost = part.sets.get('gpu:surface-moving').host;
+
+  const camDist = 173_800_000 + 6_378_137;
+  const eye = new Cesium.Cartesian3(camDist, 0, 0);
+  const frame = {
+    camera: {
+      positionWC: eye,
+      getPixelSize(sphere, width, height) {
+        const dist = Math.max(
+          1,
+          Cesium.Cartesian3.distance(eye, sphere.center) - sphere.radius,
+        );
+        return (2 * dist * Math.tan(Math.PI / 6)) / Math.min(width, height);
+      },
+    },
+    context: { drawingBufferWidth: 1280, drawingBufferHeight: 800 },
+  };
+
+  // GEO lerp endpoint (`to`) expands the Earth-centred radial bound beyond 42,164 km.
+  const geoBounds = orbitalHost._drawBounds(frame);
+  assert.deepEqual(geoBounds.center, Cesium.Cartesian3.ZERO);
+  assert.ok(geoBounds.radius > 42_164_000);
+
+  // Orbital set without explicit radialBoundsPaddingPx also expands past GEO radius.
+  const implicitBounds = implicitHost._drawBounds(frame);
+  assert.deepEqual(implicitBounds.center, Cesium.Cartesian3.ZERO);
+  assert.ok(implicitBounds.radius > 42_164_000);
+
+  // Surface set without radialBoundsPaddingPx stays pinned to EARTH_BOUNDS (6,500 km).
+  assert.equal(surfaceHost._drawBounds(frame).radius, 6_500_000);
+
+  // An HEO moveIcons update expands the radial bound beyond 90,000 km in O(1).
+  orbital.upsert([icon('sat-heo', { pos: leo, motion: { kind: 'hold' } })]);
+  assert.equal(
+    orbital.moveIcons(1, () => ({
+      id: 'sat-heo',
+      pos: heo,
+      motion: { kind: 'lerp', from: leo, to: heo, t0, t1: t0 + 2000 },
+    })),
+    true,
+  );
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+
+  // Partial removal conservatively keeps the max without scanning.
+  orbital.remove(['sat-heo']);
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+
+  // Full rewrite (`set`) recomputes from the new items (back to LEO + guard).
+  orbital.set([icon('sat-leo', { pos: leo, motion: { kind: 'hold' } })]);
+  const leoRadius = orbitalHost._drawBounds(frame).radius;
+  assert.ok(leoRadius >= 7_000_000 && leoRadius < 42_164_000);
+
+  // Clearing restores the 6,500 km Earth floor.
+  orbital.clear();
+  assert.equal(orbitalHost._drawBounds(frame).radius, 6_500_000);
+  implicitOrbital.clear();
+  assert.equal(implicitHost._drawBounds(frame).radius, 6_500_000);
+
+  // Repopulating with HEO then removing the last row also resets to 6,500 km.
+  orbital.set([icon('sat-heo', { pos: heo, motion: { kind: 'hold' } })]);
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+  orbital.remove(['sat-heo']);
+  assert.equal(orbitalHost._drawBounds(frame).radius, 6_500_000);
+
+  orbital.dispose();
+  implicitOrbital.dispose();
+  surface.dispose();
 });

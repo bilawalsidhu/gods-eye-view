@@ -1,6 +1,7 @@
 import { destroyTrack } from '../../data/contactPlayback.js';
 import { TRANSIT_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
 import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
+import { realClock } from '../../data/layerClock.js';
 
 /**
  * Init / enable / disable / update / destroy for one Transit layer instance.
@@ -10,6 +11,8 @@ import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
  * @returns {object}
  */
 export function createLifecycle({ state, services, parts }) {
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { releaseContinuousRender } = services.render;
 
@@ -84,6 +87,18 @@ export function createLifecycle({ state, services, parts }) {
     source: 'GTFS-RT',
 
     /**
+     * The shell's services: `runNavigation(navigate)` runs a covered feed's
+     * flight as an explicit camera action, as the other camera controls are.
+     * @param {{ runNavigation?: Function }|null} shellServices
+     */
+    attachShellServices(shellServices) {
+      state._runNavigation =
+        typeof shellServices?.runNavigation === 'function'
+          ? shellServices.runNavigation
+          : null;
+    },
+
+    /**
      * Create the point collection. Called once at bootstrap.
      * @param {object} viewer
      */
@@ -114,7 +129,12 @@ export function createLifecycle({ state, services, parts }) {
       );
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
-      registerPickOwner('transit', (pickedId) => state._vehicles.has(pickedId));
+      registerPickOwner(
+        'transit',
+        (pickedId) =>
+          state._vehicles.has(pickedId) ||
+          state._coverage?.feedOf(pickedId) != null,
+      );
       // Skip when already listening; watchCamera attaches only when the viewer
       // has a camera, so a later enable retries.
       if (!state._cameraChangedOff)
@@ -141,7 +161,7 @@ export function createLifecycle({ state, services, parts }) {
       state._detectCache = null;
       state._detectBuiltAt = -Infinity;
       state._visible.clear();
-      clearTimeout(state._cameraDebounceTimer);
+      clock().clear(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
       // A hold ends with the layer (cockpitSubject.js).
       state._cockpitSubjectKey = null;
@@ -166,6 +186,7 @@ export function createLifecycle({ state, services, parts }) {
       parts.rendering.stopModels();
       parts.height.clear();
       parts.rendering.clearMarkers();
+      state._coverage?.show(false);
       state._altitudeGateOpen = false;
       state._moving.clear();
       state._heightDirty.clear();
