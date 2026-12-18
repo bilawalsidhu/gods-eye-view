@@ -177,9 +177,14 @@ test('a scene destroyed before the flag is given back is destroyed cleanly', () 
  * `fakeScene` with Cesium's own ground follow: `Scene#updateHeight` and
  * `Scene#getHeight` over a collision tileset whose `getHeight` (the read that
  * copies tile geometry back from the GPU) is counted. `scene.ground` is a
- * number or a function of the point read. `tileLoads()` is a frame that
- * selects a new tile over every followed point: the tileset's
- * `processUpdateHeight` then calls each follow after the frame.
+ * number or a function of the point read.
+ * - `frameAt(lon, height)` is one frame of Cesium's widget: the eye placed
+ *   there first (by input or a flight), `Scene.initializeFrame`, then
+ *   `Scene.render`, which marks the camera moved when it is not where the
+ *   last render saw it, and runs the after-render calls.
+ * - `tileLoads()` makes the next render select a new tile under every
+ *   followed point: the tileset's `processUpdateHeight` then queues each
+ *   follow, once, into the frame's after-render calls.
  */
 function followingScene(options) {
   const scene = fakeScene(options);
@@ -187,8 +192,10 @@ function followingScene(options) {
     typeof scene.ground === 'function'
       ? scene.ground(cartographic)
       : scene.ground;
-  const tileset = {
-    id: 'tiles',
+  const afterRender = [];
+  const tilesets = [];
+  const makeTileset = (id) => ({
+    id,
     isCesium3DTileset: true,
     show: true,
     enableCollision: true,
@@ -200,41 +207,68 @@ function followingScene(options) {
     },
     isDestroyed: () => false,
     destroy() {},
-  };
+  });
   const primitives = new Cesium.PrimitiveCollection({
     destroyPrimitives: false,
   });
-  primitives.add(tileset);
+  scene.addTileset = (id) => {
+    const tileset = makeTileset(id);
+    tilesets.push(tileset);
+    primitives.add(tileset);
+    return tileset;
+  };
   Object.assign(scene, {
-    // As the app's viewers are made.
+    // As the app's viewers are made, the globe hidden under 3D tiles.
     scene3DOnly: true,
     verticalExaggeration: 1,
     ellipsoid: Cesium.Ellipsoid.WGS84,
     _ellipsoid: Cesium.Ellipsoid.WGS84,
+    globe: undefined,
     _globe: undefined,
     _removeUpdateHeightCallback: undefined,
     primitives,
     getHeight: Cesium.Scene.prototype.getHeight,
     updateHeight: Cesium.Scene.prototype.updateHeight,
   });
-  // The tileset's follows that still read.
+  scene.addTileset('tiles');
+  // The tilesets' follows that still read.
   scene.follows = () =>
-    tileset._addHeightCallbacks.filter((follow) => follow.callback).length;
+    tilesets.reduce(
+      (n, tileset) =>
+        n + tileset._addHeightCallbacks.filter((f) => f.callback).length,
+      0,
+    );
+  let loading = false;
   scene.tileLoads = () => {
-    for (const follow of [...tileset._addHeightCallbacks]) follow.callback?.();
+    loading = true;
   };
+  const seen = new Cesium.Cartographic(NaN, NaN, NaN);
   /** A frame with the eye at `lon`, `lat` degrees and `height` metres. */
   scene.frameAt = (lon, height, lat = 40.7) => {
     const eye = scene.camera.positionCartographic;
-    const moved =
-      eye.height !== height ||
-      eye.longitude !== Cesium.Math.toRadians(lon) ||
-      eye.latitude !== Cesium.Math.toRadians(lat);
     eye.longitude = Cesium.Math.toRadians(lon);
     eye.latitude = Cesium.Math.toRadians(lat);
     eye.height = height;
-    if (moved) scene._globeHeightDirty = true;
     Cesium.Scene.prototype.initializeFrame.call(scene);
+    // Scene.render: the camera checked, the tiles updated, then the
+    // after-render calls.
+    if (!Cesium.Cartographic.equals(eye, seen)) {
+      scene._globeHeightDirty = true;
+      Cesium.Cartographic.clone(eye, seen);
+    }
+    if (loading) {
+      loading = false;
+      for (const tileset of tilesets)
+        for (const follow of tileset._addHeightCallbacks) {
+          if (follow.invoked) continue;
+          follow.invoked = true;
+          afterRender.push(() => {
+            if (follow.callback) follow.callback();
+            follow.invoked = false;
+          });
+        }
+    }
+    for (const call of afterRender.splice(0)) call();
   };
   return scene;
 }
@@ -251,19 +285,30 @@ const groundOf = (cartographic) => {
   const lon = Cesium.Math.toDegrees(cartographic.longitude);
   return terrainAt(lon) + towerAt(lon);
 };
-function terrainFloor({ cached = () => true } = {}) {
+const floorTop = (lon) =>
+  Math.max(terrainAt(lon - 0.0015), terrainAt(lon), terrainAt(lon + 0.0015));
+
+/**
+ * The application's terrain floor over that ground: `cached(lat, lon)` says
+ * which blocks are cached; `warm` is counted, and settles when the test
+ * says (`land()`), or at once with `instant`.
+ */
+function terrainFloor({ cached = () => true, instant = true } = {}) {
+  const pending = [];
   const floor = {
     warmed: [],
+    asked: 0,
     topM(lat, lon) {
-      if (!cached(lat, lon)) return null;
-      return Math.max(
-        terrainAt(lon - 0.0015),
-        terrainAt(lon),
-        terrainAt(lon + 0.0015),
-      );
+      floor.asked++;
+      return cached(lat, lon) ? floorTop(lon) : null;
     },
     warm(lat, lon) {
       floor.warmed.push([lat, lon]);
+      if (instant) return Promise.resolve();
+      return new Promise((resolve) => pending.push(resolve));
+    },
+    land() {
+      for (const resolve of pending.splice(0)) resolve();
     },
   };
   return floor;
@@ -271,8 +316,7 @@ function terrainFloor({ cached = () => true } = {}) {
 
 /** Where the floor rule or a ceiling answers without a read. */
 const clearOfGround = (lon, height) =>
-  height > EARTH_GROUND_CEILING_M ||
-  height > terrainFloor().topM(40.7, lon) + FLOOR_CLEARANCE_M;
+  height > EARTH_GROUND_CEILING_M || height > floorTop(lon) + FLOOR_CLEARANCE_M;
 
 /**
  * Down from 20 km over the mountain and the city, through the tower's roof,
@@ -280,16 +324,13 @@ const clearOfGround = (lon, height) =>
  */
 function cityFlight() {
   const path = [];
-  const leg = (from, to, frames) => {
-    for (let i = 1; i <= frames; i++)
-      path.push([
-        from[0] + ((to[0] - from[0]) * i) / frames,
-        from[1] + ((to[1] - from[1]) * i) / frames,
-      ]);
-  };
   let at = [-74.06, 20_000];
   const to = (next, frames) => {
-    leg(at, next, frames);
+    for (let i = 1; i <= frames; i++)
+      path.push([
+        at[0] + ((next[0] - at[0]) * i) / frames,
+        at[1] + ((next[1] - at[1]) * i) / frames,
+      ]);
     at = next;
   };
   to([-74.05, 12_000], 20); // high, over the mountain
@@ -298,7 +339,7 @@ function cityFlight() {
   to([-74.02, 12_000], 10); // over the city with it
   to([-74.002, 2_000], 30); // 2 km
   to([-74.0, 2_000], 10); // over the tower
-  to([-74.0, 1_100], 10); // just clear of the floor rule
+  to([-74.0, 1_700], 10); // just clear of the floor rule
   to([-74.0, 900], 10); // near the roof: read
   to([-74.0, 843], 10); // 5 m over the roof
   to([-74.0, 833], 5); // 5 m inside it
@@ -320,17 +361,16 @@ test('the eye is told underground as Cesium tells it, high, near roofs, at the s
   // compared is where nothing is read at all.
   reuseEyeGroundHeight(kept, () => t);
   useTerrainFloor(kept, terrainFloor());
-  const flight = cityFlight();
   let skipped = 0;
   let underground = 0;
-  flight.forEach(([lon, height], i) => {
+  cityFlight().forEach(([lon, height], i) => {
     t += 600;
     const ownReads = own.reads;
     const keptReads = kept.reads;
-    own.frameAt(lon, height);
-    kept.frameAt(lon, height);
     own.tileLoads();
     kept.tileLoads();
+    own.frameAt(lon, height);
+    kept.frameAt(lon, height);
     assert.equal(
       kept._cameraUnderground,
       own._cameraUnderground,
@@ -352,32 +392,40 @@ test('the eye is told underground as Cesium tells it, high, near roofs, at the s
   assert.ok(underground >= 5, 'inside the tower and under the street');
 });
 
+/** Reads over 120 frames of a drag at `height`, 16 ms and 50 m apart. */
+function dragReads(height, floor) {
+  const scene = followingScene({ height, ground: groundOf });
+  scene.frameAt(-74.02, height);
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  if (floor) useTerrainFloor(scene, floor);
+  const at = scene.reads;
+  for (let i = 1; i <= 120; i++) {
+    t += 16;
+    scene.tileLoads();
+    scene.frameAt(-74.02 + i * 0.0006, height);
+  }
+  return scene.reads - at;
+}
+
 test('dragging at 20 km and 2 km reads no tiles; at 300 m it reads as before', () => {
-  // Frames 16 ms apart, the eye 50 m on each, a new tile under it each.
-  const drag = (height, floor) => {
-    const scene = followingScene({ height, ground: groundOf });
-    scene.frameAt(-74.02, height);
-    let t = 0;
-    reuseEyeGroundHeight(scene, () => t);
-    if (floor) useTerrainFloor(scene, floor);
-    const at = scene.reads;
-    for (let i = 1; i <= 120; i++) {
-      t += 16;
-      scene.frameAt(-74.02 + i * 0.0006, height);
-      scene.tileLoads();
-    }
-    return scene.reads - at;
-  };
-  assert.equal(drag(20_000, terrainFloor()), 0);
-  assert.equal(drag(2_000, terrainFloor()), 0);
-  assert.ok(drag(2_000, null) > 0, 'without the floor, reads as before');
-  assert.equal(drag(300, terrainFloor()), drag(300, null));
-  assert.ok(drag(300, null) > 0);
+  assert.equal(dragReads(20_000, terrainFloor()), 0);
+  assert.ok(dragReads(2_000, null) > 100, 'without the floor, as before');
+  assert.ok(dragReads(2_000, terrainFloor()) <= 2, 'a frame to see it moved');
+  assert.equal(dragReads(300, terrainFloor()), dragReads(300, null));
+  assert.ok(dragReads(300, null) > 100);
 });
 
-test('until the floor under the eye is cached it reads as before, asking for each cell once', () => {
+test('low down the floor is not looked at, nor asked for', () => {
+  const floor = terrainFloor({ cached: () => false });
+  dragReads(1_000, floor);
+  assert.equal(floor.asked, 0);
+  assert.equal(floor.warmed.length, 0);
+});
+
+test('until the floor under the eye comes it reads as before; it is asked for one patch at a time, a few a minute', async () => {
   let cached = false;
-  const floor = terrainFloor({ cached: () => cached });
+  const floor = terrainFloor({ cached: () => cached, instant: false });
   const scene = followingScene({ height: 2_000, ground: groundOf });
   const before = followingScene({ height: 2_000, ground: groundOf });
   scene.frameAt(-74.02, 2_000);
@@ -386,26 +434,172 @@ test('until the floor under the eye is cached it reads as before, asking for eac
   reuseEyeGroundHeight(scene, () => t);
   useTerrainFloor(scene, floor);
   reuseEyeGroundHeight(before, () => t);
-  for (let i = 1; i <= 30; i++) {
+  // A minute of panning over ground never cached, each warm landing late.
+  for (let i = 1; i <= 3_750; i++) {
     t += 16;
-    // 0.0002 degrees a frame: a new cell every five frames.
-    scene.frameAt(-74.02 + i * 0.0002, 2_000);
-    before.frameAt(-74.02 + i * 0.0002, 2_000);
+    if (i % 100 === 0) {
+      floor.land();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
     scene.tileLoads();
     before.tileLoads();
+    scene.frameAt(-74.02 + i * 0.0002, 2_000);
+    before.frameAt(-74.02 + i * 0.0002, 2_000);
     assert.equal(scene.reads, before.reads, `frame ${i}`);
+    assert.equal(scene._cameraUnderground, before._cameraUnderground);
   }
-  assert.ok(floor.warmed.length >= 6 && floor.warmed.length <= 8);
-  const asked = new Set(floor.warmed.map(([, lon]) => Math.round(lon * 1000)));
-  assert.equal(asked.size, floor.warmed.length, 'each cell once');
+  // Two at once, then six a minute.
+  assert.ok(floor.warmed.length <= 8, `${floor.warmed.length} warms`);
+  assert.ok(floor.warmed.length >= 6, `${floor.warmed.length} warms`);
   cached = true;
   const at = scene.reads;
-  for (let i = 31; i <= 60; i++) {
+  for (let i = 1; i <= 30; i++) {
     t += 16;
-    scene.frameAt(-74.02 + i * 0.0002, 2_000);
     scene.tileLoads();
+    scene.frameAt(-73.9 + i * 0.0002, 2_000);
   }
+  assert.ok(scene.reads - at <= 2);
+});
+
+test('a still eye whose floor comes stops its tiles reading, as the read it had says', async () => {
+  let cached = false;
+  const floor = terrainFloor({ cached: () => cached, instant: false });
+  const scene = followingScene({ height: 2_000, ground: groundOf });
+  scene.frameAt(-74.02, 2_000);
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  useTerrainFloor(scene, floor);
+  t += 600;
+  scene.frameAt(-74.019, 2_000);
+  t += 600;
+  scene.frameAt(-74.019, 2_000); // read here, the floor asked for
+  assert.equal(floor.warmed.length, 1);
+  assert.equal(scene.follows(), 1);
+  // Still, tiles refining under it: Cesium's follow reads.
+  const at = scene.reads;
+  scene.tileLoads();
+  scene.frameAt(-74.019, 2_000);
+  assert.equal(scene.reads, at + 1);
+  cached = true;
+  floor.land();
+  await Promise.resolve();
+  await Promise.resolve();
+  for (let i = 0; i < 10; i++) {
+    scene.tileLoads();
+    scene.frameAt(-74.019, 2_000);
+  }
+  assert.equal(scene.reads, at + 1);
+  assert.equal(scene.follows(), 0);
+  assert.equal(scene._cameraUnderground, false);
+});
+
+test('a camera set between frames is read where Cesium reads it', () => {
+  // Still over the city in the floor's regime, then placed inside the tower
+  // between two frames: Cesium marks it moved in the next render and reads
+  // on the frame after, and so is it here.
+  const own = followingScene({ height: 2_000, ground: groundOf });
+  const kept = followingScene({ height: 2_000, ground: groundOf });
+  let t = 0;
+  for (const scene of [own, kept]) scene.frameAt(-74.01, 2_000);
+  reuseEyeGroundHeight(kept, () => t);
+  useTerrainFloor(kept, terrainFloor());
+  const steps = [
+    [-74.009, 2_000],
+    [-74.009, 2_000],
+    [-74.009, 2_000],
+    [-74.0, 500],
+    [-74.0, 500],
+    [-74.0, 500],
+    [-74.009, 2_000],
+    [-74.009, 2_000],
+  ];
+  steps.forEach(([lon, height], i) => {
+    t += 600;
+    own.frameAt(lon, height);
+    kept.frameAt(lon, height);
+    assert.equal(kept._cameraUnderground, own._cameraUnderground, `step ${i}`);
+  });
+});
+
+test('a tileset added in the floor regime stops reading once the eye moves', () => {
+  const scene = followingScene({ height: 2_000, ground: groundOf });
+  scene.frameAt(-74.02, 2_000);
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  useTerrainFloor(scene, terrainFloor());
+  for (let i = 1; i <= 5; i++) {
+    t += 16;
+    scene.frameAt(-74.02 + i * 0.0006, 2_000);
+  }
+  assert.equal(scene.follows(), 0);
+  // Cesium's follow takes every tileset added (Scene#updateHeight).
+  scene.addTileset('second');
+  assert.equal(scene.follows(), 1);
+  t += 16;
+  scene.frameAt(-74.0, 2_000);
+  t += 16;
+  scene.frameAt(-73.999, 2_000);
+  assert.equal(scene.follows(), 0);
+  const at = scene.reads;
+  scene.tileLoads();
+  scene.frameAt(-73.998, 2_000);
   assert.equal(scene.reads, at);
+  // Below, both are read and followed again, as Cesium does.
+  t += 600;
+  scene.frameAt(-73.998, 300);
+  t += 600;
+  scene.frameAt(-73.998, 299);
+  assert.equal(scene.follows(), 2);
+});
+
+test('floor cells gone from the cache give the reads back to Cesium', () => {
+  let cached = true;
+  const floor = terrainFloor({ cached: () => cached });
+  const scene = followingScene({ height: 2_000, ground: groundOf });
+  scene.frameAt(-74.02, 2_000);
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  useTerrainFloor(scene, floor);
+  const pan = (from, frames) => {
+    const at = scene.reads;
+    for (let i = 1; i <= frames; i++) {
+      t += 600;
+      scene.tileLoads();
+      scene.frameAt(from + i * 0.0006, 2_000);
+    }
+    return scene.reads - at;
+  };
+  assert.ok(pan(-74.02, 20) <= 2);
+  cached = false;
+  assert.equal(pan(-74.0, 20), 40, 'a read and its follow each frame');
+});
+
+test('with the globe shown the floor rule stays off; the ceilings still hold', () => {
+  const shown = () => {
+    const scene = followingScene({ height: 2_000, ground: groundOf });
+    scene.globe = scene._globe = {
+      show: true,
+      getHeight: () => 10,
+      _surface: { updateHeight: () => () => {} },
+    };
+    return scene;
+  };
+  for (const height of [2_000, 20_000]) {
+    const scene = shown();
+    scene.frameAt(-74.02, height);
+    let t = 0;
+    reuseEyeGroundHeight(scene, () => t);
+    useTerrainFloor(scene, terrainFloor());
+    const at = scene.reads;
+    for (let i = 1; i <= 20; i++) {
+      t += 600;
+      scene.tileLoads();
+      scene.frameAt(-74.02 + i * 0.0006, height);
+    }
+    if (height === 2_000) assert.ok(scene.reads - at >= 38);
+    else assert.ok(scene.reads - at <= 2);
+  }
 });
 
 test('the floor rule stays out of scenes not drawn at true height on Earth', () => {
@@ -425,39 +619,9 @@ test('the floor rule stays out of scenes not drawn at true height on Earth', () 
     for (let i = 1; i <= 30; i++) {
       t += 600;
       scene.frameAt(-74.02 + i * 0.0006, i < 15 ? 2_000 : 12_000);
-      scene.tileLoads();
     }
-    assert.ok(scene.reads - at >= 30, JSON.stringify(Object.keys(variant)));
+    assert.ok(scene.reads - at >= 28, JSON.stringify(Object.keys(variant)));
   }
-});
-
-test('above the ceilings tile loads read nothing, and the first frame below follows again', () => {
-  const scene = followingScene({ height: 1_500_000, ground: 0 });
-  // Cesium's own first frame, before a controller: a read and its follow.
-  scene.frame(1);
-  assert.equal(scene.follows(), 1);
-  const at = scene.reads;
-  let t = 0;
-  reuseEyeGroundHeight(scene, () => t);
-  // Moving, then still: tiles load under both.
-  for (let i = 0; i < 60; i++) {
-    t += 16;
-    scene.frame(i < 30 ? 10_000 : 0);
-    scene.tileLoads();
-  }
-  assert.equal(scene.reads, at);
-  assert.equal(scene.follows(), 0);
-  assert.equal(scene._cameraUnderground, false);
-  // Below Earth's ceiling, with no floor known.
-  scene.frame(0, EARTH_GROUND_CEILING_M - 1_500_000 - 1);
-  assert.equal(scene.reads, at + 1, 'a fresh read below');
-  assert.equal(scene.follows(), 1, 'and its follow');
-  scene.tileLoads();
-  assert.equal(
-    scene.reads,
-    at + 2,
-    'which tile loads read again, as in Cesium',
-  );
 });
 
 test('a terrain floor no longer used leaves the reads to Cesium again', () => {
@@ -466,16 +630,50 @@ test('a terrain floor no longer used leaves the reads to Cesium again', () => {
   let t = 0;
   reuseEyeGroundHeight(scene, () => t);
   const stop = useTerrainFloor(scene, terrainFloor());
-  const drag = (from) => {
+  const pan = (from) => {
     const at = scene.reads;
     for (let i = 1; i <= 20; i++) {
       t += 600;
-      scene.frameAt(from + i * 0.0006, 2_000);
       scene.tileLoads();
+      scene.frameAt(from + i * 0.0006, 2_000);
     }
     return scene.reads - at;
   };
-  assert.equal(drag(-74.02), 0);
+  assert.ok(pan(-74.02) <= 2);
   stop();
-  assert.equal(drag(-74.0), 40, 'a read and its follow each frame');
+  assert.equal(pan(-74.0), 40, 'a read and its follow each frame');
+});
+
+test('above the ceilings tile loads read nothing, and the first frame below follows again', () => {
+  const scene = followingScene({ height: 1_500_000, ground: 0 });
+  // Cesium's own first frames, before a controller: a read and its follow.
+  scene.frameAt(0, 1_500_000, 0);
+  scene.frameAt(0.1, 1_500_000, 0);
+  scene.frameAt(0.1, 1_500_000, 0);
+  assert.equal(scene.follows(), 1);
+  const at = scene.reads;
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  // Moving, then still: tiles load under both.
+  for (let i = 0; i < 60; i++) {
+    t += 16;
+    scene.tileLoads();
+    scene.frameAt(i < 30 ? 0.1 + i * 0.1 : 3, 1_500_000, 0);
+  }
+  // Until Cesium has marked the camera moved its follow reads as before:
+  // the two frames before the first it marks.
+  assert.equal(scene.reads, at + 2);
+  assert.equal(scene.follows(), 0);
+  assert.equal(scene._cameraUnderground, false);
+  // Below Earth's ceiling, with no floor known: Cesium marks it moved, and
+  // the next frame reads afresh and follows.
+  const below = scene.reads;
+  scene.frameAt(3, EARTH_GROUND_CEILING_M - 1, 0);
+  assert.equal(scene.reads, below);
+  scene.frameAt(3, EARTH_GROUND_CEILING_M - 1, 0);
+  assert.equal(scene.reads, below + 1, 'a fresh read below');
+  assert.equal(scene.follows(), 1, 'and its follow');
+  scene.tileLoads();
+  scene.frameAt(3, EARTH_GROUND_CEILING_M - 1, 0);
+  assert.equal(scene.reads, below + 2, 'which tile loads read again');
 });

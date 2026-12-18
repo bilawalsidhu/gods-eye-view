@@ -715,25 +715,33 @@ export function createGroundFloor({
     return top;
   }
 
+  /** Cells either side of a point's cell `warmFloorBlock` resolves. */
+  const BLOCK_WARM_REACH = 3;
+
   /**
-   * Warm the nine cells `blockFloorTopM(lat, lon)` reads (`warmGroundFloor`).
+   * Resolve the cells within BLOCK_WARM_REACH of a point's cell (49, one
+   * request), those not cached (`resolveGroundFloorCells`): the nine
+   * `blockFloorTopM` reads there, and those it reads a few cells away.
+   * Never throws.
    * @param {number} lat
    * @param {number} lon
+   * @returns {Promise<void>} Settled once they are resolved or have failed.
    */
-  function warmFloorBlock(lat, lon) {
+  async function warmFloorBlock(lat, lon) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
     const latIndex = coarseCellIndex(lat);
     const lonIndex = coarseCellIndex(lon);
     if (
-      !(Math.abs(latIndex) < BLOCK_LAT_INDEX_MAX) ||
-      !(Math.abs(lonIndex) < BLOCK_LON_INDEX_MAX)
+      !(Math.abs(latIndex) < BLOCK_LAT_INDEX_MAX - BLOCK_WARM_REACH) ||
+      !(Math.abs(lonIndex) < BLOCK_LON_INDEX_MAX - BLOCK_WARM_REACH)
     )
       return;
+    const reach = BLOCK_WARM_REACH;
     const points = [];
-    for (let i = latIndex - 1; i <= latIndex + 1; i++)
-      for (let j = lonIndex - 1; j <= lonIndex + 1; j++)
+    for (let i = latIndex - reach; i <= latIndex + reach; i++)
+      for (let j = lonIndex - reach; j <= lonIndex + reach; j++)
         points.push({ lat: i / 1000, lon: j / 1000 });
-    warmGroundFloor(points);
+    await resolveGroundFloorCells(points, { signal });
   }
 
   /**

@@ -563,27 +563,31 @@ test('blockFloorTopM refuses blocks across the antimeridian or a pole', async ()
   assert.equal(floor.blockFloorTopM(89.999, 0), null);
 });
 
-test('warmFloorBlock asks for the nine cells blockFloorTopM reads, and then it answers', async () => {
+test('warmFloorBlock resolves the cells around a point in one request, and blockFloorTopM then answers there and a few cells off', async () => {
   const asked = [];
-  let answer;
-  const answered = new Promise((resolve) => (answer = resolve));
+  let requests = 0;
   const terrain = createTerrainHeights({
     source: {
       async getHeights(chunk) {
+        requests++;
         asked.push(...chunk.map(({ lat, lon }) => `${lat},${lon}`));
-        answer();
         return chunk.map(() => ({ ellipsoid: 12 }));
       },
     },
   });
   const floor = createGroundFloor({ terrain });
   assert.equal(floor.blockFloorTopM(40.7121, -74.0061), null);
-  floor.warmFloorBlock(40.7121, -74.0061);
-  await answered;
-  // The answer is stored once the promises behind it settle.
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(asked.length, 9);
-  assert.ok(asked.includes('40.711,-74.007'), asked.join(' '));
-  assert.ok(asked.includes('40.713,-74.005'), asked.join(' '));
+  await floor.warmFloorBlock(40.7121, -74.0061);
+  assert.equal(requests, 1);
+  assert.equal(asked.length, 49);
+  assert.ok(asked.includes('40.709,-74.009'), asked.join(' '));
+  assert.ok(asked.includes('40.715,-74.003'), asked.join(' '));
   assert.equal(floor.blockFloorTopM(40.7121, -74.0061), 12);
+  // Two cells on, the block is still inside what was resolved.
+  assert.equal(floor.blockFloorTopM(40.7141, -74.0041), 12);
+  assert.equal(floor.blockFloorTopM(40.7151, -74.0061), null);
+  // Cached cells are not asked again.
+  await floor.warmFloorBlock(40.7131, -74.0061);
+  assert.equal(requests, 2);
+  assert.equal(asked.length, 49 + 7);
 });

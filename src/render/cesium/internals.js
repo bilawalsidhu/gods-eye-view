@@ -354,8 +354,10 @@ export function customShaderTexture(shader, uniform) {
  * one read for several frames this way. Not enumerable: `destroyObject` reads
  * every enumerable field of a scene it has already half taken apart.
  * @param {object} scene Cesium Scene.
- * @param {{get: (stale: boolean) => boolean, cleared: () => void}} answer
- *   What Cesium is told of its own flag, and a call after each ground read.
+ * @param {{get: (stale: boolean, settle: () => void) => boolean,
+ *   cleared: () => void}} answer What Cesium is told of its own flag (`get`
+ *   may `settle` it, clearing it as a read would, without `cleared`), and a
+ *   call after each ground read.
  * @returns {() => void} Give the flag back, set. Nothing is done to a scene
  *   without the flag.
  */
@@ -363,10 +365,13 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
   const own = Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
   if (!own?.configurable || !('value' in own)) return () => {};
   let stale = own.value;
+  const settle = () => {
+    stale = false;
+  };
   Object.defineProperty(scene, '_globeHeightDirty', {
     configurable: true,
     enumerable: false,
-    get: () => get(stale),
+    get: () => get(stale, settle),
     set(value) {
       stale = value;
       if (!value) cleared();

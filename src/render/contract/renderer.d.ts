@@ -95,8 +95,11 @@ export interface TerrainFloor {
    * them is not cached.
    */
   topM(lat: number, lon: number): number | null;
-  /** Ask for the cells `topM` reads around a point. */
-  warm(lat: number, lon: number): void;
+  /**
+   * Ask for the cells `topM` reads around a point; settles once they are
+   * answered or have failed.
+   */
+  warm(lat: number, lon: number): Promise<void>;
 }
 
 /**
