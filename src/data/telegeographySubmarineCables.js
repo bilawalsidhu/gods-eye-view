@@ -5,8 +5,6 @@ import {
   setOverlaySourceVisible,
 } from '../overlays/worldOverlay.js';
 
-// TeleGeography submarine-cable data is bundled for an out-of-the-box
-// experience. IMPORTANT: it is CC BY-NC-SA 3.0 (NonCommercial + ShareAlike),
 // NOT covered by this project's MIT license — see DATA_SOURCES.md. Commercial
 // users must remove this dataset or obtain a license from TeleGeography.
 const cableUrl = new URL(
@@ -22,43 +20,20 @@ const BASE_CABLE_COLOR = '#39d5ff';
 const BASE_LANDING_COLOR = '#8fffd2';
 const STEM_TARGET_PX = 66;
 const CABLE_REFERENCE_LABEL_MAX_DISTANCE_M = 9000000;
-/** Bounded nearest-visible cohort the layer offers the shared host. */
+
 export const CABLE_REFERENCE_LABEL_WINNER_CAP = 160;
-/** Shared world-overlay source id (matches the layer id). */
+
 export const CABLE_OVERLAY_SOURCE_ID = 'telegeography-submarine-cables';
-/** Shared ambient-label paint budget, matching the infrastructure sources. */
+
 export const CABLE_OVERLAY_COLLISION_CAPACITY = 96;
-/** Ignore sub-metre camera-derived stem-tip noise at camera settle. */
+
 export const CABLE_STEM_TIP_EPSILON_M = 0.5;
 const CABLE_STEM_TIP_EPSILON_SQ = CABLE_STEM_TIP_EPSILON_M ** 2;
-/**
- * Motion-fallback probe window. Cameras that never emit `moveEnd` (tracked
- * entities, orbits) would otherwise starve the dirty-only sweep forever, so
- * the gate samples camera motion at most this often while frames render.
- */
+
 export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
-/**
- * Camera displacement that counts as meaningful motion for that probe. Stem
- * tip height is ~8.5% of camera distance at the shipped 66 px target, so
- * 250 m of camera travel moves a tip ~21 m; below that the frozen sweep is
- * visually indistinguishable and `moveEnd` settles it exactly.
- */
+
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
-/**
- * Phase-5 depth decision, REVISED 2026-08-18: Option 2. Cable reference text
- * now renders in the shared world-overlay host (horizon-cull + keyhole fade,
- * no per-label tile depth test), superseding the 2026-08-02 Option-1 native
- * `LabelGraphics` exception. The native path evaluated 2 `CallbackProperty`
- * channels per reference entity per frame (5,258 across the 2,629-reference
- * dataset) and re-batched a 160-label `LabelCollection` on every sweep — the
- * layer alone cost ~9.5 ms/frame during camera motion. The depth cue this
- * trades away (photoreal tiles occluding label TEXT at low, city-level
- * cameras) matches the sibling dams/datacenters sources, which shipped
- * host-composited under the same ruling; the anchor points/stems remain
- * Cesium-native and depth-tested. See
- * the world-overlay consolidation design notes ("Depth-testing
- * decision") for both dated decisions.
- */
+
 export const CABLE_LABEL_DEPTH_DECISION = Object.freeze({
   option: 2,
   decidedAt: '2026-08-18',
@@ -137,8 +112,7 @@ export function createCableOverlayEntry(record) {
     minDistance: 0,
     maxDistance: CABLE_REFERENCE_LABEL_MAX_DISTANCE_M,
     distanceFadeStartRatio: 0.7,
-    // Former native scaleByDistance curve, unchanged: 1.0× at 250 km → 0.62×
-    // at 9,000 km.
+
     distanceScale: {
       near: 250000,
       nearValue: 1,
@@ -198,16 +172,6 @@ export function createCableOverlayPublisher({
   };
 }
 
-/**
- * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion
- * Bing stacks + OSM). Deliberately an explicit allowlist, not "anything that
- * is not photoreal": an id this module has never heard of is UNKNOWN, and
- * unknown must reach the documented BOTH fallback rather than being asserted
- * onto the terrain surface. A stack added to `MAP_STACKS` without being added
- * here therefore degrades to the safe pre-optimization behavior (visible on
- * every surface) instead of vanishing — and the per-stack unit test walks the
- * real `MAP_STACKS` so the omission is caught loudly.
- */
 const CABLE_GLOBE_STACK_IDS = Object.freeze(
   new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
 );
@@ -246,7 +210,6 @@ export function cableClassificationTypeForScene(scene) {
     : Cesium.ClassificationType.TERRAIN;
 }
 
-/** EntityCluster's private marker collections and their required types. */
 const MARKER_COLLECTION_EXPECTATIONS = Object.freeze([
   Object.freeze({ key: '_billboardCollection', type: Cesium.BillboardCollection }),
   Object.freeze({ key: '_pointCollection', type: Cesium.PointPrimitiveCollection }),
@@ -282,7 +245,7 @@ function probeTranslucentMarkerBlend(dataSource) {
     }
     ready.push(collection);
   }
-  // Any failure discards every collected target: nothing is mutated at all.
+
   if (invariantFailed) return { ready: [], pending: 0, invariantFailed: true };
   return { ready, pending, invariantFailed: false };
 }
@@ -381,14 +344,12 @@ export function createCableReferenceSweepGate({
   motionEpsilonM = CABLE_SWEEP_MOTION_EPSILON_M,
 } = {}) {
   const motionEpsilonSq = motionEpsilonM ** 2;
-  // Preallocated: the probe clones into it, so a moving camera allocates
-  // nothing per frame.
+
   const lastSweptPosition = new Cesium.Cartesian3();
   let hasSweptPosition = false;
   let dirty = true;
   let lastProbeAt = -Infinity;
 
-  /** Arm the next probe window and adopt the camera position being swept. */
   function accept(camera, time) {
     lastProbeAt = time;
     const position = camera?.positionWC;
@@ -410,9 +371,7 @@ export function createCableReferenceSweepGate({
         return accept(camera, now());
       }
       if (!camera) return false;
-      // Cheapest possible per-frame path: a clock read and a subtraction. The
-      // camera getter is only touched once the probe window has actually
-      // opened, and the window re-arms whether or not the probe sweeps.
+
       const time = now();
       if (time - lastProbeAt < probeIntervalMs) return false;
       lastProbeAt = time;
@@ -478,8 +437,7 @@ export function createTeleGeographySubmarineCableLayer({
   overlayHost = DEFAULT_OVERLAY_HOST,
   screenSpaceEventHandlerFactory = (canvas) => new Cesium.ScreenSpaceEventHandler(canvas),
   mapStackEventTarget = typeof window !== 'undefined' ? window : null,
-  // Test seam: the sweep gate's motion-fallback clock. Tests freeze it so the
-  // fallback window is driven explicitly instead of by wall-clock timing.
+
   sweepClock = defaultSweepClock,
 } = {}) {
   let _viewer = null;
@@ -491,7 +449,7 @@ export function createTeleGeographySubmarineCableLayer({
   let _lastUpdate = null;
   let _loadingLabel = '';
   let _abort = null;
-  /** Monotonic load-ownership token; every load() start claims a new one. */
+
   let _loadGeneration = 0;
   let _cableDataSource = null;
   let _landingDataSource = null;
@@ -502,25 +460,18 @@ export function createTeleGeographySubmarineCableLayer({
   let _preRenderRemover = null;
   let _moveEndRemover = null;
   let _mapStackListener = null;
-  /** Active ground-line classification; refined from live scene state at init. */
+
   let _classificationType = Cesium.ClassificationType.BOTH;
-  /** True once both marker collections blend translucent (or the shape probe failed). */
+
   let _markerBlendDone = false;
   let _markerBlendInvariantWarned = false;
   let _pickByEntity = new WeakMap();
   let _referenceLabelCount = 0;
   const _referenceSweepGate = createCableReferenceSweepGate({ now: sweepClock });
   const _overlayPublisher = createCableOverlayPublisher({ host: overlayHost });
-  /** Reused winner→entry scratch so a 2 Hz sweep allocates no arrays. */
+
   const _publishScratch = [];
-  /**
-   * Last published cohort signature (ids + quantized priorities). A parked
-   * camera reproduces the same winners every sweep; skipping the identical
-   * republish keeps the host from requesting a render per publish, so the
-   * layer stays render-governor idle exactly like its native predecessor.
-   * Tip positions need no republish either: the host reprojects the same
-   * mutable Cartesians on every painted frame.
-   */
+
   const _lastPublishedIds = [];
   const _lastPublishedPriorities = [];
   let _lastPublishedCount = -1;
@@ -541,12 +492,7 @@ export function createTeleGeographySubmarineCableLayer({
     _loading = true;
     _error = null;
     _loadingLabel = 'loading...';
-    // Ownership token (the militaryAwareness activationId pattern): a
-    // disable/abort followed by a fresh enable starts a NEWER load while this
-    // one is still settling. The stale load must bail after every await and
-    // must never touch shared lifecycle state or the viewer it no longer
-    // owns — clearing `_loading`/`_abort` for the successor is how duplicate
-    // or post-destroy data sources got added.
+
     const generation = ++_loadGeneration;
     const abort = new AbortController();
     _abort = abort;
@@ -592,15 +538,6 @@ export function createTeleGeographySubmarineCableLayer({
       const referenceDataSource = new Cesium.CustomDataSource('TeleGeography Cable References');
       const addedSources = [cableDataSource, landingDataSource, referenceDataSource];
 
-      // dataSources.add() is itself an await point: Cesium mutates the
-      // collection on a DEFERRED tick, so a disable/destroy racing this
-      // window finds nothing to remove and the adds still materialize
-      // afterwards. Await every add to settlement (allSettled so a partial
-      // failure cannot leave an unawaited add materializing later), then
-      // re-check ownership. Pinned teardown mechanism: disable/destroy never
-      // wait for in-flight adds — the stale generation's own post-await
-      // check here guarantees cleanup by removing exactly the sources THIS
-      // generation added.
       const addResults = await Promise.allSettled([
         viewer.dataSources.add(cableDataSource),
         viewer.dataSources.add(landingDataSource),
@@ -608,21 +545,14 @@ export function createTeleGeographySubmarineCableLayer({
       ]);
       const rejectedAdd = addResults.find((result) => result.status === 'rejected');
       if (!owns() || rejectedAdd) {
-        // Compensate: every add has settled by now, so removal is effective
-        // (a remove inside the deferred window would have been a no-op).
-        // Remove EVERY generation-local source regardless of settle status:
-        // Cesium's add() pushes into the collection BEFORE raising
-        // dataSourceAdded, so a REJECTED add may still have landed its
-        // mutation. remove() of a never-added source is a harmless no-op.
+
         for (const source of addedSources) {
-          try { viewer.dataSources.remove(source, true); } catch { /* collection gone */ }
+          try { viewer.dataSources.remove(source, true); } catch {                       }
         }
         if (owns() && rejectedAdd) throw rejectedAdd.reason;
         return;
       }
 
-      // Await-free commit: the viewer accepted all three sources and this
-      // load still owns the lifecycle.
       _cableDataSource = cableDataSource;
       _landingDataSource = landingDataSource;
       _referenceDataSource = referenceDataSource;
@@ -689,16 +619,13 @@ export function createTeleGeographySubmarineCableLayer({
       _referenceSweepGate.markDirty();
       viewer.scene.requestRender?.();
     } catch (error) {
-      // A stale or aborted load reports nothing: its failure belongs to a
-      // lifecycle the user already left.
+
       if (owns() && error?.name !== 'AbortError') {
         _error = error?.message || 'TeleGeography load failed';
         console.warn('[Data:telegeography-submarine-cables]', _error, error);
       }
     } finally {
-      // Only the OWNING load may clear the shared lifecycle. A stale load
-      // clearing `_loading`/`_abort` would hand a later enable/update a
-      // duplicate load while the real one is still in flight.
+
       if (generation === _loadGeneration) {
         _loading = false;
         if (_abort === abort) _abort = null;
@@ -729,17 +656,6 @@ export function createTeleGeographySubmarineCableLayer({
     entity.show = true;
   }
 
-  /**
-   * Apply the single translucent blend pass to the landing-billboard and
-   * reference-point collections. Landing entities carry only billboards and
-   * reference entities only points, so completion is one applied collection
-   * per source; a failed shape probe disables the optimization permanently
-   * for this session and says so loudly in dev builds.
-   * Both sources are probed BEFORE either is committed, so the helper's
-   * "defaults untouched on shape drift" fallback holds across the pair too —
-   * a reference-source failure can never leave the landing source already
-   * forced to TRANSLUCENT.
-   */
   function applyMarkerBlendOnce() {
     const landing = probeTranslucentMarkerBlend(_landingDataSource);
     const reference = probeTranslucentMarkerBlend(_referenceDataSource);
@@ -800,8 +716,7 @@ export function createTeleGeographySubmarineCableLayer({
     };
     const pointColor = color.withAlpha(kind === 'cable' ? 0.84 : 0.94);
     const stemColor = color.withAlpha(kind === 'cable' ? 0.58 : 0.68);
-    // Constant properties on the sweep cadence, never per-frame callbacks:
-    // the sweep redefines them through the alternating buffers below.
+
     const stemPositionBuffers = [[base, tip], [base, tip]];
 
     const entity = _referenceDataSource.entities.add({
@@ -857,8 +772,7 @@ export function createTeleGeographySubmarineCableLayer({
       if (record.entity.show !== visible) {
         record.entity.show = visible;
       }
-      // Hidden stems keep their last geometry; this same sweep refreshes them
-      // in the pass where they turn visible again.
+
       if (visible) updateCableReferenceStem(record, cameraPos, canvasHeight, fov);
     }
     for (const record of _surfaceRecords) {
@@ -882,8 +796,7 @@ export function createTeleGeographySubmarineCableLayer({
     }
     _publishScratch.length = winners.length;
     _referenceLabelCount = winners.length;
-    // The marker collections are created lazily by the visualizers, so the
-    // single-pass blend is applied on the sweep cadence until both landed.
+
     if (!_markerBlendDone) applyMarkerBlendOnce();
     if (!changed) return;
     _overlayPublisher.publish(_publishScratch);
@@ -1059,10 +972,7 @@ export function createTeleGeographySubmarineCableLayer({
       beginInteraction(viewer);
       if (!_preRenderRemover) {
         _preRenderRemover = viewer.scene.preRender.addEventListener(() => {
-          // The camera is handed to the gate so tracked/orbit cameras — which
-          // never emit moveEnd — reach the motion fallback. No render is
-          // requested for a fallback sweep: it only fires while the camera is
-          // already moving, so frames are flowing by construction.
+
           if (!_enabled || !_loaded
             || !_referenceSweepGate.shouldRun(viewer.camera)) return;
           updateReferenceVisibility();
@@ -1081,12 +991,10 @@ export function createTeleGeographySubmarineCableLayer({
       _enabled = true;
       updateVisibility();
       _overlayPublisher.show();
-      // A hide() cleared the host source, so an identical cohort must still
-      // republish on the next sweep.
+
       resetPublishSignature();
       _referenceSweepGate.markDirty();
-      // The gate is dirty-only; ask for the frame its sweep needs in case the
-      // camera is parked and nothing else is rendering.
+
       (viewer || _viewer)?.scene?.requestRender?.();
       void load(viewer || _viewer);
     },
@@ -1112,11 +1020,7 @@ export function createTeleGeographySubmarineCableLayer({
       if (_cableDataSource && viewer) viewer.dataSources.remove(_cableDataSource, true);
       if (_landingDataSource && viewer) viewer.dataSources.remove(_landingDataSource, true);
       if (_referenceDataSource && viewer) viewer.dataSources.remove(_referenceDataSource, true);
-      // hide() clears every published host entry and goes invisible while
-      // keeping the publisher reusable — the legacy layer supported re-init
-      // after destroy, and hidden publishers already drop late publishes.
-      // Pinned by the direct-destroy host test: removing this line leaves a
-      // visible overlay source with orphan labels.
+
       _overlayPublisher.hide();
       if (_clickHandler) {
         _clickHandler.destroy();

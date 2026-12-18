@@ -1,6 +1,5 @@
-// Pure-logic unit tests for the voice-lifecycle size guards (Batch 11, M13).
-// These helpers are DOM/WebRTC-free so they pin the screenshot down-scaling and
-// payload-byte estimation that keep an oversized dc.send from stranding a turn.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DataLayerManager } from '../data/manager.js';
@@ -1131,9 +1130,7 @@ test('same-response Pause aborts a real manager enable already in flight', async
   assert.equal(pauseOutput?.changed, false);
   assert.equal(pauseOutput?.enabled, false);
   assert.equal(pauseOutput?.audioState, 'stopped');
-  // The successful Pause may touch the current player before its reservation
-  // commits. Its commit then aborts the pending auto-enable synchronously, and
-  // the reconciled tool output reports the authoritative stopped/OFF result.
+
   assert.equal(trace.includes('pause:voice'), true, trace.join(' → '));
   assert.equal(trace.includes('select'), false, trace.join(' → '));
   assert.equal(trace.includes('update'), false, trace.join(' → '));
@@ -2428,18 +2425,16 @@ test('computeDownscale leaves an already-small frame untouched', () => {
 });
 
 test('computeDownscale clamps a huge landscape frame under the pixel budget', () => {
-  const maxPx = 1200 * 900; // 1,080,000
-  const out = computeDownscale(3840, 2160, maxPx); // 4K, 8.29 MP
+  const maxPx = 1200 * 900;
+  const out = computeDownscale(3840, 2160, maxPx);
   assert.ok(out.width * out.height <= maxPx, `pixels ${out.width * out.height} <= ${maxPx}`);
-  // aspect ratio preserved (16:9) within rounding
+
   assert.ok(Math.abs(out.width / out.height - 3840 / 2160) < 0.01);
 });
 
 test('computeDownscale clamps a TALL PORTRAIT frame too (the width-only bug)', () => {
   const maxPx = 1200 * 900;
-  // A narrow-but-very-tall portrait window: width alone (1080) would have
-  // passed the old 1200px width clamp untouched, but its 1080*3000 = 3.24 MP
-  // total blows the budget and must be scaled down.
+
   const out = computeDownscale(1080, 3000, maxPx);
   assert.ok(out.width * out.height <= maxPx, `portrait pixels ${out.width * out.height} <= ${maxPx}`);
   assert.ok(out.height < 3000, 'height was reduced');
@@ -2461,9 +2456,9 @@ test('computeDownscale is defensive against garbage input', () => {
 });
 
 test('estimateDataUrlBytes decodes base64 length minus the data-URL prefix', () => {
-  // "AAAA" (4 base64 chars, no padding) = 3 bytes.
+
   assert.equal(estimateDataUrlBytes('data:image/jpeg;base64,AAAA'), 3);
-  // one '=' pad => 2 bytes; two '==' pads => 1 byte
+
   assert.equal(estimateDataUrlBytes('data:image/jpeg;base64,AAA='), 2);
   assert.equal(estimateDataUrlBytes('data:image/jpeg;base64,AA=='), 1);
 });
@@ -2480,15 +2475,13 @@ test('estimateDataUrlBytes is safe on non-strings', () => {
 
 test('estimateDataUrlBytes flags a payload over the 200KB ceiling', () => {
   const LIMIT = 200 * 1024;
-  // ~300 KB of base64 (each char ~0.75 bytes) decodes well over the ceiling.
+
   const big = 'data:image/jpeg;base64,' + 'A'.repeat(300 * 1024);
   assert.ok(estimateDataUrlBytes(big) > LIMIT);
-  // A small one stays under.
+
   const small = 'data:image/jpeg;base64,' + 'A'.repeat(1024);
   assert.ok(estimateDataUrlBytes(small) < LIMIT);
 });
-
-// --- M14: item_not_found from a stale viewport-delete must be non-fatal ---
 
 test('isBenignViewportDeleteError matches an item_not_found by code', () => {
   const payload = { type: 'error', error: { code: 'item_not_found' } };
@@ -2503,7 +2496,7 @@ test('isBenignViewportDeleteError matches an echoed delete event_id even without
 
 test('isBenignViewportDeleteError does NOT swallow unrelated errors', () => {
   const pending = new Set(['evt_del_abc']);
-  // Different code, event_id we never issued → must stay fatal.
+
   const payload = { type: 'error', event_id: 'evt_other', error: { code: 'invalid_request_error' } };
   assert.equal(isBenignViewportDeleteError(payload, pending), false);
 });
@@ -2514,7 +2507,6 @@ test('isBenignViewportDeleteError is false for non-error payloads and junk', () 
   assert.equal(isBenignViewportDeleteError(undefined), false);
   assert.equal(isBenignViewportDeleteError({ type: 'error' }, new Set()), false);
 });
-
 
 test('hidden document yields no fresh frame — capture must not label a stale canvas Current', async () => {
   const originalDocument = globalThis.document;
@@ -2566,14 +2558,6 @@ test('a tab switch during the bounded render wait invalidates freshness', async 
   }
 });
 
-// ---------------------------------------------------------------------------
-// Voice cost control — persistence.
-// The stored tier picks the OpenAI model id for the next session and the stored
-// limits arm the spend cap, so both must survive corruption without either
-// throwing or silently disarming the guard.
-// ---------------------------------------------------------------------------
-
-/** Minimal in-memory localStorage stand-in. */
 function fakeVoiceStorage(seed = {}) {
   const map = new Map(Object.entries(seed));
   return {
@@ -2630,8 +2614,7 @@ test('spend limits round-trip as one object', () => {
 });
 
 test('corrupt stored limits fall back to defaults rather than disarming the cap', () => {
-  // A disarmed cap is the dangerous failure — assert we land on the default,
-  // not on Infinity.
+
   const limits = readStoredVoiceLimits(
     fakeVoiceStorage({ 'godsEyeView.voiceCost.limits': '{oops' })
   );
@@ -2646,9 +2629,7 @@ test('partially stored limits keep the default for the missing threshold', () =>
 });
 
 test('a disabled threshold survives the storage round-trip', () => {
-  // Infinity JSON-serializes to null, which reads back as "absent" and restores
-  // the DEFAULT — silently re-arming a cap the user turned off. The 'off'
-  // sentinel is what makes disabling persist.
+
   const storage = fakeVoiceStorage();
   writeStoredVoiceLimits({ warnUsd: 0, capUsd: 0 }, storage);
   const raw = storage.dump()['godsEyeView.voiceCost.limits'];
@@ -2666,20 +2647,12 @@ test('one disabled and one live threshold both round-trip', () => {
   assert.equal(restored.capUsd, 7);
 });
 
-// ---------------------------------------------------------------------------
-// Voice cost control — REAL handlers driven by a mocked Realtime event stream.
-// These exercise updateResponseState / handleRealtimeEvent / stop() rather than
-// the pure module, because the bugs they pin were all in the wiring.
-// ---------------------------------------------------------------------------
-
-/** Usage worth exactly $`usd` on STANDARD rates (audio out is $64/1M). */
 const usdUsage = (usd) => ({
   input_tokens: 0,
   output_tokens: 15625 * usd,
   output_token_details: { text_tokens: 0, audio_tokens: 15625 * usd },
 });
 
-/** A controller wired to inert UI stubs, with the cost surface present. */
 function costControllerHarness({ runner } = {}) {
   const toolCalls = [];
   const ui = {
@@ -2726,7 +2699,7 @@ const fnCallEvent = (name, itemId, callId) => ({
 
 test('F1: toggling tier mid-session does not erase accrued spend', () => {
   const { controller } = costControllerHarness();
-  controller.status = 'listening'; // live session
+  controller.status = 'listening';
   controller.costTracker = createVoiceCostTracker({
     modelId: 'gpt-realtime-2',
     limits: { warnUsd: 2, capUsd: 5 },
@@ -2742,8 +2715,7 @@ test('F1: toggling tier mid-session does not erase accrued spend', () => {
 });
 
 test('F1: the cap still fires after a mid-session toggle, at the original rates', () => {
-  // The bug this pins: rebuilding the tracker on toggle reset the meter, so
-  // repeated toggles could hold a session under the cap forever.
+
   const { controller } = costControllerHarness();
   controller.status = 'listening';
   controller.costTracker = createVoiceCostTracker({
@@ -2752,10 +2724,10 @@ test('F1: the cap still fires after a mid-session toggle, at the original rates'
   });
   for (let i = 0; i < 4; i += 1) {
     controller.recordUsage(usdUsage(1));
-    controller.setVoiceTier(i % 2 === 0 ? 'mini' : 'standard'); // toggle spam
+    controller.setVoiceTier(i % 2 === 0 ? 'mini' : 'standard');
   }
   assert.equal(controller.costTracker.state().capReached, false, '$4 is under the cap');
-  controller.recordUsage(usdUsage(1)); // $5 — crosses
+  controller.recordUsage(usdUsage(1));
   assert.equal(controller.costTracker.state().capReached, true);
   assert.equal(controller.isSessionEnding(), true);
 });
@@ -2766,7 +2738,7 @@ test('F1: the toggle still records the next-session preference while live', () =
   controller.setVoiceTier('mini');
   assert.equal(controller.voiceTier, 'mini');
   assert.equal(ui.tierButton.textContent, 'MINI');
-  // ...and says so, rather than implying the live session switched.
+
   assert.match(ui.tierButton.title, /this session stays on/i);
 });
 
@@ -2780,7 +2752,7 @@ test('F1: when idle, toggling does re-price the preview meter', () => {
 test('F4: once the cap latches, queued function calls do not execute', async () => {
   const { controller, toolCalls } = costControllerHarness();
   controller.status = 'listening';
-  controller.costCapStopped = true; // latched by a prior cap
+  controller.costCapStopped = true;
   await controller.handleRealtimeEvent({
     data: JSON.stringify({
       type: 'response.function_call_arguments.done',
@@ -2794,11 +2766,7 @@ test('F4: once the cap latches, queued function calls do not execute', async () 
 });
 
 test('F4: a cap between tool events stops every later tool', async () => {
-  // The real sequence this guards. Function-call events arrive BEFORE the
-  // response.done that carries usage, so tool N runs, the cap then trips, and
-  // tool N+1 must not dispatch. extractFunctionCalls yields at most one call
-  // per event, so this across-events path is the only reachable one — the
-  // single pre-loop gate covers it, and there is no per-iteration check.
+
   const executed = [];
   const { controller } = costControllerHarness({
     runner: async (name) => { executed.push(name); return { ok: true }; },
@@ -2813,7 +2781,7 @@ test('F4: a cap between tool events stops every later tool', async () => {
   await controller.handleRealtimeEvent(fnCallEvent('set_hud', 'i1', 'c1'));
   assert.deepEqual(executed, ['set_hud'], 'healthy session executes normally');
 
-  await controller.handleRealtimeEvent(doneEvent(usdUsage(9))); // trips the cap
+  await controller.handleRealtimeEvent(doneEvent(usdUsage(9)));
   assert.equal(controller.isSessionEnding(), true);
 
   await controller.handleRealtimeEvent(fnCallEvent('fly_to_location', 'i2', 'c2'));
@@ -2821,7 +2789,7 @@ test('F4: a cap between tool events stops every later tool', async () => {
 });
 
 test('F4: tools DO execute normally while the session is healthy', async () => {
-  // Guards the gate against being trivially always-on.
+
   const { controller, toolCalls } = costControllerHarness();
   controller.status = 'listening';
   controller.dc = { readyState: 'open', send() {}, close() {} };
@@ -2838,7 +2806,7 @@ test('F4: tools DO execute normally while the session is healthy', async () => {
 });
 
 test('F4: an output_item.done arriving after the cap does not execute either', async () => {
-  // The other extractor path (response.output_item.done), same guarantee.
+
   const { controller, toolCalls } = costControllerHarness();
   controller.status = 'listening';
   controller.dc = { readyState: 'open', send() {}, close() {} };
@@ -2859,9 +2827,7 @@ test('F4: an output_item.done arriving after the cap does not execute either', a
 });
 
 test('F5: teardown always closes the channel, in one step', () => {
-  // The drain that used to live here could not work: stop() closes the peer
-  // connection immediately after, which closes the data channels a drain would
-  // listen on. Teardown is now unconditional and single-step.
+
   const { controller } = costControllerHarness();
   controller.status = 'listening';
   let closed = false;
@@ -2877,9 +2843,7 @@ test('F5: teardown always closes the channel, in one step', () => {
 });
 
 test('F5: a response in flight at teardown marks the accounting INCOMPLETE', () => {
-  // We have no token telemetry for an unfinished response, so we flag the
-  // accounting as partial rather than inventing a number for it. Deliberately
-  // not framed as a floor — the estimate can also run high.
+
   const { controller } = costControllerHarness();
   controller.status = 'listening';
   controller.costTracker = createVoiceCostTracker({
@@ -2911,8 +2875,7 @@ test('F5: a clean teardown does not mark the total incomplete', () => {
 });
 
 test('F2/F5: no stray message listener survives teardown to double-meter', () => {
-  // The removed drain attached a SECOND 'message' listener while the normal
-  // handler stayed attached, so a late response.done was metered twice.
+
   const { controller } = costControllerHarness();
   controller.status = 'listening';
   const added = [];
@@ -2929,8 +2892,7 @@ test('F2/F5: no stray message listener survives teardown to double-meter', () =>
 });
 
 test('F3: setVoiceTier does NOT rebuild the tracker while transport is live', () => {
-  // 'error' reports !isActive() but can still hold an open channel delivering a
-  // late response.done — rebuilding there sends that usage to a preview tracker.
+
   const { controller } = costControllerHarness();
   controller.costTracker = createVoiceCostTracker({
     modelId: 'gpt-realtime-2',
@@ -2959,8 +2921,7 @@ test('F3: once fully settled, setVoiceTier does rebuild the preview tracker', ()
 });
 
 test('F4: two clicks during a live session return to the original preference', () => {
-  // The bug: toggleVoiceTier() derived the next tier from the immutable live
-  // TRACKER, so every click during a standard session selected 'mini' again.
+
   const { controller, ui } = costControllerHarness();
   controller.status = 'listening';
   controller.costTracker = createVoiceCostTracker({ modelId: 'gpt-realtime-2' });
@@ -2985,8 +2946,7 @@ test('F4: the toggle alternates across many clicks mid-session', () => {
 });
 
 test('F3: an unrecognised session model bills at the most expensive known rates', () => {
-  // An env override can point a tier at any model id; pricing it cheap (or
-  // free) is what lets a cap be overrun.
+
   const tracker = createVoiceCostTracker({
     modelId: 'gpt-realtime-9-experimental',
     limits: { warnUsd: 2, capUsd: 5 },
@@ -2998,13 +2958,6 @@ test('F3: an unrecognised session model bills at the most expensive known rates'
   assert.ok(unknownCost >= standardCost, 'never cheaper than the priciest known model');
 });
 
-/**
- * The Realtime API rejects a second concurrent `response.create`
- * (`conversation_already_has_active_response`) and the rejected turn is lost.
- * Every client trigger goes through the in-flight guard except the typed-command
- * path, which fired straight out — so a typed command landing mid-answer was
- * silently dropped instead of answered.
- */
 function textCommandController() {
   const sent = [];
   const controller = new GevRealtimeController({
@@ -3038,7 +2991,7 @@ test('the deferred typed turn is answered once when the active response finishes
   controller.updateResponseState({ type: 'response.done', response: { status: 'completed' } });
   assert.deepEqual(sent, ['client.user_text', 'client.response_create.user_text']);
   assert.equal(controller.pendingUserTextResponse, false);
-  // A second completion must not produce a second answer to the same command.
+
   controller.updateResponseState({ type: 'response.done', response: { status: 'completed' } });
   assert.deepEqual(sent, ['client.user_text', 'client.response_create.user_text']);
 });
@@ -3068,7 +3021,6 @@ test('an overlapping-response rejection is dropped, never replayed', () => {
   assert.deepEqual(sent, ['client.user_text'], 'and must not speak the same turn again');
 });
 
-/** A late function call from response `responseId`, as the server sends it. */
 function lateToolEvent(responseId, callId) {
   return {
     data: JSON.stringify({
@@ -3081,7 +3033,6 @@ function lateToolEvent(responseId, callId) {
   };
 }
 
-/** Wire the dispatch collaborators a bare controller does not have in a unit test. */
 function toolDispatchController() {
   const { controller, sent } = textCommandController();
   const dispatched = [];
@@ -3108,12 +3059,9 @@ test('a typed command supersedes the old response, so its late tools never fire'
   controller.sendTextCommand('stop');
   assert.equal(controller.isSupersededResponse('resp_old'), true);
 
-  // The same event the control case dispatched, now belonging to a turn the
-  // operator has replaced.
   await controller.handleRealtimeEvent(lateToolEvent('resp_old', 'call_stale'));
   assert.deepEqual(dispatched, [], 'a stale turn must not mutate the map after a newer command');
-  // The call is REFUSED, not ignored: it is still answered (see the terminal
-  // output pin below), but nothing about it creates a response.
+
   assert.deepEqual(sent, ['client.user_text', 'client.function_call_output']);
   assert.equal(
     sent.filter((label) => label.startsWith('client.response_create')).length,
@@ -3146,9 +3094,7 @@ test('a typed command drops the old response’s queued follow-up confirmation',
 });
 
 test('a burst of typed commands coalesces into one answer, keeping both items', () => {
-  // Deliberate policy, pinned so it cannot drift: both commands stay in the
-  // conversation so the model sees the full intent, but they share one
-  // response rather than racing two.
+
   const { controller, sent } = textCommandController();
   controller.setVoiceSpeaker = () => {};
   controller.recordUsage = () => {};
@@ -3175,9 +3121,7 @@ test('a live response is untouched when no typed command superseded it', () => {
 });
 
 test('a refused superseded call is still answered with a terminal output', async () => {
-  // Every function call must be answered. Leaving one unanswered strands a
-  // pending call in the conversation and deadlocks the model — the same hazard
-  // callDedupeKeys is written to avoid. Refusing is not ignoring.
+
   const { controller, sent, dispatched } = toolDispatchController();
   const outputs = [];
   controller.sendToolOutput = (callId, result) => {
@@ -3203,7 +3147,6 @@ test('a refused superseded call is still answered with a terminal output', async
   );
 });
 
-/** The OTHER server surface for the same call: response.output_item.done. */
 function lateToolItemEvent(responseId, callId, itemId = 'item_stale') {
   return {
     data: JSON.stringify({
@@ -3221,10 +3164,7 @@ function lateToolItemEvent(responseId, callId, itemId = 'item_stale') {
 }
 
 test('the two server surfaces of one refused call collapse to a single output', async () => {
-  // The same call arrives as BOTH response.function_call_arguments.done and
-  // response.output_item.done. Replaying one type twice would only prove the
-  // event is idempotent; the collapse that matters is across surfaces, since
-  // two outputs for one call_id is its own protocol error.
+
   const { controller } = toolDispatchController();
   const outputs = [];
   controller.sendToolOutput = (callId) => { outputs.push(callId); return true; };
@@ -3236,7 +3176,7 @@ test('the two server surfaces of one refused call collapse to a single output', 
 });
 
 test('a genuinely different refused call still gets its own output', async () => {
-  // The collapse must key on call identity, not on "we already refused one".
+
   const { controller } = toolDispatchController();
   const outputs = [];
   controller.sendToolOutput = (callId) => { outputs.push(callId); return true; };

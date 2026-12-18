@@ -13,7 +13,6 @@ function safeHttpUrl(value) {
   }
 }
 
-/** Normalize a Nominatim reverse-geocode response into cockpit-sized place context. */
 export function normalizeRegionalPlace(payload) {
   const address = payload?.address || {};
   const locality = cleanText(
@@ -35,7 +34,6 @@ export function normalizeRegionalPlace(payload) {
   };
 }
 
-/** Normalize and deduplicate GDELT ArticleList output without trusting article HTML. */
 export function normalizeRegionalArticles(payload, limit = MAX_ARTICLES) {
   const rows = Array.isArray(payload?.articles) ? payload.articles : [];
   const seen = new Set();
@@ -64,7 +62,6 @@ export function normalizeRegionalArticles(payload, limit = MAX_ARTICLES) {
   return articles;
 }
 
-/** Normalize Open-Meteo current conditions into a small source-stamped record. */
 export function normalizeRegionalWeather(payload) {
   const current = payload?.current;
   if (!current || !Number.isFinite(Number(current.temperature_2m))) return null;
@@ -72,8 +69,7 @@ export function normalizeRegionalWeather(payload) {
     if (value === null || value === undefined || value === '') return null;
     return Number.isFinite(Number(value)) ? Number(value) : null;
   };
-  // Open-Meteo reports zone-naive timestamps ("2026-08-17T00:15") that are UTC,
-  // but JS parses zoneless date-times as LOCAL — pin them to UTC explicitly.
+
   const observedRaw = typeof current.time === 'string' && !/(?:[zZ]|[+-]\d\d:?\d\d)$/.test(current.time)
     ? `${current.time}Z`
     : current.time;
@@ -90,7 +86,6 @@ export function normalizeRegionalWeather(payload) {
   };
 }
 
-/** Translate the WMO weather code used by Open-Meteo into concise cockpit copy. */
 export function weatherCodeLabel(code) {
   const value = Number(code);
   if (!Number.isFinite(value)) return 'CONDITIONS UNKNOWN';
@@ -107,7 +102,6 @@ export function weatherCodeLabel(code) {
   return 'MIXED CONDITIONS';
 }
 
-/** Great-circle distance used to avoid refetching a regional brief every animation frame. */
 export function regionalDistanceM(from, to) {
   if (![from?.latitude, from?.longitude, to?.latitude, to?.longitude].every(Number.isFinite)) {
     return Infinity;
@@ -121,7 +115,6 @@ export function regionalDistanceM(from, to) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-/** Fetch a bounded regional brief through the same-origin dev/preview proxy. */
 export async function fetchRegionalBrief(latitude, longitude, { signal } = {}) {
   if (![latitude, longitude].every(Number.isFinite)) throw new Error('Valid coordinates are required');
   const params = new URLSearchParams({ latitude: latitude.toFixed(5), longitude: longitude.toFixed(5) });

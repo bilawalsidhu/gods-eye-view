@@ -1,7 +1,5 @@
-/**
- * Noir Style — Desaturation + High Contrast + Vignette
- * Classic film noir / detective movie look
- */
+
+
 export const noirShader = {
   name: 'noir',
   uniforms: {
@@ -9,7 +7,7 @@ export const noirShader = {
     grainAmt: { default: 0.5, min: 0, max: 1, label: 'Grain' },
     vignetteAmt: { default: 0.5, min: 0, max: 1, label: 'Vignette' },
   },
-  fragmentShader: /* glsl */ `
+  fragmentShader:            `
     uniform sampler2D colorTexture;
     uniform vec2 colorTextureDimensions;
     uniform float intensity;

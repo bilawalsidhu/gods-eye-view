@@ -34,7 +34,7 @@ test('an unnamed feature reads as its class, never as a raw OSM id', () => {
     { type: 'way', id: 22, center: { lat: 30.3, lon: -97.6 }, tags: { military: 'airfield' } },
     { type: 'node', id: 33, lat: 30.4, lon: -97.5, tags: { military: 'naval_base' } },
     { type: 'node', id: 44, lat: 30.5, lon: -97.4, tags: { landuse: 'military' } },
-    // A blank OSM name must fall through to the class, not to an empty label.
+
     { type: 'node', id: 55, lat: 30.6, lon: -97.3, tags: { military: 'range', name: '   ' } },
   ] }, '2026-08-18T00:00:00.000Z');
 
@@ -46,7 +46,7 @@ test('an unnamed feature reads as its class, never as a raw OSM id', () => {
     assert.doesNotMatch(record.name, /\d/, `label must carry no OSM id: ${record.name}`);
     assert.doesNotMatch(record.name, /[()]/, `label must carry no id parenthetical: ${record.name}`);
   }
-  // The id is not lost — attribution and the details panel still resolve it.
+
   assert.equal(result.records[0].id, 'osm:way:10981656305');
   assert.deepEqual(result.records[0].sources, [
     { name: 'OpenStreetMap', id: 'way/10981656305', retrievedAt: '2026-08-18T00:00:00.000Z' },
@@ -76,10 +76,7 @@ test('accepts only small non-dateline request bboxes', () => {
 });
 
 test('a way with only bounds is kept, at the midpoint of that box', () => {
-  // The proxy asks for `out center tags geom` and Overpass honours only the
-  // LAST geometry mode, so `center` is never emitted and every way/relation
-  // arrives carrying `bounds` instead. Dropping those rendered nodes and
-  // nothing else — an empty screen over mapped installations.
+
   const result = normalizeMilitaryInstallations({ elements: [
     { type: 'way', id: 92701457, bounds: { minlat: 51.94, minlon: 7.98, maxlat: 51.96, maxlon: 8.02 },
       tags: { military: 'barracks', name: 'Sportschule der Bundeswehr' } },
@@ -113,11 +110,11 @@ test('an explicit centre still wins over bounds', () => {
 
 test('an out-of-range or incomplete bounds box is dropped, not averaged', () => {
   const result = normalizeMilitaryInstallations({ elements: [
-    // latitude past the pole
+
     { type: 'way', id: 1, bounds: { minlat: 80, minlon: 0, maxlat: 95, maxlon: 1 }, tags: { military: 'range' } },
-    // longitude past the antimeridian
+
     { type: 'way', id: 2, bounds: { minlat: 0, minlon: 170, maxlat: 1, maxlon: 181 }, tags: { military: 'range' } },
-    // a half-filled box would average to a plausible-looking lie
+
     { type: 'way', id: 3, bounds: { minlat: 10, maxlat: 12 }, tags: { military: 'range' } },
     { type: 'way', id: 4, bounds: {}, tags: { military: 'range' } },
     { type: 'way', id: 5, tags: { military: 'range' } },
@@ -139,12 +136,11 @@ test('non-numeric bounds never coerce into a mapped site at zero', () => {
 
 test('an inverted or dateline-spanning bounds box is dropped rather than midpointed', () => {
   const result = normalizeMilitaryInstallations({ elements: [
-    // south above north
+
     { type: 'way', id: 6, bounds: { minlat: 10, minlon: 0, maxlat: 8, maxlon: 1 }, tags: { military: 'range' } },
-    // west east of east: a dateline-spanning box would midpoint to longitude 0
+
     { type: 'way', id: 7, bounds: { minlat: 5, minlon: 179, maxlat: 6, maxlon: -179 }, tags: { military: 'range' } },
-    // ascending but implausibly wide: Overpass reports an antimeridian feature
-    // as minlon -179 / maxlon 179, which also midpoints to longitude 0
+
     { type: 'way', id: 8, bounds: { minlat: 5, minlon: -179, maxlat: 6, maxlon: 179 }, tags: { military: 'range' } },
   ] });
   assert.deepEqual(result.records, []);

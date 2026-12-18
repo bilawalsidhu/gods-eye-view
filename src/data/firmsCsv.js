@@ -1,28 +1,11 @@
-/**
- * NASA FIRMS area-CSV parsing — pure functions, no Cesium/DOM/network.
- *
- * Upstream: https://firms.modaps.eosdis.nasa.gov/api/area/csv/{KEY}/{SOURCE}/world/{days}
- * VIIRS header (confirmed live 2026-07-16):
- *   latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,
- *   instrument,confidence,version,bright_ti5,frp,daynight
- *
- * Quirks this module owns:
- * - `confidence` is CATEGORICAL for VIIRS (`l`/`n`/`h`) — passed through raw.
- * - `acq_time` is NOT zero-padded ("45" = 00:45 UTC) — kept as-is in records;
- *   {@link acquisitionMsUtc} does the padding.
- * - Upstream errors come back as HTML or plain text ("Invalid MAP_KEY"),
- *   never CSV — {@link isLikelyCsv} gates parsing.
- * - `days=1` means "current UTC day" (nearly empty just after 00:00 UTC), so
- *   callers fetch days=2 and clamp with {@link filterTrailing24h}.
- */
 
-/** Header fields that must all be present for a payload to count as FIRMS CSV. */
+
 const REQUIRED_HEADER_FIELDS = ['latitude', 'longitude', 'acq_date', 'acq_time', 'confidence', 'frp'];
 
 const HOUR_MS = 3600_000;
-/** Trailing window size for {@link filterTrailing24h}. */
+
 const WINDOW_MS = 24 * HOUR_MS;
-/** Forward slack for {@link filterTrailing24h} (upstream/local clock skew). */
+
 const FORWARD_SLACK_MS = 2 * HOUR_MS;
 
 /**
@@ -59,8 +42,6 @@ export function parseFirmsCsv(text) {
   if (!isLikelyCsv(text)) return null;
   const lines = text.split('\n');
 
-  // Locate the header (first non-empty line) and build a column index so the
-  // parser survives column reordering across FIRMS product versions.
   let headerIndex = 0;
   while (headerIndex < lines.length && !lines[headerIndex].trim()) headerIndex += 1;
   const header = lines[headerIndex].trim().toLowerCase().split(',').map((f) => f.trim());
@@ -82,7 +63,7 @@ export function parseFirmsCsv(text) {
     const line = lines[i].trim();
     if (!line) continue;
     const parts = line.split(',');
-    if (parts.length < header.length) continue; // malformed row — skip
+    if (parts.length < header.length) continue;
     const lat = Number(parts[iLat]);
     const lon = Number(parts[iLon]);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
@@ -91,14 +72,13 @@ export function parseFirmsCsv(text) {
       lat,
       lon,
       frp: finiteOrZero(parts[iFrp]),
-      // Categorical (l/n/h) or numeric — passed through raw; display
-      // normalization happens client-side (normalizeConfidence).
+
       confidence: cell(parts, iConfidence),
       brightness: finiteOrZero(parts[iBrightness]),
       brightnessTi5: finiteOrZero(parts[iBrightnessTi5]),
       daynight: cell(parts, iDaynight),
       acqDate: cell(parts, iAcqDate),
-      acqTime: cell(parts, iAcqTime), // NOT zero-padded — kept verbatim
+      acqTime: cell(parts, iAcqTime),
       satellite: cell(parts, iSatellite),
       instrument: cell(parts, iInstrument),
     });
@@ -152,13 +132,11 @@ export function filterTrailing24h(records, nowMs) {
   });
 }
 
-/** Trimmed string cell at index, '' for missing columns. */
 function cell(parts, index) {
   if (index === undefined || parts[index] === undefined) return '';
   return parts[index].trim();
 }
 
-/** Numeric cell → finite number, else 0. */
 function finiteOrZero(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;

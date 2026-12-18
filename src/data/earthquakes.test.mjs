@@ -1,6 +1,5 @@
-// src/data/earthquakes.test.mjs
-// Focused tests for the pure analyst-record mapper (analyst query engine seam).
-// Pure function — no viewer/DOM needed; imported directly.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -163,12 +162,6 @@ test('real earthquake lifecycle publishes host labels while runtime entities car
   }
 });
 
-// ── Perf pin: the 2026-08-20 earthquakes frame-rate cliff ────────────────────
-// Every disc is a CLAMP_TO_GROUND ellipse. When its axes were a
-// `CallbackProperty`, Cesium re-tessellated all 58 ground primitives on EVERY
-// frame: 32.4 ms/frame and 30 fps for 58 contacts, against 1.4 ms/60 fps with
-// the layer off. Static axes restored 60 fps. Both halves of the fix are
-// pinned — the runtime property shape, and the source-level guards.
 test('quake disc axes are STATIC — a per-frame callback re-tessellates ground geometry', async () => {
   const originalFetch = globalThis.fetch;
   const dataSources = [];
@@ -206,7 +199,7 @@ test('quake disc axes are STATIC — a per-frame callback re-tessellates ground 
         `${axis} must not be a CallbackProperty — it rebuilds the ground primitive every frame`,
       );
       assert.equal(property.isConstant, true, `${axis} must be a constant property`);
-      // Magnitude 5.5 → 2^5.5 * 1000 m, unchanged by the dropped pulse.
+
       assert.equal(property.getValue(Cesium.JulianDate.now()), Math.pow(2, 5.5) * 1000);
     }
   } finally {
@@ -215,11 +208,6 @@ test('quake disc axes are STATIC — a per-frame callback re-tessellates ground 
   }
 });
 
-// Dropping the continuous-render hold is only safe if new poll data still reaches
-// the screen. In idle mode nothing repaints on its own, so the manager's one-shot
-// request after each tick is now load-bearing for this layer. Wires the REAL layer
-// into the REAL manager with the governor installed, rather than trusting the
-// arrangement by inspection.
 test('a quake poll still reaches the screen with the render loop idle', async () => {
   const originalFetch = globalThis.fetch;
   const renderRequests = [];
@@ -247,34 +235,26 @@ test('a quake poll still reaches the screen with the render loop idle', async ()
 
   _resetRenderGovernorForTest();
   installRenderGovernor(viewer);
-  // Installing the governor enters idle mode, which itself paints one settling
-  // frame. Drop that from the baseline or the enable assertion below can pass on
-  // the install alone, without the manager ever requesting anything.
+
   renderRequests.length = 0;
   const manager = new DataLayerManager(viewer);
-  // updateInterval -1 keeps the poll loop unarmed; we drive one tick by hand.
+
   manager.register({ ...layer, updateInterval: -1 });
   try {
     await manager.setEnabled('earthquakes', true, { origin: 'test' });
 
-    // The whole point of the change: enabling quakes must not pin the loop on.
     assert.equal(getRenderGovernorDiagnostics().mode, 'idle', 'quakes must not force continuous render');
     assert.deepEqual(getRenderGovernorDiagnostics().holds, []);
     assert.equal(viewer.scene.requestRenderMode, true, 'the governor really is in idle mode');
 
-    // ...and the poll that populated the discs must still have asked for a frame,
-    // because in idle mode nothing repaints on its own.
     assert.ok(dataSources[0].entities.values.length > 0, 'the enable poll produced discs');
     assert.ok(renderRequests.length > 0, 'enabling the layer must request a render in idle mode');
-    // Named, not merely counted: the frame has to come from the manager's
-    // visibility request, not from some incidental repaint.
+
     assert.ok(
       getRenderGovernorDiagnostics().recentRequests.some(({ reason }) => reason === 'layer-visibility'),
       'the enable frame must be the manager\'s layer-visibility request',
     );
 
-    // A LATER poll must request its own frame too — the enable-time
-    // 'layer-visibility' request cannot cover refreshes that arrive minutes later.
     const beforeRefresh = renderRequests.length;
     await manager._runPeriodicUpdate('earthquakes', manager.layers.get('earthquakes'));
     assert.ok(

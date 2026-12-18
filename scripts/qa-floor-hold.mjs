@@ -1,35 +1,5 @@
 #!/usr/bin/env node
-/**
- * scripts/qa-floor-hold.mjs — a grounded contact holds its floor through a
- * terrain-proxy outage (owner incident, 2026-08-21).
- *
- * Reproduces the incident end to end against the RENDERED mesh:
- *
- *   phase A  the terrain proxy is healthy. A GROUNDED contact reporting no
- *            altitude at all (the AXEL21 profile — a few knots, alt unknown)
- *            settles onto its resolved floor.
- *   phase B  every `/api/terrain/heights` request answers 504 — the same
- *            "[terrain-heights-proxy] refresh incomplete" the server logged —
- *            and the contact taxis into cells that were never warmed.
- *
- * The contact must stay ON the mesh through phase B. Without the hold it falls
- * to the geoid, which at an inland field is ~150 m of burial.
- *
- *   node scripts/qa-floor-hold.mjs                       # real GPU (ANGLE/Metal)
- *   node scripts/qa-floor-hold.mjs --headful             # watch it
- *   QA_BASE_URL=http://localhost:4257 node scripts/qa-floor-hold.mjs
- *
- * GPU BACKEND MATTERS. `scene.sampleHeight` answers on both backends, but
- * software rasterization streams a coarser LOD. Measured directly, one probe
- * point on the Austin apron read ~20.9 m under swiftshader against ~168.4 m
- * under Metal — a backend comparison at one point, not to be confused with the
- * same-backend run-to-run spread (122.1 m vs 20.6 m on a cell centre) that
- * retired the hold chain's unvalidated tier. The
- * default is the real GPU. Under `--angle=swiftshader` the rendered-mesh oracle
- * is reported as unavailable rather than trusted, and the run falls back to the
- * bare-earth DEM (fetched server-side, so the simulated outage cannot reach
- * it) — a weaker but still decisive check, since the geoid sits ~150 m below it.
- */
+
 import puppeteer from 'puppeteer';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,8 +9,7 @@ const argv = Object.fromEntries(process.argv.slice(2)
   .map((a) => a.replace(/^--/, '').split('=')).map(([k, v]) => [k, v ?? true]));
 const ANGLE = String(argv.angle || 'metal');
 const HEADFUL = !!argv.headful;
-// Austin airport apron by default — the site qa-floor-verify pins, where the
-// mesh sits ~150 m above the geoid and burial is unmistakable.
+
 const SITE = {
   lat: Number.isFinite(Number(argv.lat)) ? Number(argv.lat) : 30.1975,
   lon: Number.isFinite(Number(argv.lon)) ? Number(argv.lon) : -97.6660,
@@ -90,7 +59,7 @@ await page.evaluateOnNewDocument((site, icao) => {
     if (app && url.pathname === '/api/opensky') {
       const c = window.__CONTACT;
       const t = Math.floor(Date.now() / 1000);
-      // baro_altitude (7) and geo_altitude (13) both null, on_ground true.
+
       return Promise.resolve(json({
         time: t,
         states: [[c.icao, 'AXEL21', 'Synthetica', t, t, c.lon, c.lat,
@@ -107,7 +76,7 @@ console.log(`\nFloor hold through a terrain outage\n  App  : ${APP_URL}\n  GPU  
 await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 await page.waitForFunction(() => window.__godsEyeView?.viewer && window.__godsEyeView?.dataManager,
   { timeout: 150000 });
-await sleep(12000); // let the boot fly-to settle before pinning
+await sleep(12000);
 
 await page.evaluate((site) => { window.__SITE = site; }, SITE);
 const pin = () => page.evaluate(() => {
@@ -125,7 +94,6 @@ const pin = () => page.evaluate(() => {
 await pin();
 await page.evaluate(async () => { await window.__godsEyeView.dataManager.toggle('flights'); });
 
-/** Reads the contact's rendered height and the rendered mesh beneath it. */
 const measure = () => page.evaluate(async (icao) => {
   const v = window.__godsEyeView.viewer;
   const C = v.camera.positionCartographic.constructor;
@@ -140,20 +108,15 @@ const measure = () => page.evaluate(async (icao) => {
       } else if (p.boundingSphere && p.modelMatrix) models.push(p);
     }
   };
-  try { walk(v.scene.primitives); } catch { /* mid-teardown */ }
+  try { walk(v.scene.primitives); } catch {                    }
   if (!bb?.position) return { error: 'contact billboard not found' };
   const carto = C.fromCartesian(bb.position);
   const lat = carto.latitude * 180 / Math.PI;
   const lon = carto.longitude * 180 / Math.PI;
-  // `sampleHeight` runs an offscreen PICK pass, so it needs the scene to be
-  // rendering. This app parks its render loop when idle (the wave-2 governor),
-  // and a probe fired against a parked scene — or one whose tiles are still
-  // streaming after a camera move — reads `undefined`. Pump a frame through the
-  // app's own governor hook before each attempt, exactly as the fly_route
-  // harness does, and accept the coarse cell centre as a fallback point.
+
   const pump = () => new Promise((resolve) => {
-    try { window.__godsEyeView.requestRender?.(); } catch { /* no governor */ }
-    try { v.scene.requestRender(); } catch { /* explicit-render off */ }
+    try { window.__godsEyeView.requestRender?.(); } catch {                   }
+    try { v.scene.requestRender(); } catch {                           }
     requestAnimationFrame(() => requestAnimationFrame(resolve));
   });
   let mesh = null;
@@ -164,7 +127,7 @@ const measure = () => page.evaluate(async (icao) => {
         try {
           const h = v.scene.sampleHeight(C.fromDegrees(pLon, pLat, 0), exclude);
           if (Number.isFinite(h)) { mesh = h; break; }
-        } catch { /* mid-stream */ }
+        } catch {                  }
       }
       if (mesh != null) break;
     }
@@ -176,10 +139,6 @@ const measure = () => page.evaluate(async (icao) => {
   };
 }, ICAO);
 
-/** Bare-earth ground truth, fetched SERVER-SIDE so the page's simulated outage
- *  cannot touch it. The photoreal mesh sits ABOVE bare earth, so this is the
- *  weaker of the two oracles — but the geoid is ~150 m below it, so burial is
- *  still unmistakable. */
 const truth = new Map();
 async function demTruth(lat, lon) {
   const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
@@ -191,7 +150,7 @@ async function demTruth(lat, lon) {
       const v = Number((await res.json())?.results?.[0]?.ellipsoid);
       if (Number.isFinite(v)) h = v;
     }
-  } catch { /* the oracle is best-effort too */ }
+  } catch {                                     }
   truth.set(key, h);
   return h;
 }
@@ -222,7 +181,7 @@ fs.writeFileSync(path.join(OUT_DIR, `hold-A-warm-${ANGLE}.png`), await page.scre
 console.log('\nphase B — every terrain request answers 504 from here');
 await page.evaluate(() => { window.__TERRAIN_FAIL = true; });
 for (let i = 1; i <= 4; i++) {
-  await page.evaluate(() => { window.__CONTACT.lon += 0.0016; }); // ~150 m east per poll
+  await page.evaluate(() => { window.__CONTACT.lon += 0.0016; });
   await sleep(32000);
   await pin();
   await sample('B', `poll+${i}`);

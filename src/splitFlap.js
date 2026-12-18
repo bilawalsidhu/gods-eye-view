@@ -55,30 +55,16 @@
  * board read as a departure board.
  */
 
-/**
- * One-line kill switch. Flip to `false` and every chip goes back to a plain
- * instant text swap with no other code change.
- */
 export const SPLIT_FLAP_ENABLED = true;
 
-/** Time one character spends flipping. */
 export const FLAP_CHAR_MS = 190;
-/** Nominal gap between consecutive characters starting their flip. */
+
 export const FLAP_STAGGER_MS = 26;
-/**
- * Hard ceiling for a whole cascade. Long labels compress their stagger to
- * fit rather than running on — a chip that flaps for a full second reads as
- * a slot machine, not a quiet mechanical settle.
- */
+
 export const FLAP_MAX_TOTAL_MS = 620;
-/** Slack after the last character lands before the cells are stripped. */
+
 export const FLAP_SETTLE_SLACK_MS = 60;
-/**
- * Fraction of a character's flip at which the outgoing glyph has rotated
- * away and the incoming one takes over as what the eye reads. MUST track the
- * `gev-flap-out`/`gev-flap-in` keyframe crossover in style.css — it is what
- * makes an interrupted cascade pick honest outgoing glyphs.
- */
+
 export const FLAP_TURN_RATIO = 0.5;
 
 const HOST_CLASS = 'gev-flap-host';
@@ -89,16 +75,10 @@ const CELL_CLASS = 'gev-flap-cell';
 const FLAPPING_CLASS = 'is-flapping';
 const SIZING_CLASS = 'gev-flap-sizing';
 
-/**
- * What a reserved-but-empty column shows. A column the new string does not
- * reach is not removed mid-cascade — it flaps to a blank and holds its place,
- * which is both what a real board does and what keeps column indices stable.
- */
 const BLANK = ' ';
 
-/** In-flight cascade state, keyed by element so nothing is stored on the node. */
 const flapStates = new WeakMap();
-/** Teardown for an in-flight width ease (listeners, not timers). */
+
 const widthEases = new WeakMap();
 
 function positiveNumber(value, fallback) {
@@ -138,7 +118,6 @@ export function planSplitFlap(fromText, toText, options = {}) {
   const baseStagger = positiveNumber(options.staggerMs, FLAP_STAGGER_MS);
   const maxTotalMs = positiveNumber(options.maxTotalMs, FLAP_MAX_TOTAL_MS);
 
-  // Code-point safe: a chip label may carry a separator like '·'.
   const fromChars = Array.from(String(fromText ?? ''));
   const toChars = Array.from(String(toText ?? ''));
   const width = Math.max(fromChars.length, toChars.length);
@@ -163,7 +142,6 @@ export function planSplitFlap(fromText, toText, options = {}) {
     };
   }
 
-  // Compress the stagger so the whole cascade fits the budget.
   const span = lastChanged - firstChanged + 1;
   const room = Math.max(0, maxTotalMs - charMs);
   const staggerMs = span > 1 ? Math.min(baseStagger, room / (span - 1)) : 0;
@@ -180,8 +158,7 @@ export function planSplitFlap(fromText, toText, options = {}) {
       from,
       to,
       changed,
-      // The string shrank: this column has an old glyph to flap away and no
-      // new one, so it flaps to a blank and holds its place (invariant 4).
+
       vacating: changed && to === '' && from !== '',
       delayMs: changed ? Math.round((index - firstChanged) * staggerMs) : 0,
     });
@@ -197,13 +174,6 @@ export function planSplitFlap(fromText, toText, options = {}) {
   };
 }
 
-/**
- * What one column is showing, before or after it turns over.
- *
- * A column with no glyph on the side being asked for is a RESERVED BLANK, not
- * an absence: it is still on the board, holding its width and its index. That
- * is what keeps the returned string positionally true.
- */
 function displayedGlyph(cell, turned) {
   if (!cell.changed) return cell.to;
   return (turned ? cell.to : cell.from) || BLANK;
@@ -244,23 +214,12 @@ export function visibleGlyphs(plan, elapsedMs, options = {}) {
   return out;
 }
 
-/** Whether the viewer asked for reduced motion. */
 function prefersReducedMotion() {
   return typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/**
- * Whether an element is actually on screen right now.
- *
- * `getClientRects()` alone is not enough: clean-UI and recording mode hide the
- * chips with `opacity: 0 !important; visibility: hidden !important` on the
- * chip CONTAINER, and the traffic/CCTV chips sit at `opacity: 0` until they
- * get `.visible`. All of those still report client rects, so a naive check
- * would animate a chip nobody can see. `checkVisibility` walks ancestors for
- * exactly these properties; the fallback walks them by hand.
- */
 function isVisible(element) {
   if (!element?.isConnected) return false;
   if (typeof element.checkVisibility === 'function') {
@@ -288,17 +247,8 @@ function measureWidth(element) {
     : 0;
 }
 
-/**
- * The chip label's permanent shell.
- *
- * Built once per element and then reused forever: the `Text` node inside
- * `.gev-flap-text` is the same object for the life of the chip, so a label
- * change never reparents anything (invariant 1). Rebuilt only if something
- * outside this module has clobbered the label's children.
- */
 function ensureHost(element) {
-  // O(1) happy path: this runs on every chip tick, including the ones where
-  // nothing changed.
+
   const text = element.firstElementChild;
   const cells = text?.nextElementSibling;
   if (text?.classList?.contains(TEXT_CLASS)
@@ -315,15 +265,13 @@ function ensureHost(element) {
   nextText.append(doc.createTextNode(carried));
   const nextCells = doc.createElement('span');
   nextCells.className = CELLS_CLASS;
-  // Decorative only. Assistive tech ignores this subtree entirely, which is
-  // why rebuilding it every change cannot disturb the aria-live region.
+
   nextCells.setAttribute('aria-hidden', 'true');
   element.classList.add(HOST_CLASS);
   element.replaceChildren(nextText, nextCells);
   return { text: nextText, cells: nextCells };
 }
 
-/** Drop the width transition, leaving the element at its natural width. */
 function clearSizing(element) {
   element.classList?.remove(SIZING_CLASS);
   element.style?.removeProperty('width');
@@ -337,19 +285,6 @@ function cancelWidthEase(element) {
   teardown();
 }
 
-/**
- * Ease the element between two measured widths.
- *
- * Called twice per change, and exactly one of the two ever has work to do: a
- * GROWING label reserves its new columns the moment the cells go in, so the
- * ease happens at the start; a SHRINKING label holds every column for the
- * whole cascade, so the slack is only taken up once the flaps have landed.
- *
- * The end of the ease is a `transitionend` listener rather than a timer, so a
- * change still schedules exactly one `setTimeout` (invariant 2). A transition
- * that never fires is harmless: the pinned width equals the natural width it
- * was easing to, and the next change clears it regardless.
- */
 function easeWidth(element, fromWidth, toWidth, durationMs) {
   cancelWidthEase(element);
   if (!(fromWidth > 0.5) || Math.abs(toWidth - fromWidth) <= 0.5) {
@@ -359,7 +294,7 @@ function easeWidth(element, fromWidth, toWidth, durationMs) {
   element.style.setProperty('--gev-flap-total', `${durationMs}ms`);
   element.style.width = `${fromWidth}px`;
   element.classList.add(SIZING_CLASS);
-  void element.offsetWidth; // flush the start value so the transition runs
+  void element.offsetWidth;
   element.style.width = `${toWidth}px`;
 
   const finish = (event) => {
@@ -384,31 +319,17 @@ function clearFlapTimer(element) {
   flapStates.delete(element);
 }
 
-/**
- * Put the label back in its resting state: real text visible, no cells.
- *
- * The `Text` node is untouched apart from its data, and neither permanent span
- * is removed — only the decorative cells are emptied.
- */
 function rest(element, host) {
   element.classList.remove(ACTIVE_CLASS);
   host.cells.replaceChildren();
   element.style?.removeProperty('--gev-flap-dur');
-  // The real text is the accessible name; a stale aria-label from an earlier
-  // render would otherwise mask it.
+
   element.removeAttribute?.('aria-label');
 }
 
-/**
- * Strip the cells once the cascade lands, then take up any width slack.
- *
- * A shrinking label has been holding every column at full width for the whole
- * cascade (invariant 4), so this is where the board narrows — as one eased
- * transition, never a single-frame snap.
- */
 function settle(element, expected, easeMs) {
   flapStates.delete(element);
-  // A newer label won the race — leave its cells alone.
+
   if (element.textContent !== expected) return;
   const host = ensureHost(element);
   const cascadeWidth = measureWidth(element);
@@ -435,18 +356,12 @@ function settle(element, expected, easeMs) {
 export function setSplitFlapText(element, text, options = {}) {
   if (!element) return false;
   const next = String(text ?? '');
-  // Upgrade to the permanent shell FIRST, so that one-time structural change
-  // happens on a tick where the text is not changing. Every subsequent label
-  // change is then a lone characterData mutation (invariant 1).
+
   const host = ensureHost(element);
-  // textContent is the SETTLED string even mid-cascade, so this is the right
-  // idempotence check against the repeating chip tickers.
+
   const settled = element.textContent ?? '';
   if (settled === next) return false;
 
-  // What the viewer can SEE right now. Mid-cascade that is not the settled
-  // string: columns whose stagger has not elapsed are still showing the
-  // previous label's glyphs, and those are what must flap away.
   const state = flapStates.get(element);
   const displayed = state
     ? visibleGlyphs(state.plan, nowMs() - state.startedAt, { charMs: state.charMs })
@@ -462,9 +377,6 @@ export function setSplitFlapText(element, text, options = {}) {
 
   const plan = animate ? planSplitFlap(displayed, next, options) : null;
 
-  // THE ONLY TEXT OPERATION. One characterData mutation, no reparenting, so
-  // the label is never transiently empty and the live region cannot see a
-  // removal/reinsertion pair (invariant 1).
   host.text.firstChild.data = next;
 
   if (!plan?.changedCount) {
@@ -481,9 +393,7 @@ export function setSplitFlapText(element, text, options = {}) {
   for (const cell of plan.cells) {
     const node = doc.createElement('span');
     node.className = CELL_CLASS;
-    // Every column carries an in-flow incoming face, so every column holds a
-    // width and its index for the whole cascade (invariant 4). A column the
-    // new string does not reach flaps to a blank rather than collapsing.
+
     node.dataset.flapNext = cell.to || BLANK;
     if (cell.changed) {
       node.classList.add(FLAPPING_CLASS);
@@ -496,18 +406,13 @@ export function setSplitFlapText(element, text, options = {}) {
   element.removeAttribute('aria-label');
   cancelWidthEase(element);
   clearSizing(element);
-  // Only the decorative sibling is rebuilt; the text node is not involved.
+
   host.cells.replaceChildren(...cellNodes);
   element.classList.add(ACTIVE_CLASS);
   element.style.setProperty('--gev-flap-dur', `${charMs}ms`);
 
-  // Width, phase one. A GROWING label reserves its new columns the instant the
-  // cells go in, so ease from what was on screen to the cascade width. A
-  // shrinking one is already at cascade width, so this is a no-op and the ease
-  // happens in settle() instead, once the flaps have landed.
   easeWidth(element, beforeWidth, measureWidth(element), plan.durationMs);
 
-  // The one and only timer this change schedules (invariant 2).
   flapStates.set(element, {
     plan,
     charMs,

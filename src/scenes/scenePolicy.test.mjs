@@ -25,20 +25,16 @@ function sweepLayerParamKeys() {
   for (const entry of fs.readdirSync(dataDir)) {
     if (!entry.endsWith('.js')) continue;
     const source = fs.readFileSync(new URL(entry, dataDir), 'utf8');
-    // Every getParams() in this codebase is a plain object return; take the
-    // body up to its closing brace and read the keys it publishes.
+
     const body = source.match(/\n {2}getParams\(\)\s*\{[\s\S]*?\n {2}\},/);
     if (!body) continue;
-    // A key always follows `{` or `,` — which matches both the multi-line
-    // returns and the single-line `return { passive: … }` form, while a
-    // ternary's `? x : y` (no brace or comma before the identifier) does not.
+
     const keys = [...body[0].matchAll(/[{,]\s*([A-Za-z_$][\w$]*)\s*:/g)].map((match) => match[1]);
     if (keys.length) byFile.set(entry, keys);
   }
   return byFile;
 }
 
-/** The layer registry as main.js builds it (src/main.js dataManager.register calls). */
 const REGISTERED = new Set([
   'flights', 'military', 'earthquakes', 'satellites', 'rocket-launches', 'traffic',
   'cctv', 'radio', 'bikeshare', 'ais-live-vessels', 'military-installations',
@@ -52,9 +48,7 @@ test('a shot only reconciles the layers it declares', () => {
 });
 
 test('undeclared layers are never torn down by a four-layer recipe', () => {
-  // Regression: the reconcile used to walk the live registry and force every
-  // absent layer off, so a recipe authored against four layers destroyed the
-  // twelve added since — with no restore pass to put them back.
+
   const plan = sceneLayerPlan(
     { flights: { enabled: true }, satellites: { enabled: false } },
     REGISTERED,
@@ -78,7 +72,7 @@ test('an explicit false in a recipe still disables that layer', () => {
 });
 
 test('an operator-captured shot declaring every layer still reconciles in full', () => {
-  // captureShot() snapshots the whole registry, so full reconcile is preserved.
+
   const captured = Object.fromEntries(
     [...REGISTERED].map((id) => [id, { enabled: id === 'cctv' }]),
   );
@@ -126,7 +120,7 @@ test('camera-tracking params never survive into the plan', () => {
     military: { enabled: true, params: { selectedMilitaryTrackingId: 'ae1460' } },
   }, REGISTERED);
   assert.deepEqual(plan[0].params, { models3d: true });
-  // A params bag that was tracking and nothing else leaves nothing to push.
+
   assert.equal(plan[1].params, undefined);
 });
 
@@ -139,11 +133,7 @@ test('stripping leaves a tracking-free params object untouched', () => {
 });
 
 test('every selection-shaped layer param is classified, whatever its spelling', () => {
-  // Forward-compat. The earlier sweep only recognised `selected…TrackingId`,
-  // so a param named `trackedVesselMmsi` would have slipped past and a capture
-  // taken while following that contact would recreate the two-camera-writer
-  // bug. The family pattern is deliberately wider than today's three names:
-  // any match must be explicitly stripped or explicitly kept.
+
   const classified = new Set([...SCENE_TRACKING_PARAM_KEYS, ...SCENE_KEPT_SELECTION_PARAM_KEYS]);
   const swept = sweepLayerParamKeys();
   assert.ok(swept.size >= 6, `expected the known layer param surfaces, saw ${swept.size}`);
@@ -160,7 +150,7 @@ test('every selection-shaped layer param is classified, whatever its spelling', 
       );
     }
   }
-  // The documented lists must describe reality, not outlive it.
+
   for (const key of classified) {
     assert.ok(seen.has(key), `"${key}" is classified but no layer publishes it any more`);
   }
@@ -176,15 +166,12 @@ test('the family pattern catches selection names the old sweep would have missed
 });
 
 test('the exclusivity probe id is reserved — no real layer may claim it', () => {
-  // The probe asks a mode "would you refuse a layer you have no opinion
-  // about?". If a real layer ever took this id, the probe would be asking
-  // about a layer the mode DOES have an opinion on, and an isolating mode
-  // could read as non-isolating.
+
   for (const entry of LAYER_STATE_REGISTRY) {
     assert.notEqual(entry.id, SCENE_EXCLUSIVITY_PROBE_LAYER_ID);
   }
   assert.equal(REGISTERED.has(SCENE_EXCLUSIVITY_PROBE_LAYER_ID), false);
-  // Every real id is kebab-case; the sentinel deliberately is not.
+
   for (const entry of LAYER_STATE_REGISTRY) {
     assert.match(entry.id, /^[a-z][a-z0-9-]*$/, `${entry.id} breaks the layer-id convention`);
   }
@@ -192,9 +179,7 @@ test('the exclusivity probe id is reserved — no real layer may claim it', () =
 });
 
 test('an isolating context mode must be exited before a shot applies', () => {
-  // Read off the shared guard, not a mode name: Space Missions refuses every
-  // enable outside its replay bundle, so a shot applied inside it is not the
-  // composition it describes.
+
   assert.equal(sceneRequiresContextModeExit('space-missions'), true);
   assert.equal(sceneRequiresContextModeExit('flights'), false);
   assert.equal(sceneRequiresContextModeExit(null), false);

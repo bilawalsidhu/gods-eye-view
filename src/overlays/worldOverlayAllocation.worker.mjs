@@ -79,28 +79,11 @@ import {
   setMode as setDetectionMode,
 } from '../data/detection.js';
 
-/**
- * @module worldOverlayAllocation.worker
- * @description GC-bracketed allocation probe for the world-overlay steady
- * frame. Runs as a `node --expose-gc` child so the unit gate can assert a
- * bytes-per-painted-entry-per-frame budget without requiring `--expose-gc`
- * on the whole test runner. Emits one JSON line on stdout.
- *
- * The workload is deterministic: a fixed-seed grid of moving entries, a
- * non-recording Canvas2D stub (so the probe measures the overlay and not the
- * harness), and a fixed virtual clock stepped at 16 ms per frame.
- */
-
 const ENTRY_COUNT = Number(process.env.GEV_ALLOC_ENTRIES) || 60;
 const PROFILE = process.env.GEV_ALLOC_PROFILE || 'generic';
-// Long enough for every frame-path function to reach the top optimizing tier
-// (V8 boxes intermediate doubles below TurboFan, which is not the steady state
-// a 60 fps browser session ever sits in).
+
 const WARMUP_FRAMES = Number(process.env.GEV_ALLOC_WARMUP) || 3000;
-// Measured frames are split into GC-bracketed chunks. A chunk's heap delta is
-// (allocated - collected), so a chunk can only ever UNDER-report; the reported
-// median is immune to a single anomalous chunk, and the maximum is the
-// tightest sound estimate of the steady rate.
+
 const CHUNK_FRAMES = Number(process.env.GEV_ALLOC_CHUNK) || 48;
 const CHUNK_COUNT = Number(process.env.GEV_ALLOC_CHUNKS) || 10;
 const STABILIZATION_CHUNKS = Number(process.env.GEV_ALLOC_STABILIZATION_CHUNKS) || 6;
@@ -108,7 +91,6 @@ const FRAME_MS = 16;
 const VIEWPORT_WIDTH = 1600;
 const VIEWPORT_HEIGHT = 900;
 
-/** Deterministic 32-bit LCG so the workload never varies between runs. */
 function makeRandom(seed) {
   let state = seed >>> 0;
   return () => {
@@ -117,7 +99,6 @@ function makeRandom(seed) {
   };
 }
 
-/** Canvas2D stub that records nothing; recording would dominate the delta. */
 function silentContext() {
   return {
     font: '',
@@ -246,8 +227,6 @@ function installMockEnvironment({ width, height, dpr }) {
   container.id = 'cesiumContainer';
   body.appendChild(container);
 
-  // Array-backed so raising a frame allocates nothing: the harness floor has
-  // to stay far below the budget the gate asserts.
   class MockEvent {
     constructor() { this.listeners = []; }
 
@@ -287,8 +266,7 @@ function buildWorkload(count) {
   const positions = [];
   const drifts = [];
   const entries = [];
-  // A roughly 16:9 grid spanning the frustum, so the cohort keeps the same
-  // on-screen density whatever the entry count is.
+
   const columns = Math.max(1, Math.ceil(Math.sqrt((count * 16) / 9)));
   const rows = Math.max(1, Math.ceil(count / columns));
   const spanX = columns > 1 ? 1.72 / (columns - 1) : 0;
@@ -347,10 +325,7 @@ function buildLocalInfrastructureWorkload(count) {
       priority: index % 7,
       accent: isDatacenter ? '#00ffff' : '#0088ff',
     });
-    // The allocation harness uses identity view/projection matrices, so its
-    // positions are normalized screen coordinates rather than WGS84 points.
-    // Only horizon culling is disabled; every allocation-relevant production
-    // field and the two real source registrations stay intact.
+
     entry.horizonCull = false;
     (isDatacenter ? datacenters : dams).push(entry);
   }
@@ -597,9 +572,7 @@ function buildPhase4CctvWorkload(count) {
       rank: index,
       active,
     });
-    // Allocation-relevant thumbnail geometry, stable image-slot dereference,
-    // image draw, altitude scaling, and protected policy stay production-real;
-    // only the identity-matrix harness's non-WGS84 horizon/range inputs relax.
+
     entry.horizonCull = false;
     entry.maxDistance = Number.POSITIVE_INFINITY;
     cctv.push(entry);
@@ -826,9 +799,7 @@ function buildAllLiveRadioWorkload(count) {
     + vesselOverlayCohortLimit(VIEWPORT_WIDTH, VIEWPORT_HEIGHT) + 1
     + CCTV_AMBIENT_CARD_MAX + 1 + EARTHQUAKE_OVERLAY_COHORT_LIMIT + 3
     + ROCKET_MISSION_AMBIENT_OVERLAY_COHORT_LIMIT;
-  // 2026-08-18: "every shared-host source" includes the migrated
-  // submarine-cable cohort, so the aggregate exercises cable labels
-  // interacting with Radio/earthquake/mission quotas and allocation.
+
   const expectedCount = phase5Count + RADIO_OVERLAY_COHORT_LIMIT + 1
     + CABLE_REFERENCE_LABEL_WINNER_CAP;
   if (count !== expectedCount) throw new Error(`all-live-radio requires ${expectedCount} entries`);
@@ -867,15 +838,6 @@ function buildAllLiveRadioWorkload(count) {
   return workload;
 }
 
-/**
- * Append the submarine-cable reference cohort (2026-08-18 host migration):
- * the full 160-winner ambient-label field a mid-ocean camera can produce,
- * mixing cable and landing-point accents. Per-frame drift republishes
- * nothing (the real source republishes at 2 Hz and skips identical
- * cohorts); the probe measures the host's steady projection/solve/paint
- * cost for the source shape. Shared by the isolated row and the all-live
- * aggregate.
- */
 function appendSubmarineCableWorkload(workload, count) {
   const entries = [];
   for (let index = 0; index < count; index++) {
@@ -900,9 +862,7 @@ function appendSubmarineCableWorkload(workload, count) {
       distanceM: 200_000 + index * 40_000,
     });
     entry.horizonCull = false;
-    // The mock camera sits beyond the source's real 9,000 km label range;
-    // lift the range gate (an environment adjustment like horizonCull) so the
-    // probe measures painting labels, not distance-culling them.
+
     entry.maxDistance = Number.POSITIVE_INFINITY;
     entries.push(entry);
   }
@@ -1033,8 +993,7 @@ function main() {
   const solveIntervalMs = Number(process.env.GEV_ALLOC_SOLVE_MS) || 125;
   const detectionActive = !!workload.detectionLayer;
   if (detectionActive) {
-    // Spread polar ECEF x/y over the viewport while retaining a real WGS84
-    // horizon test and detection's manual matrix projection path.
+
     env.viewer.camera.viewMatrix[0] = 1 / 800_000;
     env.viewer.camera.viewMatrix[5] = 1 / 600_000;
     env.viewer.camera.positionCartographic.height = 2_500_000;
@@ -1045,8 +1004,7 @@ function main() {
     for (const registration of workload.registrations) {
       setOverlayEntries(registration.sourceId, registration.entries, {
         ...registration.options,
-        // Exercise the stricter moving-source solve cadence while retaining
-        // the production source ids, entries, caps, and bounded cohorts.
+
         moving: true,
         solveIntervalMs,
       });
@@ -1070,9 +1028,6 @@ function main() {
 
   for (let i = 0; i < WARMUP_FRAMES; i++) tick();
 
-  // Enter the same explicit-GC regime used by the measurement before taking
-  // samples. Frame-only warmup does not stabilize the first GC-bracketed
-  // chunks on Node 24, so those transition chunks are deliberately discarded.
   for (let chunk = 0; chunk < STABILIZATION_CHUNKS; chunk++) {
     globalThis.gc();
     globalThis.gc();
@@ -1117,9 +1072,7 @@ function main() {
     detectionSelectedCount: detectionWarm?.selectedCount ?? null,
     detectionCollectiveLabelBudget: detectionWarm?.collectiveLabelBudget ?? null,
     solveCount: solveRevisionAfter - solveRevisionBefore,
-    // Frame cost is the primary signal; the per-candidate rate is the
-    // scale-invariant one. Neither is normalized by paintedCount, which
-    // saturates at the domain collision capacity.
+
     maxBytesPerFrame,
     medianBytesPerFrame,
     maxBytesPerCandidatePerFrame: perCandidate(maxBytesPerFrame),

@@ -1,29 +1,4 @@
-/**
- * Vite configuration for God's Eye View — a cinematic geospatial app.
- *
- * Registers the dev-server proxy middlewares that bypass CORS and add
- * caching/auth for upstream APIs:
- *   1. OpenSky  — aircraft state vectors (OAuth / Basic / anon)
- *   2. CelesTrak — satellite TLE orbital elements
- *   3. Overpass  — OpenStreetMap road geometry queries
- *   4. GBFS     — bike-share station feeds
- *   5. CCTV     — traffic-camera frames, media streams, and fallback SVG
- *   6. adsb.lol — military aircraft tracking
- *   7. AIS live — AISStream websocket-backed live vessel positions
- *   8. Terrain heights — Re:Earth keyless point-height lookups (ellipsoidal ground)
- *   9. TomTom   — live traffic-flow vector tiles (budget-governed, keyless-degradable)
- *  10. NASA FIRMS — live active-fire detections (VIIRS ×3, trailing 24 h)
- *  11. Military-installation context — bounded, cached OpenStreetMap features
- *  12. Regional briefing — cached place, weather, and recent location-matched news
- *  13. Weather effects — camera-local Open-Meteo observations without news/geocoding overhead
- *  14. Rocket launches — recent Launch Library 2 mission metadata
- *  15. Radio Browser — public-domain station directory and click counting
- *
- * Also exposes Cesium and Google 3D Tiles API keys to the
- * client via `import.meta.env.*` defines.
- *
- * @module vite.config
- */
+
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,35 +51,14 @@ import {
 } from './src/data/terrainHeightsProxy.js';
 import { VOICE_MODELS, isKnownVoiceTier, resolveVoiceModel } from './src/voice/voiceCost.js';
 
-/** Resolve __dirname for ESM context. */
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/**
- * Which launcher started this process, captured at MODULE LOAD — before the
- * config factory's loadEnv() copies dotenv files into process.env. Provider
- * Settings uses this to decide which credential store it owns, so it must
- * reflect the real launcher (scripts/pinokio-start.mjs sets it) and never a
- * value a project `.env` could inject.
- */
 const LAUNCHER_AT_BOOT = process.env.GEV_LAUNCHER;
 
-/**
- * Provider values present before Vite loads the checkout's dotenv files.
- * Memoized on globalThis: a panel save sets its values live on process.env and
- * then calls server.restart(), which re-evaluates this config IN-PROCESS.
- * Recomputing the snapshot there would classify the panel's own keys as
- * external (read-only) until the whole process is relaunched.
- */
 const PROVIDER_ENV_AT_BOOT = globalThis.__GEV_PROVIDER_ENV_AT_BOOT ??= Object.freeze(Object.fromEntries(
   [...knownKeySetupEnvVars()].map((name) => [name, String(process.env[name] ?? '').trim()]),
 ));
 
-/**
- * `dev-fresh.sh` resolves dotenv and Keychain values before it starts Vite, so
- * it supplies an explicit names-only provenance marker for values inherited
- * from its parent shell. Plain Vite launches use the raw boot snapshot above;
- * Pinokio deliberately treats its app-scoped ENVIRONMENT as authoritative.
- */
 const DEV_FRESH_EXTERNAL_KEYS_AT_BOOT = new Set(
   String(process.env.GEV_KEY_SETUP_EXTERNAL_KEYS ?? '')
     .split(',')
@@ -112,9 +66,6 @@ const DEV_FRESH_EXTERNAL_KEYS_AT_BOOT = new Set(
     .filter((name) => knownKeySetupEnvVars().has(name)),
 );
 
-// ---------------------------------------------------------------------------
-// OpenSky OAuth2 token + response cache state
-// ---------------------------------------------------------------------------
 /** @type {string|null} Current OAuth2 bearer token. */
 let _openskyToken = null;
 /** @type {number} Epoch-ms when the current token expires. */
@@ -131,20 +82,11 @@ let _openskyCacheTime = 0;
 let _openskyCacheMeta = null;
 /** @type {number|null} Source snapshot epoch from the cached OpenSky body. */
 let _openskyCacheSourceEpochMs = null;
-/** TTL for the OpenSky response cache (ms). */
+
 const OPENSKY_CACHE_MS = 9000;
-// --- OpenSky credit governor (field-test fix 2026-07-06) -------------------
+
 // The global /states/all this proxy fetches costs 4 CREDITS per call against
-// OpenSky's ~4000/day authenticated budget — a day with the app open burned
-// the whole quota in ~8h and the layer then hard-died until the daily reset
-// ("rate limited for 48h" owner report; auth itself was fine). Three levers:
-//  1. Adaptive TTL: OpenSky returns X-Rate-Limit-Remaining on success; as the
-//     budget thins, the proxy stretches its cache TTL so a full day of
-//     continuous use never exhausts it.
-//  2. 429 cooldown: honor X-Rate-Limit-Retry-After-Seconds — no upstream
-//     attempts until it passes (bounded 30 s … 30 min).
-//  3. Serve-stale: while rate-limited/cooling, serve the last-good body (200 +
-//     X-OpenSky-Stale) so the layer keeps rendering instead of dying.
+
 /** @type {number} Current adaptive TTL (ms) — starts at the base cache TTL. */
 let _openskyTtlMs = OPENSKY_CACHE_MS;
 /** @type {number} Epoch-ms before which no upstream fetch is attempted. */
@@ -168,83 +110,53 @@ function openskyAdaptiveTtlMs(remaining) {
 let _openskyAuthWarned = false;
 /** @type {boolean} Guards duplicate invalid-auth-mode warnings. */
 let _openskyAuthModeWarned = false;
-/** Default auth mode when OPENSKY_AUTH_MODE env is unset. */
+
 const OPENSKY_AUTH_MODE_DEFAULT = 'oauth';
-/** Set of valid OPENSKY_AUTH_MODE values. */
+
 const OPENSKY_AUTH_MODE_SET = new Set(['basic', 'oauth', 'auto', 'anon']);
-/** Regional civilian fallback cache, keyed by a coarse 0.25° view anchor. */
+
 const _adsbLolPointCache = new Map();
-/** Per-anchor single-flight map for concurrent regional fallback requests. */
+
 const _adsbLolPointInFlight = new Map();
 const ADSBLOL_POINT_CACHE_MS = 12000;
 const ADSBLOL_POINT_CACHE_MAX = 80;
 const ADSBLOL_POINT_RADIUS_NM = 250;
 const ADSBLOL_POINT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-// A 200 response can still contain an old OpenSky snapshot. Past this point
-// the viewport-scoped adsb.lol source is more honest and keeps local motion
-// current instead of coasting a stale worldwide frame indefinitely.
+
 const OPENSKY_SOURCE_STALE_MS = 120_000;
-// ---------------------------------------------------------------------------
-// Overpass API proxy constants and cache state
-// ---------------------------------------------------------------------------
-/** Ordered list of Overpass API mirrors; tried sequentially on failure/rate-limit. */
+
 const OVERPASS_UPSTREAMS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://lz4.overpass-api.de/api/interpreter',
-  // Community full-planet instance (privateforge nonprofit) — added 2026-07-30
-  // when all three mirrors above refused this IP (likely a dev-traffic rate
-  // ban; refused connections fail in ms, so healthy mirrors above still win).
-  // Verified: planet coverage (Texas query), CORS *, ~5-20 s cold latency.
+
   'https://overpass.private.coffee/api/interpreter',
 ];
-/**
- * TTL for FRESH cached Overpass responses (ms). Road geometry is static for
- * months — the original 45 s TTL forced a public-mirror round-trip on nearly
- * every viewport revisit and left nothing to serve when the mirrors 502
- * (field-test 2026-07-17: all three mirrors down during US morning peak =
- * "traffic takes forever to load"). 24 h in memory; the disk layer below
- * keeps 7 days and also survives dev-server restarts.
- */
+
 const OVERPASS_CACHE_MS = 86_400_000;
-/** Disk-cache TTL for Overpass responses (ms) — 7 days. */
+
 const OVERPASS_DISK_TTL_MS = 7 * 86_400_000;
-/**
- * Disk-cache TTL for BOUNDARY-class queries (is_in / admin-relation pivots) — 30
- * days. Admin boundaries change ≈never, and their pivots are the most expensive
- * queries the app issues (multi-MB coastline geometry, 10–25 s on public mirrors —
- * field test 2026-07-23: outline latency + the Sicily miss). Keeping them a month
- * means each boundary is fetched roughly once per machine, ever.
- */
+
 const OVERPASS_BOUNDARY_DISK_TTL_MS = 30 * 86_400_000;
-/** Disk-cache directory for Overpass responses. */
+
 const OVERPASS_DISK_DIR = path.join(process.cwd(), '.gev-cache', 'overpass');
-/** Per-upstream fetch timeout (ms). */
+
 const OVERPASS_TIMEOUT_MS = 22000;
-/** Max entries in the Overpass response cache (LRU-like, oldest evicted first). */
+
 const OVERPASS_CACHE_MAX_ENTRIES = 120;
 /** @type {Map<string,{status:number,body:string,contentType:string,endpoint:string,cachedAt:number}>} */
 const _overpassCache = new Map();
 /** @type {Map<string,Promise>} In-flight Overpass requests keyed by normalized query body. */
 const _overpassInFlight = new Map();
 
-/**
- * Whether a normalized Overpass query is BOUNDARY-class (admin `is_in` lookups
- * and area→relation pivots) — the static, expensive geometry that earns the
- * 30-day disk TTL. The enclosing-compound sweep and road fetches keep the
- * default TTL. Exported for tests.
- */
 export function isOverpassBoundaryQuery(cacheKey) {
   return /is_in\s*\(|\bpivot\b/i.test(String(cacheKey || ''));
 }
 
-/** Disk TTL for a query: boundary geometry keeps for a month, the rest 7 days. */
 function overpassDiskTtlMs(cacheKey) {
   return isOverpassBoundaryQuery(cacheKey) ? OVERPASS_BOUNDARY_DISK_TTL_MS : OVERPASS_DISK_TTL_MS;
 }
 
-/** Iterative Douglas-Peucker on [{lat,lon},...] (planar-degree approx — fine at
- *  the ~44 m tolerance used here). Endpoints always kept. */
 function douglasPeucker(points, toleranceDeg) {
   const n = points.length;
   if (n <= 2) return points;
@@ -287,7 +199,6 @@ function douglasPeucker(points, toleranceDeg) {
   return out;
 }
 
-/** Simplify one element's geometry array in place if it is big enough. */
 function simplifyElementGeometry(el, minPoints, toleranceDeg) {
   if (Array.isArray(el?.geometry) && el.geometry.length >= minPoints) {
     el.geometry = douglasPeucker(el.geometry, toleranceDeg);
@@ -332,7 +243,6 @@ export function simplifyOverpassPayloadBody(bodyText, opts = {}) {
   }
 }
 
-/** Normalized Overpass query -> stable disk-cache file path. */
 function overpassDiskPath(cacheKey) {
   return path.join(OVERPASS_DISK_DIR, `${createHash('sha1').update(cacheKey).digest('hex')}.json`);
 }
@@ -347,8 +257,7 @@ export async function readOverpassDisk(cacheKey, maxAgeMs) {
     const raw = await fsp.readFile(overpassDiskPath(cacheKey), 'utf8');
     const payload = JSON.parse(raw);
     if (!payload || typeof payload.body !== 'string' || !Number.isFinite(payload.cachedAt)) return null;
-    // Older versions persisted 4xx refusals with normal data TTLs. Ignore
-    // them on both fresh and stale reads so an upgrade can recover immediately.
+
     if (!overpassPayloadIsData(payload)) return null;
     if (Date.now() - payload.cachedAt > maxAgeMs) return null;
     return payload;
@@ -357,7 +266,6 @@ export async function readOverpassDisk(cacheKey, maxAgeMs) {
   }
 }
 
-/** Fire-and-forget disk write for a successful Overpass payload. */
 function writeOverpassDisk(cacheKey, payload) {
   fsp.mkdir(OVERPASS_DISK_DIR, { recursive: true })
     .then(() => fsp.writeFile(overpassDiskPath(cacheKey), JSON.stringify(payload)))
@@ -403,56 +311,35 @@ export async function resolveOverpassPreflight({
     : { source: 'RATE_LIMITED', payload: null };
 }
 
-/** Return only last-good Overpass data, regardless of its age. */
 async function readStaleOverpass(cacheKey) {
   const cached = _overpassCache.get(cacheKey);
   return overpassPayloadIsData(cached) ? cached : readOverpassDisk(cacheKey, Infinity);
 }
-/** OSM routing (FOSSGIS OSRM) cache: profile|coords -> { payload, cachedAt }. */
+
 const ROUTE_CACHE_MS = 600000;
 const _routeCache = new Map();
 
-// --- Abuse guards shared by the Overpass + route proxies --------------------
-/** Max accepted POST body for the Overpass proxy (Overpass QL queries are tiny). */
-const OVERPASS_MAX_BODY_BYTES = 24 * 1024; // 24 KB
-/**
- * Hard cap on a single Overpass upstream response we will buffer into memory.
- * 32 MB (was 12 MB): a dense island/state admin boundary at full `out geom`
- * fidelity — Sicilia's Mediterranean coastline — can exceed 12 MB, and clipping
- * it read as a permanent "transient" failure (field test 2026-07-23, Sicily
- * never traced). The buffered payload is SIMPLIFIED server-side before it is
- * cached or sent (simplifyOverpassPayloadBody), so the raised cap does not
- * raise what clients receive or what the disk stores.
- */
-const OVERPASS_MAX_RESPONSE_BYTES = 32 * 1024 * 1024; // 32 MB
-/** Only payloads at least this large go through geometry simplification. */
+const OVERPASS_MAX_BODY_BYTES = 24 * 1024;
+
+const OVERPASS_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
 const OVERPASS_SIMPLIFY_MIN_BYTES = 1_500_000;
-/** Only per-element geometry arrays with at least this many points are simplified. */
+
 const OVERPASS_SIMPLIFY_MIN_POINTS = 1200;
-/**
- * Douglas-Peucker tolerance (degrees, ≈44 m of latitude). Region/state boundary
- * rings are drawn at regional camera scale and the client simplifies again for
- * draw, so ~44 m fidelity is invisible; building footprints never reach the
- * point threshold above and pass through untouched.
- */
+
 const OVERPASS_SIMPLIFY_TOLERANCE_DEG = 0.0004;
-/** Max concurrent in-flight upstream Overpass fetches across all distinct queries. */
+
 const OVERPASS_MAX_CONCURRENT = 6;
 let _overpassConcurrent = 0;
-/** Hard cap on the OSRM route response we will buffer. */
-const ROUTE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024; // 8 MB
-/** Reject routes whose straight-line spans are obviously abusive (km). */
+
+const ROUTE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
 const ROUTE_MAX_LEG_KM = 600;
 const ROUTE_MAX_TOTAL_KM = 2500;
 
-/**
- * Minimal fixed-window per-key rate limiter for the dev proxies. Not a hard
- * security boundary (dev-only), just a backstop so a runaway client can't hammer
- * the public Overpass / OSRM mirrors or exhaust this process.
- */
 const RATE_LIMITER_MAX_KEYS = 2000;
 function makeRateLimiter({ windowMs, max, globalMax }) {
-  const hits = new Map(); // key -> number[] (timestamps within window)
+  const hits = new Map();
   let globalTimes = []; // all hits in window, for the global backstop
   return function allow(key) {
     const now = Date.now();
@@ -463,7 +350,7 @@ function makeRateLimiter({ windowMs, max, globalMax }) {
     recent.push(now);
     hits.set(key, recent);
     globalTimes.push(now);
-    // Hard key cap so a key-rotating caller can't grow the map without bound.
+
     if (hits.size > RATE_LIMITER_MAX_KEYS) {
       const oldest = hits.keys().next().value;
       if (oldest !== undefined) hits.delete(oldest);
@@ -494,22 +381,18 @@ const _routeRateLimiter = makeRateLimiter({ windowMs: 60_000, max: 60, globalMax
  */
 function makeOptInRateLimiter(envValue) {
   const max = Number(envValue);
-  if (!Number.isFinite(max) || max <= 0) return null; // unset/0/garbage -> unlimited
+  if (!Number.isFinite(max) || max <= 0) return null;
   return makeRateLimiter({ windowMs: 60_000, max: Math.floor(max), globalMax: Math.floor(max) * 20 });
 }
-// Built LAZILY on first request, NOT at module load: `.env` values are applied to process.env later
-// (the plugin config hook calls loadEnv → process.env, AFTER this module is imported), so reading
-// process.env here at import time would always see them unset and silently stay unlimited even when
-// configured via .env. Building on first request (like the OPENAI_API_KEY reads) sees the loaded env;
-// the result is cached so the limiter's per-IP window state persists. `null` = unlimited (default).
-let _openAiRateLimiter; // undefined = not built yet; null = unlimited; fn = active limiter
+
+let _openAiRateLimiter;
 let _googleRateLimiter;
-/** OpenAI cost endpoints (realtime/token + hud-summary). Null = unlimited (default). */
+
 function openAiRateLimiter() {
   if (_openAiRateLimiter === undefined) _openAiRateLimiter = makeOptInRateLimiter(process.env.GEV_RATELIMIT_OPENAI_PER_MIN);
   return _openAiRateLimiter;
 }
-/** Google cost endpoint (nearby-places). Null = unlimited (default). */
+
 function googleRateLimiter() {
   if (_googleRateLimiter === undefined) _googleRateLimiter = makeOptInRateLimiter(process.env.GEV_RATELIMIT_GOOGLE_PER_MIN);
   return _googleRateLimiter;
@@ -526,7 +409,7 @@ function googleRateLimiter() {
  * @returns {boolean} True if the request may proceed; false if a 429 was sent.
  */
 function enforceOptInRateLimit(limiter, req, res) {
-  if (!limiter) return true; // unlimited (default) — no behavior change
+  if (!limiter) return true;
   if (limiter(clientKey(req))) return true;
   res.statusCode = 429;
   res.setHeader('Content-Type', 'application/json');
@@ -535,31 +418,20 @@ function enforceOptInRateLimit(limiter, req, res) {
   return false;
 }
 
-/**
- * Client key for rate limiting. Uses the real socket peer address only — we do
- * NOT trust X-Forwarded-For (client-controlled; a rotating value would mint fresh
- * quota and grow the limiter map). This is a localhost dev proxy, so the socket
- * address is the real client.
- */
 function clientKey(req) {
   return String(req.socket?.remoteAddress || 'local');
 }
 
-/** Server-side timeout ceiling (seconds) we allow inside an Overpass QL query. */
 const OVERPASS_MAX_QL_TIMEOUT = 30;
-/** Max `around:` radius (m) — every app caller uses <= 1800 m. */
+
 const OVERPASS_MAX_AROUND_M = 50000;
-/** Max bbox span (degrees) — app bboxes are small viewport tiles. */
+
 const OVERPASS_MAX_BBOX_DEG = 12;
-/**
- * Every Overpass element-type specifier, including the combined shortcuts
- * (nwr/nw/nr/wr) and `rel`. Shared by the selector + area-element-deny regexes so
- * they can't drift (a missing shortcut like `wr` was an area-scan bypass).
- */
+
 const OVERPASS_ELEMENT_TYPES = 'node|way|relation|nwr|nw|nr|wr|rel';
-/** Element-selector (incl. `area`) whose statements must be individually bounded. */
+
 const OVERPASS_SELECTOR_RE = new RegExp(`\\b(?:${OVERPASS_ELEMENT_TYPES}|area)\\b`);
-/** An element selector bounded BY an area — the country-scan abuse shape. */
+
 const OVERPASS_AREA_ELEMENT_RE = new RegExp(`\\b(?:${OVERPASS_ELEMENT_TYPES})\\s*\\(\\s*area\\b`, 'i');
 /** A single bbox 4-tuple `(s,w,n,e)` (non-global so it does not advance lastIndex). */
 const OVERPASS_BBOX_RE = /\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)/;
@@ -578,13 +450,7 @@ const OVERPASS_BBOX_RE = /\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+
  *
  * @returns {{ok:true, body:string} | {ok:false, error:string}}
  */
-/**
- * Single-pass lexer: blank out quoted literals (→ empty quotes) and strip line
- * and block comments — recognizing each in one walk so a comment marker INSIDE a
- * quoted string is treated as string content, not a comment (and vice versa).
- * Chained regex replaces get the ordering wrong (a quoted slash-slash would hide
- * the rest of the line), which is exactly the bypass this avoids.
- */
+
 function stripOverpassNoise(src) {
   let out = '';
   let i = 0;
@@ -595,11 +461,11 @@ function stripOverpassNoise(src) {
       const quote = c;
       i += 1;
       while (i < n) {
-        if (src[i] === '\\') { i += 2; continue; } // escaped char
-        if (src[i] === quote) { i += 1; break; } // closing quote
+        if (src[i] === '\\') { i += 2; continue; }
+        if (src[i] === quote) { i += 1; break; }
         i += 1;
       }
-      out += quote + quote; // collapse the literal to empty quotes
+      out += quote + quote;
       continue;
     }
     if (c === '/' && src[i + 1] === '*') {
@@ -629,20 +495,15 @@ function sanitizeOverpassBody(rawBody) {
   const data = all[0];
   if (!data || !data.trim()) return { ok: false, error: 'Missing Overpass data query' };
 
-  // Blank quoted literals + strip comments in one lexer pass so a fake bound or a
-  // `//` inside a string can't hide an unbounded selector (or satisfy a bound).
   const stripped = stripOverpassNoise(data);
 
-  // Reject oversized radii in EVERY around form — point `around:r,lat,lon` AND the
-  // input-set form `around.set:r` — and parse the full numeric token so scientific
-  // notation (`5e7`) can't slip a planet-scale radius past the cap.
   for (const m of stripped.matchAll(/around(?:\.\w+)?:\s*([\d.eE+-]+)/gi)) {
     const radius = Number(m[1]);
     if (!Number.isFinite(radius) || radius > OVERPASS_MAX_AROUND_M) {
       return { ok: false, error: 'Overpass around radius too large' };
     }
   }
-  // Reject world-sized / oversized bboxes.
+
   for (const m of stripped.matchAll(/\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/g)) {
     const s = Number(m[1]); const w = Number(m[2]); const n = Number(m[3]); const e = Number(m[4]);
     if (Math.abs(n - s) > OVERPASS_MAX_BBOX_DEG || Math.abs(e - w) > OVERPASS_MAX_BBOX_DEG) {
@@ -650,40 +511,25 @@ function sanitizeOverpassBody(rawBody) {
     }
   }
 
-  // Reject control-flow constructs the app never uses — their set/bound semantics
-  // are hard to validate statically. The app only uses plain selectors + is_in /
-  // area / pivot / recursion, so this denylist closes loop/transform escape hatches.
   if (/\b(?:foreach|complete|retro|compare|convert|make)\b/i.test(stripped)) {
     return { ok: false, error: 'Unsupported Overpass construct' };
   }
-  // `poly:` has unchecked extent and the app never uses it — reject outright
-  // (position-independent, so tag filters can't hide it).
+
   if (/\bpoly\s*:/i.test(stripped)) {
     return { ok: false, error: 'Overpass poly filter not allowed' };
   }
 
-  // Every selector statement must be individually bounded, WITH set provenance: a
-  // set counts as a bound only if it was assigned (->.set) by an already-bounded
   // statement. So `way[...]->.a` (global assigned to a set) is rejected, while the
-  // app's `is_in(...)->.a; area.a[...]` and `area(id)->.x; rel(pivot.x)` validate.
+
   const boundedSets = new Set();
   for (let stmt of stripped.split(';')) {
     stmt = stmt.trim();
     if (!stmt || stmt.startsWith('[') || /^out\b/.test(stmt)) continue;
 
-    // Strip output-set assignments (NOT input bounds), then strip bracket tag
-    // filters so a tag KEY/value (e.g. `way[is_in]`, `node[around]`) can never be
-    // misread as a spatial bound. Bounds live in (...) / function calls / set
-    // refs, never inside [...], so the probe loses nothing real.
     const outSets = [];
     const body = stmt.replace(/->\s*\.(\w+)/g, (_, name) => { outSets.push(name); return ' '; });
     const probe = body.replace(/\[[^\]]*\]/g, ' ');
 
-    // Reject element-in-area scans on the TAG-STRIPPED probe, so a tag filter
-    // between the selector and the area filter (way["highway"](area.a)) can't hide
-    // it. An area has unbounded extent (could be a whole country); the app only
-    // SELECTS admin areas (area.set) and pivots (rel(pivot.x)), never node/way/
-    // relation(area...). The probe collapses tags so `way (area.a)` is caught.
     if (OVERPASS_AREA_ELEMENT_RE.test(probe)) {
       return { ok: false, error: 'Overpass area-bounded element selector not allowed' };
     }
@@ -692,8 +538,8 @@ function sanitizeOverpassBody(rawBody) {
     const inputSets = [...probe.matchAll(/(?<!\d)\.([a-z_]\w*)/gi)].map((m) => m[1]);
     const directBound = /around:\s*\d/.test(probe)
       || OVERPASS_BBOX_RE.test(probe)
-      || /is_in\s*\(/.test(probe)                 // is_in(lat,lon) — the function form only
-      || /\barea\s*\(/.test(probe);               // area(id) — bounded as a set definition
+      || /is_in\s*\(/.test(probe)
+      || /\barea\s*\(/.test(probe);
 
     const setBound = inputSets.some((s) => boundedSets.has(s));
     const bounded = directBound || setBound;
@@ -701,7 +547,7 @@ function sanitizeOverpassBody(rawBody) {
     if (hasSelector && !bounded) {
       return { ok: false, error: 'Overpass query has an unbounded selector' };
     }
-    // Only a bounded statement can mark its output sets as bounded.
+
     if (bounded) for (const name of outSets) boundedSets.add(name);
   }
 
@@ -712,7 +558,6 @@ function sanitizeOverpassBody(rawBody) {
   return { ok: true, body: `data=${encodeURIComponent(clamped)}` };
 }
 
-/** Read a request body with a hard byte cap; throws { code:'BODY_TOO_LARGE' } past the cap. */
 async function readRequestBodyCapped(req, maxBytes) {
   const chunks = [];
   let total = 0;
@@ -728,11 +573,6 @@ async function readRequestBodyCapped(req, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-/**
- * Read a fetch() Response body as text with a hard byte cap. Rejects early on an
- * oversized Content-Length, then streams with a running cap so a chunked or
- * length-omitted response cannot blow past the limit. Throws { code:'RESPONSE_TOO_LARGE' }.
- */
 export async function readResponseTextCapped(response, maxBytes) {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
@@ -758,7 +598,7 @@ export async function readResponseTextCapped(response, maxBytes) {
     if (done) break;
     total += value.byteLength;
     if (total > maxBytes) {
-      try { await reader.cancel(); } catch { /* no-op */ }
+      try { await reader.cancel(); } catch {             }
       const err = new Error('Upstream response too large');
       err.code = 'RESPONSE_TOO_LARGE';
       throw err;
@@ -769,15 +609,10 @@ export async function readResponseTextCapped(response, maxBytes) {
   return out;
 }
 
-/** Parse a fetch() JSON response only after enforcing a hard byte cap. */
 export async function readResponseJsonCapped(response, maxBytes) {
   return JSON.parse(await readResponseTextCapped(response, maxBytes));
 }
 
-/**
- * Return the existing promise for a cache key, or create one and remove it
- * only when that exact promise settles.
- */
 export function coalesceProxyRequest(inFlight, key, create) {
   const existing = inFlight.get(key);
   if (existing) return { promise: existing, shared: true };
@@ -791,9 +626,6 @@ export function coalesceProxyRequest(inFlight, key, create) {
   return { promise, shared: false };
 }
 
-// ---------------------------------------------------------------------------
-// Radio Browser directory proxy
-// ---------------------------------------------------------------------------
 const RADIO_DIRECTORY_CACHE_MS = 45 * 60 * 1000;
 const RADIO_DIRECTORY_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 const RADIO_MIRROR_CACHE_MS = 6 * 60 * 60 * 1000;
@@ -832,7 +664,6 @@ function isNonGlobalIpv4(hostname) {
     || (a === 203 && b === 0 && c === 113);
 }
 
-/** Return a normalized public HTTPS URL, or null for local/private targets. */
 export function publicRadioHttpsUrl(value) {
   try {
     const url = new URL(String(value ?? ''));
@@ -852,7 +683,6 @@ export function publicRadioHttpsUrl(value) {
   }
 }
 
-/** Normalize one Radio Browser station and omit favicons and unsafe streams. */
 export function normalizeRadioBrowserStation(raw) {
   const id = cleanRadioText(raw?.stationuuid, 40).toLowerCase();
   const lat = raw?.geo_lat === null || raw?.geo_lat === '' ? null : Number(raw?.geo_lat);
@@ -934,7 +764,6 @@ function radioMirrorOrigin(value) {
   return `https://${hostname}`;
 }
 
-/** Return whether a resolved Radio Browser address is safe for an outbound request. */
 export function isPublicRadioAddress(value) {
   const address = String(value ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!address) return false;
@@ -1047,16 +876,12 @@ async function mapRadioConcurrent(values, concurrency, mapper) {
   return results;
 }
 
-/** Create the testable Connect middleware backing `/api/radio`. */
 export function createRadioProxyMiddleware({ fetchImpl = null, lookupImpl = lookupDns, now = Date.now } = {}) {
   let mirrorCache = { origins: [...RADIO_FALLBACK_MIRRORS], cachedAt: 0 };
   let mirrorPromise = null;
   let catalogCache = null;
   let catalogGeneration = 0;
-  // The generation counter is process-local, so it restarts from 1 with the
-  // server. The instance token scopes each generation sequence: a client that
-  // sees a new instance must treat the catalog as a fresh sequence, never as a
-  // repeat ("still generation 1") or a regression ("generation went backward").
+
   const catalogInstance = randomUUID();
   let servedStationIds = new Set();
   let refreshPromise = null;
@@ -1077,7 +902,7 @@ export function createRadioProxyMiddleware({ fetchImpl = null, lookupImpl = look
         ? await fetchImpl(destination.href, options)
         : await fetchPinnedRadioResponse(destination, options, addresses);
       if (response.status >= 300 && response.status < 400) {
-        try { await response.body?.cancel?.(); } catch { /* no-op */ }
+        try { await response.body?.cancel?.(); } catch {             }
         throw new Error('Radio Browser redirects are refused');
       }
       if (!response.ok) throw new Error(`Radio Browser returned ${response.status}`);
@@ -1152,9 +977,7 @@ export function createRadioProxyMiddleware({ fetchImpl = null, lookupImpl = look
           station.tags.some((stationTag) => stationTag === requestedTag || stationTag.includes(requestedTag))
         ));
         return {
-          // Query coverage is based on accepted rows, not merely a payload that
-          // happens to match the upstream schema. Specialist responses must
-          // also contain an accepted station tagged for the requested category.
+
           succeeded: stations.length > 0 && requestedTagCovered,
           stations,
         };
@@ -1171,7 +994,7 @@ export function createRadioProxyMiddleware({ fetchImpl = null, lookupImpl = look
       seen.add(station.id);
       selected.push(station);
     };
-    // Seed specialist station-tag queries before popularity fill so operational
+
     // categories remain represented even when global click charts skew musical.
     for (const rows of resultSets.slice(1)) rows.slice(0, 45).forEach(take);
     resultSets.flat().sort((a, b) => b.clickCount - a.clickCount || a.name.localeCompare(b.name)).forEach(take);
@@ -1315,12 +1138,9 @@ function radioBrowserProxy() {
     configurePreviewServer: install,
   };
 }
-// ---------------------------------------------------------------------------
-// GBFS (General Bikeshare Feed Specification) proxy constants
-// ---------------------------------------------------------------------------
-/** Upstream fetch timeout for GBFS requests (ms). */
+
 const GBFS_PROXY_TIMEOUT_MS = 12000;
-/** Allowlisted GBFS hostnames; wildcard *.publicbikesystem.net also accepted. */
+
 const GBFS_ALLOWED_HOSTS = new Set([
   'gbfs.lyft.com',
   'gbfs.bluebikes.com',
@@ -1332,9 +1152,6 @@ const GBFS_ALLOWED_HOSTS = new Set([
   'chat.publicbikesystem.net',
 ]);
 
-// ---------------------------------------------------------------------------
-// AISStream live vessel cache state
-// ---------------------------------------------------------------------------
 const AISSTREAM_URL = 'wss://stream.aisstream.io/v0/stream';
 const AISSTREAM_DEFAULT_BBOXES = [[[-90, -180], [90, 180]]];
 const AISSTREAM_DEFAULT_MESSAGE_TYPES = [
@@ -1346,33 +1163,22 @@ const AISSTREAM_DEFAULT_MESSAGE_TYPES = [
 ];
 const AISSTREAM_CACHE_MAX = 50000;
 const AISSTREAM_STALE_MS = 30 * 60 * 1000;
-// Per-MMSI recent-path ring buffers (PRD WS-F F3). Float32 lat/lon (~1m
-// precision, fine for 25m thinning) + Uint32 epoch seconds ≈ 12B/sample;
-// 64 samples × 50k MMSIs worst case ≈ 38MB. Tracks exist only while the dev
-// server runs — this is "recent path", not voyage history.
+
 const AIS_TRACK_SAMPLES = 64;
 const AIS_TRACK_MIN_GAP_SEC = 30;
 const AIS_TRACK_MIN_MOVE_M = 25;
-// Watchdog budgets (policy lives in src/data/aisWatchdog.js). Silence is
-// REPORTED quickly and ACTED ON slowly: a dead feed must read as dead within
-// ~2 min, but recycling the socket is throttled so recovery can never become a
-// reconnect cycle against AISStream's one-connection-per-key limit.
+
 const AISSTREAM_SILENCE_REPORT_MS = 120_000;
-/** Recycle threshold as a multiple of the report threshold. */
+
 const AISSTREAM_RECYCLE_RATIO = 2.5;
 const AISSTREAM_BACKOFF_MS = Object.freeze([5_000, 15_000, 60_000, 300_000]);
-/** Slow retry cadence once the ladder is spent and the feed reads DOWN. */
+
 const AISSTREAM_DOWN_RETRY_MS = 900_000;
-/**
- * Probe cadence while AISStream is rejecting the key. Retrying cannot fix a
- * bad credential, so this exists only to recover from an upstream-side
- * mistake — it must never approach the ladder's pace.
- */
+
 const AISSTREAM_AUTH_PROBE_MS = 3_600_000;
-/** How often the watchdog re-evaluates without request traffic. */
+
 const AISSTREAM_TICK_MS = 15_000;
-// Sourced from the shared voice-model registry so the client's cost estimate
-// can never be computed against a different model than the session runs on.
+
 const OPENAI_REALTIME_MODEL_DEFAULT = VOICE_MODELS.standard.id;
 const OPENAI_REALTIME_MODEL_MINI_DEFAULT = VOICE_MODELS.mini.id;
 const OPENAI_REALTIME_VOICE_DEFAULT = 'marin';
@@ -1394,7 +1200,7 @@ let _aisAdapter = null;
 let _aisWatchdogPolicy = null;
 /** @type {number|null} */
 let _aisStreamTickTimer = null;
-/** Set by dispose so the next ensure() re-derives budgets from a reloaded .env. */
+
 let _aisNeedsRearm = false;
 /** @type {Function|null|undefined} `ws` constructor; null = unavailable, undefined = not yet probed. */
 let _aisWebSocketImpl;
@@ -1418,18 +1224,15 @@ const _aisStreamTrackPending = new Map();
  */
 async function getOpenSkyToken() {
   const now = Date.now();
-  // Return cached token if still valid (with 60 s safety margin)
+
   if (_openskyToken && now < _openskyTokenExpiry - 60000) return _openskyToken;
 
-  // Coalesce concurrent refresh requests — if a refresh is already in-flight,
-  // return the same promise instead of issuing a duplicate token request
   if (_openskyTokenPromise) return _openskyTokenPromise;
 
   const clientId = process.env.OPENSKY_CLIENT_ID;
   const clientSecret = process.env.OPENSKY_CLIENT_SECRET;
   if (!clientId || !clientSecret) return null;
 
-  // Wrap the async token fetch in a shared promise stored in _openskyTokenPromise
   _openskyTokenPromise = (async () => {
     try {
       const res = await fetch(
@@ -1462,7 +1265,7 @@ async function getOpenSkyToken() {
       }
 
       _openskyToken = accessToken;
-      // Default to 1800 s (30 min) if expires_in is missing or non-finite
+
       _openskyTokenExpiry = Date.now() + (Number.isFinite(expiresIn) ? expiresIn : 1800) * 1000;
       console.log('[OpenSky] OAuth token refreshed, expires in', Number.isFinite(expiresIn) ? expiresIn : 1800, 's');
       _openskyAuthWarned = false;
@@ -1476,7 +1279,7 @@ async function getOpenSkyToken() {
       _openskyTokenExpiry = 0;
       return null;
     } finally {
-      // Clear the shared promise so the next caller can start a fresh refresh
+
       _openskyTokenPromise = null;
     }
   })();
@@ -1526,8 +1329,7 @@ function buildOpenSkyHeaders({ cacheStatus, requestedMode, usedMode, reason, sta
     'X-OpenSky-Auth-Mode-Used': usedMode,
     'X-OpenSky-Auth-Reason': reason,
   };
-  // Credit-governor extras (field-test fix 2026-07-06): the client can show a
-  // STALE cue / countdown without parsing the body.
+
   if (Number.isFinite(staleSeconds)) headers['X-OpenSky-Stale-Seconds'] = String(Math.round(staleSeconds));
   if (Number.isFinite(retryAfterSeconds)) headers['X-OpenSky-Retry-After-Seconds'] = String(Math.round(retryAfterSeconds));
   return headers;
@@ -1542,20 +1344,12 @@ function buildOpenSkyHeaders({ cacheStatus, requestedMode, usedMode, reason, sta
  *
  * @returns {import('vite').Plugin}
  */
-/**
- * CelesTrak GP/TLE proxy with a memory + disk cache.
- * Upstream: https://celestrak.org/NORAD/elements/gp.php?GROUP=<group>&FORMAT=tle
- * CelesTrak asks clients not to re-fetch GP data more than ~every 2 h and
- * throttles offenders; every dev reload used to refetch every group. Cache TTL
- * 6 h; on upstream failure the freshest stale copy is served (a stale TLE
- * beats an empty satellites layer). Pattern mirrors openSkyProxy's
- * cache+serve-stale. Adapted from skylight's TleStore (MIT).
- */
+
 function celestrakProxy() {
   const TLE_TTL_MS = 6 * 3600_000;
   const CACHE_DIR = path.join(process.cwd(), '.gev-cache');
-  const mem = new Map(); // group -> { at: epochMs, body: string }
-  const inflight = new Map(); // group -> Promise<{at, body}|null>
+  const mem = new Map();
+  const inflight = new Map();
 
   const diskPath = (group) => path.join(CACHE_DIR, `celestrak-${group}.json`);
 
@@ -1563,7 +1357,7 @@ function celestrakProxy() {
     try {
       const parsed = JSON.parse(await fsp.readFile(diskPath(group), 'utf8'));
       if (typeof parsed?.body === 'string' && Number.isFinite(parsed?.at)) return parsed;
-    } catch { /* no disk cache yet */ }
+    } catch {                         }
     return null;
   }
 
@@ -1582,13 +1376,12 @@ function celestrakProxy() {
     url.searchParams.set('FORMAT', 'tle');
     const res = await fetch(url.toString(), {
       signal: AbortSignal.timeout(20000),
-      // CelesTrak 403s bulk groups (e.g. `active`) unless the request carries a
-      // descriptive User-Agent with a contact point.
+
       headers: { 'User-Agent': 'gods-eye-view-celestrak-proxy/1.0 (+https://github.com/bilawalsidhu/gods-eye-view)' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.text();
-    // An upstream error page parses to zero TLEs — treat as failure, keep cache.
+
     if (!/^1 /m.test(body)) throw new Error('no TLE lines in response');
     return { at: Date.now(), body };
   }
@@ -1604,9 +1397,7 @@ function celestrakProxy() {
           return;
         }
         const send = (status, body, cacheStatus) => {
-          // Guard against a double-send (e.g. a throw AFTER a response already
-          // went out routing into the catch's send): writeHead after headersSent
-          // throws "Cannot set headers after they are sent".
+
           if (res.headersSent) return;
           res.writeHead(status, { 'Content-Type': 'text/plain', 'x-tle-cache': cacheStatus });
           res.end(body);
@@ -1622,7 +1413,7 @@ function celestrakProxy() {
             send(200, entry.body, 'HIT');
             return;
           }
-          // Stale or missing → refresh, single-flight per group.
+
           if (!inflight.has(group)) {
             inflight.set(group, fetchUpstream(group)
               .then(async (fresh) => {
@@ -1640,7 +1431,7 @@ function celestrakProxy() {
           if (fresh) {
             send(200, fresh.body, 'MISS');
           } else if (entry) {
-            send(200, entry.body, 'STALE-ERROR'); // upstream down — stale beats empty
+            send(200, entry.body, 'STALE-ERROR');
           } else {
             send(502, 'celestrak fetch failed and no cache available', 'NONE');
           }
@@ -1654,7 +1445,6 @@ function celestrakProxy() {
 
 export const LL2_CACHE_TTL_MS = 15 * 60_000;
 
-/** Build LL2 request headers without exposing its optional token client-side. */
 export function launchLibraryRequestHeaders(token = process.env.LL2_API_TOKEN) {
   const normalized = String(token || '').trim();
   return {
@@ -1663,7 +1453,6 @@ export function launchLibraryRequestHeaders(token = process.env.LL2_API_TOKEN) {
   };
 }
 
-/** Proxy the public Launch Library 2 recent-launch feed server-side. */
 function rocketLaunchesProxy() {
   const ttlMs = LL2_CACHE_TTL_MS;
   const maxResponseBytes = 12 * 1024 * 1024;
@@ -1684,7 +1473,7 @@ function rocketLaunchesProxy() {
         const body = JSON.parse(parsed.body);
         if (Array.isArray(body?.results)) cache = parsed;
       }
-    } catch { /* first run or invalid cache */ }
+    } catch {                                  }
   }
 
   async function saveDiskCache(entry) {
@@ -1831,7 +1620,7 @@ function tomtomProxy() {
       if (parsed && typeof parsed.date === 'string' && Number.isFinite(parsed.count)) {
         budget = parsed;
       }
-    } catch { /* no budget file yet */ }
+    } catch {                          }
   }
 
   async function persistBudget() {
@@ -1843,13 +1632,11 @@ function tomtomProxy() {
     }
   }
 
-  /** Roll the counter to today (UTC) and return it. */
   function currentBudget() {
     budget = normalizeTomTomBudget(budget, tomtomUtcDayKey());
     return budget;
   }
 
-  /** Count one upstream fetch attempt against today's budget (async persist). */
   function recordUpstreamFetch() {
     currentBudget().count += 1;
     void persistBudget();
@@ -1857,7 +1644,6 @@ function tomtomProxy() {
 
   const tilePath = (key) => path.join(CACHE_DIR, `flow-${key.replaceAll('/', '-')}.pbf`);
 
-  /** Disk-cache read; tile age comes from the file's mtime. */
   async function readDiskTile(key) {
     try {
       const [stat, buf] = await Promise.all([
@@ -1877,7 +1663,6 @@ function tomtomProxy() {
     }
   }
 
-  /** LRU-ish memory insert (Map preserves insertion order; evict the oldest). */
   function memSet(key, entry) {
     if (!mem.has(key) && mem.size >= MEM_MAX_ENTRIES) {
       const oldest = mem.keys().next().value;
@@ -1889,7 +1674,7 @@ function tomtomProxy() {
   async function fetchUpstream(z, x, y) {
     const url = 'https://api.tomtom.com/traffic/map/4/tile/flow/relative/'
       + `${z}/${x}/${y}.pbf?key=${encodeURIComponent(process.env.TOMTOM_API_KEY)}`;
-    recordUpstreamFetch(); // attempts count — upstream bills the request either way
+    recordUpstreamFetch();
     const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
@@ -1901,8 +1686,7 @@ function tomtomProxy() {
     name: 'tomtom-proxy',
     configureServer(server) {
       server.middlewares.use('/api/tomtom', async (req, res) => {
-        // Sanitized responses only (proxy/security baseline): no upstream
-        // error details, and never echo the key or the upstream URL.
+
         const sendJson = (status, obj, extraHeaders = {}) => {
           if (res.headersSent) return;
           res.writeHead(status, {
@@ -1958,13 +1742,12 @@ function tomtomProxy() {
             entry = await readDiskTile(key);
             if (entry) memSet(key, entry);
           }
-          // Fresh cache hit — never counts against the budget.
+
           if (entry && now - entry.at < TILE_TTL_MS) {
             sendTile(entry.buf, 'HIT');
             return;
           }
 
-          // Budget governor: over the soft cap, last-good data beats a dead layer.
           if (isTomTomOverBudget(currentBudget(), dailyBudgetLimit())) {
             if (entry) {
               sendTile(entry.buf, 'STALE-BUDGET');
@@ -1974,7 +1757,6 @@ function tomtomProxy() {
             return;
           }
 
-          // Stale or missing → refresh, single-flight per tile.
           if (!inflight.has(key)) {
             inflight.set(key, fetchUpstream(z, x, y)
               .then(async (buf) => {
@@ -1993,7 +1775,7 @@ function tomtomProxy() {
           if (fresh) {
             sendTile(fresh.buf, 'MISS');
           } else if (entry) {
-            sendTile(entry.buf, 'STALE-ERROR'); // upstream down — stale beats empty
+            sendTile(entry.buf, 'STALE-ERROR');
           } else {
             sendJson(502, { error: 'upstream' });
           }
@@ -2055,7 +1837,7 @@ function firmsProxy() {
       if (Number.isFinite(parsed?.at) && Array.isArray(parsed?.sources) && Array.isArray(parsed?.fires)) {
         mem = parsed;
       }
-    } catch { /* no disk cache yet */ }
+    } catch {                         }
   }
 
   async function writeDisk(entry) {
@@ -2067,11 +1849,6 @@ function firmsProxy() {
     }
   }
 
-  /**
-   * Fetch + parse one FIRMS source. Throws on HTTP error or a non-CSV body
-   * (FIRMS reports errors as HTML/plain text, never CSV). Never log the URL —
-   * it embeds the MAP_KEY.
-   */
   async function fetchSource(key, source) {
     const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(key)}/${source}/world/2`;
     const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
@@ -2081,12 +1858,6 @@ function firmsProxy() {
     return records;
   }
 
-  /**
-   * Refresh all sources sequentially (quota courtesy — never in parallel).
-   * Partial success (≥1 source ok) still produces a cacheable entry with the
-   * failed sources marked ok:false; total failure throws so the caller can
-   * serve stale.
-   */
   async function refreshUpstream(key) {
     const now = Date.now();
     const sources = [];
@@ -2095,9 +1866,7 @@ function firmsProxy() {
       try {
         const records = filterTrailing24h(await fetchSource(key, source), now);
         sources.push({ source, count: records.length, ok: true });
-        // NOT fires.push(...records): spread passes each record as an argument,
-        // and a world/2 VIIRS pull exceeds V8's argument limit (~125k) at
-        // ~131k records — RangeError, and the whole source is silently dropped.
+
         for (const record of records) fires.push(record);
       } catch (err) {
         console.warn(`[firms-proxy] ${source} fetch failed:`, err?.message || err);
@@ -2108,10 +1877,6 @@ function firmsProxy() {
     return { at: now, sources, fires };
   }
 
-  /**
-   * Cache entry → response payload. Fires are RE-filtered to the trailing
-   * 24 h at serve time so a stale cache never serves >24h-old detections.
-   */
   function buildPayload(entry, stale) {
     const fires = filterTrailing24h(entry.fires, Date.now());
     return {
@@ -2124,7 +1889,6 @@ function firmsProxy() {
     };
   }
 
-  /** mapkey_status transactions, cached 5 min, best-effort (null on failure). */
   function getTransactions(key) {
     const now = Date.now();
     if (statusCache && now - statusCache.at < STATUS_TTL_MS) {
@@ -2195,9 +1959,7 @@ function firmsProxy() {
             sendJson(200, buildPayload(entry, false));
             return;
           }
-          // Stale or missing → refresh, single-flight (concurrent requests
-          // share one upstream pass). Capture the promise locally BEFORE
-          // awaiting: the .finally() nulls `inflight` the moment it settles.
+
           if (!inflight) {
             inflight = refreshUpstream(key)
               .then(async (fresh) => {
@@ -2216,7 +1978,7 @@ function firmsProxy() {
           if (fresh) {
             sendJson(200, buildPayload(fresh, false));
           } else if (entry) {
-            sendJson(200, buildPayload(entry, true)); // upstream down — stale beats empty
+            sendJson(200, buildPayload(entry, true));
           } else {
             sendJson(502, { error: 'firms fetch failed and no cache available' });
           }
@@ -2229,16 +1991,6 @@ function firmsProxy() {
   };
 }
 
-/**
- * Re:Earth terrain point-height proxy: batched lon/lat → ellipsoidal height
- * lookups, keyless. Upstream: https://terrain.reearth.land/heights.json
- * (≤256 points per call). Terrain doesn't move, so results are cached to
- * disk with a long TTL (30 days) — mirrors celestrakProxy's memory+disk
- * cache and serve-stale shape. Cache entries and stale fallback are keyed per
- * 5dp point, so reordered and partially overlapping batches reuse prior work.
- * Only missing/stale points go upstream; the response is rebuilt in exact
- * request order. Oversized requests (>256 points) are chunked sequentially.
- */
 function terrainHeightsProxy() {
   const TTL_MS = 30 * 24 * 3600_000;
   const CACHE_DIR = path.join(process.cwd(), '.gev-cache');
@@ -2253,7 +2005,6 @@ function terrainHeightsProxy() {
   let diskLoaded = false;
   let diskDirty = false;
 
-  /** Load the on-disk cache into memory once, lazily (first request only). */
   async function loadDiskOnce() {
     if (diskLoaded) return;
     diskLoaded = true;
@@ -2269,8 +2020,7 @@ function terrainHeightsProxy() {
           }
         }
       } else if (parsed && typeof parsed === 'object') {
-        // One-time migration from the former raw-batch cache. Zip only real,
-        // positionally present results; an absent value never becomes height 0.
+
         for (const [rawPoints, entry] of Object.entries(parsed)) {
           const points = parseTerrainPoints(rawPoints);
           if (!points || !entry || !Number.isFinite(entry.at) || !Array.isArray(entry.results)) continue;
@@ -2284,9 +2034,8 @@ function terrainHeightsProxy() {
         }
         diskDirty = mem.size > 0;
       }
-    } catch { /* no disk cache yet */ }
-    // Periodic flush, same shape as adsbdbProxy: coalesce writes instead of
-    // hitting disk on every request.
+    } catch {                         }
+
     setInterval(async () => {
       if (!diskDirty) return;
       diskDirty = false;
@@ -2295,7 +2044,7 @@ function terrainHeightsProxy() {
         const obj = { version: 2, points: Object.fromEntries(mem.entries()) };
         await fsp.writeFile(CACHE_PATH, JSON.stringify(obj), 'utf8');
       } catch (err) {
-        diskDirty = true; // retry next tick
+        diskDirty = true;
         console.warn('[terrain-heights-proxy] cache write failed:', err?.message || err);
       }
     }, 15_000).unref?.();
@@ -2315,14 +2064,12 @@ function terrainHeightsProxy() {
     for (let i = 0; i < points.length; i += UPSTREAM_CHUNK) {
       const chunk = points.slice(i, i + UPSTREAM_CHUNK);
       const chunkResults = await fetchTerrainChunkWithRetry(chunk);
-      // Keep later chunks aligned even if a malformed upstream response omits
-      // trailing positions. The resolver will reject each null individually.
+
       for (let j = 0; j < chunk.length; j += 1) results.push(chunkResults[j] ?? null);
     }
     return results;
   }
 
-  /** Coalesce concurrent requests for the same canonical missing-point list. */
   function fetchMissingSingleFlight(points) {
     const key = points.map(terrainPointKey).join(';');
     if (!inflight.has(key)) {
@@ -2380,13 +2127,6 @@ function terrainHeightsProxy() {
   };
 }
 
-/**
- * adsbdb.com enrichment proxy: callsign → route (airline + origin/destination
- * airports) and hex → aircraft type/registration. Free community API — cached
- * aggressively: ONE upstream request per new key ever (404s negative-cached),
- * persisted to disk so restarts don't re-hammer it. Adapted from skylight
- * (MIT) server/src/enrich/routes.ts.
- */
 function adsbdbProxy() {
   const TTL_MS = 24 * 3600_000;
   const CACHE_PATH = path.join(process.cwd(), '.gev-cache', 'adsbdb.json');
@@ -2401,14 +2141,14 @@ function adsbdbProxy() {
     try {
       const parsed = JSON.parse(await fsp.readFile(CACHE_PATH, 'utf8'));
       cache = { routes: parsed.routes ?? {}, aircraft: parsed.aircraft ?? {} };
-    } catch { /* first run */ }
+    } catch {                 }
     setInterval(async () => {
       if (!dirty) return;
       dirty = false;
       try {
         await fsp.mkdir(path.dirname(CACHE_PATH), { recursive: true });
         await fsp.writeFile(CACHE_PATH, JSON.stringify(cache), 'utf8');
-      } catch { dirty = true; } // retry next tick
+      } catch { dirty = true; }
     }, 15_000).unref?.();
   }
 
@@ -2430,7 +2170,7 @@ function adsbdbProxy() {
     const a = json?.response?.aircraft;
     if (!a) return null;
     return {
-      typeCode: a.icao_type || null, // ICAO designator, e.g. "B738" — feeds classifyAircraft
+      typeCode: a.icao_type || null,
       typeName: a.manufacturer && a.type ? `${a.manufacturer} ${a.type}` : (a.type || null),
       registration: a.registration || null,
     };
@@ -2449,18 +2189,18 @@ function adsbdbProxy() {
           const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
           if (res.ok) {
             const data = kind === 'route' ? parseRoute(await res.json()) : parseAircraft(await res.json());
-            store[key] = { at: Date.now(), data }; // data may be null — negative cache
+            store[key] = { at: Date.now(), data };
             dirty = true;
             return data;
           }
           if (res.status === 404) {
-            store[key] = { at: Date.now(), data: null }; // known-missing — cache the miss
+            store[key] = { at: Date.now(), data: null };
             dirty = true;
           }
-          // other statuses: leave uncached so we retry later
+
           return fresh(store[key]) ? store[key].data : null;
         } catch {
-          return fresh(store[key]) ? store[key].data : null; // network error → stale if any
+          return fresh(store[key]) ? store[key].data : null;
         } finally {
           inflight.delete(ik);
         }
@@ -2518,11 +2258,6 @@ function overpassLooksRateLimited(bodyText) {
     || text.includes('too many requests');
 }
 
-/**
- * Detect an Overpass HTTP-200 body that is actually a runtime FAILURE (server-side
- * timeout / out-of-memory) via its `remark`. These are transient upstream failures,
- * not authoritative empty results, so they must not be returned or cached.
- */
 function overpassLooksRuntimeError(bodyText) {
   const text = String(bodyText || '').toLowerCase();
   return text.includes('runtime error')
@@ -2530,7 +2265,6 @@ function overpassLooksRuntimeError(bodyText) {
     || text.includes('out of memory');
 }
 
-/** Evict oldest Overpass cache entries until size is within the cap. */
 function trimOverpassCache() {
   while (_overpassCache.size > OVERPASS_CACHE_MAX_ENTRIES) {
     const oldestKey = _overpassCache.keys().next().value;
@@ -2625,28 +2359,18 @@ export async function fetchOverpassPayload(body, maxResponseBytes = OVERPASS_MAX
         lastRateLimitPayload = payload;
         continue;
       }
-      // A 200 body carrying a runtime error / timeout is a transient upstream
-      // failure — skip to the next mirror rather than returning or caching it.
+
       if (runtimeError) {
         lastError = new Error(`Overpass runtime error (${endpoint})`);
         continue;
       }
-      // Anything but 2xx is this mirror declining, not an answer. Only 5xx used
-      // to rotate, so a 4xx ended the fan-out and was returned — and cached —
-      // as data: overpass-api.de and its lz4 alias answer 406 to this proxy's
-      // User-Agent while kumi.systems and private.coffee answer 200 to the very
-      // same request, so every Overpass-backed layer failed on an Apache error
-      // page with two healthy mirrors untried. The first refusal is kept so a
-      // genuinely bad query still reports what upstream said, but only after
-      // every mirror has had the chance to answer it.
+
       if (status < 200 || status >= 300) {
         if (!lastRefusalPayload) lastRefusalPayload = payload;
         lastError = new Error(`Overpass upstream returned ${status} (${endpoint})`);
         continue;
       }
 
-      // Success: decimate giant boundary geometry before it reaches the cache,
-      // the disk, or the client (what makes the 32 MB read cap safe to hold).
       payload.body = simplify(payload.body);
       return payload;
     } catch (error) {
@@ -2677,8 +2401,7 @@ function overpassProxy() {
     name: 'overpass-proxy',
     configureServer(server) {
       server.middlewares.use('/api/overpass', async (req, res) => {
-        // Hoisted out of the try so the catch's serve-stale lookup can see it
-        // (a body-read failure would otherwise hit an out-of-scope reference).
+
         let cacheKey = null;
         try {
           if (req.method !== 'POST') {
@@ -2687,7 +2410,6 @@ function overpassProxy() {
             return;
           }
 
-          // Collect POST body with a hard byte cap (Overpass QL queries are small)
           let body;
           try {
             body = (await readRequestBodyCapped(req, OVERPASS_MAX_BODY_BYTES)).toString();
@@ -2706,7 +2428,7 @@ function overpassProxy() {
           }
 
           // Validate + clamp the QL: reject unbounded/global queries and cap the
-          // server-side timeout so a tiny body can't request planet-scale work.
+
           const sanitized = sanitizeOverpassBody(body);
           if (!sanitized.ok) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -2715,14 +2437,12 @@ function overpassProxy() {
           }
           const safeBody = sanitized.body;
 
-          // Normalize whitespace so semantically identical Overpass QL queries share cache entries
           cacheKey = safeBody.replace(/\s+/g, ' ').trim();
           const preflight = await resolveOverpassPreflight({
             cacheKey,
             memoryCache: _overpassCache,
             inFlight: _overpassInFlight,
-            // Fresh-enough disk entries survive restarts and skip the public
-            // mirrors; boundary-class queries keep their month-long TTL.
+
             readDisk: () => readOverpassDisk(cacheKey, overpassDiskTtlMs(cacheKey)),
             allowUpstream: () => _overpassRateLimiter(clientKey(req)),
           });
@@ -2732,8 +2452,7 @@ function overpassProxy() {
             return;
           }
           if (preflight.source !== 'UPSTREAM') {
-            // A coalesced caller sees the same failure as the original request
-            // and must get the same last-good fallback, not the raw refusal.
+
             if (!overpassPayloadIsData(preflight.payload)) {
               const stale = await readStaleOverpass(cacheKey);
               if (stale) {
@@ -2749,8 +2468,6 @@ function overpassProxy() {
             return;
           }
 
-          // From here onward the request is genuinely upstream-bound and has
-          // consumed one local limiter slot. Cache and dedupe hits above do not.
           if (_overpassConcurrent >= OVERPASS_MAX_CONCURRENT) {
             res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '2' });
             res.end(JSON.stringify({ error: 'Overpass proxy busy — try again shortly' }));
@@ -2759,10 +2476,7 @@ function overpassProxy() {
           _overpassConcurrent += 1;
           const requestPromise = fetchOverpassPayload(safeBody)
             .then((payload) => {
-              // Only a 2xx is data. `< 500` cached every 4xx, so one mirror's
-              // refusal was written to memory AND disk — and boundary-class
-              // queries hold a month-long TTL, so a single 406 outlived the
-              // outage that caused it.
+
               if (overpassPayloadIsData(payload)) {
                 const entry = { ...payload, cachedAt: Date.now() };
                 _overpassCache.set(cacheKey, entry);
@@ -2778,9 +2492,7 @@ function overpassProxy() {
 
           _overpassInFlight.set(cacheKey, requestPromise);
           const payload = await requestPromise;
-          // Degraded upstream (rate-limited on every mirror / 5xx / runtime
-          // error): last-good roads beat an empty layer — serve stale from
-          // memory or disk at ANY age before surfacing the failure.
+
           if (!overpassPayloadIsData(payload)) {
             const stale = await readStaleOverpass(cacheKey);
             if (stale) {
@@ -2790,7 +2502,7 @@ function overpassProxy() {
           }
           sendOverpassResponse(res, payload, 'MISS');
         } catch (e) {
-          // Every mirror threw (network-level). Same serve-stale rule.
+
           const stale = cacheKey
             ? await readStaleOverpass(cacheKey)
             : null;
@@ -2804,8 +2516,6 @@ function overpassProxy() {
         }
       });
 
-      // Real OSM routing via the public FOSSGIS OSRM servers (foot/car/bike).
-      // GET /api/route?profile=foot|car|bike&coords=lon,lat;lon,lat[;...]
       server.middlewares.use('/api/route', async (req, res) => {
         const fail = (msg) => {
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -2840,12 +2550,10 @@ function overpassProxy() {
             clean.push(`${lon},${lat}`);
             pts.push([lon, lat]);
           }
-          // Reject obviously-abusive spans — a real walking/driving route is local,
-          // so a cross-continent request is either a bug or an attempt to drive
-          // heavy upstream OSRM work.
+
           let totalKm = 0;
           for (let i = 1; i < pts.length; i += 1) {
-            // pts are [lon, lat]; existing haversineKm takes (lat1, lon1, lat2, lon2).
+
             const legKm = haversineKm(pts[i - 1][1], pts[i - 1][0], pts[i][1], pts[i][0]);
             if (legKm > ROUTE_MAX_LEG_KM) return fail('route leg too long');
             totalKm += legKm;
@@ -3019,9 +2727,7 @@ function openSkyProxy() {
           const requestedMode = normalizeOpenSkyAuthMode(process.env.OPENSKY_AUTH_MODE);
           const now = Date.now();
           const inCooldown = now < _openskyCooldownUntil;
-          // Fresh-enough cache (adaptive TTL) OR any cache during a 429
-          // cooldown: serve it without touching upstream. Stale-during-cooldown
-          // is deliberate (credit governor): last-good planes beat a dead layer.
+
           if (_openskyCacheBody && (now - _openskyCacheTime < _openskyTtlMs || inCooldown)) {
             if (
               openSkySourceIsStale(_openskyCacheSourceEpochMs, now)
@@ -3054,9 +2760,7 @@ function openSkyProxy() {
             res.end(_openskyCacheBody);
             return;
           }
-          // Cooling down with nothing cached (cold start into a rate limit):
-          // synthesize the 429 locally — hammering upstream mid-cooldown can't
-          // succeed and just burns goodwill.
+
           if (inCooldown) {
             if (await serveAdsbLolPointFallback(req, res, requestedMode, 'opensky_cooldown_regional_fallback')) return;
             res.writeHead(429, buildOpenSkyHeaders({
@@ -3110,7 +2814,7 @@ function openSkyProxy() {
           }
 
           let upstream = await fetch('https://opensky-network.org/api/states/all?extended=1', { headers });
-          // Auto-mode fallback: if OAuth was rejected, retry with Basic credentials
+
           if (
             (upstream.status === 401 || upstream.status === 403) &&
             requestedMode === 'auto' &&
@@ -3139,7 +2843,7 @@ function openSkyProxy() {
             )
           ) {
             // Keep the last global snapshot available as a fail-soft cache,
-            // but do not label or render it as a fresh live result.
+
             _openskyCacheBody = body;
             _openskyCacheStatus = upstream.status;
             _openskyCacheTime = now;
@@ -3149,16 +2853,14 @@ function openSkyProxy() {
           }
           if (upstream.status === 429) {
             reason = 'rate_limited';
-            // Credit governor: honor OpenSky's retry-after (bounded 30 s … 30 min;
-            // 2 min when the header is absent) — no upstream attempts until then.
+
             const retryAfterSec = Number(upstream.headers.get('x-rate-limit-retry-after-seconds'));
             const cooldownMs = Math.min(
               Math.max(Number.isFinite(retryAfterSec) ? retryAfterSec * 1000 : 120_000, 30_000),
               30 * 60_000
             );
             _openskyCooldownUntil = now + cooldownMs;
-            // Serve the last-good body instead of the 429 when we have one —
-            // the layer keeps rendering (STALE-cued) instead of dying.
+
             if (_openskyCacheBody && _openskyCacheStatus === 200) {
               res.writeHead(200, buildOpenSkyHeaders({
                 cacheStatus: 'STALE',
@@ -3217,7 +2919,6 @@ function openSkyProxy() {
             }
           }
 
-          // Refine the reason string to reflect the actual outcome
           if (upstream.ok && reason === 'forced_anonymous') {
             reason = 'anonymous_ok';
           } else if (upstream.ok && usedMode === 'basic' && reason === 'basic_credentials') {
@@ -3226,8 +2927,6 @@ function openSkyProxy() {
             reason = 'oauth_ok';
           }
 
-          // Only cache successful responses — error responses (401/403/429/5xx)
-          // should not be served from cache on subsequent requests
           if (upstream.ok) {
             _openskyCacheBody = body;
             _openskyCacheStatus = upstream.status;
@@ -3238,9 +2937,7 @@ function openSkyProxy() {
               usedMode,
               reason,
             };
-            // Credit governor: adapt the cache TTL to the remaining daily
-            // budget so a continuously-open app stretches its polls instead of
-            // exhausting the quota mid-day. Success also clears any cooldown.
+
             const remaining = Number(upstream.headers.get('x-rate-limit-remaining'));
             _openskyTtlMs = openskyAdaptiveTtlMs(remaining);
             _openskyCooldownUntil = 0;
@@ -3417,8 +3114,7 @@ function gbfsProxy() {
             clearTimeout(timeoutId);
           }
 
-          // Limit response size to prevent memory exhaustion from malicious upstream
-          const GBFS_MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB
+          const GBFS_MAX_BODY_BYTES = 5 * 1024 * 1024;
           const contentLength = Number(upstream.headers.get('content-length'));
           if (Number.isFinite(contentLength) && contentLength > GBFS_MAX_BODY_BYTES) {
             res.writeHead(502, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -3462,10 +3158,10 @@ function gbfsProxy() {
  * @returns {number} Unsigned 32-bit hash.
  */
 function hashSeed(text) {
-  let h = 2166136261 >>> 0; // FNV offset basis
+  let h = 2166136261 >>> 0;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619); // FNV prime
+    h = Math.imul(h, 16777619);
   }
   return h >>> 0;
 }
@@ -3512,47 +3208,38 @@ function isVideoFeedType(feedType) {
   return feedType === 'mp4' || feedType === 'webm' || feedType === 'hls';
 }
 
-// ---------------------------------------------------------------------------
-// CCTV proxy constants and source cache state
-// ---------------------------------------------------------------------------
-/** Path to the optional static CCTV source list (JSON array). */
 const DEFAULT_CCTV_SOURCE_FILE = 'config/cctv_sources.austin.json';
-/** Austin Open Data portal endpoint for traffic camera records. */
+
 const DEFAULT_AUSTIN_ROWS_URL = 'https://data.austintexas.gov/api/views/b4k4-adkb/rows.json?accessType=DOWNLOAD';
-/** Default cap on Austin cameras after distance-based prioritization. */
+
 const DEFAULT_AUSTIN_MAX_SOURCES = 250;
 /** Global cap on total CCTV sources served by the proxy. */
 const DEFAULT_CCTV_MAX_SOURCES = 900;
-/** Reference point for Austin camera prioritization (Congress & 6th). */
+
 const AUSTIN_DOWNTOWN = { lat: 30.2672, lon: -97.7431 };
-/** Caltrans CCTV: one JSON feed per district, identical schema statewide. */
+
 const CALTRANS_CCTV_URL = (district) =>
   `https://cwwp2.dot.ca.gov/data/d${district}/cctv/cctvStatusD${String(district).padStart(2, '0')}.json`;
-/** Districts fetched by default: SF Bay (4), LA (7), San Diego (11), Sacramento (3). */
+
 const DEFAULT_CALTRANS_DISTRICTS = '4,7,11,3';
 const DEFAULT_CALTRANS_MAX_SOURCES = 300;
-/** Prioritization anchors: downtown cores of the four default metros. */
+
 const CALTRANS_ANCHORS = [
-  { lat: 37.7793, lon: -122.4193 }, // San Francisco
-  { lat: 34.0537, lon: -118.2428 }, // Los Angeles
-  { lat: 32.7157, lon: -117.1611 }, // San Diego
-  { lat: 38.5816, lon: -121.4944 }, // Sacramento
+  { lat: 37.7793, lon: -122.4193 },
+  { lat: 34.0537, lon: -118.2428 },
+  { lat: 32.7157, lon: -117.1611 },
+  { lat: 38.5816, lon: -121.4944 },
 ];
-/** TfL JamCams: one keyless list endpoint; frames live on a public S3 bucket. */
+
 const TFL_JAMCAM_URL = 'https://api.tfl.gov.uk/Place/Type/JamCam';
 const TFL_IMAGE_ORIGIN = 'https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/';
 const DEFAULT_TFL_MAX_SOURCES = 250;
 const LONDON_CENTER = { lat: 51.5074, lon: -0.1278 };
-/** Camera CATALOGS change rarely; 15 min keeps multi-megabyte upstream list refetches (Austin rows.json + 4 Caltrans districts + TfL) infrequent. Frames are fetched per-request and are unaffected. */
+
 const CCTV_SOURCE_CACHE_MS = 15 * 60 * 1000;
-/** Per-provider catalog-fetch timeout. Bounds the worst-case refresh so one
- * stalled upstream can't leave getCctvSources (and thus every CCTV route)
- * pending forever — a hung fetch aborts, the loader returns [], and
- * serve-stale/other packs take over. */
+
 const CCTV_SOURCE_FETCH_TIMEOUT_MS = 15 * 1000;
-/** Individual CCTV image fetches must settle before the active 10-second
- * client refresh cadence. A bounded miss can fall through to Street View or
- * the synthetic frame instead of leaving the browser preview pending. */
+
 export const CCTV_FRAME_FETCH_TIMEOUT_MS = 8 * 1000;
 /** @type {Array<object>} Cached merged + normalized CCTV source list. */
 let _cctvSourceCache = [];
@@ -3624,7 +3311,6 @@ function loadSourcesFromEnv() {
     return [];
   }
 }
-
 
 /**
  * Parse a WKT POINT string (e.g. "POINT(-97.74 30.27)") into lat/lon.
@@ -3784,16 +3470,12 @@ function extractAustinHeading(record) {
   const direct = toFiniteNumber(record.heading_deg ?? record.heading ?? record.bearing, NaN);
   if (Number.isFinite(direct)) return ((direct % 360) + 360) % 360;
 
-  // Dedicated direction fields: bare cardinal words ("West") are real facings.
   const directionKeys = ['direction', 'travel_direction', 'facing', 'facing_direction'];
   for (const key of directionKeys) {
     const heading = directionToHeading(record[key], true);
     if (Number.isFinite(heading)) return heading;
   }
 
-  // Free-form name/intersection text: only explicit travel forms ("WESTBOUND"/
-  // "WB") count — a bare "West" here is a street name ("5TH ST / WEST AVE"), not
-  // a facing, and must not promote the camera to a false high-confidence heading.
   const nameProbe = [
     record.camera_name,
     record.location_name,
@@ -3937,10 +3619,6 @@ async function loadAustinSourcesFromOpenData() {
       const cameraId = extractAustinCameraId(record);
       if (!cameraId) continue;
 
-      // Only live cameras: the dataset carries DESIRED (planned, not built),
-      // REMOVED and VOID rows whose frame URLs never resolve — those cameras
-      // would render as permanent Street View / synthetic fallbacks. Tolerate
-      // a missing column (keep the row) so a schema change fails open.
       const status = String(record.camera_status || '').trim().toUpperCase();
       if (status && status !== 'TURNED_ON') continue;
 
@@ -4035,16 +3713,15 @@ async function loadCaltransSourcesFromOpenData() {
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
 
       const imageUrl = String(cctv.imageData?.static?.currentImageURL || '');
-      // Official-host pin (see JSDoc). Also drops records with no still image.
+
       if (!imageUrl.startsWith('https://cwwp2.dot.ca.gov/')) continue;
 
       const locationName = String(loc.locationName || '').trim();
-      // Leading token of locationName is the stable camera code ("TV102 -- I-580 : …").
+
       const codeMatch = /^([A-Za-z0-9_-]+)\s*--/.exec(locationName);
       const code = (codeMatch ? codeMatch[1] : `x${cameras.length}`).toLowerCase();
       const cameraId = `ca-d${district}-${code}`;
 
-      // loc.direction is a dedicated field ("West", "South") → allow bare words.
       const heading = directionToHeading(loc.direction, true);
       const hasHeading = Number.isFinite(heading);
       const label = locationName.replace(/^([A-Za-z0-9_-]+)\s*--\s*/, '') || `Caltrans D${district} ${code}`;
@@ -4058,20 +3735,12 @@ async function loadCaltransSourcesFromOpenData() {
         lon,
         headingDeg: hasHeading ? heading : fallbackHeadingFromId(cameraId),
         headingConfidence: hasHeading ? 'high' : 'low',
-        // Same two fabricated pose personalities as Austin (design §1a): these are
-        // RAW PRIOR starting points; the client's one-shot ground snap + manual
-        // calibration own the truth.
+
         pitchDeg: hasHeading ? -24 : -18,
         fovDeg: hasHeading ? 56 : 44,
         rangeM: hasHeading ? 210 : 145,
         mountHeightM: hasHeading ? 10 : 8,
-        // loc.elevation is reported in FEET (verified: D3 maxes at 7427 ft ≈
-        // 2264 m for the Sierra passes — as metres that would top Mt Whitney).
-        // Convert to metres and clamp to a sane CA-roads range so an occasional
-        // garbage upstream value can't fling a camera kilometres up. Prior only:
-        // the client one-shot snap corrects it on 3D-tile stacks — but on a
-        // no-tileset stack (keyless OSM) the snap misses and this height freezes,
-        // so it must be right-ish on its own.
+
         groundElevationM: (() => {
           const ft = toFiniteNumber(loc.elevation, NaN);
           return Number.isFinite(ft) ? Math.max(-100, Math.min(4000, ft * 0.3048)) : 150;
@@ -4125,9 +3794,8 @@ async function loadTflSourcesFromOpenData() {
       const lon = toFiniteNumber(place?.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const imageUrl = String(props.imageUrl || '');
-      if (!imageUrl.startsWith(TFL_IMAGE_ORIGIN)) continue; // official-bucket pin
+      if (!imageUrl.startsWith(TFL_IMAGE_ORIGIN)) continue;
 
-      // "JamCams_00002.00865" → "tfl-00002.00865" (provider-stable id).
       const rawId = String(place?.id || '').replace(/^JamCams_/, '');
       if (!rawId) continue;
       const cameraId = `tfl-${rawId}`;
@@ -4140,16 +3808,15 @@ async function loadTflSourcesFromOpenData() {
         provider: 'Transport for London',
         lat,
         lon,
-        // No heading signal at all in JamCam data → id-hash fallback, low
-        // confidence personality (same as headingless Austin cameras).
+
         headingDeg: fallbackHeadingFromId(cameraId),
         headingConfidence: 'low',
         pitchDeg: -18,
         fovDeg: 44,
         rangeM: 145,
         mountHeightM: 8,
-        groundElevationM: 15, // Thames-basin prior; one-shot snap corrects.
-        feedType: 'image', // stills-first (owner decision); props.videoUrl deliberately unused
+        groundElevationM: 15,
+        feedType: 'image',
         url: imageUrl,
         snapshotUrl: imageUrl,
         sourceKind: 'tfl-open-data',
@@ -4195,11 +3862,9 @@ function normalizeSourceItem(item) {
     snapshotUrl: typeof item.snapshotUrl === 'string' ? item.snapshotUrl : '',
     license: String(item.license || item.licenseNote || ''),
     sourceKind: String(item.sourceKind || item.kind || 'configured'),
-    // Optional CAL badge input (cctv-v2 design §3b/§9.2, additive-only per the
+
     // global constraints — nothing else in this file changes): hand-authored
-    // file/env catalog entries may declare poseSource:'curated' so the panel
-    // badge can distinguish them from raw automated priors (e.g. Austin Open
-    // Data, which never sets this field). Passed through as-is to the client.
+
     poseSource: item.poseSource === 'curated' ? 'curated' : undefined,
   };
 }
@@ -4218,9 +3883,7 @@ async function getCctvSources() {
   if (_cctvSourceCache.length && now - _cctvSourceCacheAt <= CCTV_SOURCE_CACHE_MS) {
     return _cctvSourceCache;
   }
-  // Single-flight: a burst of requests arriving past the TTL shares ONE refresh
-  // instead of each launching the full multi-provider refetch. The `.finally`
-  // clears the ref so the next post-TTL cycle starts fresh.
+
   if (_cctvSourceInflight) return _cctvSourceInflight;
   _cctvSourceInflight = refreshCctvSources().finally(() => { _cctvSourceInflight = null; });
   return _cctvSourceInflight;
@@ -4239,9 +3902,7 @@ async function refreshCctvSources() {
 
   const forceAustin = String(process.env.CCTV_FORCE_AUSTIN || '').trim() === '1';
   const preferAustin = String(process.env.CCTV_PREFER_AUSTIN || '1').trim() !== '0';
-  // Live open-data packs (Austin + Caltrans + TfL) load unless a file/env pack
-  // is configured and live packs aren't forced — same gate that governed the
-  // Austin-only fetch, now governing all three. Each pack fails independently.
+
   const needsLiveSources = forceAustin || ((fromFile.length + fromEnv.length) === 0 && preferAustin);
   const tflEnabled = String(process.env.CCTV_TFL_ENABLED || '1').trim() !== '0';
 
@@ -4258,10 +3919,9 @@ async function refreshCctvSources() {
     fromCaltrans = caltransResult.status === 'fulfilled' ? caltransResult.value : [];
     fromTfl = tflResult.status === 'fulfilled' ? tflResult.value : [];
   }
-  // Live sources first so file/env overrides win on duplicate IDs (Map last-write).
+
   const merged = [...fromAustin, ...fromCaltrans, ...fromTfl, ...fromFile, ...fromEnv];
 
-  // Deduplicate by camera ID (last-write wins because of Map.set)
   const byId = new Map();
   for (const item of merged) {
     if (!item || typeof item !== 'object') continue;
@@ -4280,10 +3940,7 @@ async function refreshCctvSources() {
   if (capped.length > 0 || _cctvSourceCache.length === 0) {
     _cctvSourceCache = capped;
   } else {
-    // Every source came back empty (all live packs timed out / upstream outage)
-    // but a good catalog is already cached — serve it stale rather than blanking
-    // every CCTV route. Advancing the timestamp waits one TTL before retrying,
-    // which (with single-flight) bounds load on a persistently-down upstream.
+
     console.warn(`[CCTV] source refresh returned empty; serving ${_cctvSourceCache.length} stale cameras`);
   }
   _cctvSourceCacheAt = Date.now();
@@ -4398,7 +4055,7 @@ function toReadable(body) {
 async function readCappedResponseText(upstream, maxBytes) {
   const declared = Number(upstream.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
-    try { await upstream.body?.cancel(); } catch { /* no-op */ }
+    try { await upstream.body?.cancel(); } catch {             }
     return { tooLarge: true, text: '' };
   }
   if (!upstream.body || typeof upstream.body[Symbol.asyncIterator] !== 'function') {
@@ -4411,7 +4068,7 @@ async function readCappedResponseText(upstream, maxBytes) {
   for await (const chunk of upstream.body) {
     total += chunk.length;
     if (total > maxBytes) {
-      try { await upstream.body.cancel(); } catch { /* no-op */ }
+      try { await upstream.body.cancel(); } catch {             }
       return { tooLarge: true, text: '' };
     }
     text += decoder.decode(chunk, { stream: true });
@@ -4435,14 +4092,11 @@ async function proxyMediaResponse(res, upstream, { sourceHeader = 'upstream' } =
   if (contentRange) headers['Content-Range'] = contentRange;
   if (acceptRanges) headers['Accept-Ranges'] = acceptRanges;
 
-  // Cheap defense: reject an upstream that DECLARES an oversized fixed body.
-  // Live MJPEG/HLS streams are unbounded by design and send no content-length,
-  // so they pipe normally (piping streams to the client, never buffering).
   const MEDIA_DECLARED_CAP_BYTES = 64 * 1024 * 1024;
   if (Number.isFinite(Number(contentLength)) && Number(contentLength) > MEDIA_DECLARED_CAP_BYTES) {
     res.writeHead(502, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ error: 'Upstream media exceeds size cap' }));
-    try { await upstream.body?.cancel(); } catch { /* no-op */ }
+    try { await upstream.body?.cancel(); } catch {             }
     return;
   }
 
@@ -4518,14 +4172,11 @@ export async function fetchCctvImageFromUpstream(url, {
 function cctvProxy() {
   /** @type {Map<string,{id:string,status:string,sourceKind:string,label:string,message:string,updatedAt:number}>} */
   const health = new Map();
-  /** Cap on health map entries to prevent unbounded growth. Sized to cover the
-   * full served catalog (CCTV_MAX_SOURCES hard-bounds at 1200) so health/status
-   * observability isn't silently evicted for a default 800-camera catalog. */
+
   const HEALTH_MAX_ENTRIES = 1200;
 
-  /** Update the health entry for a camera, evicting the oldest entry if at capacity. */
   const setHealth = (cameraId, patch) => {
-    // Evict oldest entries if the health map grows beyond the cap
+
     if (!health.has(cameraId) && health.size >= HEALTH_MAX_ENTRIES) {
       const oldest = health.keys().next().value;
       health.delete(oldest);
@@ -4541,10 +4192,8 @@ function cctvProxy() {
     });
   };
 
-  /** Snapshot all camera health entries as an array. */
   const listHealth = () => Array.from(health.values());
 
-  /** Build a JSON payload describing stream info (feedType, URLs) for a camera. */
   const buildStreamPayload = (source, cameraId) => {
     const feedType = normalizeFeedType(source?.feedType || 'image');
     return {
@@ -4559,7 +4208,6 @@ function cctvProxy() {
     };
   };
 
-  /** Fetch a Google Street View static image as a fallback frame. Requires GOOGLE_MAPS_API_KEY. */
   const streetViewFallback = async ({ lat, lon, heading, fov, pitch }) => {
     const streetViewKey = process.env.GOOGLE_MAPS_API_KEY;
     if (!streetViewKey || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
@@ -4730,8 +4378,6 @@ function cctvProxy() {
           const fov = Number(url.searchParams.get('fov') || source?.fovDeg);
           const pitch = Number(url.searchParams.get('pitch') || source?.pitchDeg);
 
-          // Only use server-registered upstream URLs — never accept client-supplied URLs
-          // (prevents SSRF via ?upstream= query parameter)
           const upstreamCandidate =
             source?.snapshotUrl
             || (!isVideoFeedType(normalizeFeedType(source?.feedType)) ? source?.url : '');
@@ -4813,7 +4459,7 @@ function adsbLolProxy() {
   let _cache = null;
   /** @type {number} Epoch-ms when the cache was populated. */
   let _cacheAt = 0;
-  /** Response cache TTL (ms). */
+
   const CACHE_MS = 12000;
   return {
     name: 'adsblol-proxy',
@@ -4851,13 +4497,6 @@ function adsbLolProxy() {
   };
 }
 
-/**
- * Vite plugin: AISStream live vessel cache.
- *
- * AISStream does not support browser CORS and requires a private API key, so
- * the Vite server keeps one backend websocket open and exposes a same-origin
- * JSON snapshot to the Cesium layer.
- */
 function aisLiveProxy() {
   function install(middlewares) {
     middlewares.use('/api/ais-live', async (req, res) => {
@@ -4865,9 +4504,6 @@ function aisLiveProxy() {
         ensureAisStreamConnection();
         const incoming = new URL(req.url || '', 'http://localhost');
 
-        // Track sub-route MUST be handled before the rows snapshot — this
-        // mount prefix-matches every subpath, so without this branch
-        // /api/ais-live/track would be silently answered with vessel rows.
         if (incoming.pathname === '/track' || incoming.pathname.startsWith('/track/')) {
           const mmsi = String(incoming.searchParams.get('mmsi') || '').trim();
           res.statusCode = /^\d{5,10}$/.test(mmsi) ? 200 : 400;
@@ -4902,8 +4538,7 @@ function aisLiveProxy() {
           refreshing: feed.status !== 'live',
           newestPositionAt: newestAisPositionAt(rows),
           lastMessageAt: feed.lastMessageAt,
-          // Honest-failure metadata: how long the feed has been quiet, which
-          // recovery attempt we are on, and when the next one lands.
+
           silentForMs: feed.silentForMs,
           reconnectAttempt: feed.reconnectAttempt,
           nextAttemptAt: feed.nextAttemptAt,
@@ -4924,9 +4559,7 @@ function aisLiveProxy() {
     configureServer(server) {
       install(server.middlewares);
       startAisStreamWatchdogTick();
-      // Vite restarts the server in-process on a config change while this
-      // module's state survives; without teardown each reload stacks another
-      // interval and another socket.
+
       server.httpServer?.on('close', disposeAisStream);
     },
     configurePreviewServer(server) {
@@ -4934,25 +4567,13 @@ function aisLiveProxy() {
       startAisStreamWatchdogTick();
       server.httpServer?.on('close', disposeAisStream);
     },
-    // Middleware-mode backstop: there is no httpServer to hang 'close' on.
+
     closeBundle() {
       disposeAisStream();
     },
   };
 }
 
-/**
- * Vite plugin: aircraft track-history backfill proxies (PRD WS-F F1/F2).
- *
- * /api/opensky-track?icao24=<hex6> — OpenSky GET /tracks/all (experimental;
- *   own credit bucket, 4 credits per call on the free tier). OAuth via the
- *   shared coalesced token. 60s per-icao cache; 404/429 forwarded so the
- *   client can fall back to its accumulated trail silently.
- * /api/adsblol/trace?hex=<hex> — adsb.lol tar1090 readsb trace
- *   (undocumented but live; no browser CORS, hence this proxy). Up to ~24h
- *   of real history per aircraft. Treat as best-effort; data is ODbL —
- *   credit "adsb.lol (ODbL)" in the UI.
- */
 function trackBackfillProxies() {
   const TRACK_CACHE_MS = 60000;
   const TRACK_CACHE_MAX = 200;
@@ -4983,7 +4604,7 @@ function trackBackfillProxies() {
     if (tooLarge) {
       body = JSON.stringify({ error: 'Upstream track response too large' });
     } else if (!upstream.ok) {
-      // Sanitize upstream error surface; status code is signal enough
+
       body = JSON.stringify({ error: `Track source HTTP ${upstream.status}` });
     } else {
       body = text;
@@ -5054,12 +4675,6 @@ function trackBackfillProxies() {
   };
 }
 
-/**
- * Vite plugin: OpenAI Realtime ephemeral client secret.
- *
- * Keeps OPENAI_API_KEY server-side while the browser connects to the
- * Realtime API over WebRTC with a short-lived secret.
- */
 export function openAiRealtimeProxy() {
   function install(middlewares) {
     middlewares.use('/api/openai/hud-summary', async (req, res) => {
@@ -5080,9 +4695,6 @@ export function openAiRealtimeProxy() {
         return;
       }
 
-      // Opt-in per-IP throttle (GEV_RATELIMIT_OPENAI_PER_MIN). Keyless HUD
-      // fallback has no provider cost and resolves above without consuming a
-      // paid-endpoint quota slot.
       if (!enforceOptInRateLimit(openAiRateLimiter(), req, res)) return;
 
       try {
@@ -5157,7 +4769,6 @@ export function openAiRealtimeProxy() {
         return;
       }
 
-      // Opt-in per-IP throttle (GEV_RATELIMIT_OPENAI_PER_MIN). No-op when unset.
       if (!enforceOptInRateLimit(openAiRateLimiter(), req, res)) return;
 
       const apiKey = process.env.OPENAI_API_KEY;
@@ -5168,12 +4779,6 @@ export function openAiRealtimeProxy() {
         return;
       }
 
-      // Voice model tier, requested by the client as ?tier=standard|mini.
-      // resolveVoiceModel is total: an unknown, empty, or hostile value
-      // resolves to `standard` instead of reaching OpenAI as a model id, so a
-      // bad querystring degrades to a normal session rather than a dead mic.
-      // The env overrides stay authoritative per tier (see .env.example) —
-      // a wrong upstream model id is then a config fix, not a code change.
       const requestedTier = (() => {
         try {
           return new URL(req.url || '', 'http://localhost').searchParams.get('tier');
@@ -5249,18 +4854,7 @@ export function openAiRealtimeProxy() {
             'When a single user request contains MULTIPLE changes (e.g. "switch to operator layout, use balanced detection at density 50, and switch to Bing aerial"), call ALL the corresponding tools — multiple tool calls in sequence — before speaking. Never confirm a partial subset. If a later tool fails, say which parts succeeded and which failed.',
             'After receiving tool output, speak exactly one short confirmation. Do not repeat the confirmation.',
             'For "show/open/turn on" layer requests, enable the matching layer. For "hide/close/turn off", disable it.',
-            // INSTRUCTION-ONLY mapping for the two globe-scale named views.
-            //
-            // Both are BROADER than the first-run tiles on purpose. A person
-            // naming layers out loud has chosen them; a tile is a first
-            // impression handed to a stranger. So voice keeps fires in the
-            // environmental view and keeps infrastructure entirely, while the
-            // launcher's ENVIRONMENTAL tile is quakes-only and has no
-            // infrastructure tile at all. See src/firstRunExperience.js for why.
-            //
-            // Fully expressible with tools that already exist, so
-            // GEV_REALTIME_TOOLS is deliberately untouched — deleting this one
-            // string is the whole rollback.
+
             'NAMED VIEWS are shorthand for tool calls you already have — there is no "mode" tool for them. Treat ONLY these as the shorthand: "infrastructure mode" / "the infrastructure view" / "show me global infrastructure" means three set_layer_visibility calls (local-datacenters, local-dams, telegeography-submarine-cables) plus zoom_to_globe; "environmental mode" / "earth watch" / "active events", said as the name of a view, means set_layer_visibility for local-firms and earthquakes plus zoom_to_globe. Anything vaguer is NOT this shorthand — an open-ended question about the world or the news is an ordinary question: answer it, or use analyst_query over the layers already on. Never switch a whole view on to answer a question nobody asked to see. When you do run one, make every call before speaking, then give one confirmation naming the resulting state; if the fires layer comes back unavailable because no FIRMS key is configured, say so plainly — the earthquakes still loaded. "Live contacts" and "space missions" are NOT this pattern: they stay set_context_mode{mode:"contacts"} and set_context_mode{mode:"space-missions"}.',
             'For visual filter requests, call set_visual_style with one of the allowed style IDs.',
             'Disambiguation table — basemap vs layer vs style: basemap switching requires an explicit stack name — "Bing aerial" means set_map_stack bing-aerial, "aerial with labels" means bing-labels, "OSM"/"road map" means osm, "Esri"/"Esri imagery" means esri-imagery, "Google 3D"/"photorealistic" means photoreal. Any mention of "satellite" or "satellites" ALWAYS means the satellites DATA LAYER via set_layer_visibility, never a basemap. "surveillance"/"night vision"/"thermal" are visual STYLES via set_visual_style.',
@@ -5302,10 +4896,7 @@ export function openAiRealtimeProxy() {
         const body = await response.text();
         res.statusCode = response.status;
         res.setHeader('Content-Type', response.headers.get('content-type') || 'application/json');
-        // Which tier/model this secret was actually minted for. The upstream
-        // body is passed through untouched (the client parses it verbatim), so
-        // these headers are the authoritative echo — including the case where a
-        // bogus ?tier= was silently downgraded to standard.
+
         res.setHeader('X-GEV-Voice-Tier', tier);
         res.setHeader('X-GEV-Voice-Model', model);
         if (requestedTier && !isKnownVoiceTier(requestedTier)) {
@@ -5371,11 +4962,6 @@ function readRequestBody(req, maxBytes = 1024 * 1024) {
   });
 }
 
-/**
- * Optional Google place context is an empty capability when no key is present,
- * not a server outage. Returning 200 keeps a deliberately keyless session out
- * of the browser error console while preserving an explicit configured flag.
- */
 export function keylessGooglePlacesResponse(apiKey) {
   if (String(apiKey ?? '').trim()) return null;
   return {
@@ -5384,13 +4970,6 @@ export function keylessGooglePlacesResponse(apiKey) {
   };
 }
 
-/**
- * Vite plugin: nearby Google place labels for Realtime scene context.
- *
- * The Photorealistic 3D Tiles mesh does not expose rendered map labels as
- * Cesium feature metadata. Nearby Search supplies the names around the actual
- * screen-space target without exposing the Google API key in the request.
- */
 export function googlePlacesContextProxy() {
   function install(middlewares) {
     middlewares.use('/api/google/nearby-places', async (req, res) => {
@@ -5401,9 +4980,6 @@ export function googlePlacesContextProxy() {
         return;
       }
 
-      // Keyless place context has no provider cost, so it resolves before the
-      // paid-endpoint limiter can consume or exhaust quota (mirrors the HUD
-      // summary route).
       const apiKey = process.env.GOOGLE_MAPS_API_KEY;
       const keyless = keylessGooglePlacesResponse(apiKey);
       if (keyless) {
@@ -5414,9 +4990,6 @@ export function googlePlacesContextProxy() {
         return;
       }
 
-      // Opt-in per-IP throttle (GEV_RATELIMIT_GOOGLE_PER_MIN). No-op when unset.
-      // Inlined (not the shared helper) so the 429 body keeps this endpoint's
-      // `places: []` contract that the client expects on every error response.
       const _grl = googleRateLimiter();
       if (_grl && !_grl(clientKey(req))) {
         res.statusCode = 429;
@@ -5508,10 +5081,6 @@ export function googlePlacesContextProxy() {
       }
     });
 
-    // Text Search: resolve a named landmark/POI to a real coordinate, biased to
-    // the view. Geocoding scatters obscure monument/POI names across the city;
-    // a view-biased Text Search lands on the actual feature. Same key, field
-    // mask, throttle, and `places: []` error contract as nearby-places above.
     middlewares.use('/api/google/text-search', async (req, res) => {
       if (req.method !== 'GET') {
         res.statusCode = 405;
@@ -5520,9 +5089,6 @@ export function googlePlacesContextProxy() {
         return;
       }
 
-      // Keyless place context has no provider cost, so it resolves before the
-      // paid-endpoint limiter can consume or exhaust quota (mirrors the HUD
-      // summary route).
       const apiKey = process.env.GOOGLE_MAPS_API_KEY;
       const keyless = keylessGooglePlacesResponse(apiKey);
       if (keyless) {
@@ -5533,9 +5099,6 @@ export function googlePlacesContextProxy() {
         return;
       }
 
-      // Opt-in per-IP throttle (GEV_RATELIMIT_GOOGLE_PER_MIN). No-op when unset.
-      // Inlined (like nearby-places) so the 429 body keeps the `places: []`
-      // contract the client expects on every error response.
       const _grl = googleRateLimiter();
       if (_grl && !_grl(clientKey(req))) {
         res.statusCode = 429;
@@ -5590,9 +5153,7 @@ export function googlePlacesContextProxy() {
             const placeLatitude = place.location?.latitude ?? null;
             const placeLongitude = place.location?.longitude ?? null;
             const types = Array.isArray(place.types) ? place.types.slice(0, 8) : [];
-            // Places returns a lat/lng bounding box (low/high corners) framing the
-            // place — no polygon, but enough to SIZE a fallback grounds disc to the
-            // real feature instead of a blind constant. Normalize to plain numbers.
+
             const vp = place.viewport;
             const viewport = (
               Number.isFinite(vp?.low?.latitude) && Number.isFinite(vp?.low?.longitude)
@@ -6311,19 +5872,6 @@ function aisWebSocketImpl() {
   return _aisWebSocketImpl;
 }
 
-/**
- * Resolve the watchdog policy from the environment, once.
- *
- * Read lazily because module evaluation happens before Vite's loadEnv() copies
- * .env into process.env — the reverted watchdog read these at import time and
- * silently ignored every .env value, including its own kill switch.
- *
- * A custom subscription (one harbor, one message type) can be legitimately
- * silent for minutes, so the silence watch only self-arms for the default
- * worldwide subscription. An operator with a narrow filter opts back in by
- * setting AISSTREAM_SILENCE_TIMEOUT_MS to a value sized for that filter; 0 is
- * an explicit kill switch.
- */
 function aisWatchdogPolicy() {
   if (_aisWatchdogPolicy) return _aisWatchdogPolicy;
   const customSubscription = Boolean(
@@ -6338,21 +5886,12 @@ function aisWatchdogPolicy() {
     silenceWatch: override.kind === 'off' ? false : (override.kind === 'timeout' || !customSubscription),
     reportMs,
     recycleMs: Math.round(reportMs * AISSTREAM_RECYCLE_RATIO),
-    // Overridable so the watchdog can be exercised end-to-end against a local
-    // stand-in upstream without opening a connection to AISStream (which
-    // allows only one per key).
+
     url: process.env.AISSTREAM_URL || AISSTREAM_URL,
   };
   return _aisWatchdogPolicy;
 }
 
-
-/**
- * The transport adapter, built on first use and kept for the module lifetime.
- *
- * Never rebuilt: it owns the socket-generation namespace, and a restarted
- * namespace would let a pre-disposal handler act on its successor's socket.
- */
 function aisAdapter() {
   if (_aisAdapter) return _aisAdapter;
   _aisAdapter = createAisStreamAdapter({
@@ -6370,7 +5909,6 @@ function aisAdapter() {
   return _aisAdapter;
 }
 
-/** Watchdog budgets derived from the resolved environment policy. */
 function aisWatchdogBudgets() {
   const policy = aisWatchdogPolicy();
   return {
@@ -6382,25 +5920,16 @@ function aisWatchdogBudgets() {
   };
 }
 
-/**
- * Fingerprint the credential so a key change can clear the terminal
- * auth-failed state. Only a truncated digest is kept — never the key.
- */
 function aisKeyFingerprint() {
   const key = process.env.AISSTREAM_API_KEY;
   if (!key) return null;
   return createHash('sha256').update(String(key)).digest('hex').slice(0, 12);
 }
 
-/**
- * Drive the watchdog once. Called on every /api/ais-live request and on the
- * background interval, so recovery does not depend on browser traffic.
- */
 function ensureAisStreamConnection() {
   const adapter = aisAdapter();
   if (_aisNeedsRearm) {
-    // Post-dispose re-arm, now that the restarted server's .env is loaded. The
-    // adapter keeps its generation namespace across this.
+
     _aisNeedsRearm = false;
     adapter.setWatchdogOptions(aisWatchdogBudgets());
   }
@@ -6412,7 +5941,7 @@ function ensureAisStreamConnection() {
     keyFingerprint: aisKeyFingerprint(),
   });
 }
-/** Status metadata for /api/ais-live, safe to call before the first connect. */
+
 function aisStreamStatusSnapshot() {
   const snapshot = _aisAdapter ? _aisAdapter.snapshot() : null;
   if (snapshot) return snapshot;
@@ -6428,10 +5957,6 @@ function aisStreamStatusSnapshot() {
   };
 }
 
-/**
- * Start the background watchdog tick. Unref'd so it never holds the dev server
- * open, and idempotent so a Vite in-process restart cannot stack intervals.
- */
 function startAisStreamWatchdogTick() {
   if (_aisStreamTickTimer) return;
   _aisStreamTickTimer = setInterval(() => {
@@ -6444,27 +5969,13 @@ function startAisStreamWatchdogTick() {
   _aisStreamTickTimer.unref?.();
 }
 
-/**
- * Tear down every timer and socket this module owns.
- *
- * Vite restarts the dev server in-process on a config change while module
- * state survives, so without this each reload stacked another interval and
- * another reconnect chain. The cached policy is dropped too, so a restart
- * re-reads .env.
- *
- * The adapter instance itself is deliberately KEPT: it owns the socket
- * generation namespace, which must stay monotonic across restarts so a
- * pre-disposal handler can never collide with a post-disposal socket.
- */
 function disposeAisStream() {
   if (_aisStreamTickTimer) {
     clearInterval(_aisStreamTickTimer);
     _aisStreamTickTimer = null;
   }
   if (_aisAdapter) _aisAdapter.dispose();
-  // Drop the cached policy and re-arm LAZILY. Re-deriving budgets here would
-  // read process.env before the restarted server's loadEnv() has repopulated
-  // it, caching the outgoing configuration; the next ensure() runs after that.
+
   _aisWatchdogPolicy = null;
   _aisNeedsRearm = true;
 }
@@ -6489,9 +6000,7 @@ function aisStreamSubscription() {
  * @returns {boolean} True when an AIS record was recognised.
  */
 function ingestAisStreamEnvelope(envelope) {
-  // Single shared recognition rule (also used by the adapter's tests), so the
-  // liveness predicate that ships is the one under test. An envelope carrying
-  // only an MMSI is not proof the feed works.
+
   if (!isRecognizedAisEnvelope(envelope)) return false;
 
   const messageType = envelope?.MessageType;
@@ -6513,8 +6022,7 @@ function ingestAisStreamEnvelope(envelope) {
 
   const lat = numberValue(metadata.latitude ?? metadata.Latitude ?? message.Latitude);
   const lon = numberValue(metadata.longitude ?? metadata.Longitude ?? message.Longitude);
-  // A positionless but well-formed record (static data) is still the feed
-  // delivering AIS traffic, so it counts as liveness.
+
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return true;
 
   const staticData = _aisStreamStatic.get(mmsi) || {};
@@ -6530,8 +6038,7 @@ function ingestAisStreamEnvelope(envelope) {
     course: numberValue(message.Cog ?? message.COG),
     heading: normalizedHeading(message.TrueHeading ?? message.Heading),
     last_position_UTC: normalizeAisTimestamp(metadata.time_utc ?? metadata.TimeUtc),
-    // Use the AIS message's own report time, not server ingest wall-clock —
-    // trail spacing and dead reckoning depend on true fix epochs.
+
     last_position_epoch: aisEpochSeconds(metadata.time_utc ?? metadata.TimeUtc),
     _updatedAt: Date.now(),
   });
@@ -6542,21 +6049,11 @@ function ingestAisStreamEnvelope(envelope) {
   return true;
 }
 
-/**
- * Parses an AISStream UTC timestamp into epoch seconds (fallback: now).
- */
 function aisEpochSeconds(value) {
   const ms = Date.parse(normalizeAisTimestamp(value));
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : Math.floor(Date.now() / 1000);
 }
 
-/**
- * Appends a thinned position sample to a vessel's track ring buffer.
- * Buffers allocate lazily on the second fix (most MMSIs are seen once);
- * samples are kept only when >=AIS_TRACK_MIN_GAP_SEC and
- * >=AIS_TRACK_MIN_MOVE_M from the previous stored sample, so anchored
- * vessels collapse to a single point.
- */
 function appendAisTrackSample(mmsi, lat, lon, epochSec) {
   let track = _aisStreamTracks.get(mmsi);
   if (!track) {
@@ -6612,7 +6109,6 @@ function readAisTrack(mmsi) {
   return samples;
 }
 
-/** Equirectangular distance approximation — plenty for 25m thinning. */
 function approxMetersBetween(lat1, lon1, lat2, lon2) {
   const dLat = (lat2 - lat1) * 111320;
   const dLon = (lon2 - lon1) * 111320 * Math.cos(((lat1 + lat2) / 2) * (Math.PI / 180));
@@ -6666,7 +6162,7 @@ function pruneAisStreamCache() {
       _aisStreamTrackPending.delete(mmsi);
     }
   }
-  // Pending single-fix entries for vessels never seen again must not leak
+
   const pendingCutoffSec = Math.floor(cutoff / 1000);
   for (const [mmsi, pending] of _aisStreamTrackPending) {
     if (pending.epochSec < pendingCutoffSec) _aisStreamTrackPending.delete(mmsi);
@@ -6684,42 +6180,19 @@ function newestAisPositionAt(rows) {
   return rows[0]?.last_position_UTC || null;
 }
 
-// ---------------------------------------------------------------------------
-// Military-installation context proxy
-// ---------------------------------------------------------------------------
-// This narrow endpoint deliberately does not expose arbitrary Overpass QL to
 // the browser. It returns only allow-listed mapped context and rejects global,
-// cross-dateline, or oversized requests before touching public OSM mirrors.
+
 const MILITARY_INSTALLATION_CACHE_MS = 5 * 60_000;
 const MILITARY_INSTALLATION_STALE_MS = 60 * 60_000;
 const MILITARY_INSTALLATION_MAX_CACHE = 80;
 const MILITARY_INSTALLATION_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-/**
- * Upstream element cap. A response that hits it exactly is SATURATED — Overpass
- * truncated, so off-viewport features from the snapped bbox may have crowded out
- * in-viewport ones. Callers re-ask for the exact viewport in that case.
- */
+
 export const MILITARY_INSTALLATION_ELEMENT_CAP = 700;
-/**
- * Disk-cache TTL for mapped installations (ms) — 30 days.
- *
- * Owner playtest 2026-08-18: "search nearby sites" was slow because every look
- * around paid a live Overpass round trip, and the 5-minute in-memory tier died
- * with the dev server. Mapped military features change on a survey timescale,
- * not a session one, so a month-old answer is still the right answer — the same
- * reasoning the Overpass proxy already applies to admin boundaries.
- */
+
 const MILITARY_INSTALLATION_DISK_TTL_MS = 30 * 86_400_000;
-/** Disk-cache directory for mapped installation payloads. */
+
 const MILITARY_INSTALLATION_DISK_DIR = path.join(process.cwd(), '.gev-cache', 'military-installations');
-/**
- * Cache-key grid step in degrees (~5.5 km).
- *
- * The browser sends the raw view rectangle, so every pixel of pan minted a new
- * key and a new upstream query. Snapping the bbox OUTWARD onto a coarse grid
- * makes neighbouring viewports share one entry, and because the snap only ever
- * grows the box, the cached answer is always a superset of what was asked for.
- */
+
 const MILITARY_INSTALLATION_BBOX_STEP_DEG = 0.05;
 const _militaryInstallationCache = new Map();
 const _militaryInstallationInFlight = new Map();
@@ -6731,8 +6204,7 @@ const _militaryInstallationInFlight = new Map();
  * @returns {{south:number, west:number, north:number, east:number}}
  */
 export function quantizeMilitaryInstallationBox(box, stepDeg = MILITARY_INSTALLATION_BBOX_STEP_DEG) {
-  // Round the ratio first: 29.9999/0.05 lands a hair under an exact grid line
-  // in binary floating point, which would otherwise snap a whole cell too far.
+
   const snap = (value, grow) => {
     const cells = Number((value / stepDeg).toFixed(9));
     return Number(((grow > 0 ? Math.ceil(cells) : Math.floor(cells)) * stepDeg).toFixed(6));
@@ -6820,7 +6292,6 @@ export function migrateMilitaryInstallationEntry(entry) {
   };
 }
 
-/** Whether a stored installation entry is still inside its TTL. */
 export function militaryInstallationDiskFresh(
   entry,
   maxAgeMs = MILITARY_INSTALLATION_DISK_TTL_MS,
@@ -6830,7 +6301,6 @@ export function militaryInstallationDiskFresh(
   return now - entry.cachedAt <= maxAgeMs;
 }
 
-/** Cache key -> stable disk-cache file path. */
 export function militaryInstallationDiskPath(cacheKey, dir = MILITARY_INSTALLATION_DISK_DIR) {
   return path.join(dir, `${createHash('sha1').update(cacheKey).digest('hex')}.json`);
 }
@@ -6867,7 +6337,7 @@ export async function writeMilitaryInstallationDisk(
   dir = MILITARY_INSTALLATION_DISK_DIR,
 ) {
   const target = militaryInstallationDiskPath(cacheKey, dir);
-  // Same directory, so the rename is atomic on POSIX rather than a cross-device copy.
+
   const temp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     await fsp.mkdir(dir, { recursive: true });
@@ -6900,7 +6370,6 @@ function trimMilitaryInstallationCache() {
   }
 }
 
-/** Safe, evidence-based reason for an installation upstream failure. */
 export function militaryInstallationFailureReason(error) {
   if (['rate_limited', 'timeout', 'query_failed'].includes(error?.installationReason)) return error.installationReason;
   return ['AbortError', 'TimeoutError'].includes(error?.name) ? 'timeout' : 'unavailable';
@@ -6927,9 +6396,7 @@ function militaryInstallationsProxy() {
       : [];
     const payload = {
       elements,
-      // Honest truncation flag — the client re-asks for its exact viewport so
-      // off-view features can never starve in-view ones. The cap travels with
-      // the payload so the client never has to hard-code it.
+
       saturated: elements.length >= MILITARY_INSTALLATION_ELEMENT_CAP,
       elementCap: MILITARY_INSTALLATION_ELEMENT_CAP,
       retrievedAt: new Date().toISOString(),
@@ -6961,14 +6428,10 @@ function militaryInstallationsProxy() {
         res.end(JSON.stringify({ error: 'A non-dateline bbox no larger than 10 degrees is required' }));
         return;
       }
-      // Query the SNAPPED box, not the raw viewport: neighbouring views then
-      // share one cache entry, and an outward snap always covers what was asked.
-      // `exact=1` opts out — the client sends it after a SATURATED snapped
-      // response, so a truncated tile can never starve the actual viewport. It
-      // is keyed separately so exact and snapped answers never collide.
+
       const exact = url.searchParams.get('exact') === '1';
       const box = exact ? requested : quantizeMilitaryInstallationBox(requested);
-      // Key at the precision the query actually uses (see militaryInstallationCacheKey).
+
       const key = exact
         ? `exact:${militaryInstallationCacheKey(box, 5)}`
         : militaryInstallationCacheKey(box);
@@ -7009,8 +6472,7 @@ function militaryInstallationsProxy() {
           res.end(JSON.stringify({ ...cached.payload, status: 'stale' }));
           return;
         }
-        // Overpass is down: last-good mapped context at ANY age beats an empty
-        // layer (the same serve-stale rule the Overpass proxy applies).
+
         const stale = await readMilitaryInstallationDisk(key, Infinity);
         if (stale) {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Military-Installations': 'STALE-DISK' });
@@ -7034,9 +6496,6 @@ function militaryInstallationsProxy() {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Regional cockpit briefing proxy
-// ---------------------------------------------------------------------------
 const REGIONAL_BRIEF_CACHE_MS = 5 * 60_000;
 const REGIONAL_BRIEF_STALE_MS = 60 * 60_000;
 const REGIONAL_BRIEF_MAX_CACHE = 120;
@@ -7197,7 +6656,7 @@ async function fetchRegionalNews(place) {
     });
     const articles = normalizeRssArticles(xml, 5);
     if (articles.length) return { status: 'ready', query, articles, source: 'Google News RSS' };
-  } catch { /* fall through to the existing free index */ }
+  } catch {                                               }
   const params = new URLSearchParams({
     query: `"${String(query).replace(/["\\]/g, ' ').trim()}"`,
     mode: 'artlist',
@@ -7235,7 +6694,6 @@ async function fetchRegionalWeather(point) {
   }
 }
 
-/** True when at least one regional source produced usable data. */
 export function regionalBriefHasAnySource({ place, weather, news } = {}) {
   return Boolean(place || weather || (news && news.status !== 'unavailable'));
 }
@@ -7463,71 +6921,34 @@ function normalizeAisTimestamp(value) {
   return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
 }
 
-/**
- * In-app key setup ("POWER UP" panel) — dev-server only.
- *
- * GET  /api/setup/status → which keys are configured, as presence plus a
- *   source classification. Never a value or suffix. The panel renders itself entirely from
- *   this payload, so the key registry stays in one place (src/keySetupCore.mjs).
- * POST /api/setup/keys → validate {ENV_VAR: value} pairs and upsert them into
- *   the repo-root .env (created if absent), set process.env live, then restart
- *   the dev server so the client-exposed defines re-inject and the page
- *   reloads itself. Pasting a key in the app IS the whole setup — no
- *   hand-edited env files.
- *
- * Loopback-only on purpose: with HOST=0.0.0.0 the app can be shared on a LAN,
- * and a guest must be able to neither write the host's .env nor probe which
- * keys exist. Prod builds never register this middleware (apply: 'serve'), so
- * the panel's status fetch fails and the client removes the whole surface.
- */
 function keySetupEndpoint() {
   const respond = (res, statusCode, payload) => {
     res.statusCode = statusCode;
     res.setHeader('Content-Type', 'application/json');
-    // A credential-status response must never be cached by a proxy or the disk
-    // cache, and the surface must never be framed (clickjacking a same-origin
-    // REMOVE/replace past the Origin check).
+
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     res.end(JSON.stringify(payload));
   };
-  // Which store this launch owns. A Pinokio-managed launch (marker set by
-  // scripts/pinokio-start.mjs) writes the app-scoped pinokio/ENVIRONMENT that
-  // applyPinokioEnvironment() treats as authoritative; every other launch
-  // writes the repo-root .env that Vite's loadEnv reads. The panel never
-  // touches a store some other workflow owns.
-  // The launcher marker is read from the BOOT environment captured before
-  // Vite's loadEnv merges dotenv files into process.env — otherwise a stray
-  // `GEV_LAUNCHER=pinokio` line in someone's .env would silently redirect a
-  // plain `npm run dev` to write the Pinokio store it never loaded.
+
   const pinokioManaged = () => LAUNCHER_AT_BOOT === 'pinokio';
   const storeName = () => (pinokioManaged() ? 'pinokio-environment' : 'env-file');
   const storePath = () => path.join(__dirname, ...(pinokioManaged() ? ['pinokio', 'ENVIRONMENT'] : ['.env']));
-  // Read the store, distinguishing "no store yet" from "cannot read this
-  // store". Only ENOENT means empty. Every other failure — a permission error,
-  // an I/O fault, an undecodable file — must ABORT the save: upserting into a
-  // wrongly-empty string and atomically replacing the file would destroy every
-  // other provider key the user had configured.
+
   const readStore = () => {
     try {
-      // The Pinokio launcher deliberately supports a UTF-16 ENVIRONMENT (a
-      // Windows editor or the native Configure panel can write one). Reuse its
-      // own encoding-aware decoder so a panel write can never mistake UTF-16
-      // bytes for UTF-8, corrupt the file, and wedge the next launch. We always
-      // write back UTF-8, which is exactly what the launcher normalizes to.
+
       if (pinokioManaged()) return readPinokioEnvironmentSource(storePath());
       return fs.readFileSync(storePath(), 'utf8');
     } catch (error) {
-      if (error?.code === 'ENOENT') return ''; // The first saved key births the file.
+      if (error?.code === 'ENOENT') return '';
       const unreadable = new Error('the existing configuration could not be read, so nothing was changed');
       unreadable.code = 'GEV_STORE_UNREADABLE';
       throw unreadable;
     }
   };
-  // Status must never fail because the store is unreadable — it reports the
-  // LIVE environment, and an unreadable store only costs file/external
-  // attribution. Persistence uses readStore() directly and refuses instead.
+
   const storeValues = () => {
     try {
       return parseDotenvText(readStore());
@@ -7535,8 +6956,7 @@ function keySetupEndpoint() {
       return {};
     }
   };
-  // The gate itself is pure and unit-tested (admitKeySetupRequest in
-  // src/keySetupCore.mjs) — this just feeds it the request.
+
   const admit = (req) => admitKeySetupRequest({
     method: req.method,
     remoteAddress: req.socket?.remoteAddress,
@@ -7547,9 +6967,7 @@ function keySetupEndpoint() {
     proxyHeaders: req.headers || {},
     env: process.env,
   });
-  // Is this env var supplied by a workflow OTHER than this panel's store? Boot
-  // provenance closes the equal-value ambiguity: an exported X remains
-  // external even when the editable store independently contains X.
+
   const isExternallyManaged = (name, inStore) => {
     const wasExternalAtBoot = pinokioManaged()
       ? false
@@ -7566,31 +6984,25 @@ function keySetupEndpoint() {
     const inStore = storeValues();
     const status = keySetupStatus(process.env);
     for (const key of status.keys) {
-      // 'file' = this panel's own store holds exactly this value (replace/remove
-      // offered); 'external' = supplied by env/Keychain/another workflow
-      // (read-only — the panel must never rewrite or delete it).
+
       key.managed = key.set
         ? (key.envVars.some((name) => isExternallyManaged(name, inStore)) ? 'external' : 'file')
         : null;
     }
     return { ...status, store: storeName() };
   };
-  // Atomically replace the store's content: fresh same-dir temp created 0600
-  // with the exclusive flag, fsync, rename over the target. Closes the window
-  // where writeFileSync leaves a 0644 file holding a real key before any later
-  // chmod, and the truncate-in-place data-loss path.
+
   const persistStore = (text) => {
     const filepath = storePath();
-    // Never write THROUGH a symlink into a credential path.
+
     try {
       if (fs.lstatSync(filepath).isSymbolicLink()) {
         throw new Error('refusing to write a credential store that is a symlink');
       }
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error; // absent is fine — first save.
+      if (error.code !== 'ENOENT') throw error;
     }
-    // Random suffix, not the pid: a stale temp from a failed rename would
-    // otherwise make every later save in this process fail EEXIST forever.
+
     const tmp = path.join(
       path.dirname(filepath),
       `.${path.basename(filepath)}.${randomUUID().slice(0, 8)}.tmp`,
@@ -7598,20 +7010,13 @@ function keySetupEndpoint() {
     const fd = fs.openSync(tmp, 'wx', 0o600);
     let staged = false;
     try {
-      // Restrict the EMPTY temp file BEFORE the secret touches it. On Windows
-      // a fresh file inherits the directory's ACL (world-readable under a
-      // C:-rooted Pinokio home) and the 0600 open mode is a no-op — and NTFS
-      // renames carry the file object's ACL with it, so hardening the temp IS
-      // hardening the final file. Ordering this before the write means a
-      // hardening failure aborts with the previous store fully intact and the
-      // secret never on disk unprotected — no rollback path to get wrong.
+
       if (!hardenCredentialFile(tmp)) {
         const error = new Error('could not restrict the credential file to your account; nothing was saved');
         error.code = 'GEV_HARDEN_FAILED';
         throw error;
       }
-      // writeSync may write fewer bytes than asked; loop until the whole
-      // buffer lands or a truncated store gets fsynced and renamed into place.
+
       const buffer = Buffer.from(text, 'utf8');
       let written = 0;
       while (written < buffer.length) {
@@ -7626,18 +7031,14 @@ function keySetupEndpoint() {
     try {
       fs.renameSync(tmp, filepath);
     } catch (error) {
-      // Never strand a staged secret on disk when the swap itself fails.
+
       fs.rmSync(tmp, { force: true });
       throw error;
     }
   };
   return {
     name: 'gev-key-setup',
-    // serve AND not preview: `vite preview` resolves with command 'serve' too,
-    // so a bare apply:'serve' would still configure under preview. The endpoints
-    // only install via configureServer (never configurePreviewServer), so they
-    // are absent from preview today — but pinning apply here makes that a
-    // guarantee rather than an accident of which hook a future edit uses.
+
     apply: (_config, { command, isPreview }) => command === 'serve' && !isPreview,
     configureServer(server) {
       server.middlewares.use('/api/setup/status', (req, res) => {
@@ -7669,11 +7070,7 @@ function keySetupEndpoint() {
           }
           const verdict = validateKeySetupUpdates(parsed);
           if (!verdict.ok) return respond(res, 400, { error: verdict.error });
-          // Neither a replace NOR a removal may touch an externally-supplied
-          // credential (shell env, Keychain, another workflow). This backs the
-          // UI's read-only "configured externally" state with a real contract —
-          // and it must guard replace too, not just remove: a clickjacked or
-          // scripted same-origin POST could otherwise overwrite the live value.
+
           const inStore = storeValues();
           for (const name of Object.keys(verdict.updates)) {
             if (isExternallyManaged(name, inStore)) {
@@ -7685,20 +7082,13 @@ function keySetupEndpoint() {
           try {
             persistStore(upsertDotenvValues(readStore(), verdict.updates));
           } catch (error) {
-            // The hardening failure carries its own honest, path-free message —
-            // "saved world-readable" must never be reported as a generic write
-            // error. Everything else returns a fixed message (a raw filesystem
-            // error can carry an absolute path; that stays in the server log).
+
             if (error?.code === 'GEV_HARDEN_FAILED' || error?.code === 'GEV_STORE_UNREADABLE') {
               return respond(res, 500, { error: `The key was not saved: ${error.message}` });
             }
             return respond(res, 500, { error: `Could not write the ${storeName()} store` });
           }
-          // Live for the server-side proxies immediately; the restart below is
-          // what re-injects the client-exposed defines (Google, Cesium ion).
-          // Removal sets '' rather than deleting: an empty value stays falsy
-          // through loadEnv after restart, matching the Pinokio launcher's own
-          // blank-field semantics.
+
           for (const [name, value] of Object.entries(verdict.updates)) {
             process.env[name] = value === null ? '' : value;
           }
@@ -7708,8 +7098,7 @@ function keySetupEndpoint() {
             status: providerStatus(),
             restarting: true,
           });
-          // One deliberate restart, after the response has flushed. Vite's own
-          // .env watcher may fire too; a second queued restart is harmless.
+
           setTimeout(() => {
             server.restart().catch((error) => {
               console.warn('[KeySetup] Dev-server restart failed:', error?.message || error);
@@ -7721,16 +7110,8 @@ function keySetupEndpoint() {
   };
 }
 
-/**
- * Main Vite configuration factory.
- *
- * Loads .env files via Vite's loadEnv, registers Cesium + local proxy
- * plugins, configures the dev server host/port, and exposes selected
- * API keys to the client as import.meta.env defines.
- */
 export default defineConfig(({ mode }) => {
-  // Load only this checkout's dotenv files. Shell/Keychain values still win,
-  // and no sibling workspace is consulted implicitly.
+
   const loaded = loadEnv(mode, __dirname, '');
   for (const [key, val] of Object.entries(loaded)) {
     if (process.env[key] === undefined) process.env[key] = val;
@@ -7764,34 +7145,27 @@ export default defineConfig(({ mode }) => {
     server: {
       host: env.HOST || 'localhost',
       port: parseInt(env.PORT, 10) || 4173,
-      // When binding to all interfaces, allow any host; otherwise restrict to local names
+
       allowedHosts: (env.HOST === '0.0.0.0' || env.HOST === '::')
         ? true
         : localAllowedHosts,
       fs: {
-        // Pinokio keeps optional credentials in this ignored local file.
+
         deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/ENVIRONMENT'],
       },
-      // Framing protection belongs on the APP DOCUMENT, not on API responses:
-      // a browser evaluates frame-ancestors against the framed page's own
-      // navigation response. Without this, a hostile page could frame
-      // `/?setup=1`, align a lure over Provider Settings, and have the framed
-      // app issue a perfectly same-origin credential write that passes every
-      // Host/Origin check. These headers apply to everything this dev server
-      // serves, which is what makes that attack impossible rather than unlikely.
+
       headers: {
         'X-Frame-Options': 'DENY',
         'Content-Security-Policy': "frame-ancestors 'none'",
       },
     },
-    // Expose selected API keys to the browser via import.meta.env.*
+
     define: {
       'import.meta.env.GOOGLE_MAPS_API_KEY': JSON.stringify(env.GOOGLE_MAPS_API_KEY),
       'import.meta.env.CESIUM_ION_TOKEN': JSON.stringify(env.CESIUM_ION_TOKEN),
     },
     build: {
-      // The Cesium engine bundle is inherently large; raise the warning ceiling
-      // so the build log isn't dominated by an expected chunk-size notice.
+
       chunkSizeWarningLimit: 1500,
     },
   };

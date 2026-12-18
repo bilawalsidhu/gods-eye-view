@@ -16,9 +16,6 @@ const VERTEX_SHADER = `
   }
 `;
 
-// Adapted from the supplied R&D cloudscape. This pass outputs transparent
-// clouds only so Cesium remains the sky/terrain renderer. Three FBM octaves
-// and 24 ray steps keep the presentation bounded on integrated GPUs.
 const FRAGMENT_SHADER = `
   precision highp float;
 
@@ -132,7 +129,6 @@ function greatCircleM(a, b) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 }
 
-/** Return whether cockpit weather must refresh for elapsed time or movement. */
 export function cockpitWeatherRefreshDue({ nowMs, fetchedAt, anchor, point, hasWeather }) {
   if (!hasWeather) return true;
   if (!Number.isFinite(nowMs) || !Number.isFinite(fetchedAt)) return true;
@@ -140,7 +136,6 @@ export function cockpitWeatherRefreshDue({ nowMs, fetchedAt, anchor, point, hasW
     || greatCircleM(anchor, point) >= WEATHER_MOVE_REFRESH_M;
 }
 
-/** Returns the capped framebuffer size used by the cockpit cloud pass. */
 export function cockpitCloudRenderSize(width, height) {
   const viewportWidth = Math.max(1, Number(width) || 1);
   const viewportHeight = Math.max(1, Number(height) || 1);
@@ -155,15 +150,10 @@ export function cockpitCloudRenderSize(width, height) {
   };
 }
 
-/** Resolve the persisted cockpit-weather preference; missing values default off. */
 export function cockpitWeatherEnabledFromStoredValue(value) {
   return value === '1';
 }
 
-/**
- * Weather-backed volumetric cloud pass that exists only while cockpit mode is
- * active. It owns no Cesium fog/post-process stages and cannot affect map mode.
- */
 export class CockpitCloudEffectsController {
   constructor(viewer) {
     this.viewer = viewer;
@@ -230,7 +220,7 @@ export class CockpitCloudEffectsController {
     this.enabled = next;
     try {
       localStorage.setItem(WEATHER_ENABLED_STORAGE_KEY, next ? '1' : '0');
-    } catch { /* best effort */ }
+    } catch {                   }
     if (!next) {
       this.stop();
     } else if (document.body.classList.contains('cockpit-mode')) {
@@ -420,9 +410,7 @@ export class CockpitCloudEffectsController {
       this.stop();
       return;
     }
-    // Suspended (document hidden): halt every scheduling chain — rAF AND the
-    // reduced-motion timeout chain — without tearing weather state down.
-    // setSuspended(false) restarts exactly one chain. (perf wave 2 fix)
+
     if (this.suspended) {
       this.frame = null;
       if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
@@ -503,8 +491,7 @@ export class CockpitCloudEffectsController {
     if (this.suspended) {
       if (this.frame !== null) cancelAnimationFrame(this.frame);
       this.frame = null;
-      // The reduced-motion path schedules via timeout, not rAF — clear it
-      // too, plus the startup refresh timer; refresh() is suspend-guarded.
+
       if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
       if (this.startupTimer !== null) window.clearTimeout(this.startupTimer);

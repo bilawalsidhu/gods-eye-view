@@ -1,41 +1,10 @@
 #!/usr/bin/env node
-/**
- * qa-sprites-b5.mjs — throwaway QA harness for skylight Tasks 8+9
- * (type-aware billboard silhouettes + per-class 2D/3D scale; Batch 5).
- *
- * Injects synthetic STRAIGHT-FLYING aircraft covering ALL 8 classifyAircraft
- * classes — the flights layer via OpenSky extended categories (state[17]),
- * the military layer via adsb.lol type codes — using the same fetch-shim +
- * history-priming pattern as scripts/qa-heading-b3.mjs (positions analytic at
- * serve time so every fix is self-consistent through the render delay).
- *
- * Machine assertions:
- *   B1 ingest     : both layers ingest the synthetic planes
- *   B2 billboards : every fleet billboard carries EXACTLY the expected
- *                   per-class glyph (image data-URI === aircraftIcon(klass),
- *                   imported from src) and per-class scale (flights:
- *                   CLASS_SCALE_2D; military: 0.7 × CLASS_SCALE_2D)
- *   B3 models     : with 3D on, fleet Cesium.Model.scale === the layer's
- *                   MODEL_SCALE (both 1; legacy scale is baked into the GLB)
- *                   × CLASS_SCALE_3D[klass] per icao; tracked too
- *   B4 clean      : no console errors
- *
- * Visual output (qa-shots/b5/, untracked): top-down 2D spreads of both rows,
- * per-row close-ups, a tracked-cyan tint shot, and 3D cluster shots at two
- * zooms per layer showing per-class model scale differences. The PNGs are the
- * acceptance test — read them.
- *
- * Run:  node scripts/qa-sprites-b5.mjs --url http://localhost:4300
- * Exits non-zero if any assertion fails. Never commits anything.
- */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
 import { classifyAircraft, CLASS_SCALE_2D, CLASS_SCALE_3D, CLASS_MODEL_REAL } from '../src/data/aircraftClass.js';
-// Hangar fleet (2026-08-16): real per-class GLBs render at scale 1; military
-// heavies (airliner/quadjet/glider) render airplane.glb at 1 x class; only
-// fastjet/unknown keep the per-layer jet/airplane MODEL_SCALE formula.
+
 const flightsWantScale = (klass) => (CLASS_MODEL_REAL[klass] ? 1 : FL_MODEL_SCALE * CLASS_SCALE_3D[klass]);
 const MIL_PLANE_CLASSES = new Set(['airliner', 'quadjet', 'glider']);
 const militaryWantScale = (klass) => (CLASS_MODEL_REAL[klass] ? 1
@@ -43,9 +12,6 @@ const militaryWantScale = (klass) => (CLASS_MODEL_REAL[klass] ? 1
     : MIL_MODEL_SCALE * CLASS_SCALE_3D[klass]);
 import { aircraftIcon } from '../src/data/aircraftIcons.js';
 
-// ---------------------------------------------------------------------------
-// Args (same shape as qa-heading-b3.mjs)
-// ---------------------------------------------------------------------------
 const argv = process.argv.slice(2);
 const getFlag = (name) => argv.includes(name);
 const getOpt = (name, dflt) => {
@@ -57,19 +23,14 @@ const APP_URL = getOpt('--url', 'http://localhost:4173');
 const HEADFUL = getFlag('--headful');
 const SHOT_DIR = path.resolve('qa-shots/b5');
 
-const FL_MODEL_SCALE = 1;         // flights.js (airplane.glb is transform-applied and meter-scale)
-const MIL_PLANE_MODEL_SCALE = 1;  // military heavy classes share the same baked airplane.glb
-const MIL_MODEL_SCALE = 1;        // militaryFlights.js (jet.glb is already real-world scale, native radius ~29.8 m)
-const MIL_BILLBOARD_SCALE = 0.7;  // militaryFlights BILLBOARD_SCALE
+const FL_MODEL_SCALE = 1;
+const MIL_PLANE_MODEL_SCALE = 1;
+const MIL_MODEL_SCALE = 1;
+const MIL_BILLBOARD_SCALE = 0.7;
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -78,7 +39,7 @@ const CHROME_EXECUTABLE_CANDIDATES = [
 
 function findChromeExecutable() {
   for (const candidate of CHROME_EXECUTABLE_CANDIDATES) {
-    try { if (fs.existsSync(candidate)) return candidate; } catch { /* skip */ }
+    try { if (fs.existsSync(candidate)) return candidate; } catch {            }
   }
   return null;
 }
@@ -91,25 +52,14 @@ function record(name, ok, detail) {
 }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
-// ---------------------------------------------------------------------------
-// Synthetic straight-flying aircraft.
-// Rows (2D spread): flights row at lat 30.32 (6 category-driven classes),
-// military row at lat 30.28 (all 8 classes via type codes). Clusters (3D
-// scale comparison): tight 130–150 m spacing so the follow-camera frames
-// several models at once below the minimumPixelSize clamp distance.
-// courseDeg 0 = flying north (glyph nose-up in a north-up top-down view);
-// two planes fly rotated courses to confirm sprites still follow the path.
-// ---------------------------------------------------------------------------
 const ROW_LON0 = -97.82;
-const ROW_STEP_DEG = 0.012; // ~1.15 km — full military row (8 planes) fits the unobstructed frame center
+const ROW_STEP_DEG = 0.012;
 const CLUSTER_LON0 = -97.7431;
 const mDegLon = (m, lat) => m / (111320 * Math.cos((lat * Math.PI) / 180));
 
 const SPRITES = {
   timeOffsetSec: 0,
-  // OpenSky extended categories: 2 light, 4 large airliner, 6 heavy/widebody,
-  // 7 high-perf fastjet, 8 rotorcraft, 9 glider. (quadjet/turboprop need type
-  // codes, which OpenSky lacks — the military row covers those.)
+
   flights: [
     { icao: 'caa001', callsign: 'FL-LGT', lon0: ROW_LON0 + 0 * ROW_STEP_DEG, lat0: 30.32, courseDeg: 0, speedMps: 80, altM: 2500, category: 2 },
     { icao: 'caa002', callsign: 'FL-AIR', lon0: ROW_LON0 + 1 * ROW_STEP_DEG, lat0: 30.32, courseDeg: 0, speedMps: 80, altM: 2600, category: 4 },
@@ -117,7 +67,7 @@ const SPRITES = {
     { icao: 'caa004', callsign: 'FL-FJ',  lon0: ROW_LON0 + 3 * ROW_STEP_DEG, lat0: 30.32, courseDeg: 90, speedMps: 80, altM: 2800, category: 7 },
     { icao: 'caa005', callsign: 'FL-HEL', lon0: ROW_LON0 + 4 * ROW_STEP_DEG, lat0: 30.32, courseDeg: 0, speedMps: 40, altM: 1200, category: 8 },
     { icao: 'caa006', callsign: 'FL-GLD', lon0: ROW_LON0 + 5 * ROW_STEP_DEG, lat0: 30.32, courseDeg: 0, speedMps: 40, altM: 2000, category: 9 },
-    // 3D cluster (150 m spacing): widebody vs airliner (tracked) vs fastjet
+
     { icao: 'cbb001', callsign: '3D-WID', lon0: CLUSTER_LON0 - mDegLon(150, 30.10), lat0: 30.10, courseDeg: 0, speedMps: 60, altM: 3000, category: 6 },
     { icao: 'cbb002', callsign: '3D-AIR', lon0: CLUSTER_LON0, lat0: 30.10, courseDeg: 0, speedMps: 60, altM: 3000, category: 4 },
     { icao: 'cbb003', callsign: '3D-FJ',  lon0: CLUSTER_LON0 + mDegLon(150, 30.10), lat0: 30.10, courseDeg: 0, speedMps: 60, altM: 3000, category: 7 },
@@ -130,13 +80,9 @@ const SPRITES = {
     { hex: 'dda005', flight: 'ML-WID',  t: 'C17',  lon0: ROW_LON0 + 4 * ROW_STEP_DEG, lat0: 30.28, courseDeg: 0, speedMps: 80, altFt: 12000 },
     { hex: 'dda006', flight: 'ML-QUAD', t: 'B744', lon0: ROW_LON0 + 5 * ROW_STEP_DEG, lat0: 30.28, courseDeg: 0, speedMps: 80, altFt: 13000 },
     { hex: 'dda007', flight: 'ML-HEL',  t: 'H60',  lon0: ROW_LON0 + 6 * ROW_STEP_DEG, lat0: 30.28, courseDeg: 0, speedMps: 40, altFt: 3000 },
-    // course 0 like the rest — keeps the row a clean size-comparison line (2D
-    // rotation is demoed by caa004 and gated by qa-heading-b3 anyway).
+
     { hex: 'dda008', flight: 'ML-FJ',   t: 'F16',  lon0: ROW_LON0 + 7 * ROW_STEP_DEG, lat0: 30.28, courseDeg: 0, speedMps: 80, altFt: 15000 },
-    // 3D cluster: C17 vs F16 (tracked) vs B744 vs C130. jet.glb is a
-    // real-world-scale asset (native bounding radius ~29.8) rendered at
-    // MODEL_SCALE 1, so models are ~22–43 m radius — same 150 m spacing and
-    // 450–900 m shot ranges as the flights cluster.
+
     { hex: 'ddb001', flight: '3DMWID', t: 'C17',  lon0: CLUSTER_LON0 - mDegLon(150, 30.05), lat0: 30.05, courseDeg: 0, speedMps: 60, altFt: 12000 },
     { hex: 'ddb002', flight: '3DMFJ',  t: 'F16',  lon0: CLUSTER_LON0, lat0: 30.05, courseDeg: 0, speedMps: 60, altFt: 12000 },
     { hex: 'ddb003', flight: '3DMQUA', t: 'B744', lon0: CLUSTER_LON0 + mDegLon(150, 30.05), lat0: 30.05, courseDeg: 0, speedMps: 60, altFt: 12000 },
@@ -144,11 +90,9 @@ const SPRITES = {
   ],
 };
 
-// Node-side expected classification (same inputs the layers see).
 const expectedFlights = new Map(SPRITES.flights.map((p) => [p.icao, classifyAircraft({ category: p.category })]));
 const expectedMilitary = new Map(SPRITES.military.map((p) => [p.hex, classifyAircraft({ typeCode: p.t })]));
 
-// ---------------------------------------------------------------------------
 async function main() {
   console.log(`\nType-aware sprite QA (Batch 5 / skylight Tasks 8+9)`);
   console.log(`  App URL : ${APP_URL}\n`);
@@ -198,13 +142,11 @@ async function main() {
       if (response.status() >= 500) httpErrors.push(`${response.status()} ${response.url()}`);
     });
 
-    // ---- Straight-flight fetch shim (installed before any app code runs) ----
     await page.evaluateOnNewDocument((spec) => {
       window.__SPR = spec;
       window.__SPR.epochMs = Date.now();
       window.__SPR_HITS = { opensky: 0, mil: 0 };
 
-      // Straight line from (lon0, lat0) along courseDeg at speedMps.
       window.__SPR.stateAt = (p, tSec) => {
         const cRad = (p.courseDeg * Math.PI) / 180;
         const dist = p.speedMps * tSec;
@@ -241,10 +183,10 @@ async function main() {
               f.icao, f.callsign, 'Synthetica',
               Math.floor(nowSec), Math.floor(nowSec),
               s.lon, s.lat, f.altM,
-              false,                    // on_ground
+              false,
               s.speedMps, s.course,
               0, null, null, null, false, 0,
-              f.category,               // state[17] — extended emitter category
+              f.category,
             ];
           });
           return Promise.resolve(jsonResponse({ time: Math.floor(nowSec), states }));
@@ -263,10 +205,7 @@ async function main() {
           });
           return Promise.resolve(jsonResponse({ msg: 'No error', now: Date.now(), ac }));
         }
-        // Synthetic categories/types already exercise every classification
-        // branch. ADSBDB enrichment is incidental to this visual-scale check,
-        // so keep an unavailable public enrichment provider from generating an
-        // unrelated console error.
+
         if (url.includes('/api/adsbdb/')) return Promise.resolve(jsonResponse({ found: false }));
         return realFetch(input, init);
       };
@@ -280,9 +219,8 @@ async function main() {
     );
     console.log('  App globals ready.');
 
-    // ---- In-page probes: billboard walk, model walk, tracked-model finder ---
     await page.evaluate(() => {
-      // Every billboard (image + alignedAxis + id) in every collection.
+
       window.__collectBillboards = function () {
         const v = window.__godsEyeView.viewer;
         const out = [];
@@ -301,7 +239,7 @@ async function main() {
         walk(v.scene.primitives);
         return out;
       };
-      // Every glTF model primitive (modelMatrix + ready flag), with id + scale.
+
       window.__collectModels = function () {
         const v = window.__godsEyeView.viewer;
         const out = [];
@@ -314,7 +252,7 @@ async function main() {
             if (typeof p.length === 'number' && typeof p.get === 'function') { walk(p); continue; }
             if (p.modelMatrix && typeof p.ready !== 'undefined' && p.image === undefined) {
               let radius = null;
-              try { radius = p.ready && p.boundingSphere ? p.boundingSphere.radius : null; } catch { /* not ready */ }
+              try { radius = p.ready && p.boundingSphere ? p.boundingSphere.radius : null; } catch {                 }
               out.push({ id: p.id, scale: p.scale, ready: p.ready, show: p.show, radius });
             }
           }
@@ -322,15 +260,14 @@ async function main() {
         walk(v.scene.primitives);
         return out;
       };
-      // Displayed (render-delayed) latitude of a synthetic plane right now.
+
       window.__displayedState = function (layer, idx, renderDelaySec) {
         const S = window.__SPR;
         const p = S[layer][idx];
         const tRel = (Date.now() - S.epochMs) / 1000 - renderDelaySec;
         return S.stateAt(p, tRel);
       };
-      // Canvas coordinates of every synthetic plane at its displayed position —
-      // ground truth for identifying which glyph is which in a screenshot.
+
       window.__planeCanvasCoords = function (layer, renderDelaySec, altOf) {
         const v = window.__godsEyeView.viewer;
         const S = window.__SPR;
@@ -344,7 +281,6 @@ async function main() {
       };
     });
 
-    // ---- Prime history through the render delay (same pattern as b3) -------
     console.log('Priming straight-flight history through the render delay (30 s / 15 s)...');
     const primed = await page.evaluate(async () => {
       const dm = window.__godsEyeView.dataManager;
@@ -369,9 +305,6 @@ async function main() {
       `flights=${primed.fl}/${SPRITES.flights.length} military=${primed.mil}/${SPRITES.military.length}`);
     if (!(primed.fl > 0 && primed.mil > 0)) { finish(); return; }
 
-    // ========================================================================
-    // B2 — billboard glyph + scale per class (machine check)
-    // ========================================================================
     console.log('\nB2 — per-class billboard glyph + scale');
     const bbs = await page.evaluate(() => window.__collectBillboards());
     const bbById = new Map(bbs.map((b) => [b.id, b]));
@@ -399,37 +332,31 @@ async function main() {
     record('B2c: all 8 classes exercised with 8 distinct glyphs',
       distinctGlyphs.size === 8, `${distinctGlyphs.size} distinct data URIs`);
 
-    // ========================================================================
-    // 2D screenshots
-    // ========================================================================
     console.log('\n2D screenshots → qa-shots/b5/');
     const topDown = async (lat, lon, height) => {
       await page.evaluate(({ lat, lon, height }) => {
         const v = window.__godsEyeView.viewer;
-        v.camera.cancelFlight(); // the boot fly-to-Austin otherwise stomps setView
+        v.camera.cancelFlight();
         const C3 = v.camera.position.constructor;
         v.camera.setView({
           destination: C3.fromDegrees(lon, lat, height),
           orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
         });
       }, { lat, lon, height });
-      await sleep(1800); // let fleet tick land positions + rotations at the new pose
+      await sleep(1800);
     };
-    // Zoom the follow-camera to an absolute range from the tracked entity.
-    // In tracked mode camera.position lives in the ENTITY's reference frame, so
-    // its magnitude IS the range — fixed zoomIn() amounts compound across phases
-    // (the second tracked plane inherits the previous phase's close-in offset).
+
     const zoomToRange = async (want) => {
       await page.evaluate((want) => {
         const v = window.__godsEyeView.viewer;
         const p = v.camera.position;
         const d = Math.hypot(p.x, p.y, p.z);
-        if (d > 1e6) return; // not in a tracked reference frame — leave it alone
+        if (d > 1e6) return;
         v.camera.zoomIn(d - want);
       }, want);
       await sleep(1500);
     };
-    // Rows drift north while flying; recenter on the DISPLAYED (render-delayed) row.
+
     const rowLat = async (layer, idx, delay) =>
       (await page.evaluate(({ layer, idx, delay }) => window.__displayedState(layer, idx, delay), { layer, idx, delay })).lat;
 
@@ -439,8 +366,6 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, 'b5-2d-spread-bothrows.png') });
     console.log('  saved b5-2d-spread-bothrows.png (flights row top, military row bottom)');
 
-    // Row widths: military spans 7 steps (~8.1 km) → frame ~13.9 km at 12 km up;
-    // flights spans 5 steps (~5.8 km, +caa004's eastward drift) → ~10.4 km at 9 km up.
     await topDown(await rowLat('military', 4, 15), ROW_LON0 + 3.5 * ROW_STEP_DEG, 17000);
     await page.screenshot({ path: path.join(SHOT_DIR, 'b5-2d-military-row.png') });
     console.log('  saved b5-2d-military-row.png (8 classes, amber)');
@@ -451,7 +376,6 @@ async function main() {
     console.log('  saved b5-2d-flights-row.png (6 category classes, white)');
     console.log(`    glyph positions: ${await page.evaluate(() => window.__planeCanvasCoords('flights', 30, 'm'))}`);
 
-    // Tracked tint: commercial tracked plane goes cyan; neighbors stay white.
     await page.evaluate((icao) => {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, 'caa002');
@@ -459,9 +383,6 @@ async function main() {
     await page.screenshot({ path: path.join(SHOT_DIR, 'b5-2d-tracked-cyan.png') });
     console.log('  saved b5-2d-tracked-cyan.png (tracked airliner cyan, follow camera)');
 
-    // ========================================================================
-    // B3 + 3D screenshots — flights cluster
-    // ========================================================================
     console.log('\n3D — flights cluster (airplane.glb, per-class scale)');
     await page.evaluate(() => {
       const dm = window.__godsEyeView.dataManager;
@@ -504,9 +425,6 @@ async function main() {
       console.log('  saved b5-3d-flights-close.png (450 m range: widebody left, airliner center, fastjet right)');
     }
 
-    // ========================================================================
-    // B3 + 3D screenshots — military cluster
-    // ========================================================================
     console.log('\n3D — military cluster (jet.glb, per-class scale)');
     await page.evaluate(() => {
       const dm = window.__godsEyeView.dataManager;
@@ -542,8 +460,7 @@ async function main() {
       console.log(`  world bounding radii (m): ${milModels.filter((m) => m.scale !== undefined).map((m) => `${m.id ?? 'tracked'}=${m.radius?.toFixed(1)}`).join(' ')}`);
 
       await sleep(1500);
-      // jet.glb at MODEL_SCALE 1 is real-world size — same shot ranges as the
-      // flights cluster (close zoom no longer puts the camera inside a model).
+
       await zoomToRange(900);
       await page.screenshot({ path: path.join(SHOT_DIR, 'b5-3d-military-far.png') });
       console.log('  saved b5-3d-military-far.png (900 m range: C130/C17 left, F16 center, B744 right)');

@@ -27,26 +27,15 @@ const AIRCRAFT_DEPENDENCIES = ['flights', 'military'];
 const DEFERRED_DEPENDENCIES = ['ais-live-vessels', 'military-installations'];
 const DEPENDENCIES = [...AIRCRAFT_DEPENDENCIES, ...DEFERRED_DEPENDENCIES];
 const AWARENESS_REFRESH_MS = 750;
-/** @constant {number} Refresh cadence while the camera pose is CHANGING.
- *  Owner playtest 2026-08-18: the Contacts direction arrows and card readouts
- *  "feel sluggish when you look around" — at the parked 750 ms cadence the
- *  arrows lag the view by up to three quarters of a second. */
+
 const AWARENESS_MOTION_REFRESH_MS = 175;
-/** @constant {number} How long the pose signature must stay UNCHANGED before
- *  the view counts as parked again. The signature is quantized, so a slow drag
- *  crosses a bin only every few frames; without this hysteresis every crossing
- *  read as a motion-end and refreshed at nearly display rate. */
+
 const AWARENESS_MOTION_SETTLE_MS = 250;
 const AWARENESS_REEVALUATE_DISTANCE_M = 250;
 const AWARENESS_PAGE_ROTATE_MS = 10000;
 const AWARENESS_PAGE_SIZE = 3;
 const AWARENESS_MAX_EXAMPLES = 10;
-// Navigation walks the whole 250 km cohort, not the ten rows the panel shows,
-// so these caps sit far above any realistic in-range population rather than at
-// the display limit. They are still FINITE: an unbounded materialization would
-// let a pathological feed sort an eleven-thousand-contact array on every
-// refresh. Truthfulness does not depend on them — `summarizeAwarenessCohort`
-// derives `count` from the full in-range set before any slice.
+
 export const AWARENESS_QUERY_LIMIT = 20000;
 const AWARENESS_MAX_NAVIGATION_EXAMPLES = 10000;
 const CONTEXT_RIM_HEIGHT_M = 2500;
@@ -122,8 +111,7 @@ export function awarenessRefreshIntervalMs(cameraMoving) {
  */
 export function awarenessRefreshDecision({ nowMs, lastRefreshMs, lastPoseChangeMs, wasMoving }) {
   const moving = nowMs - lastPoseChangeMs < AWARENESS_MOTION_SETTLE_MS;
-  // The single frame where hysteresis expires: settle the readout at rest
-  // instead of leaving it up to a parked interval stale.
+
   const settling = Boolean(wasMoving) && !moving;
   const sinceRefresh = nowMs - lastRefreshMs;
   const refresh = sinceRefresh >= awarenessRefreshIntervalMs(true)
@@ -165,10 +153,6 @@ export function awarenessRefreshRequired({ force, hasResults, movementM, sourceR
   );
 }
 
-/**
- * Whether a refresh tick could confirm the subject in its source collection.
- * UNCHECKED means the tick did not look — it must never change the verdict.
- */
 const SUBJECT_PRESENCE = Object.freeze({
   LIVE: 'live',
   MISSING: 'missing',
@@ -179,11 +163,9 @@ const state = {
   viewer: null,
   dataManager: null,
   enabled: false,
-  // Set once a refresh observes the subject gone from a still-reporting source.
-  // The Contact readout turns this into its CONTACT LOST hold state.
+
   subjectMissing: false,
-  // The dedicated Context chooser exposes a passive shell. Operational source
-  // layers activate only after Contacts is explicitly selected.
+
   passive: true,
   ownedDependencies: new Set(),
   subject: null,
@@ -209,11 +191,11 @@ const state = {
   suppressedHistoryKey: null,
   pendingSelectionKey: null,
   lastSubjectRefreshMs: 0,
-  /** Camera-pose signature observed on the previous rendered frame. */
+
   lastCameraPoseSig: '',
-  /** When the pose signature last changed bins (hysteresis anchor). */
+
   lastCameraPoseChangeMs: 0,
-  /** Whether the view currently counts as moving (hysteretic, not per-frame). */
+
   cameraMoving: false,
   lastEvaluatedPosition: null,
   sourceRevision: '',
@@ -278,35 +260,7 @@ function sourceState(layerId) {
   const stats = enabling
     ? { ...moduleStats, loading: true, status: 'loading' }
     : moduleStats;
-  // A deferred source that has started but not settled is not evidence of an
-  // empty cohort. Keep it explicitly unavailable so the panel cannot flash a
-  // false all-clear, even if a lifecycle adapter briefly reports the requested
-  // visibility intent as enabled.
-  //
-  // `enabling` and the never-answered predicate cover two DIFFERENT windows, and
-  // both are needed because these dependencies do not settle the same way.
-  //
-  //   - military-installations is covered by `enabling` alone. Its enable() is
-  //     SYNCHRONOUS and the manager awaits update(), which owns the first
-  //     Overpass fetch, so the lifecycle stays `enabling` for that whole window
-  //     however long the fetch takes. Confirmed live: a held 17 s first fetch
-  //     read `enabling` across 34 samples with the panel non-numeric throughout,
-  //     and a failing one settled to `enabled` with status 'unavailable'. Its
-  //     getStats() also reports loading while a request is in progress —
-  //     setInstallationStatus is only ever called with
-  //     loading/zoom-in/ready/stale/empty/unavailable.
-  //   - ais-live-vessels is what the predicate below is FOR. Its enable() and
-  //     update() both resolve as soon as the first /api/ais-live poll answers,
-  //     so the lifecycle settles to `enabled` — but until the server-side socket
-  //     delivers a position, firstConnectPhase is 'loading' and getStats()
-  //     reports loading: true, lastUpdate: null, count 0, and an UNDEFINED
-  //     status. That zero is an absence of evidence, not evidence of absence,
-  //     and neither the lifecycle nor the status list can tell.
-  //
-  // Deliberately `loading === true` and not truthiness: layers that never report
-  // a busy flag (flights, military) must keep answering for themselves, and a
-  // source that HAS answered once (lastUpdate set) keeps its last real count
-  // through every later poll rather than blanking to `?` on each refresh.
+
   const neverAnswered = stats.loading === true && !stats.lastUpdate;
   const unavailable = enabling
     || !enabled
@@ -414,14 +368,11 @@ export function contactsWindowFromSnapshot(snapshot) {
   };
 }
 
-/** Build the read-only Awareness snapshot shared with compact HUD consumers. */
 export function buildAwarenessContextSnapshot(results, navigation = {}, { subjectPresent = true } = {}) {
   if (!results) return null;
   return {
     subject: { ...results.subject },
-    // Whether the subject is still reported by its source. The cockpit Contact
-    // readout holds its last-known values behind a CONTACT LOST cue when this
-    // is false, rather than presenting frozen geometry as a live reading.
+
     subjectPresent: subjectPresent !== false,
     evaluatedAt: results.evaluatedAt,
     radiusM: results.radiusM,
@@ -481,7 +432,7 @@ function evaluateSubject(subject, sourceStates = collectSourceStates()) {
   const militaryState = sourceStates.military;
   const vesselsState = sourceStates['ais-live-vessels'];
   const installationsState = sourceStates['military-installations'];
-  // Same engine the voice analyst calls — see collectAircraftProximityWindow.
+
   const { flights, military } = collectAircraftProximityWindow(position, { subject });
   const vessels = aisLiveVesselsLayer.getNearby(position, AWARENESS_RADIUS_M, AWARENESS_QUERY_LIMIT)
     .filter((item) => !isSame(subject, item, 'ais-live-vessels', 'mmsi'));
@@ -529,7 +480,6 @@ function rowHtml(cohort) {
   </section>`;
 }
 
-/** Focus a nearby example through the source layer that owns its selection. */
 function focusNearbyTarget(layerId, id, { origin = 'programmatic' } = {}) {
   if (!layerId || !id) return false;
   if (layerId === 'flights') {
@@ -540,8 +490,7 @@ function focusNearbyTarget(layerId, id, { origin = 'programmatic' } = {}) {
   }
   if (layerId === 'military-installations') {
     if (!contextTargetFlyToAllowed(layerId)) return selectKnownContextTarget(layerId, id);
-    // focusById flies the camera; it never assigns a tracked entity, so the
-    // stamp has to be announced here.
+
     announceNavigationAuthority('context-installation-focus');
     return militaryInstallationsLayer.focusById(id);
   }
@@ -859,8 +808,7 @@ function focusCompatibleHistory(direction, {
       state.navigationIndex = historyIndex;
       return true;
     }
-    // Contact evicted since it entered history — step over it. The scan is
-    // strictly monotonic, so this terminates at the end of history.
+
     cursor = historyIndex;
   }
 }
@@ -921,7 +869,6 @@ function historySubjectItem(subject) {
     || subject;
 }
 
-/** Retain filter metadata when a production subject enters navigation history. */
 export function historySubjectSnapshot(subject, sourceItem = null) {
   const aircraftClass = sourceItem?.aircraftClass
     || sourceItem?.klass
@@ -933,9 +880,7 @@ export function historySubjectSnapshot(subject, sourceItem = null) {
 
 function historySourceItem(subject) {
   if (!isFlightLayer(subject?.layerId) || !subject?.position) return null;
-  // The current sweep already holds this contact's record. Reusing it keeps
-  // selection O(1) against the cohort instead of paying a fresh full-layer
-  // proximity scan per selection — the burst cost when NEXT walks a cohort.
+
   const cohort = state.results?.cohorts?.find((item) => item.id === subject.layerId);
   const items = cohort?.summary?.navigationNearest || cohort?.summary?.nearest || [];
   const fromSweep = items.find(
@@ -947,7 +892,6 @@ function historySourceItem(subject) {
     .find((item) => String(item?.icao24 || item?.id) === String(subject.id)) || null;
 }
 
-/** Find the next history entry compatible with requested navigation filters. */
 export function findCompatibleHistoryIndex(history, startIndex, direction, {
   targetLayer = null,
   aircraftClass = null,
@@ -1104,8 +1048,7 @@ function updateDirectionOverlay() {
   }
 
   root.hidden = false;
-  // Keep the compass comfortably inside the shader keyhole so its cardinals
-  // remain visible around the subject instead of hiding under edge panels.
+
   const compassRadius = Math.max(120, Math.min(geometry.radius - 48, geometry.radius * 0.66));
   state.compassRing.style.left = `${geometry.centerX - compassRadius}px`;
   state.compassRing.style.top = `${geometry.centerY - compassRadius}px`;
@@ -1149,9 +1092,7 @@ function updateDirectionOverlay() {
       marker._lastAngle,
     );
     if (projection.stable) marker._lastAngle = projection.angle;
-    // Every detected contact shares the compass rim. Keeping the bearing
-    // markers on one radius makes them read as compass contacts rather than
-    // unconstrained labels floating over the map.
+
     const markerRadius = compassRadius;
     marker.style.left = `${geometry.centerX + Math.cos(projection.angle) * markerRadius}px`;
     marker.style.top = `${geometry.centerY + Math.sin(projection.angle) * markerRadius}px`;
@@ -1179,7 +1120,7 @@ function updateDirectionOverlay() {
 function clearVisual() {
   if (state.visual?.entities && state.viewer) {
     for (const entity of state.visual.entities) state.viewer.entities.remove(entity);
-    // Idle mode renders only on request; a removed ring must not linger.
+
     governorRequestRender('awareness-visual');
   }
   state.visual = null;
@@ -1192,13 +1133,11 @@ function renderVisual(subject) {
   const groundCenter = Cesium.Cartesian3.fromRadians(cartographic.longitude, cartographic.latitude, 0);
   const key = `${subject.layerId}:${subject.id}`;
   if (state.visual?.key === key) {
-    // Large ellipse geometry is more reliable as a ConstantPositionProperty.
-    // Move it only after a meaningful displacement so live tracking does not
-    // churn ten large geometries for sub-pixel motion every 750 ms.
+
     if (Cesium.Cartesian3.distance(state.visual.center, groundCenter) >= 250) {
       for (const entity of state.visual.entities) entity.position.setValue(groundCenter);
       Cesium.Cartesian3.clone(groundCenter, state.visual.center);
-      // Content actually changed — buy exactly one frame instead of holding.
+
       governorRequestRender('awareness-visual');
     }
     return;
@@ -1243,7 +1182,7 @@ function selectSubject(subject) {
     }
   }
   state.subject = subject;
-  // A newly chosen contact starts present; the next refresh re-decides.
+
   state.subjectMissing = false;
   refreshSelectedSubject(true);
 }
@@ -1264,16 +1203,13 @@ function resolveSubjectPosition(subject, { allowCollectionMaterialization = true
     if (trackedPosition) {
       return {
         position: Cesium.Cartesian3.clone(trackedPosition),
-        // Only the follow camera's own contact proves presence this way; a
-        // different tracked entity says nothing about this subject.
+
         presence: String(state.viewer?.trackedEntity?.gevTrackedId || '') === subjectKey(subject)
           ? SUBJECT_PRESENCE.LIVE
           : SUBJECT_PRESENCE.UNCHECKED,
       };
     }
-    // Cockpit already materializes its tracked position on a fixed 20 Hz loop.
-    // If that frame-owned cache is temporarily unavailable, keep the last
-    // awareness position instead of allocating/scanning up to 1,000 contacts.
+
     if (!allowCollectionMaterialization) {
       return { position: Cesium.Cartesian3.clone(subject.position), presence: SUBJECT_PRESENCE.UNCHECKED };
     }
@@ -1290,8 +1226,7 @@ function resolveSubjectPosition(subject, { allowCollectionMaterialization = true
       aisLiveVesselsLayer,
     );
   }
-  // Mapped installations come from static geometry, not a live feed: there is
-  // nothing to be culled from.
+
   return { position: Cesium.Cartesian3.clone(subject.position), presence: SUBJECT_PRESENCE.LIVE };
 }
 
@@ -1312,7 +1247,7 @@ function resolveSubjectPosition(subject, { allowCollectionMaterialization = true
 function collectionSubjectPosition(subject, rows, layer) {
   const collection = Array.isArray(rows) ? rows : [];
   const current = collection.find((item) => String(item.id) === String(subject.id));
-  // null/undefined means the layer cannot answer (disabled or not yet loaded).
+
   const known = layer?.hasContact?.(subject.id);
   const presence = known === true
     ? SUBJECT_PRESENCE.LIVE
@@ -1349,7 +1284,6 @@ function resolveSubjectLabel(subject) {
   return subject.label;
 }
 
-/** Refresh proximity counts/distances against the subject's current live position. */
 function refreshSelectedSubject(force = false) {
   if (!state.enabled || !state.subject) return;
   const sources = collectSourceStates();
@@ -1360,7 +1294,7 @@ function refreshSelectedSubject(force = false) {
   });
   if (!resolved) return;
   const { position, presence } = resolved;
-  // UNCHECKED leaves the verdict alone: this tick simply did not look.
+
   if (presence === SUBJECT_PRESENCE.LIVE) state.subjectMissing = false;
   else if (presence === SUBJECT_PRESENCE.MISSING) state.subjectMissing = true;
   const nextLabel = resolveSubjectLabel(state.subject);
@@ -1377,12 +1311,7 @@ function refreshSelectedSubject(force = false) {
   })) {
     state.results.subject = state.subject;
     renderVisual(state.subject);
-    // The panel markup embeds `subject.label`, so a label that changed while
-    // the contact was stationary (async enrichment answering after selection)
-    // is render-worthy ON ITS OWN. Without this the standalone Context panel
-    // kept the ICAO hex until unrelated movement, a source-revision bump, or
-    // page rotation happened to repaint it. Gated on an ACTUAL change so the
-    // common no-op refresh (every 750 ms) still costs no repaint.
+
     if (labelChanged) renderResults();
     scheduleDirectionOverlayUpdate(force);
     return;
@@ -1412,14 +1341,6 @@ function subjectFromContext(record) {
   };
 }
 
-/**
- * Record that the current subject left its feed on its own.
- *
- * The subject, its cohort results and its navigation history all survive: the
- * Contact panel keeps rendering them behind a CONTACT LOST cue, and PREVIOUS /
- * NEXT stay operable so the operator can step off. Nulling the subject here
- * instead would take the panel — and those controls — off screen.
- */
 function markSubjectEvicted() {
   if (!state.subject) return;
   state.subjectMissing = true;
@@ -1509,10 +1430,7 @@ function attachRuntimeListeners() {
   state.preRenderRemover = state.viewer.scene.preRender.addEventListener(() => {
     if (!state.enabled) return;
     const now = Date.now();
-    // "Did the camera move" uses the SAME quantized pose signature the fleet
-    // rotation pass gates on (iconOrientation.cameraPoseSignature) rather than
-    // camera.changed, whose granularity is globally degraded by other layers
-    // mutating camera.percentageChanged.
+
     const poseSig = cameraMotionSignature(state.viewer.camera);
     if (poseSig !== state.lastCameraPoseSig) {
       state.lastCameraPoseSig = poseSig;
@@ -1552,19 +1470,12 @@ function detachRuntimeListeners() {
   state.lastCameraPoseSig = '';
   state.lastCameraPoseChangeMs = 0;
   state.cameraMoving = false;
-  // No frames will arrive to run the per-frame release once the listener is
-  // gone, so drop the hold here.
+
   releaseContinuousRender('military-awareness');
   cancelDirectionOverlayUpdate();
   state.runtimeListenersAttached = false;
 }
 
-/**
- * Release any aircraft-owned follow camera before a non-aircraft context
- * selection takes ownership. Both layers are safe no-ops when idle and release
- * Cesium tracking in place, so the subsequent vessel/site framing starts from
- * the current view without the previous aircraft continuing to drag it.
- */
 function releaseAircraftTracking() {
   flightsLayer.stopTracking?.();
   militaryFlightsLayer.stopTracking?.();
@@ -1590,14 +1501,10 @@ async function enableDependencies(activationId = state.activationId) {
       ?? state.dataManager.isEnabled(layerId);
     if (alreadyEnabled) continue;
     state.ownedDependencies.add(layerId);
-    // Each layer serializes its own lifecycle internally. Start them together
-    // so a slow or unavailable live feed cannot prevent the remaining context
-    // sources from turning on.
+
     let pending;
     try {
-      // Register the ON intent synchronously. If Contacts is turned OFF in the
-      // same turn, DataLayerManager then sees OFF as the newest intent and a
-      // stale deferred ON cannot resurrect a released dependency.
+
       pending = Promise.resolve(state.dataManager.setEnabled(layerId, true));
     } catch (error) {
       pending = Promise.reject(error);
@@ -1605,10 +1512,7 @@ async function enableDependencies(activationId = state.activationId) {
     if (AIRCRAFT_DEPENDENCIES.includes(layerId)) {
       aircraftPending.push(pending);
     } else {
-      // Vessels and mapped installations enrich an already usable aircraft
-      // context. Their settlement must never hold the Contacts transaction or
-      // Cockpit gate open, and the activation token prevents a late result
-      // from repainting or refocusing a newer/closed session.
+
       pending.then(
         () => refreshAfterDeferredDependency(activationId),
         () => refreshAfterDeferredDependency(activationId),
@@ -1722,7 +1626,7 @@ const militaryAwarenessLayer = {
   name: 'Global Context',
   icon: '◎',
   source: 'Open-source proximity context',
-  // Context is entered from its dedicated right rail, not as a raw layer.
+
   showInTogglePanel: false,
   updateInterval: 0,
   statsRefreshInterval: 1000,
@@ -1754,8 +1658,7 @@ const militaryAwarenessLayer = {
     state.clearListener = (event) => {
       if (!state.enabled || state.pendingSelectionKey) return;
       if (!awarenessClearMatchesSubject(state.subject, event.detail)) return;
-      // An eviction keeps the subject so the readout can hold last-known
-      // values; only a deliberate clear tears the selection down.
+
       if (awarenessClearIsEviction(event.detail)) {
         markSubjectEvicted();
         return;
@@ -1771,14 +1674,11 @@ const militaryAwarenessLayer = {
         && String(state.subject?.id) === String(cleared?.id)
       ) {
         if (awarenessClearIsEviction(cleared)) {
-          // Deliberately does NOT set autoFocusAttempted: the subject survives,
-          // so the entry fallback has nothing to replace and the settlement
-          // guard below stays scoped to real deselects.
+
           markSubjectEvicted();
           return;
         }
-        // A deliberate clear during dependency settlement must win over the
-        // entry fallback; otherwise Contacts can silently select a replacement.
+
         state.autoFocusAttempted = true;
         clearAwarenessSubject();
       }
@@ -1786,10 +1686,7 @@ const militaryAwarenessLayer = {
   },
   enable() {
     state.enabled = true;
-    // NO unconditional continuous-render hold here. Contacts animates per frame
-    // only while the VIEW is moving (the direction arrows are screen-projected);
-    // parked, it is a throttled readout with nothing to animate. The hold is
-    // taken and released per frame by syncAwarenessRenderHold().
+
     attachRuntimeListeners();
     startAwarenessPageRotation();
     state.autoFocusAttempted = false;
@@ -1820,10 +1717,7 @@ const militaryAwarenessLayer = {
     state.pendingSelectionKey = null;
     clearVisual();
     hidePanel();
-    // The manager must not publish this coordinator as settled OFF while its
-    // owned dependency releases are still issuing newer absolute intents.
-    // Context mode handoffs restore the pre-entry snapshot only after this
-    // promise resolves, preventing those releases from superseding restore.
+
     state.passive = true;
     return releaseOwnedDependencies(releaseActivationId);
   },
@@ -1857,7 +1751,7 @@ const militaryAwarenessLayer = {
   getStats() {
     return { count: state.results ? 1 : 0, lastUpdate: state.results?.evaluatedAt || null, stale: false, error: null, status: state.enabled ? 'ready' : 'idle' };
   },
-  /** Return the latest read-only context result for compact HUD consumers. */
+
   getContextSnapshot() {
     if (!state.enabled || !state.subject) return null;
     if (!state.results) {
@@ -1902,7 +1796,7 @@ const militaryAwarenessLayer = {
   navigatePrevious(options = {}) { return navigateHistory(-1, options); },
   focusCurrent(options = {}) { return focusCurrentSubject(options); },
   navigateNext(options = {}) { return navigateHistory(1, options); },
-  /** Select a context target through its owning layer's established tracker. */
+
   focusTarget(layerId, id, options = {}) { return requestFocus(layerId, id, false, options); },
 };
 

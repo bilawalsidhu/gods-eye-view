@@ -1,27 +1,10 @@
-/**
- * Natural Earth physical-regions lookup — offline polygons for named natural
- * regions (mountain ranges, deserts, plateaus, peninsulas, islands) and marine
- * areas (seas, gulfs, straits, bays), so voice asks like "outline the Alps"
- * resolve to REAL region geometry instead of failing or matching a tiny meadow.
- *
- * Data: `local_data/natural_earth/{regions,marine}.json` — curated from the
- * Natural Earth 10m physical vectors (public domain; see each file's `meta`
- * header and DATA_SOURCES.md). Curation kept named features only, outer rings
- * only, Douglas-Peucker simplified (~0.01°) with coords rounded to 3 decimals.
- *
- * PURE data module — no Cesium imports, node-testable. The packs are lazy-
- * loaded on first lookup and cached in module scope (bbox/area computed once
- * at load). In the browser Vite bundles the JSON via dynamic import; under
- * node the same files are read from disk. A failed load is retried on the
- * next lookup rather than cached (see `createRetryableLoader`).
- */
+
 
 import { createRetryableLoader } from './retryableLoad.js';
 
 const EARTH_RADIUS_KM = 6371;
 const toRad = (d) => (d * Math.PI) / 180;
 
-/** Spherical-excess ring area (km²) — same family as turf/geojson-area. */
 function ringAreaKm2(ring) {
   const n = ring.length;
   if (n < 3) return 0;
@@ -42,10 +25,6 @@ function haversineKm(lon1, lat1, lon2, lat2) {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/**
- * Normalize a query/name for matching: lowercase, strip diacritics and
- * punctuation, collapse whitespace, strip a leading "the ".
- */
 function normalizeName(s) {
   return String(s || '')
     .toLowerCase()
@@ -57,10 +36,6 @@ function normalizeName(s) {
     .replace(/^the /, '');
 }
 
-/**
- * Common spoken aliases → the pack's canonical (normalized) names.
- * Keys and values are both in normalizeName() form.
- */
 const ALIASES = {
   'rockies': 'rocky mountains',
   'himalaya': 'himalayas',
@@ -93,19 +68,18 @@ const ALIASES = {
   'sierra nevada mountains': 'sierra nevada',
 };
 
-/** Generic suffix rewrites tried when there is no exact/alias hit. */
 function suffixVariants(norm) {
   const v = [];
-  // "x mountains" ↔ "x mts" (pack uses "Mts."; normalization strips the dot)
+
   if (norm.endsWith(' mountains')) v.push(norm.replace(/ mountains$/, ' mts'), norm.replace(/ mountains$/, ''));
   if (norm.endsWith(' mts')) v.push(norm.replace(/ mts$/, ' mountains'), norm.replace(/ mts$/, ''));
-  // "x desert" ↔ "x"
+
   if (norm.endsWith(' desert')) v.push(norm.replace(/ desert$/, ''));
   else v.push(norm + ' desert');
-  // "x peninsula" ↔ "x pen" (pack uses "Pen.")
+
   if (norm.endsWith(' peninsula')) v.push(norm.replace(/ peninsula$/, ' pen'));
   if (norm.endsWith(' pen')) v.push(norm.replace(/ pen$/, ' peninsula'));
-  // "x range" → "x"
+
   if (norm.endsWith(' range')) v.push(norm.replace(/ range$/, ''));
   return v;
 }
@@ -114,9 +88,7 @@ function suffixVariants(norm) {
 let _entries = null;
 
 async function loadPackFile(base) {
-  // Vite bundles these JSON files as modules; the import attribute is what Node
-  // needs to load the same files under node:test (same pattern as
-  // neighborhoodPolygons.js). One path, so no node: import reaches the browser.
+
   const mod = base === 'regions'
     ? await import('./local_data/natural_earth/regions.json', { with: { type: 'json' } })
     : await import('./local_data/natural_earth/marine.json', { with: { type: 'json' } });
@@ -153,11 +125,6 @@ function buildEntries(pack, kind) {
   return out;
 }
 
-/**
- * Load + index both packs, once. A failure is NOT memoized: callers
- * `.catch(() => null)` and would otherwise report a broken pack to the user
- * as "no such region" for the rest of the session.
- */
 const loadIndex = createRetryableLoader(async () => {
   const [regions, marine] = await Promise.all([
     loadPackFile('regions'),
@@ -175,8 +142,7 @@ const loadIndex = createRetryableLoader(async () => {
       if (list) list.push(entry); else index.set(key, [entry]);
     }
   }
-  // duplicate names exist in Natural Earth (e.g. two "Cordillera Oriental",
-  // a sliver + real "Canadian Shield") — prefer the largest-area match
+
   for (const list of index.values()) list.sort((a, b) => b.areaKm2 - a.areaKm2);
   return index;
 });
@@ -231,7 +197,6 @@ export async function listRegions() {
   }));
 }
 
-// exported for tests
 export { normalizeName as _normalizeName };
 
 /**

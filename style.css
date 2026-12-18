@@ -1,8 +1,3 @@
-/* ═══════════════════════════════════════════════
-   GOD'S EYE VIEW — Dark Sci-Fi UI
-   Apple meets Blade Runner
-   ═══════════════════════════════════════════════ */
-
 :root {
   --bg-dark: #0a0a0f;
   --glass-bg: rgba(12, 12, 20, 0.72);
@@ -45,8 +40,6 @@ html, body {
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
 }
-
-/* ── Cesium Container ─────────────────────────── */
 #cesiumContainer {
   width: 100%;
   height: 100%;
@@ -54,11 +47,6 @@ html, body {
   top: 0;
   left: 0;
 }
-
-/* Unified world-overlay host: detection uses one host-owned blend surface
-   beneath the shared text/card canvas; both share one frame path. The root
-   holds ONLY the card canvas — it is a stacking context (z-index below), and
-   a canvas that blends against the scene cannot live inside one. */
 #world-overlay-root {
   position: absolute;
   inset: 0;
@@ -76,35 +64,17 @@ html, body {
   height: 100%;
   pointer-events: none;
 }
-
-/* Scope mask — the explicit circular viewport treatment (see
-   src/scopeMask.js for the emergent-artifact history). z2 keeps it above
-   the WebGL scene but under the z5 detection surface, preserving the old
-   compositing order where detection's blend rode the masked scene. */
 #scope-mask {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  /* z1 like the celestial ring; the ring is appended LATER so DOM order
-     keeps it ABOVE the mask — matching the old stacking, where the DOM
-     ring rode above the in-scene scope artifact. Detection (z5) and the
-     overlay root (z6) stay above both. */
   z-index: 1;
   pointer-events: none;
 }
-
-/* The detection surface is host-owned but parented into #cesiumContainer
-   (position:absolute, z-index:auto — NOT a stacking context) so its
-   `mix-blend-mode: screen` composites against the WebGL scene. z5 keeps it
-   under the z6 root that carries the shared card canvas; do not move this
-   surface inside #world-overlay-root, which would isolate the blend. */
 #world-overlay-detection-surface {
   z-index: 5;
 }
-
-/* Canvas cards retain their spatial renderer; this parallel focusable list
-   exposes only the currently painted actionable targets to assistive tech. */
 .world-overlay-accessibility {
   position: fixed;
   width: 1px;
@@ -116,9 +86,6 @@ html, body {
   white-space: nowrap;
   border: 0;
 }
-
-/* ── Source-backed cockpit weather ─────────────
-   Low-resolution GPU cloud pass composited only inside the cockpit keyhole. */
 #cockpit-cloud-effects {
   position: fixed;
   inset: 0;
@@ -138,15 +105,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   display: block;
   opacity: 0.86;
 }
-
-/* ── Full-globe celestial keyhole ring ─────── */
 .celestial-ring-overlay {
   position: absolute;
   inset: 0;
-  /* Above the z1 scope mask regardless of DOM order (the ring is built by
-     StyleManager before the scope installs) — the ring always rode above
-     the scope treatment. Detection (z5) and the overlay root (z6) stay on
-     top of both. */
   z-index: 2;
   overflow: hidden;
   pointer-events: none;
@@ -208,8 +169,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   cursor: not-allowed;
   opacity: 0.42;
 }
-
-/* Hide Cesium default UI elements */
 .cesium-viewer-toolbar,
 .cesium-viewer-animationContainer,
 .cesium-viewer-timelineContainer,
@@ -221,22 +180,12 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .cesium-viewer-infoBoxContainer {
   display: none !important;
 }
-
-/* Data-source attribution (Google Maps / 3D Tiles, etc.).
-   Required by the Google Maps Platform Terms of Service — keep it visible.
-   Styled to be unobtrusive but legible against the dark UI. */
 #cesium-credits {
   position: fixed;
-  /* Bottom-LEFT corner, mirrored from the GEV mic pill (right:36/bottom:36) so the two bottom
-     corners are symmetric; sits below the coordinate HUD (.hud-bottom-left, bottom:180). Was
-     dead-center at the bottom, tucked under the LOCATIONS/STYLE panels. Must stay visible (Google
-     /Cesium attribution ToS). */
   bottom: 36px;
   left: 36px;
   z-index: 90;
   max-width: 90vw;
-  /* Keep the Google logo + "Data attribution" link on ONE line — they were wrapping to a second
-     row (looked like it was falling over). nowrap + a roomy max-width holds them inline. */
   white-space: nowrap;
   pointer-events: auto;
   font-family: var(--font-mono);
@@ -254,10 +203,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #cesium-credits .cesium-credit-expand-link {
   color: rgba(232, 234, 237, 0.7);
 }
-
-/* Cesium's stock attribution lightbox grows with every registered data source.
-   Keep the title and close affordance fixed while the complete, unabridged
-   credit list wraps and scrolls inside a compact panel. */
 .cesium-credit-lightbox-overlay {
   z-index: 200 !important;
 }
@@ -315,7 +260,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   position: fixed;
   right: 36px;
   bottom: 36px;
-  /* Z ladder: panels 100-139, voice pill 150, toast 200, clean-view-exit 300 */
   z-index: 150;
   display: flex;
   align-items: center;
@@ -398,7 +342,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   align-items: flex-start;
   width: min(440px, calc(100vw - 72px));
   border-color: rgba(255, 92, 110, 0.6);
-  /* Multi-line error block reads as a panel, not a capsule */
   border-radius: var(--panel-radius);
 }
 
@@ -421,8 +364,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   overflow-wrap: anywhere;
   user-select: text;
 }
-
-/* ── Title Bar ────────────────────────────────── */
 #title-bar {
   position: fixed;
   top: 32px;
@@ -543,8 +484,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   margin-top: 8px;
   text-transform: uppercase;
 }
-
-/* ── Style Indicator ──────────────────────────── */
 #style-indicator {
   position: fixed;
   top: 32px;
@@ -575,8 +514,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   text-shadow: 0 0 20px var(--accent-glow);
   transition: var(--transition-smooth);
 }
-
-/* ── Control Panel ────────────────────────────── */
 #control-panel {
   position: fixed;
   bottom: 36px;
@@ -711,8 +648,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.07);
 }
-
-/* ── Button Grid ──────────────────────────────── */
 .button-grid {
   display: flex;
   gap: 8px;
@@ -815,8 +750,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .style-btn.active .btn-key {
   opacity: 1;
 }
-
-/* ── Loading Screen ───────────────────────────── */
 #loading-screen {
   position: fixed;
   inset: 0;
@@ -873,8 +806,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   0%, 100% { opacity: 0.4; }
   50% { opacity: 1; }
 }
-
-/* ── Post-Processing Toggles ─────────────────── */
 #pp-toggles {
   --pp-expanded-width: var(--display-panel-expanded-width);
   position: relative;
@@ -950,10 +881,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   cursor: default;
 }
-
-/* Expanded Display already owns the glass shell. Keep its header visually
- * integrated with that container, matching the other expanded panel headers;
- * the collapsed launcher retains the standalone card treatment above. */
 #pp-toggles:not(.collapsed) > .pp-header-row {
   min-height: 32px;
   padding: 0 4px;
@@ -1031,8 +958,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .pp-toggle-btn.active .pp-label {
   color: var(--accent);
 }
-
-/* ── Bloom Slider (inline with toggle) ───────── */
 .pp-toggle-group {
   display: flex;
   flex-direction: column;
@@ -1107,9 +1032,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   text-align: right;
   flex-shrink: 0;
 }
-
-/* Quantitative companion sliders share Display / Sharpen's visible rail,
- * circular thumb, glow, and value treatment while retaining a taller hit area. */
 .gev-quantitative-slider {
   width: 100%;
   min-width: 0;
@@ -1212,8 +1134,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #hud-layout-row {
   min-width: 200px;
 }
-
-/* Map Source tiles live with Visual Presets in the bottom command tray. */
 .map-source-section {
   display: grid;
   gap: 6px;
@@ -1254,11 +1174,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 4px;
   cursor: pointer;
-  /* Explicit property list, NOT `transition: all`: `all` animates
-     `outline-width` off the `outline: none` base, and Chrome leaves that
-     transition parked at 0px for chips on a wrapped line — the keyboard ring
-     silently never appeared on rows 2 and 3. A focus indicator should be
-     instant anyway. */
   transition:
     color var(--transition-fast),
     background-color var(--transition-fast),
@@ -1276,23 +1191,12 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-
-/* Order matters, and matches `.data-toggle-btn`: hover/focus, then active, then
-   disabled — all at the same specificity, so the later rule wins. Hovering the
-   active chip must not wash the cyan out, and a disabled chip must not light up
-   under the cursor. Do not add `:not(...)` here: it would raise specificity and
-   let hover beat `.active` again. */
 .map-stack-chip:hover,
 .map-stack-chip:focus-visible {
   border-color: var(--glass-border-hover);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
 }
-
-/* The keyboard ring is an `outline`, a property NO other chip-state rule sets,
-   so it survives on the active chip — whose `.active` rule legitimately wins
-   the color/border/background/box-shadow it shares with the rule above. Without
-   this, tabbing onto the active chip produced no visible change at all. */
 .map-stack-chip:focus-visible {
   outline: 1px solid color-mix(in srgb, var(--accent) 80%, transparent);
   outline-offset: 2px;
@@ -1351,8 +1255,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   padding: 2px 6px;
   outline: none;
 }
-
-/* Proximity / All segmented control under the 3D toggle */
 #models3d-mode-row { min-width: 184px; }
 .pp-mode-seg {
   display: flex;
@@ -1428,8 +1330,6 @@ body.ui-clean-view #scene-runtime.active {
   opacity: 1;
   visibility: visible;
 }
-
-/* ── Detection Toggle States ─────────────────── */
 #detection-toggle.active {
   border-color: rgba(0, 255, 80, 0.6);
   background: rgba(0, 255, 80, 0.1);
@@ -1457,8 +1357,6 @@ body.ui-clean-view #scene-runtime.active {
   0%, 100% { box-shadow: 0 0 12px rgba(0, 255, 80, 0.15); }
   50% { box-shadow: 0 0 22px rgba(0, 255, 80, 0.35); }
 }
-
-/* ── Parameter Slider Panel ──────────────────── */
 #param-slider-panel {
   display: none;
   position: relative;
@@ -1496,10 +1394,6 @@ body.ui-clean-view #scene-runtime.active {
   visibility: visible;
   transform: translateY(0);
 }
-
-/* Display owns the constrained desktop scroll surface. Keeping Parameters as
- * a second scroll container traps wheel/touch input at its boundary and lets
- * the flex column compress newly added preset rows below the visible panel. */
 #pp-toggles:not(.collapsed) > #param-slider-panel.active {
   flex: 0 0 auto;
   max-height: none;
@@ -1599,8 +1493,6 @@ body.ui-clean-view #scene-runtime.active {
   text-align: right;
   flex-shrink: 0;
 }
-
-/* ── Location Bar ────────────────────────────── */
 #location-bar {
   position: fixed;
   bottom: 130px;
@@ -1717,8 +1609,6 @@ body.ui-clean-view #scene-runtime.active {
   color: var(--accent);
   box-shadow: 0 0 12px rgba(0, 212, 255, 0.15);
 }
-
-/* ── Expandable POI Row ──────────────────────── */
 .poi-row-container {
   display: flex;
   gap: 6px;
@@ -1812,8 +1702,6 @@ body.ui-clean-view #scene-runtime.active {
   color: var(--accent);
   background: rgba(0, 212, 255, 0.12);
 }
-
-/* ── Location Search ─────────────────────────── */
 .location-search-wrap {
   display: flex;
   align-items: center;
@@ -1869,8 +1757,6 @@ body.ui-clean-view #scene-runtime.active {
 #location-search.searching {
   opacity: 0.5;
 }
-
-/* ── Top-center Globe Actions ────────────────── */
 #top-center-actions {
   position: fixed;
   top: 32px;
@@ -2011,8 +1897,6 @@ body.ui-clean-view #scene-runtime.active {
   transition: opacity 0.22s ease, transform 0.22s ease;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), 0 0 14px rgba(0, 212, 255, 0.08);
 }
-
-/* Stacked below the traffic chip so both can show at once */
 #cctv-sync-chip {
   top: 146px;
 }
@@ -2036,10 +1920,6 @@ body.ui-clean-view #scene-runtime.active {
   min-width: 34px;
   text-align: right;
 }
-
-/* The settled traffic chip carries no progress number — the label's coverage
-   figure is the honest one. Collapse the empty slot so the chip closes up
-   instead of trailing a 34px stub and its flex gap. */
 #traffic-sync-progress:empty {
   display: none;
 }
@@ -2068,9 +1948,6 @@ body.ui-clean-view #scene-runtime.active {
    left-to-right stagger is new — that cascade is what makes it read
    as a Solari board rather than a counter.
    ------------------------------------------------------------------ */
-/* While the flaps play, the real text is clipped out of view but stays in
-   the DOM and in the accessibility tree — same clipped-but-present treatment
-   as .world-overlay-accessibility. It is never removed or reparented. */
 .gev-flap-host.gev-flap-active > .gev-flap-text {
   position: absolute;
   width: 1px;
@@ -2082,21 +1959,13 @@ body.ui-clean-view #scene-runtime.active {
   white-space: nowrap;
   border: 0;
 }
-/* Permanent sibling: empty (and so zero-width) whenever no cascade is running. */
 .gev-flap-cells {
   white-space: pre;
 }
 .gev-flap-cell {
   display: inline-block;
-  /* Chip labels carry real spaces; a collapsed space would drop a column. */
   white-space: pre;
 }
-/* The incoming glyph is in flow, so it — not any text node — is what gives
-   the column its natural width. EVERY column has one, including a column the
-   new string does not reach: that one carries a blank, so it holds its width
-   and its index for the whole cascade instead of collapsing. Collapsing would
-   stack the absolutely-positioned outgoing glyphs on one x and would let a
-   later glyph slide into an earlier column. */
 .gev-flap-cell::after {
   content: attr(data-flap-next);
   display: inline-block;
@@ -2104,8 +1973,6 @@ body.ui-clean-view #scene-runtime.active {
 }
 .gev-flap-cell.is-flapping {
   position: relative;
-  /* Relative to the chip's own font size, so the foreshortening reads the
-     same on the 8px status chips as it would anywhere else. */
   perspective: 4em;
 }
 .gev-flap-cell.is-flapping::before,
@@ -2117,8 +1984,6 @@ body.ui-clean-view #scene-runtime.active {
   animation: gev-flap-in var(--gev-flap-dur, 190ms)
     cubic-bezier(0.2, 0.75, 0.25, 1) var(--gev-flap-delay, 0ms) both;
 }
-/* Out of flow, so the outgoing glyph overlays its own column without
-   affecting layout — one per column, each anchored to its own cell box. */
 .gev-flap-cell.is-flapping::before {
   content: attr(data-flap-prev);
   position: absolute;
@@ -2128,35 +1993,21 @@ body.ui-clean-view #scene-runtime.active {
   animation: gev-flap-out var(--gev-flap-dur, 190ms)
     cubic-bezier(0.2, 0.75, 0.25, 1) var(--gev-flap-delay, 0ms) both;
 }
-/* Length changes are eased, never snapped. A GROWING label reserves its new
-   columns the moment the cells go in, so splitFlap.js eases from the previous
-   on-screen width to the cascade width at the start. A SHRINKING one holds
-   every column for the whole cascade, so its ease runs at SETTLEMENT instead,
-   from the cascade width down to the natural width — one smooth transition
-   after the flaps have landed, rather than columns collapsing underneath
-   them. */
 .gev-flap-sizing {
   display: inline-block;
   transition: width var(--gev-flap-total, 500ms) cubic-bezier(0.2, 0.75, 0.25, 1);
 }
-/* The old leaf hinges down and away on the cell's midline. */
 @keyframes gev-flap-out {
   0% { transform: rotateX(0deg); opacity: 1; }
   48% { transform: rotateX(-88deg); opacity: 0.5; }
   100% { transform: rotateX(-90deg); opacity: 0; }
 }
-/* The new leaf waits for the old one to clear, then drops in and settles
-   with a single small overshoot — the mechanical clack. */
 @keyframes gev-flap-in {
   0% { transform: rotateX(90deg); opacity: 0; }
   46% { transform: rotateX(90deg); opacity: 0; }
   78% { transform: rotateX(-7deg); opacity: 1; }
   100% { transform: rotateX(0deg); opacity: 1; }
 }
-/* Matches the .cockpit-roll-track treatment: collapse the duration rather
-   than dropping the animation, so the final frame still lands the glyph.
-   src/splitFlap.js also checks the query and takes the instant path, so
-   this is the belt to that braces. */
 @media (prefers-reduced-motion: reduce) {
   .gev-flap-cell.is-flapping::before,
   .gev-flap-cell.is-flapping::after {
@@ -2167,8 +2018,6 @@ body.ui-clean-view #scene-runtime.active {
     transition-duration: 1ms;
   }
 }
-
-/* ── Toast Notification ──────────────────────── */
 #toast {
   position: fixed;
   bottom: 100px;
@@ -2198,8 +2047,6 @@ body.ui-clean-view #scene-runtime.active {
   visibility: visible;
   transform: translateX(-50%) translateY(0);
 }
-
-/* ── Aircraft Cockpit View ─────────────────── */
 #cockpit-entry {
   position: fixed;
   left: calc(50% + 270px);
@@ -2238,7 +2085,6 @@ body.ui-clean-view #scene-runtime.active {
 #cockpit-hud {
   --cockpit-accent: #00dcff;
   --cockpit-side-panel-width: min(340px, 28vw);
-  /* HUD bottom offset + tallest scaled telemetry block + 20px clear border. */
   --cockpit-bottom-rail-safe: calc(clamp(84px, 11vh, 118px) + 100px);
   position: fixed;
   inset: 0;
@@ -2356,9 +2202,6 @@ body.cockpit-mode:has(#left-panel-stack > .panel-collapsible:not(.collapsed)) .c
   --route-angle: 0deg;
   position: absolute;
   z-index: 3;
-  /* Keep the cue in one predictable center slot. Its rotation communicates
-     relative destination bearing; lateral movement made it look like a random
-     scene arrow and allowed it to collide with the speed/heading readouts. */
   top: 62%;
   left: 50%;
   display: grid;
@@ -2384,8 +2227,6 @@ body.cockpit-mode:has(#left-panel-stack > .panel-collapsible:not(.collapsed)) .c
   filter:
     drop-shadow(0 0 4px rgba(213, 242, 255, 0.68))
     drop-shadow(0 5px 6px rgba(0, 53, 102, 0.5));
-  /* Present the direction cue on the apparent ground plane while its parent
-     remains locked to the same fixed HUD position. */
   transform: perspective(220px) rotateX(62deg) rotateZ(var(--route-angle)) scaleY(1.35);
   transform-origin: center;
   transition: transform 180ms ease;
@@ -2569,8 +2410,6 @@ body.cockpit-mode:has(#left-panel-stack > .panel-collapsible:not(.collapsed)) .c
   right: auto;
   left: calc(1px + (var(--curve) * (var(--cockpit-keyhole-radius) - 20px)));
   flex-direction: row-reverse;
-  /* Speed rises toward the top of the tape; altitude intentionally runs the
-     opposite way on the mirrored right-hand ruler. */
   top: calc(50% - (var(--slot) * 8%));
   transform: translateY(-50%) rotateZ(calc(var(--slot) * 1.7deg));
   transform-origin: left center;
@@ -3019,9 +2858,6 @@ body.cockpit-mode #view-switcher button {
 }
 #cockpit-context[hidden] { display: none; }
 .cockpit-context-window[data-state="uncertain"] { border-top-color: rgba(116, 219, 255, 0.72); }
-/* CONTACT LOST reuses the amber the app already spends on unknown/stale inputs
-   (.cockpit-context-cohorts > div.unknown, .cockpit-brief-status[data-state="unavailable"]),
-   so a held last-known readout never reads as a live one. */
 .cockpit-context-window[data-state="lost"] { border-top-color: rgba(213, 168, 99, 0.72); }
 .cockpit-context-header {
   display: grid;
@@ -3201,7 +3037,6 @@ body.cockpit-mode #view-switcher button {
   color: #d5a863;
   font-weight: 600;
 }
-/* The held values are last-known, not current — dim them to match the cue. */
 .cockpit-context-window[data-state="lost"] :is(
   .cockpit-context-cohorts,
   .cockpit-context-nearest
@@ -3861,10 +3696,6 @@ body.cockpit-mode #left-panel-stack > #scene-panel { display: none !important; }
 body.cockpit-mode #right-context-rail {
   display: none !important;
 }
-
-/* Keep the user's intelligence HUD text available in first person. It stays
-   subordinate to the visor instruments and occupies the four peripheral
-   corridors, leaving the optical center, context rails, and heading tape free. */
 body.cockpit-mode #intel-hud.active {
   z-index: 146;
   opacity: 0.72;
@@ -4011,8 +3842,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   .cockpit-altitude-rim-scale > span { transition: none; }
   [data-cockpit-brief-page] { animation: none; }
 }
-
-/* ── Safe Frame Overlay ─────────────────────── */
 #safe-frame-overlay {
   position: fixed;
   inset: 0;
@@ -4042,8 +3871,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   width: min(58vh, 76vw);
   aspect-ratio: 9 / 16;
 }
-
-/* Rule-of-thirds guides */
 #safe-frame-box::before,
 #safe-frame-box::after {
   content: '';
@@ -4075,8 +3902,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
       transparent 66.7%
     );
 }
-
-/* ── Orbit Indicator ─────────────────────────── */
 #orbit-indicator {
   position: fixed;
   top: 70px;
@@ -4104,8 +3929,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   vertical-align: middle;
   margin-right: 2px;
 }
-
-/* ── Intelligence HUD Overlay ────────────────── */
 #intel-hud {
   position: fixed;
   inset: 0;
@@ -4166,8 +3989,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 .hud-top-bar-right {
   opacity: 0.6;
 }
-
-/* Corner blocks */
 .hud-corner {
   position: absolute;
   display: flex;
@@ -4277,8 +4098,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   opacity: 0.7;
   letter-spacing: 1.5px;
 }
-
-/* Edge annotations (vertical text) */
 .hud-edge {
   position: absolute;
   font-size: 10px;
@@ -4375,8 +4194,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 #intel-hud[data-variant='minimal'] .hud-summary-wrap {
   max-width: 280px;
 }
-
-/* ── Data Layer Toggle Panel ─────────────────── */
 #left-panel-stack {
   position: fixed;
   top: var(--left-stack-safe-top, var(--left-stack-top));
@@ -4478,9 +4295,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 .data-toggle-row:hover {
   background: rgba(255, 255, 255, 0.03);
 }
-
-/* Selected-only, provenance-first proximity results. This is intentionally a
-   contextual panel, not a radar/engagement display. */
 #global-context-panel {
   --panel-expanded-width: 330px;
   width: var(--panel-expanded-width);
@@ -4552,8 +4366,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 }
 #right-context-rail #global-context-panel.collapsed {
   width: var(--right-context-collapsed-width);
-  /* Keep the compact Context tab on the rail edge rather than leaving it
-     stranded at the rail's expanded-width origin. */
   margin-left: auto;
 }
 #right-context-rail #global-context-panel.collapsed .global-context-panel-inner {
@@ -5287,8 +5099,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 .global-context-actions:has(#installations-search-btn) { grid-template-columns: minmax(0, 1fr); }
 .global-context-actions:has(#cockpit-entry:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .global-context-actions:has(#cockpit-entry[hidden]) { grid-template-columns: 1fr; }
-/* TR-3B reclassify toggle rides an `auto` trailing column so the chip never
-   resizes the COCKPIT / SEARCH buttons beside it. */
 .global-context-actions:has(#tr3b-toggle:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
 .global-context-actions:has(#cockpit-entry[hidden]):has(#tr3b-toggle:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; }
 .tr3b-toggle {
@@ -5298,9 +5108,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   border: 1px solid rgba(98, 181, 255, 0.22);
   border-radius: 5px;
   background: rgba(42, 113, 171, 0.08);
-  /* The saucer is a COLOR-font glyph: `color` and `text-shadow` cannot touch
-     it, so the dim/lit states are carried by `filter` alongside the border and
-     fill. 14px sits inside the 26px chip with breathing room. */
   font: 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   filter: grayscale(0.6) opacity(0.62);
   cursor: pointer;
@@ -5316,9 +5123,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 .tr3b-toggle[aria-pressed="true"] {
   border-color: rgba(190, 220, 255, 0.75);
   background: rgba(20, 23, 28, 0.9);
-  /* Active: full-colour saucer with a soft halo. drop-shadow works on an emoji
-     where text-shadow does not, so the glyph itself telegraphs the state
-     rather than relying on the chrome alone. */
   filter: drop-shadow(0 0 5px rgba(150, 210, 255, 0.9));
 }
 .global-context-modes {
@@ -5381,9 +5185,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 .context-mode-view { min-height: 0; }
 #right-context-rail #global-context-panel:not(.collapsed) .context-mode-view,
 #right-context-rail #global-context-panel:not(.collapsed) #radio-panel {
-  /* These sections share the Context panel's existing scroller. Keep their
-     natural heights so flexbox cannot compress one section and let its
-     contents paint through the next section. */
   flex: 0 0 auto;
 }
 .panel-layer-toggle {
@@ -5428,8 +5229,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 }
 #global-context-panel #cockpit-entry .material-symbols-outlined { font-size: 15px; }
 #global-context-panel #cockpit-entry kbd { padding: 2px 4px; }
-
-/* ── Radio companion section inside Context ── */
 #radio-panel {
   position: relative;
   width: 100%;
@@ -5906,10 +5705,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   padding-left: 26px;
   margin-top: 2px;
 }
-
-/* Optional per-layer sub-controls: mode chips plus a color legend. Aligned
-   under the layer name like .data-toggle-meta, and wrapping so a legend can
-   grow without widening the rail. */
 .data-toggle-controls {
   display: flex;
   flex-wrap: wrap;
@@ -5949,9 +5744,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   border-color: var(--accent);
   background: var(--accent-dim);
 }
-
-/* Async sub-controls: a chip must never read ACTIVE before the data it turns
-   on actually exists, so loading and failure are their own visible states. */
 .data-toggle-chip:disabled {
   cursor: wait;
   opacity: 0.7;
@@ -5983,13 +5775,9 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  /* The swatch IS the datum — keep it exactly the point color, with only a
-     hairline ring so a near-black class still reads on the panel glass. */
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
   flex: none;
 }
-
-/* ── CCTV Panel ─────────────────────────────── */
 #cctv-panel {
   --panel-expanded-width: 360px;
   position: fixed;
@@ -6071,9 +5859,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 .cctv-calibration-header .cctv-summary-label {
   margin: 0;
 }
-
-/* Click-to-edit effective-pose readout (viewshed/gizmo design §3d): compact
-   value chips replace the seven offset sliders. */
 .cctv-cal-readout {
   display: flex;
   flex-wrap: wrap;
@@ -6169,10 +5954,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   background: rgba(0, 212, 255, 0.08);
   text-transform: uppercase;
 }
-
-/* CAL badge states (cctv-v2 §3b, amended by LOCKED §9.2 — panel-only, no
-   in-world tint). Three visually distinct states: calibrated / curated /
-   raw-prior. */
 #cctv-quality-chip[data-cal-badge='calibrated'] {
   color: #adffbf;
   border-color: rgba(141, 255, 135, 0.42);
@@ -6184,8 +5965,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   border-color: rgba(255, 217, 122, 0.35);
   background: rgba(255, 217, 122, 0.1);
 }
-
-/* Unsaved live edits (save-gated persistence, viewshed design §3e). */
 #cctv-quality-chip[data-cal-badge='edited'] {
   color: #ffd08a;
   border-color: rgba(255, 176, 82, 0.5);
@@ -6201,14 +5980,8 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
     radial-gradient(circle at 20% 20%, rgba(0, 244, 255, 0.09), transparent 44%),
     linear-gradient(180deg, rgba(8, 14, 19, 0.88), rgba(4, 7, 11, 0.96));
   min-height: 150px;
-  /* .cctv-panel-inner is a scrolling column flex container, so the default
-     flex-shrink:1 squeezed this wrap down to its 150px floor while the 16:9
-     image inside is taller — and the wrap is overflow:hidden, which clipped
-     the bottom of the frame right back off. Never shrink the preview. */
   flex-shrink: 0;
 }
-
-/* Lightweight loading shimmer while the active frame is fetching */
 .cctv-frame-wrap::after {
   content: '';
   position: absolute;
@@ -6231,8 +6004,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   opacity: 1;
   animation: cctv-frame-shimmer 1.4s linear infinite;
 }
-
-/* "Acquiring" caption only when no previous frame is showing underneath */
 .cctv-frame-wrap.loading:not(.has-frame)::before {
   content: 'ACQUIRING FRAME';
   position: absolute;
@@ -6255,13 +6026,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 
 #cctv-frame {
   width: 100%;
-  /* A fixed 16:9 box with the frame CONTAINED inside it. Providers burn their
-     timestamp into a corner (TfL top-left, Austin bottom-left) and the old
-     150px-tall box was ~2.2:1, so object-fit: cover ate ~18px off the top and
-     bottom — exactly where those stamps live (owner field test 2026-07-31).
-     Sources are not all 16:9 either (a TfL frame measures 352x288), so
-     `contain` is what actually guarantees nothing is cut; the ratio just keeps
-     the panel height stable as you switch cameras. */
   aspect-ratio: 16 / 9;
   height: auto;
   object-fit: contain;
@@ -6321,8 +6085,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   color: #a8f7ff;
   text-shadow: 0 0 10px rgba(0, 212, 255, 0.18);
 }
-
-/* ── Scene Director Panel ───────────────────── */
 #scene-panel {
   --panel-expanded-width: 360px;
   position: fixed;
@@ -6360,12 +6122,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 }
 
 #left-panel-stack > #scene-panel { order: 4; }
-
-/*
- * Runtime focus mode: the layout engine applies this only when the expanded
- * panel's measured natural height plus sibling labels cannot fit inside the
- * live HUD/attribution-safe corridor.
- */
 #left-panel-stack.layout-focus > [data-panel-id].collapsed {
   display: none;
 }
@@ -6378,11 +6134,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   height: var(--left-panel-allocated-height, auto);
   max-height: var(--left-panel-allocated-height, 100%);
 }
-
-/*
- * When an expanded panel and its collapsed siblings fit together, preserve
- * the canonical control order and center their combined stack at 50vh.
- */
 #left-panel-stack.layout-tail > :is(#data-panel, #cctv-panel, #scene-panel):not(.collapsed) {
   box-sizing: border-box;
   flex: 0 0 var(--left-panel-allocated-height);
@@ -6726,8 +6477,6 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
 #param-slider-panel.collapsed .param-panel-header {
   margin-bottom: 2px;
 }
-
-/* ── Recording Mode ─────────────────────────── */
 body.recording-mode #title-bar,
 body.recording-mode #style-indicator,
 body.recording-mode #top-center-actions,
@@ -6754,13 +6503,9 @@ body.recording-mode #scene-runtime.active {
   opacity: 1;
   visibility: visible;
 }
-
-/* Scene playback owns layer and camera sequencing until Stop or completion. */
 body.scene-playback-mode :is(#clear-selected-layers, #reset-globe-view) {
   display: none !important;
 }
-
-/* ── Responsive ───────────────────────────────── */
 @media (max-width: 720px) {
   #pp-toggles {
     --pp-expanded-width: 176px;
@@ -6882,11 +6627,6 @@ body.scene-playback-mode :is(#clear-selected-layers, #reset-globe-view) {
   #cctv-panel.collapsed {
     width: auto;
   }
-
-  /* Narrow viewports: cap the preview height to keep the panel compact. Cap
-     the IMAGE, not the wrap — the wrap is overflow:hidden, so capping it would
-     re-crop the very timestamp this is protecting. object-fit: contain then
-     letterboxes inside the shorter box. */
   #cctv-frame {
     aspect-ratio: auto;
     height: 120px;
@@ -6921,13 +6661,6 @@ body.scene-playback-mode :is(#clear-selected-layers, #reset-globe-view) {
   #right-context-rail {
     top: calc(50vh + 8px);
     right: 16px;
-    /* The rail goes edge-to-edge at this width, so its floor is what decides
-       whether the required Google/Cesium credit line survives. The credit's
-       top edge sits at calc(2vh + 5rem) plus its own 28px, so a flat 100px
-       floor cut into it at EVERY viewport height — the DISPLAY toggles were
-       drawn straight over the notice. Track the credit's own anchor instead
-       and the 12px of clear air holds regardless of height; the rail already
-       scrolls (overflow-y below), so it loses reach, not content. */
     bottom: calc(2vh + 7.5rem);
     left: 16px;
     width: auto;
@@ -6975,8 +6708,6 @@ body.scene-playback-mode :is(#clear-selected-layers, #reset-globe-view) {
     text-align: center;
   }
 }
-
-/* ── Unified Command Dock ────────────────────── */
 #command-dock {
   position: fixed;
   right: auto;
@@ -7186,8 +6917,6 @@ body.scene-playback-mode :is(#clear-selected-layers, #reset-globe-view) {
 #command-dock .poi-row-container.expanded {
   margin-bottom: 4px;
 }
-
-/* Keep required map attribution clear of the full-width command surface. */
 body:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
   bottom: calc(2vh + 7rem);
 }
@@ -7277,7 +7006,6 @@ body.recording-mode #cesium-credits {
     bottom: calc(50vh + 8px);
   }
 }
-/* ── Compact accordion command dock ──────────── */
 #command-dock {
   --dock-side-compact: clamp(9.5rem, 12vw, 10.5rem);
   --dock-location-open: clamp(28rem, 40vw, 33rem);
@@ -7623,8 +7351,6 @@ body.recording-mode #cesium-credits {
   from { transform: scaleY(0.35); opacity: 0.5; }
   to { transform: scaleY(1); opacity: 1; }
 }
-
-/* Compact dock clearance keeps the reference-like low profile. */
 body:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
   bottom: calc(2vh + 4.7rem);
 }
@@ -7680,8 +7406,6 @@ body:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
     flex-basis: 8.5rem;
   }
 }
-
-/* ── Command dock refinement: stacked trays + voice states ── */
 #command-dock {
   --dock-voice-width: 8.75rem;
   --dock-location-pinned-height: 0px;
@@ -7739,8 +7463,6 @@ body:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
 #command-dock :is(#location-bar, #control-panel):hover .panel-title{
   color: var(--accent);
 }
-
-
 
 #command-dock #control-panel .panel-header {
   justify-content: center;
@@ -8081,8 +7803,6 @@ body:not(.ui-clean-view):not(.recording-mode) #cesium-credits {
   line-height: 1.45;
   letter-spacing: 0.035rem;
 }
-
-/* The compact dock leaves both lower corners free for required attribution and telemetry. */
 body:not(.ui-clean-view):not(.recording-mode) #cesium-credits,
 body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minimal'].active) #cesium-credits {
   right: auto;
@@ -8143,8 +7863,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
     bottom: calc(50vh + 8px);
   }
 }
-
-/* ── Slide-up command trays ──────────────────── */
 #command-dock,
 #command-dock:has(#location-bar:not(.collapsed)),
 #command-dock:has(#control-panel:not(.collapsed)) {
@@ -8223,7 +7941,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
 }
 
 #command-dock .dock-popover-content::after {
-  /* content: ''; */
   position: absolute;
   bottom: -0.34rem;
   left: 1.65rem;
@@ -8317,40 +8034,9 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   }
 
   #command-dock #control-panel .dock-popover-content {
-    /* NOT a duplicate of the `#command-dock .dock-popover-content` width above:
-       that selector is (1 id, 1 class) and loses to the unconditional
-       `#command-dock #control-panel .dock-popover-content { width:
-       var(--dock-presets-open) }`, which is 34rem here. Without this override
-       the tray renders 544 px wide inside a 480 px viewport and hangs off the
-       left edge — pinned by the 480 px bounds assert in
-       `scripts/qa-map-source-tray.mjs`. */
     width: var(--dock-popover-mobile-width);
     right: calc((var(--dock-side-compact) + var(--dock-side-compact) + var(--dock-voice-width) - var(--dock-popover-mobile-width)) / 2);
   }
-
-  /* ── Required-attribution clearance ─────────────────────────────────
-     At this width the tray widens to nearly the whole viewport (the rule
-     above), and at its stock 0.65rem offset it lands squarely on the
-     Google/Cesium credit line in the bottom-left corner — a notice the
-     Maps Platform and Cesium terms require to stay visible in EVERY state.
-
-     The transient popover yields, not the permanent notice: the credit
-     keeps the position every other state gives it.
-
-     The tray hangs off the dock, so its clearance is
-       dock bottom + dock height 62px + offset − (credit bottom + 28px).
-     Across 721–900px the dock is anchored at 2vh and the credit at
-     calc(2vh + 5rem), so those terms cancel and 3rem + the tray's own 10px
-     margin leaves a flat 12px. That cancellation is NOT universal: at 720px
-     and below the dock re-anchors to a flat 8px while the credit keeps its
-     2vh base, which is what the max-width:720px override further down
-     repairs. Nothing here may be reasoned about "at every viewport height"
-     without checking the dock anchor that actually applies.
-
-     Keep these in step with the base offsets (0.65rem, and 1.2rem for the
-     pinned variants); src/creditAttribution.test.mjs walks the real cascade
-     over a viewport grid and fails if any of them re-enters the credit
-     band. */
   #command-dock #location-bar .dock-popover-content,
   #command-dock #control-panel .dock-popover-content {
     bottom: calc(100% + 3rem);
@@ -8360,25 +8046,11 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   #command-dock.dock-has-pinned-tray #control-panel:not(.collapsed):not(.dock-pinned) .dock-popover-content {
     bottom: calc(100% + 3rem + var(--dock-pinned-stack-height));
   }
-
-  /* Written with the panel IDs on purpose. The stock two-pinned selector
-     carries one ID (#command-dock) against five classes, and the ordinary
-     narrow rule above carries two IDs — so the stock form LOSES here and the
-     top tray drops var(--dock-lower-pinned-height), landing on top of its
-     pinned sibling. Naming the panel makes it (2,5,0), ahead of both the
-     ordinary (2,1,0) and single-pinned (2,4,0) rules. */
   #command-dock.dock-has-two-pinned-trays #location-bar.dock-pinned-top.dock-pinned:not(.collapsed) .dock-popover-content,
   #command-dock.dock-has-two-pinned-trays #control-panel.dock-pinned-top.dock-pinned:not(.collapsed) .dock-popover-content {
     bottom: calc(100% + 3rem + var(--dock-lower-pinned-height));
   }
 }
-
-/* The dock re-anchors from 2vh to a flat 8px at this width (see the
-   max-width:720px block above), while the credit keeps its 2vh base — so the
-   clearance above stops being height-independent and goes negative on tall
-   narrow viewports (0 at 1000px high, −4px at 1200px). Carrying the 2vh back
-   into the tray's own offset restores the same flat 12px the wider band gets.
-   This block must stay AFTER the max-width:900px rules to win the cascade. */
 @media (max-width: 720px) {
   #command-dock #location-bar .dock-popover-content,
   #command-dock #control-panel .dock-popover-content {
@@ -8389,15 +8061,11 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   #command-dock.dock-has-pinned-tray #control-panel:not(.collapsed):not(.dock-pinned) .dock-popover-content {
     bottom: calc(100% + 2vh + 2.5rem + var(--dock-pinned-stack-height));
   }
-
-  /* Panel IDs for the same specificity reason as the max-width:900px block. */
   #command-dock.dock-has-two-pinned-trays #location-bar.dock-pinned-top.dock-pinned:not(.collapsed) .dock-popover-content,
   #command-dock.dock-has-two-pinned-trays #control-panel.dock-pinned-top.dock-pinned:not(.collapsed) .dock-popover-content {
     bottom: calc(100% + 2vh + 2.5rem + var(--dock-lower-pinned-height));
   }
 }
-
-/* Final top-right positioning for the floating SVG tray pins. */
 #command-dock .dock-popover-content {
   padding: 0.7rem;
 }
@@ -8460,8 +8128,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   width: 1.15rem;
   height: 1.15rem;
 }
-
-/* Five-pixel standby baseline; live microphone analysis sets --audio-level. */
 #command-dock .gev-voice-visualizer span,
 #command-dock .gev-voice-visualizer span:nth-child(3n),
 #command-dock .gev-voice-visualizer span:nth-child(4n),
@@ -8495,8 +8161,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   background: linear-gradient(to top, #28b9db, #71eaff);
   box-shadow: 0 0 0.35rem rgba(54, 220, 255, 0.28);
 }
-
-/* Center every slide-up tray on the complete unified dock, not its side wing. */
 #command-dock #location-bar .dock-popover-content {
   left: calc((var(--dock-unified-width) - var(--dock-location-open)) / 2);
 }
@@ -8514,8 +8178,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
     right: calc((var(--dock-unified-width) - var(--dock-popover-mobile-width)) / 2);
   }
 }
-
-/* Final joined-dock geometry: only the three controls own visible surfaces. */
 #command-dock {
   padding: 0;
   background: none;
@@ -8552,8 +8214,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
 #command-dock .dock-popover-content :is(.location-pill, .poi-pill):hover {
   transform: none;
 }
-
-/* Keep the microphone neutral at rest; cyan signals hover and live states. */
 #command-dock .gev-mic-orbit {
   background: rgba(232, 234, 237, 0.04);
   border-color: rgba(232, 234, 237, 0.36);
@@ -8589,8 +8249,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   filter: none;
   opacity: 1;
 }
-
-/* Match compact dock wings to the glass treatment used by left-panel buttons. */
 #command-dock > #location-bar,
 #command-dock > #control-panel {
   box-sizing: border-box;
@@ -8649,8 +8307,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   width: 100%;
   text-align: right;
 }
-
-/* These must follow the shared wing skin so the visible borders stay joined. */
 #command-dock > #location-bar {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -8771,18 +8427,11 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
 #command-dock #control-panel .panel-header::after {
   background: linear-gradient(90deg, rgba(232, 234, 237, 0), rgba(232, 234, 237, 0.24));
 }
-
-/* ------------------------------------------------------------------ *
- * Voice cost control — model-tier toggle + running session estimate.
- * Appended (not woven into the dock passes above) so the three existing
- * #gev-voice-control cascades stay untouched; these rules only add the
- * new .gev-voice-cost cluster inside the existing .gev-voice-heading row.
- * ------------------------------------------------------------------ */
 .gev-voice-cost {
   display: flex;
   align-items: center;
   gap: 0.22rem;
-  margin-left: auto; /* pin right; kicker + status keep their left cluster */
+  margin-left: auto;
   flex: 0 0 auto;
 }
 
@@ -8811,9 +8460,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   border-color: rgba(0, 212, 255, 0.6);
   background: rgba(0, 212, 255, 0.12);
 }
-
-/* MINI engaged — amber, distinct from the cyan default so the cheaper tier
-   is legible at a glance without reading the label. */
 .gev-voice-tier-btn[aria-pressed='true'] {
   color: #ffc46b;
   border-color: rgba(255, 196, 107, 0.55);
@@ -8838,31 +8484,18 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   color: #ff6b6b;
   font-weight: 600;
 }
-
-/* The dock heading row is 0.8rem tall; keep the cluster inside it. */
 #command-dock .gev-voice-cost {
   max-height: 0.8rem;
 }
-
-/* The dock collapses the kicker/readout when a tray is open — the cost
-   cluster follows the same rule so the row never overflows. */
 #command-dock.tray-open .gev-voice-cost {
   display: none;
 }
-
-/* ── First-run mission launcher ───────────────────────────────────
-   Compact and non-modal: it gives a new visitor a meaningful starting
-   choice without blocking manual map interaction or spending API quota. */
 #first-run-launcher {
   position: fixed;
   z-index: 175;
   top: 50%;
   left: 50%;
   width: min(34rem, calc(100vw - 2rem));
-  /* Five tiles do not fit a short landscape phone (667 x 390), where the card
-     would otherwise render past BOTH ends of the viewport. Cap it to the
-     viewport and let the mission list scroll inside — the heading, the checkbox
-     and the status line must stay reachable at every height. */
   max-height: calc(100vh - 1.5rem);
   max-height: calc(100dvh - 1.5rem);
   display: flex;
@@ -8884,15 +8517,8 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   opacity: 0;
   transform: translate(-50%, calc(-50% + 0.8rem)) scale(0.985);
   transition: opacity 220ms ease, transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* Inert until revealed AND again while fading out, so a click during the
-     dismiss animation cannot launch a second mission behind the fade. */
   pointer-events: none;
 }
-
-/* An AUTHOR `display` on this id beats the UA's `[hidden] { display: none }` in
-   the cascade, so the flex above would otherwise leave the card in the
-   accessibility tree from page parse until it is revealed — or, on a share
-   link, until it is removed. Restore the attribute's meaning explicitly. */
 #first-run-launcher[hidden] {
   display: none;
 }
@@ -8947,13 +8573,10 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   display: grid;
   gap: 0.42rem;
   margin-top: 1rem;
-  /* The one part of the card allowed to scroll when the viewport is too short.
-     min-height:0 is what actually lets this flex child shrink below its content. */
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
-  /* A visible, non-overlaying affordance that the list continues. */
   scrollbar-width: thin;
   scrollbar-color: rgba(54, 220, 255, 0.45) transparent;
   scrollbar-gutter: stable;
@@ -8989,9 +8612,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   outline: none;
   transform: translateX(2px);
 }
-
-/* aria-disabled, not :disabled — the JS keeps the buttons focusable while a
-   mission runs so the keyboard is never dumped out of the launcher mid-flight. */
 .first-run-choices button[aria-disabled='true'] {
   cursor: wait;
   opacity: 0.48;
@@ -9033,8 +8653,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
   color: rgba(54, 220, 255, 0.9);
   transform: translateX(2px);
 }
-
-/* Ordered after the shared button rule rather than shouting !important at it. */
 .first-run-choices button.first-run-explore {
   background: rgba(255, 255, 255, 0.025);
 }
@@ -9065,9 +8683,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
 }
 
 .first-run-suppress:hover { color: rgba(225, 244, 248, 0.92); }
-
-/* The live region carries mission progress and failures, so it owns a full row
-   and reserves its height — otherwise the card resizes as it speaks. */
 .first-run-note {
   min-height: 1.1rem;
   margin-top: 0.5rem;
@@ -9080,12 +8695,6 @@ body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minim
 #first-run-launcher[data-state='loading'] .first-run-note {
   color: rgba(54, 220, 255, 0.85);
 }
-
-/* Every surface that claims the screen hides the launcher. This list is the CSS
-   half of the ESC arbitration: src/firstRunExperience.js watches these same
-   classes and makes the launcher step aside, so a hidden card is never left
-   holding a keyboard handler. Keep the two lists in step —
-   EXCLUSIVE_SURFACE_CLASSES pins them together. */
 body.ui-clean-view #first-run-launcher,
 body.recording-mode #first-run-launcher,
 body.cockpit-mode #first-run-launcher,
@@ -9102,8 +8711,6 @@ body.scene-playback-mode #first-run-launcher {
   }
 
   #first-run-launcher.visible { transform: translate(-50%, 0) scale(1); }
-  /* Five tiles have to clear the dock on a 375 x 812 phone, so the rows tighten
-     and the redundant "ESC to dismiss" hint (no ESC key on a phone) drops. */
   #first-run-launcher h2 { margin-top: 0.45rem; }
   #first-run-description { margin-top: 0.25rem; font-size: 0.72rem; }
   .first-run-choices { margin-top: 0.75rem; }
@@ -9111,12 +8718,6 @@ body.scene-playback-mode #first-run-launcher {
   .first-run-choices small { font-size: 0.62rem; }
   .first-run-footer > span:last-child { display: none; }
 }
-
-/* Short viewports — landscape phones, small laptop windows. The chrome tightens
-   so the mission list keeps a usable share of the height. The intro line STAYS:
-   it is the only copy that says what this thing is, and with four tiles it
-   fits. (It was dropped here while there were five; the tile that went is
-   exactly why it can come back.) */
 @media (max-height: 620px) {
   #first-run-launcher { padding: 0.75rem 0.85rem; }
   #first-run-launcher h2 { margin-top: 0.3rem; font-size: 1.1rem; }
@@ -9128,20 +8729,10 @@ body.scene-playback-mode #first-run-launcher {
   .first-run-footer { margin-top: 0.5rem; }
   .first-run-note { margin-top: 0.3rem; min-height: 0; }
 }
-
-/* A soft edge on the list, so a tile cut by the fold reads as "more below"
-   rather than as a rendering seam. Gated on `data-scrollable`, which the JS sets
-   only when the list ACTUALLY overflows — a fade on a list that fits would
-   promise content that is not there, which is the opposite of the affordance
-   it is meant to be. Decorative only: the list scrolls under it. */
 .first-run-choices[data-scrollable='true'] {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.4rem), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.4rem), transparent 100%);
 }
-
-/* Scrolled to the end, there is nothing left to promise, so the fade lifts.
-   Browsers without scroll-driven animations keep the static fade, which is
-   still honest — there IS more list, it is just above rather than below. */
 @supports (animation-timeline: scroll(self block)) {
   .first-run-choices[data-scrollable='true'] {
     animation: first-run-scroll-fade linear both;
@@ -9161,15 +8752,8 @@ body.scene-playback-mode #first-run-launcher {
   #first-run-launcher,
   .first-run-choices button,
   .first-run-arrow { transition: none; }
-  /* Scrolling a tile into view must not animate either. */
   .first-run-choices { scroll-behavior: auto; }
 }
-
-/* ============================================================
-   POWER UP — in-app key setup (dev server only, src/keySetup.js)
-   Same voice as the first-run launcher: glass card, cyan trim,
-   mono kickers. The chip retires once every key is configured.
-   ============================================================ */
 
 #key-setup-chip {
   position: fixed;
@@ -9213,7 +8797,7 @@ body.scene-playback-mode #first-run-launcher {
 
 #key-setup {
   position: fixed;
-  z-index: 190; /* above the first-run launcher (175), below attribution (200) */
+  z-index: 190;
   top: 50%;
   left: 50%;
   width: min(36rem, calc(100vw - 2rem));
@@ -9240,8 +8824,6 @@ body.scene-playback-mode #first-run-launcher {
   transition: opacity 220ms ease, transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
   pointer-events: none;
 }
-
-/* Same cascade note as the launcher: an author display beats [hidden]. */
 #key-setup[hidden] { display: none; }
 
 #key-setup.visible {
@@ -9469,9 +9051,6 @@ body.scene-playback-mode #first-run-launcher {
   font-size: 0.62rem;
   line-height: 1.35;
 }
-
-/* The same exclusive surfaces that hide the launcher hide this surface —
-   nothing about key setup belongs in a recording, a cockpit, or a scene. */
 body.ui-clean-view #key-setup-chip,
 body.recording-mode #key-setup-chip,
 body.cockpit-mode #key-setup-chip,
@@ -9484,11 +9063,8 @@ body.scene-playback-mode #key-setup {
 }
 
 @media (max-width: 620px) {
-  /* Clear the dock. Desktop-first app; this is a courtesy, not a layout. */
   #key-setup-chip { bottom: 5.8rem; }
 }
-
-/* Provider Settings additions: externally-managed badge + per-row remove. */
 .key-setup-external {
   padding: 0.05rem 0.3rem;
   color: rgba(148, 200, 220, 0.7);

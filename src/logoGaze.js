@@ -113,7 +113,7 @@ export function initLogoGaze(root = document) {
         applyTransform(state);
       }
     } catch {
-      // Keep the already-rendered <img> fallback if the inline asset cannot load.
+
     }
   };
 

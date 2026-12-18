@@ -1,12 +1,5 @@
-// src/data/nearbyModelHandoff.test.mjs
-//
-// `getNearby()` is the proximity seam behind the Context/Contacts cohort counts
-// and the voice framing tools. It used to admit contacts on billboard
-// visibility alone, so every plane the fleet 3D-model handoff had taken over
-// (billboard hidden, model shown) silently dropped out of the results and the
-// counts flapped to zero. The guard now mirrors the sibling
-// `getDetectableObjects()` in each layer: a contact stays nearby while EITHER
-// visual owns it, and a contact nothing is drawing for stays excluded.
+
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -15,7 +8,7 @@ import militaryFlightsLayer, { _setTrackedMilitaryRefreshStateForTest } from './
 
 const ICAO = 'abc123';
 const OTHER = 'def456';
-/** ~10.6 km from the seeded contact — well inside the query range either way. */
+
 const CENTER = Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 200);
 const RANGE_M = 250_000;
 const MODEL_POSITION = Cesium.Cartesian3.fromDegrees(-97.69, 30.22, 10_900);
@@ -81,12 +74,10 @@ const LAYERS = [
   },
 ];
 
-/** ICAO24 identities the layer reports as nearby the fixed center. */
 function nearbyIcaos(layer) {
   return layer.getNearby(CENTER, RANGE_M, 50).map((contact) => contact.icao24);
 }
 
-/** Detection position for the shared fixture contact. */
 function detectionPosition(layer) {
   return layer.getDetectableObjects({ maxCount: 50 })
     .find((contact) => contact.sourceId === ICAO)?.position || null;
@@ -94,7 +85,7 @@ function detectionPosition(layer) {
 
 for (const fixture of LAYERS) {
   test(`${fixture.name} getNearby keeps the exact contact whose 3D model owns the visual`, () => {
-    // The handoff state: the fleet tick hid the sprite and showed the model.
+
     fixture.seed({
       billboardShow: false,
       models: [[ICAO, { ready: true, show: true, _gevPlacementReady: true }]],
@@ -104,7 +95,6 @@ for (const fixture of LAYERS) {
       'a model-owned contact must stay in the proximity cohort',
     );
 
-    // A model belonging to a DIFFERENT aircraft must not rescue this one.
     fixture.seed({ billboardShow: false, models: [[OTHER, { show: true }]] });
     assert.ok(
       !nearbyIcaos(fixture.layer).includes(ICAO),
@@ -113,8 +103,7 @@ for (const fixture of LAYERS) {
   });
 
   test(`${fixture.name} getNearby still drops a contact nothing is drawing`, () => {
-    // Positive control: the same contact IS reachable when its sprite shows,
-    // so the exclusions below cannot pass for an unrelated reason.
+
     fixture.seed({ billboardShow: true });
     assert.ok(nearbyIcaos(fixture.layer).includes(ICAO), 'a shown sprite is nearby');
 

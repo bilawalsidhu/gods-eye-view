@@ -32,7 +32,6 @@ const DENSE_TLE = tleFor('44444', 'STARLINK-TEST');
 const ALT_TLE = tleFor('33333', 'DRIFTER-1');
 const ISS_TLE = tleFor('25544', 'ISS (ZARYA)');
 
-/** Poll the chip until the async dense load settles (or give up). */
 async function settleChip(maxTicks = 50) {
   for (let i = 0; i < maxTicks; i++) {
     const chip = satellitesLayer.getRowControls().chips[0];
@@ -42,12 +41,10 @@ async function settleChip(maxTicks = 50) {
   return satellitesLayer.getRowControls().chips[0];
 }
 
-/** Every CelesTrak group the catalog ingests, plus the dense-mode tag. */
 const INGESTED_GROUPS = ['stations', 'visual', 'gps-ops', 'glonass', 'galileo', 'geo', 'dense'];
 
 test('every ingested CelesTrak group resolves to a real class', () => {
-  // Guards against drift: adding a group to CATALOG_GROUPS without classifying
-  // it would silently dump those satellites into the catch-all bucket.
+
   for (const group of INGESTED_GROUPS) {
     const { klass } = satelliteClassOf(group);
     assert.ok(SATELLITE_CLASSES[klass], `${group} maps to an unknown class ${klass}`);
@@ -75,14 +72,11 @@ test('class labels name the type, and the ISS names itself', () => {
 });
 
 test('the ISS is a STATION whichever group a partial outage ingested it from', () => {
-  // CelesTrak lists the ISS in `visual` as well as `stations`, and a rebuild
-  // survives a partial group failure. If the stations feed drops, the ISS is
-  // ingested as `visual` — its card must not then read "VISUAL · ISS" beside
-  // the red station dot.
+
   assert.equal(satelliteClassLabel('visual', { isIss: true }), 'STATION · ISS');
   assert.equal(satelliteClassLabel('geo', { isIss: true }), 'STATION · ISS');
   assert.equal(satelliteClassLabel(undefined, { isIss: true }), 'STATION · ISS');
-  // Non-ISS satellites in those groups are unaffected.
+
   assert.equal(satelliteClassLabel('visual'), 'VISUAL');
 });
 
@@ -99,9 +93,7 @@ test('class colors are distinct, valid, and never borrow the military amber', ()
   for (const color of colors) {
     assert.match(color, /^#[0-9a-f]{6}$/, `${color} is not a 6-digit hex`);
   }
-  // Amber 40-48deg is the app-wide known-military convention (flights.js
-  // MIL_TINT #FFB800 / militaryFlights.js #FFB800 + #FFD166). A satellite
-  // class landing there would read as a military air contact.
+
   const hueOf = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
     const max = Math.max(r, g, b);
@@ -129,9 +121,7 @@ test('class colors are distinct, valid, and never borrow the military amber', ()
 });
 
 test('the dense shell stays dimmer than the class it sits among', () => {
-  // NVG/FLIR collapse the scene to Rec.601 luma, and DENSE mode puts thousands
-  // of COMMS points in the same LEO volume as VISUAL. Luma separation is what
-  // keeps the core catalog readable through the dense shell.
+
   const luma = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
     return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
@@ -167,9 +157,7 @@ test('tallying tolerates an empty or missing input', () => {
 });
 
 test('the tally files the ISS under STATION even when a partial outage moved it', () => {
-  // The legend and the card must never disagree. With the stations feed down,
-  // the ISS is ingested as `visual`; counting it there would let STATION vanish
-  // from the legend while the tracked card still reads "STATION · ISS".
+
   const outage = tallySatelliteClasses([
     { group: 'visual', isIss: true },
     { group: 'visual' },
@@ -182,7 +170,6 @@ test('the tally files the ISS under STATION even when a partial outage moved it'
   assert.equal(legend.some((row) => row.klass === 'station'), true,
     'STATION stays in the legend, matching the card');
 
-  // Bare group tags still work — the descriptor form is additive.
   assert.deepEqual({ ...tallySatelliteClasses(['visual', 'visual']) }, { visual: 2 });
   assert.equal(satelliteClassOf('visual', { isIss: true }).klass, 'station',
     'one helper owns the rule for every consumer');
@@ -192,8 +179,7 @@ test('the legend lists present classes in order and omits absent ones', () => {
   const legend = satelliteClassLegend(tallySatelliteClasses(['geo', 'gps-ops', 'stations']));
   assert.deepEqual(legend.map((row) => row.klass), ['station', 'nav', 'geo'],
     'legend follows SATELLITE_CLASS_ORDER, not input order');
-  // COMMS only exists in DENSE mode — the legend must not advertise a class
-  // that has nothing on screen.
+
   assert.equal(legend.some((row) => row.klass === 'comms'), false);
 
   const row = legend.find((entry) => entry.klass === 'nav');
@@ -209,10 +195,7 @@ test('the legend drops zero and negative counts', () => {
 });
 
 test('the DENSE row chip is stateless and declares the params to apply', () => {
-  // The chip never carries its own state: it declares the params to apply, so
-  // whatever else drives the catalog param (Space Missions capture/restore)
-  // stays authoritative. Whether it reads ACTIVE is decided by the dense LOAD,
-  // not the param — see the load-lifecycle tests below.
+
   try {
     _setDenseCatalogStateForTest({});
     const chip = satellitesLayer.getRowControls().chips.find((entry) => entry.id === 'catalog');
@@ -245,8 +228,7 @@ test('DENSE reports loading, then ACTIVE only once the points exist', async () =
     satellitesLayer.setRowControlsListener(() => refreshes.push(satellitesLayer.getRowControls()));
 
     satellitesLayer.setParams({ catalog: 'dense' });
-    // The param flips synchronously, but the shell has not arrived yet — the
-    // chip must say BUSY, never ACTIVE.
+
     const pending = satellitesLayer.getRowControls().chips[0];
     assert.equal(pending.busy, true);
     assert.equal(pending.disabled, true);
@@ -259,8 +241,6 @@ test('DENSE reports loading, then ACTIVE only once the points exist', async () =
     assert.equal(settled.label, 'DENSE');
     assert.deepEqual(settled.params, { catalog: 'core' }, 'a settled chip toggles back off');
 
-    // The completion pushed a refresh, and the legend gained COMMS with it —
-    // without that push the row would keep the pre-load counts for 5 minutes.
     assert.ok(refreshes.length >= 2, 'load start and load completion each pushed a refresh');
     const legend = satellitesLayer.getRowControls().legend;
     assert.equal(legend.some((row) => row.klass === 'comms'), true);
@@ -296,7 +276,6 @@ test('a failed DENSE load reverts the mode rather than leaving an active chip', 
     );
     assert.ok(pushes >= 2, 'the failure pushed its own refresh');
 
-    // Retrying against a healthy feed clears the error — it does not latch.
     globalThis.fetch = async () => ({ ok: true, text: async () => DENSE_TLE });
     satellitesLayer.setParams(settled.params);
     const recovered = await settleChip();
@@ -311,9 +290,7 @@ test('a failed DENSE load reverts the mode rather than leaving an active chip', 
 });
 
 test('a 200 that yields no usable satellites is a failure, not a live catalog', async () => {
-  // The round-1 fix caught the 502. A healthy response carrying an empty body,
-  // an HTML error page the proxy passed through, or only satellites the core
-  // catalog already owns reaches the same lie through a different door.
+
   const originalFetch = globalThis.fetch;
   const warn = console.warn;
   console.warn = () => {};
@@ -335,8 +312,6 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
       _clearDenseCatalogStateForTest();
     }
 
-    // The same guard fires when every TLE is already in the core catalog, so
-    // "added nothing" can never masquerade as "loaded".
     globalThis.fetch = async () => ({ ok: true, text: async () => DENSE_TLE });
     _setDenseCatalogStateForTest({});
     satellitesLayer.setParams({ catalog: 'dense' });
@@ -350,9 +325,7 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
 });
 
 test('an explicit return to core clears a failure the user never caused', async () => {
-  // Space Missions forces dense; if that load fails it reverts the param to
-  // core itself. The mission's restore of an already-core snapshot then changes
-  // nothing — and used to leave DENSE ✕ latched on the user's row.
+
   const originalFetch = globalThis.fetch;
   const warn = console.warn;
   console.warn = () => {};
@@ -363,7 +336,6 @@ test('an explicit return to core clears a failure the user never caused', async 
     assert.equal((await settleChip()).state, 'error');
     assert.equal(satellitesLayer.getParams().catalog, 'core', 'the failure already reverted it');
 
-    // A no-op restore of the pre-mission snapshot.
     satellitesLayer.setParams({ catalog: 'core', showPoints: true, showOrbits: true });
     const restored = satellitesLayer.getRowControls().chips[0];
     assert.equal(restored.state, 'idle', 'the error does not survive the restore');
@@ -377,9 +349,7 @@ test('an explicit return to core clears a failure the user never caused', async 
 });
 
 test('a real stations-feed outage keeps STATION in the legend, matching the card', async () => {
-  // End-to-end version of the tally rule: drive a real rebuild in which only
-  // the `visual` group answers, so the ISS is genuinely ingested as `visual`.
-  // The legend must still file it under STATION or it disagrees with the card.
+
   const originalFetch = globalThis.fetch;
   const log = console.log;
   const warn = console.warn;
@@ -413,10 +383,7 @@ test('a real stations-feed outage keeps STATION in the legend, matching the card
 });
 
 test('a catalog rebuild refreshes the detection overlay class strings', async () => {
-  // The overlay caches one record per satellite and stamps id/class at
-  // creation. A rebuild can re-tag a satellite (whichever group survives an
-  // outage wins dedupe), so a cache that outlives the catalog shows the old
-  // class forever.
+
   const originalFetch = globalThis.fetch;
   const log = console.log;
   const warn = console.warn;
@@ -453,7 +420,6 @@ test('a dependency owner hiding the points surrenders the whole row', async () =
     _setDenseCatalogStateForTest({});
     assert.equal(satellitesLayer.getRowControls().chips.length, 1);
 
-    // Space Missions borrows this layer for TLE lookup with showPoints:false.
     satellitesLayer.setParams({ showPoints: false });
     const owned = satellitesLayer.getRowControls();
     assert.deepEqual(owned.chips, [], 'no chip to click while the owner holds the params');

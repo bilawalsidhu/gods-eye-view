@@ -1,30 +1,4 @@
 #!/usr/bin/env node
-/**
- * qa-label-readability.mjs — before/after evidence capture for ambient label
- * legibility over bright ground.
- *
- * Run:
- *   node scripts/qa-label-readability.mjs --url http://localhost:4244 --tag after
- *
- * Every scene pins its own camera pose AND substitutes a deterministic
- * synthetic contact field for the live pollers, so a `before` run and an
- * `after` run produce pixel-comparable frames: same contacts, same callsigns,
- * same placements, same imagery. The only difference between the two tags is
- * the code under test.
- *
- * Scenes cover the cases the readability spec calls out:
- *   bright-*  — sunlit aerial imagery, one shot per visual style
- *   dark-*    — dark water/terrain, where a plate must NOT turn into a box
- *   sats-*    — space-tier contacts over the lit Earth disc
- *   horizon-* — cockpit pose at the horizon, contacts against SKY, where the
- *               plate must feather back toward the bare-text look
- *   band-*    — the horizon crossing the middle of the label field, so the
- *               feather can be judged for smoothness rather than popping
- *
- * Each shot also reports a luminance histogram of the label band, so the
- * "did the plate actually darken anything" question has a number behind it and
- * not only an eyeball.
- */
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,7 +12,7 @@ const getOpt = (name, fallback) => {
 
 const APP_URL = getOpt('--url', 'http://localhost:4244');
 const TAG = getOpt('--tag', 'after');
-/** Comma-separated scene-id prefixes. Empty runs the whole set. */
+
 const SCENE_FILTER = getOpt('--scenes', '')
   .split(',')
   .map((token) => token.trim())
@@ -47,22 +21,10 @@ const SHOT_DIR = path.resolve(getOpt('--out', 'qa-shots/labels'));
 const SETTLE_MAX_MS = 40_000;
 const SETTLE_MIN_MS = 4_000;
 
-/**
- * Scenes are (camera pose × visual style). `field` describes the synthetic
- * contact cloud dropped around the camera target.
- */
-/** Sunlit airport apron — the brightest ground the product routinely flies over. */
 const APRON = { lon: -97.6664, lat: 30.1975, height: 1100, heading: 0.35, pitch: -0.85 };
 
-/**
- * Cockpit pose: cruise altitude, level, looking out at the horizon. From 10 km
- * the ellipsoid silhouette sits ~3.2° below the local horizontal, so a level
- * camera puts the horizon line just under frame centre and everything the
- * `horizon-*` field lands on is open sky.
- */
 const COCKPIT = { lon: -98.35, lat: 30.05, height: 10_000, heading: 1.42, pitch: 0 };
 
-/** Contacts biased into the upper frame: every one of them backs onto sky. */
 const SKY_FIELD = {
   kind: 'air', count: 30, near: 40_000, far: 120_000, spanY: 0.9, biasY: 0.3,
 };
@@ -143,31 +105,28 @@ const SCENES = [
     style: 'normal',
     note: 'horizon crossing the label field — feather smoothness, both sides in one frame',
     camera: COCKPIT,
-    // Shallower depths keep the low contacts above ground rather than inside it,
-    // so the frame carries genuine terrain-backed AND sky-backed labels.
+
     field: {
       kind: 'air', count: 30, near: 15_000, far: 60_000, spanY: 1.0, biasY: -0.1,
     },
-    // The band scene's contacts sit lower in the frame than the default crop.
+
     crop: { x: 0.16, y: 0.28, w: 0.52, h: 0.54 },
   },
 ];
 
 const CHROME_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Pin puppeteer's Chrome-for-Testing: system Chrome auto-updates underneath
-  // the harnesses and its software-GL behaviour shifts across majors.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
 ].filter(Boolean);
 
 function findChrome() {
   for (const candidate of CHROME_CANDIDATES) {
-    try { if (fs.existsSync(candidate)) return candidate; } catch { /* fall through */ }
+    try { if (fs.existsSync(candidate)) return candidate; } catch {                    }
   }
   return null;
 }
 
-/** Decode a base64 PNG inside the page and return luminance statistics. */
 async function measureShot(page, base64) {
   return page.evaluate(async (b64) => {
     const image = new Image();
@@ -181,8 +140,7 @@ async function measureShot(page, base64) {
     canvas.height = image.height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(image, 0, 0);
-    // Sample the central band only: the vignette and the fixed chrome rails
-    // would otherwise dominate a whole-frame histogram.
+
     const x0 = Math.round(image.width * 0.2);
     const x1 = Math.round(image.width * 0.8);
     const y0 = Math.round(image.height * 0.15);
@@ -198,7 +156,6 @@ async function measureShot(page, base64) {
   }, base64);
 }
 
-/** Wait until consecutive frames stop changing, so tiles are fully resolved. */
 async function settle(page) {
   const started = Date.now();
   let previous = null;
@@ -257,8 +214,7 @@ async function main() {
       () => window.__godsEyeView?.viewer && window.__godsEyeView?.styleManager,
       { timeout: 60_000, polling: 100 },
     );
-    // flyToAustin arrives ~500 ms after init; let it start and land before any
-    // scene sets its own pose, or the arrival overwrites the first camera.
+
     await new Promise((resolve) => setTimeout(resolve, 2500));
 
     const selected = SCENE_FILTER.length
@@ -284,12 +240,6 @@ async function main() {
           },
         });
 
-        // Contacts are placed by SCREEN position rather than by geography: a
-        // pitched camera looks well ahead of its own ground point, so a cloud
-        // centred on the camera coordinate mostly lands behind the frustum and
-        // the frame comes back with two labels instead of a field. Building
-        // straight off the camera basis guarantees every contact lands inside
-        // the keyhole, at a known depth, in both the before and after runs.
         const camera = viewer.camera;
         const frustum = camera.frustum;
         const halfHeight = Math.tan((frustum.fovy ?? frustum.fov ?? 1.0) / 2);
@@ -300,8 +250,7 @@ async function main() {
           ux: camera.up.x, uy: camera.up.y, uz: camera.up.z,
           rx: camera.right.x, ry: camera.right.y, rz: camera.right.z,
         };
-        // A 6x5 jittered lattice over the central 76% of the frame. Deterministic
-        // by construction — no RNG anywhere in the harness.
+
         const pointAt = (ndcX, ndcY, distance) => {
           const sx = ndcX * halfWidth * distance;
           const sy = ndcY * halfHeight * distance;
@@ -320,8 +269,7 @@ async function main() {
             const col = i % cols;
             const row = Math.floor(i / cols);
             const jitter = ((i * 37) % 11) / 11 - 0.5;
-            // spanY/biasY let a scene aim the lattice at sky, at ground, or
-            // straight across the horizon line without moving the camera.
+
             const spanX = spec.field.spanX ?? 1.52;
             const spanY = spec.field.spanY ?? 1.34;
             const biasY = spec.field.biasY ?? 0;
@@ -355,8 +303,7 @@ async function main() {
         }
 
         styleManager.setStyle(spec.style, { applyPreset: false });
-        // Set detection AFTER the style: military presets auto-arm Panoptic at
-        // 0% density, which would otherwise leave the frame without callouts.
+
         styleManager.setDetection({
           enabled: true,
           densityPct: 100,
@@ -370,8 +317,7 @@ async function main() {
         path.join(SHOT_DIR, `${TAG}-${scene.id}.png`),
         Buffer.from(base64, 'base64'),
       );
-      // A 2x blow-up of the label field. Ambient callouts are 10px mono, and
-      // the taste call this evidence exists for cannot be made at 1:1.
+
       const crop = await page.evaluate(async ({ b64, box }) => {
         const image = new Image();
         await new Promise((resolve, reject) => {

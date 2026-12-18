@@ -1,10 +1,4 @@
-/**
- * Adapter from /api/firms proxy records (src/data/firmsCsv.js shape) to the
- * internal fire-record shape rendered by firmsHeatmap.js. Pure — no Cesium,
- * so the mapping is unit-testable. The normalization helpers previously
- * lived module-private in firmsHeatmap.js and moved here with the live-data
- * swap (2026-07-16).
- */
+
 
 /**
  * Map proxy fire records into internal fire records. Records with

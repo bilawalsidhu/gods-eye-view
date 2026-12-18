@@ -1,8 +1,5 @@
-// src/data/groundFloor.test.mjs
-// Field-test round (2026-07-06): locks the coarse ground-floor helpers used to
-// clamp military render altitudes and trail waypoints so they never render
-// below the local ellipsoidal surface (RS46 heli-in-hillside + WAKE01
-// trail-underground findings).
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -32,7 +29,7 @@ test('coarseFloorCoord: nearby points collapse to the same cell (cache reuse)', 
 });
 
 test('floorAltitudeM lifts a below-ground altitude to ground + lift', () => {
-  // RS46 case: baro+N ≈ 334 m but the ridge is ~400 m ellipsoidal.
+
   const got = floorAltitudeM(334, 400);
   assert.equal(got, 400 + GROUND_FLOOR_LIFT_M);
 });
@@ -47,8 +44,7 @@ test('floorAltitudeM with unknown ground returns the altitude unchanged', () => 
 });
 
 test('floorAltitudeM with null altitude and known ground returns ground + lift (ground-waypoint case)', () => {
-  // WAKE01 case: a readsb trace point of "ground" has NO altitude — it must
-  // sit ON the local surface (~1590 m at Kirtland), never the old 50 m sentinel.
+
   const got = floorAltitudeM(null, 1590);
   assert.equal(got, 1590 + GROUND_FLOOR_LIFT_M);
 });
@@ -65,12 +61,11 @@ test('floorAltitudeM treats ground of 0 (sea-level coast) as a real floor', () =
   assert.equal(floorAltitudeM(-20, 0), 0 + GROUND_FLOOR_LIFT_M);
 });
 
-// Mesh-floor cells (round 4): the rendered-surface layer over the DEM prior.
 test('mesh cell: report + read round-trips within the same coarse cell', () => {
   _clearMeshFloorCellsForTest();
   setMeshFloorPreferred(true);
   reportMeshFloorCell(30.1971, -97.6663, 138.4);
-  // ~30 m away, same 111 m cell
+
   assert.equal(cachedMeshFloor(30.19725, -97.66645), 138.4);
 });
 
@@ -88,7 +83,7 @@ test('mesh cell: reads are null on globe stacks (DEM is the rendered surface the
   reportMeshFloorCell(30.197, -97.666, 138.4);
   setMeshFloorPreferred(false);
   assert.equal(cachedMeshFloor(30.197, -97.666), null);
-  // cells survive the regime round-trip (latched for the session)
+
   setMeshFloorPreferred(true);
   assert.equal(cachedMeshFloor(30.197, -97.666), 138.4);
 });
@@ -96,7 +91,7 @@ test('mesh cell: reads are null on globe stacks (DEM is the rendered surface the
 test('cachedGroundFloor prefers the mesh cell over the DEM cell (AUS 17 m case)', () => {
   _clearMeshFloorCellsForTest();
   setMeshFloorPreferred(true);
-  // no DEM warm needed for this assertion: mesh present -> mesh wins outright
+
   reportMeshFloorCell(30.197, -97.666, 138.1);
   assert.equal(cachedGroundFloor(30.197, -97.666), 138.1);
 });
@@ -116,15 +111,8 @@ test('all mesh-floor writers share the asymmetric real-DEM acceptance window', (
   assert.equal(meshFloorSampleWithinPrior(120, null), false);
 });
 
-// --- Display-time floor (2026-08-19, buried taxiing contacts at KAUS) -------
-// A grounded contact's render height is fixed at POLL time from the floor of
-// the fix's cell, but what renders is the DEAD-RECKONED position, which drifts
-// across cells for the whole 30 s segment (and far further while a stale
-// ground contact coasts). On a graded apron the sprite ends up under the mesh
-// it drifted over. displayFloorHeightM is the decision at the point of display.
-
 test('displayFloorHeightM lifts a display height that drifted under the floor', () => {
-  // KAUS taxiway: fix cell floor 124.7 m, drifted onto a 140.2 m cell.
+
   assert.equal(displayFloorHeightM(124.7, 140.2), 140.2 + GROUND_FLOOR_LIFT_M);
 });
 
@@ -151,15 +139,6 @@ test('displayFloorHeightM honours a caller-supplied lift', () => {
   assert.equal(displayFloorHeightM(100, 140, 5), 145);
 });
 
-// --- Display corridor ------------------------------------------------------
-// A grounded contact's DISPLAY walks from where it currently renders toward
-// the newest fix over the following poll(s), so those are the cells it is
-// about to need a floor for. Warming only the cell it is standing on warms the
-// cell it is LEAVING — a contact taxiing at 10 m/s crosses a 111 m cell every
-// ~11 s while the warm batch runs once per 30 s poll, so it stays permanently
-// ahead of its own floor data (measured at KAUS: sprites buried 2–4 m with
-// `cellFloor=COLD` for the whole observation).
-
 test('corridorFloorCells covers both ends of the display→fix walk', () => {
   const cells = corridorFloorCells([{ lat: 30.200, lon: -97.660 }, { lat: 30.203, lon: -97.660 }]);
   assert.deepEqual(cells[0], { lat: 30.2, lon: -97.66 });
@@ -167,7 +146,7 @@ test('corridorFloorCells covers both ends of the display→fix walk', () => {
 });
 
 test('corridorFloorCells has no gaps along a multi-cell walk', () => {
-  // ~330 m north = 3 coarse cells.
+
   const lats = corridorFloorCells([{ lat: 30.200, lon: -97.660 }, { lat: 30.203, lon: -97.660 }]).map((c) => c.lat);
   assert.deepEqual(lats, [30.2, 30.201, 30.202, 30.203]);
 });
@@ -191,17 +170,11 @@ test('corridorFloorCells returns nothing for a bad start', () => {
   assert.deepEqual(corridorFloorCells([{ lat: NaN, lon: -97.66 }, { lat: 30.2, lon: -97.66 }]), []);
 });
 
-// --- F5: contiguous prefix + guaranteed endpoint ---------------------------
-// The first cut capped the interpolation at 20 half-cell steps, so past ~1.1 km
-// the walk sampled SPARSELY: cells between the samples were skipped and the
-// destination could be dropped entirely. A corridor with holes warms ground the
-// contact never crosses while leaving ground it does cross cold.
-
 test('corridorFloorCells: 3 km corridor keeps a gap-free prefix', () => {
-  // ~3.3 km north.
+
   const cells = corridorFloorCells([{ lat: 30.200, lon: -97.660 }, { lat: 30.230, lon: -97.660 }]);
   assert.ok(cells.length <= CORRIDOR_MAX_CELLS, `bounded, got ${cells.length}`);
-  // Every prefix cell is exactly one cell on from the previous — no holes.
+
   const prefix = cells.slice(0, -1);
   for (let i = 1; i < prefix.length; i++) {
     const step = Math.round((prefix[i].lat - prefix[i - 1].lat) * 1000);
@@ -226,18 +199,13 @@ test('corridorFloorCells: a diagonal 3 km corridor is still gap-free', () => {
   }
 });
 
-// --- F6: cell-boundary hysteresis ------------------------------------------
-// A dead-reckoned position jittering across a 0.001° edge would otherwise pick
-// a different cell — and so a different floor — at 12 Hz, popping the sprite
-// between two heights.
-
 test('stickyFloorCell picks the containing cell with no previous cell', () => {
   assert.deepEqual(stickyFloorCell(30.2004, -97.6604, null), { lat: 30.2, lon: -97.66 });
 });
 
 test('stickyFloorCell holds the previous cell for a jitter-sized excursion', () => {
   const prev = { lat: 30.2, lon: -97.66 };
-  // 30.2006 belongs to cell 30.201, but it is only ~11 m past the boundary.
+
   assert.deepEqual(stickyFloorCell(30.2006, -97.66, prev), prev);
   assert.deepEqual(stickyFloorCell(30.1994, -97.66, prev), prev);
 });
@@ -257,14 +225,6 @@ test('stickyFloorCell does not stick to a far-away stale cell', () => {
   assert.deepEqual(stickyFloorCell(30.2004, -97.6604, prev), { lat: 30.2, lon: -97.66 });
 });
 
-// --- F2: corridor budget fairness ------------------------------------------
-// The first cut spent the budget in Map insertion order and decremented it
-// BEFORE deduping, so parked contacts (whose corridor is the fix cell the poll
-// already collected) burned slots and the contacts actually outrunning their
-// floor data got nothing.
-
-/** Warmth oracle for the budget-policy tests: nothing is warm, so every cell
- *  is charged and the allocation order under test is the only variable. */
 const NONE_WARM = () => false;
 
 const cellsFrom = (lat, n) => Array.from({ length: n }, (_, i) => ({ lat: +(lat + i * 0.001).toFixed(3), lon: -97.66 }));
@@ -281,15 +241,14 @@ test('allocateCorridorCells: a parked contact never crowds out a mover', () => {
   const seen = new Set(['30.2,-97.66']);
   const parked = { cells: [{ lat: 30.2, lon: -97.66 }], cold: 0, speedMps: 0 };
   const mover = { cells: cellsFrom(30.3, 3), cold: 3, speedMps: 12 };
-  // Parked FIRST in insertion order — the old bug's shape.
+
   const got = allocateCorridorCells([parked, mover], seen, 3, 4, 0, NONE_WARM);
   assert.equal(got.length, 3);
   assert.deepEqual(got.map((c) => c.lat), [30.3, 30.301, 30.302]);
 });
 
 test('allocateCorridorCells: 85 grounded contacts — the needy are served first', () => {
-  // 64 parked contacts whose cells the poll already collected, then 21 movers
-  // with cold ground ahead. Insertion-order budgeting starved every mover.
+
   const seen = new Set();
   const candidates = [];
   for (let i = 0; i < 64; i++) {
@@ -305,9 +264,7 @@ test('allocateCorridorCells: 85 grounded contacts — the needy are served first
   }
   const got = allocateCorridorCells(candidates, seen, 64, 4, 0, NONE_WARM);
   const gotKeys = new Set(got.map((c) => `${c.lat},${c.lon}`));
-  // Demand (21 x 4 = 84) exceeds the 64-cell budget, so not every mover can be
-  // filled — but none may be left with NOTHING, and no slot may go to a parked
-  // contact whose cell the poll already had.
+
   for (const cells of movers) {
     assert.ok(gotKeys.has(`${cells[0].lat},${cells[0].lon}`),
       `mover at ${cells[0].lat} was starved outright`);
@@ -348,8 +305,6 @@ test('allocateCorridorCells: no budget, no allocation', () => {
   assert.deepEqual(allocateCorridorCells([], new Set(), 10, 4, 0, NONE_WARM), []);
 });
 
-// --- F1: the corridor covers the ARC, not the chord -------------------------
-
 test('corridorFloorCells walks a turning path\'s arc, not the chord across it', () => {
   const path = corridorPathLatLon({
     extrapolating: true,
@@ -380,11 +335,6 @@ test('corridorFloorCells keeps a multi-leg path gap-free', () => {
   }
 });
 
-// --- F2-shifted: a tie larger than the budget must not starve its tail ------
-// Need-ranking alone left the stable ranked tail with nothing, poll after poll:
-// starvation moved rather than being removed. The epoch rotates equal-ranked
-// runs so the tail cycles in.
-
 test('allocateCorridorCells: the epoch rotates a tie, so a different prefix leads each poll', () => {
   const cellsFor = (i) => [{ lat: +(50 + i).toFixed(3), lon: -97.66 }];
   const candidates = Array.from({ length: 5 }, (_, i) => ({ cells: cellsFor(i), cold: 1, speedMps: 10 }));
@@ -402,12 +352,7 @@ test('allocateCorridorCells: rotation never demotes a needier contact below a le
   }
 });
 
-// --- F1: the arc walk must be CELL-COMPLETE ---------------------------------
-// Six FIXED samples were fine at taxi speed and coarse at speed, and a short
 // leg rounds to a single walk step — so the collector degenerated to testing
-// the sample points themselves and skipped cells the arc genuinely crosses.
-// Concrete miss: 5 m/s, 0.4 deg/s, 60 s from (30.200, -97.660) passes through
-// 30.202,-97.659 for ~4.4 s (~22 m of ground) and never sampled it.
 
 const TURNING_COAST = {
   extrapolating: true,
@@ -425,8 +370,7 @@ test('corridorFloorCells covers the cell a slow sustained turn actually occupies
 });
 
 test('corridorFloorCells: every cell the sampled arc passes through is collected', () => {
-  // Independent oracle: re-walk the arc at 2 m granularity and demand that any
-  // cell it occupies for a meaningful stretch is in the corridor.
+
   const cells = corridorFloorCells(corridorPathLatLon(TURNING_COAST));
   const keys = new Set(cells.map((c) => `${c.lat},${c.lon}`));
   const dwell = new Map();
@@ -440,7 +384,7 @@ test('corridorFloorCells: every cell the sampled arc passes through is collected
     const key = `${c.lat},${c.lon}`;
     dwell.set(key, (dwell.get(key) || 0) + stepSec * TURNING_COAST.speedMps);
   }
-  // The walk guarantees cells occupied for at least a step's worth of ground.
+
   const guaranteedM = CORRIDOR_WALK_STEP_DEG * 111320;
   const missed = [...dwell.entries()]
     .filter(([key, metres]) => metres >= guaranteedM * 1.5 && !keys.has(key))
@@ -468,12 +412,6 @@ test('corridorPathLatLon truncates a very long arc instead of thinning it', () =
   );
   assert.ok(lenM <= CORRIDOR_MAX_LENGTH_M + 50, `projected ${lenM.toFixed(0)} m`);
 });
-
-// --- F2: fairness under PRODUCTION `seen` semantics -------------------------
-// Production's `seen` holds only the CURRENT poll's batch, so a cell warmed on
-// an earlier poll looked new and was charged again — a contact's near cells
-// could eat its whole share every poll while the ground ahead stayed cold, and
-// the ranked tail waited far longer than the policy implies.
 
 test('allocateCorridorCells: warm cells are emitted but never charged', () => {
   const warm = new Set(['30,-97.66']);
@@ -503,9 +441,7 @@ test('allocateCorridorCells: 80 movers are served within the bound the policy im
   const CELLS_EACH = 4;
   const BUDGET = 64;
   const COUNT = 80;
-  // Round one charges at most one cell per candidate, so >= min(COUNT, BUDGET)
-  // candidates are served per poll and an unserved candidate outranks every
-  // served one next poll. Bound falls straight out of that.
+
   const boundPolls = Math.ceil(COUNT / BUDGET);
   const movers = [];
   for (let i = 0; i < COUNT; i++) {
@@ -522,8 +458,7 @@ test('allocateCorridorCells: 80 movers are served within the bound the policy im
       cold: cells.filter((c) => !warmed.has(`${c.lat},${c.lon}`)).length,
       speedMps: 10,
     }));
-    // PRODUCTION SEMANTICS: `seen` starts empty every poll — it is this poll's
-    // batch, not a memory of what has already warmed.
+
     const got = allocateCorridorCells(
       candidates, new Set(), BUDGET, 4, poll,
       (c) => warmed.has(`${c.lat},${c.lon}`),
@@ -543,8 +478,7 @@ test('allocateCorridorCells: every mover reaches its FULL corridor in bounded po
   const CELLS_EACH = 4;
   const BUDGET = 64;
   const COUNT = 80;
-  // Total cold demand / budget, rounded up — the work simply cannot finish
-  // sooner, and the policy must not take longer.
+
   const boundPolls = Math.ceil((COUNT * CELLS_EACH) / BUDGET);
   const movers = [];
   for (let i = 0; i < COUNT; i++) {
@@ -573,41 +507,32 @@ test('allocateCorridorCells: every mover reaches its FULL corridor in bounded po
     `corridors still cold after the ceil(${COUNT * CELLS_EACH}/${BUDGET}) = ${boundPolls}-poll bound`);
 });
 
-// ---------------------------------------------------------------------------
-// neighborFloorM (2026-08-21 terrain-outage round). The Re:Earth proxy timed
-// out four times in a row and a grounded contact rendered at the geoid, under
-// the mesh it was parked on. An adjacent resolved cell is the measured
-// stand-in the flights display-floor hold borrows when its own cell is cold.
-// ---------------------------------------------------------------------------
-
 test('neighborFloorM leans to the LOWEST resolved neighbour', () => {
   _clearMeshFloorCellsForTest();
   setMeshFloorPreferred(true);
   reportMeshFloorCell(30.201, -97.66, 141);
   reportMeshFloorCell(30.199, -97.66, 152);
   reportMeshFloorCell(30.2, -97.659, 145);
-  // Flat-ish ground: the neighbours are within metres and the choice barely
-  // matters. It matters at a structure edge, which the next case covers.
+
   assert.equal(neighborFloorM({ lat: 30.2, lon: -97.66 }), 141);
 });
 
 test('neighborFloorM takes the apron, not the roof, at a structure edge', () => {
   _clearMeshFloorCellsForTest();
   setMeshFloorPreferred(true);
-  reportMeshFloorCell(30.201, -97.66, 120); // the apron
-  reportMeshFloorCell(30.199, -97.66, 205); // the terminal roof next door
-  // A parked contact is on the apron; it is never on the roof. Leaning high
-  // here is what put planes in midair at gates during the owner playtest.
+  reportMeshFloorCell(30.201, -97.66, 120);
+  reportMeshFloorCell(30.199, -97.66, 205);
+
   assert.equal(neighborFloorM({ lat: 30.2, lon: -97.66 }), 120);
 });
 
 test('neighborFloorM refuses a LONE neighbour — one reading cannot be checked', () => {
   _clearMeshFloorCellsForTest();
   setMeshFloorPreferred(true);
-  reportMeshFloorCell(30.199, -97.66, 205); // could be a roof; nothing to compare it to
+  reportMeshFloorCell(30.199, -97.66, 205);
   assert.equal(neighborFloorM({ lat: 30.2, lon: -97.66 }), null,
     'refusing leaves the contact unclamped, which is inert — borrowing floats it permanently');
-  // A second reading makes the pair comparable, and the low one is the ground.
+
   reportMeshFloorCell(30.201, -97.66, 120);
   assert.equal(neighborFloorM({ lat: 30.2, lon: -97.66 }), 120);
 });

@@ -4,7 +4,7 @@ module.exports = {
       method: 'shell.run',
       params: {
         path: '..',
-        // Update reuses the install doctor. The child re-reads raw app
+
         // ENVIRONMENT so blank fields override Pinokio-global values too.
         env: {
           GOOGLE_MAPS_API_KEY: '{{env.GOOGLE_MAPS_API_KEY || ""}}',

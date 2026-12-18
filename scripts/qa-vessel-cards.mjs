@@ -1,31 +1,5 @@
 #!/usr/bin/env node
-/**
- * qa-vessel-cards.mjs — operator-side visual proof harness for AIS cards in
- * the shared world-overlay host.
- *
- * Drives the REAL app in headless Chromium, frames a busy port, waits for the
- * photoreal tileset + vessel refresh to settle, and captures a full-viewport
- * screenshot to the gitignored qa-shots/. Live AISStream data remains the
- * default. An explicit synthetic mode uses the layer's dev-only evidence seam
- * to exercise the production reconciliation/render path when AISStream is open
- * but silent (https://github.com/aisstream/aisstream/issues/23 and
- * https://github.com/aisstream/aisstream/issues/15).
- *
- * Usage:
- *   node scripts/qa-vessel-cards.mjs --tag new              # current code
- *   node scripts/qa-vessel-cards.mjs --tag old              # after swapping in the old layer file
- *   node scripts/qa-vessel-cards.mjs --ports rotterdam      # subset
- *   node scripts/qa-vessel-cards.mjs --url http://localhost:4173
- *   node scripts/qa-vessel-cards.mjs --data synthetic       # deterministic test fixture
- *   node scripts/qa-vessel-cards.mjs --data synthetic --headful  # real-GPU capture
- *
- * A/B flow: run --tag new, `git show <old-rev>:src/data/aisLiveVessels.js >
- * src/data/aisLiveVessels.js`, run --tag old, then `git restore` the file.
- * Retained screenshots and same-basename JSON manifests land at
- * qa-shots/vessel-cards-<live-aisstream|synthetic-fixture>-<tag>-<port>.*.
- * The name and manifest both record the data source; the manifest also records
- * headless/headful launch mode and the browser's WebGL renderer.
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -53,7 +27,6 @@ const DATA_PROVENANCE_SLUGS = Object.freeze({
   synthetic: 'synthetic-fixture',
 });
 
-/** Parse the explicit evidence-source mode, defaulting to the live feed. */
 export function parseDataMode(args = []) {
   const index = args.indexOf('--data');
   const mode = index >= 0 && args[index + 1] ? args[index + 1] : DEFAULT_DATA_MODE;
@@ -63,14 +36,12 @@ export function parseDataMode(args = []) {
   return mode;
 }
 
-/** Build a screenshot name whose data provenance cannot collide with another mode. */
 export function vesselCardScreenshotFilename({ dataMode, tag, portKey }) {
   const provenanceSlug = DATA_PROVENANCE_SLUGS[dataMode];
   if (!provenanceSlug) throw new Error(`Unsupported vessel-card data mode '${dataMode}'`);
   return `vessel-cards-${provenanceSlug}-${tag}-${portKey}.png`;
 }
 
-/** Build the same-basename provenance manifest filename for one PNG. */
 export function vesselCardManifestFilename(screenshotFilename) {
   if (!/\.png$/i.test(screenshotFilename)) {
     throw new Error(`Expected a PNG screenshot filename, received '${screenshotFilename}'`);
@@ -78,14 +49,12 @@ export function vesselCardManifestFilename(screenshotFilename) {
   return screenshotFilename.replace(/\.png$/i, '.json');
 }
 
-/** True when renderer evidence is available and does not identify a software rasterizer. */
 export function isHardwareRenderer(renderer = {}) {
   const description = `${renderer.vendor || ''} ${renderer.renderer || ''}`.trim();
   return Boolean(description)
     && !/(swiftshader|software|llvmpipe|unavailable|unknown)/i.test(description);
 }
 
-/** Human-readable provenance emitted before any screenshot is captured. */
 export function vesselCardProvenanceLines(dataMode) {
   if (dataMode === 'live') {
     return ['[PROVENANCE] LIVE AISStream feed; no synthetic vessel rows are injected.'];
@@ -100,7 +69,6 @@ export function vesselCardProvenanceLines(dataMode) {
   throw new Error(`Unsupported vessel-card data mode '${dataMode}'`);
 }
 
-/** Build the provenance record retained beside one screenshot. */
 export function buildVesselCardManifest({
   dataMode,
   tag,
@@ -144,7 +112,6 @@ try {
   process.exit(2);
 }
 
-/** Busy-port camera framings (lon/lat deg, height m, heading/pitch rad). */
 const PORTS = {
   rotterdam: { lon: 4.05, lat: 51.93, height: 18000, heading: 0.3, pitch: -1.25 },
   houston: { lon: -95.08, lat: 29.72, height: 16000, heading: 5.9, pitch: -1.3 },
@@ -178,12 +145,7 @@ function syntheticVesselRows(portKey, port) {
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -194,7 +156,7 @@ function findChromeExecutable() {
   for (const candidate of CHROME_EXECUTABLE_CANDIDATES) {
     try {
       if (fs.existsSync(candidate)) return candidate;
-    } catch { /* fall through to Puppeteer's cache */ }
+    } catch {                                         }
   }
   return null;
 }
@@ -258,7 +220,6 @@ async function main() {
       await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.waitForFunction(() => !!window.__godsEyeView?.viewer, { timeout: 60000 });
 
-      // Frame the port (kill the intro flight first) and enable the layer.
       const syntheticRows = DATA_MODE === 'synthetic' ? syntheticVesselRows(key, port) : [];
       const dataEvidence = await page.evaluate(async ({ p, dataMode, fixtureRows }) => {
         const gev = window.__godsEyeView;
@@ -290,7 +251,6 @@ async function main() {
         + `artifact provenance=${DATA_PROVENANCE_SLUGS[DATA_MODE]}`,
       );
 
-      // Wait for the photoreal tileset and at least one vessel refresh.
       const settled = await page
         .waitForFunction(() => {
           const gev = window.__godsEyeView;
@@ -302,9 +262,6 @@ async function main() {
         .then(() => true)
         .catch(() => false);
 
-      // Re-assert the port framing: on slow (SwiftShader) runs the app's
-      // intro flight can start AFTER the first cancelFlight and land mid-wait,
-      // dragging the camera back to the boot city before the screenshot.
       await page.evaluate((p) => {
         const v = window.__godsEyeView.viewer;
         v.camera.cancelFlight?.();
@@ -328,7 +285,6 @@ async function main() {
         .then(() => true)
         .catch(() => false);
 
-      // Let two visibility/declutter cycles (800 ms) and host rendering settle.
       await new Promise((r) => setTimeout(r, 2500));
       const expectedFixtureIds = syntheticRows.map((row) => row.mmsi);
       const overlayEvidence = await page.evaluate((fixtureIds) => {

@@ -1,21 +1,5 @@
-// The HUD's ALT readout datum. Field report (2026-08-22, cockpit parked at
-// SFO): the bottom-right OSD read "ALT: -15M" — and JFK, earlier, "ALT: -18M".
-// Cesium reports the camera's height against the WGS84 ELLIPSOID, and San
-// Francisco's geoid sits ~32 m BELOW it, so a camera 17 m over the SFO deck
-// reads 32 m too low. The number a viewer reads as "ALT" is MSL.
-//
-// The arithmetic itself is pinned in src/data/geoid.test.mjs
-// (ellipsoidalToMslDisplayM, including the no-geoid fallback). This file pins
-// the PRODUCTION wiring two ways: source probes that hud.js routes both of its
-// on-screen altitude strings through that correction, and a live IntelHUD
-// driven across the real cold → resolved geoid transition.
-//
-// hud.js imports `mgrs`, a CommonJS package whose named exports Node's ESM
-// loader cannot see, so the live half installs a module hook that swaps that
-// one specifier for a stub. The import also has to happen BEFORE any DOM
-// globals exist: Cesium's widget bundle probes for a real `document` at module
-// scope and a partial stub sends it down the browser path. Hence hook →
-// import → install DOM, in that order.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -43,20 +27,13 @@ registerHooks({
 const { IntelHUD } = await import('./hud.js');
 
 const source = readFileSync(new URL('./hud.js', import.meta.url), 'utf8');
-// Boolean probes, not assert.match on the whole file — a failure here should
-// name the missing wiring, not print all of hud.js.
+
 const has = (pattern) => pattern.test(source);
 
-/** SFO runway 28R touchdown area — the field report's coordinates. */
 const SFO = { latDeg: 37.616, lonDeg: -122.368 };
-/** The ellipsoidal camera height the owner's screenshot reported. */
+
 const SFO_ELLIPSOIDAL_M = -15;
 
-/**
- * Minimal DOM + viewer the HUD's telemetry tick actually touches. `intel-hud`
- * is deliberately absent so `_buildDOM` bails and the readouts stay the plain
- * text sinks this test reads.
- */
 function installHudEnvironment() {
   const elements = new Map(
     ['hud-alt', 'hud-summary', 'hud-mgrs', 'hud-latlon', 'hud-bottom-line', 'hud-gsd', 'hud-coll', 'hud-ona', 'hud-mode']
@@ -138,8 +115,7 @@ test('the corner ALT readout prints the MSL height, never the ellipsoidal one', 
 });
 
 test('the summary ALT tag agrees with the corner readout', () => {
-  // Both are on screen together; a viewer reading "ALT -15M" in one corner and
-  // "ALT: 17m" in the other has found a bug, not a distinction.
+
   assert.equal(
     has(/const altDisplayM = Number\.isFinite\(m\.altMslM\) \? m\.altMslM : m\.altM;/),
     true,
@@ -153,9 +129,7 @@ test('the summary ALT tag agrees with the corner readout', () => {
 });
 
 test('the sensor model keeps the ellipsoidal height it was tuned against', () => {
-  // GSD/NIIRS and the STREET/CITY/METRO view band are camera-geometry math,
-  // not readouts. Re-datuming them would silently move their thresholds, so
-  // altM stays and altMslM is purely additive.
+
   assert.equal(
     has(/const gsd = Math\.max\(0\.01, altM \* 0\.000375\);/),
     true,
@@ -168,15 +142,6 @@ test('the sensor model keeps the ellipsoidal height it was tuned against', () =>
   );
 });
 
-// ── The cold → resolved transition, driven live ─────────────────────────────
-//
-// The grid is a lazy ~2.7 MB chunk, so the first telemetry ticks of a session
-// paint UNCORRECTED. The corner readout picks the correction up on the very
-// next tick once it lands; the summary line has no such cadence — it repaints
-// on camera settle or its own 15 s retry. That left a window at SFO where the
-// corner read `ALT: 17m` beside a summary still reading `ALT -15M`, for up to
-// fifteen seconds. Both must move in the SAME tick.
-
 test('a cold tick paints both readouts uncorrected, and resolving flips both in one tick', async () => {
   const env = installHudEnvironment();
   let hud;
@@ -185,18 +150,13 @@ test('a cold tick paints both readouts uncorrected, and resolving flips both in 
     const alt = () => env.elements.get('hud-alt').textContent;
     const summary = () => env.elements.get('hud-summary').textContent;
 
-    // Tick 1 — cold. This is also the tick that requests the grid.
     hud._updateCameraData();
     assert.match(alt(), /^ALT: -15m/, `cold corner readout, got ${alt()}`);
     assert.match(summary(), /\| ALT -15M \|/, `cold summary tag, got ${summary()}`);
 
-    // The HUD registered its own continuation on this same shared promise
-    // during tick 1, and it registered first, so awaiting here means its
-    // readiness flag is already set. No timers, no 15 s retry.
     await ensureGeoidReady();
     await Promise.resolve();
 
-    // Tick 2 — resolved. ONE tick has to move both.
     hud._updateCameraData();
     assert.match(alt(), /^ALT: 17m/, `corrected corner readout, got ${alt()}`);
     assert.match(
@@ -205,7 +165,6 @@ test('a cold tick paints both readouts uncorrected, and resolving flips both in 
       `the summary must repaint in the same tick the corner does, got ${summary()}`,
     );
 
-    // Tick 3 — steady state. The repaint is a transition, not a per-tick cost.
     const summaryRevisionAfterFlip = hud._summaryRevision;
     hud._updateCameraData();
     assert.match(alt(), /^ALT: 17m/);
@@ -224,15 +183,14 @@ test('a cold tick paints both readouts uncorrected, and resolving flips both in 
 test('the corrected readouts are the MSL datum, not a coincidence of the SFO sign', async () => {
   await ensureGeoidReady();
   const env = installHudEnvironment();
-  // London: N is +46 m, so the correction moves the readout DOWN. A sign flip
-  // that happens to look right at SFO fails here.
+
   env.viewer.camera.positionCartographic.latitude = (51.5072 * Math.PI) / 180;
   env.viewer.camera.positionCartographic.longitude = (-0.1275 * Math.PI) / 180;
   env.viewer.camera.positionCartographic.height = 100;
   let hud;
   try {
     hud = new IntelHUD(env.viewer);
-    hud._updateCameraData(); // cold: requests the grid, paints uncorrected
+    hud._updateCameraData();
     assert.match(env.elements.get('hud-alt').textContent, /^ALT: 100m/);
     await ensureGeoidReady();
     await Promise.resolve();

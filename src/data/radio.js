@@ -1,13 +1,5 @@
-/**
- * Internet-radio station directory and direct-playback layer.
- *
- * Radio Browser supplies public-domain directory metadata through the local
- * `/api/radio/*` broker. Audio always travels directly from the broadcaster
- * to one active HTMLAudioElement after an explicit user action; GEV does not
- * proxy, cache, record, or redistribute streams.
- *
- * @module radio
- */
+
+
 import * as Cesium from 'cesium';
 import { cachedGroundFloor, warmGroundFloor } from './groundFloor.js';
 import { normalizeRadioCountryInput } from './radioCountry.js';
@@ -357,7 +349,6 @@ function cleanRadioLabelName(value) {
     .trim();
 }
 
-/** Return compact frequency-first text for a Radio globe label. */
 export function radioGlobeLabel(station) {
   const fullName = String(station?.name || '').replace(/\s+/g, ' ').trim();
   if (!fullName) return '';
@@ -375,8 +366,7 @@ export function radioGlobeLabel(station) {
     const after = cleanRadioLabelName(fullName.slice(explicit.index + explicit[0].length));
     labelName = before || after;
   } else {
-    // Infer only a leading decimal in the conventional FM band. Integers such
-    // as "80's" or "100 GREATEST" and domains such as "1.fm" stay names.
+
     const leading = fullName.match(/^(\d{2,3}\.\d{1,2})(?:\s+|\s*[-–—]\s*)(.+)$/);
     const value = Number(leading?.[1]);
     if (leading && value >= 87.5 && value <= 108) {
@@ -392,7 +382,6 @@ export function radioGlobeLabel(station) {
   return `${prefix} — ${compactRadioLabelText(labelName, nameBudget)}`;
 }
 
-/** Build the protected selected-station text published through WorldOverlay. */
 export function createRadioSelectedOverlayEntry(station, position) {
   if (!station?.id || !station?.name || !position) return null;
   return {
@@ -419,7 +408,6 @@ export function createRadioSelectedOverlayEntry(station, position) {
   };
 }
 
-/** Build one bounded ambient cluster badge for the shared overlay host. */
 export function createRadioClusterOverlayEntry({ id, position, text, accent, stationCount }) {
   if (!id || !position || !text) return null;
   return {
@@ -437,16 +425,12 @@ export function createRadioClusterOverlayEntry({ id, position, text, accent, sta
     verticalOnly: true,
     placement: 'above',
     gapPx: 6,
-    // Cluster membership/counts update continuously while the camera moves.
-    // Paint them as hard-opacity incumbents so a replacement count never
-    // cross-fades with its predecessor or dims merely for leaving the keyhole.
-    // Collision, viewport rejection, and horizon culling remain host-owned.
+
     stateless: true,
     edgeFade: 'none',
     horizonCull: true,
     terrainOcclusion: false,
-    // The camera can sit above 24,000 km in the supported full-globe view, and
-    // horizon clusters are farther from it than the camera's surface altitude.
+
     maxDistance: RADIO_GLOBE_INTERACTION_MAX_DISTANCE_M,
     distanceScale: {
       near: 100_000,
@@ -457,7 +441,6 @@ export function createRadioClusterOverlayEntry({ id, position, text, accent, sta
   };
 }
 
-/** Build one ambient station label while Cesium retains its point and picking. */
 export function createRadioSingletonOverlayEntry({ station, position, priority = 1 }) {
   if (!station?.id || !station?.name || !position) return null;
   return {
@@ -475,8 +458,7 @@ export function createRadioSingletonOverlayEntry({ station, position, priority =
     verticalOnly: true,
     placement: 'above',
     gapPx: 5,
-    // Camera/filter changes replace this bounded cohort. Prevent the prior
-    // cohort from fading over the current visible points.
+
     stateless: true,
     edgeFade: 'keyhole',
     horizonCull: true,
@@ -491,7 +473,6 @@ export function createRadioSingletonOverlayEntry({ station, position, priority =
   };
 }
 
-/** Return the bounded singleton-label allowance for the current camera scale. */
 export function radioSingletonLabelLimit(cameraHeightM) {
   const height = Math.max(0, Number(cameraHeightM) || 0);
   if (height >= GLOBAL_RADIO_ALTITUDE_M) return RADIO_SINGLETON_GLOBAL_LIMIT;
@@ -499,7 +480,6 @@ export function radioSingletonLabelLimit(cameraHeightM) {
   return RADIO_SINGLETON_NEAR_LIMIT;
 }
 
-/** Rank visible singleton stations by camera distance and stable station id. */
 export function selectRadioSingletonCandidates(candidates, limit = RADIO_SINGLETON_NEAR_LIMIT) {
   const distance = (candidate) => {
     const value = Number(candidate?.distanceM);
@@ -513,7 +493,6 @@ export function selectRadioSingletonCandidates(candidates, limit = RADIO_SINGLET
     .slice(0, Math.max(0, Math.floor(Number(limit) || 0)));
 }
 
-/** Rank and cap ambient Radio clusters before shared-host entry allocation. */
 export function selectRadioClusterCandidates(candidates, limit = RADIO_OVERLAY_COHORT_LIMIT) {
   return [...(candidates || [])]
     .sort((a, b) => (
@@ -523,15 +502,6 @@ export function selectRadioClusterCandidates(candidates, limit = RADIO_OVERLAY_C
     .slice(0, Math.max(0, Math.floor(Number(limit) || 0)));
 }
 
-/**
- * Preserve one-to-one overlay identity for overlapping clusters.
- * Cesium clustering is screen-space, so a small camera move may alter exact
- * membership even when the same geographic cluster remains visible. Every
- * positive overlap participates in greatest-contributor discovery, while
- * inheritance remains mutual-best: a current cluster accepts only one of its
- * greatest contributors and a prior identity transfers only to one of its
- * strongest split children.
- */
 export function reconcileRadioClusterCandidates(candidates, previous = [], createId = null) {
   const current = (Array.isArray(candidates) ? candidates : []).map((candidate, index) => {
     const stationIds = [...new Set((candidate?.stationIds || []).map((id) => String(id)))].sort();
@@ -600,9 +570,7 @@ export function reconcileRadioClusterCandidates(candidates, previous = [], creat
     && edge.overlap === greatestOverlapByPrior.get(edge.priorIndex)
   ));
   eligibleEdges.sort((a, b) => (
-    // Identity follows the contributor representing the largest share of the
-    // new cluster. Overlap-coefficient-first incorrectly lets a fully retained
-    // two-station minority beat a larger partial contributor during a merge.
+
     b.overlap - a.overlap
     || b.score - a.score
     || b.similarity - a.similarity
@@ -668,7 +636,6 @@ function clampRadioVolume(value) {
   return Math.min(1, Math.max(0, Number(value) || 0));
 }
 
-/** Return whether camera translation materially changes horizon visibility. */
 export function radioCameraPositionChanged(previous, current, epsilonM = HORIZON_CAMERA_MOVE_EPSILON_M) {
   if (!previous || !current) return true;
   const dx = Number(current.x) - Number(previous.x);
@@ -701,7 +668,6 @@ function volumeClock() {
     : Date.now();
 }
 
-/** Normalize one directory tag to a stable, lower-case display token. */
 export function normalizeRadioTag(value) {
   return String(value ?? '')
     .trim()
@@ -728,7 +694,6 @@ function detectedGenres(station) {
   return MUSIC_GENRES.filter(([genre]) => hasTag(station, [genre])).map(([genre]) => genre);
 }
 
-/** Return whether a station belongs in a station-tag category. */
 export function stationMatchesRadioCategory(station, categoryId) {
   if (categoryId === 'all') return true;
   if (categoryId.startsWith('genre:')) {
@@ -745,14 +710,12 @@ export function stationMatchesRadioCategory(station, categoryId) {
   return hasTag(station, CATEGORY_MATCHERS[categoryId] || []);
 }
 
-/** Return the shared CSS color for a canonical or detected-genre category. */
 export function radioCategoryColor(categoryId = 'other') {
   const normalized = String(categoryId || 'other');
   const canonical = normalized.startsWith('genre:') ? 'music' : normalized;
   return RADIO_CATEGORY_COLORS[canonical] || RADIO_CATEGORY_COLORS.other;
 }
 
-/** Format the concise count/category badge shown above a Radio cluster. */
 export function radioClusterBadgeText(categoryId = 'other', count = 0) {
   const normalized = String(categoryId || 'other');
   const canonical = normalized.startsWith('genre:') ? 'music' : normalized;
@@ -761,7 +724,6 @@ export function radioClusterBadgeText(categoryId = 'other', count = 0) {
   return `${stationCount} ${label}`;
 }
 
-/** Choose the category advertised by a cluster in the active station-tag view. */
 export function radioClusterCategoryId(stations, activeFilter = 'all') {
   const filter = String(activeFilter || 'all');
   if (filter !== 'all') {
@@ -788,20 +750,17 @@ export function radioClusterCategoryId(stations, activeFilter = 'all') {
   return clusterCategory;
 }
 
-/** Build the code-native four-corner bracket used by the selected station. */
 export function radioSelectionBracketSvg(color = RADIO_CATEGORY_COLORS.other) {
   const stroke = /^#[0-9a-f]{6}$/i.test(String(color)) ? String(color) : RADIO_CATEGORY_COLORS.other;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><path d="M2 13V2H13 M27 2H38V13 M38 27V38H27 M13 38H2V27" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="square"/></svg>`;
 }
 
-/** Choose one stable display category for a station that may match several filters. */
 export function radioStationCategoryId(station) {
   return RADIO_MARKER_CATEGORY_ORDER.find((categoryId) => (
     stationMatchesRadioCategory(station, categoryId)
   )) || 'other';
 }
 
-/** Build canonical and detected-genre categories from station-level tags. */
 export function buildRadioCategories(stations) {
   const rows = Array.isArray(stations) ? stations : [];
   const categories = [
@@ -829,13 +788,11 @@ export function buildRadioCategories(stations) {
   }));
 }
 
-/** Filter stations without changing the active stream or selection. */
 export function filterRadioStations(stations, categoryId = 'all') {
   return (Array.isArray(stations) ? stations : [])
     .filter((station) => stationMatchesRadioCategory(station, categoryId));
 }
 
-/** Return whether Radio Browser metadata identifies a station as English-language. */
 export function isEnglishRadioStation(station) {
   const languages = Array.isArray(station?.languages) ? station.languages : [];
   return languages.some((language) => {
@@ -857,7 +814,6 @@ function radioAngularDistance(station, anchor) {
   return 2 * Math.asin(Math.min(1, Math.sqrt(Math.max(0, haversine))));
 }
 
-/** Rank a copied station list by viewport distance, with an optional English-first tier. */
 export function rankRadioStationsForViewport(stations, anchor, { preferEnglish = false } = {}) {
   return (Array.isArray(stations) ? stations : [])
     .map((station, index) => ({
@@ -870,7 +826,6 @@ export function rankRadioStationsForViewport(stations, anchor, { preferEnglish =
     .map(({ station }) => station);
 }
 
-/** Rank stations for an explicit voice/player request without moving the camera. */
 export function rankRadioStationsForRequest(stations, {
   categoryId = 'all',
   anchor = null,
@@ -904,12 +859,10 @@ export function rankRadioStationsForRequest(stations, {
     : matches.slice();
 }
 
-/** Classify a globe-scale Radio view without flapping on Cesium height round-off. */
 export function radioViewIsGlobal(altitudeM) {
   return Number.isFinite(altitudeM) && Math.round(altitudeM) >= GLOBAL_RADIO_ALTITUDE_M;
 }
 
-/** Pure stale-response guard shared by the async directory update path. */
 export function radioRequestIsCurrent(
   generation,
   currentGeneration,
@@ -922,7 +875,6 @@ export function radioRequestIsCurrent(
     && sessionGeneration === currentSessionGeneration;
 }
 
-/** Resolve a station id from ordinary, selected, or Cesium cluster pick shapes. */
 export function radioStationIdFromPick(picked) {
   const pending = [picked?.id, picked?.primitive?.id];
   const seen = new Set();
@@ -945,7 +897,6 @@ export function radioStationIdFromPick(picked) {
   return null;
 }
 
-/** Map an integer tuner slot directly to one available directory station. */
 export function radioTunerSlot(value, stationCount) {
   const count = Math.max(0, Math.floor(Number(stationCount) || 0));
   if (!count) return { slot: 0, max: 0, locked: false, stationIndex: -1, leftIndex: -1, rightIndex: -1 };
@@ -961,12 +912,10 @@ export function radioTunerSlot(value, stationCount) {
   };
 }
 
-/** Snap a tuner release to the nearest available directory station. */
 export function radioTunerCommitSlot(value, stationCount) {
   return radioTunerSlot(value, stationCount);
 }
 
-/** Map one pointer coordinate to continuous absolute directory progress. */
 export function radioTunerPointerPosition(clientX, left, width, stationCount, insetPx = 7) {
   const count = Math.max(0, Math.floor(Number(stationCount) || 0));
   if (!count) return { ratio: 0, coordinate: 0, stationIndex: -1 };
@@ -982,7 +931,6 @@ export function radioTunerPointerPosition(clientX, left, width, stationCount, in
   };
 }
 
-/** Build a bounded virtual tuner tape around one continuous directory coordinate. */
 export function buildRadioTunerTicks(coordinate, stationCount, width, {
   insetPx = 7,
   minPitchPx = 14,
@@ -1032,7 +980,6 @@ export function buildRadioTunerTicks(coordinate, stationCount, width, {
   return { ticks, needleX, pitchPx, ratio: value / (count - 1) };
 }
 
-/** Plan a station-centered camera move that preserves altitude and view angle. */
 export function radioStationCameraPlan(station, cameraState = {}) {
   const targetLat = Number(station?.lat);
   const targetLon = Number(station?.lon);
@@ -1068,11 +1015,6 @@ export function radioStationCameraPlan(station, cameraState = {}) {
   };
 }
 
-/**
- * Decide whether Radio navigation should first restore a centered Earth view.
- * Fit-capable clipped discs and closer views whose optical center has reached
- * the Earth limb use the staged path; ordinary centered local views stay direct.
- */
 export function radioGlobeNeedsRecentering(geometry) {
   if (!geometry || isFullGlobeInsideKeyhole(geometry, false)) return false;
   const centeredGeometry = {
@@ -1096,7 +1038,6 @@ export function radioGlobeNeedsRecentering(geometry) {
   return geometry.earthRadius - centerOffset < GLOBE_ENTER_CLEARANCE_PX;
 }
 
-/** Preserve closer zoom while capping an extreme full-globe recovery. */
 export function radioGlobeRecenterHeight(currentHeight, fullGlobeCapable) {
   if (!Number.isFinite(currentHeight) || currentHeight < 0) return null;
   return fullGlobeCapable
@@ -1104,7 +1045,6 @@ export function radioGlobeRecenterHeight(currentHeight, fullGlobeCapable) {
     : currentHeight;
 }
 
-/** Bound one already ordered filtered directory without injecting outside selections. */
 export function buildRadioTunerBand(rankedStations, selected, limit = RADIO_TUNER_STATION_LIMIT) {
   const boundedLimit = Math.min(
     RADIO_TUNER_DIRECTORY_LIMIT,
@@ -1113,7 +1053,6 @@ export function buildRadioTunerBand(rankedStations, selected, limit = RADIO_TUNE
   return (Array.isArray(rankedStations) ? rankedStations : []).slice(0, boundedLimit);
 }
 
-/** Decide whether tuner static should be audible for the current handoff state. */
 export function radioTuningStaticShouldPlay({
   tuningActive = false,
   tuningStatic = false,
@@ -1174,12 +1113,10 @@ function rankedVisibleStations() {
   });
 }
 
-/** Return the deeply immutable healthy catalog generation shared with tuner consumers. */
 export function getRadioAcceptedCatalogSnapshot() {
   return _acceptedCatalogSnapshot;
 }
 
-/** Compare every station field that determines tuner presentation and playback. */
 export function radioStationResolutionMatches(frozenStation, currentStation) {
   if (!frozenStation || !currentStation) return false;
   for (const key of [
@@ -1204,7 +1141,6 @@ function tuningResolutionStation(id) {
   return id ? _tuningStationById.get(String(id)) || null : null;
 }
 
-/** Return an immutable snapshot consumed by the right-rail UI. */
 export function getRadioUIState() {
   const visible = visibleStations();
   const selected = selectedStation();
@@ -1246,12 +1182,11 @@ function emitState() {
     try {
       listener(snapshot);
     } catch {
-      // A broken consumer must not break playback or rendering.
+
     }
   }
 }
 
-/** Subscribe to radio state; the current state is delivered immediately. */
 export function subscribeToRadio(listener) {
   if (typeof listener !== 'function') return () => {};
   _listeners.add(listener);
@@ -1259,7 +1194,6 @@ export function subscribeToRadio(listener) {
   return () => _listeners.delete(listener);
 }
 
-/** Subscribe to explicit playback controls so voice handoffs cannot undo them. */
 export function subscribeToRadioPlaybackControls(listener) {
   if (typeof listener !== 'function') return () => {};
   _playbackControlListeners.add(listener);
@@ -1272,7 +1206,7 @@ function emitPlaybackControl(action, origin, attemptId = _activePlaybackAttempt?
     try {
       listener(event);
     } catch {
-      // Playback controls must remain usable if an observer fails.
+
     }
   }
 }
@@ -1291,9 +1225,9 @@ function installAudio({ replace = false } = {}) {
   const previousAudio = _audio;
   _audio = null;
   if (previousAudio) {
-    try { previousAudio.pause(); } catch { /* already stopped */ }
-    try { previousAudio.removeAttribute('src'); } catch { /* no source */ }
-    try { previousAudio.load(); } catch { /* detached media */ }
+    try { previousAudio.pause(); } catch {                       }
+    try { previousAudio.removeAttribute('src'); } catch {                 }
+    try { previousAudio.load(); } catch {                      }
   }
   const audio = new Audio();
   _audio = audio;
@@ -1336,11 +1270,11 @@ function installAudio({ replace = false } = {}) {
 
 function stopTuningNoiseSource() {
   if (_tuningNoiseSource) {
-    try { _tuningNoiseSource.stop(); } catch { /* already stopped */ }
-    try { _tuningNoiseSource.disconnect(); } catch { /* already disconnected */ }
+    try { _tuningNoiseSource.stop(); } catch {                       }
+    try { _tuningNoiseSource.disconnect(); } catch {                            }
   }
-  try { _tuningNoiseFilter?.disconnect(); } catch { /* already disconnected */ }
-  try { _tuningNoiseGain?.disconnect(); } catch { /* already disconnected */ }
+  try { _tuningNoiseFilter?.disconnect(); } catch {                            }
+  try { _tuningNoiseGain?.disconnect(); } catch {                            }
   _tuningNoiseSource = null;
   _tuningNoiseFilter = null;
   _tuningNoiseGain = null;
@@ -1392,13 +1326,11 @@ function installTuningNoise() {
   return true;
 }
 
-/** Return the complete accepted filtered directory in stable catalog order. */
 export function getRadioTunerStations(limit = RADIO_TUNER_STATION_LIMIT) {
   if (!radioPresentationAllowed() || !_acceptedCatalogSnapshot.stations.length) return [];
   return buildRadioTunerBand(visibleStations(), selectedStation(), limit);
 }
 
-/** Begin a direct-manipulation tuning gesture and pause the current stream. */
 export function beginRadioTuning() {
   if (!radioPresentationAllowed() || !visibleStations().length) return false;
   const snapshot = captureRadioTuningResolutionSnapshot();
@@ -1421,7 +1353,6 @@ export function beginRadioTuning() {
   return true;
 }
 
-/** Toggle low-volume synthesized static for tuner preview and stream handoff. */
 export function setRadioTuningStatic(active) {
   if (!radioPresentationAllowed() || !_tuningActive) return false;
   const next = Boolean(active);
@@ -1442,7 +1373,6 @@ function radioCameraState(camera = _viewer?.camera) {
   };
 }
 
-/** Radio may move the globe only while no tracked entity owns the follow camera. */
 export function radioCameraNavigationAllowed(viewer = _viewer) {
   return Boolean(viewer?.camera) && !viewer.trackedEntity;
 }
@@ -1613,7 +1543,6 @@ function rotateRadioStationIntoView(
   return focusRadioNavigationTarget(activeNavigation);
 }
 
-/** Preview a tuner station bracket and camera orientation without starting audio. */
 export function previewRadioTuningStation(id, { rotate = true } = {}) {
   if (!radioPresentationAllowed() || !_tuningActive) return false;
   const station = tuningResolutionStation(id);
@@ -1657,14 +1586,12 @@ function clearRadioTuningNoise({ emit = true, restoredStation = null } = {}) {
   if (emit) emitState();
 }
 
-/** Finish a tuning gesture and release its synthesized noise source. */
 export function endRadioTuning() {
   if (!_tuningActive && !_tuningStatic && !_tuningAwaitingStationId
       && !_tuningNoiseSource && !_cancelledTuningPresentationStation) return;
   clearRadioTuningNoise();
 }
 
-/** Cancel a tuning gesture and restore its frozen start marker for presentation only. */
 export function cancelRadioTuning() {
   if (!_tuningActive) return false;
   const restoredStation = tuningResolutionStation(_tuningStartStationId);
@@ -1672,7 +1599,6 @@ export function cancelRadioTuning() {
   return true;
 }
 
-/** Commit the exact frozen drag resolution or report that it is unavailable. */
 export function commitRadioTuningStation(id, { origin = 'programmatic' } = {}) {
   const frozenStation = tuningResolutionStation(id);
   const currentStation = _stationById.get(String(id)) || null;
@@ -1683,9 +1609,7 @@ export function commitRadioTuningStation(id, { origin = 'programmatic' } = {}) {
   }
   if (!radioStationResolutionMatches(frozenStation, currentStation)) {
     const stationId = frozenStation.id;
-    // A failed exact release owns the visible outcome. Do not let the previous
-    // selection—or changed metadata under the same ID—reappear between the
-    // frozen preview and the unavailable state.
+
     _selectedId = null;
     _selectionGeneration += 1;
     clearRadioTuningNoise({ emit: false });
@@ -1703,9 +1627,7 @@ export function commitRadioTuningStation(id, { origin = 'programmatic' } = {}) {
   _tuningCameraNavigation = null;
   _tuningResolutionSnapshot = EMPTY_ACCEPTED_CATALOG_SNAPSHOT;
   _tuningStationById = new Map();
-  // An exact tuner release owns its frozen target. A fallback armed by an
-  // earlier non-playing selection must never retarget this gesture if the
-  // broadcaster fails after release.
+
   _playFallbackId = null;
   _playFallbackFocus = null;
   _playFallbackOrigin = 'programmatic';
@@ -1763,14 +1685,11 @@ function recordDirectoryClick(id) {
   fetch(`/api/radio/click/${encodeURIComponent(id)}`, { method: 'POST' }).catch(() => {});
 }
 
-/** Play the selected broadcaster stream after an explicit user action. */
 export async function playSelectedRadio({ origin = 'programmatic', attemptId = null } = {}) {
   const station = selectedStation();
   if (!radioPresentationAllowed() || !station?.streamUrl) return false;
   if (_tuningActive) endRadioTuning();
-  // A media event carries no reliable attempt identity. Give every explicit
-  // play/resume/replacement its own element so queued events from the retired
-  // attempt remain bound to the discarded element and cannot mutate this one.
+
   installAudio({ replace: true });
   if (!_audio) return false;
 
@@ -1826,11 +1745,6 @@ export async function playSelectedRadio({ origin = 'programmatic', attemptId = n
   }
 }
 
-/**
- * Wait for confirmed Radio playback while voice owns a hard mute.
- * A fallback station may replace the first stream during this wait, so the
- * state subscription—not the first play() promise—is authoritative.
- */
 export function confirmRadioPlayback({
   startPlayback,
   subscribe,
@@ -1878,7 +1792,6 @@ export function confirmRadioPlayback({
   });
 }
 
-/** Start and verify a prepared station without ever making it audible under voice. */
 export function playPreparedRadioForVoice(options = {}) {
   if (!_voiceDucked) return Promise.resolve(false);
   return confirmRadioPlayback({
@@ -1889,7 +1802,6 @@ export function playPreparedRadioForVoice(options = {}) {
   });
 }
 
-/** Stop the shared stream and release its network resource. */
 export function stopRadioPlayback({ origin = 'programmatic', attemptId = null } = {}) {
   if (attemptId && _activePlaybackAttempt?.id !== attemptId) return false;
   const stoppedAttemptId = _activePlaybackAttempt?.id || null;
@@ -1915,7 +1827,6 @@ export function stopRadioPlayback({ origin = 'programmatic', attemptId = null } 
   return true;
 }
 
-/** Pause or resume the selected stream. Resuming is still click initiated. */
 export function toggleRadioPlayback({ origin = 'programmatic' } = {}) {
   if (['loading', 'playing', 'buffering'].includes(_audioState)) {
     return Promise.resolve(pauseRadioPlayback({ origin }));
@@ -1931,7 +1842,6 @@ export function toggleRadioPlayback({ origin = 'programmatic' } = {}) {
   return playSelectedRadio({ origin });
 }
 
-/** Pause Radio without toggling a stopped or already-paused stream back on. */
 export function pauseRadioPlayback({ origin = 'programmatic' } = {}) {
   if (!['loading', 'playing', 'buffering'].includes(_audioState)) return false;
   const pausedAttemptId = _activePlaybackAttempt?.id || null;
@@ -1951,7 +1861,6 @@ export function pauseRadioPlayback({ origin = 'programmatic' } = {}) {
   return true;
 }
 
-/** Set shared audio volume, clamped to [0, 1]. */
 export function setRadioVolume(value) {
   if (!radioPresentationAllowed()) return false;
   const volume = clampRadioVolume(value);
@@ -1967,7 +1876,6 @@ export function setRadioVolume(value) {
   return true;
 }
 
-/** Durable Radio preferences; this surface never creates or plays audio. */
 export function setRadioParams(params = {}) {
   const nextFilter = Object.hasOwn(params, 'filter')
     ? normalizeRadioFilter(params.filter)
@@ -2018,10 +1926,6 @@ export function getRadioParams() {
   return { filter: _filter, volume: _userVolume };
 }
 
-/**
- * Mute Radio during a live voice turn, then gently restore the user-owned
- * volume after voice returns to standby. Repeated state sync is idempotent.
- */
 export function setRadioVoiceDucking(ducked, {
   restoreDelayMs = VOICE_RESTORE_DELAY_MS,
   restoreDurationMs = VOICE_RESTORE_DURATION_MS,
@@ -2209,8 +2113,7 @@ function publishRadioOverlayEntries() {
     const singletonEntry = createRadioSingletonOverlayEntry({
       station: candidate.station,
       position: candidate.position,
-      // Cluster priorities begin at three. Keep clusters authoritative while
-      // retaining nearest-first singleton ordering inside the ambient lane.
+
       priority: 2 - (index / Math.max(1, singletonCandidates.length + 1)),
     });
     if (singletonEntry) entries.push(singletonEntry);
@@ -2251,7 +2154,6 @@ function focusStation(station) {
   return true;
 }
 
-/** Select a station. Playback occurs only when autoplay is explicitly true. */
 export function selectRadioStation(id, {
   autoplay = false,
   focus = false,
@@ -2288,7 +2190,6 @@ export function selectRadioStation(id, {
   return true;
 }
 
-/** Select the previous or next station and optionally retain a UI-owned band order. */
 export function cycleRadioStation(direction = 1, {
   rotate = false,
   stationIds = null,
@@ -2326,7 +2227,6 @@ export function cycleRadioStation(direction = 1, {
   });
 }
 
-/** Select and optionally play the best station for a location/category request. */
 export function selectRequestedRadioStation(criteria = {}, { autoplay = true, origin = 'programmatic' } = {}) {
   if (!radioPresentationAllowed()) return null;
   const requestedCategory = String(criteria.categoryId || 'all');
@@ -2369,12 +2269,10 @@ function updateRenderVisibility({ force = true } = {}) {
     _selectedEntity.show = selectedVisible;
   }
   scheduleRadioOverlayPublish();
-  // The horizon timer can commit AFTER the camera settles and the governor
-  // parks the scene — a changed show flag needs one frame. (perf wave 2 fix)
+
   if (visibilityChanged) governorRequestRender('radio-horizon');
 }
 
-/** Change marker/list category without interrupting an active station. */
 export function setRadioFilter(categoryId) {
   if (!radioPresentationAllowed()) return false;
   const valid = _categories.some((category) => category.id === categoryId);
@@ -2388,9 +2286,7 @@ export function setRadioFilter(categoryId) {
   if (changed) resetRadioClusterOverlayIdentities();
   updateRenderVisibility();
   if (changed && _dataSource?.clustering?.enabled) {
-    // Entity visibility changes do not invalidate Cesium's existing cluster
-    // primitives. Toggle a public clustering input twice to mark the current
-    // cluster set dirty without changing its effective configuration.
+
     const clusterPoints = _dataSource.clustering.clusterPoints;
     _dataSource.clustering.clusterPoints = !clusterPoints;
     _dataSource.clustering.clusterPoints = clusterPoints;
@@ -2401,7 +2297,6 @@ export function setRadioFilter(categoryId) {
   return true;
 }
 
-/** Retain refresh identities only while every represented station still exists. */
 export function retainRadioClusterIdentitiesForStations(previous, stations) {
   const stationIds = new Set((stations || []).map((station) => String(station?.id || '')).filter(Boolean));
   return (previous || []).filter((candidate) => (
@@ -2474,8 +2369,7 @@ function installClusterStyling() {
     const clusterCategory = radioClusterCategoryId(clusteredStations, _filter);
     const clusterColor = Cesium.Color.fromCssColorString(radioCategoryColor(clusterCategory));
     // Cesium assigns the entity-id array only to the generated cluster label.
-    // Mirror it to the visible point so clicking either part of the callout
-    // resolves the first station and remains a direct playback gesture.
+
     cluster.point.id = clusteredEntities;
     cluster.billboard.id = clusteredEntities;
     cluster.label.show = false;
@@ -2566,9 +2460,7 @@ function installInteraction() {
       document.dispatchEvent(new CustomEvent('gev:radio-selected', { detail: { stationId } }));
     }
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-  // Polling remains bounded during flights, but a stationary camera no longer
-  // rewrites every station's visibility four times per second while voice and
-  // audio processing share the main thread.
+
   _horizonTimer = setInterval(() => updateRenderVisibility({ force: false }), HORIZON_TICK_MS);
 }
 
@@ -2580,7 +2472,6 @@ function removeInteraction() {
   _horizonTimer = null;
 }
 
-/** Radio layer lifecycle implementation. */
 export const radioLayer = {
   id: 'radio',
   name: 'Radio',
@@ -2588,7 +2479,6 @@ export const radioLayer = {
   source: 'Radio Browser',
   updateInterval: 45 * 60 * 1000,
 
-  /** Initialize the Cesium data source and the single audio element. */
   init(viewer) {
     _sessionGeneration += 1;
     _viewer = viewer;
@@ -2604,14 +2494,12 @@ export const radioLayer = {
     setOverlaySourceVisible(RADIO_OVERLAY_SOURCE_ID, false);
   },
 
-  /** Show stations. Enabling or preset restoration never starts audio. */
   enable() {
     _enabled = true;
     syncRadioLifecyclePresentation();
     emitState();
   },
 
-  /** Apply the manager-owned lifecycle gate to visible and pickable Radio state. */
   setLifecyclePresentation({ lifecycleState = null, enabled = false, uncertain = false } = {}) {
     const settledState = enabled ? 'enabled' : 'disabled';
     const normalizedState = ['enabling', 'enabled', 'disabling', 'disabled'].includes(lifecycleState)
@@ -2626,7 +2514,6 @@ export const radioLayer = {
     emitState();
   },
 
-  /** Hide the layer and stop playback without forgetting the selected station. */
   disable() {
     _sessionGeneration += 1;
     _enabled = false;
@@ -2655,7 +2542,6 @@ export const radioLayer = {
     emitState();
   },
 
-  /** Refresh directory metadata through the hardened same-origin broker. */
   async update() {
     if (!_enabled) return;
     const generation = ++_requestGeneration;
@@ -2707,9 +2593,7 @@ export const radioLayer = {
         throw new Error('Radio directory omitted its catalog instance');
       }
       const preservingWarmCatalog = _stations.length > 0 && (body.stale || body.degraded);
-      // Generations are only comparable within one producer instance. A new
-      // instance token (server restart, different proxy process) starts a fresh
-      // sequence: never a repeat and never a regression.
+
       const sameCatalogInstance = _acceptedCatalogSnapshot?.instance === catalogInstance;
       const currentAcceptedGeneration = sameCatalogInstance
         ? _acceptedCatalogSnapshot?.generation
@@ -2776,7 +2660,6 @@ export const radioLayer = {
     }
   },
 
-  /** Release rendering, event, request, and playback resources. */
   destroy() {
     this.disable();
     cancelRadioVolumeTransition();
@@ -2822,7 +2705,6 @@ export const radioLayer = {
     _playbackControlListeners.clear();
   },
 
-  /** Layer statistics for HUD/debug surfaces. */
   getStats() {
     return {
       count: _stations.length,

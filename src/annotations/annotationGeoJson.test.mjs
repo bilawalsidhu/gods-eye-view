@@ -1,5 +1,5 @@
-// Pure round-trip + fail-closed tests for the annotation <-> GeoJSON interchange.
-// Run with: npm test   (node --test). No framework, no Cesium, no browser.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -9,7 +9,6 @@ import {
   featureCollectionToAnnotations,
 } from './annotationGeoJson.js';
 
-// A round-trip preserves the semantic fields (transient render state is intentionally not carried).
 const roundTrip = (anno) => featureToAnnotation(annotationToFeature(anno));
 
 test('point (pin/highlight/label) round-trips, height preserved', () => {
@@ -23,7 +22,7 @@ test('point (pin/highlight/label) round-trips, height preserved', () => {
 
   const hl = { type: 'highlight', id: 'anno-2', label: 'spot', color: 'amber', ttlMs: 30000,
     anchor: { lon: 2.29, lat: 48.85 }, to: null, ring: null };
-  assert.deepEqual(roundTrip(hl), hl); // no height -> 2D position
+  assert.deepEqual(roundTrip(hl), hl);
 });
 
 test('area polygon round-trips: ring closed in GeoJSON, un-closed on import; centroid preserved', () => {
@@ -34,10 +33,10 @@ test('area polygon round-trips: ring closed in GeoJSON, un-closed on import; cen
   const f = annotationToFeature(area);
   assert.equal(f.geometry.type, 'Polygon');
   const gjRing = f.geometry.coordinates[0];
-  assert.equal(gjRing.length, 5); // 4 vertices + explicit closing point
-  assert.deepEqual(gjRing[0], gjRing[gjRing.length - 1]); // closed
+  assert.equal(gjRing.length, 5);
+  assert.deepEqual(gjRing[0], gjRing[gjRing.length - 1]);
   assert.deepEqual(f.properties['gev:anchor'], [-122.434, 37.804]);
-  assert.deepEqual(roundTrip(area), area); // ring back to 4, anchor from gev:anchor
+  assert.deepEqual(roundTrip(area), area);
 });
 
 test('synthesized + building props are preserved', () => {
@@ -104,15 +103,15 @@ test('malformed input fails CLOSED (returns null / skips)', () => {
   assert.equal(featureToAnnotation(null), null);
   assert.equal(featureToAnnotation({}), null);
   assert.equal(featureToAnnotation({ type: 'NotAFeature' }), null);
-  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} }), null); // no gev:type
-  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { 'gev:type': 'route' } }), null); // route needs LineString
-  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1], [2, 2]] }, properties: { 'gev:type': 'arrow' } }), null); // arrow needs exactly 2
-  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 1]]] }, properties: { 'gev:type': 'area' } }), null); // <4 positions
-  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Point', coordinates: ['x', 0] }, properties: { 'gev:type': 'pin' } }), null); // non-finite
-  // unknown type on the annotation side too
+  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} }), null);
+  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { 'gev:type': 'route' } }), null);
+  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1], [2, 2]] }, properties: { 'gev:type': 'arrow' } }), null);
+  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 1]]] }, properties: { 'gev:type': 'area' } }), null);
+  assert.equal(featureToAnnotation({ type: 'Feature', geometry: { type: 'Point', coordinates: ['x', 0] }, properties: { 'gev:type': 'pin' } }), null);
+
   assert.equal(annotationToFeature({ type: 'blob', anchor: { lon: 0, lat: 0 } }), null);
   assert.equal(annotationToFeature(null), null);
-  // collection helpers never throw on junk
+
   assert.deepEqual(featureCollectionToAnnotations({ type: 'X' }), []);
   assert.deepEqual(annotationsToFeatureCollection('nope'), { type: 'FeatureCollection', features: [] });
 });

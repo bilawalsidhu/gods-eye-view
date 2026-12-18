@@ -11,13 +11,12 @@ const realtime = readFileSync(new URL('./voice/gevRealtime.js', import.meta.url)
 const voice = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
-/** Parse the Realtime tool array out of the Vite config as real data. */
 function realtimeTools() {
   const start = voice.indexOf('const GEV_REALTIME_TOOLS = [');
   const end = voice.indexOf('\n];', start);
   assert.ok(start >= 0 && end > start, 'Realtime tool schema block is missing');
   const literal = voice.slice(start + 'const GEV_REALTIME_TOOLS = '.length, end + 2);
-  // The block is pure data; evaluating it beats regexing nested schemas.
+
   return new Function(`return ${literal};`)();
 }
 
@@ -30,8 +29,7 @@ test('Realtime schema exposes the authoritative 28-tool inventory', () => {
   assert.ok(names.includes('control_cockpit'));
   assert.ok(names.includes('select_nearest_aircraft'));
   assert.ok(names.includes('control_radio'));
-  // Every tool closes its parameter object: an open schema lets the model
-  // invent arguments the runner silently drops.
+
   for (const tool of tools) {
     assert.equal(tool.type, 'function', `${tool.name} is not a function tool`);
     assert.equal(
@@ -44,13 +42,10 @@ test('Realtime schema exposes the authoritative 28-tool inventory', () => {
 });
 
 test('the counting contract is stated in the Realtime instructions', () => {
-  // Owner ruling: "near" has one meaning per state, and every count names its
-  // scope. Instruction text is the only place the narration rules can live, so
-  // it is pinned — a silent trim here is a silent behaviour change.
+
   const start = voice.indexOf("'COUNTING CONTRACT");
   assert.ok(start >= 0, 'the counting contract instruction is missing');
-  // One instruction per source line; the string carries escaped quotes, so take
-  // the line rather than trying to match a quoted literal.
+
   const text = voice.slice(start, voice.indexOf('\n', start));
   assert.match(text, /Contacts is ACTIVE/, 'rule 1: active means the Contacts window');
   assert.match(text, /contactsWindow/, 'rule 1 names its mechanism');
@@ -129,7 +124,7 @@ test('the two Context/Cockpit tools pin their enums and required arguments', () 
     ['flights', 'military', 'ais-live-vessels', 'military-installations'],
     'the layer filter must match the four Context cohorts exactly',
   );
-  // aircraftClass is deliberately open (free-form class names), but still typed.
+
   assert.equal(cockpit.parameters.properties.aircraftClass.type, 'string');
   assert.equal(cockpit.parameters.properties.aircraftClass.enum, undefined);
 });
@@ -137,7 +132,6 @@ test('the two Context/Cockpit tools pin their enums and required arguments', () 
 test('the edited existing tools changed exactly as intended', () => {
   const byName = new Map(realtimeTools().map((tool) => [tool.name, tool]));
 
-  // Edit 1: the Context panel became voice-addressable alongside set_context_mode.
   const panel = byName.get('set_panel_open');
   assert.deepEqual(
     panel.parameters.properties.panelId.enum,
@@ -145,27 +139,17 @@ test('the edited existing tools changed exactly as intended', () => {
   );
   assert.deepEqual(panel.parameters.required, ['panelId', 'open']);
 
-  // Edit 2: description only — the view state now reports Context and Cockpit.
   const viewState = byName.get('get_current_view_state');
   assert.match(viewState.description, /Context, Cockpit/);
   assert.deepEqual(viewState.parameters.properties, {});
 
-  // Edit 3: dependent multi-tool navigation can wait for the destination view.
   const location = byName.get('fly_to_location');
   assert.equal(location.parameters.properties.waitForArrival.type, 'boolean');
   assert.match(location.parameters.properties.waitForArrival.description, /arrived=true/);
 });
 
 test('no unchanged Realtime tool definition drifts silently', () => {
-  // Context/Cockpit parity, the dependent-location wait edit, and the retired
-  // `bing-road` stack leaving `set_map_stack`'s enum are the known schema
-  // changes. Everything else must be byte-identical: an unnoticed edit
-  // to a shipped tool changes
-  // model behavior in production with nothing in review to catch it.
-  //
-  // If this fails and the change was deliberate, re-derive the digest and say
-  // in the mic-test brief which tools moved — the session cache busts on any
-  // schema change.
+
   const TOUCHED = new Set([
     'set_context_mode',
     'control_cockpit',

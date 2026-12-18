@@ -21,9 +21,9 @@ import {
   neighborFloorM, reportMeshFloorCell, setMeshFloorPreferred, _clearMeshFloorCellsForTest,
 } from '../src/data/groundFloor.js';
 
-const CONTACTS = 200;   // a dense airport view, every contact probing at once
-const TICK_MS = 80;     // the fleet dead-reckoning cadence
-const THROTTLE_MS = 500; // NEIGHBOR_FLOOR_PROBE_MS
+const CONTACTS = 200;
+const TICK_MS = 80;
+const THROTTLE_MS = 500;
 
 setMeshFloorPreferred(true);
 for (const [label, warm] of [
@@ -38,13 +38,13 @@ for (const [label, warm] of [
     if (warm) {
       for (let dLat = -1; dLat <= 1; dLat += 1) {
         for (let dLon = -1; dLon <= 1; dLon += 1) {
-          if (dLat === 0 && dLon === 0) continue; // the contact's OWN cell stays cold
+          if (dLat === 0 && dLon === 0) continue;
           reportMeshFloorCell(cell.lat + dLat * 0.001, cell.lon + dLon * 0.001, 100 + i);
         }
       }
     }
   }
-  for (let w = 0; w < 200; w += 1) for (const c of cells) neighborFloorM(c); // settle the JIT
+  for (let w = 0; w < 200; w += 1) for (const c of cells) neighborFloorM(c);
   const runs = [];
   for (let r = 0; r < 60; r += 1) {
     const t0 = process.hrtime.bigint();

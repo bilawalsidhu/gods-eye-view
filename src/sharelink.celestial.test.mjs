@@ -144,13 +144,6 @@ test('camera-only, partial, and malformed panel shares remain valid incoming sta
   }
 });
 
-// Both `bing-road` and the `k` panel token belonged to the retired left Map
-// Stack panel. Nothing is owed to a link that carried them — no build with
-// either one ever shipped publicly — so the parser no longer knows them, and
-// each takes the ordinary unknown path: an unrecognized panel token is skipped,
-// and an unrecognized stack id lands on the controller's photoreal fallback
-// (pinned live in `scripts/qa-map-source-tray.mjs`). The camera half of such a
-// link must still restore.
 test('a retired-vocabulary link degrades to the unknown paths instead of failing', () => {
   const parsed = makeManager('#v=2&lat=10&lon=20&map=bing-road&ui=k.c.0').parseInitialHash();
   assert.equal(parsed.lat, 10);
@@ -190,8 +183,7 @@ test('a shared view reserves its own camera without cancelling its saved Follow'
     "  _beginDeferredNavigation(noun = 'location', { cancelPendingSelection = true } = {}) {",
     '  /** Final authority check and release immediately before a delayed flight. */',
   );
-  // The shared view's own `cancelPendingSelection` must reach the stamp; other
-  // stamp options may ride alongside it.
+
   assert.match(deferred, /_stampNavigation\(\{ cancelPendingSelection[^)]*\}\)/);
 });
 
@@ -284,12 +276,6 @@ test('keyhole fade controls default and round-trip as normalized percentages', (
   assert.equal(params.get('kf'), '22');
   assert.equal(params.get('ko'), '30');
 });
-
-// ── `sce` is a BAND, not a free number (review round 2) ───────────────────────
-//
-// The terminus is documented and supported as 94..100. Parsing clamped to
-// 0..100, so `sce=0` produced an unsupported sub-94 terminus — a hole in the
-// mask, not a scope — and the next hash write serialized it straight back out.
 
 test('sce is clamped into the supported 94..100 band on the way in', () => {
   assert.equal(makeManager('#lat=10&lon=20&sce=97').parseInitialHash().scopeTerminusPct, 97);
@@ -456,15 +442,8 @@ test('every explicit visual UI gesture claims restore authority before it mutate
   );
 });
 
-// Contacts OWNS detection while it is active (forced Dense @ 75%). That makes
-// an explicit Context transition a visual-lane gesture exactly like the HUD or
-// detection controls: without a claim, the share restore that lands 1.5 s into
-// startup re-applies the link's `dm`/`dd` straight over the forced preset and
-// Contacts silently loses its own overlay. The sweep above enumerates routes
-// explicitly, so a missing Context route was simply invisible to it.
 test('explicit Context transitions claim the visual restore lane before transitioning', () => {
-  // The named helper IS the claim; its body is pinned to the real lane call
-  // immediately below, so routes may use either spelling.
+
   const assertContextClaimsBefore = (block, mutation, label) => {
     const claimIndex = Math.min(
       ...['_claimContextVisualAuthority()', "claimRestoreLane?.('visual')"]
@@ -499,12 +478,9 @@ test('explicit Context transitions claim the visual restore lane before transiti
     assertContextClaimsBefore(contextPanel.slice(startIndex, endIndex), 'this._selectContextMode(', label);
   }
 
-  // The voice/tool facade validates the mode first, then transitions.
   const facade = sourceBlock('  async setContextMode(mode, {', '  getCockpitState() {');
   assertContextClaimsBefore(facade, 'this._selectContextMode(', 'setContextMode facade');
-  // Authority is taken per validated branch, never ahead of validation. The
-  // OFF branch is validated by its own guard; the named-mode branch must claim
-  // only AFTER the unknown-mode rejection, so a rejected request takes nothing.
+
   const offGuardIndex = facade.indexOf("if (!mode || mode === 'off')");
   const rejectIndex = facade.indexOf('Unknown context mode');
   assert.ok(offGuardIndex >= 0, 'setContextMode must keep its OFF guard');
@@ -526,9 +502,6 @@ test('explicit Context transitions claim the visual restore lane before transiti
   );
 });
 
-// Claiming the lane must NOT masquerade as the operator hand-editing
-// detection: `_detectionUserOverridden` is what suppresses the military-style
-// auto-enable for the rest of the session. Contacts entry is not that.
 test('Context lane claims never set the session detection-override flag', () => {
   const contextPanel = sourceBlock('  _initGlobalContextPanel() {', '  async _runUserFacingContextAction(');
   const facade = sourceBlock('  async setContextMode(mode, {', '  getCockpitState() {');

@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-/**
- * Moving visual evidence for focus de-emphasis and aircraft recession.
- *
- * The operator owns the live dev server; this script never starts one:
- *   node scripts/qa-focus-evidence.mjs --url http://localhost:4173 \
- *     --screenshots-dir qa-shots/focus-evidence \
- *     --json qa-shots/focus-evidence/report.json
- *   node scripts/qa-focus-evidence.mjs --headful --smoke
- *   node scripts/qa-focus-evidence.mjs --url http://localhost:4173 \
- *     --params '{"focus":{"dimFloor":0.35},"horizon":{"scaleFloor":0.5}}'
- *   node scripts/qa-focus-evidence.mjs --headful --basemap osm
- *
- * The harness owns the Cesium frame clock during capture: every frame applies
- * synthetic updates, advances explicit virtual time, calls scene.render(),
- * then screenshots. Headless mode keeps SwiftShader for CI-relative evidence;
- * --headful drops those flags and is the real-GPU visual sign-off path.
- */
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -53,8 +36,7 @@ const TARGET = Object.freeze({
   altitudeM: 3_000,
   klass: 'airliner',
 });
-// Owner's 13:58 horizon composition: a low, east-facing regional view whose
-// distant field sits close to the geometric limb instead of a whole-globe view.
+
 const HORIZON_CAMERA = Object.freeze([
   -100, 30, 1_000_000, Math.PI / 2, -0.52,
 ]);
@@ -138,8 +120,7 @@ async function awaitTilesSettled(page, scenario) {
     const gev = window.__godsEyeView;
     const controller = gev.mapStackController;
     const activeStack = controller?.getActiveId?.() || null;
-    // The map-stack controller owns the authoritative Google tileset handle;
-    // the bootstrap field is retained only as a compatibility fallback.
+
     const tileset = controller?.googleTileset || gev.tileset || null;
     const applicable = activeStack === 'photoreal' && tileset?.show !== false;
     if (!applicable) {
@@ -199,9 +180,7 @@ async function capture(page, scenario, frame) {
   }
   const tileReadiness = await readTileReadiness(page);
   const out = shotPath(scenario, frame);
-  // Chromium's Page.captureScreenshot can wedge while a manually driven
-  // WebGL surface is paused. Reading the explicitly rendered canvas captures
-  // that same frame without handing frame ownership back to the browser.
+
   const dataUrl = await page.evaluate(() => (
     window.__godsEyeView.viewer.scene.canvas.toDataURL('image/png')
   ));
@@ -236,16 +215,13 @@ async function advanceEvidenceFrame(page, deltaMs = FRAME_MS) {
     JulianDate.addSeconds(viewer.clock.currentTime, stepMs / 1000, viewer.clock.currentTime);
     viewer.dataSourceDisplay?.update(viewer.clock.currentTime);
     viewer.scene.render(viewer.clock.currentTime);
-    // Cross a task boundary so Chrome can commit the explicitly rendered
-    // surface before capture. Cesium's drained default loop stays disabled.
+
     return new Promise((resolve) => setTimeout(() => resolve(nowMs), 0));
   }, deltaMs);
 }
 
 async function advanceEvidenceDuration(page, durationMs) {
-  // Cross one 80 ms consumer quantum to publish newly changed desired state,
-  // then jump to the requested endpoint. A zero-delta render is insufficient:
-  // the production focus passes correctly retain their cadence gate.
+
   const totalMs = Math.max(0, durationMs);
   const publishMs = Math.min(80, totalMs);
   await advanceEvidenceFrame(page, publishMs);
@@ -395,17 +371,14 @@ async function runControlledCrossing(page, effectiveParams) {
   await injectAndTrackTarget(page, [{ ...TARGET, id: 'f0c002', callsign: 'CROSS2' }]);
   if (SMOKE) console.log('    setup: read tracked basis');
   const basis = await readTrackedBasis(page);
-  // Stay beyond the default 8% range-side hysteresis band so S1 exercises
-  // the farther-contact dim path instead of hovering in its neutral band.
+
   const crossingDepthM = Math.max(600, basis.targetDistanceM * 0.12);
   const start = screenPlanePosition(basis, -180, 0, crossingDepthM);
   await page.evaluate((position) => {
     const seam = window.__godsEyeView.dataManager.layers.get('flights').module.__focusEvidence;
     seam.moveAircraft([{ id: 'f0c002', cartesian: position, trackDeg: 90 }]);
   }, start);
-  // The placeholder begins at the target so tracking can establish its camera
-  // first. Restore fully off-target before frame 0; otherwise the sequence
-  // would start with inherited dimming rather than showing a true attack.
+
   if (SMOKE) console.log('    setup: settle off-target contact');
   await advanceEvidenceDuration(page, effectiveParams.focus.releaseMs + 150);
   const frames = [];
@@ -435,7 +408,7 @@ async function vesselRowsAroundTarget(page) {
       const eastM = Math.cos(angle) * (15 + (i % 3) * 12);
       const northM = Math.sin(angle) * (15 + (i % 3) * 12);
       // Cesium.Transforms is not global; a small local lat/lon offset is
-      // sufficient at harbor scale and keeps the injected vessel at sea level.
+
       const carto = Cartographic.fromCartesian(target, ellipsoid);
       const lat = carto.latitude * 180 / Math.PI + northM / 111_320;
       const lon = carto.longitude * 180 / Math.PI
@@ -457,9 +430,7 @@ async function vesselRowsAroundTarget(page) {
 async function runHarborClutter(page, effectiveParams) {
   const scenario = 's2-harbor-clutter';
   const lowTarget = { ...TARGET, altitudeM: 50 };
-  // Harbor contacts straddle the tracked low-altitude subject's range. This
-  // scenario deliberately exercises the documented tunable all-overlap policy
-  // instead of being neutralized by the production `allow` range band.
+
   const clutterFocus = { ...effectiveParams.focus, nearerBehavior: 'dim' };
   await injectAndTrackTarget(page, [], lowTarget);
   const rows = await vesselRowsAroundTarget(page);

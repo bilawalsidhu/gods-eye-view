@@ -1,9 +1,5 @@
-// Pins for the L9 matrix's verdict classifier (scripts/qa-l9-matrix.mjs).
-//
-// The matrix is a RELEASE GATE, so the only bug class that really matters is a
-// check that reports green without verifying anything. Every assertion here
-// locks one path where that was possible. Mirrors src/unitTestRunner.test.mjs,
-// which likewise pins logic that lives under scripts/.
+
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -16,10 +12,8 @@ import {
 
 const run = (over = {}) => ({ code: 0, out: '', err: '', timedOut: false, ...over });
 
-// ── the closed outcome enum ───────────────────────────────────────────────
 test('a malformed verdict cannot slip through as a silent skip', () => {
-  // Previously these rendered as SKIPPED[undefined], landed in no counter, and
-  // left the run green.
+
   for (const bad of [undefined, null, 'PASS', 42, [], {}]) {
     const v = normalizeVerdict(bad);
     assert.equal(v.status, CRASH, `expected CRASH for ${JSON.stringify(bad)}`);
@@ -46,10 +40,8 @@ test('valid verdicts pass through untouched', () => {
   }
 });
 
-// ── harness scoreboard reading ────────────────────────────────────────────
 test('a missing scoreboard is a harness crash, not an environment skip', () => {
-  // Exit 2 is NOT evidence of environment: several harnesses use it for
-  // arbitrary top-level exceptions.
+
   const v = classifyNoScoreboard('RESULT', run({ code: 2, err: 'TypeError: boom' }));
   assert.equal(v.status, CRASH);
 });
@@ -77,9 +69,8 @@ test('failures and post-report exits are never green', () => {
   assert.equal(readResultLine(run({ out: 'RESULT: 8 passed, 0 failed' })).status, PASS);
 });
 
-// ── anchored, single-verdict parsing ──────────────────────────────────────
 test('a scoreboard line with trailing garbage is not a scoreboard', () => {
-  // Non-anchored matching accepted this and reported a clean pass.
+
   const v = readResultLine(run({ out: 'RESULT: 8 passed, 0 failed AND THEN EVERYTHING EXPLODED' }));
   assert.equal(v.status, CRASH);
 });
@@ -107,7 +98,6 @@ test('a single well-formed line still parses, indentation and all', () => {
   assert.equal(readFloorVerdict(run({ out: 'low contacts...\nVERDICT: PASS' })).status, PASS);
 });
 
-// ── engines range, not just the major version ─────────────────────────────
 test('the engines floor is enforced, not just the major version', () => {
   const range = '>=24.14.0 <25 || >=26 <27';
   assert.equal(satisfiesEngines('24.0.0', range), false, '24.0.0 is below the 24.14.0 floor');
@@ -123,10 +113,6 @@ test('an unevaluable engines range reports unknown rather than guessing', () => 
   assert.equal(satisfiesEngines('24.19.0', '^24.14.0'), null);
 });
 
-// ── A3 pins the runtime it actually invoked ───────────────────────────────
-// A full pass run under `mise exec node@24 --` still re-execed system Node 25
-// through npm; the forced gate refused ("received 25.6.1") and A3 reported it
-// as a product failure. A3 now invokes the binary directly and checks it.
 test('only a parseable Node 24 counts as the calibrated allocation runtime', () => {
   assert.equal(isCalibratedAllocationRuntime('v24.19.0'), true);
   assert.equal(isCalibratedAllocationRuntime('24.19.0'), true, 'the v prefix is optional');
@@ -137,18 +123,15 @@ test('only a parseable Node 24 counts as the calibrated allocation runtime', () 
   }
 });
 
-// ── C10 separates "never fetched" from "fetched and empty" ────────────────
 test('traffic is inconclusive only when the flow fetch never landed', () => {
-  // The observed full-pass shape: road graph answered, flow tiles still in
-  // flight when the budget expired. Nothing was observed, so nothing is claimed.
+
   assert.equal(trafficFlowInconclusive({ mode: 'live', tilesFetched: 0, loading: true, count: 900 }), true);
   assert.equal(trafficFlowInconclusive({ mode: 'live', tilesFetched: 0, loadingLabel: 'SYNCING…' }), true,
     'a live loading label is the same evidence as the loading flag');
 });
 
 test('a traffic result that landed empty keeps failing', () => {
-  // The Overpass-outage signature: tiles fetched, no road graph to colour.
-  // Absorbing this into "inconclusive" would hide a real outage.
+
   assert.equal(trafficFlowInconclusive({ mode: 'live', tilesFetched: 4, loading: true, flowBuckets: {} }), false);
   assert.equal(trafficFlowInconclusive({ mode: 'live', tilesFetched: 0, loading: false }), false,
     'settled with no fetch attempted is a failure, not a slow measurement');
@@ -159,7 +142,6 @@ test('a traffic result that landed empty keeps failing', () => {
   assert.equal(trafficFlowInconclusive(null), false);
 });
 
-// ── finding 6: contradictory cockpit output ───────────────────────────────
 test('READY with a nonzero failure count is contradictory, not a pass', () => {
   const v = readCockpit(run({ out: 'RESULT: READY (3 failures)' }));
   assert.equal(v.status, CRASH);
@@ -171,14 +153,12 @@ test('cockpit READY passes only at zero failures', () => {
   assert.equal(readCockpit(run({ out: 'RESULT: NOT_READY (2 failures)' })).status, FAIL);
 });
 
-// ── the floor oracle's preconditions ──────────────────────────────────────
 test('an inconclusive floor verdict fails the oracle, it does not skip it', () => {
   const v = readFloorVerdict(run({ out: 'low contacts with plausible mesh readings: 0; buried (< -2m): 0\nVERDICT: INCONCLUSIVE' }));
   assert.equal(v.status, FAIL);
   assert.match(v.detail, /no candidates/i);
 });
 
-// ── key-state guard ───────────────────────────────────────────────────────
 test('an unknown key state fails; it never becomes an owner-run skip', () => {
   const v = keyGuard('FIRMS', 'error');
   assert.equal(v.status, FAIL);
@@ -187,7 +167,6 @@ test('an unknown key state fails; it never becomes an owner-run skip', () => {
   assert.equal(keyGuard('FIRMS', false), null);
 });
 
-// ── finding 5: known conditions explain, never excuse ─────────────────────
 test('a known condition annotates a failure without changing it', () => {
   const conditions = [{ when: /no console errors[\s\S]{0,300}?503/, note: 'not key-tolerant' }];
   const annotated = applyKnownConditions(fail('8 passed, 1 failed'), conditions,
@@ -204,9 +183,8 @@ test('a known condition is evidence-gated and never touches a pass', () => {
 
 function fail(detail) { return { status: FAIL, detail }; }
 
-// ── finding 4: attribution coverage fails closed ──────────────────────────
 test('every layer the matrix can enable has an attribution expectation', () => {
-  // C11 enables military-installations, which the old check filtered out.
+
   for (const id of ['flights', 'satellites', 'earthquakes', 'cctv', 'traffic',
     'ais-live-vessels', 'military-installations', 'local-datacenters', 'local-dams',
     'local-firms', 'telegeography-submarine-cables']) {

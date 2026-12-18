@@ -7,11 +7,6 @@ function range01(value, min, max) {
   return clamp01((Number(value) - min) / (max - min));
 }
 
-/**
- * Convert source weather observations into bounded visual strengths. The WMO
- * code selects the effect family; numeric observations only control strength.
- * Missing weather fails clear instead of inventing conditions.
- */
 export function deriveWeatherEffectProfile(weather) {
   if (!weather || !Number.isFinite(Number(weather.weatherCode))) {
     return {
@@ -67,7 +62,6 @@ export function deriveWeatherEffectProfile(weather) {
   };
 }
 
-/** Fade ground-weather overlays as the camera climbs above their plausible layer. */
 export function weatherAltitudeFactors(altitudeM) {
   const altitude = Math.max(0, Number(altitudeM) || 0);
   return {

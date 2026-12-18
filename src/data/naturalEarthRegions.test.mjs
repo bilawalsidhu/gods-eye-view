@@ -1,4 +1,4 @@
-// src/data/naturalEarthRegions.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync, readFileSync } from 'node:fs';
@@ -106,11 +106,10 @@ test('listRegions() enumerates both kinds for diagnostics', async () => {
   assert.ok(list.length > 1000, `pack has 1000+ named regions (got ${list.length})`);
   assert.ok(list.some((e) => e.kind === 'natural'));
   assert.ok(list.some((e) => e.kind === 'marine'));
-  // diagnostics entries carry no geometry payload
+
   assert.equal(list[0].polygons, undefined);
 });
 
-// ── lookupNaturalRegionOutline (resolver first-rung contract) ──────
 test('outline lookup: Alps ring via containment anchor', async () => {
   const r = await lookupNaturalRegionOutline('the Alps', 46.5, 10.0);
   assert.ok(r, 'Alps must resolve with an inside anchor');

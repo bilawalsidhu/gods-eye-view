@@ -8,32 +8,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
 const ui = fs.readFileSync(path.join(ROOT, 'src', 'ui.js'), 'utf8');
 
-/*
- * Required-attribution keep-out pin.
- *
- * Google Maps Platform and Cesium both require the credit line to stay visible
- * whenever their content is on screen, so this pin FAILS CLOSED: any cascade
- * construct it cannot resolve exactly is an explicit failure naming the
- * construct, never a silent skip. An earlier version modelled `bottom` only and
- * ignored specificity, importance, shorthands and media nesting — four
- * independent behaviour-breaking mutations passed it.
- */
-
 const REM_PX = 16;
 
-// Rendered sizes the stylesheet cannot supply. Measured live at
-// 600/700/800/830/900px viewports by qa-shots/quickwins/credit-probe.mjs and
-// re-measured on every run of that sweep. The CSS inputs that determine them
-// are guarded below, because a change there invalidates the constant.
 const CREDIT_HEIGHT_PX = 28;
 const COMPACT_DOCK_HEIGHT_PX = 62;
 
-// Clear air the notice must keep above it. The stylesheet aims for 12px.
 const MIN_CLEARANCE_PX = 8;
 
-// ── CSS model ───────────────────────────────────────────────────────────────
-
-/** Mask bracket/paren contents so combinator splitting cannot land inside them. */
 function maskGroups(selector) {
   let out = '';
   let depth = 0;
@@ -45,7 +26,6 @@ function maskGroups(selector) {
   return out;
 }
 
-/** Split on a delimiter that is not inside brackets or parentheses. */
 function splitTopLevel(text, delimiter) {
   const parts = [];
   let depth = 0;
@@ -62,7 +42,6 @@ function splitTopLevel(text, delimiter) {
   return parts;
 }
 
-/** The final compound of a complex selector — the element the rule positions. */
 function lastCompound(part) {
   const masked = maskGroups(part);
   let cut = -1;
@@ -79,7 +58,6 @@ function compareSpecificity(a, b) {
   return 0;
 }
 
-/** CSS specificity as [ids, classes, types]. `:where()` contributes nothing. */
 function specificity(selector) {
   let ids = 0;
   let classes = 0;
@@ -120,7 +98,6 @@ function specificity(selector) {
   return [ids, classes, types];
 }
 
-/** Flatten style.css into rules carrying their raw media stack. */
 function flattenRules(source) {
   const src = source.replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [];
@@ -185,25 +162,21 @@ function flattenRules(source) {
 
 const RULES = flattenRules(css);
 
-// ── What the model understands ──────────────────────────────────────────────
-
-// Selectors that position a modelled element's OWN box. Anything else that
-// positions one of these elements is an unmodelled construct and fails.
 const RECOGNIZED = new Set([
-  // credit
+
   '#cesium-credits',
   'body:not(.ui-clean-view):not(.recording-mode) #cesium-credits',
   "body:not(.ui-clean-view):not(.recording-mode):has(#intel-hud[data-variant='minimal'].active) #cesium-credits",
   'body.ui-clean-view #cesium-credits',
   'body.recording-mode #cesium-credits',
-  // dock
+
   '#command-dock',
   '#command-dock:has(#location-bar:not(.collapsed))',
   '#command-dock:has(#control-panel:not(.collapsed))',
-  // rail
+
   '#right-context-rail',
   '#right-context-rail.layout-focus',
-  // tray
+
   '#command-dock .dock-popover-content',
   '#command-dock #location-bar .dock-popover-content',
   '#command-dock #control-panel .dock-popover-content',
@@ -218,17 +191,12 @@ const RECOGNIZED = new Set([
 
 const ELEMENT_KEYS = ['#cesium-credits', '#command-dock', '#right-context-rail', '.dock-popover-content'];
 
-// Any of these on a modelled element's own box changes the geometry this pin
-// reasons about, so each occurrence must be recognized and vetted.
 const GUARDED_PROPS = new Set([
   'bottom', 'top', 'inset', 'inset-block', 'inset-block-end', 'inset-inline', 'inset-inline-end',
   'margin', 'margin-bottom', 'margin-block', 'margin-block-end', 'all',
   'height', 'min-height', 'max-height', 'position', 'transform', 'translate', 'scale', 'zoom',
 ]);
 
-// Custom properties allowed inside a modelled offset. Each is a pinned-tray
-// stack height, proven non-negative below, so evaluating them at 0 is a
-// conservative floor rather than a guess.
 const VETTED_VARS = new Set([
   '--dock-pinned-stack-height',
   '--dock-lower-pinned-height',
@@ -236,31 +204,24 @@ const VETTED_VARS = new Set([
   '--dock-presets-pinned-height',
 ]);
 
-/** Rules whose final compound targets a modelled element (pseudo-elements aside). */
 function ownBoxEntries() {
   const entries = [];
   for (const rule of RULES) {
     for (const part of rule.parts) {
       const compound = lastCompound(part);
       if (!ELEMENT_KEYS.some((key) => compound.includes(key))) continue;
-      if (compound.includes('::')) continue; // a pseudo-element is its own box
+      if (compound.includes('::')) continue;
       entries.push({ rule, part });
     }
   }
   return entries;
 }
 
-/** A media condition the model can resolve, or null. */
 function parseMediaCondition(condition) {
   const match = /^\(max-width:\s*(\d+)px\)$/.exec(condition.trim());
   return match ? Number(match[1]) : null;
 }
 
-/**
- * Whether a rule applies at `width`. Only ever asked of rules that already
- * match a modelled selector, so an unresolvable condition there is a genuine
- * hole in the model and fails rather than being skipped.
- */
 function appliesAt(rule, width, label) {
   return rule.media.every((condition) => {
     const maxWidth = parseMediaCondition(condition);
@@ -269,7 +230,6 @@ function appliesAt(rule, width, label) {
   });
 }
 
-/** Resolve `prop` by real cascade order: importance, then specificity, then source. */
 function resolve(candidates, prop, width, label) {
   let winner = null;
   for (const rule of RULES) {
@@ -295,7 +255,6 @@ function resolve(candidates, prop, width, label) {
   return winner;
 }
 
-/** Evaluate a length. Anything the model cannot resolve exactly fails loudly. */
 function toPx(value, viewportHeight, where) {
   const trimmed = value.trim();
   const inner = /^calc\(/.test(trimmed) ? trimmed.slice(5, -1) : trimmed;
@@ -307,11 +266,11 @@ function toPx(value, viewportHeight, where) {
   for (const raw of splitTopLevel(inner, '+')) {
     const term = raw.trim();
     if (!term) continue;
-    if (term === '100%') continue; // the tray's own panel height, added separately
+    if (term === '100%') continue;
     if (term.startsWith('var(')) {
       const name = term.slice(4, term.lastIndexOf(')')).split(',')[0].trim();
       assert.ok(VETTED_VARS.has(name), `unvetted custom property ${name} in ${where}: "${value}"`);
-      continue; // proven non-negative; 0 is the conservative floor
+      continue;
     }
     assert.match(term, /^-?[\d.]+(px|rem|vh)$/, `unmodelled length term "${term}" in ${where}: "${value}"`);
     const number = Number.parseFloat(term);
@@ -339,8 +298,7 @@ const TRAY_SCENARIOS = [
   {
     name: 'two pinned trays (upper)',
     offset: [...TRAY_ORDINARY,
-      // The stock form still governs above 900px; the ID form is what keeps it
-      // ahead of the ordinary narrow rule below it.
+
       '#command-dock.dock-has-two-pinned-trays .dock-pinned-top.dock-pinned:not(.collapsed) .dock-popover-content',
       '#command-dock.dock-has-two-pinned-trays #location-bar.dock-pinned-top.dock-pinned:not(.collapsed) .dock-popover-content'],
     stackVar: '--dock-lower-pinned-height',
@@ -362,8 +320,6 @@ function trayBottomPx(scenario, width, height) {
     + toPx(offset.decl.value, height, `${scenario.name} offset`)
     + toPx(margin.decl.value, height, 'tray margin');
 }
-
-// ── Fail-closed guards ──────────────────────────────────────────────────────
 
 test('the specificity calculator itself is pinned', () => {
   const cases = [
@@ -404,11 +360,7 @@ test('the model refuses every cascade construct it cannot resolve', () => {
         complaints.push(`shorthand ${decl.prop} on "${part}" — the model reads longhands only`);
       }
       if (decl.prop === 'height' || decl.prop === 'max-height') {
-        // A capped height can override `bottom` and invalidate the measured
-        // dock/credit constants. Two exemptions, each earned by a test below:
-        // the rail's own max-height (resolved to `none` across the whole
-        // modelled band by the rail clearance test) and `.layout-focus`
-        // (proven inapplicable at <=720px by the mobile-mode test).
+
         const railOwn = part === '#right-context-rail' && decl.prop === 'max-height';
         const railFocus = part === '#right-context-rail.layout-focus';
         if (!railOwn && !railFocus) complaints.push(`${decl.prop}: ${decl.value} on "${part}"`);
@@ -428,8 +380,7 @@ test('the model refuses every cascade construct it cannot resolve', () => {
 });
 
 test('custom properties inside modelled offsets are provably non-negative', () => {
-  // The model evaluates them at 0, which is only a conservative floor if they
-  // can never go negative. Both writers are checked: CSS and the JS.
+
   const declared = RULES.flatMap((rule) => rule.decls.filter((decl) => VETTED_VARS.has(decl.prop)));
   assert.ok(declared.length >= VETTED_VARS.size, 'every vetted custom property needs a CSS default');
   for (const decl of declared) {
@@ -439,7 +390,7 @@ test('custom properties inside modelled offsets are provably non-negative', () =
   const start = ui.indexOf('_updateCommandDockTrayStack() {');
   assert.ok(start > 0, '_updateCommandDockTrayStack is missing');
   const writer = ui.slice(start, start + 1800);
-  // Every value traces back to a rect height, floored at 0 and rounded up.
+
   assert.match(writer, /const locationHeight = [\s\S]{0,120}?getBoundingClientRect\(\)\.height \|\| 0;/);
   assert.match(writer, /const presetsHeight = [\s\S]{0,120}?getBoundingClientRect\(\)\.height \|\| 0;/);
   assert.match(writer, /const lowerPinnedHeight = [\s\S]{0,160}?getBoundingClientRect\(\)\.height \|\| 0;/);
@@ -453,8 +404,7 @@ test('custom properties inside modelled offsets are provably non-negative', () =
 });
 
 test('the inputs behind the measured constants are unchanged', () => {
-  // 28px credit / 62px dock are measured, not derived. Guard the CSS that
-  // determines them so a change forces a re-measure instead of a silent drift.
+
   const creditBase = RULES.find((rule) => rule.parts.length === 1 && rule.parts[0] === '#cesium-credits');
   assert.ok(creditBase, '#cesium-credits base rule is missing');
   const declOf = (rule, prop) => rule.decls.find((decl) => decl.prop === prop)?.value;
@@ -463,7 +413,7 @@ test('the inputs behind the measured constants are unchanged', () => {
   for (const prop of ['height', 'min-height', 'max-height', 'line-height', 'padding']) {
     assert.equal(declOf(creditBase, prop), undefined, `#cesium-credits gained ${prop}; re-measure CREDIT_HEIGHT_PX`);
   }
-  // Only `min-height` may floor the dock — that direction only ADDS clearance.
+
   for (const { rule, part } of ownBoxEntries()) {
     if (part !== '#command-dock') continue;
     for (const decl of rule.decls) {
@@ -474,11 +424,7 @@ test('the inputs behind the measured constants are unchanged', () => {
 });
 
 test('the full-width rail cannot inherit a height that overrides its floor', () => {
-  // `#right-context-rail.layout-focus { height: … }` is a base rule with more
-  // specificity than the <=720px floor, and height + top + bottom is
-  // over-constrained. It is safe only because the rail's layout pass switches
-  // to a mobile mode at the SAME breakpoint and removes both the class and the
-  // custom property. Pin that, or the exemption above is unearned.
+
   const gate = ui.indexOf("window.matchMedia('(max-width: 720px)')");
   assert.ok(gate > 0, 'the rail layout pass no longer keys off (max-width: 720px)');
   const mobileBranch = ui.slice(gate, ui.indexOf("layoutMode = 'mobile'", gate) + 40);
@@ -486,13 +432,8 @@ test('the full-width rail cannot inherit a height that overrides its floor', () 
   assert.match(mobileBranch, /stack\.style\.removeProperty\('--right-stack-max-height'\)/);
 });
 
-// ── Clearance ───────────────────────────────────────────────────────────────
-
 test('every open dock tray clears the required credit at every modelled viewport', () => {
-  // Below 900px the tray widens to nearly the viewport and lands on the
-  // bottom-left corner where the credit lives. The clearance is NOT one fixed
-  // number: the dock is anchored at 2vh down to 721px and re-anchors to a flat
-  // 8px at 720px, while the credit keeps its 2vh base throughout.
+
   const failures = [];
   for (const scenario of TRAY_SCENARIOS) {
     for (const width of WIDTHS.filter((w) => w <= 900)) {
@@ -508,9 +449,7 @@ test('every open dock tray clears the required credit at every modelled viewport
 });
 
 test('a pinned tray still stacks above its sibling at narrow widths', () => {
-  // The stock two-pinned selector carries one ID against five classes, so the
-  // ordinary narrow rule (two IDs) outranks it and the upper tray silently
-  // drops var(--dock-lower-pinned-height), landing on top of the lower one.
+
   for (const width of [1440, 900, 800, 720, 700, 600]) {
     for (const scenario of TRAY_SCENARIOS) {
       if (!scenario.stackVar) continue;
@@ -536,8 +475,7 @@ test('the full-width context rail clears the required credit at every modelled v
 
   const failures = [];
   for (const width of WIDTHS.filter((w) => w <= 720)) {
-    // `bottom` only governs the floor while the box is not height-capped:
-    // top + bottom + a resolved height is over-constrained and drops `bottom`.
+
     assert.equal(
       resolve(['#right-context-rail'], 'max-height', width, 'context rail').decl.value,
       'none',
@@ -563,8 +501,7 @@ test('the dock anchor changes at 720px — the 2vh cancellation is band-limited'
 });
 
 test('the minimal-HUD credit variant tracks the ordinary one', () => {
-  // It is MORE specific, so if the two ever diverge the model reads the wrong
-  // anchor while the browser paints the other.
+
   assert.ok(compareSpecificity(specificity(MINIMAL_HUD_CREDIT), specificity(CREDIT_SELECTORS[1])) > 0);
   for (const width of WIDTHS) {
     assert.equal(

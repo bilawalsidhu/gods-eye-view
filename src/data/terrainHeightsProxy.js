@@ -1,14 +1,9 @@
-// Pure server-side mechanics for the Re:Earth terrain-heights proxy.
-// Kept free of Vite/Node middleware state so cache reconstruction and retry
-// behavior can be exercised by the offline node:test suite.
 
-/** Decimal precision used by the terrain client when serializing lon/lat. */
+
 export const TERRAIN_POINT_PRECISION = 5;
 
-/** Maximum time retries may add after the first upstream attempt settles. */
 export const TERRAIN_RETRY_BUDGET_MS = 10_000;
 
-/** One initial attempt plus three bounded retries. */
 export const TERRAIN_MAX_ATTEMPTS = 4;
 
 /** @param {number} ms */
@@ -52,7 +47,6 @@ function canonicalTerrainPoint(point) {
   return { key, point: key.split(',').map(Number) };
 }
 
-/** Only a real numeric ellipsoid height is cacheable/servable. */
 export function validTerrainResult(result) {
   return Boolean(result) && Number.isFinite(result.ellipsoid);
 }

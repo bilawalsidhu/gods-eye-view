@@ -1,14 +1,5 @@
-// Re-entrancy contract for DataLayerManager.toggle() (audit M1 ⊗).
-//
-// The bug: toggle() awaits the layer's init() + first update() before arming the
-// polling interval. A second toggle during that window used to interleave — the
-// disable branch ran mid-enable, the interval was armed AFTER the user turned the
-// layer off, and a subsequent enable armed a SECOND interval → 2× poll → OpenSky
-// 429. The fix serializes toggles per-entry and re-checks enabled after the awaits.
-//
-// Pure test: the manager only calls the layer module's lifecycle methods and (when
-// a toggle container is present) DOM refresh. We pass no container, so it stays
-// headless. Run with: npm test
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DataLayerManager, layerFeedState } from './manager.js';
@@ -17,8 +8,6 @@ import {
   shouldCaptureContextSession,
 } from '../contextModePolicy.js';
 
-/** Build a mock layer whose init/update resolve on the next microtask, so a
- *  second toggle can land while the first is awaiting. */
 function makeSlowLayer(id, { updateInterval = 1000 } = {}) {
   const calls = { enable: 0, disable: 0, update: 0, init: 0, presentation: [] };
   return {
@@ -439,8 +428,7 @@ test('programmatic ON during Clear All active OFF owns final visibility and repo
     lifecycleState: 'enabled',
     uncertain: false,
   });
-  // The test-owned slow disable is intentionally left installed; a destroy
-  // would start a second unrelated gated disable and obscure this race.
+
 });
 
 test('manager exposes enabling and disabling without changing settled visibility early', async () => {
@@ -517,19 +505,16 @@ test('manager exposes enabling and disabling without changing settled visibility
 });
 
 test('double-toggle during the awaited enable leaves the layer OFF with no leaked interval', async () => {
-  const mgr = new DataLayerManager(/* viewer */ {});
+  const mgr = new DataLayerManager(             {});
   const layer = makeSlowLayer('flights');
   mgr.register(layer.module);
 
-  // Fire two toggles back-to-back WITHOUT awaiting the first — the classic
-  // voice+click / double-click race.
-  const p1 = mgr.toggle('flights'); // enable
-  const p2 = mgr.toggle('flights'); // should be treated as the disable
+  const p1 = mgr.toggle('flights');
+  const p2 = mgr.toggle('flights');
   await Promise.all([p1, p2]);
 
-  // Net effect of enable-then-disable: layer is OFF...
   assert.equal(mgr.isEnabled('flights'), false, 'layer should end disabled');
-  // ...and NO interval is left running (the leak this fix prevents).
+
   const entry = mgr.layers.get('flights');
   assert.equal(entry.intervalId, null, 'no polling interval should be armed');
 });
@@ -539,16 +524,15 @@ test('serialized toggles never arm two intervals (2× poll → 429 guard)', asyn
   const layer = makeSlowLayer('military');
   mgr.register(layer.module);
 
-  // enable, disable, enable — rapid-fire, unawaited.
   const ps = [mgr.toggle('military'), mgr.toggle('military'), mgr.toggle('military')];
   await Promise.all(ps);
 
   assert.equal(mgr.isEnabled('military'), true, 'odd number of toggles ends enabled');
   const entry = mgr.layers.get('military');
   assert.notEqual(entry.intervalId, null, 'exactly one interval should be armed');
-  // enable ran twice, disable once — and only one interval survives.
+
   assert.ok(layer.calls.enable >= 1, 'enable was called');
-  clearInterval(entry.intervalId); // don't leak the timer out of the test
+  clearInterval(entry.intervalId);
 });
 
 test('setEnabled is idempotent and serializes with toggle', async () => {
@@ -558,7 +542,7 @@ test('setEnabled is idempotent and serializes with toggle', async () => {
 
   await mgr.setEnabled('satellites', true);
   assert.equal(mgr.isEnabled('satellites'), true);
-  await mgr.setEnabled('satellites', true); // no-op, already enabled
+  await mgr.setEnabled('satellites', true);
   assert.equal(layer.calls.enable, 1, 'no redundant enable');
 
   await mgr.setEnabled('satellites', false);
@@ -609,8 +593,7 @@ test('an aborted enable is transactionally cancelled without a settled visibilit
     announceUpdate();
     await new Promise((resolve) => { releaseUpdate = resolve; });
   };
-  // Cleanup failure means the partially enabled module cannot be proven OFF;
-  // retain the conservative ON state without emitting settled visibility.
+
   layer.module.disable = () => {
     layer.calls.disable++;
     moduleActive = false;
@@ -1687,9 +1670,6 @@ test('captured enabled set repairs siblings stopped before an isolation failure'
   assert.deepEqual(results, [true, false]);
   assert.deepEqual([...mgr.getEnabledLayerIds()], ['traffic'], 'one sibling stopped before failure surfaced');
 
-  // Model rollback running from inside Rocket Launches' own visibility guard:
-  // that entry's queue cannot settle until the guard returns. Excluding the
-  // trigger must let every sibling restore without enqueueing behind itself.
   mgr.layers.get('rocket-launches').toggleChain = new Promise(() => {});
   await mgr.restoreEnabledLayerIds(snapshot, {
     origin: 'context-restore',
@@ -2129,18 +2109,16 @@ test('layer parameter snapshots are detached from module-owned nested state', ()
 });
 
 test('feed state: guidance statuses are normal operation, not faults', () => {
-  // The Military Installations wide-view prompt: zoom/search guidance must
-  // never read DEGRADED — waiting for user action is instruction, not fault.
+
   assert.equal(layerFeedState({ status: 'zoom-in', error: 'zoom in to search', count: 12 }), 'nominal');
   assert.equal(layerFeedState({ status: 'idle' }), 'nominal');
   assert.equal(layerFeedState({ status: 'empty', error: 'no records in view' }), 'nominal');
-  // Honesty carve-out: rendered records from a genuinely stale cache still
-  // read STALE through the guidance state.
+
   assert.equal(layerFeedState({ status: 'zoom-in', stale: true, count: 12 }), 'stale');
-  // Loading still wins over guidance, and a real declared outage still wins over everything.
+
   assert.equal(layerFeedState({ status: 'zoom-in', loading: true }), 'loading');
   assert.equal(layerFeedState({ status: 'unavailable', error: 'down' }), 'unavailable');
-  // A bare error with no prior data and no guidance status remains unavailable.
+
   assert.equal(layerFeedState({ error: 'boom' }), 'unavailable');
 });
 
@@ -2156,7 +2134,6 @@ test('effective visibility counts in-flight transitions as their target state', 
   };
   mgr.register(layer.module);
 
-  // Mid-ENABLING: settled false, effectively true, snapshot includes it.
   const pendingEnable = mgr.setEnabled('flights', true, { origin: 'user' });
   await initStarted;
   assert.equal(mgr.isEnabled('flights'), false, 'settled state stays false during activation');
@@ -2165,7 +2142,6 @@ test('effective visibility counts in-flight transitions as their target state', 
   releaseInit();
   assert.equal(await pendingEnable, true);
 
-  // Mid-DISABLING: settled true, effectively false, snapshot excludes it.
   let releaseDisable;
   let announceDisable;
   const disableStarted = new Promise((resolve) => { announceDisable = resolve; });
@@ -2192,9 +2168,6 @@ test('superseded-intent adoption re-runs visibility guards before publishing suc
   mgr.register(layer.module);
   assert.equal(await mgr.setEnabled('flights', true, { origin: 'user' }), true);
 
-  // Slow user OFF whose cleanup will be superseded mid-flight. Only the FIRST
-  // disable is gated; the guarded adoption's compensating disable must run
-  // through unimpeded.
   let disableCalls = 0;
   layer.module.disable = async () => {
     disableCalls += 1;
@@ -2205,7 +2178,6 @@ test('superseded-intent adoption re-runs visibility guards before publishing suc
   const pendingOff = mgr.setEnabled('flights', false, { origin: 'user' });
   await disableStarted;
 
-  // An exclusive mode installs its guard while the OFF is still in flight.
   const guardChanges = [];
   mgr.addVisibilityGuard((change) => {
     guardChanges.push({ ...change });
@@ -2217,8 +2189,6 @@ test('superseded-intent adoption re-runs visibility guards before publishing suc
   const changes = [];
   mgr.subscribe((change) => changes.push({ ...change }));
 
-  // Newer absolute ON supersedes the OFF; its adoption path must consult the
-  // guard instead of announcing the compensated ON state as a success.
   const pendingOn = mgr.setEnabled('flights', true, { origin: 'user' });
   releaseDisable();
   const onResult = await pendingOn;
@@ -2305,9 +2275,6 @@ test('effective visibility follows the newest absolute intent in both supersede 
   };
   mgr.register(layer.module);
 
-  // OFF supersedes an in-flight enable: from the synchronous moment of the
-  // OFF request, effective visibility must read false even though the
-  // superseded transaction's lifecycleState still says 'enabling'.
   const pendingOn = mgr.setEnabled('flights', true, { origin: 'user' });
   await initStarted;
   assert.equal(mgr.isEffectivelyEnabled('flights'), true);
@@ -2324,7 +2291,6 @@ test('effective visibility follows the newest absolute intent in both supersede 
   await mgr.waitForLayerSettled('flights');
   assert.equal(mgr.isEnabled('flights'), false);
 
-  // ON supersedes an in-flight disable: the inverse direction.
   assert.equal(await mgr.setEnabled('flights', true, { origin: 'user' }), true);
   let releaseDisable;
   let announceDisable;
@@ -2374,8 +2340,7 @@ test('a newer absolute intent aborts a hung guard-compensation instead of starvi
       return;
     }
     if (hangCompensation) {
-      // Hang until the manager aborts this transition; resolve on abort so the
-      // lifecycle can run its cancellation path.
+
       await new Promise((resolve) => {
         if (signal?.aborted) { compensationAborted = true; resolve(); return; }
         signal?.addEventListener('abort', () => { compensationAborted = true; resolve(); }, { once: true });
@@ -2392,10 +2357,10 @@ test('a newer absolute intent aborts a hung guard-compensation instead of starvi
   hangCompensation = true;
   const pendingBlockedOn = mgr.setEnabled('flights', true, { origin: 'user' });
   releaseFirstDisable();
-  // Give the blocked adoption time to enter its hung compensation.
+
   await new Promise((resolve) => setTimeout(resolve, 10));
   removeGuard();
-  // The newest intent must be able to abort the hung compensation and run.
+
   const pendingFinalOn = mgr.setEnabled('flights', true, { origin: 'user' });
   const finalOn = await Promise.race([
     pendingFinalOn,
@@ -2434,9 +2399,6 @@ test('re-entrant setEnabled from a blocked-adoption listener supersedes the comp
     change.layerId === 'flights' && change.enabled ? 'blocked by mode' : null
   ));
 
-  // The moment the blocked event is announced, a listener re-enters with a
-  // newer absolute intent — this used to land in the unregistered-compensation
-  // window and starve, or orphan the transitional presentation.
   let reentrantResult = null;
   const effectiveDuringBlocked = [];
   const unsubscribe = mgr.subscribe((change) => {
@@ -2722,13 +2684,6 @@ test('destroy settles an explicit refresh waiting behind invalidated periodic wo
   assert.equal(await destroy, true);
 });
 
-// ── Per-layer row controls (chips + color legend) ───────────────────────────
-// The satellites layer is the first consumer: a DENSE catalog chip and a class
-// legend rendered under its row. The manager owns the DOM and the param write;
-// the layer only declares what it wants, so the chip can never disagree with
-// the layer's real state.
-
-/** DOM double rich enough for the row-controls render path. */
 function makeControlElement() {
   const element = {
     children: [],
@@ -2749,9 +2704,7 @@ function makeControlElement() {
     remove() {
       const siblings = this.parent?.children;
       if (siblings) this.parent.children = siblings.filter((n) => n !== this);
-      // Browsers blur a node the moment it leaves the document. Modelling that
-      // is the whole point: it is exactly what in-place chip reconciliation
-      // exists to avoid, so a regression to rebuild-everything must fail here.
+
       if (globalThis.document?.activeElement === this) globalThis.document.activeElement = null;
     },
     focus() { if (globalThis.document) globalThis.document.activeElement = this; },
@@ -2783,7 +2736,6 @@ function makeControlElement() {
   return element;
 }
 
-/** Collect every node in a rendered subtree carrying `className`. */
 function collectByClass(node, className) {
   const found = [];
   const visit = (current) => {
@@ -2794,7 +2746,6 @@ function collectByClass(node, className) {
   return found;
 }
 
-/** A layer that declares a two-state chip plus a legend, like satellites. */
 function makeRowControlLayer() {
   let mode = 'core';
   return {
@@ -2845,7 +2796,7 @@ test('a layer that declares row controls renders its chips and color legend', as
     const row = container.querySelector('[data-layer-id="satellites"]');
     const controls = row.querySelector('.data-toggle-controls');
     assert.ok(controls, 'the row gained a controls block');
-    // Disabled layers stay quiet — no chip, no legend.
+
     assert.equal(controls.hidden, true);
 
     assert.equal(await mgr.setEnabled('satellites', true), true);
@@ -2889,7 +2840,7 @@ test('clicking a row chip applies the params it declared and re-renders', async 
 
     controls.listeners.click({ target: chip });
     assert.equal(layer.mode, 'dense', 'the chip wrote the params it declared');
-    // setLayerParams refreshes the panel, so the chip already reflects the flip.
+
     const afterOn = collectByClass(controls, 'data-toggle-chip')[0];
     assert.equal(afterOn.attributes['aria-pressed'], 'true');
     assert.equal(afterOn.className.includes('active'), true);
@@ -2939,9 +2890,7 @@ test('a click outside a chip is inert, and a throwing layer cannot blank the pan
 });
 
 test('keyboard focus on a chip survives the refresh its own click triggers', async () => {
-  // _syncRowControls runs on EVERY panel refresh, including the one the chip's
-  // own click triggers. Rebuilding the button would blur it every time, so a
-  // keyboard user loses their place on activation.
+
   const originalDocument = globalThis.document;
   globalThis.document = { createElement: makeControlElement, activeElement: null };
   const mgr = new DataLayerManager({});
@@ -2970,10 +2919,9 @@ test('keyboard focus on a chip survives the refresh its own click triggers', asy
     mgr._refreshTogglePanel();
     assert.equal(globalThis.document.activeElement, chip,
       'repeated refreshes never steal focus');
-    // Legend entries hold no focus, so they may be replaced — never duplicated.
+
     assert.equal(collectByClass(controls, 'data-toggle-legend-item').length, 2);
 
-    // ...and a chip that genuinely goes away still releases focus.
     layer.module.getRowControls = () => ({ chips: [], legend: [] });
     mgr._refreshTogglePanel();
     assert.equal(globalThis.document.activeElement, null);
@@ -3041,7 +2989,6 @@ test('an async layer pushes its own row refresh, and a busy chip refuses clicks'
     controls.listeners.click({ target: chip });
     assert.equal(writes, 0, 'a disabled chip is inert');
 
-    // The layer settles and pushes its own refresh — no panel poll involved.
     settled = true;
     module._listener();
     assert.equal(chip.textContent, 'DENSE');
@@ -3059,9 +3006,7 @@ test('an async layer pushes its own row refresh, and a busy chip refuses clicks'
 });
 
 test('a layer that surrenders its row controls hides the block entirely', async () => {
-  // Space Missions borrows the satellite layer with showPoints:false; the row
-  // must not advertise a legend for an empty sky or offer a chip whose write
-  // the dependency owner will silently revert.
+
   const originalDocument = globalThis.document;
   globalThis.document = { createElement: makeControlElement };
   const mgr = new DataLayerManager({});

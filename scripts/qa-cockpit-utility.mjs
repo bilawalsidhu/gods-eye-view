@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Focused rendered proof for adaptive Cockpit Display/Radio layout. */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -626,16 +626,13 @@ try {
     const trackedEntityBefore = viewer.trackedEntity;
     const blockerId = '__qa_slow_contacts_sibling__';
     const gateTimeoutMs = 5_000;
-    // The transition settles behind real dependency enables (network-bound), so its
-    // guard matches the harness's other network waits — a hang stop, not a budget.
+
     const settleTimeoutMs = 60_000;
     let releaseDisable = () => {};
     let reportDisableStarted = () => {};
     const disableGate = new Promise((resolve) => { releaseDisable = resolve; });
     const disableStarted = new Promise((resolve) => { reportDisableStarted = resolve; });
-    // Every await in this probe is bounded: the gated sibling teardown is the
-    // behaviour under test, so a no-show has to fail the check with evidence
-    // rather than hang the whole harness on an unresolved promise.
+
     const settleWithin = (promise, ms) => Promise.race([
       promise.then(
         (value) => ({ settled: true, value }),
@@ -717,8 +714,7 @@ try {
         blockerEffectivelyOff: !dataManager.isEffectivelyEnabled(blockerId),
       };
     } finally {
-      // Never leave the injected layer (or a gated disable) behind — a failed
-      // probe must not poison the checks that run after it.
+
       releaseDisable();
       if (!deferCleanup && dataManager.layers.has(blockerId)) {
         if (styleManager._contextSessionSnapshot) await styleManager._selectContextMode(null);
@@ -752,22 +748,7 @@ try {
       && preselectedContactAdoption.blockerEffectivelyOff,
     JSON.stringify(preselectedContactAdoption),
   );
-  // The slow thing in the field is the FETCH, so that is what this holds — the
-  // REAL militaryInstallations module runs throughout and reports its own
-  // getStats(). An earlier cut stubbed `enable` and `getStats` instead. Both
-  // were wrong, and provably so:
-  //   * `enable()` is SYNCHRONOUS in production (the module's own comment says
-  //     "DataLayerManager invokes update() immediately after enable(), which
-  //     owns the first fetch"), so gating it blocked the Contacts activation
-  //     that brings the PANEL up. The scenario then sampled markup an earlier
-  //     scenario had left behind, which is why it read a stale `0`.
-  //   * The panel does not observe a `getStats` stub in this scenario at all —
-  //     verified by making the stub report an ANSWERED source mid-window and
-  //     watching every assertion stay green. A check written against a stub the
-  //     panel cannot see has no teeth, which is the same defect this scenario
-  //     was created to fix.
-  // Holding the network reproduces the field exactly and the panel tracks it,
-  // which is what gives these assertions teeth.
+
   const deferredInstallationReadiness = await page.evaluate(async () => {
     const { styleManager, dataManager } = window.__godsEyeView;
     const entry = dataManager.layers.get('military-installations');
@@ -782,8 +763,7 @@ try {
     const row = () => [...document.querySelectorAll('#military-awareness-panel .military-awareness-row')]
       .find((candidate) => candidate.querySelector('strong')?.textContent?.trim() === 'Mapped installations');
     const installationCount = () => row()?.querySelector('b')?.textContent?.trim() || null;
-    /** The REASON text, which is what tracks availability: the cohort engine
-     *  answers 'feed unavailable' / 'feed stale' when it refuses to count. */
+
     const installationReason = () => row()?.querySelector('small')?.textContent?.trim() || null;
 
     const realFetch = window.fetch;
@@ -794,8 +774,6 @@ try {
       await styleManager._selectContextMode(null);
       await dataManager.setEnabled('military-installations', false, { origin: 'programmatic' });
 
-      // Hold the first Overpass request open, honouring the module's own
-      // AbortSignal so its camera-settle abort/refetch behaves as it does live.
       window.fetch = (input, init) => {
         const raw = typeof input === 'string' || input instanceof URL ? String(input) : input?.url;
         let url = null;
@@ -833,10 +811,7 @@ try {
       };
 
       transition = styleManager._selectContextMode('flights');
-      // The activation promise stays PENDING while the first fetch is out, and
-      // the Contacts panel comes up behind it — that is what a deferred
-      // dependency is for. Verified live on :4272: the panel renders and reads
-      // a non-numeric count for the whole of a 17 s first fetch.
+
       const started = await settleWithin((async () => {
         for (let i = 0; i < 100 && !(requestSeen && row()); i++) {
           await new Promise((resolve) => setTimeout(resolve, 100));
@@ -848,9 +823,6 @@ try {
       const pendingCount = installationCount();
       const pendingReason = installationReason();
 
-      // THE WINDOW: first request outstanding, panel live. Sampled more than
-      // once — the field report was a panel sitting on a fabricated 0 for ~13 s,
-      // so a single lucky read is not evidence.
       const fetchingCounts = [];
       const fetchingReasons = [];
       for (let i = 0; i < 6; i++) {
@@ -862,12 +834,7 @@ try {
       released = true;
       const contacts = await settleWithin(transition, 20_000);
       styleManager.cockpitView.syncEntry();
-      // Measured AFTER activation settles, not during it. The sibling pin above
-      // ("Contacts blocks early Cockpit entry, then adopts the already tracked
-      // flight after settlement") establishes that Contacts HIDES the entry
-      // while the transition is changing — that is the designed contract, and
-      // asserting the opposite (as this scenario used to) could never pass.
-      // What matters is that a slow dependency does not lock it away for good.
+
       const cockpitAvailableAfterActivation = !document.getElementById('cockpit-entry')?.hidden;
       const installed = await settleWithin((async () => {
         while (dataManager.getLayerLifecycleState('military-installations')?.lifecycleState !== 'enabled') {
@@ -908,12 +875,7 @@ try {
       }
     }
   });
-  // The panel has two truthful ways to say "nothing has answered yet" — the
-  // cohort count renders `?`, and an UNKNOWN relationship renders as that word.
-  // Which one is on screen depends on which panel surface is mounted, and the
-  // property under test is not the token: it is that the operator is NEVER
-  // shown a fabricated NUMBER for a source that has not answered. So these
-  // assert numeric-vs-not, which is exactly the field report.
+
   const readsUnknown = (value) => typeof value === 'string' && value.length > 0 && !/^\d/.test(value);
   const readsNumber = (value) => typeof value === 'string' && /^\d+$/.test(value);
   check(
@@ -1036,8 +998,7 @@ try {
   );
   await page.waitForFunction(
     () => {
-      // Require the node: `!missing?.hidden` is vacuously true, so a dropped
-      // #cockpit-context would sail past this gate instead of failing here.
+
       const context = document.getElementById('cockpit-context');
       return Boolean(context) && !context.hidden;
     },
@@ -1083,21 +1044,14 @@ try {
       && !firstCockpitContact.contextStandby,
     JSON.stringify(firstCockpitContact),
   );
-  // Owner playtest 2026-08-18: "when you click on Contacts, detections should
-  // just turn on, and they should stay on in Cockpit or in third-person
-  // tracking inside Contacts or inside Cockpit, both… when I leave the Cockpit,
-  // detections go off" — that last part being the bug. Driven through the REAL
-  // context-mode transaction and the REAL CockpitViewController with a live
-  // tracked flight: the one path a Node unit test cannot boot.
+
   const contactsDetection = await page.evaluate(async () => {
     const { styleManager } = window.__godsEyeView;
     const cockpit = styleManager.cockpitView;
     const mode = () => styleManager.getDetectionState().detectionMode;
     const density = () => styleManager.getDetectionState().densityPct;
     const settle = (ms = 160) => new Promise((resolve) => setTimeout(resolve, ms));
-    // Cockpit entry needs an auto-focused subject, which arrives a beat after
-    // the Contacts transaction settles. Bounded so a stall fails the check
-    // rather than hanging the harness.
+
     const enterCockpit = async () => {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         if (cockpit.enter() === true) return true;
@@ -1107,7 +1061,6 @@ try {
     };
     const originalOverridden = styleManager._detectionUserOverridden;
 
-    // Start from outside both, so activation is a real edge.
     cockpit.exit({ restoreTracking: true });
     await settle();
     await styleManager._selectContextMode(null);
@@ -1119,21 +1072,17 @@ try {
       cleanupBlockerId,
     );
     const cleanupBlockerAbsent = !window.__godsEyeView.dataManager.layers.has(cleanupBlockerId);
-    // Adversarial precondition: detection explicitly OFF at a NON-tactical
-    // density, and the operator already flagged as having overridden detection
-    // this session — the flag that suppresses the military-style auto-enable.
+
     styleManager.setDetection({ enabled: false, densityPct: 25 });
     await settle();
     const beforeContacts = mode();
     const overriddenBeforeContacts = styleManager._detectionUserOverridden;
 
-    // 1. Activating Contacts forces the tactical preset on.
     const contactsOn = await styleManager._selectContextMode('flights');
     await settle(400);
     const afterContactsOn = mode();
     const afterContactsOnDensity = density();
 
-    // 2. Cockpit enter and exit are moves WITHIN the session: detection unchanged.
     const entered = await enterCockpit();
     await settle();
     const insideCockpit = mode();
@@ -1147,7 +1096,6 @@ try {
     const afterCockpitExit = mode();
     const afterCockpitExitDensity = density();
 
-    // 3. A manual off during the session holds — even across a cockpit re-entry.
     document.getElementById('detection-toggle')?.click();
     await settle();
     const afterManualOff = mode();
@@ -1157,13 +1105,11 @@ try {
     cockpit.exit({ restoreTracking: true });
     await settle();
 
-    // 4. Deactivating Contacts restores the pre-Contacts state.
     await styleManager._selectContextMode(null);
     await settle(400);
     const afterContactsOff = mode();
     const afterContactsOffDensity = density();
-    // The operator's next manual enable must come back at THEIR profile, not
-    // the tactical density Contacts stamped on.
+
     document.getElementById('detection-toggle')?.click();
     await settle();
     const manualEnableMode = mode();
@@ -1171,7 +1117,6 @@ try {
     styleManager.setDetection({ enabled: false });
     await settle();
 
-    // Leave the session exactly as the following checks expect it.
     const restoredContacts = await styleManager._selectContextMode('flights');
     await settle(400);
     const restoredCockpit = await enterCockpit();
@@ -1218,22 +1163,18 @@ try {
       && contactsDetection.cleanupBlockerAbsent
       && contactsDetection.beforeContacts === 'OFF'
       && contactsDetection.overriddenBeforeContacts === true
-      // Activation forces the military look — Dense @ 75%, not the 25% the
-      // operator was sitting at, and regardless of the override flag.
+
       && contactsDetection.afterContactsOn === 'DENSE'
       && contactsDetection.afterContactsOnDensity === 75
-      // Cockpit is a move WITHIN Contacts: enter, vision cycle and — the actual
-      // bug — EXIT must all leave detection exactly where it was.
+
       && contactsDetection.insideCockpit === 'DENSE'
       && contactsDetection.afterVisionCycle === 'DENSE'
       && contactsDetection.afterCockpitExit === 'DENSE'
       && contactsDetection.afterCockpitExitDensity === 75
-      // A manual off holds for the session, including across a cockpit re-entry.
+
       && contactsDetection.afterManualOff === 'OFF'
       && contactsDetection.afterCockpitReentry === 'OFF'
-      // Leaving Contacts restores the pre-Contacts state — mode AND density, so
-      // the operator's next manual enable returns their own 25% profile rather
-      // than the tactical 75% Contacts stamped on.
+
       && contactsDetection.afterContactsOff === 'OFF'
       && contactsDetection.afterContactsOffDensity === 25
       && contactsDetection.manualEnableMode === 'SPARSE'
@@ -1546,15 +1487,11 @@ try {
     manager.cockpitView.active = true;
     hud.hidden = false;
     signal.hidden = false;
-    // Cockpit owns --cockpit-utility-top and republishes it every layout tick,
-    // so the corridor is driven through its real input: how far up the briefing
-    // card reaches. A short card leaves the strip a roomy corridor.
+
     const priorSignalMaxHeight = signal.style.maxHeight;
     signal.style.maxHeight = '150px';
     manager._setCockpitDisclosure(kind, true);
-    // One pass must be enough. Record the result of the FIRST layout call, then
-    // confirm a second changes nothing, so a convergence regression cannot hide
-    // behind a repeated call.
+
     manager.cockpitView.syncSignalLayout();
     const firstPassTop = hud.style.getPropertyValue('--cockpit-utility-top');
     const firstPassPrimaryOnly = utility.classList.contains('layout-primary-only');
@@ -1700,10 +1637,7 @@ try {
     manager._setCockpitDisclosure('display', true);
     const priorSignalMaxHeight = signal.style.maxHeight;
     const priorSignalHeight = signal.style.height;
-    // The strip is pinned to the viewport ceiling once the briefing card grows
-    // into its lane, so the corridor is sized by moving that card's top edge —
-    // the wall Cockpit actually solves against — not by injecting an anchor.
-    // The card is bottom-anchored, so an explicit height moves its top edge.
+
     const minTop = Math.max(96, window.innerHeight * 0.12);
     const moveSignalTopTo = (wantTop) => {
       for (let pass = 0; pass < 8; pass += 1) {
@@ -1713,10 +1647,7 @@ try {
         const current = parseFloat(signal.style.height) || rect.height;
         signal.style.height = `${Math.max(40, current - delta)}px`;
       }
-      // One layout pass owns the decision; the second only proves it settled.
-      // (A pass that newly hides the collapsed sibling legitimately re-anchors
-      // the now-shorter strip, so idempotence is asserted where the strip's
-      // composition is unchanged.)
+
       manager.cockpitView.syncSignalLayout();
       const firstPassTop = hud.style.getPropertyValue('--cockpit-utility-top');
       const firstPassPrimaryOnly = utility.classList.contains('layout-primary-only');
@@ -1734,27 +1665,10 @@ try {
     const expandedHeight = Math.max(displayControl.scrollHeight, displayControl.getBoundingClientRect().height);
     const collapsedHeight = Math.max(50, radioControl.scrollHeight);
     const stripHeight = expandedHeight + collapsedHeight + 7;
-    // Straddle the fit by a pixel instead of aiming AT it. `moveSignalTopTo` only
-    // converges to within 0.2 px and the production decision is a strict `>`
-    // against exactly that budget, so a corridor sized to the boundary itself
-    // resolves on sub-pixel residue — a coin flip, not a behaviour. It happened to
-    // land heads until Display grew 36 px on 2026-08-22 (the 3D Proximity/All row
-    // now ships open), which is what surfaced it. One pixel inside the fit and one
-    // pixel outside proves the same transition, deterministically.
+
     const BOUNDARY_EPSILON_PX = 1;
     const exactSignalTop = minTop + 8 + stripHeight + BOUNDARY_EPSILON_PX;
-    // The boundary is only meaningful when approached from the TWO-control
-    // composition. The anchor is solved against the strip's currently RENDERED
-    // height, so arriving here already collapsed to primary-only makes the strip
-    // short, pushes the resolved top above minTop, and the "exact" corridor is
-    // then never evaluated at the boundary at all — the check would fail while
-    // production is behaving correctly.
-    //
-    // The fixed `height: 150px` card seed above used to guarantee that; it stopped
-    // once Display grew (the 3D Proximity/All row ships open from 2026-08-22, +36 px),
-    // because 150 px of card leaves a corridor sized for the OLD strip. Seed from
-    // the measured requirement instead, which holds for any future panel height,
-    // and assert the precondition rather than assuming it.
+
     const roomySeed = moveSignalTopTo(exactSignalTop + 80);
     const roomySeedExpanded = !utility.classList.contains('layout-primary-only')
       && roomySeed.firstPassPrimaryOnly === false;
@@ -1767,8 +1681,7 @@ try {
     };
     radio.focus({ preventScroll: true });
     const constrained = {
-      // One pixel on the far side of the same fit (`exactSignalTop` already sits
-      // one pixel inside it), so this is still the one-pixel constraint it claims.
+
       ...moveSignalTopTo(exactSignalTop - 2 * BOUNDARY_EPSILON_PX),
       utilityTop: hud.style.getPropertyValue('--cockpit-utility-top'),
       primaryOnly: utility.classList.contains('layout-primary-only'),

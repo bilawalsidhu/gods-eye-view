@@ -31,8 +31,7 @@ module.exports = {
       },
     },
     {
-      // Pinokio requires local.url for ready/Open state. PINOKIO_SHARE_VAR is
-      // pinned to a different sentinel so local.set cannot trigger sharing.
+
       method: 'local.set',
       params: {
         url: '{{input.event[1]}}',

@@ -1,15 +1,5 @@
-// Source-contract pins for StyleManager's Context-session handler ordering.
-// ui.js cannot be imported headlessly (it touches the DOM at module scope), so
-// these read the shipped source — the idiom established by cockpitMarkup /
-// cameraHandoff tests. Each pin guards a bug that shipped or nearly shipped:
-//  - session bookkeeping ran AFTER the exit early-return, so the compensating
-//    userAdded.delete never ran on the left-panel chip exit and restoration
-//    resurrected the mission layer the user just disabled;
-//  - the effective mode was read AFTER the entering flag was cleared, so the
-//    entry layer's own enable event was judged against a null mode;
-//  - a failed Space Missions START from the chip route cleared siblings with
-//    no rollback;
-//  - the right-rail entry ignored the activation result entirely.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -223,11 +213,6 @@ test('Context entry awaits isolation and direct shell routes isolate in the visi
   assert.match(select, /await this\._restoreContextSession\(\{ notificationToken, signal \}\)/);
   assert.doesNotMatch(select, /void this\._clearLayersOutsideContextMode\(mode\)/);
 
-  // The cross-mode teardown restores UNCONDITIONALLY — an aborted caller must
-  // never skip it — and then stops. A cancelled or failed cross-mode switch
-  // rests on Context OFF; the honesty lives in the REPORT, not in a racy
-  // attempt to put the prior mode back (see the note above
-  // _restoreContextSessionAfterLayerSettles).
   const crossMode = select.slice(
     select.indexOf('const crossModeSwitch = Boolean('),
     select.indexOf('this._captureContextSessionSnapshot();'),
@@ -240,15 +225,9 @@ test('Context entry awaits isolation and direct shell routes isolate in the visi
     'an aborted cross-mode switch restores the baseline, then stops',
   );
 
-  // No reinstatement anywhere: the transaction was removed deliberately, and a
-  // reintroduction has to come with its own interleaving story rather than
-  // reappearing quietly.
   assert.doesNotMatch(src, /_reinstatePriorContextMode/);
   assert.doesNotMatch(src, /reinstateContextMode/);
 
-  // The generation discipline that outlived the reinstatement: dispose still
-  // invalidates in-flight Context transactions so teardown cannot be raced into
-  // publishing a mode.
   const dispose = src.slice(src.indexOf('  async dispose() {'), src.indexOf('this._stampNavigation();', src.indexOf('  async dispose() {')));
   assert.match(dispose, /this\._contextModeGeneration \+= 1;/);
 
@@ -268,10 +247,7 @@ test('Context entry awaits isolation and direct shell routes isolate in the visi
 });
 
 test('a lost cross-mode switch says Context is off, and the state agrees', () => {
-  // The defect this replaced was the LIE, not the OFF: the transition reported
-  // a bare "did not complete" while the operator's Context was silently gone.
-  // Text and state are derived from the same verdict so they cannot disagree,
-  // and the failed layer ids survive (Manjunath's honesty requirement).
+
   const setter = src.slice(
     src.indexOf('  async setContextMode(mode, {'),
     src.indexOf('  getCockpitState() {'),

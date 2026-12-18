@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-/**
- * qa-cables-shot — capture the cables layer at two fixed cameras for
- * before/after visual-identity comparison. Writes to gitignored qa-shots/.
- * Usage: node scripts/qa-cables-shot.mjs [--url http://localhost:4214] [--tag before]
- */
+
 import puppeteer from 'puppeteer';
 import { mkdirSync } from 'node:fs';
 
@@ -33,7 +29,7 @@ try {
     gev.viewer.camera.cancelFlight();
     for (const [id, entry] of gev.dataManager.layers) {
       if (entry.enabled && id !== layerId) {
-        try { await gev.dataManager.setEnabled(id, false, { origin: 'user' }); } catch { /* shot only */ }
+        try { await gev.dataManager.setEnabled(id, false, { origin: 'user' }); } catch {                 }
       }
     }
     await gev.dataManager.setEnabled(layerId, true, { origin: 'user' });
@@ -54,7 +50,7 @@ try {
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
     }, view);
-    // Let the sweep + labels settle with frames flowing.
+
     await page.evaluate(() => new Promise((resolve) => {
       const v = window.__godsEyeView.viewer;
       let ticks = 0;

@@ -62,7 +62,7 @@ test('late CCTV registration still restores flights above the ambient collection
 
   registerSpriteCollection('flights', flights);
   restoreSpriteOrder(viewer);
-  primitives.items.push(cctv); // CCTV enabled after flights: it starts on top.
+  primitives.items.push(cctv);
   registerSpriteCollection('cctv', cctv);
   primitives.calls.length = 0;
 

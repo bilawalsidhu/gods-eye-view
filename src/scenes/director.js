@@ -1,16 +1,4 @@
-/**
- * @module scenes/director
- *
- * Deterministic cinematic scene playback engine for social-media clip capture.
- *
- * Manages a persistent project of scenes, each containing an ordered shot list.
- * Each shot stores camera position, visual style, post-processing state, HUD mode,
- * detection overlay, and data-layer toggles. During playback the director sequences
- * through shots with timed camera flights, hold pauses, and visual-state transitions,
- * while recording telemetry events for post-run metadata export.
- *
- * State is persisted to localStorage and can be exported/imported as JSON.
- */
+
 
 import * as Cesium from 'cesium';
 import { SCENE_RECIPES } from './recipes.js';
@@ -21,15 +9,14 @@ import {
   decodeBloomIntensity,
 } from '../bloom.js';
 
-/** @constant {string} Key code used to abort a running scene */
 const ESCAPE_KEY = 'Escape';
-/** @constant {string} localStorage key for the serialized project */
+
 const STORAGE_KEY = 'godsEyeView.sceneProject.v2';
-/** @constant {number} Current schema version for project migration */
+
 const PROJECT_VERSION = 3;
-/** @constant {number} Fallback camera flight duration per shot (seconds) */
+
 const DEFAULT_SHOT_DURATION_SEC = 4;
-/** @constant {number} Default hold/pause after a shot completes (seconds) */
+
 const DEFAULT_HOLD_SEC = 0.9;
 
 /**
@@ -85,8 +72,7 @@ function normalizeLayerEntry(entry) {
  * @returns {{ enabled: boolean, intensity: number, version: number }}
  */
 function normalizeBloomState(rawBloom = {}, { projectVersion = PROJECT_VERSION, fallbackIntensity = 50 } = {}) {
-  // Determine which bloom scale the stored value was encoded under.
-  // Older projects (version < PROJECT_VERSION) used scale version 1.
+
   const explicitVersion = Number(rawBloom.version);
   const bloomVersion = Number.isFinite(explicitVersion)
     ? explicitVersion
@@ -117,18 +103,15 @@ function recipeToScene(recipe) {
     ? deepClone(post.styleParams)
     : {};
 
-  // Normalize layer targets from the recipe into canonical form
   const layers = {};
   for (const [layerId, target] of Object.entries(recipe.layers || {})) {
     layers[layerId] = normalizeLayerEntry(target);
   }
 
-  // Derive HUD visibility/variant from recipe's ui.hudMode string
   const hudMode = ui.hudMode || 'minimal';
   const hudVisible = hudMode !== 'off';
   const hudVariant = hudMode === 'minimal' ? 'minimal' : 'tactical';
 
-  // Convert each cameraPath keyframe into a shot with shared visual state
   const path = recipe.cameraPath || [];
   const shots = path.map((keyframe, idx) => ({
     id: uid('shot'),
@@ -266,7 +249,7 @@ function normalizeProject(rawProject) {
         shots,
       };
     })
-    // Keep scenes that have shots or at least a title
+
     .filter((scene) => scene.shots.length > 0 || scene.title);
 
   if (!scenes.length) {
@@ -281,14 +264,6 @@ function normalizeProject(rawProject) {
   };
 }
 
-/**
- * Orchestrates deterministic cinematic scene playback.
- *
- * The director owns a mutable project (persisted in localStorage) containing
- * scenes and shots. It drives camera flights via Cesium, applies visual/style
- * state through the styleManager, toggles data layers via the dataManager, and
- * records timestamped telemetry events during each run for later export.
- */
 export class SceneDirector {
   /**
    * @param {Cesium.Viewer} viewer - The Cesium viewer instance
@@ -324,7 +299,6 @@ export class SceneDirector {
     this._selectedSceneId = this._project.scenes[0]?.id || null;
     this._selectedShotId = this._project.scenes[0]?.shots[0]?.id || null;
 
-    // Cache DOM element references for the scene panel UI
     this._scenePanel = document.getElementById('scene-panel');
     this._sceneSelect = document.getElementById('scene-select');
     this._sceneNewBtn = document.getElementById('scene-new-btn');
@@ -361,15 +335,12 @@ export class SceneDirector {
     }
   }
 
-  /** Persist the current project state to localStorage with an updated timestamp. */
   _saveProject() {
     this._project.updatedAt = new Date().toISOString();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this._project));
     } catch (e) {
-      // Private browsing / block-all-cookies / quota-exceeded throws here. The
-      // in-memory project stays usable this session, but persistence failed —
-      // tell the user instead of crashing the caller (M11).
+
       console.warn('[Scenes] Could not persist project (storage unavailable):', e);
       this._toastStorageError();
     }
@@ -389,13 +360,9 @@ export class SceneDirector {
           toast.classList.remove('visible');
         }, 2600);
       }
-    } catch { /* toast is best-effort */ }
+    } catch {                            }
   }
 
-  /**
-   * Wire up all scene-panel DOM event listeners and render the initial UI state.
-   * Exits silently if the scene-select element is missing (headless/test mode).
-   */
   _initUI() {
     if (!this._sceneSelect) return;
 
@@ -450,7 +417,6 @@ export class SceneDirector {
     this._setButtons(false);
   }
 
-  /** Rebuild the scene dropdown options and sync the selected value. */
   _renderSceneSelect() {
     if (!this._sceneSelect) return;
 
@@ -462,7 +428,6 @@ export class SceneDirector {
       this._sceneSelect.appendChild(option);
     }
 
-    // Reset selection if the previously selected scene no longer exists
     if (!this._project.scenes.some((scene) => scene.id === this._selectedSceneId)) {
       this._selectedSceneId = this._project.scenes[0]?.id || null;
     }
@@ -472,11 +437,6 @@ export class SceneDirector {
     }
   }
 
-  /**
-   * Rebuild the shot list DOM for the currently selected scene.
-   * Each shot row shows title, style/detection/duration metadata, and
-   * LOAD/DEL action buttons. Supports click-to-select and double-click rename.
-   */
   _renderShotList() {
     if (!this._sceneShotList) return;
 
@@ -491,7 +451,6 @@ export class SceneDirector {
       return;
     }
 
-    // Auto-select first shot if current selection is stale
     if (!scene.shots.some((shot) => shot.id === this._selectedShotId)) {
       this._selectedShotId = scene.shots[0].id;
     }
@@ -573,7 +532,6 @@ export class SceneDirector {
     return { scene, shot };
   }
 
-  /** Prompt the user for a name and append a new empty scene to the project. */
   _createScene() {
     const sceneName = window.prompt('New scene name', `Scene ${this._project.scenes.length + 1}`);
     if (!sceneName) return;
@@ -592,7 +550,6 @@ export class SceneDirector {
     this._renderShotList();
   }
 
-  /** Delete the currently selected scene after user confirmation. Resets to defaults if empty. */
   _deleteSelectedScene() {
     const scene = this._getSelectedScene();
     if (!scene) return;
@@ -601,7 +558,7 @@ export class SceneDirector {
     if (!ok) return;
 
     this._project.scenes = this._project.scenes.filter((item) => item.id !== scene.id);
-    // Restore default recipes if the user deleted all scenes
+
     if (!this._project.scenes.length) {
       this._project = createDefaultProject();
     }
@@ -629,10 +586,6 @@ export class SceneDirector {
     return layers;
   }
 
-  /**
-   * Capture the current camera position, visual state, and layer states as a
-   * new shot appended to the selected scene. No-op if no scene is selected.
-   */
   captureShot() {
     const scene = this._getSelectedScene();
     if (!scene) return;
@@ -660,10 +613,6 @@ export class SceneDirector {
     this._updateStatus(`Captured: ${scene.title} / ${shot.title}`);
   }
 
-  /**
-   * Overwrite the currently selected shot's camera, visual, and layer states
-   * with the live viewport state. Useful for fine-tuning a shot in-place.
-   */
   updateSelectedShot() {
     const scene = this._getSelectedScene();
     if (!scene) return;
@@ -726,9 +675,6 @@ export class SceneDirector {
 
     if (!this._claimCameraOwnership()) return;
 
-    // Supersede the previous LOAD before reserving this one: aborting first
-    // means an in-flight layer transition is cancelled (and rolled back by the
-    // manager) rather than merely ignored once it has already committed.
     this._loadAbort?.abort();
     const controller = new AbortController();
     this._loadAbort = controller;
@@ -779,7 +725,7 @@ export class SceneDirector {
    * @returns {boolean} False when the camera is unavailable (Cockpit/disposed).
    */
   _claimCameraOwnership() {
-    // Older/headless style managers may predate the facade — proceed then.
+
     if (typeof this.styleManager?.runImmediateNavigation !== 'function') return true;
     const claimed = this.styleManager.runImmediateNavigation('scene', () => true);
     if (claimed === false) {
@@ -798,7 +744,6 @@ export class SceneDirector {
   _buildPlaybackQueue(startSceneId, { single = false } = {}) {
     if (!this._project.scenes.length) return [];
 
-    // Rotate the scene list so startSceneId comes first
     const startIdx = Math.max(0, this._project.scenes.findIndex((scene) => scene.id === startSceneId));
     const ordered = single
       ? this._project.scenes.slice(startIdx, startIdx + 1)
@@ -807,7 +752,6 @@ export class SceneDirector {
         ...this._project.scenes.slice(0, startIdx),
       ];
 
-    // Flatten scenes into a sequential shot queue
     const queue = [];
     for (const scene of ordered) {
       for (const shot of scene.shots) {
@@ -884,33 +828,19 @@ export class SceneDirector {
       return { started: false, reason: 'no-shots' };
     }
 
-    // Playback owns the camera for the whole run, so claim it the way every
-    // other camera consumer does. Without this the follow camera keeps writing
-    // the tracked contact's frame while each shot flies, and the run ends with
-    // trackedEntity still set half a world from where the camera actually is.
     if (!this._claimCameraOwnership()) {
       return { started: false, reason: 'camera-unavailable' };
     }
 
-    // A run supersedes any LOAD still suspended on its own awaits, so that
-    // load cannot land a stale shot's layers on top of the run's first shot.
-    // Aborting cancels a layer transition already in flight; bumping the
-    // generation disowns everything the load has not yet started.
     this._loadAbort?.abort();
     this._loadAbort = null;
     this._loadGeneration++;
 
-    // Transition to running state
     this._running = true;
     document.body.classList.add('scene-playback-mode');
     this._setButtons(true);
     this._setProgress(0);
 
-    // Create a cancellation token shared across async steps. Held in a local
-    // as well: _finishRun() clears this._runToken, so the loop must not read
-    // cancellation off the instance after cleanup has started. Its signal is
-    // what actually stops in-flight manager work when STOP arrives — the
-    // boolean alone only stops the NEXT step.
     this._runAbort = new AbortController();
     this._runToken = { cancelled: false, signal: this._runAbort.signal };
     const token = this._runToken;
@@ -920,12 +850,10 @@ export class SceneDirector {
       safeFrame: '16:9',
     });
 
-    // Pre-compute total duration for the progress bar
     const estimatedDurationSec = queue.reduce((sum, item) => {
       return sum + (item.shot.durationSec || 0) + (item.shot.holdSec || 0);
     }, 0);
 
-    // Initialize telemetry accumulator for this run
     this._activeRun = {
       recipeId: `project-${PROJECT_VERSION}`,
       title: 'Editable Scene Run',
@@ -940,12 +868,11 @@ export class SceneDirector {
     document.addEventListener('keydown', this._onKeyDown);
 
     try {
-      // Main shot sequencing loop
+
       for (let idx = 0; idx < queue.length; idx++) {
         if (token.cancelled) break;
         const { scene, shot } = queue[idx];
 
-        // Update UI selection to track the active shot
         this._selectedSceneId = scene.id;
         this._selectedShotId = shot.id;
         this._renderSceneSelect();
@@ -961,15 +888,6 @@ export class SceneDirector {
           index: idx,
         });
 
-        // Apply visual state (style, bloom, sharpen, HUD, detection) then layers, then fly.
-        // Awaited: applyVisualState suspends on a map-stack switch, and a shot
-        // captured by the operator carries one — un-awaited, its shader uniforms
-        // land after the NEXT shot has already been applied.
-        //
-        // Every await is a place STOP/Esc can arrive. A suspended map-stack
-        // switch can hold this shot for seconds; without a re-check the layer
-        // pass below still runs and the operator watches layers keep toggling
-        // after they hit Stop. Cancellation is re-read after each one.
         await this.styleManager.applyVisualState(shot.visual || {}, {
           isCurrent: () => !token.cancelled,
         });
@@ -978,7 +896,7 @@ export class SceneDirector {
         if (token.cancelled) break;
         await this._flyCamera(shot.camera, shot.durationSec || DEFAULT_SHOT_DURATION_SEC, token);
         if (token.cancelled) break;
-        // Hold on the final frame before transitioning to the next shot
+
         await this._sleep((shot.holdSec || 0) * 1000, token);
         if (token.cancelled) break;
 
@@ -1002,17 +920,12 @@ export class SceneDirector {
     }
   }
 
-  /**
-   * Advance to the next shot in the playback queue (wrapping around) and load
-   * it without starting a full run. Used for manual step-through navigation.
-   */
   async runNextScene() {
     if (this._running) return;
 
     const queue = this._buildPlaybackQueue(this._selectedSceneId || this._project.scenes[0]?.id);
     if (!queue.length) return;
 
-    // Find the shot after the current selection, wrapping to the start
     let next = queue[0];
     if (this._selectedShotId) {
       const idx = queue.findIndex((item) => item.shot.id === this._selectedShotId);
@@ -1044,12 +957,11 @@ export class SceneDirector {
     this._logEvent('scene_stopped', { reason });
   }
 
-  /** Export the entire project as a timestamped JSON file download. */
   exportProject() {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const fileName = `scene-presets-${stamp}.json`;
     const payload = JSON.stringify(this._project, null, 2);
-    // Trigger a browser download via a temporary anchor element
+
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1082,7 +994,6 @@ export class SceneDirector {
     }
   }
 
-  /** Download the telemetry metadata from the most recent completed run as JSON. */
   downloadLastRunMetadata() {
     if (!this._lastRunJson) return;
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -1133,10 +1044,6 @@ export class SceneDirector {
     const abort = () => ({ applied, refused, cancelled: true });
     if (token?.cancelled) return abort();
 
-    // Deliberately NOT aborted: leaving an isolating mode IS the restore to
-    // the operator's pre-mode state, which is exactly where a stopped scene
-    // should come to rest. Tearing that transaction in half would strand
-    // Context, so it completes and cancellation is honoured immediately after.
     await this._exitIsolatingContextMode();
     if (token?.cancelled) return abort();
 
@@ -1181,12 +1088,12 @@ export class SceneDirector {
    * @returns {Promise<boolean>} Whether a mode was exited.
    */
   async _exitIsolatingContextMode() {
-    // Older/headless style managers may predate the Context facade.
+
     if (typeof this.styleManager?.getContextModeState !== 'function') return false;
     if (typeof this.styleManager?.setContextMode !== 'function') return false;
 
     const state = this.styleManager.getContextModeState() || {};
-    // A mode still being entered already owns the guard, so it counts.
+
     const mode = state.entering || state.mode || null;
     if (!sceneRequiresContextModeExit(mode)) return false;
 
@@ -1212,9 +1119,6 @@ export class SceneDirector {
   async _flyCamera(cameraState, durationSec, token) {
     if (!cameraState || token.cancelled) return;
 
-    // Scene playback drives the camera itself rather than through the shared
-    // navigation seam, so the LOCATION readout would otherwise keep reporting
-    // a free-text search the shot has already flown away from.
     this.styleManager?.clearSearchedLocation?.();
 
     const duration = Math.max(0.2, Number(durationSec) || DEFAULT_SHOT_DURATION_SEC);
@@ -1225,7 +1129,7 @@ export class SceneDirector {
     );
 
     await new Promise((resolve) => {
-      // Guard against double-resolve from both callback and timeout
+
       let done = false;
       const finish = () => {
         if (done) return;
@@ -1246,7 +1150,6 @@ export class SceneDirector {
         cancel: finish,
       });
 
-      // Safety timeout in case Cesium callbacks fail to fire
       setTimeout(finish, (duration + 0.6) * 1000);
     });
   }
@@ -1282,17 +1185,11 @@ export class SceneDirector {
     }, 100);
   }
 
-  /**
-   * Clean up after a scene run (whether completed, errored, or cancelled).
-   * Stops the progress ticker, exits recording mode, finalizes telemetry,
-   * and resets UI buttons to the idle state.
-   */
   _finishRun() {
     clearInterval(this._progressTimer);
     this._progressTimer = null;
     document.removeEventListener('keydown', this._onKeyDown);
-    // Covers the error path too: a run that threw mid-shot must not leave a
-    // layer transition running against a director that has stopped watching.
+
     this._runAbort?.abort();
     this._runAbort = null;
 
@@ -1301,7 +1198,6 @@ export class SceneDirector {
     this._updateRuntime('');
     this._running = false;
 
-    // Finalize telemetry and archive it for download
     if (this._activeRun) {
       this._activeRun.endedAt = new Date().toISOString();
       this._activeRun.wasCancelled = this._runToken?.cancelled || false;

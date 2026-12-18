@@ -1,4 +1,4 @@
-// src/data/motionModel.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -70,15 +70,15 @@ test('courseBetweenCartesians: due north ≈ 0°, due east ≈ 90°', () => {
 
 test('courseBetweenCartesians: sub-threshold chord returns null', () => {
   const from = cart(0, 0);
-  const near = cart(5 / 111320, 0); // 5 m — below default 25 m
+  const near = cart(5 / 111320, 0);
   assert.equal(courseBetweenCartesians(from, near), null);
 });
 
 test('limitCourseStep: passes small deltas, clamps big ones, wraps shortest way', () => {
-  assert.equal(limitCourseStep(null, 123, 60, 0.08), 123); // seed
-  assert.equal(limitCourseStep(10, 12, 60, 1), 12);        // within rate
-  assert.equal(limitCourseStep(0, 90, 60, 0.5), 30);       // clamped to 30°
-  const wrapped = limitCourseStep(350, 10, 60, 1);         // +20 through 360, not −340
+  assert.equal(limitCourseStep(null, 123, 60, 0.08), 123);
+  assert.equal(limitCourseStep(10, 12, 60, 1), 12);
+  assert.equal(limitCourseStep(0, 90, 60, 0.5), 30);
+  const wrapped = limitCourseStep(350, 10, 60, 1);
   assert.ok(Math.abs(norm180(wrapped - 10)) < 1e-9);
 });
 
@@ -87,10 +87,10 @@ test('estimateTurnRateDps: 2°/s ramp detected; noise floored; clamped', () => {
     { tSec: 0, trackDeg: 0 }, { tSec: 30, trackDeg: 60 }, { tSec: 60, trackDeg: 120 },
   ];
   assert.ok(Math.abs(estimateTurnRateDps(ramp) - 2) < 1e-9);
-  const noise = [{ tSec: 0, trackDeg: 0 }, { tSec: 30, trackDeg: 3 }]; // 0.1°/s < floor
+  const noise = [{ tSec: 0, trackDeg: 0 }, { tSec: 30, trackDeg: 3 }];
   assert.equal(estimateTurnRateDps(noise), 0);
-  const wild = [{ tSec: 0, trackDeg: 0 }, { tSec: 10, trackDeg: 300 }]; // −6°/s unwrapped
-  assert.equal(estimateTurnRateDps(wild), -4); // clamped
+  const wild = [{ tSec: 0, trackDeg: 0 }, { tSec: 10, trackDeg: 300 }];
+  assert.equal(estimateTurnRateDps(wild), -4);
 });
 
 test('turnRateFromFixHistory adapts JulianDate history', () => {
@@ -104,11 +104,11 @@ test('turnRateFromFixHistory adapts JulianDate history', () => {
 
 test('arcOffsetEnu: zero turn = straight line; 90° arc hits R,R; endCourse advances', () => {
   const out = { east: 0, north: 0, endCourseDeg: 0 };
-  arcOffsetEnu(200, 90, 0, 10, out); // east at 200 m/s for 10 s
+  arcOffsetEnu(200, 90, 0, 10, out);
   assert.ok(Math.abs(out.east - 2000) < 1e-6 && Math.abs(out.north) < 1e-6);
   assert.equal(out.endCourseDeg, 90);
 
-  const w = 3; // °/s, dt 30 s → 90° of arc, R = v/ω
+  const w = 3;
   arcOffsetEnu(200, 0, w, 30, out);
   const R = 200 / (w * Math.PI / 180);
   assert.ok(Math.abs(out.east - R) < 1e-6);
@@ -123,13 +123,13 @@ test('speedRamp: track-only below the gate, chord-only above, ramp between, lega
   assert.equal(speedRamp(300), 1);
   const mid = speedRamp((COURSE_TRACK_ONLY_MPS + COURSE_CHORD_ONLY_MPS) / 2);
   assert.ok(Math.abs(mid - 0.5) < 1e-9);
-  assert.equal(speedRamp(NaN), 1);  // unknown speed → legacy chord behavior
+  assert.equal(speedRamp(NaN), 1);
   assert.equal(speedRamp(null), 1);
 });
 
 test('lerpAngleDeg: wraps the shortest way', () => {
   assert.equal(lerpAngleDeg(10, 30, 0.5), 20);
-  assert.equal(lerpAngleDeg(350, 10, 0.5), 0);   // through 360, not backward 180
+  assert.equal(lerpAngleDeg(350, 10, 0.5), 0);
   assert.equal(lerpAngleDeg(350, 10, 0), 350);
   assert.equal(lerpAngleDeg(350, 10, 1), 10);
 });
@@ -138,7 +138,7 @@ test('courseSlewCapDps: COURSE_MIN_DPS at low speed easing to the fleet cap at c
   assert.equal(courseSlewCapDps(0, 60), COURSE_MIN_DPS);
   assert.equal(courseSlewCapDps(COURSE_TRACK_ONLY_MPS, 60), COURSE_MIN_DPS);
   assert.equal(courseSlewCapDps(COURSE_CHORD_ONLY_MPS, 60), 60);
-  assert.equal(courseSlewCapDps(NaN, 60), 60);   // unknown speed → legacy cap
+  assert.equal(courseSlewCapDps(NaN, 60), 60);
 });
 
 test('turn-rate guard: hover fix-track jitter manufactures NO turn rate; a real slow turn still does', () => {
@@ -147,21 +147,20 @@ test('turn-rate guard: hover fix-track jitter manufactures NO turn rate; a real 
     time: Cesium.JulianDate.addSeconds(t0, s, new Cesium.JulianDate()),
     track, velocity,
   }));
-  // Hovering heli: 1 m/s drift, reported track flipping ±45° — used to yield ±°/s
-  // that the extrapolation arc integrated into a pirouette. Now 0.
+
   const hover = mk([[0, 90, 1], [15, 135, 1], [30, 45, 1], [45, 135, 1], [60, 45, 1]]);
   assert.equal(turnRateFromFixHistory(hover), 0);
-  // A 25 kt (12.9 m/s) plane really turning 3°/s keeps its estimate (above the floor).
+
   assert.ok(12.9 > TURN_MIN_SPEED_MPS);
   const slowTurn = mk([[0, 0, 12.9], [15, 45, 12.9], [30, 90, 12.9]]);
   assert.ok(Math.abs(turnRateFromFixHistory(slowTurn) - 3) < 1e-9);
-  // estimateTurnRateDps skips only the low-speed intervals when a floor is given.
+
   const mixed = [
-    { tSec: 0, trackDeg: 0, speedMps: 1 }, { tSec: 15, trackDeg: 90, speedMps: 1 }, // noise interval (skipped)
-    { tSec: 30, trackDeg: 90, speedMps: 100 }, { tSec: 45, trackDeg: 120, speedMps: 100 }, // real 2°/s
+    { tSec: 0, trackDeg: 0, speedMps: 1 }, { tSec: 15, trackDeg: 90, speedMps: 1 },
+    { tSec: 30, trackDeg: 90, speedMps: 100 }, { tSec: 45, trackDeg: 120, speedMps: 100 },
   ];
   assert.ok(Math.abs(estimateTurnRateDps(mixed, 0.4, 4, 5) - 2) < 1e-9);
-  // Samples WITHOUT a speed keep the legacy behavior even with a floor set.
+
   const noSpeed = [{ tSec: 0, trackDeg: 0 }, { tSec: 30, trackDeg: 60 }];
   assert.ok(Math.abs(estimateTurnRateDps(noSpeed, 0.4, 4, 5) - 2) < 1e-9);
 });
@@ -170,7 +169,7 @@ test('arcOffsetEnu: backward dt retraces the forward arc (warm-up symmetry)', ()
   const fwd = { east: 0, north: 0, endCourseDeg: 0 };
   const back = { east: 0, north: 0, endCourseDeg: 0 };
   arcOffsetEnu(200, 30, 2, 20, fwd);
-  // Going backward from the arc end at its end-course must land at the start.
+
   arcOffsetEnu(200, fwd.endCourseDeg, 2, -20, back);
   assert.ok(Math.abs(fwd.east + back.east) < 1e-6);
   assert.ok(Math.abs(fwd.north + back.north) < 1e-6);
@@ -225,32 +224,24 @@ test('liftRepeatedGroundFix raises only grounded history and preserves the store
   assert.ok(Math.abs(Cesium.Cartographic.fromCartesian(newest.position).height - 320) < 1e-5);
 });
 
-// --- Forward ground projection (display-floor corridor) --------------------
-// While a grounded contact COASTS past its newest fix, the displayed position
-// travels AWAY from that fix. The corridor needs the ground it is heading FOR
-// — and, because the dead-reckon integrates a constant-rate turn, that ground
-// is an ARC whenever the contact is turning. A straight tangent leaves the
-// real path cold.
-
 test('projectGroundArcLatLon walks due north for course 0 with no turn', () => {
-  const p = projectGroundArcLatLon(30.2, -97.66, 0, 111.32, 0, 10); // 1113.2 m
+  const p = projectGroundArcLatLon(30.2, -97.66, 0, 111.32, 0, 10);
   assert.ok(Math.abs(p.lat - 30.21) < 1e-4, `lat ${p.lat}`);
   assert.ok(Math.abs(p.lon + 97.66) < 1e-9, 'no easting on a due-north leg');
 });
 
 test('projectGroundArcLatLon walks due east for course 90 (longitude scaled by latitude)', () => {
-  const p = projectGroundArcLatLon(30.2, -97.66, 90, 100, 0, 10); // 1000 m
+  const p = projectGroundArcLatLon(30.2, -97.66, 90, 100, 0, 10);
   assert.ok(Math.abs(p.lat - 30.2) < 1e-9, 'no northing on a due-east leg');
   const expected = -97.66 + 1000 / (111320 * Math.cos(30.2 * Math.PI / 180));
   assert.ok(Math.abs(p.lon - expected) < 1e-6, `lon ${p.lon} vs ${expected}`);
 });
 
 test('projectGroundArcLatLon curves away from the tangent under a sustained turn', () => {
-  // 12 m/s, 3 deg/s right turn for 30 s = 90 deg of arc.
+
   const arc = projectGroundArcLatLon(30.2, -97.66, 0, 12, 3, 30);
   const tangent = projectGroundArcLatLon(30.2, -97.66, 0, 12, 0, 30);
-  // The tangent runs 360 m due north; the quarter-circle ends ~229 m north and
-  // ~229 m east of the start. Hundreds of metres apart — many cells apart.
+
   assert.ok(arc.lon > tangent.lon + 0.001, `arc must swing east: ${arc.lon} vs ${tangent.lon}`);
   assert.ok(arc.lat < tangent.lat - 0.001, `arc must fall short north: ${arc.lat} vs ${tangent.lat}`);
 });
@@ -276,10 +267,8 @@ test('projectGroundArcLatLon does not blow up at the pole', () => {
   assert.ok(Number.isFinite(p.lat) && Number.isFinite(p.lon), `got ${JSON.stringify(p)}`);
 });
 
-// --- corridorPathLatLon: the path the display will actually walk ------------
-
 test('corridorPathLatLon is a straight two-point chord while interpolating', () => {
-  // The dead-reckon LERPS between fixes, so the chord IS the display path.
+
   const path = corridorPathLatLon({
     extrapolating: false,
     displayLat: 30.200, displayLon: -97.660, courseDeg: 0, speedMps: 10, turnRateDps: 3,
@@ -307,8 +296,7 @@ test('corridorPathLatLon samples the ARC, not a chord, for a turning coaster', (
     fixLat: 30.199, fixLon: -97.660, lookaheadSec: 30,
   });
   assert.ok(path.length > 2, 'a turning path needs intermediate samples');
-  // Mid-path must bulge off the straight line joining the ends — that bulge is
-  // the ground a chord-only corridor would leave cold.
+
   const a = path[0];
   const z = path[path.length - 1];
   const mid = path[Math.floor(path.length / 2)];

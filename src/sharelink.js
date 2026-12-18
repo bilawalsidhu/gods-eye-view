@@ -7,17 +7,9 @@ import {
 import { clampScopeTerminusPct } from './scopeMask.js';
 import { decodeLayerStateParams, encodeLayerStateParams } from './data/layerState.js';
 
-/**
- * Share Links — URL Hash State Management
- *
- * Encodes camera position + style into the URL hash so links can be shared.
- * Format: #lat=37.77&lon=-122.42&alt=800&heading=0&pitch=-35&style=nvg&bloom=1&bi=84&bv=2&sharpen=0&si=65&hud=tactical&hv=1&dm=BALANCED&dd=50&da=elastic&kf=16&ko=0&cr=0&map=photoreal
- */
-
 const DEBOUNCE_MS = 500;
 const LEGACY_BLOOM_FALLBACK = 50;
 
-// Style name mapping: internal → URL-friendly
 const STYLE_TO_URL = {
   normal: 'normal',
   retro: 'crt',
@@ -93,7 +85,7 @@ export class ShareLinkManager {
     cancelOwnedNavigation,
   } = {}) {
     this.viewer = viewer;
-    this._onRestore = onRestore; // callback: ({ style, bloom, sharpen }) => void
+    this._onRestore = onRestore;
     this._debounceTimer = null;
     this._currentStyle = 'normal';
     this._bloomEnabled = false;
@@ -107,20 +99,13 @@ export class ShareLinkManager {
     this._detectionDensity = 50;
     this._detectionAllocation = 'ELASTIC';
     this._detectionFadePct = 7;
-    // Mirrors KEYHOLE_OUTSIDE_OPACITY_DEFAULT in celestialRing.js and the
-    // slider's markup value (owner final lock 2026-08-24: 5 -> 3 -> 1). This is the
-    // state the link THIS session generates starts from, so it must match what
-    // the session actually renders; the `ko` PARSE fallback below is a separate
-    // question and deliberately stays at 5.
+
     this._detectionOutsideOpacityPct = 1;
     this._celestialRingEnabled = false;
     this._scopeEnabled = true;
-    // Feather opens on a soft 11% scope-mask edge (owner final lock 2026-08-24,
-    // superseding the 08-22 hard-crop and 08-23 8% rulings) — mirrors
-    // SCOPE_FEATHER_RATIO_DEFAULT in scopeMask.js and the slider's markup value.
+
     this._scopeFeatherPct = 11;
-    // null = the altitude-adaptive terminus (the default). A number pins the
-    // outside-fill opacity as a percent, 94..100. (`sce`, 2026-08-17)
+
     this._scopeTerminusPct = null;
     this._mapStack = 'photoreal';
     this._layerStateProvider = null;
@@ -142,15 +127,11 @@ export class ShareLinkManager {
       ? cancelOwnedNavigation
       : null;
 
-    // Listen for camera changes
     this._removeCameraChanged = this.viewer.camera.changed.addEventListener(() => {
       this._scheduleUpdate();
     });
   }
 
-  /**
-   * Parse URL hash on page load. Returns parsed state or null.
-   */
   parseInitialHash() {
     const hash = window.location.hash.slice(1);
     if (!hash) return null;
@@ -159,9 +140,6 @@ export class ShareLinkManager {
     const lat = parseFloat(params.get('lat'));
     const lon = parseFloat(params.get('lon'));
 
-    // Coordinates drive Cartesian conversion, so reject non-finite URL values
-    // before marking a share restoration as pending. `parseFloat('Infinity')`
-    // is not NaN and would otherwise reach Cesium asynchronously at startup.
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
 
     const parseOr = (value, fallback) => {
@@ -196,31 +174,13 @@ export class ShareLinkManager {
       detectionDensity: restoredDetection.densityPct,
       detectionAllocation: normalizeAllocationStrategy(params.get('da')),
       detectionFadePct: Math.max(0, Math.min(40, Math.round(parseOr(params.get('kf'), 16)))),
-      // Deliberately still 5 after the 2026-08-23 default moved to 3. Same rule
-      // as `scf` below: this is the PARSE fallback for a link that predates
-      // `ko`, and such a link was authored when 5 was what its author saw. Every
-      // link since carries `ko` explicitly, because the generator always writes
-      // the field — so nothing from the 5 % era depends on this number either
-      // way. The first-run default is a different question, answered in
-      // celestialRing.js.
+
       detectionOutsideOpacityPct: Math.max(0, Math.min(100, Math.round(parseOr(params.get('ko'), 5)))),
       celestialRing: params.has('cr') ? params.get('cr') === '1' : false,
       scopeEnabled: params.has('sc') ? params.get('sc') === '1' : true,
-      // Deliberately still 35 through both later default moves (0 on
-      // 2026-08-22, 8 on 2026-08-23). This is the PARSE fallback for a link that
-      // predates `scf` entirely, and such a link was authored when 35 was what
-      // its author saw — restoring their view is the point of a share link. A
-      // link from the feather-0 era is unaffected either way: it carries
-      // `scf=0` explicitly, because the generator always writes the field. The
-      // first-run default is a different question, answered in scopeMask.js.
-      // (`_scopeFeatherPct` in the constructor tracks the default: that one
-      // mirrors live state for the link this session generates, so it must match
-      // the mask, not the archive.)
+
       scopeFeatherPct: Math.max(0, Math.min(100, Math.round(parseOr(params.get('scf'), 35)))),
-      // Absent (or non-numeric) `sce` = adaptive (null), the default behavior;
-      // a value pins the terminus opacity percent, clamped into the SUPPORTED
-      // 94..100 band. `sce=0` used to survive as a sub-94 terminus — a hole in
-      // the mask — and then got written straight back out on the next update.
+
       scopeTerminusPct: params.has('sce')
         ? clampScopeTerminusPct(params.get('sce'))
         : null,
@@ -238,14 +198,10 @@ export class ShareLinkManager {
       panels: new Map(this._restoreAuthority.panels),
     };
 
-    // Hold URL writes until the complete incoming state has been restored.
     this._initialRestorePending = true;
     return state;
   }
 
-  /**
-   * Apply a parsed state to the viewer + style manager.
-   */
   async applyState(state, { applyCamera = true, navigationToken = null } = {}) {
     if (this._destroyed || !state) return { succeeded: false, reason: 'unavailable' };
     const view = {
@@ -268,8 +224,7 @@ export class ShareLinkManager {
         settleCamera({ status });
       };
       this._activeCameraFlight = { restoreGeneration, navigationToken, settle: releaseOwnedFlight };
-      // Re-apply the final pose only while this share restoration still owns
-      // navigation. A later user or voice command wins over delayed restore.
+
       this.viewer.camera.flyTo({
         ...view,
         duration: 3.0,
@@ -291,7 +246,6 @@ export class ShareLinkManager {
       });
     }
 
-    // Notify the style manager via callback
     const reserved = state.restoreAuthority || null;
     const visualCurrent = !reserved || reserved.visual === this._restoreAuthority.visual;
     const mapCurrent = !reserved || reserved.map === this._restoreAuthority.map;
@@ -340,14 +294,12 @@ export class ShareLinkManager {
     };
   }
 
-  /** Release initial hash suppression only after every restore owner settles. */
   completeInitialRestore() {
     if (!this._initialRestorePending) return;
     this._initialRestorePending = false;
     this._scheduleUpdate();
   }
 
-  /** Mark a newer explicit action as owner of one delayed restore lane. */
   claimRestoreLane(lane, panelId = null) {
     if (!this._initialRestorePending) return;
     if (lane === 'panel' && panelId) {
@@ -357,27 +309,22 @@ export class ShareLinkManager {
     }
   }
 
-  /** Install the finalized durable layer-state source used by URL generation. */
   setLayerStateProvider(provider) {
     this._layerStateProvider = typeof provider === 'function' ? provider : null;
   }
 
-  /** Install the finalized panel-state source used by URL generation. */
   setPanelStateProvider(provider) {
     this._panelStateProvider = typeof provider === 'function' ? provider : null;
   }
 
-  /** Install the active visual preset parameter source used by URL generation. */
   setStyleParamStateProvider(provider) {
     this._styleParamStateProvider = typeof provider === 'function' ? provider : null;
   }
 
-  /** Called only when the durable layer preference model changes. */
   onLayerStateChange() {
     this._scheduleUpdate();
   }
 
-  /** Called when the panel-state provider changes. */
   onPanelStateChange(panelId = null) {
     if (panelId) this.claimRestoreLane('panel', panelId);
     this._scheduleUpdate();
@@ -401,7 +348,6 @@ export class ShareLinkManager {
     else params.delete(SHARE_UI_STATE_PARAM);
   }
 
-  /** Called by StyleManager when style/toggles change */
   onStyleChange(styleName) {
     this._currentStyle = styleName;
     this._scheduleUpdate();
@@ -442,7 +388,6 @@ export class ShareLinkManager {
     this._scheduleUpdate();
   }
 
-  /** Copy a current-state snapshot with a copy-time timestamp. Returns true on success. */
   async copyLink({ nowMs = Date.now() } = {}) {
     const params = this._buildHashParams();
     if (!params) return false;
@@ -470,7 +415,6 @@ export class ShareLinkManager {
     history.replaceState(null, '', `#${params.toString()}`);
   }
 
-  /** Build a deterministic snapshot without mutating history. */
   _buildHashParams() {
     if (this._destroyed) return null;
     const camera = this.viewer.camera;
@@ -501,10 +445,7 @@ export class ShareLinkManager {
     params.set('cr', this._celestialRingEnabled ? '1' : '0');
     params.set('sc', this._scopeEnabled ? '1' : '0');
     params.set('scf', Math.round(this._scopeFeatherPct).toString());
-    // Only written when pinned — an absent `sce` IS the adaptive default, so a
-    // shared link never freezes the ramp for the recipient by accident. The
-    // same 94..100 clamp applies on the way OUT, so a link can never carry an
-    // unsupported terminus even if the field was set from somewhere else.
+
     const terminusPct = clampScopeTerminusPct(this._scopeTerminusPct);
     if (terminusPct != null) params.set('sce', String(terminusPct));
     params.set('map', this._mapStack);
@@ -517,13 +458,10 @@ export class ShareLinkManager {
       this._styleParamStateProvider?.(this._currentStyle),
     );
 
-    // Copy-time metadata is intentionally absent here. `copyLink()` adds a
-    // fresh timestamp to its ephemeral URL without aging the live address.
     params.delete(SHARE_CREATED_AT_PARAM);
     return params;
   }
 
-  /** Cancel owned work and release listeners without disturbing newer navigation. */
   destroy() {
     if (this._destroyed) return;
     const activeFlight = this._activeCameraFlight;
@@ -545,7 +483,6 @@ export class ShareLinkManager {
   }
 }
 
-/** Decode a strict positive epoch-seconds copy timestamp for age classification. */
 export function decodeShareCreatedAtMs(params, { nowMs = Date.now() } = {}) {
   const raw = params?.get?.(SHARE_CREATED_AT_PARAM);
   if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) return null;
@@ -556,7 +493,6 @@ export function decodeShareCreatedAtMs(params, { nowMs = Date.now() } = {}) {
   return timestampMs;
 }
 
-/** Encode allowlisted parameters for the active visual preset. */
 export function encodeStyleParamState(params, styleName, values) {
   const registry = SHARE_STYLE_PARAM_REGISTRY[styleName];
   if (!registry || !values || typeof values !== 'object') {
@@ -574,7 +510,6 @@ export function encodeStyleParamState(params, styleName, values) {
   else params.delete(SHARE_STYLE_PARAMS_PARAM);
 }
 
-/** Decode allowlisted parameters for the selected visual preset. */
 export function decodeStyleParamState(params, styleName) {
   if (params.get('v') !== '2' || !params.has(SHARE_STYLE_PARAMS_PARAM)) return null;
   const registry = SHARE_STYLE_PARAM_REGISTRY[styleName];
@@ -592,7 +527,6 @@ export function decodeStyleParamState(params, styleName) {
   return Object.keys(decoded).length ? decoded : null;
 }
 
-/** Decode the shareable collapsed and pinned state for known panels. */
 export function decodePanelStateParams(params) {
   if (params.get('v') !== '2' || !params.has(SHARE_UI_STATE_PARAM)) return null;
   const raw = String(params.get(SHARE_UI_STATE_PARAM) || '').trim();

@@ -1,7 +1,4 @@
-/**
- * Scene recipes optimized for short social clips.
- * Each recipe is deterministic so repeated runs produce similar footage.
- */
+
 
 export const SCENE_RECIPES = [
   {

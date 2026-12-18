@@ -1,16 +1,5 @@
 #!/usr/bin/env node
-/**
- * qa-cables-render-probe — replicates the owner-side perf probe methodology
- * for the cables layer (relative numbers; SwiftShader when run headless):
- *
- *  1. PARKED: timed full `viewer.render()` loop (40 calls) with cables ON,
- *     then OFF, at the fixed mid-Atlantic camera. Reports mean/max.
- *  2. PAN-STOP: 3 cycles of { setView to an offset, raise camera.moveEnd,
- *     wait 650 ms, 20 timed `viewer.render()` calls }. Reports per-cycle
- *     mean/max and the worst frame across cycles, cables ON vs OFF.
- *
- * Usage: node scripts/qa-cables-render-probe.mjs [--url http://localhost:4216]
- */
+
 import puppeteer from 'puppeteer';
 
 const argv = process.argv;
@@ -45,7 +34,7 @@ try {
       orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
     });
     for (const [id, entry] of gev.dataManager.layers) {
-      if (entry.enabled) { try { await gev.dataManager.setEnabled(id, false, { origin: 'user' }); } catch { /* probe */ } }
+      if (entry.enabled) { try { await gev.dataManager.setEnabled(id, false, { origin: 'user' }); } catch {             } }
     }
   });
   await new Promise((r) => setTimeout(r, 5_000));
@@ -60,9 +49,8 @@ try {
       const gev = window.__godsEyeView;
       await gev.dataManager.setEnabled(id, on, { origin: 'user' });
     }, LAYER_ID, enabled);
-    await new Promise((r) => setTimeout(r, enabled ? 6_000 : 3_000)); // load/teardown + settle
+    await new Promise((r) => setTimeout(r, enabled ? 6_000 : 3_000));
 
-    // 1. PARKED timed renders.
     const parked = await page.evaluate(() => {
       const v = window.__godsEyeView.viewer;
       const durations = [];
@@ -74,7 +62,6 @@ try {
       return durations;
     });
 
-    // 2. PAN-STOP cycles: move, raise moveEnd, wait 650 ms, 20 timed renders.
     const cycles = [];
     for (let cycle = 0; cycle < 3; cycle++) {
       const frames = await page.evaluate(async (step) => {

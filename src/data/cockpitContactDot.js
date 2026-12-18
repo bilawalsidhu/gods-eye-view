@@ -15,9 +15,6 @@ export function cockpitContactDotImage() {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, 16, 16);
 
-  // Match the visor's fine-line symbology: a restrained luminous ring with a
-  // crisp center fix, rather than a solid map-marker blob. The layer tint
-  // supplies civilian cyan-white or military amber provenance.
   ctx.save();
   ctx.shadowBlur = 2.5;
   ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
@@ -33,10 +30,6 @@ export function cockpitContactDotImage() {
   ctx.fill();
   ctx.restore();
 
-  // Billboard.image assigns a fresh texture-atlas id to non-string sources.
-  // Returning the same canvas for hundreds of contacts therefore still made
-  // Cesium upload/repack hundreds of identical textures at cockpit entry.
-  // A stable URL is keyed once and shared by the entire fleet.
   cockpitContactDotImage._dataUrl = canvas.toDataURL('image/png');
   return cockpitContactDotImage._dataUrl;
 }

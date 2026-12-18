@@ -220,8 +220,6 @@ test('HUD rail layout can anchor controls to the start of the safe corridor', ()
   assert.equal(layout.safeBottom, 940);
 });
 
-// --- Contact panel readout (Monday recording bug: NEXT onto a non-aircraft) ---
-
 const TRACKED_INFO = Object.freeze({
   layerId: 'flights',
   icao24: 'aaa077',
@@ -252,9 +250,7 @@ test('Contact panel hides only when there is no snapshot at all', () => {
 });
 
 test('Contact panel survives NEXT onto a vessel or installation subject', () => {
-  // The panel owns the NEXT button. Hiding it because the subject is not the
-  // tracked aircraft strands the operator with no way back (owner hit this on
-  // camera: "click next... whole left panel disappears").
+
   for (const subject of [
     { layerId: 'ais-live-vessels', id: '353136000', label: 'MAERSK DETROIT' },
     { layerId: 'military-installations', id: 'fort-hood', label: 'FORT CAVAZOS' },
@@ -277,9 +273,7 @@ test('a foreign subject dashes the aircraft-relative fields and keeps the rest l
   });
   assert.equal(readout.visible, true);
   assert.equal(readout.mode, 'foreign');
-  // Nose-relative direction/bearing are measured in the tracked aircraft's own
-  // frame while every other row value is measured from the subject; rendering
-  // both live would present one mixed-frame reading as a single measurement.
+
   assert.equal(readout.aircraftRelative, false);
   assert.equal(readout.contactLost, false, 'subject-frame values still refresh');
 });
@@ -318,7 +312,7 @@ test('an explicitly present subject is never reported lost', () => {
   });
   assert.equal(present.contactLost, false);
   assert.equal(present.mode, 'tracked');
-  // Snapshots from before the presence field existed must not read as lost.
+
   const legacy = resolveCockpitContextReadout({
     snapshot: contextSnapshot({ layerId: 'flights', id: 'aaa077' }),
     info: TRACKED_INFO,
@@ -329,8 +323,7 @@ test('an explicitly present subject is never reported lost', () => {
 test('the tracked flight layer is resolved by normalized tracked identity', () => {
   const civilian = { icao24: 'aaa077', callsign: 'SWA1234' };
   const military = { icao24: 'ae01ce', callsign: 'RCH451' };
-  // Both layers describe a tracked aircraft during a cross-layer handoff;
-  // civilian-first precedence would hand the cockpit the wrong aircraft.
+
   assert.equal(
     resolveTrackedAircraftInfo({ civilian, military, trackedId: 'military:ae01ce' }).layerId,
     'military',
@@ -343,7 +336,7 @@ test('the tracked flight layer is resolved by normalized tracked identity', () =
     resolveTrackedAircraftInfo({ civilian, military, trackedId: 'flights:aaa077' }).layerId,
     'flights',
   );
-  // Case-insensitive: layers stamp lowercase hex, callers may not.
+
   assert.equal(
     resolveTrackedAircraftInfo({ civilian, military, trackedId: 'MILITARY:AE01CE' }).layerId,
     'military',
@@ -353,8 +346,7 @@ test('the tracked flight layer is resolved by normalized tracked identity', () =
 test('tracked-identity resolution falls back to layer precedence', () => {
   const civilian = { icao24: 'aaa077' };
   const military = { icao24: 'ae01ce' };
-  // No stamped identity (or one that matches neither layer) keeps the historic
-  // civilian-first order so tracking paths without gevTrackedId still work.
+
   assert.equal(resolveTrackedAircraftInfo({ civilian, military }).layerId, 'flights');
   assert.equal(
     resolveTrackedAircraftInfo({ civilian, military, trackedId: 'satellites:25544' }).layerId,

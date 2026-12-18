@@ -1,69 +1,20 @@
-/**
- * @module cctvCards
- * @description Screen-space thumbnail cards for the citywide ambient CCTV
- * tier (design: docs/superpowers/specs/2026-07-29-cctv-ambient-cards-design.md).
- * Replaces the rejected world-space static-plane ring with small canvas cards
- * anchored to each LOD-selected camera's screen position, showing its latest
- * paced static frame.
- *
- * The shared world-overlay host owns projection, collision, paint, and hit
- * rectangles. This module owns the source-side entry policy and every frame
- * lifecycle concern: fetching, stable slots, retry pacing, persistence, and
- * cache pruning.
- *
- * Division of labor mirrors vesselLabels: cctv.js OWNS selection and frame
- * fetching (moveEnd-driven LOD + grace + the policy-gated pacer: cold-fill
- * burst, then the 1-fetch/s steady gate — never per
- * frame); this module owns the pure card policy helpers (declutter, frame
- * persistence, retry pacing, cache pruning) and supplies ready-to-draw stable
- * frame-slot references to the host.
- *
- * Zero-flicker contract (owner requirement):
- * - An AMBIENT entry whose frame slot has no drawn frame yet (`stamp === 0`)
- *   renders NOTHING — no placeholder, no chip. The camera icon alone carries
- *   it. Sole documented exception (owner round 2, item B): a PINNED entry
- *   (hover-summoned, `entry.pinned === true`) paints its chrome immediately —
- *   explicit user gesture wants instant feedback — with an empty thumb area
- *   until its fast-tracked frame lands.
- * - Entries hold a LIVE reference to their per-camera frame slot; when a
- *   fetched frame lands (applyFrameResult assigned onto the stable slot) the
- *   card appears/updates on the next postRender without any entry rebuild.
- * - A failed fetch never clears a drawn frame (applyFrameResult persistence).
- *
- * Edge fade consistency (owner note): cards fade toward the screen edges via
- * the SAME radial keyhole ramp the detection overlay uses
- * (keyholeLabelAlphaFromGeometry — opaque inside the central keyhole, linear
- * feather outward), multiplied with the shared distance ramp (cardAlpha).
- */
+
 
 import { CCTV_THUMBNAIL_STYLE } from '../overlays/worldOverlayTokens.js';
 
-// ─── Card geometry / style constants ───────────────────────────────────────
-
-/** Thumbnail display size (CSS px, 16:9). */
 export const CCTV_CARD_THUMB_W = 96;
 export const CCTV_CARD_THUMB_H = 54;
-/** Offscreen frame-canvas size (2x thumb for DPI crispness). */
+
 export const CCTV_FRAME_CANVAS_W = 192;
 export const CCTV_FRAME_CANVAS_H = 108;
-/**
- * Min screen separation between accepted card anchors (greedy declutter).
- * Owner field test 2026-07-30: 130 read too sparse once the HUD safe-zone
- * filter started dropping cards as well. 112 still exceeds the card box width
- * (104 px) so accepted boxes cannot overlap. This is THE density knob.
- */
+
 export const CCTV_CARD_MIN_SEP_PX = 112;
-/** Ambient cards yield the top HUD band to mission text and controls. */
+
 export const CCTV_CARD_SAFE_TOP_RATIO = 0.18;
 export const CCTV_CARD_SAFE_TOP_MAX_PX = 150;
-/** Bounded thumbnail cache (frame slots kept beyond the live card set). */
+
 export const CCTV_FRAME_CACHE_MAX = 96;
 
-// ─── Altitude scaling (owner field-test finding 5, 2026-07-29) ──────────────
-// Owner-decided curve: cards are full size at street level, "start to get
-// smaller" from ~1,800 m, "scale down progressively" to ~0.45 by 6,000 m,
-// keep shrinking slightly and alpha-fade out across 7,500→9,500 m, and are
-// fully hidden above that ("just the icons" at the highest zooms).
 export const CCTV_CARD_SCALE_FULL_M = 1_800;
 export const CCTV_CARD_SCALE_MID_M = 6_000;
 export const CCTV_CARD_FADE_START_M = 7_500;
@@ -71,17 +22,15 @@ export const CCTV_CARD_FADE_END_M = 9_500;
 export const CCTV_CARD_SCALE_AT_MID = 0.45;
 export const CCTV_CARD_SCALE_MIN = 0.35;
 
-// ─── Frame-fetch pacing (owner field-test finding 3, 2026-07-29) ────────────
 /** Steady-state global gate: one card-frame fetch per second. */
 export const CCTV_CARD_FETCH_STEADY_SPACING_MS = 1_000;
-/** Cold-fill burst spacing between fetch launches. */
+
 export const CCTV_CARD_FETCH_BURST_SPACING_MS = 250;
-/** Cold-fill burst max concurrent in-flight fetches. */
+
 export const CCTV_CARD_FETCH_BURST_LIMIT = 4;
 
-/** Distance fade: full inside 70%, gone past this (metro scale stays live). */
 const FADE_DISTANCE_M = 150000;
-/** Base per-camera retry spacing; doubles per consecutive failure. */
+
 const RETRY_BASE_MS = 15_000;
 const RETRY_MAX_MS = 5 * 60 * 1000;
 
@@ -94,8 +43,6 @@ export const CCTV_THUMBNAIL_ALTITUDE_SCALE = Object.freeze({
   endValue: CCTV_CARD_SCALE_MIN,
   smoothToMid: true,
 });
-
-// ─── Pure helpers (exported for unit tests — no Cesium, no DOM) ────────────
 
 /**
  * Returns whether an ambient card anchor is outside the protected top HUD
@@ -166,7 +113,7 @@ export function cardScaleForAltitude(cameraHeightM) {
   if (h <= CCTV_CARD_SCALE_FULL_M) return { scale: 1, alpha: 1 };
   if (h <= CCTV_CARD_SCALE_MID_M) {
     const t = (h - CCTV_CARD_SCALE_FULL_M) / (CCTV_CARD_SCALE_MID_M - CCTV_CARD_SCALE_FULL_M);
-    const s = t * t * (3 - 2 * t); // smoothstep — no visible kink at either end
+    const s = t * t * (3 - 2 * t);
     return { scale: 1 + (CCTV_CARD_SCALE_AT_MID - 1) * s, alpha: 1 };
   }
   const t = Math.min(1, (h - CCTV_CARD_SCALE_MID_M) / (CCTV_CARD_FADE_END_M - CCTV_CARD_SCALE_MID_M));
@@ -344,16 +291,9 @@ export function createCctvThumbnailOverlayEntry({
     gapPx: hostGap,
     leaderOffsetPx: Math.max(2, hostGap - 6),
     verticalOnly: true,
-    // CCTV shipped as a STATELESS per-frame rebuild: cards popped in and out on
-    // the frame the geometry said so, and above/below was re-decided from
-    // geometry every frame with no memory. Opting out of the shared arbiter's
-    // min-lifetime, re-entry cooldown, fades and sticky corner restores that
-    // feel — the hysteresis is what produced sticky mid-screen below-placements
-    // and the ~1.5 s delay before a card could come back after a nadir sweep.
+
     stateless: true,
-    // The shipped per-frame pass rejected cards whose ANCHORS were closer than
-    // this (scaled with the card). Rectangle overlap alone let them stack about
-    // twice as densely, because the leader gap does not shrink with the card.
+
     minAnchorSeparationPx: CCTV_CARD_MIN_SEP_PX,
     viewportMargin: 4,
     viewportPadding: 60,

@@ -452,9 +452,7 @@ test('context teardown guard restores coordination state after success and failu
 });
 
 test('leaving a Context transaction re-publishes the settled state to the funnel', () => {
-  // Settle-gated consumers (the Contacts detection override) no-op while a
-  // transaction is in flight, so dropping the flag without re-running the
-  // funnel leaves them holding the pre-transaction state forever.
+
   const syncs = [];
   const owner = {
     _contextModeChanging: true,
@@ -464,12 +462,9 @@ test('leaving a Context transaction re-publishes the settled state to the funnel
   assert.equal(owner._contextModeChanging, false);
   assert.deepEqual(syncs, [false], 'the funnel runs AFTER the flag clears');
 
-  // Already settled: nothing to re-publish.
   settleContextModeChange(owner);
   assert.deepEqual(syncs, [false]);
 
-  // A nested scope handing back to a still-running outer transaction has
-  // settled nothing.
   const nested = {
     _contextModeChanging: true,
     _syncContextModeButtons() { syncs.push('nested'); },
@@ -478,13 +473,11 @@ test('leaving a Context transaction re-publishes the settled state to the funnel
   assert.equal(nested._contextModeChanging, true);
   assert.deepEqual(syncs, [false]);
 
-  settleContextModeChange(null); // no owner, no throw
+  settleContextModeChange(null);
 });
 
 test('the teardown guard re-publishes on the way out, so a mid-flight exit is not stranded', async () => {
-  // The field case: destroying a Contacts dependency layer exits the session
-  // inside the guard — the sync it calls there is gated out — and only the
-  // guard's own settle can let a settle-gated consumer see mode === null.
+
   const observed = [];
   const owner = {
     _contextModeChanging: false,
@@ -495,7 +488,7 @@ test('the teardown guard re-publishes on the way out, so a mid-flight exit is no
   };
   await runWithContextModeChanging(owner, async () => {
     owner._contextMode = null;
-    owner._syncContextModeButtons(); // gated: changing is still true
+    owner._syncContextModeButtons();
   });
   assert.deepEqual(observed, [
     { mode: null, changing: true },
@@ -505,8 +498,7 @@ test('the teardown guard re-publishes on the way out, so a mid-flight exit is no
 
 test('the session-starting entry layer is never bookkept as user-added (chip ON→OFF restores exactly)', () => {
   const snapshot = { enabledLayerIds: new Set(['flights', 'ais-live-vessels']), userAdded: new Set() };
-  // The exact left-panel regression: the rockets enable event lands while the
-  // mode is still being entered (or even null); it must not survive its own exit.
+
   for (const effectiveContextMode of ['space-missions', null]) {
     recordContextSessionUserChange({
       snapshot,
@@ -535,14 +527,14 @@ test('mid-session user additions are recorded, removed on disable, and judged ag
     effectiveContextMode: 'flights',
   });
   assert.equal(snapshot.userAdded.has('cctv'), true);
-  // A dependency of the mode being ENTERED is not a user addition.
+
   recordContextSessionUserChange({
     snapshot,
     change: { type: 'visibility', layerId: 'satellites', enabled: true, origin: 'user' },
     effectiveContextMode: 'space-missions',
   });
   assert.equal(snapshot.userAdded.has('satellites'), false);
-  // Disabling a recorded addition removes it before any exit restore reads it.
+
   recordContextSessionUserChange({
     snapshot,
     change: { type: 'visibility', layerId: 'cctv', enabled: false, origin: 'user' },

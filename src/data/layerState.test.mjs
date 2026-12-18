@@ -75,15 +75,13 @@ function fakeLayer(id, hooks = {}) {
         if (hooks.setParams) {
           const result = hooks.setParams(next, options);
           if (result === false) return false;
-          // 'defer' models the production tracking latch: the layer ACCEPTS the
-          // request and holds it pending, but getParams() keeps reporting the
-          // previous (still-untracked) value until the subject really arrives.
+
           if (result === 'defer') return true;
         }
         params = { ...params, ...next };
         return true;
       },
-      /** Test seam: a deferred subject finally arrives on a later poll. */
+
       _arrive(next) { params = { ...params, ...next }; },
       getParams() { return { ...params }; },
       ...(hooks.cancelPendingTrackingRestore ? {
@@ -100,10 +98,6 @@ function productionManager(hooksById = {}) {
   return manager;
 }
 
-/**
- * Deterministic clock + timer queue for the pending-tracking window, so the
- * 90 s / 45 s / 300 s expiries are provable without sleeping.
- */
 function manualTimers(startMs = 0) {
   let nowMs = startMs;
   let queued = null;
@@ -111,7 +105,7 @@ function manualTimers(startMs = 0) {
     now: () => nowMs,
     setTimer: (fn, ms) => { queued = { fn, ms }; return queued; },
     clearTimer: (handle) => { if (queued === handle) queued = null; },
-    /** Fire queued polls, advancing the clock, until nothing re-arms. */
+
     runUntilIdle(maxTicks = 2_000) {
       for (let tick = 0; tick < maxTicks; tick += 1) {
         const pending = queued;
@@ -309,16 +303,7 @@ test('ambiguous cross-family tracking IDs fail closed instead of racing feed arr
 test('compact URL omits absent-meaning option state and still resolves to it', () => {
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['flights', 'satellites'];
-  // Spelled out rather than reused from createDefaultLayerState() on purpose:
-  // this is the ledger of what an OMITTED token means, so changing any of these
-  // fails HERE and forces the change to be acknowledged.
-  //
-  // Note this is the absent-meaning ledger, NOT the default ledger — the two
-  // diverged for `models3d` on 2026-08-22. Its default moved to `true`, but an
-  // omitted `e` still means `false` because that is what schema v2 has always
-  // meant to the links already in the wild, so `false` is what belongs in a
-  // URL-omission test. The default's own value is pinned in the fresh-boot test
-  // below, and the divergence itself in the two codec tests above.
+
   state.options.flights = { models3d: false, models3dMode: 'proximity', selectedFlightsTrackingId: null, selectedMilitaryTrackingId: null };
   state.options.satellites = { catalog: 'core', showPoints: true, showOrbits: true, selectedSatTrackingId: null };
   const params = encodeLayerStateParams(new URLSearchParams('v=2'), state);
@@ -332,17 +317,7 @@ test('compact URL omits absent-meaning option state and still resolves to it', (
 });
 
 test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, and the rail agree', async () => {
-  // Owner directive 2026-08-22: the DISPLAY-rail 3D toggle defaults ON with mode
-  // `proximity`, because proximity is itself the budget — models materialize only
-  // below the fleet altitude ceiling and only for the nearest MODEL_MAX in view,
-  // so "on" costs nothing at globe scale and `all` stays a deliberate opt-in.
-  //
-  // The reason this is one test rather than four is the early return in `start()`
-  // below: with no share payload and no stored state, restoration NEVER RUNS, so
-  // nothing pushes the codec default into the layers. Four independent
-  // initializers decide what a first-run operator actually sees, and changing any
-  // one alone ships a lit button over an unarmed layer, or an armed layer under a
-  // dark button. Pinning them together is what makes "state and UI agree" a fact.
+
   const defaults = createDefaultLayerState().options.flights;
   assert.equal(defaults.models3d, true, 'the durable default is 3D ON');
   assert.equal(defaults.models3dMode, 'proximity', 'and proximity, never all');
@@ -361,8 +336,6 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
     'a fresh boot restores nothing — which is exactly why the module initializers below must match');
   coordinator.destroy();
 
-  // The other three surfaces, read from source, because each is the literal a
-  // first-run session actually boots from.
   const { readFile } = await import('node:fs/promises');
   for (const name of ['flights.js', 'militaryFlights.js']) {
     const source = await readFile(new URL(`./${name}`, import.meta.url), 'utf8');
@@ -388,25 +361,16 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
 });
 
 test('a v2 link written before the flip still means what its author saw: 3D OFF', () => {
-  // The regression this pins, caught in review: schema v2 shipped with 3D OFF as
-  // the OMITTED default, so every link already in the wild says "off" by saying
-  // nothing. Moving the default without moving the codec turned all of them ON —
-  // the same omission meaning two different things inside one schema version.
-  //
-  // `v=2&l=f` is the canonical parent-era link. It must decode OFF forever.
+
   const parentEra = decodeLayerStateParams(new URLSearchParams('v=2&l=f'));
   assert.equal(parentEra.options.flights.models3d, false,
     'an omitted `e` is a v2 author saying OFF, not "whatever today\'s default is"');
 
-  // The nastier one: an OFF link that DID remember a non-default mode. Reading
-  // the omission as the new default would resurrect it as ON + All.
   const parentEraAll = decodeLayerStateParams(new URLSearchParams('v=2&l=f&lo=f.m.a'));
   assert.equal(parentEraAll.options.flights.models3d, false);
   assert.equal(parentEraAll.options.flights.models3dMode, 'all',
     'the mode it really carried survives; only the omission is read as OFF');
 
-  // A parent-era link that carried 3D ON wrote it explicitly (ON was non-default
-  // then), so it still restores ON. Both eras round-trip.
   assert.equal(
     decodeLayerStateParams(new URLSearchParams('v=2&l=f&lo=f.e.1')).options.flights.models3d,
     true,
@@ -414,10 +378,7 @@ test('a v2 link written before the flip still means what its author saw: 3D OFF'
 });
 
 test('the new default is written EXPLICITLY, so no omission is ambiguous', () => {
-  // Because an absent `e` is pinned to the historical OFF above, the new ON
-  // default cannot ride in on the omission — it has to be emitted. This is the
-  // other half of the same invariant: break it and fresh ON links silently become
-  // OFF links for their recipients.
+
   const on = createDefaultLayerState();
   on.enabledLayerIds = ['flights'];
   assert.equal(on.options.flights.models3d, true, 'precondition: ON is the default');
@@ -426,8 +387,6 @@ test('the new default is written EXPLICITLY, so no omission is ambiguous', () =>
     'a fresh ON link states ON outright rather than relying on omission');
   assert.equal(decodeLayerStateParams(new URLSearchParams(onEncoded)).options.flights.models3d, true);
 
-  // And OFF is the omission, matching what v2 already meant — one meaning, one
-  // encoding, across both eras.
   const off = createDefaultLayerState();
   off.enabledLayerIds = ['flights'];
   off.options.flights = { ...off.options.flights, models3d: false };
@@ -436,7 +395,6 @@ test('the new default is written EXPLICITLY, so no omission is ambiguous', () =>
     'OFF is the absent token, exactly as it was before the flip');
   assert.equal(decodeLayerStateParams(new URLSearchParams(offEncoded)).options.flights.models3d, false);
 
-  // An interim build briefly emitted `f.e.0`; it must still decode as OFF.
   assert.equal(
     decodeLayerStateParams(new URLSearchParams('v=2&l=f&lo=f.e.0')).options.flights.models3d,
     false,
@@ -444,9 +402,7 @@ test('the new default is written EXPLICITLY, so no omission is ambiguous', () =>
 });
 
 test('a share link that carries 3D OFF still restores OFF at both aircraft layers', async () => {
-  // The 2026-08-22 default governs FRESH sessions only. It must never overwrite a
-  // choice a link states — and after the codec fix above, OFF is stated by the
-  // absent token, which is what v2 always meant.
+
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['flights', 'military'];
   state.options.flights = { ...state.options.flights, models3d: false };
@@ -456,8 +412,6 @@ test('a share link that carries 3D OFF still restores OFF at both aircraft layer
   assert.equal(decoded.options.flights.models3d, false, 'the link decodes back to OFF');
   assert.equal(decoded.options.flights.models3dMode, 'proximity');
 
-  // And the restore really pushes OFF at both aircraft layers — `military`
-  // mirrors the `flights` option owner, so one shared link disarms both.
   const calls = { flights: [], military: [] };
   const manager = productionManager({
     flights: { setParams: (params) => { calls.flights.push({ ...params }); return true; } },
@@ -520,8 +474,6 @@ test('explicit Flight to Satellite replacement keeps the new Satellite ID durabl
   manager.setLayerParams('flights', { selectedFlightsTrackingId: 'abc123' }, { origin: 'user' });
   assert.equal(coordinator.getDurableState().options.flights.selectedFlightsTrackingId, 'abc123');
 
-  // UI replacement ordering clears the prior family before a direct tracker
-  // publishes its already-applied selection through adoptLayerParams().
   manager.setLayerParams('flights', { selectedFlightsTrackingId: null }, { origin: 'user' });
   manager.setLayerParams('satellites', { selectedSatTrackingId: 25544 }, { origin: 'programmatic' });
   assert.equal(manager.adoptLayerParams(
@@ -930,8 +882,7 @@ test('explicit navigation preserves unrelated visibility and option restoration'
   const coordinator = new LayerStateCoordinator(manager, shareSink(), { storage: memoryStorage() });
   const restore = coordinator.start({ shareLayerState: state });
   await initStarted.promise;
-  // Navigation owns only camera and pending entity selection. It must not
-  // revoke the layer visibility or unrelated display-option lanes.
+
   initGate.resolve();
   const results = await restore;
   assert.equal(manager.isEnabled('flights'), true);
@@ -1087,8 +1038,7 @@ test('authoritative missing target clears only the passive ID and uses strict ex
       models3dMode: 'all',
       selectedFlightsTrackingId: 'gone001',
     };
-    // The subject is absent, so the verdict now lands only after the pending
-    // window has genuinely expired. Drive that window synchronously.
+
     const timers = manualTimers(nowMs);
     const statuses = [];
     const coordinator = new LayerStateCoordinator(manager, shareSink(), {
@@ -1151,7 +1101,7 @@ test('feed failure is not misreported as target absence and malformed time never
   });
   await coordinator.start({ shareLayerState: state, shareCreatedAtMs: null });
   const pending = await coordinator.restoreShareTrackingSelection();
-  // A partial catalog is a "not here YET" too — hold it, do not announce.
+
   assert.equal(pending.classification, 'pending');
   assert.equal(statuses.length, 1);
   assert.equal(statuses[0].classification, 'pending');
@@ -1165,17 +1115,6 @@ test('feed failure is not misreported as target absence and malformed time never
   coordinator.destroy();
 });
 
-// ---------------------------------------------------------------------------
-// Share restore must be as resilient as reload-from-local.
-//
-// Reload-from-local arms the layer's own deferred-restore latch, which
-// re-attempts on every later poll, so a contact that misses the first refresh
-// is still picked up. The shared path used to decide on that single refresh:
-// it cleared the subject from durable state AND the URL and posted a failure
-// notice seconds into startup, so the SAME link healed on reload but never on
-// the share. These pin both directions.
-// ---------------------------------------------------------------------------
-
 function pendingTrackingFixture({ resolveStatus = 'missing', copiedAtMs = null } = {}) {
   const storage = memoryStorage();
   const statuses = [];
@@ -1186,8 +1125,7 @@ function pendingTrackingFixture({ resolveStatus = 'missing', copiedAtMs = null }
       resolveTrackingRestoreTarget: () => ({ status: resolveStatus }),
       setParams: (next, options) => {
         paramsCalls.push({ params: { ...next }, origin: options?.origin });
-        // Production holds the id pending; getParams keeps reporting untracked
-        // until the subject actually arrives on a later poll.
+
         return Object.hasOwn(next, 'selectedFlightsTrackingId') && next.selectedFlightsTrackingId
           ? 'defer'
           : true;
@@ -1253,7 +1191,7 @@ test('a shared subject that has not arrived yet is held pending, never declared 
   assert.equal(pending.status, 'pending');
   assert.equal(pending.classification, 'pending');
   assert.equal(pending.cleared, false);
-  // No notice, and the subject survives in durable state AND in the URL.
+
   assert.equal(f.statuses.length, 1, 'a not-yet-arrived subject publishes progress');
   assert.equal(f.statuses[0].classification, 'pending');
   assert.equal(
@@ -1261,7 +1199,7 @@ test('a shared subject that has not arrived yet is held pending, never declared 
     'late007',
     'the shared subject must not be cleared while it is still pending',
   );
-  // The layer's own deferred-restore latch was armed, under the passive origin.
+
   const armed = f.paramsCalls.filter((call) => call.params.selectedFlightsTrackingId === 'late007');
   assert.equal(armed.length, 1, 'the layer latch is armed exactly once');
   assert.equal(armed[0].origin, 'share-restore', 'arming must stay passive');
@@ -1276,7 +1214,6 @@ test('a pending shared subject latches on when it arrives on a later poll', asyn
   assert.equal(f.statuses.length, 1);
   assert.equal(f.statuses[0].classification, 'pending');
 
-  // The contact shows up on a later feed poll, exactly as the layer latch would.
   f.manager.layers.get('flights').module._arrive({ selectedFlightsTrackingId: 'late007' });
   f.timers.runUntilIdle();
 
@@ -1472,19 +1409,9 @@ test('Radio durable params work before enable and never start playback', () => {
   radioLayer.setParams({ filter: 'all', volume: 0.8 });
 });
 
-// ---------------------------------------------------------------------------
-// Share IDs and payloads are untrusted input and must be BOUNDED.
-//
-// A tracking ID is a transponder address, not free text. Identity is never
-// truncated to fit: half an address is a different aircraft, not a shorter name
-// for the same one, so an out-of-grammar ID is rejected outright and an
-// oversized payload fails closed exactly like an unknown layer token.
-// ---------------------------------------------------------------------------
-
 test('oversized and out-of-grammar tracking IDs are rejected, never truncated', () => {
   const huge = 'a'.repeat(100_000);
 
-  // Normalization (the durable-state door).
   const normalized = normalizeLayerState({
     enabledLayerIds: ['flights'],
     options: { flights: { selectedFlightsTrackingId: huge } },
@@ -1495,14 +1422,11 @@ test('oversized and out-of-grammar tracking IDs are rejected, never truncated', 
     'a 100k-char ID must be rejected, not stored',
   );
 
-  // Decoding (the untrusted-URL door).
   const decoded = decodeLayerStateParams(new URLSearchParams([
     ['v', '2'], ['l', 'f'], ['lo', `f.t.${huge}`],
   ]));
   assert.equal(decoded, null, 'an oversized lo payload fails closed');
 
-  // A merely long-but-under-cap ID is still out of grammar, and rejected
-  // WITHOUT taking the rest of the payload down with it.
   const longish = decodeLayerStateParams(new URLSearchParams([
     ['v', '2'], ['l', 'f'], ['lo', `f.e.1_f.t.${'b'.repeat(40)}`],
   ]));
@@ -1521,7 +1445,6 @@ test('oversized and out-of-grammar tracking IDs are rejected, never truncated', 
     );
   }
 
-  // Real addresses still round-trip untouched, including TIS-B forms.
   for (const good of ['aaa001', 'ae1fa4', '~ab1234', 'A1B2C3']) {
     const state = normalizeLayerState({
       enabledLayerIds: ['flights'],
@@ -1545,26 +1468,12 @@ test('an oversized enabled-layer field fails closed instead of decoding a prefix
   );
 });
 
-// ---------------------------------------------------------------------------
-// The pending watch and the LAYER's deferred-restore latch are two halves of
-// one mechanism and must die together.
-//
-// Aborting only the restore controller was a no-op by the time the watch
-// existed (the controller has already settled), so the orphaned timer went on
-// to announce "Shared … unavailable" at its deadline — a verdict about work
-// nothing was attempting any more. Both paths below cancel the module latch in
-// production: an explicit parameter replacement, and the owner layer going
-// away (at any origin, including a programmatic disable).
-// ---------------------------------------------------------------------------
-
 test('an explicit parameter change revokes the pending watch, not just its controller', async () => {
   const f = pendingTrackingFixture();
   await f.coordinator.start({ shareLayerState: f.state, shareCreatedAtMs: f.copiedAtMs });
   await f.coordinator.restoreShareTrackingSelection();
   assert.deepEqual(f.statuses.map((status) => status.classification), ['pending']);
 
-  // The operator changes an unrelated Flights option. Production cancels the
-  // module latch on exactly this event, so nothing is restoring any more.
   await f.manager.setLayerParams('flights', { models3d: true }, { origin: 'user' });
   f.timers.runUntilIdle();
 

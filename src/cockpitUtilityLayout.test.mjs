@@ -6,7 +6,6 @@ import {
   resolveCockpitUtilityLayout,
 } from './cockpitUtilityLayout.js';
 
-// 1512x790, the height the strip used to collide with the briefing card at.
 const desktop = { viewportHeight: 790, stripHeight: 107, collapsedHeight: 50 };
 
 test('the strip hangs 12px under the REC readout when the briefing card leaves room', () => {
@@ -32,7 +31,7 @@ test('the strip never climbs into the topline, whatever the briefing card does',
     recBottom: 200,
     signalTop: 150,
   });
-  // minTop = max(96, 1400 * 0.12) = 168.
+
   assert.equal(top, 168);
 });
 
@@ -44,8 +43,7 @@ test('the corridor is measured from the resolved top and floors on a launcher, n
     signalTop: 140,
   });
   assert.equal(top, 96);
-  // 140 - 96 - 8 = 36px of real corridor: report the launcher floor, never a
-  // 120px fiction that let the strip run straight through the card.
+
   assert.equal(maxHeight, 50);
 });
 
@@ -94,4 +92,3 @@ test('clamps malformed or short corridors to the minimum expanded height', () =>
     expandedMaxHeight: 120,
   });
 });
-

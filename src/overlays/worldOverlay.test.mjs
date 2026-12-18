@@ -313,10 +313,7 @@ function installMockEnvironment({
     Object.assign(title.style, shippedStacking('#title-bar'));
     body.appendChild(title);
   }
-  // Named chrome fixtures. Every fixture declares whether its selector is
-  // supposed to be in the shipped inventory and that claim is verified here,
-  // so a fixture can neither exclude on a selector the host does not carry nor
-  // silently start excluding if someone re-adds a dropped selector.
+
   for (const spec of occluders) {
     const selector = spec.selector || `#${spec.id}`;
     assert.equal(
@@ -329,11 +326,10 @@ function installMockEnvironment({
     else element._classes.add(selector.slice(1));
     element._rect = spec.rect;
     if (spec.hidden) element.hidden = true;
-    // Fixtures stack exactly as the shipped stylesheet says they do.
+
     Object.assign(element.style, shippedStacking(selector));
     if (spec.style) Object.assign(element.style, spec.style);
-    // Chrome nested inside another stacking context (HUD corners live inside
-    // #intel-hud) must be parented so the classifier walks the real chain.
+
     let parent = body;
     if (spec.parent) {
       parent = new MockElement('div');
@@ -424,8 +420,6 @@ function selectedEntry(id, overrides = {}) {
   };
 }
 
-// MUST STAY FIRST in this file: it asserts the module's never-initialized
-// state, which every later test destroys.
 test('destroying before the first init leaves pre-init buffering intact', () => {
   const env = installMockEnvironment();
   destroyWorldOverlay();
@@ -436,7 +430,6 @@ test('destroying before the first init leaves pre-init buffering intact', () => 
   env.postRender.raise();
   assert.equal(getWorldOverlayDiagnostics().paintedCount, 1);
 
-  // A real teardown does arm the guard, and repeating it must not disarm it.
   destroyWorldOverlay();
   destroyWorldOverlay();
   setOverlayEntries('pre-init', [selectedEntry('rejected')]);
@@ -483,14 +476,8 @@ test('lifecycle is idempotent and teardown removes listeners, observers, and DOM
   env.cleanup();
 });
 
-/** The shipped stylesheet, read once — fixtures must stack as production does. */
 const SHIPPED_CSS = readFileSync(new URL('../../style.css', import.meta.url), 'utf8');
 
-/**
- * Position + z-index the SHIPPED stylesheet gives a selector. Fixtures are built
- * from this rather than from invented numbers, so a stacking change in style.css
- * moves these tests instead of silently invalidating them.
- */
 function shippedStacking(selector) {
   const declarations = cssDeclarationsFor(SHIPPED_CSS, selector);
   return {
@@ -499,7 +486,6 @@ function shippedStacking(selector) {
   };
 }
 
-/** Collect every declaration the shipped stylesheet applies to a selector. */
 function cssDeclarationsFor(css, selector) {
   const declarations = {};
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -519,13 +505,6 @@ function cssDeclarationsFor(css, selector) {
   return declarations;
 }
 
-/**
- * The exact predicate the live browser probe used: does this element form a
- * stacking context? A stacking context is an isolated blending group, so any
- * such ancestor makes the browser discard a descendant canvas's
- * `mix-blend-mode: screen` while the CSS string itself stays `'screen'` —
- * which is why every string-level pin stayed green through the regression.
- */
 function formsStackingContext(declarations = {}) {
   const position = declarations.position || 'static';
   const zIndex = declarations['z-index'] || 'auto';
@@ -545,10 +524,7 @@ function formsStackingContext(declarations = {}) {
 }
 
 test('no ancestor isolates the detection surface, so `screen` reaches the scene', () => {
-  // MECHANISM PIN. The candidate regression was invisible to every existing
-  // assertion because they check the blend *string*, which never changed; what
-  // changed was containment. This walks the ancestor chain the host actually
-  // builds and evaluates each node against the shipped stylesheet.
+
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
   const css = readFileSync(new URL('../../style.css', import.meta.url), 'utf8');
@@ -569,12 +545,9 @@ test('no ancestor isolates the detection surface, so `screen` reaches the scene'
   assert.deepEqual(isolating, [],
     'an ancestor forming a stacking context would silently discard the screen blend');
 
-  // Negative control: the predicate has teeth. The former parent DOES isolate,
-  // so this test would have failed on the regression it exists to catch.
   assert.equal(formsStackingContext(cssDeclarationsFor(css, '#world-overlay-root')), true,
     '#world-overlay-root is a stacking context and must never parent the detection surface');
-  // Paint order is carried by z-index alone now that the two surfaces are not
-  // siblings: detection z5 under the shared card canvas root at z6.
+
   assert.equal(cssDeclarationsFor(css, '#world-overlay-detection-surface')['z-index'], '5');
   assert.equal(cssDeclarationsFor(css, '#world-overlay-root')['z-index'], '6');
   env.cleanup();
@@ -719,8 +692,6 @@ test('a host dormant since init holds no canvas backing store', () => {
   assert.equal(detectionSurface.height, 1800);
   assert.equal(getWorldOverlayDiagnostics().paintedCount, 1);
 
-  // Emptying a source that already painted may keep the sized backing store;
-  // only the dormant-since-init host is required to stay at 0x0.
   assert.equal(clearOverlaySource('lazy-canvas'), true);
   env.advanceTime(600);
   env.postRender.raise();
@@ -778,9 +749,6 @@ test('ticking chrome churn (text swaps, non-chrome nodes) never invalidates a li
   setOverlayEntries('ticker-noise', [selectedEntry('live-entry')]);
   env.postRender.raise();
 
-  // A HUD clock tick: `textContent = ...` swaps TEXT nodes deep inside chrome.
-  // (Built before the settled counters: the mock's querySelector delegates to
-  // querySelectorAll, and this fixture lookup must not pollute the baseline.)
   const textNode = { nodeType: 3 };
   const clockTick = {
     type: 'childList',
@@ -790,8 +758,7 @@ test('ticking chrome churn (text swaps, non-chrome nodes) never invalidates a li
   };
   const settledRenders = env.viewer.scene.requestRenderCount;
   const settledScans = env.selectorQueries.querySelectorAll;
-  // Element churn that neither is nor contains inventory chrome (stream lines,
-  // toast rows, typing spans) anywhere else under body.
+
   const streamLine = {
     type: 'childList',
     target: env.document.body,
@@ -821,7 +788,6 @@ test('genuine chrome changes still invalidate: add, remove, and own-attribute fl
   env.postRender.raise();
   const observer = env.mutationObservers[0];
 
-  // A panel flipping its own class/style/hidden (collapse, drag, show/hide).
   let renders = env.viewer.scene.requestRenderCount;
   observer.callback([{
     type: 'attributes',
@@ -830,7 +796,6 @@ test('genuine chrome changes still invalidate: add, remove, and own-attribute fl
   }]);
   assert.equal(env.viewer.scene.requestRenderCount, renders + 1, 'own-attribute flip invalidates');
 
-  // Chrome appearing later, nested: an added subtree CONTAINING inventory chrome.
   const wrapper = env.document.createElement('div');
   const awareness = env.document.createElement('div');
   awareness.id = 'military-awareness-panel';
@@ -841,7 +806,6 @@ test('genuine chrome changes still invalidate: add, remove, and own-attribute fl
   }]);
   assert.equal(env.viewer.scene.requestRenderCount, renders + 1, 'added chrome invalidates');
 
-  // Chrome disappearing: a removed node that IS inventory chrome.
   renders = env.viewer.scene.requestRenderCount;
   observer.callback([{
     type: 'childList', target: env.document.body, addedNodes: [], removedNodes: [awareness],
@@ -860,7 +824,6 @@ test('chrome observers scope: body is childList discovery; occluder attributes a
   setOverlayEntries('observer-scope', [selectedEntry('live-entry')]);
   env.postRender.raise();
 
-  // Chrome discovered LATE goes through the refresh-time observe site too.
   const late = env.document.createElement('div');
   late.id = 'military-awareness-panel';
   late._rect = { left: 10, top: 10, width: 100, height: 80 };
@@ -963,9 +926,6 @@ test('the per-domain candidate index stays bounded while identities churn', () =
     peakIndexSize = Math.max(peakIndexSize, getWorldOverlayDiagnostics().candidateIndexSize);
   }
 
-  // `resetFrameDomains` prunes at `live * 4 + 64` and the frame then republishes
-  // the live cohort, so the index can never exceed that plus one cohort — no
-  // matter how many distinct identities passed through it.
   const publishedIdentities = COHORT * BATCHES;
   const bound = COHORT * 4 + 64 + COHORT;
   assert.ok(peakIndexSize > 0, 'the candidate index was never populated');
@@ -1169,8 +1129,6 @@ test('custom detection lane receives the shared host frame and paints below ordi
   assert.ok(env.detectionCtx.calls.some(([name]) => name === 'clearRect'),
     'the host clear routine clears the detection target before paint');
 
-  // Phase-6 keyhole parity probe: the host-supplied geometry evaluates to the
-  // exact legacy helper result at the center, all four edges, and two corners.
   const legacy = getKeyholeGeometry(400, 300);
   const points = [
     [200, 150], [0, 150], [400, 150], [200, 0], [200, 300], [0, 0], [400, 300],
@@ -1193,9 +1151,7 @@ test('custom detection lane receives the shared host frame and paints below ordi
 });
 
 test('custom-lane painter state is bracketed by host save/restore', () => {
-  // A painter that leaks a clip or alpha must not corrupt later frames: the
-  // host wraps every custom-lane painter in save/try/finally-restore. Pin the
-  // bracketing structurally (the mock ctx records call order, not state).
+
   const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
   initWorldOverlay(env.viewer);
   const lane = registerWorldOverlayPaintLane('detection', (frame) => {
@@ -1235,17 +1191,6 @@ test('custom lanes without the detection target paint on the shared canvas', () 
   env.cleanup();
 });
 
-// ── UI exclusion contract ───────────────────────────────────────────────────
-// These replace a single earlier test that fed a FULL-VIEWPORT occluder and
-// asserted `paintedCount === 0` plus a `clip('evenodd')` call. That contract
-// pinned the defect as correct: it is exactly the cockpit failure mode (the
-// coalesced chrome union reached 94-98 % of the viewport, deleting every card
-// and clipping detection to nothing), and it blessed the even-odd clip that
-// punched hard-edged voids through the detection field in map view. The
-// exclusion inventory is now a per-rect PLACEMENT PREFERENCE over visible
-// chrome only, and it clips nothing.
-
-/** Screen-space (x, y) -> the world position that projects there in the mock. */
 function positionAtScreen(x, y, width = 400, height = 300) {
   return new Cesium.Cartesian3((x / (width / 2)) - 1, 1 - (y / (height / 2)), 0);
 }
@@ -1259,10 +1204,7 @@ function inflatedRect({ left, top, width, height }, padding = 6) {
 }
 
 test('UI exclusions stay per-rect: overlapping chrome never merges into a bounding union', () => {
-  // Two overlapping panels. Their transitive bounding UNION would sweep almost
-  // the whole viewport, including a large region neither panel occupies — that
-  // union is what produced the moving oversized voids and the size jumps as
-  // panels expanded. An entry anchored in that empty region must be unaffected.
+
   const chrome = {
     left: { left: 0, top: 0, width: 60, height: 220 },
     bottom: { left: 40, top: 200, width: 200, height: 60 },
@@ -1282,14 +1224,12 @@ test('UI exclusions stay per-rect: overlapping chrome never merges into a boundi
     uiRects = frame.uiRects.slice(0, frame.uiRectCount)
       .map(({ x, y, w, h }) => ({ x, y, w, h }));
   }, { id: 'detection', active: true, target: 'detection' });
-  // Anchored just clear of the left panel, close enough that its default
-  // above-the-anchor placement would collide with it.
+
   setOverlayEntries('ambient', [selectedEntry('CLEAR-OF-BOTH', {
     position: positionAtScreen(80, 100),
   })]);
   env.postRender.raise();
 
-  // Mechanism: two elements, two rectangles, each its own inflated box.
   assert.deepEqual(uiRects, [
     { x: -6, y: -6, w: 72, h: 232 },
     { x: 34, y: 194, w: 212, h: 72 },
@@ -1302,10 +1242,7 @@ test('UI exclusions stay per-rect: overlapping chrome never merges into a boundi
     assert.equal(rectsIntersect(painted, inflatedRect(rect)), false,
       `the chosen placement steps clear of the ${name} panel`);
   }
-  // The two inflated rects overlap, so the old coalescer merged them into one
-  // box spanning x -6..246, y -6..266. Inside that union NO placement is clear,
-  // so the card would have fallen back to its colliding default — which is why
-  // asserting the card sits inside the union keeps this test honest.
+
   assert.equal(rectsIntersect(painted, { x: -6, y: -6, w: 252, h: 272 }), true,
     'the card sits inside the union the old coalescer would have produced');
   env.cleanup();
@@ -1348,10 +1285,7 @@ test('UI exclusions ignore chrome the user cannot see', () => {
 });
 
 test('chrome that fills the viewport suppresses neither cards nor the detection lane', () => {
-  // The former contract asserted the opposite (paintedCount === 0). No
-  // exclusion set may ever delete the whole world: when no placement is clear,
-  // the entry keeps its variants and renders beneath chrome that already
-  // composites above this host.
+
   const env = installMockEnvironment({
     width: 400,
     height: 300,
@@ -1382,12 +1316,7 @@ test('chrome that fills the viewport suppresses neither cards nor the detection 
 });
 
 test('a placement is only ever kept under chrome that composites ABOVE the host', () => {
-  // The soft-preference fallback is justified by "the chrome paints over the
-  // card anyway". That is true of map panels (z90+) and false of #intel-hud,
-  // which the shipped stylesheet puts at z2 — BELOW both host surfaces (z5/z6).
-  // A card kept under a HUD corner would render ON TOP of its text, breaking the
-  // absolute rule that labels never cover the UI. Read from the real stylesheet,
-  // so a z-index change in style.css moves this test rather than fooling it.
+
   const hostTopZ = Number(cssDeclarationsFor(SHIPPED_CSS, '#world-overlay-root')['z-index']);
   const hudZ = Number(cssDeclarationsFor(SHIPPED_CSS, '#intel-hud')['z-index']);
   const panelZ = Number(cssDeclarationsFor(SHIPPED_CSS, '#left-panel-stack')['z-index']);
@@ -1406,24 +1335,16 @@ test('a placement is only ever kept under chrome that composites ABOVE the host'
   };
 
   const viewport = { left: 0, top: 0, width: 400, height: 300 };
-  // Above the host: unplaceable is still safe, so the card is kept and the panel
-  // simply covers it — the behaviour that fixed the cockpit blackout.
+
   assert.equal(paintedUnder([{ id: 'left-panel-stack', rect: viewport }]), 1,
     'chrome above the host keeps the soft preference');
-  // Below the host: no placement may overlap it, so the entry is vetoed instead
-  // of painting over HUD text. `.hud-top-left` is nested in #intel-hud, so this
-  // also proves the classifier walks the ancestor chain rather than reading the
-  // element's own (auto) z-index.
+
   assert.equal(paintedUnder([{ selector: '.hud-top-left', parent: '#intel-hud', rect: viewport }]), 0,
     'chrome below the host keeps an absolute veto');
 });
 
 test('cockpit keeps its cards and its detection lane, and hides only the tracked readout', () => {
-  // Cockpit-shaped fixture: the two solid cockpit windows at their shipped
-  // bounded geometry (min(340px, 28vw) wide, min(42vh, 410px) tall), bottom
-  // left and bottom right. Previously the twelve cockpit selectors coalesced
-  // into one near-fullscreen rectangle that took every card and all of
-  // Panoptic with it.
+
   const env = installMockEnvironment({
     width: 400,
     height: 300,
@@ -1431,11 +1352,7 @@ test('cockpit keeps its cards and its detection lane, and hides only the tracked
     occluders: [
       { id: 'cockpit-context', rect: { left: 12, top: 174, width: 112, height: 114 } },
       { id: 'cockpit-signal-stream', rect: { left: 276, top: 174, width: 112, height: 114 } },
-      // The dropped line art, at the geometry that used to swallow the screen:
-      // a viewport-wide topline and a keyhole-tall rim on each side. Present in
-      // the DOM, absent from the inventory, therefore inert. Under the old
-      // 12-selector list these three coalesced with everything else into one
-      // near-fullscreen rectangle.
+
       { selector: '.cockpit-topline', inInventory: false, rect: { left: 13, top: 4, width: 374, height: 26 } },
       { selector: '.cockpit-altitude-rim', inInventory: false, rect: { left: 253, top: 0, width: 57, height: 299 } },
       { selector: '.cockpit-roll-arc', inInventory: false, rect: { left: 88, top: 2, width: 224, height: 32 } },
@@ -1474,16 +1391,7 @@ test('cockpit keeps its cards and its detection lane, and hides only the tracked
 });
 
 test('opt-in anchor separation thins a co-located cohort before the arbiter sees it', () => {
-  // Rectangle overlap alone is not the shipped CCTV density: the leader gap does
-  // not shrink with the card, so stacked thumbnails clear each other's rects at
-  // anchor spacings the shipped anchor-separation pass rejected — about twice the
-  // card count down a dense corridor ("card soup").
-  //
-  // The pass runs at candidate collection, BEFORE selection, which is where the
-  // shipped code filtered too. Rejecting inside the arbiter instead leaves the
-  // source's quota permanently unfillable, so it rebuilds its spatial queue every
-  // solve and breaks the per-frame allocation budget. `projectedCount` is
-  // therefore the exact observable.
+
   const anchors = [500, 540, 580, 620, 660, 700];
   const project = (separation) => {
     const env = installMockEnvironment({ width: 400, height: 800, dpr: 1 });
@@ -1503,18 +1411,13 @@ test('opt-in anchor separation thins a co-located cohort before the arbiter sees
   };
 
   assert.equal(project(0), anchors.length, 'without separation every anchor is a candidate');
-  // 40 px apart against a 112 px requirement: the greedy accept keeps the first
-  // anchor and then the next one at least 112 px away (500, then 620).
+
   assert.equal(project(112), 2, 'separation keeps only anchors at least 112 px apart');
   assert.ok(project(112) > 0, 'separation thins the cohort without emptying it');
 });
 
 test('the occluder inventory carries no cockpit line-art chrome', () => {
-  // Source-level disposition pin. Cockpit chrome renders ABOVE the overlay
-  // (#cockpit-hud is z145 against this host's z5/z6), so under the AR-HUD model
-  // world content simply passes beneath it. The rim/topline/arc/rail elements
-  // are also viewport-scale, which is what made them catastrophic as
-  // exclusions. Only the two solid backdrop-filled windows may remain.
+
   const cockpitSelectors = WORLD_OVERLAY_OCCLUDER_SELECTORS
     .filter((selector) => selector.includes('cockpit'));
   assert.deepEqual(cockpitSelectors, ['#cockpit-context', '#cockpit-signal-stream']);
@@ -1732,9 +1635,7 @@ test('pinned CCTV chrome may paint before frame one while ordinary safe-top poli
 });
 
 test('safe-top yield culls an uncontested ambient entry at projection, with a below-band control', () => {
-  // Non-vacuous form of the yield guard: the entry above the band has no
-  // pinned neighbor to arbiter-collide with, so only the projection gate can
-  // null it; the below-band twin proves the paint path itself is live.
+
   const env = installMockEnvironment({ width: 500, height: 400, dpr: 1 });
   initWorldOverlay(env.viewer);
   const above = createCctvThumbnailOverlayEntry({
@@ -2018,7 +1919,6 @@ test('destroy empties paint pools and releases pooled record and entry payloads'
   env.cleanup();
 });
 
-/** A position getter whose visibility can be toggled without touching the host. */
 function togglablePosition(box) {
   return () => (box.hidden ? new Cesium.Cartesian3(0, 0, Number.NaN) : position());
 }
@@ -2043,8 +1943,7 @@ test('a candidate that is not projected this frame stops painting immediately', 
   env.advanceTime(16);
   env.postRender.raise();
   const after = getWorldOverlayDiagnostics();
-  // The arbiter has NOT re-solved, so its state still reports this identity as
-  // selected. Only the per-frame stamp can suppress the stale placement.
+
   assert.equal(after.solveRevision, solveRevision);
   assert.equal(after.paintedCount, 0);
   env.cleanup();
@@ -2065,8 +1964,6 @@ test('published paint rectangles are scoped to the publishing key and frame', ()
   assert.ok(rectA && rectB);
   assert.notEqual(rectA, rectB);
 
-  // 'aaa' drops out, so 'bbb' inherits the pooled slot 'aaa' used to own. The
-  // index still maps 'aaa' to that slot, so identity must be re-checked.
   first.hidden = true;
   env.advanceTime(16);
   env.postRender.raise();
@@ -2074,8 +1971,6 @@ test('published paint rectangles are scoped to the publishing key and frame', ()
   assert.equal(getOverlayPaintRect('rects', 'bbb'), rectA);
   assert.equal(getOverlayPaintRect('rects', 'aaa'), null);
 
-  // Nothing paints: the slot still carries 'bbb' as its key, so only the frame
-  // stamp keeps last frame's box from being handed back.
   second.hidden = true;
   env.advanceTime(16);
   env.postRender.raise();
@@ -2112,7 +2007,6 @@ test('every exported entry point is inert after destroy', () => {
   assert.deepEqual(diagnostics.entriesBySource, {});
   assert.deepEqual(diagnostics.paintedBySource, {});
 
-  // No DOM resurrection and no listener or observer re-registration.
   assert.equal(env.document.getElementById('world-overlay-root'), null);
   assert.equal(env.document.getElementById('world-overlay-canvas'), null);
   assert.equal(env.document.getElementById('world-overlay-detection-surface'), null);
@@ -2121,7 +2015,6 @@ test('every exported entry point is inert after destroy', () => {
   assert.equal(env.window.listenerCount('gev:cockpit-mode-changed'), 0);
   assert.equal(env.window.listenerCount('resize'), 0);
 
-  // A later init still produces a fully working host.
   initWorldOverlay(env.viewer);
   setOverlayEntries('post-destroy', [selectedEntry('revived', { interactive: true })]);
   env.postRender.raise();

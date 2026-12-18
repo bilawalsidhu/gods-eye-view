@@ -1,24 +1,7 @@
-/**
- * @module cctvViewshed
- *
- * Viewshed presentation for the CCTV layer (design:
- * docs/superpowers/specs/2026-07-05-cctv-viewshed-gizmo-design.md §3a/§3b).
- *
- * Two responsibilities, both pure of layer state:
- *  - Color identity: a stable per-camera hue (golden-angle spaced over the
- *    id-sorted catalog index) and the derived fill/line Cesium colors.
- *  - Volume geometry: a translucent frustum pyramid primitive built FROM the
- *    exact frustumCartesians positions the wireframe uses — welded by
- *    construction, never recomputed independently. 5 vertices, 6 triangles,
- *    synchronous build (trivially small), no picking.
- *
- * Nothing here queries the scene or persists anything: colors are
- * presentation-only and volumes are rebuilt only at the moments the frustum
- * wireframe already rewrites (pose edits / visible-set changes).
- */
+
+
 import * as Cesium from 'cesium';
 
-/** Golden angle in degrees — maximally spreads consecutive indices around the hue wheel. */
 const GOLDEN_ANGLE_DEG = 137.50776405003785;
 
 const FILL_ALPHA_IDLE = 0.12;
@@ -73,7 +56,7 @@ export function frustumVolumeGeometryData(positions) {
     flat[i * 3 + 1] = p.y;
     flat[i * 3 + 2] = p.z;
   });
-  // apex=0, tl=1, tr=2, br=3, bl=4 — 4 side faces + far cap (2 triangles).
+
   const indices = new Uint16Array([
     0, 1, 2,
     0, 2, 3,

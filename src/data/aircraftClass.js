@@ -1,11 +1,4 @@
-// src/data/aircraftClass.js
-/**
- * Type-aware aircraft classification. ICAO type-designator sets adapted from
- * skylight (https://github.com/cpaczek/skylight, MIT) web/src/display/
- * aircraftGlyph.ts, extended with a fast-jet set for the military layer and
- * C17/K35R in the widebody set. Category fallbacks cover the OpenSky extended
- * integer category (states index 17) and ADS-B emitter strings ("A1".."B1").
- */
+
 
 const HELI = new Set([
   'EC20', 'EC25', 'EC30', 'EC35', 'EC45', 'EC55', 'AS50', 'AS55', 'AS65', 'AS32',
@@ -22,7 +15,7 @@ const WIDE = new Set([
   'A306', 'A30B', 'A310', 'A332', 'A333', 'A338', 'A339', 'A359', 'A35K', 'B762',
   'B763', 'B764', 'B772', 'B77L', 'B773', 'B77W', 'B778', 'B779', 'B788', 'B789',
   'B78X', 'MD11', 'IL86', 'DC10', 'L101', 'A337', 'B767', 'B777', 'B787',
-  'C17', 'K35R', // military heavies that read as widebodies
+  'C17', 'K35R',
 ]);
 const TPROP = new Set([
   'DH8A', 'DH8B', 'DH8C', 'DH8D', 'AT43', 'AT44', 'AT45', 'AT46', 'AT72', 'AT73',
@@ -46,8 +39,7 @@ const LIGHT = new Set([
   'BE19', 'BE23', 'BE24', 'M20P', 'M20T', 'AA1', 'AA5', 'GLAS', 'COL4', 'RV4',
   'RV6', 'RV7', 'RV8', 'RV9', 'RV10', 'RV14', 'GA8', 'G115', 'BL8', 'CH7',
 ]);
-// GEV addition (2026-08-15 Hangar fleet): business jets — distinct class so the
-// Citation II GLB + a slimmer glyph read apart from airliners.
+
 const BIZJET = new Set([
   'C500', 'C501', 'C510', 'C525', 'C25A', 'C25B', 'C25C', 'C25M', 'C550',
   'C551', 'C560', 'C56X', 'C650', 'C680', 'C68A', 'C700', 'C750',
@@ -57,14 +49,14 @@ const BIZJET = new Set([
   'LJ70', 'LJ75', 'FA10', 'FA20', 'FA50', 'FA7X', 'FA8X', 'F900', 'F2TH',
   'H25A', 'H25B', 'H25C', 'HDJT', 'E50P', 'E55P', 'E545', 'E550', 'PC24',
   'PRM1', 'BE40', 'ASTR', 'WW24',
-  'SF50', // Cirrus Vision Jet — a JET (was mis-set in LIGHT before the bizjet class existed)
+  'SF50',
 ]);
-// GEV addition (2026-08-15 Hangar fleet): large UAVs — ICAO designators seen on
+
 // ADS-B/adsb.lol for Predator/Reaper/Global Hawk-class airframes.
 const UAV = new Set([
   'Q1', 'Q4', 'Q9', 'MQ1', 'MQ4', 'MQ9', 'RQ4', 'TB2', 'SHDW', 'HERN',
 ]);
-// GEV addition: fast jets, for the military layer's adsb.lol `t` codes.
+
 const FASTJET = new Set([
   'F16', 'F15', 'F18', 'FA18', 'F14', 'F22', 'F35', 'F4', 'F5', 'A10', 'AV8B',
   'TYPH', 'EUFI', 'RFAL', 'RAFL', 'GRIP', 'JAS39', 'TOR', 'MIR2', 'M2000',
@@ -72,19 +64,17 @@ const FASTJET = new Set([
   'T38', 'HAWK', 'L39', 'M346', 'T7A',
 ]);
 
-/** OpenSky extended-states integer category → class. */
 const OPENSKY_CATEGORY = {
-  2: 'light',      // Light (< 15 500 lbs)
-  3: 'airliner',   // Small
-  4: 'airliner',   // Large
-  5: 'airliner',   // High-vortex large (B757)
-  6: 'widebody',   // Heavy
-  7: 'fastjet',    // High performance (>5g, >400 kt)
-  8: 'helicopter', // Rotorcraft
+  2: 'light',
+  3: 'airliner',
+  4: 'airliner',
+  5: 'airliner',
+  6: 'widebody',
+  7: 'fastjet',
+  8: 'helicopter',
   9: 'glider',
 };
 
-/** ADS-B emitter-category string → class. */
 const EMITTER_CATEGORY = {
   A1: 'light', A2: 'light', A3: 'airliner', A4: 'airliner',
   A5: 'widebody', A6: 'fastjet', A7: 'helicopter', B1: 'glider',
@@ -102,7 +92,7 @@ export function classifyAircraft({ typeCode, category } = {}) {
     if (GLIDER.has(code)) return 'glider';
     if (BIZJET.has(code)) return 'bizjet';
     if (LIGHT.has(code)) return 'light';
-    return 'airliner'; // known type code, not in a special set → default jet
+    return 'airliner';
   }
   if (Number.isFinite(category) && OPENSKY_CATEGORY[category]) return OPENSKY_CATEGORY[category];
   const cat = String(category || '').trim().toUpperCase();
@@ -110,25 +100,18 @@ export function classifyAircraft({ typeCode, category } = {}) {
   return 'airliner';
 }
 
-/** Billboard scale multipliers (skylight GLYPH_SCALE, + fastjet). */
 export const CLASS_SCALE_2D = {
   light: 0.62, glider: 0.58, turboprop: 0.86, airliner: 1.0,
   widebody: 1.3, quadjet: 1.45, helicopter: 0.82, fastjet: 0.8,
   bizjet: 0.72, uav: 0.75,
 };
 
-/** 3D model scale multipliers — clamped [0.75, 1.45] while every class shares
- *  the single airplane.glb (a jet mesh at C172 scale reads wrong). Widen when
- *  real per-class models land in CLASS_MODEL_URL. */
 export const CLASS_SCALE_3D = {
   light: 0.75, glider: 0.75, turboprop: 0.85, airliner: 1.0,
   widebody: 1.3, quadjet: 1.45, helicopter: 0.8, fastjet: 0.8,
   bizjet: 0.8, uav: 0.8,
 };
 
-/** Per-class glTF — all the shared airplane today; drop real assets in here.
- *  NOTE for future models: each asset may need its own heading offset (the
- *  shared GLB uses MODEL_HEADING_OFFSET_DEG = 180 in both layers). */
 export const CLASS_MODEL_URL = {
   light: '/models/airplane.glb', glider: '/models/airplane.glb',
   turboprop: '/models/airplane.glb', airliner: '/models/airplane.glb',
@@ -137,16 +120,6 @@ export const CLASS_MODEL_URL = {
   bizjet: '/models/airplane.glb', uav: '/models/airplane.glb',
 };
 
-/** Real per-class GLBs (2026-08-15 Hangar fleet, owner picks; CC-BY 4.0 —
- *  provenance in public/models/README.md). Every asset is vertex-baked to the
- *  airplane.glb convention: Y-up, X = length, Z = span, nose −X (so the layers'
- *  MODEL_HEADING_OFFSET_DEG = 180 applies unchanged), origin at bbox centre,
- *  REAL-WORLD METERS (render at scale 1 — no MODEL_SCALE, no CLASS_SCALE_3D).
- *  bellyM = origin→lowest-vertex distance (grounded-model lift, replaces the
- *  airplane.glb MODEL_BELLY_OFFSET_NATIVE formula); radiusM = bounding-sphere
- *  radius in meters (pixel-size math). Values measured from the shipped GLBs —
- *  pinned by modelScale.test.mjs. Classes NOT listed (airliner, quadjet,
- *  glider, fastjet) still render the shared airplane.glb via CLASS_MODEL_URL. */
 export const CLASS_MODEL_REAL = {
   helicopter: { url: '/models/bell206.glb',   bellyM: 1.66, radiusM: 8.24 },
   light:      { url: '/models/c172.glb',      bellyM: 1.36, radiusM: 7.0 },

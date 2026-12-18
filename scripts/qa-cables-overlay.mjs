@@ -1,31 +1,11 @@
 #!/usr/bin/env node
-/**
- * qa-cables-overlay — submarine-cable label path measurement + contract gate.
- *
- * Two jobs:
- *  1. MEASURE (both builds, `--legacy` on the pre-migration build): with the
- *     cables layer ON at a fixed mid-Atlantic camera, capture
- *       a. per-frame `scene.render` cost over a ~10 s driven-orbit window
- *          (mean / p50 / p95 / max — relative numbers, SwiftShader surface),
- *       b. toggle-ON → first-labels-visible latency,
- *       c. entity / native-label / host-entry counts,
- *       d. parked-idle postRender fires over 5 s (render-governor honesty).
- *  2. GATE (unified build only): assert the migration contract —
- *       zero native `LabelGraphics` on cable reference entities, host entries
- *       present for the source, idle stays near-zero, and a clean OFF→ON cycle
- *       (no orphan host entries after disable).
- *
- * Usage: node scripts/qa-cables-overlay.mjs [--url http://localhost:4214] [--legacy]
- * Requires a running dev server. Headless; rAF throttling disabled so the
- * frame clock is honest (hidden-pane gotcha).
- */
+
 import puppeteer from 'puppeteer';
 
 const argv = process.argv;
 const url = argv.includes('--url') ? argv[argv.indexOf('--url') + 1] : 'http://localhost:4214';
 const legacy = argv.includes('--legacy');
-// --control: never enable the layer; measure the empty-scene orbit cost so the
-// cables layer's share of frame time is attributable.
+
 const control = argv.includes('--control');
 const LAYER_ID = 'telegeography-submarine-cables';
 
@@ -57,10 +37,8 @@ try {
   await page.setViewport({ width: 1440, height: 860 });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!window.__godsEyeView?.viewer, { timeout: 90_000 });
-  await new Promise((r) => setTimeout(r, 12_000)); // boot flyTo + deferred init
+  await new Promise((r) => setTimeout(r, 12_000));
 
-  // Park mid-Atlantic (many cables + both coasts' landings in range) and
-  // disable every layer so the cables layer is measured in isolation.
   await page.evaluate(async () => {
     const gev = window.__godsEyeView;
     const v = gev.viewer;
@@ -73,12 +51,11 @@ try {
       orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
     });
     for (const [id, entry] of gev.dataManager.layers) {
-      if (entry.enabled) { try { await gev.dataManager.setEnabled(id, false, { origin: 'user' }); } catch { /* measured via counts */ } }
+      if (entry.enabled) { try { await gev.dataManager.setEnabled(id, false, { origin: 'user' }); } catch {                           } }
     }
   });
-  await new Promise((r) => setTimeout(r, 6_000)); // tiles + fades settle
+  await new Promise((r) => setTimeout(r, 6_000));
 
-  // ── b. toggle-ON → labels visible ─────────────────────────────────────
   if (!control) {
     const labelLatency = await page.evaluate(async (layerId, isLegacy) => {
       const gev = window.__godsEyeView;
@@ -102,10 +79,9 @@ try {
     }, LAYER_ID, legacy);
     report('toggle-ON -> labels visible (ms)', labelLatency);
     check('labels became visible after enable', labelLatency.timedOut === false, labelLatency);
-    await new Promise((r) => setTimeout(r, 3_000)); // let load/labels settle
+    await new Promise((r) => setTimeout(r, 3_000));
   }
 
-  // ── c. entity / label / host counts ───────────────────────────────────
   const counts = await page.evaluate((layerId) => {
     const gev = window.__godsEyeView;
     const v = gev.viewer;
@@ -136,7 +112,6 @@ try {
   }, LAYER_ID);
   report(control ? 'counts (control, cables OFF)' : 'counts with cables ON', counts);
 
-  // ── a. per-frame scene.render cost over a ~10 s driven orbit ─────────
   const frameCost = await page.evaluate(() => new Promise((resolve) => {
     const v = window.__godsEyeView.viewer;
     const scene = v.scene;
@@ -150,8 +125,7 @@ try {
     };
     const t0 = performance.now();
     const tick = () => {
-      // Slow orbit: every frame is a camera change, so Cesium renders every
-      // rAF — the honest "user is interacting" cost of the layer.
+
       v.camera.rotateRight(0.0004);
       if (performance.now() - t0 < 10_000) requestAnimationFrame(tick);
       else {
@@ -175,8 +149,7 @@ try {
     ? 'scene.render cost, control (cables OFF), 10s orbit'
     : 'scene.render cost, cables ON, 10s orbit', frameCost);
 
-  // ── d. parked idle honesty (labels must not force continuous render) ──
-  await new Promise((r) => setTimeout(r, 4_000)); // orbit stop + fades settle
+  await new Promise((r) => setTimeout(r, 4_000));
   const idle = await page.evaluate(() => new Promise((resolve) => {
     const scene = window.__godsEyeView.viewer.scene;
     let renders = 0;
@@ -188,23 +161,14 @@ try {
     : 'parked idle with cables ON (postRender fires / 5s)', idle);
 
   if (!legacy && !control) {
-    // ── unified-build contract gates ────────────────────────────────────
+
     check('zero native LabelGraphics on cable entities', counts.nativeLabels === 0, counts.nativeLabels);
     check('zero per-frame CallbackProperty cable entities', counts.dynamicPositionEntities === 0, counts.dynamicPositionEntities);
     check('host has cable entries', counts.hostEntries > 0, counts.hostEntries);
     check('host painted cable labels', counts.hostPainted > 0, counts.hostPainted);
-    // The cables source never republishes an unchanged cohort (unit pin), and
-    // since the 2026-08-18 host fix the occluder observer is scoped (body
-    // childList filtered to inventory chrome; attribute observation
-    // element-only) and the right-rail allocator writes-if-changed — so a
-    // parked camera measures 0 postRender fires / 5 s with cables ON, equal
-    // to the empty-scene control (pre-fix: ~56-61). The headroom below covers
-    // an occasional genuine chrome transition (loading-chip flip + its 100 ms
-    // occluder-refresh echo) landing inside the window; ticking churn (~10)
-    // or the old observer leak (~56+) must fail.
+
     check('parked idle stays near zero (≤6 / 5s)', idle.renders <= 6, idle);
 
-    // OFF must clear the host source (no orphan labels), ON must restore.
     const cycle = await page.evaluate(async (layerId) => {
       const gev = window.__godsEyeView;
       await gev.dataManager.setEnabled(layerId, false, { origin: 'user' });

@@ -67,7 +67,7 @@ npm test
 npm run build
 ```
 
-See [TESTING.md](TESTING.md) for broader checks and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance. The presence of these commands is not a claim that they were executed during this README update.
+See [TESTING.md](TESTING.md) for broader checks and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance. Some contract tests inspect source text, including comment delimiters, in addition to executing behavior. Preserve those markers and JSDoc type annotations when editing source; deleting them can break checks even if the runtime syntax is unchanged.
 
 ## Contribution context
 

@@ -1,23 +1,5 @@
 #!/usr/bin/env node
-/**
- * qa-firstrun — the mission launcher's contract, proved in the real app.
- *
- * The unit suite pins the show policy and the mission table against fakes. This
- * harness answers the questions only a running app can: does a mission actually
- * enable those layers, does the camera actually reach the globe, does a keyless
- * visitor actually get the honest FIRMS state instead of a silent empty layer,
- * and does any of it disturb the reasonable-defaults startup look.
- *
- * It also captures the owner's taste-pass screenshots into qa-shots/firstrun/.
- *
- * Usage:
- *   node scripts/qa-firstrun.mjs --url http://localhost:4278
- *   node scripts/qa-firstrun.mjs --url http://localhost:4278 --teeth
- *
- * `--teeth` is the negative control: it suppresses the launcher's own reveal, so
- * every rendered/behavioral assertion below must go RED. A green --teeth run
- * means the assertions are not measuring what they claim to.
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +19,7 @@ const SHOT_DIR = path.join(ROOT, 'qa-shots', 'firstrun');
 
 const CHROME_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Version-pinned Chrome-for-Testing over the auto-updating system Chrome.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ].filter(Boolean);
@@ -49,16 +31,6 @@ function record(name, ok, detail) {
   console.log(`  [${ok ? '\x1b[32mPASS\x1b[0m' : '\x1b[31mFAIL\x1b[0m'}] ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
-/**
- * Run one independent section.
- *
- * Sections are isolated on purpose. The first version of this harness ran as a
- * single straight line, so the FIRST throw ended the run — under `--teeth` that
- * meant it stopped at 9 of 38 checks and never exercised the mission, viewport
- * or console assertions at all, while still claiming the control had teeth. A
- * throw now fails its own section and the rest still run, which is what makes
- * the per-section reachability tally below meaningful.
- */
 async function section(name, body) {
   currentSection = name;
   console.log(`\n  \x1b[2m── ${name} ──\x1b[0m`);
@@ -72,14 +44,6 @@ async function section(name, body) {
 const LAUNCHER = '#first-run-launcher';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Load the app and wait for the launcher to settle one way or the other.
- *
- * `errorSink` is emptied on the way out: navigating away aborts whatever the
- * previous page had in flight, and Chrome reports those aborts as
- * "TypeError: Failed to fetch". Those belong to this harness, not to the app,
- * so the console assertion only ever judges the page it is actually looking at.
- */
 async function open(page, { hash = '', query = '', clearAll = true, clearSession = true, errorSink = null } = {}) {
   await page.goto(`${APP_URL}/${query}${hash}`, { waitUntil: 'domcontentloaded' });
   if (clearAll || clearSession) {
@@ -89,7 +53,7 @@ async function open(page, { hash = '', query = '', clearAll = true, clearSession
     }, clearAll);
     await page.goto(`${APP_URL}/${query}${hash}`, { waitUntil: 'domcontentloaded' });
   }
-  // The launcher is revealed after the loading cover yields (~T+1.9 s).
+
   await page.waitForFunction(
     (sel) => !!window.__godsEyeView?.styleManager
       && (document.querySelector(sel)?.classList.contains('visible') || !document.querySelector(sel)),
@@ -137,11 +101,6 @@ const appState = (page) => page.evaluate(() => {
 });
 
 /**
- * Click a mission tile, wait for the launcher to close, then let the layers it
- * asked for actually settle. Asserting (or screenshotting) before the feeds have
- * drawn measures the harness's own impatience, not the mission.
- */
-/**
  * Start recording every state the GLOBAL loading chip passes through. The chip
  * is transient — sampling it once after a mission would miss a failure banner
  * that flashed and cleared — so this watches it continuously instead.
@@ -183,54 +142,37 @@ async function pick(page, choice, { timeout = 40000, settle = [] } = {}) {
       await Promise.all(ids.map((id) => dm?.waitForLayerSettled?.(id)));
     }, settle).catch(() => {});
   }
-  // Plus a render beat: settled data still has to reach the framebuffer.
+
   await sleep(settle.length ? 3500 : 1500);
 }
 
-/** Every section the run is expected to reach; the teeth verdict requires all. */
 const EXPECTED_SECTIONS = [
   'show-policy', 'esc-arbitration',
   'mission-environmental', 'mission-contacts', 'mission-space', 'mission-explore',
   'viewports', 'console',
 ];
 
-/*
- * Sections that are NOT expected to go red under --teeth.
- *
- * `console` is a hygiene check, not a launcher check: with the launcher removed
- * the page legitimately still logs nothing, so demanding a red there would be
- * demanding a false failure. Everything else exists to test the launcher and
- * must collapse without it. This list is deliberately tiny and named — it is the
- * one place a section can be excused, so an unjustified entry is visible.
- */
 const HYGIENE_SECTIONS = ['console'];
 
-/**
- * ESC arbitration — the two defects that motivated the yield design, plus the
- * yield itself. Driven through the real body classes, because that is exactly
- * what Cockpit and the Scene director set.
- */
 async function runArbitrationSection(page, { shots, consoleErrors }) {
   await section('esc-arbitration', async () => {
     const launcherState = () => page.evaluate((sel) => {
       const node = document.querySelector(sel);
       const rect = node?.getBoundingClientRect();
-      // Topmost, not merely present: hit-test the card's own centre the way the
-      // launcher does, so an overlay that leaves the box intact is visible here.
+
       const hit = rect && rect.width > 0 && rect.height > 0
         ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
         : null;
       return {
         present: !!node,
         classVisible: !!node?.classList.contains('visible'),
-        // Real visibility: `display:none` yields zero client rects.
+
         onScreen: !!node && node.getClientRects().length > 0,
         topmost: !!(hit && node && node.contains(hit)),
         session: sessionStorage.getItem('gev:first-run-mission-session:v1'),
       };
     }, LAUNCHER);
 
-    // ── Blocker 2 repro: a Scene starts while the launcher is up ────────────
     await open(page, { query: "?welcome=1", errorSink: consoleErrors });
     const beforeScene = await launcherState();
     record('the launcher is up before the scene starts', beforeScene.onScreen);
@@ -246,8 +188,6 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
     record('yielding is session-scoped, like any other dismissal',
       duringScene.session === 'dismissed', `session=${duringScene.session}`);
 
-    // The key that used to dismiss an invisible launcher must now do nothing
-    // to it — proven by the scene class still being set afterwards.
     await page.keyboard.press('Escape');
     await sleep(300);
     const afterEsc = await page.evaluate(() => ({
@@ -264,7 +204,6 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
     record('a yielded launcher does not pop back when the scene ends',
       !afterScene.classVisible, `classVisible=${afterScene.classVisible}`);
 
-    // ── Blocker 3 repro: Cockpit engages while the launcher is up ───────────
     await open(page, { query: "?welcome=1", errorSink: consoleErrors });
     const beforeCockpit = await launcherState();
     record('the launcher is up before cockpit engages', beforeCockpit.onScreen);
@@ -279,12 +218,6 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
     await page.evaluate(() => document.body.classList.remove('cockpit-mode'));
     await sleep(200);
 
-    // ── Blocker repro: a surface that takes the screen with NO class ────────
-    // The attribution lightbox is full-screen at z-index 200 against the card's
-    // 175 and announces itself with nothing at all. The card keeps its box, so a
-    // getClientRects()-only check called it visible: ESC dismissed a launcher
-    // the visitor could not see, and burned the session flag, behind a lightbox
-    // that binds no ESC of its own and therefore stayed open.
     const lightboxState = () => page.evaluate(() => {
       const overlay = document.querySelector('.cesium-credit-lightbox-overlay');
       return {
@@ -337,8 +270,6 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
       `overlay shown=${lightboxAfterEsc.shown}`,
     );
 
-    // The guard disarms the launcher; it must never break it. Close the overlay
-    // the way a visitor does and the key comes straight back.
     await page.evaluate(() => document.querySelector('.cesium-credit-lightbox-close')?.click());
     await sleep(300);
     const uncovered = await launcherState();
@@ -354,12 +285,6 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
       `classVisible=${afterUncoveredEsc.classVisible} session=${afterUncoveredEsc.session}`,
     );
 
-    // ── Blocker repro: a control that claims only the KEY ───────────────────
-    // The compact Radio disclosure closes on ESC from a capture listener bound
-    // long before this module exists. It called stopPropagation(), which does
-    // NOT stop later listeners on the same document — so one key closed the
-    // disclosure AND dismissed the launcher. The card is not hiding behind this
-    // one and must not yield to it: the key is simply already spoken for.
     await open(page, { query: "?welcome=1", errorSink: consoleErrors });
     const beforeRadio = await launcherState();
     record('the launcher is up before the radio disclosure opens', beforeRadio.onScreen);
@@ -390,7 +315,7 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
         && launcherAfterRadioEsc.session !== 'dismissed',
       `classVisible=${launcherAfterRadioEsc.classVisible} session=${launcherAfterRadioEsc.session} — one key, one action`,
     );
-    // ...and the NEXT press is the launcher's, so nothing was permanently taken.
+
     await page.keyboard.press('Escape');
     await sleep(600);
     const escAfterRadioClosed = await launcherState();
@@ -401,17 +326,8 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
       `classVisible=${escAfterRadioClosed.classVisible} session=${escAfterRadioClosed.session}`,
     );
 
-    // ── Deferred reveal: a surface already up when the launcher would show ──
-    // The class goes on as soon as the app exists, which is well before the
-    // launcher's reveal (~T+1.9s), so init genuinely sees a screen it does not
-    // own. Cockpit's own exit() strips this class, so it is re-asserted right up
-    // to the check rather than set once and hoped for.
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
-    // Install the synthetic blocker before any application module can run. A
-    // warm Vite cache can otherwise finish first-run initialization between
-    // DOMContentLoaded and the first page.evaluate(), turning this into the
-    // already-covered "surface engages after reveal" case and burning the
-    // session flag exactly as that path is designed to do.
+
     const earlyCockpitBlocker = await page.evaluateOnNewDocument(() => {
       const blockAsSoonAsBodyExists = () => {
         if (!document.body) return false;
@@ -449,7 +365,6 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
     record('waiting does not burn the session flag',
       withCockpitUp.session !== 'dismissed', `session=${withCockpitUp.session}`);
 
-    // ...and appears once that surface clears.
     await page.evaluate(() => document.body.classList.remove('cockpit-mode'));
     await sleep(800);
     const afterCockpitCleared = await launcherState();
@@ -460,9 +375,7 @@ async function runArbitrationSection(page, { shots, consoleErrors }) {
 }
 
 async function shoot(page, name) {
-  // The teeth run deliberately has no launcher, so its frames are pictures of
-  // an empty loading screen. Writing them would overwrite the real evidence
-  // this directory exists to hold, so the control captures nothing.
+
   if (TEETH) return `${name}.png (skipped: teeth run)`;
   const file = path.join(SHOT_DIR, `${name}.png`);
   await page.screenshot({ path: file });
@@ -509,7 +422,7 @@ async function main() {
     });
     page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`));
     if (TEETH) {
-      // Negative control: the markup never arrives, so nothing can be revealed.
+
       await page.evaluateOnNewDocument(() => {
         document.addEventListener('DOMContentLoaded', () => {
           document.getElementById('first-run-launcher')?.remove();
@@ -526,10 +439,6 @@ async function main() {
       const focused = await page.evaluate(() => document.activeElement?.dataset?.firstRunChoice ?? null);
       record('focus lands on the first mission tile', focused === 'contacts', `activeElement=${focused}`);
 
-      // The card is a flex column (so its list can scroll on short viewports),
-      // and an author `display` on this id outranks the UA's `[hidden]` rule.
-      // Prove the attribute still hides it, or it sits in the a11y tree from
-      // page parse until reveal — and on a share link, until removal.
       const hiddenHonored = await page.evaluate((sel) => {
         const node = document.querySelector(sel);
         if (!node) return null;
@@ -548,8 +457,6 @@ async function main() {
         tiles.join(' · '),
       );
 
-      // ESC dismisses. Stated as a TRANSITION (was up, now gone) — "not visible"
-      // alone passes vacuously whenever the launcher never appeared at all.
       await page.keyboard.press('Escape');
       await sleep(600);
       const state = await appState(page);
@@ -558,18 +465,14 @@ async function main() {
       record('ESC writes the SESSION flag only', state.session === 'dismissed' && state.durable === null,
         `session=${state.session} durable=${state.durable}`);
 
-      // Same session, reload → stays gone. Also non-vacuous: it only means
-      // anything if this session had seen the launcher in the first place.
       await open(page, { clearAll: false, clearSession: false });
       record('a reload in the same session does not re-nag',
         freshVisible && !(await launcherVisible(page)),
         freshVisible ? 'seen this session, stayed away on reload' : 'never appeared, so the check is empty');
 
-      // New session (sessionStorage cleared, localStorage kept) → back.
       await open(page, { clearAll: false, clearSession: true });
       record('the next fresh session gets it again', await launcherVisible(page));
 
-      // Checkbox → durable suppression.
       await page.click('[data-first-run-suppress]');
       await sleep(200);
       const ticked = await appState(page);
@@ -581,13 +484,11 @@ async function main() {
         ticked.durable === 'suppressed' && !(await launcherVisible(page)),
         ticked.durable === 'suppressed' ? 'suppressed and stayed away' : 'nothing was ever suppressed');
 
-      // ?welcome=1 outranks the checkbox; ?welcome=0 suppresses a fresh session.
       await open(page, { clearAll: false, clearSession: true, query: "?welcome=1", errorSink: consoleErrors });
       record('?welcome=1 replays past durable suppression', await launcherVisible(page));
       await open(page, { query: '?welcome=0' });
       record('?welcome=0 suppresses a fresh session', !(await launcherVisible(page)));
 
-      // Share links bypass entirely.
       await open(page, { hash: '#lat=30.2672&lon=-97.7431&alt=2500' });
       const shareState = await page.evaluate(() => !!window.__godsEyeView?.styleManager?.hasShareState);
       const shareShowed = await launcherVisible(page);
@@ -597,16 +498,10 @@ async function main() {
 
     await runArbitrationSection(page, { shots, consoleErrors });
 
-    // ── Mission outcomes ────────────────────────────────────────────────────
-    // One section PER MISSION: a throw in one (a tile that never rendered under
-    // --teeth, say) must not take the other four down with it, or the teeth
-    // tally reports "reached" for assertions that never ran.
     let state;
     let before;
     await section('mission-environmental', async () => {
-    // Full clear, not just the session: layer enables are DURABLE, so without it
-    // an earlier mission's layers ride along and this stops measuring
-    // Environmental alone (and its screenshot stops showing it alone).
+
     await open(page, { query: "?welcome=1", errorSink: consoleErrors });
     before = await appState(page);
     await watchLoadingChip(page);
@@ -662,9 +557,7 @@ async function main() {
       );
       const chip = await readLoadingChip(page);
       const failed = chip.filter((entry) => /LOAD FAILED/i.test(entry));
-      // A STALE served-from-cache FIRMS payload is degraded, not failed, and it
-      // still carries data — so the failure test is the banner, not any
-      // non-empty error string.
+
       record(
         'KEYED: no unexpected global failure while the mission runs',
         failed.length === 0,
@@ -715,18 +608,15 @@ async function main() {
     record('EXPLORE MANUALLY enables no layer and no context mode',
       Object.values(state.layers).every((on) => !on) && state.contextMode === null,
       Object.entries(state.layers).filter(([, on]) => on).map(([id]) => id).join(', ') || 'nothing enabled');
-    // The real claim is that Explore issues no camera command of its own: the
-    // arrival fly-in owns the camera and must still be heading down, not out.
+
     record('EXPLORE MANUALLY never commandeers the camera',
       (state.heightKm ?? 0) < 12000 && (state.heightKm ?? 1e9) <= (beforeExplore.heightKm ?? 1e9),
       `${beforeExplore.heightKm} → ${state.heightKm} km (globe would be 18000)`);
     shots.push(await shoot(page, 'mission-explore'));
     });
 
-    // ── Viewports ───────────────────────────────────────────────────────────
     await section('viewports', async () => {
-    // Portrait phone, LANDSCAPE phone (the short viewport that clipped the card
-    // at both ends before it grew a max-height), and a small desktop window.
+
     const VIEWPORTS = [
       { name: 'mobile-375', width: 375, height: 812, dpr: 2, label: '375 x 812 portrait phone' },
       { name: 'landscape-667', width: 667, height: 390, dpr: 2, label: '667 x 390 landscape phone' },
@@ -747,8 +637,7 @@ async function main() {
           left: Math.round(rect.left), right: Math.round(rect.right),
           vw: window.innerWidth, vh: window.innerHeight,
           listScrolls: !!list && list.scrollHeight > list.clientHeight + 1,
-          // The checkbox and the status line live OUTSIDE the scrolling list, so
-          // they must be on screen at every height, scrollable list or not.
+
           checkboxOnScreen: !!cb && cb.top >= 0 && cb.bottom <= window.innerHeight,
         };
       }, LAUNCHER);
@@ -762,9 +651,6 @@ async function main() {
       record(`"Don't show this again" stays on screen at ${vp.width}x${vp.height}`,
         !!box?.checkboxOnScreen);
 
-      // Discoverability: if the list scrolls, the LAST tile must still peek
-      // above the fold. A fold that lands exactly between tiles looks like a
-      // complete list of four, and the fifth mission is simply never found.
       const peek = await page.evaluate((sel) => {
         const node = document.querySelector(sel);
         const list = node?.querySelector('.first-run-choices');
@@ -790,8 +676,6 @@ async function main() {
           : 'absent',
       );
 
-      // Every tile plus the checkbox must still be reachable by Tab when the
-      // list scrolls — and reaching one must bring it into view.
       const reach = await page.evaluate(async (sel) => {
         const node = document.querySelector(sel);
         if (!node) return null;
@@ -809,9 +693,7 @@ async function main() {
         }
         return { count: targets.length, offscreen };
       }, LAUNCHER);
-      // Derived, not a magic number: every rendered tile plus the checkbox.
-      // A hardcoded count silently turns into a failure the day the menu
-      // changes, which is exactly what it did when a tile was removed.
+
       const expectedFocusable = await page.$$eval(
         '[data-first-run-choice]', (nodes) => nodes.length,
       ) + 1;
@@ -822,9 +704,7 @@ async function main() {
           ? `${reach.count}/${expectedFocusable} focusable${reach.offscreen.length ? `, unreachable: ${reach.offscreen.join(', ')}` : ''}`
           : 'absent',
       );
-      // The reachability probe above tabs to the last tile and scrolls the list
-      // with it. Put it back to the top so the taste-pass shot shows what a
-      // visitor actually opens on.
+
       await page.evaluate((sel) => {
         const list = document.querySelector(sel)?.querySelector('.first-run-choices');
         if (list) list.scrollTop = 0;
@@ -856,21 +736,6 @@ async function main() {
 
   if (!TEETH) process.exit(failed.length === 0 ? 0 : 1);
 
-  /*
-   * NEGATIVE CONTROL VERDICT.
-   *
-   * Two things have to be true for the control to mean anything, and the old
-   * version checked neither properly: it exited ZERO after a single throw ended
-   * the run at 9 of 38 checks, so most assertions were never even reached.
-   *
-   *   (a) the harness must REPORT FAILURE under the stub — a run with the
-   *       launcher removed is a failing run, and it exits non-zero like one;
-   *   (b) EVERY section must produce at least one red — a section that stays
-   *       fully green without the launcher is not testing the launcher.
-   *
-   * Because (a) means the process always exits non-zero here, the control's own
-   * verdict is carried in the exit CODE: 1 = healthy, 2 = the control is broken.
-   */
   console.log('  TEETH — per-section reachability (each section must go red):');
   for (const row of tally) {
     const hygiene = HYGIENE_SECTIONS.includes(row.name);

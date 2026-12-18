@@ -23,8 +23,7 @@ test('doctor distinguishes supported, usable EOL, and unsupported Node versions'
   assert.equal(classifyNodeVersion('25.6.1').level, 'warn');
   assert.match(classifyNodeVersion('25.6.1').summary, /usable but EOL/);
   assert.equal(classifyNodeVersion('22.0.0').level, 'error');
-  // A FUTURE Node is a warning, never an install-bricking refusal: the
-  // no-terminal user it would stop cannot act on "install Node 24".
+
   assert.equal(classifyNodeVersion('27.0.0').level, 'warn');
   assert.match(classifyNodeVersion('27.0.0').summary, /newer than this release has verified/);
 });

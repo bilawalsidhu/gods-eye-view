@@ -1,13 +1,4 @@
-/**
- * Shared identity matching for aircraft contact lookup (`findByQuery`).
- *
- * Voice resolves a spoken or model-supplied identity against the loaded fleet,
- * and the analyst → track_entity handoff feeds it a DISPLAY label — callsign,
- * else registration, else hex. Both aircraft layers scan their own maps, so
- * the precedence and canonicalization live here: two copies of this ranking
- * would drift, and the tie-breaking is exactly what makes the answer stable.
- * @module contactMatch
- */
+
 
 /**
  * Match strength, strongest first. A lower tier ALWAYS wins regardless of feed
@@ -64,8 +55,7 @@ export function rankContactMatch({ query, hex = '', callsign = '', registration 
   if (String(hex ?? '').trim().toLowerCase() === rawQuery) return CONTACT_MATCH_TIER.HEX_EXACT;
 
   const callsignText = String(callsign ?? '').trim().toLowerCase();
-  // Callsigns carry no separators, so they compare raw — canonicalizing them
-  // would silently widen the long-standing callsign contract.
+
   if (callsignText && callsignText === rawQuery) return CONTACT_MATCH_TIER.CALLSIGN_EXACT;
 
   const canonicalQuery = canonicalizeContactId(rawQuery);

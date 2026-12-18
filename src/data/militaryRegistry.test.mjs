@@ -1,11 +1,4 @@
-/**
- * Military-registry active-transition tests (pre-ship audit M2).
- *
- * Locks the setMilitaryLayerActive contract the flights layer's immediate
- * suppression/restore sweep depends on: listeners fire only on TRANSITIONS
- * (never on same-value sets), after the new state is committed, and a broken
- * listener can't break the toggle.
- */
+
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,16 +14,16 @@ test('active-change listener fires on transitions only, with committed state', (
     seen.push({ active, committed: isMilitaryLayerActive() });
   });
   try {
-    setMilitaryLayerActive(false); // same value (initial false) → no fire
+    setMilitaryLayerActive(false);
     assert.equal(seen.length, 0);
 
-    setMilitaryLayerActive(true); // transition → fire, state already committed
+    setMilitaryLayerActive(true);
     assert.deepEqual(seen, [{ active: true, committed: true }]);
 
-    setMilitaryLayerActive(true); // same value → no fire
+    setMilitaryLayerActive(true);
     assert.equal(seen.length, 1);
 
-    setMilitaryLayerActive(false); // transition back → fire
+    setMilitaryLayerActive(false);
     assert.deepEqual(seen[1], { active: false, committed: false });
     assert.equal(seen.length, 2);
   } finally {
@@ -44,13 +37,13 @@ test('unsubscribe stops delivery; throwing listeners never break the toggle', ()
   const unsubBroken = onMilitaryLayerActiveChange(() => { throw new Error('boom'); });
   const unsubCounter = onMilitaryLayerActiveChange(() => { calls++; });
   try {
-    setMilitaryLayerActive(true); // broken listener swallowed, counter still runs
+    setMilitaryLayerActive(true);
     assert.equal(calls, 1);
     assert.equal(isMilitaryLayerActive(), true);
 
     unsubCounter();
     setMilitaryLayerActive(false);
-    assert.equal(calls, 1); // unsubscribed → no more deliveries
+    assert.equal(calls, 1);
   } finally {
     unsubBroken();
     unsubCounter();
@@ -61,7 +54,7 @@ test('unsubscribe stops delivery; throwing listeners never break the toggle', ()
 test('onMilitaryLayerActiveChange tolerates non-function listeners', () => {
   const unsub = onMilitaryLayerActiveChange(null);
   assert.equal(typeof unsub, 'function');
-  unsub(); // no-op, must not throw
+  unsub();
   setMilitaryLayerActive(true);
   assert.equal(isMilitaryLayerActive(), true);
   setMilitaryLayerActive(false);

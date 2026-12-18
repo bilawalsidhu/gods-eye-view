@@ -1,21 +1,5 @@
 import * as Cesium from 'cesium';
 
-/**
- * Focus-aware sprite treatment shared by the live contact layers.
- *
- * The selected target is protected by changing ambient sprite alpha, never by
- * collection ordering: Cesium's translucent distance sort is not stable for
- * collections with similar bounding volumes. This is a narrow amendment to
- * the normal always-visible contact rule. Ambient contacts remain present and
- * never fall below `dimFloor`; only sprites competing with the tracked target
- * are smoothly de-emphasized.
- *
- * The production consumers sample this service every 80 ms. The default
- * 300 ms attack and 600 ms release deliberately span several consumer
- * quanta, so a contact receives at least four distinct rendered emphasis
- * values during attack instead of crossing the range in one or two ticks.
- */
-
 export const DEFAULT_FOCUS_DEEMPHASIS_PARAMS = Object.freeze({
   paddingPx: 18,
   dimFloor: 0.25,
@@ -61,11 +45,6 @@ function focusTargetEmphasisResolved(
   if (!target?.screenRect || !spriteScreenPosition) return 1;
   if (!Number.isFinite(spriteScreenPosition.x) || !Number.isFinite(spriteScreenPosition.y)) return 1;
 
-  // Published rects already contain their publication-time padding. The
-  // delta keeps direct pure-function calls and runtime A/B overrides honest.
-  // The ambient extent makes overlap mean visual overlap, not center-point
-  // containment: a class-sized icon whose edge intrudes into the focus rect
-  // yields even when its center remains just outside it.
   const paddingDelta = tuning.paddingPx - (Number.isFinite(target.paddingPx) ? target.paddingPx : 0);
   const hysteresis = previouslyCompeting ? tuning.hysteresisPx : 0;
   const expansionX = paddingDelta + hysteresis
@@ -103,8 +82,7 @@ function smoothFocusEmphasisResolved(current, target, elapsedMs, tuning) {
   const duration = to < from ? tuning.attackMs : tuning.releaseMs;
   if (duration <= 0) return to;
   const t = clamp((Number.isFinite(elapsedMs) ? elapsedMs : 0) / duration, 0, 1);
-  // Cubic ease-out reaches the exact endpoint at the configured duration and
-  // stays continuous when a moving contact reverses direction mid-transition.
+
   const eased = 1 - ((1 - t) ** 3);
   return clamp(from + (to - from) * eased, tuning.dimFloor, 1);
 }
@@ -139,7 +117,6 @@ export function getFocusDeemphasisParams() {
   return _params;
 }
 
-/** Restore production defaults. Primarily useful for deterministic QA. */
 export function resetFocusDeemphasisParams() {
   _params = { ...DEFAULT_FOCUS_DEEMPHASIS_PARAMS };
 }
@@ -341,11 +318,6 @@ export function advanceSpriteFocus(sprite, {
     _spriteStates.set(sprite, state);
   }
 
-  // First sample the OLD transition at this timestamp. If the desired state
-  // changes, the new transition must begin at the value already on screen,
-  // not the prior tick's stale anchor. This preserves progress during a
-  // retarget and, paired with range hysteresis, prevents boundary chatter
-  // from continually restarting at 1.0.
   const oldElapsedMs = Math.max(0, nowMs - state.transitionStartMs);
   const current = smoothFocusEmphasisResolved(
     state.transitionFrom,
@@ -412,12 +384,7 @@ export function advanceProjectedSpriteFocus(
   spriteHalfWidthPx = 0,
   spriteHalfHeightPx = spriteHalfWidthPx,
 ) {
-  // Common case: nothing tracked and this sprite holds no dimming state —
-  // advanceSpriteFocus would return identity without reading the projection,
-  // so skip the worldToWindowCoordinates round trip entirely (it was N
-  // wasted projections per fleet tick with nothing tracked). Sprites still
-  // relaxing keep their state entry until fully settled (see the delete at
-  // the transition tail), so they keep projecting until done. (perf item 8)
+
   if (!target && !_spriteStates.has(sprite)) {
     _advanceResult.factor = 1;
     _advanceResult.changed = false;
@@ -472,28 +439,23 @@ export function nearFarScalarValueAtDistance(scalar, cameraDistanceM) {
   return scalar.nearValue + (scalar.farValue - scalar.nearValue) * t;
 }
 
-/** Shared virtual time used only by the DEV evidence seam. */
 let _focusEvidenceNowMs = null;
 
-/** Resolve production time unless deterministic evidence capture owns it. */
 export function focusNowMs(productionNowMs) {
   return _focusEvidenceNowMs ?? productionNowMs;
 }
 
-/** Set deterministic evidence time; called only through development seams. */
 export function setFocusEvidenceNowMs(nowMs) {
   _focusEvidenceNowMs = Number.isFinite(nowMs) ? nowMs : null;
   return _focusEvidenceNowMs;
 }
 
-/** Advance deterministic evidence time without consulting a wall clock. */
 export function advanceFocusEvidenceNowMs(deltaMs) {
   if (_focusEvidenceNowMs === null) return null;
   _focusEvidenceNowMs += Math.max(0, Number.isFinite(deltaMs) ? deltaMs : 0);
   return _focusEvidenceNowMs;
 }
 
-/** Forget state when a primitive is removed from its owning collection. */
 export function forgetSpriteFocus(sprite) {
   if (sprite) _spriteStates.delete(sprite);
 }

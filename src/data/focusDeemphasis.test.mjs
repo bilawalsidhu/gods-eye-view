@@ -107,8 +107,7 @@ test('alternating desired state reanchors from sampled progress and converges to
   const chatterParams = { ...params, nearerBehavior: 'allow', distanceHysteresisRatio: 0.08 };
   const factors = Array.from({ length: 20 }, (_, index) => advanceSpriteFocus(sprite, {
     screenPosition: { x: 50, y: 50 },
-    // Cross both sides of the range hysteresis band every tick so `desired`
-    // truly alternates instead of latching in the prior state.
+
     cameraDistance: index % 2 === 0 ? 1200 : 800,
     target,
     params: chatterParams,

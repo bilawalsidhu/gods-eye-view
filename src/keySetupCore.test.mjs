@@ -24,10 +24,7 @@ test('provider requirements name the registry env vars and next step', () => {
 });
 
 test('the boot provenance snapshot survives in-process Vite config re-evaluation', () => {
-  // server.restart() re-evaluates vite.config.js in the SAME process after a
-  // panel save has already set its values live on process.env. A recomputed
-  // snapshot would classify the panel's own keys as external (read-only) until
-  // a full process relaunch, so the first evaluation's snapshot must win.
+
   const source = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   assert.match(
     source,
@@ -60,7 +57,7 @@ test('the status payload reports presence without any credential material', () =
   const env = {
     GOOGLE_MAPS_API_KEY: 'AIzaSyFakeFakeFakeFake1234',
     OPENSKY_CLIENT_ID: 'client-id-abcdef',
-    // Secret missing: the OpenSky pair must read as NOT set.
+
   };
   const status = keySetupStatus(env);
   assert.equal(status.total, KEY_SETUP_KEYS.length);
@@ -213,7 +210,7 @@ test('upsert is idempotent for a repeated save', () => {
 });
 
 test('a real .env.example round-trip: the curated file keeps its shape', () => {
-  // A representative slice of the shipped .env.example.
+
   const example = [
     '# God\'s Eye View — environment variables',
     'GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here',
@@ -252,24 +249,22 @@ test('the admission gate refuses every non-local shape, one assertion per refusa
   assert.equal(admitKeySetupRequest({ ...local, method: 'GET', origin: undefined, contentType: undefined }).ok, true, 'local GET may omit Origin');
   assert.equal(admitKeySetupRequest({ ...local, remoteAddress: '::ffff:127.0.0.1', hostHeader: '[::1]:4173', origin: 'http://[::1]:4173' }).ok, true, 'IPv6 loopback forms are local');
 
-  // Tunnel/LAN sharing of any kind removes the surface outright — tunnel
-  // traffic arrives FROM loopback, so no socket check can carry this boundary.
   assert.equal(admitKeySetupRequest({ ...local, env: { PINOKIO_SHARE_CLOUDFLARE: 'true' } }).ok, false, 'sharing disables the surface');
   assert.equal(admitKeySetupRequest({ ...local, env: { PINOKIO_SHARE_LOCAL: '1' } }).ok, false, 'LAN sharing disables the surface');
-  // A LAN peer reaching a wide-bound server.
+
   assert.equal(admitKeySetupRequest({ ...local, remoteAddress: '192.168.1.20' }).ok, false, 'non-loopback socket refused');
-  // Tunnel and DNS-rebinding traffic carries a foreign Host over a loopback socket.
+
   assert.equal(admitKeySetupRequest({ ...local, hostHeader: 'abc.trycloudflare.com' }).ok, false, 'foreign Host refused');
   assert.equal(admitKeySetupRequest({ ...local, hostHeader: 'workstation.local:4173' }).ok, false, 'non-localhost hostnames refused');
   assert.equal(admitKeySetupRequest({ ...local, hostHeader: '' }).ok, false, 'missing Host refused');
   assert.equal(admitKeySetupRequest({ ...local, hostHeader: '[::1].evil:4173' }).ok, false, 'malformed bracketed Host refused');
-  // A hostile web page POSTing at localhost carries its own Origin.
+
   assert.equal(admitKeySetupRequest({ ...local, origin: 'https://evil.example' }).ok, false, 'cross-origin refused');
   assert.equal(admitKeySetupRequest({ ...local, origin: 'not a url' }).ok, false, 'unparseable Origin refused');
   assert.equal(admitKeySetupRequest({ ...local, origin: 'http://localhost:4174' }).ok, false, 'cross-port Origin refused');
   assert.equal(admitKeySetupRequest({ ...local, origin: 'https://localhost:4173' }).ok, false, 'cross-scheme Origin refused');
   assert.equal(admitKeySetupRequest({ ...local, origin: 'http://127.0.0.1:4173' }).ok, false, 'different loopback host Origin refused');
-  // A simple-request POST (no JSON content type) is the CSRF write shape.
+
   const noJson = admitKeySetupRequest({ ...local, contentType: 'text/plain' });
   assert.equal(noJson.ok, false, 'non-JSON POST refused');
   assert.equal(noJson.status, 415);
@@ -293,9 +288,9 @@ test('removal comments the assignment back out, returning the file to template s
   const lines = next.split('\n');
   assert.equal(lines[1], '# OPENAI_API_KEY=', 'active line commented out, not deleted');
   assert.equal(lines[2], 'PORT=4173', 'neighbors untouched');
-  // Removing a key with no active assignment changes nothing.
+
   assert.equal(upsertDotenvValues(next, { FIRMS_MAP_KEY: null }), next);
-  // The commented-out line is reusable: a later save uncomments it in place.
+
   const again = upsertDotenvValues(next, { OPENAI_API_KEY: 'sk-new' });
   assert.equal(again.split('\n')[1], 'OPENAI_API_KEY=sk-new');
 });
@@ -306,11 +301,11 @@ test('the sharing gate treats a real PINOKIO_SHARE_VAR as sharing, but not the e
     method: 'POST', remoteAddress: '127.0.0.1', hostHeader: 'localhost:4173',
     origin: 'http://localhost:4173', contentType: 'application/json',
   };
-  // The ordinary launch states: unset, empty, or the explicit disabled sentinel.
+
   assert.equal(admitKeySetupRequest({ ...base, env: {} }).ok, true, 'unset SHARE_VAR is normal');
   assert.equal(admitKeySetupRequest({ ...base, env: { PINOKIO_SHARE_VAR: '' } }).ok, true, 'empty SHARE_VAR is normal');
   assert.equal(admitKeySetupRequest({ ...base, env: { PINOKIO_SHARE_VAR: '__gev_sharing_disabled__' } }).ok, true, 'the disabled sentinel is normal');
-  // A real tunnel var disables the surface.
+
   assert.equal(admitKeySetupRequest({ ...base, env: { PINOKIO_SHARE_VAR: 'MY_TUNNEL_TOKEN' } }).ok, false, 'a real share var is sharing');
 });
 
@@ -328,7 +323,7 @@ test('the gate refuses proxied requests even from a loopback socket with local h
       `${header} present → refused`,
     );
   }
-  // An empty forwarding header is not a proxy signal.
+
   assert.equal(admitKeySetupRequest({ ...base, proxyHeaders: { 'x-forwarded-for': '' } }).ok, true);
 });
 
@@ -336,7 +331,7 @@ test('validation rejects dotenv metacharacters that would round-trip wrong', () 
   for (const bad of ['abc#def', 'ab"cd', "ab'cd", 'ab$cd', 'ab\\cd', 'ab`cd']) {
     assert.equal(validateKeySetupUpdates({ OPENAI_API_KEY: bad }).ok, false, `${JSON.stringify(bad)} refused`);
   }
-  // Real key alphabets still pass: base64url, JWT dots, hex, plus/slash.
+
   for (const good of ['sk-AbC0-9_x', 'eyJhbGc.eyJzdWI.QWxpY2U', 'a1b2c3d4e5f6', 'AB+cd/ef=']) {
     assert.equal(validateKeySetupUpdates({ OPENAI_API_KEY: good }).ok, true, `${good} accepted`);
   }

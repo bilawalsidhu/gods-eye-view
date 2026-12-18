@@ -1,19 +1,7 @@
-/**
- * @file Pure styling helpers for live traffic flow — level → bucket/color/
- * speed/density. Cesium-free so thresholds are unit-testable; the traffic
- * layer maps buckets to Cesium colors at spawn time.
- *
- * `level` is TomTom's `traffic_level`: current speed / free-flow speed,
- * 0..1 where 1 = free flow. Non-finite input degrades to free-flow/neutral
- * everywhere — a road with unusable data must render like the simulation,
- * never as a phantom traffic jam.
- *
- * @module data/trafficFlowStyle
- */
 
-/** @const {number} Levels at/above this render as free-flowing (green). */
+
 const FREE_THRESHOLD = 0.85;
-/** @const {number} Levels at/above this (and below FREE) render slow (amber); below is jam (red). */
+
 const SLOW_THRESHOLD = 0.55;
 
 /**

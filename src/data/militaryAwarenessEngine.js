@@ -42,7 +42,6 @@ export function formatAwarenessDistance(meters) {
   return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(meters < 10000 ? 1 : 0)} km`;
 }
 
-/** Return a stable visible label without leaking missing values into UI text. */
 export function formatAwarenessLabel(value) {
   if (value && typeof value === 'object') {
     for (const candidate of [value.callsign, value.name, value.label, value.id, value.icao24, value.mmsi]) {
@@ -56,11 +55,6 @@ export function formatAwarenessLabel(value) {
   return '—';
 }
 
-/**
- * Summarize sorted nearby results without promoting missing/stale feeds to a
- * negative finding. `UNKNOWN` is an input-data state, never an out-of-range
- * claim in this MVP.
- */
 export function summarizeAwarenessCohort(items, { available = true, stale = false, limit = 3 } = {}) {
   if (!available) return { relationship: AWARENESS_RELATIONSHIP.UNKNOWN, count: null, nearest: [], reason: 'feed unavailable' };
   if (stale) return { relationship: AWARENESS_RELATIONSHIP.UNKNOWN, count: null, nearest: [], reason: 'feed stale' };
@@ -102,10 +96,7 @@ export function getAwarenessNavigationTargets(cohorts, subject = null, visitedKe
     }
   }
   targets.sort((a, b) => {
-    // UNVISITED outranks layer affinity. Ordering subject-layer first put
-    // already-visited same-layer contacts ahead of unvisited contacts in every
-    // other layer, so NEXT ping-ponged inside the subject's own layer and never
-    // reached vessels, installations, or the other flight layer at all.
+
     const visitedOrder = Number(a.visited) - Number(b.visited);
     if (visitedOrder) return visitedOrder;
     const subjectOrder = Number(a.layerId !== subject?.layerId) - Number(b.layerId !== subject?.layerId);

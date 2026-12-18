@@ -1,15 +1,5 @@
-// Director-level pins for scene playback.
-//
-// scenePolicy.test.mjs pins the pure decisions; these pin the wiring, which is
-// where every regression in this file's history actually lived: the reconcile
-// walking the whole registry, captured tracking params handing the camera back
-// to the follow loop, a refused enable reported as success, STOP landing layer
-// changes after the operator stopped, and a stale LOAD completing last.
-//
-// The cancellation pins matter twice over: checking a boolean AFTER an await
-// only stops the NEXT step, so the awaited operation itself has to be
-// cancellable — an AbortSignal for the data manager, a liveness predicate for
-// the visual commit. Several of these assert exactly that plumbing.
+
+
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -18,7 +8,6 @@ import { SceneDirector } from './director.js';
 import { SCENE_TRACKING_PARAM_KEYS } from './scenePolicy.js';
 import { SCENE_RECIPES } from './recipes.js';
 
-/** The layer registry as main.js builds it (src/main.js dataManager.register calls). */
 const REGISTERED = [
   'flights', 'military', 'earthquakes', 'satellites', 'rocket-launches', 'traffic',
   'cctv', 'radio', 'bikeshare', 'ais-live-vessels', 'military-installations',
@@ -26,7 +15,6 @@ const REGISTERED = [
   'telegeography-submarine-cables', 'local-firms',
 ];
 
-/** Layers Space Missions permits while it isolates the globe (contextModePolicy). */
 const SPACE_MISSIONS_ALLOWED = new Set(['rocket-launches', 'satellites', 'radio']);
 
 const PROJECT_FIXTURE = {
@@ -57,7 +45,6 @@ const PROJECT_FIXTURE = {
   }],
 };
 
-/** Stub the browser globals the director touches, headlessly. */
 function installSceneRuntime(project = PROJECT_FIXTURE) {
   const originalDocument = globalThis.document;
   const originalLocalStorage = globalThis.localStorage;
@@ -82,14 +69,6 @@ function installSceneRuntime(project = PROJECT_FIXTURE) {
   };
 }
 
-/**
- * Data manager double recording every reconcile call the director makes.
- *
- * Models the real abort contract (src/data/manager.js): an aborted transition
- * is rolled back through the module's own disable() and answers false, so an
- * abort leaves NO half-applied layer — which is the whole point of passing the
- * signal rather than only checking a boolean afterwards.
- */
 function fakeDataManager({ registered = REGISTERED, refuse = () => false } = {}) {
   const enabled = new Map();
   const setEnabledCalls = [];
@@ -104,7 +83,7 @@ function fakeDataManager({ registered = REGISTERED, refuse = () => false } = {})
     async setEnabled(id, shouldEnable, { signal } = {}) {
       setEnabledCalls.push({ id, enabled: shouldEnable, signal });
       if (refuse(id, shouldEnable)) return false;
-      // Yield once so a stop landing during the transition is observable.
+
       await Promise.resolve();
       if (signal?.aborted) return false;
       enabled.set(id, shouldEnable);
@@ -118,7 +97,6 @@ function fakeDataManager({ registered = REGISTERED, refuse = () => false } = {})
   };
 }
 
-/** Style manager double covering the camera, visual, and Context facades. */
 function fakeStyleManager({ contextMode = null, exitFails = false } = {}) {
   const manager = {
     contextMode,
@@ -145,7 +123,6 @@ function fakeStyleManager({ contextMode = null, exitFails = false } = {}) {
   return manager;
 }
 
-/** Cesium viewer double whose flights complete on the next microtask turn. */
 function fakeViewer() {
   const flights = [];
   let cancelled = 0;
@@ -162,25 +139,21 @@ function fakeViewer() {
   };
 }
 
-/** Yield enough turns for the director's pending awaits to advance. */
 async function settle(turns = 8) {
   for (let i = 0; i < turns; i++) await Promise.resolve();
 }
 
-/** Build a director over doubles, with the fixture project loaded. */
 function makeDirector(options = {}) {
   const restore = installSceneRuntime(options.project);
   const viewer = fakeViewer();
   const styleManager = fakeStyleManager(options.style);
   const dataManager = fakeDataManager(options.data);
   const director = new SceneDirector(viewer, styleManager, dataManager);
-  // Telemetry is only accumulated during a run; observable-failure assertions
-  // need the accumulator without driving a whole run.
+
   director._activeRun = { events: [] };
   return { director, viewer, styleManager, dataManager, restore };
 }
 
-/** The layer map a shipped recipe declares, in normalized form. */
 function recipeLayers(recipeId) {
   const recipe = SCENE_RECIPES.find((item) => item.id === recipeId);
   return Object.fromEntries(
@@ -189,9 +162,7 @@ function recipeLayers(recipeId) {
 }
 
 test('the director reconciles only the layers a shot declares', async () => {
-  // Regression: _applyLayerStates walked the LIVE registry and forced every
-  // undeclared layer off, tearing down CCTV/vessels/fires with no restore pass.
-  // Pinned here rather than only on the helper, because the walk lived here.
+
   const { director, dataManager, restore } = makeDirector();
   try {
     await director._applyLayerStates({ flights: { enabled: true }, satellites: { enabled: false } });
@@ -208,9 +179,7 @@ test('the director reconciles only the layers a shot declares', async () => {
 });
 
 test('a shot captured while tracking never re-establishes tracking on playback', async () => {
-  // Two writers on the camera is the documented jitter failure mode: the scene
-  // claims the camera, then a captured tracking id hands it straight back to
-  // the follow loop. Playback drops those keys on the way to the layer.
+
   const { director, dataManager, restore } = makeDirector();
   try {
     await director._applyLayerStates({
@@ -222,7 +191,7 @@ test('a shot captured while tracking never re-establishes tracking on playback',
     const pushed = Object.fromEntries(dataManager.setParamsCalls.map((call) => [call.id, call.params]));
     assert.deepEqual(pushed.flights, { models3d: true });
     assert.deepEqual(pushed.satellites, { catalog: 'dense' });
-    // Nothing survived military's params, so nothing is pushed at all.
+
     assert.equal(Object.hasOwn(pushed, 'military'), false);
     for (const call of dataManager.setParamsCalls) {
       for (const key of SCENE_TRACKING_PARAM_KEYS) {
@@ -235,9 +204,7 @@ test('a shot captured while tracking never re-establishes tracking on playback',
 });
 
 test('a dirty Space Missions state is exited before a recipe applies its layers', async () => {
-  // Space Missions refuses every enable outside its own replay bundle. The old
-  // full-registry walk dismantled it by accident; the sparse policy never does,
-  // so all four Flights Radar enables were refused and reported as success.
+
   const style = { contextMode: 'space-missions' };
   const holder = {};
   const data = {
@@ -264,9 +231,7 @@ test('a dirty Space Missions state is exited before a recipe applies its layers'
 });
 
 test('Orbital Watch does not compose over a Space Missions replay', async () => {
-  // Orbital Watch declares satellites, which the guard permits — so nothing is
-  // refused and a refusal-only check would pass while rocket-launches stayed
-  // on screen. Playback leaves an isolating mode whether or not it refuses.
+
   const { director, styleManager, dataManager, restore } = makeDirector({
     style: { contextMode: 'space-missions' },
   });
@@ -307,7 +272,7 @@ test('a refused layer is reported, never counted as applied', async () => {
 
     assert.deepEqual(result.refused, ['flights']);
     assert.deepEqual(result.applied, ['traffic']);
-    // Params must not be pushed at a layer whose transition was vetoed.
+
     assert.deepEqual(dataManager.setParamsCalls, []);
     const refusals = director._activeRun.events.filter((event) => event.type === 'shot_layers_refused');
     assert.equal(refusals.length, 1);
@@ -341,8 +306,7 @@ test('cancellation between two layers ends the reconcile where it stands', async
 });
 
 test('STOP during a suspended visual transition lands no layer changes', async () => {
-  // Repro shape from review: applyVisualState suspends (a map-stack switch),
-  // STOP arrives, the visual resolves — and the shot's layer pass still ran.
+
   const { director, viewer, styleManager, dataManager, restore } = makeDirector();
   let releaseVisual;
   styleManager.applyVisualState = (visual) => {
@@ -400,10 +364,7 @@ test('STOP between two layers lands no further layer changes', async () => {
 });
 
 test('STOP aborts the layer transition in flight, not merely the next one', async () => {
-  // Checking the token AFTER the await is a backstop, not the fix: by then an
-  // un-aborted transition has already committed, and the pass returns without
-  // its params — the layer left enabled carrying stale ones. The signal is
-  // what actually stops the layer that is currently moving.
+
   const { director, dataManager, restore } = makeDirector({
     project: {
       version: 3,
@@ -427,7 +388,7 @@ test('STOP aborts the layer transition in flight, not merely the next one', asyn
   });
   const inner = dataManager.setEnabled.bind(dataManager);
   dataManager.setEnabled = (id, on, options) => {
-    // STOP lands while the transition is in flight, before it can commit.
+
     if (id === 'flights') director.stopScene('Stopped (Esc)');
     return inner(id, on, options);
   };
@@ -462,7 +423,6 @@ test('a newer LOAD aborts the previous LOAD transition rather than disowning it'
     gates[1]();
     await Promise.all([first, second]);
 
-    // Only the newer LOAD reconciled, and it carried a live (unaborted) signal.
     assert.deepEqual(dataManager.setEnabledCalls.map((call) => call.id), ['traffic']);
     assert.ok(dataManager.setEnabledCalls[0].signal instanceof AbortSignal);
     assert.equal(dataManager.setEnabledCalls[0].signal.aborted, false);
@@ -472,17 +432,7 @@ test('a newer LOAD aborts the previous LOAD transition rather than disowning it'
 });
 
 test('applyVisualState gates the map-stack switch on both sides of its await', () => {
-  // The other half of the contract, and the half these doubles cannot see.
-  // ui.js cannot be imported here (its mgrs dependency is CJS), so this pins
-  // the structure the way the repo pins other cross-module shape
-  // (cockpitMarkup.test.mjs), while qa-shots/scenes-audit.mjs proves the
-  // BEHAVIOUR against the real StyleManager in a browser.
-  //
-  // Gating only the post-await uniform commit is not enough: the stack switch
-  // is ITSELF a mutation. The controller invalidates a switch only when
-  // another setStack() arrives, and a winning state that omits `mapStack`
-  // never issues one — every normalized scene shot omits it — so a stale
-  // switch would otherwise stand on the globe.
+
   const source = fs.readFileSync(new URL('../ui.js', import.meta.url), 'utf8');
   const method = source.match(/\n {2}async applyVisualState\([\s\S]*?\n {2}\}\n/);
   assert.ok(method, 'applyVisualState is missing from ui.js');
@@ -492,19 +442,18 @@ test('applyVisualState gates the map-stack switch on both sides of its await', (
   assert.ok(mapStackBlock, 'the map-stack block is missing from applyVisualState');
   const block = mapStackBlock[0];
 
-  // Before: an already-superseded caller must not start the switch at all.
   assert.match(
     block,
     /if \(superseded\(\)\) return false;\s*const stackBefore =/,
     'the switch must be skipped outright when the caller is already superseded',
   );
-  // After: supersession that landed DURING the switch must put the globe back.
+
   assert.match(
     block,
     /await this\._setMapStack\(state\.mapStack[\s\S]*?if \(superseded\(\)\) \{[\s\S]*?await this\._setMapStack\(stackBefore/,
     'a switch superseded mid-flight must be reverted to the stack the winner inherited',
   );
-  // And only what is still ours — a newer switch owns the globe, never revert it.
+
   assert.match(block, /getSwitchGeneration/, 'the revert must consult the switch generation');
   assert.match(
     block,
@@ -514,10 +463,7 @@ test('applyVisualState gates the map-stack switch on both sides of its await', (
 });
 
 test('a superseded LOAD is refused its visual commit', async () => {
-  // applyVisualState suspends on a map-stack switch and writes its shader
-  // uniforms AFTER that await. A stale LOAD resuming there would commit the
-  // look of a shot the operator has already moved past, so the director hands
-  // it a liveness predicate that is false by the time it would commit.
+
   const { director, styleManager, restore } = makeDirector();
   const gates = [];
   styleManager.applyVisualState = (visual, options = {}) => {
@@ -558,9 +504,7 @@ test('a run refuses the visual commit of a shot cancelled mid-transition', async
     director.stopScene('Stopped (Esc)');
     assert.equal(call.isCurrent(), false, 'STOP must revoke the pending commit');
   } finally {
-    // Always let the run finish: _finishRun() owns the progress interval, so a
-    // failed assertion that skipped this would leave a live timer behind and
-    // hang the suite instead of reporting.
+
     director.stopScene('cleanup');
     releaseVisual?.();
     await run;
@@ -569,8 +513,7 @@ test('a run refuses the visual commit of a shot cancelled mid-transition', async
 });
 
 test('the newest LOAD wins when two loads race', async () => {
-  // Both loads suspend on their visual await; the OLDER one resolves second.
-  // Without a generation it completes last and overwrites the newer intent.
+
   const { director, viewer, styleManager, dataManager, restore } = makeDirector();
   const gates = [];
   styleManager.applyVisualState = (visual) => {
@@ -614,7 +557,6 @@ test('a scene run supersedes a LOAD still suspended on its visual await', async 
     releaseLoadVisual();
     await Promise.all([load, run]);
 
-    // Only the run's own shots reconciled; the stale LOAD's flights never did.
     assert.deepEqual(
       dataManager.setEnabledCalls.map((call) => call.id),
       ['flights', 'traffic'],

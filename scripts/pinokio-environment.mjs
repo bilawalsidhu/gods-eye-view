@@ -71,7 +71,6 @@ export function readEnvironmentSource(filepath) {
   }
 }
 
-/** Persist only the non-secret controls Pinokio itself re-reads at local.set. */
 export function ensurePinokioSharingBoundary(filepath = DEFAULT_ENVIRONMENT_FILE) {
   const original = existsSync(filepath) ? readFileSync(filepath) : null;
   let source = readEnvironmentSource(filepath);
@@ -81,8 +80,6 @@ export function ensurePinokioSharingBoundary(filepath = DEFAULT_ENVIRONMENT_FILE
     throw new Error('Pinokio ENVIRONMENT could not be parsed.');
   }
 
-  // Pinokio re-reads this file after the child preflight. Remove every legacy,
-  // blank, or duplicate control before appending one canonical safe block so
   // that its later global/app merge cannot diverge from the checked state.
   const sharingLine = new RegExp(
     `^[\\t ]*(?:${PINOKIO_SHARING_FIELDS.join('|')})[\\t ]*=.*(?:\\r?\\n|$)`,
@@ -109,7 +106,6 @@ export function ensurePinokioSharingBoundary(filepath = DEFAULT_ENVIRONMENT_FILE
   return configured;
 }
 
-/** Read the app-scoped Pinokio configuration without exposing its values. */
 export function readPinokioEnvironment(filepath = DEFAULT_ENVIRONMENT_FILE) {
   if (!existsSync(filepath)) return {};
   try {

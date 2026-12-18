@@ -1,18 +1,7 @@
-/**
- * Bundled neighborhood-polygon lookup — a reliable, deterministic, offline source for
- * neighborhood boundaries that OSM tags as label-nodes-only (Chinatown, the Marina, the
- * Mission, …). It sits AHEAD of the live-Overpass / synthesis path in the resolver, so
- * covered neighborhoods resolve instantly to a REAL boundary with no network dependency
- * (the live-Overpass path is slow/flaky for neighborhoods — see docs/field-test-2-analysis.md).
- *
- * Source-agnostic: each city is a `{name, geometry}` GeoJSON file in
- * `local_data/neighborhoods/`. Swap the file (e.g. to public-domain DataSF) without
- * touching this module — see `local_data/neighborhoods/SOURCE.md`.
- */
+
 
 import { createRetryableLoader } from './retryableLoad.js';
 
-// bbox = [west, south, east, north]; only load a city file when the point falls in its box.
 const CITY_FILES = [
   { id: 'san-francisco', bbox: [-122.55, 37.70, -122.35, 37.84], loader: () => import('./local_data/neighborhoods/san-francisco.json', { with: { type: 'json' } }) },
 ];
@@ -30,18 +19,11 @@ function normalize(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/**
- * Normalized-query aliases for names DataSF's taxonomy renamed or absorbed.
- * "Downtown/Civic Center" was split across Tenderloin/Hayes Valley/etc. and
- * deliberately has NO alias — a wrong confident polygon is worse than the
- * live resolver ladder ("Downtown" alone colloquially means FiDi, so it maps).
- */
 const NAME_ALIASES = new Map([
   ['financial district', 'financial district south beach'],
   ['downtown', 'financial district south beach'],
 ]);
 
-/** Ray-casting point-in-ring. ring = [[lon,lat], …]. */
 function pointInRing(lon, lat, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -54,7 +36,6 @@ function pointInRing(lon, lat, ring) {
   return inside;
 }
 
-/** Normalize Polygon | MultiPolygon → array of polygons (each = [outerRing, ...holes]). */
 function toPolygons(geom) {
   if (!geom) return [];
   if (geom.type === 'Polygon') return [geom.coordinates];
@@ -62,7 +43,6 @@ function toPolygons(geom) {
   return [];
 }
 
-/** The outer ring of the polygon (part) that CONTAINS the point, honoring holes. */
 function containingOuterRing(feature, lon, lat) {
   for (const poly of toPolygons(feature.geometry)) {
     const outer = poly[0];
@@ -77,7 +57,6 @@ function containingOuterRing(feature, lon, lat) {
   return null;
 }
 
-/** Largest outer ring (by vertex count) — used when the name matches but the point is just outside. */
 function largestOuterRing(geom) {
   let best = null;
   for (const poly of toPolygons(geom)) {
@@ -91,8 +70,7 @@ function cityLoader(city) {
   let loader = _cityLoaders.get(city.id);
   if (!loader) {
     loader = createRetryableLoader(async () => {
-      // One path for both runtimes: Vite bundles the JSON as a module, and the
-      // import attribute is what Node needs to load the same file under node:test.
+
       const mod = await city.loader();
       const fc = mod.default || mod;
       return Array.isArray(fc.features) ? fc.features : [];
@@ -106,8 +84,7 @@ async function loadCity(city) {
   try {
     return await cityLoader(city)();
   } catch (error) {
-    // The caller falls back to the live resolver ladder, which looks exactly
-    // like "no bundled coverage" — say so once, out loud, instead.
+
     console.warn(`[neighborhoods] ${city.id} pack unavailable:`, error?.message || error);
     return [];
   }
@@ -127,34 +104,22 @@ export async function lookupNeighborhoodRing(lat, lon, matchName) {
   const feats = await loadCity(city);
   if (!feats.length) return null;
 
-  // Old/colloquial names whose DataSF taxonomy equivalent has a longer name
-  // (P0-2 swap): the word-subset matcher requires every feature-name word in
-  // the query, so "Financial District" can never match "Financial
-  // District/South Beach" without this. Exact-normalized-key aliases only —
-  // no fuzzy aliasing.
   const q = normalize(matchName);
   const aliased = NAME_ALIASES.get(q) || q;
   const qWords = new Set(aliased.split(' ').filter(Boolean));
   if (!qWords.size) return null;
 
-  // A NAME match is REQUIRED — there is NO name-less point-in-polygon fallback. A SF point
-  // in an UNbundled neighborhood (Hayes Valley, Tenderloin, …) would otherwise fall inside a
-  // neighbor's bundled polygon and be returned as a confident WRONG boundary, blocking the
-  // OSM/synthesis ladder. Word-level match (every feature-name word must be in the query) so
-  // "Mission" matches "Mission District" but NOT "Outer Mission", avoids substring
-  // false-matches ("mission" inside "transmission"), and disambiguates Presidio vs Presidio
-  // Heights. Point-in-polygon is only a CONFIRMATION / specificity tiebreak.
-  let best = null; // { ring, name, contains, fwordCount }
+  let best = null;
   for (const f of feats) {
     const fname = normalize(f.properties && f.properties.name);
     if (!fname) continue;
     const fWords = fname.split(' ').filter(Boolean);
-    if (!fWords.length || !fWords.every((w) => qWords.has(w))) continue; // require name match
+    if (!fWords.length || !fWords.every((w) => qWords.has(w))) continue;
     const containRing = containingOuterRing(f, lon, lat);
     const ring = containRing || largestOuterRing(f.geometry);
     if (!ring) continue;
     const cand = { ring, name: f.properties.name, contains: !!containRing, fwordCount: fWords.length };
-    // Prefer a feature that CONTAINS the point, then the most specific name (most words).
+
     if (!best
       || (cand.contains && !best.contains)
       || (cand.contains === best.contains && cand.fwordCount > best.fwordCount)) {

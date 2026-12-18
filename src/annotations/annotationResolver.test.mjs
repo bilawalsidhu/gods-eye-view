@@ -1,14 +1,5 @@
-// Footprint-selection contract tests — pure fixtures, no network, no browser.
-//
-// Locks the field-test-7 monument fix (docs/field-test-rootcause-2026-06-30.md §1):
-// a POINT-LIKE target ("Tejano Monument, Austin") must never adopt a nearby
-// polygon that merely shares locality/context words ("Austin", "History").
-// The fixtures replicate the REAL Overpass candidates captured over the Texas
-// Capitol on 2026-07-01, where "Thompson Austin" (a hotel 680 m away) outscored
-// everything because `nameOverlap * 1000` paid +1000 for the single word
-// "Austin" — the monument itself is an OSM node and never even a candidate.
-//
-// Run with: npm test   (node --test)
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,8 +9,6 @@ import {
   isGroundsLikeAsk,
 } from './annotationResolver.js';
 
-// Build a square way of ~`areaM2` centred `dLatM`/`dLonM` metres from an anchor,
-// in Overpass `out geom` element shape ({ tags, geometry: [{lat,lon}...] }).
 function squareWay(anchor, dLatM, dLonM, areaM2, tags) {
   const mLat = 111320;
   const mLon = mLat * Math.cos((anchor.lat * Math.PI) / 180);
@@ -38,22 +27,20 @@ function squareWay(anchor, dLatM, dLonM, areaM2, tags) {
   return { type: 'way', tags, geometry: ring };
 }
 
-// The real Places anchor for "Tejano Monument, Austin" (on the Capitol grounds).
 const ANCHOR = { lat: 30.27297, lon: -97.74029 };
 
-// Real captured wrong-winners: named downtown features that share ONLY "Austin".
 const wrongWinners = () => [
   squareWay(ANCHOR, -660, -90, 3093, { building: 'yes', tourism: 'hotel', name: 'Thompson Austin' }),
   squareWay(ANCHOR, -780, 120, 3772, { building: 'yes', name: 'Austin Police HQ' }),
   squareWay(ANCHOR, -380, -60, 4499, { leisure: 'park', name: 'Black Austin Matters' }),
   squareWay(ANCHOR, -240, -700, 1500, { building: 'yes', amenity: 'library', name: 'Austin Public Library - Austin History Center' }),
-  // The real enclosing grounds polygon — unnamed overlap with the monument query.
+
   squareWay(ANCHOR, 0, 0, 100_000, { leisure: 'park', name: 'Capitol Square' }),
 ];
 
 test('point mode: locality-word polygons never stand in for a monument (the Tejano bug)', () => {
   const fp = selectFootprint(wrongWinners(), ANCHOR.lat, ANCHOR.lon, 'Tejano Monument, Austin', 'point');
-  assert.equal(fp, null); // keep the honest point anchor
+  assert.equal(fp, null);
 });
 
 test('point mode: an (almost) exactly-named, monument-scale polygon still outlines', () => {
@@ -62,29 +49,27 @@ test('point mode: an (almost) exactly-named, monument-scale polygon still outlin
   const fp = selectFootprint(els, ANCHOR.lat, ANCHOR.lon, 'Tejano Monument, Austin', 'point');
   assert.ok(fp, 'expected the true monument way to be accepted');
   assert.equal(fp.kind, 'area');
-  // Ring is centred on the true feature (a few metres from the anchor), not downtown.
+
   const lat0 = fp.ring[0][1];
   assert.ok(Math.abs(lat0 - ANCHOR.lat) < 0.001, `ring landed at ${lat0}, expected ~${ANCHOR.lat}`);
 });
 
 test('point mode: an exactly-named but park-sized polygon is rejected (size cap)', () => {
-  // "Pioneer Monument, Golden Gate Park" — the park matches 3/3 of its own name
-  // and contains the anchor, but a 4.1 km² park must not render as a monument.
+
   const park = squareWay(ANCHOR, 0, 0, 4_100_000, { leisure: 'park', name: 'Golden Gate Park' });
   const fp = selectFootprint([park], ANCHOR.lat, ANCHOR.lon, 'Pioneer Monument, Golden Gate Park', 'point');
   assert.equal(fp, null);
 });
 
 test('loose mode: unchanged — word-overlap scoring still picks the named candidate', () => {
-  // Pins that the fix is SCOPED to point-like targets: generic loose lookups keep
-  // the existing scorer (changing it globally would need its own field evidence).
+
   const fp = selectFootprint(wrongWinners(), ANCHOR.lat, ANCHOR.lon, 'Tejano Monument, Austin', 'loose');
   assert.ok(fp, 'loose mode still resolves a footprint');
 });
 
 test('loose mode: a named compound still beats an unnamed containing building (Presidio case)', () => {
   const els = [
-    squareWay(ANCHOR, 0, 0, 900, { building: 'yes' }), // unnamed building under the anchor
+    squareWay(ANCHOR, 0, 0, 900, { building: 'yes' }),
     squareWay(ANCHOR, 400, 400, 6_000_000, { landuse: 'military', name: 'Presidio of San Francisco' }),
   ];
   const fp = selectFootprint(els, ANCHOR.lat, ANCHOR.lon, 'Presidio of San Francisco', 'loose');
@@ -94,8 +79,8 @@ test('loose mode: a named compound still beats an unnamed containing building (P
 
 test('strict mode: unchanged — named district-sized areas only', () => {
   const els = [
-    squareWay(ANCHOR, 0, 0, 900, { building: 'yes', name: 'Mission Lofts' }), // building → rejected
-    squareWay(ANCHOR, 0, 0, 12_000, { landuse: 'retail', name: 'Mission Market' }), // tiny parcel → rejected
+    squareWay(ANCHOR, 0, 0, 900, { building: 'yes', name: 'Mission Lofts' }),
+    squareWay(ANCHOR, 0, 0, 12_000, { landuse: 'retail', name: 'Mission Market' }),
     squareWay(ANCHOR, 200, 200, 500_000, { landuse: 'residential', name: 'Mission District' }),
   ];
   const fp = selectFootprint(els, ANCHOR.lat, ANCHOR.lon, 'Mission District', 'strict');
@@ -105,40 +90,37 @@ test('strict mode: unchanged — named district-sized areas only', () => {
 });
 
 test('loose mode: a named water body beats a shore feature named after it (field test 9)', () => {
-  // "Lady Bird Lake" — the anchor sits ON the water. Before natural=water joined the
-  // sweep, the lake was never a candidate and a shoreline park NAMED AFTER it won on
-  // word overlap, drawing a squiggle on the bank instead of the lake.
+
   const ANCHOR_ON_WATER = { lat: 30.2565, lon: -97.7365 };
   const els = [
-    // The real lake: large named water polygon containing the anchor.
+
     squareWay(ANCHOR_ON_WATER, 0, 0, 3_500_000, { natural: 'water', water: 'reservoir', name: 'Lady Bird Lake' }),
-    // Shore park named after the lake (partial name coverage, does not contain anchor).
+
     squareWay(ANCHOR_ON_WATER, 450, -300, 90_000, { leisure: 'park', name: 'Auditorium Shores at Lady Bird Lake Metropolitan Park' }),
   ];
   const fp = selectFootprint(els, ANCHOR_ON_WATER.lat, ANCHOR_ON_WATER.lon, 'Lady Bird Lake, Austin', 'loose');
   assert.ok(fp);
   assert.equal(fp.kind, 'area');
-  // Ring centred on the lake fixture, not offset onto the shore park.
+
   const lat0 = fp.ring[0][1];
   assert.ok(Math.abs(lat0 - ANCHOR_ON_WATER.lat) < 0.02, 'ring at ' + lat0);
   assert.ok(Math.abs(lat0 - (ANCHOR_ON_WATER.lat + 450 / 111320)) > 0.001, 'must not be the shore park');
 
-  // Inverse: a LAND ask near the water is not stolen by the lake polygon.
   const park = selectFootprint(els, ANCHOR_ON_WATER.lat + 0.004, ANCHOR_ON_WATER.lon - 0.003, 'Auditorium Shores', 'loose');
   assert.ok(park);
   assert.ok(Math.abs(park.ring[0][1] - (ANCHOR_ON_WATER.lat + 450 / 111320)) < 0.01, 'land ask keeps the park');
 });
 
 test('isGroundsLikeAsk: label wording and entityKind both count (field test 8)', () => {
-  // The model's real call shape: grounds word only in the LABEL, compound entityKind.
+
   assert.equal(isGroundsLikeAsk('Texas State Capitol, Austin', 'Capitol grounds', 'compound'), true);
-  // Label alone is enough when no entityKind is given.
+
   assert.equal(isGroundsLikeAsk('Texas State Capitol, Austin', 'Capitol grounds', null), true);
-  // Target wording still works as before.
+
   assert.equal(isGroundsLikeAsk('Texas State Capitol grounds, Austin', null, null), true);
-  // An explicit non-compound entityKind vetoes grounds wording (trust the model's fact).
+
   assert.equal(isGroundsLikeAsk('Capitol complex', 'the complex', 'building'), false);
-  // A plain building ask is not grounds-like.
+
   assert.equal(isGroundsLikeAsk('Texas State Capitol, Austin', 'Texas State Capitol', null), false);
 });
 
@@ -147,9 +129,9 @@ test('refineScope: entityKind refines only an unresolved (auto) scope', () => {
   assert.equal(refineScope('auto', 'compound'), 'compound');
   assert.equal(refineScope('auto', 'district'), 'neighborhood');
   assert.equal(refineScope('auto', 'street'), 'street');
-  assert.equal(refineScope('auto', 'point_feature'), 'auto'); // point-first handled separately
+  assert.equal(refineScope('auto', 'point_feature'), 'auto');
   assert.equal(refineScope('auto', undefined), 'auto');
-  // Real geocode types (data) always win over the model's claim.
+
   assert.equal(refineScope('city', 'building'), 'city');
   assert.equal(refineScope('neighborhood', 'street'), 'neighborhood');
 });

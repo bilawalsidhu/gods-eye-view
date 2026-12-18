@@ -1,40 +1,9 @@
-// src/data/terrainHeights.js — batched, cached client terrain-height resolver
-// (docs/plans/2026-07-05-entity-height-datum-fix.md Task 3).
-//
-// Resolves ELLIPSOIDAL ground height per (lat, lon) via the server-side
-// `/api/terrain/heights` proxy (Task 2 — Re:Earth `heights.json`, disk-cached,
-// serve-stale). When the proxy is unreachable (or errors) AND the point isn't
-// already warm in this module's in-memory cache, falls back to bundled-geoid
-// math (Task 1, `src/data/geoid.js`):
-//
-//   sourceOrthometricM (if finite) + geoidHeight(lat, lon)  → source:'geoid-fallback'
-//   else geoidHeight(lat, lon) alone (H≈0 "at the geoid/coast" prior) → source:'geoid-fallback'
-//
-// Two things learned building the Task 2 proxy (see its report, and the
-// ledger's T2 entry) that this module builds in:
-//
-//   1. The proxy's GET has a Node http header-size ceiling — empirically a
-//      single request much past ~700-1500 points (depending on coordinate
-//      precision) risks a raw socket-level 431 *before* the proxy's own
-//      request handler runs. So every network request this module issues is
-//      chunked at CHUNK_SIZE (200 points), well under that ceiling, and
-//      chunks are sent SEQUENTIALLY (not in parallel) to keep this client
-//      well-behaved against a single dev-server proxy.
-//   2. The proxy's disk cache is keyed by the raw `points` query string, with
-//      no eviction — so a client that varies coordinate precision or point
-//      order defeats the warm cache and grows the cache file unbounded. This
-//      module rounds every coordinate to 5 decimal places (~1.1 m of
-//      precision at the equator — comfortably tighter than any of this app's
-//      placement needs) BOTH for its own in-memory cache key AND for the
-//      points string sent to the proxy, so repeated calls (including calls
-//      from a fresh page load, a different camera batch, etc.) consistently
-//      hit the same warm proxy cache entry.
+
+
 import { ensureGeoidReady, geoidHeight } from './geoid.js';
 
-/** Max points per outgoing request to `/api/terrain/heights` (see file header, point 1). */
 const CHUNK_SIZE = 200;
 
-/** Avoid repeatedly hitting a known-failing proxy from warm fallback reads. */
 const GEOID_FALLBACK_COOLDOWN_MS = 60_000;
 
 /**
@@ -97,8 +66,7 @@ export function cachedRealEllipsoidalGround(lat, lon) {
  * @returns {Promise<Map<string, number>>} key -> ellipsoid height (m)
  */
 async function fetchChunk(chunk) {
-  // lon,lat order (matches the proxy's documented `points=lon,lat;…` contract
-  // and Task 2's implementation).
+
   const pointsParam = chunk.map(({ lat, lon }) => `${lon.toFixed(5)},${lat.toFixed(5)}`).join(';');
   const url = `/api/terrain/heights?points=${encodeURIComponent(pointsParam)}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
@@ -111,10 +79,7 @@ async function fetchChunk(chunk) {
     );
   }
   const out = new Map();
-  // The proxy is documented to preserve input order (Task 2 report verifies
-  // this against the live upstream), so map positionally rather than trust
-  // the response's own lon/lat fields to re-match — those are also present
-  // for callers who want them, but this module doesn't need them.
+
   for (let i = 0; i < chunk.length; i += 1) {
     const ellipsoid = Number(body.results[i]?.ellipsoid);
     if (!Number.isFinite(ellipsoid)) throw new Error(`non-finite ellipsoid height at index ${i}`);
@@ -163,9 +128,6 @@ function geoidFallback(lat, lon, sourceOrthometricM) {
 export async function resolveEllipsoidalGround(coords) {
   if (!Array.isArray(coords) || coords.length === 0) return [];
 
-  // Build the per-input work list (key + original index) up front so the
-  // final assembly can map back positionally regardless of how many inputs
-  // shared a cache key or a chunk.
   const work = coords.map((c, index) => ({
     index,
     lat: c.lat,
@@ -174,14 +136,6 @@ export async function resolveEllipsoidalGround(coords) {
     key: cacheKey(c.lat, c.lon),
   }));
 
-  // Points not yet warm in the cache, deduplicated by key (multiple inputs —
-  // even within the same call — naming the same rounded coordinate should
-  // only ever hit the network once). Round 5: a geoid-FALLBACK entry does
-  // NOT count as permanently warm — it was cached when the proxy failed
-  // mid-burst and (at elevated terrain) is a sea-level poison that sank every
-  // floor built on it. Give failed keys a short cooldown before re-requesting
-  // so warm consumers do not hammer a failing proxy; after it expires, a
-  // successful response replaces the fallback entry and clears the path.
   const uncached = [];
   const seenKeys = new Set();
   const now = Date.now();
@@ -195,30 +149,19 @@ export async function resolveEllipsoidalGround(coords) {
     uncached.push(item);
   }
 
-  // Resolve the network path in sequential <=CHUNK_SIZE chunks. Each chunk's
-  // failure is isolated to that chunk's points (geoid fallback), so a single
-  // bad chunk doesn't lose results for the rest of a large batch.
   for (let i = 0; i < uncached.length; i += CHUNK_SIZE) {
     const chunk = uncached.slice(i, i + CHUNK_SIZE);
     try {
       const resolved = await fetchChunk(chunk);
       for (const item of chunk) {
         const ellipsoid = resolved.get(item.key);
-        // Round 6: only a FINITE value may be cached as 'reearth'. A point
-        // the upstream response omitted used to cache {ellipsoid: undefined,
-        // source: 'reearth'} — permanently "warm" yet empty, so its floor
-        // read null forever and every later warm skipped it (ATL verify:
-        // one contact frozen at the geoid while its neighbors resolved).
-        // An omitted point now caches nothing and retries on the next warm.
+
         if (Number.isFinite(ellipsoid)) {
           cache.set(item.key, { ellipsoid, source: 'reearth' });
         }
       }
     } catch {
-      // Proxy down (or cold cache had nothing to serve-stale) — fall back to
-      // geoid math for every point in this chunk. `ensureGeoidReady()` is
-      // awaited lazily, only on the fallback path, so the common (proxy
-      // healthy) case never pays for the geoid grid's dynamic import.
+
       await ensureGeoidReady();
       for (const item of chunk) {
         const ellipsoid = geoidFallback(item.lat, item.lon, item.sourceOrthometricM);
@@ -231,9 +174,6 @@ export async function resolveEllipsoidalGround(coords) {
     }
   }
 
-  // Assemble the output in the original input order from the cache. A point
-  // the upstream omitted has NO entry (round 6 — deliberately uncached so it
-  // retries later): report it unresolved instead of throwing.
   return work.map((item) => {
     const entry = cache.get(item.key);
     return entry

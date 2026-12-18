@@ -1,41 +1,5 @@
-/**
- * qa-l9-matrix.mjs — the L9 release-candidate QA matrix, in one command.
- *
- * L9 = the final live keyed end-to-end QA pass
- * (P1-5) + the browser tracking gate (P1-7) + a re-confirmation of the release
- * bar, run against the release candidate before the repo goes public.
- *
- * This runner does everything in that matrix that a machine can honestly do:
- *
- *   A · REPO     static gates — unit suite, build, the Node-24 allocation gate,
- *                secret/private-name scans, LAN-safe defaults, public files.
- *   B · FEED     server-side probes — does each keyed proxy actually return
- *                live data, and does a MISSING key degrade honestly?
- *   C · APP      one real browser session — layers populate, credits list,
- *                clean-UI keeps attribution, no key leaks into the client.
- *   D · HARNESS  the existing qa-*.mjs fleet, invoked as subprocesses and
- *                aggregated. This runner never reimplements what they cover.
- *   M · MANUAL   the owner-eyes checks (3 voice mic round trips, the LAN
- *                warning, the live-vessel transfer, …). Always reported as
- *                SKIPPED/OWNER-RUN so the coverage math stays honest — the
- *                steps live in the maintainers' release runbook.
- *
- * Honest degradation is the core contract: a check that needs a key THIS run
- * does not have is SKIPPED with an OWNER-RUN tag, never failed. A FAIL always
- * means "the product is wrong", not "my environment was thin".
- *
- * Run:
- *   node scripts/qa-l9-matrix.mjs                        # against :4173
- *   node scripts/qa-l9-matrix.mjs --url http://localhost:4220
- *   node scripts/qa-l9-matrix.mjs --cheap                # read-only, no heavy harnesses
- *   node scripts/qa-l9-matrix.mjs --only A,B             # groups or ids
- *   node scripts/qa-l9-matrix.mjs --skip D8,D12          # drop specific checks
- *   node scripts/qa-l9-matrix.mjs --list                 # print the matrix and exit
- *   node scripts/qa-l9-matrix.mjs --json out.json        # machine-readable results
- *   node scripts/qa-l9-matrix.mjs --headful              # watch the browser group
- *
- * Exit codes: 0 = no FAILs · 1 = at least one FAIL · 2 = target unreachable.
- */
+
+
 import puppeteer from 'puppeteer';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -45,7 +9,6 @@ import { dirname, resolve } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..');
 
-// ── CLI ───────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
 function getOpt(flag, def) {
   const i = argv.indexOf(flag);
@@ -62,26 +25,10 @@ const JSON_OUT = getOpt('--json', null);
 const ONLY = (getOpt('--only', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
 const SKIP_IDS = (getOpt('--skip', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
 
-// ── THE GOVERNING PRINCIPLE ───────────────────────────────────────────────
-//
-//   FAIL means the product is wrong. ENV/SKIP must be POSITIVELY identified,
-//   never a default:
-//     · connection-refused / target-gone            → ENV
-//     · HTTP 500 or a malformed payload from a
-//       RESPONSIVE app                              → PRODUCT FAIL
-//     · a harness crash                             → HARNESS-CRASH (its own
-//       visible category — never ENV, never PASS)
-//     · a check that could not verify its claim     → that check FAILS or
-//       reports HARNESS-CRASH, never silently passes
-//
-// Corollary: "no evidence of failure" is not "evidence of success". Every
-// check asserts the behaviour its description claims, or it says it could not.
-//
-// ── result model ──────────────────────────────────────────────────────────
 const PASS = 'PASS';
-const PASS_SKIPS = 'PASS-WITH-SKIPS'; // green, but the harness left assertions unrun
+const PASS_SKIPS = 'PASS-WITH-SKIPS';
 const FAIL = 'FAIL';
-const CRASH = 'HARNESS-CRASH';        // the check itself broke — counts against green
+const CRASH = 'HARNESS-CRASH';
 const SKIP = 'SKIPPED';
 const results = [];
 const C = {
@@ -98,7 +45,6 @@ const fail = (detail) => ({ status: FAIL, detail });
 const crash = (detail) => ({ status: CRASH, detail });
 const skip = (detail, tag = 'OWNER-RUN') => ({ status: SKIP, detail, tag });
 
-/** The closed set of outcomes. Anything else is a bug in the runner itself. */
 const OUTCOMES = new Set([PASS, PASS_SKIPS, FAIL, CRASH, SKIP]);
 const SKIP_TAGS = new Set(['OWNER-RUN', 'ENV', 'CHEAP', 'N/A']);
 
@@ -124,28 +70,16 @@ function normalizeVerdict(res) {
   return res;
 }
 
-/** Environment facts discovered in preflight; checks read this. */
 const env = {
-  // FIRMS/TOMTOM/AIS/OPENAI/OPENSKY →
-  //   true    key positively present
-  //   false   key positively ABSENT (the endpoint said so in its own words)
-  //   'error' the status endpoint is unhealthy — key state UNKNOWN, and any
-  //           check that depends on it FAILS rather than skipping
-  //   null    deliberately not probed (--cheap)
+
   keys: {},
-  node24: null,      // { bin, label } for the calibrated allocation runtime
-  reachable: false,  // got ANY HTTP response (even a 500) — vs connection refused
-  shellStatus: null, // the app shell's HTTP status, for the ENV-vs-FAIL split
+  node24: null,
+  reachable: false,
+  shellStatus: null,
   browserVersion: null,
   boot: null,
 };
 
-/**
- * Branch on a key's POSITIVELY established state. Returns a verdict to return
- * immediately when the state is not usable, or null to continue.
- * `'error'` (status endpoint unhealthy on a responsive app) is a product FAIL,
- * never a quiet skip; `null` (deliberately unprobed) is an honest skip.
- */
 function keyGuard(name, state) {
   if (state === true || state === false) return null;
   if (state === 'error') {
@@ -154,13 +88,6 @@ function keyGuard(name, state) {
   return skip(`${name} key presence was not probed (--cheap) — this check cannot pick its keyed/keyless branch`, 'CHEAP');
 }
 
-/**
- * Required attribution per layer id, checked against the credits actually
- * registered in `viewer.creditDisplay` (source strings live in
- * src/data/dataCredits.js). C12 asserts EVERY enabled layer, and an enabled
- * layer that appears in neither this map nor the exemption list FAILS — an
- * unmapped layer must never pass silently just because nobody added it here.
- */
 const CREDIT_EXPECTATIONS = {
   flights: /OpenSky/i,
   military: /adsb\.lol/i,
@@ -181,10 +108,6 @@ const CREDIT_EXPECTATIONS = {
   'weather-effects': /Open-Meteo/i,
 };
 
-/**
- * Layers that legitimately register no third-party credit, with the reason.
- * Anything here is an explicit decision, not an oversight.
- */
 const CREDIT_EXEMPT_LAYERS = {
   'military-awareness': 'derived view over other layers; it ships no data of its own and its sources carry their own credits',
   detection: 'a rendering treatment over already-credited layers, not a data source',
@@ -266,12 +189,10 @@ function trafficFlowInconclusive(stats) {
     && !s.error;
 }
 
-/** Positively-identified "the target is not there at all" (never an HTTP error). */
 const CONNECTION_REFUSED_RE = /ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENOTFOUND|fetch failed|socket hang up|Connect Timeout/i;
-/** Harness preflight messages that positively mean "no server", not "harness broke". */
+
 const HARNESS_ENV_RE = /Dev server (?:not reachable|unavailable)|Dev server unavailable at|not reachable at http/i;
 
-// ── small helpers ─────────────────────────────────────────────────────────
 async function jget(path, { method = 'GET', timeoutMs = 25000, body = null } = {}) {
   const res = await fetch(`${APP_URL}${path}`, {
     method,
@@ -280,7 +201,7 @@ async function jget(path, { method = 'GET', timeoutMs = 25000, body = null } = {
   });
   const text = await res.text();
   let json = null;
-  try { json = JSON.parse(text); } catch { /* text payload */ }
+  try { json = JSON.parse(text); } catch {                    }
   return { status: res.status, ok: res.ok, headers: res.headers, text, json };
 }
 
@@ -290,26 +211,22 @@ function sh(cmd, args, { cwd = REPO_ROOT, env: extraEnv = {}, timeoutMs = 600000
       cwd,
       env: { ...process.env, ...extraEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
-      // Own process group: killing a timed-out harness must also take its
-      // Chromium descendants down. An orphaned browser keeps a GPU context and
-      // a websocket alive and contaminates every later check in the fleet.
+
       detached: true,
     });
     let out = '';
     let err = '';
     const killTree = () => {
-      // Negative pid = the whole process group. Fall back to the bare child if
-      // the group is already gone.
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
+
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {            } }
     };
     const timer = setTimeout(killTree, timeoutMs);
     child.stdout.on('data', (d) => { out += d.toString(); });
     child.stderr.on('data', (d) => { err += d.toString(); });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      // Sweep the group again on normal exit too: a harness that leaks its
-      // browser would otherwise leave it running for the rest of the matrix.
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already reaped */ }
+
+      try { process.kill(-child.pid, 'SIGKILL'); } catch {                      }
       resolveP({ code, signal, out, err, timedOut: signal === 'SIGKILL' });
     });
     child.on('error', (e) => {
@@ -321,15 +238,6 @@ function sh(cmd, args, { cwd = REPO_ROOT, env: extraEnv = {}, timeoutMs = 600000
 
 const tail = (s, n = 220) => (s || '').trim().split('\n').slice(-3).join(' | ').slice(-n);
 
-// ── harness adapters ──────────────────────────────────────────────────────
-// Exit-code semantics across the fleet are NOT uniform: 1 = assertions failed,
-// 2 = environment/preflight (server down, key missing), 3 = harness crash. And
-// qa-floor-verify never sets a code at all. So every harness declares how to
-// read itself.
-// Verdict lines are ANCHORED and matched across the WHOLE transcript, not
-// "first hit wins". A parser that accepts the first match will happily read a
-// scoreboard that has trailing garbage on it, or take the first of two
-// contradictory scoreboards — both of which let a broken harness pass.
 const RESULT_RE = /^[^\S\n]*RESULT:[^\S\n]*(\d+)[^\S\n]+passed,[^\S\n]*(\d+)[^\S\n]+failed(?:,[^\S\n]*(\d+)[^\S\n]+(?:skipped|inconclusive))?[^\S\n]*$/gm;
 const COCKPIT_RE = /^[^\S\n]*RESULT:[^\S\n]*(READY|NOT_READY)[^\S\n]*\((\d+)[^\S\n]+failures\)[^\S\n]*$/gm;
 const FLOOR_RE = /^[^\S\n]*VERDICT:[^\S\n]*(PASS|INCONCLUSIVE|FAIL)[^\S\n]*$/gm;
@@ -358,8 +266,7 @@ function soleVerdict(re, kind, { out, err }) {
   const matches = [...allVerdictLines(re, out), ...allVerdictLines(re, err)];
   if (matches.length > 1) {
     const rendered = matches.map((m) => m[0].trim()).join(' || ');
-    // Identical duplicates are still a defect (which run is being reported?),
-    // but contradictory ones are the dangerous case. Both stop the check.
+
     const distinct = new Set(matches.map((m) => m[0].trim()));
     return {
       matches,
@@ -371,12 +278,6 @@ function soleVerdict(re, kind, { out, err }) {
   return { matches, verdict: null };
 }
 
-/**
- * Positively classify a non-parseable harness run. A missing scoreboard is a
- * HARNESS-CRASH by default; it only becomes ENV when the harness itself said,
- * in words, that the server was not there. Exit code 2 is NOT evidence of
- * environment — several harnesses use it for arbitrary top-level exceptions.
- */
 function classifyNoScoreboard(kind, { code, out, err }) {
   const blob = `${err}\n${out}`;
   if (HARNESS_ENV_RE.test(blob)) return skip(`harness preflight: target not reachable — ${tail(err) || tail(out)}`, 'ENV');
@@ -393,13 +294,11 @@ function readResultLine({ code, out, err, timedOut }) {
   const skipped = Number(s || 0);
   const detail = `${p} passed, ${f} failed${skipped ? `, ${skipped} skipped/inconclusive` : ''}`;
   if (Number(f) > 0) return fail(detail);
-  // A scoreboard with no assertions at all means the harness bailed before
-  // testing anything. It cannot be a pass, and it is not automatically ENV.
+
   if (Number(p) === 0) return classifyNoScoreboard('asserting RESULT', { code, out, err: `${err}\nharness asserted nothing (${detail})` });
-  // Exit 2/3 alongside a clean scoreboard means it broke AFTER reporting
-  // (browser teardown, cleanup) — still not a clean pass.
+
   if (code !== 0) return crash(`${detail}, but the harness exited ${code} after reporting: ${tail(err)}`);
-  // Green, but assertions were left unrun — visible, never silently green.
+
   if (skipped > 0) return passWithSkips(detail, skipped);
   return pass(detail);
 }
@@ -412,9 +311,7 @@ function readCockpit({ code, out, err, timedOut }) {
   if (!m) return classifyNoScoreboard('RESULT', { code, out, err });
   const failures = Number(m[2]);
   if (m[1] !== 'READY') return fail(`NOT_READY, ${failures} failures`);
-  // READY with a nonzero failure count is self-contradictory output. Reading
-  // only the word and ignoring the number it carries is exactly how a broken
-  // harness passes a gate.
+
   if (failures > 0) {
     return crash(`contradictory harness output: "READY (${failures} failures)" — the verdict and the count disagree, so this check cannot be trusted either way`);
   }
@@ -440,7 +337,7 @@ function applyKnownConditions(verdict, conditions, transcript) {
 }
 
 function readFloorVerdict({ code, out, err, timedOut }) {
-  // qa-floor-verify.mjs never sets an exit code — stdout is the only truth.
+
   if (timedOut) return fail('timed out');
   const sole = soleVerdict(FLOOR_RE, 'VERDICT', { out, err });
   if (sole.verdict) return sole.verdict;
@@ -448,9 +345,7 @@ function readFloorVerdict({ code, out, err, timedOut }) {
   if (!m) return classifyNoScoreboard('VERDICT', { code, out, err });
   if (m[1] === 'FAIL') return fail('VERDICT: FAIL — grounded contacts buried below the mesh floor');
   if (m[1] === 'INCONCLUSIVE') {
-    // The oracle found nothing to measure. That is a failure of ITS
-    // preconditions — hiding every grounded contact must not silently skip the
-    // regression it exists to catch.
+
     const counts = /low contacts with plausible mesh readings:\s*(\d+)/.exec(out);
     return fail(`VERDICT: INCONCLUSIVE — the floor oracle had no candidates to measure (${counts ? `${counts[1]} plausible low contacts` : 'no count reported'}). Preconditions unmet: expected grounded/low traffic at the test airport`);
   }
@@ -458,12 +353,6 @@ function readFloorVerdict({ code, out, err, timedOut }) {
   return pass('VERDICT: PASS');
 }
 
-/**
- * qa-overlay-baseline's `Summary:` line only proves SAMPLING completed — a
- * scene whose layer never activated still reports `1 measured · 0 errors`. The
- * harness's own `--json` carries the proof: `layerActivations[].toggleResult`
- * and `.delta` (entities / primitiveLabels / nonemptyLabelText). Read that.
- */
 function readOverlaySummary(layerId, jsonPath) {
   return ({ code, out, err, timedOut }) => {
     if (timedOut) return fail('timed out');
@@ -498,10 +387,9 @@ function readOverlaySummary(layerId, jsonPath) {
 }
 
 const HARNESS_LOG_DIR = resolve(REPO_ROOT, '.gev-logs', 'qa-l9-matrix');
-/** Where D12 asks qa-overlay-baseline to write its machine-readable run. */
+
 const OVERLAY_JSON = resolve(HARNESS_LOG_DIR, 'D12-overlay-baseline.json');
 
-/** Declarative harness runner: reuses the shipped fleet, never reimplements it. */
 function harness({ id, script, args = [], parse = readResultLine, timeoutMs = 900000, envExtra = {}, knownConditions = [] }) {
   return async () => {
     mkdirSync(HARNESS_LOG_DIR, { recursive: true });
@@ -510,41 +398,29 @@ function harness({ id, script, args = [], parse = readResultLine, timeoutMs = 90
       env: { QA_BASE_URL: APP_URL, ...envExtra },
     });
     const verdict = applyKnownConditions(parse(r), knownConditions, `${r.out}\n${r.err}`);
-    // A dev server whose dependency optimizer re-runs mid-test answers 504
-    // "Outdated Optimize Dep" and the module never evaluates. Everything
-    // downstream is then measured against a broken module graph — on a cold
-    // cache this turned the geoid module into five bogus height-datum
-    // "failures". That is a positively identified environment condition (an
-    // exact Vite marker, not a guess), so it is an ENV skip rather than a false
-    // accusation against the product. It never rescues a run that passed.
+
     if ((verdict.status === FAIL || verdict.status === CRASH)
       && /Outdated Optimize Dep/.test(`${r.out}\n${r.err}`)) {
       verdict.status = SKIP;
       verdict.tag = 'ENV';
       verdict.detail = `${verdict.detail} — but the dev server re-optimized dependencies mid-run (Vite 504 "Outdated Optimize Dep"), so this ran against a broken module graph. Load the app once to warm the server, then re-run this check.`;
     }
-    // Keep the full transcript of anything that did not pass — otherwise
-    // diagnosing a harness failure costs a whole second run.
+
     if (verdict.status !== PASS) {
       try {
         mkdirSync(HARNESS_LOG_DIR, { recursive: true });
         const logPath = resolve(HARNESS_LOG_DIR, `${id || script.replace(/\.mjs$/, '')}.log`);
         writeFileSync(logPath, `$ node scripts/${script} ${args.join(' ')}\nexit=${r.code} signal=${r.signal}\n\n--- stdout ---\n${r.out}\n--- stderr ---\n${r.err}\n`);
         verdict.detail = `${verdict.detail}  [log: ${logPath.replace(`${REPO_ROOT}/`, '')}]`;
-      } catch { /* logging must never change a verdict */ }
+      } catch {                                           }
     }
     return verdict;
   };
 }
 
-// ── the matrix ────────────────────────────────────────────────────────────
-// heavy: dropped by --cheap (long, or drives real load against the target)
-// costly: dropped by --cheap (spends third-party API credit)
-// needsKey: SKIPPED/OWNER-RUN when the target server has no such key
 const CHECKS = [];
 const check = (spec) => { CHECKS.push(spec); };
 
-// ─── A · REPO GATES ───────────────────────────────────────────────────────
 check({
   id: 'A1', group: 'A', desc: 'Node runtime satisfies package.json engines (allocation budgets are pinned to Node 24)',
   run: async () => {
@@ -555,9 +431,7 @@ check({
       return crash(`could not evaluate engines range "${range}" against node ${process.versions.node} — this check cannot confirm the runtime is supported`);
     }
     if (satisfied) return pass(`node ${process.versions.node} satisfies "${range}"`);
-    // An off-range runtime is an environment problem, not a product defect —
-    // but it silently disables the allocation gate, so say so loudly. A3 then
-    // runs that gate under a discovered Node 24.
+
     return env.node24
       ? skip(`node ${process.versions.node} is OUTSIDE "${range}"; A3 runs the allocation gate under ${env.node24.label}, but prefer running the whole L9 pass on Node 24`, 'ENV')
       : fail(`node ${process.versions.node} is OUTSIDE "${range}" and no Node 24 runtime was found — the allocation gate cannot run at all`);
@@ -581,25 +455,12 @@ check({
 check({
   id: 'A3', group: 'A', desc: 'Allocation microbenchmarks actually EXECUTE (they silently skip off Node 24)',
   run: async () => {
-    // npm test prints "[unit] SKIPPED n allocation microbenchmarks" and still
-    // exits 0 when the runtime is not Node 24. A green suite is therefore NOT
-    // proof the gate ran. Force it, under Node 24 when one is discoverable.
-    //
-    // ALWAYS invoke the Node 24 BINARY directly — never `npm test`. npm
-    // re-resolves the interpreter from PATH and can land back on the system
-    // Node even when THIS process is already 24: running the whole matrix under
-    // `mise exec node@24.19.0 --`, the npm shell-out still re-execed system
-    // Node 25 and the forced gate refused with "received 25.6.1", which the
-    // check then reported as a product failure. That silent re-resolution is
-    // the very thing A3 exists to catch, so both branches now take the same
-    // route and both PIN the runtime they actually invoked.
+
     const runGate = async (bin, label) => {
       const v = await sh(bin, ['--version'], { timeoutMs: 60000 });
       const version = (v.out || '').trim();
       if (!isCalibratedAllocationRuntime(version)) {
-        // run-unit-tests.mjs refuses to measure calibrated budgets off Node 24,
-        // so a wrong binary means the gate never ran. That is this check failing
-        // to establish its own claim — not evidence about the product.
+
         return crash(`the runtime selected for the allocation gate (${label}) reports ${version || 'no parseable version'}, not Node 24 — the gate would refuse or silently skip, so this check verified nothing`);
       }
       const r = await sh(bin, [resolve(REPO_ROOT, 'scripts/run-unit-tests.mjs')], {
@@ -627,13 +488,11 @@ check({
 
 check({
   id: 'A5', group: 'A',
-  // Named for what it actually does. It is a KNOWN-PREFIX scan, not a general
-  // secret detector — a high-entropy blob with no recognised prefix passes it.
+
   desc: 'No tracked .env, and no known-prefix credential literals (OpenAI/Google/AWS/GitHub/Slack/Stripe/private keys)',
   run: async () => {
     const tracked = await sh('git', ['ls-files'], { timeoutMs: 60000 });
-    // git ls-files exits non-zero only on real failure — a failed enumeration
-    // must not read as "no .env files found".
+
     if (tracked.code !== 0) return crash(`git ls-files failed (exit ${tracked.code}): ${tail(tracked.err)}`);
     const files = tracked.out.split('\n').filter(Boolean);
     if (files.length === 0) return crash('git ls-files returned nothing — cannot claim the tree is clean');
@@ -641,17 +500,17 @@ check({
     if (envFiles.length) return fail(`tracked env file(s): ${envFiles.join(', ')}`);
 
     const patterns = [
-      'sk-[A-Za-z0-9]{20,}',                 // OpenAI
-      'AIza[0-9A-Za-z_\\-]{30,}',            // Google
-      'AKIA[0-9A-Z]{16}',                    // AWS access key id
-      'ASIA[0-9A-Z]{16}',                    // AWS session key id
-      'gh[pousr]_[A-Za-z0-9]{30,}',          // GitHub tokens
-      'xox[baprs]-[A-Za-z0-9-]{10,}',        // Slack
-      '(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}', // Stripe
+      'sk-[A-Za-z0-9]{20,}',
+      'AIza[0-9A-Za-z_\\-]{30,}',
+      'AKIA[0-9A-Z]{16}',
+      'ASIA[0-9A-Z]{16}',
+      'gh[pousr]_[A-Za-z0-9]{30,}',
+      'xox[baprs]-[A-Za-z0-9-]{10,}',
+      '(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}',
       '-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----',
     ];
     const grep = await sh('git', ['grep', '-nIE', `(${patterns.join('|')})`, '--', ':!*.md', ':!docs/**'], { timeoutMs: 120000 });
-    // git grep: 0 = matches found, 1 = no matches (the clean case), >1 = error.
+
     if (grep.code > 1) return crash(`git grep failed (exit ${grep.code}): ${tail(grep.err)}`);
     const hits = grep.out.split('\n').filter(Boolean);
     return hits.length === 0
@@ -663,25 +522,11 @@ check({
 check({
   id: 'A6', group: 'A', desc: 'Private-name scan over publicly shipped paths (release checklist)',
   run: async () => {
-    // The public snapshot must not carry the private scenario vocabulary.
-    // Maintainer-internal directories are stripped at curation, so they are
-    // excluded here — this scans what would actually ship.
-    //
-    // The release checklist also lists two more terms that are dropped as
-    // blockers because both are legitimately present in the shipping tree: one
-    // is the name of the auto-detection default view (README, CHANGELOG,
-    // src/data/*), the other appears inside the bundled public geodata
-    // (datacenter and submarine-cable landing points). Scanning for them
-    // produces only false positives — flagged as a stale checklist item in
-    // the maintainers' release runbook, not silently honoured.
-    //
-    // The terms are assembled from fragments so THIS file carries no literal
-    // copy of the private vocabulary. Spelling them out here would make the
-    // scanner its own first hit — and this script ships publicly.
+
     const terms = [['horm', 'uz'], ['cease', 'fire'], ['gps-', 'jamming']].map(([a, b]) => a + b);
     const grep = await sh('git', ['grep', '-lIiE', terms.join('|'), '--',
       ':!docs/inter' + 'nal/**', ':!.cla' + 'ude/**', ':!.gev-logs/**', ':!CLA' + 'UDE.md', ':!AGENTS.md'], { timeoutMs: 120000 });
-    // 0 = matches, 1 = no matches, >1 = the scan itself failed.
+
     if (grep.code > 1) return crash(`git grep failed (exit ${grep.code}): ${tail(grep.err)}`);
     const hits = grep.out.split('\n').filter(Boolean);
     return hits.length === 0
@@ -726,7 +571,6 @@ check({
   },
 });
 
-// ─── B · FEED PROBES (server side) ────────────────────────────────────────
 check({
   id: 'B1', group: 'B', desc: 'Target serves the app shell',
   run: async () => {
@@ -751,8 +595,7 @@ check({
   id: 'B3', group: 'B', desc: 'OpenSky credentials are actually in use (not the anonymous/fallback path)',
   run: async () => {
     const r = await jget('/api/opensky?lamin=24&lomin=-125&lamax=50&lomax=-66', { timeoutMs: 45000 });
-    // Header names are exact: X-OpenSky-Auth-Mode-Used / X-OpenSky-Auth-Reason.
-    // (An earlier guess at these names made this check pass vacuously.)
+
     const reason = r.headers.get('X-OpenSky-Auth-Reason') || '';
     const used = r.headers.get('X-OpenSky-Auth-Mode-Used') || r.headers.get('X-OpenSky-Auth') || '';
     if (!r.ok) return fail(`HTTP ${r.status} from a responsive proxy (auth=${used || 'n/a'} reason=${reason || 'n/a'}): ${r.text.slice(0, 120)}`);
@@ -762,8 +605,7 @@ check({
       return skip(`OpenSky served ANONYMOUSLY (auth=${used}, reason=${reason || 'n/a'}) — the keyed claim needs configured credentials`, 'OWNER-RUN');
     }
     if (!/^(oauth|basic)$/.test(used)) {
-      // 'cached'/'unknown'/'adsblol-regional' etc. — real, but not proof that
-      // credentials are in use right now.
+
       return fail(`served by mode "${used}" (reason=${reason || 'n/a'}) — not a live authenticated OpenSky fetch, so this check cannot confirm credentials are in use`);
     }
     return pass(`authenticated: auth=${used}, reason=${reason || 'n/a'}, cache=${r.headers.get('X-OpenSky-Cache') || 'n/a'}`);
@@ -788,7 +630,7 @@ check({
     if (!r.ok) return fail(`HTTP ${r.status}`);
     const line1 = r.text.split('\n').find((l) => /^1 /.test(l));
     if (!line1) return fail('no TLE line 1 found');
-    // Columns 19-32: epoch YYDDD.DDDDDDDD
+
     const yy = Number(line1.slice(18, 20));
     const ddd = Number(line1.slice(20, 32));
     const year = yy < 57 ? 2000 + yy : 1900 + yy;
@@ -832,26 +674,20 @@ check({
     const rows = r.json?.rows?.length || 0;
     const status = r.json?.status;
     if (!r.ok) return fail(`HTTP ${r.status} status=${status}`);
-    // Rows alone are NOT liveness. The watchdog keeps serving cached vessels
-    // through stale/reconnecting/down — "the cached vessels on screen are
-    // exactly what makes an outage invisible" (src/data/aisLiveVessels.js:183).
-    // A live claim therefore needs status === 'live' AND rows.
-    // ('open' is the pre-watchdog spelling: still accepted by the client, never
-    // emitted by this server — aisWatchdog.js:72.)
+
     const healthy = status === 'live' || status === 'open';
     if (healthy && rows > 0) {
       return pass(`${rows} vessels, status=${status}, newest=${r.json?.newestPositionAt || 'n/a'}, silentFor=${r.json?.silentForMs ?? 'n/a'}ms`);
     }
     if (status === 'auth-failed') {
-      // A rejected key is terminal and is the product's problem to report.
+
       return fail(`AISStream rejected the configured key (status=auth-failed, rows=${rows}) — retry is terminal (retryInSec 0)`);
     }
     if (healthy && rows === 0) {
       return skip(`status=live but 0 rows — AISStream connects open-but-silent upstream (their #23/#15); recheck when it wakes`, 'ENV');
     }
     if (['stale', 'reconnecting', 'down', 'connecting'].includes(status)) {
-      // Transient/degraded is ENV only because the payload SAYS so — the
-      // honesty is the evidence. rows>0 here means cached, not live.
+
       return skip(`feed is ${status}${rows > 0 ? ` while still serving ${rows} CACHED rows` : ''} (attempt=${r.json?.reconnectAttempt ?? 'n/a'}, nextAttemptAt=${r.json?.nextAttemptAt ?? 'n/a'}, silentFor=${r.json?.silentForMs ?? 'n/a'}ms) — surfaced honestly, but this is not a live feed`, 'ENV');
     }
     return fail(`unexpected AIS feed status "${status}" with ${rows} rows — not one of live/stale/reconnecting/down/auth-failed/connecting`);
@@ -960,7 +796,7 @@ check({
 check({
   id: 'B17', group: 'B', desc: 'Terrain height service answers (the height-datum backbone)',
   run: async () => {
-    // Contract: points="lon,lat;lon,lat;…" (longitude first).
+
     const r = await jget('/api/terrain/heights?points=-97.7431,30.2672', { timeoutMs: 45000 });
     if (r.status === 502) return skip(`terrain upstream unavailable and no cache: ${r.text.slice(0, 90)}`, 'ENV');
     if (!r.ok) return fail(`HTTP ${r.status} ${r.text.slice(0, 100)}`);
@@ -975,7 +811,7 @@ check({
   id: 'B18', group: 'B', desc: 'Overpass proxy answers a real query (roads, annotations, installations)',
   heavy: true,
   run: async () => {
-    // Contract: a form-encoded body with exactly one bounded `data` query.
+
     const query = '[out:json][timeout:25];node(30.26,-97.75,30.27,-97.74)["amenity"="cafe"];out 5;';
     const res = await fetch(`${APP_URL}/api/overpass`, {
       method: 'POST',
@@ -984,7 +820,7 @@ check({
       signal: AbortSignal.timeout(60000),
     });
     const text = await res.text();
-    let json = null; try { json = JSON.parse(text); } catch { /* not json */ }
+    let json = null; try { json = JSON.parse(text); } catch {                }
     if (res.ok && Array.isArray(json?.elements)) return pass(`${json.elements.length} elements`);
     return res.status === 502
       ? skip(`Overpass upstream unavailable: ${text.slice(0, 80)}`, 'ENV')
@@ -1027,16 +863,12 @@ check({
     const unscannable = [];
     for (const p of paths) {
       let r;
-      // A route this check could not read is a route it did not scan. Swallowing
-      // the exception and still reporting "5 routes scanned" is a false PASS.
+
       try { r = await jget(p, { timeoutMs: 30000 }); } catch (e) {
         unscannable.push(`${p} (${String(e?.message || e).slice(0, 60)})`);
         continue;
       }
-      // An error page is not a payload. Scanning five 500s and finding no key
-      // is trivially true and proves nothing — a broken app must not satisfy a
-      // negative assertion. The one documented exception is the keyless
-      // 503 {status:'missing-key'} from /api/ais-live, which IS its real shape.
+
       const documentedKeyless = r.status === 503
         && (r.json?.status === 'missing-key' || r.json?.error === 'no_key' || /OPENAI_API_KEY is not set/.test(r.text));
       if (!r.ok && !documentedKeyless) {
@@ -1056,9 +888,6 @@ check({
   },
 });
 
-// ─── C · IN-BROWSER PROBES (single shared session) ────────────────────────
-// These run inside runBrowserGroup(); each declares only its id/desc here so
-// --list and the scoreboard stay complete.
 const BROWSER_CHECKS = [
   ['C1', 'App boots: viewer + dataManager live, first paint under 60 s'],
   ['C2', 'Photorealistic 3D basemap attached (globe alive on arrival)'],
@@ -1080,7 +909,6 @@ const BROWSER_CHECKS = [
 ];
 for (const [id, desc] of BROWSER_CHECKS) check({ id, group: 'C', desc, browser: true });
 
-// ─── D · EXISTING HARNESS FLEET ───────────────────────────────────────────
 check({
   id: 'D1', group: 'D', desc: 'track-regression — the tracking/height-datum invariant gate (P1-7)',
   heavy: true, run: harness({ id: 'D1', script: 'track-regression.mjs', args: ['--url', APP_URL], timeoutMs: 1200000 }),
@@ -1098,8 +926,7 @@ check({
     args: ['--url', APP_URL],
     timeoutMs: 900000,
     knownConditions: [{
-      // Evidence-gated: only when its console assertion is the failing one AND
-      // the transcript actually shows a 503. Explains, never excuses.
+
       when: /no console errors[\s\S]{0,300}?503/,
       note: 'not key-tolerant — its "no console errors" assertion counts the honest keyless 503s (e.g. /api/openai/hud-summary) as errors; expected to PASS on the fully keyed server. Still a FAIL here.',
     }],
@@ -1126,8 +953,7 @@ check({
     parse: readCockpit,
     timeoutMs: 900000,
     knownConditions: [{
-      // Narrow and evidence-gated: the console assertion is the failing one AND
-      // the noise is an upstream proxy honestly reporting unavailability.
+
       when: /runtime console remains clean[\s\S]{0,400}?503/,
       note: 'the only failing assertion is "runtime console remains clean", and the noise is honest 503s from an upstream-backed proxy (e.g. /api/military-installations reporting "temporarily unavailable"). Environmental, but still a FAIL: re-run when the upstream recovers before filing anything.',
     }],
@@ -1171,7 +997,6 @@ check({
   }),
 });
 
-// ─── M · OWNER-EYES (never automated; steps in the runbook) ───────────────
 const MANUAL = [
   ['M1', 'Voice mic round trip 1/3 — "when is the next ISS pass?" (next_iss_pass)'],
   ['M2', 'Voice mic round trip 2/3 — connect/disconnect twice in one tab + keyed set_context_mode and control_cockpit'],
@@ -1187,16 +1012,13 @@ const MANUAL = [
 ];
 for (const [id, desc] of MANUAL) check({ id, group: 'M', desc, manual: true });
 
-// ── selection ─────────────────────────────────────────────────────────────
 function selected(c) {
   if (SKIP_IDS.includes(c.id)) return false;
   if (!ONLY.length) return true;
-  // EXACT id or whole-group only. Prefix matching made `--only D1` quietly
-  // select D10/D11/D12 as well, so a "single-check rerun" was not one.
+
   return ONLY.some((sel) => c.id === sel || c.group === sel);
 }
 
-// ── browser group runner ──────────────────────────────────────────────────
 const BOOT_JS = () => window.__godsEyeView?.viewer && window.__godsEyeView?.dataManager;
 
 async function runBrowserGroup(record) {
@@ -1209,15 +1031,11 @@ async function runBrowserGroup(record) {
   const browser = await puppeteer.launch({
     headless: HEADFUL ? false : 'new',
     ...(exe ? { executablePath: exe } : {}),
-    // Heavy layers (CCTV fleet admission, traffic road graphs) can block the
-    // page's main thread past puppeteer's 180 s default and turn a healthy
-    // layer into a bogus "probe threw" FAIL.
+
     protocolTimeout: 420000,
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--use-gl=angle', '--use-angle=swiftshader',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-      // C17 drives the keyless voice path, which asks for a microphone before
-      // it mints a token. A fake device + auto-granted permission keeps the
-      // failure under test the MISSING KEY, not a missing microphone.
+
       '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   });
   env.browserVersion = await browser.version();
@@ -1231,19 +1049,11 @@ async function runBrowserGroup(record) {
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
   page.on('request', (r) => { requestUrls.push(r.url()); });
 
-  // A saturated main thread (SwiftShader + ~20k entities) makes every CDP call
-  // wait the full protocolTimeout — 7 minutes per call, and a check that never
-  // returns never reports. Every in-page read is therefore bounded.
-  //
-  // evalBounded: for POLL loops — null means "nothing this tick, try again".
   const evalBounded = (fn, arg, ms = 8000) => Promise.race([
     page.evaluate(fn, arg).catch(() => null),
     new Promise((r) => setTimeout(() => r(null), ms)),
   ]);
 
-  // mustEval: for one-shot reads a check depends on. A deadline expiry is a
-  // positively-identified condition (the page stopped answering), so the check
-  // reports HARNESS-CRASH — it verified nothing. It never degrades to a pass.
   const UNRESPONSIVE = Symbol('page-unresponsive');
   const mustEval = async (fn, arg = null, ms = 30000) => {
     const outcome = await Promise.race([
@@ -1261,14 +1071,12 @@ async function runBrowserGroup(record) {
       emit(id, res, Date.now() - t0);
       return res;
     } catch (e) {
-      // The probe itself broke — it verified nothing, so it is a crash, not a
-      // product failure.
+
       emit(id, crash(`probe threw, so this check verified nothing: ${String(e?.message || e).slice(0, 180)}`), Date.now() - t0);
       return null;
     }
   };
 
-  // ── C1 boot ─────────────────────────────────────────────────────────────
   const t0 = Date.now();
   let booted = false;
   let bootNote = '';
@@ -1278,34 +1086,29 @@ async function runBrowserGroup(record) {
       await page.waitForFunction(BOOT_JS, { timeout: 90000, polling: 1000 });
       booted = true;
     } catch {
-      // A dev server that re-optimizes deps mid-load answers 504 "Outdated
-      // Optimize Dep" and the module graph never evaluates. One reload after
-      // the optimizer settles clears it; three strikes is a real failure.
+
       const stale = consoleErrors.some((e) => /Outdated Optimize Dep|504/.test(e));
       bootNote = stale ? 'vite dep re-optimization (504) on attempt ' + attempt : `attempt ${attempt} timed out`;
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
   const bootSec = (Date.now() - t0) / 1000;
-  // The check's stated claim is "live, first paint under 60 s". Both halves are
-  // asserted: globals existing is not a painted frame, and a boot that took
-  // three attempts and four minutes is not a 60-second boot.
+
   const BOOT_BUDGET_S = 60;
   let paint = null;
   if (booted) {
     const paintR = await mustEval(async () => {
       const g = window.__godsEyeView;
-      // Wait for Cesium to actually render a frame, then confirm the canvas
-      // holds non-blank pixels.
+
       const painted = await new Promise((resolve) => {
         let done = false;
         const stop = g.viewer.scene.postRender.addEventListener(() => {
           if (done) return;
           done = true;
-          setTimeout(() => { try { stop(); } catch { /* removed */ } resolve(true); }, 0);
+          setTimeout(() => { try { stop(); } catch {               } resolve(true); }, 0);
         });
         g.viewer.scene.requestRender();
-        setTimeout(() => { if (!done) { done = true; try { stop(); } catch { /* removed */ } resolve(false); } }, 20000);
+        setTimeout(() => { if (!done) { done = true; try { stop(); } catch {               } resolve(false); } }, 20000);
       });
       const canvas = g.viewer.scene.canvas;
       return { painted, w: canvas?.width ?? 0, h: canvas?.height ?? 0, frames: g.viewer.scene.frameState?.frameNumber ?? null };
@@ -1333,22 +1136,15 @@ async function runBrowserGroup(record) {
     return;
   }
 
-  // Cancel the intro flyTo: it clobbers any setView issued mid-flight.
-  await evalBounded(() => { try { window.__godsEyeView.viewer.camera.cancelFlight(); } catch { /* none */ } });
+  await evalBounded(() => { try { window.__godsEyeView.viewer.camera.cancelFlight(); } catch {            } });
   await new Promise((r) => setTimeout(r, 3000));
 
-  // Enable a layer, then poll its stats from THIS side. Polling in Node (many
-  // short evaluates) instead of one long in-page loop keeps every CDP call far
-  // below the protocol timeout even when a layer stalls the main thread.
   const settle = async (layerId, maxSec = 45) => {
     const enabled = (await evalBounded(async (id) => {
       const dm = window.__godsEyeView.dataManager;
       if (!dm.layers.has(id)) return { missing: true };
       try {
-        // setEnabled resolves when the whole lifecycle transaction settles —
-        // for a viewport-scoped layer over a huge extent that can be minutes.
-        // Race it: the layer is still enabling, and the poll loop below is the
-        // real observer. Blocking here just burns the CDP protocol timeout.
+
         await Promise.race([
           dm.setEnabled(id, true, { origin: 'user' }),
           new Promise((r) => setTimeout(r, 20000)),
@@ -1376,20 +1172,12 @@ async function runBrowserGroup(record) {
       lifecycleState = snap.lifecycleState;
       if (!stats) continue;
       const answered = (stats.count > 0) || stats.error;
-      // Some layers (CCTV frame fill, traffic road graphs) keep `loading` true
-      // long after they have data. Wait for a quiet settle for a while, then
-      // accept "has data" so one progressive layer cannot eat the budget.
+
       if (answered && (!stats.loading || i >= Math.min(12, Math.floor(maxSec / 2)))) break;
     }
     return { stats, lifecycleState };
   };
 
-  // The late checks (C16 reset control, C17 voice surface) make claims about
-  // CONTROLS, not about layer load. By the time they run, ~20k entities and the
-  // sensor-style post-processing stages have saturated the main thread hard
-  // enough that a trivial read times out — honest as a CRASH, but useless as a
-  // verdict. Put the stage back down first. Defined here (not inside C16) so it
-  // still runs when only one of the late checks is selected.
   let quiesced = false;
   const quiesce = async () => {
     if (quiesced) return;
@@ -1403,16 +1191,14 @@ async function runBrowserGroup(record) {
         try {
           // eslint-disable-next-line no-await-in-loop
           await Promise.race([dm.setEnabled(id, false, { origin: 'user' }), new Promise((r) => setTimeout(r, 3000))]);
-        } catch { /* teardown is best-effort */ }
+        } catch {                               }
       }
     }, null, 45000);
     await new Promise((r) => setTimeout(r, 4000));
   };
 
   await step('C2', async () => {
-    // The claim is PHOTOREALISTIC 3D, so an ordinary imagery layer is not
-    // evidence: an OSM-only fallback would have satisfied the old OR-chain
-    // while the headline feature was missing.
+
     const infoR = await mustEval(() => {
       const g = window.__godsEyeView;
       const prims = g.viewer.scene.primitives;
@@ -1452,15 +1238,11 @@ async function runBrowserGroup(record) {
     ? pass(`0 uncaught page errors (${consoleErrors.length} console errors, keyless 503s expected)`)
     : fail(`${pageErrors.length} uncaught: ${pageErrors.slice(0, 2).join(' | ')}`)));
 
-  // Snapshot the voice surface NOW, before the layer probes below saturate the
-  // main thread. C17 reports from this — a real observation, taken at a moment
-  // the page can answer. (Under SwiftShader with ~20k entities up, a trivial
-  // evaluate can starve for minutes.)
   const voiceSnapshotR = await mustEval(() => {
     const vc = window.__gevVoiceCommands;
     if (!vc) return { present: false };
     let diag = null;
-    try { diag = vc.getDiagnostics?.(); } catch { /* never started */ }
+    try { diag = vc.getDiagnostics?.(); } catch {                     }
     return { present: true, active: !!vc.isActive?.(), status: diag?.status ?? null, hasRunner: typeof vc.runner === 'function' };
   }, null, 30000);
   const voiceSnapshot = voiceSnapshotR.ok ? voiceSnapshotR.value : { probeError: voiceSnapshotR.reason };
@@ -1489,9 +1271,7 @@ async function runBrowserGroup(record) {
 
   await step('C7', async () => {
     const r = await settle('cctv', 45);
-    // A camera COUNT proves registration, not that the frame loop runs. Poll
-    // until ambient cards exist AND frames have actually been fetched, then
-    // assert both — "healthy frame loop" is the claim, so it is the assertion.
+
     let ui = null;
     for (let i = 0; i < 30; i += 1) {
       // eslint-disable-next-line no-await-in-loop
@@ -1520,9 +1300,7 @@ async function runBrowserGroup(record) {
     if (guard) return guard;
     const r = await settle('ais-live-vessels', 30);
     const s = r.stats || {};
-    // The rendered chip is the honesty claim, so read the chip. An empty layer
-    // that says nothing is exactly the silent-failure this check must catch —
-    // count === 0 is NOT evidence of an honest UNAVAILABLE state.
+
     const chipR = await mustEval(() => {
       const row = document.querySelector('[data-layer-id="ais-live-vessels"]');
       const btn = row?.querySelector('.data-toggle-btn');
@@ -1544,14 +1322,11 @@ async function runBrowserGroup(record) {
       if (s.count > 0) return fail(`chip says UNAVAILABLE but the layer reports ${s.count} vessels`);
       return pass(`keyless and honest: chip="${chip.text}" feedState=unavailable, stats.status=${s.status}, error="${String(s.error || '').slice(0, 40)}", count=0`);
     }
-    // getStats().status is ONLY ever 'unavailable' or undefined; the feed state
-    // rides on transportStatus (src/data/aisLiveVessels.js:646-668). And cached
-    // rows survive a degraded feed on purpose, so count > 0 is not liveness.
+
     const transport = s.transportStatus;
     const live = transport === 'live' || transport === 'open';
     if (live && s.count > 0) {
-      // Chip vocabulary: ON / LOADING / DEGRADED / STALE / FALLBACK /
-      // UNAVAILABLE (src/data/manager.js:12-19). A live feed with rows reads ON.
+
       return /^ON$/i.test(chip.text)
         ? pass(`${s.count} vessels live: chip="ON", transport=${transport}, lastMessage=${s.lastMessageAt || 'n/a'}`)
         : fail(`transport=${transport} with ${s.count} vessels, but the chip reads "${chip.text}" — a live feed must present as ON`);
@@ -1563,8 +1338,7 @@ async function runBrowserGroup(record) {
         : fail(`AISStream rejected the key and the UI did not say so: chip="${chip.text}", error="${String(s.error || 'none')}"`);
     }
     if (['stale', 'reconnecting', 'down'].includes(transport)) {
-      // Degraded is ENV only when it is SURFACED. Cached rows must read STALE;
-      // no usable rows must read UNAVAILABLE.
+
       const expected = s.count > 0 ? /STALE|DEGRADED/i : /UNAVAILABLE|DEGRADED/i;
       return expected.test(chip.text)
         ? skip(`feed is ${transport}${s.count > 0 ? ` with ${s.count} CACHED vessels` : ''} and the UI says so (chip="${chip.text}", error="${String(s.error || '').slice(0, 60)}", retryInSec=${s.retryInSec}) — honest degradation, not a live feed`, 'ENV')
@@ -1573,7 +1347,7 @@ async function runBrowserGroup(record) {
     if (s.count > 0) {
       return fail(`${s.count} vessels with transport="${transport}" — neither live nor a recognised degraded state, so this cannot be called a live feed (chip="${chip.text}")`);
     }
-    // Keyed but empty: honest only if the UI says so.
+
     return /UNAVAILABLE|LOADING|DEGRADED|STALE/i.test(chip.text)
       ? skip(`keyed but 0 vessels and the UI says so (chip="${chip.text}", transport=${transport}, error="${String(s.error || '').slice(0, 60)}") — AISStream connects open-but-silent upstream`, 'ENV')
       : fail(`keyed, 0 vessels, and the chip claims "${chip.text}" — the layer is empty without surfacing it`);
@@ -1594,8 +1368,7 @@ async function runBrowserGroup(record) {
 
   await step('C10', async () => {
     // Traffic is viewport-scoped: enabling it from a global camera asks for a
-    // planet-sized road graph. Put the camera over a dense city first — that
-    // is also the only altitude at which "live flow" means anything.
+
     await evalBounded(async () => {
       const g = window.__godsEyeView;
       g.viewer.camera.cancelFlight();
@@ -1616,19 +1389,7 @@ async function runBrowserGroup(record) {
     if (s.mode === 'live' && s.tilesFetched > 0 && colored > 0) {
       return pass(`live: ${s.flowCoveragePct}% coverage, ${s.tilesFetched} tiles, ${colored} colored dots`);
     }
-    // Same discrimination C11 already makes for the bundled layers: "still
-    // loading when my budget expired" is not "empty", and calling it a product
-    // failure is a false accusation. The discriminator here is whether the FLOW
-    // FETCH ever completed, not whether the answer was empty:
-    //   · zero tiles + still fetching + no error = the request had not landed,
-    //     so this check never observed live flow at all -> INCONCLUSIVE.
-    //   · tiles fetched but nothing coloured = loaded and empty -> FAIL, which
-    //     is the Overpass-outage signature (no road graph to colour, observed as
-    //     tiles=4 colored=0) and must keep failing.
-    // Narrow on purpose: it cannot absorb an empty result that actually landed.
-    // (settle() breaks once the road graph answers, so the flow tiles can still
-    // be in flight — that is how a full pass produced tiles=0 on a build whose
-    // isolated re-run coloured 3,891 dots.)
+
     if (trafficFlowInconclusive(s)) {
       return crash(`traffic's flow fetch had not landed when the 45 s budget expired: tiles=0, loading=${!!s.loading}, label="${String(s.loadingLabel || '').slice(0, 40)}", road dots=${s.count ?? 0} — this check could not determine whether live flow renders, so it verified nothing`);
     }
@@ -1637,10 +1398,7 @@ async function runBrowserGroup(record) {
 
   await step('C11', async () => {
     // These are GLOBAL datasets and their rendered counts are viewport-scoped.
-    // C10 leaves the camera at 2,500 m over Austin, where a worldwide
-    // datacenter/dam set legitimately has nothing in view — inheriting that
-    // camera made this check report an empty layer that was actually fine.
-    // Establish the camera this check needs instead of inheriting one.
+
     await evalBounded(async () => {
       const g = window.__godsEyeView;
       g.viewer.camera.cancelFlight();
@@ -1659,10 +1417,7 @@ async function runBrowserGroup(record) {
       const s = r.stats || {};
       const label = id.replace(/^local-|^telegeography-/, '');
       out.push(`${label}=${r.missing ? 'MISSING' : (s.count ?? 0)}`);
-      // "Still loading when my budget expired" is not "empty". Under full-run
-      // load these can take longer than an isolated run, and calling that a
-      // product failure is a false accusation — say the measurement was
-      // inconclusive instead.
+
       if (!r.missing && !(s.count > 0) && (s.loading || s.loadingLabel) && !s.error) stillLoading.push(label);
     }
     if (stillLoading.length) {
@@ -1670,12 +1425,7 @@ async function runBrowserGroup(record) {
     }
     let zero = out.filter((o) => /=0$|MISSING/.test(o));
     if (zero.length) {
-      // A bundled layer can read 0 while the heavy layers are live (flights,
-      // CCTV, traffic) — the perf-wave budgets and scope mask legitimately
-      // suppress work under load. This check claims "bundled layers render",
-      // not "they render while everything else is on", and it must not guess
-      // between suppression-by-budget and a real render failure. Put the stage
-      // down and measure again: that is conclusive either way.
+
       const contested = zero.map((o) => o.split('=')[0]);
       await quiesce();
       const retried = [];
@@ -1690,39 +1440,27 @@ async function runBrowserGroup(record) {
       if (stillZero.length) {
         return fail(`empty bundled layer(s) even on a quiet stage: ${stillZero.join(', ')} [under load: ${out.join(', ')}]`);
       }
-      // Do NOT return here: the installations assertion below is part of this
-      // check's claim and must still run.
+
       loadNote = ` (under load: ${out.join(', ')}; on a quiet stage: ${retried.join(', ')} — the zero reading was load-related suppression, not a render failure)`;
     }
     zero = [];
 
-    // military-installations is named in this check's description, so it is
-    // asserted — not quietly excluded. It is viewport-scoped (≤10° span,
-    // src/data/militaryInstallations.js MAX_VIEWPORT_DEGREES) and returns 0
     // from a global camera, so fly to a tight box over a known base cluster
-    // first, and cross-check the layer against its own API: rows from the API
-    // but nothing on the map is a PRODUCT failure; nothing from either is a
-    // positively-identified upstream-data condition.
+
     const box = { name: 'San Diego / Coronado', lat: 32.70, lon: -117.18, span: 0.6 };
     const api = await jget(`/api/military-installations?south=${(box.lat - box.span).toFixed(5)}&west=${(box.lon - box.span).toFixed(5)}&north=${(box.lat + box.span).toFixed(5)}&east=${(box.lon + box.span).toFixed(5)}`, { timeoutMs: 60000 })
       .catch((e) => ({ status: 0, json: null, text: String(e?.message || e) }));
     const apiRows = Array.isArray(api.json?.features) ? api.json.features.length
       : (Array.isArray(api.json?.elements) ? api.json.elements.length
         : (Array.isArray(api.json) ? api.json.length : null));
-    // The layer gates on the camera's COMPUTED VIEW RECTANGLE (<=10 degrees,
-    // MAX_VIEWPORT_DEGREES), not on the request box. An oblique camera sees to
-    // the horizon and blows past that even from low altitude, so look straight
-    // down: nadir at 25 km spans well under a degree.
+
     await evalBounded(async (b) => {
       const g = window.__godsEyeView;
       g.viewer.camera.cancelFlight();
       g.styleManager.applyCameraState({ lat: b.lat, lon: b.lon, alt: 25000, heading: 0, pitch: -90 }, 1.2);
       await new Promise((r) => setTimeout(r, 4000));
     }, box, 30000);
-    // `zoom-in` is a TRANSIENT: the layer evaluates the viewport at enable time
-    // and republishes after the camera settles. settle() breaks on the first
-    // truthy `error`, so it latched that transient and never saw the real load.
-    // Poll for a definitive outcome instead, and only then judge.
+
     const mi = await settle('military-installations', 5);
     let ms = mi.stats || {};
     for (let i = 0; i < 40; i += 1) {
@@ -1731,8 +1469,8 @@ async function runBrowserGroup(record) {
       // eslint-disable-next-line no-await-in-loop
       const snap = await evalBounded(() => {
         const dm = window.__godsEyeView.dataManager;
-        // Nudge the viewport-driven reload: the layer reloads on camera settle.
-        try { dm.layers.get('military-installations')?.module?.refresh?.(); } catch { /* optional */ }
+
+        try { dm.layers.get('military-installations')?.module?.refresh?.(); } catch {                }
         return dm.layers.get('military-installations')?.module?.getStats?.() ?? null;
       }, null, 10000);
       if (snap) ms = snap;
@@ -1745,10 +1483,7 @@ async function runBrowserGroup(record) {
       return fail(`military-installations refused the ${box.span * 2}° box over ${box.name} as too wide (status=${ms.status}, error="${ms.error}") — the probe camera and the layer's own ≤10° gate disagree`);
     }
     if (api.status !== 200) {
-      // Distinguish an honest upstream outage from a broken route: the proxy
-      // has a documented degraded shape (503 + "temporarily unavailable") for
-      // when Overpass is down. That is the app degrading correctly, so it is a
-      // positively identified ENV condition — anything else is a product FAIL.
+
       const honestOutage = api.status === 503 && /temporarily unavailable/i.test(String(api.text || ''));
       if (honestOutage) {
         return skip(`bundled layers OK (${out.join(', ')}); military-installations could not be checked — its upstream is down and the proxy says so honestly (HTTP 503 "${String(api.json?.error || '').slice(0, 60)}")`, 'ENV');
@@ -1763,9 +1498,7 @@ async function runBrowserGroup(record) {
   });
 
   await step('C12', async () => {
-    // This check reads the credits of whatever THIS run switched on. Run
-    // standalone (`--only C12`) nothing is on, and it would pass vacuously off
-    // the static credit list — so self-arm a deterministic set first.
+
     const armed = (await evalBounded(() => [...(window.__godsEyeView.dataManager.getEnabledLayerIds?.() || [])], null, 20000)) || [];
     const SELF_ARM = ['flights', 'satellites', 'earthquakes', 'telegeography-submarine-cables'];
     if (armed.length === 0) {
@@ -1789,15 +1522,12 @@ async function runBrowserGroup(record) {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const listCount = document.querySelector('.cesium-credit-lightbox > ul')?.children?.length || 0;
       viewer.creditDisplay.hideLightbox();
-      // getEnabledLayerIds() returns a Set — spread it or it crosses the CDP
-      // bridge as {}.
+
       return { html, listCount, enabled: [...(dm.getEnabledLayerIds?.() || [])] };
     }, null, 60000);
     if (!credR.ok) return crash(`could not read the credit display: ${credR.reason}`);
     const cred = credR.value;
-    // EVERY enabled layer is checked. Filtering to a known subset meant a layer
-    // outside the list — military-installations, which C11 now enables — could
-    // ship with no attribution while this check claimed full coverage.
+
     const missing = [];
     const unmapped = [];
     const exempted = [];
@@ -1811,7 +1541,7 @@ async function runBrowserGroup(record) {
       return fail(`enabled layer(s) with NO registered attribution: ${missing.join(', ')} — legal requirement (DATA_SOURCES.md, finding H11); lightbox items=${cred.listCount}`);
     }
     if (unmapped.length) {
-      // Fail closed: an unmapped layer is an unchecked layer.
+
       return fail(`enabled layer(s) this check has no attribution expectation for: ${unmapped.join(', ')} — add them to CREDIT_EXPECTATIONS, or to CREDIT_EXEMPT_LAYERS with a reason. Until then their attribution is unverified`);
     }
     if (!(cred.listCount > 0)) return fail(`the attribution lightbox listed 0 items despite ${cred.html.length} registered credits`);
@@ -1822,8 +1552,7 @@ async function runBrowserGroup(record) {
     const stR = await mustEval(async () => {
       const viewer = window.__godsEyeView.viewer;
       window.__godsEyeView.styleManager.setCleanView(true);
-      // Cesium paints the credit line during a render — force frames before
-      // measuring, or a healthy credit reads as 0x0.
+
       for (let i = 0; i < 4; i += 1) {
         viewer.scene.requestRender();
         // eslint-disable-next-line no-await-in-loop
@@ -1840,8 +1569,7 @@ async function runBrowserGroup(record) {
         w: rect?.width, h: rect?.height,
         text: (el?.textContent || '').trim().slice(0, 80),
         hasLogo: !!el?.querySelector('.cesium-credit-logoContainer, img'),
-        // The container itself can measure 0x0 while its positioned children
-        // paint — report the largest child box so the number means something.
+
         childBox: [...(el?.querySelectorAll('*') || [])]
           .map((n) => n.getBoundingClientRect())
           .reduce((best, r) => ((r.width * r.height > best.w * best.h) ? { w: r.width, h: r.height } : best), { w: 0, h: 0 }),
@@ -1851,8 +1579,7 @@ async function runBrowserGroup(record) {
     }, null, 60000);
     if (!stR.ok) return crash(`could not measure the clean-UI credit line: ${stR.reason}`);
     const st = stR.value;
-    // Same contract the shipped attribution harness pins (qa-attribution-b12):
-    // not display:none, not visibility:hidden, and the expand link present.
+
     const visible = st.present && st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) !== 0;
     const labelled = /Data attribution/i.test(st.text) || st.hasLogo;
     const box = `${Math.round(st.w || 0)}x${Math.round(st.h || 0)} (largest child ${Math.round(st.childBox?.w || 0)}x${Math.round(st.childBox?.h || 0)})`;
@@ -1883,10 +1610,7 @@ async function runBrowserGroup(record) {
   });
 
   await step('C15', async () => {
-    // CRT/NVG/FLIR are DISPLAY LABELS; the real style ids are retro /
-    // surveillance / thermal (src/ui.js STYLE_STATUS_LABELS). Passing the
-    // labels made every call a silent no-op that still "passed" — so assert
-    // the returned visual state actually changed to the requested style.
+
     const wanted = [['retro', 'CRT'], ['surveillance', 'NVG'], ['thermal', 'FLIR'], ['normal', 'Normal']];
     const rR = await mustEval(async (styles) => {
       const g = window.__godsEyeView;
@@ -1922,8 +1646,7 @@ async function runBrowserGroup(record) {
 
   await step('C16', async () => {
     await quiesce();
-    // L6 shipped two entry points into one release route: the map control
-    // (#reset-globe-view) and the cockpit-native one (#cockpit-reset-globe).
+
     const foundR = await mustEval(() => {
       const el = document.getElementById('reset-globe-view');
       if (!el) return null;
@@ -1935,13 +1658,11 @@ async function runBrowserGroup(record) {
     if (!foundR.ok) return crash(`could not look for the reset-to-globe control: ${foundR.reason}`);
     const found = foundR.value;
     if (!found) return fail('#reset-globe-view is missing from the DOM (L6 shipped it)');
-    // Drop to a city altitude first so "back to the globe" is a real assertion.
+
     // Uses the app's own camera facade rather than a Cesium global.
-    //
-    // BOTH the setup and the click are checked. If the setup silently failed
+
     // and the inherited camera happened to already be above the global
-    // threshold, this check would "pass" while proving nothing about the reset
-    // control at all.
+
     const setupR = await mustEval(async () => {
       const g = window.__godsEyeView;
       g.viewer.camera.cancelFlight();
@@ -1979,30 +1700,24 @@ async function runBrowserGroup(record) {
   await step('C17', async () => {
     await quiesce();
     const v = voiceSnapshot || {};
-    // The snapshot failing means this check learned nothing — not that the
-    // product is wrong.
+
     if (v.probeError) return crash(`voice snapshot failed, so nothing was verified: ${v.probeError}`);
     if (!v.present) return fail('__gevVoiceCommands never initialised — the voice surface did not load');
-    // Route through keyGuard like every other key consumer: an 'error' state
-    // (status endpoint unhealthy) must FAIL, not slip into an owner-run skip.
+
     const guard = keyGuard('OPENAI', env.keys.OPENAI);
     if (guard) return guard;
     if (env.keys.OPENAI === true) {
-      // Never start a session against a keyed server: that is a real Realtime
-      // connection and it costs money. The keyless claim needs a thin server.
+
       return skip(`voice surface present (status=${v.status}); the keyless-degradation claim needs an UNKEYED server, and a real mic round trip is owner-run — see runbook M1-M3`, 'OWNER-RUN');
     }
     if (!v.hasRunner) return fail('voice controller present but exposes no runner');
 
-    // Actually exercise the failure: with no key the token mint 503s, and the
-    // product's job is to SAY SO. "A runner function exists" proved nothing.
-    // (Free: the 503 happens before any session is created.)
     const beforeR = await mustEval(() => document.querySelectorAll('#gev-voice-control').length, null, 45000);
     if (!beforeR.ok) return crash(`could not look for the voice control: ${beforeR.reason}`);
     if (!beforeR.value) return fail('#gev-voice-control is absent — the voice surface never rendered');
     const surfacedR = await mustEval(async () => {
       const vc = window.__gevVoiceCommands;
-      try { await vc.start?.(); } catch { /* the rejection is the point */ }
+      try { await vc.start?.(); } catch {                                  }
       for (let i = 0; i < 20; i += 1) {
         // eslint-disable-next-line no-await-in-loop
         await new Promise((r) => setTimeout(r, 500));
@@ -2010,7 +1725,7 @@ async function runBrowserGroup(record) {
         if (status && status !== 'CONNECTING') break;
       }
       let diag = null;
-      try { diag = vc.getDiagnostics?.(); } catch { /* not started */ }
+      try { diag = vc.getDiagnostics?.(); } catch {                   }
       return {
         status: document.getElementById('gev-voice-status')?.textContent?.trim() || null,
         detail: document.getElementById('gev-voice-detail')?.textContent?.trim() || null,
@@ -2037,12 +1752,8 @@ async function runBrowserGroup(record) {
   await browser.close();
 }
 
-// ── preflight ─────────────────────────────────────────────────────────────
 async function preflight() {
-  // "Reachable" means the target answered AT ALL. An HTTP 500 is a responsive
-  // app returning an error — a PRODUCT failure for B1 to report, never a
-  // reason to skip the matrix as an environment problem. Only a refused/failed
-  // connection is ENV.
+
   try {
     const r = await fetch(APP_URL, { signal: AbortSignal.timeout(15000) });
     env.reachable = true;
@@ -2054,11 +1765,6 @@ async function preflight() {
   }
   if (!env.reachable) return;
 
-  // Key presence is read from the server's own honest self-report — never by
-  // reading a key value. "Absent" must be POSITIVELY stated by the endpoint in
-  // its documented shape; an HTTP error or a malformed payload means the key
-  // state is UNKNOWN ('error'), and every check that depends on it FAILS
-  // rather than quietly skipping as OWNER-RUN.
   const statusKey = async (path) => {
     let r;
     try { r = await jget(path); } catch (e) {
@@ -2087,8 +1793,7 @@ async function preflight() {
     else env.keys.OPENSKY = 'error';
   } catch { env.keys.OPENSKY = 'error'; }
   if (CHEAP) {
-    // Minting a Realtime token is free, but --cheap promises to touch nothing
-    // cost-bearing; leave OpenAI presence unknown and let its checks skip.
+
     env.keys.OPENAI = null;
   } else {
     try {
@@ -2099,7 +1804,6 @@ async function preflight() {
     } catch { env.keys.OPENAI = 'error'; }
   }
 
-  // A Node 24 runtime for the allocation gate (mise/nvm), if one exists.
   const mise = await sh('mise', ['ls', 'node'], { timeoutMs: 20000 });
   const m24 = /node\s+(24\.[0-9.]+)/.exec(mise.out || '');
   if (m24) {
@@ -2118,7 +1822,6 @@ async function preflight() {
   }
 }
 
-// ── main ──────────────────────────────────────────────────────────────────
 function keyLabel(v) { return v === true ? 'present' : v === false ? 'absent' : 'unknown'; }
 
 async function main() {
@@ -2136,8 +1839,7 @@ async function main() {
 
   await preflight();
   if (!env.reachable) {
-    // Positively identified as "nothing is listening" — the only case that
-    // justifies aborting as an environment problem.
+
     console.error(C.r(`\n  Target not reachable at ${APP_URL} (${env.unreachableReason}) — start the keyed dev server first (./scripts/dev-fresh.sh).\n`));
     process.exit(2);
   }
@@ -2149,8 +1851,7 @@ async function main() {
   console.log(C.d('  (key presence is read from each proxy\'s own status report; no key value is ever read or logged)\n'));
 
   const record = (c, rawRes, ms) => {
-    // Validate before counting: an unrecognised verdict is a runner bug, and a
-    // runner bug must never be able to leave the scoreboard green.
+
     const res = normalizeVerdict(rawRes);
     const row = { id: c.id, group: c.group, desc: c.desc, ...res, ms };
     results.push(row);
@@ -2174,8 +1875,7 @@ async function main() {
     if (c.needsKey && env.keys[c.needsKey] !== true) {
       const state = env.keys[c.needsKey];
       if (state === 'error') {
-        // The key-status endpoint is unhealthy on a responsive app. That is a
-        // product failure, not a reason to mark the row owner-run.
+
         record(c, fail(`${c.needsKey} key state UNKNOWN: its status endpoint returned an error or a malformed payload on a responsive server — cannot claim the key is merely absent`), 0);
         return;
       }
@@ -2191,11 +1891,6 @@ async function main() {
     }
   };
 
-  // A target that dies mid-run (a crashed dev server) otherwise turns every
-  // later check into a bogus product FAIL — empty layers, "no RESULT line".
-  // Re-check liveness at each group boundary and degrade honestly instead.
-  // Liveness = "something answered", NOT "answered 200". A 500 keeps the run
-  // going so the responsible check reports a product FAIL.
   let targetAlive = true;
   const recheckTarget = async () => {
     if (!targetAlive) return false;
@@ -2214,8 +1909,6 @@ async function main() {
     await wrapRun(c);
   };
 
-  // Groups run in order. Every puppeteer surface is sequential by design:
-  // concurrent SwiftShader contexts produce fake failures across this fleet.
   for (const g of ['A', 'B']) {
     for (const c of runList.filter((x) => x.group === g)) await runGuarded(c);
   }
@@ -2231,9 +1924,7 @@ async function main() {
       try {
         await runBrowserGroup(recordBrowser);
       } catch (e) {
-        // Every selected browser check must appear in the scoreboard. Recording
-        // only the first one left the rest silently absent, and the totals then
-        // matched results.length tautologically instead of the selected matrix.
+
         const why = String(e?.message || e).slice(0, 180);
         for (const c of runList.filter((x) => x.browser && !emitted.has(x.id))) {
           record(c, crash(`browser group aborted before this check could run: ${why}`), 0);
@@ -2250,12 +1941,10 @@ async function main() {
     for (const c of runList.filter((x) => x.group === g)) await runGuarded(c);
   }
 
-  // Any selected check that never produced a row is itself a hole.
   for (const c of runList.filter((x) => !results.some((r) => r.id === x.id))) {
     record(c, crash('the runner never executed this selected check'), 0);
   }
 
-  // ── scoreboard ──────────────────────────────────────────────────────────
   const mins = ((Date.now() - started) / 60000).toFixed(1);
   const byStatus = (st) => results.filter((r) => r.status === st);
   const p = byStatus(PASS).length;
@@ -2312,12 +2001,9 @@ async function main() {
     console.log(`  JSON: ${resolve(process.cwd(), JSON_OUT)}\n`);
   }
 
-  // A crashed check verified nothing — it must not exit green.
   process.exit(f > 0 || x > 0 ? 1 : 0);
 }
 
-// Run only when invoked directly, so the pure verdict logic above can be
-// imported and pinned by the unit suite (mirrors scripts/run-unit-tests.mjs).
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
 if (import.meta.url === invokedPath) {
   main().catch((e) => {

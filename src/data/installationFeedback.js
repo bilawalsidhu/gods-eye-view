@@ -1,4 +1,4 @@
-/** Explain mapped-site availability without claiming an unobserved overload. */
+
 export function installationFeedback(stats = {}, now = Date.now()) {
   const reasons = {
     rate_limited: 'Overpass rate-limited',

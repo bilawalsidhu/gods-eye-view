@@ -161,16 +161,12 @@ test('selected satellite params survive delayed arrival and yield to newer expli
 });
 
 test('a tracked docked cluster consolidates its companions onto one card', () => {
-  // ISS and everything berthed to it are separate real tracks at one position,
-  // so their ambient labels stack underneath the tracked card. Owner ruling:
-  // consolidate them as secondary info on that card, and suppress only those
-  // members — never unrelated satellites that merely happen to be nearby.
+
   const entity = { gevLabelModel: { title: 'OLD', details: ['? km'] } };
   const point = { position: new Cesium.Cartesian3() };
   const viewer = { camera: null, scene: { frameState: { frameNumber: 1 } } };
   let nowMs = Date.UTC(2008, 8, 20, 12, 30);
-  // The tracked satellite moves ~7.6 km/s, so neighbours are defined RELATIVE to
-  // wherever it is at scan time rather than pinned to a stale sample.
+
   const near = (metres) => ({
     get position() {
       const tracked = _trackedFrameCartesianForTest();
@@ -187,31 +183,25 @@ test('a tracked docked cluster consolidates its companions onto one card', () =>
     viewer,
     now: () => nowMs,
     neighbours: [
-      { noradId: 55555, name: 'PROGRESS-MS 34', point: near(120) },   // berthed
-      { noradId: 55556, name: 'SOYUZ-MS 12', point: near(-90) },      // berthed
-      { noradId: 99999, name: 'UNRELATED SAT', point: near(50_000) }, // 50 km away
+      { noradId: 55555, name: 'PROGRESS-MS 34', point: near(120) },
+      { noradId: 55556, name: 'SOYUZ-MS 12', point: near(-90) },
+      { noradId: 99999, name: 'UNRELATED SAT', point: near(50_000) },
     ],
   });
 
   _runSatellitePreRenderForTest();
-  // The cluster scan is throttled, so advance past its interval before the frame
-  // that must observe the cluster.
+
   nowMs += 2000;
   viewer.scene.frameState.frameNumber = 2;
   _runSatellitePreRenderForTest();
 
   const details = entity.gevLabelModel.details;
-  // Class leads the detail block; the altitude line follows it, and the
-  // consolidated companions stay last.
+
   assert.equal(details[0], 'STATION · ISS', 'the class line names what this is');
   assert.match(details[1], /NORAD 25544$/, 'the altitude line is unchanged');
   assert.equal(details[2], 'DOCKED · PROGRESS-MS 34 · +1',
     'companions are consolidated, named, and counted on the tracked card');
 
-  // Scoping is encoded in that string: THREE neighbours were seeded but only two
-  // are counted (the named one plus "+1"). The satellite 50 km away is not part
-  // of the cluster and keeps its own identity and label — the owner's explicit
-  // constraint that unrelated nearby satellites are never suppressed.
   assert.doesNotMatch(details[2], /UNRELATED/);
   assert.doesNotMatch(details[2], /\+2/);
 });

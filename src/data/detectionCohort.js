@@ -1,12 +1,10 @@
 const DEFAULT_MAX_COHORT = 256;
 
-/** Resolve the review-mandated bounded materialization cap for a layer quota. */
 export function cohortCapForQuota(quota) {
   const normalized = Math.max(0, Math.floor(Number(quota) || 0));
   return Math.min(DEFAULT_MAX_COHORT, Math.max(64, normalized * 4));
 }
 
-/** Stable FNV-1a identity hash used only on solve ticks. */
 export function stableIdentityHash(layerId, sourceId) {
   const text = `${String(layerId)}\u0000${String(sourceId)}`;
   let hash = 2166136261;
@@ -17,7 +15,6 @@ export function stableIdentityHash(layerId, sourceId) {
   return hash >>> 0;
 }
 
-/** Negative means a is a better deterministic contender than b. */
 export function compareCohortContenders(a, b) {
   const priorityDelta = (Number(b?._cohortPriority) || 0) - (Number(a?._cohortPriority) || 0);
   if (priorityDelta) return priorityDelta;
@@ -32,11 +29,6 @@ function isWorse(a, b) {
   return compareCohortContenders(a, b) > 0;
 }
 
-/**
- * Streaming deterministic contender reservoir. The heap retains at most 256
- * non-incumbents per layer, so a 12k-object scan never creates or sorts a full
- * rich-candidate population.
- */
 export class BoundedCohort {
   constructor(maxSize = DEFAULT_MAX_COHORT, hardMax = DEFAULT_MAX_COHORT) {
     const ceiling = Math.max(1, Math.floor(Number(hardMax) || DEFAULT_MAX_COHORT));

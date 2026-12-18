@@ -1,47 +1,5 @@
-// src/voice/voiceCost.js
-/**
- * Voice model registry + Realtime session cost estimation.
- *
- * Pure module (no DOM, no network, no imports) so it can be shared by three
- * callers that cannot share anything else:
- *   1. the browser voice UI (`gevRealtime.js`) — live "~$0.42" readout + caps
- *   2. the dev-server token endpoint (`vite.config.js` → `/api/realtime/token`)
- *   3. unit tests (`voiceCost.test.mjs`)
- *
- * Two independent concerns live here:
- *   - MODEL TIERS: 'standard' (default) vs 'mini' (cheaper). The client asks
- *     for a tier by NAME; only this module maps a tier to an OpenAI model id,
- *     so an unknown/hostile tier string can never reach the OpenAI API.
- *   - SPEND GUARD: token usage → USD, with a soft warning and a hard cap.
- *
- * @module voice/voiceCost
- */
 
-/* ------------------------------------------------------------------ *
- * MODEL REGISTRY
- * ------------------------------------------------------------------ */
 
-/**
- * ⚠️ VERIFY AT RELEASE — MODEL IDS AND PRICES ARE EXTERNAL FACTS THAT DRIFT. ⚠️
- *
- * Both model ids and every rate below were read from OpenAI's own model +
- * pricing pages on 2026-08-18:
- *   - https://developers.openai.com/api/docs/models/gpt-realtime-2
- *   - https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini
- *   - https://developers.openai.com/api/docs/pricing
- *
- * Cross-check at release time (a wrong rate silently mis-sizes the spend cap,
- * and a wrong model id fails the session at connect time):
- *   - `standard` MUST stay in sync with OPENAI_REALTIME_MODEL / the
- *     OPENAI_REALTIME_MODEL_DEFAULT constant in vite.config.js.
- *   - `mini` has no in-repo history — it is new here. OpenAI publishes both
- *     `gpt-realtime-2.1-mini` (current, used below) and an older
- *     `gpt-realtime-mini`; there is NO `gpt-realtime-2-mini`. If the id ever
- *     moves, override it with OPENAI_REALTIME_MODEL_MINI rather than editing
- *     code — see .env.example.
- *
- * Rates are USD per 1,000,000 tokens.
- */
 export const VOICE_MODEL_RATES_VERIFIED_ON = '2026-08-18';
 
 /** @typedef {'standard'|'mini'} VoiceModelTier */
@@ -51,7 +9,7 @@ export const VOICE_MODELS = Object.freeze({
     tier: 'standard',
     id: 'gpt-realtime-2',
     label: 'STANDARD',
-    /** USD per 1M tokens — gpt-realtime-2. */
+
     rates: Object.freeze({
       textInput: 4,
       textCachedInput: 0.4,
@@ -67,7 +25,7 @@ export const VOICE_MODELS = Object.freeze({
     tier: 'mini',
     id: 'gpt-realtime-2.1-mini',
     label: 'MINI',
-    /** USD per 1M tokens — gpt-realtime-2.1-mini (~3.2× cheaper on audio). */
+
     rates: Object.freeze({
       textInput: 0.6,
       textCachedInput: 0.06,
@@ -81,10 +39,8 @@ export const VOICE_MODELS = Object.freeze({
   }),
 });
 
-/** The tier used when nothing (or nonsense) was requested. */
 export const DEFAULT_VOICE_TIER = 'standard';
 
-/** Every tier name the UI and the token endpoint accept. */
 export const VOICE_TIERS = Object.freeze(Object.keys(VOICE_MODELS));
 
 /**
@@ -99,28 +55,19 @@ export const VOICE_TIERS = Object.freeze(Object.keys(VOICE_MODELS));
  * @returns {{tier: VoiceModelTier, id: string, label: string, rates: object}}
  */
 export function resolveVoiceModel(tier) {
-  // Own-property check, NOT `VOICE_MODELS[key] || default`: inherited keys
-  // ('constructor', 'toString', '__proto__') resolve to truthy Object.prototype
-  // members, which would sail past a `||` fallback and hand the token endpoint
-  // a bogus entry whose `.id` is undefined.
+
   return isKnownVoiceTier(tier)
     ? VOICE_MODELS[String(tier).trim().toLowerCase()]
     : VOICE_MODELS[DEFAULT_VOICE_TIER];
 }
 
-/** True only for a tier name this build knows (own properties only). */
 export function isKnownVoiceTier(tier) {
   const key = typeof tier === 'string' ? tier.trim().toLowerCase() : '';
   return Object.prototype.hasOwnProperty.call(VOICE_MODELS, key);
 }
 
-/**
- * The priciest known rate table, derived (not hardcoded) so it stays correct if
- * the registry gains a tier. Used as the conservative default whenever we do
- * not recognise the model a session is actually running on.
- */
 export function mostExpensiveVoiceModel() {
-  // Rank by audio output — the dominant cost in a speech-to-speech session.
+
   return Object.values(VOICE_MODELS).reduce((worst, entry) =>
     entry.rates.audioOutput > worst.rates.audioOutput ? entry : worst
   );
@@ -148,47 +95,19 @@ export function resolveVoiceModelById(modelId) {
   const worst = mostExpensiveVoiceModel();
   return {
     ...worst,
-    // Report the real model so the UI/diagnostics never claim the wrong one.
+
     id: id || worst.id,
     recognized: false,
   };
 }
 
-/* ------------------------------------------------------------------ *
- * SPEND GUARD CONFIG
- * ------------------------------------------------------------------ */
-
-/**
- * Session spend thresholds, in USD. Deliberately generous — this is a runaway
- * guard (a hot mic left open, a feedback loop), not a budget.
- *
- * `warnUsd`: soft — one visual cue + one console line, session continues.
- * `capUsd`:  hard — the session is closed through the normal stop path.
- *
- * Either may be null/0/Infinity to disable that threshold.
- */
 export const VOICE_COST_LIMITS = Object.freeze({
   warnUsd: 2,
   capUsd: 5,
 });
 
-/**
- * Serialized sentinel for a disabled threshold.
- *
- * A disabled threshold is Infinity in memory, but `JSON.stringify(Infinity)`
- * is `null`, which reads back as "absent" and silently restores the DEFAULT —
- * so a deliberately disabled cap would quietly re-arm on the next session.
- * Persist this string instead; `normalizeCostLimits` accepts it on the way in.
- */
 export const VOICE_COST_LIMIT_OFF = 'off';
 
-/**
- * Normalize a partial limits object against the defaults.
- *
- * Accepted "disabled" spellings: the `'off'` sentinel, Infinity, and a
- * 0/negative number. Absent/undefined/null and unparseable values fall back to
- * the default — a corrupt entry must never disarm the cap.
- */
 export function normalizeCostLimits(limits) {
   const clean = (value, fallback) => {
     if (typeof value === 'string' && value.trim().toLowerCase() === VOICE_COST_LIMIT_OFF) {
@@ -198,7 +117,7 @@ export function normalizeCostLimits(limits) {
     if (value === null || value === undefined) return fallback;
     const n = Number(value);
     if (!Number.isFinite(n)) return fallback;
-    return n > 0 ? n : Infinity; // 0/negative = "no threshold"
+    return n > 0 ? n : Infinity;
   };
   return Object.freeze({
     warnUsd: clean(limits?.warnUsd, VOICE_COST_LIMITS.warnUsd),
@@ -206,7 +125,6 @@ export function normalizeCostLimits(limits) {
   });
 }
 
-/** Convert limits to a JSON-safe shape that round-trips a disabled threshold. */
 export function serializeCostLimits(limits) {
   const normalized = normalizeCostLimits(limits);
   const encode = (value) => (Number.isFinite(value) ? value : VOICE_COST_LIMIT_OFF);
@@ -215,10 +133,6 @@ export function serializeCostLimits(limits) {
     capUsd: encode(normalized.capUsd),
   };
 }
-
-/* ------------------------------------------------------------------ *
- * USAGE → USD
- * ------------------------------------------------------------------ */
 
 const nonNegative = (value) => {
   const n = Number(value);
@@ -264,8 +178,7 @@ export function splitUsageTokens(usage) {
     textCached = nonNegative(cached?.text_tokens);
     audioCached = nonNegative(cached?.audio_tokens);
     imageCached = nonNegative(cached?.image_tokens);
-    // When only an aggregate `cached_tokens` is present, attribute it to audio
-    // (dominant modality in a voice session) so cache savings still register.
+
     if (!cached && nonNegative(inDetails.cached_tokens) > 0) {
       audioCached = Math.min(
         nonNegative(inDetails.cached_tokens),
@@ -276,7 +189,7 @@ export function splitUsageTokens(usage) {
     audioIn = Math.max(0, nonNegative(inDetails.audio_tokens) - audioCached);
     imageIn = Math.max(0, nonNegative(inDetails.image_tokens) - imageCached);
   } else {
-    // No detail — conservative all-audio attribution (see note above).
+
     textIn = 0;
     audioIn = inputTotal;
     imageIn = 0;
@@ -285,8 +198,6 @@ export function splitUsageTokens(usage) {
     imageCached = 0;
   }
 
-  // Residual = billed tokens the detail buckets did not account for. Attributed
-  // to audio (priciest) so a partial payload over-estimates, never under.
   const inputResidual = Math.max(
     0,
     inputTotal - (textIn + audioIn + imageIn + textCached + audioCached + imageCached)
@@ -335,16 +246,11 @@ export function estimateUsageCostUsd(usage, rates) {
   return Number.isFinite(usd) && usd > 0 ? usd : 0;
 }
 
-/** Format a running cost for the compact UI readout ("~$0.42"). */
 export function formatCostUsd(usd) {
   const n = Number.isFinite(Number(usd)) ? Math.max(0, Number(usd)) : 0;
   if (n > 0 && n < 0.01) return '~$0.01';
   return `~$${n.toFixed(2)}`;
 }
-
-/* ------------------------------------------------------------------ *
- * SESSION COST TRACKER (state machine)
- * ------------------------------------------------------------------ */
 
 /**
  * Accumulate per-response usage into a running session cost and latch the two
@@ -381,34 +287,25 @@ export function createVoiceCostTracker(options = {}) {
   const snapshot = (warnCrossed = false, capCrossed = false) => ({
     tier: model.tier,
     modelId: model.id,
-    /** False when the model was unrecognised and billed at worst-case rates. */
+
     ratesRecognized: model.recognized !== false,
     totalUsd,
     responses,
     warnUsd: limits.warnUsd,
     capUsd: limits.capUsd,
-    /** 'ok' | 'warn' | 'cap' — monotonic; never steps back down. */
+
     level: capped ? 'cap' : warned ? 'warn' : 'ok',
-    /** True only on the single record() that crossed the soft threshold. */
+
     warnCrossed,
-    /** True only on the single record() that crossed the hard cap. */
+
     capCrossed,
-    /** True once the cap is latched — the session must be stopped. */
+
     capReached: capped,
-    /**
-     * True when at least one billed response never reported usage (the session
-     * was torn down mid-response), so the accounting is PARTIAL.
-     *
-     * Deliberately not called a lower bound: the estimate can also run high
-     * (residuals and unknown models bill at worst-case rates, and sub-cent
-     * totals round up), so the total is neither a guaranteed floor nor a
-     * guaranteed ceiling — just incomplete. We have no token telemetry for an
-     * unfinished response and do not invent one.
-     */
+
     incomplete,
-    /** Compact chip text. The '*' is a see-note mark, NOT a direction claim. */
+
     display: formatCostUsd(totalUsd) + (incomplete ? '*' : ''),
-    /** Prose for the tooltip; null when the accounting is complete. */
+
     note: incomplete
       ? 'Estimate is incomplete — a response was still in flight when the session ended, so its usage was never reported.'
       : null,
@@ -439,18 +336,14 @@ export function createVoiceCostTracker(options = {}) {
       }
       return snapshot(warnCrossed, capCrossed);
     },
-    /** Current state without folding in new usage. */
+
     state: () => snapshot(),
-    /**
-     * Record that a billed response will never report its usage (torn down
-     * mid-response). Flags the accounting as incomplete rather than
-     * fabricating a token count for it.
-     */
+
     markIncomplete() {
       incomplete = true;
       return snapshot();
     },
-    /** Reset for a new session (same model/limits). */
+
     reset() {
       totalUsd = 0;
       responses = 0;

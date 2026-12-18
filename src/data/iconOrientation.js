@@ -1,36 +1,11 @@
-/**
- * Shared icon-orientation + horizon helpers. Orientation and culling serve the
- * moving-entity layers (commercial flights, military flights, AIS vessels);
- * `skyBackdropFactor` serves the detection overlay, which needs the same
- * silhouette geometry to know what a label is being read against.
- *
- * THE ORIENTATION PROBLEM (2026-06-10 playtest): billboards are camera-facing
- * quads, so "point along the real-world course" must be computed in SCREEN
- * space. The previous approach mixed two regimes (surface-normal alignedAxis
- * at oblique pitch, camera-heading compensation at nadir) and broke in
- * tracked-entity orbit mode, where camera.heading is expressed in the
- * entity's reference frame — the tracked icon stayed glued to the viewport.
- *
- * THE FIX: transform the local course vector into world space, then project it
- * directly onto the camera's right/up basis. This stays valid when a forward
- * probe point would be off-screen or behind the camera during a >180° tracked
- * orbit. The camera-basis projection is exact at the viewport center and an
- * intentional orthographic approximation elsewhere: an off-center contact at
- * oblique pitch can diverge from a pinhole/window-space projection because the
- * latter also includes the course vector's depth component. The approximation
- * keeps rotation continuous through tracked orbits; field evidence, not an
- * unverified math swap, decides whether exact projection becomes preferred.
- */
+
+
 import * as Cesium from 'cesium';
 
-/** Meters used to give the course vector a stable projection magnitude. */
 const FORWARD_PROBE_M = 2000;
-/**
- * Minimum camera-plane component before we trust the angle — below this the
- * course points almost exactly into/out of the screen and the angle is noise.
- */
+
 const MIN_SCREEN_COMPONENT_M = 0.5;
-/** Ignore sub-degree projection noise while retaining deliberate camera-orbit rotation. */
+
 const ROTATION_DEADBAND_RAD = Cesium.Math.toRadians(0.5);
 
 const _scratchEnu = new Cesium.Matrix4();
@@ -63,9 +38,6 @@ export function screenProjectedRotation(scene, position, courseDeg, previous = n
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(position, Cesium.Ellipsoid.WGS84, _scratchEnu);
   Cesium.Matrix4.multiplyByPointAsVector(enu, _scratchForward, _scratchWorldForward);
 
-  // Screen x follows camera-right. Window y grows downward, the opposite of
-  // camera-up. Projecting the vector itself avoids clipping/behind-camera
-  // failure modes from the old forward-point worldToWindowCoordinates probe.
   const dx = Cesium.Cartesian3.dot(_scratchWorldForward, camera.rightWC);
   const dy = -Cesium.Cartesian3.dot(_scratchWorldForward, camera.upWC);
   if (
@@ -73,9 +45,6 @@ export function screenProjectedRotation(scene, position, courseDeg, previous = n
     < MIN_SCREEN_COMPONENT_M * MIN_SCREEN_COMPONENT_M
   ) return previous;
 
-  // Window y grows downward; rotation 0 = icon pointing screen-up.
-  // Icon direction in window coords after CCW rotation r is (-sin r, -cos r),
-  // so matching the projected course (dx, dy) gives r = atan2(-dx, -dy).
   return Math.atan2(-dx, -dy);
 }
 
@@ -102,13 +71,6 @@ export function stabilizeScreenRotation(
 
 const _occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, new Cesium.Cartesian3());
 
-/**
- * Half-width of the crossfade band centred on the ellipsoid silhouette, in
- * radians. ~1.1° per side: at the product's default 60° frustum on a 1280×800
- * viewport that is roughly 30 px of screen crossfade — wide enough that a
- * contact drifting across the horizon never pops, narrow enough that a label
- * plainly over ground still gets its full treatment.
- */
 export const HORIZON_FEATHER_RAD = 0.019;
 
 const _wgs84OneOverRadii = Cesium.Ellipsoid.WGS84.oneOverRadii;
@@ -177,40 +139,28 @@ export function skyBackdropFactor(cameraPosition, position, featherRad = HORIZON
   const cy = cameraPosition.y * s.y;
   const cz = cameraPosition.z * s.z;
   const cameraMag = Math.sqrt(cx * cx + cy * cy + cz * cz);
-  // Only the planet's exact centre (or a non-finite camera) has no local
-  // vertical to measure against. Everything else — including the sub-ellipsoid
-  // cameras that coastal ground level actually produces — gets a real answer.
-  // `> 0` already rejects NaN and negatives; the finite check also rejects an
-  // infinite coordinate, which would otherwise normalize to NaN below and slip
-  // a NaN plate alpha into the paint.
+
   if (!(cameraMag > 0) || !Number.isFinite(cameraMag)) return 0;
 
   let dx = position.x * s.x - cx;
   let dy = position.y * s.y - cy;
   let dz = position.z * s.z - cz;
   const rayMag = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  // Same two rejections on the ray: a zero-length one has no direction, and an
-  // infinite one normalizes to NaN.
+
   if (!(rayMag > 0) || !Number.isFinite(rayMag)) return 0;
   dx /= rayMag;
   dy /= rayMag;
   dz /= rayMag;
 
-  // Angle between the view ray and the direction to the planet's centre,
-  // against the half-angle of the tangent cone. Inside the cone the ray strikes
-  // the planet; outside it, the ray escapes to sky.
   const cosToCentre = -(cx * dx + cy * dy + cz * dz) / cameraMag;
   const rayAngle = Math.acos(Math.min(1, Math.max(-1, cosToCentre)));
-  // The clamp is the eye-level case described above, reached as a limit rather
-  // than as a special case: at and under the surface the cone has opened to the
-  // full 90° half-angle and the test reads "above or below local horizontal".
+
   const horizonHalfAngle = Math.asin(Math.min(1, 1 / cameraMag));
   const margin = rayAngle - horizonHalfAngle;
 
   if (!(featherRad > 0)) return margin > 0 ? 1 : 0;
   const t = Math.min(1, Math.max(0, margin / (2 * featherRad) + 0.5));
-  // Smoothstep: C1-continuous, so a contact crossing the horizon fades rather
-  // than steps, and the fade has no visible corner at either edge of the band.
+
   return t * t * (3 - 2 * t);
 }
 

@@ -1,16 +1,5 @@
-/**
- * FLIR — Forward Looking Infrared
- * Military-grade thermal imaging with White-Hot/Black-Hot modes,
- * coherent temporal noise, hot-spot bloom, temperature banding,
- * soft IR diffraction, and full HUD overlay rendered in GLSL.
- *
- * Exposed uniforms:
- *   sensitivity (0-1) — contrast/range of temperature mapping
- *   bloom (0-1)       — hot-spot bloom/bleed intensity
- *   mode (0-1)        — 0 = White-Hot, 1 = Black-Hot (step at 0.5)
- *   pixelation (1-6)  — sensor resolution pixelation grid size
- *   palette (0-1)     — 0 = monochrome FLIR, 1 = Ironbow "Predator" color ramp
- */
+
+
 export const thermalShader = {
   name: 'thermal',
   uniforms: {
@@ -20,7 +9,7 @@ export const thermalShader = {
     pixelation: { default: 1.5, min: 1, max: 6, label: 'Pixelation' },
     palette: { default: 0.0, min: 0, max: 1, label: 'Ironbow' },
   },
-  fragmentShader: /* glsl */ `
+  fragmentShader:            `
     uniform sampler2D colorTexture;
     uniform vec2 colorTextureDimensions;
     uniform float intensity;

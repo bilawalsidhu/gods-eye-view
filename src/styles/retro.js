@@ -1,14 +1,5 @@
-/**
- * CRT Terminal — Dynamic CRT Monitor Aesthetic
- * Pixelation + Bayer dithering + barrel distortion + scanlines +
- * chromatic aberration + vignette + phosphor persistence/ghosting +
- * horizontal jitter + flicker + glitch lines + RGB shadow mask subpixels
- *
- * Exposed uniforms:
- *   pixelation (1-10)  — pixel grid size
- *   distortion (0-1)   — CRT barrel/lens bulge strength
- *   instability (0-1)  — jitter, flicker, glitch frequency
- */
+
+
 export const retroShader = {
   name: 'retro',
   uniforms: {
@@ -16,7 +7,7 @@ export const retroShader = {
     distortion: { default: 0, min: 0, max: 1, label: 'Distortion' },
     instability: { default: 0.4, min: 0, max: 1, label: 'Instability' },
   },
-  fragmentShader: /* glsl */ `
+  fragmentShader:            `
     uniform sampler2D colorTexture;
     uniform vec2 colorTextureDimensions;
     uniform float intensity;

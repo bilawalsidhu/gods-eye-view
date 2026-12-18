@@ -68,10 +68,7 @@ test('tracked position source reads only gevDisplayPosition and never entity.pos
 });
 
 test('the tracked card anchors to the visual position without repurposing the display accessor', () => {
-  // A grounded aircraft's 3D model rides a ground snap while its billboard stays
-  // at the reported (buried) altitude — ~100 m apart. The card must follow the
-  // model you can see, while `gevDisplayPosition` keeps returning the cached
-  // dead-reckoned value the follow camera settled on (anti-jitter contract).
+
   const display = { x: 1, y: 2, z: 3 };
   const visual = { x: 1, y: 2, z: 103 };
   let displayReads = 0;
@@ -88,8 +85,6 @@ test('the tracked card anchors to the visual position without repurposing the di
   assert.equal(createTrackedOverlayEntry(entity).position(), visual,
     'the published tracked entry anchors to the visual position');
 
-  // Layers with no 3D visual, and any layer before its model is ready, are
-  // unchanged: the accessor falls back to the display position.
   const spriteOnly = { gevDisplayPosition: () => display };
   assert.equal(cachedTrackedVisualPosition(spriteOnly), display);
   assert.equal(cachedTrackedVisualPosition({ ...spriteOnly, gevVisualPosition: () => null }), display,

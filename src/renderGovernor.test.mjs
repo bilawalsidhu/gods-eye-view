@@ -38,7 +38,7 @@ test('a hold flips to continuous; releasing the last hold returns to idle with a
   assert.equal(getRenderGovernorDiagnostics().mode, 'continuous');
   releaseContinuousRender('flights');
   assert.equal(scene.requestRenderMode, true);
-  // Entering idle renders one settling frame.
+
   assert.equal(calls.requestRender, settleBaseline + 1);
 });
 

@@ -1,32 +1,7 @@
-/**
- * Analyst query engine — answers spoken questions over data ALREADY sitting
- * client-side in the layers ("how many flights over Texas?", "biggest fire
- * near LA?", "which ships are headed to Oakland?").
- *
- * Design (owner-ratified, docs/voice-engine-evaluation-2026-07-23.md §5.3):
- *  - ENGINE (this module) is pure query logic over plain record arrays; it
- *    renders nothing. SURFACES (voice narration, panels, detection brackets)
- *    consume the returned result set — the engine/surface seam is the
- *    `items` array with stable {layerKey, id} identities.
- *  - v1 scope is CLIENT-SIDE DATA ONLY. The one enrichment path (flight
- *    routes) reads the already-cached adsbdb results surfaced by the layer
- *    accessor; the engine never fetches. Fleet-wide route search is
- *    explicitly out of scope.
- *  - Follow-up memory: the previous result set can be re-queried ("which of
- *    those is closest?") via `followUp: true`. Held per engine instance,
- *    cleared by `reset()` (layer toggles should reset via the caller).
- *
- * Providers (injected — keeps the engine pure and node-testable):
- *   getRecords(layerKey) → Array<record>            (layer accessor snapshot)
- *   resolveRegionRing(name) → Promise<{ring, name}|null>  (NE pack / admin boundary)
- *   getViewContext() → {lat, lon, viewRadiusKm, bounds?}  (camera-derived)
- *
- * @module data/analystEngine
- */
+
 
 import { pointInRing } from './naturalEarthRegions.js';
 
-/** Layers the engine understands, with the fields queries may reference. */
 export const ANALYST_LAYERS = {
   flights: { numeric: ['altitudeM', 'speedMps', 'verticalRateMps'], text: ['callsign', 'icao24', 'originCountry', 'operator', 'routeOrigin', 'routeDestination', 'aircraftClass'], flags: ['military', 'onGround'] },
   military: { numeric: ['altitudeM', 'speedMps', 'verticalRateMps'], text: ['callsign', 'icao24', 'originCountry', 'operator', 'aircraftClass'], flags: ['military', 'onGround'] },
@@ -37,7 +12,6 @@ export const ANALYST_LAYERS = {
 
 const EARTH_R_KM = 6371;
 
-/** Great-circle distance in km. */
 export function haversineKm(lat1, lon1, lat2, lon2) {
   const d2r = Math.PI / 180;
   const dLat = (lat2 - lat1) * d2r;
@@ -47,7 +21,6 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * EARTH_R_KM * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
-/** One filter: {field, op:'gt'|'lt'|'gte'|'lte'|'eq'|'neq'|'contains', value}. */
 export function applyFilter(records, filter) {
   const { field, op, value } = filter || {};
   if (!field || !op) return records;
@@ -70,7 +43,6 @@ export function applyFilter(records, filter) {
   });
 }
 
-/** Scope records spatially. scope: {kind:'view'|'region'|'radius'|'anywhere', …}. */
 export function applyScope(records, scope, resolved) {
   if (!scope || scope.kind === 'anywhere') return records;
   if (scope.kind === 'region' && resolved?.ring) {
@@ -87,7 +59,6 @@ export function applyScope(records, scope, resolved) {
   return records;
 }
 
-/** Numeric summary for the narration layer. */
 function summarize(items, sortField) {
   const summary = { count: items.length };
   if (sortField && items.length) {
@@ -100,19 +71,14 @@ function summarize(items, sortField) {
   return summary;
 }
 
-/**
- * Create an engine bound to live providers. All spatial/text/number logic is
- * in the pure helpers above; this closure only sequences and remembers.
- */
 export function createAnalystEngine(providers) {
   let lastResult = null;
 
   async function query(spec = {}) {
     const layers = (spec.followUp && lastResult)
-      ? null // follow-up: re-filter the remembered set, no re-snapshot
+      ? null
       : (Array.isArray(spec.layers) && spec.layers.length ? spec.layers : ['flights']);
 
-    // 1) Source records
     let records;
     let layersQueried;
     if (layers === null) {
@@ -137,12 +103,9 @@ export function createAnalystEngine(providers) {
       }
     }
 
-    // 2) Spatial scope
     let resolvedScope = null;
     let scopeNote = 'anywhere';
-    // Human phrasing for the same scope, so every spoken count can name what it
-    // measured ("8 in view", "about 30 within 250 km of Austin") instead of
-    // arriving as a bare number that contradicts the panel.
+
     let scopeLabel = 'anywhere in the loaded data';
     const scope = spec.scope || { kind: 'view' };
     if (scope.kind === 'region' && scope.name) {
@@ -158,22 +121,13 @@ export function createAnalystEngine(providers) {
       scopeNote = `region:${region.name}`;
       scopeLabel = `over ${region.name}`;
     } else if (scope.kind === 'radius') {
-      // An explicit center always wins. Otherwise, when Contacts is active its
-      // SUBJECT is the centre the operator is actually reasoning about: the
-      // panel counts a contact-centred window, so centring the radius on the
-      // camera made the two disagree — a parked, high-altitude camera answered
-      // "46 within 250 km" while the panel showed a far larger contact-centred
-      // count. Same question, two numbers.
+
       const explicitCenter = scope.center && Number.isFinite(scope.center.lat)
         ? scope.center
         : null;
       const subject = explicitCenter ? null : providers.getContextSubject?.() || null;
       const view = providers.getViewContext();
-      // Only a subject that actually SUPPLIED the centre may name it. A
-      // subject present but without usable coordinates silently fell back to
-      // the camera while the label still read "within 250 km of <contact>" —
-      // a count centred on one place, reported as centred on another, with
-      // nothing in the payload to show which.
+
       const subjectCenter = Number.isFinite(subject?.lat) && Number.isFinite(subject?.lon)
         ? { lat: subject.lat, lon: subject.lon }
         : null;
@@ -197,10 +151,8 @@ export function createAnalystEngine(providers) {
     }
     let items = applyScope(records, scope, resolvedScope);
 
-    // 3) Attribute filters
     for (const f of spec.filters || []) items = applyFilter(items, f);
 
-    // 4) Aggregate / sort / limit — nearest needs a reference point
     const sortBy = spec.sortBy || null;
     if (sortBy === 'distance') {
       const ref = resolvedScope?.center || providers.getViewContext();
@@ -231,8 +183,7 @@ export function createAnalystEngine(providers) {
         followUp: Boolean(spec.followUp && lastResult),
         note: 'client-side data only — answers cover what the enabled layers currently hold',
       },
-      // Surfaced so the narration can name the centre it measured from rather
-      // than implying a view-centred answer.
+
       ...(resolvedScope?.centeredOn ? { centeredOn: resolvedScope.centeredOn } : {}),
     };
     lastResult = { items, coverage: result.coverage };

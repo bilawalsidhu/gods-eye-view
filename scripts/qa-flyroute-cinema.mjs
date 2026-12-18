@@ -1,14 +1,5 @@
 #!/usr/bin/env node
-/**
- * fly_route cinematic evidence — drives the REAL voice runner headlessly and
- * measures the REAL camera (Cesium heading/pitch/roll + position) every
- * rendered frame, so the proof is the shot the owner will watch, not our own
- * internal numbers.
- *
- *   node scripts/qa-flyroute-cinema.mjs --url http://localhost:4247
- *
- * Writes a screenshot sequence plus a JSON trace to qa-shots/flyroute/.
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +22,6 @@ const CHROME_CANDIDATES = [
 ].filter(Boolean);
 const CHROME_EXECUTABLE = CHROME_CANDIDATES.find((c) => { try { return fs.existsSync(c); } catch { return false; } });
 
-// A 6-waypoint downtown Austin route: north, right, left, right, left.
 const ROUTE_POINTS = [
   { latitude: 30.2620, longitude: -97.7431 },
   { latitude: 30.2650, longitude: -97.7431 },
@@ -63,8 +53,7 @@ const browser = await puppeteer.launch({
   args: [
     '--no-sandbox',
     '--disable-setuid-sandbox',
-    // Real GPU when the host has one: the dolly is frame-rate independent, but
-    // a higher sample rate makes the roll and the ease ramps far easier to see.
+
     ...(process.platform === 'darwin'
       ? ['--use-angle=metal', '--enable-gpu']
       : ['--use-gl=angle', '--use-angle=swiftshader']),
@@ -79,9 +68,6 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1500, height: 950 });
 page.on('pageerror', (e) => console.log(`  [page error] ${String(e).slice(0, 160)}`));
 
-// Cold-corridor proof: hold the terrain proxy back so the dolly has to survive
-// a corridor that has no floor data when the flight is asked for. Without this
-// the harness only ever measures a machine whose cache happens to be warm.
 const TERRAIN_DELAY_MS = Number(getOpt('--terrain-delay-ms', '0'));
 let terrainRequests = 0;
 if (TERRAIN_DELAY_MS > 0) {
@@ -96,7 +82,6 @@ if (TERRAIN_DELAY_MS > 0) {
   });
 }
 
-/** Install a postRender sampler: one row per RENDERED frame. */
 async function installSampler() {
   await page.evaluate(() => {
     const viewer = window.__godsEyeView.viewer;
@@ -106,16 +91,14 @@ async function installSampler() {
     const listener = () => {
       const cam = viewer.camera;
       const carto = cam.positionCartographic;
-      // Every 6th frame, ask the RENDERED WORLD what is under the camera. This
-      // is the only measurement that can prove "never below terrain": it reads
-      // the surface the user is actually looking at, not our own floor cache.
+
       let surfaceM = null;
       frame += 1;
       if (frame % 6 === 0 && typeof viewer.scene.sampleHeight === 'function') {
         try {
           const probe = viewer.scene.sampleHeight(carto.clone());
           if (Number.isFinite(probe)) surfaceM = probe;
-        } catch { /* tiles not loaded under the camera */ }
+        } catch {                                         }
       }
       window.__gevFlyTrace.rows.push({
         t: performance.now(),
@@ -140,7 +123,6 @@ async function readTrace() {
   }));
 }
 
-/** Metres between two samples, on the ground plane plus height. */
 function sampleDistanceM(a, b) {
   const mPerDegLat = 111320;
   const mPerDegLon = 111320 * Math.cos((a.lat * Math.PI) / 180);
@@ -160,7 +142,6 @@ try {
     (n, a) => window.__gevVoiceCommands.runner(n, a), name, args,
   );
 
-  // ── Setup: get over downtown Austin, draw the route ───────────────────
   await run('fly_to_location', { query: 'Texas State Capitol, Austin' });
   await sleep(9000);
   await run('clear_annotations', {});
@@ -179,7 +160,6 @@ try {
     `waypoints=${routeInfo?.waypoints} drawn=${drawn?.drawn}`);
   if (!routeInfo) throw new Error('no route on the board — cannot fly it');
 
-  // ── Run 1: the full cinematic flight ──────────────────────────────────
   await installSampler();
   const flight = await run('fly_route', { label: 'cinema evidence', speed: 'normal' });
   await page.evaluate(() => window.__gevFlyTrace.marks.push({ label: 'flight-start', t: performance.now() }));
@@ -198,9 +178,6 @@ try {
       + (TERRAIN_DELAY_MS ? ` (terrain proxy held back ${TERRAIN_DELAY_MS} ms, ${terrainRequests} request(s))` : ''));
   }
 
-  // Liveness is read off the CAMERA, never off a module import: under Vite the
-  // dev server hands a dynamic import its own module instance after any HMR
-  // update, whose motion slot is empty no matter what the app is doing.
   const stillForMs = () => page.evaluate(() => {
     const rows = window.__gevFlyTrace.rows;
     if (rows.length < 3) return 0;
@@ -230,10 +207,6 @@ try {
   await page.evaluate(() => window.__gevFlyTraceRemove?.());
   report(shots.length >= 6, 'screenshot sequence captured', `${shots.length} frames @ ${SHOT_EVERY_MS}ms`);
 
-  // ── Measure the REAL camera ───────────────────────────────────────────
-  // Only the dolly's own frames count. The sampler is installed before the
-  // flight, so the pre-flight view and the single frame that jumps the camera
-  // onto the route start are dropped — neither is dolly motion.
   const flightStartT = trace.marks.find((m) => m.label === 'flight-start')?.t ?? 0;
   const rows = trace.rows.filter((r) => r.t > flightStartT).slice(1);
   const fps = rows.length / Math.max(0.001, (rows.at(-1).t - rows[0].t) / 1000);
@@ -248,10 +221,6 @@ try {
     'the flight starts and finishes near wings level',
     `first=${rolls[0].toFixed(2)}° last=${rolls.at(-1).toFixed(2)}°`);
 
-  // Roll follows the turn: while banked, roll sign must match heading rate.
-  // Sampled over ~1 s of heading change, and only where BOTH the roll and the
-  // turn are unambiguous (a roll-out trails its turn by design, so the tail of
-  // every corner is deliberately outside the window).
   let agree = 0;
   let disagree = 0;
   const span = Math.max(2, Math.round(fps));
@@ -267,10 +236,6 @@ try {
   report(agreement > 0.85, 'the camera rolls INTO the turn (right turn → right bank)',
     `${(agreement * 100).toFixed(1)}% of banked samples agree (${agree}/${agree + disagree})`);
 
-  // Every rate below is measured over ~250 ms windows. A per-frame difference
-  // is dominated by the pairing jitter between the motion tick's own clock and
-  // postRender (a 36 ms frame next to an 8 ms one doubles any per-frame rate),
-  // which measures the harness, not the dolly.
   const RATE_WINDOW_MS = 250;
   const peakRate = (valueAt) => {
     let worst = 0;
@@ -286,9 +251,6 @@ try {
   report(peakRollRate < 20, 'the roll enters and exits smoothly, never snaps',
     `peak roll rate ${peakRollRate.toFixed(1)} °/s over ${RATE_WINDOW_MS} ms`);
 
-  // Speed: eased at both ends, no step in between. Measured over 400 ms
-  // windows — the per-frame delta is dominated by the pairing jitter between
-  // the motion tick's own clock and postRender, not by the dolly.
   const cumulative = [0];
   for (let i = 1; i < rows.length; i += 1) {
     cumulative.push(cumulative[i - 1] + sampleDistanceM(rows[i - 1], rows[i]));
@@ -308,12 +270,6 @@ try {
   report(firstSecond < peakV * 0.5, 'the dolly eases IN (no velocity step at the start)',
     `first 1.2 s ${firstSecond.toFixed(1)} m/s vs peak ${peakV.toFixed(1)} m/s`);
 
-  // Ease-out is measured as the SHAPE of the decay, not as a terminal window.
-  // The sampler keeps running after the dolly stops, so a trailing average
-  // includes stationary frames — under which a hard stop also reports ~0 m/s
-  // and passes. How long the speed takes to fall from 90% to 10% of peak is
-  // immune to that tail: a ramp spreads it over a second or more, a hard stop
-  // collapses it into a single frame.
   const lastAbove = (fraction) => {
     for (let i = speeds.length - 1; i >= 0; i -= 1) if (speeds[i].v >= peakV * fraction) return speeds[i].t;
     return Number.NaN;
@@ -329,8 +285,7 @@ try {
     `speed rose 10% → 90% of peak over ${riseMs.toFixed(0)} ms`);
   report(peakV < 40 * 1.35, 'the easing keeps the shipped pace — the plateau IS the speed word',
     `peak ${peakV.toFixed(1)} m/s over a 40 m/s mean (${(flight.distanceM / flight.durationS).toFixed(1)} m/s reported)`);
-  // Acceleration, differenced across NON-overlapping speed windows so the
-  // 400 ms averaging is not differentiated against itself.
+
   let peakAccel = 0;
   for (let i = 0, j = 0; i < speeds.length; i += 1) {
     while (j < speeds.length - 1 && speeds[j].t - speeds[i].t < 400) j += 1;
@@ -340,7 +295,6 @@ try {
   report(peakAccel < 40, 'no velocity discontinuity anywhere on the route',
     `peak |acceleration| ${peakAccel.toFixed(1)} m/s² (a hard start would read in the hundreds)`);
 
-  // Altitude shaping and terrain clearance, read off the real camera.
   const heights = rows.map((r) => r.height);
   const floors = await page.evaluate(async (samples) => {
     try {
@@ -348,9 +302,7 @@ try {
       return samples.map(({ lat, lon }) => mod.cachedGroundFloor(lat, lon));
     } catch { return samples.map(() => null); }
   }, rows.map((r) => ({ lat: r.lat, lon: r.lon })));
-  // The strongest terrain check available: the eye against the RENDERED
-  // surface under it, sampled live. Independent of our own floor cache, and
-  // therefore the one that would catch flying inside a building or a hillside.
+
   const probed = rows.filter((r) => Number.isFinite(r.surfaceM));
   if (probed.length > 20) {
     let worst = Infinity;
@@ -374,17 +326,11 @@ try {
   } else {
     note('terrain clearance', `only ${warm.length} warm floor cells under the route — clearance clamp is pinned in npm test`);
   }
-  // The floor ACQUISITION — the one frame where a cold-corridor safety seed is
-  // replaced by real terrain — is deliberately a single step, and it lands in
-  // the same moment the camera teleports onto the route start. It is measured
-  // separately from the shaping, which must be a swell for the whole flight.
+
   const cruiseFrom = rows.findIndex((r) => r.t - rows[0].t > 1500);
   const cruiseRows = cruiseFrom > 0 ? rows.slice(cruiseFrom) : rows;
   const cruiseHeights = cruiseRows.map((r) => r.height);
-  // Split the two directions: a DESCENT is capped by the dolly (never drop the
-  // eye toward ground it is still learning about), while a CLIMB is deliberately
-  // uncapped — rising is the safety direction, and a terrain rise plus the
-  // shaping swell can legitimately exceed the descent cap.
+
   let peakDescentMps = 0;
   let peakClimbMps = 0;
   for (let i = 0, j = 0; i < cruiseRows.length; i += 1) {
@@ -402,12 +348,7 @@ try {
     `${cruiseRangeM.toFixed(1)} m of vertical range in cruise`);
   report(cruiseRangeM < 120, 'and the cruise altitude never wanders far from its mean',
     `${cruiseRangeM.toFixed(1)} m of range after a ${acquisitionM.toFixed(0)} m floor acquisition at the start`);
-  // Smoothness is measured on the camera's ABSOLUTE vertical motion, because
-  // that is what a viewer sees. It is tempting to difference AGL instead, to
-  // separate "our shaping" from "the hill" — but the floor is a ~111 m
-  // staircase, so an AGL series steps at every cell boundary even when the eye
-  // is gliding. Differencing it measures the quantization, not the ride
-  // (measured: 31.6 m/s of "AGL rate" while the eye moved at 8.9 m/s).
+
   report(peakDescentMps < 10.5, 'the eye is never DROPPED — descent stays inside its cap',
     `peak descent ${peakDescentMps.toFixed(1)} m/s (cap 10 m/s)`);
   report(peakClimbMps < 20, 'and climbs stay a swell rather than a lurch',
@@ -418,9 +359,6 @@ try {
   report(pitchSpread < 2, 'the look-down angle stays locked (no pitch wobble)',
     `pitch ${Math.min(...pitches).toFixed(1)}°..${Math.max(...pitches).toFixed(1)}°`);
 
-  // ── Run 2: interrupt the dolly MID-BANK ───────────────────────────────
-  // Cutting a level camera proves nothing about levelling, so this waits for
-  // the live camera to actually be rolled before it grabs the controls.
   await sleep(1500);
   await installSampler();
   const second = await run('fly_route', { label: 'cinema evidence', speed: 'normal' });
@@ -441,9 +379,7 @@ try {
   const cut = await page.evaluate(async () => {
     const viewer = window.__godsEyeView.viewer;
     const canvas = viewer.scene.canvas;
-    // Read the motion slot BEFORE the cut too: under Vite a dynamic import can
-    // hand back a second module instance whose slot is always empty, and an
-    // "empty after" that was already empty before proves nothing.
+
     let read = null;
     let slotBefore = 'module-unavailable';
     let slotAfter = 'module-unavailable';
@@ -451,17 +387,16 @@ try {
       const mod = await import('/src/cameraVerbs.js');
       read = () => mod.getActiveCameraMotion?.() ?? null;
       slotBefore = read();
-    } catch { /* dev-only module read */ }
+    } catch {                            }
     const rollBefore = (viewer.camera.roll * 180) / Math.PI;
     window.__gevFlyTrace.marks.push({ label: 'pointerdown', t: performance.now() });
     canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-    // Same synchronous turn as the pointerdown — no frame has rendered yet.
+
     const rollAfter = (viewer.camera.roll * 180) / Math.PI;
     if (read) slotAfter = read();
     return { slotBefore, slotAfter, rollBefore, rollAfter };
   });
-  // The camera-side proof, which needs no module identity at all: a banked
-  // horizon is level again inside the same synchronous turn as the pointerdown.
+
   report(
     Math.abs(wrapDeg(cut.rollBefore)) >= 3 && Math.abs(wrapDeg(cut.rollAfter)) < 0.01,
     'the release levels the horizon synchronously — no tilt left behind',
@@ -536,8 +471,7 @@ try {
       })),
     }, null, 2),
   );
-  // Contact sheet: the sequence in one image, each tile stamped with the
-  // elapsed time and the roll the camera was actually holding at that moment.
+
   const nearestRow = (at) => rows.reduce(
     (best, row) => (Math.abs(row.t - at) < Math.abs(best.t - at) ? row : best), rows[0],
   );
@@ -581,8 +515,7 @@ try {
   console.log(`  contact sheet → ${sheetPath}`);
 
   if (MIRROR_DIR) {
-    // Mirror as JPEG: the PNG sequence is ~80 MB, which is a poor thing to
-    // hand a human who just wants to flip through the shot.
+
     for (const entry of fs.readdirSync(OUT_DIR)) {
       const from = path.join(OUT_DIR, entry);
       if (entry.endsWith('.png')) {

@@ -1,22 +1,11 @@
-/**
- * bloom.js — Bloom intensity normalization and version migration.
- *
- * The bloom slider was rescaled from 0–100 (v1) to 0–200 (v2) to provide
- * finer control. Share links and saved scene projects may carry either scale,
- * so all ingestion paths pass through {@link decodeBloomIntensity} which
- * detects the version and converts to the v2 range.
- */
 
-/** Current bloom scale version. Persisted in share links / scene projects. */
+
 export const BLOOM_SCALE_VERSION = 2;
 
-/** Maximum bloom intensity on the v2 scale. */
 export const BLOOM_INTENSITY_MAX = 200;
 
-/** Default bloom intensity (off). */
 export const BLOOM_INTENSITY_DEFAULT = 0;
 
-/** Maximum intensity on the legacy v1 scale (used for migration). */
 const LEGACY_BLOOM_INTENSITY_MAX = 100;
 
 /** @param {number} value @param {number} min @param {number} max */
@@ -63,7 +52,6 @@ export function decodeBloomIntensity(value, version = 1) {
     return clampBloomIntensity(num);
   }
 
-  // Tolerate unversioned links/projects that already use the new 0..200 scale.
   if (num > LEGACY_BLOOM_INTENSITY_MAX) {
     return clampBloomIntensity(num);
   }

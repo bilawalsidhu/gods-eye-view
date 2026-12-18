@@ -1,7 +1,5 @@
-// FIRMS click routes: sprite AND card must both select for detail and hand the
-// camera over (pre-launch defect #4 + P1-3). Driven through the production
-// click handler and the production card-render path; only the viewer, the
-// event handler, the overlay host and the world→window projection are stubbed.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -32,12 +30,6 @@ function makeFire(overrides = {}) {
   };
 }
 
-/**
- * Stand the layer up far enough to drive one click. `cardHit` is what the
- * overlay host reports under the click position — the real host only publishes
- * rects for `interactive` entries, so a stub hit is the contract a painted,
- * actionable card presents.
- */
 function harness({
   fires = [makeFire()], picked = null, cardHit = null, cameraPosition = null,
   withDataSource = false,
@@ -47,8 +39,7 @@ function harness({
   const priorProjection = Cesium.SceneTransforms.worldToWindowCoordinates;
   const windowTarget = new EventTarget();
   globalThis.window = windowTarget;
-  // Spread projections so the greedy screen-separation declutter accepts every
-  // seeded detection; co-located fires would otherwise collide by design.
+
   let projected = 0;
   Cesium.SceneTransforms.worldToWindowCoordinates = () => {
     projected += 1;
@@ -81,8 +72,7 @@ function harness({
     },
     dataSources: { add() {}, remove() {} },
   };
-  // The LOD rebuild (and with it the context-registration sweep) is inert
-  // without a data source, so tests that drive a real refresh need one.
+
   if (withDataSource) layer.init(viewer);
   layer._bindInteractionForTest(viewer, fires);
 
@@ -108,26 +98,24 @@ function harness({
 test('fire detection key survives a refetch that renumbers the index', () => {
   const fire = makeFire();
   assert.equal(fireDetectionKey(fire), fireDetectionKey({ ...fire, index: 999 }));
-  // Different pass over the same pixel is a different detection.
+
   assert.notEqual(fireDetectionKey(fire), fireDetectionKey({ ...fire, acqMs: fire.acqMs + 1 }));
   assert.notEqual(fireDetectionKey(fire), fireDetectionKey({ ...fire, lat: 31.0 }));
   assert.match(fireDetectionKey({}), /^firms:x:x:0:x$/);
 });
 
 test('two satellites over the same pixel at the same time stay distinct', () => {
-  // The proxy merges SNPP + NOAA-20 + NOAA-21 without dedup and their orbits
-  // overlap, so position and time alone are NOT unique. Collapsing them let a
-  // restored selection land on the other satellite's record.
+
   const base = makeFire({ satellite: 'N20' });
   const twin = makeFire({ satellite: 'N21' });
   const suomi = makeFire({ satellite: 'N' });
   assert.notEqual(fireDetectionKey(base), fireDetectionKey(twin));
   assert.notEqual(fireDetectionKey(base), fireDetectionKey(suomi));
   assert.notEqual(fireDetectionKey(twin), fireDetectionKey(suomi));
-  // Satellite naming variants normalize to one identity, not three.
+
   assert.equal(fireDetectionKey(base), fireDetectionKey(makeFire({ satellite: 'NOAA-20' })));
   assert.equal(fireDetectionKey(suomi), fireDetectionKey(makeFire({ satellite: 'Suomi NPP' })));
-  // A record with no satellite falls back to its sensor, not to a shared blank.
+
   const sensorOnly = makeFire({ satellite: '', sensor: 'MODIS' });
   assert.notEqual(fireDetectionKey(sensorOnly), fireDetectionKey(makeFire({ satellite: '', sensor: 'VIIRS' })));
 });
@@ -152,10 +140,7 @@ test('duplicate-coordinate detections get their own cards and focus targets', ()
 });
 
 test('selection restoration uses the same key the cards and focus use', () => {
-  // Restoration ran on raw lat/lon/acqMs, which collapses co-located
-  // detections from different satellites — the selection could come back on
-  // the wrong record. Reachable only through the 30-minute refetch, so this is
-  // a source contract; the key's own behavior is proven above.
+
   const match = LAYER_SOURCE.match(/function findMatchingFire\(previous\) \{([\s\S]*?)\n  \}\n/);
   assert.ok(match, 'findMatchingFire is missing');
   assert.match(match[1], /fireDetectionKey\(previous\)/);
@@ -216,8 +201,7 @@ test('clicking a fire sprite selects it and requests the camera transfer', () =>
 
 test('clicking a fire CARD behaves exactly like clicking its sprite', () => {
   const fire = makeFire();
-  // The click lands on the card, but the scene pick returns the 3D-Tiles
-  // surface behind it — the case that used to clear the selection.
+
   const h = harness({
     fires: [fire],
     picked: { primitive: {}, content: {}, featureId: 0 },
@@ -243,9 +227,6 @@ test('a click on neither sprite nor card clears without moving the camera', () =
   }
 });
 
-// Sibling layers surface heterogeneous pick shapes. Reading `picked.id`
-// directly recognized only bare strings, so an AIS sprite (or satellite, or
-// entity) under a fire card let BOTH layers issue a camera command.
 const SIBLING_PICKS = [
   ['flights', 'a1b2c3', { id: 'a1b2c3' }],
   ['flights', 'a1b2c3', { primitive: { id: 'a1b2c3' } }],
@@ -287,9 +268,7 @@ test('a stale card id resolves to nothing instead of an arbitrary fire', () => {
 });
 
 test('a refresh that drops the selected fire emits an eviction the readout can act on', async () => {
-  // Behavioral, not a source pin: the tag was present and correct while the
-  // event never fired, because the LOD rebuild deletes the selected context
-  // record first and the clear then fails its ownership guard silently.
+
   const kept = makeFire({ index: 0 });
   const dropped = makeFire({
     index: 1, lat: 31.77, lon: -99.02, acqMs: 1_753_600_100_000, satellite: 'N20',
@@ -309,7 +288,6 @@ test('a refresh that drops the selected fire emits an eviction the readout can a
     assert.equal(h.requests[0].id, fireDetectionKey(dropped));
     assert.deepEqual(cleared, [], 'selecting must not clear anything yet');
 
-    // A normal, NON-EMPTY refresh that simply no longer carries that detection.
     globalThis.fetch = async () => ({
       ok: true,
       status: 200,

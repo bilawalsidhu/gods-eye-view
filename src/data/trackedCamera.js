@@ -160,23 +160,13 @@ export function applyTrackedCameraFrame(viewer, entity, viewFrom) {
     restoreZoomInertia();
   };
 
-  // preUpdate is deliberate. preRender fires after Cesium has prepared
-  // billboard/model draw state, so changing the tracked transform there makes
-  // the camera and target visual disagree for one frame (visible as a
-  // front/back oscillation). The controller then enforces the minimum range
-  // during the same update pass.
   remove = viewer.scene.preUpdate.addEventListener(() => {
     if (viewer.isDestroyed() || viewer.trackedEntity !== entity) {
       stop();
       return;
     }
     attempts += framed ? 0 : 1;
-    // Prefer the display cache exposed by the flight layer. Calling the
-    // CallbackProperty from preUpdate can advance dead reckoning again while
-    // Cesium's billboard/label still holds the prior visualizer sample. At a
-    // 150 m follow range that sub-frame difference becomes visible as the
-    // label swinging around the icon during an orbit, especially immediately
-    // after a 2D→3D→2D handoff.
+
     if (!framed) {
       const position = trackedDisplayPositionForCamera(
         entity,
@@ -205,9 +195,6 @@ export function applyTrackedCameraFrame(viewer, entity, viewFrom) {
       return;
     }
 
-    // Normal frames are intentionally read-only: EntityView is the sole
-    // continuous camera writer. Only a programmatic zoom that bypasses the
-    // controller's minimumZoomDistance needs correction.
     if (clampTrackedCameraPosition(viewer.camera, previousCameraPosition)) {
       Cesium.Cartesian3.clone(viewer.camera.position, cameraOffset);
       viewer.camera.lookAtTransform(viewer.camera.transform, cameraOffset);

@@ -32,10 +32,9 @@ import { fileURLToPath } from 'node:url';
 const SOURCE_URL = 'https://data.sfgov.org/resource/j2bu-swwd.geojson?$limit=100';
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)),
   '..', 'src', 'data', 'local_data', 'neighborhoods', 'san-francisco.json');
-const TOLERANCE = 2e-5; // degrees, ~2 m
+const TOLERANCE = 2e-5;
 const DECIMALS = 6;
 
-/** Perpendicular distance from point p to segment a-b (in degrees, planar — fine at this scale). */
 function segDist(p, a, b) {
   let [x, y] = p; const [x1, y1] = a; const [x2, y2] = b;
   let dx = x2 - x1; let dy = y2 - y1;
@@ -47,7 +46,6 @@ function segDist(p, a, b) {
   return Math.hypot(x - x1, y - y1);
 }
 
-/** Iterative Douglas-Peucker on an open point list. */
 function douglasPeucker(points, tolerance) {
   if (points.length <= 2) return points.slice();
   const keep = new Uint8Array(points.length);
@@ -70,9 +68,8 @@ function douglasPeucker(points, tolerance) {
 
 const round = (v) => Number(v.toFixed(DECIMALS));
 
-/** Simplify + round one ring; returns null if it degenerates. */
 function processRing(ring) {
-  // GeoJSON rings are closed (first == last); simplify the open part.
+
   const open = ring.length > 1
     && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
     ? ring.slice(0, -1) : ring.slice();
@@ -84,7 +81,7 @@ function processRing(ring) {
     out.push(pt);
   }
   if (out.length < 3) return null;
-  out.push([out[0][0], out[0][1]]); // re-close
+  out.push([out[0][0], out[0][1]]);
   return out;
 }
 

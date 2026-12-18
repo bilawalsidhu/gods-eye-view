@@ -1,15 +1,5 @@
-// src/data/cctvViewshed.test.mjs — viewshed hue assignment + frustum volume
-// geometry (docs/superpowers/specs/2026-07-05-cctv-viewshed-gizmo-design.md §3a/§3b).
-//
-// Locks:
-//   - cameraHue is golden-angle spaced and deterministic (color identity is
-//     stable across sessions for a stable catalog);
-//   - nearby catalog indices get well-separated hues (the whole point: a local
-//     cluster of neighbor cameras must be tellable-apart);
-//   - frustumVolumeGeometryData is welded BY CONSTRUCTION to the wireframe:
-//     its 5 vertices are exactly the caller's frustumCartesians positions and
-//     its 18 indices only reference those 5 vertices (4 side faces + 2 cap
-//     triangles) — no independent geometry recompute anywhere.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -36,12 +26,6 @@ test('cameraHue: deterministic golden-angle spacing in [0, 360)', () => {
   }
 });
 
-// NB: 20 points on a 360° wheel cap the best-possible min pairwise gap at 18°
-// (pigeonhole), so "≥20°" is unachievable for any assignment. Golden-angle
-// gives 12.4° min over the first 20 (measured) — assert ≥12° so a regression
-// to a worse spacing scheme (e.g. raw id-hash clustering) fails loudly, and
-// separately assert CONSECUTIVE indices (the likeliest co-visible neighbors)
-// stay far apart.
 test('cameraHue: first 20 indices pairwise separated by >= 12 degrees', () => {
   const hues = Array.from({ length: 20 }, (_, i) => cameraHue(i));
   for (let i = 0; i < hues.length; i++) {
@@ -68,11 +52,10 @@ test('viewshedColors: fill/line pairs with the designed alphas', () => {
   assert.ok(Math.abs(colors.fillActive.alpha - 0.22) < 1e-6);
   assert.ok(Math.abs(colors.line.alpha - 0.85) < 1e-6);
   assert.ok(Math.abs(colors.lineActive.alpha - 1.0) < 1e-6);
-  // Same hue family: fill and line of the same hue must not be gray.
+
   assert.ok(colors.line.red !== colors.line.green || colors.line.green !== colors.line.blue);
 });
 
-/** Minimal frustumCartesians-shaped fixture. */
 function positionsFixture() {
   return {
     mount: new Cesium.Cartesian3(1000, 2000, 3000),
@@ -103,12 +86,12 @@ test('frustumVolumeGeometryData: indices form 4 side faces + 2 cap triangles ove
     assert.ok(idx >= 0 && idx <= 4, `index ${idx} out of vertex range`);
     counts.set(idx, (counts.get(idx) || 0) + 1);
   }
-  // Apex (0) appears in exactly the 4 side triangles; every corner in >= 2.
+
   assert.equal(counts.get(0), 4, 'apex must appear in exactly 4 side triangles');
   for (const corner of [1, 2, 3, 4]) {
     assert.ok(counts.get(corner) >= 2, `corner ${corner} underused`);
   }
-  // 6 triangles, none degenerate (three distinct vertices each).
+
   for (let t = 0; t < indices.length; t += 3) {
     const tri = new Set([indices[t], indices[t + 1], indices[t + 2]]);
     assert.equal(tri.size, 3, `triangle at ${t} is degenerate`);

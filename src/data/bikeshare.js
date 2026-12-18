@@ -1,14 +1,4 @@
-/**
- * @module bikeshare
- * @description GBFS bikeshare station data overlay with real-time availability.
- *
- * Fetches station information and status from GBFS-compliant feeds for major
- * US bikeshare systems, renders stations as color-coded point primitives on the
- * Cesium globe, and provides click-to-inspect and HUD detection integration.
- *
- * Stations are loaded on-demand based on camera proximity and altitude gating,
- * with periodic status polling to keep availability colors current.
- */
+
 
 import * as Cesium from 'cesium';
 import { governorRequestRender } from '../renderGovernor.js';
@@ -34,44 +24,38 @@ const DEFAULT_OVERLAY_HOST = Object.freeze({
 });
 let _overlayHost = DEFAULT_OVERLAY_HOST;
 
-// --- Activation / display thresholds ---
-/** Altitude (m) at which bikeshare layer becomes eligible for display. */
 const ACTIVATION_ALTITUDE_M = 50000;
-/** Hysteresis enter threshold — layer activates when camera drops below this. */
+
 const ACTIVATION_ENTER_ALTITUDE_M = ACTIVATION_ALTITUDE_M - 2000;
-/** Hysteresis exit threshold — layer deactivates when camera rises above this. */
+
 const ACTIVATION_EXIT_ALTITUDE_M = ACTIVATION_ALTITUDE_M + 2000;
-/** Debounce interval (ms) for camera-change proximity checks. */
+
 const CAMERA_DEBOUNCE_MS = 340;
-/** Default radius (km) for determining whether a city is in camera range. */
+
 const CITY_RANGE_BASE_KM = 100;
-/** Polling interval (ms) for refreshing station status data. */
+
 const STATUS_POLL_MS = 60000;
 
-// --- Point rendering constants ---
-/** Minimum rendered point size in pixels. */
 const POINT_SIZE_MIN = 4;
-/** Maximum rendered point size in pixels. */
+
 const POINT_SIZE_MAX = 12;
-/** Fallback station capacity when real data is unavailable. */
+
 const DEFAULT_CAPACITY = 15;
-/** Vertical offset (m) above terrain for station points. */
+
 const POINT_HEIGHT_OFFSET_M = 2.0;
-/** Hard cap on total rendered station points across all cities. */
+
 const MAX_TOTAL_POINTS = 8000;
 
-// --- Availability color palette ---
-/** Station has >60% bikes available. */
 const COLOR_GREEN = Cesium.Color.fromCssColorString('#00ff88').withAlpha(0.95);
-/** Station has 30-60% bikes available. */
+
 const COLOR_YELLOW = Cesium.Color.fromCssColorString('#ffaa00').withAlpha(0.94);
-/** Station has <30% bikes available. */
+
 const COLOR_RED = Cesium.Color.fromCssColorString('#ff4444').withAlpha(0.94);
-/** No status data available for station. */
+
 const COLOR_NEUTRAL = Cesium.Color.fromCssColorString('#91a4b4').withAlpha(0.62);
-/** Station is offline (not installed, not renting, or not returning). */
+
 const COLOR_MUTED = Cesium.Color.fromCssColorString('#687581').withAlpha(0.48);
-/** Outline color for all station points. */
+
 const COLOR_OUTLINE = Cesium.Color.BLACK.withAlpha(0.25);
 
 /**
@@ -413,11 +397,11 @@ function normalizeRegistryEntry(entry) {
   if (!Number.isFinite(centerLat) || !Number.isFinite(centerLon)) {
     throw new Error(`GBFS entry "${id}" has invalid center coordinates`);
   }
-  // Enforce HTTPS-only for GBFS feeds
+
   if (stationInformationUrl.protocol !== 'https:' || stationStatusUrl.protocol !== 'https:') {
     throw new Error(`GBFS entry "${id}" must use https URLs`);
   }
-  // Validate that URLs end with expected GBFS endpoint filenames
+
   if (!/\/station_information\.json$/i.test(stationInformationUrl.pathname)) {
     throw new Error(`GBFS entry "${id}" station_information URL is invalid`);
   }
@@ -425,7 +409,6 @@ function normalizeRegistryEntry(entry) {
     throw new Error(`GBFS entry "${id}" station_status URL is invalid`);
   }
 
-  // Deduplicate hostnames across both feed URLs for proxy allowlisting
   const hosts = Array.from(
     new Set([stationInformationUrl.hostname.toLowerCase(), stationStatusUrl.hostname.toLowerCase()])
   );
@@ -460,26 +443,21 @@ const GBFS_CITY_REGISTRY = (() => {
   });
 })();
 
-/** Lookup map from city id to its normalized registry entry. */
 const CITY_BY_ID = new Map(GBFS_CITY_REGISTRY.map((entry) => [entry.id, entry]));
-
-// ---------------------------------------------------------------------------
-// Module-level mutable state
-// ---------------------------------------------------------------------------
 
 /** @type {Cesium.Viewer|null} Active Cesium viewer instance. */
 let _viewer = null;
 /** @type {Cesium.PointPrimitiveCollection|null} Primitive collection for station dots. */
 let _pointCollection = null;
-/** Whether the bikeshare layer is currently enabled. */
+
 let _enabled = false;
-/** Timer handle for camera-move debounce. */
+
 let _cameraDebounceTimer = null;
-/** Whether the camera.changed listener is currently attached. */
+
 let _cameraChangedAttached = false;
-/** Hysteresis flag for altitude-based activation. */
+
 let _altitudeGateEnabled = false;
-/** Monotonic generation counter; incremented on each proximity check to cancel stale work. */
+
 let _proximityGeneration = 0;
 
 /** @type {Set<string>} City ids currently considered in-range. */
@@ -505,17 +483,16 @@ let _selectedKey = null;
 /** @type {Cesium.Entity|null} Entity used to display the selected-station point highlight. */
 let _selectedEntity = null;
 
-/** Total number of currently rendered station points. */
 let _count = 0;
-/** Timestamp (ms) of the last successful status update. */
+
 let _lastUpdate = null;
-/** Whether any GBFS fetch is currently in progress. */
+
 let _loading = false;
-/** Reference count of concurrent loading operations. */
+
 let _loadingOps = 0;
-/** Most recent error message string, or null. */
+
 let _error = null;
-/** Whether the MAX_TOTAL_POINTS cap warning has already been logged. */
+
 let _limitWarned = false;
 
 /**
@@ -528,13 +505,11 @@ function toProxyUrl(upstreamUrl) {
   return `/api/gbfs/${encodeURIComponent(upstreamUrl)}`;
 }
 
-/** Increment the loading reference count and mark loading state active. */
 function beginLoading() {
   _loadingOps++;
   _loading = true;
 }
 
-/** Decrement the loading reference count; clear loading flag when zero. */
 function endLoading() {
   _loadingOps = Math.max(0, _loadingOps - 1);
   _loading = _loadingOps > 0;
@@ -598,7 +573,7 @@ function getCameraAltitude(viewer) {
  * @returns {{ lat: number, lon: number }|null} Center coordinates in degrees, or null.
  */
 function getCameraCenterLatLon(viewer) {
-  // Try view rectangle center first (more accurate for tilted views)
+
   const rect = viewer?.camera?.computeViewRectangle?.(viewer.scene.globe?.ellipsoid);
   if (rect) {
     const center = Cesium.Rectangle.center(rect);
@@ -608,7 +583,6 @@ function getCameraCenterLatLon(viewer) {
     };
   }
 
-  // Fallback: use the camera's own position
   const carto = viewer?.camera?.positionCartographic;
   if (carto) {
     return {
@@ -651,10 +625,10 @@ function shouldActivateAtAltitude(altitude) {
     return false;
   }
   if (_altitudeGateEnabled) {
-    // Deactivate only after crossing the higher exit threshold
+
     if (altitude >= ACTIVATION_EXIT_ALTITUDE_M) _altitudeGateEnabled = false;
   } else if (altitude <= ACTIVATION_ENTER_ALTITUDE_M) {
-    // Activate when dropping below the lower enter threshold
+
     _altitudeGateEnabled = true;
   }
   return _altitudeGateEnabled;
@@ -691,7 +665,7 @@ function extractStationsArray(payload) {
   const data = payload?.data;
   if (Array.isArray(data?.stations)) return data.stations;
   if (Array.isArray(data)) return data;
-  // Some feeds nest stations under an additional key (e.g. locale wrappers)
+
   if (data && typeof data === 'object') {
     for (const value of Object.values(data)) {
       if (Array.isArray(value?.stations)) return value.stations;
@@ -713,7 +687,7 @@ function parseStationInformation(payload) {
   const stationMap = new Map();
 
   for (const raw of stations) {
-    // Accept both GBFS 2.x (station_id) and alternate (id) field names
+
     const stationId = String(raw?.station_id ?? raw?.id ?? '').trim();
     const lat = Number(raw?.lat ?? raw?.latitude);
     const lon = Number(raw?.lon ?? raw?.longitude);
@@ -801,12 +775,11 @@ function abortInFlight(map, cityId) {
   try {
     entry.controller?.abort();
   } catch {
-    // no-op
+
   }
   map.delete(cityId);
 }
 
-/** Abort all in-flight station info and status requests across all cities. */
 function abortAllInFlight() {
   for (const cityId of _inFlightInfo.keys()) abortInFlight(_inFlightInfo, cityId);
   for (const cityId of _inFlightStatus.keys()) abortInFlight(_inFlightStatus, cityId);
@@ -845,7 +818,7 @@ async function loadCityStationInfo(cityId, generation) {
       endLoading();
     }
   })().finally(() => {
-    // Clean up in-flight entry only if it is still ours (not replaced by a newer request)
+
     const current = _inFlightInfo.get(cityId);
     if (current && current.controller === controller) _inFlightInfo.delete(cityId);
   });
@@ -905,7 +878,6 @@ function resolveCapacity(capacityFromInfo, status) {
   const fromInfo = toNonNegativeInteger(capacityFromInfo);
   if (fromInfo && fromInfo > 0) return fromInfo;
 
-  // Derive capacity from current bikes + available docks
   const bikes = toNonNegativeInteger(status?.bikesAvailable, 0);
   const docks = toNonNegativeInteger(status?.docksAvailable, 0);
   const derived = bikes + docks;
@@ -922,7 +894,7 @@ function resolveCapacity(capacityFromInfo, status) {
  */
 function capacityToPixelSize(capacity) {
   const c = Math.max(1, Math.min(80, Number(capacity) || DEFAULT_CAPACITY));
-  // sqrt scale so large stations don't dominate visually
+
   const normalized = Math.sqrt(c) / Math.sqrt(80);
   const size = POINT_SIZE_MIN + normalized * (POINT_SIZE_MAX - POINT_SIZE_MIN);
   return Math.max(POINT_SIZE_MIN, Math.min(POINT_SIZE_MAX, size));
@@ -971,7 +943,6 @@ function buildSelectionLabel(record) {
     `🚲 ${bikes} avail · ${docks} docks · ${capacity} cap`,
   ];
 
-  // Append warnings for stations that are offline or partially non-operational
   const abnormal = [];
   if (record?.isInstalled === false) abnormal.push('⚠️ Not installed');
   if (record?.isRenting === false) abnormal.push('⚠️ Not renting');
@@ -1016,10 +987,6 @@ export function createBikeshareSelectedOverlayEntry(key, record) {
   };
 }
 
-/**
- * Clear the current station selection.
- * Re-shows the hidden point primitive and removes the highlight entity.
- */
 function _clearSelection() {
   if (_selectedKey) {
     const record = _stationRenderMap.get(_selectedKey);
@@ -1049,7 +1016,7 @@ function _selectStation(key) {
   if (!record || !record.point?.position || !_viewer) return;
 
   _selectedKey = key;
-  // Hide the base point so the highlight entity replaces it visually
+
   record.point.show = false;
 
   _selectedEntity = _viewer.entities.add({
@@ -1086,10 +1053,9 @@ function _installClickHandler(viewer) {
     const picked = viewer.scene.pick(click.position);
 
     if (picked) {
-      // Clicking selected entity itself — ignore (don't deselect).
+
       if (picked.id === _selectedEntity) return;
 
-      // Check if the picked primitive or entity id matches a station key
       const primitive = picked.primitive;
       if (primitive && typeof primitive.id === 'string' && _stationRenderMap.has(primitive.id)) {
         _selectStation(primitive.id);
@@ -1101,7 +1067,6 @@ function _installClickHandler(viewer) {
       }
     }
 
-    // Clicked empty space — deselect.
     if (_selectedKey) _clearSelection();
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -1120,7 +1085,7 @@ function createStationPosition(station) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
 
   let height = POINT_HEIGHT_OFFSET_M;
-  // Sample terrain height so points sit on ground rather than at ellipsoid level
+
   if (_viewer?.scene?.sampleHeightSupported) {
     const carto = Cesium.Cartographic.fromDegrees(lon, lat);
     const sampled = _viewer.scene.sampleHeight(carto);
@@ -1152,8 +1117,7 @@ function ensureCityRuntime(cityId) {
  * @param {Map<string, Object>} stationMap - Parsed station info map for the city.
  */
 function ensureCityPoints(cityId, stationMap) {
-  // Deferred debounce/fetch completions mutate point primitives after the
-  // camera settled — each commit needs one frame in idle mode. (perf wave 2 fix)
+
   governorRequestRender('bikeshare-points');
   const runtime = ensureCityRuntime(cityId);
 
@@ -1176,7 +1140,6 @@ function ensureCityPoints(cityId, stationMap) {
     const position = createStationPosition(station);
     if (!position) continue;
 
-    // Add a point primitive with distance-based scale and translucency falloff
     const point = _pointCollection.add({
       position,
       pixelSize: capacityToPixelSize(station.capacity),
@@ -1218,7 +1181,6 @@ function removeCityPoints(cityId) {
   const runtime = _cityRuntime.get(cityId);
   if (!runtime) return;
 
-  // Clear selection if it belongs to the city being removed
   if (_selectedKey && runtime.stationKeys.has(_selectedKey)) {
     _clearSelection();
   }
@@ -1260,7 +1222,6 @@ function applyStatusToPoints(cityId, statusMap) {
     record.isRenting = normalizeGbfsBool(status?.isRenting, true);
     record.isReturning = normalizeGbfsBool(status?.isReturning, true);
 
-    // Update visual properties based on current status
     record.point.pixelSize = capacityToPixelSize(capacity);
     record.point.color = statusToColor(status, capacity);
   }
@@ -1275,10 +1236,9 @@ function applyStatusToPoints(cityId, statusMap) {
 function buildDetectionId(record) {
   const bikes = Number.isFinite(record.bikesAvailable) ? record.bikesAvailable : '?';
   const capacity = Number.isFinite(record.capacity) ? record.capacity : '?';
-  // Render record stores the station name under `stationName` (see the render-map
-  // shape), so `record.name` was always undefined → every label read "Dock N".
+
   const label = record.stationName || `Dock ${record.stationId}`;
-  // Truncate long station names to keep HUD readable
+
   const short = label.length > 24 ? label.slice(0, 22) + '…' : label;
   return `🚲 ${short} [${bikes}/${capacity}]`;
 }
@@ -1295,7 +1255,6 @@ function buildDetectionId(record) {
 function collectDetectableStations(options = {}) {
   if (!_enabled || !_pointCollection || !_pointCollection.show || _stationRenderMap.size === 0) return [];
 
-  // Gather all visible station records (include selected even though its point is hidden)
   const records = [];
   for (const record of _stationRenderMap.values()) {
     const isSelected = record.key === _selectedKey;
@@ -1304,7 +1263,6 @@ function collectDetectableStations(options = {}) {
   }
   if (records.length === 0) return [];
 
-  // Deterministic subsampling: pick every Nth station, offset by seed
   const maxCount = Number.isFinite(options.maxCount)
     ? Math.max(1, Math.floor(options.maxCount))
     : records.length;
@@ -1339,7 +1297,6 @@ function deactivateCity(cityId) {
   removeCityPoints(cityId);
 }
 
-/** Deactivate all currently active cities and clear the active set. */
 function deactivateAllCities() {
   const cityIds = Array.from(_activeCityIds);
   for (const cityId of cityIds) deactivateCity(cityId);
@@ -1358,12 +1315,11 @@ async function activateCity(cityId, generation) {
 
   try {
     const stationMap = await loadCityStationInfo(cityId, generation);
-    // Bail if context changed during fetch
+
     if (!_enabled || !_activeCityIds.has(cityId) || generation !== _proximityGeneration) return;
 
     ensureCityPoints(cityId, stationMap);
 
-    // Apply any cached status immediately for snappier initial rendering
     const cachedStatus = _statusCache.get(cityId)?.statusMap;
     if (cachedStatus) {
       applyStatusToPoints(cityId, cachedStatus);
@@ -1396,7 +1352,7 @@ async function runProximityCheck() {
 
   const generation = ++_proximityGeneration;
   const altitude = getCameraAltitude(_viewer);
-  // Altitude gate: disable all cities when camera is too high
+
   if (!shouldActivateAtAltitude(altitude)) {
     deactivateAllCities();
     return;
@@ -1405,7 +1361,6 @@ async function runProximityCheck() {
   const center = getCameraCenterLatLon(_viewer);
   if (!center) return;
 
-  // Diff active set against newly computed in-range set
   const nextActive = computeInRangeCities(center);
   for (const cityId of _activeCityIds) {
     if (!nextActive.has(cityId)) {
@@ -1419,7 +1374,6 @@ async function runProximityCheck() {
     return;
   }
 
-  // Only activate cities that don't already have rendered points
   const toActivate = [];
   for (const cityId of _activeCityIds) {
     if (!_cityRuntime.has(cityId)) toActivate.push(cityId);
@@ -1429,7 +1383,6 @@ async function runProximityCheck() {
   await Promise.all(toActivate.map((cityId) => activateCity(cityId, generation)));
 }
 
-/** Schedule a debounced proximity check after camera movement. */
 function scheduleProximityCheck() {
   clearTimeout(_cameraDebounceTimer);
   _cameraDebounceTimer = setTimeout(() => {
@@ -1437,7 +1390,6 @@ function scheduleProximityCheck() {
   }, CAMERA_DEBOUNCE_MS);
 }
 
-/** Camera change event handler — triggers a debounced proximity check. */
 function onCameraChanged() {
   if (!_enabled) return;
   scheduleProximityCheck();
@@ -1514,7 +1466,7 @@ const bikeshareLayer = {
     _pointCollection.show = true;
     _overlayHost.setVisible(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID, true);
     _installClickHandler(viewer);
-    // Pick-ownership (H2): station point ids are string render-map keys.
+
     registerPickOwner('bikeshare', (pickedId) => _stationRenderMap.has(pickedId));
 
     if (!_cameraChangedAttached) {
@@ -1617,7 +1569,6 @@ const bikeshareLayer = {
     return stats;
   },
 
-  /** Permanently release primitives, handlers, and the selected host source. */
   destroy(viewer) {
     if (_enabled) this.disable(viewer);
     else {
@@ -1653,7 +1604,6 @@ function _onKeyDown(e) {
   }
 }
 
-/** Seed a selected-station runtime record while still exercising real select/clear paths. */
 export function _setBikeshareSelectionStateForTest({ viewer, key, record, overlayHost }) {
   _viewer = viewer;
   _stationRenderMap = new Map([[key, record]]);
@@ -1662,12 +1612,10 @@ export function _setBikeshareSelectionStateForTest({ viewer, key, record, overla
   _overlayHost = overlayHost || DEFAULT_OVERLAY_HOST;
 }
 
-/** Exercise the production selection path in focused runtime tests. */
 export function _selectBikeshareStationForTest(key) {
   _selectStation(key);
 }
 
-/** Exercise the production clear path and restore the production host seam. */
 export function _clearBikeshareSelectionForTest() {
   _clearSelection();
   _overlayHost = DEFAULT_OVERLAY_HOST;

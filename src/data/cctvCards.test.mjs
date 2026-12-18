@@ -1,9 +1,5 @@
-// src/data/cctvCards.test.mjs
-// Pure-helper tests for the ambient CCTV thumbnail-card overlay: greedy
-// declutter, the no-flicker frame-persistence rule, retry pacing, and the
-// bounded thumbnail-cache prune. Rendering geometry (placeCard/cardAlpha) is
-// shared with firmsLabels.js and covered by firmsLabels.test.mjs; the radial
-// keyhole edge fade is covered by the celestialRing suite.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -38,19 +34,17 @@ test('isCctvCardAnchorSafe protects the top HUD band for ambient cards', () => {
   assert.equal(isCctvCardAnchorSafe({ sy: NaN, viewH: 1000 }), false);
 });
 
-// ─── declutterCctvCards ──────────────────────────────────────────────────────
-
 test('declutterCctvCards: nearest-first greedy accept with min separation', () => {
   const kept = declutterCctvCards([
     { id: 'far', sx: 100, sy: 100, distanceKm: 5 },
-    { id: 'near', sx: 110, sy: 110, distanceKm: 1 },   // wins the overlap: nearer
+    { id: 'near', sx: 110, sy: 110, distanceKm: 1 },
     { id: 'clear', sx: 400, sy: 400, distanceKm: 9 },
   ], { minSepPx: 130 });
   assert.deepEqual(kept, ['near', 'clear']);
 });
 
 test('declutterCctvCards: separation is radial (Euclidean), matching the vessel pass', () => {
-  // 100px apart on one axis: inside a 130px separation, outside a 90px one.
+
   const candidates = [
     { id: 'a', sx: 0, sy: 0, distanceKm: 1 },
     { id: 'b', sx: 100, sy: 0, distanceKm: 2 },
@@ -70,7 +64,6 @@ test('declutterCctvCards: respects the limit and drops malformed rows', () => {
   ], { minSepPx: 130, limit: 2 });
   assert.deepEqual(kept, ['a', 'b']);
 });
-
 
 test('thumbnail entry carries the exact shipped contract and stable frame-slot reference', () => {
   const frameSlot = createFrameSlot();
@@ -95,11 +88,7 @@ test('thumbnail entry carries the exact shipped contract and stable frame-slot r
   assert.equal(entry.verticalOnly, true);
   assert.equal(entry.gapPx, 22);
   assert.equal(entry.leaderOffsetPx, 16);
-  // CCTV shipped as a stateless per-frame rebuild with an anchor-separation
-  // pass. Both are opt-ins on the shared host: without them the arbiter's
-  // min-lifetime/cooldown/sticky-corner hysteresis makes cards stick below
-  // their icon and take ~1.5 s to return, and rectangle overlap alone lets them
-  // stack about twice as densely as shipped.
+
   assert.equal(entry.stateless, true);
   assert.equal(entry.minAnchorSeparationPx, CCTV_CARD_MIN_SEP_PX);
 });
@@ -128,8 +117,6 @@ test('CCTV card module cannot resurrect a canvas, projection, listener, or priva
   ];
   for (const pattern of forbidden) assert.doesNotMatch(source, pattern);
 });
-
-// ─── cardScaleForAltitude — the owner-decided altitude curve (finding 5) ────
 
 test('cardScaleForAltitude: full size and opacity at or below 1,800 m', () => {
   assert.deepEqual(cardScaleForAltitude(0), { scale: 1, alpha: 1 });
@@ -165,8 +152,6 @@ test('cardScaleForAltitude: scale and alpha are monotonic non-increasing', () =>
   }
 });
 
-// ─── cardFetchPolicy — cold-fill burst pacing (finding 3) ───────────────────
-
 test('cardFetchPolicy: cold fill bursts up to 4 in flight at 250 ms spacing', () => {
   assert.deepEqual(
     cardFetchPolicy({ coldFill: true, inFlight: 0, sinceLastLaunchMs: CCTV_CARD_FETCH_BURST_SPACING_MS }),
@@ -176,7 +161,7 @@ test('cardFetchPolicy: cold fill bursts up to 4 in flight at 250 ms spacing', ()
     cardFetchPolicy({ coldFill: true, inFlight: CCTV_CARD_FETCH_BURST_LIMIT - 1, sinceLastLaunchMs: 260 }),
     { mode: 'burst', launch: true }
   );
-  // Blocked at the concurrency cap and inside the launch spacing.
+
   assert.equal(cardFetchPolicy({ coldFill: true, inFlight: CCTV_CARD_FETCH_BURST_LIMIT, sinceLastLaunchMs: 9_999 }).launch, false);
   assert.equal(cardFetchPolicy({ coldFill: true, inFlight: 0, sinceLastLaunchMs: CCTV_CARD_FETCH_BURST_SPACING_MS - 1 }).launch, false);
 });
@@ -186,14 +171,12 @@ test('cardFetchPolicy: steady state keeps the 1-fetch/s single-flight gate', () 
     cardFetchPolicy({ coldFill: false, inFlight: 0, sinceLastLaunchMs: CCTV_CARD_FETCH_STEADY_SPACING_MS }),
     { mode: 'steady', launch: true }
   );
-  // An in-flight fetch blocks the tick; so does the 1 s spacing.
+
   assert.equal(cardFetchPolicy({ coldFill: false, inFlight: 1, sinceLastLaunchMs: 9_999 }).launch, false);
   assert.equal(cardFetchPolicy({ coldFill: false, inFlight: 0, sinceLastLaunchMs: 999 }).launch, false);
-  // First-ever launch (no prior fetch) is immediate.
+
   assert.equal(cardFetchPolicy({ coldFill: false, inFlight: 0 }).launch, true);
 });
-
-// ─── applyFrameResult — the no-flicker persistence rule ─────────────────────
 
 test('applyFrameResult: success replaces the frame and stamps it', () => {
   const slot = createFrameSlot();
@@ -204,12 +187,12 @@ test('applyFrameResult: success replaces the frame and stamps it', () => {
 test('applyFrameResult: a FAILED fetch persists the drawn frame and stamp', () => {
   const drawn = applyFrameResult(createFrameSlot(), { ok: true, frame: 'FRAME-1' }, 5_000);
   const afterFail = applyFrameResult(drawn, { ok: false }, 65_000);
-  // The owner's zero-flicker rule: the card keeps rendering FRAME-1.
+
   assert.equal(afterFail.frame, 'FRAME-1');
   assert.equal(afterFail.stamp, 5_000);
   assert.equal(afterFail.failCount, 1);
   assert.equal(afterFail.lastAttemptAt, 65_000);
-  // A later success replaces it and clears the failure streak.
+
   const recovered = applyFrameResult(afterFail, { ok: true, frame: 'FRAME-2' }, 130_000);
   assert.equal(recovered.frame, 'FRAME-2');
   assert.equal(recovered.stamp, 130_000);
@@ -222,8 +205,6 @@ test('applyFrameResult: an ok result without a frame counts as a failure', () =>
   assert.equal(next.frame, 'FRAME-1');
   assert.equal(next.failCount, 1);
 });
-
-// ─── frameRetryDelayMs / frameFetchDue ──────────────────────────────────────
 
 test('frameRetryDelayMs: doubles per failure, capped at 5 minutes', () => {
   assert.equal(frameRetryDelayMs(0), 15_000);
@@ -245,17 +226,15 @@ test('frameFetchDue: a fresh frame is not due until its cadence elapses', () => 
 
 test('frameFetchDue: failures back off instead of hammering the source', () => {
   let slot = applyFrameResult(createFrameSlot(), { ok: false }, 10_000);
-  // First retry waits the doubled delay (failCount=1 -> 30s).
+
   assert.equal(frameFetchDue(slot, 300_000, 10_000 + 29_999), false);
   assert.equal(frameFetchDue(slot, 300_000, 10_000 + 30_000), true);
-  // A slot with a PERSISTED frame still backs off between failed refreshes.
+
   slot = applyFrameResult(createFrameSlot(), { ok: true, frame: 'F' }, 0);
   slot = applyFrameResult(slot, { ok: false }, 300_000);
   assert.equal(frameFetchDue(slot, 300_000, 300_000 + 20_000), false);
   assert.equal(frameFetchDue(slot, 300_000, 300_000 + 30_000), true);
 });
-
-// ─── planFrameCachePrune ────────────────────────────────────────────────────
 
 test('planFrameCachePrune: never drops live card ids (grace included)', () => {
   const slots = [
@@ -287,6 +266,6 @@ test('planFrameCachePrune: default cap is the exported cache bound', () => {
   }));
   const drops = planFrameCachePrune(slots, []);
   assert.equal(drops.length, 5);
-  // Oldest stamps go first.
+
   assert.deepEqual(drops.sort(), ['cam-000', 'cam-001', 'cam-002', 'cam-003', 'cam-004']);
 });

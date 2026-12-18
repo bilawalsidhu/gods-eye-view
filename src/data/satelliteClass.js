@@ -1,21 +1,4 @@
-/**
- * Satellite classification — CelesTrak source group → operator-legible class.
- *
- * The catalog already tags every satellite with the CelesTrak group it was
- * ingested from (`CATALOG_GROUPS` in satellites.js), so classification is a
- * pure lookup: no extra fetch, no heuristics, no per-frame work. This module is
- * the single source of truth for the class a satellite belongs to, the label
- * shown on its card, and the point color it renders in — the render path, the
- * tracked card, and the row legend all read the same table, so a palette edit
- * can never leave one surface disagreeing with another.
- *
- * Deliberately Cesium-free: colors are CSS hex strings that satellites.js
- * converts once at module load. That keeps this file unit-testable and lets the
- * legend swatches reuse the exact same strings the points are drawn with.
- *
- * Class order below is the legend order: crewed first (the objects people look
- * for), then the constellations users can actually name, then the grab-bag.
- */
+
 
 /**
  * Class registry. `label` is the card/legend token, `color` the point color,
@@ -25,57 +8,38 @@
 export const SATELLITE_CLASSES = Object.freeze({
   station: Object.freeze({
     label: 'STATION',
-    // Warm white — "crewed", and the brightest class in the sky. Deliberately
-    // NOT amber: 40-48deg amber is the app's known-military convention
-    // (flights.js MIL_TINT / militaryFlights.js MIL_ICON_COLOR) and must not
-    // leak into another domain. Slightly warm so it also separates from the
-    // pure white the civilian air fleet draws in.
+
     color: '#fff6e5',
     blurb: 'Crewed stations and their visiting vehicles',
   }),
   nav: Object.freeze({
     label: 'NAV',
-    // Cyan — the strongest accent goes to the class users actually name
-    // ("how many GPS satellites are up?"). Takes over the slot the catch-all
-    // VISUAL group used to occupy, so this adds no new hue to the app.
+
     color: '#4fd8ff',
     blurb: 'GNSS navigation — GPS, GLONASS, Galileo',
   }),
   geo: Object.freeze({
     label: 'GEO',
-    // Violet, unchanged. Already the app's "space" semantic (the detection
-    // overlay paints the SAT tier #bda4ff), and the geostationary belt draws
-    // as one clean equatorial ring at globe scale.
+
     color: '#c89bff',
     blurb: 'Geostationary belt — comms and weather, fixed over the equator',
   }),
   visual: Object.freeze({
     label: 'VISUAL',
-    // Muted blue-gray. This is the catch-all bucket, so it gives up the bright
-    // cyan it used to hold and recedes behind the three classes that mean
-    // something. Still well clear of the dense shell by luminance.
+
     color: '#9fb3c4',
     blurb: 'Brightest naked-eye objects — CelesTrak visual group',
   }),
   comms: Object.freeze({
     label: 'COMMS',
-    // Dim slate — thousands of these appear in DENSE mode. They must read as
-    // texture behind the core catalog, never compete with it. Rec.601 luma
-    // ~0.40 against VISUAL's ~0.69 keeps the two separable even when the
-    // NVG/FLIR shaders collapse the scene to a single channel.
+
     color: '#54697f',
     blurb: 'Broadband constellation shell — shown only in DENSE mode',
   }),
 });
 
-/** Legend/report order for the classes above. */
 export const SATELLITE_CLASS_ORDER = Object.freeze(['station', 'nav', 'geo', 'visual', 'comms']);
 
-/**
- * CelesTrak group tag → { class, subtype }. Subtype names the specific
- * constellation so the card can read "NAV · GPS" rather than a bare "NAV".
- * Keys must stay in sync with CATALOG_GROUPS + the 'dense' tag in satellites.js.
- */
 const GROUP_CLASS = Object.freeze({
   stations: Object.freeze({ klass: 'station', subtype: null }),
   visual: Object.freeze({ klass: 'visual', subtype: null }),
@@ -86,15 +50,8 @@ const GROUP_CLASS = Object.freeze({
   dense: Object.freeze({ klass: 'comms', subtype: 'STARLINK' }),
 });
 
-/** Unknown groups fall back to the neutral bucket rather than vanishing. */
 const FALLBACK = Object.freeze({ klass: 'visual', subtype: null });
 
-/**
- * The ISS is always a STATION, whichever group ingested it. CelesTrak lists it
- * in `visual` as well as `stations`, and a catalog rebuild survives a partial
- * group outage — so a dropped stations feed would otherwise file the ISS under
- * VISUAL in both its label and the legend tally.
- */
 const ISS_CLASS = Object.freeze({ klass: 'station', subtype: 'ISS' });
 
 /**

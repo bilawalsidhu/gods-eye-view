@@ -152,10 +152,6 @@ function allocateLayerQuotasInto(
   return quotas;
 }
 
-/**
- * Allocate a collective capacity across non-empty layers. Both strategies are
- * work-conserving and deterministic; unused entitlement is always borrowed.
- */
 export function allocateLayerQuotas(demandByLayer, capacity, strategy = ALLOCATION_ELASTIC, layerWeights = {}) {
   const entries = demandEntries(demandByLayer);
   const totalDemand = entries.reduce((sum, [, demand]) => sum + demand, 0);
@@ -238,13 +234,6 @@ function overlaps(a, b, padding = 4) {
 
 const CELL_ORIGIN = 8192;
 
-/**
- * Reusable uniform grid over placement rectangles. Buckets and their numeric
- * cell keys survive across solves; the previous contents are invalidated by a
- * generation stamp instead of rebuilding a Map of string-keyed arrays. The
- * duplicate-visit set the original kept is unnecessary — `overlaps` is pure, so
- * re-testing the same rectangle in a second cell returns the same answer.
- */
 class SpatialHash {
   constructor(cellSize = CELL_SIZE_PX) {
     this.cellSize = cellSize;
@@ -261,21 +250,10 @@ class SpatialHash {
     this.generation = 0;
   }
 
-  /**
-   * Pack a cell coordinate pair into one Smi. Coordinates are clamped to
-   * +/-8192 cells (+/-262,144 px at the 32 px cell size) so the key stays a
-   * Smi; anything beyond that folds into the edge cells. The clamp is
-   * conservative, never lossy: two overlapping rectangles always share at
-   * least one unclamped cell, which maps to the same clamped key, so folding
-   * can only add candidate comparisons — `overlaps` still decides — and can
-   * never hide a real collision.
-   */
   _cellKey(x, y) {
     const cx = Math.max(-CELL_ORIGIN, Math.min(CELL_ORIGIN - 1, x)) + CELL_ORIGIN;
     const cy = Math.max(-CELL_ORIGIN, Math.min(CELL_ORIGIN - 1, y)) + CELL_ORIGIN;
-    // Both coordinates occupy 14 bits. Bit-packing forces the lookup key to a
-    // Smi; arithmetic multiplication materializes a boxed double at each
-    // spatial-hash get/add on this hot solve path.
+
     return (cx << 14) | cy;
   }
 
@@ -316,15 +294,10 @@ class SpatialHash {
   }
 }
 
-// Only the sign of a sort comparator is observed, so every branch returns a
-// small integer. A fractional (double) result would be boxed on the way out of
-// the comparator on every comparison of every solve.
 function candidateCompare(a, b, states, now) {
   const aState = states.get(a.key);
   const bState = states.get(b.key);
-  // A stateless candidate is never lifetime-pinned: its source shipped as a
-  // per-frame rebuild, so it must be free to lose its slot the moment something
-  // better wants it. Plain incumbency ordering below still applies.
+
   const aPinned = !!aState?.selected && a.stateless !== true && now - aState.selectedAt < MIN_LIFETIME_MS;
   const bPinned = !!bState?.selected && b.stateless !== true && now - bState.selectedAt < MIN_LIFETIME_MS;
   if (aPinned !== bPinned) return aPinned ? -1 : 1;
@@ -368,12 +341,6 @@ function visibilityBand(candidate) {
   return alpha >= 0.999 ? 8 : Math.floor(alpha * 8);
 }
 
-/**
- * Incremental farthest-point selector for new labels. Semantic priority and
- * keyhole visibility remain primary; spatial separation only breaks ties.
- * This prevents the first solve from walking inward-to-outward by
- * centerDistance and packing an equal-priority satellite cohort around Earth.
- */
 class SpatialCandidateQueue {
   constructor() {
     this.candidates = null;
@@ -395,12 +362,6 @@ class SpatialCandidateQueue {
     this.states = null;
   }
 
-  /**
-   * Re-target the queue at a caller-owned candidate slice. Per-candidate
-   * spread state lives in a pooled numeric buffer, so computed squared doubles
-   * stay unboxed. Few-placement candidates already blocked by the
-   * monotonically growing collision field are dismissed before anchor scans.
-   */
   reset(candidates, count, anchors, anchorCount, attemptStamps, stamp, spatial, states) {
     this.candidates = candidates;
     this.count = count;
@@ -471,12 +432,6 @@ class SpatialCandidateQueue {
     }
   }
 
-  /**
-   * Dismiss a blocked few-placement identity once. Collision occupancy only
-   * grows during a solve, so it can never become placeable later. Duplicate
-   * keys retain their historical single-attempt semantics: a free duplicate
-   * prevents the shared key from being dismissed.
-   */
   _dismissBlockedKey(index) {
     const candidate = this.candidates[index];
     const sticky = this.states.get(candidate.key)?.corner;
@@ -593,11 +548,6 @@ class SpatialCandidateQueue {
   }
 }
 
-/**
- * First placement in the canonical attempt order — finite rectangles only,
- * sticky corner first. Equivalent to the head of the filtered/stable-sorted
- * list the original built, without materializing it.
- */
 function firstOrderedPlacement(candidate, stickyCorner) {
   const placements = candidate?.placements;
   if (!Array.isArray(placements)) return null;
@@ -611,10 +561,6 @@ function firstOrderedPlacement(candidate, stickyCorner) {
   return first;
 }
 
-/**
- * Walk the canonical attempt order and return the first placement the spatial
- * hash accepts. The collision probes happen in exactly the original order.
- */
 function firstFreePlacement(candidate, stickyCorner, spatial) {
   const placements = candidate?.placements;
   if (!Array.isArray(placements)) return null;
@@ -634,13 +580,8 @@ function firstFreePlacement(candidate, stickyCorner, spatial) {
   return null;
 }
 
-/**
- * Per-solve identity used by the key-stamp maps. A module-level counter keeps
- * stamps unique across every arbiter instance sharing a candidate object.
- */
 let _globalSolveStamp = 0;
 
-/** Drop a stamp index once it holds far more keys than the live cohort. */
 function pruneStampMap(map, liveCount) {
   if (map.size > liveCount * 4 + 64) map.clear();
 }
@@ -649,11 +590,6 @@ function resetLayerBucket(bucket) {
   bucket.count = 0;
 }
 
-/**
- * Stable in-place insertion sort over a pooled array prefix. Frame-to-frame the
- * cohort order barely changes, so this beats `Array#sort`, whose TimSort work
- * buffers are re-allocated on every solve.
- */
 function sortCandidateRange(items, count, states, now) {
   for (let i = 1; i < count; i++) {
     const item = items[i];
@@ -666,11 +602,6 @@ function sortCandidateRange(items, count, states, now) {
   }
 }
 
-/**
- * Resolve the current render placement without materializing or sorting an
- * intermediate list. This is equivalent to `orderedPlacements(...).find(...)`
- * for every finite-placement/sticky-corner combination used by renderEntries.
- */
 function renderPlacement(candidate, stickyCorner, fallback) {
   const placements = candidate?.placements;
   if (!Array.isArray(placements)) return fallback;
@@ -684,7 +615,6 @@ function renderPlacement(candidate, stickyCorner, fallback) {
   return first || fallback;
 }
 
-/** Stateful stable label selector shared by Sparse, Balanced, and Dense. */
 export class LabelArbiter {
   constructor() {
     this.states = new Map();
@@ -692,8 +622,7 @@ export class LabelArbiter {
     this.solveRevision = 0;
     this.lastDiagnostics = null;
     this.lastActiveLayers = [];
-    // Pooled solve working set. Everything here is candidate-scale and is
-    // reused across solves so a moving cohort re-solves without churn.
+
     this._stateList = [];
     this._stateListDirty = true;
     this._candidates = [];
@@ -732,7 +661,6 @@ export class LabelArbiter {
     this._spatial.clear();
   }
 
-  /** Refresh the pooled state list when solve membership has moved on. */
   _refreshStateList() {
     if (!this._stateListDirty) return this._stateList;
     const list = this._stateList;
@@ -763,19 +691,6 @@ export class LabelArbiter {
     return this._refreshStateList()[index];
   }
 
-  /**
-   * Select a bounded, stable label cohort. The selection is byte-for-byte the
-   * same as the original list-building implementation; only the working set is
-   * pooled, so a moving cohort re-solves without per-candidate allocation.
-   *
-   * Duplicate keys: attempt and selection membership are tracked per KEY (the
-   * stamp maps), exactly as the original `Set`/`Map` did, so two candidate
-   * objects sharing one key still get a single attempt and a single slot. The
-   * queue spread distances and few-placement masks live in candidate-indexed
-   * pooled storage, so duplicates keep independent spatial state — harmless,
-   * because only the one that wins the key is ever selected, but callers
-   * should keep keys unique per solve.
-   */
   solve(candidates, options = {}) {
     const now = Number.isFinite(options.now) ? options.now : Date.now();
     const collectDiagnostics = options.collectDiagnostics !== false;
@@ -817,9 +732,7 @@ export class LabelArbiter {
       const supplied = demandEntries(options.demandByLayer);
       for (let i = 0; i < supplied.length; i++) demand.set(supplied[i][0], supplied[i][1]);
     }
-    // A supplied demand map describes the full lightweight field while the
-    // candidate list may be only a bounded materialized cohort. Keep defensive
-    // support for candidate layers omitted by an incomplete caller map.
+
     byLayer.forEach((bucket, layerId) => {
       if (bucket.count > 0 && !demand.has(layerId)) demand.set(layerId, bucket.count);
     });
@@ -868,10 +781,7 @@ export class LabelArbiter {
       attemptStamps.set(candidate.key, stamp);
       const previous = this.states.get(candidate.key);
       const stateless = candidate.stateless === true;
-      // Stateless candidates ignore the re-entry cooldown (they return on the
-      // very next solve, as their stateless originals did) and carry no sticky
-      // corner, so above/below is re-decided from geometry every solve instead
-      // of being pinned by whichever side happened to be free once.
+
       if (!stateless && !previous?.selected && previous?.cooldownUntil > now) return false;
       const sticky = stateless ? undefined : previous?.corner;
       let placement = firstFreePlacement(candidate, sticky, spatial);
@@ -945,8 +855,6 @@ export class LabelArbiter {
       }
     }
 
-    // `selectedKeys` still holds the previous solve's winners here, so both
-    // incumbent tallies are read before it is updated in place.
     let eligibleIncumbents = 0;
     for (let i = 0; i < candidateCount; i++) {
       if (this.selectedKeys.has(candidateList[i].key)) eligibleIncumbents++;
@@ -962,8 +870,7 @@ export class LabelArbiter {
       if (state.selected && selectStamps.get(state.key) !== stamp) {
         state.selected = false;
         state.exitStartedAt = now;
-        // Stateless entries may be re-selected immediately; the cooldown exists
-        // to damp thrash for sources that shipped with hysteresis.
+
         state.cooldownUntil = state.stateless ? 0 : now + FADE_OUT_MS + COOLDOWN_MS;
       }
     }
@@ -1052,10 +959,6 @@ export class LabelArbiter {
     return this.lastDiagnostics;
   }
 
-  /**
-   * Reproject accepted/fading identities from the current frame candidate map.
-   * A caller-owned output array enables allocation-free per-frame rendering.
-   */
   renderEntries(currentCandidates, now = Date.now(), out = []) {
     const current = currentCandidates instanceof Map
       ? currentCandidates
@@ -1066,8 +969,7 @@ export class LabelArbiter {
       const state = states[i];
       let temporalAlpha;
       if (state.stateless) {
-        // Hard cliffs, matching a per-frame rebuild: a stateless entry is either
-        // fully painted this solve or gone. No enter ramp, no exit tail.
+
         temporalAlpha = state.selected ? 1 : 0;
       } else if (state.selected) {
         temporalAlpha = Math.min(1, Math.max(0, (now - state.enterStartedAt) / FADE_IN_MS));
@@ -1090,11 +992,6 @@ export class LabelArbiter {
     return out;
   }
 
-  /**
-   * Return the bounded identities that still need per-frame placement data.
-   * The grouped layer/source representation lets the render lane test live
-   * membership without allocating composite keys for every losing source.
-   */
   liveIdentities({ includeFading = true, now = Date.now() } = {}) {
     const grouped = new Map();
     for (const state of this.states.values()) {

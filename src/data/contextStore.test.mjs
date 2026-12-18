@@ -11,15 +11,6 @@ import {
   selectTrackedSubjectContext,
 } from './contextStore.js';
 
-/**
- * The tracking layers (aircraft) publish selection on their own awareness
- * lane, which the readout card and Contacts panel consume. These tests pin the
- * OTHER half of that contract: the same click must also reach the shared
- * selection slot, because voice's `get_entity_context {scope:'selected'}` and
- * the Cockpit's selected-target lookup read only this slot. When they did not,
- * a plainly selected plane answered "there isn't a plane currently selected".
- */
-
 function withWindow(run) {
   const realWindow = globalThis.window;
   const host = new EventTarget();
@@ -143,8 +134,7 @@ test('the tracking-subject helpers are inert with no window to host the store', 
   const realWindow = globalThis.window;
   globalThis.window = undefined;
   try {
-    // The aircraft layers call these inside their per-poll refresh; a throw
-    // here would abort the rest of the poll.
+
     assert.equal(selectTrackedSubjectContext(flightSubject('aaa001')), null);
     assert.equal(refreshTrackedSubjectContext(flightSubject('aaa001')), null);
     assert.doesNotThrow(() => clearTrackedSubjectContext('flights'));
@@ -154,8 +144,7 @@ test('the tracking-subject helpers are inert with no window to host the store', 
 });
 
 test('a satellite subject uses the same shared slot as aircraft', () => {
-  // Satellites were named in the same PRD gap: they publish only the awareness
-  // event, so a tracked satellite was invisible to the voice entity tools.
+
   withWindow(() => {
     selectTrackedSubjectContext(flightSubject('aaa001'));
     selectTrackedSubjectContext({

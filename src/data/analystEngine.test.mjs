@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalystEngine, applyScope, haversineKm } from './analystEngine.js';
 
-// Stub world: a square "Texland" region, flights + ships + fires around it.
 const TEXLAND = { name: 'Texland', ring: [[-100, 28], [-94, 28], [-94, 33], [-100, 33]] };
 const FLIGHTS = [
   { id: 'SWA1', lat: 30.2, lon: -97.7, altitudeM: 11000, speedMps: 240, military: false, onGround: false, routeOrigin: 'AUS', routeDestination: 'LAX' },
@@ -28,21 +27,18 @@ function makeEngine() {
   });
 }
 
-/** Same world, but Contacts is up with a subject far from the parked camera. */
 function makeContactsEngine(subject) {
   return createAnalystEngine({
     getRecords: (key) => ({ flights: FLIGHTS, 'ais-live-vessels': SHIPS, 'local-firms': FIRES }[key] || []),
     resolveRegionRing: async (name) => (/texland/i.test(name) ? TEXLAND : null),
-    // Parked far away, as a high-altitude camera often is.
+
     getViewContext: () => ({ lat: 45.0, lon: -122.0, viewRadiusKm: 150 }),
     getContextSubject: () => subject,
   });
 }
 
 test('analyst: a radius query centers on the active contact, not the parked camera', async () => {
-  // Field case: the Contacts panel counted a contact-centred window while the
-  // camera sat off-coast at 441 km, so "how many within 250 km" answered from
-  // the camera and disagreed with what the operator could see.
+
   const subject = { lat: 30.2, lon: -97.7, label: 'SWA1' };
   const r = await makeContactsEngine(subject).query({
     layers: ['flights'],
@@ -50,7 +46,7 @@ test('analyst: a radius query centers on the active contact, not the parked came
     limit: 50,
   });
   assert.equal(r.ok, true);
-  // Austin-area flights, not the Oregon one the camera is parked over.
+
   assert.equal(r.count, 3);
   assert.equal(r.centeredOn, 'SWA1', 'the answer names the centre it measured from');
   assert.ok(r.coverage.scope.includes('@SWA1'));
@@ -79,10 +75,7 @@ test('analyst: with Contacts off, radius still centers on the view', async () =>
 });
 
 test('analyst: a subject without usable coordinates cannot lend its name to a camera-centred count', async () => {
-  // The label is the only thing telling the operator WHICH centre produced the
-  // number. A subject present but position-less fell back to the camera and
-  // kept the contact's name on the answer, so a camera-centred count read as
-  // contact-centred with nothing in the payload to catch it.
+
   const r = await makeContactsEngine({ lat: null, lon: null, label: 'SWA1' }).query({
     layers: ['flights'],
     scope: { kind: 'radius', km: 250 },
@@ -95,8 +88,7 @@ test('analyst: a subject without usable coordinates cannot lend its name to a ca
 });
 
 test('analyst: every scope names itself in words', async () => {
-  // Rule 3 of the counting contract: a bare number is what made two honest
-  // answers look like a contradiction, so each scope carries its own phrasing.
+
   const subject = { lat: 30.2, lon: -97.7, label: 'DYNO11' };
   const centred = await makeContactsEngine(subject).query({
     layers: ['flights'], scope: { kind: 'radius', km: 250 }, limit: 1,
@@ -196,7 +188,7 @@ test('analyst: route fields queryable from cached enrichment only', async () => 
 });
 
 test('helpers: haversine sanity + scope radius', () => {
-  const km = haversineKm(30.2672, -97.7431, 29.7604, -95.3698); // Austin→Houston
+  const km = haversineKm(30.2672, -97.7431, 29.7604, -95.3698);
   assert.ok(km > 200 && km < 280, `Austin-Houston ~235km, got ${km}`);
   const scoped = applyScope(FLIGHTS, { kind: 'radius' }, { center: { lat: 30.27, lon: -97.74 }, km: 50 });
   assert.deepEqual(scoped.map((f) => f.id).sort(), ['GND1', 'SWA1']);

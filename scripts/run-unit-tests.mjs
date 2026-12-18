@@ -8,12 +8,10 @@ export const ALLOCATION_TEST_FILES = Object.freeze([
   'src/overlays/worldOverlayAllocation.test.mjs',
 ]);
 
-/** Whether this runtime matches the one the allocation budgets were calibrated on. */
 export function isCalibratedAllocationRuntime(version = process.versions.node) {
   return Number.parseInt(String(version).split('.')[0], 10) === 24;
 }
 
-/** Require the runtime on which allocation budgets were calibrated. */
 export function assertNode24AllocationRuntime(version = process.versions.node) {
   if (!isCalibratedAllocationRuntime(version)) {
     throw new Error(`Allocation budgets require the calibrated Node 24 runtime; received ${version}`);
@@ -21,7 +19,6 @@ export function assertNode24AllocationRuntime(version = process.versions.node) {
   return version;
 }
 
-/** Discover repository unit tests in stable path order. */
 export function discoverUnitTestFiles(root = process.cwd()) {
   const sourceRoot = path.join(root, 'src');
   const files = [];
@@ -38,7 +35,6 @@ export function discoverUnitTestFiles(root = process.cwd()) {
   return files.sort();
 }
 
-/** Partition ordinary parallel tests from the two GC-bracketed probes. */
 export function buildUnitTestPlan(files) {
   const known = new Set(files);
   const missingAllocationTests = ALLOCATION_TEST_FILES.filter((file) => !known.has(file));
@@ -52,7 +48,6 @@ export function buildUnitTestPlan(files) {
   };
 }
 
-/** Build the isolated Node invocation for one GC-bracketed allocation probe. */
 export function allocationTestArgs(file) {
   if (!ALLOCATION_TEST_FILES.includes(file)) {
     throw new Error(`Not an allocation microbenchmark: ${file}`);
@@ -75,11 +70,6 @@ export function runUnitTests() {
   const parallelStatus = runTests(['--test', ...plan.parallel]);
   if (parallelStatus !== 0) return parallelStatus;
 
-  // The GC-bracketed budgets are calibrated on Node 24 and are meaningless on
-  // other allocators. A contributor's suite must stay green on any supported
-  // engine (package.json permits >=24), so uncalibrated runtimes skip the
-  // probes with a warning. Set GEV_REQUIRE_ALLOCATION_GATE=1 (pinned CI /
-  // release batteries) to make an uncalibrated runtime a hard failure.
   if (!isCalibratedAllocationRuntime()) {
     if (process.env.GEV_REQUIRE_ALLOCATION_GATE === '1') {
       assertNode24AllocationRuntime();

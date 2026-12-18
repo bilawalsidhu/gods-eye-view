@@ -1,23 +1,5 @@
 #!/usr/bin/env node
-/**
- * qa-vessel-datum.mjs — assertion harness for the AIS vessel vertical-datum
- * pass (docs/superpowers/specs/2026-07-27-vessel-datum-design.md).
- *
- * Drives the REAL app in headless Chromium against the LIVE AISStream feed
- * and asserts, per port:
- *   1. every vessel billboard is depth-test-free
- *      (disableDepthTestDistance === Infinity — locked principle #2), and
- *   2. near-port anchors sit at the SEA SURFACE, not the ellipsoid: median
- *      ellipsoidal height within the EGM96 band (N + 3 m lift):
- *      Rotterdam N ≈ +43.7 → ≈ +46.7 m, Houston N ≈ −28.4 → ≈ −25.4 m.
- *      (At the pre-fix ellipsoid datum both medians would be ≈ 0–3 m.)
- * Then captures a screenshot to the gitignored qa-shots/ as visual proof
- * (Rotterdam chevrons were fully sea-mesh-occluded before the fix).
- *
- * Usage:
- *   node scripts/qa-vessel-datum.mjs
- *   node scripts/qa-vessel-datum.mjs --ports rotterdam --url http://localhost:4173
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
@@ -32,11 +14,6 @@ const APP_URL = getOpt('--url', 'http://localhost:4173');
 const PORT_KEYS = getOpt('--ports', 'rotterdam,houston').split(',').map((s) => s.trim()).filter(Boolean);
 const OUT_DIR = getOpt('--out', 'qa-shots');
 
-/**
- * Camera framings match qa-vessel-cards.mjs; heightBand is the expected
- * near-port anchor ellipsoidal height (N + VESSEL_LIFT_M, ±~7 m for N drift
- * across the port area + tolerance).
- */
 const PORTS = {
   rotterdam: {
     lon: 4.05, lat: 51.93, height: 18000, heading: 0.3, pitch: -1.25,
@@ -48,19 +25,13 @@ const PORTS = {
   },
 };
 
-/** Degrees of lat/lon around the port center counted as "near-port". */
 const NEAR_DEG = 1.0;
-/** Max billboards sampled for the depth-test sweep. */
+
 const SAMPLE_CAP = 500;
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -71,17 +42,11 @@ function findChromeExecutable() {
   for (const candidate of CHROME_EXECUTABLE_CANDIDATES) {
     try {
       if (fs.existsSync(candidate)) return candidate;
-    } catch { /* fall through to Puppeteer's cache */ }
+    } catch {                                         }
   }
   return null;
 }
 
-/**
- * In-page probe: locate the vessel BillboardCollection (duck-typed — its
- * billboards carry the vessel record as `id`, so `id.mmsi` exists), then
- * report depth-test flags across a sample and ellipsoidal heights of
- * near-port billboards.
- */
 function probeVessels({ portLat, portLon, nearDeg, sampleCap }) {
   const gev = window.__godsEyeView;
   const viewer = gev?.viewer;
@@ -182,7 +147,6 @@ async function main() {
       await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.waitForFunction(() => !!window.__godsEyeView?.viewer, { timeout: 60000 });
 
-      // Frame the port (kill the intro flight first) and enable the layer.
       await page.evaluate(async (p) => {
         const gev = window.__godsEyeView;
         const v = gev.viewer;
@@ -200,9 +164,6 @@ async function main() {
         await gev.dataManager.setEnabled('ais-live-vessels', true);
       }, port);
 
-      // Wait for rows + the geoid re-floor: poll until near-port anchors sit
-      // inside the expected band (both ports' bands exclude the pre-fix 0–3 m
-      // ellipsoid datum, so this only settles once the lift is applied).
       const probeArgs = { portLat: port.lat, portLon: port.lon, nearDeg: NEAR_DEG, sampleCap: SAMPLE_CAP };
       const deadline = Date.now() + 120000;
       let probe = null;
@@ -243,8 +204,6 @@ async function main() {
         if (!heightOk) failures += 1;
       }
 
-      // Visual proof — re-assert the framing (the app's intro flight can land
-      // mid-probe on slow runs), wait for the photoreal tileset, screenshot.
       await page.evaluate((p) => {
         const v = window.__godsEyeView.viewer;
         v.camera.cancelFlight?.();

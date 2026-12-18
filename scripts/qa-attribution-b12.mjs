@@ -1,21 +1,5 @@
-/**
- * qa-attribution-b12.mjs — visual + state proof for Batch 12 (data attribution).
- *
- * Findings H10 + H11 (docs/pre-ship-audit-2026-07-01.md):
- *   H10 — the Google/Cesium credit MUST stay visible in clean-view AND
- *         recording modes (those are the modes used to record demos).
- *   H11 — every data layer's required attribution must surface in the
- *         expandable bottom-left "Data attribution" lightbox.
- *
- * This script drives the REAL app headless and proves:
- *   (i)   per-layer credits are registered in viewer.creditDisplay (H11),
- *         and appear in the "Data attribution" lightbox when opened;
- *   (ii)  enabling datacenters + submarine cables keeps their credits present;
- *   (iii) toggling clean-view keeps #cesium-credits visible (screenshot);
- *   (iv)  toggling recording-mode keeps #cesium-credits visible (screenshot).
- *
- * Run:  node scripts/qa-attribution-b12.mjs --url http://localhost:4300
- */
+
+
 import puppeteer from 'puppeteer';
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -55,18 +39,17 @@ function check(name, ok, detail) {
   else failed++;
 }
 
-// Substrings that MUST be present across the registered per-layer credits.
 const REQUIRED_CREDIT_SUBSTRINGS = [
-  'OpenStreetMap contributors', // ODbL — datacenters/dams/roads
-  'adsb.lol',                    // ODbL — military traces
-  'TeleGeography',               // CC BY-NC-SA — cables
-  'NASA FIRMS',                  // fires
-  'CelesTrak',                   // satellites
-  'U.S. Geological Survey',      // earthquakes
-  'OpenSky Network',             // flights
-  'AISStream',                   // vessels
-  'City of Austin',              // CCTV
-  'Radio Browser',               // internet-radio directory
+  'OpenStreetMap contributors',
+  'adsb.lol',
+  'TeleGeography',
+  'NASA FIRMS',
+  'CelesTrak',
+  'U.S. Geological Survey',
+  'OpenSky Network',
+  'AISStream',
+  'City of Austin',
+  'Radio Browser',
 ];
 
 async function main() {
@@ -117,15 +100,13 @@ async function main() {
   console.log(`\n  qa-attribution-b12 → ${APP_URL}\n`);
   await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-  // Wait for the app + viewer.creditDisplay to be live.
   await page.waitForFunction(
     () => window.__godsEyeView && window.__godsEyeView.viewer && window.__godsEyeView.viewer.creditDisplay,
     { timeout: 60000 },
   );
-  // Give Cesium a few frames to render the on-screen credit line (logo + link).
+
   await new Promise((r) => setTimeout(r, 2500));
 
-  // ── (i) H11: static credits registered ────────────────────────────
   console.log('H11 — per-layer credits registered in viewer.creditDisplay');
   const registeredHtml = await page.evaluate(() => {
     const cd = window.__godsEyeView.viewer.creditDisplay;
@@ -142,9 +123,8 @@ async function main() {
     check(`credit present: "${sub}"`, found, found ? '' : 'MISSING');
   }
 
-  // ── (i) H11: credits render in the "Data attribution" lightbox ─────
   console.log('\nH11 — "Data attribution" lightbox surfaces the credits');
-  // Force a render frame so the credit display flushes, then open the lightbox.
+
   const lightboxState = await page.evaluate(async () => {
     const viewer = window.__godsEyeView.viewer;
     viewer.scene.requestRender();
@@ -299,13 +279,12 @@ async function main() {
   await page.evaluate(() => window.__godsEyeView.viewer.creditDisplay.hideLightbox());
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
 
-  // ── (ii) enable datacenters + cables; credits still present ────────
   console.log('\nH11 — enabling datacenters + submarine cables');
   const layerIds = await page.evaluate(() => {
     const dm = window.__godsEyeView.dataManager;
     return [...dm.layers.keys()];
   });
-  // Find the datacenter + cable layer ids by fuzzy match on the id string.
+
   const dcId = layerIds.find((id) => /datacenter/i.test(id));
   const cableId = layerIds.find((id) => /cable|submarine|telegeo/i.test(id));
   check('found datacenter + cable layer ids', !!dcId && !!cableId, `dc=${dcId} cable=${cableId}`);
@@ -326,7 +305,6 @@ async function main() {
     '',
   );
 
-  // helper: is #cesium-credits visible (line rendered, not display:none)?
   const creditVisibility = async () =>
     page.evaluate(() => {
       const el = document.getElementById('cesium-credits');
@@ -345,7 +323,6 @@ async function main() {
       };
     });
 
-  // ── (iii) clean-view: credit line STILL visible ───────────────────
   console.log('\nH10 — clean-view keeps the credit line visible');
   await page.evaluate(() => document.body.classList.add('ui-clean-view'));
   await new Promise((r) => setTimeout(r, 400));
@@ -363,7 +340,6 @@ async function main() {
   );
   await page.evaluate(() => document.body.classList.remove('ui-clean-view'));
 
-  // ── (iv) recording-mode: credit line STILL visible ────────────────
   console.log('\nH10 — recording-mode keeps the credit line visible');
   await page.evaluate(() => document.body.classList.add('recording-mode'));
   await new Promise((r) => setTimeout(r, 400));
@@ -376,7 +352,6 @@ async function main() {
   );
   await page.evaluate(() => document.body.classList.remove('recording-mode'));
 
-  // baseline (normal) screenshot for comparison
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: resolve(SHOT_DIR, 'normal.png') });
 

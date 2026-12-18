@@ -1,13 +1,5 @@
 import * as Cesium from 'cesium';
-/**
- * Model-space visual centres measured from the shipped GLBs' scene-space AABBs.
- *
- * glTF stores these assets Y-up. Cesium's model frame is Z-up, so a glTF
- * centre `[x, y, z]` becomes `[x, -z, y]` before the layer's ENU modelMatrix
- * is applied. Values remain in native model units; callers supply the Model's
- * effective rendered `computedScale` because Cesium does not bake it into
- * modelMatrix and may raise it above `scale` to satisfy minimumPixelSize.
- */
+
 const CENTERED_MODEL = Object.freeze([0, 0, 0]);
 
 export const MODEL_VISUAL_CENTER_NATIVE = Object.freeze({
@@ -15,50 +7,6 @@ export const MODEL_VISUAL_CENTER_NATIVE = Object.freeze({
   '/models/jet.glb': CENTERED_MODEL,
 });
 
-/**
- * Aft-belly trail attachment points, measured on each approved model's actual
- * MESH SURFACE. Every bundled asset is baked to one convention (see
- * aircraftClass.js): origin at the bbox centre, X = length with the NOSE at
- * local −X, glTF Y = up (Cesium-local Z here).
- *
- * Each value is the point of the hull's CENTRELINE PROFILE (the y = 0 slice of
- * the mesh) closest to that model's aft-belly AABB corner. Three things follow
- * from that construction, and each is asserted rather than described in
- * modelScale.test.mjs:
- *
- *   ON THE HULL. This is the correction that matters. The previous round put
- *       the anchor ON the AABB corner itself, reasoning that an anchor aft of
- *       every vertex makes non-intersection geometric. It does — but an AABB
- *       corner is EMPTY SPACE, and on these airframes it is a long way from
- *       any of them: 4.80 m out for airplane.glb and 6.14 m for jet.glb in
- *       native units, which at the 450 m framing is a visible gap between the
- *       aircraft and the end of its own trail. The trail must terminate on the
- *       aeroplane, so the anchor is a surface point.
- *
- *   AFT. The head segment is drawn from a point behind the aircraft to this
- *       anchor, so an anchor near the middle makes the segment enter at the
- *       tail and stop mid-fuselage — a line drawn through the airframe. These
- *       sit at 83–96 % of each model's aft extreme, on the aft-most hull the
- *       centreline has.
- *
- *   BELOW. Nothing of the aircraft is lower than the anchor at or behind its
- *       own station, so the trail leaves from underneath the way a wake does
- *       rather than out of the roof. On most assets that is a frank belly
- *       point; on jet.glb the aft centreline profile has swept up into the
- *       tail cone by then, so the anchor sits just above the model's vertical
- *       centre (+0.13 native on a 5.63 m half-height) at the exhaust — which
- *       is where a fast jet's wake leaves it anyway.
- *
- * Y stays on the centreline — the profile is sliced at y = 0 rather than taking
- * the nearest surface point in the round — so the attachment cannot drift
- * screen-left or screen-right as the aircraft turns. (The unconstrained nearest
- * point would put jet.glb's anchor 1.29 m off-axis.) Values are native model
- * units; callers scale them by Cesium's effective `computedScale`.
- *
- * Locked against the shipped GLBs by modelScale.test.mjs, which re-reads the
- * POSITION buffers and re-derives every property above — re-measure, never
- * re-guess, when an asset changes.
- */
 export const MODEL_TRAIL_ANCHOR_NATIVE = Object.freeze({
   '/models/airplane.glb': Object.freeze([24.0879, -2.2163, 0]),
   '/models/jet.glb': Object.freeze([18.9103, 0.1266, 0]),
@@ -70,12 +18,6 @@ export const MODEL_TRAIL_ANCHOR_NATIVE = Object.freeze({
   '/models/atr72.glb': Object.freeze([12.9785, -1.2935, 0]),
 });
 
-/** @constant Cesium's OWN axis correction for a glTF loaded with the
- *  `Model.fromGltfAsync` defaults (upAxis Y, forwardAxis Z), assembled from its
- *  exported constants rather than restated as numbers here. `ModelSceneGraph`
- *  renders with `modelMatrix x components.transform x axisCorrection`, and the
- *  trail anchor has to ride the same chain or it lands on a different axis than
- *  the aircraft it is supposed to be attached to. */
 const AXIS_CORRECTION = Cesium.Matrix4.multiplyTransformation(
   Cesium.Axis.Y_UP_TO_Z_UP, Cesium.Axis.Z_UP_TO_X_UP, new Cesium.Matrix4(),
 );
@@ -115,9 +57,7 @@ export function modelAnchorWorld(model, nativeAnchor, result) {
   _anchorScratch.x = (nativeAnchor[0] || 0) * scale;
   _anchorScratch.y = (nativeAnchor[1] || 0) * scale;
   _anchorScratch.z = (nativeAnchor[2] || 0) * scale;
-  // The model's own root transform, when it exposes one, then Cesium's axis
-  // correction. Read from the instance rather than assumed, so an asset with a
-  // baked root transform is carried too.
+
   const components = model?.sceneGraph?.components?.transform;
   Cesium.Matrix4.multiplyTransformation(
     model.modelMatrix,
@@ -215,17 +155,13 @@ export function trailAnchorForModel(url) {
  */
 export function trailHeadStart(start, anchor, center, radiusM, result) {
   if (!start) return null;
-  // No envelope to judge against (no model drawing this contact, a radius we
-  // cannot trust, or nowhere to put the answer) — draw it all rather than lose
-  // a real trail.
+
   if (!anchor || !center || !result) return start;
   if (!Number.isFinite(radiusM) || radiusM <= 0) return start;
   const startD = Math.hypot(start.x - center.x, start.y - center.y, start.z - center.z);
   if (startD >= radiusM) return start;
   const anchorD = Math.hypot(anchor.x - center.x, anchor.y - center.y, anchor.z - center.z);
-  // A degenerate shell (an anchor at or outside the envelope — no shipped asset
-  // has one, since every anchor is a measured hull point) leaves nothing to
-  // ramp across; fall back to the containment verdict rather than divide by it.
+
   if (!(radiusM > anchorD)) return null;
   const revealed = (startD - anchorD) / (radiusM - anchorD);
   if (revealed <= 0) return null;

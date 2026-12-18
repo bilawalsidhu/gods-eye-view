@@ -1,9 +1,5 @@
-// src/voice/voiceCost.test.mjs
-// The spend guard is the only thing standing between a hot mic and an
-// open-ended bill, so its arithmetic, its threshold latches, and its
-// unknown-tier fallback are all pinned here. The tier resolver is also a
-// security boundary: it is what stops an arbitrary string reaching the
-// OpenAI API as a model id.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -24,7 +20,6 @@ import {
   splitUsageTokens,
 } from './voiceCost.js';
 
-/** A representative `response.done` usage payload with full modality detail. */
 const FULL_USAGE = Object.freeze({
   total_tokens: 1500,
   input_tokens: 1000,
@@ -39,19 +34,11 @@ const FULL_USAGE = Object.freeze({
   output_token_details: { text_tokens: 100, audio_tokens: 400 },
 });
 
-/**
- * Usage worth exactly $`usd` on the STANDARD rate table: audio output is
- * $64/1M, so 15,625 audio-output tokens == $1.00 exactly.
- */
 const dollarsOfUsage = (usd) => ({
   input_tokens: 0,
   output_tokens: 15625 * usd,
   output_token_details: { text_tokens: 0, audio_tokens: 15625 * usd },
 });
-
-/* -------------------------------------------------------------- *
- * model registry / tier resolution
- * -------------------------------------------------------------- */
 
 test('registry exposes exactly the two tiers the UI offers', () => {
   assert.deepEqual([...VOICE_TIERS].sort(), ['mini', 'standard']);
@@ -59,8 +46,7 @@ test('registry exposes exactly the two tiers the UI offers', () => {
 });
 
 test('standard tier still points at the model vite.config.js defaults to', () => {
-  // If this fails, the client cost estimate is being computed against a
-  // different model than the session actually runs on.
+
   assert.equal(VOICE_MODELS.standard.id, 'gpt-realtime-2');
 });
 
@@ -93,8 +79,7 @@ test('resolveVoiceModel tolerates case and whitespace', () => {
 });
 
 test('unknown, empty, and hostile tiers fall back to standard rather than throwing', () => {
-  // This is the guard that keeps an arbitrary querystring out of the OpenAI
-  // model field. Every one of these must resolve, never throw.
+
   for (const bad of [
     undefined,
     null,
@@ -124,14 +109,10 @@ test('isKnownVoiceTier separates real tiers from fallbacks', () => {
   assert.equal(isKnownVoiceTier(undefined), false);
 });
 
-/* -------------------------------------------------------------- *
- * usage splitting
- * -------------------------------------------------------------- */
-
 test('cached tokens are subtracted out of their modality totals', () => {
   const t = splitUsageTokens(FULL_USAGE);
-  assert.equal(t.textIn, 300); // 400 text - 100 cached text
-  assert.equal(t.audioIn, 500); // 600 audio - 100 cached audio
+  assert.equal(t.textIn, 300);
+  assert.equal(t.audioIn, 500);
   assert.equal(t.textCached, 100);
   assert.equal(t.audioCached, 100);
   assert.equal(t.textOut, 100);
@@ -152,8 +133,7 @@ test('uncached buckets never go negative when cached exceeds the modality total'
 });
 
 test('missing input detail attributes input to audio (over-estimate, never under)', () => {
-  // Safe failure direction: a cap should stop early, not bill past itself
-  // because a payload field was absent.
+
   const t = splitUsageTokens({ input_tokens: 800, output_tokens: 200 });
   assert.equal(t.audioIn, 800);
   assert.equal(t.textIn, 0);
@@ -170,9 +150,7 @@ test('an aggregate cached_tokens without per-modality detail still earns the cac
 });
 
 test('F2: a partial input detail attributes the unexplained residual to audio', () => {
-  // input_tokens says 1000; the details only explain 100. The other 900 are
-  // real and billed upstream — dropping them under-meters, which is the
-  // direction that lets a cap be overrun.
+
   const t = splitUsageTokens({
     input_tokens: 1000,
     input_token_details: { text_tokens: 100 },
@@ -221,8 +199,7 @@ test('F2: every billed token is accounted for across partial fixtures', () => {
 });
 
 test('F2: a partial payload never costs LESS than the same tokens fully described', () => {
-  // The stated policy is over-estimate-on-uncertainty. Compare a partial
-  // payload against the cheapest honest reading of the same totals (all text).
+
   const rates = VOICE_MODELS.standard.rates;
   const partial = { input_tokens: 1000, input_token_details: { text_tokens: 100 } };
   const allTextTruth = {
@@ -244,18 +221,14 @@ test('splitUsageTokens survives junk without throwing', () => {
   }
 });
 
-/* -------------------------------------------------------------- *
- * cost arithmetic
- * -------------------------------------------------------------- */
-
 test('standard cost is the exact sum of tokens x per-1M rates', () => {
-  // 300*4 + 100*0.4 + 100*24 + 500*32 + 100*0.4 + 400*64 = 45,280 / 1e6
+
   const usd = estimateUsageCostUsd(FULL_USAGE, VOICE_MODELS.standard.rates);
   assert.ok(Math.abs(usd - 0.04528) < 1e-9, `expected 0.04528, got ${usd}`);
 });
 
 test('mini cost is the exact sum on the mini table', () => {
-  // 300*0.6 + 100*0.06 + 100*2.4 + 500*10 + 100*0.3 + 400*20 = 13,456 / 1e6
+
   const usd = estimateUsageCostUsd(FULL_USAGE, VOICE_MODELS.mini.rates);
   assert.ok(Math.abs(usd - 0.013456) < 1e-9, `expected 0.013456, got ${usd}`);
 });
@@ -267,7 +240,7 @@ test('the same session costs materially less on mini', () => {
 });
 
 test('image input tokens are billed', () => {
-  // Viewport screenshots are the priciest recurring item; they must not be free.
+
   const withImage = {
     input_tokens: 1000,
     input_token_details: { text_tokens: 0, audio_tokens: 0, image_tokens: 1000 },
@@ -287,10 +260,6 @@ test('the $1 test fixture really is $1 on standard rates', () => {
   assert.ok(Math.abs(usd - 1) < 1e-9, `expected 1, got ${usd}`);
 });
 
-/* -------------------------------------------------------------- *
- * display formatting
- * -------------------------------------------------------------- */
-
 test('cost readout formats to two decimals with a tilde', () => {
   assert.equal(formatCostUsd(0), '~$0.00');
   assert.equal(formatCostUsd(0.42), '~$0.42');
@@ -298,7 +267,7 @@ test('cost readout formats to two decimals with a tilde', () => {
 });
 
 test('a nonzero but sub-cent cost never displays as $0.00', () => {
-  // "$0.00" while tokens are burning reads as broken/free.
+
   assert.equal(formatCostUsd(0.0004), '~$0.01');
 });
 
@@ -307,10 +276,6 @@ test('formatCostUsd clamps junk to zero', () => {
   assert.equal(formatCostUsd(-3), '~$0.00');
   assert.equal(formatCostUsd(undefined), '~$0.00');
 });
-
-/* -------------------------------------------------------------- *
- * limits config
- * -------------------------------------------------------------- */
 
 test('default limits are generous and ordered warn < cap', () => {
   assert.equal(VOICE_COST_LIMITS.warnUsd, 2);
@@ -325,7 +290,7 @@ test('normalizeCostLimits fills gaps from the defaults', () => {
 });
 
 test('zero or negative thresholds mean "disabled", not "stop immediately"', () => {
-  // A stored 0 must never brick the mic by capping at the first token.
+
   const limits = normalizeCostLimits({ warnUsd: 0, capUsd: -1 });
   assert.equal(limits.warnUsd, Infinity);
   assert.equal(limits.capUsd, Infinity);
@@ -341,10 +306,6 @@ test('unparseable thresholds fall back to defaults', () => {
     capUsd: 5,
   });
 });
-
-/* -------------------------------------------------------------- *
- * tracker state machine
- * -------------------------------------------------------------- */
 
 test('a fresh tracker starts at zero and ok', () => {
   const tracker = createVoiceCostTracker({ tier: 'standard' });
@@ -366,11 +327,11 @@ test('per-response usage accumulates across the session', () => {
 
 test('the warning fires exactly once, on the crossing record', () => {
   const tracker = createVoiceCostTracker({ tier: 'standard', limits: { warnUsd: 2, capUsd: 5 } });
-  assert.equal(tracker.record(dollarsOfUsage(1)).warnCrossed, false); // $1
-  const crossing = tracker.record(dollarsOfUsage(1)); // $2 — crosses
+  assert.equal(tracker.record(dollarsOfUsage(1)).warnCrossed, false);
+  const crossing = tracker.record(dollarsOfUsage(1));
   assert.equal(crossing.warnCrossed, true);
   assert.equal(crossing.level, 'warn');
-  assert.equal(tracker.record(dollarsOfUsage(1)).warnCrossed, false); // $3 — latched
+  assert.equal(tracker.record(dollarsOfUsage(1)).warnCrossed, false);
 });
 
 test('the cap fires exactly once and latches capReached', () => {
@@ -378,12 +339,11 @@ test('the cap fires exactly once and latches capReached', () => {
   for (let i = 0; i < 4; i += 1) {
     assert.equal(tracker.record(dollarsOfUsage(1)).capCrossed, false);
   }
-  const crossing = tracker.record(dollarsOfUsage(1)); // $5 — crosses
+  const crossing = tracker.record(dollarsOfUsage(1));
   assert.equal(crossing.capCrossed, true);
   assert.equal(crossing.capReached, true);
   assert.equal(crossing.level, 'cap');
-  // Usage keeps arriving while the session tears down; the stop must not
-  // be requested a second time.
+
   const after = tracker.record(dollarsOfUsage(1));
   assert.equal(after.capCrossed, false);
   assert.equal(after.capReached, true);
@@ -402,7 +362,7 @@ test('level is monotonic — it never steps back down', () => {
   const tracker = createVoiceCostTracker({ tier: 'standard', limits: { warnUsd: 2, capUsd: 5 } });
   tracker.record(dollarsOfUsage(6));
   assert.equal(tracker.state().level, 'cap');
-  tracker.record({}); // a zero-cost response
+  tracker.record({});
   assert.equal(tracker.state().level, 'cap');
   assert.equal(tracker.state().capReached, true);
 });
@@ -420,8 +380,7 @@ test('zero-cost responses do not advance the response counter', () => {
 });
 
 test('the mini tracker takes far longer to reach the same cap', () => {
-  // Concrete statement of the feature's point: same traffic, same cap,
-  // mini survives where standard trips.
+
   const heavy = FULL_USAGE;
   const std = createVoiceCostTracker({ tier: 'standard', limits: { warnUsd: 2, capUsd: 5 } });
   const mini = createVoiceCostTracker({ tier: 'mini', limits: { warnUsd: 2, capUsd: 5 } });
@@ -446,15 +405,11 @@ test('the tracker reports the model it is charging against', () => {
 });
 
 test('an unknown tier tracks at standard rates rather than free', () => {
-  // Charging $0 for an unrecognised tier would silently disable the cap.
+
   const tracker = createVoiceCostTracker({ tier: 'nonsense' });
   assert.equal(tracker.state().tier, 'standard');
   assert.ok(tracker.record(FULL_USAGE).totalUsd > 0);
 });
-
-/* -------------------------------------------------------------- *
- * F3 — pricing by the model actually served, not the tier requested
- * -------------------------------------------------------------- */
 
 test('F3: a known model id resolves to its own rate table', () => {
   assert.equal(resolveVoiceModelById('gpt-realtime-2').tier, 'standard');
@@ -466,7 +421,7 @@ test('F3: an unrecognised model id bills at the most expensive known rates', () 
   const resolved = resolveVoiceModelById('some-future-model');
   assert.equal(resolved.recognized, false);
   assert.deepEqual(resolved.rates, mostExpensiveVoiceModel().rates);
-  // The real id is still reported, so diagnostics never claim the wrong model.
+
   assert.equal(resolved.id, 'some-future-model');
 });
 
@@ -486,14 +441,14 @@ test('F3: the most expensive model is derived from the registry, not hardcoded',
 });
 
 test('F3: modelId outranks tier when both are supplied', () => {
-  // The env override case: tier says mini, the server actually served standard.
+
   const tracker = createVoiceCostTracker({ tier: 'mini', modelId: 'gpt-realtime-2' });
   assert.equal(tracker.state().modelId, 'gpt-realtime-2');
   assert.equal(tracker.state().tier, 'standard');
 });
 
 test('F3: pricing by tier alone would have under-metered an overridden session', () => {
-  // Concrete statement of the bug: same usage, tier-priced vs actually-served.
+
   const byTier = createVoiceCostTracker({ tier: 'mini' });
   const byModel = createVoiceCostTracker({ tier: 'mini', modelId: 'gpt-realtime-2' });
   const tierCost = byTier.record(FULL_USAGE).totalUsd;
@@ -501,15 +456,11 @@ test('F3: pricing by tier alone would have under-metered an overridden session',
   assert.ok(realCost > tierCost * 3, `real ${realCost} vs tier-assumed ${tierCost}`);
 });
 
-/* -------------------------------------------------------------- *
- * F6 — disabled thresholds must survive serialization
- * -------------------------------------------------------------- */
-
 test('F6: serializeCostLimits encodes a disabled threshold as a sentinel', () => {
   const encoded = serializeCostLimits({ warnUsd: 0, capUsd: 0 });
   assert.equal(encoded.warnUsd, VOICE_COST_LIMIT_OFF);
   assert.equal(encoded.capUsd, VOICE_COST_LIMIT_OFF);
-  // The whole point: it must survive JSON, unlike Infinity -> null.
+
   assert.equal(JSON.parse(JSON.stringify(encoded)).capUsd, VOICE_COST_LIMIT_OFF);
 });
 
@@ -539,9 +490,7 @@ test('F6: a raw Infinity (pre-sentinel data) is still honoured on read', () => {
 });
 
 test('markIncomplete flags the accounting as partial, without a direction claim', () => {
-  // A response torn down mid-flight never reports usage. We have no token
-  // telemetry for it, so we mark the accounting incomplete rather than invent
-  // a number for a user-visible dollar figure.
+
   const tracker = createVoiceCostTracker({ tier: 'standard' });
   tracker.record(dollarsOfUsage(1));
   assert.equal(tracker.state().incomplete, false);
@@ -555,9 +504,7 @@ test('markIncomplete flags the accounting as partial, without a direction claim'
 });
 
 test('the incomplete marker never claims the total is a minimum', () => {
-  // The estimate can run HIGH too — residuals and unknown models bill at
-  // worst-case rates, and sub-cent totals round up — so "at least"/floor
-  // wording would overpromise. Pinned so the copy cannot regress to '+'.
+
   const tracker = createVoiceCostTracker({ tier: 'standard' });
   tracker.record(dollarsOfUsage(1));
   tracker.markIncomplete();
@@ -567,8 +514,7 @@ test('the incomplete marker never claims the total is a minimum', () => {
 });
 
 test('the over-estimate paths that make a floor claim wrong are real', () => {
-  // Demonstrates the premise: worst-case rates for an unknown model exceed the
-  // cheapest known model's, so the estimate is not bounded below by truth.
+
   const unknown = createVoiceCostTracker({ modelId: 'not-a-real-model' });
   const cheapest = createVoiceCostTracker({ modelId: VOICE_MODELS.mini.id });
   assert.ok(

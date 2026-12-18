@@ -1,17 +1,5 @@
 #!/usr/bin/env node
-/**
- * Are the fly_route pins actually load-bearing?
- *
- * A pin that is red only when you delete the whole feature proves very little.
- * This reverts each fix INDIVIDUALLY — the smallest edit that reintroduces the
- * original defect — and requires src/routeCinematics.test.mjs to go red for it.
- * Every entry names the defect it restores, so the count is reproducible rather
- * than asserted in a commit message.
- *
- *   node scripts/qa-flyroute-mutations.mjs
- *
- * Restores the file on exit, including on failure.
- */
+
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

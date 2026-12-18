@@ -1,11 +1,6 @@
 import * as Cesium from 'cesium';
 import { holdContinuousRender, releaseContinuousRender } from './renderGovernor.js';
 
-/**
- * OrbitController — smooth orbit around a target point.
- * Uses scene.preRender for frame-rate-independent 60fps updates.
- * Toggle with O key; auto-stops on POI/city change.
- */
 export class OrbitController {
   constructor(viewer) {
     this.viewer = viewer;
@@ -13,7 +8,7 @@ export class OrbitController {
     this.target = null;
     this.radius = 500;
     this.pitch = -30;
-    this.speed = Cesium.Math.toRadians(6); // ~6°/sec → full rotation in ~60s
+    this.speed = Cesium.Math.toRadians(6);
     this.angle = 0;
     this._removeListener = null;
   }
@@ -34,11 +29,9 @@ export class OrbitController {
     this.pitch = options.pitch || this.pitch;
     this.speed = Cesium.Math.toRadians(options.speed || 6);
     this.active = true;
-    // Orbit mutates the camera from preRender — without a hold the loop
-    // starves after its first idle frame. (perf wave 2)
+
     holdContinuousRender('camera-orbit');
 
-    // Start from the camera's current heading for seamless transition
     this.angle = this.viewer.camera.heading;
 
     let lastTime = Date.now();
@@ -60,9 +53,6 @@ export class OrbitController {
     });
   }
 
-  /**
-   * Stop orbiting. Camera freezes at current position and user regains control.
-   */
   stop() {
     this.active = false;
     releaseContinuousRender('camera-orbit');
@@ -70,7 +60,7 @@ export class OrbitController {
       this._removeListener();
       this._removeListener = null;
     }
-    // Unlock camera for free interaction
+
     this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
   }
 

@@ -1,39 +1,4 @@
 #!/usr/bin/env node
-/**
- * qa-traffic-baseline.mjs — Traffic Phase 0 causal-chain capture.
- *
- * Drives four client/cache conditions and prints the User Timing segments
- * emitted by `src/data/traffic.js` when `?trafficDebug=1` is present:
- *
- *   1. exact-viewport revisit (traffic module's full-road cache),
- *   2. adjacent 0.4–2 km pan (new exact bbox with heavy spatial overlap),
- *   3. cold city (no traffic-module entry for that city),
- *   4. degraded upstream (synthetic delay on `/api/overpass` only).
- *
- * The proxy's actual `X-Overpass-Cache` result is printed for every network
- * pass, so HIT/DISK/MISS/STALE/INFLIGHT is evidence rather than inference.
- * The degraded leg delays request release in Puppeteer; it exercises the same
- * fetch-start→response boundary without adding a failure switch to the
- * application or proxy. Pass `--degraded-delay-ms 0` to skip that leg.
- * TomTom status is intercepted as keyless so no live-flow key is required and
- * the capture isolates the OSM road-to-visible-dot chain.
- *
- * Measurement caveat: durations include instrumentation overhead (observer
- * effect), and timestamps are subject to browser clock-floor quantization.
- * Per-road clock observations also sit inside `road-parse-total` and
- * `waypoint-materialization`, so those segments slightly overstate production.
- *
- * Run with deterministic software GL (relative comparisons only):
- *   node scripts/qa-traffic-baseline.mjs --url http://localhost:4173
- *
- * Run headful on the owner's real-GPU browser surface for reportable numbers:
- *   node scripts/qa-traffic-baseline.mjs --url http://localhost:4173 --headful
- *
- * SwiftShader `scene.sampleHeight` durations are NOT representative of a real
- * GPU. The script prints the detected renderer and repeats this warning when
- * software rendering is detected. It does not write baseline numbers or edit
- * the latency plan.
- */
 
 import puppeteer from 'puppeteer';
 import fs from 'node:fs';
@@ -63,7 +28,7 @@ const CHROME_EXECUTABLE_CANDIDATES = [
 
 function findChromeExecutable() {
   for (const candidate of CHROME_EXECUTABLE_CANDIDATES) {
-    try { if (fs.existsSync(candidate)) return candidate; } catch { /* ignore */ }
+    try { if (fs.existsSync(candidate)) return candidate; } catch {              }
   }
   return null;
 }
@@ -75,7 +40,7 @@ const VIEWS = {
     lon: -97.7431, lat: 30.2672, height: 1500, heading: 8, pitch: -78,
   },
   adjacent: {
-    // 0.0105° longitude at Austin's latitude is ~1.0 km.
+
     lon: -97.7326, lat: 30.2672, height: 1500, heading: 8, pitch: -78,
   },
   coldCity: {
@@ -86,14 +51,12 @@ const VIEWS = {
   },
 };
 
-/** Add `trafficDebug=1` while preserving the caller's path/query/hash. */
 function debugUrl(rawUrl) {
   const url = new URL(rawUrl);
   url.searchParams.set('trafficDebug', '1');
   return url.toString();
 }
 
-/** Position the camera and explicitly raise the boundaries the layer observes. */
 async function moveCamera(page, view) {
   return page.evaluate((v) => {
     const gev = window.__godsEyeView;
@@ -102,7 +65,7 @@ async function moveCamera(page, view) {
     const boundaryTime = performance.now();
     const ellipsoid = gev.viewer.scene.globe.ellipsoid;
     const radians = Math.PI / 180;
-    try { gev.viewer.camera.cancelFlight(); } catch { /* no active flight */ }
+    try { gev.viewer.camera.cancelFlight(); } catch {                        }
     gev.viewer.camera.setView({
       destination: ellipsoid.cartographicToCartesian({
         longitude: v.lon * radians,
@@ -115,17 +78,13 @@ async function moveCamera(page, view) {
         roll: 0,
       },
     });
-    // setView normally propagates through Cesium's render loop. Raising these
-    // explicitly makes the capture boundary deterministic across GPU speeds.
-    // Pairing still flows through camera.changed's schedule-time anchor; the
-    // synthetic moveEnd is emitted only as the same diagnostic used naturally.
+
     gev.viewer.camera.changed.raiseEvent();
     gev.viewer.camera.moveEnd.raiseEvent();
     return { beforeLastUpdate, boundaryTime };
   }, view);
 }
 
-/** Wait until the triggered load finishes and its final render reaches postRender. */
 async function waitForTrafficCapture(page, beforeLastUpdate, boundaryTime) {
   await page.waitForFunction(
     (before, boundary) => {
@@ -143,11 +102,10 @@ async function waitForTrafficCapture(page, beforeLastUpdate, boundaryTime) {
     beforeLastUpdate,
     boundaryTime,
   );
-  // Let a final full-pass postRender land after `_fetching` flips false.
+
   await sleep(150);
 }
 
-/** Return serializable Traffic User Timing measures created after a boundary. */
 function readTrafficMeasures(page, boundaryTime) {
   return page.evaluate((boundary) => performance.getEntriesByType('measure')
     .filter((entry) => entry.name.startsWith('traffic:') && entry.startTime >= boundary)
@@ -159,7 +117,6 @@ function readTrafficMeasures(page, boundaryTime) {
     })), boundaryTime);
 }
 
-/** Drive one measured state and return its raw User Timing measures. */
 async function captureState(page, name, view, setDelay) {
   setDelay(name === 'degraded-upstream' ? DEGRADED_DELAY_MS : 0);
   const { beforeLastUpdate, boundaryTime } = await moveCamera(page, view);
@@ -169,12 +126,10 @@ async function captureState(page, name, view, setDelay) {
   return { name, measures };
 }
 
-/** Format a duration without hiding zero-duration measurements. */
 function ms(value) {
   return Number.isFinite(value) ? value.toFixed(1) : '—';
 }
 
-/** Find one segment for the same trace/pass as a render measure. */
 function matchingMeasure(measures, render, segment) {
   return measures.find((entry) => (
     entry.detail?.segment === segment
@@ -185,7 +140,6 @@ function matchingMeasure(measures, render, segment) {
   ));
 }
 
-/** Fail loudly instead of filtering away a structurally mispaired trace. */
 function assertInteractionIntegrity(capture) {
   const interactionByTrace = new Map();
   for (const entry of capture.measures) {
@@ -205,10 +159,8 @@ function assertInteractionIntegrity(capture) {
   }
 }
 
-/** Convert raw measures into one table row per major/full visible render. */
 function rowsForCapture(capture) {
-  // Correlation violations are capture failures, never rows silently removed
-  // by generation/settle predicates that are tautological after the guard.
+
   assertInteractionIntegrity(capture);
   const renders = capture.measures.filter((entry) => (
     entry.detail?.segment === 'dot-construction'
@@ -269,7 +221,6 @@ function rowsForCapture(capture) {
   });
 }
 
-/** Read the active WebGL renderer for the real-GPU/SwiftShader warning. */
 function readRenderer(page) {
   return page.evaluate(() => {
     const gl = window.__godsEyeView?.viewer?.scene?.context?._gl;
@@ -323,8 +274,6 @@ async function main() {
     });
     page.on('pageerror', (error) => consoleErrors.push(error.message));
 
-    // Force keyless traffic and optionally hold Overpass requests to model a
-    // degraded proxy/upstream. No server key or proxy debug endpoint is needed.
     await page.setRequestInterception(true);
     page.on('request', async (request) => {
       if (request.url().includes('/api/tomtom/status')) {
@@ -338,7 +287,7 @@ async function main() {
       if (activeProxyDelayMs > 0 && request.url().includes('/api/overpass')) {
         await sleep(activeProxyDelayMs);
       }
-      try { await request.continue(); } catch { /* page closed or already handled */ }
+      try { await request.continue(); } catch {                                      }
     });
 
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -347,8 +296,6 @@ async function main() {
       { timeout: 60_000 },
     );
 
-    // Disable all persisted overlays, park above traffic's activation ceiling,
-    // then enable traffic without accidentally starting an unmeasured load.
     await page.evaluate(async (highView) => {
       const gev = window.__godsEyeView;
       await gev.dataManager.restoreEnabledLayerIds([]);
@@ -375,7 +322,6 @@ async function main() {
       console.log('  WARNING          : sampleHeight timings are relative-only under SwiftShader/software GL.');
     }
 
-    // Prime Austin once. Its measurements are deliberately not reported.
     console.log('\nPriming the exact Austin viewport (not part of the table)...');
     const prime = await captureState(page, 'prime', VIEWS.austin, (msValue) => {
       activeProxyDelayMs = msValue;
@@ -384,8 +330,6 @@ async function main() {
       throw new Error('trafficDebug instrumentation emitted no dot-construction measure');
     }
 
-    // Clear the last-bounds gate without clearing the module's road cache, then
-    // revisit the byte-identical camera pose for a true client-cache hit.
     await page.evaluate((view) => {
       const gev = window.__godsEyeView;
       const ellipsoid = gev.viewer.scene.globe.ellipsoid;

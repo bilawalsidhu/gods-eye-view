@@ -224,8 +224,7 @@ test('schema-valid specialist rows rejected by normalization do not count toward
       const parsed = new URL(String(url));
       if (!unhealthy) return responseJson(healthyRowsForQuery(url));
       if (!parsed.searchParams.has('tag')) return responseJson(replacementRows);
-      // The row is structurally valid but fails the product's accepted-row
-      // policy, so these specialist responses must count as failed coverage.
+
       return responseJson([station({ lastcheckok: 0 })]);
     },
   });

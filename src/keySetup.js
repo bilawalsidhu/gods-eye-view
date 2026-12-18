@@ -1,20 +1,5 @@
-/**
- * The POWER UP surface — paste a key, get a power.
- *
- * A small chip sits bottom-right whenever the app is running under the dev
- * server with keys still missing. It opens a dialog rendered ENTIRELY from
- * GET /api/setup/status (the registry lives in src/keySetupCore.mjs and this
- * module never duplicates it): one row per key, what it unlocks, where to get
- * it, and a paste field. SAVE posts to /api/setup/keys, which writes the
- * repo-root .env and restarts the dev server — Vite's client then reloads the
- * page itself, and the pasted key is simply *on*. No hand-edited env files.
- *
- * The surface self-destructs where it cannot work: a prod build (no endpoint)
- * or a LAN visitor (loopback-only endpoint) fails the status fetch, and both
- * the chip and the dialog are removed outright.
- */
 
-/** Chip label — pure, exported for tests. */
+
 export function keySetupChipLabel(status) {
   const missing = Math.max(0, (status?.total || 0) - (status?.setCount || 0));
   return missing > 0 ? `POWER UP · ${missing} ${missing === 1 ? 'KEY' : 'KEYS'} WAITING` : 'POWERED UP';
@@ -57,7 +42,6 @@ export function stripKeylessBasemapFromHash(hash) {
 
 const TIER_DOTS = Object.freeze({ metered: '🔴', free: '🟡' });
 
-/** Build one key row. All content is our own registry text, set via textContent. */
 function buildRow(documentRef, key) {
   const row = documentRef.createElement('section');
   row.className = 'key-setup-row';
@@ -86,8 +70,7 @@ function buildRow(documentRef, key) {
     head.append(exposed);
   }
   if (external) {
-    // Externally supplied credentials (shell env, Keychain, a launcher) are
-    // facts this panel reports, never values it rewrites or deletes.
+
     const badge = documentRef.createElement('span');
     badge.className = 'key-setup-external';
     badge.textContent = 'configured externally';
@@ -112,8 +95,7 @@ function buildRow(documentRef, key) {
     fields.className = 'key-setup-fields';
     for (const envVar of key.envVars) {
       const input = documentRef.createElement('input');
-      // Passwords-style so a pasted key never shows on a shared or recorded
-      // screen — this app gets screen-recorded a lot.
+
       input.type = 'password';
       input.autocomplete = 'off';
       input.spellcheck = false;
@@ -138,10 +120,6 @@ function buildRow(documentRef, key) {
   return row;
 }
 
-/**
- * Wire the chip + dialog. Fire-and-forget from main.js; resolves to null when
- * the surface has no business existing (prod build, LAN visitor, no markup).
- */
 export async function initKeySetup({ documentRef = globalThis.document, fetchImpl } = {}) {
   const chip = documentRef?.getElementById?.('key-setup-chip');
   const root = documentRef?.getElementById?.('key-setup');
@@ -155,8 +133,7 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
     if (!response.ok) throw new Error(String(response.status));
     status = await response.json();
   } catch {
-    // Prod build or non-loopback visitor: the surface cannot function, so it
-    // does not exist. (The README covers .env for headless/self-host setups.)
+
     chip.remove();
     root.remove();
     return null;
@@ -175,8 +152,7 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
   const render = (nextStatus) => {
     status = nextStatus;
     chipLabel.textContent = keySetupChipLabel(status);
-    // Fully powered is the owner's clean screen: the chip retires. The dialog
-    // stays reachable this session (and via ?setup=1) to swap or verify keys.
+
     chip.hidden = status.setCount >= status.total;
     if (!rowsHost) return;
     rowsHost.textContent = '';
@@ -193,8 +169,7 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
 
   const onKeyDown = (event) => {
     if (!open || !visible()) return;
-    // Cooperative ESC contract (see firstRunExperience.js): whoever handles a
-    // key first marks it, and everyone else honours the mark.
+
     if (event.defaultPrevented) return;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -280,12 +255,11 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
             const next = stripKeylessBasemapFromHash(globalThis.location?.hash?.slice(1) || '');
             if (next !== null) globalThis.history?.replaceState?.(null, '', `#${next}`);
           } catch {
-            // Continuity is a nicety, never a blocker.
+
           }
         };
         strip();
-        // The live share writer may re-serialize the still-OSM stack before
-        // the restart's reload lands, so strip again at the door.
+
         globalThis.addEventListener?.('pagehide', strip, { once: true });
       }
       say(`${doneVerb} ${storeLabel()}. Restarting — this page reloads itself.`);
@@ -313,7 +287,7 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
   chip.addEventListener('click', openDialog);
   closeButton?.addEventListener('click', close);
   applyButton?.addEventListener('click', onApply);
-  // Remove buttons are rendered per row; delegate so re-renders stay wired.
+
   rowsHost?.addEventListener('click', (event) => {
     const button = event.target?.closest?.('[data-key-setup-remove]');
     if (!button || busy) return;
@@ -324,9 +298,7 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
       return;
     }
     if (!Array.isArray(envVars) || !envVars.length) return;
-    // Removal is destructive and — behind a framing defense that should already
-    // stop it — a clickjack target. A confirm turns a single aligned click into
-    // a deliberate two-step the lure cannot pre-satisfy.
+
     const ok = typeof globalThis.confirm !== 'function'
       || globalThis.confirm('Remove this key from your saved configuration?');
     if (!ok) return;
@@ -338,12 +310,10 @@ export async function initKeySetup({ documentRef = globalThis.document, fetchImp
 
   render(status);
 
-  // Re-entry for a fully-keyed setup, demos, and support: ?setup=1 opens the
-  // dialog even though the chip has retired.
   try {
     if (new URLSearchParams(globalThis.location?.search || '').get('setup') === '1') openDialog();
   } catch {
-    // An unparsable location never blocks init.
+
   }
 
   return { open: openDialog, close, render };

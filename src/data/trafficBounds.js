@@ -1,19 +1,5 @@
-/**
- * @file Pure geometry helpers for the traffic layer's viewport fetch bounds.
- *
- * C4 fix (2026-07-16): `camera.computeViewRectangle()` spans toward the horizon
- * at oblique pitch, and centering the fetch box on the RECTANGLE MIDPOINT put
- * road fetches tens of km from what the user is actually looking at. The fetch
- * center is now derived from the camera's look-at ground point
- * (`camera.pickEllipsoid` at canvas center — the globe is hidden under Google
- * 3D tiles, so `scene.globe.pick` is not reliable), falling back to the camera
- * nadir, and pulled back toward nadir when the look-at point is beyond a
- * horizon-gaze cap. Kept Cesium-free so it can be unit-tested with node:test.
- *
- * @module data/trafficBounds
- */
 
-/** @const {number} Mean Earth radius in km (spherical approximation). */
+
 const EARTH_RADIUS_KM = 6371;
 
 const toRad = (deg) => (deg * Math.PI) / 180;
@@ -74,7 +60,7 @@ function destinationPoint(lat, lon, bearingRad, distKm) {
     Math.sin(bearingRad) * Math.sin(delta) * Math.cos(p1),
     Math.cos(delta) - Math.sin(p1) * Math.sin(p2)
   );
-  // Normalize longitude to [-180, 180)
+
   const lonDeg = ((toDeg(l2) + 540) % 360) - 180;
   return { lat: toDeg(p2), lon: lonDeg };
 }

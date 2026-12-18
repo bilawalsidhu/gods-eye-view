@@ -91,10 +91,7 @@ function mockContext(target, trace) {
     arc(...args) { record('arc', ...args); },
     arcTo(...args) { record('arcTo', ...args); },
     closePath() { record('closePath'); },
-    // The style is recorded AT fill time, not on assignment, so a pin can prove
-    // which plate token actually reached the canvas rather than which one was
-    // set at some point during the frame. globalAlpha rides along for the same
-    // reason: the backdrop feather is an alpha, not a colour.
+
     fill(path) { record('fill', path, this.fillStyle, this.globalAlpha); },
     stroke(path) { record('stroke', path); },
     fillRect(...args) { record('fillRect', ...args); },
@@ -103,9 +100,6 @@ function mockContext(target, trace) {
   };
 }
 
-// `search` seeds window.location.search. The detection mode banner is developer
-// telemetry gated behind ?detectDebug=1, so any test that uses the banner as its
-// "did this frame repaint" probe must opt in explicitly.
 function installEnvironment({ width = 800, height = 600, dpr = 2, search = '' } = {}) {
   const byId = new Map();
   const paintTrace = [];
@@ -305,10 +299,6 @@ function militaryLayer() {
   };
 }
 
-// One air contact and one space contact, both on screen. The mock camera
-// projects through an identity view-projection, so a position's x/y ARE its
-// normalized device coordinates; these two land ~320px apart and both survive
-// the declutter.
 function mixedTierLayer() {
   return {
     id: 'mixed',
@@ -333,21 +323,19 @@ function mixedTierLayer() {
   };
 }
 
-/** Fill styles that actually reached the shared normal-blend canvas. */
 function sharedFillStyles(env) {
   return env.ctx.calls
     .filter(([name]) => name === 'fill')
     .map(([, , fillStyle]) => fillStyle);
 }
 
-/** Settle a frame so the arbiter has promoted its identities to render entries. */
 function settleFrame(env) {
   env.advance(250);
   env.postRender.raise();
 }
 
 test('detection lifecycle re-hosts unchanged painters behind the sole host listener', () => {
-  // Opts into the telemetry banner: this test reads it as the repaint probe.
+
   const env = installEnvironment({ search: '?detectDebug=1' });
   const modes = [];
   try {
@@ -360,9 +348,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     const root = env.document.getElementById('world-overlay-root');
     const mainCanvas = env.document.getElementById('world-overlay-canvas');
     assert.ok(surface);
-    // The surface must sit in the Cesium container (no stacking context
-    // between it and the WebGL canvas) or its `screen` blend is discarded;
-    // ordering under the card canvas is carried by z-index, not siblinghood.
+
     assert.equal(surface.parentElement, env.viewer.container);
     assert.deepEqual(root.children, [mainCanvas]);
     assert.equal(surface.style.mixBlendMode, 'screen');
@@ -393,14 +379,10 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     assert.equal(Number(canvas.dataset.solveRevision), first.solveRevision);
     assert.equal(canvas.dataset.profile, 'DENSE');
 
-    // The existing 125 ms arbiter cadence remains authoritative.
     env.advance(124);
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().solveRevision, first.solveRevision);
-    // Callsigns paint on the SHARED normal-blend canvas, never on the
-    // screen-blended sensor surface: `screen` can only lighten, so a callout's
-    // dark backing plate is a no-op over sunlit ground and the text dissolves
-    // into it. Brackets, banner and scanlines stay on the sensor surface.
+
     assert.ok(env.ctx.calls.some(([name, text]) => name === 'fillText' && text === 'TEST0'));
     assert.ok(!env.detectionCtx.calls.some(([name, text]) => name === 'fillText' && text === 'TEST0'));
     env.advance(1);
@@ -437,8 +419,6 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     assert.equal(surface.style.opacity, '1');
     assert.ok(bannerCount() > beforeSuspend);
 
-    // These are the exact engine calls made by military style presets after
-    // their production UI gate chooses CRT/NVG/FLIR defaults.
     const expectedThemes = {
       retro: 'contrast(1.08) saturate(1.04) drop-shadow(0 0 3px rgba(255, 176, 56, 0.45))',
       surveillance: 'contrast(1.12) saturate(1.12) drop-shadow(0 0 3px rgba(120, 255, 120, 0.42))',
@@ -485,11 +465,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
 });
 
 test('callouts stop painting the moment the last detectable object goes away', () => {
-  // The callout lane replays the previous solve on frames the sensor lane
-  // skips under load, which is what keeps plates from strobing against
-  // persistent brackets. The cost of that design is that an empty field MUST
-  // clear the replay buffer, or the final callsigns stay stranded on the
-  // shared canvas after the last data layer is switched off.
+
   const env = installEnvironment();
   let objects = [{
     position: new Cesium.Cartesian3(0, 0, 6_356_752),
@@ -504,8 +480,7 @@ test('callouts stop painting the moment the last detectable object goes away', (
     setMode('DENSE');
     env.advance(250);
     env.postRender.raise();
-    // The first frame solves; the arbiter hands the identity back as a render
-    // entry on the frame after that.
+
     env.advance(250);
     env.postRender.raise();
     assert.ok(
@@ -529,10 +504,7 @@ test('callouts stop painting the moment the last detectable object goes away', (
 });
 
 test('every style paints its OWN plate token through the production callout path', () => {
-  // The token table and the direct painter are both pinned elsewhere, but a
-  // pin on either one still passes if the runtime stops consulting the active
-  // theme and freezes on a single plate. This drives the real stash → replay
-  // path once per style and reads the fill style the shared canvas received.
+
   const env = installEnvironment();
   try {
     initWorldOverlay(env.viewer);
@@ -567,10 +539,7 @@ test('every style paints its OWN plate token through the production callout path
 });
 
 test('space-tier callouts take the heavier plate while air contacts keep the light one', () => {
-  // Satellites sit over the high-albedo lit Earth disc far more often than
-  // aircraft do, so the space tier carries the heavier backing. Losing the
-  // tier split is invisible to the token table — only a frame carrying BOTH
-  // tiers at once can show it.
+
   const env = installEnvironment();
   try {
     initWorldOverlay(env.viewer);
@@ -620,7 +589,7 @@ test('surveillance military tier reaches the dedicated render target as shipped 
 });
 
 test('pathological detection paint holds alternate frames without freezing shared lanes', () => {
-  // Opts into the telemetry banner: the held-frame assertions count banner paints.
+
   const env = installEnvironment({ search: '?detectDebug=1' });
   try {
     initWorldOverlay(env.viewer);
@@ -688,10 +657,7 @@ test('detection cannot resurrect a private canvas, listener, matrix, resize, cle
   assert.match(source, /registerWorldOverlayPaintLane\('detection', _paintDetectionLane/);
   assert.match(source, /target: 'detection'/);
   assert.match(source, /shouldPaint: _shouldPaintDetectionLane/);
-  // The three military styles used to carry three copies of these numbers.
-  // They now share ONE frozen object, which Cockpit's force-on reuses too, so
-  // the pin moved from "three identical literals" to "one preset, referenced
-  // three times" — same guarantee, and the copies can no longer drift.
+
   assert.match(
     uiSource,
     /const MILITARY_DETECTION_PRESET = Object\.freeze\(\{ mode: 'dense', densityPct: 75 \}\);/,
@@ -705,11 +671,6 @@ test('detection cannot resurrect a private canvas, listener, matrix, resize, cle
   assert.match(uiSource, /preset\.detection && !this\._detectionUserOverridden/);
 });
 
-// ── Developer telemetry gate (2026-08-20 QA hunt) ───────────────────────────
-// The orange mode banner ("DENSE  VIS:15  SRC:1036  DENS:100%  ELASTIC  0.4ms")
-// painted for every user: CRT/NVG/FLIR auto-enable detection, so engine
-// telemetry was the first thing a visitor saw, overlapping the cockpit callsign
-// block. It is kept as a debug affordance, but must default OFF.
 test('detectionDebugRequested parses the query-string gate and nothing else', () => {
   assert.equal(detectionDebugRequested('?detectDebug=1'), true);
   assert.equal(detectionDebugRequested('?foo=bar&detectDebug=1'), true);
@@ -734,7 +695,7 @@ test('the mode banner is absent by default and present behind the flag', () => {
       setMode('DENSE');
       env.advance(250);
       env.postRender.raise();
-      // The overlay is alive either way — brackets still stroke.
+
       assert.ok(
         env.detectionCtx.calls.some(([name, path]) => name === 'stroke' && path instanceof MockPath2D),
         'detection still paints its contacts regardless of the debug gate',
@@ -752,8 +713,7 @@ test('the mode banner is absent by default and present behind the flag', () => {
 });
 
 test('detection telemetry stays reachable programmatically with the banner hidden', () => {
-  // Hiding the banner must not remove the numbers — getDetectionDiagnostics()
-  // is the supported way to read them, and is what the QA harnesses use.
+
   const env = installEnvironment();
   try {
     initWorldOverlay(env.viewer);
@@ -808,15 +768,6 @@ test('civilian and military AIR brackets cover front, left, and right at Sparse 
   }
 });
 
-/**
- * Two air contacts at the same screen radius, one with the planet behind it and
- * one with sky. The mock camera sits at (0, 0, 10 000 km) and projects through
- * an identity view-projection, so a position's x/y ARE its NDC and z is free:
- * the pole-surface contact looks straight down the axis into the planet, while
- * its mirror sits 10 000 km FURTHER out, so the view ray through it escapes.
- * Equal screen radius keeps the keyhole's radial fade identical for both, which
- * makes the two painted plate alphas directly comparable.
- */
 function backdropLayer() {
   return {
     id: 'flights',
@@ -836,10 +787,7 @@ function backdropLayer() {
 }
 
 test('the backdrop feather reaches the canvas as a lighter plate against sky', () => {
-  // The discriminator and the painter are pinned in their own modules, but both
-  // pins still pass if detection stops carrying the factor between them. This
-  // drives the real collect → solve → stash → replay path and reads the alpha
-  // the shared canvas actually received for each plate.
+
   const env = installEnvironment();
   try {
     initWorldOverlay(env.viewer);
@@ -863,7 +811,7 @@ test('the backdrop feather reaches the canvas as a lighter plate against sky', (
     const lightest = Math.min(...plateAlphas);
     assert.ok(heaviest > 0, 'the grounded contact still gets a plate');
     assert.ok(lightest > 0, 'the sky contact keeps a whisper rather than vanishing');
-    // Reverting the feature makes both plates equal, which fails here first.
+
     assert.ok(
       lightest < heaviest * 0.5,
       `sky plate ${lightest} must be markedly lighter than ground plate ${heaviest}`,

@@ -72,9 +72,7 @@ function mockContext() {
 }
 
 test('the tracked card alpha constant stays bound to the card it describes', () => {
-  // Every ambient backing is specified as a fraction of the tracked readout
-  // card's plate. If the card is ever retuned, this fails first and forces the
-  // ambient family to be re-derived rather than silently drifting apart.
+
   assert.equal(alphaOf(WORLD_OVERLAY_STYLE.background), CARD_PLATE_ALPHA);
 });
 
@@ -87,11 +85,10 @@ test('every detection theme carries a callout plate inside the ambient band', ()
         && plate <= DETECTION_PLATE_BAND.max * CARD_PLATE_ALPHA,
       `${name} callout plate ${plate} outside the ambient band`,
     );
-    // The owner's spec: satellites read over the lit Earth disc, so the space
-    // tier pops slightly harder — but never as heavy as the tracked card.
+
     assert.ok(space > plate, `${name} space plate must exceed the base plate`);
     assert.ok(space < CARD_PLATE_ALPHA, `${name} space plate must stay under the card`);
-    // The scanline wash is a separate token and must not have been repurposed.
+
     assert.notEqual(theme.calloutPlate, theme.labelBg);
   }
 });
@@ -116,7 +113,7 @@ test('an ambient detection callout paints its backing plate under its text', () 
   const firstText = names.indexOf('fillText');
   assert.ok(firstFill >= 0, 'the callout must fill a backing plate');
   assert.ok(firstText > firstFill, 'the plate must be painted before the callsign');
-  // Plate geometry: a rounded rect covering the whole measured label box.
+
   assert.deepEqual(
     ctx.calls.find(([name]) => name === 'roundRect'),
     ['roundRect', 20, 30, 80, 18, 3],
@@ -267,13 +264,7 @@ test('edge-clamped CCTV placements keep leaders vertical unless the anchor is ou
     leaderOffset: 16,
     verticalOnly: true,
   })[0];
-  // RE-SCOPED 2026-08-03. The old contract was `leadToX === 4` here: an anchor
-  // outside the (edge-clamped) card rect pulled the leader endpoint to the card,
-  // making the stub diagonal. That is branch-new — the shipped leader ran from
-  // the anchor's sx to the card edge at the SAME sx, unconditionally — and a
-  // slanted stub is exactly what reads as "this card is not attached to that
-  // camera". Vertical always, even when the card has been clamped sideways off
-  // its anchor.
+
   assert.equal(offRectAnchor.leadFromX, 2);
   assert.equal(offRectAnchor.leadToX, 2,
     'an off-rect anchor keeps the leader vertical rather than slanting it to the card');
@@ -523,7 +514,6 @@ test('track display text is cached across measure and paint and invalidates on c
   );
 });
 
-/** Records the globalAlpha in force at each paint op, which the shared mock does not. */
 function alphaProbe() {
   const ctx = mockContext();
   const alphas = { fill: [], text: [], stroke: [] };
@@ -548,16 +538,12 @@ const CALLOUT_FIXTURE = Object.freeze({
 });
 
 test('a sky-backed callout feathers its PLATE and nothing else', () => {
-  // The owner's call: against the horizon the plate reads as a dark box on an
-  // empty sky and the pre-plate bare text was better. Feathering must land on
-  // the backing only — the callsign, the tier bar and the leader are the
-  // callout's identity and keep the composed fades.
+
   const ground = alphaProbe();
   paintDetectionCallout(ground.ctx, { ...CALLOUT_FIXTURE, plateScale: 1 }, 0.8);
   const sky = alphaProbe();
   paintDetectionCallout(sky.ctx, { ...CALLOUT_FIXTURE, plateScale: SKY_PLATE_SCALE }, 0.8);
 
-  // The plate is the FIRST fill; the tier accent bar is the second.
   assert.ok(Math.abs(ground.alphas.fill[0] - 0.8) < 1e-12, 'ground keeps the full plate');
   assert.ok(
     Math.abs(sky.alphas.fill[0] - 0.8 * SKY_PLATE_SCALE) < 1e-12,
@@ -569,7 +555,7 @@ test('a sky-backed callout feathers its PLATE and nothing else', () => {
   );
   assert.deepEqual(sky.alphas.text, ground.alphas.text, 'text opacity is untouched');
   assert.deepEqual(sky.alphas.stroke, ground.alphas.stroke, 'the leader is untouched');
-  // Same fill token in both: the theme's plate hue is scaled, never swapped.
+
   assert.equal(
     sky.ctx.calls.find(([name]) => name === 'fillStyle')?.[1],
     ground.ctx.calls.find(([name]) => name === 'fillStyle')?.[1],
@@ -577,20 +563,16 @@ test('a sky-backed callout feathers its PLATE and nothing else', () => {
 });
 
 test('a callout with no backdrop information paints at full plate', () => {
-  // Every caller before the backdrop pass omitted plateScale. Defaulting to a
-  // feather would silently strip plates off the tilted-down case the plate was
-  // introduced for, so the default must be the full plate.
+
   const { ctx, alphas } = alphaProbe();
   paintDetectionCallout(ctx, CALLOUT_FIXTURE, 0.5);
   assert.ok(Math.abs(alphas.fill[0] - 0.5) < 1e-12);
 });
 
 test('the sky plate scale is a whisper, not a second plate', () => {
-  // The point of the feather is to land back near the bare-text look the owner
-  // preferred against sky. A scale that drifts up toward 1 quietly restores the
-  // boxes; a negative or >1 scale is nonsense.
+
   assert.ok(SKY_PLATE_SCALE > 0 && SKY_PLATE_SCALE <= 0.35);
-  // Against the lightest shipped plate this must resolve to near-invisible.
+
   const lightest = Math.min(
     ...Object.values(DETECTION_THEME_MAP).map((theme) => alphaOf(theme.calloutPlate)),
   );

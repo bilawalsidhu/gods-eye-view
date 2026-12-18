@@ -128,10 +128,7 @@ test('the Contact panel never hides itself out from under its own NEXT button', 
   const updateContext = ui.match(/\n  updateContext\(info, heading\) \{([\s\S]*?)\n  \}\n\n  scheduleContextLayout\(\)/);
   assert.ok(updateContext, 'Cockpit updateContext is missing');
   const body = updateContext[1];
-  // ui.js cannot be imported under node (Cesium's `mgrs` dependency), so the
-  // decision lives in cockpitMath.resolveCockpitContextReadout and this pins
-  // ui.js to it. The panel hosts PREVIOUS/NEXT: the only reason it may hide is
-  // that no snapshot exists at all.
+
   assert.match(body, /resolveCockpitContextReadout\(\{ snapshot, info \}\)/);
   assert.match(body, /if \(!readout\.visible\) \{[\s\S]*?this\.context\.hidden = true;/);
   assert.equal(
@@ -144,16 +141,15 @@ test('the Contact panel never hides itself out from under its own NEXT button', 
     /snapshot\.subject\?\.layerId !== info\.layerId/,
     'subject identity must never gate panel visibility again',
   );
-  // A foreign subject dashes the nose-relative arrow/bearing only.
+
   assert.match(body, /readout\.aircraftRelative/);
   assert.match(body, /'BRG —'/);
-  // A culled subject holds last-known content behind the CONTACT LOST cue.
+
   assert.match(body, /readout\.contactLost/);
   assert.match(body, /CONTACT LOST/);
   assert.match(body, /this\.context\.dataset\.state = 'lost'/);
   assert.match(body, /if \(readout\.contactLost\) \{/, 'the CONTACT LOST branch is missing');
-  // PREVIOUS/NEXT must be written before any early return, so the operator can
-  // always step off the current contact — including a lost one.
+
   const navIndex = body.indexOf('this.contextNext.disabled');
   const lostIndex = body.indexOf('if (readout.contactLost)');
   assert.ok(navIndex >= 0 && lostIndex > navIndex, 'nav state must be written before the CONTACT LOST return');
@@ -174,8 +170,7 @@ test('the cockpit reads its aircraft from the layer that owns Cesium tracking', 
   assert.ok(read, 'readAircraftInfo is missing');
   assert.match(read[1], /resolveTrackedAircraftInfo\(\{/);
   assert.match(read[1], /gevTrackedId/);
-  // In cockpit mode the controller moves the entity off viewer.trackedEntity,
-  // so its own handle is the tracked identity there.
+
   assert.match(read[1], /this\.viewer\?\.trackedEntity \|\| this\.trackedEntity/);
 });
 
@@ -252,9 +247,7 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
   assert.match(ui, /this\._cockpitRadioToggleBtn\.textContent = radioOpen \? '▶' : '◀';/);
   assert.match(css, /#cockpit-display-panel\s*\{[\s\S]*?display:\s*flex;[\s\S]*?gap:\s*7px;[\s\S]*?padding:\s*0;[\s\S]*?border-top:\s*0;/);
   assert.doesNotMatch(ui, /--cockpit-display-tab-width/);
-  // These two widths size Cockpit Radio and nothing else. They were named for
-  // the Map Stack panel that once shared them; a Radio-specific name is what
-  // keeps a later Map Stack cleanup from silently resizing Radio.
+
   assert.match(css, /--cockpit-radio-collapsed-width:\s*148px/);
   assert.match(css, /--cockpit-radio-expanded-width:\s*232px/);
   assert.doesNotMatch(css, /--map-stack-(?:collapsed|expanded)-width/);
@@ -606,7 +599,7 @@ test('an expanded Cockpit left panel stays above Contact, HUD, and attribution',
   assert.ok(cockpitHud && cockpitIntelHud && leftStack);
   assert.ok(Number(leftStack[1]) > Number(cockpitHud[1]));
   assert.ok(Number(leftStack[1]) > Number(cockpitIntelHud[1]));
-  // Long layer lists scroll inside the panel instead of being clipped away.
+
   assert.match(
     css,
     /\.data-toggle-list\s*\{[\s\S]*?overflow-y:\s*auto;/,
@@ -786,9 +779,7 @@ test('cockpit briefing cycle control keeps its state as the accessible name', ()
 });
 
 test('voice Cockpit entry honours a requested contact layer before it enters', () => {
-  // Field case (mic test 01:43:23): enter with targetLayer:"military" reported
-  // ok:true on a FLIGHTS subject — the requested layer was read only by
-  // next/previous, so entry silently used whatever was already tracked.
+
   const branch = ui.slice(
     ui.indexOf("if (normalized === 'enter') {"),
     ui.indexOf("if (normalized === 'exit') {"),
@@ -800,17 +791,15 @@ test('voice Cockpit entry honours a requested contact layer before it enters', (
   assert.ok(gateIndex >= 0, 'entry consults the same gate the manual chip uses');
   assert.ok(retargetIndex > gateIndex, 'the requested layer is resolved after the gate');
   assert.ok(enterIndex > retargetIndex, 'and BEFORE the entry transaction runs');
-  // The retarget must be REACHED, not merely present: a guard that can never be
-  // true reproduces the original defect while keeping the call in the source.
+
   assert.match(
     branch,
     /if \(targetLayer\) \{\s*const requested = this\._retargetCockpitEntryLayer\(\{/,
     'the retarget runs whenever a layer was requested',
   );
-  // A retarget invalidates any selection sampled before it, or entry would be
-  // dragged straight back to the wrong layer.
+
   assert.match(branch, /selectedTarget = null;/);
-  // A refused retarget is an honest failure, never a silent wrong-layer entry.
+
   assert.match(branch, /ok: false,[\s\S]*?error: requested\.error,/);
 
   const retarget = ui.slice(
@@ -827,9 +816,7 @@ test('voice Cockpit entry honours a requested contact layer before it enters', (
 });
 
 test('voice Cockpit entry refuses when the entry gate is shut', () => {
-  // The half-entered state the operator reported (a plane anchored under the
-  // camera, no HUD, no exit) is what attempting entry through a shut gate looks
-  // like. Refuse with the reason instead.
+
   const branch = ui.slice(
     ui.indexOf("if (normalized === 'enter') {"),
     ui.indexOf("if (normalized === 'exit') {"),
@@ -840,9 +827,7 @@ test('voice Cockpit entry refuses when the entry gate is shut', () => {
 });
 
 test('cockpit state cannot report entryAllowed while already active', () => {
-  // Cockpit takes the entity off viewer.trackedEntity on entry and NEXT puts
-  // one back, so this flipped true/false between calls while active stayed
-  // true — read by the voice model as a broken half-entered state.
+
   const state = ui.slice(
     ui.indexOf('  getCockpitState() {'),
     ui.indexOf('  _retargetCockpitEntryLayer({'),

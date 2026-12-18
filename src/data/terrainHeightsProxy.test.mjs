@@ -1,5 +1,5 @@
-// Terrain proxy cache/retry mechanics. All dependencies are injected; no real
-// network, disk, or Vite server is involved.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

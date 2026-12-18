@@ -1,11 +1,5 @@
-// src/data/motionModel.js
-/**
- * Pure display-motion math for the aircraft layers. No layer state, no DOM —
- * importable under `node --test`.
- *
- * Turn-rate estimation + constant-rate-turn arc integration are adapted from
- * skylight (https://github.com/cpaczek/skylight, MIT) shared/src/aim.ts.
- */
+
+
 import * as Cesium from 'cesium';
 
 const DEG = Math.PI / 180;
@@ -45,18 +39,11 @@ export function liftRepeatedGroundFix(newest, candidatePosition, onGround) {
   return true;
 }
 
-/** Normalize to (−180, 180]. */
 export function norm180(deg) {
   const n = norm360(deg);
   return n > 180 ? n - 360 : n;
 }
 
-/**
- * Course over ground (deg from north, clockwise) of the chord from → to,
- * measured in `from`'s local ENU frame. Returns null when the chord is shorter
- * than `minChordM` or the motion is vertical-only (direction unreliable —
- * callers fall back to the reported track).
- */
 export function courseBetweenCartesians(from, to, minChordM = 25) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -70,42 +57,20 @@ export function courseBetweenCartesians(from, to, minChordM = 25) {
   const cLon = Math.cos(carto.longitude);
   const e = -sLon * dx + cLon * dy;
   const n = -sLat * cLon * dx - sLat * sLon * dy + cLat * dz;
-  if (e * e + n * n < 1) return null; // < 1 m horizontal — vertical-only motion
+  if (e * e + n * n < 1) return null;
   return norm360(Math.atan2(e, n) / DEG);
 }
 
-// ---------------------------------------------------------------------------
-// Low-speed course tuning (2026-07-03 field test: slow planes + helicopters).
-// The interpolation chord is only trustworthy when the segment actually covers
-// ground: at hover the fix-to-fix chord is a few metres of GPS jitter (its
-// direction a pure random walk), and on a slow tight turn the chord STEPS by
-// the whole per-segment turn at each poll boundary (a 60°/s whip, then frozen).
-// Below the gate the reported per-fix track takes over; below the hold floor
-// nothing is trustworthy and callers keep their previous display course.
-// ---------------------------------------------------------------------------
-
-/** At/below this displayed ground speed the course source is the reported
- *  track only (chord weight 0). ≈30 kt. */
 export const COURSE_TRACK_ONLY_MPS = 15.4;
-/** At/above this displayed ground speed the course source is the chord only
- *  (weight 1) — the regime the owner field-approved; behavior unchanged there.
- *  ≈50 kt. */
+
 export const COURSE_CHORD_ONLY_MPS = 25.7;
-/** Below this displayed speed neither chord nor reported track means anything
- *  (hover / GPS drift — a hovering heli's track is velocity-vector noise):
- *  callers HOLD their previous display course. ≈3 kt. */
+
 export const COURSE_HOLD_SPEED_MPS = 1.5;
-/** Course slew cap at/below the track-only gate. Slow aircraft turn a few °/s;
- *  whipping their nose at the fleet's 60°/s cap reads as a snap. */
+
 export const COURSE_MIN_DPS = 12;
-/** Below this fix ground speed, fix-track deltas are GPS-vector noise, not a
- *  turn — the turn-rate estimator ignores those intervals (a hovering heli's
- *  jitter used to manufacture a fake ±°/s rate that the extrapolation arc then
- *  integrated into a slow pirouette). ≈10 kt. */
+
 export const TURN_MIN_SPEED_MPS = 5;
 
-/** 0 at/below COURSE_TRACK_ONLY_MPS, 1 at/above COURSE_CHORD_ONLY_MPS, linear
- *  between. Non-finite speed (unknown) → 1, the legacy chord behavior. */
 export function speedRamp(speedMps) {
   if (!Number.isFinite(speedMps)) return 1;
   if (speedMps <= COURSE_TRACK_ONLY_MPS) return 0;
@@ -113,27 +78,14 @@ export function speedRamp(speedMps) {
   return (speedMps - COURSE_TRACK_ONLY_MPS) / (COURSE_CHORD_ONLY_MPS - COURSE_TRACK_ONLY_MPS);
 }
 
-/** Shortest-arc angle lerp: from → to by t (t=0 → from, t=1 → to). Also the
- *  course blender (blend chord over track by the speed ramp). */
 export function lerpAngleDeg(fromDeg, toDeg, t) {
   return norm360(fromDeg + norm180(toDeg - fromDeg) * t);
 }
 
-/** Speed-scaled slew cap for limitCourseStep: COURSE_MIN_DPS at low speed
- *  easing to `maxDps` at cruise, so slow aircraft glide through segment
- *  boundaries instead of whipping at the fleet cap. */
 export function courseSlewCapDps(speedMps, maxDps, minDps = COURSE_MIN_DPS) {
   return minDps + (maxDps - minDps) * speedRamp(speedMps);
 }
 
-/**
- * Resolve the kinematics that belong to the position currently being drawn.
- *
- * A feed may transiently report zero or missing ground speed while consecutive
- * fixes still describe clear movement. The delayed renderer already derives a
- * matching segment speed and course from those fixes, so tracking and cockpit
- * consumers should prefer that pair over stale poll fields.
- */
 export function displayedKinematics({
   derivedSpeedMps,
   derivedTrackDeg,
@@ -148,17 +100,6 @@ export function displayedKinematics({
   };
 }
 
-/**
- * Bound forward coasting by the freshest source contact, not only by the last
- * position-fix epoch.
- *
- * ADS-B state vectors often keep receiving velocity/track messages after the
- * last position timestamp. A fixed "60 s after position" ceiling therefore
- * alternates between a frozen icon and a catch-up jump even while the source
- * still hears the aircraft. This horizon permits one grace window after the
- * latest actual contact, while `maximumSec` prevents a cached/stale feed from
- * drifting an aircraft indefinitely.
- */
 export function staleCoastLimitSeconds({
   fixEpochMs,
   lastContactEpochMs,
@@ -174,12 +115,6 @@ export function staleCoastLimitSeconds({
   return Math.min(ceiling, Math.max(floor, contactLeadSec + grace));
 }
 
-/**
- * Shortest-arc rate limiter: step `prevDeg` toward `targetDeg` by at most
- * `maxDegPerSec * dtSec`. Seeds directly on the target when prev is null.
- * Smooths the once-per-fix course step at interpolation-segment boundaries
- * without lagging real turns (real aircraft turn ≤ ~4°/s; limiter default 60°/s).
- */
 export function limitCourseStep(prevDeg, targetDeg, maxDegPerSec, dtSec) {
   if (prevDeg == null || !Number.isFinite(prevDeg)) return norm360(targetDeg);
   const d = norm180(targetDeg - prevDeg);
@@ -188,15 +123,6 @@ export function limitCourseStep(prevDeg, targetDeg, maxDegPerSec, dtSec) {
   return norm360(prevDeg + step);
 }
 
-/**
- * Turn-rate estimate (deg/s) from track samples, with angle unwrapping.
- * Below `noiseFloorDps` returns 0 (treat as straight); clamped to ±maxDps
- * (standard-rate turn is 3°/s). dt sanity window matches our 15–30 s poll
- * cadence (2..120 s). When `minSpeedMps` > 0, intervals whose endpoints carry
- * a FINITE speed below it are skipped — at hover/taxi speed the reported track
- * is GPS-vector noise, not a turn (samples without a speed keep the legacy
- * behavior: no way to tell, so they still count).
- */
 export function estimateTurnRateDps(samples, noiseFloorDps = 0.4, maxDps = 4, minSpeedMps = 0) {
   if (!samples || samples.length < 2) return 0;
   let sum = 0;
@@ -219,9 +145,6 @@ export function estimateTurnRateDps(samples, noiseFloorDps = 0.4, maxDps = 4, mi
   return Math.max(-maxDps, Math.min(maxDps, rate));
 }
 
-/** Adapter: fix history [{time: JulianDate, track, velocity}] →
- *  estimateTurnRateDps, guarded by TURN_MIN_SPEED_MPS (low-speed fix-track
- *  jitter must not manufacture a turn rate). */
 export function turnRateFromFixHistory(history) {
   if (!history || history.length < 2) return 0;
   const t0 = history[0].time;
@@ -237,22 +160,12 @@ export function turnRateFromFixHistory(history) {
   return estimateTurnRateDps(samples, undefined, undefined, TURN_MIN_SPEED_MPS);
 }
 
-/** @constant {number} Metres per degree of latitude (spherical approximation). */
 const METRES_PER_DEG = 111320;
-/** @constant {number} Ground distance between samples along a projected arc
- *  (m). Half a coarse floor cell: the corridor's cell walk joins consecutive
- *  samples with a straight chord, and at this spacing the chord's departure
- *  from the arc is centimetres even on a tight taxi turn. A FIXED sample count
- *  cannot promise that — its spacing grows with speed, so a fast contact's
- *  chords cut corners off its own path. */
+
 export const CORRIDOR_SAMPLE_SPACING_M = 55;
-/** @constant {number} Longest arc a single corridor projects (m). The cell
- *  budget truncates at ~12 cells ≈ 1.3 km anyway, so projecting further just
- *  builds samples the walk will discard. Ground past this is picked up on a
- *  later poll as the display advances into it — the same honest truncation the
- *  straight walk makes. */
+
 export const CORRIDOR_MAX_LENGTH_M = 1300;
-/** Scratch for the shared arc integrator (see arcOffsetEnu). */
+
 const _scratchProjectArc = { east: 0, north: 0, endCourseDeg: 0 };
 
 /**
@@ -281,7 +194,7 @@ export function projectGroundArcLatLon(lat, lon, courseDeg, speedMps, turnRateDp
     return { lat, lon };
   }
   const off = arcOffsetEnu(speedMps, courseDeg, turnRateDps || 0, dtSec, _scratchProjectArc);
-  // Guard the pole: cos(lat) → 0 would send the longitude to infinity.
+
   const cosLat = Math.max(Math.cos(lat * DEG), 1e-6);
   return {
     lat: lat + off.north / METRES_PER_DEG,
@@ -326,8 +239,7 @@ export function corridorPathLatLon({
   if (!Number.isFinite(displayLat) || !Number.isFinite(displayLon)) return [];
   const start = { lat: displayLat, lon: displayLon };
   if (!extrapolating && Number.isFinite(fixLat) && Number.isFinite(fixLon)) {
-    // The dead-reckon LERPS a straight chord between two fixes, so two points
-    // ARE the display path here; the corridor's own walk fills the cells.
+
     return [start, { lat: fixLat, lon: fixLon }];
   }
   const speed = Number.isFinite(speedMps) ? speedMps : 0;
@@ -345,15 +257,9 @@ export function corridorPathLatLon({
   return out;
 }
 
-/**
- * Dead-reckon offset in the local ENU frame: along-track at ground speed,
- * integrating a constant-rate turn when turnRateDps is significant. Writes
- * {east, north, endCourseDeg} into `result` (no allocation) and returns it.
- * Works for negative dt (backward extrapolation — the warm-up path).
- */
 export function arcOffsetEnu(speedMps, trackDeg, turnRateDps, dtSec, result) {
   const tr = trackDeg * DEG;
-  const w = (turnRateDps || 0) * DEG; // rad/s
+  const w = (turnRateDps || 0) * DEG;
   if (Math.abs(w) < 1e-4) {
     result.east = speedMps * Math.sin(tr) * dtSec;
     result.north = speedMps * Math.cos(tr) * dtSec;

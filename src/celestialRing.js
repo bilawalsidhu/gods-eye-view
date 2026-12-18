@@ -1,31 +1,17 @@
 import * as Cesium from 'cesium';
 import { governorRequestRender } from './renderGovernor.js';
 
-/** Outer edge of the existing NVG/FLIR keyhole in normalized shader space. */
 export const KEYHOLE_OUTER_RADIUS = 1.05;
-/** Clearance required before entering the visible state. */
+
 export const GLOBE_ENTER_CLEARANCE_PX = 24;
-/** Clearance below which the overlay leaves the visible state. */
+
 export const GLOBE_EXIT_CLEARANCE_PX = 12;
-/** Minimum stable length of a celestial direction projected into the camera plane. */
+
 export const CELESTIAL_PLANE_EPSILON = 0.045;
-/** Responsive radial fade band used by every keyhole-aligned text overlay —
- * this is the Detection FADE (label/card fading), NOT the scope-mask feather
- * in scopeMask.js. 0.07 since the 2026-08-24 owner final lock (was 0.16). */
+
 export const KEYHOLE_LABEL_FEATHER_RATIO = 0.07;
 export const KEYHOLE_LABEL_FEATHER_MAX_RATIO = 0.4;
-/**
- * First-run OUTSIDE opacity for keyhole-aligned world overlays.
- *
- * 0.01 since 2026-08-24 (owner final lock; 0.03 on 08-23, 0.05 before). Keep in lockstep with
- * `#detection-opacity-slider`'s markup value AND readout in index.html,
- * `_detectionOutsideOpacityPct` in sharelink.js,
- * `GLOBAL_POST_DEFAULTS.detectionOutsideOpacityPct` in ui.js, and
- * `AIRCRAFT_BRACKET_FLOOR_ANCHOR` in detectionPolicy.js — a fresh boot applies
- * no restore, so those literals ARE the first-run state. NOT the `ko` PARSE
- * fallback, which stays at 5 on purpose: a link predating that field was
- * authored when 5 was what its author saw. Pinned in reasonableDefaults.test.mjs.
- */
+
 export const KEYHOLE_OUTSIDE_OPACITY_DEFAULT = 0.01;
 
 const RING_INSET_PX = 11;
@@ -34,12 +20,9 @@ const COLLIDING_MARKER_EXTRA_INSET_PX = 32;
 const MARKER_COLLISION_ANGLE = Cesium.Math.toRadians(6);
 const FULL_GLOBE_RADIUS_RATIO = 0.61;
 const TAU = Math.PI * 2;
-// This overlay is a secondary HUD treatment. Keep it smooth while reserving
-// the majority of the frame budget for Cesium's terrain and 3D tiles.
+
 export const CELESTIAL_MAX_FRAME_RATE = 30;
-// There are two independently rotating effect canvases (sun and moon), so
-// this is a per-layer budget; their combined allocation remains comparable to
-// the former single 4 MP canvas.
+
 export const CELESTIAL_MAX_BACKING_PIXELS = 2_000_000;
 export const CELESTIAL_MAX_BACKING_DIMENSION = 1_600;
 const CELESTIAL_MAX_DEVICE_PIXEL_RATIO = 1.25;
@@ -47,12 +30,10 @@ const CELESTIAL_MAX_DEVICE_PIXEL_RATIO = 1.25;
 let keyholeFadeRatio = KEYHOLE_LABEL_FEATHER_RATIO;
 let keyholeOutsideOpacity = KEYHOLE_OUTSIDE_OPACITY_DEFAULT;
 
-/** Clamp a number to an inclusive range. */
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-/** Update the shared fade distance and outside-opacity floor. */
 export function setKeyholeFadeTuning({ fadeRatio, outsideOpacity } = {}) {
   if (Number.isFinite(fadeRatio)) {
     keyholeFadeRatio = clamp(fadeRatio, 0, KEYHOLE_LABEL_FEATHER_MAX_RATIO);
@@ -63,12 +44,10 @@ export function setKeyholeFadeTuning({ fadeRatio, outsideOpacity } = {}) {
   return getKeyholeFadeTuning();
 }
 
-/** Read the current normalized keyhole fade settings. */
 export function getKeyholeFadeTuning() {
   return { fadeRatio: keyholeFadeRatio, outsideOpacity: keyholeOutsideOpacity };
 }
 
-/** Return the single shared screen-space keyhole circle and label feather. */
 export function getKeyholeGeometry(width, height) {
   const w = Number(width);
   const h = Number(height);
@@ -84,16 +63,10 @@ export function getKeyholeGeometry(width, height) {
   };
 }
 
-/**
- * Compute the radial opacity for a callout's visual center. Text remains fully
- * opaque inside the keyhole and fades linearly to the configured outside-opacity
- * floor through a band derived from the live keyhole radius.
- */
 export function keyholeLabelAlpha(labelX, labelY, width, height) {
   return keyholeLabelAlphaFromGeometry(labelX, labelY, getKeyholeGeometry(width, height));
 }
 
-/** Compute keyhole opacity from geometry already cached by a hot render loop. */
 export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
   if (!geometry || !(geometry.radius > 0) || !Number.isFinite(labelX) || !Number.isFinite(labelY)) return 0;
   const feather = geometry.featherPx;
@@ -104,19 +77,16 @@ export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
   return 1 - (1 - keyholeOutsideOpacity) * progress;
 }
 
-/** Normalize an angle to [0, 2π). */
 export function normalizeAngle(angle) {
   const wrapped = angle % TAU;
   return wrapped < 0 ? wrapped + TAU : wrapped;
 }
 
-/** Return the shortest unsigned distance between two circular angles. */
 export function circularAngleDistance(a, b) {
   const delta = Math.abs(normalizeAngle(a) - normalizeAngle(b));
   return Math.min(delta, TAU - delta);
 }
 
-/** The optical celestial treatment is intentionally limited to Normal view. */
 export function isCelestialRingStyleSupported(styleName) {
   return styleName === 'normal';
 }
@@ -177,7 +147,6 @@ export function isFullGlobeInsideKeyhole(geometry, wasVisible = false) {
   return clearance >= (wasVisible ? GLOBE_EXIT_CLEARANCE_PX : GLOBE_ENTER_CLEARANCE_PX);
 }
 
-/** Return the Earth-disc radius in CSS pixels for a perspective camera. */
 export function earthDiscScreenRadius(cameraDistance, viewportHeight, fovy) {
   const earthRadiusM = Cesium.Ellipsoid.WGS84.maximumRadius;
   if (
@@ -245,7 +214,6 @@ export function projectEarthDiscToViewport(
   };
 }
 
-/** Draw one tapered orbital arc around a celestial marker. */
 function drawTaperedArc(ctx, cx, cy, radius, angle, rgb, strength) {
   const span = 0.82;
   const segments = 18;
@@ -268,13 +236,11 @@ function drawTaperedArc(ctx, cx, cy, radius, angle, rgb, strength) {
   ctx.restore();
 }
 
-/** Draw the soft directional rays cast inward from the sun marker. */
 function drawSunRays(ctx, cx, cy, radius, innerRadius, angle) {
   const sx = cx + Math.cos(angle) * radius;
   const sy = cy + Math.sin(angle) * radius;
   ctx.save();
-  // The reference keeps the globe untouched: all illumination lives in the
-  // annulus between the Earth limb and the outer optics ring.
+
   ctx.beginPath();
   ctx.arc(cx, cy, radius + 3, 0, TAU);
   ctx.arc(cx, cy, innerRadius, 0, TAU, true);
@@ -311,7 +277,6 @@ function drawSunRays(ctx, cx, cy, radius, innerRadius, angle) {
   ctx.restore();
 }
 
-/** Draw a restrained cool haze around the moon sector. */
 function drawMoonHaze(ctx, cx, cy, radius, angle) {
   const mx = cx + Math.cos(angle) * radius;
   const my = cy + Math.sin(angle) * radius;
@@ -328,9 +293,6 @@ function drawMoonHaze(ctx, cx, cy, radius, angle) {
   ctx.restore();
 }
 
-/**
- * Screen-space ring and celestial direction overlay for the full-globe view.
- */
 export class CelestialRing {
   /**
    * @param {Cesium.Viewer} viewer
@@ -365,16 +327,10 @@ export class CelestialRing {
 
     this._buildDOM();
     this._removePostRender = viewer.scene.postRender.addEventListener(() => this._draw());
-    // Pre-existing staleness fix (perf wave 2 review): the ephemeris was
-    // sampled once per visible-enable from the FROZEN app clock, so the
-    // sun/moon markers aged with the app. Resample real wall time each
-    // minute and request the one frame that repaints the ring.
+
     this._ephemerisTimer = setInterval(() => {
       if (!this.enabled) return;
-      // Always mark dirty so a long-hidden interval can't serve stale
-      // sun/moon vectors on return — but only request the repaint frame
-      // while visible; the visibility-restore request (main.js) picks the
-      // dirty flag up immediately. (review finding)
+
       this._ephemerisDirty = true;
       if (typeof document !== 'undefined' && document.hidden) return;
       governorRequestRender('celestial-ephemeris');
@@ -382,7 +338,6 @@ export class CelestialRing {
     this.setEnabled(this.enabled);
   }
 
-  /** Construct cached effect layers and Material Symbols celestial markers. */
   _buildDOM() {
     this._root = document.createElement('div');
     this._root.id = 'celestial-ring-overlay';
@@ -418,16 +373,11 @@ export class CelestialRing {
     this.viewer.container.appendChild(this._root);
   }
 
-  /** Enable or disable the user preference for the effect. */
   setEnabled(enabled) {
     const wasEnabled = this.enabled;
     this.enabled = !!enabled;
     if (this.enabled && !wasEnabled) this._ephemerisDirty = true;
-    // The ring paints its canvases from postRender, which only fires on
-    // rendered frames — under the idle render governor an enable (or the
-    // clearing disable) must request its frame or the ring never draws at
-    // all. Camera motion covers every later repaint; the 60 s ephemeris
-    // timer requests its own. (perf wave 2 fix — owner playtest finding)
+
     if (this.enabled !== wasEnabled) governorRequestRender('celestial-ring');
     this._root.classList.toggle('disabled', !this.enabled);
     if (!this.enabled) {
@@ -437,7 +387,6 @@ export class CelestialRing {
     }
   }
 
-  /** Whether the current camera already frames the complete globe inside the keyhole. */
   isGlobeFullyVisible() {
     const canvas = this.viewer.scene.canvas;
     const width = canvas.clientWidth || canvas.width;
@@ -498,7 +447,6 @@ export class CelestialRing {
     return true;
   }
 
-  /** Clear the backing canvas. */
   _clear() {
     for (const [canvas, ctx] of [[this._sunCanvas, this._sunCtx], [this._moonCanvas, this._moonCtx]]) {
       if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -509,7 +457,6 @@ export class CelestialRing {
     this._outlineRenderKey = '';
   }
 
-  /** Resize the canvas backing store while drawing in CSS pixels. */
   _resize(width, height) {
     const nativeDpr = Math.max(1, window.devicePixelRatio || 1);
     const pixelsScale = Math.sqrt(CELESTIAL_MAX_BACKING_PIXELS / (width * height));
@@ -529,10 +476,6 @@ export class CelestialRing {
     this._renderScale = dpr;
   }
 
-  /**
-   * Sample Earth-fixed directions once per enable. Camera movement only
-   * re-projects these cached vectors; it never re-runs the planetary model.
-   */
   _updateEphemeris(time) {
     if (!this._ephemerisDirty) return true;
 
@@ -551,14 +494,12 @@ export class CelestialRing {
     return true;
   }
 
-  /** Disable after the camera leaves the complete-globe composition. */
   _autoDisable() {
     if (!this.enabled) return;
     this.setEnabled(false);
     this._onAutoDisable?.();
   }
 
-  /** Return the projected Earth disc used for the full-globe gate. */
   _projectedEarthDisc(width, height) {
     return projectEarthDiscToViewport(
       this.viewer,
@@ -569,7 +510,6 @@ export class CelestialRing {
     );
   }
 
-  /** Position one icon-library marker along the keyhole circumference. */
   _positionMarker(marker, cx, cy, radius, angle, opacity) {
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
@@ -582,7 +522,6 @@ export class CelestialRing {
     marker.style.opacity = String(opacity);
   }
 
-  /** Update the cached effect geometry only when camera distance or viewport changes. */
   _renderEffectLayers(cx, cy, radius, rayInnerRadius) {
     const outlineKey = `${cx}:${cy}:${radius}`;
     if (outlineKey !== this._outlineRenderKey) {
@@ -610,7 +549,6 @@ export class CelestialRing {
     }
   }
 
-  /** Per-frame camera projection with GPU-composited cached effect layers. */
   _draw() {
     if (!this.enabled || !this._sunCtx || !this._moonCtx) return;
     const now = performance.now();
@@ -667,9 +605,6 @@ export class CelestialRing {
     this._moonCanvas.style.transform = `rotate(${this._moonAngle}rad)`;
     this._moonCanvas.style.opacity = String(this._moonOpacity);
 
-    // Markers sit inside the illuminated band rather than straddling its outer
-    // stroke. Near conjunction (such as a new moon), keep the true bearings but
-    // move the moon into a second radial lane so both bodies remain legible.
     const markerRadius = radius - MARKER_INSET_PX;
     const markersCollide = circularAngleDistance(this._sunAngle, this._moonAngle)
       < MARKER_COLLISION_ANGLE;
@@ -696,12 +631,10 @@ export class CelestialRing {
     };
   }
 
-  /** Read-only geometry snapshot for browser QA. */
   getDebugState() {
     return this._debug ? { ...this._debug, disc: this._debug.disc ? { ...this._debug.disc } : null } : null;
   }
 
-  /** Detach the render hook and remove all overlay DOM. */
   destroy() {
     if (this._ephemerisTimer) {
       clearInterval(this._ephemerisTimer);

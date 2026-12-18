@@ -26,7 +26,7 @@ import * as Cesium from 'cesium';
  * @type {{ key: string, html: string }[]}
  */
 export const DATA_CREDITS = [
-  // ── Live sources ────────────────────────────────────────────────
+
   {
     key: 'opensky',
     html:
@@ -145,7 +145,7 @@ export const DATA_CREDITS = [
       '<a href="https://terrain.reearth.land" target="_blank" rel="noopener">Re:Earth Terrain</a> / ' +
       'Mapterhorn (CC BY 4.0) / EGM2008 (NGA)',
   },
-  // ── Bundled snapshots ───────────────────────────────────────────
+
   {
     key: 'datacenters',
     html:
@@ -192,8 +192,6 @@ export const TOMTOM_CREDIT = {
     '<a href="https://www.tomtom.com" target="_blank" rel="noopener">TomTom</a>',
 };
 
-/** Registered when the first Natural Earth region outline resolves (public
- * domain — no attribution required; credited as a courtesy). */
 export const NATURAL_EARTH_CREDIT = {
   key: 'natural-earth',
   html:
@@ -236,8 +234,7 @@ export function registerDataCredits(viewer) {
     return;
   }
   for (const { html } of DATA_CREDITS) {
-    // showOnScreen=false → lives in the expandable "Data attribution" popover,
-    // not the on-globe credit line.
+
     creditDisplay.addStaticCredit(new Cesium.Credit(html, false));
   }
 }

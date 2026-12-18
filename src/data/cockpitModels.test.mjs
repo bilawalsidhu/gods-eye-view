@@ -2,22 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-/**
- * Cockpit 3D aircraft policy.
- *
- * Cockpit renders NEARBY traffic with the existing fleet models and leaves
- * everything beyond the band as the shipped contact pips. The behaviour itself
- * is only observable in a browser, but the policy is expressed as a handful of
- * decisions and constants in the two flight layers, and those are exactly what a
- * regression would silently revert. These assertions pin the decisions.
- */
-
 const LAYERS = [
   { name: 'flights', path: new URL('./flights.js', import.meta.url) },
   { name: 'militaryFlights', path: new URL('./militaryFlights.js', import.meta.url) },
 ];
 
-/** Read a `const NAME = <number>;` declaration out of a module's source. */
 function numericConstant(source, name) {
   const match = new RegExp(`const ${name}\\s*=\\s*(\\d+(?:\\.\\d+)?)`).exec(source);
   assert.ok(match, `${name} is declared`);
@@ -46,11 +35,7 @@ for (const layer of LAYERS) {
   });
 
   test(`${layer.name}: the pilot's own airframe stays hidden in cockpit`, () => {
-    // Extra suppressions are allowed (the TR-3B Easter egg shares this guard,
-    // pinned in tr3bRegistry.test.mjs); the cockpit exclusion is what this test
-    // owns. The tracked regime is DEFAULT-ON by camera distance (2026-08-19), so
-    // it no longer routes through the toggle-gated `_modelRegimeActive` — the
-    // suppression is now an explicit early return.
+
     const regime = /function _trackedModelRegimeActive\(\) \{[\s\S]*?\n\}/.exec(source)?.[0];
     assert.ok(regime, '_trackedModelRegimeActive is defined');
     assert.match(regime, /if \(!_trackedIcao \|\| _cockpitContactMode \|\|[\s\S]*?return false;/,
@@ -85,9 +70,7 @@ for (const layer of LAYERS) {
       'Cockpit derives a separate near-contact hysteresis set');
     assert.match(source, /isCockpitContact && !isCockpitNear[\s\S]*cockpitContactDotImage\(\)/,
       'only out-of-range Cockpit contacts become dots');
-    // `_iconKind` is identity for every unconverted contact (see
-    // tr3bRegistry.test.mjs) — it only swaps the glyph for a contact the
-    // operator explicitly converted into a TR-3B.
+
     assert.match(source, /bb\.image = aircraftIcon\(_iconKind\(icao24, meta\?\.klass\)(, bb\._gevIconLarge \? TRACKED_ICON_PX : undefined)?\)/,
       'near contacts and model fallbacks retain the class-derived aircraft silhouette');
     assert.match(source, /bb\.rotation = 0;/,

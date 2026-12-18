@@ -1,40 +1,17 @@
-/**
- * @module annotationGeoJson
- * @description Pure conversion between the runtime annotation model and a GeoJSON
- * FeatureCollection — a durable, testable interchange format for saving, exporting,
- * importing, sharing, and fixture-testing annotations. It is NOT a renderer input:
- * the Cesium/SVG renderers keep consuming runtime annotation objects. This module is
- * deliberately Cesium-free and dependency-free so it can run in tests and any context.
- *
- * Mapping (one Feature per mark; project fields namespaced `gev:`):
- *   pin | highlight | label  ->  Point      (anchor)
- *   arrow                     ->  LineString (anchor -> to)
- *   route                     ->  LineString (the routed path)
- *   area (with a ring)        ->  Polygon    (the footprint ring; centroid in `gev:anchor`)
- *   area (no ring)            ->  Point      (degenerate area; renders as a marker)
- *
- * Coordinates are GeoJSON positions `[lon, lat]`, or `[lon, lat, height]` when a height
- * is present (anchor / route / arrow). Area ring vertices are 2D `[lon, lat]` (the runtime
- * ring has no per-vertex height). Conversions are LOSSLESS for the semantic fields; transient
- * render state (alpha/bornAt/createdAt/expiring) is intentionally NOT carried — an importer
- * re-initializes it.
- */
+
 
 const VALID_TYPES = new Set(['pin', 'highlight', 'label', 'arrow', 'route', 'area']);
 
-/** {lon,lat,height?} -> GeoJSON position, or null if not a finite lon/lat. */
 function toPosition(p) {
   if (!p || !Number.isFinite(p.lon) || !Number.isFinite(p.lat)) return null;
   return Number.isFinite(p.height) ? [p.lon, p.lat, p.height] : [p.lon, p.lat];
 }
 
-/** GeoJSON position -> {lon,lat,height?}, or null if malformed. */
 function fromPosition(c) {
   if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
   return Number.isFinite(c[2]) ? { lon: c[0], lat: c[1], height: c[2] } : { lon: c[0], lat: c[1] };
 }
 
-/** Mean of a runtime ring (`[[lon,lat],...]`), used as a fallback area anchor on import. */
 function ringCentroid(ring) {
   if (!Array.isArray(ring) || ring.length === 0) return null;
   let sx = 0;
@@ -79,7 +56,7 @@ export function annotationToFeature(anno) {
       if (!Array.isArray(pair) || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) return null;
       ring.push([pair[0], pair[1]]);
     }
-    // GeoJSON linear rings must be explicitly closed (first === last).
+
     const first = ring[0];
     const last = ring[ring.length - 1];
     if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]);
@@ -88,9 +65,9 @@ export function annotationToFeature(anno) {
     properties['gev:buildingHeight'] = anno.buildingHeight ?? null;
     properties['gev:synthesized'] = Boolean(anno.synthesized);
     const anchor = toPosition(anno.anchor);
-    if (anchor) properties['gev:anchor'] = anchor; // preserve the exact centroid, don't recompute
+    if (anchor) properties['gev:anchor'] = anchor;
   } else {
-    // pin / highlight / label, or a degenerate `area` with no ring -> a Point at the anchor.
+
     const anchor = toPosition(anno.anchor);
     if (!anchor) return null;
     geometry = { type: 'Point', coordinates: anchor };
@@ -153,13 +130,13 @@ export function featureToAnnotation(feature) {
   if (g.type === 'Polygon') {
     if (type !== 'area' || !Array.isArray(g.coordinates) || !Array.isArray(g.coordinates[0])) return null;
     const raw = g.coordinates[0];
-    if (raw.length < 4) return null; // a closed triangle is the minimum (4 positions)
+    if (raw.length < 4) return null;
     const ring = [];
     for (const c of raw) {
       if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
       ring.push([c[0], c[1]]);
     }
-    // Drop the GeoJSON closing duplicate to match the runtime ring (not explicitly closed).
+
     const f = ring[0];
     const l = ring[ring.length - 1];
     if (ring.length > 3 && f[0] === l[0] && f[1] === l[1]) ring.pop();
@@ -175,7 +152,6 @@ export function featureToAnnotation(feature) {
     };
   }
 
-  // Point geometry — pin / highlight / label, or a degenerate area.
   if (g.type !== 'Point') return null;
   const anchor = fromPosition(g.coordinates);
   if (!anchor) return null;

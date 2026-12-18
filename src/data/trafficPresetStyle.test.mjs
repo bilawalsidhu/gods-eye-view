@@ -8,7 +8,6 @@ import {
   trafficBucketTier,
 } from './trafficPresetStyle.js';
 
-/** Rec.601 luma of an rgba tuple (rgb 0–255), normalized 0–1. */
 const luma = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 const BUCKETS = ['free', 'slow', 'jam'];

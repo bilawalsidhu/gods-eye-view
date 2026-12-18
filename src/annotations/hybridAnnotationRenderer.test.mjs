@@ -182,7 +182,6 @@ function cameraLookingAt(lon, lat) {
   };
 }
 
-/** Install the browser globals both renderers touch, restored after the test. */
 function installBrowserGlobals(t) {
   const originalDocument = globalThis.document;
   const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
@@ -211,7 +210,6 @@ function installBrowserGlobals(t) {
   });
 }
 
-/** A viewer whose scene/camera is just enough for both sub-renderers. */
 function fakeViewer(lon, lat) {
   const camera = cameraLookingAt(lon, lat);
   const dataSources = [];
@@ -359,14 +357,6 @@ test('hybrid outline upgrade preserves the screen group and adds world geometry'
   renderer.destroy();
 });
 
-// ── Partial-add rollback (review round 2) ─────────────────────────────────────
-//
-// The hybrid builds a mark across TWO sub-renderers. It used to record the
-// route only after both had run, so a throw in the second one left the first
-// one's content live with nothing pointing at it: remove() was a no-op and the
-// engine's rollback (which knows only the id) could not reach it. The next
-// annotate of the same geometry then stacked a fresh mark over that orphan.
-
 test('a sub-renderer throw mid-add leaves state the rollback can still remove', (t) => {
   installBrowserGlobals(t);
   const { viewer, dataSources } = fakeViewer(-99, 31);
@@ -384,8 +374,6 @@ test('a sub-renderer throw mid-add leaves state the rollback can still remove', 
     synthesized: false,
   };
 
-  // The world drape lands first; the screen caption then fails the way a lost
-  // context does, AFTER the world geometry is already on the board.
   const { svg } = findAnnotationGroup(globalThis.document);
   const appendChild = svg.appendChild.bind(svg);
   let failNextInsert = true;
@@ -401,12 +389,9 @@ test('a sub-renderer throw mid-add leaves state the rollback can still remove', 
   assert.equal(dataSources[0].entities.values.length, 2, 'the world drape is already live');
   assert.equal(annotationGroups(svg).length, 0, 'the half-built screen group detached itself');
 
-  // The engine's rollback path — it must reach the partial state by id.
   renderer.remove(anno);
   assert.equal(dataSources[0].entities.values.length, 0, 'partial world state must be released');
 
-  // …and the id is free again: a retry draws ONE mark, not a second one over
-  // an orphan nothing owns.
   renderer.add(anno);
   assert.equal(dataSources[0].entities.values.length, 2, 'the retry draws exactly one world drape');
   assert.equal(annotationGroups(svg).length, 1, 'and exactly one screen caption');
@@ -437,22 +422,17 @@ test('a release that throws keeps the mark addressable for a retry cleanup', (t)
   assert.equal(dataSources[0].entities.values.length, 2);
   assert.equal(annotationGroups(svg).length, 1);
 
-  // The world route releases fine, then the screen release fails part-way
-  // (its fade-out timer throws) — so its SVG group is still in the document.
   const workingSetTimeout = globalThis.window.setTimeout;
   globalThis.window.setTimeout = () => { throw new Error('teardown scheduling failed'); };
   assert.throws(() => renderer.remove(anno), /teardown scheduling failed/);
   assert.equal(dataSources[0].entities.values.length, 0, 'the world route did release');
   assert.equal(annotationGroups(svg).length, 1, 'the screen route did NOT — that is the orphan');
 
-  // Dropping the routing entry here would make that orphan permanently
-  // unreachable. It must still be addressable, so a retry finishes the job.
   globalThis.window.setTimeout = workingSetTimeout;
   renderer.remove(anno);
   assert.equal(annotationGroups(svg).length, 0, 'the retry cleanup must reach the orphan');
   assert.equal(dataSources[0].entities.values.length, 0, 'without double-releasing the world route');
 
-  // Fully released now — a third call is inert.
   renderer.remove(anno);
   assert.equal(annotationGroups(svg).length, 0);
   renderer.destroy();
@@ -475,7 +455,6 @@ test('a world add that fails mid-way leaves its landed entities removable', (t) 
     synthesized: false,
   };
 
-  // The draped fill lands; the outline throws (bad geometry / lost context).
   const entities = dataSources[0].entities;
   const realAdd = entities.add.bind(entities);
   let addsLeft = 1;

@@ -1,7 +1,5 @@
-// src/data/aisLiveVessels.test.mjs
-// Focused tests for the AIS feed-status derivation helper (Batch 10, finding H3/AIS)
-// and the vessel vertical-datum seam (2026-07-27 datum pass — see
-// docs/superpowers/specs/2026-07-27-vessel-datum-design.md).
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -110,7 +108,7 @@ test('closed feed with no rows surfaces "feed disconnected"', () => {
 });
 
 test('non-open status but rows still flowing is treated as stale, not down (null)', () => {
-  // e.g. reconnecting/refreshing while a cached buffer still serves rows.
+
   assert.equal(deriveAisFeedError({ status: 'connecting', error: null }, 30), null);
 });
 
@@ -125,10 +123,6 @@ test('missing status treated as healthy (older/other payload shapes) (null)', ()
   assert.equal(deriveAisFeedError({ error: 'ignored' }, 0), null);
   assert.equal(deriveAisFeedError(null, 0), null);
 });
-
-// --- watchdog statuses -----------------------------------------------------
-// The server reports feed health as live | stale | reconnecting | down. A
-// degraded feed must stay visible even while cached vessels are still drawn.
 
 test("'live' is the healthy status and reads exactly like the older 'open'", () => {
   assert.equal(deriveAisFeedError({ status: 'live', lastMessageAt: 1, error: null }, 42), null);
@@ -203,13 +197,12 @@ test('a degraded feed reports its retry countdown to the chip', () => {
     _applyAisFeedSnapshotForTest({}, {
       status: 'reconnecting',
       reconnectAttempt: 3,
-      nextAttemptAt: 1_060_000, // 60s past the fake clock
+      nextAttemptAt: 1_060_000,
       refreshing: true,
       rows: [],
     });
     assert.equal(aisLiveVesselsLayer.getStats().retryInSec, 60);
 
-    // A feed with nothing scheduled must not invent a countdown.
     _applyAisFeedSnapshotForTest({}, { status: 'live', lastMessageAt: 5, rows: [] });
     assert.equal(aisLiveVesselsLayer.getStats().retryInSec, 0);
   } finally {
@@ -555,7 +548,6 @@ test('superseded AIS response cannot mutate or finalize a replacement request', 
     _setVesselStateForTest({ viewer: {}, records: [oldRecord], loaded: true, lastUpdate: 100 });
     const oldLoad = _loadLivePositionsForTest({});
 
-    // Simulate destroy/re-init replacement. The old fetch intentionally ignores abort.
     _setVesselStateForTest({
       viewer: {},
       records: [replacement],
@@ -776,8 +768,6 @@ test('vessel focus wire restores a hidden sprite before releasing the active pas
   assert.equal(billboard.color.alpha, 1);
 });
 
-// --- Selection gestures (FB-1) ---------------------------------------------
-
 test('vessel selection: empty-space click requests deselection', () => {
   assert.deepEqual(
     reduceVesselSelection({ selectedMmsi: '353136000', gesture: 'click' }),
@@ -821,12 +811,6 @@ test('vessel selection: another vessel replaces selection; same vessel is a no-o
     { action: 'none' },
   );
 });
-
-// ─── canvas-card builders (LabelCollection → canvas-card migration) ──────────
-// Card models are pure: they read a vessel record and return a vesselLabels
-// entry ({position, gapPx, accent, title, details, selected}). Positions pass
-// through untouched (height-datum caveat: vessels anchor at their current
-// rendered positions — no datum work here).
 
 const POS = Cesium.Cartesian3.fromDegrees(4.05, 51.93, 3);
 
@@ -1065,9 +1049,7 @@ test('vessel interaction wire: id-less 3D Tiles pick deselects and resets the HU
     assert.equal(aisLiveVesselsLayer.getSelectedInfo(), null);
     assert.equal(harness.hud.textContent, 'AIS: --');
     assert.equal(harness.hud.classList.contains('active'), false);
-    // Clicking away is a deliberate deselect, not the vessel aging out of the
-    // feed. Consumers that keep a readout on screen (the Cockpit Contact
-    // panel) tear down on 'deliberate' and hold last-known on 'evicted'.
+
     assert.deepEqual(cleared, [{ layerId: 'ais-live-vessels', reason: 'deliberate' }]);
   } finally {
     harness.cleanup();
@@ -1093,7 +1075,7 @@ test('vessel interaction wire: empty pick deselects and emits gev:entity-selecti
     assert.equal(aisLiveVesselsLayer.getSelectedInfo(), null);
     assert.equal(harness.hud.textContent, 'AIS: --');
     assert.equal(harness.hud.classList.contains('active'), false);
-    // Empty pick is a deliberate deselect — see the note above.
+
     assert.deepEqual(cleared, [{ layerId: 'ais-live-vessels', reason: 'deliberate' }]);
   } finally {
     harness.cleanup();
@@ -1454,8 +1436,6 @@ test('buildSelectedVesselCard: destination line + STALE marker; placeholders for
   ]);
 });
 
-// --- Vertical datum (h = N + lift) ------------------------------------------
-
 test('vesselDatumHeightM falls back to lift alone while the geoid grid is cold', () => {
   assert.equal(vesselDatumHeightM(null, 3), 3);
   assert.equal(vesselDatumHeightM(undefined, 2), 2);
@@ -1463,16 +1443,13 @@ test('vesselDatumHeightM falls back to lift alone while the geoid grid is cold',
 });
 
 test('vesselDatumHeightM ADDS the undulation N (sign convention: h = N + lift)', () => {
-  // The classic datum bug is subtracting N. Rotterdam N ≈ +45 must land the
-  // anchor ~48 m ABOVE the ellipsoid; Houston N ≈ −27 lands it ~24 m below.
+
   assert.equal(vesselDatumHeightM(45.2, 3), 48.2);
   assert.equal(vesselDatumHeightM(-27.3, 3), -24.3);
 });
 
 test('EGM96 N pins the field finding: Rotterdam sea sits ~45 m ABOVE the ellipsoid, Houston ~27 m below', async () => {
-  // Confirmed live 2026-07-28: chevrons at ellipsoid height 0 are occluded by
-  // the Rotterdam sea mesh (N positive) but visible at Houston (N negative).
-  // These bands also feed scripts/qa-vessel-datum.mjs.
+
   await ensureGeoidReady();
   const rotterdam = geoidHeight(51.93, 4.05);
   const houston = geoidHeight(29.72, -95.08);
@@ -1480,9 +1457,6 @@ test('EGM96 N pins the field finding: Rotterdam sea sits ~45 m ABOVE the ellipso
   assert.ok(houston > -32 && houston < -22, `N(houston) = ${houston}, expected ≈ −27`);
 });
 
-// One-click transfer (pre-launch defect #4): clicking a vessel gives it the
-// camera, whether the camera was free or tracking something else. The layer
-// only announces the click — the UI owns the flight (src/worldFocus.js).
 test('vessel interaction wire: selecting a vessel by click requests a camera transfer', () => {
   const harness = installWireHarness({ id: makeRecord() }, { selectedRecord: null });
   const requests = [];
@@ -1502,11 +1476,6 @@ test('vessel interaction wire: selecting a vessel by click requests a camera tra
   }
 });
 
-/**
- * Overlay-host recorder whose hitTest answers with one card id. The real host
- * only publishes rects for `interactive` entries, so a stub returning a hit is
- * the same contract a painted, actionable card presents.
- */
 function hostWithCardHit(entryId) {
   return {
     setEntries() {},
@@ -1516,9 +1485,6 @@ function hostWithCardHit(entryId) {
   };
 }
 
-// Card clicks (P1-3): cards paint on a pointer-events:none canvas, so a click
-// on one picks the TERRAIN behind it — which read as empty space and cleared
-// the selection. A card hit must behave exactly like a sprite hit.
 test('vessel interaction wire: clicking a card selects and transfers, like the sprite', () => {
   const harness = installWireHarness({ primitive: {}, content: {}, featureId: 0 }, { selectedRecord: null });
   const requests = [];
@@ -1566,7 +1532,7 @@ test('vessel interaction wire: an unknown card id preserves selection and never 
     WORLD_FOCUS_REQUEST_EVENT,
     (event) => requests.push(event.detail),
   );
-  // An evicted vessel's card id resolves to no live record.
+
   _setVesselOverlayHostForTest(hostWithCardHit('vessel:999999999'));
   try {
     harness.handler.click({ position: { x: 10, y: 20 } });
@@ -1579,8 +1545,7 @@ test('vessel interaction wire: an unknown card id preserves selection and never 
 });
 
 test('vessel interaction wire: a sibling-owned pick wins without selection mutation', () => {
-  // Another layer is already acting on this click; two camera commands is the
-  // worse failure, so the card is not consulted.
+
   registerPickOwner('flights', (pickedId) => pickedId === 'a1b2c3');
   const harness = installWireHarness({ id: 'a1b2c3' });
   const requests = [];
@@ -1626,17 +1591,13 @@ test('vessel interaction wire: deselecting never moves the camera', () => {
 });
 
 test('a vessel analyst record carries the MMSI the tracker keys on', () => {
-  // `id` is a DISPLAY label — the vessel name when it has one — while
-  // selection keys on MMSI. The compact voice payload must carry both, or the
-  // analyst → track_entity handoff hands over a name and nothing resolvable.
+
   const named = mapAnalystRecord({
     mmsi: '366999123', name: 'EVER GIVEN', lat: 37.8, lon: -122.4, speed: 12, type: 'Cargo',
   });
   assert.equal(named.id, 'EVER GIVEN');
   assert.equal(named.mmsi, '366999123', 'the key rides along with the label');
 
-  // A nameless vessel falls back to its MMSI for display; the key is still
-  // present in its own field, so the payload never depends on that collapse.
   const nameless = mapAnalystRecord({ mmsi: '366999124', name: null, lat: 37.9, lon: -122.5 });
   assert.equal(nameless.id, '366999124');
   assert.equal(nameless.mmsi, '366999124');

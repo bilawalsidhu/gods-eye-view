@@ -1,15 +1,4 @@
-/**
- * Shared pick-ownership registry for layers that install their own
- * ScreenSpaceEventHandler click handlers.
- *
- * Problem solved: each entity layer (commercial flights, military flights)
- * receives every LEFT_CLICK. When the user clicks a military aircraft while
- * a commercial flight is tracked, the commercial handler used to classify
- * the pick as "empty space" and clear tracking (with a camera flight) at the
- * same moment the military handler started tracking — two competing camera
- * commands. Layers now register a predicate so siblings can recognize picks
- * that belong to someone else and leave them alone.
- */
+
 
 /** @type {Map<string, (pickedId: string) => boolean>} layerId -> ownership predicate */
 const _owners = new Map();
@@ -31,7 +20,7 @@ export function resolvePickId(picked) {
   const unwrap = (id) => {
     if (id === null || id === undefined) return undefined;
     if (typeof id === 'object') {
-      // AIS vessel record (id object with .mmsi) or Cesium Entity (.id string)
+
       if (typeof id.mmsi === 'string' || typeof id.mmsi === 'number') return id.mmsi;
       if (typeof id.id === 'string' || typeof id.id === 'number') return id.id;
       return undefined;
@@ -77,7 +66,7 @@ export function isOwnedByOtherLayer(layerId, pickedId) {
     try {
       if (predicate(pickedId)) return true;
     } catch {
-      // a broken predicate must never break click handling
+
     }
   }
   return false;

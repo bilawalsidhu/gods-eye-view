@@ -1,21 +1,11 @@
-/**
- * @module worldOverlayDraw
- * @description Pure geometry, measurement, and Canvas2D painters for the
- * shared world overlay. This module owns presentation only: no layer state,
- * fetching, Cesium scene queries, or source selection policy belongs here.
- */
+
 
 import { WORLD_OVERLAY_STYLE } from './worldOverlayTokens.js';
 
-// Two high-cardinality infrastructure sources share this cache; 1024 avoids
-// repeated O(n) eviction scans while keeping host-lifetime retention bounded.
 const TEXT_MEASURE_CACHE_LIMIT = 1024;
 const _textMeasureCache = new Map();
 let _textMeasureCacheSize = 0;
-// Recency is a monotonic integer stamp rather than a doubly linked list: a
-// cache hit happens twice per painted entry per frame, and re-linking four
-// object pointers on every hit costs real write-barrier traffic. A Smi store
-// costs nothing, and eviction (only above the cap) can afford a scan.
+
 let _textMeasureClock = 0;
 let _fontInvalidationInstalled = false;
 let _fontInvalidationGeneration = 0;
@@ -40,14 +30,12 @@ function evictOldestTextMeasureEntry() {
   _textMeasureCacheSize--;
 }
 
-/** Clear cached text widths after web-font availability changes. */
 export function clearWorldOverlayTextMeasureCache() {
   _textMeasureCache.clear();
   _textMeasureCacheSize = 0;
   _textMeasureClock = 0;
 }
 
-/** Install the font-loading invalidation hooks once, when the API exists. */
 export function installWorldOverlayFontInvalidation() {
   if (_fontInvalidationInstalled || typeof document === 'undefined' || !document.fonts) return;
   _fontInvalidationInstalled = true;
@@ -61,7 +49,6 @@ export function installWorldOverlayFontInvalidation() {
   _observedFontSet.addEventListener?.('loadingdone', clearWorldOverlayTextMeasureCache);
 }
 
-/** Remove font hooks and cached measurements when the overlay host is destroyed. */
 export function destroyWorldOverlayDraw() {
   _fontInvalidationGeneration++;
   _observedFontSet?.removeEventListener?.('loadingdone', clearWorldOverlayTextMeasureCache);
@@ -230,7 +217,6 @@ export function altitudeFade(altitudeM, {
   return 1 - (altitudeM - start) / (end - start);
 }
 
-/** Multiply the five independent opacity channels in the binding order. */
 export function combinedOverlayAlpha({
   sourceAlpha = 1,
   temporalFade = 1,
@@ -337,18 +323,12 @@ function writePlacement(out, corner, x, y, w, h, anchorX, anchorY, signedLeaderO
   placement.centerY = placement.rect.y + h / 2;
   placement.anchorX = anchorX;
   placement.anchorY = anchorY;
-  // This value is computed once per entry below and copied into every pooled
-  // placement. Keeping the signed pixel offset a Smi avoids boxing a fresh
-  // `anchor +/- offset` double on every placement write.
+
   placement.leaderOffset = signedLeaderOffset;
   if (corner === 'above' || corner === 'below') {
     placement.leadFromX = anchorX;
     placement.leadFromY = anchorY;
-    // Strictly vertical, always — the shipped leader ran from the anchor's sx to
-    // the card edge at the same sx with no clamp. Clamping the endpoint into the
-    // card rect made the stub visibly diagonal whenever a viewport-edge clamp had
-    // pushed the card sideways off its anchor, which reads as "the card isn't
-    // attached to that camera".
+
     placement.leadToX = anchorX;
     placement.leadToY = corner === 'above' ? placement.rect.y + h : placement.rect.y;
   } else {
@@ -446,9 +426,7 @@ export function placementVariants({
 
 function drawLeader(ctx, placement, accent) {
   ctx.strokeStyle = accent || WORLD_OVERLAY_STYLE.leader;
-  // Leaders are screen-space strokes. Card content may be painted inside an
-  // altitude/distance scale transform, so counter-scale the canvas width to
-  // retain the shipped one-CSS-pixel leader at every card size.
+
   ctx.lineWidth = 1 / (placement.paintScale || 1);
   ctx.beginPath();
   if (placement.leaderOffset === 0) {
@@ -521,7 +499,6 @@ function tacticalAccentColors(entry) {
   return colors;
 }
 
-/** Paint the legacy FIRMS/vessel tactical card inside the shared host. */
 export function paintTacticalCard(ctx, entry, placement, alpha = 1) {
   const selected = entry.selected || entry.variant === 'selected';
   const details = Array.isArray(entry.details) ? entry.details : [];
@@ -575,7 +552,6 @@ export function paintTacticalCard(ctx, entry, placement, alpha = 1) {
   return placement.rect;
 }
 
-/** Paint a compact ambient label. */
 export function paintLabel(ctx, entry, placement, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -588,7 +564,6 @@ export function paintLabel(ctx, entry, placement, alpha = 1) {
   return placement.rect;
 }
 
-/** Paint a compact track label with optional inline detail. */
 export function paintTrack(ctx, entry, placement, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -605,7 +580,6 @@ export function paintTrack(ctx, entry, placement, alpha = 1) {
   return placement.rect;
 }
 
-/** Paint a standard detail card. */
 export function paintCard(ctx, entry, placement, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -615,7 +589,6 @@ export function paintCard(ctx, entry, placement, alpha = 1) {
   return placement.rect;
 }
 
-/** Paint a thumbnail card. The image slot remains source-owned. */
 export function paintThumbnail(ctx, entry, placement, alpha = 1) {
   const layout = entry._overlayLayout || {};
   const { x, y, w, h } = placement.rect;
@@ -640,8 +613,7 @@ export function paintThumbnail(ctx, entry, placement, alpha = 1) {
     try {
       ctx.drawImage(image, imageX, imageY, thumbW, thumbH);
     } catch {
-      // A source may replace/close a live image slot between frames. Chrome
-      // and text remain valid; the next source update supplies the next frame.
+
     }
   }
 
@@ -669,7 +641,6 @@ export function paintThumbnail(ctx, entry, placement, alpha = 1) {
   return placement.rect;
 }
 
-/** Paint the protected selected-card treatment. */
 export function paintSelected(ctx, entry, placement, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -679,7 +650,6 @@ export function paintSelected(ctx, entry, placement, alpha = 1) {
   return placement.rect;
 }
 
-/** Paint the centered protected tracked-target readout treatment. */
 export function paintTracked(ctx, entry, placement, alpha = 1) {
   const details = Array.isArray(entry.details) ? entry.details : [];
   const layout = entry._overlayLayout || {};
@@ -755,8 +725,7 @@ export function paintTracked(ctx, entry, placement, alpha = 1) {
  * @param {number} alpha Composed opacity; already folded through every fade.
  */
 export function paintDetectionCallout(ctx, callout, alpha = 1) {
-  // Scaling globalAlpha rather than rewriting the fill string keeps every
-  // theme's own plate hue and weight, and keeps this painter allocation-free.
+
   ctx.globalAlpha = alpha * (callout.plateScale ?? 1);
   ctx.beginPath();
   roundedRectPath(ctx, callout.x, callout.y, callout.w, callout.h, 3);
@@ -788,7 +757,6 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   }
 }
 
-/** Dispatch a normalized entry to its pure variant painter. */
 export function paintOverlayEntry(ctx, entry, placement, alpha = 1) {
   if (entry.cardStyle === 'tactical') return paintTacticalCard(ctx, entry, placement, alpha);
   if (entry.variant === 'tracked') return paintTracked(ctx, entry, placement, alpha);

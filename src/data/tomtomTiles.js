@@ -1,23 +1,9 @@
-/**
- * @file Pure tile math + budget accounting for the TomTom traffic-flow proxy.
- *
- * Shared by the `/api/tomtom` vite plugin (server-side: coordinate validation,
- * daily budget governor) and `src/data/flowTiles.js` (client-side: which tiles
- * cover the current traffic fetch bounds). Zero dependencies, Cesium-free, so
- * both sides can unit-test against it with node:test.
- *
- * Slippy scheme: standard Web Mercator XYZ, y grows southward
- * (https://wiki.openstreetmap.org/wiki/Slippy_map_tilenames) — the scheme
- * TomTom's `traffic/map/4/tile/flow` endpoints use.
- *
- * @module data/tomtomTiles
- */
 
-/** @const {number} Min supported TomTom flow-tile zoom (proxy validation). */
+
 export const MIN_TILE_ZOOM = 8;
-/** @const {number} Max supported TomTom flow-tile zoom (proxy validation). */
+
 export const MAX_TILE_ZOOM = 16;
-/** @const {number} Web Mercator latitude limit (degrees). */
+
 const MERCATOR_LAT_LIMIT = 85.05112878;
 
 /**
@@ -96,7 +82,7 @@ export function tilesForBounds(bounds, zoom = 12, { maxTiles = 64 } = {}) {
   if (!bounds) return [];
   const { south, west, north, east } = bounds;
   if (![south, west, north, east].every(Number.isFinite)) return [];
-  // Northwest corner has the min x and min y (y grows southward).
+
   const nw = lonLatToTile(Math.min(west, east), Math.max(south, north), zoom);
   const se = lonLatToTile(Math.max(west, east), Math.min(south, north), zoom);
   const tiles = [];
@@ -108,8 +94,6 @@ export function tilesForBounds(bounds, zoom = 12, { maxTiles = 64 } = {}) {
   }
   return tiles;
 }
-
-// ─── Daily budget accounting ───────────────────────────────
 
 /**
  * UTC calendar-day key for budget bucketing.

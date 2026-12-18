@@ -1,4 +1,4 @@
-// src/data/firmsCsv.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,13 +36,13 @@ test('fixture first row maps every field, categorical confidence preserved raw',
   const first = parseFirmsCsv(FIXTURE)[0];
   assert.equal(first.lat, 38.99488);
   assert.equal(first.lon, -121.67046);
-  assert.equal(first.brightness, 303.6); // bright_ti4
-  assert.equal(first.brightnessTi5, 290.73); // bright_ti5
+  assert.equal(first.brightness, 303.6);
+  assert.equal(first.brightnessTi5, 290.73);
   assert.equal(first.frp, 0.53);
-  assert.equal(first.confidence, 'n'); // categorical, passed through untouched
+  assert.equal(first.confidence, 'n');
   assert.equal(first.daynight, 'N');
   assert.equal(first.acqDate, '2026-07-16');
-  assert.equal(first.acqTime, '1006'); // string, as-is
+  assert.equal(first.acqTime, '1006');
   assert.equal(first.satellite, 'N20');
   assert.equal(first.instrument, 'VIIRS');
 });
@@ -71,7 +71,7 @@ test('CRLF line endings and trailing newline tolerated', () => {
   const records = parseFirmsCsv(text);
   assert.equal(records.length, 1);
   assert.equal(records[0].lat, 38.99488);
-  assert.equal(records[0].daynight, 'N'); // no trailing \r leaking into the last field
+  assert.equal(records[0].daynight, 'N');
 });
 
 test('malformed rows are skipped, valid rows kept', () => {
@@ -104,16 +104,16 @@ test('isLikelyCsv accepts the real fixture', () => {
 });
 
 test('filterTrailing24h: window is [now − 24 h, now + 2 h] inclusive', () => {
-  const now = Date.UTC(2026, 6, 16, 12, 0); // 2026-07-16 12:00Z
+  const now = Date.UTC(2026, 6, 16, 12, 0);
   const rec = (acqDate, acqTime) => ({ acqDate, acqTime });
   const records = [
-    rec('2026-07-15', '1159'), // 24h + 1min old → out
-    rec('2026-07-15', '1200'), // exactly 24h old → in (inclusive)
-    rec('2026-07-15', '1201'), // 23h59m old → in
-    rec('2026-07-16', '1130'), // recent → in
-    rec('2026-07-16', '1400'), // now + 2h (slack boundary) → in
-    rec('2026-07-16', '1401'), // beyond forward slack → out
-    rec('bad-date', '1006'), // unparseable → out
+    rec('2026-07-15', '1159'),
+    rec('2026-07-15', '1200'),
+    rec('2026-07-15', '1201'),
+    rec('2026-07-16', '1130'),
+    rec('2026-07-16', '1400'),
+    rec('2026-07-16', '1401'),
+    rec('bad-date', '1006'),
   ];
   const kept = filterTrailing24h(records, now);
   assert.deepEqual(
@@ -124,8 +124,7 @@ test('filterTrailing24h: window is [now − 24 h, now + 2 h] inclusive', () => {
 
 test('filterTrailing24h on the fixture keeps everything for a same-night now', () => {
   const records = parseFirmsCsv(FIXTURE);
-  // Fixture is a days=2 pull; all rows are 2026-07-16 (10:06Z–21:27Z), so at
-  // 2026-07-17 02:00Z every detection is 4.5–16 h old — all inside 24 h.
+
   const kept = filterTrailing24h(records, Date.UTC(2026, 6, 17, 2, 0));
   assert.equal(kept.length, records.length);
 });

@@ -81,17 +81,7 @@ test('navigation clears dormant tracker IDs without aborting unrelated layer res
 });
 
 test('voice Cockpit entry reaches the camera only through stamping seams', () => {
-  // Cockpit is the camera-authority VETO HOLDER, not a petitioner: routing
-  // entry through _runExplicitNavigation would make it refuse itself, because
-  // cockpitActive is the state entry is trying to reach. What entry owes the
-  // policy is the STAMP that retires deferred navigation — and the voice path
-  // must not acquire the camera by any route that skips it.
-  //
-  // The transaction has exactly two camera-owner mutations, and each one
-  // stamps:
-  //   1. selectedLayer.trackById(id) -> viewer.trackedEntity
-  //        -> viewer.trackedEntityChanged -> _stampNavigation()
-  //   2. cockpitView.enter() -> onCameraTakeover() -> _stampNavigation()
+
   const transaction = body(
     cockpitTracking,
     /export function enterCockpitWithTracking\(\{[\s\S]*?\n\}\) \{([\s\S]*?)\n\}\n/,
@@ -101,35 +91,30 @@ test('voice Cockpit entry reaches the camera only through stamping seams', () =>
     'if (!selectedLayer.trackById?.(selectedTarget.id, { origin: selectionOrigin })) {',
     'if (!entryError) entered = Boolean(cockpitView.enter());',
   ], 'Cockpit entry transaction');
-  // No direct camera control: every mutation goes through a layer tracker or
-  // the cockpit controller, both of which stamp.
+
   assert.doesNotMatch(transaction, /\b(?:viewer\.)?camera\s*(?:\.|\[|=)/);
   assert.doesNotMatch(cockpitTracking, /trackedEntity\s*=/);
   assert.doesNotMatch(cockpitTracking, /flyTo/);
 
-  // Seam 1: any tracker handoff stamps, so the adoption step is covered.
   assert.match(
     ui,
     /viewer\.trackedEntityChanged\.addEventListener\(\(entity\) => \{\s*if \(entity && !this\._disposed\) this\._stampNavigation\(\{ cancelPendingSelection: false \}\);/,
     'tracker handoff must stamp',
   );
-  // Seam 2 is pinned by "Cockpit takeover invalidates deferred work" above.
+
   const control = body(
     ui,
     /if \(normalized === 'enter'\) \{([\s\S]*?)\n    \}/,
     'controlCockpit enter branch',
   );
   assert.match(control, /enterCockpitWithTracking\(\{/);
-  // A refused entry is reported as a failure, never as silent success.
+
   assert.match(control, /ok: entry\.entered,/);
   assert.match(control, /error: entry\.error,/);
 });
 
 test('voice Cockpit next/previous shares the manual Context navigation path', () => {
-  // The voice verb must not grow a private focus route: manual PREVIOUS/NEXT
-  // and the voice verb both hand off through the owning layer's tracker, which
-  // is what stamps. Divergence here is how a voice-only camera path escapes
-  // the arbiter.
+
   assert.match(
     ui,
     /this\._listen\(this\.contextPrevious, 'click', \(\) => this\.navigateContext\(-1, \{ origin: 'user' \}\)\);/,
@@ -158,9 +143,9 @@ test('voice Cockpit next/previous shares the manual Context navigation path', ()
     'this.cockpitView.navigateContext(',
     "normalized === 'next' ? 1 : -1,",
   ], 'controlCockpit navigation branch');
-  // No private camera route around the awareness layer.
+
   assert.doesNotMatch(navigate, /flyTo|camera|trackById|_runExplicitNavigation/);
-  // An exhausted cohort is an honest failure, not a silent success.
+
   assert.match(navigate, /ok: changed,/);
   assert.match(navigate, /error: changed \? null : 'No further context target was available',/);
 });
@@ -236,9 +221,7 @@ test('validated voice camera destinations share the UI navigation authority faca
     'const start = () => {',
     "return typeof runNavigation === 'function' ? runNavigation(start) : start();",
   ], 'route validation before handoff');
-  // The corridor warm is injected the same way the floor READ is — the dolly
-  // never reaches into the data layer itself, and the voice dispatch is the one
-  // place that binds both.
+
   assert.match(voice, /\(lat, lon\) => cachedGroundFloor\(lat, lon\),[\s\S]{0,200}?\(cells\) => warmGroundFloor\(cells\),/);
 });
 

@@ -1,10 +1,9 @@
-/** Normalize a heading into the [0, 360) range. */
+
 export function normalizeHeading(value) {
   if (!Number.isFinite(value)) return 0;
   return ((value % 360) + 360) % 360;
 }
 
-/** Advance a displayed heading along the shortest arc without exceeding a slew rate. */
 export function slewHeading(current, target, maxStepDeg) {
   const from = normalizeHeading(current);
   const to = normalizeHeading(target);
@@ -14,14 +13,6 @@ export function slewHeading(current, target, maxStepDeg) {
   return normalizeHeading(from + step);
 }
 
-/**
- * Return a bounded cockpit-anchor correction for one render step.
- *
- * The cockpit advances inertially from the aircraft's reported course/speed,
- * then uses this amount to converge on the layer's delayed display position.
- * Capping correction below forward speed prevents a late feed fix from
- * becoming a first-person surge or reversal while still removing drift.
- */
 export function cockpitAnchorCorrectionStep(distanceM, speedMps, dtSec) {
   if (!Number.isFinite(distanceM) || distanceM <= 0
     || !Number.isFinite(dtSec) || dtSec <= 0) return 0;
@@ -32,23 +23,17 @@ export function cockpitAnchorCorrectionStep(distanceM, speedMps, dtSec) {
   return Math.min(distanceM, eased, correctionRateMps * dt);
 }
 
-/** Return whether a throttled cockpit presentation update is due. */
 export function cockpitUiUpdateDue(nowMs, lastUpdateMs, intervalMs) {
   if (!Number.isFinite(nowMs) || !Number.isFinite(intervalMs) || intervalMs < 0) return false;
   if (!Number.isFinite(lastUpdateMs) || lastUpdateMs <= 0 || nowMs < lastUpdateMs) return true;
   return nowMs - lastUpdateMs >= intervalMs;
 }
 
-/** Return whether the bounded rendered-surface acquisition window has elapsed. */
 export function cockpitSurfaceWaitExpired(nowMs, startedMs, timeoutMs = 5000) {
   if (![nowMs, startedMs, timeoutMs].every(Number.isFinite) || timeoutMs < 0) return true;
   return nowMs - startedMs >= timeoutMs;
 }
 
-/**
- * Keep the cockpit camera above the shared rendered-surface floor.
- * Unknown floors preserve the proposed camera height.
- */
 export function cockpitGroundSafeHeight(proposedHeightM, groundHeightM, clearanceM) {
   if (!Number.isFinite(proposedHeightM)) return proposedHeightM;
   if (!Number.isFinite(groundHeightM)) return proposedHeightM;
@@ -56,16 +41,11 @@ export function cockpitGroundSafeHeight(proposedHeightM, groundHeightM, clearanc
   return Math.max(proposedHeightM, groundHeightM + clearance);
 }
 
-/**
- * Resolve the cockpit altitude readout without rewriting source aviation data.
- * Confirmed grounded contacts read zero feet; airborne contacts retain MSL.
- */
 export function cockpitAltitudeDisplayFt(altitudeM, onGround) {
   if (onGround === true) return 0;
   return Number.isFinite(altitudeM) ? altitudeM * 3.28084 : null;
 }
 
-/** Format the cockpit Context scope without overstating installation coverage. */
 export function formatCockpitContextScope(subjectLabel, radiusM, installationCoverage = null) {
   const normalizedLabel = typeof subjectLabel === 'string'
     ? subjectLabel.trim() || '—'
@@ -82,13 +62,11 @@ export function formatCockpitContextScope(subjectLabel, radiusM, installationCov
     : base;
 }
 
-/** Return seven 30-degree compass divisions centered on a heading. */
 export function compassDivisions(heading) {
   const center = Math.round(normalizeHeading(heading) / 30) * 30;
   return [-90, -60, -30, 0, 30, 60, 90].map((offset) => normalizeHeading(center + offset));
 }
 
-/** Format a compass division as a cardinal/intercardinal label or degrees. */
 export function formatCompassDivision(heading) {
   const normalized = normalizeHeading(heading);
   const labels = new Map([
@@ -98,7 +76,6 @@ export function formatCompassDivision(heading) {
   return labels.get(normalized) || String(Math.round(normalized)).padStart(3, '0');
 }
 
-/** Choose a readable altitude-tape interval for the current flight level. */
 export function altitudeRulerStep(altitudeFt) {
   if (!Number.isFinite(altitudeFt)) return 500;
   const altitude = Math.max(0, altitudeFt);
@@ -107,10 +84,6 @@ export function altitudeRulerStep(altitudeFt) {
   return 500;
 }
 
-/**
- * Return an odd number of altitude ticks whose fractional slots move smoothly
- * behind a fixed center pointer as altitude changes.
- */
 export function altitudeRulerTicks(altitudeFt, count = 9) {
   if (!Number.isFinite(altitudeFt)) return [];
   const tickCount = Math.max(3, Math.floor(count) | 1);
@@ -132,23 +105,17 @@ export function altitudeRulerTicks(altitudeFt, count = 9) {
   });
 }
 
-/**
- * Return the horizontal inset needed to keep an altitude tick on a circular
- * keyhole rim. The tape places each slot at 8% of its diameter vertically.
- */
 export function altitudeRulerCurveInset(slot) {
   if (!Number.isFinite(slot)) return 0;
   const normalizedY = Math.min(0.92, Math.abs(slot) * 0.16);
   return 1 - Math.sqrt(1 - normalizedY ** 2);
 }
 
-/** Render altitude-tape values as stable five-character flight-deck labels. */
 export function formatAltitudeRulerTick(valueFt) {
   if (!Number.isFinite(valueFt)) return '-----';
   return String(Math.max(0, Math.round(valueFt))).padStart(5, '0');
 }
 
-/** Choose a readable speed-tape interval for the current ground speed. */
 export function speedRulerStep(speedKt) {
   if (!Number.isFinite(speedKt)) return 25;
   const speed = Math.max(0, speedKt);
@@ -157,7 +124,6 @@ export function speedRulerStep(speedKt) {
   return 25;
 }
 
-/** Return moving speed ticks behind a fixed current-speed pointer. */
 export function speedRulerTicks(speedKt, count = 9) {
   if (!Number.isFinite(speedKt)) return [];
   const tickCount = Math.max(3, Math.floor(count) | 1);
@@ -179,13 +145,11 @@ export function speedRulerTicks(speedKt, count = 9) {
   });
 }
 
-/** Render speed-tape values as stable three-character flight-deck labels. */
 export function formatSpeedRulerTick(valueKt) {
   if (!Number.isFinite(valueKt)) return '---';
   return String(Math.max(0, Math.round(valueKt))).padStart(3, '0');
 }
 
-/** Return the initial great-circle bearing between two latitude/longitude points. */
 export function bearingBetweenCoordinates(fromLat, fromLon, toLat, toLon) {
   if (![fromLat, fromLon, toLat, toLon].every(Number.isFinite)) return null;
   const φ1 = fromLat * Math.PI / 180;
@@ -198,7 +162,6 @@ export function bearingBetweenCoordinates(fromLat, fromLon, toLat, toLon) {
   return normalizeHeading(Math.atan2(y, x) * 180 / Math.PI);
 }
 
-/** Return a target bearing relative to the current heading in the [-180, 180) range. */
 export function relativeBearing(bearing, heading) {
   if (!Number.isFinite(bearing) || !Number.isFinite(heading)) return null;
   return ((normalizeHeading(bearing) - normalizeHeading(heading) + 540) % 360) - 180;
@@ -264,29 +227,19 @@ export function resolveCockpitContextReadout({ snapshot = null, info = null } = 
   const trackedId = info?.icao24 ?? info?.id;
   const subjectMatchesTracked = snapshot.subject?.layerId === info?.layerId
     && String(snapshot.subject?.id) === String(trackedId);
-  // `subjectPresent` is absent on snapshots built before the presence signal
-  // existed; only an explicit `false` means the subject left its source.
+
   const contactLost = snapshot.subjectPresent === false;
   return {
     visible: true,
     mode: contactLost ? 'lost' : (subjectMatchesTracked ? 'tracked' : 'foreign'),
     subjectMatchesTracked,
-    // The nose-relative arrow and BRG readout are measured in the tracked
-    // aircraft's own frame; every other value in that row is measured from the
-    // subject. When they are not the same contact, rendering both live shows
-    // one mixed-frame reading as a single measurement, so the aircraft-frame
-    // half is dashed instead.
+
     aircraftRelative: subjectMatchesTracked,
-    // A lost contact holds its last-known values: recomputing them against a
-    // frozen position would present stale geometry as a live reading.
+
     contactLost,
   };
 }
 
-/**
- * Resolve a vertically centered panel slot inside a HUD rail while respecting
- * live rectangles that intersect that rail above or below the viewport center.
- */
 export function resolveHudRailLayout({
   viewportHeight,
   panelHeight,

@@ -293,8 +293,7 @@ test('moving cohorts re-solve with cohort-independent allocation helpers', () =>
 
   const small = measure(12);
   const large = measure(60);
-  // The remaining helpers are layer-scale (quota allocation), so a five-fold
-  // larger cohort must not add a single per-candidate array operation.
+
   assert.deepEqual(large, small);
   assert.ok(small.slice + small.push === 0);
 });
@@ -313,11 +312,7 @@ test('selected-key membership is republished in place across solves', () => {
 });
 
 test('a stateless candidate keeps no corner, no cooldown, and no fades', () => {
-  // Sources that shipped as a per-frame rebuild (CCTV thumbnails) opt out of the
-  // arbiter's statefulness. Everything the default path remembers, this path must
-  // forget: the sticky corner that pinned cards below their icon mid-screen, the
-  // 1.5 s re-entry cooldown that delayed their return after a sweep, and the
-  // enter/exit ramps that a hard-cliff source never had.
+
   const make = (key, overrides = {}) => ({
     key,
     layerId: 'cctv',
@@ -346,13 +341,10 @@ test('a stateless candidate keeps no corner, no cooldown, and no fades', () => {
   assert.equal(arbiter.states.get('cctv:mover').corner, 'below',
     'it took the free corner while the preferred one was blocked');
 
-  // Corner is re-decided from geometry, NOT remembered: with the blocker gone the
-  // card returns to its preferred placement immediately.
   arbiter.solve([mover], { capacity: 1, now: 1100 });
   assert.equal(arbiter.states.get('cctv:mover').corner, 'above',
     'a stateless candidate re-decides its corner instead of sticking');
 
-  // Evicted, then re-offered on the very next solve: no cooldown may block it.
   arbiter.solve([], { capacity: 0, now: 1200 });
   assert.equal(arbiter.states.get('cctv:mover').cooldownUntil, 0,
     'eviction stamps no re-entry cooldown on a stateless candidate');
@@ -363,7 +355,6 @@ test('a stateless candidate keeps no corner, no cooldown, and no fades', () => {
   assert.equal(entry.temporalAlpha, 1,
     'it paints at full alpha on arrival — a hard cliff, not a 150 ms ramp');
 
-  // And it leaves on a cliff too, with no fade-out tail.
   arbiter.solve([], { capacity: 0, now: 1300 });
   const afterExit = arbiter.renderEntries(new Map(), 1310, []);
   assert.equal(afterExit.find((item) => item.candidate.key === 'cctv:mover'), undefined,
@@ -400,16 +391,12 @@ test('a re-solve retries the remembered corner before the first listed placement
   arbiter.solve([blocker, mover], { capacity: 2, now: 1000 });
   assert.equal(arbiter.states.get('flights:mover').corner, 'below');
 
-  // The blocker is gone, so the first listed placement is free again. Sticky
-  // corners are tried FIRST regardless of list order, otherwise a label hops
-  // back and forth every time its neighbour comes and goes.
   arbiter.solve([mover], { capacity: 1, now: 4000 });
   assert.equal(arbiter.states.get('flights:mover').corner, 'below');
 });
 
 test('candidate ordering is stable when the comparator reports a true tie', () => {
-  // Canonically equivalent but distinct strings collate to 0, which is the only
-  // way candidateCompare ties two different identities all the way down.
+
   const tied = (key, x) => ({
     key,
     layerId: 'flights',
@@ -440,8 +427,7 @@ test('each solve starts from an empty collision field', () => {
   const arbiter = new LabelArbiter();
   const first = arbiter.solve(cohort, { capacity: 5, now: 1000, preserveIncumbents: false });
   assert.equal(first.selectedCount, 5);
-  // Identical geometry one solve later: the reused spatial hash must not still
-  // be holding the previous solve's rectangles.
+
   const second = arbiter.solve(cohort, { capacity: 5, now: 5000, preserveIncumbents: false });
   assert.equal(second.selectedCount, 5);
 });
@@ -454,7 +440,7 @@ test('the pooled state list is never handed out to callers', () => {
   const state = arbiter.activeStateAt(0);
   assert.ok(state?.key);
   assert.equal(arbiter.activeStateAt(99), undefined);
-  // Reading twice must not disturb the arbiter's own view of its states.
+
   assert.equal(arbiter.activeStateCount(), arbiter.states.size);
 });
 

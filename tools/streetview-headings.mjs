@@ -1,25 +1,4 @@
 #!/usr/bin/env node
-/**
- * streetview-headings.mjs
- *
- * Fetches Street View static images at 8 compass headings for a given lat/lon.
- * Uses the Street View Static API (not the Tiles API).
- *
- * Usage:
- *   node tools/streetview-headings.mjs --lat 30.268066 --lon -97.742813
- *   node tools/streetview-headings.mjs --lat 30.268066 --lon -97.742813 --fov 90 --pitch -10
- *   node tools/streetview-headings.mjs --lat 30.266476 --lon -97.73719 --neighbors
- *
- * Options:
- *   --lat        Latitude (required)
- *   --lon        Longitude (required)
- *   --fov        Field of view in degrees (default: 90, range: 10-120)
- *   --pitch      Camera pitch in degrees (default: 0, range: -90 to 90)
- *   --size       Image size WxH (default: 640x640)
- *   --outdir     Output directory (default: output/)
- *   --key        Google Maps API key (default: reads from .env)
- *   --neighbors  Also fetch 8 images from each first-order neighbor location
- */
 
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -72,15 +51,11 @@ function loadApiKey(overrideKey) {
       const val = trimmed.slice(eqIdx + 1).trim();
       if (key === 'GOOGLE_MAPS_API_KEY' && val) return val;
     }
-  } catch { /* ignore */ }
+  } catch {              }
 
   console.error('Error: No API key found. Set GOOGLE_MAPS_API_KEY in .env or pass --key.');
   process.exit(1);
 }
-
-// ---------------------------------------------------------------------------
-// Fetch first-order neighbor locations via Google's internal metadata endpoint
-// ---------------------------------------------------------------------------
 
 async function getNeighborLocations(lat, lon) {
   const url = `https://maps.googleapis.com/maps/api/js/GeoPhotoService.SingleImageSearch?pb=!1m5!1sapiv3!5sUS!11m2!1m1!1b0!2m4!1m2!3d${lat}!4d${lon}!2d50!3m18!2m2!1sen!2sUS!9m1!1e2!11m12!1m3!1e2!2b1!3e2!1m3!1e3!2b1!3e2!1m3!1e10!2b1!3e2!4m6!1e1!1e2!1e3!1e4!1e8!1e6&callback=_`;
@@ -88,7 +63,7 @@ async function getNeighborLocations(lat, lon) {
   if (!res.ok) return [];
 
   const text = await res.text();
-  // Strip JSONP wrapper: "_ && _( ... )"
+
   const jsonStr = text.replace(/^[^(]*\(\s*/, '').replace(/\s*\)\s*;?\s*$/, '');
   let data;
   try {
@@ -98,17 +73,13 @@ async function getNeighborLocations(lat, lon) {
     return [];
   }
 
-  // Navigate the nested response to extract linked panorama locations.
-  // Structure: data[1][5][0][3][0] is array of linked panos.
-  // Each link: link[2][0] = [null, null, lat, lng], link[3][2][0][0] = street name
   const neighbors = [];
   try {
     const links = data[1][5][0][3][0];
-    // Origin coords from link[0]
+
     const originLat = links[0][2][0][2];
     const originLon = links[0][2][0][3];
 
-    // Skip index 0 (that's the origin pano itself)
     for (let i = 1; i < links.length; i++) {
       const link = links[i];
       const coordBlock = link[2];
@@ -117,7 +88,6 @@ async function getNeighborLocations(lat, lon) {
       const nlon = coordBlock[0][3];
       if (nlat === undefined || nlon === undefined) continue;
 
-      // Haversine distance — only keep first-order neighbors (within ~15m)
       const dlat = (nlat - originLat) * Math.PI / 180;
       const dlon = (nlon - originLon) * Math.PI / 180;
       const a = Math.sin(dlat / 2) ** 2
@@ -126,9 +96,8 @@ async function getNeighborLocations(lat, lon) {
       const dist = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
       if (dist > 15) continue;
 
-      // Extract street name if available
       let street = null;
-      try { street = link[3][2][0][0]; } catch { /* no street name */ }
+      try { street = link[3][2][0][0]; } catch {                      }
       neighbors.push({ lat: nlat, lon: nlon, street, dist });
     }
   } catch {
@@ -137,10 +106,6 @@ async function getNeighborLocations(lat, lon) {
 
   return neighbors;
 }
-
-// ---------------------------------------------------------------------------
-// Fetch 8 heading images for a single location
-// ---------------------------------------------------------------------------
 
 async function fetchHeadingsForLocation(lat, lon, label, directions, opts, apiKey, outdir) {
   console.log(`\n  [${label}] ${lat.toFixed(6)}, ${lon.toFixed(6)}`);
@@ -161,10 +126,6 @@ async function fetchHeadingsForLocation(lat, lon, label, directions, opts, apiKe
   }
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
 async function main() {
   const opts = parseArgs();
   const apiKey = loadApiKey(opts.key);
@@ -172,7 +133,6 @@ async function main() {
   const outdir = resolve(PROJECT_ROOT, opts.outdir);
   mkdirSync(outdir, { recursive: true });
 
-  // Generate headings at the specified step size (default 45°)
   const step = opts.step || 45;
   const directions = [];
   const compassNames = {
@@ -190,10 +150,8 @@ async function main() {
   console.log(`  FOV: ${opts.fov}, Pitch: ${opts.pitch}, Size: ${opts.size}`);
   console.log(`  Neighbors: ${opts.neighbors ? 'yes' : 'no'}`);
 
-  // Fetch origin point
   await fetchHeadingsForLocation(opts.lat, opts.lon, 'origin', directions, opts, apiKey, outdir);
 
-  // Fetch first-order neighbors
   if (opts.neighbors) {
     console.log(`\nFetching neighbor locations...`);
     const neighbors = await getNeighborLocations(opts.lat, opts.lon);
@@ -201,13 +159,10 @@ async function main() {
     if (neighbors.length === 0) {
       console.log('  No neighbors found.');
     } else {
-      // Deduplicate: the static API snaps to nearest panorama, so nearby coords
-      // resolve to the same imagery. Use the metadata API to get the actual pano_id
-      // each coord resolves to, and skip duplicates.
+
       console.log(`  Raw neighbors: ${neighbors.length} (deduplicating via metadata...)`);
       const seenPanos = new Set();
 
-      // Mark origin pano as seen
       const originMeta = await fetch(
         `https://maps.googleapis.com/maps/api/streetview/metadata?location=${opts.lat},${opts.lon}&source=outdoor&key=${apiKey}`,
         { headers: { 'Referer': 'http://localhost:4173/' } }
@@ -227,7 +182,7 @@ async function main() {
         const meta = await metaRes.json();
         if (!meta.pano_id || seenPanos.has(meta.pano_id)) continue;
         seenPanos.add(meta.pano_id);
-        // Use the snapped location from metadata for more accurate coords
+
         uniqueNeighbors.push({
           lat: meta.location.lat,
           lon: meta.location.lng,

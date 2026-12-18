@@ -1,49 +1,4 @@
 #!/usr/bin/env node
-/**
- * cesium-render.mjs
- *
- * Renders a CesiumJS 3D view to a JPEG image using headless Chromium
- * (Puppeteer) with Google 3D Photorealistic tiles.
- *
- * Two modes:
- *
- *   Direct position (camera placed at lat/lon):
- *     node tools/cesium-render.mjs --lat 30.266476 --lon -97.73719 --heading 270 --pitch -15 --height 8
- *
- *   Look-at mode (camera computed to look at a target point):
- *     node tools/cesium-render.mjs --lookat-lat 30.266476 --lookat-lon -97.73719 --heading 270 --pitch -30 --height 20
- *
- * In look-at mode the camera is positioned behind the heading direction at
- * the distance needed so the target point is centered in view. The --height
- * is meters above ground at the *target* point, and --pitch must be negative
- * (looking down).
- *
- * Options:
- *   --lat        Camera latitude (direct mode)
- *   --lon        Camera longitude (direct mode)
- *   --lookat-lat Target latitude to look at (lookat mode)
- *   --lookat-lon Target longitude to look at (lookat mode)
- *   --heading    Compass heading in degrees, 0=N 90=E 180=S 270=W (default: 0)
- *   --pitch      Camera pitch in degrees, 0=horizon -90=down (default: -10)
- *   --height     Height above ground in meters (default: 8)
- *   --fov        Vertical field of view in degrees (default: 60)
- *   --width      Image width in pixels (default: 1280)
- *   --height-px  Image height in pixels (default: 720)
- *   --sse        Max screen-space error, lower = sharper (default: 2)
- *   --timeout    Max total wait in seconds (default: 30)
- *   --outdir     Output directory (default: output/)
- *   --key        Google Maps API key (default: reads from .env)
- *
- * Strategy:
- *   1. Overhead pass (500m up, looking down) to sample ground elevation.
- *   2. Position camera at target level (ground + --height meters).
- *   3. Progressive SSE refinement: step from SSE=16 down to target SSE,
- *      waiting for each LOD level to fully load before requesting more detail.
- *   4. 3-second settle pass for final texture uploads.
- *   5. Screenshot.
- *
- * Dependencies: puppeteer, cesium (for serving assets)
- */
 
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -53,10 +8,6 @@ import puppeteer from 'puppeteer';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
-
-// ---------------------------------------------------------------------------
-// Argument parsing
-// ---------------------------------------------------------------------------
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -111,7 +62,6 @@ function parseArgs() {
     }
   }
 
-  // Validate: need either --lat/--lon or --lookat-lat/--lookat-lon, not both
   const hasDirect = opts.lat !== undefined && opts.lon !== undefined;
   const hasLookat = opts.lookatLat !== undefined && opts.lookatLon !== undefined;
   const hasPartialDirect = (opts.lat !== undefined) !== (opts.lon !== undefined);
@@ -147,10 +97,6 @@ function parseArgs() {
   return opts;
 }
 
-// ---------------------------------------------------------------------------
-// Load API key
-// ---------------------------------------------------------------------------
-
 function loadApiKey(overrideKey) {
   if (overrideKey) return overrideKey;
   if (process.env.GOOGLE_MAPS_API_KEY) return process.env.GOOGLE_MAPS_API_KEY;
@@ -166,15 +112,11 @@ function loadApiKey(overrideKey) {
       const val = trimmed.slice(eqIdx + 1).trim();
       if (key === 'GOOGLE_MAPS_API_KEY' && val) return val;
     }
-  } catch { /* ignore */ }
+  } catch {              }
 
   console.error('Error: No API key found. Set GOOGLE_MAPS_API_KEY in .env or pass --key.');
   process.exit(1);
 }
-
-// ---------------------------------------------------------------------------
-// Temporary HTTP server to serve Cesium assets + render page
-// ---------------------------------------------------------------------------
 
 function startServer() {
   const CESIUM_ROOT = join(PROJECT_ROOT, 'node_modules/cesium/Build/Cesium');
@@ -231,10 +173,6 @@ function startServer() {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
 async function main() {
   const opts = parseArgs();
   const apiKey = loadApiKey(opts.key);
@@ -251,14 +189,13 @@ async function main() {
   console.log(`  FOV      : ${opts.fov}°  Size: ${opts.width}x${opts.heightPx}  SSE: ${opts.sse}`);
   console.log(`  Timeout  : ${opts.timeout}s\n`);
 
-  // Step 1: Start temp HTTP server
   console.log('Starting asset server...');
   const { server, port } = await startServer();
   console.log(`  http://127.0.0.1:${port}\n`);
 
   let browser;
   try {
-    // Step 2: Launch headless Chromium with ANGLE/SwiftShader
+
     console.log('Launching browser...');
     browser = await puppeteer.launch({
       headless: 'new',
@@ -276,13 +213,9 @@ async function main() {
 
     const page = await browser.newPage();
 
-    // Load tiles directly at target resolution.
-    // The HTML page does progressive SSE refinement (16→12→8→6→4→target)
-    // to avoid overwhelming SwiftShader with tile requests all at once.
     const LOAD_W = opts.width, LOAD_H = opts.heightPx;
     await page.setViewport({ width: LOAD_W, height: LOAD_H });
 
-    // Log browser console
     page.on('console', msg => {
       const type = msg.type();
       if (type === 'error' || type === 'warning' || type === 'log') {
@@ -290,7 +223,6 @@ async function main() {
       }
     });
 
-    // Step 3: Navigate to render page with params
     const urlParams = new URLSearchParams({
       heading: opts.heading,
       pitch: opts.pitch,
@@ -301,11 +233,11 @@ async function main() {
       mode: opts.mode,
     });
     if (opts.mode === 'lookat') {
-      // Lookat mode: HTML page computes camera position from target + heading/pitch/height
+
       urlParams.set('targetLat', opts.lookatLat);
       urlParams.set('targetLon', opts.lookatLon);
     } else {
-      // Direct mode: camera placed at lat/lon
+
       urlParams.set('lat', opts.lat);
       urlParams.set('lon', opts.lon);
     }
@@ -313,7 +245,6 @@ async function main() {
     console.log(`Loading Cesium scene (${LOAD_W}x${LOAD_H})...`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
 
-    // Step 4: Wait for tiles to load
     console.log('Waiting for tiles...');
     const timeoutMs = opts.timeout * 1000;
     try {
@@ -325,14 +256,12 @@ async function main() {
       console.log(`  Timed out after ${opts.timeout}s — capturing what we have.`);
     }
 
-    // Check for errors
     const error = await page.evaluate('window.__error');
     if (error) throw new Error(`Cesium error: ${error}`);
 
     const ready = await page.evaluate('window.__tilesReady');
     if (ready) console.log('  Tiles loaded.');
 
-    // Step 5: Screenshot
     const outdir = resolve(PROJECT_ROOT, opts.outdir);
     mkdirSync(outdir, { recursive: true });
 
@@ -351,7 +280,6 @@ async function main() {
 
     console.log(`\nSaved: ${outPath}`);
 
-    // Report ground height and camera info
     const gh = await page.evaluate('window.__groundHeight');
     if (gh !== null) {
       console.log(`  Ground height: ${gh.toFixed(1)}m (WGS84 ellipsoid)`);

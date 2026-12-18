@@ -100,17 +100,11 @@ import {
 } from './focusDeemphasis.js';
 import { holdContinuousRender, releaseContinuousRender } from '../renderGovernor.js';
 
-// ---------------------------------------------------------------------------
-// API endpoints
-// ---------------------------------------------------------------------------
 const FRAME_ENDPOINT = '/api/cctv/frame';
 const SOURCE_ENDPOINT = '/api/cctv/sources';
 const HEALTH_ENDPOINT = '/api/cctv/health';
 const MEDIA_ENDPOINT = '/api/cctv/media';
 
-// ---------------------------------------------------------------------------
-// Timing and geometry constants
-// ---------------------------------------------------------------------------
 const DEFAULT_UPDATE_INTERVAL_MS = 10000;
 const MIN_AUTO_HOP_SEC = 8;
 const MAX_AUTO_HOP_SEC = 90;
@@ -121,62 +115,42 @@ const PROJECTION_ACTIVE_REFRESH_MS = 10000;
 const PROJECTION_IDLE_REFRESH_MS = 60000;
 const PROJECTION_CANVAS_WIDTH = 1920;
 const PROJECTION_CANVAS_HEIGHT = 1080;
-// Downsample grid for the unchanged-frame signature (drawProjectionFrame).
-// 64x36 keeps the 16:9 aspect and reads ~9 KB per check versus the 8.3 MB a
-// full-resolution compare would touch.
+
 const FRAME_SIGNATURE_W = 64;
 const FRAME_SIGNATURE_H = 36;
 const COVERAGE_NEIGHBOR_LIMIT = 14;
 const COVERAGE_NEIGHBOR_RADIUS_KM = 1.8;
-// Staggered geometry/frame loading: ground-sampled coverage geometry is
-// refined in small batches (active camera first, then nearest-to-viewer) so
-// enabling the layer never raycasts every camera in a single frame.
+
 const GEO_LOAD_BATCH_SIZE = 4;
 const GEO_LOAD_BATCH_DELAY_MS = 120;
 const GEO_TRACKING_BATCH_SIZE = 2;
 const GEO_TRACKING_BATCH_DELAY_MS = 250;
 const GEO_PROGRESS_NOTIFY_INTERVAL_MS = 300;
 const GEO_PROGRESS_NOTIFY_BATCH_LIMIT = 10;
-// Throttle for placeholder repaints — the projection RAF loop must not
-// re-fill a 1080p canvas on every frame while a feed image is still loading.
+
 const PLACEHOLDER_REPAINT_MS = 750;
-// v1 key is retired dead data (owner decision #3, §9.3 — WIPE CLEAN, no
-// legacy import): kept here only as a documented constant so nothing ever
-// re-reads it by accident. Exported for the unit suite's "v1 is ignored"
-// assertion; there is NO read path for this key anywhere in the module.
+
 export const CCTV_CALIBRATION_STORAGE_KEY_V1 = 'godsEyeView.cctv.calibration.v1';
-/** v2 store key. Entries: { values: <7-field calibration offsets>, source: 'manual', savedAt: <epoch ms> }. */
+
 export const CCTV_CALIBRATION_STORAGE_KEY_V2 = 'godsEyeView.cctv.calibration.v2';
-// H5: throttle for double-buffered canvas texture swaps (<=1Hz; each swap is a
-// full 1080p texture re-upload because Cesium re-uploads only on a NEW image
-// object reference).
+
 const PROJECTION_TEXTURE_SWAP_MS = 1000;
 const PROJECTION_VERT_ASPECT = PROJECTION_CANVAS_WIDTH / PROJECTION_CANVAS_HEIGHT;
-// V2 frustum geometry (design §2a/§6): the far-cap center + corners never sink
-// below groundAlt + this clearance, so a fabricated pitch (-24°) cannot bury
-// the monitor plane in the 3D tiles. Exported for the unit suite.
+
 export const FRUSTUM_GROUND_CLEARANCE_M = 2;
-/** Public result codes for explicit CCTV camera flights. */
+
 export const CCTV_FOCUS_RESULT = Object.freeze({
   FOCUSED: 'focused',
   NO_ACTIVE_CAMERA: 'no-active-camera',
   TRACKING_HOLDS_VIEW: 'tracking-holds-view',
   COCKPIT_ACTIVE: 'cockpit-active',
 });
-// §9.1 activation obstruction probe: clamp the plane's effective range to just
-// short of the first pickFromRay hit along the frustum axis, with a floor so a
-// point-blank obstruction never collapses the frustum to zero. The floor is
-// the old H6 monitor's 8-15 m distance band: small enough that a pitched-down
-// camera whose axis meets the street ~25 m out still clamps SHORT of the hit
-// (a larger floor would push the plane back through the obstruction).
+
 const PROBE_CLEARANCE_M = 4;
 const PROBE_MIN_RANGE_M = 12;
-// Bounded wait for the enable-time ground-prior batch: warm proxy disk cache
-// resolves in milliseconds; a cold/slow upstream must never hang layer init,
-// so past this budget init proceeds on catalog fallbacks and the batch applies
-// post-hoc (applyLateGroundPriors) when it lands.
+
 const GROUND_PRIOR_INIT_WAIT_MS = 8000;
-/** Default calibration offsets — all zeroed, range scale 1x. */
+
 const DEFAULT_CAMERA_CALIBRATION = Object.freeze({
   offsetNorthM: 0,
   offsetEastM: 0,
@@ -200,7 +174,6 @@ export function calibrationPatchMovesAnchor(patch) {
     Object.prototype.hasOwnProperty.call(patch, 'offsetEastM');
 }
 
-/** Base64-encoded SVG camera icon for billboard rendering. */
 const CAMERA_ICON = (() => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
     <defs>
@@ -221,11 +194,6 @@ const CAMERA_ICON = (() => {
   return 'data:image/svg+xml;base64,' + btoa(svg);
 })();
 
-/**
- * Seed camera definitions used when no live sources are available.
- * Each seed references a city from CITY_POIS and a POI index within that city,
- * plus offsets to place the camera near the POI.
- */
 const CAMERA_SEEDS = [
   { id: 'nyc-midtown-w', cityId: 'nyc', poiIndex: 1, label: 'Midtown West @ 34th', offsetNorthM: 120, offsetEastM: -70, headingDeg: 206, fovDeg: 74, rangeM: 880, elevationM: 26 },
   { id: 'nyc-wtc-n', cityId: 'nyc', poiIndex: 2, label: 'WTC North Plaza', offsetNorthM: 95, offsetEastM: 34, headingDeg: 164, fovDeg: 68, rangeM: 760, elevationM: 32 },
@@ -254,9 +222,6 @@ const CAMERA_SEEDS = [
   { id: 'austin-downtown-west', cityId: 'austin', poiIndex: 1, label: 'Downtown West', offsetNorthM: -120, offsetEastM: -160, headingDeg: 120, fovDeg: 69, rangeM: 700, elevationM: 20 },
 ];
 
-// ---------------------------------------------------------------------------
-// Visual style constants
-// ---------------------------------------------------------------------------
 const IDLE_CAMERA_COLOR = Cesium.Color.fromCssColorString('#6be8ff').withAlpha(0.88);
 const ACTIVE_CAMERA_COLOR = Cesium.Color.fromCssColorString('#ffd97a').withAlpha(0.95);
 const IDLE_COVERAGE_COLOR = Cesium.Color.fromCssColorString('#2fe0ff').withAlpha(0.24);
@@ -264,15 +229,11 @@ const IDLE_COVERAGE_CENTER_MUTED = Cesium.Color.fromCssColorString('#2fe0ff').wi
 const IDLE_COVERAGE_EDGE_MUTED = Cesium.Color.fromCssColorString('#2fe0ff').withAlpha(0.18);
 const ACTIVE_COVERAGE_EDGE = Cesium.Color.fromCssColorString('#8dff87').withAlpha(0.58);
 const ACTIVE_COVERAGE_CENTER = Cesium.Color.fromCssColorString('#d7ff8d').withAlpha(0.82);
-// H6: dimmer depth-fail materials let the active frustum wireframe read
-// through buildings while in monitor fallback mode.
+
 const ACTIVE_COVERAGE_EDGE_DEPTHFAIL = Cesium.Color.fromCssColorString('#8dff87').withAlpha(0.18);
 const ACTIVE_COVERAGE_CENTER_DEPTHFAIL = Cesium.Color.fromCssColorString('#d7ff8d').withAlpha(0.26);
 const PLANE_OUTLINE_COLOR = Cesium.Color.fromCssColorString('#6be8ff').withAlpha(0.55);
 
-// ---------------------------------------------------------------------------
-// Module-scoped mutable state
-// ---------------------------------------------------------------------------
 let _viewer = null;
 let _billboards = null;
 let _records = [];
@@ -281,12 +242,10 @@ let _coverageEntities = [];
 let _projectionEntities = [];
 let _enabled = false;
 let _activeCameraId = null;
-let _coverageMode = 'on'; // 'off' | 'on' (wireframes) | 'viewshed' (color-coded volumes)
+let _coverageMode = 'on';
 let _showProjection = true;
 let _autoHop = false;
-// An explicit empty-space deselect keeps AUTO HOP configured but prevents its
-// timer from silently choosing a replacement. A later explicit activation or
-// AUTO HOP toggle-on releases the hold.
+
 let _autoHopSuspended = false;
 let _autoHopSec = 18;
 let _lastHopAt = 0;
@@ -302,55 +261,38 @@ let _listeners = new Set();
 let _projectionRaf = 0;
 let _removeFocusAppearListener = null;
 let _lastFocusStyleAt = 0;
-/** Icons whose animated emphasis remains outside the 1.0 deadband. */
+
 let _activeFocusStyleCount = 0;
 const _scratchFocusScreen = new Cesium.Cartesian2();
-// Staggered geometry-load queue state (see startGeometryLoadQueue).
+
 let _geoQueue = [];
 let _geoQueueTimer = 0;
 let _geoLoading = false;
 let _geoLoadTotal = 0;
 let _geoLoadDone = 0;
 let _geoProgressNotifier = null;
-// One-shot completion latch for shared floor resolution: the enable-time queue
-// can drain while DEM cells or 3D tiles are still loading. The first update()
-// tick that sees projectionTilesReady() re-enqueues unresolved records ONCE;
-// shared mesh cells remain one-shot and idle ticks stay sample-free. Reset by
-// startGeometryLoadQueue so each enable-time drain gets its own completion pass.
+
 let _tilesReadyReenqueued = false;
-// Calibration ADJUST mode (viewshed/gizmo design §3c): while true, the active
-// camera renders the direct-manipulation gizmo. Reset on layer disable.
+
 let _calibrationMode = false;
 let _gizmo = null;
 let _lastTransientNotifyAt = 0;
-// Cached handle on the active Google Photorealistic 3D Tileset, discovered
-// lazily from scene.primitives. Shared mesh-floor sampling is gated on its
-// tilesLoaded flag so a coarse-LOD miss is never baked in. Cleared when the
-// tileset is destroyed / the layer tears down.
+
 let _activeTileset = null;
-// Task 5: last surface regime the record geometry was recomputed for. The
-// map-stack change listener compares the CURRENT regime (derived live from
-// scene.globe.show) against this so bing→osm switches (same 'terrain-globe'
-// regime) don't trigger a pointless full-catalog rewrite.
+
 let _lastAppliedRegime = null;
-// Task 5: window listener handle for the 'gev:map-stack-changed' CustomEvent
-// main.js dispatches from MapStackController's onChange (removed in destroy).
+
 let _mapStackListener = null;
-// Field-test fix (2026-07-06): camera.moveEnd handle for the horizon-culling
-// pass (removed in destroy). Event-driven only — never a per-frame loop, so
-// the zero-steady-state-work invariant holds.
+
 let _horizonCullListener = null;
-// Ambient card tier state (2026-07-29 design). The card set is rebuilt only
-// on moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE
-// objects shared with the overlay host so landed frames appear without an
-// entry rebuild.
+
 let _cardIds = new Set();
 /** @type {Map<string,{misses:number,since:number}>} */
 let _cardGraceState = new Map();
 /** @type {Map<string,{frame:*, stamp:number, failCount:number, lastAttemptAt:number}>} */
 let _cardFrameSlots = new Map();
 let _cardFetchTimer = 0;
-/** In-flight card-frame fetch count (burst allows up to 4, steady is 1). */
+
 let _cardFetchInFlightCount = 0;
 /** @type {Set<HTMLImageElement>} in-flight fetches, detached on teardown. */
 const _cardFetchImages = new Set();
@@ -359,24 +301,16 @@ const _cardFetchPendingIds = new Set();
 let _cardFetchCount = 0;
 let _cardLastFetchAt = 0;
 let _cardMinFetchSpacingMs = null;
-/** Pacer mode telemetry: 'burst' during cold fill, 'steady' after. */
+
 let _cardFetchMode = 'steady';
-/**
- * Card budget while the staggered geometry drain is running — the raised
- * 20/28/40 tiers resume when loading completes (see refreshAmbientCards).
- */
+
 const CCTV_AMBIENT_CARD_DRAIN_CAP = 16;
 // Global static-frame pacing (owner finding 3): the pacer ticks at the burst
-// spacing (250 ms) but cardFetchPolicy gates launches — cold fill (selected
-// cards still missing their FIRST frame) allows up to 4 in-flight fetches at
-// 250 ms spacing; steady state keeps the salvaged Part C gate of at most one
-// request per second with an in-flight fetch blocking the tick, so slow
-// responses only lower the rate.
+
 const CARD_FETCH_TICK_MS = CCTV_CARD_FETCH_BURST_SPACING_MS;
-// In-view margin so cards whose anchors sit just beyond an edge don't churn
-// while the operator makes minor camera adjustments (Part C recordIsInView).
+
 const CARD_VIEW_MARGIN = 0.06;
-/** Card leader gap: clears the 24px icon (12px half + breathing room). */
+
 const CARD_GAP_PX = 16;
 const CCTV_OVERLAY_SOURCE_OPTIONS = Object.freeze({
   cohortLimit: CCTV_AMBIENT_CARD_MAX,
@@ -398,30 +332,21 @@ const DEFAULT_CCTV_OVERLAY_HOST = Object.freeze({
 });
 let _cctvOverlayHost = DEFAULT_CCTV_OVERLAY_HOST;
 let _projectionOverlayOwnerId = null;
-/**
- * Product presentation option. Shipped behavior keeps the active camera's
- * thumbnail absent because its monitor plane is the active representation.
- */
+
 let _activeCameraCardEnabled = false;
-// Hover-summoned card (owner round 2, item B): pointing at a cardless camera
-// icon shows its card immediately as a PINNED entry (budget-exempt, top
-// draw-pass declutter priority).
-/** Min spacing between hover scene.pick calls (event-driven, user gesture). */
+
 const HOVER_PICK_THROTTLE_MS = 120;
-/** How long the hover card lingers after the pointer leaves the icon. */
+
 const HOVER_RELEASE_MS = 1_000;
-/** Camera id currently holding the hover-summoned pinned card (or null). */
+
 let _hoverCardId = null;
 let _hoverReleaseTimer = 0;
 let _hoverLastPickAt = 0;
 
-/** Test seam: republishes host entries through the real push path, so tests
- * can observe the pristine module default without touching the setter. */
 export function _pushAmbientCardEntriesForTest() {
   pushAmbientCardEntries();
 }
 
-/** Test seam for exercising real layer lifecycle paths without a DOM host. */
 export function _setCctvOverlayHostForTest(host = null) {
   _cctvOverlayHost = host ? { ...DEFAULT_CCTV_OVERLAY_HOST, ...host } : DEFAULT_CCTV_OVERLAY_HOST;
   _projectionOverlayOwnerId = null;
@@ -470,8 +395,7 @@ export function setCctvCardPresentationOptions({ activeCameraCardEnabled = false
   _viewer?.scene?.requestRender?.();
   return { activeCameraCardEnabled: _activeCameraCardEnabled };
 }
-// True between camera.moveStart and moveEnd — hover picking pauses while the
-// camera is in motion (picks during a flight would fight the reselection).
+
 let _cameraMoving = false;
 let _moveStartListener = null;
 
@@ -680,8 +604,7 @@ function offsetDegrees(latDeg, northMeters, eastMeters) {
 function safeWindowLocalStorage() {
   if (typeof window === 'undefined') return null;
   try {
-    // NB: the window.localStorage property ACCESS itself throws SecurityError
-    // under "block all cookies", so it has to live inside the try (M11).
+
     return window.localStorage || null;
   } catch {
     return null;
@@ -710,9 +633,7 @@ export function readCalibrationStoreV2(storage = safeWindowLocalStorage()) {
     for (const [cameraId, entry] of Object.entries(parsed)) {
       if (!cameraId || !entry || typeof entry !== 'object') continue;
       if (!entry.values || typeof entry.values !== 'object') continue;
-      // 'manual' is the only provenance v2 knows (§9.3 killed 'legacy'); a
-      // malformed/foreign source string still normalizes to 'manual' rather
-      // than surfacing an unrecognized value into the badge logic.
+
       map.set(cameraId, {
         values: normalizeCalibration(entry.values),
         source: 'manual',
@@ -744,7 +665,7 @@ export function writeCalibrationStoreV2(map, storage = safeWindowLocalStorage())
     }
     storage.setItem(CCTV_CALIBRATION_STORAGE_KEY_V2, JSON.stringify(payload));
   } catch {
-    // storage unavailable
+
   }
 }
 
@@ -758,7 +679,6 @@ function loadCalibrationStore() {
   return readCalibrationStoreV2();
 }
 
-/** Persists the in-memory calibration entries (values + provenance) to the v2 store. */
 function saveCalibrationStore() {
   writeCalibrationStoreV2(_calibrationById);
 }
@@ -922,20 +842,12 @@ export function computeFrustumGeometry(camera, groundAltM, rangeOverrideM = null
   const vFovRad = 2 * Math.atan(Math.tan(hFov / 2) / PROJECTION_VERT_ASPECT);
   const halfH = R * Math.tan(vFovRad / 2);
 
-  // In-plane "up" of the pitched cap, decomposed into a vertical part and a
-  // horizontal part along the heading (pitch < 0 tilts the cap's top forward).
   const upVert = Math.cos(pitch) * halfH;
   const upHoriz = -Math.sin(pitch) * halfH;
 
   const capL = projectPoint(capLL.lat, capLL.lon, heading - 90, halfW);
   const capR = projectPoint(capLL.lat, capLL.lon, heading + 90, halfW);
-  // Ground clamp (§6 risk): lift the CAP CENTER once so a fabricated pitch
-  // never buries the plane's anchor — then derive the corners RIGIDLY from the
-  // lifted center. Clamping each corner independently flattened the wireframe
-  // into a ground-hugging fan while the rigid plane kept its height (owner
-  // field test 2026-07-04): the corner rays must always terminate exactly on
-  // the monitor plane's corners. The bottom pair may dip below ground; the 3D
-  // tiles occlude that portion, exactly as they do for the plane itself.
+
   const minAlt = ground + FRUSTUM_GROUND_CLEARANCE_M;
   const capAltClamped = Math.max(minAlt, capAlt);
   const corner = (base, sign) => {
@@ -1143,9 +1055,7 @@ function buildCatalogFromSources(rawSources) {
     const groundElevationM = safeNumber(source.groundElevationM, city?.groundElevation ?? seed?.groundElevationM ?? 0);
     const feedType = normalizeFeedType(source.feedType || source.type || 'image');
     const headingConfidence = String(source.headingConfidence || (seed ? 'high' : 'low')).toLowerCase();
-    // CAL badge input (design §3b passthrough): hand-authored file/env source
-    // entries may carry poseSource:'curated'. Austin Open Data rows never set
-    // this — they stay RAW PRIOR until a human manually calibrates them.
+
     const poseSource = source.poseSource === 'curated' ? 'curated' : (seed?.poseSource || null);
 
     const camera = {
@@ -1253,7 +1163,7 @@ function frustumFrameEcef(camera, atPos) {
   const p = toRad(camera.pitchDeg);
   const enu = Cesium.Transforms.eastNorthUpToFixedFrame(atPos);
   const rot = Cesium.Matrix4.getMatrix3(enu, new Cesium.Matrix3());
-  // ENU components: view axis + the perpendicular "up" of the pitched cap.
+
   const dirEnu = new Cesium.Cartesian3(
     Math.sin(h) * Math.cos(p),
     Math.cos(h) * Math.cos(p),
@@ -1395,9 +1305,7 @@ function projectionFrameSignature(runtime) {
       ctx.getImageData(0, 0, FRAME_SIGNATURE_W, FRAME_SIGNATURE_H).data
     );
   } catch {
-    // Tainted canvas (a cross-origin source served without CORS) or a decode
-    // race. Returning null means "assume changed", so behavior degrades to
-    // the unconditional redraw this optimization replaced.
+
     return null;
   }
 }
@@ -1453,11 +1361,6 @@ function refreshProjectionTextures(record) {
   const planeShowing = !!(runtime.planeEntity?.show && runtime.planeMaterial);
   if (!planeShowing) return;
 
-  // Only swap when the canvas content actually changed since the last swap.
-  // Frames land every ~10 s but this runs at 1 Hz — swapping an UNCHANGED
-  // canvas re-uploads the texture for nothing, and each material image
-  // reassignment is a flash opportunity on the live plane (owner field test
-  // 2026-07-04: intermittent white flashes on the monitor plane).
   if (runtime.canvasStamp === runtime.lastSwappedCanvasStamp) return;
 
   const buffer = paintNextProjectionBuffer(runtime);
@@ -1563,9 +1466,6 @@ function updatePlanePlacement(record) {
   }
 }
 
-/**
- * Clear the active monitor-plane label source and ownership marker.
- */
 function clearProjectionOverlay() {
   _cctvOverlayHost.clearSource(CCTV_PROJECTION_OVERLAY_SOURCE_ID);
   _cctvOverlayHost.setVisible(CCTV_PROJECTION_OVERLAY_SOURCE_ID, false);
@@ -1595,7 +1495,6 @@ function setPlaneVisible(runtime, visible) {
   }
 }
 
-/** Create the native monitor plane plus its cached host-label presentation. */
 function createProjectionPlane(record, runtime, geometry, positions) {
   runtime.labelPosition ||= new Cesium.Cartesian3();
   Cesium.Cartesian3.clone(positions.label, runtime.labelPosition);
@@ -1696,15 +1595,12 @@ function createProjectionRuntime(record) {
     imageLoading: false,
     imageStamp: 0,
     drawnImageStamp: -1,
-    // Signature of the pixels currently ON the canvas, plus the reused 64x36
-    // scratch used to compute it. null = "nothing known", which always redraws.
+
     lastFrameSignature: null,
     signatureCanvas: null,
     signatureCtx: null,
     lastPlaceholderPaintAt: 0,
-    // canvasStamp increments on every canvas write (frame blit / placeholder
-    // paint); lastSwappedCanvasStamp trails it so refreshProjectionTextures
-    // only re-uploads the plane texture when there is genuinely new content.
+
     canvasStamp: 1,
     lastSwappedCanvasStamp: 0,
   };
@@ -1740,10 +1636,6 @@ function createProjectionRuntime(record) {
     runtime.image = img;
   }
 
-  // Monitor plane = the frustum's far cap: video feeds bind the video element
-  // directly (Cesium updates video-backed entity materials per frame); image
-  // feeds start on the placeholder canvas and switch to double-buffer swaps
-  // at <=1Hz.
   const geometry = record.frustumGeometry
     || computeFrustumGeometry(record.camera, groundAltFor(record), record.probeClampRangeM);
   const positions = record.frustumPositions || frustumCartesians(geometry);
@@ -1804,13 +1696,9 @@ function destroyProjectionRuntime(runtime) {
 function refreshProjectionImage(record, force = false) {
   const runtime = record?.projection;
   if (!runtime || runtime.mode !== 'image' || !runtime.image) return;
-  // Hidden-state gate (perf wave 2): no new frame fetch/decode for a canvas
-  // nobody can see. The refresh interval re-fills naturally on return.
+
   if (typeof document !== 'undefined' && document.hidden && !force) return;
-  // Do not replace an in-flight URL on the 10-second refresh boundary. Slow
-  // providers otherwise leave cancelled server requests behind and the plane
-  // can remain permanently pending. The proxy bounds each attempt; load/error
-  // clears this latch so the next normal tick can refresh.
+
   if (runtime.imageLoading) return;
   const now = Date.now();
   const refreshMs = record.camera.id === _activeCameraId
@@ -1839,9 +1727,7 @@ function paintPlaceholderThrottled(record, runtime, health) {
   if (now - safeNumber(runtime.lastPlaceholderPaintAt, 0) < PLACEHOLDER_REPAINT_MS) return;
   runtime.lastPlaceholderPaintAt = now;
   runtime.drawnImageStamp = -1;
-  // The placeholder overwrites the canvas, so the last real frame is no longer
-  // on it. Drop the signature or an identical frame returning after an outage
-  // would be skipped as "unchanged" and leave the placeholder on the plane.
+
   runtime.lastFrameSignature = null;
   runtime.canvasStamp = (runtime.canvasStamp || 0) + 1;
   paintProjectionPlaceholder(runtime.ctx, record.camera, health);
@@ -1876,20 +1762,11 @@ function drawProjectionFrame(record) {
   refreshProjectionImage(record);
   if (runtime.image && runtime.imageReady) {
     if (runtime.drawnImageStamp !== runtime.imageStamp) {
-      // The frame URL carries a 10s cache-buster tick, so a fresh Image
-      // DECODES every PROJECTION_ACTIVE_REFRESH_MS whether or not the provider
-      // actually published a new picture — measured 2026-07-30: a London
-      // camera republished once in 5 minutes, an Austin one not at all.
-      // Redrawing regardless bumped canvasStamp, which forced a buffer swap
-      // and a fresh 1920x1080 texture upload; the plane renders its white
-      // base color (planeMaterial color = WHITE, alpha .95) for the frame or
-      // two Cesium needs to rebind, which IS the periodic white flash from the
-      // owner field tests (2026-07-04 and 2026-07-30).
+
       const signature = projectionFrameSignature(runtime);
       runtime.drawnImageStamp = runtime.imageStamp;
       if (signature !== null && signature === runtime.lastFrameSignature) {
-        // Identical pixels — leave the canvas, and therefore the bound
-        // texture, completely alone. No canvasStamp bump, no swap, no flash.
+
         return;
       }
       runtime.lastFrameSignature = signature;
@@ -1900,18 +1777,12 @@ function drawProjectionFrame(record) {
     }
     return;
   }
-  // A refresh is in flight (imageReady=false): keep the last good frame on
-  // the canvas instead of flashing the placeholder. Placeholder only paints
-  // when nothing has ever been drawn for this camera.
+
   if (runtime.drawnImageStamp === -1) {
     paintPlaceholderThrottled(record, runtime, health);
   }
 }
 
-/**
- * Starts the requestAnimationFrame loop that drives projection canvas updates
- * (frame draw + texture swap) for the active camera.
- */
 /**
  * The projection rAF has real work only while a camera is actively projected
  * or a focus fade is in flight — otherwise it burned a wakeup + style poll
@@ -1930,9 +1801,7 @@ function projectionLoopIsNeeded() {
 function startProjectionLoop() {
   if (_projectionRaf) return;
   if (!projectionLoopIsNeeded()) return;
-  // The armed projection loop uploads video textures / runs focus fades per
-  // frame — the scene must render continuously while it runs. Released when
-  // the tick self-stops. (perf wave 2)
+
   holdContinuousRender('cctv-projection');
 
   const tick = () => {
@@ -1962,11 +1831,6 @@ function startProjectionLoop() {
   _projectionRaf = requestAnimationFrame(tick);
 }
 
-/**
- * Focus modulation rides the layer's existing animation loop; no additional
- * scene listener is installed. Only camera-icon alpha changes here — coverage
- * geometry and monitor-plane styling retain their established cadence.
- */
 function refreshCctvFocusStyles(nowMs) {
   nowMs = focusNowMs(nowMs);
   const target = getFocusTarget();
@@ -2016,10 +1880,9 @@ export function applyCctvFocusDeemphasis({
     const bb = record.billboard;
     if (!bb) continue;
     const position = bb.position;
-    // CCTV never publishes a tracked focus target, so every icon is ambient.
+
     const focus = advanceSpriteFocus(bb, {
-      // Keep hidden icons in the state/release pass so the active count cannot
-      // drop while a stale dim alpha remains waiting to reappear.
+
       screenPosition: bb.show === false || !position ? null : screenPositionFor(position),
       cameraDistance: position ? cameraDistanceFor(position) : Number.NaN,
       nowMs,
@@ -2033,8 +1896,7 @@ export function applyCctvFocusDeemphasis({
     const base = baseColorFor(record);
     const alpha = base.alpha * focus.factor;
     if (focusAlphaNeedsWrite(bb.color?.alpha, alpha, params)) {
-      // Order-independent narrow amendment to always-visible icons: CCTV
-      // contacts retain a non-zero floor while yielding near the tracked target.
+
       bb.color = base.withAlpha(alpha);
       writes += 1;
     }
@@ -2042,7 +1904,6 @@ export function applyCctvFocusDeemphasis({
   return { writes, transitioning, activeCount, ran: true };
 }
 
-/** Cancels the projection animation loop. */
 function stopProjectionLoop() {
   if (_projectionRaf) {
     cancelAnimationFrame(_projectionRaf);
@@ -2079,18 +1940,12 @@ function applyFrustumGeometry(record, groundAltM) {
       positions.tl, positions.tr, positions.br, positions.bl, positions.tl,
     ];
   }
-  // A live viewshed volume tracks its wireframe: rebuild from the SAME fresh
-  // positions (weld invariant). Only records currently showing a volume pay
-  // this (6 triangles, synchronous — trivial even during slider/gizmo drags).
-  // Tint derives from the live active id, not the cached viewshedActiveTint —
-  // during an activation switch this runs BEFORE refreshCoverageStyles, and
-  // the cache is stale for exactly that window.
+
   if (record.viewshedPrimitive) {
     rebuildViewshedVolume(record, record.camera.id === _activeCameraId);
   }
   updatePlanePlacement(record);
-  // Gizmo handles track the pose they manipulate: refresh when the ACTIVE
-  // camera's geometry rewrites (incl. during its own drag).
+
   if (_gizmo?.isEnabled() && record.camera.id === _activeCameraId) {
     _gizmo.refresh();
   }
@@ -2133,9 +1988,6 @@ function updateRecordGeometry(record, options = {}) {
     return;
   }
 
-  // Photoreal regime. Sampling is delegated to the shared coarse-cell
-  // sampler. It remains event-driven, one-shot per cell, and keeps its
-  // existing acceptance window; CCTV adds no rooftop rejection policy.
   if (sampleGround && projectionTilesReady()) {
     record.groundMeshSampleRequestCount = (record.groundMeshSampleRequestCount || 0) + 1;
     const viewerCarto = _viewer?.camera?.positionCartographic;
@@ -2261,23 +2113,20 @@ function applyLateGroundPriors(records, priors) {
     const record = records[i];
     const prior = priors[i];
     if (!record || !prior || !Number.isFinite(prior.ellipsoid)) continue;
-    // Stale-record guard: init() may have re-run (destroy/init cycle) while
-    // the batch was in flight — only touch records still live in the map.
+
     if (_recordById.get(record.camera.id) !== record) continue;
     record.groundPrior = prior;
-    // Keep the cheap pre-enable altitude consistent for records whose
-    // geometry hasn't been applied yet (applyFrustumGeometry overwrites it).
+
     if (!record.frustumPositions) {
       record.camera.absoluteHeightM = prior.ellipsoid + record.camera.mountHeightM;
     }
     const regime = currentSurfaceRegime();
     if (regime === 'terrain-globe') {
-      // Prior IS the resolution — re-latch onto the fresh value.
+
       updateRecordGeometry(record, { sampleGround: false });
       applied += 1;
     } else if (!Number.isFinite(record.groundSamples['google-3d'])) {
-      // Still awaiting the shared floor: snap interim geometry onto the exact
-      // prior (pure recompute; the shared cell may refine later).
+
       applyFrustumGeometry(record, prior.ellipsoid);
       applied += 1;
     }
@@ -2285,21 +2134,6 @@ function applyLateGroundPriors(records, priors) {
   if (applied) notifyListeners();
 }
 
-/**
- * Task 5: surface-regime change handler ('gev:map-stack-changed'
- * CustomEvent, dispatched by main.js from MapStackController.onChange). The
- * surface HEIGHT at a camera differs between regimes (a photogrammetric
- * deck/building-top in google-3d vs bare Re:Earth DEM on globe stacks), so
- * on a REGIME change (photoreal ↔ globe; bing→osm stays 'terrain-globe' and
- * no-ops):
- *  1. every record's geometry recomputes IMMEDIATELY from the new regime's
- *     resolution — cached sample if that regime has one, else the Re:Earth
- *     prior (never blank, zero scene queries);
- *  2. entering google-3d re-arms the one-shot tiles-ready completion latch so
- *     update()'s existing event-driven machinery refines records that never
- *     took their sample, through the same staggered queue.
- * Event-driven only — never called on a timer.
- */
 function handleMapStackChanged() {
   if (!_viewer || !_records.length) return;
   const regime = currentSurfaceRegime();
@@ -2308,13 +2142,12 @@ function handleMapStackChanged() {
 
   for (const record of _records) {
     if (regime === 'terrain-globe') {
-      // Prior IS the resolution — latch it (zero scene queries).
+
       record.groundSamples['terrain-globe'] = groundPriorAltFor(record);
       record.groundResolved['terrain-globe'] = true;
     }
     const ground = groundAltFor(record, regime);
-    // Skip the entity rewrite when the applied ground already matches (e.g.
-    // entering google-3d before any sample: prior → prior is a no-op).
+
     if (record.frustumGeometry && Math.abs(record.frustumGeometry.groundAltM - ground) < 0.001) {
       continue;
     }
@@ -2322,11 +2155,7 @@ function handleMapStackChanged() {
   }
 
   if (regime === 'google-3d') {
-    // Fresh google-3d session: let update()'s ONE-SHOT completion pass
-    // re-enqueue records without an accepted sample once the (re-shown)
-    // tileset reports tilesLoaded. Records already sampled in a previous
-    // google-3d session keep their cached resolution — 0 new samples, well
-    // under the ≤1-per-(camera, session) ceiling.
+
     _tilesReadyReenqueued = false;
   }
   notifyListeners();
@@ -2488,20 +2317,13 @@ export function prioritizeActiveCctvGeometryRecord(queue, activeRecord) {
   return true;
 }
 
-/**
- * Processes one batch (GEO_LOAD_BATCH_SIZE records) of the geometry queue:
- * full ground-sampled coverage geometry per record, then yields back to the
- * event loop before the next batch so tile rendering never stalls. When the
- * initial-load pass completes it clears the loading flag and refreshes styles.
- */
 export function processGeometryBatch() {
   _geoQueueTimer = 0;
   if (!_viewer) {
     stopGeometryLoadQueue();
     return;
   }
-  // Active-camera-first is re-established every batch because the operator
-  // can select a new camera while a long catalog drain is in flight.
+
   prioritizeActiveCctvGeometryRecord(_geoQueue, getActiveRecord());
   const batchResult = processCctvGeometryDrainBatch({
     queue: _geoQueue,
@@ -2528,14 +2350,11 @@ export function processGeometryBatch() {
         _geoLoadDone = _geoLoadTotal;
         if (_enabled) {
           refreshCoverageStyles();
-          // Geometry refinement may have replaced record.position objects — the
-          // one-shot drain completion re-anchors the card entries (event-driven,
-          // not a per-frame or timer pass).
+
           refreshAmbientCards();
         }
       }
-      // Completion is never coalesced: subscribers must observe the final
-      // loading state even if the last progress tick just happened.
+
       _geoProgressNotifier?.finish();
       _geoProgressNotifier = null;
     },
@@ -2566,16 +2385,9 @@ function enqueueGeometryRefresh(records) {
   }
 }
 
-/**
- * Starts the initial staggered load: orders all records active-camera-first,
- * then by distance from the current viewer position (nearest first, so
- * cameras likely in view refine before off-screen ones), and exposes
- * loaded/total progress through uiState()/getStats() while running.
- */
 function startGeometryLoadQueue() {
   stopGeometryLoadQueue();
-  // Fresh drain → fresh one-shot completion pass: re-arm the tiles-ready
-  // latch so update() can complete any records this drain leaves unresolved.
+
   _tilesReadyReenqueued = false;
   if (!_records.length) return;
   const active = getActiveRecord();
@@ -2609,7 +2421,7 @@ function getActiveRecord() {
   if (_recordById.has(_activeCameraId)) {
     return _recordById.get(_activeCameraId);
   }
-  // Sync _activeCameraId when falling back to first record to prevent ID mismatch
+
   const fallback = _records[0] || null;
   if (fallback && fallback.camera?.id) {
     _activeCameraId = fallback.camera.id;
@@ -2642,8 +2454,7 @@ function pauseInactiveProjectionFeeds(activeId) {
  */
 function buildCoverageVisibleSet(activeRecord) {
   if (!_records.length) return new Set();
-  // Coverage emphasis is relative to a selected camera. Without one, do not
-  // invent an arbitrary catalog-order cohort.
+
   if (!activeRecord) return new Set();
 
   const ranked = _records.map((record) => {
@@ -2698,27 +2509,12 @@ function rebuildViewshedVolume(record, isActive) {
   if (!_viewer || !record?.frustumPositions || !record.viewshedColors) return;
   const color = isActive ? record.viewshedColors.fillActive : record.viewshedColors.fill;
   const primitive = createFrustumVolumePrimitive(record.frustumPositions, color);
-  // QA tag: the harness counts viewshed volumes by this marker.
+
   primitive._gevViewshed = record.camera.id;
   record.viewshedPrimitive = _viewer.scene.primitives.add(primitive);
   record.viewshedActiveTint = !!isActive;
 }
 
-/**
- * Updates visual styles (colors, widths, visibility) for all camera billboards,
- * coverage polylines, viewshed volumes, and projection entities based on which
- * camera is active, whether the layer is enabled, and the current
- * coverage-mode/projection toggle states.
- */
-/**
- * Field-test fix (2026-07-06): horizon-culls camera billboards, mirroring the
- * flights layer's EllipsoidalOccluder pass. With the Cesium globe hidden
- * (Google-3D regime) nothing writes far-side depth, and the billboards are now
- * always-on-top (`disableDepthTestDistance: INFINITY` — the far-zoom submerge
- * fix), so without this pass London's cluster would shine through the planet
- * from a US viewpoint. Pure math over ≤ catalog-size points; runs on
- * camera.moveEnd + init only (event-driven — no steady-state work).
- */
 function refreshHorizonCulling() {
   if (!_viewer || _viewer.isDestroyed() || !_records.length) return;
   const occluder = horizonOccluder(_viewer.camera);
@@ -2730,12 +2526,6 @@ function refreshHorizonCulling() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Ambient card tier (2026-07-29 design — spec:
-// docs/superpowers/specs/2026-07-29-cctv-ambient-cards-design.md)
-// ---------------------------------------------------------------------------
-
-/** Returns (creating on demand) the stable frame slot for a camera id. */
 function ensureCardFrameSlot(cameraId) {
   let slot = _cardFrameSlots.get(cameraId);
   if (!slot) {
@@ -2745,18 +2535,6 @@ function ensureCardFrameSlot(cameraId) {
   return slot;
 }
 
-/**
- * Rebuilds the ambient card selection: horizon + in-view projection of the
- * catalog (pure math — no scene queries), the zoom-budgeted nearest-first
- * LOD pick, greedy screen-space declutter, and the eviction-grace pass that
- * keeps budget-edge cards alive across small camera moves (zero-flicker).
- * Runs on camera.moveEnd, enable, activation change, and the one-shot
- * geometry-drain completion — NEVER per frame. The active camera is excluded
- * from the ambient selection/quota. By default its monitor plane is the sole
- * active representation; the optional protected-card path is applied only by
- * `pushAmbientCardEntries`. Camera icons are never touched here (cards
- * annotate markers, they don't replace them).
- */
 function refreshAmbientCards() {
   if (!_enabled || !_viewer || _viewer.isDestroyed() || !_records.length) {
     _cctvOverlayHost.setEntries(CCTV_OVERLAY_SOURCE_ID, [], CCTV_OVERLAY_SOURCE_OPTIONS);
@@ -2766,9 +2544,7 @@ function refreshAmbientCards() {
   const carto = _viewer.camera.positionCartographic;
   const viewerLat = carto ? Cesium.Math.toDegrees(carto.latitude) : 0;
   const viewerLon = carto ? Cesium.Math.toDegrees(carto.longitude) : 0;
-  // The active camera is excluded from ambient selection ALWAYS (not just
-  // after its async activation settles). It is published separately in the
-  // protected lane below, and grace never applies to it.
+
   const activeId = _activeCameraId;
   const occluder = horizonOccluder(_viewer.camera);
   const width = scene.canvas.clientWidth || scene.canvas.width || 0;
@@ -2805,23 +2581,13 @@ function refreshAmbientCards() {
     });
   }
 
-  // Owner finding 4: current card holders rank with the 20% incumbency
-  // distance discount, so a small camera move never batch-swaps the ring.
-  // Item C: passing the viewport dims + per-candidate screen anchors routes
-  // the budget fill through the screen-distribution grid, so periphery
-  // cells hold cards instead of everything clustering at screen center.
   const { cardIds, budgets } = selectCctvLod(candidates, {
     cameraHeightM: carto?.height,
     incumbentIds: _cardIds,
     viewW: width,
     viewH: height,
   });
-  // Like the cold-fill burst, card density yields to the staggered geometry
-  // drain: painting the raised 20/28/40 budget per frame starves the
-  // frame-paced mesh-floor queue on weak GPUs (qa-cctv-v2 N=800 drain-budget
-  // regression). During the initial load the budget holds at the low tier;
-  // full density arrives the moment the drain completes (which triggers its
-  // own refreshAmbientCards pass).
+
   const cardLimit = _geoLoading
     ? Math.min(budgets.cardLimit, CCTV_AMBIENT_CARD_DRAIN_CAP)
     : budgets.cardLimit;
@@ -2832,16 +2598,12 @@ function refreshAmbientCards() {
       .map((id, index) => ({
         id,
         ...screenById.get(id),
-        // Priority carrier, not kilometers: declutter sorts ascending on
-        // this field, and the selection's order (distribution + incumbency)
-        // must survive — a periphery cell-winner must not be re-outranked
-        // by central proximity when two anchors contest the min separation.
+
         distanceKm: index,
       })),
     { limit: cardLimit }
   );
-  // Owner finding 2: grace must never apply to the active camera — drop any
-  // lingering grace entry and keep it out of the retained-card baseline.
+
   if (activeId) {
     _cardIds.delete(activeId);
     _cardGraceState.delete(activeId);
@@ -2856,9 +2618,6 @@ function refreshAmbientCards() {
   _cardIds = new Set(retention.keepIds);
   _cardGraceState = retention.graceState;
 
-  // Bounded thumbnail LRU: live cards (grace included) never lose their
-  // persisted frame — that persistence IS the no-flicker guarantee. The
-  // hover card's slot is protected too while the gesture lasts.
   const keepFrames = new Set(_cardIds);
   if (_hoverCardId) keepFrames.add(_hoverCardId);
   if (_activeCameraCardEnabled && _activeCameraId) keepFrames.add(_activeCameraId);
@@ -2871,14 +2630,6 @@ function refreshAmbientCards() {
   pushAmbientCardEntries();
 }
 
-/**
- * Builds and publishes the card entry list from the current kept set and the
- * hover-summoned pin. The hover entry is budget-exempt and high-priority. The
- * active camera is absent by default; `activeCameraCardEnabled` retains the
- * migrated protected-publication path as an explicit product option. If the
- * LOD selection adopts the hovered camera it remains a normal budgeted entry
- * that keeps the pin while the gesture lasts.
- */
 function pushAmbientCardEntries() {
   const entries = [];
   let rank = 0;
@@ -2934,14 +2685,12 @@ function handleHoverMove(position) {
   }
   const cameraId = extractPickedCameraId(picked);
   if (cameraId && cameraId === _hoverCardId) {
-    // Still on the hovered camera — keep the card alive.
+
     cancelHoverRelease();
     return;
   }
   const record = cameraId ? _recordById.get(cameraId) : null;
-  // Hovering the active camera or a camera that already has a card is a
-  // no-op; video feeds stay icon-only until activated (ambient tier is
-  // stills-only — same rule as the LOD selection).
+
   const eligible = !!record
     && cameraId !== _activeCameraId
     && !_cardIds.has(cameraId)
@@ -2949,17 +2698,15 @@ function handleHoverMove(position) {
   if (eligible) {
     cancelHoverRelease();
     _hoverCardId = cameraId;
-    // Immediacy: the pinned entry publishes now — chrome may paint before
-    // the first frame arrives (documented exception in cctvCards.js).
+
     pushAmbientCardEntries();
     hoverFetchCardFrame(record);
   } else if (_hoverCardId) {
-    // Pointer left the hovered icon: linger ~1 s, then release.
+
     scheduleHoverRelease();
   }
 }
 
-/** Cancels a pending hover-card release. */
 function cancelHoverRelease() {
   if (_hoverReleaseTimer) {
     clearTimeout(_hoverReleaseTimer);
@@ -2967,11 +2714,6 @@ function cancelHoverRelease() {
   }
 }
 
-/**
- * Schedules the hover card's release ~1 s after unhover. On release the pin
- * drops; the card stays only if the LOD selection has adopted the camera
- * (it is then a normal budgeted entry in `_cardIds`).
- */
 function scheduleHoverRelease() {
   if (_hoverReleaseTimer) return;
   _hoverReleaseTimer = setTimeout(() => {
@@ -2981,7 +2723,6 @@ function scheduleHoverRelease() {
   }, HOVER_RELEASE_MS);
 }
 
-/** Clears the hover-card state (teardown / activation of the hovered camera). */
 function clearHoverCard() {
   cancelHoverRelease();
   _hoverCardId = null;
@@ -3007,19 +2748,6 @@ function hoverFetchCardFrame(record) {
   fetchCardFrame(record, slot, refreshMs, { userGesture: true });
 }
 
-/**
- * Card-frame pacer tick (owner finding 3): launches AT MOST one fetch per
- * tick, with cardFetchPolicy deciding whether a launch is allowed. Cold fill
- * — any selected card still missing its FIRST frame — bursts up to 4
- * in-flight fetches at 250 ms spacing so arriving in a new area populates
- * in a few seconds instead of 16-32 s; once every selected card has a first
- * frame the layer drops back to the salvaged steady-state gate (single
- * flight, one request per second). Priority: frameless cards first in ring
- * order (nearest-first — they're what makes a card appear at all), then the
- * stalest refresh-overdue card by its source cadence (staticFrameRefreshMs).
- * Failures back off per camera (frameFetchDue) instead of hammering a dead
- * source, so a dead upstream never eats the burst slots.
- */
 function cardFrameTick() {
   if (!_enabled || (!_cardIds.size && !(_activeCameraCardEnabled && _activeCameraId))) return;
   const now = Date.now();
@@ -3031,8 +2759,7 @@ function cardFrameTick() {
     if (!record) return;
     const slot = ensureCardFrameSlot(id);
     if (_cardFetchPendingIds.has(id)) {
-      // An in-flight first-frame fetch keeps cold-fill mode active without
-      // being re-launchable.
+
       if (!(slot.stamp > 0)) coldFill = true;
       return;
     }
@@ -3047,15 +2774,11 @@ function cardFrameTick() {
       stalest = { record, slot, refreshMs };
     }
   };
-  // The optional protected active card stays outside the 40-card ambient
-  // quota and uses the same source-owned pacing/retry/cache lifecycle.
+
   if (_activeCameraCardEnabled && _activeCameraId) consider(_activeCameraId);
   for (const id of _cardIds) consider(id);
   const policy = cardFetchPolicy({
-    // The cold-fill burst yields to the staggered geometry drain: 4 concurrent
-    // image fetch+decodes mid-drain starve the mesh-floor queue on weak GPUs
-    // (qa-cctv-v2 drain-budget regression). Steady 1/s trickle still runs;
-    // the burst fires the moment the drain completes.
+
     coldFill: coldFill && !_geoLoading,
     inFlight: _cardFetchInFlightCount,
     sinceLastLaunchMs: _cardLastFetchAt > 0 ? now - _cardLastFetchAt : Infinity,
@@ -3088,8 +2811,7 @@ function fetchCardFrame(record, slot, refreshMs, { userGesture = false } = {}) {
   _cardFetchPendingIds.add(cameraId);
   if (_cardLastFetchAt > 0 && !userGesture) {
     const spacing = now - _cardLastFetchAt;
-    // NOTE: cold-fill bursts legitimately push this to ~250 ms — read it
-    // together with the ambientCards.fetchMode telemetry.
+
     _cardMinFetchSpacingMs = _cardMinFetchSpacingMs == null
       ? spacing
       : Math.min(_cardMinFetchSpacingMs, spacing);
@@ -3126,18 +2848,11 @@ function fetchCardFrame(record, slot, refreshMs, { userGesture = false } = {}) {
   image.src = frameUrlFor(record.camera, refreshMs);
 }
 
-/** Starts the card-frame pacer (idempotent; policy-gated per tick). */
 function startCardFrameLoop() {
   if (_cardFetchTimer) return;
   _cardFetchTimer = setInterval(cardFrameTick, CARD_FETCH_TICK_MS);
 }
 
-/**
- * Hidden-state gate (perf wave 2): detach in-flight card frame decodes when
- * the document hides — a hidden canvas has no reader, and image decode is
- * the expensive half. New fetches are gated at fetchCardFrame; the steady
- * pacer refills naturally on return. Installed once at module scope.
- */
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
@@ -3152,7 +2867,6 @@ if (typeof document !== 'undefined') {
   });
 }
 
-/** Stops the pacer and detaches all in-flight fetch handlers. */
 function stopCardFrameLoop() {
   if (_cardFetchTimer) {
     clearInterval(_cardFetchTimer);
@@ -3169,11 +2883,6 @@ function stopCardFrameLoop() {
   _cardFetchMode = 'steady';
 }
 
-/**
- * Complete ambient-tier teardown (layer disable/destroy): pacer + in-flight
- * handlers, shared-host source entries, card set, grace state, thumbnail
- * cache, and fetch telemetry. Nothing leaks across a toggle.
- */
 function teardownAmbientCards() {
   stopCardFrameLoop();
   _cctvOverlayHost.clearSource(CCTV_OVERLAY_SOURCE_ID);
@@ -3216,7 +2925,6 @@ function hideCctvVisuals() {
   pauseInactiveProjectionFeeds(null);
 }
 
-/** Applies coverage visibility/style state and lazily builds eligible sets. */
 export function refreshCoverageStyles() {
   const activeRecord = getActiveRecord();
   ensureActiveCoverageEntities(activeRecord);
@@ -3232,28 +2940,21 @@ export function refreshCoverageStyles() {
     if (record.billboard) {
       record.billboard.color = isActive ? ACTIVE_CAMERA_COLOR : IDLE_CAMERA_COLOR;
       record.billboard.scale = isActive ? 1.25 : 1.0;
-      // disableDepthTestDistance stays POSITIVE_INFINITY for every billboard
-      // (set at creation) — see the field-test far-zoom submerge fix there.
+
     }
 
     if (_enabled && _showProjection && isActive) {
       ensureProjectionRuntime(record);
     }
-    // One live plane in the world at a time (§2c): only the active camera's
-    // far cap carries the monitor plane; idle neighbors get the faint
-    // wireframe only.
+
     const planeShowing = !!(_enabled && _showProjection && isActive);
 
     const inVisibleSet = coverageVisible.has(record.camera.id);
     for (const entity of record.coverageEntities || []) {
-      // The frustum wireframe is part of the projection representation —
-      // force it on for the active camera and let it read through geometry
-      // via depthFailMaterial (polylines have no disableDepthTestDistance).
+
       entity.show = !!(_enabled && ((coverageOn && inVisibleSet) || planeShowing));
       if (!entity.polyline) continue;
-      // Viewshed mode swaps the cyan/green scheme for the camera's own hue so
-      // adjacent cones read as distinct coverage claims (design §3b); the
-      // active camera keeps its width/alpha emphasis in both schemes.
+
       const hue = viewshedOn ? record.viewshedColors : null;
       if (entity._coverageRole === 'cap') {
         entity.polyline.material = hue
@@ -3274,9 +2975,6 @@ export function refreshCoverageStyles() {
       }
     }
 
-    // Viewshed volume lifecycle: exists iff enabled + viewshed mode + in the
-    // visible set. Rebuild on active-tint flips (rare); otherwise leave the
-    // primitive alone so idle refreshes never churn geometry.
     const wantVolume = !!(_enabled && viewshedOn && inVisibleSet && record.frustumPositions);
     if (wantVolume) {
       if (!record.viewshedPrimitive || record.viewshedActiveTint !== isActive) {
@@ -3408,27 +3106,20 @@ function getPublicCameraState(record, activeId = null) {
     sourceMessage: health?.message || '',
     sourceLabel: health?.label || camera.provider || '',
     calibration: { ...normalizeCalibration(camera.calibration) },
-    // Save-gated persistence (design §3e): true while the live pose carries
-    // edits that have not been SAVEd (or RESET). Drives the CAL · EDITED chip.
+
     calDirty: !!record.calDirty,
-    // Deterministic QA seam: counts commit-grade anchor resolutions (E/N drag
-    // release, numeric E/N edit, or reset), never transient gizmo moves.
+
     groundResolveCount: record.calibrationGroundResolveCount || 0,
-    // Per-record QA seam for proving transient gizmo moves never enter the
-    // shared mesh-floor sampler while unrelated catalog cells finish.
+
     groundMeshSampleRequestCount: record.groundMeshSampleRequestCount || 0,
-    // Datum QA seam: expose the immutable Re:Earth ellipsoidal prior
-    // separately from the currently applied frustum ground. Google-3D may
-    // legitimately refine the latter to the rendered mesh, so callers must
-    // not infer the prior by subtracting mount height from live geometry.
+
     groundPriorM: Number.isFinite(record.groundPrior?.ellipsoid)
       ? record.groundPrior.ellipsoid
       : null,
     intrinsics: camera.intrinsics ? { ...camera.intrinsics } : null,
     extrinsics: camera.extrinsics ? { ...camera.extrinsics } : null,
     anchor: camera.anchor ? { ...camera.anchor } : null,
-    // Panel-only trust signal (design §3b, amended by LOCKED §9.2/§9.3): no
-    // in-world rendering reads this, no score-based quality math backs it.
+
     calBadge: deriveCalBadge(camera),
     poseSource: camera.poseSource || null,
     basePose: camera.basePose ? { ...camera.basePose } : null,
@@ -3447,7 +3138,7 @@ function uiState() {
   const activeId = active?.camera.id || null;
   const payload = {
     enabled: _enabled,
-    // Compat boolean + the full tri-state (viewshed design §3b).
+
     showCoverage: _coverageMode !== 'off',
     coverageMode: _coverageMode,
     showProjection: _showProjection,
@@ -3463,9 +3154,7 @@ function uiState() {
       loaded: Math.min(_geoLoadDone, _geoLoadTotal),
       total: _geoLoadTotal,
     },
-    // Ambient card tier telemetry (QA harnesses assert the fetch pacing —
-    // minFrameFetchSpacingMs reads together with fetchMode: cold-fill bursts
-    // legitimately reach ~250 ms, steady state stays >=1000 ms).
+
     ambientCards: {
       count: _cardIds.size,
       limit: CCTV_AMBIENT_CARD_MAX,
@@ -3473,7 +3162,7 @@ function uiState() {
       minFrameFetchSpacingMs: _cardMinFetchSpacingMs,
       fetchMode: _cardFetchMode,
       fetchesInFlight: _cardFetchInFlightCount,
-      // Item B QA seam: the hover-summoned pinned card, if any.
+
       hoverId: _hoverCardId,
     },
     activeCameraId: activeId,
@@ -3484,7 +3173,6 @@ function uiState() {
   return payload;
 }
 
-/** Dispatches the current UI state to all registered subscriber callbacks. */
 function notifyListeners() {
   const payload = uiState();
   for (const callback of _listeners) {
@@ -3496,11 +3184,6 @@ function notifyListeners() {
   }
 }
 
-/**
- * Throttled notifyListeners for transient (mid-drag) calibration patches —
- * the panel re-render is DOM-heavy, so live gizmo drags publish state at
- * ≤10 Hz while the in-world geometry still tracks every processed move.
- */
 function notifyListenersThrottled() {
   const now = Date.now();
   if (now - _lastTransientNotifyAt < 100) return;
@@ -3531,7 +3214,7 @@ function applyCalibrationPatch(record, patch, options = {}) {
     ...patch,
   });
   ensureCameraPose(record.camera);
-  // §9.1: touching range takes manual control — clear the activation clamp.
+
   if ('rangeScale' in patch) {
     record.probeClampRangeM = null;
   }
@@ -3554,17 +3237,9 @@ function applyCalibrationPatch(record, patch, options = {}) {
   return true;
 }
 
-/**
- * Lazily creates the calibration gizmo controller. The gizmo sees the layer
- * only through these callbacks: it attaches to the active record while the
- * layer is enabled AND ADJUST mode is on, funnels drags through
- * applyCalibrationPatch (transient), and runs the commit tail on release.
- */
 function ensureGizmo() {
   if (_gizmo || !_viewer) return;
-  // Both patch callbacks receive the gizmo's PINNED drag record — never
-  // re-resolve the active camera here: a mid-drag voice select or auto-hop
-  // would route the captured offsets onto a camera with a different basePose.
+
   const liveRecord = (record) => (
     record && _recordById.get(record.camera?.id) === record ? record : null
   );
@@ -3610,13 +3285,12 @@ function runActivationObstructionProbe(record) {
   if (!scene || typeof scene.pickFromRay !== 'function') return;
   const camera = record.camera;
   const rangeScale = normalizeCalibration(camera.calibration).rangeScale;
-  if (Math.abs(rangeScale - 1) > 0.0001) return; // slider overrides the clamp
+  if (Math.abs(rangeScale - 1) > 0.0001) return;
   try {
     const mountAlt = groundAltFor(record) + camera.mountHeightM;
     const mountPos = Cesium.Cartesian3.fromDegrees(camera.lon, camera.lat, mountAlt);
     const { dir } = frustumFrameEcef(camera, mountPos);
-    // Exclude everything the layer itself draws so the probe can only hit the
-    // world (3D tiles), not our own billboards/polylines/planes.
+
     const exclude = [_billboards, ..._coverageEntities];
     for (const runtime of _projectionEntities) {
       if (runtime?.planeEntity) exclude.push(runtime.planeEntity);
@@ -3626,7 +3300,7 @@ function runActivationObstructionProbe(record) {
     const dist = Cesium.Cartesian3.distance(mountPos, hit.position);
     record.probeClampRangeM = activationProbeClampRange(camera.rangeM, dist);
   } catch {
-    // probe failure → keep the unclamped range
+
   }
 }
 
@@ -3683,69 +3357,44 @@ export function setActiveCamera(cameraId) {
   if (!cameraId || !_recordById.has(cameraId)) return CCTV_ACTIVATION_RESULT.NOT_FOUND;
   const record = _recordById.get(cameraId);
   const previousActiveRecord = getActiveRecord();
-  // Re-selecting the already-active camera is a no-op: re-running the
-  // activation path re-probes and rewrites the plane entity's geometry, and
-  // that async primitive rebuild visibly flashes the monitor plane (owner
-  // field test 2026-07-04 — every click ON the plane picks its own camera).
-  // `activationDone` distinguishes a real activation from the enable()-time
-  // default `_activeCameraId` assignment, which never ran this path.
+
   if (!cctvRecordNeedsActivation(cameraId, _activeCameraId, record)) {
     return CCTV_ACTIVATION_RESULT.UNCHANGED;
   }
   _activeCameraId = cameraId;
   _autoHopSuspended = false;
-  // A real activation creates projection work — wake the self-stopping loop.
+
   startProjectionLoop();
   if (previousActiveRecord && previousActiveRecord !== record) {
     clearProbeClampOnDeactivation(previousActiveRecord, (previous) => {
       applyFrustumGeometry(previous, groundAltFor(previous));
     });
   }
-  // The clicked camera leaves the ambient quota immediately (never graced).
-  // Shipped behavior publishes no card for it because the monitor plane is
-  // now the active representation; the opt-in protected-card path republishes
-  // it synchronously through refreshAmbientCards() below.
+
   _cardIds.delete(cameraId);
   _cardGraceState.delete(cameraId);
-  // Activating the hovered camera consumes the transient pin; the active
-  // monitor plane replaces it from this moment.
+
   if (_hoverCardId === cameraId) clearHoverCard();
-  // If the record's geometry refinement is still queued, jump it to the front
-  // so the newly active camera resolves before idle neighbors.
+
   const queueIdx = _geoQueue.indexOf(record);
   if (queueIdx > 0) {
     _geoQueue.splice(queueIdx, 1);
     _geoQueue.unshift(record);
   }
-  // §9.1: one obstruction probe per activation, BEFORE the geometry pass so
-  // the range clamp lands in the same rewrite. A FIRST-EVER activation (no
-  // real ground sample yet) probes from the catalog-prior altitude — if that
-  // prior is off, the clamp is measured from a shifted origin, but a
-  // re-activation after the one-shot snap lands re-probes from real ground,
-  // so it self-corrects.
+
   runActivationObstructionProbe(record);
-  // Coverage is activation-lazy even while the mode is OFF: the active
-  // camera's projection representation must be ready without materializing
-  // any idle neighbor. The following geometry rewrite welds these entities to
-  // the current sampled positions.
+
   ensureActiveCoverageEntities(record);
   ensureProjectionRuntime(record);
   refreshProjectionImage(record, true);
-  // FIX B9b: an explicit user (re)select re-arms one real ground sample for the
-  // newly-active camera, then freezes. Idle neighbors keep their resolved state.
-  // FIX B9c: if tiles are ready this real pass applies + re-resolves
-  // immediately; if tiles are still streaming, updateRecordGeometry's fallback
-  // guard recomputes purely from the cached real ground (the pose + the probe
-  // clamp above still land — no scene queries) and the record stays unresolved
-  // until update()'s one-shot tiles-ready completion pass re-grounds it.
+
   rearmGroundResolution(record);
   updateRecordGeometry(record);
   record.activationDone = true;
   refreshCoverageStyles();
-  // The newly active camera leaves the ambient ring (its monitor plane takes
-  // over); the freed slot re-fills on this same pass.
+
   refreshAmbientCards();
-  // ADJUST mode follows the active camera.
+
   _gizmo?.refresh();
   notifyListeners();
   return CCTV_ACTIVATION_RESULT.ACTIVATED;
@@ -3802,9 +3451,7 @@ export function cctvEmptyClickDeselects(picked, {
  */
 function buildCoverageEntities(record) {
   const { camera } = record;
-  // Prefer the record's already-refined geometry. Lazy creation commonly
-  // happens after the staggered ground pass; recomputing from the catalog
-  // prior here would regress the camera to its pre-sampled datum.
+
   let geometry = record.frustumGeometry;
   let positions = record.frustumPositions;
   if (!geometry || !positions) {
@@ -3871,12 +3518,10 @@ export function materializeCctvCoverageEntities(
   return created;
 }
 
-/** Materializes one active camera's coverage set. */
 export function materializeCctvActiveCoverageEntities(record, buildEntities) {
   return materializeCctvCoverageEntities([record], () => true, buildEntities);
 }
 
-/** Materializes only records in the current coverage-visible ID set. */
 export function materializeCctvVisibleCoverageEntities(records, visibleIds, buildEntities) {
   const eligibleIds = visibleIds instanceof Set ? visibleIds : new Set(visibleIds || []);
   return materializeCctvCoverageEntities(
@@ -3928,10 +3573,6 @@ function extractPickedCameraId(picked) {
     if (record && (ownsCoverageEntity || ownsProjectionEntity)) return value;
   }
 
-  // Camera billboard IDs are intentionally the upstream camera ID, so a
-  // sibling may legitimately use the same string. A bare ID match is not
-  // ownership proof: require this layer's billboard collection or the exact
-  // billboard stored on the record.
   const directId = typeof picked.id === 'string'
     ? picked.id
     : typeof picked.primitive?.id === 'string' ? picked.primitive.id : null;
@@ -3942,14 +3583,10 @@ function extractPickedCameraId(picked) {
     : null;
 }
 
-/** Test-only seam for the CCTV ownership proof used by the world-click route. */
 export function _extractPickedCameraIdForTest(picked) {
   return extractPickedCameraId(picked);
 }
 
-/**
- * Removes all coverage entities and projection runtimes from the scene.
- */
 function destroyCoverageEntities() {
   if (!_viewer) return;
   for (const entity of _coverageEntities) {
@@ -3967,10 +3604,9 @@ function destroyCoverageEntities() {
   _projectionEntities = [];
 }
 
-/** Resets all module-scoped runtime state to initial values. */
 function clearRuntimeState() {
   stopGeometryLoadQueue();
-  // Idempotent — also covers a re-init without a prior destroy().
+
   teardownAmbientCards();
   clearProjectionOverlay();
   _records = [];
@@ -3982,11 +3618,9 @@ function clearRuntimeState() {
   _lastError = null;
   _lastFocusStyleAt = 0;
   _activeFocusStyleCount = 0;
-  // FIX ①/③: the discovered tileset handle is scene-scoped — drop it so a fresh
-  // init re-discovers against the current scene primitives.
+
   _activeTileset = null;
-  // Task 5: the applied-regime tracker is record-set-scoped — a fresh init
-  // recomputes it against the then-current scene.
+
   _lastAppliedRegime = null;
 }
 
@@ -4084,9 +3718,7 @@ export function maybeAutoHop(nowMs) {
   if (viewChanged) {
     const nearest = nearestCameraIdToViewer();
     if (nearest && nearest !== _activeCameraId) {
-      // Use setActiveCamera so the full activation path runs (obstruction
-      // probe, projection runtime, geometry rewrite) — previously bypassed
-      // with a bare assignment
+
       setActiveCamera(nearest);
       _lastHopAt = nowMs;
       return;
@@ -4149,19 +3781,10 @@ async function syncHealthState(force = false) {
     }
     _healthById = next;
   } catch {
-    // keep previous health map
+
   }
 }
 
-// ---------------------------------------------------------------------------
-// Exported layer object — standard layer interface + CCTV-specific methods
-// ---------------------------------------------------------------------------
-
-/**
- * CCTV data layer implementing the standard layer interface.
- * Manages camera catalog, coverage visualization, the far-cap projection
- * plane, health sync, calibration, and auto-hop.
- */
 const cctvLayer = {
   id: 'cctv',
   name: 'CCTV',
@@ -4193,9 +3816,6 @@ const cctvLayer = {
     const catalogFromSources = buildCatalogFromSources(sources);
     const catalog = catalogFromSources.length ? catalogFromSources : seedCatalog();
 
-    // Viewshed color identity (design §3a): golden-angle hue over the
-    // id-SORTED catalog index — deterministic across sessions for a stable
-    // catalog, maximally separated for neighboring cameras.
     const hueIndexById = new Map(
       catalog.map((camera) => camera.id).sort().map((id, index) => [id, index])
     );
@@ -4209,13 +3829,6 @@ const cctvLayer = {
       ensureCameraPose(camera);
     }
 
-    // Task 5 (height-datum fix): batch ALL camera coords through the Re:Earth
-    // ellipsoidal ground-prior resolver (network-cached — NOT a scene query;
-    // the catalog's orthometric groundElevationM feeds the geoid fallback
-    // chain). Bounded wait: a warm proxy cache resolves in milliseconds, so
-    // records are normally built WITH their prior (correct first paint in
-    // every regime); a cold/slow upstream loses the race and the batch
-    // applies post-hoc via applyLateGroundPriors instead of hanging init.
     const priorsPromise = resolveGroundPriors(catalog);
     const priors = await Promise.race([
       priorsPromise,
@@ -4224,14 +3837,9 @@ const cctvLayer = {
 
     for (let i = 0; i < catalog.length; i++) {
       const camera = catalog[i];
-      // Ellipsoidal ground prior (or null while the batch is still in
-      // flight). Geometry falls back to the catalog value only until the
-      // batch lands.
+
       const groundPrior = priors?.[i] || null;
-      // Cheap first-pass altitude from the ellipsoidal prior (catalog value
-      // only as the pre-prior fallback) — the staggered geometry queue
-      // refines with sampled tile heights after enable so the init path
-      // never raycasts the scene once per camera.
+
       const priorGround = Number.isFinite(groundPrior?.ellipsoid)
         ? groundPrior.ellipsoid
         : (Number(camera.groundElevationM) || 0);
@@ -4244,12 +3852,7 @@ const cctvLayer = {
         color: IDLE_CAMERA_COLOR,
         width: 24,
         height: 24,
-        // Field-test fix (2026-07-06): always-on-top. The old finite value
-        // (1800 m) re-engaged the depth test at far zoom, where the COARSE
-        // far-LOD Google-3D mesh sits above the true ground and swallowed
-        // ground-anchored icons ("submerged" pills over SF). Far-side-of-globe
-        // icons are handled by refreshHorizonCulling() (the flights-layer
-        // EllipsoidalOccluder pattern), not by the depth test.
+
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
         scaleByDistance: new Cesium.NearFarScalar(350, 1.25, 4_000_000, 0.42),
       });
@@ -4260,34 +3863,15 @@ const cctvLayer = {
         billboard,
         coverageEntities: [],
         projection: null,
-        // Task 5 (height-datum fix): regime-aware ground resolution state.
-        //   groundPrior     — { ellipsoid, source } from the Re:Earth batch
-        //     (null until a late batch lands). The prior applies in EVERY
-        //     regime and is the terrain-globe resolution outright.
-        //   groundResolved  — PER-REGIME one-shot latch (regime key →
-        //     boolean): true once this record's resolution completed for that
-        //     regime; such records are excluded from the completion pass so
-        //     their geometry freezes. Re-armed only on a genuine pose change,
-        //     explicit user select/move, or a surface-regime change — never
-        //     on the 10s timer.
-        //   groundSamples   — PER-REGIME resolved ground (regime key →
-        //     metres): the accepted one-shot scene sample in google-3d, the
-        //     mirrored prior in terrain-globe. Kept across re-arms as the
-        //     "has ever resolved" memory for the B9c mid-stream guard.
-        //   frustumPositions — cached Cartesians for pure recomputes (so
-        //     plane placement never re-derives geometry it already has).
+
         groundPrior,
         groundResolved: {},
         groundSamples: {},
         frustumGeometry: null,
         frustumPositions: null,
-        // §9.1 activation obstruction probe result: effective-range clamp so
-        // the far-cap plane never clips into the tiles. Null = unclamped.
-        // Reset + re-probed on every activation; cleared when the user takes
-        // the range slider (slider overrides the clamp).
+
         probeClampRangeM: null,
-        // Viewshed (design §3a/§3b): per-camera color identity + the volume
-        // primitive handle (exists only in viewshed mode for the visible set).
+
         viewshedColors: viewshedColors(cameraHue(hueIndexById.get(camera.id) ?? 0)),
         viewshedPrimitive: null,
         viewshedActiveTint: false,
@@ -4298,14 +3882,10 @@ const cctvLayer = {
 
     _count = _records.length;
     if (_records.length > 0) {
-      // Projection runtime + first frame fetch are deferred to enable() so
-      // initializing the catalog stays render-cheap.
+
       _activeCameraId = _records[0].camera.id;
     }
 
-    // Task 5: if the prior batch lost init's bounded race, apply it post-hoc
-    // when it lands (pure recomputes — applyLateGroundPriors guards against
-    // a torn-down/re-inited catalog).
     if (!priors) {
       const initRecords = _records.slice();
       priorsPromise.then((late) => {
@@ -4313,24 +3893,14 @@ const cctvLayer = {
       }).catch(() => {});
     }
 
-    // Task 5: track the surface regime the initial geometry was computed for
-    // and listen for map-stack changes (main.js re-dispatches
-    // MapStackController.onChange as this CustomEvent). The handler compares
-    // regimes itself, so 'switching'/'error' emissions and same-regime stack
-    // swaps (bing→osm) no-op.
     _lastAppliedRegime = currentSurfaceRegime();
     if (!_mapStackListener && typeof window !== 'undefined') {
       _mapStackListener = () => handleMapStackChanged();
       window.addEventListener('gev:map-stack-changed', _mapStackListener);
     }
 
-    // Field-test fix (2026-07-06): horizon-cull on camera settle (pairs with
-    // the billboards' always-on-top depth setting) + one initial pass so the
-    // first paint is already culled.
     if (!_horizonCullListener) {
-      // Ambient cards piggyback the same settle event: moveEnd-driven
-      // reselection only, never per frame (refreshAmbientCards no-ops while
-      // the layer is disabled).
+
       _horizonCullListener = () => {
         _cameraMoving = false;
         refreshHorizonCulling();
@@ -4339,7 +3909,7 @@ const cctvLayer = {
       _viewer.camera.moveEnd.addEventListener(_horizonCullListener);
     }
     if (!_moveStartListener) {
-      // Item B: hover picking pauses while the camera is in motion.
+
       _moveStartListener = () => {
         _cameraMoving = true;
       };
@@ -4356,17 +3926,10 @@ const cctvLayer = {
         activateCctvCameraFromWorldClick(cameraId, setActiveCamera);
         return;
       }
-      // Any identified scene object owns this click even if its layer does not
-      // register a shared pick predicate. This keeps selectable siblings ahead
-      // of an overlapping CCTV card while ID-less globe/terrain/tile surfaces
-      // remain eligible for true empty-space deselection.
+
       const pickedId = resolvePickId(picked);
       if (pickedId !== null) return;
-      // Item A (owner round 2): the scene pick found no camera — try the
-      // painted ambient cards. The cards canvas is pointer-events:none (this
-      // handler owns the events), so a click landing on a card's rect selects
-      // its camera exactly like a click on the icon. Cesium click positions
-      // and the recorded rects are both CSS px — direct comparison.
+
       const cardId = _cctvOverlayHost.hitTest(
         click.position.x,
         click.position.y,
@@ -4383,9 +3946,7 @@ const cctvLayer = {
         deactivateActiveCamera();
       }
     }, {
-      // Item B: hover summons a card on a cardless camera icon. The gesture
-      // classifier owns MOUSE_MOVE too, so chain hover work through its seam
-      // instead of replacing the travel accumulator's handler.
+
       onMouseMove: (movement) => handleHoverMove(movement?.endPosition),
     });
 
@@ -4396,17 +3957,10 @@ const cctvLayer = {
     console.log('[Data:CCTV] Initialized with', _count, 'cameras');
   },
 
-  /**
-   * Enables the layer: shows entities, starts the projection loop, and kicks
-   * the staggered geometry-load queue. Heavy work (per-camera ground
-   * sampling) is deferred/batched so the frame budget never collapses at
-   * enable time.
-   */
   enable() {
     _enabled = true;
     _lastUpdate = Date.now();
-    // Pick-ownership (H2): camera billboards use the camera id directly;
-    // coverage polyline entities use `cctv-<cameraId>-<role>` entity ids.
+
     registerPickOwner('cctv', (pickedId) => {
       if (_recordById.has(pickedId)) return true;
       if (typeof pickedId === 'string' && pickedId.startsWith(GIZMO_ID_PREFIX)) return true;
@@ -4425,13 +3979,10 @@ const cctvLayer = {
     startGeometryLoadQueue();
     refreshCoverageStyles();
     startProjectionLoop();
-    // The projection loop self-stops when idle; a focus target appearing
-    // (user starts tracking a contact) is the one edge it can't see while
-    // stopped, so re-arm on it. Removed on disable.
+
     _removeFocusAppearListener?.();
     _removeFocusAppearListener = onFocusTargetAppear(() => startProjectionLoop());
-    // Ambient card tier: shared host source + policy-gated frame pacer + the
-    // initial selection pass (moveEnd drives every later reselection).
+
     _cctvOverlayHost.setVisible(CCTV_OVERLAY_SOURCE_ID, true);
     startCardFrameLoop();
     refreshAmbientCards();
@@ -4439,11 +3990,10 @@ const cctvLayer = {
     restoreSpriteOrder(_viewer);
   },
 
-  /** Disables the layer: hides entities, stops the projection loop and load queue. */
   disable() {
     _enabled = false;
     unregisterPickOwner('cctv');
-    // ADJUST mode does not survive a layer toggle — predictable re-entry.
+
     _calibrationMode = false;
     releaseContinuousRender('cctv-adjust');
     _gizmo?.setEnabled(false);
@@ -4451,37 +4001,19 @@ const cctvLayer = {
     _removeFocusAppearListener = null;
     stopProjectionLoop();
     stopGeometryLoadQueue();
-    // Ambient cards tear down COMPLETELY on disable (owner design point 6):
-    // source entries, pacer timer, in-flight handlers, and caches.
+
     teardownAmbientCards();
     hideCctvVisuals();
     notifyListeners();
   },
 
-  /**
-   * Periodic update tick: syncs health state and runs auto-hop logic. Ground
-   * geometry is NOT resampled here — v2 grounds each camera once via the
-   * staggered load queue (see startGeometryLoadQueue/updateRecordGeometry)
-   * and never resamples on a timer. The ONE exception is a one-shot
-   * completion pass: the enable-time drain can run while 3D tiles are still
-   * streaming (each such pass keeps the fabricated catalog height and leaves
-   * the record `!groundResolved`), so the FIRST tick that sees
-   * projectionTilesReady() re-enqueues those records once — each then takes
-   * its single real sample and freezes (design §4). Guarded by a boolean
-   * latch (`_tilesReadyReenqueued`), NOT a timer loop: after it fires, no
-   * tick ever samples anything again.
-   */
   async update() {
     if (!_enabled) return;
     const now = Date.now();
     _lastUpdate = now;
     if (!_tilesReadyReenqueued && projectionTilesReady()) {
       _tilesReadyReenqueued = true;
-      // Per-regime resolution (Task 5): only records unresolved for the
-      // CURRENT surface regime need the completion pass. On globe stacks
-      // projectionTilesReady() is false while a (hidden) Google tileset
-      // exists, so this latch effectively fires for the google-3d regime —
-      // terrain-globe records resolve from the prior in their drain pass.
+
       const unresolved = _records.filter((record) => !isGroundResolved(record));
       if (unresolved.length) enqueueGeometryRefresh(unresolved);
     }
@@ -4536,8 +4068,7 @@ const cctvLayer = {
     _enabled = false;
     _activeCameraId = null;
     _autoHopSuspended = false;
-    // Clear existing subscribers rather than replacing the Set —
-    // replacing would silently orphan any unsubscribe() closures
+
     _listeners.clear();
   },
 
@@ -4591,29 +4122,23 @@ const cctvLayer = {
       const targetRecord = targetCameraId ? _recordById.get(targetCameraId) : null;
       if (targetRecord) {
         if (calibrationCfg.reset) {
-          // RESET: back to the base prior, delete the persisted entry, clear
-          // the dirty flag (semantics unchanged from v2).
+
           targetRecord.camera.calibration = normalizeCalibration(DEFAULT_CAMERA_CALIBRATION);
           targetRecord.camera.calSource = null;
           targetRecord.calDirty = false;
           ensureCameraPose(targetRecord.camera);
           _calibrationById.delete(targetCameraId);
           saveCalibrationStore();
-          // Reset returns to the base lat/lon, so resolve that anchor once.
+
           resolveCommittedGroundAnchor(targetRecord);
           refreshProjectionImage(targetRecord, true);
         }
         if (calibrationCfg.patch && typeof calibrationCfg.patch === 'object') {
-          // Save-gated persistence (design §3e): a patch edits the LIVE pose
-          // only. The store — and the CALIBRATED badge's `calSource` — move
-          // exclusively on the explicit `save` action below. (§9.1 range-slider
-          // clamp override + B9b re-ground live inside applyCalibrationPatch.)
+
           applyCalibrationPatch(targetRecord, calibrationCfg.patch);
         }
         if (calibrationCfg.save) {
-          // SAVE CAL: persist the current in-memory calibration with manual
-          // provenance. Saving an all-default calibration clears the entry
-          // (a no-op calibration is not a calibration).
+
           if (isDefaultCalibration(targetRecord.camera.calibration)) {
             targetRecord.camera.calSource = null;
             _calibrationById.delete(targetCameraId);
@@ -4635,8 +4160,7 @@ const cctvLayer = {
       if (_calibrationMode) {
         ensureGizmo();
         _gizmo?.setEnabled(true);
-        // ADJUST mode: gizmo drags mutate entity geometry from pointer events,
-        // which don't trigger renders in requestRenderMode. (perf wave 2)
+
         holdContinuousRender('cctv-adjust');
       } else {
         releaseContinuousRender('cctv-adjust');

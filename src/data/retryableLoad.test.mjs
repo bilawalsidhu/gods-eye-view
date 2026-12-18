@@ -1,7 +1,5 @@
-// src/data/retryableLoad.test.mjs
-// The bundled data packs memoize their load. This pins the half of that
-// contract the two hand-rolled caches got wrong (roadmap L7): a failure must
-// not be remembered, or one transient error downgrades the whole session.
+
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,7 +8,6 @@ import {
   createRetryableLoader,
 } from './retryableLoad.js';
 
-/** Controllable clock so cooldown assertions cost no wall time. */
 function fakeClock(start = 0) {
   let t = start;
   return { now: () => t, advance(ms) { t += ms; } };
@@ -49,8 +46,6 @@ test('a failed load is not cached, but retries wait out a cooldown', async () =>
   await assert.rejects(load(), /pack unavailable/);
   assert.equal(calls, 1);
 
-  // Inside the cooldown a looping caller replays the recorded reason and
-  // never touches the loader — one broken pack must not become a hot loop.
   clock.advance(RETRY_COOLDOWN_MS - 1);
   await assert.rejects(load(), /pack unavailable/);
   await assert.rejects(load(), /pack unavailable/);
@@ -87,14 +82,14 @@ test('consecutive failures back off, capped at the ceiling', async () => {
     throw new Error('pack unavailable');
   }, { now: clock.now, cooldownMs: 100, maxCooldownMs: 250 });
 
-  await assert.rejects(load(), /pack unavailable/); // calls 1 → wait 100
+  await assert.rejects(load(), /pack unavailable/);
   clock.advance(100);
-  await assert.rejects(load(), /pack unavailable/); // calls 2 → wait 200
+  await assert.rejects(load(), /pack unavailable/);
   clock.advance(100);
   await assert.rejects(load(), /pack unavailable/);
   assert.equal(calls, 2, 'the second cooldown is longer than the first');
   clock.advance(100);
-  await assert.rejects(load(), /pack unavailable/); // calls 3 → wait 250 (capped)
+  await assert.rejects(load(), /pack unavailable/);
   assert.equal(calls, 3);
   clock.advance(250);
   await assert.rejects(load(), /pack unavailable/);
@@ -102,8 +97,7 @@ test('consecutive failures back off, capped at the ceiling', async () => {
 });
 
 test('a falsy rejection still counts as a failure and still gets a cooldown', async () => {
-  // The cooldown gate keys off an explicit flag, not the rejection value —
-  // a loader rejecting with null/0/'' must not slip past it.
+
   for (const reason of [null, undefined, 0, '']) {
     const clock = fakeClock();
     let calls = 0;

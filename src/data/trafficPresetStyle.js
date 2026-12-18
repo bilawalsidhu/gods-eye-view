@@ -1,52 +1,12 @@
-/**
- * @file Preset-aware traffic dot styling — pure lookup tables mapping the
- * active post-FX style (StyleManager preset name) + congestion bucket to a
- * dot treatment the shaders cannot destroy.
- *
- * Why: traffic dots are in-scene PointPrimitives, so they pass THROUGH the
- * post-FX shaders (unlike the detection/FIRMS canvases composited above
- * them). NVG and FLIR reduce the scene to luminance (hue is discarded), and
- * the shipped bucket palette's Rec.601 luma ordering is free 0.58 / slow
- * 0.72 / jam 0.49 — under NVG a jam renders DIMMER than free flow. CRT
- * keeps hue but its 5-px pixelation + dithering shred 4–6 px dots.
- *
- * Encoding per profile (owner verdict 2026-07-23 round 2: "just bright
- * dots" — a luminance RAMP failed in the field because dim free-flow dots
- * read as dark holes on NVG-bright roads; classification is the detection
- * brackets' job via `trafficBucketTier`, presence is the dots' job):
- *  - `mono` (surveillance/NVG, thermal/FLIR, noir): every colored dot is a
- *    bright white core with a thin black halo (local contrast survives any
- *    luma mapping, including Ironbow where white stays the hottest end);
- *    jam keeps a size bump so queues read as fat beads.
- *  - `crt` (retro): saturated primaries that survive 10-level posterization
- *    plus an all-bucket size boost to out-shout the pixel grid.
- *  - `normal` (normal/anime/snow/unknown): every lookup returns null/0 —
- *    the shipped palette and sizing apply untouched.
- *
- * Sim/uncovered dots (bucket null/'sim') are NEVER restyled under any
- * style: the keyless simulation path stays byte-identical (qa-traffic
- * gate v), and white is already luminance-legible everywhere.
- *
- * Cesium-free so the tables are unit-testable; traffic.js maps tuples to
- * Cesium colors at spawn/restyle time (see `trafficFlowStyle.js` pattern).
- *
- * @module data/trafficPresetStyle
- */
 
-/** @const {Object<string,'mono'|'crt'>} Style name → non-normal profile. */
+
 const PROFILE_BY_STYLE = {
-  surveillance: 'mono', // NVG — P43 phosphor × luma
-  thermal: 'mono',      // FLIR — grayscale/ironbow × luma
-  noir: 'mono',         // full desaturation
-  retro: 'crt',         // CRT — hue survives, small dots don't
+  surveillance: 'mono',
+  thermal: 'mono',
+  noir: 'mono',
+  retro: 'crt',
 };
 
-/**
- * Per-profile bucket treatments: rgba ([r,g,b] 0–255 + alpha 0–1) and the
- * pixel-size delta added ON TOP of the shipped sizing (which already gives
- * jam +1). Mono luma: jam 1.00 / slow 0.70 / free 0.36.
- * @const {Object<string, Object<string, {rgba:number[], sizeDelta:number}>>}
- */
 const DOT_STYLE = {
   mono: {
     jam: { rgba: [255, 255, 255, 0.95], sizeDelta: 3, outline: { rgba: [0, 0, 0, 0.9], width: 2 } },

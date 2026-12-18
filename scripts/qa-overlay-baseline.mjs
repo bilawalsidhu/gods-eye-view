@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-/**
- * Phase 0 world-overlay baseline harness.
- *
- * The harness intentionally measures the current implementation without
- * importing or changing application modules. Each scene gets a fresh page,
- * enables its layers through DataLayerManager.toggle(), waits for layer data,
- * then samples five seconds of scripted camera motion and five seconds at rest.
- *
- * Usage:
- *   node scripts/qa-overlay-baseline.mjs
- *   node scripts/qa-overlay-baseline.mjs --scene datacenters
- *   node scripts/qa-overlay-baseline.mjs --scene cctv-street,detection-50
- *   node scripts/qa-overlay-baseline.mjs --json /tmp/overlay-baseline.json
- *   node scripts/qa-overlay-baseline.mjs --screenshots-dir /tmp/overlay-shots
- *   node scripts/qa-overlay-baseline.mjs --hardware-gpu --headful
- *   node scripts/qa-overlay-baseline.mjs --dist-dir /tmp/gev-dist
- */
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -158,7 +141,7 @@ async function installStaticDist(page, distDir) {
       }
       await request.continue();
     } catch {
-      try { await request.abort(); } catch { /* request already resolved */ }
+      try { await request.abort(); } catch {                                }
     }
   });
 }
@@ -324,7 +307,7 @@ async function installPageInstrumentation(page) {
           }
         };
         Object.defineProperty(wrapped, '__gevBaselineWrapped', { value: true });
-        try { proto[method] = wrapped; } catch { /* A non-writable method stays uninstrumented. */ }
+        try { proto[method] = wrapped; } catch {                                                   }
       }
     }
     globalThis.__overlayBaselineInstrumentation = {
@@ -350,8 +333,8 @@ async function waitForApp(page) {
   );
   await page.evaluate(() => {
     const viewer = window.__godsEyeView.viewer;
-    try { viewer.camera.cancelFlight(); } catch { /* no flight */ }
-    try { viewer.scene.tweens?.removeAll?.(); } catch { /* no tween collection */ }
+    try { viewer.camera.cancelFlight(); } catch {                 }
+    try { viewer.scene.tweens?.removeAll?.(); } catch {                           }
   });
   await sleep(1_250);
 }
@@ -403,8 +386,7 @@ async function waitForLayer(page, layerId) {
       return Number(stats.count || 0) > 0;
     }, { timeout: LAYER_WAIT_MS, polling: 250 }, layerId);
   } catch {
-    // The caller records the final state and decides whether live-data absence
-    // makes the specialized scene skippable.
+
   }
   return readLayerState(page, layerId);
 }

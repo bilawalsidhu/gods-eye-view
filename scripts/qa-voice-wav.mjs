@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-/**
- * Credentialed AI voice acceptance using a prerecorded Chromium microphone.
- *
- * Run: node scripts/qa-voice-wav.mjs http://localhost:4189
- */
+
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

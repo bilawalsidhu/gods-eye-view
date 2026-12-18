@@ -12,9 +12,7 @@ module.exports = {
       method: 'shell.run',
       params: {
         path: '..',
-        // Forward nonblank app configuration values for Pinokio compatibility. The
-        // child also reads the raw app ENVIRONMENT file because Pinokio removes
-        // blank fields before constructing this merged template environment.
+
         env: {
           GOOGLE_MAPS_API_KEY: '{{env.GOOGLE_MAPS_API_KEY || ""}}',
           CESIUM_ION_TOKEN: '{{env.CESIUM_ION_TOKEN || ""}}',

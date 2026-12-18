@@ -27,14 +27,9 @@ export function installPinokioDependencies() {
   const npm = npmProcessSpec();
   runChecked(npm.command, ['ci'], { shell: npm.shell });
 
-  // Pinokio starts Vite directly and loads only its ENVIRONMENT file plus the
-  // normal dotenv ladder. Unlike dev-fresh.sh, it does not import macOS
-  // Keychain items, so its install report must describe that exact runtime.
   const report = inspectSetup({
     includeKeychain: false,
-    // The raw app ENVIRONMENT file was applied above. Even an empty field now
-    // shadows Vite's dotenv ladder, so diagnosis must stop there instead of
-    // claiming a dotenv-only value will reach the launched app.
+
     authoritativeEnvironment: true,
   });
   console.log(`\n${formatSetupReport(report, {

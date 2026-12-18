@@ -1,13 +1,5 @@
-// Mapped-installation proxy persistence (owner playtest 2026-08-18: "search
-// nearby sites" was slow because every look around paid a live Overpass round
-// trip, and the 5-minute memory tier died with the dev server).
-//
-// The bbox/TTL cases below are pure; the cache-tier cases drive the REAL
-// read/write code against a REAL temp directory — miss, write, restart, disk
-// hit, expiry, serve-stale, and a torn write — so the persistence claims are
-// exercised rather than asserted.
-//
-// Run with: npm test   (node --test)
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,7 +28,6 @@ test('installation failure reasons disclose no raw upstream error and do not gue
 });
 const TTL_MS = 30 * DAY_MS;
 
-/** An entry shaped exactly like what the proxy writes. */
 function entry(cachedAt, elements = [{ type: 'node', id: 1 }]) {
   return {
     payload: { elements, saturated: false, retrievedAt: new Date(cachedAt).toISOString(), status: 'ready' },
@@ -61,7 +52,7 @@ test('the cache bbox snaps OUTWARD so a cached answer always covers the request'
 test('a bbox already on the grid is left alone rather than pushed a whole cell', () => {
   const onGrid = { south: 30.25, west: -97.75, north: 30.3, east: -97.7 };
   assert.deepEqual(quantizeMilitaryInstallationBox(onGrid), onGrid);
-  // 29.9999/0.05 lands a hair under an exact grid line in binary floating point.
+
   assert.deepEqual(
     quantizeMilitaryInstallationBox({ south: 29.9999, west: 0, north: 30.05, east: 0.1 }),
     { south: 29.95, west: 0, north: 30.05, east: 0.1 },
@@ -100,9 +91,7 @@ test('exact-viewport answers are keyed apart from snapped ones', () => {
 });
 
 test('exact-viewport keys carry the same precision as the query bounds', () => {
-  // The exact path queries the RAW viewport at 5 decimals. Keying at 3 would
-  // collide two different queries, and the second view would be served an
-  // answer missing the edge strip it just exposed.
+
   const a = { south: 30.26120, west: -97.74310, north: 30.28840, east: -97.70990 };
   const b = { south: 30.26140, west: -97.74290, north: 30.28860, east: -97.70970 };
   assert.notEqual(
@@ -111,7 +100,7 @@ test('exact-viewport keys carry the same precision as the query bounds', () => {
     'two nearby exact viewports must not share an entry',
   );
   assert.equal(militaryInstallationCacheKey(a, 5), '30.26120,-97.74310,30.28840,-97.70990');
-  // The snapped path lives on a 0.05 deg grid, where 3 decimals is exact.
+
   assert.equal(
     militaryInstallationCacheKey(quantizeMilitaryInstallationBox(a)),
     militaryInstallationCacheKey(quantizeMilitaryInstallationBox(b)),
@@ -125,17 +114,15 @@ test('a pre-fix cache entry derives its missing saturation flag instead of lying
   const underCap = { payload: { elements: new Array(699).fill({ type: 'node' }), retrievedAt: '', status: 'ready' }, cachedAt: now };
   assert.equal(migrateMilitaryInstallationEntry(atCap).payload.saturated, true);
   assert.equal(migrateMilitaryInstallationEntry(underCap).payload.saturated, false);
-  // An entry that already states it is authoritative.
+
   const explicit = { payload: { elements: new Array(700).fill({}), saturated: false }, cachedAt: now };
   assert.equal(migrateMilitaryInstallationEntry(explicit).payload.saturated, false);
   assert.equal(migrateMilitaryInstallationEntry(null), null);
 
-  // End to end through a real file written in the OLD shape: the 30-day TTL
-  // means these entries would otherwise skip the exact retry for a month.
   const dir = tempCacheDir();
   try {
     await fsp.mkdir(dir, { recursive: true });
-    // Written recently, in the OLD shape — the case the 30-day TTL keeps alive.
+
     const legacyOnDisk = { ...atCap, cachedAt: Date.now() };
     await fsp.writeFile(militaryInstallationDiskPath('legacy', dir), JSON.stringify(legacyOnDisk));
     const read = await readMilitaryInstallationDisk('legacy', TTL_MS, dir);
@@ -150,7 +137,7 @@ test('persisted installations stay fresh for 30 days and no longer', () => {
   assert.equal(militaryInstallationDiskFresh(entry(now - DAY_MS), undefined, now), true);
   assert.equal(militaryInstallationDiskFresh(entry(now - 29 * DAY_MS), undefined, now), true);
   assert.equal(militaryInstallationDiskFresh(entry(now - 31 * DAY_MS), undefined, now), false);
-  // The serve-stale path accepts any age when Overpass is down.
+
   assert.equal(militaryInstallationDiskFresh(entry(now - 400 * DAY_MS), Infinity, now), true);
 });
 
@@ -171,11 +158,10 @@ test('a real miss, write, and restart round trip serves from disk', async () => 
   const readDisk = (maxAgeMs = TTL_MS) => readMilitaryInstallationDisk(key, maxAgeMs, dir);
 
   try {
-    // Cold everything: nothing on disk, nothing in memory.
+
     const miss = await resolveMilitaryInstallationTier({ cacheKey: key, memoryCache: memory, inFlight, readDisk });
     assert.equal(miss.source, 'UPSTREAM');
 
-    // The proxy answers and persists.
     const fresh = entry(Date.now());
     memory.set(key, fresh);
     assert.equal(await writeMilitaryInstallationDisk(key, fresh, dir), true);
@@ -189,13 +175,11 @@ test('a real miss, write, and restart round trip serves from disk', async () => 
     const hit = await resolveMilitaryInstallationTier({ cacheKey: key, memoryCache: memory, inFlight, readDisk });
     assert.equal(hit.source, 'HIT');
 
-    // Dev-server restart: memory is gone, disk is not.
     memory = new Map();
     const afterRestart = await resolveMilitaryInstallationTier({ cacheKey: key, memoryCache: memory, inFlight, readDisk });
     assert.equal(afterRestart.source, 'DISK');
     assert.deepEqual(afterRestart.entry.payload.elements, fresh.payload.elements);
 
-    // A memory entry past the 5-minute window falls through to disk too.
     memory.set(key, entry(Date.now() - 6 * 60_000));
     const staleMemory = await resolveMilitaryInstallationTier({ cacheKey: key, memoryCache: memory, inFlight, readDisk });
     assert.equal(staleMemory.source, 'DISK');
@@ -245,16 +229,12 @@ test('a torn write leaves the previous entry readable', async () => {
     const good = entry(Date.now(), [{ type: 'node', id: 'original' }]);
     await writeMilitaryInstallationDisk(key, good, dir);
 
-    // Simulate a crash partway through a REPLACEMENT write: the temp sibling is
-    // half-written and never renamed. An in-place overwrite would have shredded
-    // the target here.
     await fsp.writeFile(`${target}.crashed.tmp`, '{"payload":{"elements":[{"type":"nod');
 
     const survivor = await readMilitaryInstallationDisk(key, TTL_MS, dir);
     assert.ok(survivor, 'the previous entry is still readable after a torn write');
     assert.deepEqual(survivor.payload.elements, [{ type: 'node', id: 'original' }]);
 
-    // And a genuinely corrupt TARGET is rejected rather than served.
     await fsp.writeFile(target, '{"payload":{"elements":[');
     assert.equal(await readMilitaryInstallationDisk(key, TTL_MS, dir), null);
   } finally {
@@ -266,7 +246,7 @@ test('an unwritable cache directory degrades to a miss instead of throwing', asy
   const dir = tempCacheDir();
   const blocked = path.join(dir, 'blocked');
   try {
-    // A FILE where the cache directory should be: mkdir must fail.
+
     await fsp.writeFile(blocked, 'not a directory');
     assert.equal(await writeMilitaryInstallationDisk('key', entry(Date.now()), blocked), false);
     assert.equal(await readMilitaryInstallationDisk('key', TTL_MS, blocked), null);

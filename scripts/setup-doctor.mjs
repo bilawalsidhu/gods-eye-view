@@ -49,13 +49,10 @@ export function classifyNodeVersion(version = process.versions.node) {
   if (major < 24 || (major === 24 && minor < 14)) {
     return { level: 'error', summary: 'too old; install Node 24.14 or newer' };
   }
-  // NEWER than this release has verified is a warning, never a refusal: a
-  // future Node must not brick a no-terminal install with advice its user
-  // cannot follow. Too-old stays an error above — old runtimes genuinely fail.
+
   return { level: 'warn', summary: 'newer than this release has verified; Node 24.14.x or 26.x is the tested path' };
 }
 
-/** Verify that every direct package declared by this checkout is present. */
 export function hasRequiredDependencies(rootDir = ROOT) {
   try {
     const manifest = JSON.parse(readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
@@ -71,13 +68,11 @@ export function hasRequiredDependencies(rootDir = ROOT) {
   }
 }
 
-/** Return the npm command and spawn mode required by the target platform. */
 export function npmProcessSpec(platform = process.platform) {
   const windows = platform === 'win32';
   return { command: windows ? 'npm.cmd' : 'npm', shell: windows };
 }
 
-/** Read one key from Vite's dotenv file ladder without depending on Vite. */
 export function readDoctorDotenvValue(
   variableName,
   rootDir = ROOT,
@@ -93,7 +88,7 @@ export function readDoctorDotenvValue(
     try {
       Object.assign(values, parseEnv(readFileSync(filepath, 'utf8')));
     } catch {
-      // A malformed optional dotenv file must not crash the setup diagnosis.
+
     }
   }
   return String(values[key] ?? '');

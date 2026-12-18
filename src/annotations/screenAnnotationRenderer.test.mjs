@@ -259,14 +259,6 @@ test('annotation fade consumes the actual tracked host paint rectangle after lay
   renderer.destroy();
 });
 
-// ── Partial-add unwind (review round 2) ───────────────────────────────────────
-//
-// add() inserts the group and records it, then does more live-document work
-// (draw-on wiring, the first projection pass). A throw in that tail used to
-// leave an ORPHANED <g> plus a record nobody owned — the engine's rollback only
-// deletes its own map entry — so re-annotating the same place stacked a second
-// mark over the corpse.
-
 test('an add that throws after inserting its group unwinds instead of orphaning it', (t) => {
   const originalDocument = globalThis.document;
   const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
@@ -303,9 +295,6 @@ test('an add that throws after inserting its group unwinds instead of orphaning 
     anchor: { lon: 0, lat: 0, height: 0 },
   };
 
-  // The group is in the document and recorded by the time add() reaches its
-  // first projection pass — so a throw there is real partial state, not a
-  // clean bail-out.
   Cesium.SceneTransforms.worldToWindowCoordinates = () => { throw new Error('projection failed'); };
   assert.throws(() => renderer.add(anno), /projection failed/);
   Cesium.SceneTransforms.worldToWindowCoordinates = () => ({ x: 0, y: 0 });
@@ -316,8 +305,6 @@ test('an add that throws after inserting its group unwinds instead of orphaning 
     'the half-built group must not stay in the document',
   );
 
-  // The id is free again: a retry draws exactly one mark, and remove() still
-  // owns it (a leaked record would leave a second group behind).
   renderer.add(anno);
   assert.equal(
     svg.children.filter((child) => child.classList.contains('gev-anno')).length,

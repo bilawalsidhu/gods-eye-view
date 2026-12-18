@@ -1,15 +1,13 @@
-// src/data/flowMatch.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchFlowToRoads, median } from './flowMatch.js';
 
-// Synthetic geometry around downtown Austin (cos-lat correction matters here).
 const LAT0 = 30.26;
 const LON0 = -97.7431;
 const M_PER_DEG_LAT = 111320;
 const M_PER_DEG_LON = M_PER_DEG_LAT * Math.cos((LAT0 * Math.PI) / 180);
 
-/** Build a straight polyline from a start point, heading, length, and vertex spacing (meters). */
 function line({ lat = LAT0, lon = LON0, northM = 0, eastM = 0, lengthM, stepM = 25, bearingDeg = 0 }) {
   const startLat = lat + northM / M_PER_DEG_LAT;
   const startLon = lon + eastM / M_PER_DEG_LON;
@@ -32,8 +30,6 @@ function flow(coords, trafficLevel, { closure = false, roadType = 'Major road' }
   return { coords, trafficLevel, roadType, closure };
 }
 
-// ── matching core ───────────────────────────────────────────
-
 test('coincident parallel road matches with the flow level', () => {
   const flows = [flow(line({ lengthM: 500, bearingDeg: 0, eastM: 4 }), 0.42)];
   const { matches, matchedCount, candidateCount } = matchFlowToRoads([ROAD_NS], flows);
@@ -45,7 +41,7 @@ test('coincident parallel road matches with the flow level', () => {
 });
 
 test('opposite-direction flow still matches (two-way bearing fold)', () => {
-  // Same line drawn south->north vs road north->south equivalence.
+
   const reversed = line({ lengthM: 500, bearingDeg: 0, eastM: 4 }).reverse();
   const { matches } = matchFlowToRoads([ROAD_NS], [flow(reversed, 0.3)]);
   assert.ok(matches[0], 'reversed flow should still match');
@@ -53,13 +49,12 @@ test('opposite-direction flow still matches (two-way bearing fold)', () => {
 });
 
 test('perpendicular decoy at the same location does NOT match', () => {
-  // East-west flow crossing the road's midpoint.
+
   const decoy = flow(line({ northM: 250, eastM: -250, lengthM: 500, bearingDeg: 90 }), 0.1);
   const { matches, matchedCount, candidateCount } = matchFlowToRoads([ROAD_NS], [decoy]);
   assert.equal(matches[0], null);
   assert.equal(matchedCount, 0);
-  // The decoy IS within 35 m of at least one sample — it's a candidate, just
-  // bearing-rejected. Coverage denominator must reflect that.
+
   assert.equal(candidateCount, 1);
 });
 
@@ -98,12 +93,12 @@ test('level is the median across matched samples (thirds at 0.2/0.4/0.9 -> 0.4)'
 });
 
 test('a road with flow on only a short stretch (< half its samples) stays null', () => {
-  // Flow covers only the first ~15% of the road — 1 of 7 samples at best.
+
   const stub = flow(line({ lengthM: 75, bearingDeg: 0, eastM: 2 }), 0.5);
   const { matches, matchedCount, candidateCount } = matchFlowToRoads([ROAD_NS], [stub]);
   assert.equal(matches[0], null);
   assert.equal(matchedCount, 0);
-  assert.equal(candidateCount, 1); // it had candidates, they were just too few
+  assert.equal(candidateCount, 1);
 });
 
 test('multiple roads: results stay parallel to the input array', () => {
@@ -117,8 +112,7 @@ test('multiple roads: results stay parallel to the input array', () => {
 });
 
 test('sparse-vertex flow polylines (long coord pairs) still match everywhere', () => {
-  // One 500 m segment as a single coord pair — midpoint hashing alone would
-  // miss samples near the ends; subdivision must cover them.
+
   const sparse = flow([
     ROAD_NS.coords[0],
     ROAD_NS.coords[ROAD_NS.coords.length - 1],
@@ -126,8 +120,6 @@ test('sparse-vertex flow polylines (long coord pairs) still match everywhere', (
   const { matches } = matchFlowToRoads([ROAD_NS], [sparse]);
   assert.ok(matches[0], 'sparse flow polyline should match the full road');
 });
-
-// ── degenerate inputs ───────────────────────────────────────
 
 test('empty inputs are safe', () => {
   assert.deepEqual(matchFlowToRoads([], []), { matches: [], matchedCount: 0, candidateCount: 0 });
@@ -144,8 +136,6 @@ test('degenerate road (single/zero-length coords) stays null without throwing', 
   const { matches } = matchFlowToRoads([dot, zero], flows);
   assert.deepEqual(matches, [null, null]);
 });
-
-// ── median helper ───────────────────────────────────────────
 
 test('median: odd count picks the middle', () => {
   assert.equal(median([0.9, 0.2, 0.4]), 0.4);

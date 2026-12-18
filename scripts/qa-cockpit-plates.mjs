@@ -1,55 +1,5 @@
 #!/usr/bin/env node
-/**
- * Rendered proof for backdrop-selective callout plates at GROUND LEVEL.
- *
- * The owner's scenario: a cockpit sitting at JFK, where the geoid runs ~34 m
- * under the ellipsoid so the HUD honestly reads a NEGATIVE altitude. Every
- * label against the open sky came back with a full dark plate, because a
- * sub-ellipsoid camera fell into `skyBackdropFactor`'s degenerate guard.
- *
- * WHAT THIS ASSERTS, AND WHY IT IS NOT A UNIT TEST IN DISGUISE. An earlier
- * version of this harness called `skyBackdropFactor` directly and would have
- * passed with the painter stubbed out — the number was right and nothing was
- * drawn. Every assertion here now comes from the RENDERED path instead:
- *
- *   ids/counts — `styleManager.getDetectionDiagnostics()` (src/ui.js), the
- *     overlay's own published `visibleCount` / `labeledKeys`, so a contact only
- *     counts once the sweep, the arbiter and the placement solve have all run.
- *   plate scale — tapped off `CanvasRenderingContext2D` while the frame paints.
- *     `paintDetectionCallout` fills the plate at `alpha * plateScale` and the
- *     accent bar at `alpha`, in that order, then draws the callsign, so the
- *     ratio of the two fills IS the plate scale and the callsign attributes it
- *     to a named contact. Nothing is recomputed; this reads what was painted.
- *   pixels — the plate rect comes from the same tap (`roundRect` immediately
- *     precedes its `fill`), and the harness reads back mean alpha inside that
- *     rect on `#world-overlay-canvas`, the real compositing surface.
- *
- * `--teeth` proves those assertions have teeth: it stubs the canvas paint calls
- * the callout painter uses to no-ops, so nothing reaches the framebuffer, and
- * the plate-scale and pixel checks must go RED. Run it after any change here.
- *
- * Three poses over one synthetic contact field:
- *   level        — cockpit on the ramp, nose on the horizon. This is the frame
- *                  the owner shot: approach traffic against open sky.
- *   tilted-down  — same cockpit, pitched down over the apron. Asserts that NO
- *                  ground contact is labelled, which is not this fix's doing:
- *                  from a camera under the ellipsoid Cesium's
- *                  `EllipsoidalOccluder` culls every point below the local
- *                  horizontal before detection ever sees it.
- *   lifted       — the same view a moment after rotate, at +40 m of ellipsoid
- *                  height. The apron contacts are back, and they keep their
- *                  FULL plates: the proof that sky selectivity did not quietly
- *                  become "no plates anywhere".
- *
- * Run (dev server already up):
- *   node scripts/qa-cockpit-plates.mjs --url http://localhost:4268
- *   node scripts/qa-cockpit-plates.mjs --url http://localhost:4268 --tag before
- *   node scripts/qa-cockpit-plates.mjs --url http://localhost:4268 --teeth
- *
- * Defaults to the real GPU (ANGLE/Metal). `--swiftshader` selects software GL,
- * which is deterministic but is NOT real-GPU evidence; the banner says which
- * backend actually ran and the run records it alongside the results.
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
@@ -67,32 +17,24 @@ const TEETH = argv.includes('--teeth');
 const SWIFTSHADER = argv.includes('--swiftshader');
 const SHOT_DIR = path.resolve('qa-shots/cockpitplates');
 
-/** Mirrors `SKY_PLATE_SCALE` in src/overlays/worldOverlayTokens.js. */
 const SKY_PLATE_SCALE = 0.22;
-/** Painted alpha is a ratio of two floats; this is generous slack on it. */
+
 const PLATE_SCALE_TOLERANCE = 0.02;
 
-// JFK. Ramp ~4 m MSL with a geoid height of about -34 m, so ellipsoid height
-// on the deck is ~-30 m and a widebody cockpit reads ALT -18 m: the owner's
-// exact HUD number, and a camera genuinely INSIDE the ellipsoid.
 const JFK_LON = -73.7781;
 const JFK_LAT = 40.6413;
 const COCKPIT_H = -18;
 const RAMP_H = -30;
 const M_PER_DEG_LAT = 110_574;
 
-/**
- * Contacts are placed due north of the cockpit, which faces north, so the sky
- * set and the ground set share one frame and one screenshot can show both.
- */
 const CONTACTS = [
-  // --- against open sky: above the cockpit's eye level ---
+
   { id: 'AAL1042', metric: '168KT', range: 6_000, height: 620, want: 'sky' },
   { id: 'DAL883', metric: '154KT', range: 9_000, height: 940, want: 'sky' },
   { id: 'JBU221', metric: '178KT', range: 12_000, height: 1_500, want: 'sky' },
   { id: 'UAL508', metric: '145KT', range: 4_200, height: 380, want: 'sky' },
   { id: 'FDX1190', metric: '190KT', range: 16_000, height: 2_400, want: 'sky' },
-  // --- against the apron: below the cockpit floor ---
+
   { id: 'N6172G', metric: '12KT', range: 150, height: RAMP_H, want: 'ground' },
   { id: 'SWA2255', metric: '8KT', range: 260, height: RAMP_H, want: 'ground' },
   { id: 'DAL2190', metric: '15KT', range: 400, height: RAMP_H - 4, want: 'ground' },
@@ -107,8 +49,7 @@ const POSES = [
     name: 'level',
     height: COCKPIT_H,
     pitchDeg: -1.5,
-    // Approach traffic is above eye level, so it survives the occluder and must
-    // paint at the feathered scale.
+
     expectPlated: SKY_IDS,
     expectScale: SKY_PLATE_SCALE,
     expectAbsent: GROUND_IDS,
@@ -136,9 +77,7 @@ const POSES = [
 
 const CHROME_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Version-pinned Chrome-for-Testing over the auto-updating system Chrome:
-  // its software-GL behavior shifts across majors and has produced false
-  // negatives in this repo's harnesses before.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ].filter(Boolean);
@@ -155,11 +94,6 @@ const stubJson = (body) => ({
   body: JSON.stringify(body),
 });
 
-/**
- * Installed before any app code runs. Records the callout painter's own canvas
- * calls; under `--teeth` it replaces them with no-ops instead, so the painter
- * stops reaching the framebuffer and every rendered assertion should fail.
- */
 function installPaintTap(teeth) {
   const proto = CanvasRenderingContext2D.prototype;
   const origRoundRect = proto.roundRect;
@@ -168,7 +102,7 @@ function installPaintTap(teeth) {
   window.__PLATE_TAP = { on: false, events: [], lastRect: null, teeth };
 
   if (teeth) {
-    // Stub the painter: no record, no pixels. This is the negative control.
+
     proto.roundRect = function () {};
     proto.fill = function () {};
     proto.fillText = function () {};
@@ -250,7 +184,7 @@ async function main() {
     page.on('request', (request) => {
       const url = new URL(request.url());
       if (url.origin !== APP_ORIGIN) return void request.continue();
-      // Silence the live feeds: the injected field is the only population.
+
       if (url.pathname === '/api/ais-live') {
         return void request.respond(stubJson({
           rows: [], source: 'QA', status: 'open', error: null, refreshing: false,
@@ -298,8 +232,6 @@ async function main() {
       renderer,
     );
 
-    // Inject the field. The layers keep their real pipelines; only the source
-    // of observations is replaced, exactly as scripts/qa-labels.mjs does.
     await page.evaluate((payload) => {
       const { viewer, dataManager, styleManager } = window.__godsEyeView;
       viewer.camera.cancelFlight();
@@ -337,23 +269,11 @@ async function main() {
         });
       }, { lon: JFK_LON, lat: JFK_LAT, height: pose.height, pitchDeg: pose.pitchDeg });
 
-      // Let the tiles settle and the label solve run before the tap window.
       await new Promise((resolve) => setTimeout(resolve, 6_000));
       await page.evaluate(() => {
         window.__PLATE_TAP.events = [];
         window.__PLATE_TAP.on = true;
-        // Drive the frames this measurement needs, instead of assuming something
-        // else is holding the render loop open.
-        //
-        // This harness enables no data layer and never enters real Cockpit (which
-        // takes its own hold), so nothing in the scene animates. It used to get
-        // its frames for free from detection's continuous-render hold — and that
-        // hold was itself the bug: it pinned every idle tab at 60 fps, which is
-        // why it was removed (see src/data/detectionRenderDemand.js). The scene is
-        // now correctly idle during the tap window, so a measurement of PAINT
-        // OUTPUT has to ask for its own renders. Production is unaffected: real
-        // Cockpit holds, and a parked map keeps showing the last correct frame
-        // precisely because nothing changed.
+
         const scene = window.__godsEyeView.viewer.scene;
         const pump = () => {
           if (!window.__PLATE_TAP.on) return;
@@ -367,10 +287,7 @@ async function main() {
         window.__PLATE_TAP.on = false;
         const events = window.__PLATE_TAP.events;
         const wanted = new Set(wantedIds);
-        // paintDetectionCallout paints, in order: the plate (alpha*plateScale),
-        // the accent bar (alpha), the leader, then the callsign. So the two
-        // fills before a callsign are that callout's plate and accent, and
-        // their ratio is the plate scale that was actually painted.
+
         const byId = new Map();
         for (let i = 0; i < events.length; i++) {
           const event = events[i];
@@ -393,8 +310,6 @@ async function main() {
           });
         }
 
-        // Pixel readback from the real compositing surface, over the plate rect
-        // the painter itself just used.
         const canvas = document.getElementById('world-overlay-canvas');
         const ctx = canvas?.getContext('2d', { willReadFrequently: true });
         const dpr = canvas && canvas.clientWidth ? canvas.width / canvas.clientWidth : 1;
@@ -437,13 +352,12 @@ async function main() {
         );
       }
 
-      // 1. The overlay actually rendered something this pose.
       record(
         `${pose.name}: the overlay reports live rendered contacts`,
         Number.isFinite(observed.visibleCount) && observed.visibleCount > 0,
         `visibleCount=${observed.visibleCount}`,
       );
-      // 2. The contacts we expect to be labelled are labelled, by id.
+
       const missingLabels = pose.expectPlated.filter((id) => !labelledIds.includes(id));
       record(
         `${pose.name}: every expected contact reaches the label solve`,
@@ -452,7 +366,7 @@ async function main() {
           ? `missing ${missingLabels.join(',')}`
           : `${pose.expectPlated.length} labelled`,
       );
-      // 3. The contacts that must NOT be labelled are absent.
+
       const unexpected = pose.expectAbsent.filter((id) => labelledIds.includes(id));
       record(
         `${pose.name}: below-eye-level contacts stay out of the solve`,
@@ -461,7 +375,7 @@ async function main() {
           ? `unexpectedly labelled ${unexpected.join(',')}`
           : 'none labelled, as expected',
       );
-      // 4/5/6. Painted plate scale and pixels, per named contact.
+
       if (pose.expectPlated.length > 0) {
         const platedIds = observed.plated.map((entry) => entry.id);
         const missingPaint = pose.expectPlated.filter((id) => !platedIds.includes(id));
@@ -498,8 +412,6 @@ async function main() {
       console.log(`    shot: ${shot}`);
     }
 
-    // Cross-pose pixel comparison: the same theme, the same canvas, the same
-    // painter — only the backdrop differs, so sky plates must be lighter.
     const skyInk = perPose.find((entry) => entry.pose === 'level')?.plated || [];
     const groundInk = perPose.find((entry) => entry.pose === 'lifted')?.plated || [];
     const meanOf = (rows) => (rows.length
@@ -538,8 +450,7 @@ async function main() {
   const failed = results.filter((entry) => !entry.ok);
   console.log(`\n  ${results.length - failed.length}/${results.length} checks passed\n`);
   if (TEETH) {
-    // Under --teeth the run is EXPECTED to fail; a green run would mean the
-    // assertions do not depend on the painter and the harness is decorative.
+
     const ok = failed.length > 0;
     console.log(ok
       ? `  \x1b[32mTEETH OK\x1b[0m — ${failed.length} check(s) went red with the painter stubbed:\n    ${failed.map((entry) => entry.name).join('\n    ')}\n`

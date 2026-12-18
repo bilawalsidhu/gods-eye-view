@@ -1,17 +1,4 @@
-/**
- * Shared military-aircraft ICAO24 registry (2026-06-10 playtest fix).
- *
- * adsb.lol /v2/mil tags aircraft via its database's military flag; OpenSky
- * carries no such tag, so military aircraft (e.g. ADAPT91/92) appeared in
- * BOTH layers as duplicate icons and tracks. This registry reconciles them:
- *
- *  - The military layer, while enabled, feeds every poll's ICAO set here and
- *    marks itself active — the commercial flights layer then SUPPRESSES its
- *    duplicates (military layer wins icon, track, and click).
- *  - While the military layer is OFF, the flights layer keeps a low-rate
- *    poll (60s against the dev proxy's cached /api/adsblol/mil) so known
- *    military aircraft are still classified and styled amber.
- */
+
 
 const MIL_POLL_INTERVAL_MS = 60000;
 
@@ -51,7 +38,7 @@ export function setMilitaryLayerActive(active) {
     try {
       listener(next);
     } catch {
-      // a broken listener must never break the layer toggle
+
     }
   }
 }
@@ -100,7 +87,7 @@ export function isMilitaryIcao(icao24) {
  * @returns {void} Fire-and-forget; failures leave the current set intact.
  */
 export function refreshMilitaryRegistryIfStale() {
-  if (_militaryLayerActive) return; // military layer's polls keep us fresh
+  if (_militaryLayerActive) return;
   if (_polling || (Date.now() - _lastRefreshMs) < MIL_POLL_INTERVAL_MS) return;
   _polling = true;
   (async () => {
@@ -111,7 +98,7 @@ export function refreshMilitaryRegistryIfStale() {
       const aircraft = Array.isArray(data?.ac) ? data.ac : [];
       registerMilitaryIcaos(aircraft.map((entry) => entry?.hex));
     } catch {
-      // keep the existing set on any failure
+
     } finally {
       _polling = false;
     }

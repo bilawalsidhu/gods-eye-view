@@ -140,7 +140,7 @@ async function createRealLocalLayerHarness({
     preRender,
     moveEnd,
     sampleCalls,
-    /** Swap scene.sampleHeight mid-test (e.g. tiles finally arrive). */
+
     setSampleHeight(next) { sampleHeightImpl = next; },
     cleanup() {
       if (originalWindow === undefined) delete globalThis.window;
@@ -458,13 +458,6 @@ test('local infrastructure creates no native labels or per-frame geometry callba
   assert.match(source, /now - _lastVisibilityUpdate < VISIBILITY_UPDATE_MS/);
 });
 
-// ─── Bundled-dataset failure surfacing (roadmap L7) ───────────
-//
-// These datasets ship with the build, so a failed load means a broken
-// install. Before this contract the catch only logged: a dead layer and an
-// empty one both reported {count: 0} and the manager painted a green ON chip.
-
-/** Build the failing layer alone — the harness above owns the happy path. */
 async function enableLayerWithFetch(fetchImpl, { dataSources, windowStub } = {}) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -535,8 +528,6 @@ test('a corrupt dataset line reports malformed rather than parsing into nothing'
   cleanup();
 });
 
-// Polygon, like the harness above: Cesium builds Point features through a
-// canvas pin builder, which needs a DOM these tests do not have.
 const ONE_POLYGON_FEATURE = JSON.stringify({
   type: 'Feature',
   id: 'dam-1',
@@ -553,12 +544,6 @@ const serveOnePolygon = async () => ({
   text: async () => ONE_POLYGON_FEATURE,
 });
 
-/**
- * Scene collection with Cesium's real timing: DataSourceCollection.add()
- * returns a promise and inserts on a LATER microtask, so the source is not in
- * the collection when add() returns. A synchronous mock hides exactly the bug
- * this models.
- */
 function asyncDataSources({ rejectAdd = false } = {}) {
   const added = [];
   return {
@@ -578,7 +563,6 @@ function asyncDataSources({ rejectAdd = false } = {}) {
   };
 }
 
-/** A window whose context store throws once — an exception during post-processing. */
 function windowThatFailsOnce() {
   let armed = true;
   let store;
@@ -596,10 +580,7 @@ function windowThatFailsOnce() {
 }
 
 test('a post-processing failure after the scene accepts the source rolls it back, and the retry does not double-add', async () => {
-  // The window between GeoJsonDataSource.load() and the end of entity
-  // post-processing. Publishing early made every later enable() skip the
-  // loader; rolling back before the add settled left Cesium to insert the
-  // "removed" source afterwards, which the retry would then double up on.
+
   const scene = asyncDataSources();
   const { layer, cleanup, enable } = await enableLayerWithFetch(serveOnePolygon, {
     dataSources: scene,
@@ -648,17 +629,6 @@ test('a loaded dataset is distinguishable from a dead one', async () => {
   env.cleanup();
 });
 
-// ── Ground-sample retry vs the idle render governor ───────────────────────────
-//
-// These layers take NO continuous hold and have updateInterval 0, so nothing
-// else ever asks for a frame. The stem grounding retry lives in preRender: if
-// the first sample fails (tiles not yet sampleable) and no frame is scheduled,
-// a parked camera never produces the retry frame and the stem stays at
-// ellipsoid height — buried in, or floating over, the photoreal mesh until the
-// user happens to move. main retried continuously; under the governor the
-// retry must schedule its own frame. (perf rebase 2026-08-17)
-
-/** Drop the camera to `altM` above the fixture dam so retries are in range. */
 function setCameraAltitude(env, altM) {
   env.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-97.695, 30.205, altM);
 }
@@ -678,9 +648,6 @@ test('a failed ground sample schedules the retry frame the idle governor would n
     _resetRenderGovernorForTest();
   });
 
-  // Close enough that a retry could succeed, on a scene that CAN sample but
-  // whose tiles are not sampleable yet — a camera parked over a dam while the
-  // photoreal mesh is still streaming in.
   setCameraAltitude(env, 20_000);
   env.preRender.raise();
 
@@ -688,7 +655,7 @@ test('a failed ground sample schedules the retry frame the idle governor would n
     !governorReasons().some((reason) => reason.startsWith('local-ground-retry')),
     'the request must be DEFERRED by the retry window, not fired inline',
   );
-  t.mock.timers.tick(2_100); // GROUND_SAMPLE_RETRY_MS (2000) + slack
+  t.mock.timers.tick(2_100);
   assert.ok(
     governorReasons().includes('local-ground-retry:local-dams'),
     `expected a scheduled retry render; saw ${JSON.stringify(governorReasons())}`,
@@ -706,8 +673,6 @@ test('a far camera arms no retry render — the governor stays fully idle', asyn
     _resetRenderGovernorForTest();
   });
 
-  // 400 km up: way beyond GROUND_SAMPLE_MAX_DISTANCE_M, so no retry can ever
-  // succeed and asking for frames would just spin the governor forever.
   setCameraAltitude(env, 400_000);
   env.preRender.raise();
   t.mock.timers.tick(5_000);
@@ -740,16 +705,6 @@ test('disable cancels a pending ground-retry render', async (t) => {
   );
 });
 
-// ── The retry must be able to STOP (review round 2) ───────────────────────────
-//
-// The retry above arms itself off its own requested frame, so anything that
-// makes the sample permanently impossible turns it into a perpetual-motion
-// machine: every frame it asks for schedules the next 2 s timer, and the idle
-// governor never gets to sleep. Two gates close that: the scene CAPABILITY
-// (a scene that cannot sample heights must never arm) and a bounded budget of
-// consecutive arms (a sampleable scene with no sampleable surface).
-
-/** Freeze performance.now so the 450 ms visibility gate is under test control. */
 function installFakeClock(t, startMs = 1_000_000) {
   const original = performance.now;
   let nowMs = startMs;
@@ -758,29 +713,19 @@ function installFakeClock(t, startMs = 1_000_000) {
   return { advance(ms) { nowMs += ms; } };
 }
 
-/**
- * Run the self-armed retry chain: each preRender walk arms a timer, the timer
- * asks the governor for a frame, and that frame is the next walk.
- */
 function runArmedRetryChain(env, t, clock, cycles) {
   for (let i = 0; i < cycles; i += 1) {
     env.preRender.raise();
-    clock.advance(2_100); // > GROUND_SAMPLE_RETRY_MS, in lockstep with the timers
+    clock.advance(2_100);
     t.mock.timers.tick(2_100);
   }
 }
 
-/** Height of the (mutated-in-place) stem base — 0 until a sample lands. */
 function baseHeightM(env) {
   const entity = env.dataSources[0].entities.values[0];
   return Cesium.Cartographic.fromCartesian(entity.__localBaseCartesian).height;
 }
 
-/**
- * Count Cartesian3.distance calls. The retry path costs one per ungrounded
- * record per walk; on a scene that cannot sample, every one of them is waste
- * (O(N) every 450 ms in a keyless scene that some other layer keeps awake).
- */
 function countDistanceCalls(t) {
   const original = Cesium.Cartesian3.distance;
   const calls = { count: 0 };
@@ -793,14 +738,12 @@ function countDistanceCalls(t) {
 }
 
 test('a scene that cannot sample heights never arms a retry — not even once', async (t) => {
-  // Keyless/no-sampleable-surface scene: sampleHeightSupported === false, so a
-  // retry can NEVER succeed. Arming here re-armed forever (one 2 s timer per
-  // requested frame) and quietly defeated the idle governor.
+
   const env = await createRealLocalLayerHarness({ sampleHeightSupported: false });
   _resetRenderGovernorForTest();
   const governorScene = { renders: 0, requestRender() { this.renders += 1; } };
   installRenderGovernor({ scene: governorScene });
-  governorScene.renders = 0; // discard the governor's own install settling frame
+  governorScene.renders = 0;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const clock = installFakeClock(t);
   t.after(() => {
@@ -809,9 +752,8 @@ test('a scene that cannot sample heights never arms a retry — not even once', 
     _resetRenderGovernorForTest();
   });
 
-  setCameraAltitude(env, 20_000); // in range: the ONLY thing missing is the capability
-  // Settle the one-off geometry refresh (that walk legitimately measures the
-  // camera distance to size the stem), then measure the STEADY state.
+  setCameraAltitude(env, 20_000);
+
   env.preRender.raise();
   clock.advance(2_100);
   const distances = countDistanceCalls(t);
@@ -832,8 +774,7 @@ test('a scene that cannot sample heights never arms a retry — not even once', 
 });
 
 test('a sampleable scene still measures the retry distance it needs', async (t) => {
-  // The mirror of the guard above: the capability check must gate the work, not
-  // remove it — a scene that CAN sample still pays one distance per walk.
+
   const env = await createRealLocalLayerHarness({ sampleHeightSupported: true });
   _resetRenderGovernorForTest();
   installRenderGovernor({ scene: { requestRender() {} } });
@@ -856,9 +797,7 @@ test('a sampleable scene still measures the retry distance it needs', async (t) 
 });
 
 test('capability arriving late re-opens a spent budget without camera motion', async (t) => {
-  // WebGL context restore / a tileset that only becomes sampleable later. A
-  // parked camera has no moveEnd to re-open the budget, so the false→true edge
-  // must do it — otherwise the layer stays permanently given-up.
+
   const env = await createRealLocalLayerHarness({ sampleHeightSupported: true });
   _resetRenderGovernorForTest();
   const governorScene = { renders: 0, requestRender() { this.renders += 1; } };
@@ -876,7 +815,6 @@ test('capability arriving late re-opens a spent budget without camera motion', a
   runArmedRetryChain(env, t, clock, GROUND_SAMPLE_MAX_ARMED_RETRIES + 2);
   assert.equal(governorScene.renders, GROUND_SAMPLE_MAX_ARMED_RETRIES, 'budget spent');
 
-  // Context lost, then restored — with the camera never touched.
   env.viewer.scene.sampleHeightSupported = false;
   runArmedRetryChain(env, t, clock, 2);
   assert.equal(governorScene.renders, GROUND_SAMPLE_MAX_ARMED_RETRIES, 'no arming while unsupported');
@@ -891,12 +829,12 @@ test('capability arriving late re-opens a spent budget without camera motion', a
 });
 
 test('a sampleable scene that keeps failing gives up after a bounded run of arms', async (t) => {
-  // Supported, but nothing under the feature is sampleable: every retry fails.
+
   const env = await createRealLocalLayerHarness({ sampleHeightSupported: true });
   _resetRenderGovernorForTest();
   const governorScene = { renders: 0, requestRender() { this.renders += 1; } };
   installRenderGovernor({ scene: governorScene });
-  governorScene.renders = 0; // discard the governor's own install settling frame
+  governorScene.renders = 0;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const clock = installFakeClock(t);
   t.after(() => {
@@ -913,8 +851,6 @@ test('a sampleable scene that keeps failing gives up after a bounded run of arms
     'the chain must run its full budget before giving up',
   );
 
-  // Budget spent: further parked frames retry the sample (free) but ask for
-  // nothing more — the idle governor is allowed to sleep.
   runArmedRetryChain(env, t, clock, 10);
   assert.equal(
     governorScene.renders,
@@ -928,7 +864,7 @@ test('after the cap a camera-motion frame still samples, and re-opens the budget
   _resetRenderGovernorForTest();
   const governorScene = { renders: 0, requestRender() { this.renders += 1; } };
   installRenderGovernor({ scene: governorScene });
-  governorScene.renders = 0; // discard the governor's own install settling frame
+  governorScene.renders = 0;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const clock = installFakeClock(t);
   t.after(() => {
@@ -942,8 +878,6 @@ test('after the cap a camera-motion frame still samples, and re-opens the budget
   assert.equal(governorScene.renders, GROUND_SAMPLE_MAX_ARMED_RETRIES, 'budget spent');
   assert.equal(baseHeightM(env), 0, 'still ungrounded while the tiles were missing');
 
-  // The tiles finally arrive. Camera-motion frames are free (the user is
-  // already paying for them), so the walk they trigger must still sample.
   env.setSampleHeight(() => 210);
   setCameraAltitude(env, 19_000);
   env.moveEnd.raise();
@@ -955,7 +889,6 @@ test('after the cap a camera-motion frame still samples, and re-opens the budget
     `the motion frame must ground the stem; base height ${baseHeightM(env)}`,
   );
 
-  // Grounded, so there is nothing left to arm: no new frame requests either.
   runArmedRetryChain(env, t, clock, 5);
   assert.equal(
     governorScene.renders,

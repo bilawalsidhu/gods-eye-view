@@ -1,10 +1,4 @@
-/**
- * Limb-relative recession for distant aircraft billboards.
- *
- * This multiplies the billboard's ordinary scale, which Cesium then composes
- * with the locked NearFarScalar. It never edits that scalar, culls a contact,
- * or allows alpha to reach zero.
- */
+
 
 export const DEFAULT_AIRCRAFT_RECESSION_PARAMS = Object.freeze({
   startLimbRatio: 0.5,
@@ -62,7 +56,7 @@ function aircraftRecessionFactorsResolved(cameraDistanceM, cameraHeightM, tuning
 
   const rawT = (limbRatio - tuning.startLimbRatio) / (1 - tuning.startLimbRatio);
   const t = clamp(rawT, 0, 1);
-  const limbEase = t * t * (3 - 2 * t); // smoothstep: zero slope at both band edges
+  const limbEase = t * t * (3 - 2 * t);
   const globeRawT = (cameraHeightM - tuning.globeViewBlendStartM)
     / (tuning.globeViewBlendEndM - tuning.globeViewBlendStartM);
   const globeT = clamp(globeRawT, 0, 1);
@@ -98,8 +92,7 @@ export function setAircraftRecessionParams(patch = {}) {
       patch.globeViewBlendEndM,
     );
   }
-  // Backward-compatible evidence override: the former hard threshold now
-  // names the identity end of the blend band.
+
   if (Number.isFinite(patch.globeViewHeightM)) {
     next.globeViewBlendEndM = Math.max(
       next.globeViewBlendStartM + 1,
@@ -120,7 +113,6 @@ export function getAircraftRecessionParams() {
   return _params;
 }
 
-/** Restore production defaults for deterministic QA. */
 export function resetAircraftRecessionParams() {
   _params = { ...DEFAULT_AIRCRAFT_RECESSION_PARAMS };
 }

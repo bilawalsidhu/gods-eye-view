@@ -60,10 +60,7 @@ function installAwarenessRuntime({
     lifecycleState: isEnabled(layerId) ? 'enabled' : 'disabled',
     uncertain: false,
   }),
-  // Per-layer getStats override, keyed by layer id. Whatever a caller puts here
-  // must be a shape the REAL module actually returns — a fixture that invents a
-  // status its module never emits guards nothing. See the settled-but-fetching
-  // tests below, which use militaryInstallations' genuine first-fetch readout.
+
   layerStats = {},
 } = {}) {
   const originalWindow = globalThis.window;
@@ -78,9 +75,7 @@ function installAwarenessRuntime({
       this.classList = { contains: () => false };
       this.style = { setProperty() {} };
       this._hidden = false;
-      // renderResults() writes `hidden = false` on EVERY call, ahead of its
-      // markup diff, so counting these writes observes "was the panel
-      // repaint path entered?" independently of whether the markup changed.
+
       this.hiddenWrites = 0;
       this.innerHTML = '';
     }
@@ -116,8 +111,7 @@ function installAwarenessRuntime({
     dispatch(type, detail) {
       for (const listener of listeners.get(type) || []) listener({ detail });
     },
-    // Real dispatch surface: the layer announces navigation authority through
-    // it before any camera flight that does not assign a tracked entity.
+
     dispatchEvent(event) {
       for (const listener of listeners.get(event?.type) || []) listener(event);
       return true;
@@ -134,7 +128,7 @@ function installAwarenessRuntime({
       cancelFlight() {},
     },
     scene: {
-      // Enough surface for the real render governor to drive this viewer.
+
       requestRenderMode: false,
       maximumRenderTimeChange: 0,
       requestRender() { renderRequests.push(Date.now()); },
@@ -191,7 +185,7 @@ function installAwarenessRuntime({
     renderRequests,
     cameraFlights,
     window: fakeWindow,
-    /** Record every navigation-authority announcement, in order. */
+
     captureAuthority() {
       const taken = [];
       fakeWindow.addEventListener(
@@ -200,7 +194,7 @@ function installAwarenessRuntime({
       );
       return taken;
     },
-    /** The standalone Context panel element renderResults() paints into. */
+
     panel() {
       return createdElements.find((element) => element.id === 'military-awareness-panel') || null;
     },
@@ -349,8 +343,7 @@ test('pending mapped installations render as unknown instead of a false zero', a
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1_000);
   const restoreCollections = stubAwarenessCollections({});
   const runtime = installAwarenessRuntime({
-    // Deliberately inconsistent visibility intent exercises the defensive
-    // lifecycle guard: `enabling` must win over a stale true response.
+
     isEnabled: () => true,
     getLayerLifecycleState: (layerId) => (layerId === 'military-installations'
       ? { enabled: false, lifecycleState: 'enabling', uncertain: false }
@@ -376,35 +369,11 @@ test('pending mapped installations render as unknown instead of a false zero', a
   }
 });
 
-// ── The `loading === true && !lastUpdate` predicate in sourceState ────────────
-//
-// It is a CONTRACT over the whole dependency list, not a fix for one layer, and
-// the dependencies reach it by different routes:
-//
-//   - ais-live-vessels is its REACHABLE producer. enable()/update() both resolve
-//     as soon as the first /api/ais-live poll answers, so the manager's
-//     lifecycle settles to `enabled` — but until the server-side socket delivers
-//     a position, firstConnectPhase stays 'loading' and the module reports busy,
-//     no lastUpdate, count 0, and an UNDEFINED status, so the status list alone
-//     never catches it either.
-//   - military-installations never reaches this window, and these pins are not
-//     about it. Its enable() is synchronous and the manager awaits update(),
-//     which owns the first Overpass fetch, so the lifecycle stays `enabling`
-//     throughout and the sibling `enabling` test above is what covers it.
-//     Confirmed live on :4272 across a held 17 s first fetch (34 samples,
-//     `enabling` the whole way) and across a failing one.
-//
-// The readouts below are taken FROM the real module rather than hand-written. A
-// fixture that invents a shape its module never emits guards nothing — that is
-// exactly how a hole in this gate survived a passing suite once already.
-
-/** Drive aisLiveVessels into a state and return the readout IT produces. */
 function aisStatsFor(options) {
   _setVesselStateForTest(options);
   return Object.freeze(aisLiveVesselsLayer.getStats());
 }
 
-/** Socket connecting: busy, never answered, undefined status. */
 const AIS_FIRST_CONNECT_STATS = aisStatsFor({
   enabled: true,
   transportStatus: 'connecting',
@@ -412,7 +381,6 @@ const AIS_FIRST_CONNECT_STATS = aisStatsFor({
   lastUpdate: null,
 });
 
-/** The same module once the socket answers with an honestly empty viewport. */
 const AIS_SETTLED_EMPTY_STATS = aisStatsFor({
   enabled: true,
   transportStatus: 'open',
@@ -420,7 +388,6 @@ const AIS_SETTLED_EMPTY_STATS = aisStatsFor({
   lastUpdate: 1_700_000_000_000,
 });
 
-/** Answered once, and busy again on a later refresh poll. */
 const AIS_REFRESHING_ANSWERED_STATS = aisStatsFor({
   enabled: true,
   loading: true,
@@ -430,7 +397,6 @@ const AIS_REFRESHING_ANSWERED_STATS = aisStatsFor({
   records: [{ mmsi: '1' }, { mmsi: '2' }, { mmsi: '3' }],
 });
 
-// Leave the shared module neutral for every test below.
 _setVesselStateForTest({ enabled: false });
 
 test('the first-connect readout is the real one, and is exactly what the predicate keys on', () => {
@@ -451,9 +417,7 @@ test('the first-connect readout is the real one, and is exactly what the predica
 test('a vessel feed still connecting after the lifecycle settles reads as unknown, not an all-clear', async () => {
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1_000);
   const restoreCollections = stubAwarenessCollections({});
-  // The window this pins: enable() and the first poll have RESOLVED, so the
-  // manager reports a fully settled `enabled` lifecycle, while the socket has
-  // still never delivered a position.
+
   const runtime = installAwarenessRuntime({
     isEnabled: () => true,
     getLayerLifecycleState: () => ({ enabled: true, lifecycleState: 'enabled', uncertain: false }),
@@ -491,9 +455,7 @@ test('a vessel feed still connecting after the lifecycle settles reads as unknow
 test('a settled vessel feed reporting a real empty viewport recovers to 0', async () => {
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1_000);
   const restoreCollections = stubAwarenessCollections({});
-  // Same lifecycle, but the socket answered: `lastUpdate` is set and the module
-  // is no longer busy, so this zero is an OBSERVATION and must be shown as one.
-  // Without this pin the fix above could degenerate into a permanent `?`.
+
   const runtime = installAwarenessRuntime({
     isEnabled: () => true,
     getLayerLifecycleState: () => ({ enabled: true, lifecycleState: 'enabled', uncertain: false }),
@@ -521,9 +483,7 @@ test('a settled vessel feed reporting a real empty viewport recovers to 0', asyn
 test('a still-answered feed keeps its count through later polls that set loading again', async () => {
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1_000);
   const restoreCollections = stubAwarenessCollections({});
-  // A refresh poll sets `loading` true again while `lastUpdate` stays set. The
-  // guard is deliberately "never answered", not "busy": blanking to ? on every
-  // refresh would be its own dishonesty, and a flickering panel besides.
+
   const runtime = installAwarenessRuntime({
     isEnabled: () => true,
     getLayerLifecycleState: () => ({ enabled: true, lifecycleState: 'enabled', uncertain: false }),
@@ -546,9 +506,7 @@ test('a still-answered feed keeps its count through later polls that set loading
 test('voice reports a still-connecting vessel feed as unknown rather than zero', async () => {
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1_000);
   const restoreCollections = stubAwarenessCollections({});
-  // The same real first-connect readout the panel pins above. The voice surface
-  // reads the same cohort the panel does, so it inherited the same fabricated
-  // zero and needs its own pin.
+
   const runtime = installAwarenessRuntime({
     isEnabled: () => true,
     getLayerLifecycleState: () => ({ enabled: true, lifecycleState: 'enabled', uncertain: false }),
@@ -740,11 +698,10 @@ test('production military tracked-subject label falls back to registration befor
         onGround: false,
       },
     });
-    // The proximity list already labels a callsign-less contact by registration;
-    // the tracked-subject descriptor must use the same chain instead of the hex.
+
     assert.equal(militaryFlightsLayer.getNearby(position, 5_000)[0]?.id, 'N123AB');
     assert.equal(militaryFlightsLayer.getTrackedSubject()?.label, 'N123AB');
-    // getAllPositions was the last military surface still reading as raw hex.
+
     const snapshotRow = militaryFlightsLayer.getAllPositions(10)[0];
     assert.equal(snapshotRow?.label, 'N123AB', 'getAllPositions label must use the same chain');
     assert.equal(snapshotRow?.id, id, 'getAllPositions id stays the identity hex');
@@ -786,17 +743,13 @@ test('production military tracked-subject label falls back to registration befor
 });
 
 test('a cached Context subject re-reads its label when enrichment lands after selection', async () => {
-  // The subject snapshot is captured once at selection. Selecting a
-  // callsign-less aircraft BEFORE adsbdb enrichment answers used to freeze the
-  // ICAO hex into Context while every other surface later swapped to the
-  // registration. The refresh path must re-resolve the label, never the id.
+
   const id = 'ae1fa4';
   const position = Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668);
   const sourceViewer = { camera: { positionCartographic: null }, scene: {} };
   const runtime = installAwarenessRuntime();
   const restores = [];
-  // Held by reference so the enrichment step can mutate it in place, exactly
-  // as _requestTypeEnrichment's callback does (`meta.registration = …`).
+
   const meta = {
     callsign: '   ',
     altitude: 10_668,
@@ -829,13 +782,11 @@ test('a cached Context subject re-reads its label when enrichment lands after se
     militaryAwarenessLayer.setParams({ passive: false });
     await nextTurn();
 
-    // Pre-enrichment: nothing but the hex is known, so the hex is correct here.
     assert.equal(militaryAwarenessLayer.getContextSnapshot()?.subject.label, id);
     const panel = runtime.panel();
     assert.ok(panel, 'the Context panel must exist');
     assert.match(panel.innerHTML, /ae1fa4/, 'panel starts on the hex');
 
-    // A refresh that changes NOTHING must not repaint (no per-refresh storm).
     const settledWrites = panel.hiddenWrites;
     await militaryAwarenessLayer.update();
     assert.equal(
@@ -844,8 +795,6 @@ test('a cached Context subject re-reads its label when enrichment lands after se
       'an unchanged label must not trigger a panel repaint',
     );
 
-    // Enrichment answers. The contact has NOT moved and no source revision
-    // changed, so the label is the only thing making this render-worthy.
     meta.registration = 'N123AB ';
     await militaryAwarenessLayer.update();
 
@@ -856,7 +805,7 @@ test('a cached Context subject re-reads its label when enrichment lands after se
       'Context must adopt the registration once enrichment supplies it',
     );
     assert.equal(snapshot?.subject.id, id, 'subject identity must stay the ICAO hex');
-    // The RENDERED panel is the surface the operator actually reads.
+
     assert.ok(
       panel.hiddenWrites > settledWrites,
       'a changed label must repaint the standalone Context panel',
@@ -868,8 +817,6 @@ test('a cached Context subject re-reads its label when enrichment lands after se
     );
     assert.doesNotMatch(panel.innerHTML, /ae1fa4/, 'the hex must be gone from the panel');
 
-    // The Cockpit signal list builds its nearby-contact titles with this exact
-    // helper over the cohort rows, so the same fixture pins that surface too.
     assert.equal(
       formatAwarenessLabel(flightsLayer.getNearby(position, 250_000, 5)[0]),
       'N123AB',
@@ -1049,11 +996,7 @@ test('tracked flight cleared during Contacts activation suppresses fallback auto
 
     tracked = null;
     runtime.viewer.trackedEntity = undefined;
-    // Deliberately untagged: this is the DESELECT case, and an untagged clear
-    // must default to deliberate. An eviction (`reason: 'evicted'`) instead
-    // keeps the subject as CONTACT LOST — see the eviction tests below — but
-    // must not weaken this one: a real deselect during settlement still has to
-    // clear AND suppress the fallback autofocus.
+
     runtime.dispatch('gev:awareness-subject-cleared', {
       layerId: 'flights',
       id: 'selected',
@@ -1079,22 +1022,12 @@ test('awareness clears are scoped to the selected source layer', () => {
   assert.equal(awarenessClearMatchesSubject(subject, null), false);
 });
 
-// ===========================================================================
-// BEGIN Contact-readout presence block — fix/context-panel-next-subjects.
-// Integrators: this whole delimited block belongs to the Contact-panel
-// CONTACT LOST work. Keep it intact and keep any concurrent branch's own
-// additions at the END of the file, so the two never collide.
-// ===========================================================================
-
-/** Live/absent/unknown presence stub matching the layer `hasContact` contract. */
 function stubPresence(layer, verdict, restores) {
   replaceMethod(layer, 'hasContact', () => verdict, restores);
 }
 
 test('a fast-culled subject is reported absent so the readout can hold last-known', () => {
-  // The Contact panel keeps a culled subject on screen as CONTACT LOST rather
-  // than collapsing, so it needs the snapshot to say whether the subject is
-  // still carried by its source.
+
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 0);
   const runtime = installAwarenessRuntime();
   const restores = [];
@@ -1125,7 +1058,7 @@ test('a fast-culled subject is reported absent so the readout can hold last-know
       'a subject its layer no longer carries is absent',
     );
 
-    present = null; // layer disabled or not yet loaded: it cannot answer
+    present = null;
     militaryAwarenessLayer.update();
     assert.equal(
       militaryAwarenessLayer.getContextSnapshot()?.subjectPresent,
@@ -1152,7 +1085,7 @@ test('a layer that cannot answer is never read as a cull', () => {
   const restores = [];
 
   try {
-    // `hasContact` returns null while the layer is disabled or unloaded.
+
     stubPresence(aisLiveVesselsLayer, null, restores);
     replaceMethod(aisLiveVesselsLayer, 'getAllPositions', () => [], restores);
     replaceMethod(aisLiveVesselsLayer, 'getNearby', () => [], restores);
@@ -1180,8 +1113,7 @@ test('a layer that cannot answer is never read as a cull', () => {
 });
 
 test('presence never comes from the capped position rows', () => {
-  // getAllPositions(limit) breaks at its cap and the live flights layer runs
-  // ~11k contacts against a 1,000 cap, so "not in the rows" is not "gone".
+
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 0);
   const runtime = installAwarenessRuntime();
   const restores = [];
@@ -1250,14 +1182,13 @@ test('layer hasContact answers presence in O(1) and declines when unloaded', () 
       'function',
       'every presence-bearing source layer must expose hasContact',
     );
-    // Unloaded layers cannot answer, and must say so rather than guessing.
+
     assert.equal(layer.hasContact('definitely-not-here'), null);
   }
 });
 
 test('hasContact declines while a layer is disabled, whatever its maps still hold', () => {
-  // disable() hides the collection but keeps the records, so a map lookup
-  // alone would report a preserved subject as FRESH from hidden stale data.
+
   for (const [name, source, guard] of [
     ['flights', fs.readFileSync(new URL('./flights.js', import.meta.url), 'utf8'),
       /hasContact\(icao24\) \{\s*\n\s*if \(!_billboardCollection \|\| !_billboardCollection\.show \|\| _billboards\.size === 0\) return null;/],
@@ -1293,7 +1224,6 @@ test('a disabled layer leaves the presence verdict untouched', () => {
     militaryAwarenessLayer.update();
     assert.equal(militaryAwarenessLayer.getContextSnapshot()?.subjectPresent, false);
 
-    // Layer switched off: null must hold the last verdict, not revive it.
     verdict = null;
     militaryAwarenessLayer.update();
     assert.equal(
@@ -1306,11 +1236,6 @@ test('a disabled layer leaves the presence verdict untouched', () => {
     runtime.restore();
   }
 });
-
-// --- the real eviction path (Finding 1) ------------------------------------
-// An aged-out contact does not merely vanish from its collection: the owning
-// layer dispatches a selection-clear. Routed as a deliberate clear that nulls
-// the snapshot, the panel collapses before the lost-state resolver ever runs.
 
 function selectFlightSubject(runtime, restores, id = 'ab4991') {
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 5000);
@@ -1333,7 +1258,6 @@ test('an evicted aircraft becomes CONTACT LOST instead of collapsing the panel',
     selectFlightSubject(runtime, restores);
     assert.equal(militaryAwarenessLayer.getContextSnapshot()?.subject.id, 'ab4991');
 
-    // Exactly what flights.js emits when the poll ages a tracked plane out.
     stubPresence(flightsLayer, false, restores);
     runtime.dispatch('gev:awareness-subject-cleared', {
       layerId: 'flights', id: 'ab4991', reason: 'evicted',
@@ -1371,7 +1295,6 @@ test('an evicted vessel becomes CONTACT LOST instead of collapsing the panel', (
       layerId: 'ais-live-vessels', id: '353136000', label: 'MAERSK DETROIT', position,
     });
 
-    // What aisLiveVessels.js emits once a selected vessel exhausts its pin.
     runtime.dispatch('gev:entity-selection-cleared', {
       layerId: 'ais-live-vessels', reason: 'evicted',
     });
@@ -1394,7 +1317,6 @@ test('a deliberate clear still fully clears the subject', () => {
     selectFlightSubject(runtime, restores);
     assert.ok(militaryAwarenessLayer.getContextSnapshot());
 
-    // No eviction origin: click-empty-space, Escape, voice stop, layer disable.
     runtime.dispatch('gev:awareness-subject-cleared', { layerId: 'flights', id: 'ab4991' });
     assert.equal(
       militaryAwarenessLayer.getContextSnapshot(),
@@ -1432,8 +1354,7 @@ test('a deliberate source clear still fully clears the subject', () => {
 });
 
 test('production eviction sites actually tag their clears', () => {
-  // The event contract above is worthless if the real cull paths never set the
-  // origin, so pin the three production call sites.
+
   const flightsSource = fs.readFileSync(new URL('./flights.js', import.meta.url), 'utf8');
   const militarySource = fs.readFileSync(new URL('./militaryFlights.js', import.meta.url), 'utf8');
   const vesselsSource = fs.readFileSync(new URL('./aisLiveVessels.js', import.meta.url), 'utf8');
@@ -1455,11 +1376,7 @@ test('production eviction sites actually tag their clears', () => {
     /clearVesselInspection\(\{ evicted: true \}\)/,
     'aisLiveVessels must mark its aged-out selected vessel as an eviction',
   );
-  // Fourth cull site: a FIRMS refresh whose new payload no longer carries the
-  // selected fire. The fire did not get deselected — it left the feed.
-  // The tag alone is not enough — see the behavioral test in
-  // firmsInteraction.test.mjs. The clear must also run BEFORE renderCurrentLod,
-  // whose registration sweep deletes the record the clear needs to see.
+
   const firmsSource = fs.readFileSync(new URL('./firmsHeatmap.js', import.meta.url), 'utf8');
   const evictedClear = firmsSource.indexOf('clearSelectedEntityContextForLayer(id, { evicted: true });');
   const lodRebuild = firmsSource.indexOf('renderCurrentLod(true);\n      if (reselected) selectFire(reselected);');
@@ -1469,7 +1386,7 @@ test('production eviction sites actually tag their clears', () => {
     evictedClear < lodRebuild,
     'the eviction clear must precede the LOD rebuild or it emits nothing at all',
   );
-  // …and the deliberate FIRMS paths (layer disable, destroy, deselect) stay untagged.
+
   assert.equal(
     (firmsSource.match(/clearSelectedEntityContextForLayer\(id\);/g) || []).length,
     3,
@@ -1481,10 +1398,6 @@ test('production eviction sites actually tag their clears', () => {
     'awareness must branch on the clear origin rather than always clearing',
   );
 });
-
-// ===========================================================================
-// END Contact-readout presence block — fix/context-panel-next-subjects.
-// ===========================================================================
 
 test('cockpit blocks only non-aircraft Context camera flights', () => {
   const cockpitBody = { classList: { contains: (name) => name === 'cockpit-mode' } };
@@ -2138,8 +2051,7 @@ test('NEXT steps over a history contact whose layer has since evicted it', () =>
   try {
     replaceMethod(flightsLayer, 'refocusTrackedById', () => false, restores);
     replaceMethod(flightsLayer, 'trackById', (id) => {
-      // An evicted contact is gone from the layer: it cannot be tracked, and
-      // it announces no selection.
+
       if (evicted.has(id)) return false;
       focused.push(id);
       runtime.dispatch('gev:entity-selection-cleared', { layerId: 'flights' });
@@ -2161,12 +2073,9 @@ test('NEXT steps over a history contact whose layer has since evicted it', () =>
     );
     assert.equal(_getAwarenessNavigationStateForTest().navigationIndex, 0);
 
-    // CONTACT LOST: the cull evicts b while it still sits in navigation history.
     evicted.add('b');
     focused.length = 0;
 
-    // NEXT must step over the lost entry and reach c, not dead-end on b and
-    // report "no further target" for the rest of the session.
     assert.equal(militaryAwarenessLayer.navigateNext(), true);
     assert.deepEqual(focused, ['c']);
     assert.equal(_getAwarenessNavigationStateForTest().navigationIndex, 2);
@@ -2212,12 +2121,9 @@ test('a fully evicted forward history falls through to the live cohort', () => {
     assert.equal(militaryAwarenessLayer.navigatePrevious(), true);
     assert.equal(_getAwarenessNavigationStateForTest().navigationIndex, 0);
 
-    // Every remaining forward history entry is lost.
     evicted.add('b');
     focused.length = 0;
 
-    // With no reachable history left, NEXT resumes the live cohort search
-    // rather than reporting exhaustion.
     assert.equal(militaryAwarenessLayer.navigateNext(), true);
     assert.deepEqual(focused, ['c']);
   } finally {
@@ -2228,10 +2134,7 @@ test('a fully evicted forward history falls through to the live cohort', () => {
 });
 
 test('every Context camera flight without a tracked entity takes navigation authority', () => {
-  // Aircraft focus stamps for free (it assigns viewer.trackedEntity, and the UI
-  // stamps on trackedEntityChanged). Vessels and installations fly WITHOUT ever
-  // setting one, so an earlier deferred geocode would still match the
-  // generation it captured and could resolve on top of the new Context focus.
+
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000);
   const vessels = [{ mmsi: '111', id: '111', name: 'VESSEL', position, distanceM: 900 }];
   const installations = [{ id: 'inst-1', name: 'BASE', position, distanceM: 1200 }];
@@ -2257,7 +2160,7 @@ test('every Context camera flight without a tracked entity takes navigation auth
 
     militaryAwarenessLayer.focusTarget('ais-live-vessels', '111');
     assert.deepEqual(taken, ['context-vessel-focus']);
-    // The announcement precedes the flight, never trails it.
+
     assert.equal(runtime.cameraFlights.length, 1);
 
     militaryAwarenessLayer.focusTarget('military-installations', 'inst-1');
@@ -2292,7 +2195,7 @@ test('Contacts vessel autofocus takes navigation authority before it frames', as
     replaceMethod(aisLiveVesselsLayer, 'selectById', () => true, restores);
 
     militaryAwarenessLayer.setParams({ passive: false });
-    // Activation enables dependencies before it auto-focuses.
+
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(runtime.cameraFlights.length, 1, 'autofocus framed a vessel');
     assert.deepEqual(taken, [{
@@ -2307,9 +2210,7 @@ test('Contacts vessel autofocus takes navigation authority before it frames', as
 });
 
 test('NEXT reaches every layer before repeating any contact', () => {
-  // The comparator used to rank subject-layer affinity above visited state, so
-  // an already-visited same-layer contact outranked every unvisited contact in
-  // the other three layers and NEXT ping-ponged inside one layer forever.
+
   const cohorts = [
     { id: 'flights', summary: { nearest: [{ icao24: 'f1', distanceM: 100 }, { icao24: 'f2', distanceM: 200 }] } },
     { id: 'military', summary: { nearest: [{ icao24: 'm1', distanceM: 300 }] } },
@@ -2320,8 +2221,6 @@ test('NEXT reaches every layer before repeating any contact', () => {
   const visited = new Set(['flights:f0']);
   const reached = [];
 
-  // Walk the whole cohort. Under the old comparator step 3 handed back the
-  // already-visited f1, because subject-layer affinity outranked visited state.
   for (let step = 0; step < 5; step += 1) {
     const [next] = getAwarenessNavigationTargets(cohorts, subject, [...visited]);
     assert.ok(next, `step ${step} produced no target`);
@@ -2339,8 +2238,7 @@ test('NEXT reaches every layer before repeating any contact', () => {
 });
 
 test('the navigable cohort is generous but finite, and the count stays exact', () => {
-  // Caps guard materialization only. A cohort larger than the navigable window
-  // must still report its true size — a capped COUNT would be a lie.
+
   const items = Array.from({ length: 12000 }, (_, index) => ({
     id: `installation-${index}`,
     distanceM: index,
@@ -2360,9 +2258,7 @@ test('the navigable cohort is generous but finite, and the count stays exact', (
 });
 
 test('walking a cohort does not rescan the source layer per selection', () => {
-  // Each selection used to pay a fresh full-layer proximity scan just to recover
-  // the aircraft class for its history snapshot. The sweep already holds that
-  // record, so a NEXT burst must not grow the scan count.
+
   const positions = Object.fromEntries(['a', 'b', 'c', 'd'].map((id, index) => [
     id,
     Cesium.Cartesian3.fromDegrees(-97.74 + index * 0.01, 30.27, 1000),
@@ -2382,8 +2278,7 @@ test('walking a cohort does not rescan the source layer per selection', () => {
   try {
     const scanning = flightsLayer.getNearby;
     replaceMethod(flightsLayer, 'getNearby', (...args) => {
-      // The history-snapshot lookup has a signature all its own: a tight 1 km
-      // radius with a 25-row cap. Cohort sweeps use the awareness radius.
+
       const [, range, maxCount] = args;
       if (range === 1000 && maxCount === 25) historyScans += 1;
       return scanning.apply(flightsLayer, args);
@@ -2404,8 +2299,6 @@ test('walking a cohort does not rescan the source layer per selection', () => {
     assert.equal(militaryAwarenessLayer.navigateNext(), true);
     assert.equal(militaryAwarenessLayer.navigateNext(), true);
 
-    // Every contact in this burst is already in the sweep, so the snapshot
-    // reads it from there and the extra scans are zero.
     assert.equal(
       historyScans,
       0,
@@ -2419,11 +2312,7 @@ test('walking a cohort does not rescan the source layer per selection', () => {
 });
 
 test('the contacts window reports exactly the counts the panel renders', () => {
-  // Field case: the panel showed 42 while analyst_query reported 8 for the same
-  // 250 km question — the panel counts the awareness cohort, analyst counts
-  // CURRENTLY-LOADED records, and the flights layer reloads by viewport. Both
-  // honest. The window block exists so the panel's numbers travel with the
-  // answer, so it must be derived from the panel's own snapshot, not recomputed.
+
   const results = {
     subject: { layerId: 'flights', id: 'a52e54', label: 'ASA635', position: Cesium.Cartesian3.ZERO },
     evaluatedAt: Date.now(),
@@ -2437,7 +2326,6 @@ test('the contacts window reports exactly the counts the panel renders', () => {
   const snapshot = buildAwarenessContextSnapshot(results, {});
   const window = contactsWindowFromSnapshot(snapshot);
 
-  // Same fixture, both derivations: the window equals the rendered cohort counts.
   const rendered = Object.fromEntries(
     snapshot.cohorts.map((cohort) => [cohort.id, cohort.count]),
   );
@@ -2448,7 +2336,7 @@ test('the contacts window reports exactly the counts the panel renders', () => {
   assert.equal(window.aircraft, 55);
   assert.equal(window.centeredOn, 'ASA635');
   assert.equal(window.radiusKm, Math.round(AWARENESS_RADIUS_M / 1000));
-  // A feed that cannot answer says so rather than reporting a confident zero.
+
   assert.equal(rendered['ais-live-vessels'], null);
   assert.equal(window.vessels, 'unknown');
 });
@@ -2717,10 +2605,7 @@ test('Contacts refresh cadence is snappy while the camera moves and parked other
 });
 
 test('intermittent pose-bin crossings cannot refresh faster than the motion floor', () => {
-  // The adversarial pattern: a SLOW continuous drag. The pose signature is
-  // quantized, so it crosses a bin only every fourth frame — which a per-frame
-  // "unchanged means parked" test reads as a motion-end four times a frame-quad,
-  // refreshing at nearly display rate.
+
   let lastRefreshMs = 0;
   let lastPoseChangeMs = 0;
   let wasMoving = false;
@@ -2737,7 +2622,7 @@ test('intermittent pose-bin crossings cannot refresh faster than the motion floo
       lastRefreshMs = nowMs;
     }
   }
-  // 960 ms of motion against a 175 ms floor tops out at six refreshes.
+
   const ceiling = Math.ceil((frames * frameMs) / awarenessRefreshIntervalMs(true));
   assert.ok(
     refreshes <= ceiling,
@@ -2758,7 +2643,7 @@ test('motion ends only after the pose has been unchanged through the settle wind
 });
 
 test('the motion-end settle refresh still respects the motion floor', () => {
-  // Motion ends 20 ms after a refresh: the settle must NOT jump the floor.
+
   const tooSoon = awarenessRefreshDecision({
     nowMs: 2_000, lastRefreshMs: 1_980, lastPoseChangeMs: 1_700, wasMoving: true,
   });
@@ -2775,8 +2660,7 @@ test('parked Contacts takes no continuous-render hold and requests at most the p
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000);
   const neighbour = Cesium.Cartesian3.fromDegrees(-97.7, 30.27, 1000);
   const restoreCollections = stubAwarenessCollections({
-    // A real neighbouring contact, so the cohort is genuinely LIVE — an empty
-    // or failed cohort must not take the hold (see the failed-feed test below).
+
     flights: [
       { icao24: 'subject-flight', position, distanceM: 0 },
       { icao24: 'neighbour-flight', position: neighbour, distanceM: 4000 },
@@ -2796,13 +2680,10 @@ test('parked Contacts takes no continuous-render hold and requests at most the p
       roll: 0,
     };
 
-    // 1. Enabled, nothing selected, camera parked — Contacts must not be a
-    //    reason the whole scene keeps repainting.
     assert.ok(!holds().includes('military-awareness'), 'enable() must not hold outright');
     for (let frame = 0; frame < 60; frame += 1) { clockMs += 16; runtime.tick(); }
     assert.ok(!holds().includes('military-awareness'), 'a parked empty panel holds nothing');
 
-    // 2. A live subject, still parked: one ring paints, then quiet.
     runtime.dispatch(
       'gev:awareness-subject-selected',
       awarenessSubject('flights', 'subject-flight', position),
@@ -2811,21 +2692,18 @@ test('parked Contacts takes no continuous-render hold and requests at most the p
     for (let frame = 0; frame < 60; frame += 1) { clockMs += 16; runtime.tick(); }
     assert.ok(!holds().includes('military-awareness'), 'a parked panel holds nothing even with a subject');
     const parkedRequests = runtime.renderRequests.length - requestsAfterSelect;
-    // 960 ms parked = at most two 750 ms-cadence frames' worth of requests.
+
     assert.ok(parkedRequests <= 2, `parked Contacts requested ${parkedRequests} renders in 960 ms`);
 
-    // 3. Moving: the arrows are screen-projected, so per-frame work is real.
     clockMs += 16;
     runtime.viewer.camera.heading += 0.5;
     runtime.tick();
     assert.ok(holds().includes('military-awareness'), 'a moving view earns the hold');
 
-    // 4. Parked again: the hold is dropped on a frame the hold itself bought.
     clockMs += 300;
     runtime.tick();
     assert.ok(!holds().includes('military-awareness'), 'settling releases the hold');
 
-    // 5. Teardown releases even without another frame.
     runtime.viewer.camera.heading += 0.5;
     clockMs += 16;
     runtime.tick();
@@ -2862,8 +2740,7 @@ test('a moving view over failed feeds takes no continuous-render hold', () => {
   const realNow = Date.now;
   let clockMs = 1_700_000_000_000;
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000);
-  // Every dependency reports unavailable, so every cohort summarizes to count
-  // null — the exact state the old Boolean(state.results) gate still held for.
+
   const restoreCollections = stubAwarenessCollections({});
   _resetRenderGovernorForTest();
   const runtime = installAwarenessRuntime({ isEnabled: () => false });
@@ -2888,7 +2765,7 @@ test('a moving view over failed feeds takes no continuous-render hold', () => {
 
     for (let frame = 0; frame < 10; frame += 1) {
       clockMs += 16;
-      runtime.viewer.camera.heading += 0.5; // unmistakably moving
+      runtime.viewer.camera.heading += 0.5;
       runtime.tick();
     }
     assert.ok(
@@ -2932,11 +2809,10 @@ test('a moving camera refreshes Contacts more than once inside one parked interv
       awarenessSubject('flights', 'subject-flight', position),
     );
 
-    // 720 ms of MOVING frames at ~60 Hz — one parked interval's worth of time.
     refreshes = 0;
     for (let frame = 0; frame < 45; frame += 1) {
       clockMs += 16;
-      runtime.viewer.camera.heading += 0.02; // "looking around"
+      runtime.viewer.camera.heading += 0.02;
       runtime.tick();
     }
     assert.ok(
@@ -2948,9 +2824,6 @@ test('a moving camera refreshes Contacts more than once inside one parked interv
       `motion must stay under the ${awarenessRefreshIntervalMs(true)} ms floor, got ${refreshes}`,
     );
 
-    // Motion stops. Hysteresis keeps the view "moving" for one settle window,
-    // which ends in a single settle refresh; after that the cheap parked
-    // cadence resumes at exactly one refresh per 750 ms.
     clockMs += 300;
     runtime.tick();
     refreshes = 0;

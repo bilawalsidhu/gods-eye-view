@@ -1,8 +1,5 @@
-// src/data/cctvLod.test.mjs
-// Pure LOD-engine tests, adapted from Manjunath's Part C suite
-// (fix/cctv-part-c-review): zoom-scaled card budgets, nearest-first in-view
-// selection, video exclusion, the eviction-grace planner, and source-aware
-// static-frame pacing.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -35,7 +32,7 @@ function candidates(count, options = {}) {
 }
 
 test('cctvLodBudgets scales the card budget from 20 to 40 with view height', () => {
-  // Owner round 2 (item C): budgets raised 16/24/32 -> 20/28/40.
+
   assert.equal(CCTV_AMBIENT_CARD_MIN, 20);
   assert.equal(CCTV_AMBIENT_CARD_MID, 28);
   assert.equal(CCTV_AMBIENT_CARD_MAX, 40);
@@ -71,8 +68,6 @@ test('selectCctvLod tolerates malformed candidate rows', () => {
   assert.deepEqual(selected.cardIds, ['cam-ok']);
 });
 
-// ─── Selection-level incumbency (owner field-test finding 4) ────────────────
-
 test('incumbentRankKm discounts incumbents by the 20% factor', () => {
   assert.equal(incumbentRankKm(10, false), 10);
   assert.equal(incumbentRankKm(10, true), 10 * CCTV_CARD_INCUMBENT_FACTOR);
@@ -80,9 +75,7 @@ test('incumbentRankKm discounts incumbents by the 20% factor', () => {
 });
 
 test('selectCctvLod: a carded camera outranks a slightly-nearer non-carded one', () => {
-  // Street budget filled: budget-1 anchors + one contested slot. The
-  // incumbent at 5.0 km holds its card against a newcomer at 4.5 km (only
-  // 10% closer).
+
   const anchors = Array.from({ length: CCTV_AMBIENT_CARD_MIN - 1 }, (_, i) => ({
     id: `anchor-${String(i).padStart(2, '0')}`, distanceKm: i / 100, inView: true,
   }));
@@ -105,7 +98,7 @@ test('selectCctvLod: a meaningfully (>20%) closer camera still displaces an incu
   }));
   const contested = [
     { id: 'incumbent', distanceKm: 5.0, inView: true },
-    { id: 'newcomer', distanceKm: 3.9, inView: true }, // beats 5.0 * 0.8 = 4.0
+    { id: 'newcomer', distanceKm: 3.9, inView: true },
   ];
   const selected = selectCctvLod([...anchors, ...contested], {
     cameraHeightM: 500,
@@ -121,13 +114,8 @@ test('selectCctvLod: no incumbents means plain nearest-first (unchanged behavior
   assert.deepEqual(plain.cardIds, withEmpty.cardIds);
 });
 
-// ─── distributeCctvCards — screen distribution (owner round 2, item C) ──────
-// Grid: 5 cols x 4 rows. At viewW 1000 / viewH 800 each cell is 200x200 px.
-
 test('distributeCctvCards spreads clustered candidates across cells', () => {
-  // Four nearest candidates cluster in the top-left cell; a farther one
-  // sits alone bottom-right. Nearest-first would take the whole cluster —
-  // distribution gives every occupied cell its best first.
+
   const clustered = Array.from({ length: 4 }, (_, i) => ({
     id: `center-${i}`, sx: 50 + i * 10, sy: 50, rankKm: i,
   }));
@@ -143,8 +131,7 @@ test('distributeCctvCards: leftover budget falls back to global rank order', () 
     id: `center-${i}`, sx: 50 + i * 10, sy: 50, rankKm: i,
   }));
   const lonely = { id: 'periphery', sx: 950, sy: 750, rankKm: 30 };
-  // 2 occupied cells, budget 4: both cell winners, then the cluster's next
-  // two by rank.
+
   assert.deepEqual(
     distributeCctvCards([...clustered, lonely], { budget: 4, viewW: 1000, viewH: 800 }),
     ['center-0', 'periphery', 'center-1', 'center-2']
@@ -152,8 +139,7 @@ test('distributeCctvCards: leftover budget falls back to global rank order', () 
 });
 
 test('distributeCctvCards: empty cells are skipped, budget respected', () => {
-  // Everything in ONE cell — the 19 empty cells claim nothing; the single
-  // occupied cell fills the whole budget in rank order.
+
   const oneCell = Array.from({ length: 5 }, (_, i) => ({
     id: `c-${i}`, sx: 20 + i * 5, sy: 20, rankKm: i,
   }));
@@ -170,8 +156,7 @@ test('distributeCctvCards: an under-budget cut keeps the nearest cell winners', 
 });
 
 test('distributeCctvCards: incumbency (effective distance) is honored inside a cell', () => {
-  // Same cell: the incumbent at 5.0 km (discounted to 4.0) beats the
-  // non-carded newcomer at 4.5 km for the cell slot.
+
   const ids = distributeCctvCards([
     { id: 'newcomer', sx: 100, sy: 100, rankKm: incumbentRankKm(4.5, false) },
     { id: 'incumbent', sx: 120, sy: 100, rankKm: incumbentRankKm(5.0, true) },
@@ -185,7 +170,7 @@ test('distributeCctvCards: malformed rows dropped; offscreen anchors clamp to ed
     { id: '', sx: 10, sy: 10, rankKm: 0 },
     { id: 'nan', sx: NaN, sy: 10, rankKm: 0 },
     { id: 'ok', sx: 10, sy: 10, rankKm: 1 },
-    // Margin candidates just outside the viewport land in the edge cells.
+
     { id: 'edge', sx: -20, sy: 850, rankKm: 2 },
   ], { budget: 5, viewW: 1000, viewH: 800 });
   assert.deepEqual(ids.sort(), ['edge', 'ok']);
@@ -193,9 +178,7 @@ test('distributeCctvCards: malformed rows dropped; offscreen anchors clamp to ed
 });
 
 test('selectCctvLod with viewport dims routes the fill through screen distribution', () => {
-  // A cluster larger than the street budget sits mid-screen; a periphery
-  // camera ranks past the budget. Nearest-first drops it — distribution
-  // keeps it because its cell is otherwise empty.
+
   const clustered = Array.from({ length: CCTV_AMBIENT_CARD_MIN + 2 }, (_, i) => ({
     id: `center-${String(i).padStart(2, '0')}`,
     distanceKm: i / 10,
@@ -209,7 +192,7 @@ test('selectCctvLod with viewport dims routes the fill through screen distributi
   });
   assert.equal(selected.cardIds.length, CCTV_AMBIENT_CARD_MIN, 'budget respected');
   assert.ok(selected.cardIds.includes('periphery'), 'periphery cell holds a card');
-  // Without screen info the original nearest-first cap applies unchanged.
+
   const plain = selectCctvLod(
     [...clustered, periphery].map(({ sx, sy, ...rest }) => rest),
     { cameraHeightM: 500 }
@@ -390,7 +373,7 @@ test('center weighting has deterministic ID ties and preserves invalid-anchor el
 });
 
 test('applyEvictionGrace keeps a fallen-out card and clears grace when it returns', () => {
-  // Pass 1: cam-b falls out of the selection but keeps its live card.
+
   const pass1 = applyEvictionGrace({
     selectedIds: ['cam-a'],
     builtIds: ['cam-a', 'cam-b'],
@@ -402,7 +385,6 @@ test('applyEvictionGrace keeps a fallen-out card and clears grace when it return
   assert.deepEqual(pass1.evictIds, []);
   assert.deepEqual(pass1.graceState.get('cam-b'), { misses: 1, since: 1_000 });
 
-  // Pass 2: cam-b is selected again — card survived, grace entry cleared.
   const pass2 = applyEvictionGrace({
     selectedIds: ['cam-a', 'cam-b'],
     builtIds: ['cam-a', 'cam-b'],
@@ -418,7 +400,7 @@ test('applyEvictionGrace keeps a fallen-out card and clears grace when it return
 test('applyEvictionGrace evicts a card that stays unselected past the pass budget', () => {
   let graceState = new Map();
   let result;
-  // cam-b stays out: survives CCTV_LOD_GRACE_PASSES consecutive misses...
+
   for (let pass = 1; pass <= CCTV_LOD_GRACE_PASSES; pass++) {
     result = applyEvictionGrace({
       selectedIds: ['cam-a'],
@@ -430,7 +412,7 @@ test('applyEvictionGrace evicts a card that stays unselected past the pass budge
     graceState = result.graceState;
     assert.ok(result.keepIds.includes('cam-b'), `still graced at miss ${pass}`);
   }
-  // ...and is dropped on the next pass.
+
   result = applyEvictionGrace({
     selectedIds: ['cam-a'],
     builtIds: ['cam-a', 'cam-b'],
@@ -463,12 +445,12 @@ test('applyEvictionGrace evicts on wall-time even with few passes', () => {
 });
 
 test('applyEvictionGrace never exceeds the hard cap; graced cards go first, oldest first', () => {
-  // Two cards in grace, cam-old fell out before cam-new.
+
   const graceState = new Map([
     ['cam-old', { misses: 1, since: 1_000 }],
     ['cam-new', { misses: 1, since: 2_000 }],
   ]);
-  // Selection fills 3 of 4 slots: only one grace slot remains.
+
   const result = applyEvictionGrace({
     selectedIds: ['cam-a', 'cam-b', 'cam-c'],
     builtIds: ['cam-a', 'cam-b', 'cam-old', 'cam-new'],
@@ -477,7 +459,7 @@ test('applyEvictionGrace never exceeds the hard cap; graced cards go first, olde
     cardLimit: 4,
   });
   assert.equal(result.keepIds.length, 4);
-  // cam-c is newly selected and enters immediately despite grace pressure.
+
   assert.ok(result.keepIds.includes('cam-c'));
   assert.ok(result.keepIds.includes('cam-new'), 'newest grace entry survives');
   assert.deepEqual(result.evictIds, ['cam-old'], 'oldest grace entry evicted for the cap');

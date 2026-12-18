@@ -1,14 +1,4 @@
-// MAP STACK source chips — the always-visible replacement for the `<select>`
-// that used to sit in the Map Stack panel. One button per stack, rendered from
-// `MapStackController.getStacks()`. The four owner-approved sources below are
-// the whole shipped set; keeping the allowlist explicit means a stack added to
-// `MAP_STACKS` for internal use cannot reach the tray until someone names it
-// here.
-//
-// The chips are a control SURFACE only: selecting one calls back into the same
-// `_setMapStack()` path the dropdown's `change` handler used, and the active
-// state is re-synced from controller state (never optimistically), so a failed
-// or superseded switch still leaves the truly-active stack lit.
+
 
 import { keySetupRequirement } from './keySetupCore.mjs';
 
@@ -47,9 +37,7 @@ export function mapStackChipModel(stack, activeId) {
     available,
     active: !!stack?.id && stack.id === activeId,
     requiresIon,
-    // Dropdown parity: unavailable options read "<label> · ion key". A chip has
-    // no room for that, so an ion-backed stack gets a compact badge; every
-    // unavailable chip carries the real reason in its tooltip.
+
     requirement: !available && requiresIon ? 'ION' : '',
     unavailableHint,
     title: available ? label : unavailableHint,

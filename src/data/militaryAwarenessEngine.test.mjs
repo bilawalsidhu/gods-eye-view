@@ -53,13 +53,7 @@ test('navigation prioritizes nearby targets from the selected cohort', () => {
     { id: 'military', summary: { nearest: [{ icao24: 'm1', distanceM: 500 }] } },
   ];
   const targets = getAwarenessNavigationTargets(cohorts, { layerId: 'flights', id: 'subject' }, ['flights:a1']);
-  // Cohort affinity still wins among UNVISITED targets: a2 leads at 2000 m even
-  // though military m1 sits at 500 m.
-  //
-  // Visited state now outranks that affinity, which is the corrected half of
-  // this ordering. Ranking the subject's own layer first unconditionally put
-  // the already-visited a1 ahead of the unvisited m1, so NEXT cycled inside the
-  // subject's layer and never reached military, vessels, or installations.
+
   assert.deepEqual(targets.map((target) => `${target.layerId}:${target.id}`), ['flights:a2', 'military:m1', 'flights:a1']);
 });
 

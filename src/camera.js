@@ -1,9 +1,5 @@
 import * as Cesium from 'cesium';
 
-/**
- * Camera presets for notable locations.
- * Phase 1 default: fly to Austin, TX on load.
- */
 export const CAMERA_PRESETS = {
   austin: {
     destination: Cesium.Cartesian3.fromDegrees(-97.7431, 30.2672, 800),
@@ -31,9 +27,6 @@ export const CAMERA_PRESETS = {
   },
 };
 
-/**
- * Fly the camera to a preset location with a smooth animation.
- */
 export function flyToPreset(viewer, presetName, duration = 3.0) {
   const preset = CAMERA_PRESETS[presetName];
   if (!preset) return;
@@ -46,11 +39,8 @@ export function flyToPreset(viewer, presetName, duration = 3.0) {
   });
 }
 
-/**
- * Set camera to Austin on load with a cinematic fly-in.
- */
 export function flyToAustin(viewer) {
-  // Start from a high altitude, then fly down
+
   viewer.camera.setView({
     destination: Cesium.Cartesian3.fromDegrees(-97.7431, 30.2672, 25000),
     orientation: {
@@ -60,7 +50,6 @@ export function flyToAustin(viewer) {
     },
   });
 
-  // Cinematic fly-in after a brief pause
   setTimeout(() => {
     viewer.camera.flyTo({
       destination: Cesium.Cartesian3.fromDegrees(-97.7431, 30.2672, 600),

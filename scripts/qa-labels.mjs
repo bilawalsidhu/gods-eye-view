@@ -50,12 +50,7 @@ const NORMAL_COUNTS = Object.freeze({
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -67,7 +62,7 @@ function findChromeExecutable() {
     try {
       if (fs.existsSync(candidate)) return candidate;
     } catch {
-      // Let Puppeteer use its bundled browser.
+
     }
   }
   return null;
@@ -275,9 +270,8 @@ async function main() {
       { timeout: 60000, polling: 100 },
     );
 
-    // flyToAustin schedules its 600 m arrival 500 ms after initialization.
     // Let that callback start, then cancel it before establishing the global
-    // measurement camera so startup motion cannot invalidate the sample.
+
     await new Promise((resolve) => setTimeout(resolve, 600));
     await page.evaluate(() => window.__godsEyeView.viewer.camera.cancelFlight());
 
@@ -414,10 +408,6 @@ async function main() {
       JSON.stringify(injected),
     );
 
-    // Warm-up before steady-state p95: the first solves after field
-    // injection run on cold-tier code paths and skew p95 on a fresh server.
-    // (perf wave 2 added a 2.5 s sleep for this; main's settle+conclusive
-    // -samples gates supersede it — same fix, deterministic instead of timed.)
     await waitForSettledSyntheticField(page);
     await page.evaluate(() => {
       const viewer = window.__godsEyeView.viewer;
@@ -496,10 +486,7 @@ async function main() {
     const normalFrames = normalFieldFrames.filter((sample) => !sample.didSolve);
     const solveP95 = percentile(solveSamples.map((sample) => sample.solveMs), 0.95);
     const renderP95 = percentile(normalFrames.map((sample) => sample.frameTotalMs), 0.95);
-    // SwiftShader can render the complete Cesium scene below 8 FPS, making
-    // every sampled overlay frame eligible for the 125 ms solve tick. Paint is
-    // timed separately from solve, so it remains the deterministic frame-lane
-    // measurement even when there are no non-solve frames in this backend.
+
     const paintP95 = percentile(
       (normalFrames.length ? normalFrames : normalFieldFrames).map((sample) => sample.paintMs),
       0.95,

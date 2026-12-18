@@ -1,14 +1,5 @@
-// src/data/cctvGizmo.test.mjs — pure drag math for the CCTV calibration gizmo
-// (docs/superpowers/specs/2026-07-05-cctv-viewshed-gizmo-design.md §3c).
-//
-// Locks:
-//   - closestParamOnAxis returns the metre-parameter along the AXIS of the
-//     point nearest the mouse ray (the workhorse for arrow/range drags), and
-//     refuses near-parallel configurations instead of exploding;
-//   - rayPlaneIntersect refuses grazing rays (|dir·normal| < 0.08 — spec §5
-//     precision guard) and behind-origin hits;
-//   - ringAngle/signedAngleDelta give quadrant-correct, wrap-safe angles for
-//     the heading/pitch ring drags.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -22,15 +13,13 @@ import {
 const c3 = (x, y, z) => new Cesium.Cartesian3(x, y, z);
 
 test('closestParamOnAxis: perpendicular ray hits the axis at its own offset', () => {
-  // Axis along +X from origin. Ray shooting straight down (-Z) from (10, 0, 5):
-  // nearest axis point is x=10 → t=10.
+
   const t = closestParamOnAxis(c3(10, 0, 5), c3(0, 0, -1), c3(0, 0, 0), c3(1, 0, 0));
   assert.ok(Math.abs(t - 10) < 1e-9, `expected 10, got ${t}`);
 });
 
 test('closestParamOnAxis: skew ray resolves to the geometric closest point', () => {
-  // Axis +X. Ray from (0, 10, 0) toward (1, -1, 0)/√2 passes closest to the
-  // axis around x=10 (it reaches y=0 at x=10).
+
   const dir = Cesium.Cartesian3.normalize(c3(1, -1, 0), new Cesium.Cartesian3());
   const t = closestParamOnAxis(c3(0, 10, 0), dir, c3(0, 0, 0), c3(1, 0, 0));
   assert.ok(Math.abs(t - 10) < 1e-6, `expected ~10, got ${t}`);
@@ -61,7 +50,7 @@ test('rayPlaneIntersect: oblique hit resolves correctly', () => {
 });
 
 test('rayPlaneIntersect: grazing ray (|dir·n| < 0.08) returns null', () => {
-  // dir almost in-plane: z component 0.05 < 0.08 threshold.
+
   const dir = Cesium.Cartesian3.normalize(c3(1, 0, -0.05), new Cesium.Cartesian3());
   assert.equal(rayPlaneIntersect(c3(0, 0, 5), dir, c3(0, 0, 0), c3(0, 0, 1)), null);
 });

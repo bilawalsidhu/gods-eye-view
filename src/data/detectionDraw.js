@@ -1,19 +1,9 @@
-/**
- * @module detectionDraw
- * @description Pure, renderer-agnostic helpers for the detection overlay.
- *
- * Deliberately free of Cesium and DOM dependencies so the label composition,
- * metric formatting, glyph-width estimation, fade ramp, and corner-bracket
- * geometry can be unit-tested in isolation — and reused verbatim by a future
- * GPU/MSDF renderer. The Canvas2D overlay (detection.js) imports these and
- * supplies the actual drawing surface.
- */
 
-/** @constant {number} Max characters shown for a label's primary (id) line. */
+
 const MAX_PRIMARY = 18;
-/** @constant {number} Max characters shown for a label's secondary (class · metric) line. */
+
 const MAX_SECONDARY = 26;
-/** @constant {number} Metres-to-feet conversion factor. */
+
 const M_TO_FT = 3.28084;
 
 /**
@@ -105,19 +95,18 @@ export function appendCornerBracket(sink, sx, sy, halfW, halfH) {
   const y1 = sy + halfH;
   const seg = Math.max(4, Math.floor(Math.min(halfW, halfH) * 0.55));
 
-  // top-left
   sink.moveTo(x0, y0 + seg);
   sink.lineTo(x0, y0);
   sink.lineTo(x0 + seg, y0);
-  // top-right
+
   sink.moveTo(x1 - seg, y0);
   sink.lineTo(x1, y0);
   sink.lineTo(x1, y0 + seg);
-  // bottom-right
+
   sink.moveTo(x1, y1 - seg);
   sink.lineTo(x1, y1);
   sink.lineTo(x1 - seg, y1);
-  // bottom-left
+
   sink.moveTo(x0 + seg, y1);
   sink.lineTo(x0, y1);
   sink.lineTo(x0, y1 - seg);
@@ -153,10 +142,10 @@ export function measureLabelCard(primary, secondary, charWidth) {
   const padX = 6;
   const padY = 4;
   const lineH = 11;
-  const ASC = 8; // cap height above the first baseline
-  const DESC = 3; // descender depth below the last baseline
-  const accentW = 3; // left accent bar width
-  const accentGap = 4; // gap between accent bar and text (doubles as left pad)
+  const ASC = 8;
+  const DESC = 3;
+  const accentW = 3;
+  const accentGap = 4;
   const hasSec = !!(secondary && secondary.length);
   const wId = monoTextWidth(primary, charWidth);
   const wSub = hasSec ? monoTextWidth(secondary, charWidth) : 0;
@@ -185,10 +174,10 @@ export function measureTrackLabel(primary, micro, charWidth) {
   const padY = 4;
   const ASC = 8;
   const DESC = 3;
-  const tickW = 3; // affiliation/tier tick at the left
+  const tickW = 3;
   const tickGap = 4;
-  const microGap = 6; // space between callsign and the micro-field
-  const MICRO_SCALE = 0.9; // micro renders slightly smaller than the callsign
+  const microGap = 6;
+  const MICRO_SCALE = 0.9;
   const hasMicro = !!(micro && micro.length);
   const wPrimary = monoTextWidth(primary, charWidth);
   const wMicro = hasMicro ? monoTextWidth(micro, charWidth * MICRO_SCALE) : 0;

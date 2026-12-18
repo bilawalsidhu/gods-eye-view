@@ -100,12 +100,7 @@ const SHOTS_DIR = path.join(REPO_ROOT, 'qa-shots', 'cctv-v2');
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -117,7 +112,7 @@ function findChromeExecutable() {
     try {
       if (fs.existsSync(candidate)) return candidate;
     } catch {
-      /* ignore */
+
     }
   }
   return null;
@@ -132,10 +127,6 @@ function record(name, ok, detail) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// SwiftShader can spend tens of seconds servicing the hover drillPick emitted
-// by page.mouse.move(), before the LEFT_DOWN under test even runs. Position the
-// pointer while ADJUST is disabled, then re-enable it and explicitly render a
-// few frames so the real press/drag still exercises Cesium's input + pick path.
 async function positionPointerForGizmoDrag(page, point, frameCount = 3) {
   await page.evaluate(() => {
     window.__godsEyeView.dataManager.layers.get('cctv').module
@@ -170,12 +161,6 @@ async function positionPointerForGizmoDrag(page, point, frameCount = 3) {
   }, frameCount);
 }
 
-// In-page helper (stringified and re-defined inside each evaluate that needs
-// it, since functions can't cross the puppeteer boundary): serializes the
-// 5 frustum polylines + plane position/orientation/dimensions for a camera
-// into plain arrays of numbers, using only the camera's own clock time (no
-// Cesium namespace needed — Property.getValue just needs *a* JulianDate,
-// and the viewer's own clock.currentTime is a valid live instance of one).
 const SERIALIZE_GEOM_SRC = `
   function serializeGeom(camId) {
     const viewer = window.__godsEyeView.viewer;
@@ -204,20 +189,6 @@ const SERIALIZE_GEOM_SRC = `
   }
 `;
 
-// In-page helper: bearing (degrees, mount -> cap-center) shift between two
-// serializeGeom() snapshots of the SAME camera. Plain-JS spherical bearing
-// math over ECEF points (no Cesium namespace) — a local east/north basis is
-// built from the mount's geocentric "up" via cross products, which is
-// equivalent to a proper ENU bearing at these ranges (hundreds of metres;
-// cctv.js's own math already treats this scale as flat-earth, see
-// projectPoint). Used both to prove a heading patch rotates the geometry AND
-// that reset un-rotates it — comparing BEARING (not absolute cap-center
-// position) is deliberate: the far-cap's ALTITUDE can legitimately drift a
-// few metres between two ground-clamp actions because scene.sampleHeight
-// against a still-streaming 3D tileset is not perfectly deterministic call to
-// call (observed while writing this harness — see report), which would give
-// a false-negative on an absolute-position epsilon that heading math alone
-// doesn't share.
 const BEARING_SHIFT_SRC = `
   function bearingShiftDeg(before, after) {
     function capCenter(g) {
@@ -280,7 +251,7 @@ function waitForTilesLoaded(page, timeoutMs = 15000) {
           return p.tilesLoaded === true;
         }
       }
-      return true; // no tileset in the scene — nothing to wait for
+      return true;
     },
     { timeout: timeoutMs }
   ).then(() => true).catch(() => false);
@@ -303,7 +274,7 @@ function waitForTilesLoaded(page, timeoutMs = 15000) {
 function findSafeCalibrationPatch(basePose, groundAltM) {
   const pitchDeg = Math.max(-70, Math.min(10, basePose.pitchDeg + 45));
   const pitchOffset = Number((pitchDeg - basePose.pitchDeg).toFixed(1));
-  const rangeScale = 0.35; // minimum legal rangeScale (normalizeCalibration clamp)
+  const rangeScale = 0.35;
   const rangeM = Math.max(120, basePose.rangeM * rangeScale);
   const clampFloor = groundAltM + FRUSTUM_GROUND_CLEARANCE_M;
   for (let fovOffset = 0; fovOffset >= -50; fovOffset -= 2) {
@@ -369,17 +340,9 @@ async function main() {
       () => window.__godsEyeView && window.__godsEyeView.viewer && window.__godsEyeView.dataManager,
       { timeout: 60000 }
     );
-    // Let the initial fly-to Austin and first tiles settle.
+
     await sleep(4000);
 
-    // -----------------------------------------------------------------------
-    // Install raycast counters BEFORE the layer is enabled (§9.1-amended: the
-    // zero-raycast invariant is steady-state-only; the single activation
-    // obstruction probe is the one legal pickFromRay). Wrapping happens
-    // in-page against the live scene, counting ALL calls (shared scene) — the
-    // harness only ever asserts DELTAS around CCTV-specific actions, so noise
-    // from unrelated subsystems cancels out by construction.
-    // -----------------------------------------------------------------------
     const wrapInstalled = await page.evaluate(() => {
       const scene = window.__godsEyeView?.viewer?.scene;
       if (!scene || typeof scene.pickFromRay !== 'function' || typeof scene.sampleHeight !== 'function') {
@@ -413,16 +376,8 @@ async function main() {
       if (!entry.enabled) await dm.toggle('cctv');
     });
 
-    // Wait for the staggered geometry-load queue to drain (shared mesh-floor
-    // sampling: <=1 sampleHeight per coarse cell, gated on tiles-ready). The
-    // budget scales with catalog size: the queue staggers ~4 records/120ms
-    // and the one-shot tiles-ready completion pass can re-enqueue the whole
-    // catalog once — 30s was calibrated for the old 36-camera default and
-    // times out spuriously at the 250-camera default (2026-07-04).
     const camCount = await page.evaluate(() => window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState().count);
-    // ~800ms per real ground sample measured under SwiftShader (each
-    // scene.sampleHeight forces tile loads at the probe point) — real GPU is
-    // far faster, so this is a headless-CI ceiling, not an app expectation.
+
     const drainBudgetMs = HEADFUL
       ? Math.max(30000, camCount * 800 + 30000)
       : Math.min(120000, Math.max(30000, camCount * 800 + 30000));
@@ -446,13 +401,11 @@ async function main() {
     const cAfterDrain = await readCounters();
     record('pickFromRay stays 0 before any activation', cAfterDrain.pickFromRay - c0.pickFromRay === 0,
       `Δ=${cAfterDrain.pickFromRay - c0.pickFromRay}`);
-    // Every camera maps to at most one shared coarse cell, so ≤1×N remains a
-    // safe ceiling while nearby cameras reuse the same accepted floor.
+
     const sampleAfterDrain = cAfterDrain.sampleHeight - c0.sampleHeight;
     record(`sampleHeight <= 1×N after drain (N=${camCount})`, sampleAfterDrain <= camCount,
       `Δ=${sampleAfterDrain}, ceiling=${camCount} (one-shot shared mesh-floor cell)`);
 
-    // Pick the active camera (or nearest) to activate.
     console.log('Activating a camera (focusNearest)...');
     const activeIdBeforeActivation = await page.evaluate(() => window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState().activeCameraId);
     const cBeforeActivate = await readCounters();
@@ -460,7 +413,7 @@ async function main() {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.focusNearest({ durationSec: 0.1 });
     });
-    await sleep(500); // let the activation's synchronous work (probe + geometry rewrite) land
+    await sleep(500);
     const cAfterActivate = await readCounters();
     const activeId = await page.evaluate(() => window.__godsEyeView.dataManager.layers.get('cctv').module.getUIState().activeCameraId);
 
@@ -468,10 +421,6 @@ async function main() {
     record('pickFromRay fires exactly once for the activation (§9.1 probe)', pickDeltaActivation === 1,
       `Δ=${pickDeltaActivation} (camera=${activeId}, was=${activeIdBeforeActivation})`);
 
-    // Re-selecting the ALREADY-ACTIVE camera is a no-op (owner field test
-    // 2026-07-04: every click on the monitor plane picks its own camera, and
-    // re-running activation rewrote the plane entity → visible flash). No new
-    // probe, no geometry rewrite.
     const geomBeforeReselect = await page.evaluate(`(() => {
       ${SERIALIZE_GEOM_SRC}
       return JSON.stringify(serializeGeom(${JSON.stringify(activeId)}));
@@ -489,15 +438,6 @@ async function main() {
       cAfterReselect.pickFromRay - cAfterActivate.pickFromRay === 0 && geomBeforeReselect === geomAfterReselect,
       `probeΔ=${cAfterReselect.pickFromRay - cAfterActivate.pickFromRay}, geometryChanged=${geomBeforeReselect !== geomAfterReselect}`);
 
-    // -----------------------------------------------------------------------
-    // Completion FLOOR (locks update()'s one-shot tiles-ready re-enqueue):
-    // the "<=1×N" ceiling above passes trivially at Δ=0 — e.g. if every drain
-    // pass ran before tiles loaded (fallback height, record left unresolved)
-    // and nothing ever completed the snap. Once tilesLoaded has been observed
-    // true, at least ONE real scene.sampleHeight must have fired since enable
-    // (existence, not just ceiling). The wait below tolerates the update-tick
-    // latency of the completion pass (update interval is 10s).
-    // -----------------------------------------------------------------------
     console.log('Waiting for tiles + the one-shot completion pass...');
     const tilesSeenLoaded = await waitForTilesLoaded(page, 45000);
     let sampleFloorOk = false;
@@ -515,17 +455,6 @@ async function main() {
         ? `total real samples since enable=${cFloor.sampleHeight - c0.sampleHeight}`
         : 'tilesLoaded never observed within 45s — floor not assessable this run');
 
-    // Let the completion pass finish before the steady-state window: require
-    // the sampleHeight counter quiet for 12s (> the 10s update interval, so
-    // the one-shot latch has provably had a tick in which to fire and drain)
-    // — otherwise the idle assertion below could observe the legitimate tail
-    // of the one-shot pass and misread it as steady-state sampling. The cap
-    // scales with N like the drain budget: when the ENABLE-time drain ran
-    // before tiles loaded (fallback path, zero real samples), the completion
-    // pass re-enqueues the WHOLE catalog and each real sampleHeight costs
-    // ~1s under SwiftShader — at N=250 that tail is ~4 minutes, and the old
-    // fixed 60s cap expired mid-pass, bleeding legitimate one-shot samples
-    // into the idle window (observed 2026-07-05: idle Δ=12, pose-edit Δ=5).
     let completionPassQuiet = false;
     {
       const settleBudgetMs = Math.max(60000, camCount * 1200 + 30000);
@@ -546,11 +475,6 @@ async function main() {
       completionPassQuiet = quietMs >= 12000;
     }
 
-    // -----------------------------------------------------------------------
-    // Steady-state idle window (>=15s): pickFromRay must not grow at all;
-    // sampleHeight must stay flat (queue already drained, no periodic re-sync
-    // in v2).
-    // -----------------------------------------------------------------------
     console.log('Idling 15s to check steady-state raycast invariant...');
     const cIdleStart = await readCounters();
     await sleep(15000);
@@ -565,10 +489,6 @@ async function main() {
         ? `Δ=${sampleDuringIdle}`
         : `one-shot floor completion did not become quiet under this GL stack; observed tail Δ=${sampleDuringIdle}`);
 
-    // -----------------------------------------------------------------------
-    // A rotational calibration edit preserves the existing shared floor and
-    // therefore adds zero sampleHeight calls. The activation obstruction probe
-    // remains activation-only.
     console.log('Applying a calibration patch (heading +30°)...');
     const cBeforeCal = await readCounters();
     await page.evaluate((camId) => {
@@ -587,17 +507,12 @@ async function main() {
     record('pickFromRay does not fire on a calibration patch (activation-only)', pickDeltaCal === 0,
       `Δ=${pickDeltaCal}`);
 
-    // Undo that patch before the geometry-contract assertions below so they
-    // observe the record's steady, unpatched frustum.
     await page.evaluate((camId) => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.setParams({ calibration: { cameraId: camId, reset: true } });
     }, activeId);
     await sleep(300);
 
-    // =========================================================================
-    // Group 2: geometry contract
-    // =========================================================================
     console.log('Checking geometry contract (frustum + plane)...');
     const geomInfo = await page.evaluate(`(function(camId){
       ${SERIALIZE_GEOM_SRC}
@@ -619,14 +534,6 @@ async function main() {
     record('plane + plane-label entities exist for the active camera', !!geomInfo.plane && geomInfo.hasLabel,
       `plane=${!!geomInfo.plane} label=${geomInfo.hasLabel} show=${geomInfo.planeShow}`);
 
-    // Plane corner positions must coincide with the 4 corner-ray endpoints
-    // (ε < 0.5m) — but ONLY when the frustum doesn't hit the ground clamp
-    // (see the file-header "Ground-clamp caveat"). Austin's fabricated pitch
-    // priors clamp routinely at the base pose, so apply a temporary
-    // calibration patch (computed against the same computeFrustumGeometry
-    // oracle the app uses) that pushes pitch up + shrinks FOV/range enough to
-    // clear the clamp with margin, run the coincidence check against THAT
-    // pose, then reset back to the base pose before the byte-stability check.
     const activeCameraForPatch = await page.evaluate((camId) => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       return mod.getUIState().cameras.find((c) => c.id === camId);
@@ -637,15 +544,6 @@ async function main() {
     record('found a calibration patch that clears the ground clamp (test setup, not an app assertion)', safePatch !== null,
       safePatch ? JSON.stringify(safePatch) : 'no legal offset combination cleared the clamp — corner-coincidence check below will run against the (possibly clamped) base pose');
 
-    // updateRecordGeometry's B9c guard now recomputes PURELY from the cached
-    // real ground when tilesLoaded flips false at the instant of the patch
-    // (final-review fix — previously it skipped the rewrite entirely, leaving
-    // the pre-patch polylines/plane dimensions stale), so a pose patch always
-    // lands in the entity geometry. Cesium can still re-flip tilesLoaded
-    // false on a pose change even after an earlier wait already saw it true
-    // (a shrunk FOV/pitch change requests a different tile set), so the
-    // wait-then-patch retry loop is kept as belt-and-braces, verifying the
-    // plane's dimensions actually changed before trusting geomForCorners.
     let geomForCorners = geomInfo;
     let patchGeometryApplied = !safePatch;
     if (safePatch) {
@@ -668,7 +566,7 @@ async function main() {
     let cornerEps = null;
     if (allPolylinesPresent && geomForCorners.plane) {
       cornerEps = await page.evaluate((geom) => {
-        // Rotate vector v by quaternion q=[x,y,z,w] (standard formula).
+
         function rotate(q, v) {
           const [qx, qy, qz, qw] = q;
           const ix = qw * v[0] + qy * v[2] - qz * v[1];
@@ -686,9 +584,7 @@ async function main() {
         const center = plane.position;
         const halfW = plane.dimensions[0] / 2;
         const halfH = plane.dimensions[1] / 2;
-        // planeOrientationFor builds the frame as columns [right, up, normal]
-        // — local +X is right, +Y is up (matches Cesium's row/col Matrix3
-        // constructor call order in cctv.js's planeOrientationFor).
+
         const corner = (sx, sy) => {
           const local = [sx * halfW, sy * halfH, 0];
           const world = rotate(plane.orientation, local);
@@ -715,9 +611,6 @@ async function main() {
         'skipped — geometry entities missing');
     }
 
-    // Restore the base (unpatched) pose before the byte-stability window so
-    // that check observes the record's normal steady-state frustum, not the
-    // synthetic clamp-clearing test pose.
     if (safePatch) {
       await page.evaluate((camId) => {
         const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
@@ -726,8 +619,6 @@ async function main() {
       await sleep(300);
     }
 
-    // Byte-stable over 30s idle: serialize + compare after 30s. Nothing
-    // resamples on a timer in v2, so this is a pure drift regression.
     console.log('Checking geometry byte-stability over 30s idle...');
     const serializeGeom = (camId) => page.evaluate(`(function(camId){
       ${SERIALIZE_GEOM_SRC}
@@ -744,9 +635,6 @@ async function main() {
       console.log('  after :', JSON.stringify(geomAfter30s));
     }
 
-    // =========================================================================
-    // Group 3: calibration round-trip
-    // =========================================================================
     console.log('Checking calibration round-trip (patch -> save -> reset)...');
     const baseGeom = await serializeGeom(activeId);
     const baseBadge = await page.evaluate((camId) => {
@@ -770,9 +658,6 @@ async function main() {
     }, activeId);
     await sleep(300);
 
-    // Save-gated persistence (v3 design §3e): a PATCH edits the live pose
-    // only — the store must stay untouched and the camera must read as
-    // dirty/EDITED until the explicit save action below.
     const afterPatch = await page.evaluate((camId) => {
       const raw = localStorage.getItem('godsEyeView.cctv.calibration.v2');
       const map = raw ? JSON.parse(raw) : {};
@@ -809,9 +694,6 @@ async function main() {
     record('calBadge flips to calibrated after SAVE (and dirty clears)', afterSave.calBadge === 'calibrated' && afterSave.calDirty === false,
       `calBadge=${afterSave.calBadge} calDirty=${afterSave.calDirty}`);
 
-    // Geometry rotated: cap-center bearing from the mount should have shifted
-    // ~30 degrees vs the pre-patch baseline (shared BEARING_SHIFT_SRC helper
-    // — see its header comment for why bearing, not absolute position).
     const geomAfterCal = await serializeGeom(activeId);
     const bearingShiftDegPatch = await page.evaluate(`(function(before, after){
       ${BEARING_SHIFT_SRC}
@@ -821,7 +703,6 @@ async function main() {
     record('geometry cap-center bearing shifts ~30° after headingDeg+30 patch', rotatedByAbout30,
       `Δbearing=${bearingShiftDegPatch.toFixed(2)}°`);
 
-    // Reset: entry removed, base geometry restored, badge back to raw-prior.
     await page.evaluate((camId) => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.setParams({ calibration: { cameraId: camId, reset: true } });
@@ -843,8 +724,6 @@ async function main() {
     record('calBadge returns to raw-prior (or curated) after reset', badgeAfterReset !== 'calibrated',
       `calBadge=${badgeAfterReset}`);
 
-    // Reset must undo the heading+30 rotation back to ~0°. Ground now resolves
-    // through the stable shared floor cache instead of repeated raw samples.
     const geomAfterReset = await serializeGeom(activeId);
     const bearingShiftDegReset = await page.evaluate(`(function(before, after){
       ${BEARING_SHIFT_SRC}
@@ -853,15 +732,8 @@ async function main() {
     record('cap-center bearing restored to base (~0° vs baseline) after reset', Math.abs(bearingShiftDegReset) < 5,
       `Δbearing=${bearingShiftDegReset.toFixed(2)}°`);
 
-    // =========================================================================
-    // Group 4: frame-loop health (STATE, not pixels — SwiftShader caveat)
-    // =========================================================================
     console.log('Checking frame-loop health (placeholder -> frame swap, URL family)...');
-    // The plane's material.image is always defined (placeholder canvas from
-    // the moment the runtime is created, real frame content painted onto the
-    // same canvas/video reference once the fetch resolves) — assert it's
-    // never null/undefined once the runtime exists, i.e. there's no gap where
-    // the plane shows nothing.
+
     const materialInfo = await page.evaluate((camId) => {
       const viewer = window.__godsEyeView.viewer;
       const time = viewer.clock.currentTime;
@@ -879,10 +751,6 @@ async function main() {
     record('plane material + image are defined for the active camera (no blank gap)', materialInfo.hasMaterial && materialInfo.hasImage,
       `material=${materialInfo.hasMaterial} image=${materialInfo.hasImage} tag=${materialInfo.tagName} show=${materialInfo.show}`);
 
-    // Poll /api/cctv/frame/<id> directly (the same endpoint frameUrlFor
-    // targets) to confirm the backend serves SOMETHING for this camera
-    // (upstream / streetview / synthetic fallback all count as "the frame
-    // loop is healthy" — a hard 5xx/network failure would not).
     const frameFetch = await page.evaluate(async (camId) => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       const cam = mod.getUIState().cameras.find((c) => c.id === camId);
@@ -892,16 +760,11 @@ async function main() {
     record('backend serves a frame for the active camera (2xx, image content-type)', frameFetch.ok && /^image\//.test(frameFetch.contentType || ''),
       `status=${frameFetch.status} content-type=${frameFetch.contentType} url=${frameFetch.url}`);
 
-    // Panel <img> src and the plane's frame fetch share the same
-    // /api/cctv/frame/<id> URL family (same endpoint + camera id segment).
     const panelImgSrc = await page.evaluate(() => document.getElementById('cctv-frame')?.getAttribute('src') || null);
     const sameFamily = !!panelImgSrc && panelImgSrc.includes(`/api/cctv/frame/${encodeURIComponent(activeId)}`);
     record('panel <img> and plane share the same /api/cctv/frame/<id> URL family', sameFamily,
       `panelSrc=${panelImgSrc}`);
 
-    // =========================================================================
-    // Group 5: installed canvas-click ownership + true-empty deselection
-    // =========================================================================
     console.log('Checking installed canvas click ownership and empty-space deselection...');
     const emptyClickPoint = await page.evaluate(async () => {
       const gev = window.__godsEyeView;
@@ -1163,8 +1026,6 @@ async function main() {
         && repeatEmptyClick.focusEvents === 0,
       `active=${repeatEmptyClick.activeId} transitions=${repeatEmptyClick.transitions - repeatEmptyClick.baselineTransitions} focus=${repeatEmptyClick.focusEvents}`);
 
-    // Explicit navigation from null must remain available for the remaining
-    // coverage and gizmo groups. NEXT is the product route pinned by N4.
     const resumedId = await page.evaluate(() => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.cycleCamera(1);
@@ -1174,9 +1035,6 @@ async function main() {
       typeof resumedId === 'string' && !!resumedId,
       `active=${resumedId}`);
 
-    // =========================================================================
-    // Group 6: viewshed mode (v3 design §3b — coverage tri-state + volumes)
-    // =========================================================================
     console.log('Checking viewshed mode (coverage tri-state + color-coded volumes)...');
     const countVolumes = () => page.evaluate(() => {
       const prims = window.__godsEyeView.viewer.scene.primitives;
@@ -1201,8 +1059,6 @@ async function main() {
     record('viewshed volumes exist for the visible set (1..15)', volumesOn >= 1 && volumesOn <= 15,
       `${volumesOn} volume primitives (visible-set cap is 14 + active)`);
 
-    // Boolean back-compat shim: showCoverage=false → 'off' (0 volumes),
-    // showCoverage=true → 'on' (wireframes, still 0 volumes).
     const compat = await page.evaluate(() => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.setParams({ showCoverage: false });
@@ -1218,9 +1074,6 @@ async function main() {
     record("mode 'on' renders zero volumes (wireframes only)", volumesInOnMode === 0,
       `${volumesInOnMode} volumes in 'on' mode`);
 
-    // Back to viewshed: volumes must be STABLE while idle (no churn — the
-    // rebuild sites are pose edits and style refreshes only). Object identity
-    // over 8s proves nothing recreated them.
     await page.evaluate(() => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.setParams({ coverageMode: 'viewshed' });
@@ -1262,9 +1115,6 @@ async function main() {
     await page.screenshot({ path: viewshedShot });
     console.log(`  screenshot (visual review only) → ${path.relative(REPO_ROOT, viewshedShot)}`);
 
-    // =========================================================================
-    // Group 7: calibration gizmo (v3 design §3c — ADJUST mode + drag)
-    // =========================================================================
     console.log('Checking calibration gizmo (ADJUST mode + synthetic drag)...');
     const GIZMO_PARTS = ['ring-heading', 'ring-pitch', 'move-east', 'move-north', 'move-up', 'handle-range', 'handle-fov-l', 'handle-fov-r'];
     const gizmoStates = await page.evaluate((parts) => {
@@ -1279,9 +1129,6 @@ async function main() {
     record('all 8 gizmo parts exist and show in ADJUST mode', gizmoStates.every((s) => s === 'shown'),
       gizmoStates.map((s, i) => `${GIZMO_PARTS[i]}=${s}`).join(' '));
 
-    // Synthetic CDP drag on the EAST arrow — the owner's field-test
-    // regression. Sample effective elevation after every mouse move: it must
-    // stay frozen until release, with no transient sampleHeight calls.
     const eastDrag = await page.evaluate(() => {
       const viewer = window.__godsEyeView.viewer;
       const e = viewer.entities.getById('cctv-gizmo-move-east');
@@ -1323,9 +1170,7 @@ async function main() {
     const countersBeforeDrag = await readCounters();
     let countersBeforeRelease = countersBeforeDrag;
     if (eastDrag) {
-      // Batched polylines can miss one synthetic LEFT_DOWN while their pick
-      // buffer settles. Try several visible shaft points; stop after the first
-      // actual offset change so a successful drag still has exactly one release.
+
       for (const grab of eastDrag.candidates) {
         const pickBufferReady = await positionPointerForGizmoDrag(page, grab);
         if (!pickBufferReady) continue;
@@ -1457,7 +1302,6 @@ async function main() {
     record('camera-controller inputs re-enabled after drag', dragOutcome.inputsEnabled === true,
       `enableInputs=${dragOutcome.inputsEnabled}`);
 
-    // ADJUST off: parts hidden; leave a clean calibration for the next group.
     const gizmoOff = await page.evaluate((parts) => {
       const mod = window.__godsEyeView.dataManager.layers.get('cctv').module;
       mod.setParams({ calibrationMode: false });
@@ -1471,16 +1315,11 @@ async function main() {
     record('gizmo parts hide when ADJUST mode turns off', gizmoOff.every((s) => s === 'hidden'),
       gizmoOff.map((s, i) => `${GIZMO_PARTS[i]}=${s}`).join(' '));
 
-    // -----------------------------------------------------------------------
-    // Screenshots for human visual review (NOT a pass/fail signal — SwiftShader
-    // cannot fill plane image materials under headless software GL).
-    // -----------------------------------------------------------------------
     await sleep(1000);
     const shot = path.join(SHOTS_DIR, 'cctv-v2-active.png');
     await page.screenshot({ path: shot });
     console.log(`  screenshot (visual review only, not a gate) → ${path.relative(REPO_ROOT, shot)}`);
 
-    // No console errors during the whole exercise.
     record('no console errors during CCTV v2 exercise', consoleErrors.length === 0,
       consoleErrors.length ? consoleErrors.slice(0, 3).join(' | ') : 'clean');
 

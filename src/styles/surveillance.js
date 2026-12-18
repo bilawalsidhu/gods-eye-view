@@ -1,14 +1,5 @@
-/**
- * Night Vision / NVG — PVS-14 Image Intensifier Emulation
- * P43 phosphor green, intensifier tube bloom, circular vignette,
- * scintillation noise, honeycomb pattern, auto-gain, HUD overlay.
- *
- * Exposed uniforms:
- *   gain (0-1)        — intensifier gain (bloom + noise balance)
- *   bloom (0-1)       — bloom/halo intensity around bright sources
- *   scanlineStr (0-1) — scanline intensity (kept for compatibility)
- *   pixelation (1-6)  — intensifier tube resolution pixelation
- */
+
+
 export const nightVisionShader = {
   name: 'surveillance',
   uniforms: {
@@ -17,7 +8,7 @@ export const nightVisionShader = {
     scanlineStr: { default: 1.0, min: 0, max: 1, label: 'Scanlines' },
     pixelation: { default: 2.5, min: 1, max: 6, label: 'Pixelation' },
   },
-  fragmentShader: /* glsl */ `
+  fragmentShader:            `
     uniform sampler2D colorTexture;
     uniform vec2 colorTextureDimensions;
     uniform float intensity;

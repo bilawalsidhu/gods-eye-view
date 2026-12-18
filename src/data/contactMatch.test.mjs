@@ -8,14 +8,6 @@ import {
   rankContactMatch,
 } from './contactMatch.js';
 
-/**
- * Voice resolves a spoken or model-supplied identity against the loaded fleet.
- * Ranking callsign and registration together let a registration that happened
- * to equal another contact's callsign win on `Map` insertion order, so the same
- * query could follow a different aircraft between polls. These pin the
- * precedence and the separator-insensitive registration comparison.
- */
-
 test('separators and case fall out of an identity comparison', () => {
   assert.equal(canonicalizeContactId('G-ABCD'), 'GABCD');
   assert.equal(canonicalizeContactId('gabcd'), 'GABCD');
@@ -30,7 +22,7 @@ test('hex outranks every softer match', () => {
     rankContactMatch({ query: 'ae7f01', hex: 'ae7f01', callsign: 'RCH451' }),
     CONTACT_MATCH_TIER.HEX_EXACT,
   );
-  // A hex query must not be out-competed by a substring hit elsewhere.
+
   assert.equal(
     rankContactMatch({ query: 'ae7f01', hex: 'bbb999', callsign: 'AE7F01X' }),
     CONTACT_MATCH_TIER.CALLSIGN_PREFIX,
@@ -74,7 +66,7 @@ test('prefix beats substring, and callsign beats registration at equal strength'
     rankContactMatch({ query: '123', hex: 'a1', callsign: 'SWA123' }),
     CONTACT_MATCH_TIER.CALLSIGN_SUBSTRING,
   );
-  // Same contact, both fields hit: the callsign tier is the one reported.
+
   assert.equal(
     rankContactMatch({ query: 'n12', hex: 'a1', callsign: 'N12X', registration: 'N123AB' }),
     CONTACT_MATCH_TIER.CALLSIGN_PREFIX,
@@ -85,14 +77,12 @@ test('nothing matches an empty or unknown query', () => {
   assert.equal(rankContactMatch({ query: '', hex: 'a1', callsign: 'SWA123' }), CONTACT_MATCH_TIER.NONE);
   assert.equal(rankContactMatch({ query: '   ', hex: 'a1', callsign: 'SWA123' }), CONTACT_MATCH_TIER.NONE);
   assert.equal(rankContactMatch({ query: 'zzz', hex: 'a1', callsign: 'SWA123' }), CONTACT_MATCH_TIER.NONE);
-  // A contact with no identity at all cannot be matched by a non-empty query.
+
   assert.equal(rankContactMatch({ query: 'zzz', hex: '' }), CONTACT_MATCH_TIER.NONE);
 });
 
 test('a same-tier tie resolves the same way every time', () => {
-  // Two contacts whose registrations both match at the same strength. Without
-  // a stable key the winner is upstream Map order, so the same spoken query
-  // could follow a different aircraft between polls.
+
   const a = { tier: CONTACT_MATCH_TIER.REGISTRATION_PREFIX, id: 'bbb222' };
   const b = { tier: CONTACT_MATCH_TIER.REGISTRATION_PREFIX, id: 'aaa111' };
   assert.equal(contactMatchWins(b, a), true, 'the lower hex takes over');

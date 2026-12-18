@@ -1,35 +1,9 @@
-/**
- * @module cctvGizmo
- *
- * Direct-manipulation calibration gizmo for the CCTV layer (design:
- * docs/superpowers/specs/2026-07-05-cctv-viewshed-gizmo-design.md §3c).
- *
- * Two layers:
- *  - Pure drag math (this top section): ray↔axis closest-point, ray↔plane
- *    intersection with a grazing-angle guard, ring angles. All unit-tested
- *    under node:test with zero scene dependencies.
- *  - createCalibrationGizmo (below): the entity + ScreenSpaceEventHandler
- *    controller that renders grab-able handles on the ACTIVE camera and turns
- *    drags into calibration patches through a narrow callback interface. It
- *    never touches the layer's records/stores directly.
- *
- * Every one of the 7 calibration DOF maps to a handle:
- *   heading ring (yaw, local-up plane) · pitch ring (around local right) ·
- *   East/North/Up arrows (offsets + mount height) · range handle at the
- *   far-cap center (monitor-plane distance) · FOV handles at the cap's
- *   left/right edge midpoints (plane size).
- *
- * Scene interaction is strictly event-driven (single pick on LEFT_DOWN,
- * throttled hover picks while ADJUST mode is on) — the layer's zero-steady-state-query
- * invariant is untouched.
- */
+
+
 import * as Cesium from 'cesium';
 
-// Grazing guard (spec §5): reject plane intersections when the view ray is
-// nearly parallel to the constraint plane — the hit point races to infinity
-// and a 1 px mouse move would slam the value.
 const GRAZING_DOT_MIN = 0.08;
-// Near-parallel guard for ray/axis closest-point (denominator 1 - (d·a)²).
+
 const PARALLEL_EPS = 1e-6;
 
 const scratchW = new Cesium.Cartesian3();
@@ -105,13 +79,6 @@ export function signedAngleDelta(fromRad, toRad) {
   return delta;
 }
 
-// ---------------------------------------------------------------------------
-// Gizmo controller
-// ---------------------------------------------------------------------------
-
-/** Entity id prefix for every gizmo part — the layer's pick-owner regex and
- * click-to-select guard key off this. Gizmo entities NEVER carry a
- * `cctvCameraId` property, so the layer's selection path ignores them. */
 export const GIZMO_ID_PREFIX = 'cctv-gizmo-';
 
 const RING_SEGMENTS = 96;
@@ -147,7 +114,6 @@ function enuAxes(position) {
   };
 }
 
-/** a*sa + b*sb (fresh Cartesian3). */
 function combine2(a, sa, b, sb) {
   const out = Cesium.Cartesian3.multiplyByScalar(a, sa, new Cesium.Cartesian3());
   const t = Cesium.Cartesian3.multiplyByScalar(b, sb, new Cesium.Cartesian3());
@@ -170,7 +136,6 @@ function viewAxesFor(headingDeg, pitchDeg, axes) {
   return { forwardHoriz, right, view };
 }
 
-/** Circle polyline positions around `center` in the (basisA, basisB) plane. */
 function ringPositions(center, radius, basisA, basisB) {
   const positions = [];
   for (let i = 0; i <= RING_SEGMENTS; i++) {
@@ -203,16 +168,15 @@ function ringPositions(center, radius, basisA, basisB) {
  */
 export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, endPatch }) {
   let enabled = false;
-  let drag = null; // { part, startCal, basePose, refs... }
+  let drag = null;
   let hoveredId = null;
   let lastDragAt = 0;
   let lastHoverAt = 0;
-  const entities = new Map(); // part -> Entity
+  const entities = new Map();
 
   const scene = viewer.scene;
   const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
 
-  /** Adds (or re-adds) a gizmo entity, clearing any stale duplicate id. */
   function addEntity(part, options) {
     const id = `${GIZMO_ID_PREFIX}${part}`;
     const stale = viewer.entities.getById(id);
@@ -238,9 +202,7 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
         positions: [],
         width,
         material: arrow ? new Cesium.PolylineArrowMaterialProperty(color) : color.withAlpha(0.9),
-        // Standard gizmo convention: parts behind geometry stay clearly
-        // visible, just dimmed (a street-level mount buries half the heading
-        // ring in sloped photogrammetry tiles — smoke-tested 2026-07-05).
+
         depthFailMaterial: color.withAlpha(0.45),
       },
     });
@@ -272,9 +234,6 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     for (const entity of entities.values()) entity.show = false;
   }
 
-  /** Recomputes every handle's geometry from the active record's CURRENT pose
-   * (the PINNED record while a drag is live, so handles never jump to another
-   * camera mid-interaction). */
   function refresh() {
     const record = enabled ? (drag ? drag.record : getActiveRecord()) : null;
     const positions = record?.frustumPositions;
@@ -310,7 +269,6 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     for (const entity of entities.values()) entity.show = true;
   }
 
-  /** Extracts a gizmo part name from a pick result, or null. */
   function gizmoPartFrom(picked) {
     const id = picked?.id?.id ?? picked?.id;
     if (typeof id !== 'string' || !id.startsWith(GIZMO_ID_PREFIX)) return null;
@@ -318,10 +276,7 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
   }
 
   function pickGizmoPart(windowPosition) {
-    // Gizmo primitives render depth-test-free and should be the topmost pick.
-    // Take the cheap single-result path first: a full drillPick can stall for
-    // tens of seconds under software GL even when its first result is already
-    // the gizmo. Retain drillPick for uncommon overlap/fallback cases.
+
     try {
       const picked = scene.pick(windowPosition, 14, 14);
       const part = gizmoPartFrom(picked);
@@ -368,13 +323,7 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     const nextId = part ? `${GIZMO_ID_PREFIX}${part}` : null;
     if (nextId === hoveredId) return;
     hoveredId = nextId;
-    // Hover feedback must NEVER touch polyline geometry: a width change makes
-    // Cesium rebuild the batched polyline primitive, and until the next render
-    // the part vanishes from the pick buffer — so the very hover that finds a
-    // ring makes the following LEFT_DOWN miss it (root-caused via the QA
-    // harness's synthetic drag, 2026-07-05). Rings/arrows get cursor feedback
-    // only; point handles are PointPrimitives (live-updatable, no rebuild), so
-    // they keep the size bump.
+
     for (const [name, entity] of entities.entries()) {
       if (!entity.point) continue;
       const hot = hoveredId === `${GIZMO_ID_PREFIX}${name}`;
@@ -383,7 +332,6 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     setCursor(hoveredId ? 'grab' : '');
   }
 
-  /** Captures the fixed drag reference frame + start values for a part. */
   function beginDrag(part, windowPosition) {
     const record = getActiveRecord();
     const positions = record?.frustumPositions;
@@ -400,9 +348,7 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     const startCal = { ...camera.calibration };
     const basePose = { ...camera.basePose };
     const state = {
-      // The drag is PINNED to this record: patches must never follow a
-      // mid-drag active-camera switch (voice select / auto-hop) onto a
-      // different camera — its basePose makes the captured offsets wrong.
+
       record,
       part, startCal, basePose, mount, capCenter, axes, forwardHoriz, right, view,
       effectiveRangeM: geometry.rangeM,
@@ -413,11 +359,11 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     if (part === 'ring-heading') {
       const hit = rayPlaneIntersect(ray.origin, ray.direction, mount, axes.up);
       if (!hit) return false;
-      state.startAngle = ringAngle(hit, mount, axes.north, axes.east); // compass convention
+      state.startAngle = ringAngle(hit, mount, axes.north, axes.east);
     } else if (part === 'ring-pitch') {
       const hit = rayPlaneIntersect(ray.origin, ray.direction, mount, right);
       if (!hit) return false;
-      state.startAngle = ringAngle(hit, mount, forwardHoriz, axes.up); // 0 = level, + = up
+      state.startAngle = ringAngle(hit, mount, forwardHoriz, axes.up);
     } else if (part === 'move-east' || part === 'move-north' || part === 'move-up') {
       const dir = part === 'move-east' ? axes.east : part === 'move-north' ? axes.north : axes.up;
       state.axisDir = dir;
@@ -443,7 +389,6 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     return true;
   }
 
-  /** Converts the current mouse ray into a calibration patch for the drag part. */
   function dragPatch(windowPosition) {
     const ray = pickRay(windowPosition);
     if (!ray || !drag) return null;
@@ -498,7 +443,6 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     endPatch(record);
   }
 
-  /** QA/debug tracing, on when the page sets `window.__gevGizmoDebug = true`. */
   function debugLog(...args) {
     if (typeof window !== 'undefined' && window.__gevGizmoDebug) {
       console.debug('[CCTV:gizmo]', ...args);
@@ -520,8 +464,7 @@ export function createCalibrationGizmo({ viewer, getActiveRecord, applyPatch, en
     if (drag) {
       if (now - lastDragAt < DRAG_THROTTLE_MS) return;
       lastDragAt = now;
-      // A mid-drag active-camera switch (voice select / auto-hop) ends the
-      // drag: what was dragged so far stays committed to the PINNED record.
+
       if (getActiveRecord() !== drag.record) {
         debugLog('drag ended: active camera changed mid-drag');
         endDrag();

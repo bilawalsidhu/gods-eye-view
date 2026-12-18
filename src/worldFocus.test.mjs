@@ -1,5 +1,5 @@
-// One-click transfer pipeline for clicked world targets (pre-launch defect #4).
-// The layer only announces the click; the UI owns the camera.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -34,7 +34,7 @@ test('a focus request carries the clicked target to any registered listener', ()
   assert.equal(seen.length, 1);
   assert.equal(seen[0].kind, 'vessel');
   assert.equal(seen[0].id, '123');
-  // Disposal is idempotent and removes the exact listener.
+
   dispose();
   dispose();
   requestWorldFocus({ kind: 'vessel', id: '123', position: POSITION }, target);
@@ -64,7 +64,7 @@ test('routing hands the request to the UI policy, which owns the flight', () => 
       return 'flew';
     },
   );
-  // The policy runs FIRST — it releases the follow camera before the flight.
+
   assert.deepEqual(order, ['policy:fire', 'fly:fire']);
   assert.equal(result, 'flew');
 });
@@ -85,17 +85,15 @@ test('malformed requests are inert', () => {
   assert.equal(routeWorldFocusRequest({ detail: { kind: 'vessel' } }, () => 'x', () => 'y'), false);
 });
 
-// A request that cannot fly must never cost the user their tracking: the UI
-// policy releases the follow camera, so validation happens BEFORE it runs.
 test('an unflyable request never reaches the release policy', () => {
   const unflyable = [
-    { kind: 'plane', position: POSITION },                       // no framing for this kind
-    { kind: 'vessel', position: { x: NaN, y: 0, z: 0 } },        // malformed position
-    { kind: 'vessel', position: { x: 0, y: 0 } },                // truthy but incomplete
-    { kind: 'vessel', id: '123', position: { x: 0, y: 0, z: 0 } }, // ECEF origin
-    { kind: 'fire', id: 'fire-1', position: { x: 1, y: 1, z: 1 } }, // finite but inside Earth
+    { kind: 'plane', position: POSITION },
+    { kind: 'vessel', position: { x: NaN, y: 0, z: 0 } },
+    { kind: 'vessel', position: { x: 0, y: 0 } },
+    { kind: 'vessel', id: '123', position: { x: 0, y: 0, z: 0 } },
+    { kind: 'fire', id: 'fire-1', position: { x: 1, y: 1, z: 1 } },
     { kind: 'vessel', position: 'somewhere' },
-    { kind: 'vessel', position: POSITION },                     // missing owner id
+    { kind: 'vessel', position: POSITION },
     { position: POSITION },
   ];
   for (const detail of unflyable) {
@@ -108,7 +106,7 @@ test('an unflyable request never reaches the release policy', () => {
     );
     assert.equal(result, false, JSON.stringify(detail));
     assert.equal(policyRuns, 0, `the policy must not run for ${JSON.stringify(detail)}`);
-    // Nor may such a request be dispatched in the first place.
+
     assert.equal(requestWorldFocus(detail, new EventTarget()), false);
   }
   assert.equal(isValidWorldFocusTarget({ kind: 'vessel', id: '123', position: POSITION }), true);
@@ -124,7 +122,7 @@ test('the transfer flight supersedes any flight in progress and keeps the operat
   assert.equal(sphere.radius, WORLD_FOCUS_FRAMING.vessel.radiusM);
   assert.equal(options.duration, WORLD_CLICK_FOCUS_DURATION_SEC);
   assert.equal(options.offset.range, WORLD_FOCUS_FRAMING.vessel.rangeM);
-  // Heading is preserved so the transfer never spins the operator around.
+
   assert.equal(options.offset.heading, camera.heading);
   assert.equal(options.easingFunction, Cesium.EasingFunction.CUBIC_IN_OUT);
 });
@@ -144,10 +142,10 @@ test('every framing is a real oblique standoff, not a nadir or an inside-out sph
   assert.deepEqual(kinds.sort(), ['fire', 'vessel']);
   for (const kind of kinds) {
     const framing = WORLD_FOCUS_FRAMING[kind];
-    // Looking DOWN at the target, but obliquely — a nadir drop reads as a map.
+
     assert.ok(framing.pitchDeg < 0, `${kind}: pitch must look down, got ${framing.pitchDeg}`);
     assert.ok(framing.pitchDeg > -80, `${kind}: pitch must stay oblique, got ${framing.pitchDeg}`);
-    // Standing off outside the framed sphere, at a human-readable distance.
+
     assert.ok(framing.radiusM > 0, `${kind}: radius must be positive`);
     assert.ok(
       framing.rangeM > framing.radiusM,
@@ -155,7 +153,7 @@ test('every framing is a real oblique standoff, not a nadir or an inside-out sph
     );
     assert.ok(framing.rangeM <= 10000, `${kind}: range must stay close-in, got ${framing.rangeM}`);
   }
-  // Exact shipped values — a silent retune must show up as a failing test.
+
   assert.deepEqual({ ...WORLD_FOCUS_FRAMING.vessel }, { radiusM: 150, rangeM: 1200, pitchDeg: -30 });
   assert.deepEqual({ ...WORLD_FOCUS_FRAMING.fire }, { radiusM: 400, rangeM: 3000, pitchDeg: -35 });
 });

@@ -6,7 +6,6 @@ import {
   parseWindowsUserSid,
 } from './keySetupCore.mjs';
 
-/** PowerShell verification for the exact owner-only Windows credential DACL. */
 const WINDOWS_ACL_VERIFY_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '$acl = Get-Acl -LiteralPath $env:GEV_ACL_FILE',
@@ -28,15 +27,6 @@ const WINDOWS_ACL_VERIFY_SCRIPT = [
   'if ($seen.Count -ne 3) { exit 9 }',
 ].join('; ');
 
-/**
- * Resolve the native Windows ACL tools without consulting PATH.
- *
- * Provider Settings supports the standard Windows installation layout only:
- * a local drive root named `Windows` (for example C:\\Windows or D:\\Windows).
- * Requiring consistent aliases, canonical paths, and regular files prevents an
- * inherited environment override, UNC share, device path, junction, or PATH
- * shim from being treated as an operating-system security tool.
- */
 function resolveWindowsNativeTools(environment, fileSystem, architecture) {
   const aliases = ['SystemRoot', 'SYSTEMROOT', 'WINDIR', 'windir'];
   const configured = aliases
@@ -89,10 +79,6 @@ function resolveWindowsNativeTools(environment, fileSystem, architecture) {
   return expected;
 }
 
-/**
- * Restrict a credential file before any secret is written to it.
- * Dependencies are injectable so every fail-closed branch is unit-testable.
- */
 export function hardenCredentialFile(filepath, {
   platform = process.platform,
   architecture = process.arch,
@@ -117,9 +103,7 @@ export function hardenCredentialFile(filepath, {
   if (!tools) return false;
 
   try {
-    // Grant by the CURRENT PROCESS TOKEN'S SID, never a bare username. Parsing
-    // the second CSV field structurally prevents an SID-looking account name or
-    // a broad group SID from becoming the credential owner.
+
     const whoami = spawn(tools.whoami, ['/user', '/fo', 'csv', '/nh'], {
       encoding: 'utf8',
       windowsHide: true,
@@ -139,10 +123,6 @@ export function hardenCredentialFile(filepath, {
     ], { stdio: 'ignore', windowsHide: true });
     if (!commandCompletedSuccessfully(applied)) return false;
 
-    // Command success is not proof of the resulting DACL. Query it back and
-    // accept only three explicit FullControl allow principals, with inheritance
-    // disabled. Any unexpected rule, right, command error, or missing principal
-    // fails closed before the secret reaches disk.
     const verified = spawn(tools.powershell, [
       '-NoProfile',
       '-NonInteractive',

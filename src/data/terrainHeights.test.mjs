@@ -1,19 +1,5 @@
-// src/data/terrainHeights.test.mjs — batched, cached client terrain-height
-// resolver (docs/plans/2026-07-05-entity-height-datum-fix.md Task 3).
-//
-// Locks the module's public interface (Task 5/6 call it verbatim):
-//   resolveEllipsoidalGround(coords: [{lat, lon, sourceOrthometricM?}])
-//     : Promise<Array<{ellipsoid:number, source:'reearth'|'geoid-fallback'}>>
-//   cachedEllipsoidalGround(lat, lon): number|null
-//
-// `fetch` is injected via `globalThis.fetch` (no real network) so these tests
-// run offline like every other suite in this repo. Each test installs its own
-// fake and restores the original in a `finally` so injection never leaks
-// across test files (node:test runs this file's tests sequentially, but the
-// module-level in-memory cache in terrainHeights.js DOES persist across
-// tests within this file — tests below use distinct coordinates per case to
-// avoid cross-test cache contamination, except the dedicated cache tests
-// which rely on that persistence deliberately).
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -22,9 +8,8 @@ import {
 } from './terrainHeights.js';
 
 const AUSTIN = { lat: 30.2672, lon: -97.7431 };
-const AUSTIN_GEOID_N = -26.9; // docs/plans/2026-07-05-entity-height-datum-fix.md verified facts
+const AUSTIN_GEOID_N = -26.9;
 
-/** Installs a fake fetch for the duration of `fn`, restoring the original after. */
 async function withFakeFetch(fakeFetch, fn) {
   const original = globalThis.fetch;
   globalThis.fetch = fakeFetch;
@@ -35,7 +20,6 @@ async function withFakeFetch(fakeFetch, fn) {
   }
 }
 
-/** Builds a fake proxy response matching the real `/api/terrain/heights` shape. */
 function proxyResponse(points) {
   return {
     ok: true,
@@ -46,7 +30,7 @@ function proxyResponse(points) {
         lat,
         elevation: 0,
         geoid: 0,
-        ellipsoid: lon + lat, // arbitrary deterministic value keyed by input, for order-mapping assertions
+        ellipsoid: lon + lat,
       })),
     }),
   };
@@ -62,7 +46,7 @@ test('resolveEllipsoidalGround: happy path maps results IN ORDER', async () => {
   await withFakeFetch(
     async (url) => {
       capturedUrl = String(url);
-      // Order in the URL must match the input coord order (lon,lat pairs).
+
       return proxyResponse([[10, 1], [20, 2], [30, 3]]);
     },
     async () => {
@@ -70,7 +54,7 @@ test('resolveEllipsoidalGround: happy path maps results IN ORDER', async () => {
       assert.equal(out.length, 3);
       assert.deepEqual(
         out.map((r) => r.ellipsoid),
-        [11, 22, 33] // lon+lat for each, in input order
+        [11, 22, 33]
       );
       for (const r of out) assert.equal(r.source, 'reearth');
     }
@@ -80,15 +64,8 @@ test('resolveEllipsoidalGround: happy path maps results IN ORDER', async () => {
 });
 
 test('resolveEllipsoidalGround: a 300-point input issues exactly 2 fetches (chunked at <=200/request) AND preserves order across the chunk boundary', async () => {
-  // Each coord carries a DISTINGUISHABLE lat/lon derived from its index so
-  // the oracle below can be an independent function of the point's INPUT
-  // identity — not an echo of whatever the request happened to send. This is
-  // what makes the positional assertions able to catch an index-shift or a
-  // within-chunk reversal in fetchChunk's zip (chunk[i].key vs
-  // body.results[i]); the brief's guard is "point[250] must map to
-  // result[250]".
-  //   lat(i) = i * 0.001, lon(i) = -i * 0.001  → unique per i, both 5dp-clean
-  const oracle = (lat, lon) => lat * 1_000_000 + lon; // deterministic, encodes the index (via lat) unambiguously
+
+  const oracle = (lat, lon) => lat * 1_000_000 + lon;
   const coords = Array.from({ length: 300 }, (_, i) => ({
     lat: i * 0.001,
     lon: -i * 0.001,
@@ -101,10 +78,7 @@ test('resolveEllipsoidalGround: a 300-point input issues exactly 2 fetches (chun
       const u = new URL(String(url), 'http://internal');
       const pts = u.searchParams.get('points').split(';');
       chunkSizes.push(pts.length);
-      // Independent oracle: compute ellipsoid = oracle(lat, lon) per point
-      // FROM THE PARSED lon,lat the module actually sent, in the order it
-      // sent them. The module (fetchChunk) maps our results back positionally
-      // to its chunk items; if it mis-zips, the positional asserts below fail.
+
       return {
         ok: true,
         status: 200,
@@ -119,10 +93,7 @@ test('resolveEllipsoidalGround: a 300-point input issues exactly 2 fetches (chun
     async () => {
       const out = await resolveEllipsoidalGround(coords);
       assert.equal(out.length, 300);
-      // Positional correctness at and across the chunk boundary (chunk 1 =
-      // [0,199], chunk 2 = [200,299]): each output must equal the oracle of
-      // its OWN input coord. The module rounds to 5dp before sending, so
-      // compare against the oracle of the rounded coord to stay exact.
+
       for (const k of [0, 1, 199, 200, 299]) {
         const lat = Number(coords[k].lat.toFixed(5));
         const lon = Number(coords[k].lon.toFixed(5));
@@ -156,7 +127,7 @@ test('resolveEllipsoidalGround: proxy failure falls back to sourceOrthometricM +
         { lat: AUSTIN.lat, lon: AUSTIN.lon, sourceOrthometricM: 150 },
       ]);
       assert.equal(out.length, 1);
-      const expected = 150 + AUSTIN_GEOID_N; // ≈ 123.1
+      const expected = 150 + AUSTIN_GEOID_N;
       assert.ok(
         Math.abs(out[0].ellipsoid - expected) <= 2.5,
         `expected ≈${expected} (±2.5), got ${out[0].ellipsoid}`
@@ -171,7 +142,7 @@ test('resolveEllipsoidalGround: proxy failure falls back to sourceOrthometricM +
 });
 
 test('resolveEllipsoidalGround: proxy failure + no sourceOrthometricM falls back to geoidHeight alone (H≈0 coast prior)', async () => {
-  const point = { lat: 51.0, lon: -1.0 }; // arbitrary, distinct from other tests' cache keys
+  const point = { lat: 51.0, lon: -1.0 };
   await withFakeFetch(
     async () => {
       throw new Error('simulated network failure');
@@ -180,7 +151,7 @@ test('resolveEllipsoidalGround: proxy failure + no sourceOrthometricM falls back
       const out = await resolveEllipsoidalGround([point]);
       assert.equal(out.length, 1);
       assert.equal(out[0].source, 'geoid-fallback');
-      // H treated as 0 -> ellipsoid == geoidHeight(lat,lon) alone, finite and plausible.
+
       assert.ok(Number.isFinite(out[0].ellipsoid));
       assert.ok(Math.abs(out[0].ellipsoid) < 200, 'geoid undulation should be within the -106..+85 m worldwide range (with margin)');
     }
@@ -233,7 +204,7 @@ test('resolveEllipsoidalGround: repeated coord within the SAME batch also only f
 
 test('resolveEllipsoidalGround: rounds coordinates to 5 decimals for the cache key (near-identical points share one fetch)', async () => {
   const a = { lat: 44.111112, lon: 55.222223 };
-  const b = { lat: 44.1111124, lon: 55.2222234 }; // rounds to the same 5dp key as `a`
+  const b = { lat: 44.1111124, lon: 55.2222234 };
   let fetchCount = 0;
   await withFakeFetch(
     async (url) => {
@@ -272,7 +243,7 @@ test('cachedEllipsoidalGround: returns null for a coordinate never resolved', ()
 });
 
 test('cachedEllipsoidalGround: also populated by the geoid-fallback path (cache stores fallback results too)', async () => {
-  const point = { lat: -33.5, lon: 151.2 }; // distinct coord, unused elsewhere
+  const point = { lat: -33.5, lon: 151.2 };
   await withFakeFetch(
     async () => {
       throw new Error('simulated network failure');
@@ -286,7 +257,7 @@ test('cachedEllipsoidalGround: also populated by the geoid-fallback path (cache 
 });
 
 test('resolveEllipsoidalGround: a non-ok HTTP response is treated as failure and falls back', async () => {
-  const point = { lat: 61.001, lon: -149.001 }; // distinct coord
+  const point = { lat: 61.001, lon: -149.001 };
   await withFakeFetch(
     async () => ({ ok: false, status: 500, json: async () => ({ error: 'boom' }) }),
     async () => {

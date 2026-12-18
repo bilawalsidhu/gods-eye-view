@@ -6,12 +6,6 @@ import {
   restoreAircraftTrackingOwner,
 } from './cockpitTracking.js';
 
-/**
- * Model the two production stamping seams that sit under this transaction:
- *   trackById -> viewer.trackedEntity -> trackedEntityChanged -> stamp
- *   cockpitView.enter() -> onCameraTakeover -> stamp
- * (both wired in ui.js; pinned by cameraHandoff.test.mjs).
- */
 function stampingWorld({ entryAllowed = true } = {}) {
   const world = { generation: 0, trackedEntity: null, stamps: [] };
   const stamp = (reason) => {
@@ -23,7 +17,7 @@ function stampingWorld({ entryAllowed = true } = {}) {
     trackById(id) {
       if (!trackable) return false;
       world.trackedEntity = { gevTrackedId: `${layerId}:${id}` };
-      stamp('trackedEntityChanged'); // the ui.js listener
+      stamp('trackedEntityChanged');
       return true;
     },
     stopTracking() { world.trackedEntity = null; },
@@ -34,7 +28,7 @@ function stampingWorld({ entryAllowed = true } = {}) {
     readAircraftInfo: () => null,
     enter() {
       if (!entryAllowed) return false;
-      stamp('onCameraTakeover'); // enter()'s first camera act
+      stamp('onCameraTakeover');
       this.active = true;
       return true;
     },
@@ -44,9 +38,7 @@ function stampingWorld({ entryAllowed = true } = {}) {
 }
 
 test('voice Cockpit entry stamps camera authority on every mutating path', () => {
-  // Success: adopting a selected aircraft AND entering both stamp, so a
-  // deferred navigation begun before the verb can never resolve on top of the
-  // cockpit.
+
   const world = stampingWorld();
   const selectedLayer = world.makeLayer('flights');
   const entry = enterCockpitWithTracking({
@@ -61,9 +53,7 @@ test('voice Cockpit entry stamps camera authority on every mutating path', () =>
 });
 
 test('a refused Cockpit entry still stamps for the tracker it already moved', () => {
-  // The adoption happens before enter() can refuse. The mutation is real, so
-  // the stamp must be real too — otherwise a pending deferred flight would
-  // resolve against a camera owner that changed underneath it.
+
   const world = stampingWorld({ entryAllowed: false });
   const selectedLayer = world.makeLayer('flights');
   const rollbackLayer = world.makeLayer('military');
@@ -77,16 +67,14 @@ test('a refused Cockpit entry still stamps for the tracker it already moved', ()
   });
   assert.equal(entry.entered, false);
   assert.ok(entry.error, 'a refused entry reports an honest failure');
-  // Adoption stamped, and the rollback re-track stamped again.
+
   assert.deepEqual(world.stamps, ['trackedEntityChanged', 'trackedEntityChanged']);
   assert.equal(world.generation, 2);
   assert.equal(world.trackedEntity.gevTrackedId, 'military:ae01ce');
 });
 
 test('a Cockpit entry that mutates nothing takes no camera authority', () => {
-  // No selection to adopt and a refusing controller: the transaction must be
-  // completely inert, not a silent generation bump that would retire an
-  // unrelated deferred navigation.
+
   const world = stampingWorld({ entryAllowed: false });
   const entry = enterCockpitWithTracking({ cockpitView: world.cockpitView });
   assert.equal(entry.entered, false);

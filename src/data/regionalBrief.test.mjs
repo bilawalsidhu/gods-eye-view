@@ -43,8 +43,7 @@ test('normalizes weather values and labels WMO conditions', () => {
 });
 
 test('zone-naive Open-Meteo timestamps are pinned to UTC, zoned ones pass through', () => {
-  // Open-Meteo's default payload carries no zone designator; JS would parse it
-  // as host-local time, skewing observedAt by the UTC offset.
+
   const naive = normalizeRegionalWeather({ current: { time: '2026-08-17T00:15', temperature_2m: 20 } });
   assert.equal(naive.observedAt, '2026-08-17T00:15:00.000Z');
   const zoned = normalizeRegionalWeather({ current: { time: '2026-08-17T00:15:00+02:00', temperature_2m: 20 } });

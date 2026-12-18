@@ -1,11 +1,5 @@
-// MAP STACK chip row — the dropdown's replacement control surface.
-//
-// The owner's complaint was two clicks (open panel → open dropdown) to change
-// basemap. These tests pin the three things that make the row a faithful swap:
-// it projects the owner-approved four-source allowlist from the controller's
-// stack data, a click dispatches the same selection the `change` handler used
-// to, and the lit chip tracks controller state rather than the click. Run with:
-// npm test
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +12,6 @@ import {
   syncMapStackChips,
 } from './mapStackChips.js';
 
-/** Minimal element stand-in — the row only needs create/append/attr/class. */
 function makeElement(tagName = 'div') {
   const element = {
     tagName,
@@ -58,10 +51,8 @@ function makeElement(tagName = 'div') {
 
 const doc = { createElement: (tagName) => makeElement(tagName) };
 
-/** Text a chip renders, label + optional requirement badge. */
 const chipText = (chip) => chip.children.map((child) => child.textContent).join(' ');
 
-// Shaped exactly like MapStackController.getStacks() output.
 const CONTROLLER_STACKS = [
   { id: 'photoreal', label: 'Google 3D', requiresIon: false, available: true, unavailableReason: null },
   { id: 'bing-aerial', label: 'Bing Aerial', requiresIon: true, available: true, unavailableReason: null },
@@ -87,8 +78,7 @@ test('the row renders exactly the five owner-approved sources', () => {
 
 test('internal and future stacks stay outside the approved presentation set', () => {
   const container = makeElement();
-  // A future Hybrid stack may land in the controller, but it must not appear
-  // until the owner-approved presentation allowlist explicitly includes it.
+
   const withHybrid = [...CONTROLLER_STACKS, { id: 'hybrid', label: 'Hybrid', available: true }];
   renderMapStackChips(container, withHybrid, { activeId: 'photoreal', doc });
 
@@ -135,12 +125,10 @@ test('the lit chip tracks controller state, not the click', () => {
   const container = makeElement();
   renderMapStackChips(container, CONTROLLER_STACKS, { activeId: 'photoreal', doc });
 
-  // A rejected/superseded switch reports the stack that is genuinely active.
   syncMapStackChips(container, 'photoreal');
   assert.ok(container.children[0].classList.contains('active'));
   assert.equal(container.children[4].getAttribute('aria-pressed'), 'false');
 
-  // A landed switch moves both the class and the pressed state.
   syncMapStackChips(container, 'osm');
   assert.ok(container.children[4].classList.contains('active'));
   assert.equal(container.children[4].getAttribute('aria-pressed'), 'true');
@@ -180,8 +168,7 @@ test('keyless ion stacks stay focusable, aria-disabled, and say why', () => {
 });
 
 test('a non-ion stack that fails never claims an ion token is required', () => {
-  // The startup fallback-to-OSM case: Google 3D tiles failed to load, so
-  // photoreal is unavailable for a reason that has nothing to do with ion.
+
   const container = makeElement();
   const tilesFailed = CONTROLLER_STACKS.map((stack) => (stack.id === 'photoreal' ? {
     ...stack,
@@ -210,7 +197,6 @@ test('models carry the stack\'s own reason and never invent an active chip', () 
     title: 'OSM',
   }]);
 
-  // A stack list without a controller-supplied reason still explains itself.
   assert.deepEqual(
     [
       mapStackChipModel({ id: 'bing-aerial', label: 'Bing Aerial', requiresIon: true, available: false }, null),
@@ -277,11 +263,7 @@ test('the active cyan survives hover', () => {
 });
 
 test('the keyboard focus ring survives on the ACTIVE chip', () => {
-  // The bug this pins: `.active` legitimately wins the color/border/background/
-  // box-shadow it shares with the focus rule, and the base rule sets
-  // `outline: none` — so a focus state built only from those properties is
-  // INVISIBLE on the active chip. The ring must live on a property no other
-  // chip-state rule sets.
+
   const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
   const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '');
   const chipRules = [...css.matchAll(/([^{}]*\.map-stack-chip[^{}]*)\{([^{}]*)\}/g)]
@@ -297,8 +279,6 @@ test('the keyboard focus ring survives on the ACTIVE chip', () => {
     && /outline-offset:/.test(body));
   assert.ok(ringIndex >= 0, 'a :focus-visible rule must draw a real outline ring');
 
-  // Nothing after it may touch outline again, so the ring cannot be erased by
-  // .active, :disabled, or anything added later.
   for (const rule of chipRules.slice(ringIndex + 1)) {
     assert.doesNotMatch(
       rule.body,
@@ -313,9 +293,6 @@ test('the keyboard focus ring survives on the ACTIVE chip', () => {
     );
   }
 
-  // `transition: all` animates outline-width off the `outline: none` base, and
-  // Chrome parks that transition at 0px for chips on a wrapped line — the ring
-  // never appeared on rows 2 and 3. The base rule must list its properties.
   const base = chipRules.find((rule) => rule.selector.endsWith('.map-stack-chip'));
   assert.ok(base, 'expected the base .map-stack-chip rule');
   assert.doesNotMatch(

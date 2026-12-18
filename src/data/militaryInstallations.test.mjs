@@ -199,10 +199,7 @@ test('real enabled installation entities carry no native label graphics', async 
 const VIEWPORT = { south: 30, west: -98, north: 31, east: -97 };
 
 test('Context focus past the render cap selects for real instead of flying blind', async () => {
-  // Context navigation walks the FULL nearby cohort; only the first 700 records
-  // get entities. Focusing item 701+ used to fly the camera, find no entity,
-  // silently drop the selection, and report success — so the Context subject
-  // stayed stale and NEXT offered the same installation forever.
+
   const elements = Array.from({ length: 760 }, (_, index) => ({
     type: 'node',
     id: 1000 + index,
@@ -227,8 +224,7 @@ test('Context focus past the render cap selects for real instead of flying blind
 
     const focused = militaryInstallationsLayer.focusById(beyondCap.id);
     assert.equal(focused, true, 'focus succeeds');
-    // The proof: a real entity now backs the selection, so the Context subject
-    // actually changes rather than the camera moving over a stale subject.
+
     const nowRendered = run.entities().find((entity) => entity.id === beyondCap.id);
     assert.ok(nowRendered, 'the focused record was rendered on demand');
     assert.equal(
@@ -242,10 +238,6 @@ test('Context focus past the render cap selects for real instead of flying blind
   }
 });
 
-/**
- * Drive one real `update()` of the layer against a stubbed proxy, and expose
- * what actually reached the map and the context store.
- */
 async function runInstallationLoad({
   elements = [],
   saturated = false,
@@ -283,7 +275,7 @@ async function runInstallationLoad({
       elements: exact && exactElements ? exactElements : elements,
       elementCap: 700,
     };
-    // A pre-fix cached entry carries no `saturated` field at all.
+
     if (!legacyPayload) payload.saturated = exact ? exactSaturated : saturated;
     return { ok: true, status: 200, json: async () => payload };
   };
@@ -308,8 +300,7 @@ async function runInstallationLoad({
       canvas: { addEventListener() {}, removeEventListener() {} },
       globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
       pick() { return picked; },
-      // Enough surface for the real render governor to drive this viewer, so
-      // one-shot render requests are observable.
+
       requestRenderMode: false,
       maximumRenderTimeChange: 0,
       requestRender() {},
@@ -365,8 +356,6 @@ test('viewport membership keeps intersecting footprints and drops the snap ring'
   assert.equal(installationWithinViewport(inside, VIEWPORT), true);
   assert.equal(installationWithinViewport(outside, VIEWPORT), false);
 
-  // A large base whose CENTRE sits just outside but whose footprint overlaps
-  // was always returned by the bbox query and must keep rendering.
   const straddling = {
     osmType: 'way',
     latitude: 30.5,
@@ -387,31 +376,26 @@ test('viewport membership keeps intersecting footprints and drops the snap ring'
 });
 
 test('extended features with unknown extent are kept, not centre-tested', () => {
-  // Relations carry geometry on their members and ways over MAX_FOOTPRINT_POINTS
-  // are normalized without one, so their true extent is unknown here. Overpass
-  // already proved they intersect the queried bbox; centre-testing them would
-  // erase exactly the biggest installations.
+
   const relation = { osmType: 'relation', latitude: 30.5, longitude: -96.99, footprint: null };
   const hugeWay = { osmType: 'way', latitude: 29.5, longitude: -97.5, footprint: null };
   assert.equal(installationWithinViewport(relation, VIEWPORT), true);
   assert.equal(installationWithinViewport(hugeWay, VIEWPORT), true);
-  // A node IS its geometry, so excluding it on centre loses nothing.
+
   assert.equal(
     installationWithinViewport({ osmType: 'node', latitude: 30.5, longitude: -96.99, footprint: null }, VIEWPORT),
     false,
   );
-  // Unknown provenance is treated inclusively, same as an extended feature.
+
   assert.equal(installationWithinViewport({ latitude: 30.5, longitude: -96.99, footprint: null }, VIEWPORT), true);
 });
 
 test('a footprint-less relation just outside the viewport still renders', async () => {
   const harness = await runInstallationLoad({
     elements: [
-      // A relation whose CENTER sits outside the viewport and whose geometry
-      // lives on members Overpass did not inline. It was returned because it
-      // intersects the queried bbox, so it must survive the viewport filter.
+
       { type: 'relation', id: 91, center: { lat: 30.5, lon: -96.995 }, tags: { military: 'range', name: 'Straddling Range' } },
-      // A NODE at the same off-view spot has no extent and must still be cut.
+
       { type: 'node', id: 92, lat: 30.5, lon: -96.995, tags: { military: 'range', name: 'Off View Node' } },
     ],
   });
@@ -432,10 +416,10 @@ test('a legacy cached response with no saturation flag still triggers the exact 
     installationResponseSaturated({ elements: new Array(699).fill({ type: 'node' }), elementCap: 700 }),
     false,
   );
-  // An explicit flag always wins over the derivation.
+
   assert.equal(installationResponseSaturated({ ...atCap, saturated: false }), false);
   assert.equal(installationResponseSaturated({ elements: [], saturated: true }), true);
-  // Nothing to derive from: do not invent saturation.
+
   assert.equal(installationResponseSaturated({ elements: new Array(700).fill({}) }), false);
   assert.equal(installationResponseSaturated(null), false);
 });
@@ -447,7 +431,7 @@ test('a legacy-shaped payload at the cap fires the exact-viewport retry end to e
   }
   const harness = await runInstallationLoad({
     elements,
-    // Pre-fix cache shape: no `saturated` field at all, but at the cap.
+
     legacyPayload: true,
     exactElements: [
       { type: 'node', id: 8, lat: 30.5, lon: -97.5, tags: { military: 'range', name: 'Rescued From Legacy' } },
@@ -480,8 +464,7 @@ test('a failed load buys the frame its status change needs', async () => {
 
 test('off-viewport records from the snapped superset never render or enter context', async () => {
   const harness = await runInstallationLoad({
-    // The snapped bbox reaches ~5.5 km beyond the viewport; this node sits a
-    // full degree outside it.
+
     elements: [
       { type: 'node', id: 1, lat: 30.5, lon: -97.5, tags: { military: 'range', name: 'In View' } },
       { type: 'node', id: 2, lat: 30.5, lon: -96.2, tags: { military: 'range', name: 'Off View' } },
@@ -500,8 +483,7 @@ test('off-viewport records from the snapped superset never render or enter conte
 test('a saturated snapped tile refetches the exact viewport before rendering', async () => {
   const elements = [];
   for (let index = 0; index < 700; index += 1) {
-    // A saturated snapped response full of OFF-viewport sites: the in-view ones
-    // were crowded out upstream.
+
     elements.push({ type: 'node', id: 1000 + index, lat: 30.5, lon: -96.2, tags: { military: 'range' } });
   }
   const harness = await runInstallationLoad({
@@ -555,8 +537,7 @@ test('a floor that lands after the render deadline lifts the dots off the ellips
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalFetch = globalThis.fetch;
-  // A cell no other test in this file warms, so the assertion is about THIS
-  // load, not a cache another test left behind.
+
   const lat = 44.123;
   const lon = -110.456;
   let terrainCalls = 0;
@@ -568,8 +549,7 @@ test('a floor that lands after the render deadline lifts the dots off the ellips
   globalThis.fetch = async (url) => {
     if (String(url).includes('/api/terrain/heights')) {
       terrainCalls += 1;
-      // The production failure: the bounded pre-render resolve gives up before
-      // Re:Earth answers, so the first paint has no floor to stand on.
+
       if (terrainCalls === 1) {
         await new Promise((resolve) => setTimeout(resolve, FLOOR_RESOLVE_DEADLINE_MS + 200));
       }
@@ -626,7 +606,6 @@ test('a floor that lands after the render deadline lifts the dots off the ellips
     assert.ok(buried, 'the cold-floor pass still renders the record');
     assert.ok(Math.abs(heightOf(buried)) < 1, 'a cold floor anchors at the ellipsoid, as before');
 
-    // The warm chain resolves out of band; wait for the floor to land.
     for (let attempt = 0; attempt < 50 && cachedGroundFloor(lat, lon) == null; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -768,15 +747,6 @@ test('zoom-out aborts an active installation request and returns non-loading gui
   }
 });
 
-// The unavailable-state retry: 'temporarily unavailable' must mean temporarily.
-// Fetches otherwise fire only on enable and on camera moveEnd, so a parked
-// camera whose first request failed stayed unavailable forever while the proxy
-// sat healthy — observed in the field as a layer stuck reporting unavailable
-// while its own endpoint served hundreds of features. The backoff progression
-// is a pure exported helper so it pins without booting the layer (the full
-// layer needs a Cesium viewer and interaction handlers); the wiring is pinned
-// by source probes against the shipped file, the same technique the HUD datum
-// tests use where a full boot is impractical.
 import { installationRetryDelayMs } from './militaryInstallations.js';
 import fs from 'node:fs';
 

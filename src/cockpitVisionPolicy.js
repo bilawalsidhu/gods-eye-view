@@ -7,12 +7,10 @@ const TARGET_STYLE_BY_MODE = Object.freeze({
   noir: 'noir',
 });
 
-/** Normalize a requested Cockpit vision mode to the inherited preset entry. */
 export function normalizeCockpitVisionMode(mode) {
   return COCKPIT_VISION_MODES.includes(mode) ? mode : 'optical';
 }
 
-/** Settle pending map-style crossfades and return their intended final intensities. */
 export function captureCockpitVisionBaseline(stages, transitions) {
   const baseline = {};
   for (const [name, stage] of Object.entries(stages)) {
@@ -24,10 +22,6 @@ export function captureCockpitVisionBaseline(stages, transitions) {
   return baseline;
 }
 
-/**
- * Apply Cockpit-only stage intensities without changing any shader parameters.
- * Returns the temporary style whose parameters should be shown, or null.
- */
 export function applyCockpitVisionStageIntensities(stages, mode, restore = {}) {
   const next = normalizeCockpitVisionMode(mode);
   if (next === 'optical') {

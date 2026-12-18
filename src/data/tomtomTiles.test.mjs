@@ -1,4 +1,4 @@
-// src/data/tomtomTiles.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,10 +11,7 @@ import {
   isOverBudget,
 } from './tomtomTiles.js';
 
-// Downtown Austin — the verified TomTom fixture tile (z12 x935 y1686).
 const AUSTIN = { lat: 30.2672, lon: -97.7431 };
-
-// ── Tile coordinate validation ──────────────────────────────
 
 test('isValidTileCoord accepts the supported zoom range [8,16]', () => {
   assert.equal(isValidTileCoord(8, 0, 0), true);
@@ -31,7 +28,7 @@ test('isValidTileCoord rejects out-of-range zoom', () => {
 test('isValidTileCoord rejects x/y outside [0, 2^z - 1]', () => {
   assert.equal(isValidTileCoord(12, -1, 0), false);
   assert.equal(isValidTileCoord(12, 0, -1), false);
-  assert.equal(isValidTileCoord(12, 4096, 0), false); // 2^12 = 4096
+  assert.equal(isValidTileCoord(12, 4096, 0), false);
   assert.equal(isValidTileCoord(12, 0, 4096), false);
   assert.equal(isValidTileCoord(12, 4095, 4095), true);
 });
@@ -42,8 +39,6 @@ test('isValidTileCoord rejects non-integer inputs', () => {
   assert.equal(isValidTileCoord(12, 100, NaN), false);
   assert.equal(isValidTileCoord('12', 100, 100), false);
 });
-
-// ── Slippy tile math ────────────────────────────────────────
 
 test('lonLatToTile: downtown Austin @ z12 -> x935 y1686 (matches fixture)', () => {
   const t = lonLatToTile(AUSTIN.lon, AUSTIN.lat, 12);
@@ -72,8 +67,6 @@ test('lonLatToTile clamps poles and antimeridian into valid range', () => {
   }
 });
 
-// ── tilesForBounds ──────────────────────────────────────────
-
 test('tilesForBounds: clamped Austin viewport covers the fixture tile', () => {
   const bounds = {
     south: AUSTIN.lat - 0.025, north: AUSTIN.lat + 0.025,
@@ -93,7 +86,7 @@ test('tilesForBounds: bounds straddling a tile edge return both tiles', () => {
     south: (bbox.south + bbox.north) / 2 - 0.001,
     north: (bbox.south + bbox.north) / 2 + 0.001,
     west: bbox.east - 0.001,
-    east: bbox.east + 0.001, // spills into x=936
+    east: bbox.east + 0.001,
   };
   const tiles = tilesForBounds(bounds, 12);
   assert.equal(tiles.length, 2);
@@ -102,7 +95,7 @@ test('tilesForBounds: bounds straddling a tile edge return both tiles', () => {
 });
 
 test('tilesForBounds: default zoom is 12 and every tile is valid', () => {
-  const bounds = { south: 51.49, north: 51.52, west: -0.14, east: -0.10 }; // London
+  const bounds = { south: 51.49, north: 51.52, west: -0.14, east: -0.10 };
   const tiles = tilesForBounds(bounds);
   assert.ok(tiles.length >= 1);
   for (const t of tiles) {
@@ -115,8 +108,6 @@ test('tilesForBounds: runaway bounds are truncated by the safety cap', () => {
   const tiles = tilesForBounds({ south: -60, north: 60, west: -170, east: 170 }, 12, { maxTiles: 16 });
   assert.ok(tiles.length <= 16, `got ${tiles.length}`);
 });
-
-// ── Budget accounting ───────────────────────────────────────
 
 test('utcDayKey formats as YYYY-MM-DD in UTC', () => {
   assert.equal(utcDayKey(Date.UTC(2026, 6, 16, 23, 59, 59)), '2026-07-16');

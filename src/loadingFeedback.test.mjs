@@ -441,24 +441,20 @@ test('describes disable work without reporting it as a completed load', () => {
 });
 
 test('a flow failure landing after the roads settle still ends the batch as LOAD FAILED', () => {
-  // Traffic's 250 ms paint race lets a TomTom request outlive the road load
-  // that started it. The layer keeps stats.loading true while it still owns
-  // that request, so the batch cannot close early and report LOAD COMPLETE
-  // over a failure that has not landed yet.
+
   const sample = (stats) => aggregateLayerLoading([
     { id: 'traffic', name: 'Street Traffic', enabled: true, lifecycleState: 'enabled', stats },
   ]);
-  // Roads loading; flow request outstanding.
+
   const roadsLoading = sample({ loading: true, count: 0, mode: 'live', error: null });
   let state = reduceLoadingFeedback(createLoadingFeedbackState(), roadsLoading, 0);
   state = reduceLoadingFeedback(state, roadsLoading, 200);
   assert.equal(state.visible, true);
-  // Cached roads have painted, but the flow fetch has NOT settled: the layer
-  // still reports loading, so the batch stays open.
+
   const flowStillPending = sample({ loading: true, count: 544, mode: 'live', error: null });
   state = reduceLoadingFeedback(state, flowStillPending, 400);
   assert.equal(state.phase, 'loading');
-  // Flow fails late.
+
   const flowFailed = sample({
     loading: false,
     count: 544,
@@ -508,10 +504,7 @@ test('shows traffic busy work and one fixed busy-to-idle confirmation', () => {
 });
 
 test('the settled traffic chip shows exactly one percentage — the coverage it measured', () => {
-  // "LIVE · TomTom flow · 0% cov" beside a hard-coded "100%" read as a chip
-  // arguing with itself. The 100% was never a measurement: a settled chip is
-  // complete by definition, so the progress slot goes quiet and the label's
-  // coverage figure is the only number left.
+
   const idleSample = {
     enabled: true,
     stats: { loading: false, loadingLabel: 'LIVE · TomTom flow · 0% cov' },
@@ -536,14 +529,13 @@ test('the chip renderer clears the progress slot instead of stranding the last v
   const start = ui.indexOf('  _updateTrafficSyncChip(');
   assert.ok(start > 0, '_updateTrafficSyncChip is missing');
   const body = ui.slice(start, ui.indexOf('\n  }', start));
-  // A truthiness guard here would leave the busy "..." sitting beside the
-  // settled label, which is the contradiction wearing a different hat.
+
   assert.doesNotMatch(body, /if \(presentation\.progressText\s*\n?\s*&&/);
   assert.match(
     body,
     /if \(this\._trafficSyncProgress\.textContent !== presentation\.progressText\) \{/,
   );
-  // …and the emptied slot must collapse rather than leave a min-width stub.
+
   assert.match(css, /#traffic-sync-progress:empty \{\s*display: none;\s*\}/);
 });
 
@@ -615,31 +607,19 @@ test('aggregates Mapped Installations refresh beside CCTV without changing eithe
   );
 });
 
-// The reducer above is pure and fully covered; its DRIVER lives inside the
-// StyleManager class (a full viewer to instantiate), so — as with the panel
-// stack layout contract — the ticker's lifecycle is pinned against ui.js
-// source. (perf rebase 2026-08-17)
 test('the loading ticker never runs hidden and stops after loading and notices settle', () => {
   const ui = readFileSync(new URL('./ui.js', import.meta.url), 'utf8');
-  // Scope every assertion to _armLoadingFeedbackTicker's own body. The
-  // neighbouring _startTrafficChipTicker is a deliberately PERMANENT 500ms
-  // safety-net poll, so its `if (document.hidden) return;` is correct there
-  // and must not be confused with this self-stopping ticker's leak.
+
   const armBody = ui.slice(ui.indexOf('_armLoadingFeedbackTicker() {'));
   assert.ok(armBody.startsWith('_armLoadingFeedbackTicker() {'), 'ticker function not found in ui.js');
   const arm = armBody.slice(0, armBody.indexOf('\n  }\n') + 5);
 
-  // 1. The ARM guard itself refuses while hidden. Previously the only hidden
-  //    check sat INSIDE the interval body, so a batch that completed while
-  //    hidden left the 60ms timer scheduled for the whole hidden period: the
-  //    idle check that clears it was unreachable behind the hidden `return`.
   assert.match(
     arm,
     /if \(this\._loadingFeedbackTicker \|\| document\.hidden\) return;/,
     'the ticker must not arm while the document is hidden',
   );
 
-  // 2. Going hidden STOPS the interval rather than idling inside it.
   assert.match(
     arm,
     /if \(document\.hidden\) \{\s*this\._stopLoadingFeedbackTicker\(\);\s*return;\s*\}/,
@@ -651,8 +631,6 @@ test('the loading ticker never runs hidden and stops after loading and notices s
     'the bare hidden `return` inside this interval is the leak — it must be gone',
   );
 
-  // 3. Reaching idle stops it after any time-driven notice has completed.
-  //    Persistent ACQUIRING notices remain visible without a 60ms timer.
   assert.match(
     arm,
     /const noticeNeedsTicker = Number\.isFinite\(this\._globalStatusNotice\?\.hideAt\);[\s\S]*?if \(this\._loadingFeedbackState\?\.phase === 'idle' && !noticeNeedsTicker\) \{\s*this\._stopLoadingFeedbackTicker\(\);\s*\}/,
@@ -664,11 +642,6 @@ test('the loading ticker never runs hidden and stops after loading and notices s
     'the shared stopper must actually clear and null the handle',
   );
 
-  // 4. Returning to visible resamples, so a batch that finished while hidden
-  //    is reconciled and a still-running one re-arms its ticker. The handler
-  //    must live on the class that OWNS _updateGlobalLoadingFeedback
-  //    (StyleManager) — wiring it into a neighbouring controller instead
-  //    throws on every visibilitychange — and must be torn down with the rest.
   assert.match(
     ui,
     /this\._loadingVisibilityHandler = \(\) => \{\s*if \(!document\.hidden\) this\._updateGlobalLoadingFeedback\(\);\s*\};\s*document\.addEventListener\('visibilitychange', this\._loadingVisibilityHandler\);/,

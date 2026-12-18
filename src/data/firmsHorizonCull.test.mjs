@@ -17,22 +17,14 @@ import { unregisterSpriteCollection } from './spriteOrder.js';
 import { isOverlayPointVisible, normalizeOverlayEntry } from '../overlays/worldOverlay.js';
 
 const AUSTIN = { lon: -97.7, lat: 30.2 };
-/** Antipode of Austin — as far behind the limb as a point on Earth can be. */
+
 const ANTIPODE = { lon: 82.3, lat: -30.2 };
 const TOKYO = { lon: 139.7, lat: 35.7 };
-/** Reported repro altitude for the through-the-globe defect. */
+
 const REPRO_HEIGHT_M = 1_500_000;
-/**
- * Longitude offset east of Austin where the horizon test DIVERGES between a
- * sub-ellipsoid anchor and a lifted one: at 1.5 Mm a point here reads hidden
- * at −22 m but visible at +5/+12 m. Measured against Cesium's own occluder.
- */
+
 const LIMB_DLON = 41.87;
 
-/**
- * Billboard stub that records every write to `show` so the tests can assert
- * the pass does not dirty the collection's vertex buffer needlessly.
- */
 function billboard(position, show = true) {
   return {
     position,
@@ -43,22 +35,16 @@ function billboard(position, show = true) {
   };
 }
 
-/** Cesium BillboardCollection-shaped stub. */
 function collection(items) {
   return { length: items.length, get: (i) => items[i] };
 }
 
-/** Horizon occluder for a camera directly above Austin at `heightM`. */
 function occluderOverAustin(heightM) {
   return new Cesium.EllipsoidalOccluder(
     Cesium.Ellipsoid.WGS84,
     Cesium.Cartesian3.fromDegrees(AUSTIN.lon, AUSTIN.lat, heightM),
   );
 }
-
-// ---------------------------------------------------------------------------
-// The pure cull predicate
-// ---------------------------------------------------------------------------
 
 test('applyHorizonCull: far-side fires are hidden, near-side fires stay visible', () => {
   const occluder = occluderOverAustin(REPRO_HEIGHT_M);
@@ -121,10 +107,6 @@ test('applyHorizonCull: missing collection/occluder/holes are no-ops, not throws
   );
 });
 
-// ---------------------------------------------------------------------------
-// Sub-ellipsoid anchors: datum-correct render point, lifted CULL point
-// ---------------------------------------------------------------------------
-
 test('applyHorizonCull: an index-aligned cull position overrides the render anchor', () => {
   const occluder = occluderOverAustin(REPRO_HEIGHT_M);
   const sunken = billboard(Cesium.Cartesian3.fromDegrees(AUSTIN.lon + LIMB_DLON, AUSTIN.lat, -22));
@@ -165,7 +147,6 @@ test('fireCullPosition: negative-geoid anchor renders at the datum but culls lif
     assert.ok(Math.abs(cullCarto.height - 12) < 0.5, `cull point lifted to 12 m, got ${cullCarto.height}`);
     assert.equal(fireCullPosition(fire), cull, 'the lifted point is cached, not re-allocated per call');
 
-    // The whole point: the datum-correct point would be culled here, the lifted one is not.
     const occluder = occluderOverAustin(REPRO_HEIGHT_M);
     assert.equal(occluder.isPointVisible(render), false, 'baseline defect: −22 m reads beyond the horizon');
     assert.equal(occluder.isPointVisible(cull), true, 'lifted cull point reads correctly as in view');
@@ -189,10 +170,6 @@ test('fireCullPosition: a healthy above-ellipsoid anchor is its own cull point',
     setMeshFloorPreferred(false);
   }
 });
-
-// ---------------------------------------------------------------------------
-// World-overlay host wiring (cards)
-// ---------------------------------------------------------------------------
 
 test('isOverlayPointVisible: horizon test prefers entry.cullPosition when present', () => {
   const viewport = { width: 800, height: 600 };
@@ -236,10 +213,7 @@ test('normalizeOverlayEntry: carries a valid cullPosition, nulls a junk one', ()
   assert.equal(dropped.cullPosition, null, 'a malformed cull point falls back to the render position');
   const notAnObject = normalizeOverlayEntry('firms', { id: 'b2', position, cullPosition: 42 });
   assert.equal(notAnObject.cullPosition, null, 'a non-object cull point is rejected');
-  // Non-adopting sources keep their existing BEHAVIOUR and steady-frame
-  // allocation profile; the normalized record does gain an enumerable
-  // `cullPosition: null` field, which is why this asserts null rather than
-  // absence.
+
   const absent = normalizeOverlayEntry('firms', { id: 'c', position });
   assert.equal(absent.cullPosition, null, 'sources that do not opt in resolve to no cull anchor');
 });
@@ -250,8 +224,6 @@ test('normalizeOverlayEntry: the stored cull anchor is a snapshot, not the calle
   const normalized = normalizeOverlayEntry('firms', { id: 'a', position, cullPosition: caller });
   assert.notEqual(normalized.cullPosition, caller, 'the host must not retain the caller reference');
 
-  // Sources legitimately recycle scratch vectors between publishes; a mutation
-  // after normalization must never reach the per-frame occluder.
   caller.x = NaN;
   caller.y = 999;
   assert.deepEqual(
@@ -294,17 +266,12 @@ test('normalizeOverlayEntry: a throwing cullPosition accessor does not abort nor
   assert.equal(normalized.id, 'a');
 });
 
-// ---------------------------------------------------------------------------
-// Layer integration: the three production hooks
-// ---------------------------------------------------------------------------
-
 class MockEvent {
   constructor() { this.listeners = new Set(); }
   addEventListener(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   emit() { for (const listener of [...this.listeners]) listener(); }
 }
 
-/** Canvas stub good enough for the pre-baked glow sprites. */
 function canvasStub() {
   return {
     width: 0,
@@ -318,7 +285,6 @@ function canvasStub() {
   };
 }
 
-/** Proxy-shaped FIRMS record (firmsCsv shape) for the fetch stub. */
 function rawFire(lat, lon, frp) {
   return {
     lat,
@@ -334,11 +300,6 @@ function rawFire(lat, lon, frp) {
   };
 }
 
-/**
- * Boots the REAL layer against a headless viewer stub with a REAL
- * Cesium.BillboardCollection, so the production hooks (not just the pure
- * predicate) are what the assertions exercise.
- */
 function createHarness(rawFires) {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
@@ -353,9 +314,6 @@ function createHarness(rawFires) {
   globalThis.window = globalThis.window || {};
   globalThis.document = { createElement: () => canvasStub() };
 
-  // Deterministic projection: every distinct world position gets its own
-  // 200 px grid slot (well clear of LABEL_MIN_SEP_PX) inside a 2000×2000
-  // canvas, so declutter geometry never decides these assertions.
   const slots = new Map();
   Cesium.SceneTransforms.worldToWindowCoordinates = (scene, position, result) => {
     if (!slots.has(position)) slots.set(position, slots.size);
@@ -407,11 +365,11 @@ function createHarness(rawFires) {
     viewer,
     preRender,
     moveEnd,
-    /** The real BillboardCollection the layer created. */
+
     billboards: () => primitives[0],
-    /** Latest entry list published to the overlay host. */
+
     latestEntries: () => entryCalls[entryCalls.length - 1] || [],
-    /** `show` flags keyed by billboard pick id. */
+
     showById() {
       const bb = primitives[0];
       const out = new Map();
@@ -442,7 +400,7 @@ test('layer: a detection rebuild culls its own freshly-added sprites', async () 
   try {
     harness.layer.init(harness.viewer);
     await harness.layer.enable(harness.viewer);
-    // No camera event has fired — only renderDetections ran.
+
     const show = harness.showById();
     assert.equal(show.size, 3, 'all three detections were rendered');
     assert.equal(show.get('firms-0'), true, 'the Austin fire under the camera is visible');
@@ -483,10 +441,7 @@ test('layer: the throttled preRender watcher re-culls on a camera move', async (
     harness.layer.init(harness.viewer);
     await harness.layer.enable(harness.viewer);
     harness.moveCameraTo(TOKYO.lon, TOKYO.lat);
-    // The watcher is throttled to LOD_CHECK_MS (650 ms) against
-    // performance.now(), whose value at this point depends on process
-    // start-up — so emit, wait out the full throttle window, and emit again.
-    // Whichever tick passes the gate, one of them must run the pass.
+
     harness.preRender.emit();
     await new Promise((resolve) => { setTimeout(resolve, 700); });
     harness.preRender.emit();
@@ -510,14 +465,10 @@ test('layer: re-enabling after the camera moved does not expose stale far-side s
     assert.equal(harness.showById().get('firms-1'), false, 'precondition: Tokyo hidden from Austin');
 
     harness.layer.disable();
-    // The camera moves while the layer is OFF: moveEnd is not being listened
-    // to, and the preRender watcher is inert. Nothing re-culls on its own.
+
     harness.moveCameraTo(TOKYO.lon, TOKYO.lat);
     await harness.layer.enable(harness.viewer);
 
-    // Assert with NO camera event fired and NO refetch (fires are already
-    // loaded, so enable() does not reload): the enable path itself must have
-    // re-culled before the collection went visible.
     const show = harness.showById();
     assert.equal(harness.billboards().show, true, 'the collection is visible again');
     assert.equal(show.get('firms-1'), true, 'the Tokyo fire is revealed at enable time');
@@ -530,8 +481,7 @@ test('layer: re-enabling after the camera moved does not expose stale far-side s
 test('layer: a near-limb fire on a sub-ellipsoid anchor is not culled by its datum', async () => {
   const lat = AUSTIN.lat;
   const lon = AUSTIN.lon + LIMB_DLON;
-  // Negative-geoid coastal cell: ground floor −27 m → anchor −22 m, which the
-  // occluder reads as beyond the horizon even though the fire is in view.
+
   setMeshFloorPreferred(true);
   reportMeshFloorCell(lat, lon, -27);
   const harness = createHarness([
@@ -563,8 +513,7 @@ test('layer: far-side candidates never displace near-side ambient cards', async 
   for (let i = 0; i < 6; i += 1) near.push(rawFire(AUSTIN.lat + i * 0.4, AUSTIN.lon + i * 0.4, 100 - i));
   const far = [];
   for (let i = 0; i < 20; i += 1) far.push(rawFire(ANTIPODE.lat + i * 0.4, ANTIPODE.lon + i * 0.4, 900 - i));
-  // Far-side fires are the STRONGEST, so they lead the FRP-ranked candidate
-  // walk and would eat all 18 ambient slots without the horizon skip.
+
   const harness = createHarness([...near, ...far]);
   try {
     harness.layer.init(harness.viewer);
@@ -573,8 +522,7 @@ test('layer: far-side candidates never displace near-side ambient cards', async 
     const ids = harness.latestEntries().map((entry) => entry.id);
     assert.ok(ids.length > 0, 'cards were published');
     assert.ok(ids.length <= FIRMS_AMBIENT_COHORT_LIMIT, 'the ambient cap still holds');
-    // Card ids are `fire:firms:<lat>:<lon>:<acqMs>:<sat>` (the refetch-stable
-    // detection key), so a card is matched back to its seed by coordinate.
+
     const nearCoords = new Set(near.map((fire) => `${fire.lat.toFixed(4)}:${fire.lon.toFixed(4)}`));
     const nearIds = ids.filter((id) => nearCoords.has(id.split(':').slice(2, 4).join(':')));
     assert.equal(nearIds.length, 6, 'every in-view fire gets a card');

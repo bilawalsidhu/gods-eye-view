@@ -1279,9 +1279,6 @@ test('accepted snapshots allowlist station fields and never regress generation i
     assert.equal(getRadioUIState().degraded, true);
     assert.match(getRadioUIState().error, /refresh failed/i);
 
-    // Producer restart: a NEW instance token restarts the generation sequence.
-    // Generation 1 from instance B is a fresh catalog, not a repeat of the old
-    // instance's generation 1 and not a regression from its generation 2.
     const restartStation = {
       ...station,
       id: '00000000-0000-4000-8000-000000000021',
@@ -1299,9 +1296,6 @@ test('accepted snapshots allowlist station fields and never regress generation i
     assert.equal(getRadioUIState().degraded, false);
     assert.equal(getRadioUIState().error, null);
 
-    // Same generation NUMBER as the pre-restart snapshot from yet another
-    // instance must also fully reconcile — equal numbers across instances are
-    // different catalogs, not "unchanged".
     const secondRestartStation = {
       ...station,
       id: '00000000-0000-4000-8000-000000000022',

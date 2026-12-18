@@ -244,8 +244,6 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
     assert.equal(performance.getEntriesByName('traffic:stale:mark').length, 0);
     assert.equal(performance.getEntriesByName('traffic:stale:measure').length, 0);
 
-    // Real Cesium ordering: changed arms the 320 ms debounce, its load fires,
-    // and moveEnd arrives only after cameraEventWaitTime (~500 ms).
     setLongitude(-97.72);
     changed.raise();
     const anchorA = traffic.__trafficTimingTestHooks.currentAnchor();
@@ -283,9 +281,6 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
       'the real-ordering pin requires fetch-start to precede late moveEnd',
     );
 
-    // Re-arm B with C before B fires. clearTimeout cancels B in normal event-
-    // loop ordering; invoking the saved callback models an already-queued race
-    // and must count one drop without consuming C's current anchor.
     setLongitude(-97.70);
     changed.raise();
     const anchorB = traffic.__trafficTimingTestHooks.currentAnchor();
@@ -342,10 +337,7 @@ test('the timed parser stays source-equivalent to the production parser', () => 
   const traceBlocks = traceOnlyBlocks(functionBody('parseRoadsTimed'));
   assert.ok(traceBlocks.length > 0, 'parseRoadsTimed must retain explicit trace-only blocks');
   const traceSource = traceBlocks.join('\n');
-  // This is deliberately a reasonable lexical tripwire, not an AST proof: it
-  // recognizes direct assignments and common mutator calls, but cannot prove
-  // safety through aliases or computed properties. Source equivalence above
-  // remains the independent operation-order backstop.
+
   const assignedIdentifiers = [...traceSource.matchAll(
     /\b([A-Za-z_$][\w$]*)\s*(?:\+\+|--|\+=|-=|\*=|\/=|%=|=(?!=|>))/g,
   )].map((match) => match[1]);

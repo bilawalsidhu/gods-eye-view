@@ -31,7 +31,7 @@ function bytesPerCall(fn) {
     let checksum = 0;
     for (let index = 0; index < CALLS; index += 1) checksum += fn();
     const after = process.memoryUsage().heapUsed;
-    // Keep the returned scalar observable so V8 cannot delete the calls.
+
     assert.ok(Number.isFinite(checksum));
     samples.push((after - before) / CALLS);
   }
@@ -40,9 +40,7 @@ function bytesPerCall(fn) {
 }
 
 function netOfLoopBaseline(observed, baseline) {
-  // V8's callback/checksum loop itself retains roughly one boxed-number word
-  // per call until the next collection. Subtract the identically measured
-  // no-op loop so this gate reports allocation attributable to the treatment.
+
   const rawMedian = Math.max(0, observed.rawMedian - baseline.rawMedian);
   return {
     rawMedian,
@@ -89,9 +87,7 @@ const aircraft = netOfLoopBaseline(
 );
 const productionSpriteTick = netOfLoopBaseline(
   bytesPerCall(() => {
-    // Match the hot civilian/military sprite path: the caller constructs fresh
-    // option literals, consumes the shared focus result immediately, and then
-    // constructs the composed aircraft-treatment options for the same sprite.
+
     const focusResult = advanceSpriteFocus(sprite, {
       screenPosition: focusInput.screenPosition,
       cameraDistance: focusInput.cameraDistance,

@@ -1,5 +1,5 @@
-// AISStream watchdog state machine. Both clocks are injected and sockets are
-// fakes, so every policy branch runs offline with no timers and no network.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,11 +11,6 @@ import {
 
 const LIVE_ENV = { hasKey: true, hasTransport: true, keyFingerprint: 'key-a' };
 
-/**
- * Separately controllable wall and monotonic clocks. `advance` moves both, as
- * real time does; `rollbackWall` moves only the wall clock, which is what an
- * NTP correction or a manual clock change looks like.
- */
 function fakeClock(startWall = 1_700_000_000_000, startMono = 10_000) {
   let wall = startWall;
   let mono = startMono;
@@ -27,10 +22,6 @@ function fakeClock(startWall = 1_700_000_000_000, startMono = 10_000) {
   };
 }
 
-/**
- * Drive a watchdog, recording every action in order and asserting the
- * single-socket invariant on each connect.
- */
 function harness(options = {}) {
   const time = fakeClock();
   const watchdog = createAisWatchdog({ ...options, clock: time.clock });
@@ -64,7 +55,7 @@ function harness(options = {}) {
     open(generation) { return record(watchdog.onOpen(generation)); },
     message(generation) { return record(watchdog.onMessage(generation)); },
     close(generation) {
-      openSockets.delete(generation); // a socket that closed itself is gone
+      openSockets.delete(generation);
       return record(watchdog.onClose(generation));
     },
     fail(generation, detail) { return record(watchdog.onFailure(generation, detail)); },
@@ -74,7 +65,6 @@ function harness(options = {}) {
   };
 }
 
-/** Bring a harness to a healthy, data-flowing socket on generation 1. */
 function goLive(h) {
   h.configure();
   h.tick();
@@ -165,14 +155,11 @@ test('reporting is fast but recycling is slow — no reconnect at the stale thre
   assert.deepEqual(h.types(), ['connect:1'], 'no socket churn between staleMs and recycleAfterMs');
 });
 
-// --- FINDING 5: a handshake must not buy extra silence budget --------------
-
 test('a late handshake does NOT reset the silence clock', () => {
   const h = harness();
   h.configure();
-  h.tick(); // connect:1 — the silence budget starts here
+  h.tick();
 
-  // The socket opens just before the recycle deadline.
   h.advance(AIS_WATCHDOG_DEFAULTS.recycleAfterMs - 1_000);
   h.open(1);
   assert.ok(
@@ -180,7 +167,6 @@ test('a late handshake does NOT reset the silence clock', () => {
     'the handshake must not rewind the silence measurement',
   );
 
-  // ...and it still recycles on the ORIGINAL schedule, not open + 300s.
   h.advance(1_001);
   h.tick();
   assert.deepEqual(h.types(), ['connect:1', 'terminate:1'],
@@ -193,16 +179,13 @@ test('a handshake does not clear a stale verdict or reset the ladder', () => {
   h.tick();
   assert.equal(h.snapshot().status, 'stale');
 
-  h.open(1); // a duplicate/late open event
+  h.open(1);
   assert.equal(h.snapshot().status, 'stale', 'only data clears stale');
 });
-
-// --- FINDING 8: durations use a monotonic clock ---------------------------
 
 test('a wall-clock rollback cannot suppress stale detection', () => {
   const h = goLive(harness());
 
-  // The operator's clock jumps back an hour mid-silence.
   h.advance(AIS_WATCHDOG_DEFAULTS.staleMs + 1_000);
   h.time.rollbackWall(3_600_000);
   h.tick();
@@ -291,7 +274,6 @@ test('backoff is exponential, not a fixed thrash cycle', () => {
   assert.equal(waits.every((w) => w === 90_000), false, 'not the reverted fixed cycle');
 });
 
-/** Fail every rung plus one, leaving the watchdog DOWN with no socket held. */
 function exhaustLadder(h) {
   h.configure();
   h.tick();
@@ -391,7 +373,7 @@ test('a stale generation closing does not disturb the socket that replaced it', 
   h.open(2);
   h.message(2);
 
-  h.close(1); // the old socket's close finally lands
+  h.close(1);
   assert.equal(h.snapshot().status, 'live', 'orphan close must not knock the live feed over');
   assert.equal(h.snapshot().reconnectAttempt, 0);
   assert.equal(h.watchdog.debugState().owned, 2);
@@ -422,8 +404,6 @@ test('a replacement machine can be seeded past the old generation namespace', ()
   assert.ok(actions[0].generation > high, 'a replacement must not re-issue a live generation');
 });
 
-// --- FINDINGS 3 & 4: failures are classified ------------------------------
-
 test('a transport error terminates immediately and walks the ladder', () => {
   const h = goLive(harness());
   h.fail(1, { kind: 'transport', message: 'ECONNRESET' });
@@ -447,9 +427,8 @@ test('an auth failure is terminal — no ladder, only a very slow probe', () => 
     'an auth rejection waits an hour, not five seconds',
   );
 
-  // Nothing happens for the whole hour, however often we are ticked.
   const before = h.types().length;
-  for (let i = 0; i < 719; i += 1) { // 3595s of 5-second ticks
+  for (let i = 0; i < 719; i += 1) {
     h.advance(5_000);
     h.tick();
   }
@@ -464,15 +443,12 @@ test('a silent probe socket cannot launder an auth rejection into the fast ladde
   const h = goLive(harness());
   h.fail(1, { kind: 'auth' });
   h.advance(AIS_WATCHDOG_DEFAULTS.authProbeMs);
-  h.tick(); // the hourly probe connects
+  h.tick();
 
-  // The probe opens and then says nothing at all. The silence budget does not
-  // apply while the key is refused, so nothing happens at 300s...
   h.advance(AIS_WATCHDOG_DEFAULTS.recycleAfterMs + 1);
   h.tick();
   assert.equal(h.snapshot().status, 'auth-failed', 'silence is not a transport fault here');
 
-  // ...and when the probe is finally hung up, it is on the auth cadence.
   h.advance(AIS_WATCHDOG_DEFAULTS.authProbeMs);
   h.tick();
   const snap = h.snapshot();
@@ -524,10 +500,9 @@ test('rotating the key mid-probe terminates the old key socket first', () => {
   const h = goLive(harness());
   h.fail(1, { kind: 'auth' });
   h.advance(AIS_WATCHDOG_DEFAULTS.authProbeMs);
-  h.tick(); // the hourly probe opens generation 2, still on key A
+  h.tick();
   assert.equal(h.watchdog.debugState().owned, 2);
 
-  // The operator swaps the key while that probe is in flight.
   const rotation = h.configure({ hasKey: true, hasTransport: true, keyFingerprint: 'key-b' });
   assert.deepEqual(
     rotation, [{ type: 'terminate', generation: 2, reason: 'key-rotated' }],
@@ -535,7 +510,7 @@ test('rotating the key mid-probe terminates the old key socket first', () => {
   );
   assert.equal(h.openSockets.size, 0);
 
-  h.tick(); // generation 3, now on key B
+  h.tick();
   assert.equal(h.watchdog.debugState().owned, 3);
   assert.equal(h.snapshot().status, 'connecting');
 });
@@ -544,15 +519,14 @@ test("an old key's late rejection cannot push the new key into auth-failed", () 
   const h = goLive(harness());
   h.fail(1, { kind: 'auth' });
   h.advance(AIS_WATCHDOG_DEFAULTS.authProbeMs);
-  h.tick(); // probe on key A = generation 2
+  h.tick();
 
   h.configure({ hasKey: true, hasTransport: true, keyFingerprint: 'key-b' });
-  h.tick(); // generation 3 on key B
+  h.tick();
   h.open(3);
   h.message(3);
   assert.equal(h.snapshot().status, 'live', 'the new key works');
 
-  // Generation 2's rejection finally lands, an hour late and about key A.
   const late = h.watchdog.onFailure(2, { kind: 'auth', message: 'Invalid API key' });
   assert.deepEqual(late, [], 'an old-key rejection is an orphan with no effect');
   assert.equal(h.snapshot().status, 'live', 'the new key must not inherit the old one\'s verdict');
@@ -567,8 +541,6 @@ test('rotating the key also replaces a healthy socket built on the old credentia
   h.tick();
   assert.equal(h.watchdog.debugState().owned, 2);
 });
-
-// --- No probe outcome may relaunder auth into the fast ladder -------------
 
 test('a probe CLOSE keeps auth-failed at the hourly cadence', () => {
   const h = goLive(harness());
@@ -614,9 +586,8 @@ test('ticking past staleMs must not relabel an auth-failed probe', () => {
   const h = goLive(harness());
   h.fail(1, { kind: 'auth' });
   h.advance(AIS_WATCHDOG_DEFAULTS.authProbeMs);
-  h.tick(); // hourly probe opens; it will never speak
+  h.tick();
 
-  // Tick right through the stale threshold and the silent-recycle threshold.
   for (let second = 0; second < 400; second += 1) {
     h.advance(1_000);
     h.tick();
@@ -626,9 +597,7 @@ test('ticking past staleMs must not relabel an auth-failed probe', () => {
 });
 
 test('a probe outcome AFTER the stale window still keeps the hourly cadence', () => {
-  // The exact laundering path: tick past staleMs so the old code would have
-  // flipped the state to 'stale', THEN inject the outcome. From 'stale' the
-  // auth coercion in scheduleRetry would no longer match.
+
   for (const outcome of ['close', 'transport', 'rate-limit']) {
     const h = goLive(harness());
     h.fail(1, { kind: 'auth', message: 'AISStream rejected the API key (HTTP 401)' });
@@ -636,7 +605,7 @@ test('a probe outcome AFTER the stale window still keeps the hourly cadence', ()
     h.tick();
     const probe = h.watchdog.debugState().owned;
 
-    for (let second = 0; second < 200; second += 1) { // past staleMs (120s)
+    for (let second = 0; second < 200; second += 1) {
       h.advance(1_000);
       h.tick();
     }
@@ -661,13 +630,11 @@ test('a silent probe is recycled on the auth cadence, never the silence budget',
   h.tick();
   const before = h.types().length;
 
-  // The silence budget would have recycled at 300s; the auth cadence must not.
   h.advance(AIS_WATCHDOG_DEFAULTS.recycleAfterMs + 1_000);
   h.tick();
   assert.equal(h.types().length, before, 'the silence budget does not apply while auth-failed');
   assert.equal(h.snapshot().status, 'auth-failed');
 
-  // It IS bounded, though — the probe is hung up on the auth cadence.
   h.advance(AIS_WATCHDOG_DEFAULTS.authProbeMs);
   h.tick();
   assert.equal(h.types().length, before + 1, 'the probe is still terminated, on its own clock');
@@ -676,8 +643,7 @@ test('a silent probe is recycled on the auth cadence, never the silence budget',
 });
 
 test('every probe outcome costs at most one attempt per hour', () => {
-  // Cycle through close / transport error / rate limit / silence in turn; an
-  // unproven key must never buy more than the hourly probe.
+
   for (const outcome of ['close', 'transport', 'rate-limit', 'silence']) {
     const h = goLive(harness());
     h.fail(1, { kind: 'auth' });
@@ -690,7 +656,7 @@ test('every probe outcome costs at most one attempt per hour', () => {
         if (outcome === 'close') h.close(action.generation);
         else if (outcome === 'transport') h.fail(action.generation, { kind: 'transport' });
         else if (outcome === 'rate-limit') h.fail(action.generation, { kind: 'rate-limit' });
-        // 'silence' simply never responds.
+
       }
       h.advance(1_000);
     }
@@ -704,7 +670,7 @@ test('an unchanged key does not clear the terminal auth state', () => {
   h.fail(1, { kind: 'auth' });
   const before = h.types().length;
 
-  h.configure(LIVE_ENV); // same fingerprint
+  h.configure(LIVE_ENV);
   h.tick();
   assert.equal(h.snapshot().status, 'auth-failed');
   assert.equal(h.types().length, before, 'no attempt while the same key is being refused');
@@ -728,13 +694,6 @@ test('a rate limit without Retry-After enters at the SLOWEST rung', () => {
   assert.notEqual(h.snapshot().nextAttemptAt - h.time.wall, AIS_WATCHDOG_DEFAULTS.backoffMs[0]);
 });
 
-// --- Worst-case connection rate, per failure class -------------------------
-
-/**
- * Simulate an hour of unbroken failure with the watchdog ticked once a second
- * — far more often than either the 15s interval or the 60s browser poll — and
- * count connection attempts. Steady-state failure must cost single digits.
- */
 function attemptsPerHour(kind, detail = {}) {
   const h = harness();
   h.configure();
@@ -755,12 +714,10 @@ test('worst-case attempt rate is single digits per hour in every failure class',
   const auth = attemptsPerHour('auth');
   const rateLimit = attemptsPerHour('rate-limit');
 
-  // The reverted design's fixed 5s loop would be 720/hour here.
   assert.ok(transport < 10, `transport: ${transport} attempts/hour`);
   assert.ok(auth <= 2, `auth: ${auth} attempts/hour`);
   assert.ok(rateLimit < 10, `rate-limit: ${rateLimit} attempts/hour`);
 
-  // Pin the exact figures so a budget change has to be deliberate.
   assert.equal(transport, 8);
   assert.equal(auth, 2);
   assert.equal(rateLimit, 5);
@@ -772,16 +729,14 @@ test('a silent-socket recycle loop also stays in single digits per hour', () => 
   let connects = 0;
   for (let second = 0; second <= 3600; second += 1) {
     for (const action of h.tick()) {
-      if (action.type === 'connect') connects += 1; // then simply never speaks
+      if (action.type === 'connect') connects += 1;
     }
     h.advance(1_000);
   }
   assert.ok(connects < 10, `silent-recycle: ${connects} attempts/hour`);
-  // Pinned exactly, like the other classes, so a budget change is deliberate.
+
   assert.equal(connects, 6);
 });
-
-// --- Remaining policy ------------------------------------------------------
 
 test('a custom subscription disarms the silence watch instead of recycling forever', () => {
   const h = harness();
@@ -836,14 +791,10 @@ test('snapshot exposes the honest fields the browser chip needs', () => {
   assert.ok(snap.nextAttemptAt > h.time.wall);
 });
 
-// --- FINDING 7: the silence override is parsed strictly -------------------
-
 test('an empty or unparseable silence override never silently disables the watchdog', () => {
   const warnings = [];
   const warn = (message) => warnings.push(message);
 
-  // The dangerous cases: Number('') and Number('  ') are both 0, which under a
-  // loose parse would read as the kill switch and mute the whole feature.
   assert.deepEqual(parseSilenceTimeoutEnv('', warn), { kind: 'default' });
   assert.deepEqual(parseSilenceTimeoutEnv('   ', warn), { kind: 'default' });
   assert.deepEqual(parseSilenceTimeoutEnv(undefined, warn), { kind: 'default' });

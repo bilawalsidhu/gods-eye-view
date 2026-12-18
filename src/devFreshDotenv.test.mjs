@@ -18,7 +18,7 @@ test('dotenv reader preserves values without executing shell metacharacters', as
     assert.equal(readDotenvValue('PLAIN_KEY', root), 'plain-value');
     assert.equal(readDotenvValue('QUOTED_KEY', root), 'quoted value');
     assert.equal(readDotenvValue('SHELL_PAYLOAD', root), `$(touch ${marker})`);
-    // dotenv treats backticks as quote delimiters, but never executes them.
+
     assert.equal(readDotenvValue('BACKTICK_PAYLOAD', root), 'printf owned');
     await assert.rejects(fs.access(marker));
   } finally {
@@ -33,18 +33,12 @@ test('an inherited export never masks the value written in the file', async () =
   try {
     await fs.writeFile(path.join(root, '.env'), 'GEV_INHERIT_PROBE=from-dotenv\n');
 
-    // An empty export is how a shell says "unset" to the launcher's `:-`
-    // fallbacks, and Vite's loadEnv otherwise lets process.env win — which is
-    // exactly how a configured key went missing.
     process.env.GEV_INHERIT_PROBE = '';
     assert.equal(readDotenvValue('GEV_INHERIT_PROBE', root), 'from-dotenv');
 
-    // A non-empty inherited value must not win either: this reader answers for
-    // the files, and the caller decides precedence.
     process.env.GEV_INHERIT_PROBE = 'from-shell';
     assert.equal(readDotenvValue('GEV_INHERIT_PROBE', root), 'from-dotenv');
 
-    // The caller's own environment survives the read unchanged.
     assert.equal(process.env.GEV_INHERIT_PROBE, 'from-shell');
 
     delete process.env.GEV_INHERIT_PROBE;
@@ -106,12 +100,6 @@ bashTest('dev-fresh reports the real keyless startup map and fallback', async ()
   );
 });
 
-
-// Stock macOS ships bash 3.2, where expanding an EMPTY array under `set -u`
-// is a fatal "unbound variable" — the `:-` guard on the provenance CSV is what
-// keeps the keyless `dev-fresh.sh` launch alive there. Newer bash never fails
-// this way, so the idiom itself is asserted textually and the block's behavior
-// is exercised for both the keyless and the populated case.
 bashTest('the external-keys provenance block survives set -u keyless and joins names when keys are exported', async () => {
   const script = await fs.readFile(new URL('../scripts/dev-fresh.sh', import.meta.url), 'utf8');
   const start = script.indexOf('KEY_SETUP_EXTERNAL_KEYS=()');

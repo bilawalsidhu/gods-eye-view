@@ -6,8 +6,6 @@ import {
   LabelArbiter,
 } from './labelArbiter.js';
 
-// Compact rows retain the full identity/corner/rect contract:
-// key@corner@x@y@w@h (fade rows append @alpha@selected).
 const GOLDEN = {
   elasticTie12: {
     selected: 'firms:000,firms:008,firms:010,vessels:003,vessels:007,vessels:009',

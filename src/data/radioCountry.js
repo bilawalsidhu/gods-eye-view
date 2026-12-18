@@ -61,10 +61,6 @@ function canonicalCountryName(code) {
   return ENGLISH_REGION_NAMES?.of(code) || code;
 }
 
-/**
- * Normalize a bounded country code or English/common country name.
- * Invalid or ambiguous values fail closed instead of broadening selection.
- */
 export function normalizeRadioCountryInput(value) {
   if (value === undefined || value === null || value === '') {
     return Object.freeze({ valid: true, empty: true, code: '', name: '' });
@@ -93,7 +89,6 @@ export function normalizeRadioCountryInput(value) {
   });
 }
 
-/** Return whether a value is a recognized ISO 3166-1 alpha-2 code. */
 export function isRadioCountryCode(value) {
   return typeof value === 'string' && ISO_ALPHA_2_SET.has(value.toUpperCase());
 }

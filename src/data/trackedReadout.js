@@ -5,13 +5,6 @@ import {
 } from '../overlays/worldOverlay.js';
 import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
 
-/**
- * @module trackedReadout
- * @description Presentation-model bridge for the protected tracked-target
- * entry in the shared world-overlay host. This module owns no canvas,
- * projection, frame listener, layout, fade, or paint path.
- */
-
 export const TRACKED_OVERLAY_SOURCE_ID = 'tracked';
 export const TRACKED_OVERLAY_SOURCE_OPTIONS = Object.freeze({
   cohortLimit: 1,
@@ -101,7 +94,7 @@ export function cachedTrackedVisualPosition(entity) {
     try {
       const visual = entity.gevVisualPosition();
       if (visual) return visual;
-    } catch { /* fall through to the display position */ }
+    } catch {                                            }
   }
   return cachedTrackedDisplayPosition(entity);
 }
@@ -189,7 +182,6 @@ export function refreshTrackedReadout(entity) {
   if (entity && entity === activeEntity()) publishEntity(entity);
 }
 
-/** Current tracked host entry id, used to resolve its actual painted rectangle. */
 export function getActiveTrackedReadoutId() {
   return _activeEntryId;
 }
@@ -234,12 +226,10 @@ export function initTrackedReadout(viewer) {
   window.addEventListener('gev:entity-selection-cleared', _contextClearedHandler);
   window.addEventListener('gev:awareness-subject-selected', _aircraftSelectedHandler);
   syncActiveEntity();
-  // Boot-verification contract: the track regression harness asserts this
-  // exact line at init (dropped by the host migration; restored).
+
   console.log('[TrackedReadout] Initialized');
 }
 
-/** Tear down selection listeners and clear the host source. */
 export function destroyTrackedReadout() {
   _trackedEntityChangedRemove?.();
   _trackedEntityChangedRemove = null;
@@ -255,7 +245,6 @@ export function destroyTrackedReadout() {
   _viewer = null;
 }
 
-/** Inject a host recorder for focused lifecycle tests; null restores production. */
 export function _setTrackedOverlayHostForTest(host = null) {
   _overlayHost = host || DEFAULT_TRACKED_OVERLAY_HOST;
 }

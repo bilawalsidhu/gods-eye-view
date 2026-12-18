@@ -21,7 +21,6 @@ export function keylessHudSummaryResponse(apiKey) {
   };
 }
 
-/** Return true only for the deliberate, successful no-key capability response. */
 export function isHudSummaryUnconfigured(status, data) {
   const keys = data !== null && typeof data === 'object' && !Array.isArray(data)
     ? Object.keys(data)

@@ -1,4 +1,4 @@
-// src/data/aircraftClass.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyAircraft, CLASS_SCALE_2D, CLASS_SCALE_3D, CLASS_MODEL_URL, CLASS_MODEL_REAL } from './aircraftClass.js';
@@ -11,7 +11,7 @@ test('type-code classification (military layer path)', () => {
   assert.equal(classifyAircraft({ typeCode: 'C17' }), 'widebody');
   assert.equal(classifyAircraft({ typeCode: 'AT76' }), 'turboprop');
   assert.equal(classifyAircraft({ typeCode: 'C172' }), 'light');
-  assert.equal(classifyAircraft({ typeCode: 'b738' }), 'airliner'); // case-insensitive default-jet
+  assert.equal(classifyAircraft({ typeCode: 'b738' }), 'airliner');
 });
 
 test('bizjet + uav classes (2026-08-16 Hangar fleet)', () => {
@@ -19,7 +19,7 @@ test('bizjet + uav classes (2026-08-16 Hangar fleet)', () => {
   assert.equal(classifyAircraft({ typeCode: 'C56X' }), 'bizjet');
   assert.equal(classifyAircraft({ typeCode: 'GLF5' }), 'bizjet');
   assert.equal(classifyAircraft({ typeCode: 'CL60' }), 'bizjet');
-  // SF50 Cirrus Vision Jet is a JET — it must NOT fall back to the light/prop class.
+
   assert.equal(classifyAircraft({ typeCode: 'SF50' }), 'bizjet');
   assert.equal(classifyAircraft({ typeCode: 'MQ9' }), 'uav');
   assert.equal(classifyAircraft({ typeCode: 'Q4' }), 'uav');
@@ -60,7 +60,7 @@ test('CLASS_MODEL_REAL entries carry the fields the layers consume', () => {
   for (const [kind, spec] of Object.entries(CLASS_MODEL_REAL)) {
     assert.ok(spec.url.startsWith('/models/') && spec.url.endsWith('.glb'), kind);
     assert.ok(spec.radiusM > 0 && spec.bellyM > 0, kind);
-    // every real-model class must also exist in the classifier tables
+
     assert.ok(Number.isFinite(CLASS_SCALE_2D[kind]), kind);
   }
 });

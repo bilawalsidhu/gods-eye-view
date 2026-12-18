@@ -1,6 +1,5 @@
-// src/data/aisLiveVessels.analyst.test.mjs
-// Focused tests for the pure analyst-record mapper (analyst query engine seam).
-// Separate file from aisLiveVessels.test.mjs (feed-status helper) by design.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mapAnalystRecord } from './aisLiveVessels.js';
@@ -28,7 +27,7 @@ test('ais analyst record: full record maps every contract field', () => {
     courseDeg: 214.0,
     shipType: 'Cargo',
     destination: 'OAKLAND',
-    navStatus: null, // /api/ais-live does not surface NavigationalStatus
+    navStatus: null,
   });
 });
 
@@ -51,7 +50,7 @@ test('ais analyst record: empty strings and NaN become null, never undefined', (
 });
 
 test('ais analyst record: output is JSON-safe (no Cesium types leak from the record)', () => {
-  // Real records carry Cesium positions/billboards — the mapper must not copy them.
+
   const r = mapAnalystRecord({ ...FULL_RECORD, position: { x: 1 }, billboard: {}, normal: {} });
   assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
   assert.equal('position' in r, false);

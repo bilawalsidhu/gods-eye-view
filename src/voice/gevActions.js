@@ -68,21 +68,13 @@ const CONTEXT_MODE_ALIASES = new Map([
   ['space-missions', 'space-missions'],
   ['missions', 'space-missions'],
 ]);
-/**
- * Every model-readable field that carries a context-mode id, and what an
- * absent value means for each.
- *
- * `mode` always names a mode, so nothing is 'off'. `entering` and `priorMode`
- * are absent when there is no such mode at all — calling those 'off' would
- * assert a state that does not exist.
- */
+
 const CONTEXT_MODE_RESULT_FIELDS = Object.freeze([
   { field: 'mode', emptyAs: 'off' },
   { field: 'entering', emptyAs: null },
   { field: 'priorMode', emptyAs: null },
 ]);
 
-/** Nested results that are themselves context-mode payloads the model reads. */
 const NESTED_CONTEXT_RESULT_FIELDS = Object.freeze(['context', 'contextRollback']);
 
 /**
@@ -187,15 +179,6 @@ const CITY_ALIASES = new Map([
   ['washington d.c.', 'dc'],
 ]);
 
-// Basemap stack vocabulary. Switching requires an explicit stack name
-// ("Bing aerial", "road map", "OSM", "Google 3D") — any "satellite(s)"
-// phrasing ALWAYS means the satellites DATA LAYER, never a basemap; the
-// session instructions carry the decision table.
-//
-// Road phrasings resolve to OSM, the one shipped road basemap. Every alias
-// must name a live `MAP_STACKS` id: an alias for a retired stack would resolve
-// cleanly and then fail at the controller with "Unknown map stack", which reads
-// to the operator as a broken command rather than a retired source.
 const STACK_ALIASES = new Map([
   ['photoreal', 'photoreal'],
   ['google 3d', 'photoreal'],
@@ -220,7 +203,6 @@ const STACK_ALIASES = new Map([
   ['road map', 'osm'],
 ]);
 
-/** Search order for track_entity across entity layer families. */
 const TRACKABLE_FAMILIES = [
   { layerId: 'flights', kind: 'aircraft' },
   { layerId: 'military', kind: 'aircraft' },
@@ -278,7 +260,7 @@ export function readLayerLifecycleSummary(dataManager, layerId, { fallbackEnable
     const managerEnabled = dataManager?.isEnabled?.(layerId);
     if (typeof managerEnabled === 'boolean') enabled = managerEnabled;
   } catch {
-    // Retain the caller's observed fallback when the lightweight adapter fails.
+
   }
   return {
     enabled,
@@ -295,20 +277,14 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
     const current = () => !runOptions.signal?.aborted
       && (typeof runOptions.isCurrent !== 'function' || runOptions.isCurrent());
 
-    // Navigation tools interrupt any continuous camera motion (spec §1.1) —
-    // checked FIRST because each handler returns.
     if (name === 'zoom_to_globe') {
       interruptCameraMotion(`nav:${name}`);
     }
-    // Explicit navigation while TRACKING supersedes the follow camera —
-    // otherwise the tracker drags the view back and "I flew there but can't
-    // do anything" (field finding). track_entity manages its own handoff.
+
     if (name === 'zoom_to_globe' && viewer.trackedEntity) {
       stopAllTracking(viewer, dataManager);
     }
 
-    // Zoom during an active orbit adjusts the orbit RADIUS (spiral in/out) —
-    // a straight camera move would be snapped back by the per-frame lookAt.
     if (name === 'adjust_camera_zoom') {
       const zoomOut = String(args.direction || '').toLowerCase() === 'out';
       const amt = String(args.amount || 'medium').toLowerCase();
@@ -683,10 +659,7 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
           const contextResult = await styleManager.setContextMode('flights', {
             signal: runOptions.signal,
             isCurrent: runOptions.isCurrent,
-            // Cockpit entry establishes Contacts as its own precondition. That
-            // is internal choreography, not an operator Context request, so it
-            // must stay inert: claiming here would cancel a pending shared
-            // style/detection restore the operator never overrode.
+
             claimVisualAuthority: false,
           });
           contextChangedForEntry = contextResult?.ok === true;
@@ -708,9 +681,7 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
           }
         }
       }
-      // Contacts activation can adopt a newer explicit aircraft selection.
-      // Sample only after that transaction settles so an older voice snapshot
-      // cannot overwrite the operator's newer choice.
+
       const selectedTarget = action === 'enter'
         ? selectedCockpitTarget(dataManager)
         : null;
@@ -733,7 +704,7 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
       }
       if (action === 'enter' && cockpitResult?.ok !== true && contextChangedForEntry) {
         const contextRollback = await styleManager.setContextMode(priorContextMode, {
-          // Undoing this action's own precondition — still choreography.
+
           claimVisualAuthority: false,
           ...(current() ? {
             signal: runOptions.signal,
@@ -935,11 +906,6 @@ function selectedCockpitTarget(dataManager) {
   return id ? { layerId: selected.layerId, id } : null;
 }
 
-// Abuse guards: a single tool call may not request more than this many marks,
-// each route no more waypoints than this, and free-text fields are clamped so a
-// runaway model call can't drive unbounded geocode/Overpass/OSRM/DOM work. These
-// mirror the tool-schema caps (defense-in-depth: a direct or schema-ignoring call
-// is still bounded here).
 const MAX_ANNOTATIONS_PER_CALL = 24;
 const MAX_ROUTE_POINTS = 12;
 const MAX_TARGET_LEN = 200;
@@ -951,7 +917,6 @@ function clampStr(value, max) {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
-/** Bound the free-text + array sizes inside one annotation spec before it reaches the engine. */
 function sanitizeAnnotationSpec(spec) {
   if (!spec || typeof spec !== 'object') return spec;
   const out = { ...spec };
@@ -968,11 +933,6 @@ function sanitizeAnnotationSpec(spec) {
   return out;
 }
 
-/**
- * Draw "whiteboard" annotations on the 3D world to point out what the agent is
- * talking about. Place names are resolved to real-world coordinates (and OSM
- * footprints) by the annotation engine, so the agent never has to guess pixels.
- */
 async function annotateMap(annotations, args = {}) {
   if (!annotations || typeof annotations.annotate !== 'function') {
     return { ok: false, action: 'annotate_map', error: 'Annotation engine unavailable' };
@@ -990,25 +950,20 @@ async function annotateMap(annotations, args = {}) {
   }
   const requests = raw.map(sanitizeAnnotationSpec);
   const result = await annotations.annotate(requests, {
-    // C1 invariant enforced in CODE (not just the prompt): the VOICE path NEVER clears as
-    // a side effect of drawing — annotations accumulate/persist, and only an explicit
-    // clear_annotations tool call wipes the board. (clearPrevious is intentionally ignored
-    // here and removed from the annotate_map schema; the console/demo API still has it.)
+
     clearPrevious: false,
     persist: args.persist !== false,
     flyTo: Boolean(args.flyTo),
   });
-  // Honesty: surface partial failure explicitly so the agent can tell the user
-  // which place(s) it couldn't mark instead of implying everything appeared.
+
   const drewSome = result.drawn > 0;
   const someFailed = result.failed > 0;
   const failedLabels = [];
   for (const r of (result.results || [])) {
     if (r.ok) continue;
-    // Route failures carry the specific missing waypoint name(s) in failedTargets;
-    // everything else names its own label/target.
+
     if (Array.isArray(r.failedTargets) && r.failedTargets.length) failedLabels.push(...r.failedTargets);
-    else failedLabels.push(r.target || r.label || 'an unnamed place'); // target (the place) before caption
+    else failedLabels.push(r.target || r.label || 'an unnamed place');
   }
   return {
     ok: drewSome,
@@ -1017,19 +972,13 @@ async function annotateMap(annotations, args = {}) {
     failed: result.failed,
     partial: drewSome && someFailed,
     failedLabels: someFailed ? failedLabels : undefined,
-    // A drawn route whose street routing was unavailable is a straight direct line,
-    // not a real walking/driving route — flag it so the voice layer stays honest.
+
     routeFallback: (result.results || []).some((r) => r.ok && r.fallback),
     capped: Boolean(result.capped),
-    // Progressive outlines: anchors are placed and returned immediately; footprints for
-    // these items are still being traced and will appear on their own (or the mark
-    // honestly stays a point). NOT a failure — the voice layer must not report it as one.
+
     outlinePending: (result.results || []).some((r) => r.ok && r.outlinePending) || undefined,
     items: result.results,
-    // Keep `error` populated whenever ANYTHING failed (partial or total) so the
-    // result never reads as a clean success — but keep it STATIC (no raw place text);
-    // the actual names live only in the structured failedLabels DATA field, so the
-    // model-facing prose can't carry injected instructions from a place name.
+
     error: someFailed ? 'Could not place one or more annotations' : null,
   };
 }
@@ -1048,10 +997,6 @@ export function normalizeStackId(value) {
   return STACK_ALIASES.get(raw) || null;
 }
 
-/**
- * Voice scene playback control. Playback is fire-and-forget: startScene
- * sequences shots for minutes and must not block the realtime tool loop.
- */
 function controlScene(sceneDirector, args = {}) {
   if (!sceneDirector) {
     return { ok: false, action: 'control_scene', error: 'Scene director unavailable' };
@@ -1088,7 +1033,6 @@ function controlScene(sceneDirector, args = {}) {
   throw new Error(`Unknown scene action: ${args.action || 'missing'}`);
 }
 
-/** Voice CCTV control over the cctv layer module's public surface. */
 export async function controlCctv(dataManager, args = {}, styleManager = null) {
   const action = String(args.action || '').toLowerCase();
   const cctv = dataManager.layers.get('cctv')?.module;
@@ -1173,8 +1117,7 @@ export async function controlCctv(dataManager, args = {}, styleManager = null) {
     return { action: 'control_cctv', ...summarize(), ...cctvVoiceFocusOutcome(focusResult) };
   }
   if (action === 'viewshed') {
-    // Color-coded coverage volumes; enabled:false drops back to plain
-    // coverage wireframes (not off — "hide coverage" is the coverage action).
+
     const next = (typeof args.enabled === 'boolean' && !args.enabled) ? 'on' : 'viewshed';
     dataManager.setLayerParams('cctv', { coverageMode: next }, { origin: 'voice' });
     return { ok: true, action: 'control_cctv', ...summarize() };
@@ -1208,7 +1151,6 @@ const RADIO_COUNTRY_CENTERS = new Map([
   ['united states of america', { lat: 39.8, lon: -98.6, country: 'US', label: 'United States' }],
 ]);
 
-/** Resolve curated cities and common country requests without moving the camera. */
 export function knownRadioLocation(query, locationId = '') {
   const requestedId = normalizeLocationId(locationId) || normalizeLocationId(query);
   const city = requestedId ? CITY_POIS[requestedId] : null;
@@ -1290,7 +1232,6 @@ async function resolveRadioLocation(args = {}, coordinates = radioCoordinatePair
   }
 }
 
-/** Voice Radio controls over the Radio layer's public player surface. */
 export async function controlRadio(viewer, dataManager, args = {}, options = {}) {
   const requestedAction = String(args.action || '').trim().toLowerCase();
   const coordinates = radioCoordinatePair(args);
@@ -1302,10 +1243,7 @@ export async function controlRadio(viewer, dataManager, args = {}, options = {})
     || args.country
     || args.stationQuery,
   );
-  // Realtime models can reasonably interpret "play news near Austin" as Play
-  // plus qualifiers. Play cannot honor those qualifiers, so normalize that
-  // equivalent tool shape to Select instead of silently choosing the current
-  // viewport's nearest station.
+
   const action = requestedAction === 'play' && hasSelectionCriteria
     ? 'select'
     : requestedAction;
@@ -1354,9 +1292,7 @@ export async function controlRadio(viewer, dataManager, args = {}, options = {})
     lastIntentError = null;
     if (!radioActionIsCurrent(options)) return false;
     const enableOptions = { origin: 'voice' };
-    // Both lifecycle directions can await module work. Let the manager own
-    // the complete transaction so barge-in cancels it before a settled
-    // visibility event can record explicit Context intent.
+
     if (options.signal) enableOptions.signal = options.signal;
     let result = false;
     try {
@@ -1495,10 +1431,7 @@ export async function controlRadio(viewer, dataManager, args = {}, options = {})
     return { ok: true, action: 'control_radio', ...summarize() };
   }
   if (action === 'pause') {
-    // Pause is a playback-only control. In particular, a Pause sibling must
-    // never resurrect a layer that an explicit Disable just turned off. Keep
-    // its established cancellation authority while an enable is in flight:
-    // the controller commits a successful Pause by aborting that older work.
+
     const lifecycle = readRadioLifecycle();
     if (!lifecycle.enabled && lifecycle.lifecycleState !== 'enabling') {
       return { ok: true, action: 'control_radio', changed: false, ...summarize() };
@@ -1518,8 +1451,7 @@ export async function controlRadio(viewer, dataManager, args = {}, options = {})
   let resolvedLocation = null;
   if (action === 'select') {
     try {
-      // Resolve asynchronous user input before enabling Radio. That keeps an
-      // interrupted lookup from mutating layer or station state after barge-in.
+
       resolvedLocation = await resolveRadioLocation(args, coordinates, options);
     } catch (error) {
       if (error?.name === 'AbortError' || !radioActionIsCurrent(options)) return cancelled(summarize);
@@ -1650,12 +1582,10 @@ export function formatTrackedEntityLabel(found, query = '') {
     || String(query);
 }
 
-/** Finds and tracks/selects an entity by spoken query across layer families. */
 async function trackEntity(viewer, dataManager, styleManager, args = {}) {
   const query = String(args.query || '').trim();
   if (!query) throw new Error('track_entity needs a query');
 
-  // Fire queries route to the FIRMS layer's strongest detection
   if (/\bfires?\b/i.test(query)) {
     if (!dataManager.isEnabled('local-firms')) {
       return { ok: false, action: 'track_entity', query, error: 'The FIRMS fires layer is not enabled' };
@@ -1721,10 +1651,7 @@ async function trackEntity(viewer, dataManager, styleManager, args = {}) {
         action: 'track_entity',
         layerId: family.layerId,
         kind: family.kind,
-        // Aircraft follow the flight layers' label convention (callsign →
-        // registration → icao24) so the spoken name matches what the UI shows;
-        // `registration` is absent on vessels/satellites and simply falls
-        // through to their own name/id links.
+
         label: formatTrackedEntityLabel(found, query),
         latitude: found.latitude ?? null,
         longitude: found.longitude ?? null,
@@ -1738,7 +1665,6 @@ async function trackEntity(viewer, dataManager, styleManager, args = {}) {
   return { ok: false, action: 'track_entity', query, error: `Nothing matched "${query}"${disabledNote}` };
 }
 
-/** Releases tracking/selection on every entity layer family. */
 function stopAllTracking(viewer, dataManager) {
   const released = [];
   const failed = new Set();
@@ -1792,13 +1718,6 @@ function stopAllTracking(viewer, dataManager) {
   return { ok: true, action: 'stop_tracking', released };
 }
 
-/**
- * Frames entities near the current view target with a cinematic pull-back:
- * oblique high pitch for aircraft/ships, shallow wide pitch for satellites.
- * When entries are found and detection is OFF, auto-enables panoptic
- * detection so the framed entities are labeled, and reports
- * detectionEnabled so the voice agent can mention labels are on.
- */
 async function frameOverhead(viewer, dataManager, styleManager, args = {}) {
   const targetRaw = String(args.target || 'flights').toLowerCase();
   const layerId = FRAME_TARGETS.get(targetRaw) || normalizeLayerId(targetRaw) || 'flights';
@@ -1851,7 +1770,7 @@ async function frameOverhead(viewer, dataManager, styleManager, args = {}) {
         detectionEnabled = true;
       }
     } catch {
-      // detection facade unavailable; framing still succeeded
+
     }
 
     return {
@@ -1869,7 +1788,6 @@ async function frameOverhead(viewer, dataManager, styleManager, args = {}) {
   });
 }
 
-/** Run one validated voice camera mutation through the UI-owned authority seam. */
 function runManagedVoiceNavigation(styleManager, noun, action, navigate, releaseOptions = undefined) {
   if (typeof styleManager?.runImmediateNavigation !== 'function') {
     return { ok: false, action, error: 'Camera navigation policy unavailable' };
@@ -1879,7 +1797,6 @@ function runManagedVoiceNavigation(styleManager, noun, action, navigate, release
   return { ok: false, action, error: 'Camera navigation is unavailable in the current view' };
 }
 
-/** Gathers tracked/selected entities across layer families for read-back. */
 function collectTrackedEntities(dataManager) {
   const tracked = [];
   for (const family of TRACKABLE_FAMILIES) {
@@ -1889,7 +1806,7 @@ function collectTrackedEntities(dataManager) {
       const info = family.kind === 'vessel' ? module.getSelectedInfo?.() : module.getTrackedInfo?.();
       if (info) tracked.push({ kind: family.kind, layerId: family.layerId, ...info });
     } catch {
-      // layer not ready
+
     }
   }
   return tracked;
@@ -1954,11 +1871,7 @@ function installViewTargetPrewarm(viewer) {
     if (timer) window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       timer = null;
-      // Belt and braces. Validating the pick is the fix; this catch exists
-      // because an idle callback is an UNCAUGHT context — nothing above it can
-      // handle a surprise from the scene graph, and a red console error on a
-      // plain camera flight is worse than a cold cache. Reported once per
-      // viewer so a repeating cause cannot spam the console.
+
       const warm = () => {
         try {
           getViewTargetCartographic(viewer);
@@ -2195,7 +2108,6 @@ function focusDataLayerRow(layerId) {
   return { id: layerId, name };
 }
 
-
 function normalizeStyle(value) {
   const raw = String(value || '').trim().toLowerCase();
   if (raw === 'filter off' || raw === 'off' || raw === 'default') return 'normal';
@@ -2293,9 +2205,7 @@ async function flyToRequestedLocation(viewer, args, {
 
   const query = String(args.query || '').trim();
   if (query) {
-    // A query that names a curated preset POI ("the Texas State Capitol", "Golden Gate Bridge")
-    // flies to its hand-tuned camera pose — the same beautiful framing as clicking the LOCATIONS
-    // panel button — instead of generic geocode framing. An explicit rangeM still overrides distance.
+
     const poiMatch = findPoiByName(query);
     if (poiMatch) {
       const result = immediate(() => flyToPOI(viewer, poiMatch.cityId, poiMatch.index, {
@@ -2323,8 +2233,7 @@ async function flyToRequestedLocation(viewer, args, {
     const destination = await searchAndFlyTo(viewer, query, {
       ...(rangeM ? { range: rangeM } : {}),
       forceClose: args.viewMode === 'close',
-      // 'overview' frames the geocode viewport even for precise-place results —
-      // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
+
       viewMode: args.viewMode || null,
       duration: 2.2,
       ...arrivalHooks,
@@ -2368,8 +2277,7 @@ function getCurrentViewState(viewer, styleManager, dataManager, sceneDirector = 
     context: typeof styleManager.getContextModeState === 'function'
       ? {
         ...withContextModeVocabulary(styleManager.getContextModeState()),
-        // The numbers on the operator's Contacts panel, so a window/count
-        // question can be answered from what they are looking at.
+
         ...(activeContactsWindow() ? { contactsWindow: activeContactsWindow() } : {}),
       }
       : null,
@@ -2449,8 +2357,7 @@ function aircraftProximityWindowForQuery(args, result) {
   const snapshot = militaryAwarenessLayer.getContextSnapshot?.();
   const subject = snapshot?.subject;
   if (!subject?.position) return null;
-  // An explicit centre only qualifies when it IS the subject; otherwise the
-  // operator asked about somewhere else and must get that answer.
+
   if (scope.center && !centerMatchesSubject(scope.center, subject.position)) return null;
   const radiusM = Number.isFinite(scope.km) ? scope.km * 1000 : (snapshot.radiusM || 250_000);
   const window = collectAircraftProximityWindow(subject.position, { radiusM, subject });
@@ -2483,7 +2390,7 @@ function aircraftProximityWindowForQuery(args, result) {
       followUp: false,
       note: 'Contacts window engine — the same computation and cohort the Contacts panel displays, so this count matches the panel exactly — counts cover loaded data; the flights layer loads by viewport.',
     },
-    // (D) The answer always says whose window it is and which engine produced it.
+
     window: {
       engine: 'contacts-window',
       centeredOn: label,
@@ -2496,12 +2403,6 @@ function aircraftProximityWindowForQuery(args, result) {
   };
 }
 
-/**
- * Radius within which a requested centre counts as the Contacts subject's own
- * position. Generous enough to absorb the fix-vs-display offset between what
- * the model read off a card and where the contact is now, tight enough that a
- * neighbouring landmark is never mistaken for the subject.
- */
 const SUBJECT_CENTER_TOLERANCE_KM = 1;
 
 /**
@@ -2788,9 +2689,7 @@ function getViewTargetCartographic(viewer) {
     return cached.target;
   }
   const position = getViewTargetCartesian(viewer);
-  // `fromCartesian` still returns undefined for a point too near the ellipsoid
-  // center to project; normalize that to the same "no target" null the callers
-  // already handle for a missed pick.
+
   const target = position ? (Cesium.Cartographic.fromCartesian(position) || null) : null;
   viewTargetCache.set(viewer, {
     signature,
@@ -2812,14 +2711,6 @@ function cameraViewSignature(viewer) {
   ].join(':');
 }
 
-/**
- * World position under the center of the viewport, or null when the view has no
- * target. Each stage of the cascade is validated before it is accepted: a depth
- * pick over empty sky can return a NaN or center-of-the-earth Cartesian, and
- * converting one of those throws deep inside Cesium. A degenerate pick is a
- * MISSED pick, so it falls through to the next stage rather than poisoning
- * every caller downstream.
- */
 function getViewTargetCartesian(viewer) {
   const scene = viewer.scene;
   const canvas = scene.canvas;
@@ -2988,8 +2879,7 @@ async function reverseGeocode(latitude, longitude) {
 
 async function reverseGeocodeViewportSamples(samples, cameraHeightM) {
   if (!shouldReverseGeocodeViewport(cameraHeightM) || !samples.length) return null;
-  // At building scale, center geocoding plus Nearby Places is more precise and
-  // avoids three redundant Google requests.
+
   if (cameraHeightM <= 10000) return null;
   const prioritySamples = [samples[0], samples[1], samples[2]].filter(Boolean);
   const places = (await Promise.all(prioritySamples.map(async (sample) => {
@@ -3092,7 +2982,7 @@ function sanitizeLabel(value) {
   let out = '';
   for (const ch of text) {
     const code = ch.codePointAt(0);
-    out += (code < 0x20 || code === 0x7f) ? ' ' : ch; // drop control chars incl. newlines
+    out += (code < 0x20 || code === 0x7f) ? ' ' : ch;
   }
   return out.replace(/\s+/g, ' ').trim().slice(0, 120);
 }
@@ -3282,18 +3172,9 @@ function clampNumber(value, min, max, fallback) {
   return Math.max(min, Math.min(max, numeric));
 }
 
-/**
- * Analyst query — spoken questions over data already on the client
- * ("how many flights over Texas?", "biggest fire near LA?", "which ships
- * are headed to Oakland?"). The ENGINE (analystEngine.js) does the query
- * logic; this wiring supplies live providers and compacts the result for
- * the voice payload. One engine per runner keeps follow-up memory
- * ("which of those is closest?") scoped to the session.
- */
-/** layerId → epoch ms of last voice-driven enable (analyst warm-up honesty). */
 const _layerEnabledAt = new Map();
 let _analystEngine = null;
-/** Layers whose loaded set follows the camera, so a loaded count is not a world count. */
+
 const VIEWPORT_LOADED_LAYERS = new Set(['flights']);
 
 /**
@@ -3344,8 +3225,7 @@ function analystProviders(viewer, dataManager, { recordLimitByLayer = null } = {
     getViewContext() {
       const carto = viewer.camera.positionCartographic;
       const altKm = carto.height / 1000;
-      // View radius scales with altitude: street-level asks stay local,
-      // country-level asks sweep wide. Clamped so "in view" is never absurd.
+
       const viewRadiusKm = Math.max(25, Math.min(2500, altKm * 1.6));
       return {
         lat: Cesium.Math.toDegrees(carto.latitude),
@@ -3368,14 +3248,7 @@ async function runAnalystQuery(viewer, dataManager, args = {}) {
     followUp: Boolean(args.followUp),
   });
   if (!result.ok) return { ok: false, action: 'analyst_query', error: result.error, coverage: result.coverage };
-  // Compact payload for the voice model: identity + the fields queries sort/
-  // filter on. The full record set stays engine-side for follow-ups.
-  //
-  // `icao24`/`mmsi` ride along because the tool instructions tell the model to
-  // hand this result straight to track_entity, and `id` is a DISPLAY label
-  // (callsign, else registration, else hex). A callsign-less contact therefore
-  // handed track_entity a tail number the lookup could not resolve, and the
-  // model burned the turn on retries (owner field session 2026-08-21, 23:48).
+
   const items = result.items.map((r) => {
     const compact = { layerKey: r.layerKey, id: r.id };
     for (const k of ['icao24', 'mmsi', 'registration', 'label', 'callsign', 'name', 'altitudeM', 'speedMps', 'speedKts', 'frp', 'magnitude', 'shipType', 'destination', 'operator', 'routeOrigin', 'routeDestination', 'aircraftClass', 'military', 'onGround', 'distanceKm', 'confidence', 'place']) {
@@ -3383,9 +3256,7 @@ async function runAnalystQuery(viewer, dataManager, args = {}) {
     }
     return compact;
   });
-  // Warm-up honesty: a layer enabled seconds ago hasn't finished its first
-  // poll (entity layers render one interval behind live BY DESIGN) — tell the
-  // model so a low count is narrated as "still loading", not as fact.
+
   const warming = (result.coverage?.layersQueried || [])
     .filter((l) => {
       const at = _layerEnabledAt.get(l.layerKey);
@@ -3395,9 +3266,7 @@ async function runAnalystQuery(viewer, dataManager, args = {}) {
   if (warming.length) {
     result.coverage.warmup = `${warming.join(', ')} enabled moments ago — data is still loading; counts will rise for ~30-45s. Say so.`;
   }
-  // A radius/view count over a viewport-loaded layer counts what is LOADED, and
-  // the flights layer reloads as the camera moves — so this number can sit well
-  // under the Contacts cohort without either being wrong. Say which is which.
+
   const scopeKind = String(args.scope?.kind || 'view').toLowerCase();
   const viewportScoped = (scopeKind === 'radius' || scopeKind === 'view')
     && (result.coverage?.layersQueried || [])
@@ -3405,25 +3274,14 @@ async function runAnalystQuery(viewer, dataManager, args = {}) {
   if (viewportScoped && result.coverage) {
     result.coverage.note = `${result.coverage.note} — counts cover loaded data; the flights layer loads by viewport`;
   }
-  // ENTITY-CENTRED NEARBY: answered by the SAME engine that fills the Contacts
-  // panel, so the spoken number and the panel readout for one centre cannot
-  // differ. The generic record/scope engine still owns explicit regions and
-  // arbitrary points — only "how many aircraft around <this contact>" is
-  // unified, because that is the question the panel is already answering.
+
   const entityWindow = aircraftProximityWindowForQuery(args, result);
   if (entityWindow) return entityWindow;
 
   const contactsWindow = activeContactsWindow();
   const aircraftQueried = (result.coverage?.layersQueried || [])
     .some((l) => l.layerKey === 'flights' || l.layerKey === 'military');
-  // Both numbers, and which one answers the question. The window counts have
-  // ridden along in `contactsWindow` for a while, and the owner's trial showed
-  // that is not enough on its own: with Contacts active and a DATACENTER in
-  // the selection slot, the model centred a radius on the datacenter, answered
-  // 15, and then explained away the 111 sitting in the same payload ("that
-  // number is from the Contacts window, and I wasn't using Contacts as the
-  // source"). So the payload now states the relationship instead of leaving it
-  // to be inferred from two bare numbers.
+
   const windowAircraft = Number.isFinite(contactsWindow?.aircraft) ? contactsWindow.aircraft : null;
   const proximityScoped = scopeKind === 'radius' || scopeKind === 'view';
   const countsReconciliation = (contactsWindow && aircraftQueried && proximityScoped && windowAircraft !== null)
@@ -3436,17 +3294,13 @@ async function runAnalystQuery(viewer, dataManager, args = {}) {
     ok: true,
     action: 'analyst_query',
     count: result.count,
-    // Every count names its scope in words; a bare number is what made two
-    // honest answers look like a contradiction.
+
     scopeLabel: result.scopeLabel,
     truncated: result.truncated,
     items,
     summary: result.summary,
     coverage: result.coverage,
-    // The panel's own numbers, carried so the answer can match what the
-    // operator is looking at regardless of how the model reads the note.
-    // Flattened alongside the object so the count and its subject cannot be
-    // missed inside a nested shape.
+
     ...(contactsWindow && aircraftQueried
       ? {
         contactsWindow,

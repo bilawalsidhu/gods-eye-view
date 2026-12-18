@@ -1,34 +1,4 @@
 #!/usr/bin/env node
-/**
- * sat-ortho.mjs
- *
- * Fetches satellite tiles from the Google Map Tiles API and stitches them
- * into a single ortho image centered on a given lat/lon.
- *
- * Usage:
- *   node tools/sat-ortho.mjs --lat 30.266476 --lon -97.73719
- *   node tools/sat-ortho.mjs --lat 30.266476 --lon -97.73719 --zoom 21 --size 2048
- *   node tools/sat-ortho.mjs --lat 30.266476 --lon -97.73719 --zoom 22 --size 2048 --outdir output/
- *
- * Options:
- *   --lat      Center latitude (required)
- *   --lon      Center longitude (required)
- *   --zoom     Tile zoom level (default: 21, max typically 22)
- *   --size     Output image size in pixels, square (default: 2048)
- *   --outdir   Output directory (default: output/)
- *   --key      Google Maps API key (default: reads from .env)
- *
- * How it works:
- *   1. Creates a Map Tiles API session for satellite imagery.
- *   2. Computes which tiles cover a region centered on the target lat/lon,
- *      sized to produce at least --size x --size pixels of coverage.
- *   3. Downloads all tiles in parallel (with concurrency limit).
- *   4. Stitches tiles into a full grid image.
- *   5. Crops to --size x --size centered on the exact target pixel.
- *   6. Saves as JPEG.
- *
- * Dependencies: sharp (devDependency)
- */
 
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -39,10 +9,6 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
 const TILE_SIZE = 256;
 const MAX_CONCURRENT = 8;
-
-// ---------------------------------------------------------------------------
-// Argument parsing
-// ---------------------------------------------------------------------------
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -82,10 +48,6 @@ function parseArgs() {
   return opts;
 }
 
-// ---------------------------------------------------------------------------
-// Load API key
-// ---------------------------------------------------------------------------
-
 function loadApiKey(overrideKey) {
   if (overrideKey) return overrideKey;
   if (process.env.GOOGLE_MAPS_API_KEY) return process.env.GOOGLE_MAPS_API_KEY;
@@ -101,17 +63,12 @@ function loadApiKey(overrideKey) {
       const val = trimmed.slice(eqIdx + 1).trim();
       if (key === 'GOOGLE_MAPS_API_KEY' && val) return val;
     }
-  } catch { /* ignore */ }
+  } catch {              }
 
   console.error('Error: No API key found. Set GOOGLE_MAPS_API_KEY in .env or pass --key.');
   process.exit(1);
 }
 
-// ---------------------------------------------------------------------------
-// Tile math
-// ---------------------------------------------------------------------------
-
-/** Convert lat/lon to fractional tile coordinates at a given zoom level. */
 function latLonToTile(lat, lon, zoom) {
   const n = 2 ** zoom;
   const x = ((lon + 180) / 360) * n;
@@ -120,7 +77,6 @@ function latLonToTile(lat, lon, zoom) {
   return { x, y };
 }
 
-/** Convert tile x/y (integer) + pixel offset back to lat/lon. */
 function tilePxToLatLon(tileX, tileY, pxX, pxY, zoom) {
   const n = 2 ** zoom;
   const lon = ((tileX + pxX / TILE_SIZE) / n) * 360 - 180;
@@ -129,14 +85,9 @@ function tilePxToLatLon(tileX, tileY, pxX, pxY, zoom) {
   return { lat, lon };
 }
 
-/** Compute meters per pixel at a given latitude and zoom. */
 function metersPerPixel(lat, zoom) {
   return (156543.03392 * Math.cos(lat * Math.PI / 180)) / (2 ** zoom);
 }
-
-// ---------------------------------------------------------------------------
-// Tile fetching
-// ---------------------------------------------------------------------------
 
 async function createSession(apiKey) {
   const res = await fetch(`https://tile.googleapis.com/v1/createSession?key=${apiKey}`, {
@@ -214,10 +165,6 @@ async function fetchTiles(tileCoords, session, apiKey) {
   return results;
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
 async function main() {
   const opts = parseArgs();
   const apiKey = loadApiKey(opts.key);
@@ -232,14 +179,12 @@ async function main() {
   console.log(`  GSD      : ~${(mpp * 100).toFixed(1)} cm/pixel`);
   console.log(`  Coverage : ~${coverageM.toFixed(0)}m x ${coverageM.toFixed(0)}m`);
 
-  // Compute center tile position (fractional)
   const center = latLonToTile(opts.lat, opts.lon, opts.zoom);
   const centerTileX = Math.floor(center.x);
   const centerTileY = Math.floor(center.y);
-  const centerPxX = (center.x - centerTileX) * TILE_SIZE;  // pixel offset within center tile
+  const centerPxX = (center.x - centerTileX) * TILE_SIZE;
   const centerPxY = (center.y - centerTileY) * TILE_SIZE;
 
-  // How many tiles we need on each side to cover --size/2 pixels from center
   const halfSize = opts.size / 2;
   const tilesLeft = Math.ceil((halfSize - centerPxX) / TILE_SIZE) + 1;
   const tilesRight = Math.ceil((halfSize - (TILE_SIZE - centerPxX)) / TILE_SIZE) + 1;
@@ -258,11 +203,9 @@ async function main() {
   console.log(`  Grid     : ${gridW}x${gridH} = ${totalTiles} tiles`);
   console.log(`  Tile range: x=[${minTileX}, ${maxTileX}] y=[${minTileY}, ${maxTileY}]`);
 
-  // Create session
   console.log('\nCreating tile session...');
   const session = await createSession(apiKey);
 
-  // Build tile coordinate list
   const tileCoords = [];
   for (let ty = minTileY; ty <= maxTileY; ty++) {
     for (let tx = minTileX; tx <= maxTileX; tx++) {
@@ -270,7 +213,6 @@ async function main() {
     }
   }
 
-  // Fetch all tiles
   console.log(`  Fetching ${totalTiles} tiles (concurrency: ${MAX_CONCURRENT})...`);
   const t0 = performance.now();
   const tiles = await fetchTiles(tileCoords, session, apiKey);
@@ -282,12 +224,10 @@ async function main() {
     process.exit(1);
   }
 
-  // Stitch tiles into a full grid image
   console.log('\nStitching...');
   const stitchW = gridW * TILE_SIZE;
   const stitchH = gridH * TILE_SIZE;
 
-  // Build composite input array for sharp
   const compositeInputs = [];
   for (let ty = minTileY; ty <= maxTileY; ty++) {
     for (let tx = minTileX; tx <= maxTileX; tx++) {
@@ -300,7 +240,6 @@ async function main() {
     }
   }
 
-  // Create blank canvas and composite all tiles
   let stitched = sharp({
     create: {
       width: stitchW,
@@ -312,7 +251,6 @@ async function main() {
 
   stitched = sharp(await stitched.composite(compositeInputs).toBuffer());
 
-  // Crop to --size x --size centered on the target lat/lon
   const cropLeft = Math.round((centerTileX - minTileX) * TILE_SIZE + centerPxX - halfSize);
   const cropTop = Math.round((centerTileY - minTileY) * TILE_SIZE + centerPxY - halfSize);
 
@@ -326,7 +264,6 @@ async function main() {
     .jpeg({ quality: 92 })
     .toBuffer();
 
-  // Save
   const outdir = resolve(PROJECT_ROOT, opts.outdir);
   mkdirSync(outdir, { recursive: true });
 
@@ -342,7 +279,6 @@ async function main() {
   console.log(`  Tiles    : ${tiles.size}`);
   console.log(`  Time     : ${totalElapsed}s`);
 
-  // Report corner coordinates
   const topLeft = tilePxToLatLon(minTileX, minTileY, cropLeft - 0, cropTop - 0, opts.zoom);
   const botRight = tilePxToLatLon(minTileX, minTileY, cropLeft + opts.size, cropTop + opts.size, opts.zoom);
   console.log(`  NW corner: ${topLeft.lat.toFixed(6)}, ${topLeft.lon.toFixed(6)}`);

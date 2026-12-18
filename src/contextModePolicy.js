@@ -3,12 +3,11 @@ const CONTEXT_DEPENDENCIES = Object.freeze({
   'space-missions': new Set(['rocket-launches', 'satellites']),
 });
 const CONTEXT_COMPANIONS = new Set(['radio']);
-/** Return whether an origin represents a direct user choice on this route. */
+
 export function isExplicitUserIntentOrigin(origin, layerId = null) {
   return origin === 'user' || origin === 'voice';
 }
 
-/** Preserve explicit layer intent that completes while a stale restore is queued. */
 export function recordContextRestoreExplicitChange({ restoreState, change }) {
   if (
     !restoreState?.enabledLayerIds
@@ -22,7 +21,6 @@ export function recordContextRestoreExplicitChange({ restoreState, change }) {
   return true;
 }
 
-/** Settle every explicit Context-restore replay without losing semantic failures. */
 export async function settleContextIntentReplay({ restoreState, setEnabled, notificationToken = null }) {
   if (restoreState?.cancelled) return null;
   const entries = [...(restoreState?.explicitLayerStates || [])];
@@ -50,7 +48,6 @@ export async function settleContextIntentReplay({ restoreState, setEnabled, noti
   return error;
 }
 
-/** Preserve the primary Context failure while aggregating every failed layer. */
 export function mergeContextTransitionErrors(primaryError, secondaryError) {
   if (!primaryError) return secondaryError || null;
   if (!secondaryError) return primaryError;
@@ -61,7 +58,6 @@ export function mergeContextTransitionErrors(primaryError, secondaryError) {
   return primaryError;
 }
 
-/** Settle a user-facing Context action and convert every failure form to false. */
 export async function settleUserFacingContextAction({ operation, onFailure, falseIsFailure = true }) {
   try {
     const result = await operation();
@@ -71,18 +67,12 @@ export async function settleUserFacingContextAction({ operation, onFailure, fals
     try {
       onFailure?.(error);
     } catch {
-      // A broken error surface must not recreate the unhandled rejection.
+
     }
     return false;
   }
 }
 
-/**
- * Layers whose user-owned enable IS a Context entry. They own the session,
- * so they are never bookkept as layers the user added *during* it — filing
- * one into `userAdded` makes exit restoration re-enable the mode layer the
- * user just turned off.
- */
 export const CONTEXT_ENTRY_LAYER_IDS = Object.freeze(['military-awareness', 'rocket-launches']);
 
 /**
@@ -188,10 +178,6 @@ export function shouldCaptureContextSession(change) {
   );
 }
 
-/**
- * Return whether one explicit mission intent superseded an in-flight Clear All
- * reservation and therefore needs deferred Context adoption.
- */
 export function shouldDeferContextEntryDuringClear({ change, clearInFlight }) {
   return Boolean(
     clearInFlight
@@ -354,15 +340,6 @@ export function cockpitEntryAllowed({
     && Boolean(militaryEnabled);
 }
 
-/**
- * Internal context-mode id → the word the voice tools accept for it.
- *
- * `set_context_mode` takes 'contacts'; the mode's internal id is 'flights'.
- * The mapping lives here, beside the rest of the context-mode policy, so the
- * UI's operator-facing text and the voice payload translator cannot drift
- * apart — one saying "flights" while the other says "contacts" is the bug
- * this whole seam exists to prevent.
- */
 export const CONTEXT_MODE_VOICE_NAMES = Object.freeze({
   flights: 'contacts',
   'space-missions': 'space-missions',

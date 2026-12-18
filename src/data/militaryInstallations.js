@@ -12,10 +12,7 @@ import {
   floorAltitudeM,
   resolveGroundFloorCellsBounded,
 } from './groundFloor.js';
-// The shared batched/chunked/session-cached DEM warm chain. The module name is
-// historical (it shipped with the FIRMS fire anchors); the mechanism itself is
-// generic — cold coarse floor cells for a rendered point set, resolved strictly
-// sequentially so overlapping renders cannot stack requests on the proxy.
+
 import { warmFireAnchorFloors } from './fireAnchors.js';
 import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
 import { installationFeedback } from './installationFeedback.js';
@@ -38,10 +35,6 @@ const DISTANCE_PREFILTER_MARGIN_M = 5000;
 const distanceEndpointScratch = new Cesium.Cartographic();
 const distanceGeodesicScratch = new Cesium.EllipsoidGeodesic();
 
-/**
- * Allocation-free spherical distance used only as a conservative rejection
- * pass before the exact ellipsoidal geodesic calculation.
- */
 export function approximateSurfaceDistanceM(latitudeARad, longitudeARad, latitudeBDeg, longitudeBDeg) {
   const latitudeBRad = Cesium.Math.toRadians(latitudeBDeg);
   const longitudeBRad = Cesium.Math.toRadians(longitudeBDeg);
@@ -68,13 +61,13 @@ const state = {
   error: null,
   status: 'idle',
   stale: false,
-  /** Whether the upstream truncated at its element cap for the current view. */
+
   saturated: false,
   loading: false,
   abort: null,
-  /** Pending timed retry while status is 'unavailable' (see scheduleUnavailableRetry). */
+
   retryTimer: null,
-  /** Current backoff step for that retry; 0 = next failure starts at the minimum. */
+
   retryDelayMs: 0,
   retryAt: 0,
   failureReason: null,
@@ -169,7 +162,7 @@ export function installationWithinViewport(record, box) {
     return maxLat >= box.south && minLat <= box.north
       && maxLon >= box.west && minLon <= box.east;
   }
-  // Unknown extent: inclusive. Only a point feature may be excluded on centre.
+
   return record.osmType !== 'node';
 }
 
@@ -244,14 +237,12 @@ function renderableRecords() {
 }
 
 function renderRecords({ claimSelection = false } = {}) {
-  // Context navigation can select another layer without a canvas click.
-  // A delayed floor/data repaint must not steal that newer selection back.
+
   const selectedContext = getSelectedEntityContext();
   if (!claimSelection && state.selectedId && selectedContext && selectedContext.id !== state.selectedId) {
     state.selectedId = null;
   }
-  // Post-moveEnd debounced fetches commit after the camera settles; the
-  // rebuilt entities need one frame in idle mode. (perf wave 2 fix)
+
   governorRequestRender('installations-render');
   clearRendered();
   for (const record of renderableRecords()) {
@@ -350,7 +341,7 @@ function selectRecord(id) {
   if (!record || !state.dataSource) return false;
   state.selectedId = id;
   renderRecords({ claimSelection: true });
-  // renderRecords drops selectedId when the record produced no entity.
+
   return state.selectedId === id;
 }
 
@@ -364,9 +355,7 @@ function installInteraction(viewer) {
     if (id && state.recordById.has(id) && id !== state.selectedId) {
       selectRecord(id);
     } else if (state.selectedId) {
-      // Clicking the selected site again, empty map, or another contact
-      // releases this layer's selection. Clear only our shared context so a
-      // sibling click handler's newly selected aircraft/site stays intact.
+
       state.selectedId = null;
       clearSelectedEntityContextForLayer(LAYER_ID);
       renderRecords();
@@ -374,10 +363,6 @@ function installInteraction(viewer) {
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 }
 
-/**
- * Backoff progression for the unavailable-state retry: 30 s, doubling to a
- * 240 s ceiling. Pure so the progression is pinnable without booting the layer.
- */
 export function installationRetryDelayMs(prevDelayMs) {
   const RETRY_MIN_MS = 30000;
   const RETRY_CEIL_MS = 240000;
@@ -385,15 +370,6 @@ export function installationRetryDelayMs(prevDelayMs) {
   return Math.min(prevDelayMs * 2, RETRY_CEIL_MS);
 }
 
-/**
- * 'Temporarily unavailable' must mean temporarily: fetches otherwise fire only
- * on enable and on camera moveEnd, so a parked camera whose first request died
- * (one flaky Overpass mirror is enough) stayed unavailable forever while the
- * proxy sat healthy while the layer refused to show its features. While the
- * layer is enabled and
- * unavailable, retry on a 30 s → 240 s backoff; any success, user-driven load,
- * zoom-out, or disable cancels it.
- */
 function scheduleUnavailableRetry() {
   if (!state.enabled) return;
   clearTimeout(state.retryTimer);
@@ -415,8 +391,7 @@ function clearUnavailableRetry({ resetBackoff = true } = {}) {
 
 function scheduleLoad() {
   if (!state.enabled) return;
-  // A user-driven load supersedes any pending retry; the load reschedules on
-  // failure, so the backoff step is kept rather than reset.
+
   clearUnavailableRetry({ resetBackoff: false });
   clearTimeout(state.timer);
   state.timer = setTimeout(() => { loadInstallations(); }, REQUEST_DEBOUNCE_MS);
@@ -438,7 +413,7 @@ async function loadInstallations() {
   state.abort = requestAbort;
   state.loading = true;
   clearUnavailableRetry({ resetBackoff: false });
-  // The previous attempt's failure is not the outcome of this new attempt.
+
   setInstallationStatus('loading');
   try {
     const fetchInstallations = async (exact) => {
@@ -453,18 +428,14 @@ async function loadInstallations() {
     };
 
     let payload = await fetchInstallations(false);
-    // A SATURATED snapped tile was truncated upstream, so features from the
-    // snap's extra ring may have crowded out sites actually on screen. Re-ask
-    // for the exact viewport (separately keyed and cached) before rendering.
+
     let saturated = installationResponseSaturated(payload);
     if (saturated) {
       payload = await fetchInstallations(true);
       saturated = installationResponseSaturated(payload);
     }
     const normalized = normalizeMilitaryInstallations(payload, payload.retrievedAt || new Date().toISOString());
-    // The proxy answers a bbox at least as large as the viewport; keep only what
-    // was actually asked for so nothing off-screen reaches the map or the
-    // "current viewport only" context claim.
+
     const records = normalized.records.filter((record) => installationWithinViewport(record, box));
     let placesError = null;
     if (state.googleSearchRequested) {
@@ -515,8 +486,7 @@ async function loadInstallations() {
     state.recordById = new Map(state.records.map((record) => [record.id, record]));
     state.lastUpdate = Date.now();
     state.stale = payload.status === 'stale';
-    // Even the exact-viewport retry can saturate in a dense area. Say so rather
-    // than implying the view is completely surveyed.
+
     state.saturated = saturated;
     state.failureReason = null;
     clearUnavailableRetry();
@@ -534,7 +504,7 @@ async function loadInstallations() {
     setInstallationStatus('unavailable', error?.message || 'Installation context unavailable');
     scheduleUnavailableRetry();
   } finally {
-    // An older aborted request must not clear a newer request's busy state.
+
     if (state.abort === requestAbort) {
       state.abort = null;
       state.loading = false;
@@ -560,8 +530,7 @@ const militaryInstallationsLayer = {
     state.enabled = true;
     registerPickOwner(LAYER_ID, (id) => state.recordById.has(id));
     state.dataSource.show = true;
-    // DataLayerManager invokes update() immediately after enable(), which owns
-    // the first fetch. Avoid racing it with a second aborting request here.
+
   },
   disable() {
     state.enabled = false;
@@ -578,7 +547,7 @@ const militaryInstallationsLayer = {
     setInstallationStatus('idle');
   },
   update() { return loadInstallations(); },
-  /** Request a one-shot Google Maps Places search around the current map view. */
+
   searchNearby() {
     state.googleSearchRequested = true;
     return loadInstallations();
@@ -609,8 +578,7 @@ const militaryInstallationsLayer = {
         record.latitude,
         record.longitude,
       ) > approximateLimit) continue;
-      // The awareness disk is projected onto the ground. Confirm candidates
-      // with an exact ellipsoidal surface distance and reusable scratch state.
+
       distanceEndpointScratch.longitude = Cesium.Math.toRadians(record.longitude);
       distanceEndpointScratch.latitude = Cesium.Math.toRadians(record.latitude);
       distanceEndpointScratch.height = 0;
@@ -638,8 +606,7 @@ const militaryInstallationsLayer = {
   focusById(id) {
     const record = state.recordById.get(String(id));
     if (!record || !state.viewer) return false;
-    // No camera flight without a real selection: a flight plus a stale subject
-    // reads as success to Context navigation and strands NEXT on this item.
+
     if (!selectRecord(record.id)) return false;
     state.viewer.camera.flyToBoundingSphere(
       new Cesium.BoundingSphere(

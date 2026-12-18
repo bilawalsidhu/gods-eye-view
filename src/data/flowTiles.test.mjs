@@ -1,4 +1,4 @@
-// src/data/flowTiles.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,15 +13,13 @@ import {
 } from './flowTiles.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Real TomTom flow tile, downtown Austin z12 x935 y1686 (probed live 2026-07-16).
+
 const FIXTURE = path.join(__dirname, 'fixtures', 'tomtom-flow-austin-12-935-1686.pbf');
 const FIXTURE_TILE = { z: 12, x: 935, y: 1686 };
 
 function loadFixture() {
   return fs.readFileSync(FIXTURE);
 }
-
-// ── decodeFlowTile against the real fixture ─────────────────
 
 test('fixture decode: more than 50 flow segments', () => {
   const segments = decodeFlowTile(loadFixture(), FIXTURE_TILE.z, FIXTURE_TILE.x, FIXTURE_TILE.y);
@@ -58,15 +56,13 @@ test('fixture decode: segment shape is {coords, trafficLevel, roadType, closure}
     assert.equal(typeof s.roadType, 'string');
     assert.equal(typeof s.closure, 'boolean');
   }
-  // The fixture carries real closures — closure decoding is exercised, not vacuous.
+
   assert.ok(segments.some((s) => s.closure === true), 'expected at least one closure in fixture');
 });
 
 test('decode of a non-MVT buffer returns [] (defensive)', () => {
   assert.deepEqual(decodeFlowTile(Buffer.from('not a protobuf tile'), 12, 935, 1686), []);
 });
-
-// ── tilesForBounds (re-exported slippy math) ────────────────
 
 test('tilesForBounds: 30.2672,-97.7431 @ z12 -> covers x935 y1686', () => {
   const tiles = tilesForBounds({
@@ -79,9 +75,6 @@ test('tilesForBounds: 30.2672,-97.7431 @ z12 -> covers x935 y1686', () => {
   );
 });
 
-// ── fetchFlowForBounds (stubbed fetch: cache + abort) ───────
-
-/** Bounds fully inside the fixture tile. */
 const FIXTURE_BOUNDS = { south: 30.24, north: 30.26, west: -97.76, east: -97.74 };
 
 function stubFetch(impl) {
@@ -131,7 +124,7 @@ test('fetchFlowForBounds: decode cache serves repeat calls within TTL (no refetc
 test('fetchFlowForBounds: aborted signal rejects (AbortSignal-aware)', async () => {
   resetFlowTileCache();
   const restore = stubFetch(async (url, opts) => {
-    // Mimic real fetch abort semantics.
+
     if (opts?.signal?.aborted) {
       const err = new Error('aborted');
       err.name = 'AbortError';

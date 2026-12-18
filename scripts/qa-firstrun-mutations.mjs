@@ -1,24 +1,5 @@
 #!/usr/bin/env node
-/**
- * Are the first-run launcher's pins actually load-bearing?
- *
- * A pin that only goes red when you delete the whole feature proves very little.
- * This reverts each decision INDIVIDUALLY — the smallest edit that reintroduces
- * the original defect or contradicts the owner's ruling — and requires
- * src/firstRunExperience.test.mjs to go red for it. Every entry names what it
- * restores, so the count is reproducible rather than asserted in a commit
- * message.
- *
- *   node scripts/qa-firstrun-mutations.mjs
- *
- * Every touched file is restored on exit, including on failure.
- *
- * NOTE: two mutations edit vite.config.js, and a running dev server watches that
- * file and restarts on every write. Writes are therefore content-guarded below
- * so the file is touched exactly twice per mutation instead of on every
- * iteration — enough that a dev server survives, but expect it to restart. If
- * you are mid-QA on a live server, run this before or after, not during.
- */
+
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +20,7 @@ const FILES = {
 
 /** @type {Array<{defect: string, file: keyof FILES, from: string, to: string}>} */
 const MUTATIONS = [
-  // ── Show policy (owner ruling: session-scoped dismiss vs durable checkbox) ──
+
   {
     defect: 'dismissing writes the DURABLE key, so the launcher never returns',
     file: 'module',
@@ -113,7 +94,6 @@ const MUTATIONS = [
     to: '    return resolveStore(kind, injected)?.getItem?.(key) ?? null;\n  } finally {\n    // no catch\n  }',
   },
 
-  // ── ESC arbitration ───────────────────────────────────────────────────────
   {
     defect: 'the key handler trusts the CLASS, so an invisible card eats ESC',
     file: 'module',
@@ -169,8 +149,7 @@ const MUTATIONS = [
     to: '    /* belt removed */',
   },
   {
-    // Anchored past the call so it cannot land on the cockpit disclosure's own
-    // stopImmediatePropagation() a few lines below and prove nothing about this.
+
     defect: 'the radio disclosure returns to stopPropagation, so one ESC does two things',
     file: 'ui',
     from: '      event.stopImmediatePropagation();\n      setRadioDisclosure(false, { returnFocus: true });',
@@ -195,7 +174,6 @@ const MUTATIONS = [
     to: 'the launcher always turns up eventually for that page',
   },
 
-  // ── The checkbox may not promise what storage refused ─────────────────────
   {
     defect: 'a refused write leaves the box ticked, promising a suppression nobody stored',
     file: 'module',
@@ -228,7 +206,6 @@ const MUTATIONS = [
     to: "if (panelId === 'pp-toggles') collapsed = true;",
   },
 
-  // ── Mission definitions ────────────────────────────────────────────────────
   {
     defect: 'the removed INFRASTRUCTURE tile comes back as a one-click globe dump',
     file: 'module',
@@ -302,7 +279,6 @@ const MUTATIONS = [
     to: 'return ENVIRONMENTAL_LABELS.ENVIRONMENTAL;',
   },
 
-  // ── Defaults interplay (the ruling this whole integration turns on) ────────
   {
     defect: "mission layer enables stop persisting, unlike the clicks they stand for",
     file: 'module',
@@ -334,7 +310,6 @@ const MUTATIONS = [
     to: ' * (notes removed)',
   },
 
-  // ── Accessibility and the transplant defects ──────────────────────────────
   {
     defect: 'disabling the focused tile drops the keyboard to <body> mid-flight',
     file: 'module',
@@ -396,16 +371,13 @@ const MUTATIONS = [
     to: '  /* scroll removed */',
   },
   {
-    // Anchored to the launcher's OWN selectors: style.css has four other
-    // reduced-motion blocks, and a bare `@media` anchor would mutate one of
-    // those instead and prove nothing about this feature.
+
     defect: "the launcher's reduced-motion opt-out is dropped",
     file: 'css',
     from: '  #first-run-launcher,\n  .first-run-choices button,\n  .first-run-arrow { transition: none; }\n  /* Scrolling a tile into view must not animate either. */\n  .first-run-choices { scroll-behavior: auto; }',
     to: '  .first-run-nothing { transition: none; }',
   },
 
-  // ── Markup and startup ordering ───────────────────────────────────────────
   {
     defect: 'a mission tile is dropped from the menu',
     file: 'html',
@@ -449,7 +421,6 @@ const MUTATIONS = [
     to: 'initFirstRunExperience({ styleManager });',
   },
 
-  // ── Voice: schema must not drift ──────────────────────────────────────────
   {
     defect: 'the voice TOOL SCHEMA is edited (a Realtime prompt-cache bust)',
     file: 'vite',
@@ -467,7 +438,6 @@ const MUTATIONS = [
 const originals = new Map();
 for (const [key, file] of Object.entries(FILES)) originals.set(key, fs.readFileSync(file, 'utf8'));
 
-/** Write only on a real change: a no-op write still wakes every file watcher. */
 const write = (file, next) => {
   if (fs.readFileSync(file, 'utf8') !== next) fs.writeFileSync(file, next);
 };

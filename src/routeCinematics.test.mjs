@@ -1,12 +1,5 @@
-/**
- * fly_route cinematic pins.
- *
- * The dolly is watched, not read, so these lock the qualities an owner can see
- * in a screen recording: it starts and stops from rest, it never steps speed,
- * it rolls INTO turns by a bounded amount and rolls back out, it never clips
- * the mesh, it flattens under prefers-reduced-motion, and it stops the instant
- * anything interrupts it.
- */
+
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
@@ -35,11 +28,6 @@ import {
 const FRAME_S = 1 / 60;
 const CRUISE_M_S = { slow: 20, normal: 40, fast: 90 };
 
-/**
- * Roll of an applied camera frame, in degrees, + = right wing down. This is
- * what Cesium derives from a direction/up pair, so pins that read it are
- * reading the orientation a viewer would actually see.
- */
 function rollDegOf(eye, direction, up) {
   const surfaceUp = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(eye, new Cesium.Cartesian3());
   const right = Cesium.Cartesian3.normalize(
@@ -54,19 +42,10 @@ function rollDegOf(eye, direction, up) {
   return Cesium.Math.toDegrees(Math.atan2(sin, Cesium.Cartesian3.dot(levelUp, up)));
 }
 
-/**
- * A viewer whose camera actually MODELS orientation: setView with a
- * direction/up pair updates heading/pitch/roll the way Cesium's own
- * decomposition does, and setView with an explicit roll writes it back. Without
- * that, a pin can only prove the code called setView — not that the horizon
- * the user is left holding is level.
- */
 function createTickableViewer({ heightM = 700 } = {}) {
   const listeners = [];
   const setViews = [];
-  // The tick derives dt from the wall clock, so a synchronous test loop would
-  // advance the flight by ~0 no matter how many times it ticked. Stub the
-  // clock and step it explicitly.
+
   const realPerformance = globalThis.performance;
   let nowMs = 0;
   globalThis.performance = { now: () => nowMs };
@@ -82,9 +61,7 @@ function createTickableViewer({ heightM = 700 } = {}) {
     setView(options) {
       setViews.push(options);
       const orientation = options?.orientation;
-      // A destination ALWAYS moves the camera, whatever orientation form came
-      // with it. Branching on the orientation shape instead would let a
-      // levelling call that also passed a destination slip past the pose pin.
+
       if (options?.destination) camera.positionWC = options.destination;
       if (orientation?.direction) {
         camera.roll = Cesium.Math.toRadians(rollDegOf(
@@ -103,8 +80,7 @@ function createTickableViewer({ heightM = 700 } = {}) {
       canvas: { addEventListener() {}, removeEventListener() {} },
       tweens: [],
       requestRender() {},
-      // A live app has a rendered surface under the route; the mesh probe reads
-      // it, so these flights start immediately rather than arming.
+
       sampleHeight: () => 0,
     },
     camera,
@@ -121,12 +97,10 @@ function createTickableViewer({ heightM = 700 } = {}) {
   };
 }
 
-/** The floor a flight is holding, for assertions that care about the value. */
 function flight_floorOf(flight) {
   return flight.floorM;
 }
 
-/** Unit horizontal component of a pitched camera direction at `eye`. */
 function horizontalOf(eye, direction) {
   const surfaceUp = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(eye, new Cesium.Cartesian3());
   const vertical = Cesium.Cartesian3.multiplyByScalar(
@@ -137,7 +111,6 @@ function horizontalOf(eye, direction) {
   );
 }
 
-/** Build a flight the way flyRoute() does, from [lon, lat] degrees. */
 function flightFrom(lonLat, options = {}) {
   const pts = lonLat.map(([lon, lat]) => Cesium.Cartesian3.fromDegrees(lon, lat, 0));
   const cumM = [0];
@@ -147,13 +120,11 @@ function flightFrom(lonLat, options = {}) {
   return createRouteFlight({ pts, cumM, ...options });
 }
 
-/** Fly the whole route at a fixed frame rate and record every frame. */
 function record(flight, { maxFrames = 20000 } = {}) {
   const frames = [];
   for (let i = 0; i < maxFrames; i += 1) {
     const frame = advanceRouteFlight(flight, FRAME_S);
-    // Arming frames carry no pose — the dolly is waiting for terrain, and the
-    // camera is deliberately untouched.
+
     if (frame.arming) continue;
     frames.push({
       progress: frame.progress,
@@ -178,12 +149,11 @@ function maxStep(values) {
   return worst;
 }
 
-// Austin: a 6-waypoint route with two sharp turns (a right, then a left).
 const TWO_TURN_ROUTE = [
   [-97.7600, 30.2600],
   [-97.7480, 30.2600],
-  [-97.7480, 30.2700], // sharp LEFT (east → north)
-  [-97.7350, 30.2700], // sharp RIGHT (north → east)
+  [-97.7480, 30.2700],
+  [-97.7350, 30.2700],
   [-97.7350, 30.2800],
   [-97.7220, 30.2800],
 ];
@@ -195,20 +165,15 @@ test('the speed profile eases in and out with no step anywhere', () => {
   const speeds = frames.map((f) => f.speed);
   const cruise = CRUISE_M_S.normal;
 
-  // Starts and ends from rest — no instant velocity step at either end.
   assert.ok(speeds[0] < cruise * 0.05, `start speed ${speeds[0].toFixed(2)} must be ~0`);
   assert.ok(speeds.at(-1) < cruise * 0.05, `end speed ${speeds.at(-1).toFixed(2)} must be ~0`);
 
-  // Bounded acceleration for the whole flight: the profile is continuous, and
-  // no waypoint crossing perturbs it (segment-constant speed is gone).
   assert.ok(maxStep(speeds) < 0.6, `per-frame speed step ${maxStep(speeds).toFixed(3)} m/s too large`);
 
-  // Cruise plateau is exactly flat — waypoints are invisible to the profile.
   const plateau = frames.filter((f) => f.progress > 0.4 && f.progress < 0.6).map((f) => f.speed);
   assert.ok(plateau.length > 10);
   assert.ok(maxStep(plateau) < 1e-9, 'the cruise plateau must not wobble at waypoints');
 
-  // Distance advances monotonically and lands exactly on the route end.
   const traveled = frames.map((f) => f.traveledM);
   for (let i = 1; i < traveled.length; i += 1) {
     assert.ok(traveled[i] >= traveled[i - 1] - 1e-9, 'the dolly never runs backwards');
@@ -240,8 +205,7 @@ test('routeSpeedProfile is continuous, normalized, and zero at both ends', () =>
   assert.equal(routeSpeedProfile(0, r).speed, 0);
   assert.ok(Math.abs(routeSpeedProfile(1, r).distance - 1) < 1e-12);
   assert.equal(routeSpeedProfile(1, r).speed, 0);
-  // Sampled derivative matches the reported speed everywhere (the closed-form
-  // distance really is the integral of the speed curve).
+
   const cruiseShare = 1 / (1 - r);
   for (let u = 0.001; u < 1; u += 0.001) {
     const h = 1e-5;
@@ -249,7 +213,7 @@ test('routeSpeedProfile is continuous, normalized, and zero at both ends', () =>
     const reported = routeSpeedProfile(u, r).speed * cruiseShare;
     assert.ok(Math.abs(derivative - reported) < 1e-3, `derivative mismatch at u=${u.toFixed(3)}`);
   }
-  // Short flights cap the ramp share rather than easing for the whole runtime.
+
   assert.equal(routeRampFraction(1), 0.35);
   assert.equal(routeRampFraction(0), 0);
 });
@@ -258,23 +222,19 @@ test('turns bank into the corner, capped, and roll in and out smoothly', () => {
   const frames = record(flightFrom(TWO_TURN_ROUTE));
   const banks = frames.map((f) => f.bankDeg);
 
-  // Level at both ends.
   assert.ok(Math.abs(banks[0]) < 0.01, 'the dolly starts wings level');
   assert.ok(Math.abs(banks.at(-1)) < 1.5, 'the dolly finishes near wings level');
 
-  // Capped — this is a map, not a flight sim.
   const peak = Math.max(...banks.map(Math.abs));
   assert.ok(peak <= ROUTE_CINEMA.maxBankDeg + 1e-9, `bank ${peak.toFixed(2)}° exceeded the cap`);
   assert.ok(peak > 3, `a 90° corner should read as a real bank, got ${peak.toFixed(2)}°`);
 
-  // Both directions appear: this route alternates left and right corners.
   assert.ok(Math.min(...banks) < -3, 'the left turns bank left');
   assert.ok(Math.max(...banks) > 3, 'the right turns bank right');
-  // The FIRST corner is a left, and the roll follows the path, not a clock.
+
   const firstRoll = banks.find((deg) => Math.abs(deg) > 3);
   assert.ok(firstRoll < 0, `the first corner is a left turn, rolled ${firstRoll?.toFixed(2)}°`);
 
-  // Smooth entry/exit: no roll step a viewer could see as a snap.
   assert.ok(maxStep(banks) < 0.25, `per-frame roll step ${maxStep(banks).toFixed(3)}° too large`);
 });
 
@@ -294,13 +254,12 @@ test('a hairpin saturates the cap without exceeding it', () => {
 test('the banked up vector is a roll about the camera forward axis, not a skew', () => {
   const frames = record(flightFrom(TWO_TURN_ROUTE));
   for (const frame of frames) {
-    // Orthonormal frame: an up vector that is not perpendicular to direction
-    // would shear the view when Cesium converts it to heading/pitch/roll.
+
     assert.ok(Math.abs(Cesium.Cartesian3.magnitude(frame.up) - 1) < 1e-9);
     assert.ok(Math.abs(Cesium.Cartesian3.magnitude(frame.direction) - 1) < 1e-9);
     assert.ok(Math.abs(Cesium.Cartesian3.dot(frame.up, frame.direction)) < 1e-9);
   }
-  // Pitch stays locked at the designed look-down angle for the whole flight.
+
   for (const frame of frames) {
     const surfaceUp = Cesium.Ellipsoid.WGS84.geodeticSurfaceNormal(frame.eye, new Cesium.Cartesian3());
     const pitchDeg = -Cesium.Math.toDegrees(
@@ -324,29 +283,21 @@ test('altitude breathes around the requested mean and rises into turns', () => {
     `climbed to ${max.toFixed(1)} m`,
   );
   assert.ok(max - min > 5, 'the altitude should actually breathe');
-  // Vertical rate stays gentle. The peak is the climb INTO a corner (against
-  // 40 m/s of ground speed — a shallow swell); rolling back out sinks far
-  // slower, because the lift tracks the roll on a deliberately lazy filter.
+
   const verticalMps = maxStep(heights) / FRAME_S;
   assert.ok(verticalMps < 7, `vertical rate reached ${verticalMps.toFixed(2)} m/s`);
 
-  // Breathing alone is zero-mean: one wavelength integrates to nothing, so the
-  // requested altitude stays the mean of a straight run.
   let sum = 0;
   const samples = 2000;
   for (let i = 0; i < samples; i += 1) sum += routeAltitudeOffsetM((i / samples) * 2200, 0);
   assert.ok(Math.abs(sum / samples) < 0.2, 'breathing must be zero-mean');
-  // Turning lifts, and only lifts.
+
   assert.ok(routeAltitudeOffsetM(0, 1) > routeAltitudeOffsetM(0, 0));
   assert.ok(routeAltitudeOffsetM(0, -1) > routeAltitudeOffsetM(0, 0));
 });
 
 test('a rise is cleared BEFORE the camera reaches it, not as it arrives', () => {
-  // A 900 m ridge across the middle of the route. Clearance under the camera
-  // alone cannot prove the lookahead read exists — the floor hold adopts a rise
-  // instantly, so reading only the current cell still clears the cell you are
-  // standing on. What the lookahead buys is clearing the ridge while you are
-  // still SHORT of it, which is what this measures.
+
   const ridgeFloor = (lat, lon) => (lon > -97.745 && lon < -97.730 ? 900 : 0);
   const flight = flightFrom(TWO_TURN_ROUTE, { floorFn: ridgeFloor });
   const frames = record(flight);
@@ -363,10 +314,7 @@ test('a rise is cleared BEFORE the camera reaches it, not as it arrives', () => 
       carto.height - floorAtFrame(frames[i]) >= ROUTE_CINEMA.minClearanceM - 1e-6,
       `eye at ${carto.height.toFixed(1)} m cleared the floor under it by too little`,
     );
-    // Where the camera will BE in ~130 m of travel — half the lookahead at
-    // "normal", roughly three seconds out. Reading only the current cell still
-    // clears the cell you stand on (the floor hold adopts a rise instantly);
-    // what the ahead read buys is being high enough BEFORE you get there.
+
     while (ahead < frames.length - 1 && frames[ahead].traveledM < frames[i].traveledM + 130) ahead += 1;
     const floorAhead = floorAtFrame(frames[ahead]);
     if (floorAhead > floorAtFrame(frames[i])) {
@@ -378,28 +326,23 @@ test('a rise is cleared BEFORE the camera reaches it, not as it arrives', () => 
     }
   }
   assert.ok(approachSamples > 10, `the route must actually approach the ridge (${approachSamples} samples)`);
-  // The clamp is the last word even if the shaping constants were retuned into
-  // the ground.
+
   assert.equal(routeEyeHeightM(500, -100000), 500 + ROUTE_CINEMA.minClearanceM);
   assert.equal(routeEyeHeightM(Number.NaN, 0), ROUTE_CINEMA.meanHeightM);
 });
 
 test('a COLD corridor never descends blind — the seed holds until terrain lands', () => {
-  // The failure this exists for: OSRM route vertices carry height 0, and an
-  // unwarmed floor cell reads null. Trusting the vertex put the eye 1.3 km
-  // UNDER Albuquerque. Cold is missing data, not flat ground.
+
   const ALBUQUERQUE = [[-106.61, 35.08], [-106.55, 35.08]];
   const REAL_FLOOR_M = 1600;
   const cold = flightFrom(ALBUQUERQUE, { floorFn: () => null, cameraHeightM: 2400 });
   let first = advanceRouteFlight(cold, FRAME_S);
-  while (first.arming) first = advanceRouteFlight(cold, FRAME_S); // outlast the arm
+  while (first.arming) first = advanceRouteFlight(cold, FRAME_S);
   assert.ok(
     first.heightM > REAL_FLOOR_M,
     `a cold corridor put the eye at ${first.heightM.toFixed(0)} m, under ${REAL_FLOOR_M} m of terrain`,
   );
 
-  // And when the DEM lands a second in, the eye eases down to cruise without
-  // ever dropping below the clamp.
   const warming = flightFrom(ALBUQUERQUE, { floorFn: () => null, cameraHeightM: 2400 });
   let minClearance = Infinity;
   for (let i = 0; ; i += 1) {
@@ -416,14 +359,9 @@ test('a COLD corridor never descends blind — the seed holds until terrain land
   assert.ok(warming.armS > 0, 'the flight armed rather than racing the warm');
   assert.equal(warming.floorKnown, true, 'and it picked the floor up when it landed');
 
-  // The first real floor is an ACQUISITION, taken at once. Easing onto it would
-  // turn the gap between the safety seed and the ground into a several-hundred-
-  // metre plummet (measured: 358 m/s). After it lands, ordinary descents are
-  // eased as usual.
   const acquiring = flightFrom(ALBUQUERQUE, { floorFn: () => null, cameraHeightM: 2400 });
   assert.equal(acquiring.floorKnown, false, 'a cold construction has no floor yet');
-  // The warm lands DURING the arm — the ordinary case, and the one where the
-  // floor may be taken whole because nothing has moved yet.
+
   advanceRouteFlight(acquiring, FRAME_S);
   assert.equal(acquiring.floorM, Number.NaN === acquiring.floorM ? Number.NaN : acquiring.floorM);
   acquiring.floorFn = () => REAL_FLOOR_M;
@@ -439,17 +377,13 @@ test('a COLD corridor never descends blind — the seed holds until terrain land
   }
   assert.ok(peakVerticalMps < 7, `after acquisition the eye moved at ${peakVerticalMps.toFixed(1)} m/s`);
 
-  // A corridor that is already warm at construction never needs the seed.
   const prewarmed = flightFrom(ALBUQUERQUE, { floorFn: () => REAL_FLOOR_M, cameraHeightM: 2400 });
   assert.equal(prewarmed.floorKnown, true, 'a warm cache is adopted before the first frame');
   assert.equal(prewarmed.floorM, REAL_FLOOR_M);
 });
 
 test('a cold route ARMS for terrain rather than racing the warm', () => {
-  // The corridor warm is fire-and-forget, so the alternative to waiting is
-  // racing it. Losing that race used to put the eye at an altitude derived from
-  // the camera — 774 m underground from a LOW starting camera, which the old
-  // pin missed only because it supplied a conveniently safe 2,400 m one.
+
   const ALBUQUERQUE = [[-106.61, 35.08], [-106.55, 35.08]];
   const REAL_FLOOR_M = 1600;
   const LOW_CAMERA_M = 826;
@@ -460,8 +394,6 @@ test('a cold route ARMS for terrain rather than racing the warm', () => {
   });
   assert.equal(flight.floorKnown, false);
 
-  // While armed the camera is not touched AT ALL — no teleport onto the route,
-  // no descent, no frame to apply.
   for (let i = 0; i < 20; i += 1) {
     const frame = advanceRouteFlight(flight, FRAME_S);
     assert.equal(frame.arming, true, 'a cold dolly must not move before it has terrain');
@@ -470,7 +402,6 @@ test('a cold route ARMS for terrain rather than racing the warm', () => {
   assert.equal(flight.traveled, 0, 'and it has not advanced along the route');
   assert.ok(flight.armS > 0.3, 'the arm actually elapsed');
 
-  // The warm lands. From here the flight is ordinary, and never underground.
   cold = false;
   let minHeight = Infinity;
   for (let i = 0; i < 20000; i += 1) {
@@ -486,9 +417,7 @@ test('a cold route ARMS for terrain rather than racing the warm', () => {
 });
 
 test('the rendered mesh answers when the DEM never will — once, and only once', () => {
-  // The DEM can stay cold indefinitely (proxy down). Clipping requires terrain
-  // to BE rendered, and what is rendered is what sampleHeight reads — so the
-  // mesh probe closes the hole in the case where the hole is visible.
+
   const ALBUQUERQUE = [[-106.61, 35.08], [-106.55, 35.08]];
   const REAL_FLOOR_M = 1600;
   const probeCalls = [];
@@ -512,9 +441,6 @@ test('the rendered mesh answers when the DEM never will — once, and only once'
   }
   assert.ok(minHeight >= REAL_FLOOR_M + ROUTE_CINEMA.minClearanceM - 1e-6, `flew at ${minHeight.toFixed(0)} m`);
 
-  // ONE-SHOT, for the whole route. The acquisition re-runs every arming frame
-  // to notice the DEM landing — that part is cache reads — but the probe is
-  // latched, so a regression to per-frame sampling turns this red.
   assert.equal(probeCalls.length, 1, `the probe fired ${probeCalls.length} times over one route`);
   const totalSampleHeightCalls = probeCalls.reduce((sum, n) => sum + n, 0);
   assert.ok(
@@ -522,7 +448,6 @@ test('the rendered mesh answers when the DEM never will — once, and only once'
     `a route cost ${totalSampleHeightCalls} sampleHeight calls (budget 8)`,
   );
 
-  // A route whose cache is already warm never probes at all.
   const warmProbes = [];
   const warm = flightFrom(ALBUQUERQUE, {
     floorFn: () => REAL_FLOOR_M,
@@ -532,8 +457,6 @@ test('the rendered mesh answers when the DEM never will — once, and only once'
   for (let i = 0; i < 300; i += 1) advanceRouteFlight(warm, FRAME_S);
   assert.equal(warmProbes.length, 0, 'a warm corridor must not touch the mesh at all');
 
-  // The probe stays latched even when it answers with nothing, so an arm that
-  // runs its full 1.2 s still costs one probe.
   const blindProbes = [];
   const blind = flightFrom(ALBUQUERQUE, {
     floorFn: () => null,
@@ -544,7 +467,6 @@ test('the rendered mesh answers when the DEM never will — once, and only once'
   for (let i = 0; i < 300; i += 1) advanceRouteFlight(blind, FRAME_S);
   assert.equal(blindProbes.length, 1, `a blind probe fired ${blindProbes.length} times`);
 
-  // A hostile probe cannot take the flight down, and is still only tried once.
   let hostileCalls = 0;
   const hostile = flightFrom(ALBUQUERQUE, {
     floorFn: () => null,
@@ -560,8 +482,7 @@ test('probeMeshFloorM reports COVERAGE, not just a height', () => {
     { heightM: Number.NaN, sampled: 0, requested: 1 }, 'no scene, no reading');
   assert.deepEqual(probeMeshFloorM({ sampleHeight: () => 120 }, []),
     { heightM: Number.NaN, sampled: 0, requested: 0 }, 'no cells, no reading');
-  // Cells whose tiles are not streamed contribute NOTHING — silence must never
-  // be mistaken for flat ground, which is why the caller gets a count.
+
   const partial = probeMeshFloorM(
     { sampleHeight: (c) => (c.longitude > 0 ? 340 : undefined) },
     [{ lat: 1, lon: 1 }, { lat: 1, lon: -1 }],
@@ -572,20 +493,17 @@ test('probeMeshFloorM reports COVERAGE, not just a height', () => {
 });
 
 test('a PARTIALLY warm corridor is unresolved, and probes only the cold cells', () => {
-  // One cached cell says nothing about the ground under the other seven.
-  // Treating it as an answer let the dolly descend to 460 m over a 1,600 m
-  // rendered surface — the cache read succeeded, so neither the arm nor the
-  // probe ever ran.
+
   const ALBUQUERQUE = [[-106.61, 35.08], [-106.55, 35.08]];
   const VALLEY_M = 200;
   const RIDGE_M = 1600;
   const probedCells = [];
-  // Exactly one cell of the corridor is warm, and it is the LOW one.
+
   let warmCell = null;
   const partial = flightFrom(ALBUQUERQUE, {
     cameraHeightM: 2400,
     floorFn: (lat, lon) => {
-      if (warmCell === null) warmCell = `${lat},${lon}`; // the first cell asked for
+      if (warmCell === null) warmCell = `${lat},${lon}`;
       return `${lat},${lon}` === warmCell ? VALLEY_M : null;
     },
     probeFn: (cells) => {
@@ -610,8 +528,6 @@ test('a PARTIALLY warm corridor is unresolved, and probes only the cold cells', 
     `a half-warm corridor flew at ${minHeight.toFixed(0)} m over a ${RIDGE_M} m ridge`,
   );
 
-  // And when the probe cannot reach the cold cells either, the corridor stays
-  // UNRESOLVED: the arm runs and the launch-altitude hold carries the flight.
   let seen = null;
   const unresolved = flightFrom(ALBUQUERQUE, {
     cameraHeightM: 2400,
@@ -637,9 +553,6 @@ test('floor data arriving mid-flight blends down, and never arriving holds', () 
   const ALBUQUERQUE = [[-106.61, 35.08], [-106.55, 35.08]];
   const LAUNCH_M = 2400;
 
-  // (a) LATE arrival. Pre-departure acquisition takes the floor whole because
-  // nothing is moving yet; an arrival after the arm gave up must ease, or the
-  // gap between the safety hold and the ground becomes a mid-flight plummet.
   let cold = true;
   const late = flightFrom(ALBUQUERQUE, {
     floorFn: () => (cold ? null : 150),
@@ -651,7 +564,7 @@ test('floor data arriving mid-flight blends down, and never arriving holds', () 
   let floorBeforeArrival = Number.NaN;
   let floorOnArrivalFrame = Number.NaN;
   for (let i = 0; i < 20000; i += 1) {
-    if (i === 1200) { // ~20 s in, long after the arm expired
+    if (i === 1200) {
       cold = false;
       floorBeforeArrival = late.floorM;
     }
@@ -663,9 +576,7 @@ test('floor data arriving mid-flight blends down, and never arriving holds', () 
     previous = frame.heightM;
     if (frame.finished) break;
   }
-  // The FLOOR itself blends. Taking a mid-flight arrival whole is what the
-  // descent limiter exists to survive, not a thing to rely on: the held floor
-  // on the arrival frame must sit BETWEEN the old value and the new one.
+
   assert.ok(
     floorOnArrivalFrame < floorBeforeArrival && floorOnArrivalFrame > 150,
     `a late floor was snapped to ${floorOnArrivalFrame} rather than eased from ${floorBeforeArrival}`,
@@ -674,8 +585,6 @@ test('floor data arriving mid-flight blends down, and never arriving holds', () 
   assert.ok(worstDropMps <= 10 + 1e-6, `the release dropped the eye at ${worstDropMps.toFixed(1)} m/s`);
   assert.ok(worstDropMps > 1, 'and it did actually descend onto the real floor');
 
-  // (b) NEVER arrives. Honest degradation: hold the launch altitude for the
-  // whole route rather than descending into ground nobody has measured.
   const never = flightFrom(ALBUQUERQUE, { floorFn: () => null, cameraHeightM: LAUNCH_M });
   let minHeight = Infinity;
   for (let i = 0; i < 20000; i += 1) {
@@ -688,8 +597,6 @@ test('floor data arriving mid-flight blends down, and never arriving holds', () 
   assert.equal(never.floorKnown, false, 'and it never claimed to know the floor');
   assert.ok(never.coldFrames > 100, 'the cold branch carried the whole flight');
 
-  // The seed is bounded: at globe scale the camera's altitude says nothing
-  // about the ground under the route.
   assert.equal(routeColdSeedFloorM(0, 2400), 2140);
   assert.equal(routeColdSeedFloorM(0, 17_000_000), 5000, 'the seed is capped');
   assert.equal(routeColdSeedFloorM(0, 100), 0, 'the seed never goes below the path');
@@ -712,7 +619,6 @@ test('a flight warms its own corridor instead of waiting for contact traffic', (
   }
   assert.equal(new Set(startBatch.map((c) => `${c.lat},${c.lon}`)).size, startBatch.length, 'deduped');
 
-  // The corridor keeps being warmed AHEAD of the camera as the flight runs.
   for (let i = 0; i < 60 * 6; i += 1) advanceRouteFlight(flight, FRAME_S);
   assert.ok(warmed.length > 1, 'the rolling lookahead warm never fired');
   const later = warmed.at(-1);
@@ -721,14 +627,12 @@ test('a flight warms its own corridor instead of waiting for contact traffic', (
     'the rolling warm must move ahead of the camera, not re-warm the start',
   );
 
-  // A warm hook that throws must not take the flight down with it.
   const hostile = flightFrom([[-106.61, 35.08], [-106.55, 35.08]], {
     floorFn: () => 1600,
     warmFn: () => { throw new Error('proxy down'); },
   });
   assert.ok(Number.isFinite(advanceRouteFlight(hostile, FRAME_S).heightM));
 
-  // The collector itself is bounded and ordered.
   const cells = routeCorridorCells(flight, 0, 1e9, 12);
   assert.equal(cells.length, 12, 'the cap is honoured');
 });
@@ -736,16 +640,12 @@ test('a flight warms its own corridor instead of waiting for contact traffic', (
 test('the shaping floor is smoothed both ways, and the CLAMP reads the raw sample', () => {
   assert.equal(routeFloorHoldM(Number.NaN, 120, FRAME_S), 120, 'a cold hold adopts the first sample');
   assert.equal(routeFloorHoldM(400, Number.NaN, FRAME_S), 400, 'a cold cell keeps the held floor');
-  // Both directions ease: floor cells are a ~111 m staircase, and adopting a
-  // rise instantly popped the eye at every boundary (21.7 m/s over flat ground).
+
   const rising = routeFloorHoldM(100, 900, FRAME_S);
   assert.ok(rising > 100 && rising < 130, `a rise should ease, got ${rising}`);
   const sinking = routeFloorHoldM(900, 100, FRAME_S);
   assert.ok(sinking < 900 && sinking > 880, `a descent should ease, got ${sinking}`);
 
-  // Safety does not depend on that smoothing: a cliff appearing under the
-  // camera is cleared on the frame it is SEEN, because the clamp reads the raw
-  // sample rather than the smoothed one.
   const flight = flightFrom(STRAIGHT_ROUTE, { floorFn: () => 0 });
   advanceRouteFlight(flight, FRAME_S);
   flight.floorFn = () => 5000;
@@ -765,16 +665,14 @@ test('prefers-reduced-motion flattens the roll and the altitude shaping', () => 
     assert.ok(Math.abs(frame.aglM - ROUTE_CINEMA.meanHeightM) < 1e-6, 'altitude holds flat');
     assert.ok(Math.abs(Cesium.Cartesian3.dot(frame.up, frame.direction)) < 1e-9);
   }
-  // Easing survives: a reduced-motion flight still starts and stops from rest,
-  // because an abrupt stop is the motion a viewer feels most.
+
   assert.ok(frames[0].speed < 2);
   assert.ok(frames.at(-1).speed < 2);
   assert.equal(routeAltitudeOffsetM(500, 0.5, true), 0);
 });
 
 test('the reduced-motion PREFERENCE reaches a real flight, not just the flag', () => {
-  // Injecting state.reducedMotion proves the shaping honours a boolean. It does
-  // not prove the OS preference is ever read — this drives the public path.
+
   const priorWindow = globalThis.window;
   const queries = [];
   globalThis.window = {
@@ -814,9 +712,7 @@ test('the reduced-motion PREFERENCE reaches a real flight, not just the flag', (
 });
 
 test('an exact U-turn reverses the heading instead of flying the return leg backwards', () => {
-  // A Cartesian lerp cannot cross an antipodal pair: below t=0.5 the blend
-  // still points the old way, and no per-frame t ever reaches 0.5. The camera
-  // used to look BACKWARDS down the entire return leg (direction·travel = −1).
+
   const OUT_AND_BACK = [[-97.76, 30.26], [-97.74, 30.26], [-97.76, 30.26]];
   const flight = flightFrom(OUT_AND_BACK, { speed: 'slow', floorFn: () => 0 });
   const outbound = Cesium.Cartesian3.normalize(
@@ -843,8 +739,6 @@ test('an exact U-turn reverses the heading instead of flying the return leg back
     `the return leg looked backwards (worst dot ${worstBack.toFixed(3)}; the lerp bug reads −1)`,
   );
 
-  // And the U-turn's bank direction is decided once, not re-rolled every frame
-  // by the sign of a floating-point zero.
   const banks = frames.map((f) => f.bankDeg);
   let flips = 0;
   for (let i = 1; i < banks.length; i += 1) {
@@ -860,11 +754,10 @@ test('signedTurnRad is deterministic at exactly 180°', () => {
   const up = new Cesium.Cartesian3(0, 0, 1);
   const east = new Cesium.Cartesian3(1, 0, 0);
   const west = new Cesium.Cartesian3(-1, 0, 0);
-  // Both signed-zero orderings must agree: the cross product is (0, 0, ±0) and
-  // atan2 would hand back +π or −π depending on which zero came out.
+
   assert.equal(signedTurnRad(east, west, up), Math.PI);
   assert.equal(signedTurnRad(west, east, up), Math.PI);
-  // Ordinary turns are unaffected.
+
   const north = new Cesium.Cartesian3(0, 1, 0);
   assert.ok(signedTurnRad(east, north, up) < 0, 'east → north is a LEFT turn');
   assert.ok(signedTurnRad(north, east, up) > 0, 'north → east is a RIGHT turn');
@@ -900,8 +793,6 @@ test('an interrupt MID-BANK stops the dolly and puts the horizon back level', ()
   viewer.tick();
   assert.ok(viewer.setViews.length >= 2, 'an active dolly drives the camera every tick');
 
-  // Fly on until the REAL camera is genuinely banked. Cutting a level camera
-  // would prove nothing about levelling.
   for (let i = 0; i < 20000 && Math.abs(viewer.rollDeg()) < 3; i += 1) viewer.tick(FRAME_S);
   const rollAtCut = viewer.rollDeg();
   assert.ok(Math.abs(rollAtCut) >= 3, `the camera must be banked before the cut (${rollAtCut.toFixed(2)}°)`);
@@ -919,9 +810,7 @@ test('an interrupt MID-BANK stops the dolly and puts the horizon back level', ()
     Math.abs(viewer.rollDeg()) < 1e-9,
     `the horizon was left tilted at ${viewer.rollDeg().toFixed(3)}° after the cut`,
   );
-  // Levelling preserves where the camera was looking — it is not a re-frame.
-  // Asserted NUMERICALLY, not just by the omitted destination: position,
-  // heading and pitch must come out the far side unchanged.
+
   const levelling = viewer.setViews.at(-1);
   assert.equal(levelling.orientation.roll, 0);
   assert.equal(levelling.destination, undefined, 'levelling must not move the camera');
@@ -938,7 +827,6 @@ test('an interrupt MID-BANK stops the dolly and puts the horizon back level', ()
   viewer.tick();
   assert.equal(viewer.setViews.length, writesAtCut, 'no camera write survives the interrupt');
 
-  // A second interrupt is inert, and never resurrects the flight.
   assert.equal(interruptCameraMotion('again').wasActive, false);
   assert.equal(getActiveCameraMotion(), null);
 });
@@ -946,8 +834,7 @@ test('an interrupt MID-BANK stops the dolly and puts the horizon back level', ()
 test('a completed dolly lands wings level and releases the slot', () => {
   const viewer = createTickableViewer();
   initCameraVerbs(viewer.viewer, () => null);
-  // A route that is still turning as it ends — the case where a bank would
-  // otherwise be frozen into the final frame.
+
   const started = flyRoute([{
     type: 'route',
     label: 'ends in a corner',
@@ -968,7 +855,7 @@ test('a completed dolly lands wings level and releases the slot', () => {
     Math.abs(viewer.rollDeg()) < 1e-3,
     `the flight ended holding ${viewer.rollDeg().toFixed(5)}° of roll`,
   );
-  // The roll came out through the ease-out, not as a snap on the last frame.
+
   const rolls = viewer.setViews
     .filter((v) => v.orientation?.direction)
     .map((v) => rollDegOf(v.destination, v.orientation.direction, v.orientation.up));
@@ -980,8 +867,7 @@ test('a completed dolly lands on the last waypoint', () => {
   const flight = flightFrom(STRAIGHT_ROUTE, { speed: 'fast' });
   const frames = record(flight);
   assert.equal(frames.at(-1).progress, 1);
-  // The final frame is applied before the slot is released — the camera lands
-  // on the route's last waypoint rather than stopping short of it.
+
   const endpoint = Cesium.Cartesian3.fromDegrees(...STRAIGHT_ROUTE.at(-1), 0);
   const endCarto = Cesium.Cartographic.fromCartesian(frames.at(-1).eye);
   const endGround = Cesium.Cartesian3.fromRadians(endCarto.longitude, endCarto.latitude, 0);
@@ -990,13 +876,12 @@ test('a completed dolly lands on the last waypoint', () => {
 });
 
 test('the 0.5 s duration floor is the one place the speed word is not the mean', () => {
-  // Documented, not accidental: a route shorter than the camera is tall would
-  // otherwise be an instant teleport (and divides the profile by ~zero).
+
   const tiny = flightFrom([[-97.7600, 30.2600], [-97.75995, 30.2600]]);
   assert.ok(tiny.totalM < 10, `fixture should be a few metres, got ${tiny.totalM.toFixed(1)}`);
   assert.equal(tiny.durationS, 0.5, 'the floor applies');
   assert.ok(tiny.totalM / tiny.durationS < CRUISE_M_S.normal, 'and it flies SLOWER than asked, never faster');
-  // Anything long enough to see keeps the contract exactly.
+
   const normal = flightFrom(TWO_TURN_ROUTE);
   assert.ok(Math.abs((normal.totalM / normal.durationS) - CRUISE_M_S.normal) < 1e-9);
 });

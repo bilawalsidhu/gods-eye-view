@@ -1,11 +1,5 @@
-// Overpass proxy Tier A hardening (voice-engine evaluation doc §4.1, field test
-// 2026-07-23): region/state boundary pivots return multi-MB coastline geometry that
-// blew the old 12 MB read cap and 16 s client budget (Sicily never traced). The proxy
-// now simplifies giant `out geom` payloads server-side before caching/serving, and
-// boundary-class queries (is_in / pivot) get a longer disk TTL — boundaries change
-// ≈never. Pure-function tests, no network.
-//
-// Run with: npm test   (node --test)
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -99,20 +93,18 @@ test('preflight treats cached refusals as misses without spending extra quota', 
   }
 });
 
-/** Synthetic dense ring: N points on a circle with sub-tolerance jitter. */
 function denseRing(n, { latC = 37.5, lonC = 14.2, radiusDeg = 0.5 } = {}) {
   const pts = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 2 * Math.PI;
-    // Jitter far below the simplification tolerance so the ring is genuinely
-    // redundant — a correct simplifier should collapse most of it.
+
     const jitter = (i % 7) * 0.000004;
     pts.push({
       lat: latC + Math.sin(a) * (radiusDeg + jitter),
       lon: lonC + Math.cos(a) * (radiusDeg + jitter),
     });
   }
-  pts.push({ ...pts[0] }); // closed ring
+  pts.push({ ...pts[0] });
   return pts;
 }
 
@@ -137,7 +129,7 @@ test('simplify: relation member geometries are decimated too', () => {
       id: 2,
       members: [
         { type: 'way', role: 'outer', geometry: ring },
-        { type: 'node', role: 'admin_centre' }, // no geometry — must survive untouched
+        { type: 'node', role: 'admin_centre' },
       ],
     }],
   });
@@ -162,11 +154,7 @@ test('simplify: geometry stays within tolerance of the original shape', () => {
   const body = JSON.stringify({ elements: [{ type: 'way', id: 4, geometry: ring }] });
   const out = JSON.parse(simplifyOverpassPayloadBody(body, TEST_OPTS));
   const g = out.elements[0].geometry;
-  // Every original vertex must lie near SOME kept vertex — a circle of kept
-  // points at spacing s has every dropped point within ~s/2 along the arc, and
-  // DP guarantees perpendicular deviation ≤ tolerance. Loose sanity bound: no
-  // original point farther than 8× tolerance from the nearest kept point pair
-  // is possible for a smooth ring; check a sampled subset for speed.
+
   for (let i = 0; i < ring.length; i += 97) {
     const p = ring[i];
     let best = Infinity;
@@ -192,7 +180,7 @@ test('boundary-class queries detected for the long disk TTL', () => {
   assert.equal(isOverpassBoundaryQuery(
     '[out:json][timeout:25];area(3600039152)->.x;rel(pivot.x);out geom;',
   ), true);
-  // The enclosing-compound sweep and road fetches keep the default TTL.
+
   assert.equal(isOverpassBoundaryQuery(
     '[out:json][timeout:25];( way(around:1200,30.27,-97.74)["leisure"]["name"]; );out geom;',
   ), false);
@@ -201,7 +189,6 @@ test('boundary-class queries detected for the long disk TTL', () => {
   ), false);
 });
 
-/** Perpendicular distance (deg, planar approx) from p to segment a-b. */
 function pointSegDistDeg(p, a, b) {
   const vx = b.lon - a.lon;
   const vy = b.lat - a.lat;

@@ -20,10 +20,7 @@ import { MAP_STACKS } from '../mapStackController.js';
 import { readFileSync } from 'node:fs';
 
 test('every live basemap is reachable by its own id — no enum value without a voice alias', () => {
-  // B1 regression: a stack added to MAP_STACKS (and the set_map_stack enum)
-  // without a matching STACK_ALIASES entry resolves to null and throws
-  // "Unknown map stack" at the controller — a broken voice command for a
-  // shipped basemap. Every live id must self-resolve.
+
   for (const stack of MAP_STACKS) {
     assert.equal(
       normalizeStackId(stack.id),
@@ -31,10 +28,10 @@ test('every live basemap is reachable by its own id — no enum value without a 
       `set_map_stack '${stack.id}' has no self-mapping alias — voice selection would throw`,
     );
   }
-  // The Esri phrasings the voice prompt promises must also resolve.
+
   assert.equal(normalizeStackId('Esri'), 'esri-imagery');
   assert.equal(normalizeStackId('esri imagery'), 'esri-imagery');
-  // And the voice tool's enum must equal the set of live ids — no drift either way.
+
   const config = readFileSync(new URL('../../vite.config.js', import.meta.url), 'utf8');
   const enumMatch = config.match(/enum: \[('photoreal'[^\]]*)\],\s*\n\s*description: 'photoreal = Google 3D/);
   assert.ok(enumMatch, 'set_map_stack enum literal must still be findable');
@@ -49,11 +46,10 @@ test('every live basemap is reachable by its own id — no enum value without a 
 test('track_entity narration names aircraft callsign → registration → icao24', () => {
   const found = { callsign: 'SWA696', registration: 'N123AB', icao24: 'ae1fa4' };
   assert.equal(formatTrackedEntityLabel(found, 'q'), 'SWA696');
-  // A callsign-less contact must be spoken as its tail number, not the hex —
-  // otherwise the voice says "ae1fa4" at a plane the UI is labelling N123AB.
+
   assert.equal(formatTrackedEntityLabel({ ...found, callsign: null }, 'q'), 'N123AB');
   assert.equal(formatTrackedEntityLabel({ ...found, callsign: '  ', registration: ' ' }, 'q'), 'ae1fa4');
-  // Vessels and satellites carry no registration and keep their own links.
+
   assert.equal(formatTrackedEntityLabel({ name: 'EVER GIVEN', mmsi: 353136000 }, 'q'), 'EVER GIVEN');
   assert.equal(formatTrackedEntityLabel({ noradId: 25544 }, 'q'), '25544');
   assert.equal(formatTrackedEntityLabel(null, 'the ISS'), 'the ISS');
@@ -61,8 +57,7 @@ test('track_entity narration names aircraft callsign → registration → icao24
 
 test('track_entity runner narrates a callsign-less aircraft by its registration', async () => {
   globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
-  // Only the layer lookup is stubbed — the runner reaches the real formatter
-  // through its real wiring, so a broken hand-off fails this test.
+
   for (const layerId of ['flights', 'military']) {
     const { viewer, styleManager } = createVoiceNavigationHarness();
     let trackedId = null;
@@ -732,9 +727,7 @@ test('Data Layers voice inventory hides the Context coordinator while current-vi
   assert.deepEqual(menu.layers.map(({ id }) => id), ['flights']);
   const current = await runner('get_current_view_state');
   assert.deepEqual(current.layers.map(({ id }) => id), ['flights', 'military-awareness']);
-  // The Contacts mode's internal id is 'flights'; the tools accept 'contacts'.
-  // State output reports the accepted word so the model cannot read its own
-  // active context as "off", with the internal id kept for layer reasoning.
+
   assert.deepEqual(current.context, { mode: 'contacts', modeInternal: 'flights', active: true });
   assert.deepEqual(current.cockpit, { active: false, entryAllowed: true });
 });
@@ -1196,17 +1189,11 @@ test('control_cockpit resolves spoken TR-3B spellings to the tr3b class id', asy
     dataManager: { layers: new Map(), getAll: () => [] },
   });
 
-  // Analyst records carry the class as the unpunctuated id `tr3b`, but nobody
-  // says or writes it that way — every hyphenated/spaced spelling has to land on
-  // the same id or a voice query for TR-3Bs silently matches nothing. Driven
-  // through the real runner, so a broken hand-off fails here.
   for (const spoken of ['TR-3B', 'tr-3b', 'tr 3b', 'TR 3 B', 'tr3b']) {
     await runner('control_cockpit', { action: 'next', aircraftClass: spoken });
     assert.equal(calls.at(-1).aircraftClass, TR3B_CLASS, `"${spoken}" must resolve to ${TR3B_CLASS}`);
   }
 
-  // Surgical: real class ids still pass through untouched, and an unrelated
-  // hyphenated value is NOT rewritten — only the TR-3B spellings are aliased.
   for (const passthrough of ['helicopter', 'fastjet', 'widebody', 'e-3b', 'tr-3c']) {
     await runner('control_cockpit', { action: 'next', aircraftClass: passthrough });
     assert.equal(calls.at(-1).aircraftClass, passthrough);
@@ -1533,8 +1520,7 @@ test('set_context_mode forwards cancellation authority and reports a stale turn'
   assert.equal(receivedOptions.signal, controller.signal);
   assert.equal(result.ok, false);
   assert.equal(result.cancelled, true);
-  // State output speaks the tools' own vocabulary: no context reads as 'off',
-  // the word set_context_mode accepts, with the internal id kept alongside.
+
   assert.equal(result.mode, 'off');
   assert.equal(result.modeInternal, null);
   assert.equal(result.active, false);
@@ -1614,7 +1600,7 @@ test('set_context_mode pre-dispatch cancellation includes authoritative Context 
     action: 'set_context_mode',
     cancelled: true,
     error: 'Context request was cancelled before it could run',
-    // Authoritative state, reported in the vocabulary the tool accepts.
+
     mode: 'contacts',
     modeInternal: 'flights',
     active: true,
@@ -2468,18 +2454,6 @@ test('voice Radio Pause while disabled is a truthful playback-only no-op', async
   assert.equal(lifecycleCalls, 0);
 });
 
-// ---------------------------------------------------------------------------
-// Cockpit choreography must not take the Context visual lane.
-//
-// `control_cockpit` establishes Contacts as its own PRECONDITION by calling the
-// public setContextMode facade internally. That facade claims the visual
-// restore lane so a genuine operator Context request supersedes a delayed
-// shared style/detection restore — correct for the operator, wrong here: a
-// cockpit transition is inert by rule, and claiming would cancel a pending
-// shared restore the operator never overrode. These pins must be able to TELL
-// THE TWO APART, which a claim-count-only assertion cannot.
-// ---------------------------------------------------------------------------
-
 function contextClaimProbe({ entrySucceeds = true, cockpitSucceeds = true } = {}) {
   const calls = [];
   let contextMode = null;
@@ -2531,7 +2505,6 @@ test('Cockpit entry rollback also stays inert on the visual lane', async () => {
   const probe = contextClaimProbe({ cockpitSucceeds: false });
   await probe.runner('control_cockpit', { action: 'enter' });
 
-  // Establish + roll back: BOTH are this action's own choreography.
   assert.ok(probe.calls.length >= 2, `expected an entry and a rollback, saw ${probe.calls.length}`);
   for (const call of probe.calls) {
     assert.equal(call.claimVisualAuthority, false, `rollback must not claim (mode=${call.mode})`);
@@ -2544,8 +2517,7 @@ test('a genuine set_context_mode request DOES claim the visual lane', async () =
   await probe.runner('set_context_mode', { mode: 'contacts' });
 
   assert.equal(probe.calls.length, 1);
-  // The operator's own request must take authority: undefined (the facade
-  // default) or an explicit true both mean "claim".
+
   assert.notEqual(
     probe.calls[0].claimVisualAuthority,
     false,
@@ -2553,11 +2525,6 @@ test('a genuine set_context_mode request DOES claim the visual lane', async () =
   );
 });
 
-/**
- * Viewer stub for the moveEnd prewarm: enough scene graph for
- * `createGevActionRunner` to install its listeners, with every pick under the
- * test's control.
- */
 function createPrewarmHarness({ pickPosition, positionCartographic } = {}) {
   const calls = { pickPosition: 0, pickEllipsoid: 0, getPickRay: 0 };
   const position = Cesium.Cartesian3.fromDegrees(-97.74, 30.26, 900_000);
@@ -2599,7 +2566,6 @@ function createPrewarmHarness({ pickPosition, positionCartographic } = {}) {
   return { viewer, calls, fireMoveEnd: () => moveEndListener?.(), hasListener: () => !!moveEndListener };
 }
 
-/** Drive the prewarm's debounce + idle callback by hand, deterministically. */
 function withCapturedTimers(run) {
   globalThis.window = globalThis.window || {};
   const saved = {
@@ -2620,7 +2586,7 @@ function withCapturedTimers(run) {
       debounced,
       idle,
       debugLines,
-      /** moveEnd → 120 ms debounce → requestIdleCallback → the prewarm itself. */
+
       flush: () => {
         while (debounced.length) debounced.shift()();
         while (idle.length) idle.shift()();
@@ -2636,11 +2602,7 @@ function withCapturedTimers(run) {
 }
 
 test('a degenerate depth pick does not escape the view-target prewarm', () => {
-  // The demo path: a plain camera flight, no scene and no tracking. Over empty
-  // sky the depth pick comes back as NaN; converting that used to throw
-  // `DeveloperError: normalized result is not a number` from inside
-  // requestIdleCallback, where nothing could catch it — a red console error on
-  // first impression.
+
   const degenerate = new Cesium.Cartesian3(Number.NaN, Number.NaN, Number.NaN);
   withCapturedTimers(({ flush, debugLines }) => {
     const harness = createPrewarmHarness({ pickPosition: () => degenerate });
@@ -2655,18 +2617,14 @@ test('a degenerate depth pick does not escape the view-target prewarm', () => {
     assert.doesNotThrow(flush, 'a degenerate pick must not throw out of the idle callback');
 
     assert.equal(harness.calls.pickPosition, 1, 'the prewarm must actually have picked');
-    // A degenerate pick is a MISSED pick, so the cascade continues instead of
-    // carrying nonsense forward. Before the fix the NaN Cartesian was truthy
-    // and short-circuited every fallback.
+
     assert.equal(harness.calls.pickEllipsoid, 1, 'a degenerate pick must fall through to the ellipsoid');
     assert.deepEqual(debugLines, [], 'the guard handles this — the backstop must stay quiet');
   });
 });
 
 test('an unexpected prewarm failure is logged once at debug level, never thrown', () => {
-  // Belt and braces: the guard is the fix, but an idle callback is an uncaught
-  // context, so a surprise from anywhere in the scene graph must still be
-  // swallowed — and must not spam the console when its cause repeats.
+
   withCapturedTimers(({ flush, debugLines }) => {
     const harness = createPrewarmHarness({
       positionCartographic: () => { throw new Error('scene graph is mid-teardown'); },
@@ -2689,10 +2647,7 @@ test('an unexpected prewarm failure is logged once at debug level, never thrown'
 });
 
 test('a lost cross-mode switch reports every mode field in the shared vocabulary', async () => {
-  // The primary `mode` was translated first; the failure path also carries
-  // `priorMode` and a diagnostic sentence naming the mode. One leaked internal
-  // id is enough to put the model back where it started — reading 'flights'
-  // and concluding Contacts is off.
+
   globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
   const styleManager = {
     getContextModeState: () => ({ mode: null, active: false, changing: false, entering: 'flights' }),
@@ -2765,17 +2720,14 @@ test('an absent secondary mode stays absent instead of claiming to be off', asyn
 
 test('a nested Cockpit rollback result is translated too', async () => {
   globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
-  // The prior mode is Contacts, whose INTERNAL id is 'flights' — the id that
-  // must not reach the model. `active: false` keeps Contacts from reading as
-  // ready, so entry runs and the failed Cockpit rolls back to it.
+
   let contextMode = 'flights';
   const styleManager = {
     getContextModeState: () => ({ mode: contextMode, active: false, changing: false }),
     getCockpitState: () => ({ active: false }),
     getAircraftTrackingTarget: () => null,
     async setContextMode(mode) {
-      // Entry to Contacts succeeds; Cockpit then fails and the prior mode is
-      // rolled back — the rollback result is what the model reads.
+
       contextMode = mode;
       return { ok: true, action: 'set_context_mode', mode, active: true, changing: false };
     },
@@ -2802,15 +2754,6 @@ test('a nested Cockpit rollback result is translated too', async () => {
   );
 });
 
-
-/**
- * Front 5 (owner's live trial, 2026-08-22 01:42-01:44). Contacts was active
- * with contact N546PC as its subject, a DATACENTER sat in the recency slot,
- * and "how many nearby" produced 15 from a radius centred on the datacenter
- * while the panel showed 111. Two causes: the wrong centre, and two different
- * computations for one question (the panel's live-position window vs the
- * analyst's 2 000-record last-fix slice). These pin the unified engine.
- */
 function awarenessSubjectHarness({ subject, flights = [], military = [] }) {
   const position = subject ? { __subject: true } : null;
   return {
@@ -2851,9 +2794,7 @@ async function withAwareness(harness, run) {
 function analystRunner() {
   const flights = {
     id: 'flights',
-    // Deliberately a DIFFERENT population from the proximity window: this is
-    // the record slice the old engine counted, and the unified answer must not
-    // come from it.
+
     getAnalystRecords: () => ([
       { id: 'STALE1', icao24: 'aaa001', lat: 29.9, lon: -97.9 },
     ]),
@@ -2888,12 +2829,11 @@ test('front5: a nearby ask centres on the Contacts SUBJECT, not the selected dat
     const runner = analystRunner();
     const result = await runner('analyst_query', {
       layers: ['flights', 'military'],
-      // The centre the model reached for in the field: the selected datacenter.
+
       scope: { kind: 'radius', km: 250, center: { lat: 29.429371, lon: -98.486908 } },
     });
     assert.equal(result.ok, true);
-    // A centre that is NOT the subject is answered where it was asked, and is
-    // NOT silently re-pointed at the subject.
+
     assert.match(result.coverage.scope, /^radius:250km/);
     const subjectCentred = await runner('analyst_query', {
       layers: ['flights', 'military'],
@@ -2915,11 +2855,11 @@ test('front5: the spoken count and the panel window are ONE number by constructi
     military: Array.from({ length: 5 }, (_, i) => ({ id: `M${i}`, icao24: `m${i}` })),
   });
   await withAwareness(harness, async () => {
-    // What the PANEL computes for this subject...
+
     const panel = collectAircraftProximityWindow(harness.snapshot.subject.position, {
       subject: harness.snapshot.subject,
     });
-    // ...and what VOICE answers for the same subject.
+
     const spoken = await analystRunner()('analyst_query', {
       layers: ['flights', 'military'],
       scope: { kind: 'radius', km: 250 },
@@ -2968,14 +2908,6 @@ test('front5: an explicit region still uses the region engine while Contacts is 
   });
 });
 
-
-/**
- * The centre test decides whether a nearby ask is answered from the Contacts
- * window or as a general query about somewhere else. A lat/lon delta BOX gets
- * that wrong in both directions, so these pins sit exactly where a box and a
- * true distance disagree — anywhere else, both agree and prove nothing.
- * Subject is at (29.9, -97.9); 1 deg lat ~= 111.19 km, 1 deg lon ~= 96.5 km there.
- */
 function subjectWindowHarness() {
   return awarenessSubjectHarness({
     subject: { id: 'a1b2c3', label: 'N546PC' },
@@ -2985,9 +2917,7 @@ function subjectWindowHarness() {
 }
 
 test('front5: the box DIAGONAL is not the subject — 1.32 km away is somewhere else', async () => {
-  // Both deltas are under 0.01, so a box calls this the subject. The real
-  // separation is 1.32 km. This is the case the coordinator flagged: a centre
-  // far enough to be a different place, slipping through on the diagonal.
+
   globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
   await withAwareness(subjectWindowHarness(), async () => {
     const result = await analystRunner()('analyst_query', {
@@ -2999,16 +2929,14 @@ test('front5: the box DIAGONAL is not the subject — 1.32 km away is somewhere 
       'contacts-window',
       '1.32 km away must not be answered as the subject’s window',
     );
-    // And it must not masquerade: the payload names the engine that ran.
+
     assert.match(result.coverage.scope, /^radius:250km/);
     assert.notEqual(result.count, 116, 'a different place gets a different answer');
   });
 });
 
 test('front5: 0.99 km due EAST is the subject, though a degree box rejects it', async () => {
-  // A degree of longitude is short at this latitude, so 0.0103 deg is only
-  // 0.99 km — inside 1 km — yet over the 0.01 box threshold. A box would send
-  // the operator a different, smaller number for a centre that IS the contact.
+
   globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
   await withAwareness(subjectWindowHarness(), async () => {
     const result = await analystRunner()('analyst_query', {

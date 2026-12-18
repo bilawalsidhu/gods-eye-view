@@ -1,25 +1,5 @@
-/**
- * @module cctvLod
- *
- * Pure selection policy for the citywide ambient CCTV card tier.
- * Cesium-specific visibility projection stays in cctv.js; this module turns
- * the resulting in-view candidates into a bounded, nearest-first ambient
- * card set, keeps that set stable across small camera moves (eviction
- * grace), and paces static-frame refreshes per source.
- *
- * Engine adapted from Manjunath's Part C work (`fix/cctv-part-c-review`):
- * the zoom-scaled budgets, distance-ranked in-view selection, the
- * eviction-grace planner, and the source-aware refresh cadences are his,
- * retargeted from the rejected world-space static-plane ring to the
- * screen-space thumbnail cards (see
- * docs/superpowers/specs/2026-07-29-cctv-ambient-cards-design.md).
- */
 
-// Ambient-card budgets (owner round 2, item C: raised 16/24/32 → 20/28/40 —
-// "a lot of empty space"). Owner-tunable as a set, together with the card
-// scale waypoints (1,800/6,000/9,500 m, cctvCards.js) and
-// CCTV_CARD_MIN_SEP_PX: budgets say how many cameras HOLD cards, the
-// waypoints and separation say how many fit on screen.
+
 export const CCTV_AMBIENT_CARD_MAX = 40;
 export const CCTV_AMBIENT_CARD_MID = 28;
 export const CCTV_AMBIENT_CARD_MIN = 20;
@@ -52,12 +32,6 @@ export function cctvLodBudgets(cameraHeightM) {
   return { cardLimit: CCTV_AMBIENT_CARD_MAX };
 }
 
-/**
- * Selection-level incumbency (owner field-test finding 4, 2026-07-29): a
- * camera currently holding a card ranks with its distance discounted by this
- * factor, so a small camera move never batch-swaps the ring — a non-carded
- * camera displaces a carded one only when it is meaningfully (>20%) closer.
- */
 export const CCTV_CARD_INCUMBENT_FACTOR = 0.8;
 
 /**
@@ -73,13 +47,10 @@ export function incumbentRankKm(distanceKm, isIncumbent, factor = CCTV_CARD_INCU
   return isIncumbent ? km * factor : km;
 }
 
-/** Fraction of the ambient-card rank contributed by screen-center distance. */
 export const CCTV_CARD_CENTER_WEIGHT = 0.5;
 
-/** Robust pool-distance percentile used to scale the screen-space term. */
 export const CCTV_CARD_SPREAD_PERCENTILE = 0.9;
 
-/** True only when both viewport dimensions are finite positive pixels. */
 export function hasFiniteCctvViewport(viewW, viewH) {
   return Number.isFinite(viewW) && viewW > 0
     && Number.isFinite(viewH) && viewH > 0;
@@ -145,12 +116,8 @@ export function blendCenterRankKm(
   return (1 - w) * km + w * spread * fraction;
 }
 
-// Screen-distribution grid (owner round 2, item C — "a lot of empty space"):
-// pure nearest-first selection clusters winners at screen center (nearest ==
-// most central at typical view pitch) and leaves the periphery bare. The
-// viewport is bucketed into this grid and every occupied cell gets its best
 // candidate before global rank fills the rest. Owner-tunable together with
-// the budgets above.
+
 export const CCTV_CARD_GRID_COLS = 5;
 export const CCTV_CARD_GRID_ROWS = 4;
 
@@ -254,9 +221,7 @@ export function selectCctvLod(candidates, { cameraHeightM, incumbentIds, viewW, 
   const incumbents = incumbentIds instanceof Set ? incumbentIds : new Set(incumbentIds || []);
   const screened = hasFiniteCctvViewport(viewW, viewH);
   if (!screened) {
-    // Preserve the pre-refinement nearest-first path byte-for-behavior,
-    // including its acceptance of any non-empty string ID. The stricter
-    // valid-viewport rules below must not leak into this compatibility branch.
+
     const inView = (Array.isArray(candidates) ? candidates : [])
       .filter((candidate) => candidate && typeof candidate.id === 'string' && candidate.id)
       .map((candidate) => ({
@@ -300,8 +265,6 @@ export function selectCctvLod(candidates, { cameraHeightM, incumbentIds, viewW, 
     }
   }
 
-  // Only rankable, still-image, in-view, deduplicated candidates influence the
-  // robust distance scale or consume a bounded ambient-card slot.
   const stills = [...eligibleById.values()];
 
   const spreadKm = cctvCandidateSpreadKm(stills.map((candidate) => candidate.distanceKm));
@@ -320,9 +283,7 @@ export function selectCctvLod(candidates, { cameraHeightM, incumbentIds, viewW, 
   ));
 
   let cardIds;
-  // Item C: screen-distributed fill. Candidates lacking screen anchors are
-  // dropped by the distribution pass; top up from the ranked pool
-  // (defensive — cctv.js always projects anchors for in-view candidates).
+
   cardIds = distributeCctvCards(stills, { budget: budgets.cardLimit, viewW, viewH });
   if (cardIds.length < budgets.cardLimit) {
     const chosen = new Set(cardIds);
@@ -411,9 +372,6 @@ export function applyEvictionGrace({
     }
   }
 
-  // Under cap pressure the grace-period cards go first, oldest-in-grace
-  // first (they have had the longest chance to return); ties break on more
-  // misses, then id for determinism.
   graced.sort((a, b) => a.since - b.since || b.misses - a.misses || a.id.localeCompare(b.id));
   const capacity = Math.max(0, cardLimit - keepIds.length);
   const overflow = Math.max(0, graced.length - capacity);

@@ -1,17 +1,5 @@
 #!/usr/bin/env node
-/**
- * Are the floor-hold pins actually load-bearing?
- *
- * A pin that is red only when you delete the whole feature proves very little.
- * This reverts each fix INDIVIDUALLY — the smallest edit that reintroduces the
- * original defect — and requires the floor suites to go red for it. Every entry
- * names the defect it restores, so the count is reproducible rather than
- * asserted in a commit message.
- *
- *   node scripts/qa-floorhold-mutations.mjs
- *
- * Restores every file on exit, including on failure.
- */
+
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,9 +50,7 @@ const MUTATIONS = [
     ],
   },
   {
-    // The round-1 shape verbatim: memo on the RAW cell floor, checked BEFORE
-    // the hold chain runs. A parked contact whose cell never warms then
-    // returns its own unresolved answer forever.
+
     defect: 'a stationary unresolved contact memo-returns before the chain can retry',
     edits: [
       {
@@ -128,7 +114,7 @@ const MUTATIONS = [
     ],
   },
   {
-    // The owner-playtest regression: a roof neighbour taken as ground.
+
     defect: 'the neighbour lean takes the HIGHEST cell and floats a contact onto a roof',
     edits: [
       {
@@ -165,9 +151,7 @@ const MUTATIONS = [
     ],
   },
   {
-    // The from/duration shape this replaced: a FIXED anchor interpolated by
-    // CUMULATIVE elapsed time. Re-evaluated against a target that moved
-    // mid-approach it jumps by the eased fraction of the change.
+
     defect: 'the approach interpolates a fixed anchor, so a mid-approach retarget is a seam',
     edits: [
       { file: FLIGHTS, from: '      next.easeMs = nowMs;\n      const closed', to: '      const closed' },
@@ -197,8 +181,7 @@ const MUTATIONS = [
     ],
   },
   {
-    // The first cut: delete outright. An on_ground flap through a takeoff roll
-    // then cold-starts the contact under the runway (owner sighting VIR138M).
+
     defect: 'retiring the hold DELETES it, so an on_ground flap cold-starts',
     edits: [
       {
@@ -219,9 +202,7 @@ const MUTATIONS = [
     ],
   },
   {
-    // Expiry checked ONLY on the retire path: a contact that is parked and then
-    // makes no calls at all never reaches it, and rehydration cleared
-    // `retiredMs` before anything looked at it. Measured: parked 198 s, reused.
+
     defect: 'seed age is never validated at rehydration, only while still retired',
     edits: [
       {
@@ -232,8 +213,7 @@ const MUTATIONS = [
     ],
   },
   {
-    // The measured float: a 200 m seed reused 0.56 km away while the new
-    // neighbourhood read 100 m and 105 m.
+
     defect: 'a rehydrated seed outranks fresh neighbour evidence',
     edits: [
       {

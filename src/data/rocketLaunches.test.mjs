@@ -1075,11 +1075,6 @@ test('real mission build, select, refresh, deselect, disable, and destroy paths 
       'payload host getter must return the exact per-frame live-position cache',
     );
 
-    // Jitter regression net: live-state propagation advances at most once per
-    // frameNumber, and the host getter is a pure read that never advances it.
-    // Without both halves, the host label and the native dot can propagate to
-    // different wall-clock instants inside one frame — the documented
-    // label-separation jitter class.
     const payloadEntry = selectedPublication[2][2];
     const realDateNow = Date.now;
     try {
@@ -1183,7 +1178,7 @@ test('enable is transactional: a failed satellites dependency rolls the module b
     setEnabled: (id, enabled) => {
       calls.push(['setEnabled', id, enabled]);
       if (id === 'satellites' && enabled && failNextActivation) {
-        return Promise.resolve(false); // activation refused/failed
+        return Promise.resolve(false);
       }
       if (id === 'satellites') satellitesEnabled = enabled;
       return Promise.resolve(true);
@@ -1201,14 +1196,10 @@ test('enable is transactional: a failed satellites dependency rolls the module b
     rocketLaunchesLayer.attachDataManager(null);
   });
 
-  // First enable: dependency activation fails -> enable() must reject and the
-  // module must roll itself back (satellite snapshot restored AND cleared).
   await assert.rejects(() => rocketLaunchesLayer.enable(), /satellites layer/);
   const restoreCall = calls.filter(([, id, enabled]) => id === 'satellites' && enabled === false);
   assert.ok(restoreCall.length >= 1, 'rollback restored the pre-mission satellites state');
 
-  // Retry with a healthy dependency: capture must run AGAIN (a retained
-  // snapshot would skip it) and enable must succeed.
   calls.length = 0;
   failNextActivation = false;
   await rocketLaunchesLayer.enable();

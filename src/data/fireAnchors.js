@@ -1,22 +1,7 @@
-// src/data/fireAnchors.js — DEM ground anchors for rendered FIRMS detections
-// (owner field finding 2026-07-21: at close/oblique zoom over high country,
-// fire dots anchored at ellipsoid height 0 read as buried inside the terrain
-// ~1-2 km below the visible surface).
-//
-// The fix rides the height-datum ship's machinery end to end: anchors read
-// the SAME shared ground floor every other ground-adjacent consumer uses
-// (groundFloor.cachedGroundFloor — rendered-mesh cell ?? real Re:Earth DEM
-// cell), and cold cells warm through the same batched, chunked, cached
-// resolver. No 3D-Tiles sampling happens here (zero steady-state raycasts);
-// fires are static, and floor cells latch warm for the session, so each
-// rendered detection costs at most one DEM lookup EVER — and detections
-// sharing a ~111 m coarse cell share that lookup.
+
+
 import { cachedGroundFloor, resolveGroundFloorCells } from './groundFloor.js';
 
-/** @constant {number} Metres above the resolved floor for a fire anchor.
- *  The DEM is bare earth while the fire glow represents a 375 m VIIRS pixel;
- *  a few metres of lift biases "slightly above the visible surface" (owner
- *  principle) without a visible hover on the screen-sized sprite. */
 export const FIRE_ANCHOR_LIFT_M = 5;
 
 /**
@@ -71,17 +56,15 @@ function collectCold(points) {
   return cold;
 }
 
-/** Resolves one batch (re-filtered at run time) and reports whether it warmed anything. */
 async function resolveBatch(points) {
   const cold = points.filter((p) => cachedGroundFloor(p.lat, p.lon) == null);
   if (!cold.length) return false;
   try {
     await resolveGroundFloorCells(cold);
-  } catch { /* resolver is best-effort and never throws; belt and braces */ }
+  } catch {                                                                 }
   return cold.some((p) => cachedGroundFloor(p.lat, p.lon) != null);
 }
 
-/** Test hook: drops the batch chain (module caches live in groundFloor/terrainHeights). */
 export function _resetFireAnchorsForTest() {
   _chain = null;
 }

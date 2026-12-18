@@ -1,32 +1,11 @@
-/**
- * Key setup ("POWER UP") — the pure core.
- *
- * One registry, three pure functions, zero dependencies. The dev server's
- * /api/setup endpoints (vite.config.js) and the in-app panel (keySetup.js)
- * are both thin shells over this module, so what a key is called, what it
- * unlocks, and how a .env line is written each live in exactly one place.
- *
- * Nothing here touches the filesystem, the network, or process.env — callers
- * pass environments in and write text out, which is also what makes every
- * behavior below unit-testable.
- */
 
-/** Longest accepted key/token value. Real provider keys are all far shorter. */
+
 export const KEY_SETUP_VALUE_LIMIT = 512;
 
-/** Most env vars accepted in one save. The registry defines nine. */
 export const KEY_SETUP_UPDATE_LIMIT = 16;
 
-/** Header line written above keys the panel appends to a .env file. */
 export const KEY_SETUP_APPEND_HEADER = '# Keys added by the in-app POWER UP panel';
 
-/**
- * Every key the panel offers, in the order it offers them — most magic per
- * minute first. `tier` mirrors the README's color legend: 'metered' (🔴) is a
- * billing-enabled account, 'free' (🟡) is a register-and-paste key.
- * `clientExposed` marks the two keys that are injected into the browser
- * bundle by design (restrict them at the provider, per SECURITY.md).
- */
 export const KEY_SETUP_KEYS = Object.freeze([
   Object.freeze({
     id: 'google-maps',
@@ -96,12 +75,10 @@ export const KEY_SETUP_KEYS = Object.freeze([
   }),
 ]);
 
-/** Hostnames a Provider Settings request may arrive under or originate from. */
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-/** Socket addresses that count as this machine. */
+
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
-/** Parse an exact local request authority from a Host header. */
 function localAuthority(hostHeader, protocol) {
   const raw = String(hostHeader || '').trim().toLowerCase();
   const scheme = String(protocol || '').toLowerCase();
@@ -114,12 +91,10 @@ function localAuthority(hostHeader, protocol) {
   }
 }
 
-/** True only for a subprocess that exited normally and successfully. */
 export function commandCompletedSuccessfully(result) {
   return !!result && !result.error && !result.signal && result.status === 0;
 }
 
-/** Parse one RFC-4180-shaped CSV record, sufficient for `whoami /fo csv`. */
 function parseCsvRecord(text) {
   const source = String(text || '').replace(/^\uFEFF/, '').trim();
   if (!source || /[\r\n]/.test(source)) return null;
@@ -151,11 +126,6 @@ function parseCsvRecord(text) {
   return fields;
 }
 
-/**
- * Extract the current token's user SID from `whoami /user /fo csv /nh`.
- * The SID must be the second CSV field and a user-shaped local/domain or Entra
- * SID; matching an SID-looking account name or a broad group SID is forbidden.
- */
 export function parseWindowsUserSid(stdout) {
   const fields = parseCsvRecord(stdout);
   if (!fields || fields.length !== 2) return null;
@@ -196,24 +166,12 @@ export function admitKeySetupRequest({
   proxyHeaders = {},
   env = {},
 } = {}) {
-  // A request carrying reverse-proxy / CDN forwarding headers did not originate
-  // on this machine, whatever its socket says. Refuse them outright as defense
-  // in depth — the shipped tunnel (Pinokio) is force-closed at boot, so these
-  // only appear when someone has deliberately fronted the dev server.
+
   const PROXY_SIGNALS = ['forwarded', 'via', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-port', 'x-forwarded-proto', 'x-real-ip', 'cf-connecting-ip', 'cf-ray'];
   if (PROXY_SIGNALS.some((name) => String(proxyHeaders[name] || '').trim() !== '')) {
     return { ok: false, status: 403, error: 'Provider Settings does not answer proxied requests' };
   }
-  // Every sharing signal the launcher recognizes (scripts/pinokio-preflight.mjs)
-  // also disables this surface — so the gate's set is complete, not a subset the
-  // two files could drift apart on. One DELIBERATE divergence: preflight is a
-  // boot check that treats an empty PINOKIO_SHARE_VAR as sharing-on (fail closed
-  // before Start), but here an empty/unset value is the NORMAL git-clone and
-  // Pinokio state — treating it as sharing would disable Provider Settings for
-  // every ordinary launch. So a bare/sentinel value is not sharing; only a real
-  // tunnel var is. This is defense in depth regardless: the loopback+Host checks
-  // below independently refuse LAN/tunnel traffic, and under Pinokio the launcher
-  // refuses to boot at all when sharing is genuinely on.
+
   const shareVar = String(env.PINOKIO_SHARE_VAR ?? '').trim();
   const sharingEnabled = ['PINOKIO_SHARE_CLOUDFLARE', 'PINOKIO_SHARE_LOCAL']
     .some((name) => /^(1|true)$/i.test(String(env[name] || '').trim()))
@@ -263,7 +221,6 @@ export function knownKeySetupEnvVars() {
   return names;
 }
 
-/** Tooltip guidance for a control gated by one registry entry. */
 export function keySetupRequirement(id) {
   const entry = KEY_SETUP_KEYS.find((candidate) => candidate.id === id);
   if (!entry) return '';
@@ -351,11 +308,7 @@ export function validateKeySetupUpdates(body) {
     if (!/^[\x21-\x7e]+$/.test(value)) {
       return { ok: false, error: `${name} may only contain printable characters with no spaces` };
     }
-    // Reject the dotenv metacharacters that would round-trip WRONG when written
-    // unquoted (# starts a comment, quotes redelimit, $ expands, backslash and
-    // backtick are escapes) — so a saved value can never differ from what Node's
-    // parseEnv and Vite's expansion read back. Real provider keys never contain
-    // these; they are base64url / hex / JWT alphabets.
+
     if (/[#"'$\\`]/.test(value)) {
       return { ok: false, error: `${name} contains a character that is not valid in a key (#, quotes, $, \\, or backtick)` };
     }

@@ -8,9 +8,6 @@ import {
   resolvePanelStackCorridor,
 } from './panelStackLayout.js';
 
-// Measured in Cockpit at 1512x790: CONTACT card at y541, HUD corner at y659,
-// Cesium credits at y758, viewport inset boundary at y758.4. Every surface is
-// a hard boundary even when a standard map panel is reopened in Cockpit.
 const cockpitLane = {
   baseBottom: 758.4,
   safeGap: 9.5,

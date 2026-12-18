@@ -113,9 +113,7 @@ test('Cockpit lifecycle publishes one normalized aircraft identity to both detec
 for (const fixture of LAYERS) {
   test(`${fixture.name} detection omits only the active Cockpit AIR subject`, () => {
     try {
-      // The event contract normalizes ICAO24 before storing it. Exercise that
-      // boundary with the uppercase form while the real candidate key stays
-      // lowercase.
+
       fixture.setSubject(true, SUBJECT.toUpperCase());
 
       fixture.seed(SUBJECT);
@@ -132,16 +130,12 @@ for (const fixture of LAYERS) {
         'a nearby aircraft must keep its detection bracket in Cockpit',
       );
 
-      // A Cockpit handoff flips the suppression atomically: the old subject
-      // becomes an ordinary nearby contact, and the new subject disappears.
       fixture.setSubject(true, NEXT_SUBJECT.toUpperCase());
       fixture.seed(SUBJECT);
       assert.deepEqual(candidateIds(fixture.layer), [SUBJECT], 'handoff restores the old subject');
       fixture.seed(NEXT_SUBJECT);
       assert.deepEqual(candidateIds(fixture.layer), [], 'handoff suppresses the new subject');
 
-      // Exiting Cockpit restores the same candidate without touching Detection
-      // mode or the aircraft layer.
       fixture.setSubject(false, null);
       fixture.seed(NEXT_SUBJECT);
       assert.deepEqual(candidateIds(fixture.layer), [NEXT_SUBJECT], 'Cockpit exit restores the bracket');
@@ -172,9 +166,7 @@ test('a Cockpit subject duplicated across commercial and military feeds is suppr
     },
   };
   try {
-    // Both layers consume the shared subject identity regardless of which
-    // aircraft layer originated the Cockpit event. This prevents one feed's
-    // duplicate from leaving a second bracket on the pilot's own aircraft.
+
     setFlightsCockpitSubject(true, SUBJECT);
     setMilitaryCockpitSubject(true, SUBJECT);
     LAYERS[0].seed(SUBJECT);
@@ -189,4 +181,3 @@ test('a Cockpit subject duplicated across commercial and military feeds is suppr
     else globalThis.document = realDocument;
   }
 });
-

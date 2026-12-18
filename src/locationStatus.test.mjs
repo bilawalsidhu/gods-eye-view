@@ -23,8 +23,7 @@ test('a preset city with no framed POI falls back to its first POI', () => {
 });
 
 test('a free-text search reports the destination, never the empty placeholder', () => {
-  // The bug: a searched destination left the readout on "Location: --"
-  // because only the preset-city path was rendered.
+
   assert.deepEqual(
     locationMiniStatus({ searchedLabel: 'Tokyo, Japan' }),
     { city: '📍 Tokyo', poi: 'Japan' },

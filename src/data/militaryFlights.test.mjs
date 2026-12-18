@@ -1,6 +1,5 @@
-// src/data/militaryFlights.test.mjs
-// Focused tests for the pure analyst-record mapper (analyst query engine seam).
-// Pure function — no viewer/DOM needed; imported directly.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -444,14 +443,6 @@ test('real military track path creates no native label and publishes every cache
   }
 });
 
-/**
- * The tool instructions tell the model to look a contact up with analyst_query
- * and then hand that identity to track_entity. The analyst's `id` is a DISPLAY
- * label — callsign, else registration, else hex — while the lookup matched
- * callsigns and hex only, so a callsign-less contact came back as its tail
- * number and "Nothing matched" (owner field session 2026-08-21, 23:48: three
- * failed retries before a fallback stuck).
- */
 test('a callsign-less contact is findable by the tail number the app displays', () => {
   const icao24 = 'ae7f01';
   _addMilitaryTrackingCandidateForTest({
@@ -476,7 +467,6 @@ test('a callsign-less contact is findable by the tail number the app displays', 
     },
   });
 
-  // The identity analyst_query hands back for this contact.
   const analystId = mapAnalystRecord(icao24, {
     callsign: null, registration: '6606', rawLat: 40.71, rawLon: -74.01,
   }).id;
@@ -496,9 +486,7 @@ test('the analyst record carries the hex key the tracker keys on', () => {
 });
 
 test('a registration never outranks another contact’s exact callsign', () => {
-  // Feed order used to decide this: both identities landed in the same "exact"
-  // bucket, so whichever contact the upstream Map listed first won and the same
-  // spoken query could follow a different aircraft between polls.
+
   const billboardAt = (lon, lat) => ({
     position: Cesium.Cartesian3.fromDegrees(lon, lat, 3000),
     color: Cesium.Color.WHITE,
@@ -508,7 +496,7 @@ test('a registration never outranks another contact’s exact callsign', () => {
     type: 'C17', operator: 'USAF', altitudeFt: 25000, speedMps: 180,
     track: 90, klass: 'widebody', onGround: false,
   };
-  // Registered FIRST, so insertion order favours it.
+
   _addMilitaryTrackingCandidateForTest({
     icao24: 'ae0aa1',
     meta: { ...base, callsign: null, registration: 'ZULU777', rawLat: 31.0, rawLon: -97.0 },
@@ -542,8 +530,7 @@ test('two contacts matching at the same strength resolve deterministically', () 
     type: 'C130', operator: 'USAF', altitudeFt: 21000, speedMps: 150,
     track: 45, klass: 'turboprop', onGround: false,
   };
-  // Both registrations begin with QQ7 — a same-tier prefix tie. Registered
-  // highest-hex first so insertion order would pick the wrong one.
+
   _addMilitaryTrackingCandidateForTest({
     icao24: 'aef002',
     meta: { ...base, callsign: null, registration: 'QQ7-222', rawLat: 32.0, rawLon: -98.0 },

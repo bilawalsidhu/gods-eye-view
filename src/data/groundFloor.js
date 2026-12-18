@@ -1,34 +1,9 @@
-// src/data/groundFloor.js — coarse ground-floor clamp for entity render
-// heights (field-test round 2026-07-06).
-//
-// Two owner findings drove this module:
-//  - RS46 (military H60): baro-only low-altitude contacts near steep terrain
-//    render INSIDE the hillside (no alt_geom → baro+N is off by more than the
-//    local relief).
-//  - WAKE01 (military B212): trail waypoints flagged 'ground' rendered at a
-//    fixed 50 m ellipsoidal sentinel — ~1.5 km underground at Kirtland AFB
-//    (field elevation ~1590 m ellipsoidal).
-//
-// The fix everywhere is the same: never render below the local ellipsoidal
-// surface. This module provides the shared floor: a COARSE (3-decimal,
-// ~111 m) grid over Task 3's terrainHeights resolver/cache, so that moving
-// aircraft and multi-hundred-point trails collapse onto a small set of cells
-// with heavy cache reuse (the exact 5-decimal grid would mint a new cache key
-// every fix — the taxiing-cache lesson from the adversarial review).
-// A ~111 m cell means the floor can be off by the relief within the cell in
-// steep terrain; the clamp is a visual floor, not a survey — lifting an icon
-// a few metres short of a ridge line still beats burying it.
-//
-// Zero-network on the render path: reads are synchronous cache lookups;
-// `warmGroundFloor` batches the misses through resolveEllipsoidalGround
-// (single-flight, fire-and-forget) exactly like flights.js's grounded-surface
-// warm — results land for later polls/appends.
+
+
 import { cachedRealEllipsoidalGround, resolveEllipsoidalGround } from './terrainHeights.js';
 
-/** @constant {number} Metres added above the resolved floor so a clamped
- *  billboard/waypoint sits ON the surface instead of z-fighting it. */
 export const GROUND_FLOOR_LIFT_M = 1.5;
-/** Accepted rendered-mesh window around a real ellipsoidal DEM prior. */
+
 export const MESH_FLOOR_BELOW_PRIOR_M = 15;
 export const MESH_FLOOR_ABOVE_PRIOR_M = 80;
 
@@ -93,14 +68,8 @@ export function displayFloorHeightM(displayHeightM, floorM, liftM = GROUND_FLOOR
   return displayHeightM < lifted ? lifted : null;
 }
 
-/** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
- *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
 export const FLOOR_CELL_DEG = 0.001;
 
-/** @constant {number} Resolved neighbours required before one may be borrowed.
- *  A single reading cannot be checked against anything: a hangar roof and an
- *  apron are both "a warm cell 111 m away", and there is no way to tell them
- *  apart from one number. Two readings at least agree or disagree. */
 export const NEIGHBOR_FLOOR_MIN_SAMPLES = 2;
 
 /**
@@ -158,23 +127,10 @@ export function neighborFloorM(cell) {
   return resolved >= NEIGHBOR_FLOOR_MIN_SAMPLES ? lowest : null;
 }
 
-/** @constant {number} Cap on cells one corridor may contribute — a fast rollout
- *  or a spliced fix must not turn one contact into an unbounded warm batch.
- *  Sized for the worst realistic ground segment: a 27 m/s rollout coasts ~810 m
- *  (≈7 cells) in one poll interval, leaving headroom plus the endpoint slot. */
 export const CORRIDOR_MAX_CELLS = 12;
-/** @constant {number} Step along a corridor leg when collecting cells (~14 m,
- *  an eighth of a cell). Half-cell steps were only cell-complete on LONG legs:
- *  a short leg rounds to a single step, so the walk degenerates to testing the
- *  leg's endpoints and a cell clipped between them is skipped. At this step any
- *  cell the path occupies for ~14 m of ground or more contains a sample — the
- *  guarantee this walk actually makes. The loop still exits the moment the cell
- *  budget fills, so a finer step costs iterations only on short corridors. */
+
 export const CORRIDOR_WALK_STEP_DEG = 0.000125;
-/** @constant {number} Degrees added around a cell before a contact is allowed
- *  to adopt the next one (~22 m). A dead-reckoned position that jitters across
- *  a 0.001° edge would otherwise alternate floors at fleet-tick rate and pop
- *  the sprite between two heights. */
+
 export const CELL_HYSTERESIS_DEG = 0.0002;
 
 /**
@@ -250,7 +206,7 @@ export function corridorFloorCells(points) {
   }
   if (!destination) return out;
   const destKey = `${destination.lat},${destination.lon}`;
-  // One slot is reserved for the destination, appended after the prefix.
+
   const prefixLimit = CORRIDOR_MAX_CELLS - 1;
   walk:
   for (let s = 0; s < points.length - 1; s++) {
@@ -343,8 +299,7 @@ export function allocateCorridorCells(
       i = j;
     }
   }
-  // Cursor per candidate, carried ACROSS rounds: a later round resumes where
-  // the previous one stopped instead of re-walking cells already handled.
+
   const cursor = new Array(ranked.length).fill(0);
   let left = budget;
   const round = (limit) => {
@@ -353,10 +308,9 @@ export function allocateCorridorCells(
       while (cursor[i] < cells.length && cursor[i] < limit) {
         const cell = cells[cursor[i]];
         const key = `${cell.lat},${cell.lon}`;
-        if (seen.has(key)) { cursor[i] += 1; continue; } // already in this batch
+        if (seen.has(key)) { cursor[i] += 1; continue; }
         if (isWarm(cell)) {
-          // Free: it has a floor already. Still emitted, so the mesh sampler
-          // gets another look now that its DEM prior exists.
+
           cursor[i] += 1;
           seen.add(key);
           out.push(cell);
@@ -370,21 +324,12 @@ export function allocateCorridorCells(
       }
     }
   };
-  round(1); // nobody goes home empty-handed
-  round(fairShare); // then a fair slice each
-  round(CORRIDOR_MAX_CELLS); // then the remainder, neediest first
+  round(1);
+  round(fairShare);
+  round(CORRIDOR_MAX_CELLS);
   return out;
 }
 
-// --- Mesh-floor cells (round 4, owner-approved design) ---------------------
-// The Re:Earth DEM is BARE EARTH; the visible world in the google-3d regime
-// is the photogrammetric MESH, which sits above it (measured ~17 m at the
-// Austin airport apron). DEM-flooring therefore still buried sprites/trails
-// inside the mesh. These cells hold the RENDERED surface height, sampled
-// one-shot per coarse cell near the viewer (scene.sampleHeight — the same
-// source groundSnap uses, which is why 3D models always looked right) and
-// reported here by meshFloorSampler.js. Design principle (owner): NEVER
-// below the visible surface; slightly above is always fine. The DEM stays
 // the instant global prior/fallback and the sanity gate for samples.
 /** @type {Map<string, number>} coarse cell key -> rendered-surface height (m, ellipsoidal). */
 const _meshCells = new Map();
@@ -417,7 +362,6 @@ export function reportMeshFloorCell(lat, lon, heightM) {
   if (!_meshCells.has(key)) _meshCells.set(key, heightM);
 }
 
-/** Return whether a rendered-mesh sample is plausible against a real DEM prior. */
 export function meshFloorSampleWithinPrior(heightM, priorM) {
   return Number.isFinite(heightM)
     && Number.isFinite(priorM)
@@ -455,7 +399,6 @@ export function cachedMeshFloor(lat, lon) {
   return h != null ? h : null;
 }
 
-/** Test hook: clears mesh cells (never called at runtime — cells are valid all session). */
 export function _clearMeshFloorCellsForTest() {
   _meshCells.clear();
 }
@@ -486,13 +429,7 @@ export function cachedGroundFloor(lat, lon) {
  * @param {Array<{lat: number, lon: number}>} points
  * @returns {Promise<void>}
  */
-/** @constant {number} Max ms a one-shot consumer (trail backfill) waits for
- *  the floor resolve before painting with whatever cells are warm. Owner
- *  field test 2026-07-06 round 2: an UNBOUNDED await here held trail paints
- *  hostage to cold Re:Earth lookups spanning a whole flight path (seconds to
- *  the 30 s proxy timeout) — trails showed up late, short, or not at all.
- *  The resolve keeps running past the deadline and lands in the cache for
- *  the next paint/select. */
+
 export const FLOOR_RESOLVE_DEADLINE_MS = 1200;
 
 /**
@@ -524,7 +461,7 @@ export async function resolveGroundFloorCells(points) {
   if (!cells.size) return;
   try {
     await resolveEllipsoidalGround([...cells.values()]);
-  } catch { /* best-effort — unresolved cells simply don't clamp */ }
+  } catch {                                                         }
 }
 
 /** @type {boolean} Single-flight guard for the warm batch. */
@@ -537,11 +474,10 @@ let _floorBatchInFlight = false;
  *  the owner's "you can't just go to a place and start inspecting it". */
 const _pendingFloorCells = new Map();
 
-/** Kicks the resolver for a cell map, chaining any cells queued meanwhile. */
 function _resolveFloorCells(cells) {
   _floorBatchInFlight = true;
   resolveEllipsoidalGround([...cells.values()])
-    .catch(() => { /* best-effort — unclamped this tick, floor lands later */ })
+    .catch(() => {                                                            })
     .finally(() => {
       _floorBatchInFlight = false;
       if (_pendingFloorCells.size) {
@@ -568,7 +504,7 @@ export function warmGroundFloor(points) {
     const c = coarseFloorCoord(p.lat, p.lon);
     const key = `${c.lat},${c.lon}`;
     if (cells.has(key) || _pendingFloorCells.has(key)) continue;
-    if (cachedRealEllipsoidalGround(c.lat, c.lon) != null) continue; // already warm
+    if (cachedRealEllipsoidalGround(c.lat, c.lon) != null) continue;
     cells.set(key, c);
   }
   if (!cells.size) return;

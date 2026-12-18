@@ -1,15 +1,5 @@
-// Voice-annotation resilience contract tests — pure logic, no network, no browser.
-//
-// Locks the 2026-07-21 field-test fixes:
-//   1. A TRANSIENT (undefined) deferred-outline resolution is retried with backoff
-//      (the /api/overpass proxy caches the late completion, so a retry is nearly
-//      free) instead of silently leaving the mark a point forever. A DEFINITIVE
-//      miss (null) is never retried — honest point beats hammering Overpass.
-//   2. targetKey normalization strips trailing locality qualifiers so "California"
-//      and "California, United States" dedupe while their outlines are pending
-//      (identity is GEOMETRY once resolved; targetKey is only the pending stand-in).
-//
-// Run with: npm test   (node --test)
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -23,8 +13,6 @@ import {
   _resetRenderGovernorForTest,
 } from '../renderGovernor.js';
 
-// A resolver that replays a scripted sequence of outcomes (undefined = transient,
-// null = definitive miss, object = footprint) and counts its invocations.
 function scriptedResolver(outcomes) {
   const calls = { count: 0 };
   const resolve = async () => {
@@ -37,7 +25,6 @@ function scriptedResolver(outcomes) {
   return { resolve, calls };
 }
 
-// Instant fake wait that records the requested backoff delays.
 function fakeWait() {
   const delays = [];
   const waitFn = async (ms) => { delays.push(ms); };
@@ -108,7 +95,7 @@ test('retry: a TRANSIENT miss (undefined) re-runs after the first backoff and ca
   const fp = await resolveOutlineWithRetry(resolve, { delaysMs: [8000, 25000], waitFn });
   assert.equal(fp, FP);
   assert.equal(calls.count, 2);
-  assert.deepEqual(delays, [8000]); // waited once, succeeded on attempt 2
+  assert.deepEqual(delays, [8000]);
 });
 
 test('retry: a transient retry can still conclude with a definitive miss (no third run)', async () => {
@@ -124,8 +111,8 @@ test('retry: persistent transients exhaust the backoff schedule and give up as t
   const { resolve, calls } = scriptedResolver([undefined, undefined, undefined, FP]);
   const { waitFn, delays } = fakeWait();
   const fp = await resolveOutlineWithRetry(resolve, { delaysMs: [8000, 25000], waitFn });
-  assert.equal(fp, undefined); // never found within budget — mark honestly stays a point
-  assert.equal(calls.count, 3); // initial + one per backoff entry
+  assert.equal(fp, undefined);
+  assert.equal(calls.count, 3);
   assert.deepEqual(delays, [8000, 25000]);
 });
 
@@ -135,11 +122,11 @@ test('retry: a stale board (clear/supersede during backoff) stops retrying immed
   let stale = false;
   const fp = await resolveOutlineWithRetry(resolve, {
     delaysMs: [8000, 25000],
-    waitFn: async (ms) => { await waitFn(ms); stale = true; }, // goes stale mid-wait
+    waitFn: async (ms) => { await waitFn(ms); stale = true; },
     isStale: () => stale,
   });
   assert.equal(fp, undefined);
-  assert.equal(calls.count, 1); // never re-ran against a superseded board
+  assert.equal(calls.count, 1);
   assert.deepEqual(delays, [8000]);
 });
 
@@ -291,8 +278,7 @@ test('retry: HTTP 429 Retry-After 5s gets one ladder-spaced retry; a second 429 
   assert.equal(requestTimes.length, 1);
   t.mock.timers.tick(1);
   await flushMicrotasks();
-  // Mutation hygiene: if 429 is accidentally collapsed into ordinary transient,
-  // drain its forbidden second ladder timer before making the named assertions.
+
   if (waits.length > 1) {
     t.mock.timers.tick(waits[1]);
     await flushMicrotasks();
@@ -484,15 +470,6 @@ test('outline upgrade updates the rendered element in place without remove/add',
   assert.equal(engine.list()[0].ring.length, 5, 'the existing data-level centroid/ring snap remains');
 });
 
-// ── Renderer-throw rollback: no phantom mark, no permanent governor hold ──────
-//
-// The engine holds continuous render for exactly as long as a mark is live
-// (annotations.size > 0). A renderer/WebGL throw that leaves an entry in the
-// map therefore leaks a hold that NOTHING releases short of an explicit clear —
-// the idle governor is defeated for the rest of the session. The fresh path has
-// always guarded this; the duplicate-REPLACEMENT path did the renderer swap
-// outside the guard. (perf rebase 2026-08-17)
-
 function throwingRendererHarness() {
   const calls = { add: 0, remove: 0 };
   let failNextAdd = false;
@@ -533,11 +510,6 @@ test('duplicate-replacement: a renderer throw leaves no phantom mark and no leak
     'a live mark must hold continuous render',
   );
 
-  // Same place, same caption, NEW colour → the duplicate-REPLACEMENT branch,
-  // which deletes the dup and inserts the replacement before touching the
-  // renderer. (A bare point dedupes on LABEL — two different captions at one
-  // spot are deliberately two marks — so a recolour is the way into this
-  // branch for a point; see findDuplicate.)
   failAddOnce();
   const second = await engine.annotate([
     { type: 'point', target: 'Texas Capitol', label: 'Capitol', color: 'amber' },
@@ -575,25 +547,15 @@ test('fresh path: a renderer throw is rolled back the same way', async (t) => {
   );
 });
 
-// ── Rollback must also unwind PARTIAL renderer state (review round 2) ──────────
-//
-// The harness above throws on the FIRST statement of add(), so a rollback that
-// only deletes the engine's map entry looked complete. The real renderers build
-// a mark in stages — the hybrid adds world geometry before it records the route;
-// the screen renderer inserts its SVG group before its last projection pass — so
-// a throw part-way leaves live content the map rollback cannot reach. The next
-// annotate of the same geometry then stacks a fresh mark over that orphan.
-
-/** A renderer that puts the mark on the board BEFORE the step that fails. */
 function partialStateRendererHarness() {
-  const live = new Map(); // stands in for world entities / SVG groups
+  const live = new Map();
   let failNextAdd = false;
   return {
     live,
     failAddOnce() { failNextAdd = true; },
     renderer: {
       add(anno) {
-        live.set(anno.id, anno); // partial renderer state exists NOW
+        live.set(anno.id, anno);
         if (failNextAdd) { failNextAdd = false; throw new Error('WebGL context lost'); }
       },
       update() {},
@@ -625,8 +587,6 @@ test('fresh path: a throw AFTER partial renderer state leaves nothing on the boa
     'a never-rendered mark must not hold continuous render',
   );
 
-  // The real cost of an orphan: re-annotating the same place stacks a second
-  // mark on top of the one nothing owns.
   const retry = await engine.annotate([{ type: 'point', target: 'Texas Capitol', label: 'Capitol' }]);
   assert.equal(retry.drawn, 1);
   assert.equal(live.size, 1, 'a re-annotate must draw ONE mark, not stack over an orphan');
@@ -648,8 +608,6 @@ test('duplicate-replacement: a throw AFTER partial renderer state leaves nothing
   assert.equal(first.drawn, 1);
   assert.equal(live.size, 1);
 
-  // Recolour → the duplicate-REPLACEMENT swap: remove(dup) lands, add(anno)
-  // creates its state and then throws.
   failAddOnce();
   const swap = await engine.annotate([
     { type: 'point', target: 'Texas Capitol', label: 'Capitol', color: 'amber' },

@@ -5,29 +5,29 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 PORT="${PORT:-4173}"
-# Local-only by default: the dev server brokers configured API keys, so it
-# should not be reachable from the network unless explicitly requested.
-# Set HOST=0.0.0.0 to opt in to LAN exposure (a warning is printed).
+
+
+
 HOST="${HOST:-localhost}"
-# CCTV source packs (all keyless): Austin (~815 live upstream), Caltrans
-# districts 4,7,11,3 = SF/LA/San Diego/Sacramento (~1,860 live upstream),
-# TfL London JamCams (~870 live upstream). Caps keep the densest cores per
-# pack; override per-run for lighter/heavier loads. Kill switches:
-# CCTV_CALTRANS_DISTRICTS='' and CCTV_TFL_ENABLED=0.
+
+
+
+
+
 CCTV_AUSTIN_MAX_SOURCES="${CCTV_AUSTIN_MAX_SOURCES:-250}"
-# Use `-` not `:-` so an explicit empty string (the documented kill switch)
-# is preserved rather than replaced by the default. Still set-u-safe when unset.
+
+
 CCTV_CALTRANS_DISTRICTS="${CCTV_CALTRANS_DISTRICTS-4,7,11,3}"
 CCTV_CALTRANS_MAX_SOURCES="${CCTV_CALTRANS_MAX_SOURCES:-300}"
 CCTV_TFL_ENABLED="${CCTV_TFL_ENABLED:-1}"
 CCTV_TFL_MAX_SOURCES="${CCTV_TFL_MAX_SOURCES:-250}"
 CCTV_MAX_SOURCES="${CCTV_MAX_SOURCES:-900}"
 
-# Capture which provider credentials genuinely came from the parent shell
-# before this launcher resolves dotenv and Keychain fallbacks. Only names are
-# passed to Vite; values never enter the provenance marker. This lets Provider
-# Settings keep an exported credential read-only even when .env happens to hold
-# the same value, without misclassifying values that dev-fresh loaded from .env.
+
+
+
+
+
 KEY_SETUP_EXTERNAL_KEYS=()
 [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]] && KEY_SETUP_EXTERNAL_KEYS+=(GOOGLE_MAPS_API_KEY)
 [[ -n "${CESIUM_ION_TOKEN:-}" ]] && KEY_SETUP_EXTERNAL_KEYS+=(CESIUM_ION_TOKEN)
@@ -58,9 +58,9 @@ read_dotenv_value() {
   node scripts/read-dotenv-value.mjs "${variable_name}"
 }
 
-# Vite loads .env for browser build-time configuration, but this launcher needs
-# the Maps key before Vite starts. Preserve a shell-provided value; otherwise
-# read Vite's project-local dotenv ladder without executing it as shell code.
+
+
+
 GOOGLE_MAPS_API_KEY_ENV="${GOOGLE_MAPS_API_KEY:-}"
 GOOGLE_MAPS_API_KEY_ENV_SOURCE="env"
 if [[ -z "${GOOGLE_MAPS_API_KEY_ENV}" ]]; then
@@ -135,7 +135,7 @@ resolve_opensky_credentials() {
       ;;
   esac
 
-  # Explicit env wins, then .env, then the credentials file / Keychain below.
+
   OPENSKY_CLIENT_ID="${OPENSKY_CLIENT_ID:-$(read_dotenv_value "OPENSKY_CLIENT_ID")}"
   OPENSKY_CLIENT_SECRET="${OPENSKY_CLIENT_SECRET:-$(read_dotenv_value "OPENSKY_CLIENT_SECRET")}"
   OPENSKY_USERNAME="${OPENSKY_USERNAME:-$(read_dotenv_value "OPENSKY_USERNAME")}"
@@ -205,9 +205,9 @@ resolve_opensky_credentials() {
 
 resolve_opensky_credentials
 
-# Optional keys: explicit env wins, followed by .env and Keychain fallback.
-# Add to Keychain with e.g.:
-#   security add-generic-password -U -s "openai-api" -a "api-key" -w
+
+
+
 OPENAI_API_KEY="${OPENAI_API_KEY:-$(read_dotenv_value "OPENAI_API_KEY")}"
 AISSTREAM_API_KEY="${AISSTREAM_API_KEY:-$(read_dotenv_value "AISSTREAM_API_KEY")}"
 CESIUM_ION_TOKEN="${CESIUM_ION_TOKEN:-$(read_dotenv_value "CESIUM_ION_TOKEN")}"
@@ -234,8 +234,8 @@ echo "Stopping all existing God's Eye View dev servers..."
 pkill -f "${ROOT_DIR}/node_modules/.bin/vite" >/dev/null 2>&1 || true
 pkill -f "${ROOT_DIR}/node_modules/vite/bin/vite.js" >/dev/null 2>&1 || true
 
-# Also clear the requested port in case it is held by a stale wrapper or a
-# server started through a different package-manager command.
+
+
 if command -v lsof >/dev/null 2>&1; then
   PIDS="$(lsof -tiTCP:${PORT} -sTCP:LISTEN 2>/dev/null || true)"
   if [[ -n "${PIDS}" ]]; then
@@ -254,13 +254,13 @@ case "${HOST}" in
   *)
     LAN_IP=""
     if command -v ipconfig >/dev/null 2>&1; then
-      # macOS: first active interface wins
+
       for iface in en0 en1; do
         LAN_IP="$(ipconfig getifaddr "${iface}" 2>/dev/null || true)"
         [[ -n "${LAN_IP}" ]] && break
       done
     elif command -v hostname >/dev/null 2>&1; then
-      # Linux: hostname -I lists addresses; take the first
+
       LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
     fi
     echo ""
@@ -336,10 +336,10 @@ fi
 [[ -n "${FIRMS_MAP_KEY}" ]] && echo "NASA FIRMS key (live fires): configured" || echo "NASA FIRMS key (live fires): not set — fires layer requires a key"
 [[ -n "${LL2_API_TOKEN}" ]] && echo "Launch Library 2 token: configured" || echo "Launch Library 2 token: not set — using public access"
 
-# Build the dev server environment explicitly. A value that resolved to
-# nothing is left UNSET instead of being exported empty: Vite backfills its
-# own .env values only for variables it finds undefined, so an empty export
-# would shadow a key the user did configure in .env.
+
+
+
+
 DEV_ENV=()
 DEV_UNSET=()
 put_env() {
@@ -349,16 +349,16 @@ put_env_if_set() {
   if [[ -n "$2" ]]; then
     DEV_ENV+=("$1=$2")
   else
-    # Leaving it out is not enough: the child inherits this shell's
-    # environment, so an empty export made in the PARENT would pass straight
-    # through and shadow .env just the same. Remove it from the child outright.
+
+
+
     DEV_UNSET+=(-u "$1")
   fi
 }
 
 put_env_if_set GOOGLE_MAPS_API_KEY "${GOOGLE_MAPS_API_KEY}"
 put_env CCTV_AUSTIN_MAX_SOURCES "${CCTV_AUSTIN_MAX_SOURCES}"
-# Empty is the documented Caltrans kill switch, so this one is passed as-is.
+
 put_env CCTV_CALTRANS_DISTRICTS "${CCTV_CALTRANS_DISTRICTS}"
 put_env CCTV_CALTRANS_MAX_SOURCES "${CCTV_CALTRANS_MAX_SOURCES}"
 put_env CCTV_TFL_ENABLED "${CCTV_TFL_ENABLED}"

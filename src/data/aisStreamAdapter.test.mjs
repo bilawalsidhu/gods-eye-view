@@ -1,6 +1,5 @@
-// AISStream transport adapter. Exercises the REAL adapter — the same code the
-// Vite plugin runs — against mock sockets that reproduce `ws` semantics,
-// including the window between terminate() and its asynchronous close event.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -36,12 +35,6 @@ function fakeClock(startWall = 1_700_000_000_000, startMono = 10_000) {
   };
 }
 
-/**
- * Mock socket with `ws` semantics. terminate() destroys the connection
- * synchronously (that is the whole reason ws is used) but, like ws, the
- * 'close' event lands on a later turn — the window in which a stale handler
- * can still fire.
- */
 function makeMockTransport() {
   const created = [];
 
@@ -77,17 +70,15 @@ function makeMockTransport() {
     terminate() {
       if (this.terminated) return;
       this.terminated = true;
-      this.pendingClose = true; // close lands later, as in ws
+      this.pendingClose = true;
     }
 
-    /** Deliver the close event ws would emit after terminate(). */
     flushClose() {
       if (!this.pendingClose) return;
       this.pendingClose = false;
       this.emit('close');
     }
 
-    /** The server hangs up on its own. */
     serverClose() {
       this.selfClosed = true;
       this.emit('close');
@@ -97,12 +88,11 @@ function makeMockTransport() {
   return {
     MockSocket,
     created,
-    /** Sockets still holding a connection right now. */
+
     openConnections: () => created.filter((socket) => socket.connectionOpen).length,
   };
 }
 
-/** Let the adapter's async message pipeline settle. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function setup(options = {}) {
@@ -118,8 +108,7 @@ function setup(options = {}) {
     ingestEnvelope: (envelope) => {
       ingested.push(envelope);
       if (typeof options.ingestResult === 'function') return options.ingestResult(envelope);
-      // The REAL production predicate, not a stand-in — otherwise these tests
-      // would pass against a liveness rule that never ships.
+
       return isRecognizedAisEnvelope(envelope);
     },
     clock: time.clock,
@@ -130,7 +119,6 @@ function setup(options = {}) {
   return { adapter, transport, time, ingested, warnings };
 }
 
-/** A well-formed AIS position report. */
 function aisFrame(mmsi = '123456789') {
   return JSON.stringify({
     MessageType: 'PositionReport',
@@ -139,7 +127,6 @@ function aisFrame(mmsi = '123456789') {
   });
 }
 
-/** Bring the adapter to one live, data-flowing socket. */
 async function goLive(context) {
   context.adapter.ensure(ENV);
   const socket = context.transport.created[0];
@@ -150,13 +137,10 @@ async function goLive(context) {
   return socket;
 }
 
-// --- FINDING 1 [P0]: generation reuse across disposal ----------------------
-
 test('P0: a pre-disposal close event cannot erase the post-disposal socket', async () => {
   const context = setup();
   const first = await goLive(context);
 
-  // Dev server restarts in-process: dispose, re-arm, reconnect.
   context.adapter.dispose();
   assert.equal(first.terminated, true, 'dispose hard-aborts the live socket');
   context.adapter.setWatchdogOptions(BUDGETS);
@@ -167,7 +151,6 @@ test('P0: a pre-disposal close event cannot erase the post-disposal socket', asy
   assert.deepEqual(context.adapter.debug().generations, [2],
     'the replacement must NOT reuse generation 1');
 
-  // The pre-disposal socket's close finally lands — the exact adversarial interleaving.
   first.flushClose();
 
   const debug = context.adapter.debug();
@@ -183,7 +166,7 @@ test('P0: the same interleaving without an explicit re-arm is equally safe', asy
   const first = await goLive(context);
 
   context.adapter.dispose();
-  context.adapter.ensure(ENV); // no setWatchdogOptions this time
+  context.adapter.ensure(ENV);
   const second = context.transport.created[1];
 
   first.flushClose();
@@ -217,12 +200,10 @@ test('P0: at most one connection is ever open across a full failure cycle', asyn
     assert.ok(context.transport.openConnections() <= 1,
       `round ${round}: ${context.transport.openConnections()} sockets open`);
 
-    // Silence trips the recycle, which terminates before any reconnect.
     context.time.advance(BUDGETS.recycleAfterMs + 1);
     context.adapter.ensure(ENV);
     assert.ok(context.transport.openConnections() <= 1, 'terminate precedes reconnect');
 
-    // The terminated socket's close lands only later — the ownership window.
     context.time.advance(BUDGETS.backoffMs[0] + 1);
     context.adapter.ensure(ENV);
     for (const socket of context.transport.created) socket.flushClose();
@@ -230,19 +211,16 @@ test('P0: at most one connection is ever open across a full failure cycle', asyn
   }
 });
 
-// --- FINDING 2 [P1]: liveness credit and orphan frames --------------------
-
 test('an orphan frame is dropped entirely — no ingestion, no liveness', async () => {
   const context = setup();
   const first = await goLive(context);
 
   context.time.advance(BUDGETS.recycleAfterMs + 1);
-  context.adapter.ensure(ENV); // terminates gen 1
+  context.adapter.ensure(ENV);
   assert.equal(first.terminated, true);
   const ingestedBefore = context.ingested.length;
   const statusBefore = context.adapter.snapshot().status;
 
-  // The dead socket delivers a perfectly valid frame.
   first.emit('message', aisFrame('999999999'));
   await flush();
 
@@ -278,7 +256,7 @@ test('a valid JSON frame carrying no AIS record is not liveness', async () => {
 });
 
 test('an MMSI-bearing envelope with no recognised message is NOT liveness', async () => {
-  // The shape a synthetic or corrupt frame takes: an MMSI and nothing else.
+
   const context = setup();
   context.adapter.ensure(ENV);
   const socket = context.transport.created[0];
@@ -291,7 +269,7 @@ test('an MMSI-bearing envelope with no recognised message is NOT liveness', asyn
     Message: { NotARealType: { Latitude: 1 } },
   }));
   socket.emit('message', JSON.stringify({
-    MessageType: 'PositionReport', // recognised type, but no body filed under it
+    MessageType: 'PositionReport',
     MetaData: { MMSI: '123456789' },
   }));
   await flush();
@@ -304,9 +282,7 @@ test('an MMSI-bearing envelope with no recognised message is NOT liveness', asyn
 });
 
 test('every message type in AISStream\'s own enum counts as liveness', () => {
-  // The complete AisMessageTypes enum from AISStream's type-definition.yaml.
-  // A type missing from the allowlist would make a subscription filtered to it
-  // read as permanently dead, so each one is pinned individually.
+
   const officialTypes = [
     'PositionReport', 'UnknownMessage', 'AddressedSafetyMessage',
     'AddressedBinaryMessage', 'AidsToNavigationReport', 'AssignedModeCommand',
@@ -333,7 +309,6 @@ test('every message type in AISStream\'s own enum counts as liveness', () => {
     );
   }
 
-  // The allowlist and the enum must not drift apart in either direction.
   assert.deepEqual(
     [...AIS_RECOGNIZED_MESSAGE_TYPES].sort(),
     [...officialTypes].sort(),
@@ -373,7 +348,7 @@ test('the shared recognition predicate is what production actually ships', () =>
     MetaData: { MMSI: '1' },
     Message: { Nonsense: {} },
   }), false, 'unrecognised type');
-  // Static data has no position but is still real feed traffic.
+
   assert.equal(isRecognizedAisEnvelope({
     MessageType: 'ShipStaticData',
     MetaData: { MMSI: '1' },
@@ -405,7 +380,7 @@ test('liveness is granted only once the frame decodes into a real AIS record', a
   socket.emit('open');
   assert.equal(context.adapter.snapshot().status, 'connecting');
 
-  socket.emit('message', Buffer.from(aisFrame())); // ws delivers Buffers
+  socket.emit('message', Buffer.from(aisFrame()));
   await flush();
 
   assert.equal(context.adapter.snapshot().status, 'live');
@@ -420,7 +395,7 @@ test('an orphan open never subscribes on a socket the adapter gave up on', async
   context.adapter.ensure(ENV);
   const sentBefore = first.sent.length;
 
-  first.emit('open'); // late handshake on the dead socket
+  first.emit('open');
   assert.equal(first.sent.length, sentBefore, 'an orphan must never be subscribed');
 });
 
@@ -433,8 +408,6 @@ test('an owned open subscribes exactly once', async () => {
   assert.equal(socket.sent.length, 1);
   assert.deepEqual(JSON.parse(socket.sent[0]), { APIKey: 'redacted' });
 });
-
-// --- FINDINGS 3 & 4 [P1]: auth and rate-limit classification --------------
 
 test('an auth error envelope goes terminal instead of into the fast ladder', async () => {
   const context = setup();
@@ -458,7 +431,6 @@ test('repeated auth envelopes never accelerate — the 5s-forever loop is closed
   const context = setup();
   let connects = 0;
 
-  // An hour of one-second ticking against a key that is always refused.
   for (let second = 0; second <= 3600; second += 1) {
     const before = context.transport.created.length;
     context.adapter.ensure(ENV);
@@ -477,17 +449,14 @@ test('repeated auth envelopes never accelerate — the 5s-forever loop is closed
 });
 
 test('an auth envelope followed by a same-tick close is still classified as auth', () => {
-  // Worst-case ordering: the peer sends the rejection and hangs up in the same
-  // breath. If the pipeline suspended mid-frame, the close handler would run
-  // first, schedule the 5s transport rung, and the frame would then be dropped
-  // as an orphan — losing the rejection entirely.
+
   const context = setup();
   context.adapter.ensure(ENV);
   const socket = context.transport.created[0];
   socket.emit('open');
 
   socket.emit('message', Buffer.from(JSON.stringify({ error: 'Invalid API key' })));
-  socket.serverClose(); // same tick, no awaits in between
+  socket.serverClose();
 
   const snap = context.adapter.snapshot();
   assert.equal(snap.status, 'auth-failed', 'the rejection must survive the race');
@@ -502,7 +471,7 @@ test('the sync decode path covers every shape ws delivers', () => {
   assert.equal(decodeAisFrameSync(Buffer.from('buf')), 'buf');
   assert.equal(decodeAisFrameSync(new TextEncoder().encode('typed').buffer), 'typed');
   assert.equal(decodeAisFrameSync([Buffer.from('a'), Buffer.from('b')]), 'ab');
-  // Only the Blob shape needs the async fallback.
+
   assert.equal(decodeAisFrameSync({ text: async () => 'blob' }), null);
 });
 
@@ -565,8 +534,8 @@ test('an error on an abandoned socket hangs it up instead of leaking the slot', 
   const first = await goLive(context);
 
   context.time.advance(BUDGETS.recycleAfterMs + 1);
-  context.adapter.ensure(ENV); // terminates gen 1
-  first.terminated = false; // pretend the abort did not take, to isolate the guard
+  context.adapter.ensure(ENV);
+  first.terminated = false;
 
   first.emit('error', new Error('late failure on a dead socket'));
   assert.equal(first.terminated, true, 'the orphan was hung up by the error handler');
@@ -583,17 +552,15 @@ test('a genuine transport error still uses the fast first rung', async () => {
   assert.equal(snap.nextAttemptAt - context.time.wall, BUDGETS.backoffMs[0]);
 });
 
-// --- Pure classification helpers ------------------------------------------
-
 test('failure classification separates auth, rate limits and transport faults', () => {
   assert.equal(classifyAisFailure({ httpStatus: 401 }).kind, 'auth');
   assert.equal(classifyAisFailure({ httpStatus: 403 }).kind, 'auth');
   assert.equal(classifyAisFailure({ httpStatus: 429 }).kind, 'rate-limit');
   assert.equal(classifyAisFailure({ httpStatus: 500 }).kind, 'transport');
-  // ws's own wording when nothing consumed 'unexpected-response'.
+
   assert.equal(classifyAisFailure({ message: 'Unexpected server response: 401' }).kind, 'auth');
   assert.equal(classifyAisFailure({ message: 'Unexpected server response: 429' }).kind, 'rate-limit');
-  // Upstream envelope wording.
+
   assert.equal(classifyAisFailure({ message: 'Invalid API key' }).kind, 'auth');
   assert.equal(classifyAisFailure({ message: 'unauthorized' }).kind, 'auth');
   assert.equal(classifyAisFailure({ message: 'API key is required' }).kind, 'auth');
@@ -628,8 +595,6 @@ test('envelope parsing separates malformed, error and data frames', () => {
   assert.equal(parseAisEnvelope(aisFrame()).kind, 'data');
 });
 
-// --- Lifecycle -------------------------------------------------------------
-
 test('a server-initiated close reconnects on the ladder without leaking sockets', async () => {
   const context = setup();
   const socket = await goLive(context);
@@ -659,7 +624,7 @@ test('a keyless environment opens nothing and terminates anything held', async (
 test('a socket without ws emitter semantics is rejected, not silently mis-read', () => {
   const time = fakeClock();
   const adapter = createAisStreamAdapter({
-    // A built-in-WebSocket-shaped object: addEventListener only, no terminate.
+
     createSocket: () => ({ addEventListener() {}, close() {} }),
     resolveUrl: () => 'ws://mock.invalid/stream',
     buildSubscription: () => ({}),
@@ -703,7 +668,6 @@ test('an oversized frame is dropped before it is ever decoded', async () => {
   assert.equal(context.warnings.length, 1);
   assert.match(context.warnings[0], /oversized frame/);
 
-  // A normal frame on the same socket still works.
   socket.emit('message', aisFrame());
   await flush();
   assert.equal(context.adapter.snapshot().status, 'live');
@@ -723,9 +687,6 @@ test('a frame whose decode throws is treated as malformed, not fatal', async () 
   const socket = context.transport.created[0];
   socket.emit('open');
 
-  // A view whose backing buffer is detached: .byteLength reads fine, the
-  // decode throws. The handler must absorb it rather than let it escape the
-  // EventEmitter and reach the process-level handler.
   const view = new Uint8Array(new ArrayBuffer(8));
   Object.defineProperty(view, 'buffer', {
     get() { throw new TypeError('detached ArrayBuffer'); },

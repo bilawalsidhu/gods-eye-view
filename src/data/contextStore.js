@@ -80,7 +80,7 @@ export function selectTrackedSubjectContext(metadata) {
   for (const [key, record] of store.entities) {
     if (record?.layerId === metadata.layerId && key !== id) store.entities.delete(key);
   }
-  // Reuse the existing carrier so a per-poll refresh does not churn identity.
+
   const carrier = store.entities.get(id)?.entity || { __gevContextId: id };
   const record = registerEntityContext(carrier, { ...metadata, id });
   if (!record) return null;
@@ -159,7 +159,6 @@ export function clearSelectedEntityContextForLayer(layerId, { evicted = false } 
   }
 }
 
-/** Remove obsolete context records when a viewport-scoped layer refreshes. */
 export function removeEntityContextsForLayer(layerId) {
   const store = getContextStore();
   for (const [id, record] of store.entities) {
@@ -168,8 +167,7 @@ export function removeEntityContextsForLayer(layerId) {
   if (store.selectedEntityId && !store.entities.has(store.selectedEntityId)) {
     store.selectedEntityId = null;
     store.selectedAt = null;
-    // A viewport refresh dropped the record out from under the selection —
-    // the user did not deselect anything.
+
     window.dispatchEvent(new CustomEvent('gev:entity-selection-cleared', {
       detail: { layerId, reason: 'evicted' },
     }));

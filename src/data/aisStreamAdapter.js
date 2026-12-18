@@ -1,22 +1,4 @@
-// Transport adapter for the AISStream watchdog.
-//
-// Extracted from vite.config.js so the socket lifecycle — the part that has
-// historically carried the defects — can be exercised offline with mock
-// sockets. The adapter owns sockets and translates watchdog ACTIONS into
-// transport calls; the watchdog owns policy and owns no I/O.
-//
-// Two ownership rules make the single-socket invariant hold even when events
-// arrive late, out of order, or across a dev-server restart:
-//
-//   1. Socket generations are MONOTONIC for the lifetime of this module and
-//      are never reused, including across dispose(). A recycled generation
-//      would let a pre-disposal handler act on its successor's socket.
-//   2. Every mutation of the socket map is IDENTITY-checked: an entry is only
-//      deleted or acted on when the map still holds *that* socket object.
-//
-// Liveness credit is granted only to a frame that (a) arrived on a socket we
-// still own, and (b) decoded into a real AIS record. Handshakes, malformed
-// frames and error envelopes are never liveness.
+
 
 import { createAisWatchdog } from './aisWatchdog.js';
 
@@ -25,10 +7,8 @@ const DEFAULT_CLOCK = Object.freeze({
   mono: () => performance.now(),
 });
 
-/** Upstream text that identifies a credential rejection. */
 const AUTH_TEXT = /(unauthoriz|unauthoris|forbidden|invalid\s*api[\s_-]*key|invalid\s*key|bad\s*api[\s_-]*key|authentic|api\s*key\s*(is\s*)?(invalid|required|missing|not\s*valid))/i;
 
-/** Upstream text that identifies a rate limit / connection cap. */
 const RATE_TEXT = /(rate[\s_-]*limit|too\s*many\s*(requests|connections)|quota\s*exceeded|429)/i;
 
 /**
@@ -65,8 +45,7 @@ export function classifyAisFailure(input = {}) {
 
   let status = Number(input.httpStatus);
   if (!Number.isFinite(status)) {
-    // ws reports a failed upgrade as "Unexpected server response: 401" when no
-    // 'unexpected-response' listener consumed it.
+
     const match = /unexpected server response:\s*(\d{3})/i.exec(text);
     status = match ? Number(match[1]) : NaN;
   }
@@ -111,7 +90,7 @@ export function decodeAisFrameSync(data) {
     );
   }
   if (Array.isArray(data)) {
-    // ws delivers a fragmented message as an array of Buffers.
+
     const parts = data.map(decodeAisFrameSync);
     return parts.some((part) => part === null) ? null : parts.join('');
   }
@@ -131,13 +110,6 @@ export async function decodeAisFrame(data) {
   return String(data ?? '');
 }
 
-/**
- * Upper bound on a single frame before decoding.
- *
- * AIS envelopes are a couple of KB; anything approaching this is not a feed
- * message. The bound is applied BEFORE the synchronous decode so a hostile or
- * corrupt frame cannot stall the event loop building a huge string.
- */
 export const AIS_MAX_FRAME_BYTES = 1_000_000;
 
 /**
@@ -155,19 +127,6 @@ export function aisFrameByteLength(data) {
   return 0;
 }
 
-/**
- * AISStream message types that count as feed traffic.
- *
- * This is the COMPLETE `AisMessageTypes` enum from AISStream's own
- * type-definition.yaml (github.com/aisstream/ais-message-models, master),
- * transcribed wholesale rather than hand-picked: a type missing from this list
- * is never credited as liveness, so a subscription filtered to it would read
- * as dead and be recycled forever. An earlier hand-picked version omitted
- * AddressedBinaryMessage, DataLinkManagementMessageData and UnknownMessage for
- * exactly that reason.
- *
- * If AISStream adds a type, add it here — do not infer it.
- */
 export const AIS_RECOGNIZED_MESSAGE_TYPES = Object.freeze(new Set([
   'PositionReport',
   'UnknownMessage',
@@ -272,13 +231,11 @@ export function createAisStreamAdapter(options) {
     warn = () => {},
   } = options;
 
-  /** generation -> socket. Mutated only through the identity-checked helpers. */
   const sockets = new Map();
-  /** Never reset, including across dispose(). See rule 1 at the top. */
+
   let generationHighWater = 0;
   let watchdog = null;
 
-  /** (Re)build the state machine, preserving the generation namespace. */
   function setWatchdogOptions(watchdogOptions = {}) {
     if (watchdog) {
       generationHighWater = Math.max(generationHighWater, watchdog.highWaterGeneration());
@@ -291,17 +248,14 @@ export function createAisStreamAdapter(options) {
     return watchdog;
   }
 
-  /** True while `socket` is still the adapter's socket for `generation`. */
   function ownsSocket(generation, socket) {
     return sockets.get(generation) === socket;
   }
 
-  /** Drop the map entry only if it still holds this exact socket. */
   function releaseSocketEntry(generation, socket) {
     if (sockets.get(generation) === socket) sockets.delete(generation);
   }
 
-  /** Hard-abort a socket. Always terminate(), never close(). */
   function abort(socket, reason) {
     try {
       socket.terminate();
@@ -310,7 +264,6 @@ export function createAisStreamAdapter(options) {
     }
   }
 
-  /** Terminate the socket registered for `generation`, if any. */
   function terminateGeneration(generation, reason) {
     const socket = sockets.get(generation);
     if (!socket) return;
@@ -330,18 +283,10 @@ export function createAisStreamAdapter(options) {
     }
   }
 
-  /** Fail a generation through its owning watchdog, with classification. */
   function failGeneration(owner, generation, detail) {
     runActions(owner, owner.onFailure(generation, detail));
   }
 
-  /**
-   * Open a socket for `generation`.
-   *
-   * Handlers capture BOTH the socket object and the watchdog instance that
-   * commissioned them, so an event arriving after a dispose cannot reach the
-   * replacement machine or a replacement socket.
-   */
   function openSocket(owner, generation) {
     generationHighWater = Math.max(generationHighWater, generation);
 
@@ -358,10 +303,6 @@ export function createAisStreamAdapter(options) {
     }
     sockets.set(generation, socket);
 
-    // `ws` emitter semantics only. The built-in WebSocket's addEventListener
-    // hands the handler an Event rather than the frame data, so accepting it
-    // here would silently mis-decode every frame — and it cannot be used
-    // anyway, having no terminate().
     if (typeof socket.on !== 'function') {
       sockets.delete(generation);
       abort(socket, 'unsupported-transport');
@@ -381,7 +322,7 @@ export function createAisStreamAdapter(options) {
       const actions = owner.onOpen(generation);
       if (actions.length) {
         runActions(owner, actions);
-        return; // orphan — hung up, never subscribed
+        return;
       }
       try {
         socket.send(JSON.stringify(buildSubscription()));
@@ -391,17 +332,14 @@ export function createAisStreamAdapter(options) {
     });
 
     on('message', (data) => {
-      // The whole body is guarded: this is an EventEmitter handler, so an
-      // escaping throw (including from the decode itself) would reach the
-      // process-level handler and take the dev server down.
+
       try {
         const size = aisFrameByteLength(data);
         if (size > AIS_MAX_FRAME_BYTES) {
           warn(`[AISStream] dropping oversized frame (${size} bytes)`);
-          return; // no decode, no state effect
+          return;
         }
-        // Fast path: every shape ws delivers decodes without suspending, so
-        // the frame is fully classified before any same-tick 'close' runs.
+
         const text = decodeAisFrameSync(data);
         if (text !== null) {
           handleDecodedMessage(owner, generation, socket, text);
@@ -411,14 +349,11 @@ export function createAisStreamAdapter(options) {
           warn(`[AISStream] message handling failed: ${error?.message || error}`);
         });
       } catch (error) {
-        // A frame that cannot even be decoded is a malformed frame: dropped,
-        // with no liveness credit and no other state effect.
+
         warn(`[AISStream] message handling failed: ${error?.message || error}`);
       }
     });
 
-    // Consuming 'unexpected-response' gives the real HTTP status and headers,
-    // which is what separates an auth rejection from a generic fault.
     on('unexpected-response', (_request, response) => {
       const detail = classifyAisFailure({
         httpStatus: response?.statusCode,
@@ -427,15 +362,14 @@ export function createAisStreamAdapter(options) {
       });
       try {
         response?.destroy?.();
-      } catch { /* already gone */ }
+      } catch {                    }
       releaseSocketEntry(generation, socket);
       abort(socket, 'unexpected-response');
       failGeneration(owner, generation, detail);
     });
 
     on('error', (error) => {
-      // An error on a socket we already abandoned yields no watchdog action,
-      // so it has to be hung up here or it would linger holding the slot.
+
       if (!ownsSocket(generation, socket)) {
         abort(socket, 'orphan-error');
         return;
@@ -452,25 +386,16 @@ export function createAisStreamAdapter(options) {
     });
   }
 
-  /**
-   * The message pipeline. Ownership is verified before any work AND again
-   * after the decode await, because that suspension point is long enough for a
-   * terminate to land.
-   */
   async function handleMessage(owner, generation, socket, data) {
     if (!ownsSocket(generation, socket)) {
       abort(socket, 'orphan-message');
       return;
     }
-    // Only the Blob shape reaches here, and only it needs an await.
+
     const text = await decodeAisFrame(data);
     handleDecodedMessage(owner, generation, socket, text);
   }
 
-  /**
-   * Classify and apply one decoded frame. Ownership is re-verified here because
-   * the async path suspends before reaching it.
-   */
   function handleDecodedMessage(owner, generation, socket, text) {
     if (!ownsSocket(generation, socket)) {
       abort(socket, 'orphan-message');
@@ -478,10 +403,9 @@ export function createAisStreamAdapter(options) {
     }
 
     const parsed = parseAisEnvelope(text);
-    if (parsed.kind === 'malformed') return; // not liveness, not data
+    if (parsed.kind === 'malformed') return;
     if (parsed.kind === 'error') {
-      // An error envelope is the OPPOSITE of liveness. Classifying it keeps a
-      // rejected key out of the fast ladder.
+
       failGeneration(owner, generation, classifyAisFailure({
         message: parsed.message,
         nowMs: clock.wall(),
@@ -490,18 +414,16 @@ export function createAisStreamAdapter(options) {
     }
 
     const accepted = Boolean(ingestEnvelope(parsed.envelope));
-    if (!accepted) return; // valid JSON, but no AIS record — proves nothing
+    if (!accepted) return;
     runActions(owner, owner.onMessage(generation));
   }
 
-  /** Drive the machine once: re-declare the environment, then advance time. */
   function ensure(env) {
     if (!watchdog) setWatchdogOptions();
     runActions(watchdog, watchdog.configure(env));
     runActions(watchdog, watchdog.tick());
   }
 
-  /** Tear down sockets and machine state, preserving the generation namespace. */
   function dispose() {
     if (watchdog) {
       generationHighWater = Math.max(generationHighWater, watchdog.highWaterGeneration());
@@ -519,7 +441,7 @@ export function createAisStreamAdapter(options) {
     ensure,
     dispose,
     snapshot: () => (watchdog ? watchdog.snapshot() : null),
-    /** Diagnostics for tests. */
+
     debug: () => ({
       liveSockets: sockets.size,
       generations: [...sockets.keys()],

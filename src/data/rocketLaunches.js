@@ -245,10 +245,6 @@ const TRAJECTORY_STAGE_COLORS = [
 let _missionOrbitPatternRegistered = false;
 const _pathDistanceCache = new WeakMap();
 
-/**
- * Register the selected-orbit tactical material once. Each group begins with
- * one compact round dot followed by one hundred short dashes.
- */
 function ensureMissionOrbitPatternRegistered() {
   if (_missionOrbitPatternRegistered) return;
   new Cesium.Material({
@@ -587,7 +583,6 @@ export function createRocketMissionElementOverlayEntry({
   };
 }
 
-/** Keep the newest ambient mission markers with stable identity tie-breaking. */
 export function selectRocketMissionMarkerOverlayCohort(
   entries,
   limit = ROCKET_MISSION_AMBIENT_OVERLAY_COHORT_LIMIT,
@@ -966,11 +961,7 @@ export function approximateOrbitPath(launch) {
     ),
     new Cesium.Cartesian3(),
   );
-  // A reconstructed orbit is an estimate, not a claim that the vehicle was
-  // inserted directly above the pad. Offset the orbital plane downrange by a
-  // small launch-to-insertion arc so a top-down view does not draw the entire
-  // orbit on top of the launch site. The ascent still joins this ring at its
-  // propagated insertion reference.
+
   const insertionArc = Cesium.Math.toRadians(isPolar ? 8 : 12);
   const orbitAnchor = Cesium.Cartesian3.normalize(
     Cesium.Cartesian3.add(
@@ -1153,10 +1144,7 @@ function createLaunchPadZonePrimitive(launch) {
       closed: false,
       faceForward: true,
       flat: true,
-      // Keep the zone classified onto the photoreal surface, but bias only its
-      // rasterized depth toward the camera. This avoids coplanar fragments
-      // being intermittently buried by the launch-pad mesh at oblique angles
-      // without adding a world-space height that would make the ring float.
+
       renderState: {
         depthTest: {
           enabled: true,
@@ -1221,8 +1209,7 @@ function destroyLaunchPadZonePrimitive() {
 
 export function samplePath(path, progress, result) {
   if (!path?.length) return undefined;
-  // Degenerate returns clone into `result` when provided — handing back a
-  // path vertex would let an in-place caller mutate the path geometry.
+
   if (path.length === 1) return result ? Cesium.Cartesian3.clone(path[0], result) : path[0];
   let distances = _pathDistanceCache.get(path);
   if (!distances) {
@@ -1297,9 +1284,7 @@ export function reconstructedAscentPath(launchPosition, insertionPosition, sampl
       horizontalProgress,
       new Cesium.Cartographic(),
     );
-    // Approximate the inertial eastward lead accumulated during a ten-minute
-    // ascent. The p³ envelope keeps liftoff nearly vertical, peaks during the
-    // upper climb, and returns to the fixed insertion endpoint.
+
     const rotationalLead = EARTH_ROTATION_RAD_PER_SEC
       * PROJECTED_ASCENT_ROTATION_SEC
       * Math.sin(Math.PI * progress ** 3);
@@ -1354,9 +1339,7 @@ function surfaceSafeSegment(startPosition, endPosition) {
     new Cesium.Cartographic(end.longitude, end.latitude),
     ellipsoid,
   );
-  // Replay advances in real time across this path. Keep the geometry
-  // surface-safe, but give the animated marker and chase camera enough
-  // samples that they do not visibly pause at long segment boundaries.
+
   const steps = Cesium.Math.clamp(Math.ceil(geodesic.surfaceDistance / 75000), 2, 256);
   const positions = [];
   for (let index = 0; index <= steps; index++) {
@@ -1393,9 +1376,6 @@ function blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex) {
   );
   if (Cesium.Cartesian3.equalsEpsilon(orbitTangent, Cesium.Cartesian3.ZERO, 1e-8)) return ascentPath;
 
-  // Replace a substantial final section with one cubic Bézier transition.
-  // Matching both endpoint tangents avoids the short corrective hook produced
-  // by locally pulling only the last few ascent samples toward the orbit.
   const blendCount = Math.min(52, ascentPath.length - 2);
   const blendStart = ascentPath.length - 1 - blendCount;
   const start = ascentPath[blendStart];
@@ -1440,10 +1420,7 @@ function blendAscentIntoOrbitTangent(ascentPath, orbitPath, insertionIndex) {
       Cesium.Cartesian3.multiplyByScalar(transferEnd, progress ** 3, new Cesium.Cartesian3()),
       point,
     );
-    // A Cartesian Bézier is a chord in world space and can pass through the
-    // ellipsoid when its orbit-tangent handle is long. Preserve the original
-    // climb's smooth altitude envelope while retaining the Bézier's horizontal
-    // curvature and tangent-aligned insertion.
+
     const cartographic = ellipsoid.cartesianToCartographic(point);
     const minimumHeight = altitudeEnvelope[index] ?? 0;
     if (cartographic && cartographic.height < minimumHeight) {
@@ -1502,9 +1479,7 @@ export function cameraHeadingForPath(path, progress, fallback = Math.PI) {
     if (!nextCartographic) continue;
     const geodesic = new Cesium.EllipsoidGeodesic(currentCartographic, nextCartographic);
     if (geodesic.surfaceDistance > 10 && Number.isFinite(geodesic.startHeading)) {
-      // HeadingPitchRange positions the camera opposite its heading vector.
-      // Passing the forward path heading therefore keeps the camera behind
-      // the vehicle, with the remaining ascent receding into the scene.
+
       return Cesium.Math.zeroToTwoPi(geodesic.startHeading);
     }
   }
@@ -1620,9 +1595,7 @@ export function replayCameraView(state, altitudeM) {
   const blend = rawBlend * rawBlend * (3 - 2 * rawBlend);
   return {
     range: Cesium.Math.lerp(ascentRange, REPLAY_ORBIT_GLOBE_RANGE_M, blend),
-    // Keep an oblique tactical view of the complete orbit rather than ending
-    // in a nadir view. This also prevents the camera from appearing to
-    // return toward the launch site after insertion.
+
     pitch: Cesium.Math.lerp(ascentPitch, Cesium.Math.toRadians(-45), blend),
   };
 }
@@ -1953,9 +1926,7 @@ function startMissionReplay(launchId) {
   _replayPausedAtMs = null;
   const token = ++_replayCameraToken;
   const ascentDurationSec = track.ascentDurationSec;
-  // Start broadside to the ascent/orbit direction so the launch profile is
-  // visible. The chase heading then eases toward the path tangent after the
-  // camera is established.
+
   const initialHeading = replayInitialCameraHeading(track.ascentPath);
   track.lastCameraHeading = initialHeading;
   syncReplayButton();
@@ -1970,9 +1941,6 @@ function startMissionReplay(launchId) {
   let cameraReady = false;
   let lastCameraUpdateMs = null;
 
-  // Move the chase camera before scene traversal. Mutating it in preRender
-  // makes Cesium discover a new view after 3D-tile refinement, which can cause
-  // a self-sustaining refinement loop and visible stutter during slow replay.
   _replayCameraRemover = _viewer.scene.preUpdate.addEventListener(() => {
     if (token !== _replayCameraToken || _replayCameraLaunchId !== launchId) return;
     const state = track.beginReplayFrame();
@@ -2585,12 +2553,7 @@ function updateReplayVehicleOverlay(occluder) {
   const path = state.ascending
     ? track.ascentPath
     : track.animatedOrbitPath;
-  // Do not call scene.sampleHeight() from this post-render path. A selected
-  // mission can remain visible from globe range, and a periodic remote height
-  // probe forces Google Photorealistic 3D Tiles to reconsider its refinement
-  // set even though the camera is stationary. That presented as a one-second
-  // shrink/expand pulse across the globe. Replay follows its already-built,
-  // surface-safe Cartesian path and therefore needs no runtime pad sampling.
+
   const position = samplePath(path, state.phaseProgress);
   if (!position || !occluder.isPointVisible(position)) {
     hideReplayVehicleOverlay();
@@ -2614,11 +2577,7 @@ function updateReplayVehicleOverlay(occluder) {
     hideReplayVehicleOverlay();
     return null;
   }
-  // The replay camera already targets this same frame-cached world position.
-  // Applying a second temporal filter here made the DOM vehicle trail the
-  // camera until the snap threshold was crossed, producing a repeating
-  // forward/back jump. Keep smoothing only for the non-tracked close-up pad
-  // marker, where the user can move the camera independently.
+
   const renderedWindowPosition = !replayActive && track.lastOverlayMode === mode
     ? smoothReplayWindowPosition(track.lastOverlayWindowPosition, windowPosition)
     : windowPosition;
@@ -2650,10 +2609,7 @@ function updateReplayVehicleOverlay(occluder) {
         tangentWindowPosition.x - windowPosition.x,
         tangentWindowPosition.y - windowPosition.y,
       );
-      // When the path points almost directly into/out of the camera, its
-      // screen projection has no trustworthy direction. Keep the last valid
-      // path-facing pose instead of snapping the rocket to a camera-facing
-      // upright orientation.
+
       if (screenDelta >= 2) {
         vehicleRotation = useForward
           ? replayVehicleScreenRotation(windowPosition, tangentWindowPosition)
@@ -2733,9 +2689,7 @@ function updateMissionFrame() {
         id,
         _selectedLaunchId,
       );
-      // Keep entity.show reserved for mission-selection isolation. Horizon
-      // state is applied to the individual graphics below so a rear-side
-      // anchor remains eligible for reevaluation as the camera moves.
+
     }
     if (entity.point) {
       setGraphicVisibility(entity.point, horizonVisible, time);
@@ -2934,11 +2888,7 @@ function addLaunchEntity(launch, activeTleText = _activeTleText) {
       }
     }
     if (!insertionReference && !satelliteTrack) {
-      // A projected orbit has no authoritative historical phase. Start its
-      // plane over the launch site, advance only by the estimated powered
-      // ascent duration, and join the forward orbit tangent. Using the UTC
-      // epoch as phase sent some ascents toward the far side of Earth and
-      // forced a visible 180-degree corrective hook before insertion.
+
       const insertionProgress = Cesium.Math.clamp(
         insertionDurationSec / orbitPeriodSec,
         1 / 96,
@@ -2953,11 +2903,7 @@ function addLaunchEntity(launch, activeTleText = _activeTleText) {
       insertionReference,
     );
     const ascentDurationSec = replayAscentDurationSeconds(launch, ascentPath);
-    // Cesium can evaluate CallbackProperty values multiple times while it
-    // traverses one frame. Camera tracking and the HTML replay overlay must
-    // use the exact same replay epoch as those callbacks; sampling Date.now()
-    // independently made the vehicle advance relative to the camera and then
-    // snap back on the next frame.
+
     let replayStateForFrame = null;
     const sampleReplayState = () => replayState(
       launch,
@@ -2970,10 +2916,7 @@ function addLaunchEntity(launch, activeTleText = _activeTleText) {
       REPLAY_TILE_SETTLE_DELAY_SEC,
       _replayCameraLaunchId !== launch.id,
     );
-    // preUpdate runs before Cesium evaluates entity CallbackProperties. Seed
-    // one state there and retain it through postRender so every consumer in
-    // that traversal sees the same timestamp. scene.frameState.frameNumber is
-    // advanced between some of those phases, so it is not a reliable cache key.
+
     const beginReplayFrame = () => {
       replayStateForFrame = sampleReplayState();
       return replayStateForFrame;
@@ -3107,8 +3050,7 @@ function addLaunchEntity(launch, activeTleText = _activeTleText) {
             : null;
         }
       } else {
-        // In-place write keeps one Cartesian3 for the mission's lifetime —
-        // the estimated branch previously reallocated per propagation.
+
         livePosition = samplePath(
           orbitPath,
           orbitProgressAtTime(nowMs, fallbackPeriodSec),
@@ -3149,17 +3091,14 @@ function addLaunchEntity(launch, activeTleText = _activeTleText) {
         gapPx: 12,
       });
     });
-    // Live satellite rings use a primitive collection so the core Satellite
-    // GMST transform can rotate their baked ECEF geometry without rebuilding
-    // it. Estimated launch-site-relative rings remain ordinary entities.
+
     const primitiveOrbitAdded = addMissionOrbitPrimitive(launch, orbitPath, satelliteTrack);
     if (!primitiveOrbitAdded) {
       _dataSource.entities.add({
         id: `rocket-orbit:${launch.id}`,
         polyline: {
           positions: orbitPath,
-          // The 3 px canvas gives the periodic dot room to read as round; the
-          // shader masks the ten intervening dashes down to a thin center stroke.
+
           width: 3,
           material: new MissionOrbitPatternMaterialProperty(
             Cesium.Color.fromCssColorString('#c084fc').withAlpha(0.95),
@@ -3212,9 +3151,7 @@ function addLaunchEntity(launch, activeTleText = _activeTleText) {
       polyline: {
         positions: ascentPath,
         width: 1.5,
-        // The animated vehicle uses Cartesian interpolation between these
-        // exact samples. Prevent Cesium from replacing each segment with a
-        // geodesic arc, which would visually separate the dot from the line.
+
         arcType: Cesium.ArcType.NONE,
         material: new Cesium.PolylineDashMaterialProperty({
           color: Cesium.Color.fromCssColorString('#7bed9f').withAlpha(0.8),
@@ -3287,8 +3224,7 @@ function ensureActiveTleLookup(token) {
 async function captureSatelliteDependency() {
   if (!_dataManager || _satelliteStateBeforeMission) return;
   _satelliteStateBeforeMission = {
-    // Effective visibility: a user enable still mid-activation is intent ON —
-    // capturing settled false would restore the user's enable away on exit.
+
     enabled: _dataManager.isEffectivelyEnabled?.('satellites')
       ?? _dataManager.isEnabled('satellites'),
     params: satelliteParamsAfterSpaceMissions(
@@ -3304,9 +3240,7 @@ async function captureSatelliteDependency() {
   _satelliteActivationPromise = activation;
   try {
     const activated = await activation;
-    // Space Missions without its satellite dependency is a broken replay
-    // surface; fail the mission enable so the manager's fail-closed path and
-    // the Context rollback see an honest failure instead of a silent success.
+
     if (
       token === _lifecycleToken
       && _enabled
@@ -3441,24 +3375,20 @@ const rocketLaunchesLayer = {
         .find((candidate) => entityLaunchId(candidate));
       viewer.scene.canvas.style.cursor = missionEntity ? 'pointer' : '';
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-    // Apply horizon visibility before Cesium traverses and picks the scene.
-    // A postRender write is one frame late and can remain visibly stale when
-    // request-on-demand rendering stops after a globe camera move.
+
     _declutterHandler = viewer.scene.preRender.addEventListener(updateMissionFrame);
     initLaunchPadZonePrimitive();
   },
 
   async enable() {
     _enabled = true;
-    holdContinuousRender('rocket-launches'); // per-frame animator (perf wave 2)
+    holdContinuousRender('rocket-launches');
     _lifecycleToken++;
     _postTleRetryCount = 0;
     try {
       await this._enableBody();
     } catch (error) {
-      // Enable is a transaction: a failed dependency must not leave mission
-      // UI/datasource visible or the satellite snapshot retained (a retained
-      // snapshot makes the next enable skip dependency capture entirely).
+
       try {
         await this.disable();
       } catch (cleanupError) {
@@ -3501,7 +3431,6 @@ const rocketLaunchesLayer = {
     return requestMissionUpdate();
   },
 
-  /** Release only Space Mission camera ownership, preserving layer and selection state. */
   releaseCameraOwnership() {
     clearMissionRosterHover();
     stopMissionReplay();
@@ -3509,7 +3438,7 @@ const rocketLaunchesLayer = {
   },
 
   async destroy(viewer) {
-    releaseContinuousRender('rocket-launches'); // direct-destroy path (perf wave 2 fix)
+    releaseContinuousRender('rocket-launches');
     _enabled = false;
     _lifecycleToken++;
     _updateDirty = false;
@@ -3563,12 +3492,10 @@ const rocketLaunchesLayer = {
   attachDataManager(dataManager) { _dataManager = dataManager; },
 };
 
-/** Test seam for real layer lifecycle coverage with a recording host. */
 export function _setRocketMissionOverlayHostForTest(host = null) {
   _missionOverlayHost = host ? { ...DEFAULT_OVERLAY_HOST, ...host } : DEFAULT_OVERLAY_HOST;
 }
 
-/** Test seam that exercises the real selection/deselection path. */
 export function _setSelectedRocketMissionForTest(launchId = null) {
   setSelectedMission(launchId, Boolean(launchId));
 }

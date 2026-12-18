@@ -53,14 +53,12 @@ test('allocation runtime calibration is explicit and pinned to Node 24', () => {
 });
 
 test('npm test stays green on every supported engine, not only the calibrated one', () => {
-  // package.json wiring: `npm test` must invoke this runner, and the engines
-  // range it advertises must not be narrower than what the runner tolerates.
+
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(pkg.scripts.test, 'node scripts/run-unit-tests.mjs');
   const enginesNode = String(pkg.engines?.node || '');
   assert.ok(enginesNode, 'engines.node must be declared');
-  // The runner throws for uncalibrated runtimes ONLY behind the explicit
-  // opt-in env; by default it skips, so a supported non-24 engine cannot fail.
+
   const runner = readFileSync(new URL('../scripts/run-unit-tests.mjs', import.meta.url), 'utf8');
   assert.match(runner, /GEV_REQUIRE_ALLOCATION_GATE/);
   assert.match(runner, /SKIPPED .*allocation microbenchmarks/);

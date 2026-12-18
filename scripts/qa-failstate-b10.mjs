@@ -1,35 +1,4 @@
 #!/usr/bin/env node
-/**
- * qa-failstate-b10.mjs
- *
- * Targeted proof for Batch 10 — the "silent-failure" theme (finding H3 + H9).
- * Drives the REAL app in headless Chromium and asserts that dead/failed feeds
- * are SURFACED to the user instead of a healthy-looking empty state.
- *
- * Node-side request interception (page.setRequestInterception) fabricates the
- * upstream failures so the run is deterministic and never depends on live
- * AISStream / CelesTrak availability:
- *
- *   (i)  AIS invalid key   — /api/ais-live is answered with
- *        {rows:[],status:'error',error:'invalid key'}. Assert the layer's
- *        getStats().error is set (feed down) — NOT a clean 'just now · 0'.
- *
- *   (ii) CelesTrak outage  — first serve a good catalog so there's something to
- *        preserve, then flip ALL /api/celestrak/* groups to HTTP 503. Toggle
- *        satellites off/on. Assert the catalog is NOT wiped to 0 AND
- *        getStats().error is set.
- *
- *   (iii) DETECT with no data — enable panoptic detection with NO data layers.
- *        Assert the shared #world-overlay-canvas is non-empty (mode banner drawn),
- *        so DETECT reads "armed, nothing in view" instead of a blank canvas.
- *        The banner is developer telemetry, hidden from users by default, so this
- *        harness loads the app with ?detectDebug=1 — without it the pixel check
- *        would pass on scanlines alone and no longer assert what it names.
- *        (Absent-by-default is pinned in src/data/detectionHost.test.mjs.)
- *
- * Run:  node scripts/qa-failstate-b10.mjs --url http://localhost:4300
- * Exits non-zero if any assertion fails. DOES NOT COMMIT anything.
- */
 
 import puppeteer from 'puppeteer';
 import fs from 'node:fs';
@@ -48,12 +17,6 @@ const getFlag = (name) => argv.includes(name);
 
 const APP_URL = getOpt('--url', 'http://localhost:4300');
 
-/**
- * Check (iii) asserts the detection MODE BANNER is drawn on a zero-object frame.
- * That banner is developer telemetry and is hidden from users by default, so the
- * harness must ask for it explicitly — otherwise the pixel check silently passes
- * on scanlines alone and the assertion name stops meaning anything.
- */
 function withDetectDebug(url) {
   const parsed = new URL(url);
   parsed.searchParams.set('detectDebug', '1');
@@ -64,12 +27,7 @@ const ARTIFACT_DIR = getOpt('--artifact-dir', null);
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -80,7 +38,7 @@ function findChromeExecutable() {
   for (const candidate of CHROME_EXECUTABLE_CANDIDATES) {
     try {
       if (fs.existsSync(candidate)) return candidate;
-    } catch { /* ignore */ }
+    } catch {              }
   }
   return null;
 }
@@ -135,9 +93,6 @@ async function captureLayerControl(page, layerId, filename) {
   await row.screenshot({ path: path.join(ARTIFACT_DIR, filename) });
 }
 
-// A minimal but valid TLE for one satellite (ISS), so the "good catalog" pass
-// builds a non-zero catalog we can later prove is preserved across the outage.
-// parseTLE in satellites.js expects `NAME\n1 ...\n2 ...` triplets.
 const GOOD_TLE = [
   'ISS (ZARYA)',
   '1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927',
@@ -179,10 +134,6 @@ async function main() {
 
   let exitCode = 0;
 
-  // Node-side controllable interception mode, flipped mid-run.
-  //   celestrak: 'good'  → serve GOOD_TLE for every group
-  //   celestrak: 'partial' → fail one group while preserving a usable catalog
-  //   celestrak: 'down'    → 503 for every group (total outage)
   const mode = { celestrak: 'good' };
 
   try {
@@ -192,7 +143,7 @@ async function main() {
     await page.setRequestInterception(true);
     page.on('request', (req) => {
       const url = req.url();
-      // (i) AIS invalid-key: the exact payload the spec calls for.
+
       if (url.includes('/api/ais-live') && !url.includes('/track')) {
         req.respond({
           status: 200,
@@ -201,7 +152,7 @@ async function main() {
         });
         return;
       }
-      // (ii) CelesTrak proxy — /api/celestrak/<group>
+
       if (url.includes('/api/celestrak/')) {
         if (mode.celestrak === 'down'
           || (mode.celestrak === 'partial' && url.includes('/api/celestrak/stations'))) {
@@ -225,7 +176,6 @@ async function main() {
     );
     await sleep(1500);
 
-    // ── (0) Manager-owned periodic refresh → shared work/failure/recovery ──
     console.log('\n(0) Universal periodic refresh feedback...');
     const refreshFeedback = await page.evaluate(async () => {
       const dm = window.__godsEyeView.dataManager;
@@ -331,17 +281,12 @@ async function main() {
       if (!passed) exitCode = 1;
     }
 
-    // ── (i) AIS invalid key → surfaced error, not a clean empty ──────────────
     console.log('\n(i) AIS invalid-key: enabling ais-live-vessels...');
     const aisStats = await page.evaluate(async () => {
       const dm = window.__godsEyeView.dataManager;
       await dm.setEnabled('ais-live-vessels', true);
       const mod = dm.layers.get('ais-live-vessels').module;
-      // DataLayerManager intentionally treats enable() as a synchronous
-      // lifecycle hook, while this layer starts its first poll asynchronously
-      // from enable(). Wait on the layer's public loading state instead of a
-      // machine-speed-dependent fixed delay so the assertion always observes
-      // the injected response, not an in-flight request.
+
       const deadline = Date.now() + 5000;
       while (mod.getStats().loading && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 50));
@@ -377,7 +322,6 @@ async function main() {
     if (!aisChipHonest || !aisMetaHonest) exitCode = 1;
     await captureLayerControl(page, 'ais-live-vessels', 'failstate-ais-unavailable.png');
 
-    // ── (ii) CelesTrak outage on re-enable → catalog NOT wiped, error set ────
     console.log('\n(ii) Satellites: building a good catalog first...');
     const goodStats = await page.evaluate(async () => {
       const dm = window.__godsEyeView.dataManager;
@@ -392,7 +336,7 @@ async function main() {
       `count=${goodStats.count} error=${goodStats.error ?? null}`,
     );
     if (!(goodStats.count > 0)) {
-      // Without a baseline the preservation assertion is meaningless.
+
       record('Satellites: catalog preserved across total outage', null, 'no baseline catalog to preserve');
     } else {
       console.log('     Failing one CelesTrak group and verifying the visible degraded state...');
@@ -429,7 +373,7 @@ async function main() {
       mode.celestrak = 'down';
       const outageStats = await page.evaluate(async (baseline) => {
         const dm = window.__godsEyeView.dataManager;
-        // Toggle off then on — the re-enable's update() re-fetches (now all 503).
+
         await dm.setEnabled('satellites', false);
         await new Promise((r) => setTimeout(r, 200));
         await dm.setEnabled('satellites', true);
@@ -439,7 +383,7 @@ async function main() {
       }, goodStats.count);
 
       const s = outageStats.stats;
-      const notWiped = s.count > 0; // catalog preserved, not blanked to 0
+      const notWiped = s.count > 0;
       const errorSet = typeof s.error === 'string' && s.error.length > 0;
       const outageControl = await readLayerControl(page, 'satellites', 'UNAVAILABLE');
       const outageChipHonest = outageControl.feedState === 'unavailable'
@@ -470,16 +414,15 @@ async function main() {
       await captureLayerControl(page, 'satellites', 'failstate-satellites-unavailable.png');
     }
 
-    // ── (iii) DETECT with no data layers → mode banner drawn (non-blank) ─────
     console.log('\n(iii) DETECT with no data layers: disabling data layers, enabling panoptic...');
     const detect = await page.evaluate(async () => {
       const gev = window.__godsEyeView;
       const dm = gev.dataManager;
-      // Turn OFF every data layer so detection collects zero objects.
+
       for (const [id, entry] of dm.layers) {
-        if (entry.enabled) { try { await dm.setEnabled(id, false); } catch { /* ignore */ } }
+        if (entry.enabled) { try { await dm.setEnabled(id, false); } catch {              } }
       }
-      // Enable panoptic detection via the styleManager facade (the UI path).
+
       gev.styleManager.setDetection({ enabled: true, mode: 'panoptic' });
       const canvas = document.getElementById('world-overlay-canvas');
       if (!canvas) return { present: false };
@@ -501,9 +444,7 @@ async function main() {
           const off = document.createElement('canvas');
           off.width = w; off.height = h;
           const octx = off.getContext('2d');
-          // The detection pass (banner included) paints on the host-owned
-          // blend-isolation surface beneath the shared canvas — composite
-          // both so the sample sees whichever surface carries the banner.
+
           const detSurface = document.getElementById('world-overlay-detection-surface');
           if (detSurface) octx.drawImage(detSurface, 0, 0);
           octx.drawImage(canvas, 0, 0);
@@ -516,10 +457,7 @@ async function main() {
           solid = 0;
           for (let i = 3; i < data.length; i += 4) {
             if (data[i] > 4) nonEmpty++;
-            // The banner paints labelBg at full opacity (alpha 0.66-0.78 => 168+).
-            // Scanlines paint the SAME color but scaled by _theme.scanline, and
-            // only on every fourth row, so they never reach this threshold. This
-            // is what separates "the banner is drawn" from "something is drawn".
+
             if (data[i] > 128) solid++;
           }
         }
@@ -536,9 +474,7 @@ async function main() {
       record('DETECT: mode banner drawn on 0 objects', false, 'world-overlay canvas absent');
       exitCode = 1;
     } else {
-      // Solid pixels only: a non-empty canvas proves SOMETHING painted, which
-      // faint scanlines alone satisfy. The banner's opaque background is what
-      // this check is named for, so that is what it asserts.
+
       const bannerDrawn = detect.solid > 20;
       record(
         'DETECT: mode banner drawn on 0 objects (opaque banner fill present)',

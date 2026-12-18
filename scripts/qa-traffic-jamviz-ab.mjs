@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * qa-traffic-jamviz-ab.mjs — A/B screenshot capture for the jam-viz
- * congestion prototypes (feat/traffic-jam-viz).
- *
- * For each view, renders the SAME camera framing under each jamViz mode
- * (none = shipped main behavior / density / heatline / both), forcing a
- * fresh camera-driven re-render between modes via an away-and-back teleport
- * (setParams applies on the next load, same semantics as uncoveredRoads).
- * Shots + per-shot layer stats land in --out (default qa-shots/jamviz).
- *
- * Views: Austin I-35 downtown corridor (owner's requested A/B target) at
- * city scale + low detail, plus Mumbai Western Express Hwy — captured
- * because Austin is off-peak at 22:00 CT while Mumbai is in live morning
- * rush, guaranteeing jam-bucket coverage in the drama shots.
- *
- * Run:  node scripts/qa-traffic-jamviz-ab.mjs --url http://localhost:4412
- * Exits non-zero on harness failure (missing live mode, zero dots, etc.).
- */
 
 import puppeteer from 'puppeteer';
 import fs from 'node:fs';
@@ -55,12 +37,7 @@ const MODES = ['none', 'density', 'heatline', 'both'];
 
 const CHROME_EXECUTABLE_CANDIDATES = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
-  // Prefer puppeteer's version-pinned Chrome-for-Testing over the system
-  // Chrome: /Applications auto-updates underneath the harnesses, and its
-  // software-GL behavior shifts across majors (system Chrome 150 blew the
-  // tile-gated drain budget under SwiftShader on 2026-07-30 — six
-  // false-negative qa-cctv-v2 runs against a healthy build). A deterministic
-  // pinned browser beats the newest one for regression harnesses.
+
   (() => { try { return puppeteer.executablePath(); } catch { return null; } })(),
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
@@ -71,7 +48,6 @@ const findChromeExecutable = () =>
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Same pattern as qa-cctv-v2: wait for the 3D tileset to settle for crisp shots. */
 function waitForTilesLoaded(page, timeoutMs) {
   return page.waitForFunction(
     () => {
@@ -88,11 +64,10 @@ function waitForTilesLoaded(page, timeoutMs) {
   ).then(() => true).catch(() => false);
 }
 
-/** Teleport to a view (cancelling any camera flight first). */
 function setView(page, v) {
   return page.evaluate((view) => {
     const gev = window.__godsEyeView;
-    try { gev.viewer.camera.cancelFlight(); } catch { /* no flight */ }
+    try { gev.viewer.camera.cancelFlight(); } catch {                 }
     const ell = gev.viewer.scene.globe.ellipsoid;
     const d2r = Math.PI / 180;
     gev.viewer.camera.setView({
@@ -108,13 +83,6 @@ function setView(page, v) {
   }, v);
 }
 
-/**
- * Poll layer stats until a render newer than `sinceLastUpdate` settles.
- * Returns the last sample with `renderSettled` reporting whether the
- * freshness predicate was actually met — on timeout the sample is stale
- * (possibly still-colored buckets from the previous view), and a caller that
- * cannot tell the difference will pass a capture that never rendered.
- */
 function waitForFreshRender(page, sinceLastUpdate, timeoutS = 40) {
   return page.evaluate(async (since, tS) => {
     const mod = window.__godsEyeView.dataManager.layers.get('traffic').module;
@@ -180,12 +148,7 @@ async function main() {
     for (const view of VIEWS) {
       console.log(`\n── ${view.label} (${view.id})`);
       for (const mode of MODES) {
-        // Apply the mode, then force a re-render AT THE EXACT SAME framing:
-        // hop ~8.6 km east (defeats the overlap/center-shift gate — adjacent
-        // views alone can sit inside it), WAIT for the away render to commit
-        // (otherwise its late commit satisfies the freshness poll and the
-        // shot captures the away render), then return — the comeback load
-        // re-spawns with the new mode active.
+
         await page.evaluate((m) => {
           window.__godsEyeView.dataManager.layers.get('traffic').module.setParams({ jamViz: m });
         }, mode);
@@ -200,7 +163,7 @@ async function main() {
         await setView(page, view);
         const stats = await waitForFreshRender(page, since);
         await waitForTilesLoaded(page, firstView ? 30000 : 15000);
-        await sleep(1400); // flow-recolor race + heat-line pulse mid-bright
+        await sleep(1400);
 
         const final = await page.evaluate(() => {
           const mod = window.__godsEyeView.dataManager.layers.get('traffic').module;
@@ -210,12 +173,9 @@ async function main() {
         await page.screenshot({ path: path.join(OUT_DIR, shot) });
 
         const b = final.stats.flowBuckets || {};
-        // `mode` is the CONFIGURED source, not feed health: a keyed run whose
-        // TomTom flow died still reports mode 'live' while every dot renders
-        // simulated white. Health is `!error` + actually-colored dots.
+
         const colored = (b.free || 0) + (b.slow || 0) + (b.jam || 0);
-        // A capture whose waits timed out shows the PREVIOUS view's dots.
-        // That is a failed capture, not a footnote in the manifest.
+
         const renderSettled = Boolean(hop.renderSettled && stats.renderSettled)
           && !final.stats.loading;
         const ok = renderSettled && final.stats.mode === 'live' && !final.stats.error

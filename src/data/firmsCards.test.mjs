@@ -19,7 +19,6 @@ import { reportMeshFloorCell, setMeshFloorPreferred } from './groundFloor.js';
 const NOW = Date.UTC(2026, 6, 17, 4, 0);
 const H = 3600000;
 
-/** Minimal fire record in the layer's internal shape (post-adapt). */
 function fire(overrides = {}) {
   return {
     index: 7,
@@ -85,10 +84,6 @@ test('buildCellCard: plural noun, max FRP and newest age, accent passthrough', (
   assert.equal(card.accent, accentForSeverity('orange'));
 });
 
-// Owner field finding 2026-07-21: anchors must sit on the DEM once the shared
-// ground floor is warm — and the cached per-fire position must re-anchor when
-// the floor lands AFTER the first (cold, height-0) render. Distinct coords
-// from every other test in this file (module caches persist across tests).
 test('fire anchor: cold floor renders at 0, then re-grounds when the floor warms', () => {
   const f = fire({ lat: 55.501, lon: -120.501 });
   const before = buildSelectedFireCard(f, NOW);

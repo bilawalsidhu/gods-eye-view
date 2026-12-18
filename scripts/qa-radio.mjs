@@ -1,15 +1,5 @@
 #!/usr/bin/env node
-/**
- * Deterministic browser proof for the Radio companion layer.
- *
- * Intercepts only `/api/radio/*` with a 750-station fixture and stubs the
- * browser media `play()` primitive. It proves marker scale/culling, dynamic
- * station-tag filtering, first-click selection, direct-action-only playback, panel/Context
- * independence, restoration without autoplay, responsive UI, and a clean
- * console. Screenshots are written under the gitignored `qa-shots/radio/`.
- *
- * Run: node scripts/qa-radio.mjs --url http://localhost:4173
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -513,10 +503,7 @@ async function main() {
       };
     });
     await page.screenshot({ path: path.join(SHOTS_DIR, 'explicit-enable-before.png') });
-    // A warm accepted catalog makes re-enable legitimately synchronous: there
-    // may be no station request for the interception delay below to hold. Gate
-    // the real module enable boundary instead so the manager's ENABLING state
-    // is observed deterministically without slowing production behavior.
+
     await page.evaluate(() => {
       const radio = window.__godsEyeView.dataManager.layers.get('radio').module;
       const originalEnable = radio.enable;
@@ -787,8 +774,7 @@ async function main() {
           };
         };
         dataManager.isEnabled = (layerId) => enabled.has(layerId);
-        // The fake manager model must answer the effective-visibility accessor
-        // the isolation loop consults, or real entries (all disabled) leak in.
+
         dataManager.isEffectivelyEnabled = (layerId) => enabled.has(layerId);
         dataManager.restoreEnabledLayerIds = async (enabledLayerIds, { excludeLayerIds = [] } = {}) => {
           const target = new Set(enabledLayerIds || []);
@@ -1782,10 +1768,7 @@ async function main() {
           cancelAnimationFrame(manager._rightStackLayoutFrame);
           manager._rightStackLayoutFrame = null;
         }
-        // Disclosure restoration can wake the installed layout observers. Let
-        // those observers settle, then restore the captured stack presentation
-        // once more so this synthetic scenario cannot leak derived lane state
-        // into the Radio interactions that follow.
+
         for (const [id, state] of Object.entries(prior.stacks)) {
           const stack = document.getElementById(id);
           stack.className = state.className;
@@ -1948,9 +1931,7 @@ async function main() {
       const scene = document.getElementById('scene-panel');
       const dataPanel = document.getElementById('data-panel');
       const manager = window.__godsEyeView.styleManager;
-      // This block validates portaled DOM controls, while qa-cockpit-utility
-      // owns the real tracked-aircraft camera session. Hold the frame update so
-      // the intentionally synthetic Cockpit shell is not auto-exited mid-check.
+
       const realCockpitUpdate = manager.cockpitView.update;
       const waitForLayout = () => new Promise((resolve) => setTimeout(resolve, 320));
       const prior = {
@@ -2005,10 +1986,7 @@ async function main() {
       await waitForLayout();
 
       const layoutSteps = [];
-      // The two Cockpit lanes are solved independently: the accordion against
-      // left-lane obstacles, the Display/Radio strip against the REC readout
-      // and the briefing card it shares the right margin with. Record both
-      // sets of inputs so each lane is asserted on its own terms.
+
       const visibleRect = (selector) => {
         const element = document.querySelector(selector);
         if (!element || element.hidden) return null;
@@ -2028,7 +2006,7 @@ async function main() {
         const toplineRect = document.querySelector('#cockpit-hud .cockpit-topline').getBoundingClientRect();
         const recRect = visibleRect('#intel-hud .hud-top-right');
         const creditsRect = visibleRect('#cesium-credits .cesium-credit-textContainer');
-      // Left-lane surfaces an expanded Cockpit panel must remain clear of.
+
         const passableTops = ['#cockpit-context', '#intel-hud .hud-bottom-left']
           .map((selector) => visibleRect(selector))
           .filter((rect) => rect && rect.right > dataRect.left && rect.left < dataRect.right)
@@ -2038,8 +2016,7 @@ async function main() {
           hud: manager.hud.visible ? manager.hud.getVariant().toUpperCase() : 'OFF',
           dataTop: dataRect.top,
           dataBottom: dataRect.bottom,
-          // The corridor the engine committed, independent of how tall the
-          // panel's own content happens to be.
+
           layoutBottom: window.innerHeight * (Number(stack.dataset.safeBottomPct) || 0) / 100,
           safeGap: window.innerHeight * 0.012,
           displayTop: displayRect.top,
@@ -2055,8 +2032,7 @@ async function main() {
           layoutMode: document.getElementById('left-panel-stack').dataset.layoutMode,
         });
       };
-      // The Intel HUD fades over 400ms and keeps its readout rects for the
-      // whole transition, so both lanes are measured only once it has settled.
+
       const waitForHudSettle = () => new Promise((resolve) => setTimeout(resolve, 560));
       for (let index = 0; index < 5; index += 1) {
         recordLayoutStep();
@@ -2071,14 +2047,10 @@ async function main() {
         }
       }
 
-      // Cockpit's CONTACT card shares the accordion's lane. This synthetic
-      // shell has no tracked contact, so reveal the card to prove an expanded
-      // panel stops above it while its internally scrolled controls stay live.
       const contextCard = document.getElementById('cockpit-context');
       const contextWasHidden = contextCard.hidden;
       contextCard.hidden = false;
-      // Expand the panel the same way this block already does at entry, so the
-      // portaled Display groups measured further down keep their DOM home.
+
       dataPanel.classList.remove('collapsed', 'layout-auto-collapsed');
       manager._syncPanelCollapseButton(dataPanel);
       manager._syncLeftPanelAdaptiveLayout();
@@ -2092,8 +2064,7 @@ async function main() {
         Math.max(panelRect.top, contextRect.top) + 6,
       );
       const contextOwnsItsLane = !probe?.closest('#data-panel');
-      // A layer toggle must remain reachable and live from inside Cockpit.
-      // Prefer a bundled layer so the proof needs no external network.
+
       const toggleList = dataPanel.querySelector('.data-toggle-list');
       const toggleRows = [...toggleList.querySelectorAll('.data-toggle-row')]
         .filter((row) => row.querySelector('.data-toggle-btn'));
@@ -2138,10 +2109,7 @@ async function main() {
         panelHeight: Math.round(panelRect.height),
       };
       contextCard.hidden = contextWasHidden;
-      // Restoring the layer destroys it, and a layer teardown during a Context
-      // session legitimately exits Cockpit (ui.js subscribeBeforeDestroy). Re-
-      // establish this block's synthetic shell exactly as it was entered, so
-      // the portaled-control checks below keep their precondition.
+
       document.body.classList.add('cockpit-mode');
       manager.cockpitView.active = true;
       hud.hidden = false;
@@ -2231,16 +2199,13 @@ async function main() {
         mapProviderUtilityStable,
         hudInteractionsExact: layoutSteps.map((step) => step.hud).join('>')
           === 'TACTICAL>OPERATOR>MINIMAL>OFF>MINIMAL',
-        // The accordion clears the topline, Cockpit cards, and Cesium credits
-        // across every HUD layout. Its list owns any overflow internally.
+
         leftLaneClearAcrossHudCycle: layoutSteps.every((step) => (
           step.dataTop >= step.toplineBottom
           && (step.creditsTop === null || step.dataBottom <= step.creditsTop)
           && (step.passableTop === null || step.dataBottom <= step.passableTop + 0.5)
         )),
-        // The strip is solved from ITS margin — under the REC readout, clamped
-        // clear of the briefing card, never above the viewport ceiling — and
-        // never from whatever corridor the accordion happened to commit.
+
         rightStripClearAcrossHudCycle: layoutSteps.every((step) => {
           const anchored = Math.max(step.minTop, step.recBottom + 12);
           const expected = Math.max(
@@ -2815,8 +2780,7 @@ async function main() {
       const style = gev.styleManager;
       const radio = gev.dataManager.layers.get('radio').module;
       const slider = document.getElementById('radio-tuner-slider');
-      // Capture a fresh gesture's complete presentation anchor before moving
-      // to a different absolute directory station.
+
       const beforeStations = [...style._radioTunerStations];
       const sliderRect = slider.getBoundingClientRect();
       const xFor = (index) => sliderRect.left + 7
@@ -3575,9 +3539,7 @@ async function main() {
         });
         viewer.scene.requestRender();
       });
-      // Cesium clears its private cluster collections during the rendered
-      // disabled-state update. Publish the same-filter singleton overlay only
-      // after that frame so this harness mutation cannot leak stale clusters.
+
       radio.setFilter('news');
       viewer.scene.requestRender();
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -4010,8 +3972,7 @@ async function main() {
       let selectedNativePick = null;
       let selectedPointPick = null;
       let selectedBillboardPick = null;
-      // Retry on the STRICT anchor: waiting only for "any pick" let a
-      // billboard satisfy the loop while the point anchor was still missing.
+
       for (let attempt = 0; entityAnchor && attempt < 8 && !selectedPointPick; attempt += 1) {
         const picks = viewer.scene.drillPick(entityAnchor, 16) || [];
         selectedNativePick = picks.find((picked) => picked?.id === selectedEntity);
@@ -4066,14 +4027,7 @@ async function main() {
         && highGlobalSelectedText.selectedEntityShow === true
         && highGlobalSelectedText.selectedBracketVisible
         && highGlobalSelectedText.selectedPointMaxDistance === 50_000_000
-        // The POINT anchor is the invariant: it is what stays pickable out to
-        // the 50,000 km band. Accepting any native pick let the co-located
-        // billboard keep this green after the point anchor regressed.
-        //
-        // `selectedBillboardPickable` is reported for diagnostics but NOT
-        // asserted: measured here it is false — the selection bracket renders
-        // (selectedBracketVisible) without being pickable at the point anchor,
-        // so requiring it would pin a behavior the app does not have.
+
         && highGlobalSelectedText.selectedPointPickable
         && highGlobalSelectedText.selectedNativePickable,
       JSON.stringify(highGlobalSelectedText),

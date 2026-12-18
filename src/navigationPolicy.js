@@ -1,11 +1,4 @@
-/**
- * Camera-ownership policy for explicit and deferred navigation.
- *
- * Immediate destinations refuse Cockpit before mutation, then stamp, release,
- * and fly. Deferred destinations stamp without releasing; after resolution
- * they must recheck the stamp and Cockpit immediately before releasing and
- * flying.
- */
+
 
 export const NAVIGATION_AUTHORITY_EVENT = 'gev:navigation-authority-taken';
 

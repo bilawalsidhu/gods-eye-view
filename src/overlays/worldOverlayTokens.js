@@ -1,12 +1,5 @@
-/**
- * @module worldOverlayTokens
- * @description Visual constants shared by the world-overlay host, painters,
- * and source presentation bridges. Keep source selection and data semantics in
- * their owning modules; this file is the single home for cross-source canvas
- * presentation values.
- */
 
-/** Shared visual tokens used by every world-overlay source. */
+
 export const WORLD_OVERLAY_STYLE = Object.freeze({
   background: 'rgba(4, 12, 16, 0.82)',
   selectedBackground: 'rgba(5, 18, 24, 0.94)',
@@ -26,7 +19,6 @@ export const WORLD_OVERLAY_STYLE = Object.freeze({
   radius: 4,
 });
 
-/** CCTV's field-tested thumbnail-card overrides on top of shared card chrome. */
 export const CCTV_THUMBNAIL_STYLE = Object.freeze({
   padding: 4,
   titleHeight: 13,
@@ -41,65 +33,18 @@ export const CCTV_THUMBNAIL_STYLE = Object.freeze({
   radius: 4,
 });
 
-/** Detection fonts and compositor glow retained exactly from the source renderer. */
 export const DETECTION_STYLE = Object.freeze({
   font: '10px JetBrains Mono, monospace',
   microFont: '9px JetBrains Mono, monospace',
   glowPx: 3,
 });
 
-/**
- * Alpha of the tracked readout card's backing plate — the legibility reference
- * every other backing is measured against. Derived from
- * `WORLD_OVERLAY_STYLE.background` and asserted against it in unit tests, so a
- * future retune of the card cannot silently desynchronize the ambient family.
- */
 export const CARD_PLATE_ALPHA = 0.82;
 
-/**
- * Ambient detection callouts carry a LIGHTER member of the card's backing
- * family: enough plate to hold small mono text against sunlit imagery, not so
- * much that a field of them reads as a wall of boxes. `calloutPlate` sits at
- * ~58% of `CARD_PLATE_ALPHA`; `calloutPlateSpace` is the owner-requested
- * "slightly higher opacity so the text pops" for space-tier (satellite)
- * contacts, which sit over the high-albedo lit Earth disc more often than
- * aircraft do.
- *
- * These are DARK plates painted with NORMAL blending, which makes them
- * self-adapting: over night terrain or space a dark plate on a dark scene is
- * nearly invisible, while over bright ground it does the full darkening job.
- * That is the same mechanism the tracked card uses, and the reason it survives
- * every style — see `PLATE_ALPHA_BAND` in the tests.
- */
 export const DETECTION_PLATE_BAND = Object.freeze({ min: 0.5, max: 0.62 });
 
-/**
- * What survives of a callout plate when SKY, not ground, is behind the label.
- *
- * The plate exists to hold small mono text against sunlit imagery. Against the
- * horizon it has no job to do — there is nothing bright and busy to separate
- * the text from — and at full strength it reads as a row of dark boxes pasted
- * on an empty sky, which is the one place the pre-plate bare-text look was
- * already better (owner field call, 2026-08-21).
- *
- * So the plate is SCALED here rather than replaced: every theme keeps its own
- * hue and its own relative weight, and the sky case lands at a whisper that is
- * visually the old bare text while still catching a bright cloud. Which case a
- * given label is in comes from `skyBackdropFactor`, blended across a band so
- * contacts crossing the horizon fade instead of popping.
- */
 export const SKY_PLATE_SCALE = 0.22;
 
-/**
- * Sensor-style palettes for the host-owned detection paint lane.
- *
- * `labelBg` is the SCANLINE wash colour and stays on the screen-blended sensor
- * surface. `calloutPlate`/`calloutPlateSpace` are the callout backings and are
- * painted on the shared normal-blend canvas; they are deliberately separate
- * tokens so retuning label legibility can never shift the scanline wash.
- * Each keeps its theme's hue so a plate reads as amber/green/thermal chrome
- * rather than a neutral box dropped on top of the sensor image.
- */
 export const DETECTION_THEME_MAP = Object.freeze({
   retro: {
     line: 'rgba(255, 176, 56, 0.88)',

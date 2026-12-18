@@ -1,4 +1,4 @@
-// src/data/firmsAdapt.test.mjs
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,7 +8,6 @@ import {
   parseAcquisitionMs,
 } from './firmsAdapt.js';
 
-/** A proxy record as served by /api/firms (firmsCsv.js parser shape). */
 const proxyRecord = (overrides = {}) => ({
   lat: 38.99488,
   lon: -121.67046,
@@ -30,9 +29,9 @@ test('adapter maps a proxy record into the internal fire-record shape', () => {
   assert.equal(fire.lat, 38.99488);
   assert.equal(fire.lon, -121.67046);
   assert.equal(fire.frp, 0.53);
-  assert.equal(fire.confidence, 0.6); // 'n' (nominal) → 0.6
+  assert.equal(fire.confidence, 0.6);
   assert.equal(fire.brightness, 303.6);
-  assert.equal(fire.night, true); // daynight 'N'
+  assert.equal(fire.night, true);
   assert.equal(fire.acqMs, Date.UTC(2026, 6, 16, 10, 6));
   assert.equal(fire.sensor, 'VIIRS');
   assert.equal(fire.satellite, 'N20');
@@ -78,7 +77,7 @@ test('sensor normalization: VIIRS/MODIS detected, junk truncated', () => {
   assert.equal(normalizeSensor('VIIRS'), 'VIIRS');
   assert.equal(normalizeSensor('some_modis_file'), 'MODIS');
   assert.equal(normalizeSensor(''), '');
-  assert.equal(normalizeSensor('ABCDEFGHIJKLMNOP'), 'ABCDEFGHIJKL'); // 12-char cap
+  assert.equal(normalizeSensor('ABCDEFGHIJKLMNOP'), 'ABCDEFGHIJKL');
 });
 
 test('records with non-finite lat/lon are skipped; index stays sequential', () => {

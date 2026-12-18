@@ -1,21 +1,5 @@
-// Regression test for the giant-military-jet bug: MODEL_SCALE must put every
-// rendered aircraft at REAL-WORLD size, whatever the GLB's native scale is.
-//
-// airplane.glb and jet.glb are both transform-applied at real-world size and
-// render with MODEL_SCALE 1. The airplane previously relied on a runtime ×24
-// calibration; that factor is now baked into its geometry so future consumers
-// cannot miss it. The original military bug came from copying scale 24 onto the
-// already meter-scale jet, rendering military models ~600–1000 m
-// across — invisible at the ~6 km follow range where minimumPixelSize
-// dominates, but zoom below ~1 km and the camera ends up INSIDE the model.
-//
-// The layer modules pull the full Cesium engine and don't export their
-// constants, so (as in modelMatrix.test.mjs) we don't import them: constants
-// are read from source, and each GLB's native bounding radius is computed from
-// its POSITION accessor min/max with the node hierarchy's transforms applied
-// (both legacy GLBs are now transform-applied, but the hierarchy-aware reader
-// guards future asset updates). For jet.glb this yields 29.83 — Cesium's
-// Model.boundingSphere.radius / scale measured in-app (2026-07-02).
+
+
 import { test } from 'node:test';
 import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';
@@ -34,10 +18,6 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Every class's rendered bounding radius (m) must land in this envelope —
- *  bigger than any clamped-down light aircraft, smaller than the largest real
- *  heavy (A380/An-124 bounding radius ~45 m), nowhere near the 500–1000 m of
- *  the scale-24 jet.glb bug. */
 const WORLD_RADIUS_MIN_M = 10;
 const WORLD_RADIUS_MAX_M = 60;
 
@@ -53,8 +33,6 @@ test('model-space anchors honor Cesium minimum-pixel computed scale', () => {
   assert.deepEqual(result, { x: 79, y: 214, z: 272 });
 });
 
-// --- minimal GLB bounds reader ---------------------------------------------
-
 function glbJson(file) {
   const buf = fs.readFileSync(file);
   assert.equal(buf.readUInt32LE(0), 0x46546c67, `${file}: not a GLB`);
@@ -62,7 +40,6 @@ function glbJson(file) {
   return JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'));
 }
 
-// Column-major 4×4 helpers (glTF matrix layout).
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 function mul(a, b) {
   const o = new Array(16).fill(0);
@@ -95,7 +72,6 @@ function transformPoint(m, p) {
   ];
 }
 
-/** Scene-space AABB over all mesh primitives' POSITION bounds, node transforms applied. */
 function nativeBounds(file) {
   const gltf = glbJson(file);
   const min = [Infinity, Infinity, Infinity];
@@ -127,12 +103,6 @@ function nativeBounds(file) {
   return { min, max };
 }
 
-// --- real mesh reader (vertices + triangles, not just accessor bounds) ------
-//
-// The bounds reader above is enough to size a model, but NOT to site a point on
-// it: an AABB corner is empty space. These read the POSITION buffers themselves
-// so the trail anchor can be checked against actual triangles.
-
 const GLB_COMPONENT_READERS = {
   5120: (buf, o) => buf.readInt8(o),
   5121: (buf, o) => buf.readUInt8(o),
@@ -144,7 +114,6 @@ const GLB_COMPONENT_READERS = {
 const GLB_COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const GLB_TYPE_COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 
-/** JSON chunk plus the binary chunk of a GLB. */
 function glbChunks(file) {
   const buf = fs.readFileSync(file);
   assert.equal(buf.readUInt32LE(0), 0x46546c67, `${file}: not a GLB`);
@@ -160,7 +129,6 @@ function glbChunks(file) {
   return { gltf, bin };
 }
 
-/** One accessor's elements, honouring bufferView byteStride. */
 function glbAccessor(gltf, bin, index) {
   const acc = gltf.accessors[index];
   assert.ok(!acc.sparse, 'sparse accessors are not used by the bundled assets');
@@ -180,10 +148,6 @@ function glbAccessor(gltf, bin, index) {
   return out;
 }
 
-/**
- * Every mesh vertex in Cesium model-local space, plus the triangle index list.
- * Same glTF Y-up → Cesium Z-up mapping the anchors are expressed in.
- */
 function nativeMesh(file) {
   const { gltf, bin } = glbChunks(file);
   assert.ok(
@@ -201,10 +165,7 @@ function nativeMesh(file) {
         if (pIdx == null) continue;
         const start = verts.length;
         for (const p of glbAccessor(gltf, bin, pIdx)) {
-          // RAW glTF axes, deliberately: the anchor table stores raw glTF and
-          // lets Cesium's own axis correction do the rest (modelAnchorWorld).
-          // Converting here would re-introduce the second, hand-maintained
-          // convention whose half-correction put the anchor on the wrong axis.
+
           verts.push(transformPoint(m, p));
         }
         if (prim.indices != null) {
@@ -224,7 +185,6 @@ function nativeMesh(file) {
   return { verts, tris };
 }
 
-/** AABB over real vertices (Cesium model-local). */
 function vertexBounds(verts) {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
@@ -239,7 +199,6 @@ function vertexBounds(verts) {
 
 const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** Closest point of triangle abc to p (Ericson, Real-Time Collision Detection). */
 function closestOnTriangle(p, a, b, c) {
   const sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
   const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
@@ -272,7 +231,6 @@ function closestOnTriangle(p, a, b, c) {
   return [a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w];
 }
 
-/** How far a point lies from the nearest triangle of the mesh. */
 function distanceToSurface(p, verts, tris) {
   let best = Infinity;
   for (const [i, j, k] of tris) {
@@ -282,7 +240,6 @@ function distanceToSurface(p, verts, tris) {
   return best;
 }
 
-/** The hull's longitudinal cross-section: where triangles cross the y = 0 plane. */
 function centrelineProfile(verts, tris) {
   const pts = [];
   for (const [i, j, k] of tris) {
@@ -299,10 +256,8 @@ function centrelineProfile(verts, tris) {
   return pts;
 }
 
-/** Closest point of the centreline profile to `target` (segment-exact). */
 function closestProfilePoint(target, profile, tris, verts) {
-  // Walk the profile as the segments the slice actually produced, so the answer
-  // can fall between two vertices the way the real surface does.
+
   const segs = [];
   for (const [i, j, k] of tris) {
     const t = [verts[i], verts[j], verts[k]];
@@ -335,27 +290,20 @@ function closestProfilePoint(target, profile, tris, verts) {
   return best;
 }
 
-/** Native bounding radius: half-diagonal of the scene-space AABB. */
 function nativeBoundingRadius(file) {
   const { min, max } = nativeBounds(file);
   return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2;
 }
 
-/** How far the glTF origin sits above the model's lowest vertex (glTF is Y-up;
- *  Cesium maps that to local up). This is the native "belly depth" the grounded-
- *  model snap must lift by so the model rests on its gear/belly, not its origin. */
 function nativeOriginAboveLowestVertex(file) {
   return -nativeBounds(file).min[1];
 }
 
-/** Scene-AABB centre converted from glTF Y-up to Cesium model-local Z-up. */
 function nativeVisualCenter(file) {
   const { min, max } = nativeBounds(file);
   const gltfCenter = min.map((value, axis) => (value + max[axis]) / 2);
   return [gltfCenter[0], -gltfCenter[2], gltfCenter[1]];
 }
-
-// --- per-layer constants, read from source (see header) --------------------
 
 function layerConstants(sourceFile) {
   const src = fs.readFileSync(path.join(ROOT, sourceFile), 'utf8');
@@ -379,8 +327,7 @@ const LAYERS = [
   {
     name: 'flights',
     source: 'src/data/flights.js',
-    // All classes share one GLB today (see CLASS_MODEL_URL) — assert that, so
-    // a real per-class asset drop-in forces this test to grow with it.
+
     asset: (() => {
       const urls = new Set(Object.values(CLASS_MODEL_URL));
       assert.equal(urls.size, 1, 'CLASS_MODEL_URL: expected a single shared GLB');
@@ -410,8 +357,6 @@ const measured = LAYERS.map((layer) => {
   };
 });
 
-// --- the invariants ---------------------------------------------------------
-
 for (const layer of measured) {
   test(`${layer.name}: every class renders at real-world aircraft scale (${layer.asset} native r=${layer.nativeRadius.toFixed(2)} × MODEL_SCALE ${layer.modelScale})`, () => {
     for (const [klass, mult] of Object.entries(CLASS_SCALE_3D)) {
@@ -426,11 +371,6 @@ for (const layer of measured) {
   });
 }
 
-// Grounded-model belly offset (ground-3D, 2026-07-03): each layer's
-// MODEL_BELLY_OFFSET_NATIVE must equal the GLB's actual origin-above-lowest-vertex
-// height, else ground-snapped models sink into (const too small) or hover above
-// (too big) the sampled tile skin. Absolute tolerance = 2% of the native bounding
-// radius (sub-decimeter at world scale for both assets).
 for (const layer of measured) {
   test(`${layer.name}: MODEL_BELLY_OFFSET_NATIVE matches ${layer.asset}'s origin height above its belly`, () => {
     const tol = layer.nativeRadius * 0.02;
@@ -454,13 +394,6 @@ test('flights and military models render at matching world sizes (cross-layer pa
   );
 });
 
-// --- 2026-08-15 Hangar fleet: real per-class GLBs ---------------------------
-// CLASS_MODEL_REAL assets are vertex-baked to REAL-WORLD METERS in the
-// airplane.glb axis convention and render at scale 1, so the class-envelope
-// test above does not apply to them; instead each registry entry's radiusM
-// and bellyM must MATCH the shipped GLB (the layers consume these numbers for
-// pixel-cap math and grounded-model lift). Envelope: a real C172 (r≈7.1 m)
-// up to a real 787-9 (r≈44.1 m) — nothing clamped, nothing monstrous.
 const REAL_RADIUS_MIN_M = 5;
 const REAL_RADIUS_MAX_M = 60;
 for (const [klass, spec] of Object.entries(CLASS_MODEL_REAL)) {
@@ -487,9 +420,6 @@ for (const [klass, spec] of Object.entries(CLASS_MODEL_REAL)) {
   });
 }
 
-// militaryFlights renders airplane.glb for its heavy classes with duplicated
-// PLANE_* constants — pin them to the measured meter-scale GLB + flights'
-// calibration so the copies cannot drift.
 test('military layer airplane.glb constants match the measured GLB and flights calibration', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/data/militaryFlights.js'), 'utf8');
   const grab = (name) => {
@@ -521,14 +451,6 @@ test('shared-model visual-centre metadata matches the shipped GLBs', () => {
   }
 });
 
-// The tracked trail is drawn from a point BEHIND the aircraft to this anchor,
-// so the anchor decides both whether the trail terminates ON the aeroplane and
-// whether the last stretch of it crosses the airframe. An earlier round put the
-// anchor on the aft-belly AABB CORNER, reasoning that a point aft of every
-// vertex cannot be crossed. True, but a corner is empty space — 4.80 m from any
-// real geometry on airplane.glb, 6.14 m on jet.glb — so the trail ended in mid
-// air beside the model. The anchor is now a genuine hull point, and these pins
-// re-derive it from the POSITION BUFFERS rather than restating the table.
 test('every approved aircraft model has a trail anchor on its real aft-belly hull', () => {
   const urls = new Set([
     ...Object.keys(MODEL_VISUAL_CENTER_NATIVE),
@@ -547,15 +469,6 @@ test('every approved aircraft model has a trail anchor on its real aft-belly hul
     const centre = min.map((value, axis) => (value + max[axis]) / 2);
     const actual = MODEL_TRAIL_ANCHOR_NATIVE[url];
 
-    // 1. ON THE HULL. The property the AABB corner failed. Measured against the
-    //    real triangles, not against a bounding box: the corner values sat
-    //    metres out in open air, and this is what said so.
-    // Measured bound across the shipped assets is <= 5e-5 native: re-measured
-    // from these buffers they span 5.2e-6 (bell206) to 4.1e-5 (atr72), with
-    // airplane.glb at 1.5e-5 and jet.glb at 1.8e-5. None is exactly zero — the
-    // anchor is the nearest point of a triangulated profile, not a vertex — so
-    // 1e-4 is met with margin and is still tight enough to catch an anchor that
-    // has left the hull; the old 1e-3 was loose enough to be uninformative.
     const offHull = distanceToSurface(actual, verts, tris);
     assert.ok(
       offHull <= 1e-4,
@@ -563,9 +476,6 @@ test('every approved aircraft model has a trail anchor on its real aft-belly hul
       'nearest triangle, so the trail would end in mid air beside the aircraft',
     );
 
-    // 2. AFT of the airframe's middle, or the head segment enters at the tail
-    //    and stops inside the fuselage — the line through the model the review
-    //    photographed. Every shipped asset clears 80 % of its aft extreme.
     assert.ok(
       actual[0] > centre[0],
       `${url}: trail anchor must sit aft of the centroid (${actual[0]} <= ${centre[0]})`,
@@ -576,12 +486,8 @@ test('every approved aircraft model has a trail anchor on its real aft-belly hul
       `${(actual[0] / max[0] * 100).toFixed(1)}% of the ${max[0].toFixed(3)} aft extreme`,
     );
 
-    // 3. BELOW: nothing of the aircraft hangs lower than the anchor at or
-    //    behind its own station, so the trail leaves from underneath rather
-    //    than out of the roof. Stated against the station rather than against
     //    the global minimum on purpose — the global lowest vertex is a wingtip
-    //    or a gear leg amidships, and demanding the anchor match it is what
-    //    drove the previous round off the hull in the first place.
+
     const profile = centrelineProfile(verts, tris);
     const lowestAtOrAft = profile
       .filter((p) => p[0] >= actual[0] - 1e-3)
@@ -592,13 +498,8 @@ test('every approved aircraft model has a trail anchor on its real aft-belly hul
       `(anchor ${actual[1]}, hull reaches ${lowestAtOrAft})`,
     );
 
-    // 4. ON THE CENTRELINE, so the attachment cannot swing screen-left or
-    //    screen-right as the aircraft turns.
     assert.equal(actual[2], 0, `${url}: trail anchor must stay on the longitudinal centreline`);
 
-    // 5. And the value itself is the closest centreline hull point to the
-    //    aft-belly corner — the construction, re-derived. This is what makes
-    //    the table re-measurable rather than re-guessable.
     const corner = [max[0], min[1], 0];
     const nearest = closestProfilePoint(corner, profile, tris, verts);
     [0, 1].forEach((axis) => {
@@ -610,33 +511,18 @@ test('every approved aircraft model has a trail anchor on its real aft-belly hul
   }
 });
 
-// A PARKED contact is the case this decides. Grounded tracking starts a trail
-// unconditionally, and on a contact that has not moved the last body point sits
-// where the aircraft is — so the head segment ran from inside the model out to
-// its own aft-belly anchor, straight through half the fuselage. The cut is on
-// the segment's START, not its length (a length test hides trail that is
-// genuinely in open air) and never on its END (clipping at the envelope stops a
-// moving trail short of the aircraft). See trailHeadStart.
-//
-// A flat 1-D rig stands in for the world here: the model centre at the origin,
-// the aft-belly anchor at its own measured station, and the last body point
-// swept out along +x. That is exactly the geometry the guard reasons about —
-// two distances from one centre — so the arithmetic under test is the shipped
-// arithmetic, with no transform chain in the way (that is the pin below).
 const TRAIL_RIG_URLS = new Set([
   ...Object.keys(MODEL_VISUAL_CENTER_NATIVE),
   ...Object.values(CLASS_MODEL_REAL).map((spec) => spec.url),
 ]);
 const trailRigAt = (d) => ({ x: d, y: 0, z: 0 });
 const trailRigCentre = trailRigAt(0);
-/** The rig's world anchor: the model's own measured attachment point, laid out
- *  aft (+x) and below (y) exactly as far as it really sits from the centre. */
+
 function trailRigAnchor(url) {
   const native = trailAnchorForModel(url);
   return { x: native[0] || 0, y: native[1] || 0, z: 0 };
 }
-/** Visible length of the head segment the guard would have drawn, in metres.
- *  Zero means nothing is drawn — which is the answer the whole guard exists for. */
+
 function drawnHeadLength(start, anchor, centre, envelope) {
   const from = trailHeadStart(start, anchor, centre, envelope, { x: 0, y: 0, z: 0 });
   if (!from) return 0;
@@ -647,31 +533,22 @@ test('a stationary contact draws no trail head, and a moving one draws all of it
   for (const url of TRAIL_RIG_URLS) {
     const envelope = nativeBoundingRadius(path.join(ROOT, 'public', url));
     const anchor = trailRigAnchor(url);
-    // Parked: the last body point is where the aircraft is. Nothing at all —
-    // not a short segment, not a degenerate one. Nothing.
+
     assert.equal(
       trailHeadStart(trailRigCentre, anchor, trailRigCentre, envelope, { x: 0, y: 0, z: 0 }), null,
       `${url}: a parked contact's head segment is the anchor offset, not motion, ` +
       `and must not be drawn (envelope ${envelope.toFixed(2)} m)`,
     );
-    // Still nothing while the last body point is no further out than the
-    // anchor's own station: every millimetre of that segment would be drawn
-    // FORWARD of the attachment point, into the fuselage.
+
     const station = Math.hypot(anchor.x, anchor.y, anchor.z);
     assert.equal(drawnHeadLength(trailRigAt(station * 0.5), anchor, trailRigCentre, envelope), 0,
       `${url}: a segment that would run forward of its own anchor draws nothing`);
-    // At and past the envelope the segment is real and must be drawn IN FULL so
-    // it reaches the hull — the failure mode clipping introduced. Referentially
-    // the caller's own start point, so a contact that has cleared its own size
-    // is bit-for-bit what the containment rule drew.
+
     const clear = trailRigAt(envelope * 1.01);
     assert.equal(trailHeadStart(clear, anchor, trailRigCentre, envelope, { x: 0, y: 0, z: 0 }), clear,
       `${url}: once the contact clears its own envelope the whole head must draw`);
   }
 
-  // The review's repro: airplane.glb, a prior fix 58 m aft of a 34.41 m
-  // envelope. The old length test suppressed this entirely; ~23.6 m of it is in
-  // open air, so it must draw.
   const airliner = nativeBoundingRadius(path.join(ROOT, 'public', '/models/airplane.glb'));
   const anchor = trailRigAnchor('/models/airplane.glb');
   for (const [d, why] of [
@@ -684,27 +561,12 @@ test('a stationary contact draws no trail head, and a moving one draws all of it
       trailHeadStart(start, anchor, trailRigCentre, airliner, { x: 0, y: 0, z: 0 }), start, why,
     );
   }
-  // No model drawing (billboard owns the visual): nothing to cut through.
+
   const loose = trailRigAt(5);
   assert.equal(trailHeadStart(loose, anchor, null, 0, { x: 0, y: 0, z: 0 }), loose,
     'with no model envelope the whole segment always draws');
 });
 
-// THE PIN FOR THE BOUNDARY FLASH.
-//
-// The containment rule this replaces was BINARY, and a binary rule at
-// airplane.glb's 34.41 m envelope is a 10.33 m flash: a start at 34.40 m drew
-// nothing, a start at 34.42 m drew the entire segment, and a contact whose next
-// fix landed back inside dropped it again. Two centimetres of travel cannot
-// change ten metres of what the operator sees, and the pin the round shipped
-// with could not catch it because it only ever asked static questions.
-//
-// So this asks the continuity question directly: sweep the start out through
-// the boundary in small steps and require the VISIBLE LENGTH to move by no more
-// than the step allows. The bound is 3x the step — the drawn length is at worst
-// the segment's own growth (1:1 with the step) plus the reveal sliding across a
-// shell that is never shorter than the segment it reveals, so 3 is a ceiling
-// with room, and it is nowhere near the 10.33 m the boolean produced.
 test('the trail head grows continuously across the envelope, never in one step', () => {
   for (const url of TRAIL_RIG_URLS) {
     const envelope = nativeBoundingRadius(path.join(ROOT, 'public', url));
@@ -719,8 +581,7 @@ test('the trail head grows continuously across the envelope, never in one step',
         `${url}: the head jumped ${Math.abs(length - previous).toFixed(3)} m across a ` +
         `${step.toFixed(3)} m step at ${d.toFixed(3)} m — that is the flash, not motion`,
       );
-      // Never longer than the segment actually being drawn: the guard only ever
-      // takes trail away from the START, and only ever from inside the envelope.
+
       const full = Math.hypot(start.x - anchor.x, start.y - anchor.y, start.z - anchor.z);
       assert.ok(length <= full + 1e-9,
         `${url}: drew ${length.toFixed(3)} m of a ${full.toFixed(3)} m segment at ${d.toFixed(3)} m`);
@@ -728,7 +589,6 @@ test('the trail head grows continuously across the envelope, never in one step',
     }
   }
 
-  // The exact repro, in the numbers the review used.
   const airliner = nativeBoundingRadius(path.join(ROOT, 'public', '/models/airplane.glb'));
   const anchor = trailRigAnchor('/models/airplane.glb');
   const inside = drawnHeadLength(trailRigAt(34.40), anchor, trailRigCentre, airliner);
@@ -738,9 +598,6 @@ test('the trail head grows continuously across the envelope, never in one step',
     'crossing the 34.41 m envelope by 2 cm must change the trail by centimetres, ' +
     `not by the whole ${outside.toFixed(2)} m segment (moved ${Math.abs(outside - inside).toFixed(3)} m)`);
 
-  // And the flap: a contact whose fixes cross back and forth over the boundary
-  // must not strobe the whole segment on and off. Each visit draws essentially
-  // the same partial length as the last.
   const flap = [34.40, 34.42, 34.40, 34.43, 34.39].map(
     (d) => drawnHeadLength(trailRigAt(d), anchor, trailRigCentre, airliner));
   const spread = Math.max(...flap) - Math.min(...flap);
@@ -751,39 +608,12 @@ test('the trail head grows continuously across the envelope, never in one step',
     'every visit in that flap is a real ~10 m segment: the inside ones are partial, not absent');
 });
 
-// THE PIN THAT WOULD HAVE CAUGHT THE 2026-08-23 FIELD REGRESSION.
-//
-// The anchor is expressed in the model's own axes, and it only lands where it
-// is meant to if it rides the SAME transform chain Cesium renders the model
-// with. It did not: the table was stored after a single glTF Y-up -> Z-up step
-// and multiplied straight by `modelMatrix`, which is half of Cesium's
-// correction (the `fromGltfAsync` defaults also apply Z_UP_TO_X_UP). The
-// aircraft's longitudinal axis is raw glTF X, so the aft offset landed on the
-// RENDERED model's LATERAL axis — a 90-degree error that `modelMatrix`'s
-// heading then rotated into world space, putting the trail out to one side and
-// flipping which side as the course changed.
-//
-// A single-heading harness cannot catch this, which is exactly how it reached
-// the owner: at one heading a wrongly-framed offset can coincidentally point
-// aft. So this sweeps headings and every shipped asset, and asserts the
-// property directly — the anchor lies in the model's longitudinal/vertical
-// plane, with NO lateral component.
-//
-// The mock carries a NON-IDENTITY `sceneGraph.components.transform`, because
-// the chain has a third link and a mock without one cannot tell whether the
-// code reads it: Cesium renders `modelMatrix x components.transform x
-// axisCorrection`, and an asset with a baked root transform has to ride all
-// three. A scale and an offset ALONG the model's own axes is the strongest
-// choice the property survives — it changes both numbers the pin asserts
-// (identity would leave them at the raw table values, which is the answer a
-// dropped link also gives) while leaving lateral zero, which is the regression.
 const TRAIL_ROOT_SCALE = 2;
 const TRAIL_ROOT_OFFSET = Object.freeze({ lengthwise: 5, vertical: -1 });
 test('the trail anchor rides the rendered longitudinal axis at every heading', () => {
   const position = Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 3000);
   const sub = (a, b) => Cesium.Cartesian3.subtract(a, b, new Cesium.Cartesian3());
-  // Cesium-model-local: x is lateral, y lengthwise, z vertical once the axis
-  // correction has mapped raw glTF [x, y, z] -> [z, x, y].
+
   const rootTransform = Cesium.Matrix4.fromTranslationQuaternionRotationScale(
     new Cesium.Cartesian3(0, TRAIL_ROOT_OFFSET.lengthwise, TRAIL_ROOT_OFFSET.vertical),
     Cesium.Quaternion.IDENTITY,
@@ -803,13 +633,7 @@ test('the trail anchor rides the rendered longitudinal axis at every heading', (
       };
       const origin = Cesium.Matrix4.getTranslation(modelMatrix, new Cesium.Cartesian3());
       const world = modelAnchorWorld(model, anchor, new Cesium.Cartesian3());
-      // Reference axes derived INDEPENDENTLY, from the ENU frame and the same
-      // heading the matrix was built with — deliberately NOT through
-      // modelAnchorWorld. Taking them through the function under test makes the
-      // check self-consistent: a wrong transform rotates the anchor and the
-      // reference frame together and the lateral component stays zero, which is
-      // how the first version of this pin passed against the very bug it was
-      // written for.
+
       const enu = Cesium.Transforms.eastNorthUpToFixedFrame(origin, Cesium.Ellipsoid.WGS84, new Cesium.Matrix4());
       const axis = (i) => {
         const c = Cesium.Matrix4.getColumn(enu, i, new Cesium.Cartesian4());
@@ -828,16 +652,11 @@ test('the trail anchor rides the rendered longitudinal axis at every heading', (
       const up = Cesium.Cartesian3.dot(offset, vertical);
       const side = Cesium.Cartesian3.dot(offset, lateral);
       const where = `${url} @ heading ${headingDeg}`;
-      // The anchor must lie in the vertical plane through the heading. The
-      // regression put the whole longitudinal offset on THIS axis.
+
       assert.ok(Math.abs(side) < 1e-4,
         `${where}: the anchor must have NO lateral component (got ${side.toFixed(4)} m) — ` +
         'a sideways offset is the field regression, and it is invisible at a single heading');
-      // SIGNED, not magnitudes. An `abs()` on both sides passes an anchor that
-      // landed on the nose instead of the tail, or on the roof instead of the
-      // belly — which are the two directions the table exists to fix. The
-      // expected values carry the root transform, so a dropped `components`
-      // link fails here rather than quietly rendering the raw table value.
+
       const expectedAlong = anchor[0] * TRAIL_ROOT_SCALE + TRAIL_ROOT_OFFSET.lengthwise;
       const expectedUp = anchor[1] * TRAIL_ROOT_SCALE + TRAIL_ROOT_OFFSET.vertical;
       assert.ok(Math.abs(along - expectedAlong) < 1e-4,
@@ -850,10 +669,6 @@ test('the trail anchor rides the rendered longitudinal axis at every heading', (
   }
 });
 
-// A helicopter is in the sweep above by asset, but the field report also had a
-// hovering H60 whose course is ill-defined. The anchor must not depend on the
-// contact having a meaningful heading — it is a model-space offset, so an
-// arbitrary heading still puts it aft of the hull.
 test('a hovering rotorcraft anchors aft of its own hull, whatever its heading', () => {
   const position = Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 300);
   const anchor = MODEL_TRAIL_ANCHOR_NATIVE['/models/bell206.glb'];

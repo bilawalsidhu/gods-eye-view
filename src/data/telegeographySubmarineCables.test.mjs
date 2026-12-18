@@ -41,7 +41,7 @@ test('cable reference winners remain nearest-first and hard-capped', () => {
   assert.equal(winners.length, CABLE_REFERENCE_LABEL_WINNER_CAP);
   assert.equal(winners[0], records[80], 'hidden references release their slots to the next nearest');
 
-  records[90].distanceM = 10_000_000; // beyond the 9,000 km reference range
+  records[90].distanceM = 10_000_000;
   winners = selectCableReferenceLabelWinners(records);
   assert.ok(!winners.includes(records[90]), 'out-of-range references never reach the host');
 });
@@ -134,9 +134,6 @@ test('cable overlay publisher owns the production show/publish/hide lifecycle', 
   assert.deepEqual(calls[3], ['visible', CABLE_OVERLAY_SOURCE_ID, false]);
   assert.equal(calls.length, 4, 'hidden publishers drop late publishes; repeat hide is a no-op');
 
-  // The production teardown (layer.destroy) is hide(): the publisher stays
-  // reusable for the layer's supported re-init-after-destroy contract. There
-  // is intentionally no permanent-destroy method to test.
   assert.equal(publisher.destroy, undefined);
   publisher.show();
   publisher.publish([{ id: 'cable-2' }]);
@@ -145,12 +142,12 @@ test('cable overlay publisher owns the production show/publish/hide lifecycle', 
 });
 
 test('cable ground lines classify against exactly the active surface on every stack', () => {
-  // Photorealistic tiles render with the globe hidden — 3D-tile pass only.
+
   assert.equal(
     cableClassificationTypeForStack('photoreal'),
     Cesium.ClassificationType.CESIUM_3D_TILE,
   );
-  // Every globe stack renders imagery on the shown globe — terrain pass only.
+
   for (const stackId of ['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']) {
     assert.equal(
       cableClassificationTypeForStack(stackId),
@@ -158,20 +155,13 @@ test('cable ground lines classify against exactly the active surface on every st
       `${stackId} must classify against terrain so cables stay visible there`,
     );
   }
-  // Unknown stack → BOTH: visible on every surface, the shipped fallback.
-  // A TRUTHY unknown id must reach it too — "not photoreal" is not the same
-  // claim as "renders on the globe", and asserting TERRAIN for an id this
-  // module has never heard of would hide the cables on a future 3D-tile
-  // stack instead of degrading to the documented safe behavior.
+
   assert.equal(cableClassificationTypeForStack('some-future-stack'), Cesium.ClassificationType.BOTH);
   assert.equal(cableClassificationTypeForStack('photoreal-v2'), Cesium.ClassificationType.BOTH);
   assert.equal(cableClassificationTypeForStack(''), Cesium.ClassificationType.BOTH);
   assert.equal(cableClassificationTypeForStack(undefined), Cesium.ClassificationType.BOTH);
   assert.equal(cableClassificationTypeForStack(null), Cesium.ClassificationType.BOTH);
 
-  // Every id that actually ships must be a KNOWN id: a stack added to
-  // MAP_STACKS without a mapping here silently loses its halved command set,
-  // so the omission fails loudly instead of degrading quietly.
   for (const stack of MAP_STACKS) {
     assert.notEqual(
       cableClassificationTypeForStack(stack.id),
@@ -180,8 +170,6 @@ test('cable ground lines classify against exactly the active surface on every st
     );
   }
 
-  // Boot fires no stack event; the initial value derives from live scene
-  // state exactly like the height-datum listeners: photoreal ⇔ globe hidden.
   assert.equal(
     cableClassificationTypeForScene({ globe: { show: false } }),
     Cesium.ClassificationType.CESIUM_3D_TILE,
@@ -205,7 +193,6 @@ test('a map-stack change re-classifies every cable line once, and destroy detach
   const cableSource = env.dataSources.find((ds) => /Submarine Cables/.test(ds.name || ''));
   const classificationOf = (entity) => entity.polyline.classificationType.getValue();
 
-  // The harness scene has no globe → BOTH at init (safe unknown fallback).
   const cableEntity = cableSource.entities.values[0];
   assert.equal(classificationOf(cableEntity), Cesium.ClassificationType.BOTH);
   const listener = listeners.get('gev:map-stack-changed');
@@ -222,7 +209,7 @@ test('a map-stack change re-classifies every cable line once, and destroy detach
 });
 
 test('marker collections blend in a single translucent pass behind a loud shape invariant', async () => {
-  // Helper contract on a REAL Cesium cluster shape.
+
   const ds = new Cesium.CustomDataSource('blend-probe');
   let result = applyTranslucentMarkerBlend(ds);
   assert.deepEqual(result, { applied: 0, pending: 2, invariantFailed: false },
@@ -235,8 +222,6 @@ test('marker collections blend in a single translucent pass behind a loud shape 
   assert.equal(ds.clustering._billboardCollection.blendOption, Cesium.BlendOption.TRANSLUCENT);
   assert.equal(ds.clustering._pointCollection.blendOption, Cesium.BlendOption.TRANSLUCENT);
 
-  // Shape drift fails LOUDLY-detectably instead of applying blindly: a
-  // renamed field or a foreign object type must never be touched.
   assert.equal(applyTranslucentMarkerBlend({ clustering: {} }).invariantFailed, true,
     'missing private fields mean Cesium changed shape');
   const wrongType = new Cesium.CustomDataSource('wrong-type');
@@ -246,13 +231,9 @@ test('marker collections blend in a single translucent pass behind a loud shape 
   assert.equal(wrongType.clustering._billboardCollection.blendOption, 0, 'foreign objects are left untouched');
   assert.equal(applyTranslucentMarkerBlend(null).invariantFailed, true);
 
-  // ATOMICITY: a shape failure on the SECOND collection must not leave the
-  // FIRST one already forced. Validation of every field/type completes before
-  // the first assignment, so a failed probe applies nothing at all — that is
-  // what "leaves Cesium's default blend untouched" has to mean.
   const partial = new Cesium.CustomDataSource('partial-shape');
   partial.clustering._billboardCollection = new Cesium.BillboardCollection();
-  partial.clustering._pointCollection = { blendOption: 0 }; // renamed/reshaped
+  partial.clustering._pointCollection = { blendOption: 0 };
   const partialResult = applyTranslucentMarkerBlend(partial);
   assert.equal(partialResult.invariantFailed, true);
   assert.equal(partialResult.applied, 0, 'a failed probe reports zero applications');
@@ -263,8 +244,6 @@ test('marker collections blend in a single translucent pass behind a loud shape 
   );
   assert.equal(partial.clustering._pointCollection.blendOption, 0, 'the malformed collection is never touched');
 
-  // Real-layer wiring: once the visualizers have created the collections,
-  // the next sweep applies the single-pass blend to both marker sources.
   const env = await createRealCableLayerHarness();
   env.raiseSweep();
   const landingSource = env.dataSources.find((source) => /Landing Points/.test(source.name || ''));
@@ -287,15 +266,12 @@ test('marker collections blend in a single translucent pass behind a loud shape 
   );
   env.layer.destroy(env.viewer);
 
-  // The same atomicity holds ACROSS the two marker sources: the layer probes
-  // both before committing either, so a reshaped reference source can never
-  // leave the landing source already forced to TRANSLUCENT.
   const failEnv = await createRealCableLayerHarness();
   const failLanding = failEnv.dataSources.find((source) => /Landing Points/.test(source.name || ''));
   const failReference = failEnv.dataSources.find((source) => /References/.test(source.name || ''));
   failLanding.clustering._billboardCollection = new Cesium.BillboardCollection();
   failLanding.clustering._pointCollection = new Cesium.PointPrimitiveCollection();
-  delete failReference.clustering._pointCollection; // Cesium reshaped
+  delete failReference.clustering._pointCollection;
   failEnv.raiseSweep();
   assert.equal(
     failLanding.clustering._billboardCollection.blendOption,
@@ -308,8 +284,7 @@ test('marker collections blend in a single translucent pass behind a loud shape 
 test('cable reference sweep gate is dirty-only — no timer path', () => {
   const gate = createCableReferenceSweepGate();
   assert.equal(gate.shouldRun(), true, 'initial dirtiness covers enable/load');
-  // However many frames render, an un-dirtied gate never runs the sweep —
-  // the former 500 ms timer path is gone.
+
   for (let frame = 0; frame < 200; frame++) {
     assert.equal(gate.shouldRun(), false);
   }
@@ -338,12 +313,8 @@ test('the sweep gate falls back to motion probes for cameras that never emit mov
 
   assert.equal(gate.shouldRun(camera), true, 'initial dirtiness still covers enable/load');
 
-  // PARKED: 100 s of frames on a camera that never moves must cost ZERO
-  // sweeps — the fallback is motion-aware, not a reinstated timer.
   assert.equal(runFrames(6000), 0, 'a parked camera costs zero sweeps however long frames flow');
 
-  // Sub-epsilon jitter is not motion either: the probe compares against the
-  // last SWEPT position, so numeric noise can never accumulate into a sweep.
   const jitter = runFrames(6000, (frame) => {
     camera.positionWC = Cesium.Cartesian3.add(
       origin,
@@ -353,8 +324,6 @@ test('the sweep gate falls back to motion probes for cameras that never emit mov
   });
   assert.equal(jitter, 0, 'sub-epsilon camera jitter never earns a sweep');
 
-  // TRACKING: a follow camera advances every frame and never emits moveEnd.
-  // The sweep must land inside one probe window instead of starving forever.
   const timedGate = createCableReferenceSweepGate({ now: () => clock });
   const timedCamera = { positionWC: Cesium.Cartesian3.clone(origin) };
   assert.equal(timedGate.shouldRun(timedCamera), true, 'the gate starts dirty');
@@ -364,7 +333,7 @@ test('the sweep gate falls back to motion probes for cameras that never emit mov
     clock += frameMs;
     timedCamera.positionWC = Cesium.Cartesian3.add(
       origin,
-      new Cesium.Cartesian3(0, 0, 12 * (frame + 1)), // ~0.7 km/s: a tracked jet
+      new Cesium.Cartesian3(0, 0, 12 * (frame + 1)),
       new Cesium.Cartesian3(),
     );
     if (timedGate.shouldRun(timedCamera)) sweepAt = clock;
@@ -379,13 +348,10 @@ test('the sweep gate falls back to motion probes for cameras that never emit mov
     'and never sooner — the probe stays bounded to one sample per window',
   );
 
-  // moveEnd still wins immediately: an event-dirtied gate does not wait for
-  // the probe window it is sitting inside.
   timedGate.markDirty();
   assert.equal(timedGate.shouldRun(timedCamera), true, 'moveEnd dirtiness bypasses the probe window');
   assert.equal(timedGate.shouldRun(timedCamera), false, 'and still runs exactly once');
 
-  // A gate called without a camera keeps the pure dirty-only contract.
   const cameraless = createCableReferenceSweepGate({ now: () => clock });
   assert.equal(cameraless.shouldRun(), true);
   clock += CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS * 10;
@@ -433,7 +399,6 @@ test('staticized stems redefine constants only on real tip changes, alternating 
   assert.equal(setCalls.polyline, 1);
   assert.equal(setCalls.polylineArrays[0], stemPositionBuffers[1], 'first real update selects the alternate buffer');
 
-  // Sub-epsilon camera noise must not redefine anything.
   const jitter = Cesium.Cartesian3.add(
     camera,
     new Cesium.Cartesian3(CABLE_STEM_TIP_EPSILON_M / 10, 0, 0),
@@ -443,8 +408,6 @@ test('staticized stems redefine constants only on real tip changes, alternating 
   assert.equal(setCalls.position, 1);
   assert.equal(setCalls.polyline, 1);
 
-  // A real camera move flips back to the first buffer: steady state allocates
-  // no arrays beyond the two preallocated ones.
   const moved = Cesium.Cartesian3.add(
     camera,
     new Cesium.Cartesian3(0, 0, 400_000),
@@ -454,7 +417,6 @@ test('staticized stems redefine constants only on real tip changes, alternating 
   assert.equal(setCalls.polylineArrays[1], stemPositionBuffers[0]);
   assert.equal(new Set(setCalls.polylineArrays).size, 2);
 
-  // Stem height honors the shipped 700 m..85 km clamp.
   const tipCarto = Cesium.Cartographic.fromCartesian(record.tip);
   assert.ok(tipCarto.height >= 700 && tipCarto.height <= 85_000);
 });
@@ -489,9 +451,7 @@ const CABLE_FIXTURE = {
     },
   ],
 };
-// Node has no `document`, so Point features (whose GeoJSON default marker
-// needs a canvas PinBuilder) cannot load here. Landing references only need
-// `properties.coordinates`, so a line geometry exercises the same path.
+
 const LANDING_FIXTURE = {
   type: 'FeatureCollection',
   features: [
@@ -511,15 +471,7 @@ function fixtureForUrl(url) {
 function makeStubViewer(listeners, dataSources, addCalls = { count: 0 }, addControl = null) {
   return {
     dataSources: {
-      // Mirror Cesium's real DataSourceCollection.add(): the returned promise
-      // resolves — and the collection mutates — on a DEFERRED tick, never in
-      // the caller's synchronous frame. A remove() issued before the deferred
-      // add settles therefore removes NOTHING and the add still materializes
-      // afterwards (empirically verified against Cesium). Tests may hold the
-      // settle window open via addControl to abort inside it, and may mark an
-      // add rejected-AFTER-push: Cesium pushes into the collection BEFORE
-      // raising dataSourceAdded, so a throwing listener rejects the promise
-      // after the mutation already landed.
+
       add: (source) => {
         const callIndex = addCalls.count;
         addCalls.count += 1;
@@ -569,11 +521,6 @@ function makeStubViewer(listeners, dataSources, addCalls = { count: 0 }, addCont
   };
 }
 
-/**
- * Harness whose fetches stay PENDING until the test releases them, honoring
- * the abort signal like real fetch (reject with AbortError on abort). Load
- * lifecycle races are sequenced deterministically through it.
- */
 function createDeferredCableLayerHarness() {
   const hostCalls = [];
   const listeners = { preRender: new Set(), moveEnd: new Set() };
@@ -635,22 +582,22 @@ function createDeferredCableLayerHarness() {
       for (const entry of [...pendingFetches]) entry.release();
       pendingFetches.length = 0;
     },
-    /** Park every subsequent dataSources.add in its deferred settle window. */
+
     holdAdds() {
       addControl.held = true;
     },
-    /** Make the Nth add (0-based) push into the collection, THEN reject. */
+
     failAddAfterPush(callIndex) {
       addControl.rejectAfterPush.add(callIndex);
     },
-    /** Let the held adds mutate the collection (the deferred settle lands). */
+
     releaseHeldAdds() {
       addControl.held = false;
       const pending = addControl.pending.splice(0);
       for (const settle of pending) settle();
     },
     async settle() {
-      // Drain the microtask/timer interleave the load path spans.
+
       for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
     },
     cleanup() {
@@ -659,12 +606,6 @@ function createDeferredCableLayerHarness() {
   };
 }
 
-/**
- * Gate Cesium's GeoJsonDataSource.load: each call runs the REAL load, then
- * parks its resolution behind a test-owned gate. Opening gate N and aborting
- * in the same synchronous frame lands the abort exactly at the caller's
- * post-await ownership check for that boundary.
- */
 function installGeoJsonLoadGate() {
   const original = Cesium.GeoJsonDataSource.load;
   const calls = [];
@@ -682,11 +623,7 @@ function installGeoJsonLoadGate() {
     open(index) {
       gates[index]?.open();
     },
-    /**
-     * Open every gate, including ones created by continuations the opening
-     * itself unblocks (a load calls the landing build only after the cable
-     * gate opens), until no new gates appear.
-     */
+
     async drainOpen(settle) {
       let opened = 0;
       while (opened < gates.length) {
@@ -705,8 +642,7 @@ test('an abort landing at the post-fetch boundary stops the stale load before Ge
   const geojson = installGeoJsonLoadGate();
   try {
     env.layer.enable(env.viewer);
-    // Release A's fetches and abort in the SAME frame: A's continuation runs
-    // with ownership already lost, and the post-fetch owns() check is the guard.
+
     env.releaseAll();
     env.layer.disable();
     env.layer.enable(env.viewer);
@@ -737,8 +673,6 @@ test('an abort landing at the post-cable-GeoJson boundary stops the stale load b
     assert.equal(env.pendingFetches.length, 0);
     assert.equal(geojson.calls.length, 1, 'load A is parked on the gated cable GeoJson build');
 
-    // Open the cable gate and abort in the same frame: A resumes at the
-    // post-cable owns() check with ownership lost.
     geojson.open(0);
     env.layer.disable();
     env.layer.enable(env.viewer);
@@ -770,8 +704,6 @@ test('an abort landing at the pre-add boundary stops the stale load before any d
     await env.settle();
     assert.equal(geojson.calls.length, 2, 'load A is parked on the gated landing GeoJson build');
 
-    // Open the landing gate and abort in the same frame: A resumes at the
-    // pre-add owns() check with ownership lost.
     geojson.open(1);
     env.layer.disable();
     env.layer.enable(env.viewer);
@@ -797,9 +729,7 @@ test('a destroy inside the deferred add window leaves zero post-destroy data sou
     env.layer.enable(env.viewer);
     env.releaseAll();
     env.holdAdds();
-    // Let the load run until all three adds have been CALLED but none has
-    // settled — Cesium mutates the collection on a deferred tick, so this
-    // window is real, and a remove() issued inside it removes nothing.
+
     const deadline = Date.now() + 2_000;
     while (env.addCalls.count < 3 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -807,9 +737,6 @@ test('a destroy inside the deferred add window leaves zero post-destroy data sou
     assert.equal(env.addCalls.count, 3, 'all three adds are in their deferred window');
     assert.equal(env.dataSources.length, 0, 'nothing has settled into the collection yet');
 
-    // Destroy lands in the window: it can remove nothing, so the stale
-    // load's own post-add ownership check must compensate once the deferred
-    // adds settle.
     env.layer.destroy(env.viewer);
     env.releaseHeldAdds();
     await env.settle();
@@ -819,7 +746,6 @@ test('a destroy inside the deferred add window leaves zero post-destroy data sou
       'the deferred adds settled post-destroy and must be rolled back by their own load',
     );
 
-    // The layer still honors its re-init contract afterwards.
     env.layer.enable(env.viewer);
     env.releaseAll();
     await env.settle();
@@ -837,10 +763,7 @@ test('a destroy in the deferred window with a rejected-after-push add still leav
     env.layer.enable(env.viewer);
     env.releaseAll();
     env.holdAdds();
-    // Cesium pushes the source into the collection BEFORE raising
-    // dataSourceAdded, so a throwing listener rejects the add promise AFTER
-    // its mutation landed. Make add #1 exactly that: pushed, then rejected;
-    // #2/#3 fulfill normally.
+
     env.failAddAfterPush(0);
     const deadline = Date.now() + 2_000;
     while (env.addCalls.count < 3 && Date.now() < deadline) {
@@ -849,9 +772,6 @@ test('a destroy in the deferred window with a rejected-after-push add still leav
     assert.equal(env.addCalls.count, 3, 'all three adds are in their deferred window');
     assert.equal(env.dataSources.length, 0, 'nothing has settled into the collection yet');
 
-    // Destroy lands in the window; the adds then settle as
-    // [rejected-after-push, fulfilled, fulfilled]. Compensation that removes
-    // only FULFILLED adds would strand the rejected-but-pushed source.
     env.layer.destroy(env.viewer);
     env.releaseHeldAdds();
     await env.settle();
@@ -873,8 +793,7 @@ test('a direct destroy of a published layer clears and hides its host source', a
     env.releaseAll();
     await env.settle();
     assert.equal(env.dataSources.length, 3, 'layer is fully loaded');
-    // Drive the sweep through the layer's real preRender listener so the
-    // host actually holds published cable entries.
+
     env.raiseSweep();
     assert.ok(
       env.hostCalls.some(([type]) => type === 'entries'),
@@ -882,9 +801,6 @@ test('a direct destroy of a published layer clears and hides its host source', a
     );
     env.hostCalls.length = 0;
 
-    // Destroy DIRECTLY — no disable() first. The publisher teardown must
-    // still clear the published source and hide it; skipping it would leave
-    // a visible overlay source with orphan labels.
     env.layer.destroy(env.viewer);
     assert.ok(
       env.hostCalls.some(([type, id]) => type === 'clear' && id === CABLE_OVERLAY_SOURCE_ID),
@@ -903,24 +819,19 @@ test('a direct destroy of a published layer clears and hides its host source', a
 test('a stale aborted load never clobbers the next load\'s lifecycle (A/B/C toggle race)', async () => {
   const env = createDeferredCableLayerHarness();
   try {
-    // A: enable starts a load whose fetches stay pending.
+
     env.layer.enable(env.viewer);
     assert.equal(env.pendingFetches.length, 2, 'load A has two fetches in flight');
 
-    // Abort A and immediately start B before A\'s rejection lands.
     env.layer.disable();
     env.layer.enable(env.viewer);
-    await env.settle(); // A\'s stale catch/finally runs here, after B began.
+    await env.settle();
 
-    // C: with A\'s stale completion having cleared nothing it does not own,
-    // the layer still reports a load in flight, so update() must not start a
-    // third load.
     void env.layer.update(env.viewer);
     await env.settle();
     const inFlight = env.pendingFetches.filter((entry) => !entry.settled).length;
     assert.equal(inFlight, 2, 'only load B\'s two fetches remain in flight — no duplicate load C');
 
-    // Releasing everything must produce exactly one set of scene adds.
     env.releaseAll();
     await env.settle();
     assert.equal(env.addCalls.count, 3, 'exactly one cable/landing/reference data-source trio is added');
@@ -937,18 +848,14 @@ test('a stale aborted load never clobbers the next load\'s lifecycle (A/B/C togg
 test('destroy mid-load stays clean and a re-enabled layer reloads exactly once', async () => {
   const env = createDeferredCableLayerHarness();
   try {
-    // Destroy while load A\'s fetches are still in flight.
+
     env.layer.enable(env.viewer);
     assert.equal(env.pendingFetches.length, 2);
     env.layer.destroy(env.viewer);
 
-    // Legacy contract: the layer supports re-init after destroy. Enable D
-    // before A\'s aborted rejection lands.
     env.layer.enable(env.viewer);
-    await env.settle(); // A\'s stale finally runs here.
+    await env.settle();
 
-    // A\'s stale completion must not have cleared D\'s in-flight lifecycle:
-    // update() must not start a duplicate load E.
     void env.layer.update(env.viewer);
     await env.settle();
     const inFlight = env.pendingFetches.filter((entry) => !entry.settled).length;
@@ -967,9 +874,7 @@ test('destroy mid-load stays clean and a re-enabled layer reloads exactly once',
 
 async function createRealCableLayerHarness({ mapStackEventTarget = null } = {}) {
   const hostCalls = [];
-  // The sweep gate's motion-fallback clock is FROZEN here and advanced only by
-  // the tests that exercise it, so every other harness test observes the pure
-  // event-dirty behavior with no wall-clock coupling.
+
   let clockMs = 0;
   const layer = createTeleGeographySubmarineCableLayer({
     overlayHost: {
@@ -1020,9 +925,7 @@ async function createRealCableLayerHarness({ mapStackEventTarget = null } = {}) 
   };
 
   const originalFetch = globalThis.fetch;
-  // Node has no `document`, so Point features (whose GeoJSON default marker
-  // needs a canvas PinBuilder) cannot load here. Landing references only need
-  // `properties.coordinates`, so a line geometry exercises the same path.
+
   globalThis.fetch = async (url) => ({
     ok: true,
     json: async () => (String(url).includes('landing-point')
@@ -1052,8 +955,7 @@ async function createRealCableLayerHarness({ mapStackEventTarget = null } = {}) 
   try {
     layer.init(viewer);
     layer.enable(viewer);
-    // enable() fires load() without awaiting it (legacy contract); poll the
-    // layer's own stats until the load settles.
+
     const deadline = Date.now() + 2_000;
     while (Date.now() < deadline) {
       const stats = layer.getStats();
@@ -1121,7 +1023,7 @@ test('a real enabled cable layer publishes host entries and has zero native labe
 
 test('stems never rebuild mid-drag; exactly one rebuild lands on moveEnd', async () => {
   const env = await createRealCableLayerHarness();
-  env.raiseSweep(); // initial sizing at the parked camera
+  env.raiseSweep();
 
   const referenceSource = env.dataSources.find((ds) => /References/.test(ds.name || ''));
   const entity = referenceSource.entities.values[0];
@@ -1132,10 +1034,6 @@ test('stems never rebuild mid-drag; exactly one rebuild lands on moveEnd', async
     return originalSet(...args);
   };
 
-  // Mid-drag: the camera moves every tick and frames keep rendering, but no
-  // moveEnd fires. However long this goes on, the stem constants must never
-  // be redefined — each redefinition rebuilt the whole batched stem
-  // primitive, and its unready replacement frames were the felt hitch.
   const camera = env.viewer.camera.positionWC;
   for (let tick = 0; tick < 30; tick++) {
     env.viewer.camera.positionWC = Cesium.Cartesian3.add(
@@ -1143,14 +1041,11 @@ test('stems never rebuild mid-drag; exactly one rebuild lands on moveEnd', async
       new Cesium.Cartesian3(0, 0, 100_000 * (tick + 1)),
       new Cesium.Cartesian3(),
     );
-    env.raiseSweep(); // preRender fires every frame during a drag
+    env.raiseSweep();
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   assert.equal(stemRebuilds, 0, 'render ticks without moveEnd must never redefine a stem');
 
-  // The gesture ends close over the cable's reference point (inside the
-  // 700 m..85 km stem clamp band, so the re-size is a real tip change):
-  // one moveEnd, one sweep, exactly one redefinition.
   env.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-35, 37.5, 400_000);
   for (const fn of env.listeners.moveEnd) fn();
   env.raiseSweep();
@@ -1163,12 +1058,9 @@ test('stems never rebuild mid-drag; exactly one rebuild lands on moveEnd', async
 
 test('a tracked camera that never emits moveEnd is swept by the motion fallback', async () => {
   const env = await createRealCableLayerHarness();
-  // Tracking hands over a mid-altitude follow camera. 400 km keeps the stem
-  // inside the 700 m..85 km clamp band, so a sweep is observable as a real
-  // tip re-size (at the harness's 4,500 km parking altitude every stem sits
-  // pinned at the 85 km clamp and no sweep could be distinguished).
+
   env.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-35, 37.5, 400_000);
-  env.raiseSweep(); // initial sizing at the tracking handoff
+  env.raiseSweep();
 
   const referenceSource = env.dataSources.find((ds) => /References/.test(ds.name || ''));
   const entity = referenceSource.entities.values[0];
@@ -1179,8 +1071,6 @@ test('a tracked camera that never emits moveEnd is swept by the motion fallback'
     return originalSet(...args);
   };
 
-  // Entity tracking / orbit: the follow camera advances every frame and
-  // moveEnd NEVER fires. Frames are simulated at 60 Hz on the harness clock.
   const origin = env.viewer.camera.positionWC;
   const frameMs = 1000 / 60;
   const trackFrames = (from, to) => {
@@ -1195,28 +1085,22 @@ test('a tracked camera that never emits moveEnd is swept by the motion fallback'
     }
   };
 
-  // Inside the first probe window the sweep stays event-dirty-only, so the
-  // batched stem primitive is not rebuilt mid-motion (the shipped tradeoff).
   trackFrames(0, 60);
   assert.equal(stemRebuilds, 0, 'inside the probe window a tracked camera still costs no rebuilds');
 
-  // Past the window the fallback fires — exactly once, not per frame.
   trackFrames(60, 130);
   assert.equal(stemRebuilds, 1, 'the tracked camera earns exactly one fallback sweep per window');
 
-  // Tracking stops but frames keep rendering. The motion accumulated since
-  // the last fallback sweep settles in exactly ONE further sweep...
   const parkFrames = (count) => {
     for (let frame = 0; frame < count; frame++) {
       env.advanceClock(frameMs);
       env.raiseSweep();
     }
   };
-  parkFrames(240); // 4 s parked: two full probe windows
+  parkFrames(240);
   assert.equal(stemRebuilds, 2, 'a stopped camera settles its residual motion in one further sweep');
 
-  // ...and the parked camera then costs zero sweeps for as long as it sits.
-  parkFrames(3600); // 60 s parked
+  parkFrames(3600);
   assert.equal(stemRebuilds, 2, 'a settled parked camera never spends another sweep');
 
   env.layer.destroy(env.viewer);
@@ -1229,23 +1113,17 @@ test('an unchanged cohort never republishes, so a parked camera stays governor-i
   env.raiseSweep();
   assert.equal(publishCount(), 1, 'first sweep publishes the cohort');
 
-  // moveEnd with an unchanged camera re-arms the sweep; the identical winner
-  // set must NOT reach the host again (each publish costs a requested render).
   for (const fn of env.listeners.moveEnd) fn();
   env.raiseSweep();
   for (const fn of env.listeners.moveEnd) fn();
   env.raiseSweep();
   assert.equal(publishCount(), 1, 'identical cohorts are skipped');
 
-  // A real camera move changes distances beyond the 50 km priority quantum,
-  // so the next sweep publishes again.
   env.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-40, 35, 6_500_000);
   for (const fn of env.listeners.moveEnd) fn();
   env.raiseSweep();
   assert.equal(publishCount(), 2, 'a changed cohort publishes');
 
-  // disable → enable must force a republish even when the cohort is identical
-  // (the hide cleared the host source).
   env.layer.disable();
   env.layer.enable(env.viewer);
   await new Promise((resolve) => setTimeout(resolve, 10));

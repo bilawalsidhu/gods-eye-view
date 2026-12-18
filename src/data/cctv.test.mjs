@@ -1,18 +1,5 @@
-// src/data/cctv.test.mjs — CCTV v2 pure frustum geometry (computeFrustumGeometry).
-//
-// Locks the §2a math of docs/plans/2026-07-03-cctv-v2-design.md:
-//   - the far-cap (monitor plane) corners lie ON the plane through capCenter
-//     perpendicular to the frustum view axis (ε < 0.5 m) — this is the geometric
-//     invariant that welds the wireframe corner rays to the plane entity;
-//   - vFov = 2·atan(tan(hFov/2) / (16/9)) (same 16:9 derivation the projection
-//     frame used);
-//   - far-cap center + corners clamp to ≥ groundAlt + 2 m so a fabricated pitch
-//     (Austin's -24°) never buries the plane in the tiles (§6 risk);
-//   - the activation obstruction probe's range clamp (§9.1) shortens the
-//     effective range, never lengthens it.
-//
-// computeFrustumGeometry is PURE (no viewer, no scene queries) so it runs under
-// plain node:test.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -88,11 +75,9 @@ function makeGestureHandler() {
     fire(type, event) { actions.get(type)?.(event); },
   };
 }
-// Same spherical earth radius projectPoint uses (R = 6371 km) so the
-// lat/lon→metres conversion in the assertions matches the module's math.
+
 const M_PER_DEG = (Math.PI / 180) * 6371000;
 
-/** Local ENU metres of point b relative to point a ({lat, lon, alt}). */
 function enu(a, b) {
   return {
     e: (b.lon - a.lon) * M_PER_DEG * Math.cos(toRad(a.lat)),
@@ -113,15 +98,12 @@ function mag(v) {
   return Math.hypot(v.e, v.n, v.u);
 }
 
-/** Unit view-axis direction for a heading/pitch pose, in ENU. */
 function viewDir(headingDeg, pitchDeg) {
   const h = toRad(headingDeg);
   const p = toRad(pitchDeg);
   return { e: Math.sin(h) * Math.cos(p), n: Math.cos(h) * Math.cos(p), u: Math.sin(p) };
 }
 
-// A pose whose far cap sits well above ground (no clamping) so the raw plane
-// math is observable: tall mount, shallow pitch.
 const UNCLAMPED_CAMERA = {
   lat: 30.2672,
   lon: -97.7431,
@@ -133,8 +115,6 @@ const UNCLAMPED_CAMERA = {
 };
 const UNCLAMPED_GROUND = 0;
 
-// Austin's fabricated prior personality (design §1a): pitch -24° at 210 m puts
-// the unclamped cap ~85 m below the mount — underground vs groundAlt 150.
 const AUSTIN_FABRICATED_CAMERA = {
   lat: 30.2672,
   lon: -97.7431,
@@ -367,7 +347,7 @@ test('corner/plane coincidence: all 4 corners lie on the far-cap plane (ε < 0.5
     const cornerEnu = enu(g.mount, g.corners[key]);
     const offAxis = Math.abs(dot(sub(cornerEnu, capEnu), d));
     assert.ok(offAxis < 0.5, `${key} is ${offAxis.toFixed(3)} m off the cap plane`);
-    // Each corner is the half-diagonal away from the cap center.
+
     const diag = Math.hypot(g.halfW, g.halfH);
     const dist = mag(sub(cornerEnu, capEnu));
     assert.ok(Math.abs(dist - diag) < 0.5, `${key} corner-to-center ${dist} vs diag ${diag}`);
@@ -381,7 +361,7 @@ test('cap rectangle spans 2·halfW × 2·halfH (ε < 0.5 m)', () => {
   const height = mag(sub(enu(m, g.corners.tl), enu(m, g.corners.bl)));
   assert.ok(Math.abs(width - 2 * g.halfW) < 0.5, `top width ${width} vs ${2 * g.halfW}`);
   assert.ok(Math.abs(height - 2 * g.halfH) < 0.5, `left height ${height} vs ${2 * g.halfH}`);
-  // Bottom edge too — the rectangle is a rectangle, not a trapezoid.
+
   const widthBottom = mag(sub(enu(m, g.corners.br), enu(m, g.corners.bl)));
   assert.ok(Math.abs(widthBottom - 2 * g.halfW) < 0.5, `bottom width ${widthBottom}`);
 });
@@ -398,11 +378,9 @@ test('unclamped pose: corners keep their true plane altitudes (no clamp applied)
 test('ground clamp lifts the CAP CENTER only — the rectangle stays rigid (true pyramid)', () => {
   const g = computeFrustumGeometry(AUSTIN_FABRICATED_CAMERA, AUSTIN_GROUND);
   const floor = AUSTIN_GROUND + FRUSTUM_GROUND_CLEARANCE_M;
-  // Unclamped cap alt would be 160 + 210·sin(-24°) ≈ 74.6 m — far underground.
+
   assert.equal(g.capCenter.alt, floor, 'cap center clamps exactly to the floor');
-  // Corners derive rigidly from the lifted center: alt = floor ± cos(pitch)·halfH.
-  // The bottom pair sits BELOW the floor (tiles occlude it) — per-corner clamping
-  // is what flattened the wireframe into a fan (owner field test 2026-07-04).
+
   const upVert = Math.cos(toRad(-24)) * g.halfH;
   for (const key of ['tl', 'tr']) {
     assert.ok(Math.abs(g.corners[key].alt - (floor + upVert)) < 1e-6, `${key} alt ${g.corners[key].alt}`);
@@ -413,9 +391,7 @@ test('ground clamp lifts the CAP CENTER only — the rectangle stays rigid (true
 });
 
 test('clamped pose keeps corner/plane coincidence and the rigid 2·halfW × 2·halfH span', () => {
-  // The wireframe corner rays must terminate exactly on the monitor plane's
-  // corners AT THE DEFAULT AUSTIN POSE — this is the case that diverged by
-  // ~47.5 m under per-corner clamping (owner field test 2026-07-04).
+
   const g = computeFrustumGeometry(AUSTIN_FABRICATED_CAMERA, AUSTIN_GROUND);
   const d = viewDir(41, -24);
   const capEnu = enu(g.mount, g.capCenter);
@@ -436,7 +412,7 @@ test('clamped pose keeps corner/plane coincidence and the rigid 2·halfW × 2·h
 test('range override (activation probe clamp) shortens but never lengthens the range', () => {
   const clamped = computeFrustumGeometry(UNCLAMPED_CAMERA, UNCLAMPED_GROUND, 100);
   assert.equal(clamped.rangeM, 100);
-  // halfW scales with the effective range.
+
   assert.ok(Math.abs(clamped.halfW - 100 * Math.tan(toRad(56) / 2)) < 1e-6);
   const longer = computeFrustumGeometry(UNCLAMPED_CAMERA, UNCLAMPED_GROUND, 5000);
   assert.equal(longer.rangeM, 210, 'an override beyond the pose range is ignored');
@@ -731,8 +707,6 @@ test('CCTV repeated in-world clicks dispatch focus only for the one real activat
   assert.match(cctvLayer.init.toString(), /activateCctvCameraFromWorldClick\(cardId, setActiveCamera\)/);
 });
 
-// ─── Empty-space deselection and stable null-active state ──────────────────
-
 function makeDeselectViewer() {
   return {
     entities: new Cesium.EntityCollection(),
@@ -964,10 +938,7 @@ test('CCTV disable clears and hides its shared-host source through the real laye
 });
 
 test('pristine module default publishes no active-camera card (shipped behavior needs no setter call)', () => {
-  // Deliberately never calls setCardPresentationOptions: this test must run
-  // before any test that does, so a flipped `_activeCameraCardEnabled`
-  // default (the P4 round-1 product inversion) fails here even though every
-  // explicit-option test still passes.
+
   const publications = [];
   const activeRecord = {
     camera: { id: 'default-active-camera', name: 'DEFAULT ACTIVE' },
@@ -1088,12 +1059,6 @@ test('heading wrap: heading 350° produces a symmetric cap (left/right corners e
   assert.ok(Math.abs(dTL - dTR) < 0.5, `tl ${dTL} vs tr ${dTR}`);
 });
 
-// ---------------------------------------------------------------------------
-// Task 5 — calibration v2 store + CAL badge (design §3b/§3c as amended by the
-// LOCKED owner decisions §9.2/§9.3: wipe-clean v2 store, panel-only badge).
-// ---------------------------------------------------------------------------
-
-/** Minimal in-memory localStorage stand-in for pure store-IO unit tests. */
 function fakeStorage(seed = {}) {
   const map = new Map(Object.entries(seed));
   return {
@@ -1137,8 +1102,6 @@ test('calibration v2: removing an entry (reset) then re-writing produces an empt
   writeCalibrationStoreV2(entry, storage);
   assert.ok(readCalibrationStoreV2(storage).has('sf-market-5th'));
 
-  // Reset removes the entry from the map, then persists the now-empty map —
-  // this is the shape setParams({calibration:{reset:true}}) drives.
   entry.delete('sf-market-5th');
   writeCalibrationStoreV2(entry, storage);
 
@@ -1165,7 +1128,7 @@ test('calibration v2: a corrupt v1 key never leaks into the v2 store (v1 is dead
       'austin-42': { offsetNorthM: 999, offsetEastM: 999, headingDeg: 999, pitchDeg: 0, fovDeg: 0, rangeScale: 1, heightM: 0 },
     }),
   });
-  // v2 key is untouched/empty — v1's presence must have zero effect.
+
   const restored = readCalibrationStoreV2(storage);
   assert.equal(restored.size, 0, 'v2 store must start empty — no legacy import (owner decision #3, §9.3)');
   assert.ok(!restored.has('austin-42'));
@@ -1173,7 +1136,7 @@ test('calibration v2: a corrupt v1 key never leaks into the v2 store (v1 is dead
 
 test('deriveCalBadge: CALIBRATED when the camera carries a manual v2 calibration', () => {
   const camera = { calSource: 'manual', poseSource: 'curated' };
-  // Manual calibration wins over curated — a human explicitly tuned this pose.
+
   assert.equal(deriveCalBadge(camera), 'calibrated');
 });
 
@@ -1188,20 +1151,13 @@ test('deriveCalBadge: RAW PRIOR for everything else (all Austin Open Data today)
   assert.equal(deriveCalBadge({}), 'raw-prior');
 });
 
-// ---------------------------------------------------------------------------
-// Task 5 (height-datum fix): regime-aware ground resolution pure helpers.
-// docs/superpowers/specs/2026-07-05-entity-height-datum-design.md §2.
-// ---------------------------------------------------------------------------
-
 test('surfaceRegimeKey: globe hidden (photoreal) → google-3d; globe visible → terrain-globe', () => {
   assert.equal(surfaceRegimeKey(false), 'google-3d');
   assert.equal(surfaceRegimeKey(true), 'terrain-globe');
 });
 
 test('surfaceRegimeKey: unknown globe state (no viewer / no scene) defaults to terrain-globe (never samples)', () => {
-  // Only an explicit globe.show === false means the visible surface is the
-  // Google tileset. undefined/null (torn-down viewer) must fall to the
-  // regime that takes ZERO scene queries.
+
   assert.equal(surfaceRegimeKey(undefined), 'terrain-globe');
   assert.equal(surfaceRegimeKey(null), 'terrain-globe');
 });
@@ -1214,9 +1170,6 @@ test('calibrationPatchMovesAnchor: only north/east translation re-resolves groun
   assert.equal(calibrationPatchMovesAnchor({ rangeScale: 1.2, heightM: 8 }), false);
   assert.equal(calibrationPatchMovesAnchor(null), false);
 });
-
-// Coverage tri-state (viewshed design §3b): normalizeCoverageMode
-// ---------------------------------------------------------------------------
 
 test('normalizeCoverageMode: passes through the three valid modes', () => {
   assert.equal(normalizeCoverageMode('off', 'on'), 'off');
@@ -1236,10 +1189,6 @@ test('normalizeCoverageMode: garbage keeps the current mode', () => {
   assert.equal(normalizeCoverageMode(3, 'on'), 'on');
 });
 
-// Unchanged-frame signature (white-flash fix, owner field test 2026-07-30)
-// ---------------------------------------------------------------------------
-
-/** Builds an RGBA buffer from [r,g,b] triples. */
 function rgba(triples) {
   const out = new Uint8ClampedArray(triples.length * 4);
   triples.forEach(([r, g, b], i) => {

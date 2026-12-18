@@ -210,22 +210,14 @@ const WORKLOADS = [
       + vesselOverlayCohortLimit(1600, 900) + 1 + CCTV_AMBIENT_CARD_MAX + 1
       + EARTHQUAKE_OVERLAY_COHORT_LIMIT + 3
       + ROCKET_MISSION_AMBIENT_OVERLAY_COHORT_LIMIT,
-    // 142,000 deliberately carries ~6% headroom (vs the ~3.3% the previous
-    // aggregate row ran at): a chosen margin correction, not drift.
+
     maxBytesPerFrame: 142_000,
     maxBytesPerCandidatePerFrame: 225,
     saturated: true,
     ambientCardCapacity: AMBIENT_CARD_COLLISION_CAPACITY,
   },
   {
-    // Recalibrated 2026-08-18 when the migrated submarine-cable cohort joined
-    // the aggregate (the row is "every shared-host source", so cable labels
-    // must coexist with Radio/earthquake/mission quotas here, not only in
-    // their isolated row; the probe shows cables winning painted slots in the
-    // saturated ambient-label domain). Node 24.19 measures 164,711 B/frame
-    // median (190.6 B/candidate) across two identical runs with cables folded
-    // in; 182,000 keeps the row's >10% headroom convention and the
-    // image-inclusive 225 ceiling stands with ~15% headroom.
+
     name: 'with every shared-host source and bounded Radio text live',
     profile: 'all-live-radio',
     entries: LOCAL_OVERLAY_COHORT_LIMIT * 2 + FIRMS_AMBIENT_COHORT_LIMIT
@@ -244,14 +236,7 @@ const WORKLOADS = [
     ambientCardCapacity: AMBIENT_CARD_COLLISION_CAPACITY,
   },
   {
-    // 2026-08-18 cable-label migration: the former native exception now
-    // publishes a bounded 160-winner ambient-label cohort (collision capacity
-    // 96, so the row saturates). Isolated row like rocket-missions, so a
-    // cables-only regression stays attributable; the cohort is also folded
-    // into the recalibrated all-live aggregate below for interaction
-    // coverage. Measured median 17,015 B/frame (106.3 B/candidate)
-    // on Node 24.19; 19,000 carries ~11.7% headroom and the shared 154
-    // ceiling applies unchanged.
+
     name: 'with the bounded submarine-cable reference cohort',
     profile: 'submarine-cables',
     entries: CABLE_REFERENCE_LABEL_WINNER_CAP,
@@ -270,7 +255,6 @@ const WORKLOADS = [
   },
 ];
 
-/** Scale-invariant ceiling shared by every production-shape workload. */
 const MAX_BYTES_PER_CANDIDATE_PER_FRAME = 154;
 
 const WORKER_PATH = fileURLToPath(new URL('./worldOverlayAllocation.worker.mjs', import.meta.url));
@@ -278,10 +262,7 @@ const WORKER_PATH = fileURLToPath(new URL('./worldOverlayAllocation.worker.mjs',
 const CALIBRATED_ALLOCATION_RUNTIME = isCalibratedAllocationRuntime();
 
 function runAllocationProbe(entryCount, profile = 'generic') {
-  // Compile hot functions synchronously so the gate measures the calibrated
-  // top optimization tier even when the parent unit suite is CPU-saturated.
-  // With concurrent recompilation, the fixed frame warmup races TurboFan and
-  // this worker nondeterministically measures a lower tier instead.
+
   const result = spawnSync(
     process.execPath,
     ['--expose-gc', '--no-concurrent-recompilation', WORKER_PATH],
@@ -318,9 +299,6 @@ for (const workload of WORKLOADS) {
     }
     const payload = runAllocationProbe(workload.entries, workload.profile);
 
-    // Workload guards: a probe that stopped painting, stopped re-solving, or
-    // quietly shrank its cohort would report a flattering number for the wrong
-    // reason. Painted count is deliberately NOT pinned to the entry count.
     assert.equal(payload.entryCount, workload.entries);
     assert.equal(payload.candidateCount, workload.candidates, 'bounded cohorts changed unexpectedly');
     assert.equal(payload.profile, workload.profile || 'generic');

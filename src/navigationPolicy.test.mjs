@@ -1,7 +1,5 @@
-// Camera-ownership policy for user-issued destinations. The ORDER is the
-// contract: cockpit refuses before anything is released, the release happens
-// before the flight, and a deferred flight retires the moment ANY newer
-// navigation intent claims the camera.
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -39,7 +37,6 @@ test('an initial globe gesture cancels the passive shared Follow selection', () 
   assert.equal(stampInitialShareGesture(null), undefined);
 });
 
-/** Records every policy side effect in the order it happened. */
 function spy(overrides = {}) {
   const log = [];
   return {
@@ -52,11 +49,6 @@ function spy(overrides = {}) {
   };
 }
 
-/**
- * The wiring StyleManager applies: one generation counter shared by every
- * explicit navigation intent AND by cockpit taking the camera. Deferred
- * flights capture their stamp and recheck it before flying.
- */
 function navigator() {
   const state = { generation: 0, cockpitActive: false, log: [] };
   const stamp = () => { state.generation += 1; return state.generation; };
@@ -64,7 +56,7 @@ function navigator() {
   const showToast = (text) => state.log.push(`toast:${text}`);
   return {
     state,
-    /** One explicit intent that flies immediately. Returns its stamp, or false. */
+
     navigate(noun) {
       return runExplicitNavigation({
         cockpitActive: state.cockpitActive,
@@ -78,7 +70,7 @@ function navigator() {
         },
       });
     },
-    /** An intent whose flight resolves later (the geocoded search). */
+
     startDeferred(noun) {
       return beginDeferredNavigation({
         cockpitActive: state.cockpitActive,
@@ -87,7 +79,7 @@ function navigator() {
         stamp,
       });
     },
-    /** The deferred flight finally resolving. */
+
     resolveDeferred(generation, label) {
       const cleared = reassertNavigationHandoff({
         generation,
@@ -100,7 +92,7 @@ function navigator() {
       return cleared;
     },
     enterCockpit() {
-      // Mirrors CockpitViewController's onCameraTakeover.
+
       stamp();
       state.cockpitActive = true;
     },
@@ -122,8 +114,7 @@ test('the accepted intent hands its stamp to the flight', () => {
 });
 
 test('cockpit refuses without stamping or releasing anything', () => {
-  // Releasing under cockpit destroys its hidden aircraft entity and the rig
-  // silently exits on the next update — the refusal must come first.
+
   for (const noun of ['location', 'camera', 'vessel', 'fire']) {
     const s = spy();
     const result = runExplicitNavigation({ cockpitActive: true, noun, ...s });
@@ -142,7 +133,7 @@ test('disposed navigation is inert before any camera or UI mutation', () => {
 test('the refusal is a strict false, distinguishable from a flight result', () => {
   const refused = runExplicitNavigation({ cockpitActive: true, showToast() {} });
   assert.strictEqual(refused, false);
-  // A navigate() that legitimately returns undefined is not a refusal.
+
   assert.strictEqual(runExplicitNavigation({ navigate: () => undefined }), undefined);
 });
 
@@ -177,7 +168,7 @@ test('disposed deferred work is inert before release', () => {
 });
 
 test('deferred handoff: a superseded request neither flies nor releases', () => {
-  // The newer intent owns the camera now — releasing here would yank it.
+
   const s = spy();
   const ok = reassertNavigationHandoff({ generation: 3, currentGeneration: 4, ...s });
   assert.equal(ok, false);
@@ -199,13 +190,10 @@ test('deferred handoff: supersession is checked before cockpit, so it stays sile
   assert.deepEqual(s.log, [], 'a stale request must not toast on the user');
 });
 
-// Interleavings: the generation advances on EVERY explicit intent, not just on
-// another search. A search-only token left all of these open — the stale search
-// still held the current token and flew over the newer destination.
 test('interleaving: a canned destination during a search retires the search', () => {
   const nav = navigator();
   const searchGeneration = nav.startDeferred('location');
-  nav.navigate('location'); // user clicks a city pill while the geocode runs
+  nav.navigate('location');
   assert.equal(nav.resolveDeferred(searchGeneration, 'search'), false);
   assert.deepEqual(nav.state.log, ['release', 'fly:location']);
   assert.ok(!nav.state.log.includes('fly:search'), 'the stale search must not fly');
@@ -228,8 +216,7 @@ test('interleaving: a CCTV focus during a search retires the search', () => {
 });
 
 test('interleaving: cockpit entered AND exited during a search still retires it', () => {
-  // The cockpit flag is back to false by the time the flight resolves, so only
-  // the generation stamped by the takeover can catch this one.
+
   const nav = navigator();
   const searchGeneration = nav.startDeferred('location');
   nav.enterCockpit();

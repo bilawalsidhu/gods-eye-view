@@ -1,10 +1,5 @@
-// OVERPASS PROXY — which upstream answers count as an answer.
-//
-// One predicate governs cache reads, writes, and stale fallback. A mirror's
-// refusal must neither end the search for healthy alternatives nor persist as
-// data under the week/month-long cache TTLs. These cases use no live providers.
-//
-// Run with: npm test
+
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
@@ -15,7 +10,6 @@ import createViteConfig, { fetchOverpassPayload, overpassPayloadIsData, readOver
 
 const ENDPOINTS = ['https://a.example/api', 'https://b.example/api', 'https://c.example/api'];
 
-/** Answer each endpoint from a map of url → {status, body}; record the order. */
 function mirrors(byUrl) {
   const tried = [];
   const fetchImpl = async (url) => {
@@ -64,28 +58,23 @@ test('disk cache rejects old refusals for fresh and stale reads but preserves la
   }
 });
 
-// ── The predicate ────────────────────────────────────────────────────────────
-
 test('only a 2xx that is neither rate-limited nor a runtime error is data', () => {
   assert.equal(overpassPayloadIsData({ status: 200 }), true);
   assert.equal(overpassPayloadIsData({ status: 204 }), true);
 
-  // The measured refusal, and its neighbours. `< 500` admitted every one.
   for (const status of [400, 403, 406, 410, 429]) {
     assert.equal(overpassPayloadIsData({ status }), false, `${status} is not data`);
   }
   assert.equal(overpassPayloadIsData({ status: 502 }), false);
-  // A 200 can still not be data: Overpass reports runtime failures in the body.
+
   assert.equal(overpassPayloadIsData({ status: 200, runtimeError: true }), false);
   assert.equal(overpassPayloadIsData({ status: 200, rateLimited: true }), false);
   assert.equal(overpassPayloadIsData({}), false);
   assert.equal(overpassPayloadIsData(null), false);
 });
 
-// ── The fan-out ──────────────────────────────────────────────────────────────
-
 test('a refusal moves to the next mirror instead of ending the fan-out', async () => {
-  // The exact shape measured against the live mirrors.
+
   const { payload, tried } = await run({
     [ENDPOINTS[0]]: { status: 406, contentType: 'text/html', body: '<!DOCTYPE HTML><title>406</title>' },
     [ENDPOINTS[1]]: DATA,
@@ -107,8 +96,7 @@ test('the first mirror to answer wins, and the rest are left alone', async () =>
 });
 
 test('a refusal every mirror agrees on is reported, not swallowed', async () => {
-  // A genuinely bad query must still say what upstream said — but only after
-  // every mirror has had its chance to answer it.
+
   const refusal = { status: 400, body: 'line 1: parse error' };
   const { payload, tried } = await run({
     [ENDPOINTS[0]]: refusal, [ENDPOINTS[1]]: refusal, [ENDPOINTS[2]]: refusal,
@@ -205,8 +193,7 @@ test('coalesced outage callers both receive last-good data, never a cached refus
       const first = invoke(handler, body);
       await entered.promise;
       const second = invoke(handler, body);
-      // The second request consumes its in-memory stream and joins the pending
-      // promise before releasing upstream. No network or elapsed-time sleep.
+
       await new Promise(resolve => setImmediate(resolve));
       release.resolve();
       for (const response of await Promise.all([first, second])) {
