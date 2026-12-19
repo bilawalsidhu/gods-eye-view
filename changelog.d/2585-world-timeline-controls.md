@@ -4,4 +4,4 @@
   timeline takes `controls` (Scene chrome's `worldTimelineControls`). Off, the
   bar keeps its place and size and its controls no longer redraw at each tick
   of the clock; on again, they show the clock's time at once. Core's own page
-  is unchanged (Sameh Khamis, #0).
+  is unchanged (samehkhamis, #2585).
