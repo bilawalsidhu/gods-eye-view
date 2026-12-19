@@ -110,13 +110,13 @@ const allocationOptions = computed(() => [
 </script>
 
 <template>
-<!-- Post-processing toggles (top-right) -->
+<!-- Post-processing toggles, in the left panel stack -->
 <div id="pp-toggles" v-panel-state="'pp-toggles'" class="panel-collapsible collapsed ui-scroll" data-panel-id="pp-toggles">
   <div class="compact pp-header-row">
     <span class="pp-header-label">{{ t('VISUAL', { context: 'panel' }) }}</span>
     <span class="panel-divider" aria-hidden="true"></span>
     <UiPanelEdge />
-    <PanelCollapseButton class="pp-collapse-btn" target="pp-toggles" :name="t('VISUAL', { context: 'panel' })" sideways start-collapsed />
+    <PanelCollapseButton class="pp-collapse-btn" target="pp-toggles" :name="t('VISUAL', { context: 'panel' })" start-collapsed />
   </div>
   <div class="pp-panel-body ui-scroll" data-rail-scroller :style="pillWords">
   <VisualPresets />

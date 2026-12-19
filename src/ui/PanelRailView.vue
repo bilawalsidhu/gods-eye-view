@@ -33,7 +33,7 @@ const items = computed(() =>
 );
 const active = computed(() => panels.openPanelId(props.side));
 // A rail with one entry whose panel is open has nothing to offer: it hides,
-// and the panel's own header closes it (its ▶, Esc and the shortcut). Folded,
+// and the panel's own header closes it (its −, Esc and the shortcut). Folded,
 // the panel's tab and the icon show again. Focus on the hidden icon moves to
 // the panel's header.
 const soleOpen = computed(
