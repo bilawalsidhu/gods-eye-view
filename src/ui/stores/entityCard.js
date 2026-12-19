@@ -44,7 +44,11 @@ import {
   DEFAULT_CONTEXT_RADIUS_KM,
   overheadRangeKm,
 } from '../contextRadius.js';
-import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
+import {
+  keepsFullLoad,
+  LIST_PAGE_SIZE,
+  WORLDWIDE_COUNT_LAYERS,
+} from '../contextNearby.js';
 import { openImagerySetup, showImageryHere } from '../imageryHere.js';
 import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
@@ -1003,11 +1007,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
                 pulseInspector();
               });
             }
-          } else {
-            recentParamsChangeAt.delete(layerId);
+            return;
           }
-          return;
+          recentParamsChangeAt.delete(layerId);
         }
+        // Outside the refill window a dense Satellites load still changes
+        // the count, even with Inspect closed.
+        if (type === 'panel' && keepsFullLoad(layerId)) layerRevision.value++;
         if (type !== 'registrations' || manager.layers.has(layerId)) return;
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.

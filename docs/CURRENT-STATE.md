@@ -2045,7 +2045,21 @@ tile follows each poll; the newer of the two wins, and a layer following the
 world clock to another time keeps the provider count. The browser keeps
 eligible layers’ last loaded counts for seven days in `gevLastLoadedCounts`.
 An off layer can show its last count marked Loaded. A newer, completed empty
-read clears that count. City-marker totals and local-only layers are excluded.
+read clears that count. When Satellites is off, its last complete load takes
+priority over the provider count, which covers only the core groups. A load
+with a failed, empty or cached core group is not complete. Complete loads are
+also kept in `gevLastLoadedCounts.v2`, which earlier releases do not write.
+A newer confirmed zero in the shared entry is recorded separately. Open and
+reopened tabs ignore verified counts it supersedes, while a later verified
+load is still kept. Expired counts are ignored on reload and removed on the
+next write. If a clock correction puts a zero in the future, the browser
+retires it so delayed tab updates cannot hide a complete load.
+Counts saved without a completeness flag appear only if there is no provider
+count.
+A failed Starlink refresh leaves the saved count in place until the next
+complete load.
+Reading the same snapshot again does not restart the seven days.
+City-marker totals and local-only layers are excluded.
 The counts heading (Layer counts, or Worldwide, last known) folds the tiles.
 The browser keeps that choice in `gevLayerCountsFolded`.
 
