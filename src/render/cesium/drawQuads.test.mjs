@@ -438,13 +438,20 @@ function videoQuadScene(t) {
   };
   /**
    * Play for `ms`, a millisecond at a time: the decoder makes a frame after
-   * each of `gaps` in turn (reported unless `report` is false), and the
+   * each of `gaps` in turn (reported unless `report` is false; with
+   * `repeat`, reported as the frame it reported last), and the
    * scene draws at 60 Hz, or with `demand` only when asked.
    * @returns {{frames: number, uploads: number[], renders: number}} The
    *   frames made, the times of the frames that copied, and the frames
    *   drawn.
    */
-  const play = ({ ms, gaps = [1000 / 15], report = true, demand = false }) => {
+  const play = ({
+    ms,
+    gaps = [1000 / 15],
+    report = true,
+    repeat = false,
+    demand = false,
+  }) => {
     let nextFrame = gaps[0];
     let gap = 0;
     let nextDraw = 1000 / 60;
@@ -455,7 +462,9 @@ function videoQuadScene(t) {
       wait(1);
       if (at >= nextFrame) {
         out.frames++;
-        if (report && video.pending.size) video.present();
+        if (report && video.pending.size)
+          if (repeat) video.repeat();
+          else video.present();
         nextFrame += gaps[++gap % gaps.length];
       }
       const draw = demand
@@ -662,6 +671,35 @@ test('drawn only on request, paused, resumed and reported again, a video whose r
   video.repeat();
   const run = play({ ms: 4000, report: false, demand: true });
   assertRecovers(run.uploads, 0, 4000);
+});
+
+test('a video whose callbacks keep reporting the same frame recovers within 1.75 s', (t) => {
+  const { start, play } = videoQuadScene(t);
+  start();
+  // Callbacks keep coming, each naming the frame already reported, while
+  // its clock runs on.
+  const run = play({ ms: 10_000, repeat: true });
+  assert.ok(run.frames >= 100, `${run.frames} reports`);
+  assertRecovers(run.uploads, 0, 10_000);
+});
+
+test('drawn only on request, a quad out of view asks for no frame, and is copied once back in view', (t) => {
+  const { start, over, play, renders, setVisibility } = videoQuadScene(t);
+  start();
+  play({ ms: 500, demand: true });
+  setVisibility(Cesium.Intersect.OUTSIDE);
+  const asked = renders.asked;
+  const away = play({ ms: 4000, report: false, demand: true });
+  assert.equal(away.uploads.length, 0, 'out of view: nothing copied');
+  assert.ok(
+    renders.asked - asked <= 1,
+    `out of view: ${renders.asked - asked} frames asked in 4 s`,
+  );
+  // The camera brings it back: that move draws a frame of its own.
+  setVisibility(Cesium.Intersect.INSIDE);
+  assert.equal(over(), 1, 'back in view: its newest frame copied');
+  const back = play({ ms: 1000, report: false, demand: true });
+  assert.ok(back.uploads.length >= 3, 'and copied each 250 ms again');
 });
 
 test('drawn only on request, a video reporting its frames asks for no frame more than it has', (t) => {
@@ -940,8 +978,10 @@ allocationTest(
     });
     sets.afterRender([record]);
     assert.equal(typeof tick, 'function', 'following started its timer');
-    // Quiet reports: each tick asks for a frame.
+    // Quiet reports, the quad drawn and its clock moved on: each tick asks
+    // for a frame.
     record.quads.get('plane').lastReportAt = -Infinity;
+    video.currentTime = 1;
     function ticks() {
       for (let i = 0; i < 20_000; i++) tick();
     }

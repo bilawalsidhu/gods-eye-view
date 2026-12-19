@@ -33,15 +33,19 @@
  *   its quad shows: once none has come for 1.5 s (longer than a 1 fps camera's
  *   gap), it is read whenever its `currentTime` moved since the last read, at
  *   most once each 250 ms, and one timer of its own (its callback made once,
- *   allocating nothing) asks for a frame each 250 ms meanwhile, so a scene
- *   drawn only on request is read too; a report brings back the rule above.
- *   The timer runs only while the video is followed (playing, its quad shown)
- *   and stops as it pauses, ends, hides, changes source or goes. A quad that
- *   does not draw takes the newest frame once it draws again. A video keeps
- *   frames coming while it plays and its quad shows (starting again as it
- *   plays, seeks or has data again); a video whose size changes is read at its
- *   new size. A change between a video and another source makes a new
- *   material, so neither reads into the other's texture.
+ *   allocating nothing) asks for a frame each 250 ms meanwhile while its quad
+ *   was drawn on the last render pass and its clock moved, so a scene drawn
+ *   only on request is read too (a quad out of view asks for nothing: the
+ *   camera move that brings it back draws a frame, which reads it); a report
+ *   of another frame brings back the rule above, and a callback naming the
+ *   frame reported already does not end the quiet spell. The timer runs only
+ *   while the video is followed (playing, its quad shown) and stops as it
+ *   pauses, ends, hides, changes source or goes. A quad that does not draw
+ *   takes the newest frame once it draws again. A video keeps frames coming
+ *   while it plays and its quad shows (starting again as it plays, seeks or
+ *   has data again); a video whose size changes is read at its new size. A
+ *   change between a video and another source makes a new material, so neither
+ *   reads into the other's texture.
  * - Quads are lit by the scene's light and always draw translucent, their
  *   image's own alpha read, as a plane entity's transparent image material
  *   does.
@@ -289,6 +293,7 @@ export function createQuadSets({
         readMediaTime = entry.frameMediaTime;
         readTime = video.currentTime;
         readAt = performance.now();
+        entry.readTime = readTime;
       }
       return update.call(this, context);
     };
@@ -299,12 +304,22 @@ export function createQuadSets({
    * its video is followed): run each
    * `SAFETY_NET_MS` while its video is followed (`followFrames` starts it,
    * `unfollowFrames` stops it), it asks for a frame while the video's
-   * reports are quiet `QUIET_MS`, so a scene drawn only on request still
-   * reads it (`readsVideo`). It compares numbers only: it allocates nothing.
+   * reports are quiet `QUIET_MS`, its quad was drawn on the last render pass
+   * and its clock moved since the last read, so a scene drawn only on
+   * request still reads it (`readsVideo`). A quad out of view asks for
+   * nothing: the camera move that brings it back draws a frame of its own,
+   * which reads it. It compares numbers only: it allocates nothing.
    */
   function safetyNetTickOf(entry) {
     return function safetyNetTick() {
-      if (performance.now() - entry.lastReportAt >= QUIET_MS) requestRender();
+      const video = entry.framesOf;
+      if (
+        video &&
+        entry.drawnLast &&
+        video.currentTime !== entry.readTime &&
+        performance.now() - entry.lastReportAt >= QUIET_MS
+      )
+        requestRender();
     };
   }
 
@@ -316,6 +331,10 @@ export function createQuadSets({
     const update = primitive.update;
     primitive.update = function (frameState) {
       entry.drawing = isVideo(entry.source) && drawsQuad(entry, frameState);
+      // Whether the last render pass drew it (a pick pass leaves that be).
+      const passes = frameState.passes;
+      if (passes?.render && !passes.pick)
+        entry.drawnLast = this.show !== false && entry.drawing;
       return update.call(this, frameState);
     };
   }
@@ -584,10 +603,15 @@ export function createQuadSets({
       const presented = (now, metadata) => {
         if (entry.framesOf !== video) return;
         entry.framePresented = true;
-        entry.lastReportAt = performance.now();
-        // The frame as the video names it: its count and media time.
-        entry.frames = metadata?.presentedFrames ?? (entry.frames ?? 0) + 1;
-        entry.frameMediaTime = metadata?.mediaTime;
+        // The frame as the video names it: its count and media time. Only a
+        // report that names another frame ends a quiet spell: a callback
+        // that comes again for the frame shown already does not.
+        const frames = metadata?.presentedFrames ?? (entry.frames ?? 0) + 1;
+        const mediaTime = metadata?.mediaTime;
+        if (frames !== entry.frames || mediaTime !== entry.frameMediaTime)
+          entry.lastReportAt = performance.now();
+        entry.frames = frames;
+        entry.frameMediaTime = mediaTime;
         entry.frameCallback = video.requestVideoFrameCallback(presented);
         requestRender();
       };
