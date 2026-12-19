@@ -941,6 +941,13 @@
   font-size: 0.75rem;
 }
 
+.view-context__weather-note {
+  color: rgba(199, 214, 222, 0.85);
+  font-size: 0.68rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .view-context__weather .spot-conditions__weather-facts {
   grid-column: auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1651,6 +1651,12 @@ temperature, feels-like, wind, cloud, visibility and precipitation, with an
 Open-Meteo credit and the age of older readings. A stalled read times out
 after 15 seconds. A failed reading can retry after one minute while visible.
 A successful reading renews after 11 minutes of visible Inspector time.
+While the timeline replays, the clock and daylight use its time. Without
+a recognized time zone name, the clock shows UTC alone and daylight uses
+the date at the view's longitude. Weather and worldwide counts keep their
+live sources and say Live. Older readings and counts keep their age labels.
+If the last layer with timeline coverage turns off during replay, Back to
+live moves to the Inspector below the clock.
 
 With nothing selected, the Inspector names what each item layer counts.
 At globe height it shows a worldwide server total when one is available
