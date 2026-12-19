@@ -58,9 +58,10 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       state.feed.firstConnectTimer = null;
       state.feed.firstConnectPhase = 'unavailable';
       state.feed.loadingLabel = '';
+      // English data; the Layers panel shows it in the UI language.
       state.feed.error = state.feed.lastMessageAt
-        ? t('awaiting usable AIS positions…')
-        : t('awaiting first AIS message…');
+        ? msg('awaiting usable AIS positions…')
+        : msg('awaiting first AIS message…');
       state.feed.stale = state.feed.count > 0;
     }, delayMs);
   }
