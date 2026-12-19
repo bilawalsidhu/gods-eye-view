@@ -5634,5 +5634,7 @@
     "one": "{count} célula",
     "many": "{count} de células",
     "other": "{count} células"
-  }
+  },
+  "Start without Google 3D": "Iniciar sem Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "Vale a partir da próxima inicialização; escolher o Google 3D ainda o carrega."
 }

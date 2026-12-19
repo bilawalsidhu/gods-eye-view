@@ -5279,5 +5279,7 @@
   "No values high enough to show": "没有足够高的值可显示",
   "{count} cells": {
     "other": "{count} 个网格单元"
-  }
+  },
+  "Start without Google 3D": "启动时不加载 Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "下次启动时生效；选择 Google 3D 时仍会加载。"
 }

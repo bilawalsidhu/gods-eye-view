@@ -5454,5 +5454,7 @@
   "{count} cells": {
     "one": "{count} Zelle",
     "other": "{count} Zellen"
-  }
+  },
+  "Start without Google 3D": "Ohne Google 3D starten",
+  "Applies from the next start; picking Google 3D still loads it.": "Gilt ab dem nächsten Start; Google 3D wird weiterhin geladen, sobald es gewählt wird."
 }

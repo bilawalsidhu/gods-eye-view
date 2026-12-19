@@ -5454,5 +5454,7 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "Start without Google 3D": "Starta utan Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "Gäller från nästa start – Google 3D laddas fortfarande när det väljs."
 }

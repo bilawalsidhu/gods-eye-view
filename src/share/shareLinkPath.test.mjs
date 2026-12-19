@@ -43,3 +43,14 @@ test('a share link sits under the app root without the sender ?lang', () => {
     'https://gev.example/gev/share/AQc?qa=1',
   );
 });
+
+test('a share link leaves the sender ?globe start choice behind', () => {
+  assert.equal(
+    shareLinkUrl('AQc', 'https://gev.example/?globe=lite#v=2&lat=1'),
+    'https://gev.example/share/AQc',
+  );
+  assert.equal(
+    shareLinkUrl('AQc', 'https://gev.example/gev/share/old?globe=3d&qa=1'),
+    'https://gev.example/gev/share/AQc?qa=1',
+  );
+});

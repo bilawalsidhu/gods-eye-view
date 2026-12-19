@@ -17,6 +17,8 @@ import {
 } from '../renderGovernor.js';
 import { describeError } from './errors.js';
 import { isEmbeddedInline } from './embed.js';
+import { browserStorage } from '../browserStorage.js';
+import { readGlobeSaver } from '../globeSaver.js';
 import { worldClock, worldTimeFor } from '../time/worldClock.js';
 import { followWorldTime } from '../time/viewerClock.js';
 import { t } from '../i18n/index.js';
@@ -45,6 +47,18 @@ import {
 } from '../overlays/worldOverlay.js';
 
 let defaultLoad = null;
+
+/**
+ * Whether `tokens` (Google tokens from the app's own server) gives one now;
+ * the source keeps it for the load that follows. One that fails gives none.
+ */
+async function givesGoogleToken(tokens) {
+  try {
+    return Boolean(await tokens?.token?.());
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The application's composition root picks the renderer: the one given, else
@@ -208,18 +222,35 @@ export async function createApplicationScene({
   if (!hooks.ownCreditDisplay) defer(mountCreditsView(viewer));
   // The HUD corners above the line clear it when it wraps.
   defer(trackCreditLineHeight(document));
-  loaderStatus.textContent =
-    googleApiKey || googleTokens || cesiumToken
-      ? t('Loading Google 3D Tiles...')
-      : t('Loading the keyless globe...');
   // The map stacks, and the photoreal base among them, switch through the
   // scene's map engine: the renderer's own, or its globe port.
   const engine = mapOptions.engine ?? mapEngineFor(viewer);
-  const photoreal = (await engine.loadPhotoreal?.(viewer, {
-    googleApiKey,
-    googleTokens,
-    cesiumToken,
-  })) ?? { tileset: null, route: 'none', errors: [] };
+  const credentials = { googleApiKey, googleTokens, cesiumToken };
+  const hasCredentials = Boolean(googleApiKey || googleTokens || cesiumToken);
+  const canLoadPhotoreal =
+    hasCredentials && typeof engine.loadPhotoreal === 'function';
+  // A key or an ion token, read as the engine reads them; a token source
+  // alone may have no token to give.
+  const keyed = Boolean(
+    String(googleApiKey || '').trim() || String(cesiumToken || '').trim(),
+  );
+  // Saver mode (globeSaver.js), read once: the start loads no Google 3D, and
+  // the map stack loads it when it is first chosen. With only a token source
+  // the app's own server is asked once for a token, which the source keeps
+  // for the later load; without one there is no Google 3D to load then either.
+  const saver =
+    canLoadPhotoreal &&
+    readGlobeSaver(browserStorage(), globalThis.location?.search);
+  const deferPhotoreal =
+    saver && (keyed || (await givesGoogleToken(googleTokens)));
+  loaderStatus.textContent =
+    hasCredentials && !saver
+      ? t('Loading Google 3D Tiles...')
+      : t('Loading the keyless globe...');
+  const loaded = saver
+    ? null
+    : await engine.loadPhotoreal?.(viewer, credentials);
+  const photoreal = loaded ?? { tileset: null, route: 'none', errors: [] };
   const tileset = photoreal.tileset;
   // A provider can finish after cancellation; retain ownership of its result.
   defer(() => {
@@ -259,6 +290,11 @@ export async function createApplicationScene({
     ...mapOptions,
     engine,
     googleTileset: tileset,
+    // Saver mode: the Google 3D source loads it when it is first chosen;
+    // the map stack owns what it loads.
+    ...(deferPhotoreal
+      ? { loadPhotoreal: () => engine.loadPhotoreal(viewer, credentials) }
+      : {}),
     cesiumToken,
     initialStack: tileset ? 'photoreal' : 'esri-imagery',
     // Rebroadcast stack changes as 'gev:map-stack-changed' (subscribeMapStack
@@ -284,6 +320,15 @@ export async function createApplicationScene({
     viewer,
     tileset,
     mapStackController,
+    // Saver mode: `deferred` when this start left Google 3D for the map
+    // stack to load when chosen; `available` when Google 3D can load here (a
+    // key, an ion token, a start that loaded it, or a token this start was
+    // given), so the choice saves something.
+    globeSaver: Object.freeze({
+      deferred: deferPhotoreal,
+      available:
+        deferPhotoreal || Boolean(tileset) || (canLoadPhotoreal && keyed),
+    }),
     operations,
     input,
     // Keeps the globe drawing in an inline panel whose host stops animation

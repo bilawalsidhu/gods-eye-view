@@ -44,13 +44,15 @@ export function appRootUrl(href) {
 }
 
 /**
- * The share link for `code` on the app at `href`. The sender's `?lang` stays
- * behind: the recipient keeps their own language.
+ * The share link for `code` on the app at `href`. The sender's `?lang` and
+ * `?globe` stay behind: the recipient keeps their own language and their own
+ * choice of how the globe starts (`globeSaver.js`).
  */
 export function shareLinkUrl(code, href) {
   const root = appRootUrl(href);
   const url = new URL(`${SHARE_PATH_SEGMENT}/${code}`, root);
   url.search = root.search;
   url.searchParams.delete('lang');
+  url.searchParams.delete('globe');
   return url.href;
 }

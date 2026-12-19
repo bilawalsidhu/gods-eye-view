@@ -5634,5 +5634,7 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "Start without Google 3D": "הפעלה ללא Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "חל מההפעלה הבאה; בחירה ב-Google 3D עדיין טוענת אותו."
 }

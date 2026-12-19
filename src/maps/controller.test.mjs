@@ -1660,3 +1660,120 @@ test('a saved view records the map drawn', async () => {
   assert.equal(controller.getActiveId(), 'esri-imagery');
   assert.equal(controller.getSavedId(), 'esri-imagery');
 });
+
+/** The default sources of a start that left Google 3D out (saver mode). */
+function saverFixture(loadPhotoreal, options) {
+  const registry = createDefaultMapSources({
+    loadPhotoreal,
+    engine: cesiumMapEngine,
+  });
+  for (const source of registry.sources) {
+    if (!source.imagery) continue;
+    const provider = { id: source.descriptor.id, errorEvent: event() };
+    source.imagery = async () => provider;
+    source.terrain = {
+      id: 'keyless',
+      create: async () => ({ provider: { id: 'terrain' } }),
+    };
+  }
+  return { ...fixture(registry, options), registry };
+}
+function releasable() {
+  const tileset = {
+    show: true,
+    destroyed: 0,
+    isDestroyed: () => tileset.destroyed > 0,
+    destroy() {
+      tileset.destroyed++;
+    },
+  };
+  return tileset;
+}
+
+test('Google 3D left out at the start loads when first chosen, once; a failed load keeps the map and the next choice tries again', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const tileset = releasable();
+  const loads = [
+    { tileset: null, route: 'none', errors: [new Error('quota')] },
+    { tileset, route: 'google', errors: [] },
+  ];
+  let loaded = 0;
+  const errors = [];
+  const env = saverFixture(async () => loads[loaded++], {
+    onError: (message) => errors.push(message),
+  });
+  await env.controller.setStack('esri-imagery');
+  assert.equal(loaded, 0, 'the start asks nothing of Google 3D');
+  assert.equal(env.controller.isStackAvailable('photoreal'), true);
+  await env.controller.setStack('photoreal');
+  assert.equal(loaded, 1);
+  assert.equal(env.controller.getActiveId(), 'esri-imagery', 'the map stays');
+  // The reason the chip gives, as the toast.
+  const reason = env.registry.sources
+    .find((source) => source.descriptor.id === 'photoreal')
+    .unavailableReason();
+  assert.equal(env.controller.getState().lastError, reason);
+  assert.deepEqual(errors, [reason]);
+  assert.equal(env.primitives.length, 0);
+  assert.equal(env.viewer.scene.globe.show, true);
+  await env.controller.setStack('photoreal');
+  assert.equal(loaded, 2, 'the next choice tries again');
+  assert.equal(env.controller.getActiveId(), 'photoreal');
+  assert.deepEqual(env.primitives, [tileset]);
+  assert.equal(tileset.show, true);
+  assert.equal(env.viewer.scene.globe.show, false);
+  assert.equal(env.controller.getImageryHostTileset(), tileset);
+  await env.controller.setStack('esri-imagery');
+  await env.controller.setStack('photoreal');
+  assert.equal(loaded, 2, 'loaded once');
+  env.controller.destroy();
+  assert.equal(tileset.destroyed, 1, 'the map stack releases what it loaded');
+});
+
+test('a Google 3D load the user moved on from stays hidden and is released with the map stack', async () => {
+  const tileset = releasable();
+  let finish;
+  const env = saverFixture(
+    () =>
+      new Promise((done) => {
+        finish = done;
+      }),
+  );
+  await env.controller.setStack('esri-imagery');
+  const loading = env.controller.setStack('photoreal');
+  await settle();
+  await env.controller.setStack('osm');
+  finish({ tileset, route: 'google', errors: [] });
+  await loading;
+  await settle();
+  assert.equal(env.controller.getActiveId(), 'osm');
+  assert.equal(
+    tileset.show,
+    false,
+    'it does not cover the map chosen meanwhile',
+  );
+  assert.equal(env.primitives.length, 0);
+  env.controller.destroy();
+  await settle();
+  assert.equal(tileset.destroyed, 1);
+});
+
+test('a Google 3D load still running when the map stack is destroyed is released as it lands', async () => {
+  const tileset = releasable();
+  let finish;
+  const env = saverFixture(
+    () =>
+      new Promise((done) => {
+        finish = done;
+      }),
+  );
+  await env.controller.setStack('esri-imagery');
+  const loading = env.controller.setStack('photoreal');
+  await settle();
+  env.controller.destroy();
+  finish({ tileset, route: 'google', errors: [] });
+  await loading;
+  await settle();
+  assert.equal(tileset.destroyed, 1);
+  assert.equal(env.primitives.length, 0);
+});

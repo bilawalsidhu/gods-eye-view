@@ -6177,5 +6177,7 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "Start without Google 3D": "البدء دون Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "يسري بدءًا من التشغيل التالي؛ ولا يزال اختيار Google 3D يحمّله."
 }
