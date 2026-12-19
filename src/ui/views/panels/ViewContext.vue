@@ -49,6 +49,8 @@ import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { useLayerCountsStore } from '../../stores/layerCounts.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
+import { FEET_PER_METRE, METRES_PER_MILE, usesImperial } from '../../../units.js';
+import { temperatureText, temperatureValue } from '../../unitLabels.js';
 
 // The Inspector refreshes after the camera settles and while it is visible.
 // Data Layers owns layer switches.
@@ -151,6 +153,11 @@ const clock = computed(() => {
 });
 const cameraText = computed(() => {
   const m = view.value?.heightM ?? 0;
+  // The imperial system (src/units.js): feet below 10 mi, then miles.
+  if (usesImperial())
+    return m >= 10 * METRES_PER_MILE
+      ? t('{n} mi', { n: formatNumber(Math.round(m / METRES_PER_MILE)) })
+      : t('{n} ft', { n: formatNumber(Math.round(m * FEET_PER_METRE)) });
   return m >= 10_000 ? t('{n} km', { n: formatNumber(Math.round(m / 1000)) }) : t('{n} m', { n: formatNumber(Math.round(m)) });
 });
 
@@ -727,13 +734,12 @@ const weatherAge = computed(() => {
   const age = inspectorNow.value - at;
   return age > WEATHER_STALE_MS ? t('Updated {age}', { age: contextAgeText(age) }) : '';
 });
-const roundOf = (n) => (Number.isFinite(n) ? Math.round(n) : null);
 const weatherNow = computed(() => {
   const now = weather.value;
   if (!Number.isFinite(now?.temperatureC)) return null;
   return {
-    temperature: t('{n} °C', { n: formatNumber(roundOf(now.temperatureC)) }),
-    conditions: [t(look.value.label), Number.isFinite(now.apparentTemperatureC) ? t('feels {n}°', { n: formatNumber(roundOf(now.apparentTemperatureC)) }) : null].filter(Boolean).join(' · '),
+    temperature: temperatureText(now.temperatureC),
+    conditions: [t(look.value.label), Number.isFinite(now.apparentTemperatureC) ? t('feels {n}°', { n: formatNumber(temperatureValue(now.apparentTemperatureC)) }) : null].filter(Boolean).join(' · '),
     // With the Wind layer's own reading in view, the card's wind says it
     // is the current reading, so the two sources read apart.
     facts: weatherFacts(now).map((fact) => (fact.field === 'wind' && valueTiles.value.some(({ id }) => id === 'wind') ? { ...fact, label: t('Wind now') } : fact)),
@@ -900,7 +906,7 @@ const emptyFacts = computed(() => {
     label: t('Weather'),
     section: 'weather',
     value: Number.isFinite(now?.temperatureC)
-      ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC)) })
+      ? temperatureText(now.temperatureC)
       : failure || '…',
     title: failure || (now ? t(look.value.label) : ''),
     failure,

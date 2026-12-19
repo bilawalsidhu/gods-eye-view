@@ -5814,5 +5814,16 @@
     "few": "{count} клітинки",
     "many": "{count} клітинок",
     "other": "{count} клітинки"
-  }
+  },
+  "Units: metric": "Одиниці: метричні",
+  "Units: imperial": "Одиниці: імперські",
+  "Switch to metric units (°C, km, m, km/h)": "Перейти на метричні одиниці (°C, км, м, км/год)",
+  "Switch to imperial units (°F, mi, ft, mph)": "Перейти на імперські одиниці (°F, миль, фт, миль/год)",
+  "{n} mi": "{n} миль",
+  "{n} mph": "{n} миль/год",
+  "{value} MPH": "{value} МИЛЬ/ГОД",
+  "mi": "миль",
+  "mm": "мм",
+  "unit of length|in": "дюйм",
+  "wind {n} mph": "вітер {n} миль/год"
 }

@@ -5814,5 +5814,16 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "Units: metric": "Единицы: метрические",
+  "Units: imperial": "Единицы: имперские",
+  "Switch to metric units (°C, km, m, km/h)": "Перейти на метрические единицы (°C, км, м, км/ч)",
+  "Switch to imperial units (°F, mi, ft, mph)": "Перейти на имперские единицы (°F, миль, фт, миль/ч)",
+  "{n} mi": "{n} миль",
+  "{n} mph": "{n} миль/ч",
+  "{value} MPH": "{value} МИЛЬ/Ч",
+  "mi": "миль",
+  "mm": "мм",
+  "unit of length|in": "дюйм",
+  "wind {n} mph": "ветер {n} миль/ч"
 }

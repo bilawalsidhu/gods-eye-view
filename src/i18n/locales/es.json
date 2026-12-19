@@ -5634,5 +5634,16 @@
     "one": "{count} celda",
     "many": "{count} de celdas",
     "other": "{count} celdas"
-  }
+  },
+  "Units: metric": "Unidades: métricas",
+  "Units: imperial": "Unidades: imperiales",
+  "Switch to metric units (°C, km, m, km/h)": "Cambiar a unidades métricas (°C, km, m, km/h)",
+  "Switch to imperial units (°F, mi, ft, mph)": "Cambiar a unidades imperiales (°F, mi, ft, mph)",
+  "{n} mi": "{n} mi",
+  "{n} mph": "{n} mph",
+  "{value} MPH": "{value} MPH",
+  "mi": "mi",
+  "mm": "mm",
+  "unit of length|in": "in",
+  "wind {n} mph": "viento {n} mph"
 }

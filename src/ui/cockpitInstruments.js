@@ -33,6 +33,7 @@ import {
 import { createVisionState } from './cockpitInstrumentState.js';
 import { ageChipText, dataAgeText } from './dataAge.js';
 import { unitLabel } from './unitLabels.js';
+import { FEET_PER_METRE, usesImperial } from '../units.js';
 import {
   VESSEL_BRIDGE_PITCH_DEG,
   vesselCameraProfile,
@@ -487,7 +488,10 @@ function updateVesselHud(info, nowMs, forceContext) {
             Number.NaN) * 1000,
         )
       : t('LIVE AIS'),
-    height: `${formatNumber(Math.round(eyeHeightM))} ${cockpitUnitCase(unitLabel('m'))}`,
+    // Feet in the imperial system (src/units.js).
+    height: usesImperial()
+      ? `${formatNumber(Math.round(eyeHeightM * FEET_PER_METRE))} ${cockpitUnitCase(unitLabel('ft'))}`
+      : `${formatNumber(Math.round(eyeHeightM))} ${cockpitUnitCase(unitLabel('m'))}`,
   });
   view.meta.emergency = false;
   view.layer = info.layerId;

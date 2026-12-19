@@ -5108,8 +5108,8 @@
   "From {time} · {direction}": "{time}から · {direction}",
   "From {time} · {direction}, low": "{time}から · {direction}、低空",
   "Until {time} · {direction}": "{time}まで · {direction}",
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低空",
-  "{from}–{to}, low": "{from}–{to}、低空",
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い",
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
   "{n} ac": "{n}エーカー",
@@ -5271,10 +5271,19 @@
   "value unknown for {count} matching records, not counted": {
     "other": "該当する{count}件は値が不明なため集計していません"
   },
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い",
   "No values high enough to show": "表示できるほど高い値はありません",
   "{count} cells": {
     "other": "{count} セル"
-  }
+  },
+  "Units: metric": "単位：メートル法",
+  "Units: imperial": "単位：ヤード・ポンド法",
+  "Switch to metric units (°C, km, m, km/h)": "メートル法の単位に切り替え（°C、km、m、km/h）",
+  "Switch to imperial units (°F, mi, ft, mph)": "ヤード・ポンド法の単位に切り替え（°F、mi、ft、mph）",
+  "{n} mi": "{n} mi",
+  "{n} mph": "{n} mph",
+  "{value} MPH": "{value} mph",
+  "mi": "mi",
+  "mm": "mm",
+  "unit of length|in": "in",
+  "wind {n} mph": "風速 {n} mph"
 }

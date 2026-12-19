@@ -5752,8 +5752,8 @@
   "Yes, low": "نعم، منخفض",
   "From {time} · {direction}": "من {time} · {direction}",
   "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
-  "Until {time} · {direction}": "حتى {time} · {direction}",
-  "Until {time} · {direction}, low": "حتى {time} · {direction}، منخفض",
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
   "{from}–{to}, low": "{from}–{to}، منخفض",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
@@ -6166,9 +6166,6 @@
     "many": "القيمة غير معروفة لـ {count} سجلًا مطابقًا، لم يُحتسب",
     "other": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب"
   },
-  "Until {time} · {direction}": "إلى {time} · {direction}",
-  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
-  "{from}–{to}, low": "{from}–{to}، منخفض",
   "No values high enough to show": "لا توجد قيم مرتفعة بما يكفي لعرضها",
   "{count} cells": {
     "zero": "{count} خلية",
@@ -6177,5 +6174,16 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "Units: metric": "الوحدات: مترية",
+  "Units: imperial": "الوحدات: إمبراطورية",
+  "Switch to metric units (°C, km, m, km/h)": "التبديل إلى الوحدات المترية (°C، كم، م، كم/س)",
+  "Switch to imperial units (°F, mi, ft, mph)": "التبديل إلى الوحدات الإمبراطورية (°F، ميل، قدم، ميل/س)",
+  "{n} mi": "{n} ميل",
+  "{n} mph": "{n} ميل/س",
+  "{value} MPH": "{value} ميل/س",
+  "mi": "ميل",
+  "mm": "مم",
+  "unit of length|in": "بوصة",
+  "wind {n} mph": "الرياح {n} ميل/س"
 }

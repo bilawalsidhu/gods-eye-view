@@ -18,6 +18,7 @@ import UiButton from '../../kit/UiButton.vue';
 import SuggestedLayers from './SuggestedLayers.vue';
 import NearbyLists from './NearbyLists.vue';
 import { focusCardTitle } from '../../cardFocus.js';
+import { temperatureText } from '../../unitLabels.js';
 
 // What a place's card shows under its buttons: its place line
 // (coordinates, local time, a near link), its figures (weather and
@@ -42,7 +43,7 @@ const airport = computed(() => props.card.place?.airport || null);
 const { weather, zone, pending } = useCardWeather(() => props.card, store);
 const weatherFigure = computed(() => {
   const here = weather.value;
-  return Number.isFinite(here?.temperatureC) ? t('{n} °C', { n: formatNumber(Math.round(here.temperatureC)) }) : '—';
+  return Number.isFinite(here?.temperatureC) ? temperatureText(here.temperatureC) : '—';
 });
 const weatherWords = computed(() => (Number.isFinite(weather.value?.temperatureC) ? t(weatherLook(weather.value.weatherCode).label) : ''));
 

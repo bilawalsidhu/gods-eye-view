@@ -13,6 +13,12 @@ import { knownAt } from '../layers/perimeters/records.js';
 import { createFirmsSource } from '../layers/firms/source.js';
 import { firmsWindowLabel } from '../layers/firms/windowLabel.js';
 import { hazardSourcesNow } from './hazardSources.js';
+import { usesImperial } from '../units.js';
+import {
+  formatDistance,
+  formatPrecipitation,
+  formatRoadSpeed,
+} from './unitLabels.js';
 
 export { useHazardSources } from './hazardSources.js';
 
@@ -291,8 +297,12 @@ export function weatherLook(code) {
 export function weatherFacts(now) {
   if (!now) return [];
   const facts = [];
+  // Metric text stays as it was; the imperial system converts (src/units.js).
+  const imperial = usesImperial();
   if (Number.isFinite(now.windKph)) {
-    const speed = t('{n} km/h', { n: formatNumber(Math.round(now.windKph)) });
+    const speed = imperial
+      ? formatRoadSpeed(now.windKph)
+      : t('{n} km/h', { n: formatNumber(Math.round(now.windKph)) });
     facts.push({
       field: 'wind',
       label: t('Wind'),
@@ -312,23 +322,30 @@ export function weatherFacts(now) {
   if (Number.isFinite(now.visibilityM))
     facts.push({
       label: t('Visibility'),
-      value: t('{n} km', {
-        n: formatNumber(
-          now.visibilityM >= 10_000
-            ? Math.round(now.visibilityM / 1000)
-            : Number((now.visibilityM / 1000).toFixed(1)),
-        ),
-      }),
+      value: imperial
+        ? formatDistance(now.visibilityM, {
+            largeOnly: true,
+            system: 'imperial',
+          })
+        : t('{n} km', {
+            n: formatNumber(
+              now.visibilityM >= 10_000
+                ? Math.round(now.visibilityM / 1000)
+                : Number((now.visibilityM / 1000).toFixed(1)),
+            ),
+          }),
     });
   if (Number.isFinite(now.precipitationMm))
     facts.push({
       label: t('Precipitation'),
-      value: t('{n} mm', {
-        n: formatNumber(now.precipitationMm, {
-          minimumFractionDigits: 1,
-          maximumFractionDigits: 1,
-        }),
-      }),
+      value: imperial
+        ? formatPrecipitation(now.precipitationMm)
+        : t('{n} mm', {
+            n: formatNumber(now.precipitationMm, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+            }),
+          }),
     });
   return facts;
 }

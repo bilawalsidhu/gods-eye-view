@@ -32,6 +32,7 @@ import {
 import { observerSolarElevation } from './data/satellitePass.js';
 import { forward as toMGRS } from 'mgrs';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
+import { FEET_PER_METRE, usesImperial } from './units.js';
 import {
   ellipsoidalToMslDisplayM,
   ensureGeoidReady,
@@ -662,8 +663,12 @@ export class IntelHUD {
     const altMslM = ellipsoidalToMslDisplayM(altM, geoidN);
     const sunEl = this._estimateSunElevation(latDeg, lonDeg);
     const sunTag = (Number(sunEl.toFixed(1)) + 0).toFixed(1);
+    // Feet in the imperial system (src/units.js).
+    const altReadout = usesImperial()
+      ? `${Math.round(altMslM * FEET_PER_METRE)}ft`
+      : `${Math.round(altMslM)}m`;
     // i18n-ignore: sensor codes
-    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${sunTag}° EL`;
+    readouts.alt = `ALT: ${altReadout}   SUN: ${sunTag}° EL`;
 
     if (this._moving) {
       this._slewTracker.sample(pose, this._monotonicNow());

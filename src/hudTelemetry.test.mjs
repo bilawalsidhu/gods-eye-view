@@ -494,6 +494,20 @@ test('ingest delta, protocol codes, and honest viewport ground scale format clea
   assert.equal(formatViewportScale(null, NaN), 'VIEW: ---');
 });
 
+test('the imperial system reads the view in feet, then miles', () => {
+  const view = (widthKm, heightKm) =>
+    formatViewportScale({ widthKm, heightKm }, 0, 'imperial');
+  assert.equal(view(0.42, 0.24), 'VIEW: 1378×787FT');
+  assert.equal(view(12.4, 7.0), 'VIEW: 7.7×4.3MI');
+  assert.equal(view(222, 111), 'VIEW: 138×69MI');
+  assert.equal(view(400, 200), 'VIEW: 249×124MI');
+  assert.equal(
+    formatViewportScale(null, 72.4, 'imperial'),
+    'ONA: 72.4°',
+    'no window, no units',
+  );
+});
+
 test('a feed that stopped updating reads as its age, within the 44-character line', () => {
   assert.deepEqual(staleAgeToken(45), { full: '45S AGO', short: '45S' });
   assert.deepEqual(staleAgeToken(180), { full: '3M AGO', short: '3M' });

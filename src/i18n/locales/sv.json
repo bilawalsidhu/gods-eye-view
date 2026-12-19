@@ -5454,5 +5454,16 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "Units: metric": "Enheter: metriska",
+  "Units: imperial": "Enheter: imperiska",
+  "Switch to metric units (°C, km, m, km/h)": "Byt till metriska enheter (°C, km, m, km/h)",
+  "Switch to imperial units (°F, mi, ft, mph)": "Byt till imperiska enheter (°F, mi, ft, mph)",
+  "{n} mi": "{n} mi",
+  "{n} mph": "{n} mph",
+  "{value} MPH": "{value} MPH",
+  "mi": "mi",
+  "mm": "mm",
+  "unit of length|in": "in",
+  "wind {n} mph": "vind {n} mph"
 }

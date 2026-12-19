@@ -1,6 +1,10 @@
 import { formatWindSpeed, WIND_UNITS } from './inspection.js';
 import { formatNumber, formatUtcDayMonth, t } from '../../i18n/index.js';
-import { formatQuantity, unitLabel } from '../../ui/unitLabels.js';
+import {
+  formatQuantity,
+  formatTemperature,
+  unitLabel,
+} from '../../ui/unitLabels.js';
 
 /** Reformat a captured sample; changing units never samples the map again. */
 export function formatWindReading(reading, units) {
@@ -37,16 +41,16 @@ function displaySpeed(speed, units) {
   });
 }
 
-/** "1012.4 hPa" / "-3.0 °C" from the reading's number, in the active language. */
+/** "1012.4 hPa" / "-3.0 °C" (or "26.6 °F") from the reading's number, in the active language. */
 function displayScalar(reading) {
   if (reading.scalarKind === 'speed' && Number.isFinite(reading.speed))
     return displaySpeed(reading.speed, reading.units);
   if (!Number.isFinite(reading.scalar)) return reading.scalarValue;
-  return formatQuantity(
-    reading.scalar,
-    reading.scalarKind === 'temperature' ? '°C' : 'hPa',
-    { minimumFractionDigits: 1, maximumFractionDigits: 1 },
-  );
+  const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  // The reading stays °C for AI tools; a person sees the page's system.
+  if (reading.scalarKind === 'temperature')
+    return formatTemperature(reading.scalar, digits);
+  return formatQuantity(reading.scalar, 'hPa', digits);
 }
 
 /**

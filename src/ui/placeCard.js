@@ -105,6 +105,8 @@ export function drawnPlaceIdentity(row) {
 const UNIT_WORDS = Object.freeze({
   m: msg('{n} m'),
   km: msg('{n} km'),
+  ft: msg('{n} ft'),
+  mi: msg('{n} mi'),
   'm²': msg('{n} m²'),
   ha: msg('{n} ha'),
   'km²': msg('{n} km²'),

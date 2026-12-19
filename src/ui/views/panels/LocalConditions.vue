@@ -6,6 +6,8 @@ import { weatherLook } from '../../spotConditions.js';
 import { useNow } from '../../useNow.js';
 import { clockLine, localClock } from '../../contextTime.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
+import { temperatureText } from '../../unitLabels.js';
+import { MPH_PER_KPH, usesImperial } from '../../../units.js';
 
 // Two rows of More details for something that stays put (a fire, a camera,
 // a site): the weather there and its local time, "10:14 local, 16:14 UTC".
@@ -23,8 +25,13 @@ const time = computed(() => clockLine(zone.value, now.value, pending.value));
 const weatherText = computed(() => {
   const here = weather.value;
   if (!Number.isFinite(here?.temperatureC)) return '';
-  const words = [t('{n} °C', { n: formatNumber(Math.round(here.temperatureC)) }), t(weatherLook(here.weatherCode).label)];
-  if (Number.isFinite(here.windKph)) words.push(t('wind {n} km/h', { n: formatNumber(Math.round(here.windKph)) }));
+  const words = [temperatureText(here.temperatureC), t(weatherLook(here.weatherCode).label)];
+  if (Number.isFinite(here.windKph))
+    words.push(
+      usesImperial()
+        ? t('wind {n} mph', { n: formatNumber(Math.round(here.windKph * MPH_PER_KPH)) })
+        : t('wind {n} km/h', { n: formatNumber(Math.round(here.windKph)) }),
+    );
   return words.join(' · ');
 });
 </script>

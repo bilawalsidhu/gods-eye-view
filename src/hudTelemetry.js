@@ -26,6 +26,7 @@ import {
 } from './data/layerSnapshot.js';
 import { hypot3 } from './geo/vector.js';
 import { ageUnit } from './time/ageUnit.js';
+import { FEET_PER_METRE, METRES_PER_MILE, getUnitSystem } from './units.js';
 
 /** Hard character budget per Top-Left Keyhole HUD line. */
 export const HUD_MAX_LINE_CHARS = 44;
@@ -587,7 +588,11 @@ export function formatHudFusionBusLine(
  * @param {number|null|undefined} onaDeg
  * @returns {string}
  */
-export function formatViewportScale(windowKm, onaDeg) {
+export function formatViewportScale(
+  windowKm,
+  onaDeg,
+  system = getUnitSystem(),
+) {
   if (
     windowKm &&
     Number.isFinite(windowKm.widthKm) &&
@@ -595,6 +600,7 @@ export function formatViewportScale(windowKm, onaDeg) {
     windowKm.widthKm > 0 &&
     windowKm.heightKm > 0
   ) {
+    if (system === 'imperial') return imperialViewportScale(windowKm);
     const maxKm = Math.max(windowKm.widthKm, windowKm.heightKm);
     if (maxKm < 1) {
       const wM = Math.max(1, Math.round(windowKm.widthKm * 1000));
@@ -610,6 +616,24 @@ export function formatViewportScale(windowKm, onaDeg) {
     return `ONA: ${Math.max(0, onaDeg).toFixed(1)}°`;
   }
   return 'VIEW: ---';
+}
+
+/**
+ * The imperial system's view scale (src/units.js): feet below 1 mi, then
+ * miles with one decimal below 100 mi, as the metric scale steps.
+ */
+function imperialViewportScale({ widthKm, heightKm }) {
+  const widthMi = (widthKm * 1000) / METRES_PER_MILE;
+  const heightMi = (heightKm * 1000) / METRES_PER_MILE;
+  const maxMi = Math.max(widthMi, heightMi);
+  if (maxMi < 1) {
+    const wFt = Math.max(1, Math.round(widthKm * 1000 * FEET_PER_METRE));
+    const hFt = Math.max(1, Math.round(heightKm * 1000 * FEET_PER_METRE));
+    return `VIEW: ${wFt}×${hFt}FT`;
+  }
+  if (maxMi < 100)
+    return `VIEW: ${widthMi.toFixed(1)}×${heightMi.toFixed(1)}MI`;
+  return `VIEW: ${Math.round(widthMi)}×${Math.round(heightMi)}MI`;
 }
 
 /** Normalize a 3D direction vector, or return null if degenerate. */

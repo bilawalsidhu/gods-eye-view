@@ -240,3 +240,18 @@ test('an archived perimeter shows only the times known at its snapshot', async (
     [at - 3_600_000, at - 86_400_000, null],
   );
 });
+
+test('weather facts convert in the imperial system; metric is unchanged', async () => {
+  const { setUnitSystem } = await import('../units.js');
+  const { weatherFacts } = await import('./spotConditions.js');
+  const now = { windKph: 42, visibilityM: 4600, precipitationMm: 25.4 };
+  const values = () => weatherFacts(now).map((fact) => fact.value);
+  assert.deepEqual(values(), ['42 km/h', '4.6 km', '25.4 mm']);
+  try {
+    setUnitSystem('imperial');
+    const nb = '\u00a0';
+    assert.deepEqual(values(), [`26${nb}mph`, `2.9${nb}mi`, `1.00${nb}in`]);
+  } finally {
+    setUnitSystem('metric');
+  }
+});

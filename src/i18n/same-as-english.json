@@ -348,7 +348,13 @@
     "Phase",
     "{h} h {m} min",
     "{n} min",
-    "{n} ac"
+    "{n} ac",
+    "{n} mi",
+    "{n} mph",
+    "{value} MPH",
+    "mi",
+    "mm",
+    "unit of length|in"
   ],
   "es": [
     "1 min/s",
@@ -573,7 +579,13 @@
     "{time} UTC",
     "Visible",
     "Visual",
-    "{n} ac"
+    "{n} ac",
+    "{n} mi",
+    "{n} mph",
+    "{value} MPH",
+    "mi",
+    "mm",
+    "unit of length|in"
   ],
   "fr": [
     "1 min/s",
@@ -881,7 +893,12 @@
     "Cockpit",
     "HUD",
     "Guide",
-    "Style"
+    "Style",
+    "{n} mi",
+    "{n} mph",
+    "{value} MPH",
+    "mi",
+    "mm"
   ],
   "it": [
     "1 min/s",
@@ -1165,7 +1182,13 @@
     "camera feed|Replay",
     "REPLAY",
     "HUD",
-    "{n} ac"
+    "{n} ac",
+    "{n} mi",
+    "{n} mph",
+    "{value} MPH",
+    "mi",
+    "mm",
+    "unit of length|in"
   ],
   "ja": [
     "1090 MHz",
@@ -1273,7 +1296,12 @@
     "{time} UTC",
     "Wikidata",
     "Wikipedia",
-    "HUD"
+    "HUD",
+    "{n} mi",
+    "{n} mph",
+    "mi",
+    "mm",
+    "unit of length|in"
   ],
   "pt": [
     "1 min/s",
@@ -1505,7 +1533,13 @@
     "{fps} fps",
     "Status",
     "HUD",
-    "{n} ac"
+    "{n} ac",
+    "{n} mi",
+    "{n} mph",
+    "{value} MPH",
+    "mi",
+    "mm",
+    "unit of length|in"
   ],
   "ru": [
     "1900–1945",
@@ -1785,7 +1819,13 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC"
+    "{time} UTC",
+    "{n} mi",
+    "{n} mph",
+    "{value} MPH",
+    "mi",
+    "mm",
+    "unit of length|in"
   ],
   "uk": [
     "1900–1945",
@@ -1939,7 +1979,10 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "{n} mi",
+    "{n} mph",
+    "mi"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2042,7 +2085,10 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "{n} mi",
+    "{n} mph",
+    "mi"
   ],
   "he": [
     "1090 MHz",
@@ -2167,6 +2213,10 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} mi",
+    "{n} mph",
+    "mi",
+    "unit of length|in"
   ]
 }

@@ -114,8 +114,11 @@ test('the corner ALT readout prints the MSL height, never the ellipsoidal one', 
     true,
     'the ALT readout must convert the camera height before printing it',
   );
+  // Metres or, in the imperial system, feet: both from altMslM.
   assert.equal(
-    has(/`ALT: \$\{Math\.round\(altMslM\)\}m/),
+    has(/`\$\{Math\.round\(altMslM\)\}m`/) &&
+      has(/`\$\{Math\.round\(altMslM \* FEET_PER_METRE\)\}ft`/) &&
+      has(/`ALT: \$\{altReadout\}/),
     true,
     'the #hud-alt line must print altMslM',
   );
@@ -128,7 +131,10 @@ test('the corner ALT readout prints the MSL height, never the ellipsoidal one', 
 
 test('hud.js carries zero fake Keyhole props and zero passive OpenAI summary polling', () => {
   assert.equal(has(/KH11-|OPS-41|ORB: |PASS: DESC|NIIRS|BAND: PAN/), false);
-  assert.equal(has(/summaryService|hud-summary|HUD_SUMMARY_INTERVAL_MS/), false);
+  assert.equal(
+    has(/summaryService|hud-summary|HUD_SUMMARY_INTERVAL_MS/),
+    false,
+  );
   assert.equal(has(/formatViewportScale/), true);
 });
 
@@ -244,7 +250,10 @@ test('a far world time keeps a SUN reading', () => {
     worldClock.seek(Date.UTC(2000, 0, 1) + 48_000 * 365.25 * 86_400_000);
     assert.doesNotThrow(() => hud._updateCameraData());
     assert.match(env.elements.get('hud-latlon').textContent, /N/);
-    assert.match(env.elements.get('hud-alt').textContent, /SUN: -?\d+\.\d° EL$/);
+    assert.match(
+      env.elements.get('hud-alt').textContent,
+      /SUN: -?\d+\.\d° EL$/,
+    );
   } finally {
     worldClock.goLive();
     hud?.destroy();

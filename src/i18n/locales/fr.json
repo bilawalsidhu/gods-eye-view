@@ -5634,5 +5634,16 @@
     "one": "{count} cellule",
     "many": "{count} de cellules",
     "other": "{count} cellules"
-  }
+  },
+  "Units: metric": "Unités : métriques",
+  "Units: imperial": "Unités : impériales",
+  "Switch to metric units (°C, km, m, km/h)": "Passer aux unités métriques (°C, km, m, km/h)",
+  "Switch to imperial units (°F, mi, ft, mph)": "Passer aux unités impériales (°F, mi, ft, mph)",
+  "{n} mi": "{n} mi",
+  "{n} mph": "{n} mph",
+  "{value} MPH": "{value} MPH",
+  "mi": "mi",
+  "mm": "mm",
+  "unit of length|in": "po",
+  "wind {n} mph": "vent {n} mph"
 }

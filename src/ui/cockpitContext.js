@@ -6,6 +6,7 @@ import { sourceLabel, sourceStatusLabel } from './layerNames.js';
 import { sourceAgeText } from './dataAge.js';
 import { unitLabel } from './unitLabels.js';
 import { createContextState } from './cockpitContextState.js';
+import { METRES_PER_MILE, usesImperial } from '../units.js';
 import {
   bearingBetweenCoordinates,
   formatCockpitContextScope,
@@ -30,7 +31,10 @@ const LOCALIZED_CONTEXT_SCOPE = Object.freeze({
   window: ({ label, radiusKm }) =>
     t('{label} · {radius} AIR/SEA WINDOW', {
       label,
-      radius: `${radiusKm === null ? '—' : formatNumber(radiusKm)}\u00a0${cockpitUnitCase(unitLabel('km'))}`,
+      // Miles in the imperial system (src/units.js).
+      radius: usesImperial()
+        ? `${radiusKm === null ? '—' : formatNumber(Math.round((radiusKm * 1000) / METRES_PER_MILE))}\u00a0${cockpitUnitCase(unitLabel('mi'))}`
+        : `${radiusKm === null ? '—' : formatNumber(radiusKm)}\u00a0${cockpitUnitCase(unitLabel('km'))}`,
     }),
   installations: ({ scope, coverage }) =>
     t('{scope} · INSTALLATIONS {coverage}', { scope, coverage }),
