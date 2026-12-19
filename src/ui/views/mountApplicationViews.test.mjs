@@ -14,6 +14,9 @@ import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 import { configureApplicationServices } from '../../services/application.js';
 import { createApplicationRequestServices } from '../../services/requests.js';
 import { shellServices } from '../../testSupport/shellServices.mjs';
+import { initGevVoiceCommands } from '../../voice/gevRealtime.js';
+import { contextSearchOpen, contextSearchText } from '../contextSearch.js';
+import { useRunsStore } from '../stores/runs.js';
 import { useEntityCardStore } from '../stores/entityCard.js';
 import { LAYER_COUNTS_REFETCH_MS } from '../layerCounts.js';
 import { useCockpitStore } from '../stores/cockpit.js';
@@ -105,6 +108,7 @@ async function countInspector(t, requestServices, constructControls) {
   });
   const flyToBounds = t.mock.fn(noop);
   const unbind = bindRenderer(viewer, {
+    canvas: document.createElement('canvas'),
     camera: { ...port, setView: noop, cancelFlight: noop, flyToBounds },
     frame: { on: () => noop, requestRender: noop },
     globe: { weather: {} },
@@ -160,12 +164,14 @@ async function countInspector(t, requestServices, constructControls) {
   } = await app.start();
   return {
     host,
+    viewer,
     styleManager,
     flyToBounds,
     stop,
     count: () =>
-      host.querySelector('.view-context__tile[data-count-layer="satellites"] strong')
-        ?.textContent,
+      host.querySelector(
+        '.view-context__tile[data-count-layer="satellites"] strong',
+      )?.textContent,
     async show() {
       styleManager.setPanelCollapsed('global-context-panel', false);
       await new Promise((resolve) => setImmediate(resolve));
@@ -471,7 +477,7 @@ test('stock controls use host weather in the Inspector and in stationary card de
 
   await inspector.point(47.8, -122.3);
   await advance(400);
-  assert.match(facts(inspector), /No weather reading here/);
+  assert.doesNotMatch(facts(inspector), /Weather/);
   assert.equal(scoped.mock.callCount(), 0);
   assert.equal(regional.getBrief.mock.callCount(), 0);
   await inspector.stop();
@@ -494,6 +500,125 @@ test('stock controls use host weather in the Inspector and in stationary card de
       String(url).startsWith('/api/weather-effects'),
     ),
   );
+});
+
+test('Open Weather reports Context changes when its overdue retry fails', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(null, { status: 503 }),
+  );
+  const getConditions = t.mock.fn(async () => null);
+  const inspector = await countInspector(t, { weather: { getConditions } });
+  const { viewer, styleManager, host } = inspector;
+  const voice = initGevVoiceCommands({
+    viewer,
+    styleManager,
+    panel: true,
+    createSession: ({ emit, runAction }) => ({
+      runAction,
+      start: () => emit({ type: 'state', state: 'listening' }),
+      stop() {},
+      sendText() {},
+      sendMapEvent() {},
+    }),
+  });
+  t.after(() => voice.session.destroy());
+  await voice.session.start();
+  const key = 'godsEyeView.v6.panelCollapsed.global-context-panel';
+  const saved = localStorage.getItem(key);
+  t.after(() => {
+    if (saved === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, saved);
+  });
+  await inspector.show();
+  await inspector.point(47.6, -122.3);
+  t.mock.timers.tick(400);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(getConditions.mock.callCount(), 1);
+  await inspector.hide();
+  assert.equal(localStorage.getItem(key), '1');
+  const retry = async (duringRetry) => {
+    const calls = getConditions.mock.callCount();
+    t.mock.timers.tick(60_000);
+    const opening = voice.session.adapter.runAction('set_panel_open', {
+      panelId: 'weather-panel',
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    duringRetry?.();
+    t.mock.timers.tick(400);
+    const result = await opening;
+    assert.equal(getConditions.mock.callCount(), calls + 1);
+    assert.ok(host.querySelector('#context-body'));
+    assert.ok(!host.querySelector('[data-context-section="weather"]'));
+    assert.equal(localStorage.getItem(key), '0');
+    assert.equal(result.ok, false);
+    return result;
+  };
+  const expectPartial = async () => {
+    const result = await retry();
+    assert.equal(result.applied, true);
+    assert.equal(result.panelId, 'global-context-panel');
+    assert.equal(result.requestedPanelId, 'weather-panel');
+    assert.match(result.say, /Context.*Weather/);
+  };
+  await expectPartial();
+
+  const runs = useRunsStore(applicationPinia());
+  const savedNote = runs.hostNote;
+  const savedSearch = contextSearchText.value;
+  t.after(() => {
+    runs.hostNote = savedNote;
+    contextSearchOpen.value = false;
+    contextSearchText.value = savedSearch;
+  });
+  runs.hostNote = { text: 'Saved runs' };
+  await nextTick();
+  host.querySelector('#context-tab-runs').click();
+  await nextTick();
+  assert.ok(host.querySelector('[data-runs-note]'));
+  await expectPartial();
+  assert.ok(!host.querySelector('[data-runs-note]'));
+
+  host.querySelector('.context-search-toggle').click();
+  contextSearchText.value = 'Seattle';
+  await nextTick();
+  assert.equal(host.querySelector('.context-search__input').value, 'Seattle');
+  await expectPartial();
+  assert.ok(!host.querySelector('.context-search__input'));
+
+  const cards = useEntityCardStore(applicationPinia());
+  cards.select({ layerId: 'local-dams', id: 'site', label: 'Site' });
+  await nextTick();
+  assert.ok(host.querySelector('#entity-card'));
+  await expectPartial();
+  assert.ok(host.querySelector('[data-missions-back]'));
+
+  // On a phone, Context is expanded on Inspect behind the Layers sheet.
+  const { body } = document;
+  t.after(() => {
+    body.classList.remove('mobile-shell');
+    body.removeAttribute('data-mobile-sheet');
+  });
+  body.classList.add('mobile-shell');
+  body.setAttribute('data-mobile-sheet', 'layers');
+  const reveal = t.mock.method(styleManager, 'revealPanel', (panelId) => {
+    if (panelId === 'global-context-panel')
+      body.setAttribute('data-mobile-sheet', 'context');
+  });
+  await expectPartial();
+  assert.equal(body.getAttribute('data-mobile-sheet'), 'context');
+  reveal.mock.restore();
+  body.classList.remove('mobile-shell');
+  body.removeAttribute('data-mobile-sheet');
+
+  // Already on the overview, only the user's later search changed Context.
+  const unchanged = await retry(() =>
+    host.querySelector('.context-search-toggle').click(),
+  );
+  assert.equal(unchanged.applied, false);
+  assert.equal(host.querySelector('.context-search__input').value, 'Seattle');
 });
 
 test('the composed Inspector respects the host weather and regional readers', async (t) => {

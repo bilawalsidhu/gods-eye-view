@@ -1152,9 +1152,7 @@
   font-size: 0.72rem;
 }
 
-/* A reason in place of a 0 (bikeshare: zoom in), and a field layer's value
-   at the centre of the view: words, so smaller and allowed to wrap. */
-.view-context__tile strong.view-context__tile-status,
+/* A field layer's value at the centre of the view can wrap. */
 .view-context__tile--value strong {
   font-size: 0.72rem;
   overflow-wrap: anywhere;
@@ -5496,11 +5494,6 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 
 .view-context__tiles--facts .view-context__tile strong {
   display: block;
-}
-
-.view-context__tiles--facts
-  .view-context__tile
-  strong:not(.view-context__tile-status) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

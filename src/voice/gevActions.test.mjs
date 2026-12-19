@@ -8662,6 +8662,7 @@ function listPanelRig(state = {}) {
   if (state.missionsOn) setContextListPresence('space-missions', { count: 0 });
   const calls = [];
   const runner = createGevActionRunner({
+    annotationResolver: state.annotationResolver,
     viewer: {
       clock: { onTick: { addEventListener: () => () => {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
@@ -9175,6 +9176,69 @@ test('Weather uses the current camera height when folded Context still remembers
   const out = await runner('set_panel_open', { panelId: 'weather-panel' });
   assert.equal(out.ok, true);
   assert.match(out.say, /Weather/);
+});
+
+test('Weather refuses a failed spot reading even while it retries', async (t) => {
+  let center = { lat: 10, lon: 20 };
+  const { calls, runner } = listPanelRig({
+    height: 1000,
+    annotationResolver: { pickWorldFromScreen: () => center },
+  });
+  const cards = useEntityCardStore(applicationPinia());
+  const savedView = cards.view;
+  cards.setView({ center, heightM: 1000 });
+  const mount = Symbol('visible Inspector');
+  cards.setViewContextShown(true, mount);
+  const dispatch = globalThis.dispatchEvent;
+  const events = [];
+  globalThis.dispatchEvent = (event) => {
+    events.push([event.type, event.detail.section]);
+    return true;
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+    cards.setViewContextShown(false, null);
+    cards.publishViewWeather(null);
+    cards.setView(savedView);
+    runner.dispose();
+    resetContextLists();
+  });
+  const openWeather = () =>
+    runner('set_panel_open', { panelId: 'weather-panel' });
+  for (const pending of [false, true]) {
+    cards.publishViewWeather({
+      reading: null,
+      failed: true,
+      zone: null,
+      freshnessAt: null,
+      pending,
+    });
+    const out = await openWeather();
+    assert.equal(out.ok, false);
+    assert.match(out.say, /no weather reading/);
+  }
+
+  cards.setViewContextShown(false, mount);
+  cards.publishViewWeather({ ...cards.viewWeather, pending: false });
+  const folded = await openWeather();
+  assert.equal(folded.applied, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(events, []);
+  assert.match(folded.say, /no weather reading/);
+
+  // A new centre can show first-load weather. Only Inspect can confirm it.
+  center = { lat: 11, lon: 20 };
+  const moved = await openWeather();
+  assert.deepEqual(events, [[CONTEXT_SHOW_VIEW_EVENT, 'weather']]);
+  assert.equal(moved.ok, false, 'no section confirmation');
+
+  imageryInInspect.value = false;
+  const imagery = await runner('set_panel_open', {
+    panelId: 'recent-imagery-panel',
+    open: true,
+  });
+  assert.equal(imagery.ok, false);
+  assert.match(imagery.say, /^Recent Imagery is off/);
 });
 
 test('set_panel_open for the Weather panel refuses while Clean View covers Context', async (t) => {

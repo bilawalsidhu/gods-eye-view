@@ -135,7 +135,7 @@ function toggleHeaderPin() {
 }
 
 const weather = computed(() => viewWeather.value?.reading ?? null);
-const weatherFailed = computed(() => Boolean(viewWeather.value?.failed && !viewWeather.value.pending));
+const weatherFailed = computed(() => Boolean(viewWeather.value?.failed));
 const viewZone = computed(() => {
   const point = weatherPoint(view.value?.center);
   const zone = viewWeather.value?.zone;
@@ -146,7 +146,7 @@ const clock = computed(() => {
   const point = weatherPoint(view.value?.center);
   if (globeView.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
-  const loading = observation?.pending || (!observation?.reading && !observation?.failed);
+  const loading = !observation?.failed && (observation?.pending || !observation?.reading);
   return clockLine(viewZone.value, now, loading);
 });
 const cameraText = computed(() => {
@@ -894,20 +894,18 @@ const emptyFacts = computed(() => {
   // The globe view shows no place facts; the HUD already shows the time.
   if (globeView.value) return [];
   const facts = [];
-  const now = weather.value;
-  const failure = weatherFailed.value ? t('No weather reading here.') : '';
-  facts.push({
-    label: t('Weather'),
-    section: 'weather',
-    value: Number.isFinite(now?.temperatureC)
-      ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC)) })
-      : failure || '…',
-    title: failure || (now ? t(look.value.label) : ''),
-    failure,
-    weatherCredit: now?.source === 'open-meteo' && Number.isFinite(now.temperatureC),
-    age: Number.isFinite(now?.temperatureC) ? weatherAge.value : '',
-    busy: !Number.isFinite(now?.temperatureC) && !weatherFailed.value,
-  });
+  if (!weatherFailed.value) {
+    const now = weatherNow.value;
+    facts.push({
+      label: t('Weather'),
+      section: 'weather',
+      value: now?.temperature ?? '…',
+      title: weather.value ? t(look.value.label) : '',
+      weatherCredit: Boolean(now?.weatherCredit),
+      age: now?.stale ?? '',
+      busy: !now,
+    });
+  }
   const center = view.value?.center;
   if (center) {
     const minutes = dayLengthMinutes(center.lat, time, { lon: center.lon, zone: viewZone.value });
@@ -1072,7 +1070,7 @@ function openSuggested() {
       <div class="view-context__tiles view-context__tiles--facts">
         <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
           <span class="view-context__tile-name">{{ fact.label }}</span>
-          <strong :class="{ 'view-context__tile-status': fact.failure }">{{ fact.value }}</strong>
+          <strong>{{ fact.value }}</strong>
           <small v-if="fact.age" class="view-context__tile-age">{{ fact.age }}</small>
           <a v-if="fact.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
         </div>

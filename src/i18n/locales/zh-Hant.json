@@ -2888,7 +2888,6 @@
   "No usable measurement.": "沒有可用的測量值。",
   "No value at the centre of the view": "視圖中心沒有數值",
   "No vessels within {radius} of the current view": "當前視野 {radius} 範圍內沒有船舶",
-  "No weather reading here.": "此處沒有天氣數據。",
   "NOAA GFS surface forecast": "NOAA GFS 地面預報",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "NOAA MRMS 雷達回波反映降水形態，不代表降雨強度、風暴警報或未來預報。原始數據分辨率約 1 km；顯示僅限縮放級別 6。各幀使用數據源公布的精確觀測時間。",
   "NOAA nowCOAST · OBSERVED": "NOAA nowCOAST · 觀測",

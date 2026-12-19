@@ -2888,7 +2888,6 @@
   "No usable measurement.": "使用可能な測定値がありません。",
   "No value at the centre of the view": "表示の中心に値がありません",
   "No vessels within {radius} of the current view": "現在のビューから{radius}以内に船舶はありません",
-  "No weather reading here.": "この場所の気象データはありません。",
   "NOAA GFS surface forecast": "NOAA GFS地上予報",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "NOAA MRMSのレーダーエコーは降水のパターンを示すもので、降水強度、嵐の警報、将来の予報ではありません。元データの解像度は約1 km、表示はズームレベル6までです。各フレームは公表された正確な観測時刻を使用します。",
   "NOAA nowCOAST · OBSERVED": "NOAA nowCOAST · 観測",

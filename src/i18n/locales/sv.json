@@ -2990,7 +2990,6 @@
   "No usable measurement.": "Ingen användbar mätning.",
   "No value at the centre of the view": "Inget värde i vyns mitt",
   "No vessels within {radius} of the current view": "Inga fartyg inom {radius} från aktuell vy",
-  "No weather reading here.": "Ingen väderdata här.",
   "NOAA GFS surface forecast": "Markprognos från NOAA GFS",
   "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": "Radarekon från NOAA MRMS visar nederbördsmönster, inte regnintensitet, ovädersvarning eller prognos. Källans egen upplösning är ungefär 1 km; visningen är begränsad till nivå 6. Bildrutorna använder exakt angivna observationstider.",
   "NOAA nowCOAST · OBSERVED": "NOAA nowCOAST · OBSERVERAT",

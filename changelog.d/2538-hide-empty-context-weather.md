@@ -1,0 +1,1 @@
+- Context hides the Weather tile or card when a local reading is unavailable, including during retries. Rows for enabled weather layers stay visible (manjunath22466, #2538).

@@ -1,5 +1,5 @@
 import { layerKindOf } from './layerRowState.js';
-import { ref, shallowRef, watch } from 'vue';
+import { nextTick, ref, shallowRef, watch } from 'vue';
 import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
 import {
@@ -1372,6 +1372,14 @@ export function installEntityContext({
     },
     regionalBrief,
     spotWeather,
+    async refreshViewWeather() {
+      // A pan may still be waiting for its throttled sample. Let the
+      // Inspector publish the new point before retrying the old one.
+      readView();
+      await nextTick();
+      if (!store.readViewContextShown()) return false;
+      return !store.viewWeather?.failed || weather?.retry();
+    },
     // The renderer's card previews, when it has them.
     previews: () => applicationHooksOf(rendererOf(viewer)).cardPreviews ?? null,
     ask,
