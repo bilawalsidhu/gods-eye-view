@@ -135,3 +135,16 @@ test('Preview is not reported visible while the error tray replaces the card', a
   ui.update('root', { status: 'error' });
   assert.equal(panel.snapshot().previewVisible, false);
 });
+
+test('the latest exchange and the card take their direction from their words', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  createTestVoiceUi({ panel: true, pinia });
+  await settle();
+  for (const id of [
+    'gev-voice-mini-user',
+    'gev-voice-mini-assistant',
+    'gev-voice-card-user-text',
+    'gev-voice-card-assistant-text',
+  ])
+    assert.equal(document.getElementById(id)?.getAttribute('dir'), 'auto', id);
+});
