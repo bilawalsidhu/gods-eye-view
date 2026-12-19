@@ -1081,11 +1081,24 @@ test('CelesTrak: core groups missing after a partial warm-up are warmed again af
   await cacheDir(t);
   const fetched = [];
   let failOthers = true;
+  // Fail the other groups only after stations is asked, so a slow disk read
+  // of the stations cache cannot see their cooldown and skip its fetch.
+  let stationsAsked;
+  const stationsSeen = new Promise((resolve) => (stationsAsked = resolve));
   t.mock.method(globalThis, 'fetch', async (url) => {
     const group = new URL(url).searchParams.get('GROUP');
     fetched.push(group);
-    if (group === 'stations') return new Response(omm(25544));
-    if (failOthers) return new Response('unavailable', { status: 503 });
+    if (group === 'stations') {
+      stationsAsked();
+      return new Response(omm(25544));
+    }
+    if (failOthers) {
+      await Promise.race([
+        stationsSeen,
+        new Promise((r) => setTimeout(r, 5_000).unref()),
+      ]);
+      return new Response('unavailable', { status: 503 });
+    }
     return new Response(omm(10000 + fetched.length));
   });
   const proxy = celestrakProxy();
