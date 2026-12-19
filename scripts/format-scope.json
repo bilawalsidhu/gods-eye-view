@@ -1973,5 +1973,9 @@
   "src/data/detectionSolve.test.mjs",
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
-  "src/data/detectionAllocation.test.mjs"
+  "src/data/detectionAllocation.test.mjs",
+  "src/annotations/argentinaRegion.test.mjs",
+  "scripts/build-argentina-admin.mjs",
+  "scripts/lib/admin-pack-geometry.mjs",
+  "src/data/argentinaAdmin.test.mjs"
 ]
