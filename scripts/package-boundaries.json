@@ -1696,7 +1696,8 @@
       "src/ui/panelRailGeometry.js",
       "src/ui/rail/panelContent.js",
       "src/ui/styleOrder.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/time/worldClock.js"
     ],
     "external": ["cesium", "kdbush"]
   },
