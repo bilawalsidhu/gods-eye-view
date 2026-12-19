@@ -16,20 +16,55 @@
  *   turn, say). The material takes a new image on the frame after it is
  *   named, so the two drawn frames after a change are asked for (asked
  *   for again once a hidden quad shows).
- * - A video is read every drawn frame, and keeps frames coming while it
- *   plays and its quad shows (starting again as it plays, seeks or has
- *   data again); a video whose size changes is read at its new size. A
- *   change between a video and another source makes a new material, so
- *   neither reads into the other's texture.
+ * - A video is read into its texture once for each new frame it has, on a
+ *   frame that draws its quad: Cesium's material would copy it every time
+ *   the quad's primitive updates (each drawn frame, pick passes and off
+ *   screen too), so its update runs only when the video presented a frame
+ *   since its last read (`requestVideoFrameCallback`), or, where that is
+ *   not reported, when its `currentTime` moved; it also runs after the
+ *   video plays, seeks, has data again or gets a new source, and when its
+ *   quad shows again. A material's first read (the texture's making) is
+ *   never held back. A quad hidden, outside the view or behind the globe
+ *   reads nothing, and takes the frame it missed once it draws again. A
+ *   video keeps frames coming while it plays and its quad shows (starting
+ *   again as it plays, seeks or has data again); a video whose size
+ *   changes is read at its new size. A change between a video and another
+ *   source makes a new material, so neither reads into the other's texture.
  * - Quads are lit by the scene's light and always draw translucent, their
  *   image's own alpha read, as a plane entity's transparent image material
  *   does.
  */
 import * as Cesium from 'cesium';
-import { toCartesian } from './common.js';
+import { toCartesian, toCartesianInto } from './common.js';
 
 const scratchQuaternion = new Cesium.Quaternion();
 const scratchScale = new Cesium.Cartesian3();
+
+/**
+ * Whether the frame being made draws the entry's quad: a render pass (not a
+ * pick) in which its bounding sphere is in the view and, in 3D, not behind
+ * the globe, as the scene culls its commands.
+ */
+function drawsQuad(entry, frameState) {
+  const passes = frameState.passes;
+  if (!passes?.render || passes.pick) return false;
+  if (frameState.mode !== Cesium.SceneMode.SCENE3D) return true;
+  const sphere = entry.sphere;
+  if (
+    frameState.cullingVolume?.computeVisibility(sphere) ===
+    Cesium.Intersect.OUTSIDE
+  )
+    return false;
+  const occluder = frameState.occluder;
+  return !occluder || !sphere.isOccluded(occluder);
+}
+
+/** Place an entry's bounding sphere around its quad (a unit plane, scaled). */
+function placeSphere(entry, item) {
+  const sphere = (entry.sphere ??= new Cesium.BoundingSphere());
+  toCartesianInto(item.center, sphere.center);
+  sphere.radius = 0.5 * Math.hypot(item.size[0], item.size[1]);
+}
 
 /** What a quad's material shows: an element, or an image's URL. */
 function sourceOf(source, toImage) {
@@ -75,11 +110,16 @@ export function createQuadSets({
     unwatchVideo(entry);
     const video = entry.source;
     if (!isVideo(video)) return;
-    const wake = () => requestRender();
+    // The video's image may have changed: its next drawn frame reads it.
+    const wake = () => {
+      entry.readDue = true;
+      requestRender();
+    };
     // A new source on the same element: its frames are followed afresh, and
     // the quad redraws every frame until the first one is reported.
     const reloaded = () => {
       unfollowFrames(entry);
+      entry.readDue = true;
       requestRender();
     };
     for (const name of VIDEO_EVENTS) video.addEventListener?.(name, wake);
@@ -132,6 +172,65 @@ export function createQuadSets({
     });
   }
 
+  /**
+   * The entry's material for its source; a video's reads it into its
+   * texture only for a new frame, on a frame that draws the quad
+   * (`readsVideo`).
+   */
+  function materialOf(entry) {
+    const material = imageMaterial(entry.source, entry.alpha);
+    if (isVideo(entry.source)) readsVideo(entry, material, entry.source);
+    return material;
+  }
+
+  /**
+   * Hold back a video material's update (Cesium's copy of the video into its
+   * texture) unless it brings a new frame to a drawn quad: one the video
+   * presented since the last read (`followFrames` counts them), or where
+   * none is reported a moved `currentTime`, or a read made due by the
+   * video's events or the quad showing again. The update that makes the
+   * texture always runs, so the quad never draws without one; an update on
+   * a video with no current frame copies nothing, so it runs too.
+   */
+  function readsVideo(entry, material, video) {
+    const update = material.update;
+    // What the texture holds: none yet, then the frame and time last read.
+    let made = false;
+    let readFrame = -1;
+    let readTime = NaN;
+    material.update = function (context) {
+      if (made) {
+        if (!entry.drawing) return;
+        const fresh =
+          entry.readDue ||
+          (entry.framePresented && entry.framesOf === video
+            ? entry.frames !== readFrame
+            : video.currentTime !== readTime);
+        if (!fresh) return;
+      }
+      if (video.readyState >= 2) {
+        // Cesium makes the texture from the video now, or copies it in.
+        made = true;
+        entry.readDue = false;
+        readFrame = entry.frames;
+        readTime = video.currentTime;
+      }
+      return update.call(this, context);
+    };
+  }
+
+  /**
+   * Note on each update of the entry's fill whether the frame draws it, for
+   * its video material (`readsVideo`).
+   */
+  function watchDraws(entry, primitive) {
+    const update = primitive.update;
+    primitive.update = function (frameState) {
+      entry.drawing = isVideo(entry.source) && drawsQuad(entry, frameState);
+      return update.call(this, frameState);
+    };
+  }
+
   /** Each live entry's pick id, for height queries to see through. */
   function notePickIds(record) {
     record.pickIds = [];
@@ -167,7 +266,11 @@ export function createQuadSets({
     const modelMatrix = matrixOf(item, new Cesium.Matrix4());
     entry.source = sourceOf(item.source, toImage);
     entry.alpha = item.alpha ?? 1;
-    entry.material = imageMaterial(entry.source, entry.alpha);
+    entry.frames ??= 0;
+    entry.readDue = true;
+    entry.drawing = false;
+    placeSphere(entry, item);
+    entry.material = materialOf(entry);
     // A blob it draws stays alive while its material does: the material
     // loads the image on its first draw.
     entry.image = item.source?.image;
@@ -193,6 +296,7 @@ export function createQuadSets({
         show: item.show !== false,
       }),
     );
+    watchDraws(entry, entry.fill);
     entry.outline = null;
     if (item.outline) {
       const color = toColor(item.outline.color);
@@ -248,7 +352,7 @@ export function createQuadSets({
   /** A new material for an entry, the old one freed once the frame drew. */
   function rebind(entry) {
     const old = entry.material;
-    entry.material = imageMaterial(entry.source, entry.alpha);
+    entry.material = materialOf(entry);
     entry.image = entry.item.source?.image;
     holdImage(entry.material, entry.image);
     entry.fill.appearance.material = entry.material;
@@ -278,6 +382,9 @@ export function createQuadSets({
     }
     const show = item.show !== false;
     matrixOf(item, entry.fill.modelMatrix);
+    placeSphere(entry, item);
+    // Shown again: its video's frames went unfollowed meanwhile.
+    if (show && !entry.fill.show) entry.readDue = true;
     entry.fill.show = show;
     if (show) {
       record.activeQuads?.add(entry);
@@ -369,7 +476,8 @@ export function createQuadSets({
 
   /**
    * Each frame the entry's playing video presents asks for one redraw, so the
-   * scene redraws at the video's own rate and draws each of its frames. Until
+   * scene redraws at the video's own rate and draws each of its frames, and
+   * is counted (`entry.frames`), so its texture reads each once. Until
    * its first frame is reported (and for a video that cannot report them),
    * its quad redraws every frame, as before, so the plane never waits on a
    * callback that does not come.
@@ -384,6 +492,7 @@ export function createQuadSets({
       const presented = () => {
         if (entry.framesOf !== video) return;
         entry.framePresented = true;
+        entry.frames = (entry.frames ?? 0) + 1;
         entry.frameCallback = video.requestVideoFrameCallback(presented);
         requestRender();
       };
@@ -397,6 +506,8 @@ export function createQuadSets({
       entry.framesOf?.cancelVideoFrameCallback?.(entry.frameCallback);
     entry.framesOf = null;
     entry.frameCallback = null;
+    // Frames unfollowed are not counted: `currentTime` tells until they are.
+    entry.framePresented = false;
   }
 
   /**

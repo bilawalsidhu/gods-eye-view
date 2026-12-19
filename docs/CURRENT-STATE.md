@@ -3196,7 +3196,12 @@ or a teardown replaced changes nothing. The monitor plane's draw set
 (`src/render/cesium/drawQuads.js`) asks for the frames that bind a new
 still, and a shown, playing video quad for each next frame, waking on the
 video's play, playing, canplay, loadeddata and seeked; it walks only its
-shown quads each frame. While the active camera's video plays on a shown
+shown quads each frame. A video quad's texture takes the video once for each
+new frame (counted by `requestVideoFrameCallback`, or where that is missing,
+a moved `currentTime`), and after those events or the quad showing again,
+on a frame that draws the quad: never on a pick pass, nor while the quad is
+hidden, outside the view or behind the globe. Cesium's material would copy
+the video every time the quad's primitive updates. While the active camera's video plays on a shown
 plane, the layer also holds continuous rendering (`cctv-projection`), so the
 scene draws at the Display frame rate even when another holder asks for
 less; the hold follows the video's own events, its plane, its stream and

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 import { createQuadSets } from './drawQuads.js';
 
 /** A playing video as far as the quad sets read it, with frame callbacks. */
@@ -290,4 +291,224 @@ test("a shown video's size is kept as numbers: the same size keeps its material,
   assert.equal(entry.videoWidth, 800);
   assert.equal(entry.videoHeight, 480);
   entry.material.destroy?.();
+});
+
+/**
+ * A video quad set as the scene updates it, counting the copies of the video
+ * into its texture Cesium's material makes: its primitives' update reaches
+ * the material as Cesium's does (nothing while hidden), and the material's
+ * update copies the video whenever it has a current frame.
+ */
+function videoQuadScene(t) {
+  stubImageClasses(t);
+  t.mock.method(performance, 'now', () => 0);
+  const uploads = [];
+  t.mock.method(Cesium.Primitive.prototype, 'update', function (frameState) {
+    if (!this.show) return;
+    this.appearance.material?.update(frameState.context);
+  });
+  t.mock.method(Cesium.Material.prototype, 'update', function () {
+    const image = this.uniforms.image;
+    if (image instanceof globalThis.HTMLVideoElement && image.readyState >= 2)
+      uploads.push(image.currentTime);
+  });
+  const sets = createQuadSets({
+    toColor: () => ({ alpha: 1 }),
+    toImage: (image) => image,
+    pickId: (record, item) => ({ set: record.id, id: item.id }),
+    replaceHost: (record, host) => {
+      record.host = host;
+    },
+    lineWidth: (px) => px,
+    requestRender() {},
+  });
+  const video = playingVideo();
+  Object.assign(video, {
+    currentTime: 0,
+    videoWidth: 640,
+    videoHeight: 360,
+    listeners: new Map(),
+    addEventListener(name, listener) {
+      if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+      this.listeners.get(name).add(listener);
+    },
+    removeEventListener(name, listener) {
+      this.listeners.get(name)?.delete(listener);
+    },
+    emit(name) {
+      for (const listener of this.listeners.get(name) ?? []) listener();
+    },
+    listening() {
+      let n = 0;
+      for (const set of this.listeners.values()) n += set.size;
+      return n;
+    },
+  });
+  const record = {
+    id: 'quads-video',
+    kind: 'quads',
+    spec: { show: true },
+    items: new Map(),
+  };
+  const item = (show = true) => ({
+    id: 'plane',
+    center: { x: 6378137, y: 0, z: 0 },
+    orientation: { x: 0, y: 0, z: 0, w: 1 },
+    size: [10, 6],
+    source: { video },
+    alpha: 0.95,
+    outline: { color: [1, 1, 1, 1], widthPx: 1 },
+    show,
+  });
+  const put = (show) => {
+    const it = item(show);
+    record.items.set(it.id, it);
+    sets.upsert(record, [it]);
+  };
+  put(true);
+  let visibility = Cesium.Intersect.INSIDE;
+  const passes = { render: true, pick: false };
+  const frameState = {
+    passes,
+    mode: Cesium.SceneMode.SCENE3D,
+    cullingVolume: { computeVisibility: () => visibility },
+    context: {},
+  };
+  /** One frame: before it, the primitives' updates, after it. */
+  const frame = () => {
+    sets.beforeRender([record]);
+    record.host.update(frameState);
+    sets.afterRender([record]);
+  };
+  /** Uploads over `n` frames. */
+  const over = (n = 1) => {
+    const before = uploads.length;
+    for (let i = 0; i < n; i++) frame();
+    return uploads.length - before;
+  };
+  /** The video moves on a frame, reported if a callback waits for it. */
+  const present = (dt = 1 / 15) => {
+    video.currentTime += dt;
+    if (video.pending.size) video.present();
+  };
+  return {
+    sets,
+    record,
+    video,
+    put,
+    over,
+    present,
+    passes,
+    setVisibility: (v) => (visibility = v),
+  };
+}
+
+test("a playing video's texture takes each frame it presents once, not every drawn frame", (t) => {
+  const { over, present, video } = videoQuadScene(t);
+  assert.equal(over(), 1, 'the first drawn frame makes its texture');
+  assert.equal(video.pending.size, 1, 'its frames are followed');
+  assert.equal(over(3), 0, 'no new frame: nothing copied');
+  present();
+  assert.equal(over(), 1, 'a new frame: one copy');
+  assert.equal(over(4), 0, 'the scene draws on: no copy until the next');
+  present();
+  present();
+  assert.equal(over(), 1, 'two frames between draws: the newest, once');
+  for (let i = 0; i < 5; i++) present();
+  // Faster playback: still one copy for each drawn frame with a new one.
+  video.playbackRate = 2;
+  let copies = 0;
+  for (let i = 0; i < 6; i++) {
+    present(2 / 15);
+    copies += over(2);
+  }
+  assert.equal(copies, 6, 'one copy per new frame at any rate');
+});
+
+test('a video whose frames are not reported is copied when its time moves', (t) => {
+  const { over, video } = videoQuadScene(t);
+  delete video.requestVideoFrameCallback;
+  assert.equal(over(), 1);
+  assert.equal(over(3), 0, 'its time stands: nothing copied');
+  video.currentTime += 0.04;
+  assert.equal(over(3), 1, 'its time moved: one copy');
+});
+
+test('a quad hidden, out of view or only picked copies nothing, and takes what it missed once drawn', (t) => {
+  const { over, present, put, passes, setVisibility } = videoQuadScene(t);
+  assert.equal(over(), 1);
+  put(false);
+  present();
+  assert.equal(over(3), 0, 'hidden: nothing copied');
+  put(true);
+  assert.equal(over(), 1, 'shown again: the frame it missed');
+  assert.equal(over(2), 0);
+
+  setVisibility(Cesium.Intersect.OUTSIDE);
+  present();
+  present();
+  assert.equal(over(3), 0, 'out of view: nothing copied');
+  setVisibility(Cesium.Intersect.INTERSECTING);
+  assert.equal(over(2), 1, 'back in view: the newest frame, once');
+
+  present();
+  passes.render = false;
+  passes.pick = true;
+  assert.equal(over(3), 0, 'pick passes copy nothing');
+  passes.render = true;
+  passes.pick = false;
+  assert.equal(over(2), 1, 'the next drawn frame takes it');
+});
+
+test('a paused video copies nothing until it seeks or plays; a seek copies the frame it lands on', (t) => {
+  const { over, present, video } = videoQuadScene(t);
+  over();
+  present();
+  assert.equal(over(), 1);
+  video.paused = true;
+  assert.ok(over() <= 1, 'pausing: at most the frame it paused on');
+  assert.equal(over(5), 0, 'paused: nothing copied');
+  assert.equal(video.pending.size, 0, 'a paused video is not followed');
+
+  // A seek: the element has no frame until it lands.
+  video.currentTime = 42;
+  video.readyState = 1;
+  video.emit('seeking');
+  assert.equal(over(2), 0, 'no current frame: nothing copied');
+  video.readyState = 4;
+  video.emit('seeked');
+  assert.deepEqual(
+    [over(), over(3)],
+    [1, 0],
+    'the frame it landed on, copied once',
+  );
+
+  video.paused = false;
+  video.emit('play');
+  assert.equal(over(), 1, 'playing again: its frame read once');
+  assert.equal(over(), 0, 'then followed');
+  present();
+  assert.equal(over(), 1);
+});
+
+test('a dropped or destroyed video quad copies nothing and leaves no callback or listener', (t) => {
+  const { over, present, record, sets, video, put } = videoQuadScene(t);
+  over();
+  assert.equal(video.pending.size, 1);
+  assert.ok(video.listening() > 0);
+  const material = record.quads.get('plane').material;
+  record.items.delete('plane');
+  sets.build(record);
+  assert.equal(video.pending.size, 0, 'dropped: no frame callback left');
+  assert.equal(video.listening(), 0, 'dropped: no listener left');
+  assert.ok(material.isDestroyed(), 'its material freed');
+  assert.equal(over(3), 0);
+
+  put(true);
+  over();
+  present();
+  assert.ok(video.listening() > 0);
+  record.host.destroy();
+  assert.equal(video.pending.size, 0, 'destroyed: no frame callback left');
+  assert.equal(video.listening(), 0, 'destroyed: no listener left');
 });
