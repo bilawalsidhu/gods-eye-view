@@ -562,6 +562,28 @@ export class CockpitCoordinator {
         rollbackTarget,
         selectionOrigin: 'voice',
       });
+      // Passive Contacts doesn't pick up a flight the camera already follows.
+      // Entry skips trackById for that flight, so select it here.
+      if (entry.entered && this._isLayerEnabled('military-awareness')) {
+        const aircraft = this.cockpitView.readAircraftInfo();
+        const subject = layerForTarget(aircraft)?.getTrackedSubject?.();
+        const current =
+          this.services.militaryAwarenessLayer.getContextSnapshot?.()?.subject;
+        if (
+          subject?.position &&
+          (current?.layerId !== subject.layerId || current?.id !== subject.id)
+        ) {
+          if (typeof CustomEvent === 'function') {
+            globalThis.window?.dispatchEvent?.(
+              new CustomEvent('gev:awareness-subject-selected', {
+                detail: { ...subject, origin: 'voice' },
+              }),
+            );
+          }
+          // Entry already drew the card. Next uses its mode immediately.
+          this.cockpitView.updateContext(aircraft, this.cockpitView.heading);
+        }
+      }
       return {
         ok: entry.entered,
         action: 'control_cockpit',

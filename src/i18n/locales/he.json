@@ -4016,6 +4016,7 @@
   "Select one side of the dateline": "בחר צד אחד של קו התאריך",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "בחר משהו במפה, שרטט צורה או הזז את התצוגה כדי להריץ תהליך עבודה.",
   "selected": "הנבחרת",
+  "Selected": "נבחר",
   "Selected · near {name}": "נבחר · ליד {name}",
   "Selected data layers could not be cleared": "שכבות הנתונים הנבחרות לא נוקו",
   "Selected feature: {feature}. Choose an action.": "נבחר אובייקט: {feature}. בחר פעולה.",

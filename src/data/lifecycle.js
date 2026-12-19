@@ -289,11 +289,15 @@ export class LayerLifecycle {
   }
 
   _moduleStats(entry) {
-    if (!entry?.initialized || typeof entry.module?.getStats !== 'function') {
+    // A saved preference can describe a row before the layer ever starts.
+    const getStats = entry?.initialized
+      ? entry.module.getStats
+      : entry?.module.getInitialStats;
+    if (typeof getStats !== 'function') {
       return { count: 0, lastUpdate: null };
     }
     try {
-      const stats = entry.module.getStats();
+      const stats = getStats.call(entry.module);
       return stats && typeof stats === 'object'
         ? stats
         : { count: 0, lastUpdate: null };

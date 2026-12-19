@@ -11374,8 +11374,11 @@ apply to `public/` assets or built-preview serving.
   layers going off, restores the pre-Contacts layers but keeps the ridden one
   and the view; Live Signals then drops the rows Contacts built and shows
   `CONTEXT STANDBY`. The visible Cockpit actions, double-click and voice use the
-  same gate. Voice entry, like the COCKPIT button, never turns Contacts or
-  detection on. A voice entry that names a layer or class ("a military
+  same gate. `control_cockpit` entry (voice, chat, embed), like the COCKPIT
+  button, never turns Contacts or detection on. With Contacts on, a
+  `control_cockpit` entry makes the ridden aircraft the Contacts subject when
+  that subject is missing or is something else.
+  A voice entry that names a layer or class ("a military
   helicopter") searches the aircraft that layer shows under the person's
   filters, nearest first, from the followed aircraft or the ground under the
   camera, and follows the nearest match (the followed aircraft counts when it
@@ -11386,7 +11389,7 @@ apply to `public/` assets or built-preview serving.
   unchanged. With `enableLayers: true` it switches that layer on as a plain
   layer the person can switch off, waits for its first data before searching,
   and switches it off again if entry then fails; a layer that was already on
-  stays on. Contacts stays as it is.
+  stays on. The Contacts switch keeps its setting.
   The ship bridge and the orbital view use the same gate with their own layer
   (`isBridgeEntryAllowed`, `isOrbitEntryAllowed` in
   `src/ui/cockpitCoordinator.js`; see [Ship bridge view](#ship-bridge-view) and
@@ -12025,8 +12028,9 @@ without configured countries. `node scripts/qa-radio.mjs --url http://localhost:
 ## Local SDR and Local ADS-B
 
 Radio's Data Layers row shows a Local SDR card while Local receiver is
-chosen. Its receiver
-selector offers RTL-SDR and HackRF One. One browser WebUSB session
+chosen. The row reads `Local receiver · Selected` while Radio is on, even
+before connecting, and `Local receiver · OFF` while Radio is off.
+The receiver selector offers RTL-SDR and HackRF One. One browser WebUSB session
 (`src/sdr/controller.js`) opens the selected receiver when the user presses
 CONNECT in desktop Chrome or Edge on localhost or HTTPS. The HackRF One
 receive adapter (`src/sdr/hackrfOne.js`) converts signed IQ bytes to the
@@ -12074,7 +12078,10 @@ reception does not interrupt internet radio.
   AMP off. Changes apply during reception. FM and ADS-B share the settings,
   which the browser saves in `gev:sdr:hackrf:gain:v1`.
 - **Receiver stats (ADS-B).** CRC-valid messages per second, aircraft heard,
-  aircraft with a fresh position and the IQ level.
+  aircraft with a fresh position and the IQ level. When Local ADS-B is on
+  and the browser receiver streams ADS-B but hears no aircraft
+  (`receiverListening`), the HUD fusion line ends in `LISTENING` unless
+  an enabled feed has a warning or a packet age to show.
 - **Error text.** A receiver error sets two fields (`errorState()` in
   `src/sdr/controller.js`): `message` is the UI language for the Radio card,
   `errorText` is the English text the Local ADS-B layer reports as its stats
