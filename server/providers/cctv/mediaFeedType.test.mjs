@@ -25,6 +25,12 @@ const STILL_ALIAS = {
   feedType: 'jpg',
   url: 'https://cams.upstream.invalid/alias.jpg',
 };
+const VARITECH = {
+  ...STILL,
+  id: 'varitech-cam003',
+  sourceKind: 'varitech-webcam',
+  url: 'https://varitech.ar/cameras/cam003/latest.jpg',
+};
 const VIDEO = {
   id: 'video-fixture',
   name: 'Video fixture',
@@ -67,7 +73,7 @@ function upstreamResponse({ status = 200, headers = {}, body = 'payload' }) {
 function mount(t, respond) {
   const requests = [];
   const app = mountCctvProvider(t, {
-    cameras: [STILL, STILL_ALIAS, VIDEO, WEBM, MJPEG],
+    cameras: [STILL, STILL_ALIAS, VARITECH, VIDEO, WEBM, MJPEG],
     fetch: async (url, init = {}) => {
       requests.push({ url: String(url), redirect: init.redirect });
       return respond({ url: String(url), init });
@@ -91,7 +97,7 @@ test('a still camera is refused by /media without any upstream request', async (
           body: '',
         }),
   );
-  for (const camera of [STILL, STILL_ALIAS]) {
+  for (const camera of [STILL, STILL_ALIAS, VARITECH]) {
     const res = await app.call(`/media/${camera.id}`);
     assert.equal(res.statusCode, 404, camera.id);
     assert.equal(res.headers['Content-Type'], 'application/json');
@@ -163,6 +169,25 @@ test('a still camera is still served through /frame with its bounded fetch', asy
   assert.equal(res.headers['X-CCTV-Source'], 'upstream-image');
   assert.equal(res.body, 'jpeg-bytes');
   assert.deepEqual(app.requests, [{ url: STILL.url, redirect: 'manual' }]);
+});
+
+test('Varitech /frame reuses the proxy snapshot cache across requests', async (t) => {
+  const app = mount(t, () =>
+    upstreamResponse({
+      headers: { 'content-type': 'image/jpeg' },
+      body: 'varitech-jpeg',
+    }),
+  );
+  const first = await app.call(`/frame/${VARITECH.id}`);
+  const second = await app.call(`/frame/${VARITECH.id}`);
+  for (const res of [first, second]) {
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers['Content-Type'], 'image/jpeg');
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+    assert.equal(res.headers['X-CCTV-Source'], 'upstream-image');
+    assert.equal(res.body, 'varitech-jpeg');
+  }
+  assert.deepEqual(app.requests, [{ url: VARITECH.url, redirect: 'manual' }]);
 });
 
 test('/frame does not follow a still camera off its origin', async (t) => {
