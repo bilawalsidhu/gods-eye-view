@@ -1,8 +1,8 @@
 # Typed chat on your own model server
 
 Typed chat (**CHAT** beside the mic) can run on a model you host yourself
-instead of OpenAI: Ollama, LM Studio, vLLM, llama.cpp's server, or anything
-else that answers OpenAI's Chat Completions API with tool calls. The globe
+instead of OpenAI: Ollama, Magnitude, LM Studio, vLLM, llama.cpp's server, or
+anything else that answers OpenAI's Chat Completions API with tool calls. The globe
 sends the same instructions and the same map actions it sends OpenAI.
 
 Only typed chat moves. Voice needs a realtime speech-to-speech service (OpenAI
@@ -18,6 +18,8 @@ OPENAI_CHAT_BASE_URL=http://ollama.lan:11434/v1
 OPENAI_CHAT_MODEL=qwen3:14b
 # Only if your server checks a key:
 # OPENAI_CHAT_API_KEY=
+# Only to change how much a thinking model reasons:
+# OPENAI_CHAT_REASONING_EFFORT=none
 ```
 
 Restart the server, choose **OpenAI** as the **AI Provider**, and open
@@ -30,9 +32,15 @@ where its typed chat goes.
   query or fragment. Anything else is refused and chat answers unavailable.
 - `OPENAI_API_KEY` is never sent to it. Without `OPENAI_CHAT_API_KEY` the
   request carries a placeholder key, which Ollama ignores.
+- `OPENAI_CHAT_MODEL` is the name your server lists at `/models`. Hugging Face
+  paths with slashes work here.
+- `OPENAI_CHAT_REASONING_EFFORT` sets how much a thinking model reasons before
+  it answers: `none` (fastest), `minimal`, `low`, `medium` or `high`. Unset, the
+  model decides. Any other value makes chat unavailable, and a level your model
+  does not support may be refused by its server. It is never sent to OpenAI.
 - `GEV_PREFER_CODEX_OAUTH` does not turn this chat off: it bills nothing.
 - Each request may take two minutes instead of one.
-- Provider Settings (POWER UP) cannot set either value: only whoever runs the
+- Provider Settings (POWER UP) cannot set any of these: only whoever runs the
   server decides where chat goes.
 
 ## Choosing a model
@@ -78,10 +86,27 @@ Check from the globe's machine:
 curl http://ollama.lan:11434/v1/models
 ```
 
+## Magnitude
+
+[Magnitude](https://magnitude.dev) serves its OpenAI-compatible API under
+`/inference/v1`, and asks other machines for a key:
+
+```dotenv
+OPENAI_CHAT_BASE_URL=http://192.168.1.50:10100/inference/v1
+OPENAI_CHAT_API_KEY=your-magnitude-key
+OPENAI_CHAT_MODEL=the-exact-id-from-the-model-list
+OPENAI_CHAT_REASONING_EFFORT=none
+```
+
+Turn on network access in Magnitude first, and use the server's IP address or
+a name listed in its `network.allowedHosts`. `magnitude models list` on that
+machine shows the model ids.
+
 ## When it does not answer
 
 - **"Chat unavailable" at once:** check `OPENAI_CHAT_BASE_URL` is a plain
-  http(s) address and the server was restarted after setting it.
+  http(s) address, `OPENAI_CHAT_REASONING_EFFORT` is blank or a listed level,
+  and the server was restarted after setting them.
 - **A pause, then a failure:** the model server is off, unreachable, or slower
   than two minutes. Run the `curl` check above from the globe's machine, and
   watch the model server's own log while you send a message.

@@ -66,7 +66,8 @@ function validMessages(messages) {
 
 /**
  * Where typed chat is sent. OPENAI_CHAT_BASE_URL points it at any server that
- * speaks Chat Completions with tool calls (Ollama, LM Studio, vLLM, llama.cpp):
+ * speaks Chat Completions with tool calls (Ollama, Magnitude, LM Studio, vLLM,
+ * llama.cpp):
  * `http://ollama.lan:11434/v1`. It must be a plain http(s) URL, without
  * credentials, query or fragment; anything else is refused rather than
  * guessed. Unset, chat goes to OpenAI.
@@ -104,6 +105,29 @@ export function chatApiKey(environment = process.env) {
   const endpoint = chatEndpoint(environment);
   if (endpoint.local || endpoint.invalid) return own || 'local';
   return own || environment.OPENAI_API_KEY;
+}
+
+/**
+ * Model names. OpenAI's are plain; a server of your own may name a model by
+ * its Hugging Face path (`hf:owner/repo/file.gguf`, as Magnitude and vLLM do),
+ * so slashes are allowed there. The name only ever travels in the JSON body.
+ */
+const OPENAI_MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/;
+const LOCAL_MODEL = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,255}$/;
+
+/** How much a thinking model on your own server may reason before it answers. */
+const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'];
+
+/**
+ * OPENAI_CHAT_REASONING_EFFORT for a server of your own: null when unset, so
+ * the model keeps its default, and undefined when it is not a known level.
+ */
+export function chatReasoningEffort(environment = process.env) {
+  const effort = String(environment.OPENAI_CHAT_REASONING_EFFORT ?? '')
+    .trim()
+    .toLowerCase();
+  if (!effort) return null;
+  return REASONING_EFFORTS.includes(effort) ? effort : undefined;
 }
 
 /**
@@ -186,10 +210,12 @@ export function createOpenAiChatHandler({
       if (endpoint.invalid) return { errorStatus: 503 };
       const model = String(resolveChatModel()).trim();
       if (
-        !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/.test(model) ||
+        !(endpoint.local ? LOCAL_MODEL : OPENAI_MODEL).test(model) ||
         /realtime|audio|tts/i.test(model)
       )
         return { errorStatus: 503 };
+      const effort = endpoint.local ? chatReasoningEffort(environment) : null;
+      if (effort === undefined) return { errorStatus: 503 };
       if (
         !object(input) ||
         !keys(input, ['messages']) ||
@@ -208,6 +234,7 @@ export function createOpenAiChatHandler({
           max_completion_tokens: 4096,
           // Older Chat Completions servers read only max_tokens.
           ...(endpoint.local ? { max_tokens: 4096 } : {}),
+          ...(effort ? { reasoning_effort: effort } : {}),
           messages: [
             {
               role: 'system',

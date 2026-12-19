@@ -854,6 +854,50 @@ test('OPENAI_CHAT_BASE_URL sends typed chat to a server of your own', async (t) 
   ]);
   assert.equal(realBody.content.reasoning, undefined, 'reasoning is not kept');
 
+  assert.ok(!('reasoning_effort' in seen[0].body), 'unset: model default');
+
+  // Magnitude and vLLM name models by Hugging Face path, and a thinking level
+  // is passed on when one is set.
+  const reply = () =>
+    Response.json({
+      choices: [
+        {
+          message: { role: 'assistant', content: 'Hi.' },
+          finish_reason: 'stop',
+        },
+      ],
+    });
+  const named = async (model, extra, base = environment) => {
+    let sent;
+    const answer = async (url, options) => {
+      sent = JSON.parse(options.body);
+      return reply();
+    };
+    const g = await fixture(t, providers.openai, answer, {
+      environment: { ...base, ...extra },
+      resolveApiKey: undefined,
+      resolveChatModel: () => model,
+    });
+    const { status } = await g.send();
+    return { status, sent };
+  };
+  const path = 'hf:owner/Some-Model-GGUF/Some-Model-Q4_K_M.gguf';
+  const off = await named(path, { OPENAI_CHAT_REASONING_EFFORT: ' None ' });
+  assert.equal(off.status, 200);
+  assert.equal(off.sent.model, path);
+  assert.equal(off.sent.reasoning_effort, 'none');
+  const unknown = await named(path, { OPENAI_CHAT_REASONING_EFFORT: 'off' });
+  assert.equal(unknown.status, 503, 'an unknown level is refused');
+  const openai = { OPENAI_API_KEY: 'sk-real' };
+  assert.equal((await named(path, {}, openai)).status, 503);
+  const plain = await named(
+    'gpt-4.1-mini',
+    { OPENAI_CHAT_REASONING_EFFORT: 'none' },
+    openai,
+  );
+  assert.equal(plain.status, 200);
+  assert.ok(!('reasoning_effort' in plain.sent), 'never sent to OpenAI');
+
   // A malformed address is refused, never guessed at.
   const broken = await fixture(t, providers.openai, undefined, {
     environment: { OPENAI_CHAT_BASE_URL: 'ollama.lan:11434' },
