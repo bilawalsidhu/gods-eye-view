@@ -36,3 +36,20 @@ export function guardStoriesKeyboard({ root, isOpen, win = window }) {
     }
   };
 }
+
+/**
+ * Whether a modal dialog outside Stories (the map credits' list) is open;
+ * Stories' Escape leaves it to that dialog. One in a hidden container is closed.
+ * @param {HTMLElement} root Stories' root.
+ * @returns {boolean}
+ */
+export function modalOutsideStories(root) {
+  const doc = root?.ownerDocument;
+  if (!doc) return false;
+  return [...doc.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
+    (dialog) =>
+      !root.contains(dialog) &&
+      !dialog.closest('[hidden]') &&
+      dialog.checkVisibility?.({ visibilityProperty: true }) !== false,
+  );
+}

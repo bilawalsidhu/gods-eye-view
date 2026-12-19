@@ -1,0 +1,1 @@
+- Give tablet controls larger touch targets, support keyboard navigation in Data attribution, and give the Vectors and Imagery sections a Tools heading. Keep docked Chat and the globe controls clear of expanded Context (manjunath22466, #2536).

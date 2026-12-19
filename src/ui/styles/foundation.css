@@ -514,13 +514,16 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   line-height: 1.4;
   color: rgba(235, 238, 242, 0.88);
 }
-/* The "Map & Data Sources" drawer opens anchored bottom-left above the strip
-   so it never dims or blocks the globe, above every panel and player. */
+/* Keep the native modal above embedded players without dimming the globe. */
+.gev-credits-panel::backdrop {
+  background: transparent;
+}
 .gev-credits-panel {
   position: fixed;
+  inset: auto;
   bottom: 44px;
   inset-inline-start: 1.5rem;
-  z-index: 9000;
+  height: auto;
   display: flex;
   flex-direction: column;
   width: 440px;
@@ -566,6 +569,12 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 .gev-credits-close:hover {
   color: #ffffff;
+}
+@media (pointer: coarse) {
+  .gev-credits-close {
+    min-width: 24px;
+    min-height: 24px;
+  }
 }
 .gev-credits-body {
   flex: 1;

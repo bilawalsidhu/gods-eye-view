@@ -37,7 +37,7 @@ import LocalReceiverPlayer from './panels/LocalReceiverPlayer.vue';
 import DockedView from './panels/DockedView.vue';
 import CctvTools from './panels/CctvTools.vue';
 import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../cctvToolsPlacement.js';
-import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, ESCAPE_OWNING_DIALOGS } from '../contextEvents.js';
+import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, escapeOwningDialogOpen } from '../contextEvents.js';
 import { missionCardControl } from '../cardFocus.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
@@ -65,6 +65,7 @@ import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiSearchField from '../kit/UiSearchField.vue';
 import { closeContextSearch, contextNeedle, contextSearchOpen, contextSearchText } from '../contextSearch.js';
+import { placeContextDockTop } from '../contextDockTop.js';
 
 // While the Bhote Koshi event is on, its panel is the rail's only content.
 const { visiblePanel: bhotePanel } = storeToRefs(useBhoteKoshiPanelStore());
@@ -624,7 +625,7 @@ function onEscape(event) {
   // An open dialog keeps its Esc. A camera's enlarged view (CctvPreview)
   // takes it at the document, before this handler, and stops it; one still
   // open here is left alone all the same.
-  if (globalThis.document?.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+  if (escapeOwningDialogOpen(globalThis.document)) return;
   // On a phone, Esc (back) closes the sheet first, as every sheet does.
   if (globalThis.document?.body?.classList.contains('mobile-shell')) return;
   // Focus inside the card or the search goes with them; it moves to the
@@ -1133,6 +1134,7 @@ function alignCorner() {
 }
 function liftHudCorner() {
   liftFrame = 0;
+  placeContextDockTop();
   alignCorner();
 }
 // After the layout settles; a timer, not a frame, so a background tab
@@ -1158,8 +1160,6 @@ onMounted(() => {
   if (typeof ResizeObserver === 'function' && contextCorner.value) {
     cornerObserver = new ResizeObserver(queueLift);
     cornerObserver.observe(contextCorner.value);
-    const hud = globalThis.document?.querySelector('#intel-hud .hud-bottom-right');
-    if (hud) cornerObserver.observe(hud);
     const panel = globalThis.document?.getElementById('global-context-panel');
     if (panel) cornerObserver.observe(panel);
     const voiceBar = globalThis.document?.getElementById('command-dock');
@@ -1169,9 +1169,7 @@ onMounted(() => {
     layoutObserver = new MutationObserver(queueLift);
     layoutObserver.observe(globalThis.document.body, { attributes: true, attributeFilter: ['class'] });
     // The World Timeline lifts the voice bar without resizing it, and marks <html>.
-    layoutObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    const hudRoot = globalThis.document.getElementById('intel-hud');
-    if (hudRoot) layoutObserver.observe(hudRoot, { attributes: true });
+    layoutObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['class', 'dir', 'style'] });
     // The column moves Context without resizing it (its top rises or
     // settles): its own style changes say so, and the dock follows.
     const column = globalThis.document.getElementById('right-context-rail');
@@ -1181,16 +1179,25 @@ onMounted(() => {
       column.addEventListener('transitionend', queueLift);
     }
   }
+  // The HUD mounts after Context in the page's view order.
+  void nextTick(() => {
+    const hud = globalThis.document?.getElementById('intel-hud');
+    if (!hud) return;
+    layoutObserver?.observe(hud, { attributes: true });
+    for (const corner of hud.querySelectorAll('.hud-bottom-left, .hud-bottom-right')) cornerObserver?.observe(corner);
+  });
 });
 onBeforeUnmount(() => {
   cornerObserver?.disconnect();
   layoutObserver?.disconnect();
+  cornerObserver = layoutObserver = null;
   globalThis.document?.getElementById('right-context-rail')?.removeEventListener('transitionend', queueLift);
   globalThis.removeEventListener?.('resize', queueLift);
   clearTimeout(liftFrame);
   clearTimeout(settleTimer);
   clearTimeout(settlingTimer);
   if (contextCorner.value) clearColumn(contextCorner.value, globalThis.document?.getElementById('right-context-rail'));
+  placeContextDockTop();
 });
 
 // The selected tab is scrolled into view, and the row's fade measured again,
