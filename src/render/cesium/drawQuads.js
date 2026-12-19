@@ -133,11 +133,32 @@ export function createQuadSets({
       entry.readDue = true;
       requestRender();
     };
+    // A seek, paused or not, waits for the frame it lands on: that frame
+    // may become readable only after `seeked`, and a paused video's frames
+    // are not followed. One callback waits, for the newest seek.
+    let seekFrame = null;
+    const landed = () => {
+      seekFrame = null;
+      entry.readDue = true;
+      requestRender();
+    };
+    const unarm = () => {
+      if (seekFrame != null) video.cancelVideoFrameCallback?.(seekFrame);
+      seekFrame = null;
+    };
+    const seeking = () => {
+      unarm();
+      if (typeof video.requestVideoFrameCallback === 'function')
+        seekFrame = video.requestVideoFrameCallback(landed);
+    };
     for (const name of VIDEO_EVENTS) video.addEventListener?.(name, wake);
     video.addEventListener?.('emptied', reloaded);
+    video.addEventListener?.('seeking', seeking);
     entry.unwatch = () => {
       for (const name of VIDEO_EVENTS) video.removeEventListener?.(name, wake);
       video.removeEventListener?.('emptied', reloaded);
+      video.removeEventListener?.('seeking', seeking);
+      unarm();
     };
   }
 

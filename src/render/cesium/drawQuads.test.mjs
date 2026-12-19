@@ -539,6 +539,29 @@ test('a paused video copies nothing until it seeks or plays; a seek copies the f
   assert.equal(over(), 1);
 });
 
+test('a paused video that seeks copies the frame it presents after seeked', (t) => {
+  const { over, present, video, renders } = videoQuadScene(t);
+  over();
+  video.paused = true;
+  video.emit('pause');
+  over(3);
+  assert.equal(video.pending.size, 0, 'a paused video is not followed');
+
+  video.currentTime = 42;
+  video.emit('seeking');
+  assert.equal(video.pending.size, 1, 'a seek waits for its frame');
+  video.emit('seeked');
+  assert.equal(over(), 1, 'seeked: the frame it has then, copied');
+  assert.equal(over(2), 0);
+  // The frame it landed on is presented only now.
+  const asked = renders.asked;
+  present(0);
+  assert.ok(renders.asked > asked, 'its frame asks for a frame');
+  assert.equal(over(), 1, 'and is copied');
+  assert.equal(over(3), 0, 'once');
+  assert.equal(video.pending.size, 0, 'nothing waits after it');
+});
+
 test('a dropped or destroyed video quad copies nothing and leaves no callback or listener', (t) => {
   const { over, present, record, sets, video, put } = videoQuadScene(t);
   over();
@@ -555,6 +578,8 @@ test('a dropped or destroyed video quad copies nothing and leaves no callback or
   put(true);
   over();
   present();
+  video.paused = true;
+  video.emit('seeking');
   assert.ok(video.listening() > 0);
   record.host.destroy();
   assert.equal(video.pending.size, 0, 'destroyed: no frame callback left');
