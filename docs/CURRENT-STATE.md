@@ -3411,6 +3411,9 @@ analyst record carries that height as
 the cockpit preview, the In view list, the Overhead anchor, the Nearby ring, the
 airport traffic ceiling and the 3D model's landing-gear rule use the render
 height. The civil follow camera and the Cockpit airline list always use it.
+A landed aircraft's Context card framing uses the ground under it, or the
+height it is drawn at when that ground is not known. An altitude above 0
+beside an on-ground flag still frames from that altitude.
 
 Civil and military flight records check each position before using it
 (`src/data/positionPlausibility.js`). An ADS-B surface position fixes longitude
