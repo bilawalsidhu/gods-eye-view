@@ -1271,6 +1271,9 @@ export function createCesiumDraw({
         record.stopWarmAtlas = null;
         record.gpu?.dispose?.();
         record.gpu = null;
+        // A quad's video timers and callbacks go whether or not the scene
+        // lives on to destroy its host.
+        if (record.kind === 'quads') quadSets.release(record);
         if (record.host && !record.host.isDestroyed?.() && live())
           scene.primitives.remove(record.host);
         record.host = null;
