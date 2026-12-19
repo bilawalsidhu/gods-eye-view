@@ -141,6 +141,9 @@ export async function readResponse(
   } catch (error) {
     signal?.throwIfAborted();
     if (error?.name === 'AbortError') throw error;
+    // A transport that already explains the failure for the caller (the MCP
+    // server's fetch names the host it could not reach) keeps its words.
+    if (error?.name === 'ToolError') throw error;
     throw new LiveSourceError('unavailable', `${source} network error`, {
       source,
     });
