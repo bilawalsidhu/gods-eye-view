@@ -22,6 +22,7 @@ import { defaultSourceRoot } from './common/source-root.js';
 import { radioBrowserProxy } from './radio.js';
 import { gbfsProxy } from './gbfs.js';
 import { localReceiversProxy } from './local-receivers.js';
+import { localCotTapProxy } from './cotTap.js';
 import { transitProxy } from './transit.js';
 import { railProxy } from './rail.js';
 import { adsbLolProxy } from './aircraft/adsb-lol.js';
@@ -84,6 +85,7 @@ function localProviderPlugins({
     radioBrowserProxy(),
     gbfsProxy(),
     localReceiversProxy(),
+    localCotTapProxy(),
     transitProxy(),
     railProxy(),
     adsbLolProxy(),

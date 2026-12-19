@@ -200,6 +200,8 @@ How to read this:
 
 The optional Local ADS-B layer and the broadcast-FM receiver use radio you receive yourself: an RTL-SDR or HackRF One opened in the browser through WebUSB, or the `aircraft.json` of a decoder you run on your own machine or network (`LOCAL_RECEIVER_FEEDS`). Radio samples, audio and the optional receiver location stay in the browser. Decoder feeds are read by your local GEV server and relayed only to your browser, with about a second of in-memory caching. When you select a local aircraft, its ICAO address (and an airline-style callsign) is looked up, and aircraft that qualify for a 3D model are looked up by ICAO address, through the same adsbdb proxy the public flight layers use; your server caches those answers on disk and treats them as fresh for 24 hours. Received radio data is not stored or redistributed. ADS-B is an unauthenticated public broadcast and may be incomplete, delayed, spoofed or decoded in error; it is not suitable for navigation or operational use.
 
+The optional local CoT tap (`LOCAL_COT_TAP=host:port`) reads Cursor-on-Target `<event>` messages from a plain TCP stream on your own machine or network (loopback, private IPv4, localhost or `.local`) and serves the live tracks read-only at `/api/local-cot/tracks`. It stores nothing, never writes to the socket, and publishes nothing; it is a tap, not a TAK server bridge. TLS and client certificates are out of scope.
+
 ### Worldwide count tiles
 
 Context's "Worldwide, last known" tiles read provider caches through
