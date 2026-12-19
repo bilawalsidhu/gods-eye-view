@@ -569,6 +569,9 @@
       "src/ui/views/panels/AreaPage.vue",
       "src/ui/views/panels/AreaInside.vue",
       "src/annotations/drawMode.js",
+      "src/ui/cctvEmbed.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js",
       "src/ui/dataAge.js",
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
@@ -888,7 +891,10 @@
       "src/localRequestGate.mjs",
       "src/sources/cctvTypes.js",
       "src/sources/httpBody.js",
-      "src/sources/rateLimit.js"
+      "src/sources/rateLimit.js",
+      "src/sources/youtube.js",
+      "server/providers/cctv/altoParana.js",
+      "server/providers/cctv/encarnacion.js"
     ],
     "external": []
   },
@@ -4462,7 +4468,9 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -6958,6 +6966,8 @@
       "src/layers/recentImagery/displays.js",
       "src/layers/recentImagery/channels.js",
       "src/data/valhallaRoute.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js",
       "src/time/ageUnit.js",
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
@@ -7971,6 +7981,8 @@
       "src/layers/recentImagery/displays.js",
       "src/layers/recentImagery/channels.js",
       "src/data/valhallaRoute.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js",
       "src/ui/contextTime.js",
       "src/time/ageUnit.js",
       "src/ui/dataAge.js",
@@ -8729,7 +8741,7 @@
   },
   "cctv-types-source": {
     "exports": ["./sources/cctv-types"],
-    "modules": ["src/sources/cctvTypes.js"],
+    "modules": ["src/sources/cctvTypes.js", "src/sources/youtube.js"],
     "external": []
   },
   "regional-source": {

@@ -452,6 +452,7 @@ async function main() {
       ...(HEADFUL ? [] : ['--use-gl=angle', '--use-angle=swiftshader']),
       '--disable-dev-shm-usage',
       '--disable-web-security',
+      '--disable-backgrounding-occluded-windows',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--window-size=1280,800',
@@ -715,8 +716,9 @@ async function main() {
             const camera = dataManager.layers
               .get('cctv')
               .module.getUIState().activeCamera;
-            const ray = dataManager.layers.get('cctv').module._cctvDrawnForTest()
-              .coverage[`cctv-${camera.id}-ray-tl`];
+            const ray = dataManager.layers
+              .get('cctv')
+              .module._cctvDrawnForTest().coverage[`cctv-${camera.id}-ray-tl`];
             const mount = ray?.positions?.[0];
             const height =
               mount &&
@@ -1888,7 +1890,9 @@ async function main() {
         const pts = arrow();
         if (!pts?.length) return { shaftPx: null, rangeM: null };
         const a = viewer.scene.cartesianToCanvasCoordinates(pts[0]);
-        const b = viewer.scene.cartesianToCanvasCoordinates(pts[pts.length - 1]);
+        const b = viewer.scene.cartesianToCanvasCoordinates(
+          pts[pts.length - 1],
+        );
         return {
           shaftPx: a && b ? Math.hypot(b.x - a.x, b.y - a.y) : null,
           rangeM: Cartesian3.distance(viewer.camera.positionWC, pts[0]),
@@ -1898,7 +1902,9 @@ async function main() {
       const target = Cartesian3.clone(arrow()[0]);
       viewer.camera.cancelFlight();
       viewer.camera.lookAt(target, new Cartesian3(0, -200, 180));
-      viewer.camera.lookAtTransform(viewer.camera.transform.constructor.IDENTITY);
+      viewer.camera.lookAtTransform(
+        viewer.camera.transform.constructor.IDENTITY,
+      );
       viewer.scene.requestRender();
       const frames = await window.__qaRenderFrames(3, 10000);
       return { before, after: measure(), frames };
