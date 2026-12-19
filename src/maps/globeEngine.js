@@ -107,14 +107,12 @@ async function ionEndpoint(asset, token, signal) {
 }
 
 /**
- * Whether the keyless terrain answers: its `layer.json`, read as any
- * quantized-mesh terrain is read before its first tile.
+ * Whether a quantized-mesh terrain answers: its `layer.json`, read as any
+ * such terrain is read before its first tile.
  */
-async function keylessTerrainAnswers(signal) {
+async function terrainAnswers(url, signal) {
   try {
-    const response = await fetch(`${KEYLESS_TERRAIN_URL}/layer.json`, {
-      signal,
-    });
+    const response = await fetch(`${url}/layer.json`, { signal });
     return response.ok;
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -218,6 +216,14 @@ export const globeMapEngine = Object.freeze({
         maxLevel: OSM_MAX_LEVEL,
         credit: credit(OSM_CREDIT),
       }),
+    /** The operator's XYZ basemap (GEV_BASEMAP_URL), credited as they say. */
+    template: (url, attribution = '') =>
+      Object.freeze({
+        kind: 'xyz',
+        url,
+        tiling: 'webMercator',
+        ...(attribution ? { credit: credit(attribution) } : {}),
+      }),
     esri: () =>
       Object.freeze({
         kind: 'xyz',
@@ -253,17 +259,17 @@ export const globeMapEngine = Object.freeze({
       };
     },
     /**
-     * Re:Earth's keyless terrain. While it does not answer, the ellipsoid
-     * stands in as a fallback the map stack tries the terrain again behind.
+     * The terrain without an ion key: Re:Earth's, or the quantized mesh at
+     * `url` (GEV_TERRAIN_URL), or with a null `url` the flat ellipsoid, asked
+     * of no one. While the mesh does not answer, the ellipsoid stands in as
+     * a fallback the map stack tries the terrain again behind.
      */
-    keyless: async ({ signal } = {}) => {
-      if (await keylessTerrainAnswers(signal))
-        return {
-          provider: null,
-          spec: { kind: 'quantizedMesh', url: KEYLESS_TERRAIN_URL },
-        };
+    keyless: async ({ signal, url = KEYLESS_TERRAIN_URL } = {}) => {
+      if (url === null) return { provider: null, spec: { kind: 'ellipsoid' } };
+      if (await terrainAnswers(url, signal))
+        return { provider: null, spec: { kind: 'quantizedMesh', url } };
       console.warn(
-        '[MapStack] Re:Earth terrain unavailable, falling back to flat ellipsoid terrain',
+        '[MapStack] The terrain does not answer, falling back to flat ellipsoid terrain',
       );
       return { provider: null, spec: { kind: 'ellipsoid' }, fallback: true };
     },

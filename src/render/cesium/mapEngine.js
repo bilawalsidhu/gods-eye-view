@@ -13,6 +13,7 @@ import * as Cesium from 'cesium';
 import { provideMapEngine } from '../../maps/engine.js';
 import { loadPhotorealisticTileset } from './google3d.js';
 import { viewerBehind } from './viewers.js';
+import { providerFor } from './imagery.js';
 import {
   createEsriImagery,
   createIonImagery,
@@ -24,6 +25,14 @@ export const cesiumMapEngine = Object.freeze({
   imagery: Object.freeze({
     osm: createOsmImagery,
     esri: createEsriImagery,
+    /** The operator's XYZ basemap (GEV_BASEMAP_URL), credited as they say. */
+    template: (url, attribution = '') =>
+      providerFor({
+        kind: 'xyz',
+        url,
+        tiling: 'webMercator',
+        ...(attribution ? { credit: { text: attribution } } : {}),
+      }),
     /** `style`: the ion world imagery asset (`MAP_STACKS`' `style`). */
     ion: createIonImagery,
   }),

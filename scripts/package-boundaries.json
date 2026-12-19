@@ -639,6 +639,7 @@
       "build/panel.js",
       "build/photonEndpoint.js",
       "build/registerVue.js",
+      "build/selfHostedEndpoints.js",
       "build/vite.js",
       "build/vueLoader.js",
       "build/vueOptions.js"

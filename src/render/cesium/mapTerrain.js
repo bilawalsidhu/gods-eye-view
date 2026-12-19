@@ -37,7 +37,8 @@ function logThrottle({ statusCode, delayMs, inWindow }) {
 }
 
 /**
- * The Re:Earth resource with the tile retry policy attached. Cesium copies
+ * The keyless terrain resource (Re:Earth unless GEV_TERRAIN_URL names
+ * another) with the tile retry policy attached. Cesium copies
  * `retryCallback`/`retryAttempts` onto every derived resource, so layer.json
  * and each `{z}/{x}/{y}.terrain` fetch inherit it (see `terrainRetry.js`).
  * @param {ReturnType<typeof createTerrainRetryPolicy>} [policy]
@@ -45,19 +46,25 @@ function logThrottle({ statusCode, delayMs, inWindow }) {
  */
 export function createKeylessTerrainResource(
   policy = createTerrainRetryPolicy({ onThrottle: logThrottle }),
+  url = KEYLESS_TERRAIN_URL,
 ) {
   return new Cesium.Resource({
-    url: KEYLESS_TERRAIN_URL,
+    url,
     retryCallback: policy.retryCallback,
     retryAttempts: policy.retryAttempts,
   });
 }
 
-export async function createKeylessTerrain() {
+/**
+ * @param {{url?: string|null}} [options] `url` is a parsed GEV_TERRAIN_URL:
+ *   undefined for Re:Earth, null for the flat ellipsoid without any request
+ */
+export async function createKeylessTerrain({ url } = {}) {
+  if (url === null) return { provider: new Cesium.EllipsoidTerrainProvider() };
   try {
     return {
       provider: await Cesium.CesiumTerrainProvider.fromUrl(
-        createKeylessTerrainResource(),
+        createKeylessTerrainResource(undefined, url),
       ),
     };
   } catch (error) {
