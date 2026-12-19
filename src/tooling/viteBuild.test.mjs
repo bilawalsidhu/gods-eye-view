@@ -15,6 +15,11 @@ import standaloneConfig from '../../vite.config.js';
 import * as providers from '../../server/providers/local.js';
 import { apiNotFoundPlugin } from '../../server/standalone/api-not-found.js';
 import { makeFixtureRoot } from './fixtureRoot.mjs';
+import {
+  embedHeaders,
+  embedMiddleware,
+  headerResponse,
+} from './embedHeaders.mjs';
 
 const nominatimStorageDir = await makeFixtureRoot('gev-build-composition-');
 test.after(() => rm(nominatimStorageDir, { recursive: true, force: true }));
@@ -233,20 +238,10 @@ test('only embed-mode documents may be framed, and only by the allowed ancestors
   assert.equal(isEmbedDocumentRequest('/?embed=0'), false);
   assert.equal(isEmbedDocumentRequest('/api/x?embed=1'), false);
   assert.equal(isEmbedDocumentRequest('/src/main.js?embed=1'), false);
-  let middleware;
-  embedFramingPlugin({ ancestors: 'https://a.example' }).configureServer({
-    middlewares: { use: (handler) => (middleware = handler) },
-  });
-  const response = () => {
-    const headers = new Map();
-    return {
-      headers,
-      setHeader(name, value) {
-        headers.set(name.toLowerCase(), value);
-        return this;
-      },
-    };
-  };
+  const middleware = embedMiddleware(
+    embedFramingPlugin({ ancestors: 'https://a.example' }),
+  );
+  const response = headerResponse;
   const embedded = response();
   middleware({ url: '/?embed=1' }, embedded, () => {});
   // The server's protections, written later at send time.
@@ -257,15 +252,8 @@ test('only embed-mode documents may be framed, and only by the allowed ancestors
     'content-security-policy': 'frame-ancestors https://a.example',
     'content-type': 'text/html',
   });
-  let open;
-  embedFramingPlugin({ ancestors: '*' }).configureServer({
-    middlewares: { use: (handler) => (open = handler) },
-  });
-  const anywhere = response();
-  open({ url: '/?embed=1' }, anywhere, () => {});
-  anywhere.setHeader('X-Frame-Options', 'DENY');
-  anywhere.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
-  assert.deepEqual(Object.fromEntries(anywhere.headers), {});
+  const open = embedMiddleware(embedFramingPlugin({ ancestors: '*' }));
+  assert.deepEqual(embedHeaders(open), {});
   // A full policy keeps its other directives; only the framing rule changes.
   const full = "default-src 'self'; script-src 'self'; frame-ancestors 'none'";
   const embeddedFull = response();
@@ -282,11 +270,7 @@ test('only embed-mode documents may be framed, and only by the allowed ancestors
     anywhereFull.headers.get('content-security-policy'),
     "default-src 'self'; script-src 'self'",
   );
-  const normal = response();
-  middleware({ url: '/' }, normal, () => {});
-  normal.setHeader('X-Frame-Options', 'DENY');
-  normal.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
-  assert.deepEqual(Object.fromEntries(normal.headers), {
+  assert.deepEqual(embedHeaders(middleware, '/'), {
     'x-frame-options': 'DENY',
     'content-security-policy': "frame-ancestors 'none'",
   });
