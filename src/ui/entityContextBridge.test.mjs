@@ -42,6 +42,7 @@ import { drawMarkAt } from '../annotations/drawMarks.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import { createCameraEvents } from '../render/camera/events.js';
 import * as context from '../data/contextStore.js';
 import { createVehicleFollow } from '../data/followed.js';
 import { createEarthquakesLayer } from '../layers/earthquakes/index.js';
@@ -4643,4 +4644,739 @@ test('programmatic satellite tracking (trackById / claimSelection) passively ado
     walls.positions.length > 0,
     'WORLDVIEW-3 3D imaging sensor cone geometry is populated',
   );
+});
+
+test('flightEnd refreshes the view even when camera changed events stayed below threshold', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  let pose = { lat: 59.8586, lon: 17.6389, height: 150_000 };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => pose,
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  assert.deepEqual(store.view?.center, { lat: 59.8586, lon: 17.6389 });
+
+  events.get('moveStart')?.();
+  pose = { lat: 59.3293, lon: 18.0686, height: 150_000 };
+  events.get('flightEnd')?.();
+  assert.deepEqual(store.view?.center, { lat: 59.3293, lon: 18.0686 });
+});
+
+test('drift-tolerant settle watcher updates and settles the view when sub-millimeter drift blocks moveEnd, and resumes on real motion', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  const UPPSALA_POS = { x: 3_196_000, y: 1_016_000, z: 5_491_000 };
+  const STOCKHOLM_POS = { x: 3_100_000, y: 1_012_000, z: 5_462_000 };
+  const OSLO_POS = { x: 3_149_000, y: 598_000, z: 5_495_000 };
+  const DIR = { x: 0, y: 0, z: -1 };
+  const UP = { x: 0, y: 1, z: 0 };
+  let pose = {
+    lat: 59.8586,
+    lon: 17.6389,
+    height: 150_000,
+    position: { ...UPPSALA_POS },
+    direction: { ...DIR },
+    up: { ...UP },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  let driftPhase = 0;
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      // ±0.1 mm drift crosses Cesium's ~6.4 um rounding tolerance while staying inside 1 mm settle tolerance.
+      pose: () => {
+        driftPhase += 1;
+        return {
+          ...pose,
+          position: {
+            ...pose.position,
+            x: pose.position.x + (driftPhase % 2 === 0 ? 1e-4 : -1e-4),
+          },
+        };
+      },
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const updates = [];
+  const originalSetView = store.setView;
+  store.setView = (next, options = {}) => {
+    updates.push({ center: next?.center, settled: options.settled });
+    return originalSetView(next, options);
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  assert.deepEqual(updates.at(-1), {
+    center: { lat: 59.8586, lon: 17.6389 },
+    settled: true,
+  });
+  updates.length = 0;
+
+  events.get('moveStart')?.();
+  assert.equal(updates.at(-1).settled, false);
+
+  pose = {
+    lat: 59.3293,
+    lon: 18.0686,
+    height: 150_000,
+    position: { ...STOCKHOLM_POS },
+    direction: { ...DIR },
+    up: { ...UP },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  // Sample 1 detects the large displacement; samples 2, 3, and 4 observe sub-millimeter drift only (settles at 750 ms after rest).
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.deepEqual(updates.at(-1), {
+    center: { lat: 59.3293, lon: 18.0686 },
+    settled: true,
+  });
+
+  // Subsequent large motion without moveEnd or a new moveStart settles at the new destination.
+  updates.length = 0;
+  pose = {
+    lat: 59.9139,
+    lon: 10.7522,
+    height: 150_000,
+    position: { ...OSLO_POS },
+    direction: { ...DIR },
+    up: { ...UP },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.deepEqual(updates.at(-1), {
+    center: { lat: 59.9139, lon: 10.7522 },
+    settled: true,
+  });
+});
+
+test('onChanged reschedules settleTimer to a full interval', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  let pose = {
+    lat: 59.8586,
+    lon: 17.6389,
+    height: 150_000,
+    position: { x: 3_196_000, y: 1_016_000, z: 5_491_000 },
+    direction: { x: 0, y: 0, z: -1 },
+    up: { x: 0, y: 1, z: 0 },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => pose,
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const updates = [];
+  const originalSetView = store.setView;
+  store.setView = (next, options = {}) => {
+    updates.push({ center: next?.center, settled: options.settled });
+    return originalSetView(next, options);
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  updates.length = 0;
+
+  // Hold Uppsala across t=250 ms and t=500 ms (two rest samples, one short of 3),
+  // then jump pose + emit changed at t=740 ms. Without rescheduling, the next tick
+  // would advance prematurely on the prior cadence instead of waiting a full 750 ms.
+  events.get('moveStart')?.();
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(240);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  pose = {
+    ...pose,
+    lat: 59.3293,
+    lon: 18.0686,
+    position: { x: 3_100_000, y: 1_012_000, z: 5_462_000 },
+  };
+  events.get('changed')?.();
+
+  // Check old schedule boundaries (750 ms, 1250 ms) and 1489 ms before exact 1490 ms (740 + 750) settlement.
+  t.mock.timers.tick(10);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(240);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(10);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(239);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(1);
+  assert.deepEqual(updates.at(-1), {
+    center: { lat: 59.3293, lon: 18.0686 },
+    settled: true,
+  });
+});
+
+test('late moveEnd refreshes depth-picked view center even when camera pose is unchanged', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  let picked = { lat: 47.1, lon: 8.5 };
+  const pose = {
+    lat: 47.1,
+    lon: 8.5,
+    height: 150_000,
+    position: { x: 4_300_000, y: 640_000, z: 4_650_000 },
+    direction: { x: 0, y: 0, z: -1 },
+    up: { x: 0, y: 1, z: 0 },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => pose,
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: () => picked,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  events.get('moveStart')?.();
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.equal(store.settledView?.center?.lat, 47.1);
+
+  picked = { lat: 47.09, lon: 8.5 };
+  events.get('moveEnd')?.();
+  assert.deepEqual(store.view?.center, { lat: 47.09, lon: 8.5 });
+});
+
+test('flightEnd after drift-settled state keeps motionPending fenced until camera settles again', async (t) => {
+  const f = inspectorFixture(t);
+  f.pose.lat = 59.8586;
+  f.pose.lon = 17.6389;
+  f.pose.position = { x: 3_196_000, y: 1_016_000, z: 5_491_000 };
+  f.pose.direction = { x: 0, y: 0, z: -1 };
+  f.pose.up = { x: 0, y: 1, z: 0 };
+  f.pose.fovy = 1.0;
+  f.pose.aspectRatio = 1.5;
+
+  await f.openAndRead();
+  f.cameraEvents.get('moveStart')?.();
+  await f.advance(250);
+  await f.advance(250);
+  await f.advance(250);
+  await f.advance(400);
+  const before = f.weatherRequests.length;
+
+  // Short flightEnd exits settled state into active motion without firing changed/moveStart.
+  f.pose.lat = 59.7;
+  f.pose.position = { x: 3_170_000, y: 1_015_000, z: 5_480_000 };
+  f.cameraEvents.get('flightEnd')?.();
+  await nextTick();
+
+  // Keep moving past the 400 ms weather settle delay: motionPending must keep weather fenced.
+  for (const nextLat of [59.71, 59.72, 59.73]) {
+    f.pose.lat = nextLat;
+    f.pose.position = { ...f.pose.position, x: f.pose.position.x + 2_000 };
+    await f.advance(250);
+  }
+  assert.equal(f.weatherRequests.length, before);
+
+  // Once the camera holds still for 3 samples (750 ms), motionPending clears and weather fires after 400 ms.
+  await f.advance(250);
+  await f.advance(250);
+  await f.advance(250);
+  await f.advance(450);
+  assert.equal(f.weatherRequests.length, before + 1);
+  assert.equal(f.weatherRequests.at(-1).lat, 59.73);
+});
+
+test('superseded flightEnd while port.flying is true stays unsettled until flight finishes', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  let flying = true;
+  const pose = {
+    lat: 59.8586,
+    lon: 17.6389,
+    height: 150_000,
+    position: { x: 3_196_000, y: 1_016_000, z: 5_491_000 },
+    direction: { x: 0, y: 0, z: -1 },
+  };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      get flying() {
+        return flying;
+      },
+      pose: () => pose,
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const updates = [];
+  const originalSetView = store.setView;
+  store.setView = (next, options = {}) => {
+    updates.push({ settled: options.settled });
+    return originalSetView(next, options);
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  updates.length = 0;
+
+  events.get('flightEnd')?.();
+  assert.equal(updates.at(-1)?.settled, false);
+
+  flying = false;
+  events.get('flightEnd')?.();
+  assert.equal(updates.at(-1)?.settled, true);
+});
+
+test('settle watcher waits independently for roll (up) and resize (aspectRatio) changes to finish', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  let pose = {
+    lat: 59.8586,
+    lon: 17.6389,
+    height: 150_000,
+    position: { x: 3_196_000, y: 1_016_000, z: 5_491_000 },
+    direction: { x: 0, y: 0, z: -1 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 1, z: 0 },
+    fovy: 1.0,
+    aspectRatio: 1.2,
+    frameIsIdentity: true,
+  };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => pose,
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const updates = [];
+  const originalSetView = store.setView;
+  store.setView = (next, options = {}) => {
+    updates.push({
+      tanX: next?.frustum?.tanX,
+      tanY: next?.frustum?.tanY,
+      settled: options.settled,
+    });
+    return originalSetView(next, options);
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  updates.length = 0;
+
+  // Phase 1: roll (up) alone prevents settlement with aspectRatio held constant.
+  events.get('moveStart')?.();
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  pose = { ...pose, up: { x: 0.1, y: 0.994987, z: 0 } };
+  t.mock.timers.tick(250);
+  pose = { ...pose, up: { x: 0.2, y: 0.979796, z: 0 } };
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.equal(updates.at(-1)?.settled, true);
+
+  // Phase 2: resize (aspectRatio) alone prevents settlement with up held constant.
+  updates.length = 0;
+  events.get('moveStart')?.();
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  pose = { ...pose, aspectRatio: 1.35 };
+  t.mock.timers.tick(250);
+  pose = { ...pose, aspectRatio: 1.5 };
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.notEqual(updates.at(-1)?.settled, true);
+  t.mock.timers.tick(250);
+  assert.equal(updates.at(-1)?.settled, true);
+  assert.ok(
+    Math.abs(updates.at(-1).tanX / updates.at(-1).tanY - 1.5) < 1e-6,
+    'settled frustum reflects final aspectRatio 1.5',
+  );
+});
+
+test('settle watcher detects cumulative sub-tolerance pose creep while anchored under drift', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  let frame = 0;
+  let pose = {
+    lat: 0,
+    lon: 29.35,
+    height: 150_000,
+    position: { x: 6_000_000, y: 0, z: 0 },
+    direction: { x: 0, y: 0, z: -1 },
+    up: { x: 0, y: 1, z: 0 },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => {
+        frame += 1;
+        return {
+          ...pose,
+          position: {
+            ...pose.position,
+            x: pose.position.x + (frame % 2 === 0 ? 1e-4 : -1e-4),
+          },
+        };
+      },
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  events.get('moveStart')?.();
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.deepEqual(store.view?.center, { lat: 0, lon: 29.35 });
+
+  // Creep 5e-6 rad (< 1e-5 per-step tolerance) each tick without moveStart or changed.
+  for (let step = 1; step <= 10; step += 1) {
+    pose = {
+      ...pose,
+      lon: Number((29.35 + step * 0.046).toFixed(4)),
+      direction: { x: step * 5e-6, y: 0, z: -1 },
+    };
+    t.mock.timers.tick(250);
+  }
+  // Hold final heading while residual 0.1 mm position drift continues: final center must settle.
+  pose = { ...pose, lon: 29.81 };
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.deepEqual(store.settledView?.center, { lat: 0, lon: 29.81 });
+});
+
+test('settle watcher continues recovering motion under sub-mm drift even past five minutes', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const UPPSALA_POS = { x: 3_196_000, y: 1_016_000, z: 5_491_000 };
+  const PAN_POS = { x: 3_194_000, y: 1_025_000, z: 5_491_000 };
+  const DIR = { x: 0, y: 0, z: -1 };
+  const UP = { x: 0, y: 1, z: 0 };
+  let basePose = {
+    lat: 59.8586,
+    lon: 17.6389,
+    height: 150_000,
+    heading: 0,
+    pitch: -Math.PI / 2,
+    roll: 0,
+    position: { ...UPPSALA_POS },
+    direction: { ...DIR },
+    up: { ...UP },
+    fovy: 1.0,
+    aspectRatio: 1.5,
+  };
+  let worldFrame = 0;
+  let nowMs = 0;
+  const currentPose = () => ({
+    ...basePose,
+    position: {
+      ...basePose.position,
+      x: basePose.position.x + (worldFrame % 2 === 0 ? 1e-4 : -1e-4),
+    },
+  });
+  const camEvents = createCameraEvents({
+    pose: () => basePose,
+    world: () => {
+      worldFrame += 1;
+      const p = currentPose();
+      return {
+        position: p.position,
+        direction: p.direction,
+        up: p.up,
+        lens: `${p.fovy} ${p.aspectRatio}`,
+      };
+    },
+    report: () => {},
+  });
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: currentPose,
+      viewRectangle: () => null,
+      on: camEvents.on,
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    camEvents.clear();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  camEvents.stepMoveDetection(nowMs);
+  nowMs += 100;
+  camEvents.stepMoveDetection(nowMs);
+
+  // Maintain 0.1 mm drift across > 5 minutes: moveEnd never fires, watcher drops to idle cadence.
+  for (let i = 0; i < 360; i += 1) {
+    nowMs += 1_000;
+    camEvents.stepMoveDetection(nowMs);
+    t.mock.timers.tick(1_000);
+  }
+  assert.deepEqual(store.view?.center, { lat: 59.8586, lon: 17.6389 });
+
+  // Pan 0.1 deg without triggering moveStart/moveEnd/changed; idle poll picks it up and settles.
+  basePose = {
+    ...basePose,
+    lon: 17.7389,
+    position: { ...PAN_POS },
+  };
+  t.mock.timers.tick(2_000);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  t.mock.timers.tick(250);
+  assert.deepEqual(store.view?.center, { lat: 59.8586, lon: 17.7389 });
+});
+
+test('disconnect cancels pending drift settle timers cleanly', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  const pose = {
+    lat: 59.8586,
+    lon: 17.6389,
+    height: 150_000,
+    position: { x: 3_196_000, y: 1_016_000, z: 5_491_000 },
+    direction: { x: 0, y: 0, z: -1 },
+  };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => pose,
+      viewRectangle: () => null,
+      on(event, listener) {
+        events.set(event, listener);
+        return () => events.delete(event);
+      },
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let setViewCalls = 0;
+  const originalSetView = store.setView;
+  store.setView = (next, options) => {
+    setViewCalls += 1;
+    return originalSetView(next, options);
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+  });
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+
+  t.mock.timers.tick(0);
+  const setTimerSpy = t.mock.method(globalThis, 'setTimeout');
+  const clearTimerSpy = t.mock.method(globalThis, 'clearTimeout');
+  const callsBeforeMoveStart = setTimerSpy.mock.calls.length;
+  events.get('moveStart')?.();
+  const settleHandle = setTimerSpy.mock.calls[callsBeforeMoveStart]?.result;
+  assert.ok(settleHandle != null, 'moveStart arms a settle timer handle');
+
+  const countBeforeDisconnect = setViewCalls;
+  const clearCountBeforeDisconnect = clearTimerSpy.mock.calls.length;
+  disconnect();
+  assert.equal(
+    clearTimerSpy.mock.calls
+      .slice(clearCountBeforeDisconnect)
+      .some((call) => Object.is(call.arguments[0], settleHandle)),
+    true,
+    'disconnect explicitly clears the pending settleTimer handle',
+  );
+  t.mock.timers.tick(5_000);
+  assert.equal(setViewCalls, countBeforeDisconnect);
 });
