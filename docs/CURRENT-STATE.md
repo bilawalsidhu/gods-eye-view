@@ -3200,20 +3200,24 @@ its shown quads each frame. A video quad's texture takes the video only on a
 render pass that draws the quad (not a pick pass; the quad shown, in the view
 and not behind the globe), and only for a new frame: one
 `requestVideoFrameCallback` reported since the last copy (its
-`presentedFrames` and `mediaTime`); a moved `currentTime` where no frame is
-reported, or once it runs more than two frame steps past the newest reported
-frame (the reports stopped); or after those events, a seek's frame being
-presented, or the quad showing again. The one exception is the copy that makes
-the texture: a new video material's first update with a current frame always
-runs, whatever pass comes first, a pick pass or a quad out of view included,
-so the quad never draws or picks without a texture. Cesium's material alone
-would copy the video every time the quad's primitive updates. While the active
-camera's video plays on a shown plane, the layer also holds continuous
-rendering (`cctv-projection`), so the scene draws at the Display frame rate
-even when another holder asks for less; the hold follows the video's own
-events, its plane, its stream and other owners' holds, and goes when the
-video pauses, stalls or hides. A
-camera showing a still draws nothing between new images; until its first
+`presentedFrames`, or its `mediaTime` for a loop); a moved `currentTime` where
+no frame is reported; or after those events, a seek's frame being presented,
+or the quad showing again. As a safety net for reports that stop while the
+video plays, it is also copied once 250 ms have passed since its last copy, if
+its `currentTime` moved and (where the browser counts them,
+`getVideoPlaybackQuality`) its decoder made a frame meanwhile; a timer asks
+for that frame, so a scene drawn only on request recovers too (at most four
+frames a second, only while the video plays and its quad shows). The one
+exception is the copy that makes the texture: a new video material's first
+update with a current frame always runs, whatever pass comes first, a pick
+pass or a quad out of view included, so the quad never draws or picks without
+a texture. Cesium's material alone would copy the video every time the quad's
+primitive updates. While the active camera's video plays on a shown plane, the
+layer also holds continuous rendering (`cctv-projection`), so the scene draws
+at the Display frame rate even when another holder asks for less; the hold
+follows the video's own events, its plane, its stream and other owners' holds,
+and goes when the video pauses, stalls or hides. A camera showing a still
+draws nothing between new images; until its first
 still arrives, its placeholder reaches the plane about once a second. The
 coverage cohort (the active camera and its nearest neighbours) is ranked in
 one bounded pass and kept until the active camera, the catalog or a camera's
