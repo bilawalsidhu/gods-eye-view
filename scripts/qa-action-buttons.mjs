@@ -169,15 +169,43 @@ try {
       ]),
     calibration,
   );
+  const ensureSheetForPanel = async (panel) => {
+    await page.waitForFunction(
+      () =>
+        document.body.classList.contains('mobile-shell') ===
+        matchMedia('(max-width: 720px)').matches,
+      { timeout: 10_000, polling: 50 },
+    );
+    const sheet = panel === 'scene-panel' ? 'layers' : null;
+    if (sheet) {
+      await page.evaluate((target) => {
+        if (
+          document.body.classList.contains('mobile-shell') &&
+          document.body.dataset.mobileSheet !== target
+        ) {
+          document
+            .querySelector(`#mobile-tab-bar [data-mobile-sheet="${target}"]`)
+            ?.click();
+        }
+      }, sheet);
+    }
+    await page.evaluate((panel) => {
+      window.__godsEyeView.styleManager.setPanelCollapsed(panel, false, {
+        persist: false,
+        syncShare: false,
+      });
+    }, panel);
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+  };
   for (const width of [1440, 620, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const panel of ['scene-panel']) {
-      await page.evaluate((panel) => {
-        window.__godsEyeView.styleManager.setPanelCollapsed(panel, false, {
-          persist: false,
-          syncShare: false,
-        });
-      }, panel);
+      await ensureSheetForPanel(panel);
       const fit = await page.$eval(`#${panel}`, (root) => {
         const buttons = [...root.querySelectorAll('.gev-action-button')];
         const rect = root.getBoundingClientRect();
@@ -223,18 +251,17 @@ try {
     { timeout: 60000 },
   );
   for (const panel of ['scene-panel']) {
-    await page.evaluate((panel) => {
-      window.__godsEyeView.styleManager.setPanelCollapsed(panel, false, {
-        persist: false,
-        syncShare: false,
-      });
-    }, panel);
+    await ensureSheetForPanel(panel);
     const translated = await page.$eval(`#${panel}`, (root) => {
       const buttons = [...root.querySelectorAll('.gev-action-button')];
       return (
         document.documentElement.lang === 'ru' &&
         buttons.length > 0 &&
-        buttons.every((node) => node.scrollWidth <= node.clientWidth)
+        buttons.every(
+          (node) =>
+            node.getBoundingClientRect().width > 0 &&
+            node.scrollWidth <= node.clientWidth,
+        )
       );
     });
     check(`Russian ${panel} action labels fit at 390px`, translated);
