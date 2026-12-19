@@ -1,3 +1,14 @@
+/** A phone held sideways: short, and narrower than a tablet. */
+export const SHORT_LANDSCAPE_MEDIA_QUERY =
+  '(max-width: 1023px) and (max-height: 520px)';
+export const MOBILE_SHELL_MEDIA_QUERY = `(max-width: 720px), ${SHORT_LANDSCAPE_MEDIA_QUERY}`;
+/**
+ * The voice and chat panels' phone sheet. Its width follows the chat's own
+ * breakpoint (ai-chat.css, 719.98px), so a 720px window docks them as on a
+ * desktop; a phone held sideways gets the sheet as the shell does.
+ */
+export const ASSISTANT_SHEET_MEDIA_QUERY = `(max-width: 719.98px), ${SHORT_LANDSCAPE_MEDIA_QUERY}`;
+
 /**
  * Resolve a vertically centered panel slot inside a HUD rail while respecting
  * live rectangles that intersect that rail. A rectangle above the viewport
