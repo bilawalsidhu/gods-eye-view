@@ -1970,6 +1970,7 @@
   "src/ui/omnibarWorkflows.test.mjs",
   "src/voice/workflowActions.test.mjs",
   "server/providers/space/amateurSatellites.test.mjs",
+  "src/data/cctvMonteHermoso.test.mjs",
   "src/data/detectionSolve.test.mjs",
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
