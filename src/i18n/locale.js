@@ -23,6 +23,7 @@ export const LOCALE_NAMES = Object.freeze({
   pt: 'Português (Brasil)',
   ru: 'Русский',
   sv: 'Svenska',
+  tr: 'Türkçe',
   uk: 'Українська',
   'zh-CN': '中文（简体）',
   'zh-Hant': '中文（繁體）',
