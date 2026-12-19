@@ -102,8 +102,19 @@ export function createQuadSets({
   /** Materials replaced this frame, destroyed once it has drawn. */
   const retired = [];
 
-  /** Media events after which a video draws again, with no frame asked. */
-  const VIDEO_EVENTS = ['play', 'playing', 'canplay', 'loadeddata', 'seeked'];
+  /**
+   * Media events after which a video draws again, with no frame asked. A
+   * pause is one: the video may have moved on past its last reported frame,
+   * and once paused its frames are no longer followed.
+   */
+  const VIDEO_EVENTS = [
+    'play',
+    'playing',
+    'canplay',
+    'loadeddata',
+    'seeked',
+    'pause',
+  ];
 
   /** Ask for frames on the entry's video's events, while it shows one. */
   function watchVideo(entry) {

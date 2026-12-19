@@ -3195,7 +3195,7 @@ recorded stream waits for its video. A frame request that a newer request
 or a teardown replaced changes nothing. The monitor plane's draw set
 (`src/render/cesium/drawQuads.js`) asks for the frames that bind a new
 still, and a shown, playing video quad for each next frame, waking on the
-video's play, playing, canplay, loadeddata and seeked; it walks only its
+video's play, playing, canplay, loadeddata, seeked and pause; it walks only its
 shown quads each frame. A video quad's texture takes the video once for each
 new frame (counted by `requestVideoFrameCallback`, or where that is missing,
 a moved `currentTime`), and after those events or the quad showing again,

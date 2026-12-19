@@ -329,8 +329,11 @@ function videoQuadScene(t) {
       record.host = host;
     },
     lineWidth: (px) => px,
-    requestRender() {},
+    requestRender() {
+      renders.asked++;
+    },
   });
+  const renders = { asked: 0 };
   const video = playingVideo();
   Object.assign(video, {
     currentTime: 0,
@@ -408,6 +411,7 @@ function videoQuadScene(t) {
     over,
     present,
     passes,
+    renders,
     setVisibility: (v) => (visibility = v),
   };
 }
@@ -500,12 +504,17 @@ test('a quad hidden, out of view or only picked copies nothing, and takes what i
 });
 
 test('a paused video copies nothing until it seeks or plays; a seek copies the frame it lands on', (t) => {
-  const { over, present, video } = videoQuadScene(t);
+  const { over, present, video, renders } = videoQuadScene(t);
   over();
   present();
   assert.equal(over(), 1);
+  // It plays on past its last reported frame, then pauses before the next.
+  video.currentTime += 1 / 15;
   video.paused = true;
-  assert.ok(over() <= 1, 'pausing: at most the frame it paused on');
+  const asked = renders.asked;
+  video.emit('pause');
+  assert.ok(renders.asked > asked, 'pausing asks for a frame');
+  assert.equal(over(), 1, 'that frame copies the frame it paused on');
   assert.equal(over(5), 0, 'paused: nothing copied');
   assert.equal(video.pending.size, 0, 'a paused video is not followed');
 
