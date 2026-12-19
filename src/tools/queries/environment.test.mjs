@@ -568,7 +568,11 @@ test('the situation brief combines available sections and marks failures', async
   assert.equal(
     result.summary,
     'Situation in Austin, Texas: Weather at Austin, Texas: overcast, 26°C, wind 5 km/h. ' +
-      '1 earthquake of M2.5+ in the last 24 hours in Austin, Texas; strongest M3.1 near Austin.',
+      '1 earthquake of M2.5+ in the last 24 hours in Austin, Texas; strongest M3.1 near Austin. ' +
+      // Sections that could not be read are said, never left out, with the
+      // reason when the tool knows it.
+      'Fires: unavailable. Fire detections need a NASA FIRMS key configured for this server. ' +
+      'Cyclones: unavailable.',
   );
   assert.deepEqual(Object.keys(result.data.sections), [
     'weather',
@@ -635,6 +639,7 @@ test('military awareness gathers contacts around a point and marks failures', as
     result.summary,
     'Military awareness within 100 km of 32.7000, -117.2000: ' +
       '1 military aircraft in 100 km around 32.700, -117.200. ' +
+      'Other aircraft: unavailable. ' +
       '1 mapped military installation in 100 km around 32.700, -117.200.',
   );
   assert.deepEqual(Object.keys(result.data.sections), [
