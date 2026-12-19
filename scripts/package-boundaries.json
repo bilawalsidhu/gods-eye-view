@@ -6963,7 +6963,8 @@
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
       "src/ui/worldAgeWatch.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7977,7 +7978,8 @@
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",
