@@ -233,6 +233,7 @@ test('a docked stream source with no media URL is no stream', (t) => {
     url,
     feedType: 'hls',
     key: '/m?at=1',
+    refreshUrl: null,
   });
 });
 
