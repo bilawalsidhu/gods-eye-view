@@ -40,6 +40,7 @@ import {
 import {
   applyCockpitVisionStageIntensities,
   captureCockpitVisionBaseline,
+  cockpitVisionModeForStyle,
   cockpitVisionTargetStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
@@ -122,7 +123,7 @@ export class VisualSettings {
         this.stages[style].uniforms[uniformName] = uniformValue;
         this._recordStyleParamOverride(style, uniformName, uniformValue);
       }
-      this._updateSliderPanel(style, { reveal: false });
+      this._refreshParameters();
     }
     if (typeof bloomIntensity === 'number') {
       const intensity = decodeBloomIntensity(bloomIntensity, bloomVersion);
@@ -231,6 +232,7 @@ export class VisualSettings {
       effects: findEffects(viewer),
       viewer,
       sky: () => findGlobe(viewer)?.sky,
+      getMilkyWay: () => store.act('getSkyMilkyWay'),
       requestRender: services.governorRequestRender,
       holdRender: services.holdContinuousRender,
       releaseRender: services.releaseContinuousRender,
@@ -493,7 +495,7 @@ export class VisualSettings {
     }
   }
 
-  _syncCockpitInheritedStyle() {
+  _syncCockpitInheritedStyle({ restore, revealParameters }) {
     if (!this.cockpitView?.active || !this.stages) return;
     this._cockpitVisionRestore = Object.fromEntries(
       Object.keys(this.stages).map((name) => [
@@ -502,7 +504,12 @@ export class VisualSettings {
       ]),
     );
     for (const name of Object.keys(this.stages)) this.transitions.delete(name);
-    this.cockpitView.setVisionMode(this.cockpitView.visionMode);
+    // A shared map style takes effect on exit. Only a direct choice also
+    // changes the current Cockpit vision.
+    if (!restore) {
+      const mode = cockpitVisionModeForStyle(this.activeStyle);
+      this.cockpitView.setVisionMode(mode, { revealParameters });
+    }
   }
 
   _revealCockpitStyleParameters({ openDisplay = false } = {}) {
@@ -931,11 +938,7 @@ export class VisualSettings {
     if (det.mode) this._setDetectionMode(String(det.mode).toUpperCase());
   }
 
-  /**
-   * @param {{keepHudVariant?: boolean}} [options] `keepHudVariant` keeps the
-   *   current HUD layout (Visual's reset).
-   */
-  _applyGlobalPostDefaults({ keepHudVariant = false } = {}) {
+  _applyGlobalPostDefaults() {
     const defaults = GLOBAL_POST_DEFAULTS;
     if (typeof defaults.bloom?.intensity === 'number') {
       this._setBloomIntensity(clampBloomIntensity(defaults.bloom.intensity), {
@@ -954,7 +957,7 @@ export class VisualSettings {
       this._setSharpenEnabled(defaults.sharpen.enabled);
     }
 
-    if (defaults.hudVariant && !keepHudVariant) {
+    if (defaults.hudVariant) {
       this._setHudVariant(defaults.hudVariant);
     }
     if (typeof defaults.hudVisible === 'boolean') {
@@ -1575,12 +1578,15 @@ export class VisualSettings {
     const { setDetectionStyle } = this.services;
     if (!restore) this.shareLinkManager?.claimRestoreLane?.('visual');
     if (styleName === this.activeStyle) {
+      // Cockpit's own controls can diverge from the current map style.
+      this._syncCockpitInheritedStyle({ restore, revealParameters });
       if (revealParameters && styleName !== 'normal')
         this._revealStyleParameters();
       return;
     }
 
     const previousStyle = this.activeStyle;
+    const keepVision = restore && this.cockpitView?.active;
     this.activeStyle = styleName;
     document.documentElement.dataset.gevStyle = styleName;
 
@@ -1589,7 +1595,11 @@ export class VisualSettings {
     this.setCelestialRingEnabled(false, { syncShare: false, focus: false });
 
     // Transition out the previous shader style
-    if (previousStyle !== 'normal' && this.stages[previousStyle]) {
+    if (
+      !keepVision &&
+      previousStyle !== 'normal' &&
+      this.stages[previousStyle]
+    ) {
       this._startTransition(
         previousStyle,
         this.stages[previousStyle].uniforms.intensity,
@@ -1598,7 +1608,7 @@ export class VisualSettings {
     }
 
     // Transition in the new shader style
-    if (styleName !== 'normal' && this.stages[styleName]) {
+    if (!keepVision && styleName !== 'normal' && this.stages[styleName]) {
       this._startTransition(
         styleName,
         this.stages[styleName].uniforms.intensity,
@@ -1614,7 +1624,8 @@ export class VisualSettings {
     this._publishActiveStyle(styleName);
 
     // Update parameter sliders
-    this._updateSliderPanel(styleName, { reveal: revealParameters });
+    if (!keepVision)
+      this._updateSliderPanel(styleName, { reveal: revealParameters });
 
     // Notify HUD (color adaptation + auto show/hide)
     this.hud.onStyleChange(styleName);
@@ -1629,7 +1640,7 @@ export class VisualSettings {
       }),
     );
 
-    this._syncCockpitInheritedStyle();
+    this._syncCockpitInheritedStyle({ restore, revealParameters });
 
     // Notify share link manager
     this.shareLinkManager.onStyleChange(styleName);

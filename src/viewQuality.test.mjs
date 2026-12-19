@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPinia } from 'pinia';
+import { createStubRenderer } from './render/stub/index.js';
 import { memoryStorage } from './testSupport/memoryStorage.mjs';
 import { useDisplayStore } from './ui/stores/display.js';
 import { createViewFrameRate } from './viewFrameRate.js';
@@ -238,7 +239,53 @@ test('a partial renderer gets only its supported keys and sample counts, even if
   ]);
 });
 
-test('missing or wholly unsupported quality is disabled without overwriting a saved preference', () => {
+test('reset clears Low detail even after returning to Auto', (t) => {
+  const renderer = createStubRenderer();
+  const { quality } = renderer;
+  const store = useDisplayStore(createPinia());
+  const view = createViewQuality({ store, quality, storage: memoryStorage() });
+  t.after(() => {
+    view.destroy();
+    renderer.destroy();
+  });
+  assert.equal(store.quality.resolved, 'high');
+  quality.set({ targetFps: 90 });
+  const expected = quality.get();
+  for (const returnToAuto of [false, true]) {
+    store.act('setQualityPreset', 'low');
+    assert.equal(quality.get().imageryDetail, 0.5);
+    if (returnToAuto) store.act('setQualityPreset', 'auto');
+    store.act('resetQualityPreset');
+    assert.deepEqual(quality.get(), expected);
+  }
+});
+
+test('reset restores a supported detail when Auto has no supported settings', () => {
+  const store = useDisplayStore(createPinia());
+  let imageryDetail = 1;
+  createViewQuality({
+    store,
+    storage: memoryStorage({ [key]: 'low' }),
+    quality: {
+      knobs: () => [{ key: 'imageryDetail' }],
+      get: () => ({ imageryDetail }),
+      set(patch) {
+        imageryDetail = patch.imageryDetail;
+      },
+    },
+  });
+  assert.equal(imageryDetail, 0.5);
+
+  store.act('setQualityPreset', 'auto');
+  assert.equal(store.quality.available, false);
+  assert.equal(imageryDetail, 0.5);
+
+  store.act('resetQualityPreset');
+  assert.equal(imageryDetail, 1);
+  assert.equal(store.quality.available, true);
+});
+
+test('unsupported quality keeps the saved preference until an explicit reset', () => {
   for (const quality of [
     undefined,
     { knobs: () => [{ key: 'targetFps' }], set: assert.fail },
@@ -254,5 +301,9 @@ test('missing or wholly unsupported quality is disabled without overwriting a sa
     });
     store.act('setQualityPreset', 'ultra');
     assert.equal(storage.getItem(key), 'high');
+    store.act('resetQualityPreset');
+    assert.equal(store.quality.preset, 'auto');
+    assert.equal(store.quality.available, false);
+    assert.equal(storage.getItem(key), 'auto');
   }
 });

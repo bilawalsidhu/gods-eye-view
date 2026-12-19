@@ -807,6 +807,7 @@ export class StyleManager extends ShellFacade {
         sharpenEnabled: this.sharpenEnabled,
         celestialRing: this.celestialRing,
         celestialRingEnabled: this.celestialRingEnabled,
+        animeIntensity: this._visualSettings.stages.anime?.uniforms.intensity,
         _models3dEnabled: this._models3dEnabled,
       }),
       claimDetection: () => {

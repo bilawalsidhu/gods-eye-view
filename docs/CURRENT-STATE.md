@@ -1409,14 +1409,19 @@ for less than 50% opens at 50%. Scenes do not
 save it: a scene shot leaves the opacity as it is.
 
 Reset to default (`resetVisual` in `src/ui/displayBindings.js`) brings back
-the out-of-the-box look: the Normal style, the first-run post defaults
-(bloom off, sharpen on at 49%, the HUD shown, Dense detection at 75%
-with its fade and outside opacity, the celestial ring off), Elastic
-allocation, Scope on at 100% feather and 100% opacity, and 3D aircraft on in
-Proximity. The HUD layout stays as the viewer set it. Inside Contacts, which
-lends detection for the session, the reset's detection becomes what leaving
-Contacts puts back and what a share link carries. It leaves the map source, the pinned scope terminus, Sonar's
-settings, other styles' parameters, the layers and the panels alone.
+the out-of-the-box look: the Normal style, every style's default parameters,
+the first-run post defaults (bloom off, sharpen on at 49%, the HUD shown in
+Tactical layout, Dense detection at 75% with its fade and outside opacity,
+the celestial ring off), the Dual Reg HUD style, Sonar off with its default
+settings, the renderer's default sky switches and Milky Way brightness,
+Auto quality, 60 FPS, Weighted allocation, Scope on at
+100% feather and 100% opacity, and 3D aircraft on in Proximity.
+On a renderer without those controls, Reset still clears the saved quality
+and sky choice.
+Inside Contacts, which lends detection for the session, the reset's detection
+becomes what leaving Contacts puts back and what a share link carries. It
+leaves the map source, the pinned scope terminus, the layers and the panels
+alone.
 
 With Scope off the side rails, open panels and the dock carry a soft
 drop shadow and the rails' labels and icons a text shadow
@@ -2315,7 +2320,7 @@ in a scene shot. A restored state turns Sonar on when it names Cyber or carries
 that mark, and off otherwise.
 An explicit Sonar toggle or validated voice setting takes visual restore
 authority, so a delayed share-link restore cannot undo the newer choice.
-Choosing Reset Visual keeps the HUD layout and the Sonar setting.
+Reset to default turns Sonar off and restores its default settings.
 
 Sonar has one contact-highlighting method. Native Cesium points, billboards and
 labels are treated in GPU draw commands without replacing their positions,
@@ -4388,6 +4393,8 @@ already in use, so a FLIR map opens on the existing FLIR item while
 Normal remains available exactly once. NONE is not offered. Cockpit choices
 temporarily override the map preset, while Exit Cockpit and Reset both restore
 the captured map style and its exact shader intensities.
+A style key 1–6 or a preset click in Cockpit switches the vision treatment
+to that style, including the style already on the map.
 Selecting a Cockpit vision treatment with configurable parameters opens
 Cockpit Display and reveals those parameters through the right-side
 accordion; an inherited parameterless Normal preset does not force it open.

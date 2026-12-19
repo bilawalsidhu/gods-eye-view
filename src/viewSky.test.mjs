@@ -5,10 +5,10 @@ import { bindRenderer } from './render/rendererOf.js';
 import { createStubRenderer } from './render/stub/index.js';
 import { createViewSky } from './viewSky.js';
 
-function setup(saved = new Map()) {
-  const renderer = createStubRenderer();
+function setup(saved = new Map(), { withSky = true } = {}) {
+  const renderer = withSky ? createStubRenderer() : null;
   const host = {};
-  const unbind = bindRenderer(host, renderer);
+  const unbind = renderer ? bindRenderer(host, renderer) : null;
   const published = [];
   const owners = [];
   const store = {
@@ -31,8 +31,8 @@ function setup(saved = new Map()) {
     sky,
     done() {
       sky.destroy();
-      unbind();
-      renderer.destroy();
+      unbind?.();
+      renderer?.destroy();
     },
   };
 }
@@ -82,6 +82,41 @@ test('a switch or the Milky Way slider sets the sky, shows it and is kept for th
   assert.equal(again.stars, false);
   assert.equal(again.milkyWay, 0.4);
   next.done();
+});
+
+test('resetSky restores the boot sky and clears choices across visits', () => {
+  const first = setup();
+  const boot = first.renderer.globe.sky.get();
+  const shown = first.published.at(-1);
+  first.act('setSkySwitch', 'lighting', !boot.lighting);
+  first.done();
+
+  const next = setup(first.saved);
+  assert.equal(next.renderer.globe.sky.get().lighting, !boot.lighting);
+  next.act('setSkySwitch', 'stars', !boot.stars);
+  next.act('setSkyMilkyWay', 20);
+  next.renderer.globe.sky.set({ fog: !boot.fog });
+  const before = next.published.length;
+  next.act('resetSky');
+  assert.deepEqual(next.renderer.globe.sky.get(), { ...boot, fog: !boot.fog });
+  assert.deepEqual(next.published.slice(before), [shown]);
+  assert.deepEqual(JSON.parse(next.saved.get('godsEyeView.viewSky')), {});
+  next.done();
+
+  const reload = setup(next.saved);
+  assert.deepEqual(reload.renderer.globe.sky.get(), boot);
+  reload.done();
+});
+
+test('resetSky clears a saved preference when this renderer has no sky', () => {
+  const key = 'godsEyeView.viewSky';
+  const s = setup(new Map([[key, '{"stars":false}']]), { withSky: false });
+  assert.equal(s.published.at(-1), null);
+  s.act('setSkySwitch', 'stars', true);
+  assert.equal(s.saved.get(key), '{"stars":false}');
+  s.act('resetSky');
+  assert.deepEqual(JSON.parse(s.saved.get(key)), {});
+  s.done();
 });
 
 test('destroy hides the group and stops answering its controls', () => {
