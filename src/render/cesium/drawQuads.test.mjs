@@ -310,7 +310,10 @@ test("a shown video's size is kept as numbers: the same size keeps its material,
  */
 function videoQuadScene(t) {
   stubImageClasses(t);
-  t.mock.method(performance, 'now', () => 0);
+  // A wall clock the test moves, timers on it.
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const uploads = [];
   t.mock.method(Cesium.Primitive.prototype, 'update', function (frameState) {
     if (!this.show) return;
@@ -336,6 +339,11 @@ function videoQuadScene(t) {
   const renders = { asked: 0 };
   const video = playingVideo();
   Object.assign(video, {
+    // Frames its decoder made, as `getVideoPlaybackQuality` counts them.
+    decoded: 0,
+    getVideoPlaybackQuality() {
+      return { totalVideoFrames: this.decoded };
+    },
     currentTime: 0,
     videoWidth: 640,
     videoHeight: 360,
@@ -387,10 +395,11 @@ function videoQuadScene(t) {
     context: {},
   };
   /** One frame: before it, the primitives' updates, after it. */
+  /** One frame; true when it asks for the next at once. */
   const frame = () => {
     sets.beforeRender([record]);
     record.host.update(frameState);
-    sets.afterRender([record]);
+    return sets.afterRender([record]);
   };
   /** Uploads over `n` frames. */
   const over = (n = 1) => {
@@ -401,7 +410,50 @@ function videoQuadScene(t) {
   /** The video moves on a frame, reported if a callback waits for it. */
   const present = (dt = 1 / 15) => {
     video.currentTime += dt;
+    video.decoded++;
     if (video.pending.size) video.present();
+  };
+  /** Wall time passes; the clock of a playing video runs with it. */
+  const wait = (ms) => {
+    now += ms;
+    if (!video.paused) video.currentTime += ms / 1000;
+    t.mock.timers.tick(ms);
+  };
+  /**
+   * Play for `ms`, a millisecond at a time: the decoder makes a frame after
+   * each of `gaps` in turn (reported unless `report` is false), and the
+   * scene draws at 60 Hz, or with `demand` only when asked.
+   * @returns {{frames: number, uploads: number[], renders: number}} The
+   *   frames made, the times of the frames that copied, and the frames
+   *   drawn.
+   */
+  const play = ({ ms, gaps = [1000 / 15], report = true, demand = false }) => {
+    let nextFrame = gaps[0];
+    let gap = 0;
+    let nextDraw = 1000 / 60;
+    let served = renders.asked;
+    let wanted = false;
+    const out = { frames: 0, uploads: [], renders: 0 };
+    for (let at = 1; at <= ms; at++) {
+      wait(1);
+      if (at >= nextFrame) {
+        video.decoded++;
+        out.frames++;
+        if (report && video.pending.size) video.present();
+        nextFrame += gaps[++gap % gaps.length];
+      }
+      const draw = demand
+        ? wanted || renders.asked > served
+        : at >= nextDraw;
+      if (!draw) continue;
+      if (!demand) nextDraw += 1000 / 60;
+      served = renders.asked;
+      const before = uploads.length;
+      wanted = frame();
+      out.renders++;
+      if (uploads.length > before) out.uploads.push(at);
+    }
+    return out;
   };
   return {
     sets,
@@ -412,6 +464,14 @@ function videoQuadScene(t) {
     present,
     passes,
     renders,
+    wait,
+    play,
+    /** Make its texture, then have it report a frame. */
+    start() {
+      frame();
+      present();
+      frame();
+    },
     setVisibility: (v) => (visibility = v),
   };
 }
@@ -447,34 +507,154 @@ test('a video whose frames are not reported is copied when its time moves', (t) 
   assert.equal(over(3), 1, 'its time moved: one copy');
 });
 
-test('a playing video whose frame callbacks stop is still copied as its time moves, not frozen', (t) => {
-  const { over, present, video } = videoQuadScene(t);
-  over();
-  present();
-  present();
-  assert.equal(over(), 1);
-  // The callbacks stop; playback goes on.
-  const copiedAt = [];
-  for (let i = 0; i < 10; i++) {
-    video.currentTime += 1 / 15;
-    if (over()) copiedAt.push(video.currentTime);
-  }
-  assert.ok(copiedAt.length >= 5, `copied ${copiedAt.length} of 10 renders`);
-  assert.equal(copiedAt.at(-1), video.currentTime, 'its newest frame shows');
+/** The longest wait between copies once a video's frame reports stop. */
+const SAFETY_NET_MS = 250;
+
+/** The gaps between copy times, in ms. */
+const gapsOf = (times) => times.slice(1).map((at, i) => at - times[i]);
+
+/** Assert copies keep coming about every safety-net wait after `from`. */
+function assertRecovers(uploads, from, ms) {
+  assert.ok(uploads.length >= 2, `copied ${uploads.length} times`);
+  assert.ok(
+    uploads[0] - from <= SAFETY_NET_MS + 20,
+    `first copy ${uploads[0] - from} ms in`,
+  );
+  for (const gap of gapsOf(uploads))
+    assert.ok(gap <= SAFETY_NET_MS + 20, `a ${gap} ms wait`);
+  assert.ok(ms - uploads.at(-1) <= SAFETY_NET_MS + 20, 'copies keep coming');
+}
+
+test('a steady 15 fps video at 60 Hz copies once per frame', (t) => {
+  const { start, play } = videoQuadScene(t);
+  start();
+  const run = play({ ms: 3000 });
+  assert.equal(run.uploads.length, run.frames, 'one copy per frame');
 });
 
-test("a playing video's clock moving every render copies nothing more than its frames", (t) => {
-  const { over, present, video } = videoQuadScene(t);
+test('a video with uneven frame gaps copies once per frame', (t) => {
+  const { start, play } = videoQuadScene(t);
+  start();
+  const run = play({ ms: 4000, gaps: [33, 300] });
+  assert.equal(run.uploads.length, run.frames, 'one copy per frame');
+});
+
+test('a steady 1 fps camera copies once per frame', (t) => {
+  const { start, play } = videoQuadScene(t);
+  start();
+  const run = play({ ms: 10_000, gaps: [1000] });
+  assert.equal(run.frames, 10);
+  assert.equal(run.uploads.length, 10, 'one copy per frame');
+});
+
+test('a video whose callbacks have reported no frame yet is copied as its clock moves', (t) => {
+  const { over, play, video } = videoQuadScene(t);
   over();
-  // The scene draws four times a video frame; the clock moves each draw,
-  // as a browser's does while it plays.
-  let copies = 0;
-  for (let i = 0; i < 40; i++) {
-    if (i % 4 === 0) present(0);
-    copies += over();
-    video.currentTime += 1 / 60;
-  }
-  assert.equal(copies, 10, 'one copy per frame presented');
+  const run = play({ ms: 500, report: false });
+  assert.ok(run.uploads.length >= run.frames, 'never frozen');
+  assert.equal(video.pending.size, 1, 'a callback waits for its first frame');
+  const reported = play({ ms: 2000 });
+  // Its first report comes with its next frame, 1/15 s in.
+  assert.equal(
+    reported.uploads.filter((at) => at >= 1000 / 15).length,
+    reported.frames,
+    'once it reports: one copy per frame',
+  );
+});
+
+test('a video whose frame reports stop is copied about every 250 ms', (t) => {
+  const { over, play } = videoQuadScene(t);
+  over();
+  play({ ms: 500 });
+  const run = play({ ms: 2000, report: false });
+  assertRecovers(run.uploads, 0, 2000);
+});
+
+test('without a decoded frame count, a video whose reports stop is still copied about every 250 ms', (t) => {
+  const { over, play, video } = videoQuadScene(t);
+  delete video.getVideoPlaybackQuality;
+  over();
+  play({ ms: 500 });
+  const run = play({ ms: 2000, report: false });
+  assertRecovers(run.uploads, 0, 2000);
+});
+
+test('after a forward seek, a video whose reports stop recovers within 250 ms', (t) => {
+  const { over, play, present, video } = videoQuadScene(t);
+  over();
+  play({ ms: 500 });
+  video.currentTime = 120;
+  video.emit('seeking');
+  video.emit('seeked');
+  present(0);
+  over();
+  const run = play({ ms: 3000, report: false });
+  assertRecovers(run.uploads, 0, 3000);
+});
+
+test('shown again after 60 s hidden, a video whose reports stop recovers within 250 ms', (t) => {
+  const { over, play, put, present, wait } = videoQuadScene(t);
+  over();
+  play({ ms: 500 });
+  put(false);
+  over();
+  wait(60_000);
+  put(true);
+  assert.equal(over(), 1, 'shown again: its frame copied');
+  present();
+  over();
+  const run = play({ ms: 3000, report: false });
+  assertRecovers(run.uploads, 0, 3000);
+});
+
+test('drawn only on request, a video whose reports stop asks for frames and is copied about every 250 ms', (t) => {
+  const { over, play } = videoQuadScene(t);
+  over();
+  play({ ms: 500 });
+  const run = play({ ms: 3000, report: false, demand: true });
+  assertRecovers(run.uploads, 0, 3000);
+  assert.ok(
+    run.renders <= (3000 / SAFETY_NET_MS) * 2,
+    `${run.renders} frames asked in 3 s`,
+  );
+});
+
+test('drawn only on request, a video reporting its frames asks for no frame more than it has', (t) => {
+  const { start, play } = videoQuadScene(t);
+  start();
+  const run = play({ ms: 3000, demand: true });
+  assert.equal(run.uploads.length, run.frames, 'one copy per frame');
+  assert.ok(
+    run.renders <= run.frames + 3000 / SAFETY_NET_MS,
+    `${run.renders} frames for ${run.frames}`,
+  );
+});
+
+test('paused, hidden or destroyed, a video quad keeps no timer asking for frames', (t) => {
+  const { over, play, put, record, video, wait, renders } = videoQuadScene(t);
+  const quiet = (what) => {
+    const asked = renders.asked;
+    wait(5000);
+    assert.equal(renders.asked, asked, `${what}: no frame asked`);
+  };
+  over();
+  play({ ms: 500 });
+  video.paused = true;
+  video.emit('pause');
+  over();
+  quiet('paused');
+  video.paused = false;
+  video.emit('play');
+  over();
+  play({ ms: 500 });
+  put(false);
+  over();
+  quiet('hidden');
+  put(true);
+  over();
+  play({ ms: 500 });
+  record.host.destroy();
+  quiet('destroyed');
 });
 
 test('a quad hidden, out of view or only picked copies nothing, and takes what it missed once drawn', (t) => {

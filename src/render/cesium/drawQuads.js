@@ -17,25 +17,29 @@
  *   named, so the two drawn frames after a change are asked for (asked
  *   for again once a hidden quad shows).
  * - A video is read into its texture once for each new frame it has, on a
- *   frame that draws its quad: Cesium's material would copy it every time
- *   the quad's primitive updates (each drawn frame, pick passes and off
- *   screen too). Its material's first update with a current frame makes
- *   the texture and always runs, on whatever pass comes first, a pick pass
- *   or a quad out of view included, so the quad never draws or picks
- *   without one. After that, its update runs only on a render pass that
- *   draws the quad (not a pick pass; the quad shown, in the view and not
- *   behind the globe), and only when the video reported a frame since the
- *   last read (`requestVideoFrameCallback`'s `presentedFrames` and
- *   `mediaTime`), or its `currentTime` moved where no frame is reported or
- *   ran past the newest reported frame by more than two frame steps (its
- *   reports stopped), or a read is due: after the video plays, pauses,
- *   seeks, has data again or gets a new source, when a seek's frame is
- *   presented, and when its quad shows again. A quad that does not draw
- *   takes the newest frame once it draws again. A video keeps frames
- *   coming while it plays and its quad shows (starting again as it plays,
- *   seeks or has data again); a video whose size changes is read at its
- *   new size. A change between a video and another source makes a new
- *   material, so neither reads into the other's texture.
+ *   frame that draws its quad: Cesium's material would copy it every time the
+ *   quad's primitive updates (each drawn frame, pick passes and off screen
+ *   too). Its material's first update with a current frame makes the texture
+ *   and always runs, on whatever pass comes first, a pick pass or a quad out
+ *   of view included, so the quad never draws or picks without one. After
+ *   that, its update runs only on a render pass that draws the quad (not a
+ *   pick pass; the quad shown, in the view and not behind the globe), and only
+ *   when the video reported a frame since the last read
+ *   (`requestVideoFrameCallback`'s `presentedFrames`, or its `mediaTime` for a
+ *   loop), or its `currentTime` moved where no frame is reported, or a read is
+ *   due: after the video plays, pauses, seeks, has data again or gets a new
+ *   source, when a seek's frame is presented, and when its quad shows again.
+ *   As a safety net for frame reports that stop while the video plays, it is
+ *   also read once 250 ms have passed since its last read, if its
+ *   `currentTime` moved and (where the browser counts them) its decoder made a
+ *   frame meanwhile; a timer asks for that frame, so a scene drawn only on
+ *   request is read too (at most four frames a second, only while the video
+ *   plays and its quad shows). A quad that does not draw takes the newest
+ *   frame once it draws again. A video keeps frames coming while it plays and
+ *   its quad shows (starting again as it plays, seeks or has data again); a
+ *   video whose size changes is read at its new size. A change between a video
+ *   and another source makes a new material, so neither reads into the other's
+ *   texture.
  * - Quads are lit by the scene's light and always draw translucent, their
  *   image's own alpha read, as a plane entity's transparent image material
  *   does.
@@ -44,6 +48,16 @@ import * as Cesium from 'cesium';
 import { toCartesian, toCartesianInto } from './common.js';
 
 const scratchQuaternion = new Cesium.Quaternion();
+
+/**
+ * The longest a playing video whose frame reports stopped waits to be read
+ * again, in ms (`readsVideo`, `armSafetyNet`).
+ */
+const SAFETY_NET_MS = 250;
+
+/** The frames a video's decoder made, where the browser counts them. */
+const decodedFrames = (video) =>
+  video.getVideoPlaybackQuality?.().totalVideoFrames ?? NaN;
 const scratchScale = new Cesium.Cartesian3();
 
 /**
@@ -222,53 +236,50 @@ export function createQuadSets({
   }
 
   /**
-   * How far a playing video's clock may run past the newest frame it
-   * reported before its reports count as stopped: two of its frame steps
-   * (half a second until it has reported two), and a tenth of a second for
-   * the frame's way to the screen. A clock moves on every drawn frame while
-   * the video plays, so its move alone is no new frame.
-   */
-  const reportsStoppedAfter = (entry) =>
-    2 * (entry.frameStep > 0 ? entry.frameStep : 0.25) + 0.1;
-
-  /**
    * Hold back a video material's update (Cesium's copy of the video into its
-   * texture) unless it brings a new frame to a drawn quad: one the video
-   * reported since the last read (`followFrames` keeps its
-   * `presentedFrames` and `mediaTime`), or a moved `currentTime` where no
-   * frame is reported or the clock ran past the newest reported frame
-   * (`reportsStoppedAfter`: its reports stopped), or a read made due by the
-   * video's events or the quad showing again. Two updates always run, on
-   * any pass and whether or not the quad is in view: the first with a
-   * current frame, which makes the texture (a pick pass or a quad out of
-   * view included), so the quad never draws or picks without one; and any
-   * on a video with no current frame, which copies nothing.
+   * texture) unless it brings a new frame to a drawn quad (`newFrame`) or a
+   * read is due (the video's events, a seek's frame, the quad showing
+   * again). Two updates always run, on any pass and whether or not the quad
+   * is in view: the first with a current frame, which makes the texture (a
+   * pick pass or a quad out of view included), so the quad never draws or
+   * picks without one; and any on a video with no current frame, which
+   * copies nothing.
    */
   function readsVideo(entry, material, video) {
     const update = material.update;
-    // What the texture holds: none yet, then the frame and time last read.
+    // What the texture holds: none yet, then the frame last read, the
+    // video's clock and decoded frames then, and when it was read.
     let made = false;
     let readFrame = -1;
     let readMediaTime = NaN;
     let readTime = NaN;
+    let readDecoded = NaN;
+    let readAt = 0;
+    /**
+     * Whether the video has a frame the texture lacks. Followed and
+     * reporting: one reported since the last read (its `presentedFrames`,
+     * or its `mediaTime` for a loop); and, as a safety net for reports that
+     * stop while it plays, its clock moved and its decoder made a frame
+     * (where the browser counts them) with `SAFETY_NET_MS` gone since the
+     * last read (`armSafetyNet` asks for that frame). Not followed or not
+     * reporting yet: its clock moved.
+     */
+    const newFrame = () => {
+      const time = video.currentTime;
+      if (!entry.framePresented || entry.framesOf !== video)
+        return time !== readTime;
+      if (entry.frames !== readFrame || entry.frameMediaTime !== readMediaTime)
+        return true;
+      return (
+        !video.paused &&
+        !video.ended &&
+        time !== readTime &&
+        performance.now() - readAt >= SAFETY_NET_MS &&
+        decodedFrames(video) !== readDecoded
+      );
+    };
     material.update = function (context) {
-      if (made) {
-        if (!entry.drawing) return;
-        const reported = entry.framePresented && entry.framesOf === video;
-        const time = video.currentTime;
-        const fresh =
-          entry.readDue ||
-          (reported &&
-            (entry.frames !== readFrame ||
-              entry.frameMediaTime !== readMediaTime)) ||
-          (time !== readTime &&
-            (!reported ||
-              !(
-                Math.abs(time - entry.frameMediaTime) <=
-                reportsStoppedAfter(entry)
-              )));
-        if (!fresh) return;
-      }
+      if (made && (!entry.drawing || (!entry.readDue && !newFrame()))) return;
       if (video.readyState >= 2) {
         // Cesium makes the texture from the video now, or copies it in.
         made = true;
@@ -276,9 +287,28 @@ export function createQuadSets({
         readFrame = entry.frames;
         readMediaTime = entry.frameMediaTime;
         readTime = video.currentTime;
+        readDecoded = decodedFrames(video);
+        readAt = performance.now();
+        if (entry.framesOf === video) armSafetyNet(entry, video);
       }
       return update.call(this, context);
     };
+  }
+
+  /**
+   * While the entry's video is followed, ask for a frame `SAFETY_NET_MS`
+   * after its last read, and again each `SAFETY_NET_MS` that none comes, so
+   * a video whose frame reports stop is still read on a scene drawn only on
+   * request (at most four frames a second, only while it plays and its quad
+   * shows: `unfollowFrames` stops it).
+   */
+  function armSafetyNet(entry, video) {
+    clearTimeout(entry.safetyNet);
+    entry.safetyNet = setTimeout(function ask() {
+      if (entry.framesOf !== video) return;
+      entry.safetyNet = setTimeout(ask, SAFETY_NET_MS);
+      requestRender();
+    }, SAFETY_NET_MS);
   }
 
   /**
@@ -557,10 +587,7 @@ export function createQuadSets({
         entry.framePresented = true;
         // The frame as the video names it: its count and media time.
         entry.frames = metadata?.presentedFrames ?? (entry.frames ?? 0) + 1;
-        const mediaTime = metadata?.mediaTime;
-        const step = mediaTime - entry.frameMediaTime;
-        if (step > 0) entry.frameStep = step;
-        entry.frameMediaTime = mediaTime;
+        entry.frameMediaTime = metadata?.mediaTime;
         entry.frameCallback = video.requestVideoFrameCallback(presented);
         requestRender();
       };
@@ -574,6 +601,8 @@ export function createQuadSets({
       entry.framesOf?.cancelVideoFrameCallback?.(entry.frameCallback);
     entry.framesOf = null;
     entry.frameCallback = null;
+    clearTimeout(entry.safetyNet);
+    entry.safetyNet = null;
     // Frames unfollowed are not counted: `currentTime` tells until they are.
     entry.framePresented = false;
   }
