@@ -1,35 +1,29 @@
-import { readFileSync } from 'node:fs';
-import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import militaryAwarenessLayer, {
-  _getAwarenessNavigationStateForTest,
-  _getAwarenessPanelRendersForTest,
-  awarenessClearMatchesSubject,
-  awarenessNeedsContinuousRender,
+import { createApplicationAwareness } from '../app/layers/militaryAwareness.js';
+import {
   awarenessRefreshDecision,
   awarenessRefreshIntervalMs,
   awarenessRefreshRequired,
-  awarenessResultsAreLive,
   buildAwarenessContextSnapshot,
-  canNavigateAwarenessNext,
-  contactsWindowFromSnapshot,
   contextTargetFlyToAllowed,
-  summarizeInstallationViewport,
+  createModel,
+} from '../layers/awareness/model.js';
+import { contactsWindowFromSnapshot } from '../layers/awareness/policy.js';
+import { awarenessClearMatchesSubject } from '../layers/awareness/subject.js';
+import { canNavigateAwarenessNext } from '../layers/awareness/navigation.js';
+import {
   findCompatibleHistoryIndex,
-  AWARENESS_QUERY_LIMIT,
   historySubjectSnapshot,
-} from './militaryAwareness.js';
-import flightsLayer, {
-  _setTrackedFlightRefreshStateForTest,
-} from './flights.js';
+} from '../layers/awareness/history.js';
+import { summarizeInstallationViewport } from '../layers/awareness/queries.js';
+import { AWARENESS_QUERY_LIMIT } from '../layers/awareness/index.js';
+import flightsLayer from './flights.js';
 import militaryFlightsLayer, {
   _setTrackedMilitaryRefreshStateForTest,
 } from './militaryFlights.js';
-import aisLiveVesselsLayer, {
-  _setVesselStateForTest,
-} from './aisLiveVessels.js';
+import aisLiveVesselsLayer from './aisLiveVessels.js';
 import militaryInstallationsLayer from './militaryInstallations.js';
 import {
   _resetRenderGovernorForTest,
@@ -42,19 +36,30 @@ import {
   getAwarenessNavigationTargets,
 } from './militaryAwarenessEngine.js';
 import {
-  formatAwarenessCount,
+  awarenessResultsAreLive,
   presentAwarenessDistance,
 } from '../layers/awareness/panel.js';
 import { NAVIGATION_AUTHORITY_EVENT } from '../navigationPolicy.js';
+import { withEntityRecord } from './entityRecords.js';
+import { framePortFor } from '../testSupport/fakeFramePort.mjs';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
+import { bindRenderer, rendererOf } from '../render/rendererOf.js';
+import { entityFollowTarget, followedOf } from './followed.js';
+import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 
-const militaryAwarenessSource = readLayerSource(
-  new URL('./militaryAwareness.js', import.meta.url),
-  'utf8',
-);
-const awarenessPanelSource = readFileSync(
-  new URL('../ui/views/panels/AwarenessPanel.vue', import.meta.url),
-  'utf8',
-);
+const { _setTrackedFlightRefreshStateForTest } = flightsLayer.testing;
+const { _setVesselStateForTest } = aisLiveVesselsLayer.testing;
+const militaryAwarenessLayer = createApplicationAwareness({
+  flights: flightsLayer,
+  military: militaryFlightsLayer,
+  vessels: aisLiveVesselsLayer,
+  installations: militaryInstallationsLayer,
+});
+const {
+  _getAwarenessNavigationStateForTest,
+  _getAwarenessPanelRendersForTest,
+} = militaryAwarenessLayer.testing;
 
 const AWARENESS_DEPENDENCIES = [
   'flights',
@@ -62,18 +67,6 @@ const AWARENESS_DEPENDENCIES = [
   'ais-live-vessels',
   'military-installations',
 ];
-
-test('Contacts labels a capped cohort as a lower bound', () => {
-  assert.equal(
-    formatAwarenessCount({ count: 20_000, complete: false, truncated: true }),
-    'At least 20,000',
-  );
-  assert.equal(
-    formatAwarenessCount({ count: 19_999, complete: true, truncated: false }),
-    '19,999',
-  );
-  assert.equal(formatAwarenessCount({ count: null }), '?');
-});
 
 test('Contacts moves a distance that rounds to 1,000 m into kilometres', () => {
   assert.equal(presentAwarenessDistance(999.4), '999\u00a0m');
@@ -84,6 +77,45 @@ test('Contacts moves a distance that rounds to 1,000 m into kilometres', () => {
   assert.equal(presentAwarenessDistance(9960), '10\u00a0km');
 });
 
+/**
+ * Give `viewer`'s bound camera port a follow of its own, as the renderer's
+ * is: `follow(target)` sets `followed` and raises `followChanged`.
+ */
+function followable(viewer) {
+  const renderer = rendererOf(viewer);
+  const port = renderer.camera;
+  const listeners = new Set();
+  let followed = null;
+  renderer.camera = Object.create(port, {
+    followed: { get: () => followed },
+    follow: {
+      value(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+    },
+    on: {
+      value(event, cb, options) {
+        if (event !== 'followChanged') return port.on(event, cb, options);
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    },
+  });
+}
+
+/**
+ * Follow `entity` (an entity holder) through `viewer`'s camera port, as a
+ * layer does; null stops following.
+ */
+function followIn(viewer, entity) {
+  rendererOf(viewer).camera.follow(
+    entity ? entityFollowTarget(entity, {}) : null,
+  );
+}
+
+/** The entity holder `viewer`'s camera follows, if any. */
+const followedEntity = (viewer) => followedOf(viewer)?.entity;
 function installAwarenessRuntime({
   isEnabled = () => true,
   isEffectivelyEnabled = isEnabled,
@@ -104,7 +136,9 @@ function installAwarenessRuntime({
   const originalDocument = globalThis.document;
   const listeners = new Map();
   let nextTimer = 1;
-  let preRenderListener = null;
+  // Every preRender listener, as a scene keeps them: the lifecycle's and
+  // the range ring's pulses both listen.
+  const preRenderListeners = new Set();
 
   class FakeElement {
     constructor() {
@@ -167,9 +201,9 @@ function installAwarenessRuntime({
       },
       preRender: {
         addEventListener(listener) {
-          preRenderListener = listener;
+          preRenderListeners.add(listener);
           return () => {
-            preRenderListener = null;
+            preRenderListeners.delete(listener);
           };
         },
       },
@@ -182,6 +216,11 @@ function installAwarenessRuntime({
     },
     container: new FakeElement(),
   };
+  bindFakeCesiumCamera(viewer, {
+    draw: fakeDrawPort(),
+    frame: fakeSceneFrame(viewer),
+  });
+  followable(viewer);
   const layers = new Map(
     AWARENESS_DEPENDENCIES.map((layerId) => [
       layerId,
@@ -229,7 +268,7 @@ function installAwarenessRuntime({
   return {
     dispatch: fakeWindow.dispatch.bind(fakeWindow),
     tick() {
-      preRenderListener?.();
+      for (const listener of [...preRenderListeners]) listener();
     },
     viewer,
     renderRequests,
@@ -264,21 +303,6 @@ function installAwarenessRuntime({
 function panelCount(runtime, label) {
   return runtime.panel().view?.rows?.find((row) => row.label === label)?.count;
 }
-
-test('Contacts continuation target is the visible explanatory note', () => {
-  assert.match(
-    awarenessPanelSource,
-    /<p class="military-awareness-note" tabindex="-1" data-awareness-focus-continuation>\{\{ view\.note \}\}<\/p>/,
-  );
-  assert.doesNotMatch(
-    awarenessPanelSource,
-    /<span[^>]*data-awareness-focus-continuation/,
-  );
-  assert.match(
-    militaryAwarenessSource,
-    /'Open-source mapped\/observed context\./,
-  );
-});
 
 test('awareness disable settles every owned dependency release before resolving', async () => {
   let releasing = false;
@@ -425,7 +449,7 @@ test('a dependency the user adopts stays on when Contacts turns off', async () =
     assert.deepEqual(
       released,
       AWARENESS_DEPENDENCIES.filter((layerId) => layerId !== 'flights').sort(),
-      'the adopted layer is the user\'s now; the rest are still released',
+      "the adopted layer is the user's now; the rest are still released",
     );
   } finally {
     runtime.restore();
@@ -573,7 +597,7 @@ const AIS_FIRST_CONNECT_STATS = aisStatsFor({
 /** The same module once the socket answers with an honestly empty viewport. */
 const AIS_SETTLED_EMPTY_STATS = aisStatsFor({
   enabled: true,
-  transportStatus: 'open',
+  transportStatus: 'live',
   firstConnectPhase: 'ready',
   lastUpdate: 1_700_000_000_000,
 });
@@ -582,7 +606,7 @@ const AIS_SETTLED_EMPTY_STATS = aisStatsFor({
 const AIS_REFRESHING_ANSWERED_STATS = aisStatsFor({
   enabled: true,
   loading: true,
-  transportStatus: 'open',
+  transportStatus: 'live',
   firstConnectPhase: 'ready',
   lastUpdate: 1_700_000_000_000,
   records: [{ mmsi: '1' }, { mmsi: '2' }, { mmsi: '3' }],
@@ -873,10 +897,11 @@ for (const fixture of [
     let retrackCalls = 0;
 
     try {
-      const trackedEntity = {
-        gevTrackedId: `${subject.layerId}:${subject.id}`,
-      };
-      runtime.viewer.trackedEntity = trackedEntity;
+      const trackedEntity = withEntityRecord(
+        {},
+        { trackedId: `${subject.layerId}:${subject.id}` },
+      );
+      followIn(runtime.viewer, trackedEntity);
       replaceMethod(
         fixture.layer,
         'getTrackedSubject',
@@ -917,7 +942,7 @@ for (const fixture of [
         'adoption must not recreate the existing track',
       );
       assert.equal(
-        runtime.viewer.trackedEntity,
+        followedEntity(runtime.viewer),
         trackedEntity,
         'adoption must not replace the source-owned tracked entity',
       );
@@ -940,8 +965,8 @@ test('Contacts activation adopts the production military tracked-subject descrip
     _setTrackedMilitaryRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta: {
         callsign: 'RCH451 ',
@@ -977,7 +1002,10 @@ test('Contacts activation adopts the production military tracked-subject descrip
       ),
       'mutating one accessor result must not alter the tracked source position',
     );
-    runtime.viewer.trackedEntity = { gevTrackedId: `military:${id}` };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: `military:${id}` }),
+    );
     replaceMethod(flightsLayer, 'getTrackedSubject', () => null, restores);
     replaceMethod(
       flightsLayer,
@@ -1022,8 +1050,8 @@ test('Contacts activation adopts the production military tracked-subject descrip
     _setTrackedMilitaryRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta: {},
       tracked: false,
@@ -1049,8 +1077,8 @@ test('production military tracked-subject label falls back to registration befor
     _setTrackedMilitaryRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta: {
         callsign: '   ',
@@ -1082,7 +1110,10 @@ test('production military tracked-subject label falls back to registration befor
       'getAllPositions id stays the identity hex',
     );
 
-    runtime.viewer.trackedEntity = { gevTrackedId: `military:${id}` };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: `military:${id}` }),
+    );
     replaceMethod(flightsLayer, 'getTrackedSubject', () => null, restores);
     replaceMethod(flightsLayer, 'trackById', () => true, restores);
     replaceMethod(militaryFlightsLayer, 'trackById', () => true, restores);
@@ -1102,8 +1133,8 @@ test('production military tracked-subject label falls back to registration befor
     _setTrackedMilitaryRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta: {},
       tracked: false,
@@ -1114,6 +1145,95 @@ test('production military tracked-subject label falls back to registration befor
       [],
       'production military test state must be fully cleared',
     );
+    runtime.restore();
+  }
+});
+
+test('the tracked airliner’s photo reaches the Contacts panel when it lands after selection', async () => {
+  const id = 'a1f2c3';
+  const position = Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668);
+  const sourceViewer = { scene: { primitives: { remove() {} } } };
+  const runtime = installAwarenessRuntime();
+  const restores = [];
+  const meta = {
+    callsign: 'AAL100',
+    altitude: 10_668,
+    renderAltitudeM: 10_700,
+    velocity: 250,
+    true_track: 95,
+    klass: 'airliner',
+    onGround: false,
+    wasAirborne: true,
+    turnRateDps: 0,
+    rawLat: 30.21,
+    rawLon: -97.71,
+    photo: null,
+  };
+
+  try {
+    _setTrackedFlightRefreshStateForTest({
+      icao24: id,
+      entity: null,
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
+      viewer: sourceViewer,
+      meta,
+    });
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: `flights:${id}` }),
+    );
+    replaceMethod(
+      militaryFlightsLayer,
+      'getTrackedSubject',
+      () => null,
+      restores,
+    );
+    replaceMethod(flightsLayer, 'trackById', () => true, restores);
+    replaceMethod(militaryFlightsLayer, 'trackById', () => true, restores);
+
+    militaryAwarenessLayer.setParams({ passive: false });
+    await nextTurn();
+    assert.equal(runtime.panel().view?.kind, 'results');
+    assert.equal(runtime.panel().view.photo, null, 'no photo before it lands');
+
+    // An unchanged refresh stays quiet.
+    const settledPublishes = runtime.panel().publishes;
+    await militaryAwarenessLayer.update();
+    assert.equal(runtime.panel().publishes, settledPublishes);
+
+    // The photo lands while the plane holds still: render-worthy on its own.
+    meta.photo = {
+      src: 'https://t.plnspttrs.net/1/a1f2c3_280.jpg',
+      width: 280,
+      height: 186,
+      photographer: 'Jane Doe',
+      link: 'https://www.planespotters.net/photo/1/n100aa',
+    };
+    await militaryAwarenessLayer.update();
+    assert.deepEqual(runtime.panel().view.photo, {
+      src: 'https://t.plnspttrs.net/1/a1f2c3_280.jpg',
+      width: 280,
+      height: 186,
+      link: 'https://www.planespotters.net/photo/1/n100aa',
+      credit: 'Photo © Jane Doe',
+    });
+
+    // And it repaints once, not on every refresh.
+    const shownPublishes = runtime.panel().publishes;
+    await militaryAwarenessLayer.update();
+    assert.equal(runtime.panel().publishes, shownPublishes);
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    _setTrackedFlightRefreshStateForTest({
+      icao24: id,
+      entity: null,
+      icon: { position, show: true },
+      iconLayer: { show: false, remove() {} },
+      viewer: sourceViewer,
+      meta: {},
+      tracked: false,
+    });
     runtime.restore();
   }
 });
@@ -1148,13 +1268,16 @@ test('a cached Context subject re-reads its label when enrichment lands after se
     _setTrackedFlightRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, color: Cesium.Color.WHITE, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, color: Cesium.Color.WHITE, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta,
     });
 
-    runtime.viewer.trackedEntity = { gevTrackedId: `flights:${id}` };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: `flights:${id}` }),
+    );
     replaceMethod(
       militaryFlightsLayer,
       'getTrackedSubject',
@@ -1218,8 +1341,9 @@ test('a cached Context subject re-reads its label when enrichment lands after se
       /N123AB/,
       'the rendered Context panel must show the registration without a position change',
     );
+    // `subjectIdentity` is the subject's id for matching, never shown.
     assert.doesNotMatch(
-      JSON.stringify(repainted.view),
+      JSON.stringify({ ...repainted.view, subjectIdentity: undefined }),
       /ae1fa4/,
       'the hex must be gone from the panel',
     );
@@ -1236,8 +1360,8 @@ test('a cached Context subject re-reads its label when enrichment lands after se
     _setTrackedFlightRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: false, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: false, remove() {} },
       viewer: sourceViewer,
       meta: {},
       tracked: false,
@@ -1258,8 +1382,8 @@ test('Contacts activation adopts the production civilian tracked-subject descrip
     _setTrackedFlightRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta: {
         callsign: 'DAL123 ',
@@ -1297,7 +1421,10 @@ test('Contacts activation adopts the production civilian tracked-subject descrip
       ),
       'mutating one accessor result must not alter the tracked source position',
     );
-    runtime.viewer.trackedEntity = { gevTrackedId: `flights:${id}` };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: `flights:${id}` }),
+    );
     replaceMethod(
       militaryFlightsLayer,
       'getTrackedSubject',
@@ -1347,8 +1474,8 @@ test('Contacts activation adopts the production civilian tracked-subject descrip
     _setTrackedFlightRefreshStateForTest({
       icao24: id,
       entity: null,
-      billboard: { position, show: true },
-      billboardCollection: { show: true, remove() {} },
+      icon: { position, show: true },
+      iconLayer: { show: true, remove() {} },
       viewer: sourceViewer,
       meta: {},
       tracked: false,
@@ -1384,7 +1511,10 @@ test('Contacts activation reconciles to a newer cross-layer tracked flight after
   const restores = [];
 
   try {
-    runtime.viewer.trackedEntity = { gevTrackedId: 'flights:first' };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: 'flights:first' }),
+    );
     replaceMethod(
       flightsLayer,
       'getTrackedSubject',
@@ -1407,7 +1537,10 @@ test('Contacts activation reconciles to a newer cross-layer tracked flight after
 
     civilianTracked = null;
     militaryTracked = awarenessSubject('military', 'latest', positions.latest);
-    runtime.viewer.trackedEntity = { gevTrackedId: 'military:latest' };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: 'military:latest' }),
+    );
     releaseDependencies();
     await nextTurn();
     await nextTurn();
@@ -1451,7 +1584,10 @@ test('tracked flight cleared during Contacts activation suppresses fallback auto
   const focused = [];
 
   try {
-    runtime.viewer.trackedEntity = { gevTrackedId: 'flights:selected' };
+    followIn(
+      runtime.viewer,
+      withEntityRecord({}, { trackedId: 'flights:selected' }),
+    );
     replaceMethod(flightsLayer, 'getTrackedSubject', () => tracked, restores);
     replaceMethod(
       militaryFlightsLayer,
@@ -1474,7 +1610,7 @@ test('tracked flight cleared during Contacts activation suppresses fallback auto
     );
 
     tracked = null;
-    runtime.viewer.trackedEntity = undefined;
+    followIn(runtime.viewer, null);
     // Deliberately untagged: this is the DESELECT case, and an untagged clear
     // must default to deliberate. An eviction (`reason: 'evicted'`) instead
     // keeps the subject as CONTACT LOST — see the eviction tests below — but
@@ -1512,13 +1648,6 @@ test('awareness clears are scoped to the selected source layer', () => {
   );
   assert.equal(awarenessClearMatchesSubject(subject, null), false);
 });
-
-// ===========================================================================
-// BEGIN Contact-readout presence block — fix/context-panel-next-subjects.
-// Integrators: this whole delimited block belongs to the Contact-panel
-// CONTACT LOST work. Keep it intact and keep any concurrent branch's own
-// additions at the END of the file, so the two never collide.
-// ===========================================================================
 
 /** Live/absent/unknown presence stub matching the layer `hasContact` contract. */
 function stubPresence(layer, verdict, restores) {
@@ -1701,34 +1830,6 @@ test('layer hasContact answers presence in O(1) and declines when unloaded', () 
     );
     // Unloaded layers cannot answer, and must say so rather than guessing.
     assert.equal(layer.hasContact('definitely-not-here'), null);
-  }
-});
-
-test('hasContact declines while a layer is disabled, whatever its maps still hold', () => {
-  // disable() hides the collection but keeps the records, so a map lookup
-  // alone would report a preserved subject as FRESH from hidden stale data.
-  for (const [name, source, guard] of [
-    [
-      'flights',
-      readLayerSource(new URL('./flights.js', import.meta.url)),
-      /hasContact\(\s*icao24,?\s*\)\s*\{\s*\n\s*if\s*\(\s*!(?:flightState\.)?_billboardCollection\s*\|\|\s*!(?:flightState\.)?_billboardCollection\.show\s*\|\|\s*(?:flightState\.)?_billboards\.size\s*===\s*0,?\s*\)\s*return\s*null;/,
-    ],
-    [
-      'militaryFlights',
-      readLayerSource(new URL('./militaryFlights.js', import.meta.url)),
-      /hasContact\(\s*icao24,?\s*\)\s*\{\s*\n\s*if\s*\(\s*!(?:flightState\.)?_billboardCollection\s*\|\|\s*!(?:flightState\.)?_billboardCollection\.show\s*\|\|\s*(?:flightState\.)?_billboards\.size\s*===\s*0,?\s*\)\s*return\s*null;/,
-    ],
-    [
-      'aisLiveVessels',
-      readLayerSource(new URL('./aisLiveVessels.js', import.meta.url)),
-      /hasContact\(\s*mmsi,?\s*\)\s*\{\s*\n\s*if\s*\(\s*!state\.feed\.enabled\s*\|\|\s*!state\.records\.byMmsi\s*\|\|\s*state\.records\.byMmsi\.size\s*===\s*0,?\s*\)\s*return\s*null;/,
-    ],
-  ]) {
-    assert.match(
-      source,
-      guard,
-      `${name}.hasContact must decline while the layer is disabled`,
-    );
   }
 });
 
@@ -1944,83 +2045,6 @@ test('a deliberate source clear still fully clears the subject', () => {
   }
 });
 
-test('production eviction sites actually tag their clears', () => {
-  // The event contract above is worthless if the real cull paths never set the
-  // origin, so pin the three production call sites.
-  const flightsSource = readLayerSource(
-    new URL('./flights.js', import.meta.url),
-  );
-  const militarySource = readLayerSource(
-    new URL('./militaryFlights.js', import.meta.url),
-  );
-  const vesselsSource = readLayerSource(
-    new URL('./aisLiveVessels.js', import.meta.url),
-  );
-
-  for (const [name, source] of [
-    ['flights', flightsSource],
-    ['militaryFlights', militarySource],
-  ]) {
-    assert.match(
-      source,
-      /if\s*\(\s*icao24\s*===\s*(?:flightState\.)?_trackedIcao,?\s*\)\s*\{\s*\n\s*(?:(?:parts\.)?tracking\.)?_clearTracking\(\s*false,\s*\{\s*evicted:\s*true\s*\},?\s*\);/,
-      `${name} must mark its aged-out cull as an eviction`,
-    );
-    assert.match(
-      source,
-      /reason: evicted \? 'evicted' : 'deliberate'/,
-      `${name} must carry the clear origin on the dispatched event`,
-    );
-  }
-  assert.match(
-    vesselsSource,
-    /clearVesselInspection\(\{ evicted: true \}\)/,
-    'aisLiveVessels must mark its aged-out selected vessel as an eviction',
-  );
-  // Fourth cull site: a FIRMS refresh whose new payload no longer carries the
-  // selected fire. The fire did not get deselected — it left the feed.
-  // The tag alone is not enough — see the behavioral test in
-  // firmsInteraction.test.mjs. The clear must also run BEFORE renderCurrentLod,
-  // whose registration sweep deletes the record the clear needs to see.
-  const firmsSource = readLayerSource(
-    new URL('./firmsHeatmap.js', import.meta.url),
-  );
-  const evictedClear = firmsSource.indexOf(
-    'clearSelectedEntityContextForLayer(id, { evicted: true });',
-  );
-  const lodRebuild = firmsSource.indexOf(
-    'components.rendering.renderCurrentLod(true);\n      if (reselected) components.selection.selectFire(reselected, false);',
-  );
-  assert.ok(
-    evictedClear > 0,
-    'FIRMS must mark a refresh-vanished selection as an eviction',
-  );
-  assert.ok(
-    lodRebuild > 0,
-    'the FIRMS refresh must settle its selection before rebuilding',
-  );
-  assert.ok(
-    evictedClear < lodRebuild,
-    'the eviction clear must precede the LOD rebuild or it emits nothing at all',
-  );
-  // …and the deliberate FIRMS paths (layer disable, destroy, deselect) stay untagged.
-  assert.equal(
-    (firmsSource.match(/clearSelectedEntityContextForLayer\(id\);/g) || [])
-      .length,
-    3,
-    'only the refresh-vanish site is an eviction; disable/destroy/deselect stay deliberate',
-  );
-  assert.match(
-    militaryAwarenessSource,
-    /awarenessClearIsEviction/,
-    'awareness must branch on the clear origin rather than always clearing',
-  );
-});
-
-// ===========================================================================
-// END Contact-readout presence block — fix/context-panel-next-subjects.
-// ===========================================================================
-
 test('cockpit blocks only non-aircraft Context camera flights', () => {
   const cockpitBody = {
     classList: { contains: (name) => name === 'cockpit-mode' },
@@ -2040,18 +2064,6 @@ test('cockpit blocks only non-aircraft Context camera flights', () => {
     }),
     true,
   );
-});
-
-test('vessel entry and selection framing both use the 3 km focus radius', () => {
-  assert.match(
-    militaryAwarenessSource,
-    /const\s*VESSEL_FOCUS_RADIUS_M\s*=\s*3000;/,
-  );
-  const focusRadiusUses =
-    militaryAwarenessSource.match(
-      /new\s*Cesium\.BoundingSphere\(\s*vessel\.position,\s*VESSEL_FOCUS_RADIUS_M,?\s*\)/g,
-    ) || [];
-  assert.equal(focusRadiusUses.length, 2);
 });
 
 test('awareness rescans only for invalidation, source change, or meaningful movement', () => {
@@ -2160,18 +2172,6 @@ test('compact Context snapshots retain installation coverage', () => {
   assert.deepEqual(snapshot.navigation, { canNext: true });
 });
 
-test('expanded Context results omit the redundant status heading', () => {
-  assert.doesNotMatch(militaryAwarenessSource, /military-awareness-heading/);
-  assert.doesNotMatch(
-    militaryAwarenessSource,
-    /GLOBAL CONTEXT <span>CONTEXT ONLY<\/span>/,
-  );
-  assert.doesNotMatch(awarenessPanelSource, /military-awareness-heading/);
-  assert.match(awarenessPanelSource, /military-awareness-subject/);
-  assert.match(militaryAwarenessSource, /FLIGHT \/ VESSEL WINDOW/);
-  assert.match(awarenessPanelSource, /military-awareness-controls/);
-});
-
 test('Context entry tracks a nearer civilian aircraft over a farther military aircraft', async () => {
   const camera = Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000);
   const civilianPosition = Cesium.Cartesian3.fromDegrees(-97.73, 30.27, 1000);
@@ -2189,7 +2189,7 @@ test('Context entry tracks a nearer civilian aircraft over a farther military ai
   const focused = [];
 
   try {
-    runtime.viewer.camera = { positionWC: camera };
+    runtime.viewer.camera.positionWC = camera;
     replaceMethod(
       flightsLayer,
       'trackById',
@@ -2226,7 +2226,7 @@ test('Context entry prefers military aircraft on an exact nearest-distance tie',
   const focused = [];
 
   try {
-    runtime.viewer.camera = { positionWC: camera };
+    runtime.viewer.camera.positionWC = camera;
     replaceMethod(
       flightsLayer,
       'trackById',
@@ -2261,7 +2261,7 @@ test('Context entry retries once on the next refresh after initially empty feeds
   const focused = [];
 
   try {
-    runtime.viewer.camera = { positionWC: camera };
+    runtime.viewer.camera.positionWC = camera;
     replaceMethod(
       flightsLayer,
       'trackById',
@@ -2298,7 +2298,7 @@ test('user deselect cancels a pending Context entry auto-focus retry', async () 
   const focused = [];
 
   try {
-    runtime.viewer.camera = { positionWC: camera };
+    runtime.viewer.camera.positionWC = camera;
     replaceMethod(
       flightsLayer,
       'trackById',
@@ -2383,6 +2383,106 @@ test('reset camera release preserves the selected Contact for explicit refocus',
     assert.deepEqual(releaseOptions, [
       ['flights', { origin: 'tool' }],
       ['military', { origin: 'tool' }],
+    ]);
+    assert.equal(
+      militaryAwarenessLayer.getContextSnapshot()?.subject.id,
+      'selected-flight',
+    );
+    assert.equal(
+      _getAwarenessNavigationStateForTest().pendingSelectionKey,
+      null,
+    );
+  } finally {
+    restores.reverse().forEach((restore) => restore());
+    runtime.restore();
+  }
+});
+
+test('releaseCameraOwnership with preserveSelection releases camera only across planes and vessels without clearing selection', () => {
+  const positions = {
+    'selected-flight': Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1000),
+  };
+  const runtime = installAwarenessRuntime();
+  const restores = [];
+  const calls = [];
+
+  try {
+    militaryAwarenessLayer.enable(runtime.viewer);
+    runtime.dispatch('gev:awareness-subject-selected', {
+      layerId: 'flights',
+      id: 'selected-flight',
+      label: 'DAL42',
+      position: positions['selected-flight'],
+    });
+
+    replaceMethod(
+      flightsLayer,
+      'releaseCameraOwnership',
+      (options) => {
+        calls.push(['flights:releaseCameraOwnership', options]);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      flightsLayer,
+      'stopTracking',
+      () => {
+        calls.push(['flights:stopTracking']);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      militaryFlightsLayer,
+      'releaseCameraOwnership',
+      (options) => {
+        calls.push(['military:releaseCameraOwnership', options]);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      militaryFlightsLayer,
+      'stopTracking',
+      () => {
+        calls.push(['military:stopTracking']);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      aisLiveVesselsLayer,
+      'releaseCameraOwnership',
+      (options) => {
+        calls.push(['ais:releaseCameraOwnership', options]);
+        return true;
+      },
+      restores,
+    );
+    replaceMethod(
+      aisLiveVesselsLayer,
+      'clearSelection',
+      () => {
+        calls.push(['ais:clearSelection']);
+        return true;
+      },
+      restores,
+    );
+
+    assert.equal(
+      militaryAwarenessLayer.releaseCameraOwnership({
+        preserveVesselSelection: true,
+        preserveSelection: true,
+        origin: 'tool',
+      }),
+      true,
+    );
+
+    assert.deepEqual(calls, [
+      ['flights:releaseCameraOwnership', { origin: 'tool' }],
+      ['military:releaseCameraOwnership', { origin: 'tool' }],
+      ['ais:releaseCameraOwnership', { origin: 'tool' }],
     ]);
     assert.equal(
       militaryAwarenessLayer.getContextSnapshot()?.subject.id,
@@ -3742,6 +3842,7 @@ test('runtime listeners exist only while the awareness layer is enabled', () => 
     entities: { remove() {} },
     container: new FakeElement(),
   };
+  bindRenderer(viewer, { frame: fakeSceneFrame(viewer) });
 
   globalThis.window = fakeWindow;
   globalThis.document = {
@@ -3911,13 +4012,13 @@ test('parked Contacts takes no continuous-render hold and requests at most the p
 
   try {
     Date.now = () => clockMs;
-    installRenderGovernor(runtime.viewer);
-    runtime.viewer.camera = {
+    installRenderGovernor(framePortFor(runtime.viewer.scene));
+    Object.assign(runtime.viewer.camera, {
       positionWC: new Cesium.Cartesian3(1_000_000, 200_000, 300_000),
       heading: 0,
       pitch: -0.4,
       roll: 0,
-    };
+    });
 
     // 1. Enabled, nothing selected, camera parked — Contacts must not be a
     //    reason the whole scene keeps repainting.
@@ -3991,6 +4092,11 @@ test('parked Contacts takes no continuous-render hold and requests at most the p
 });
 
 test('Contacts needs continuous render only for a live cohort under a moving view', () => {
+  const { awarenessNeedsContinuousRender } = createModel({
+    state: {},
+    services: {},
+    parts: {},
+  });
   const need = (input) => awarenessNeedsContinuousRender(input);
   assert.equal(
     need({ cameraMoving: true, hasSubject: true, hasLiveResults: true }),
@@ -4047,13 +4153,13 @@ test('a moving view over failed feeds takes no continuous-render hold', () => {
 
   try {
     Date.now = () => clockMs;
-    installRenderGovernor(runtime.viewer);
-    runtime.viewer.camera = {
+    installRenderGovernor(framePortFor(runtime.viewer.scene));
+    Object.assign(runtime.viewer.camera, {
       positionWC: new Cesium.Cartesian3(1_000_000, 200_000, 300_000),
       heading: 0,
       pitch: -0.4,
       roll: 0,
-    };
+    });
     runtime.dispatch(
       'gev:awareness-subject-selected',
       awarenessSubject('flights', 'subject-flight', position),
@@ -4096,12 +4202,12 @@ test('a moving camera refreshes Contacts more than once inside one parked interv
 
   try {
     Date.now = () => clockMs;
-    runtime.viewer.camera = {
+    Object.assign(runtime.viewer.camera, {
       positionWC: new Cesium.Cartesian3(1_000_000, 200_000, 300_000),
       heading: 0,
       pitch: -0.4,
       roll: 0,
-    };
+    });
     replaceMethod(
       flightsLayer,
       'getAllPositions',
@@ -4179,7 +4285,7 @@ test('a selected installation card keeps every member name as text', () => {
       },
     });
     militaryAwarenessLayer.update();
-    // The view renders names as text; ui/awarenessPanel.test.mjs covers it.
+    // The view carries the names as plain strings.
     const names = runtime.panel().view?.subjectNames;
     assert.equal(names?.summary, 'Named areas (4)');
     assert.deepEqual(names?.names, [

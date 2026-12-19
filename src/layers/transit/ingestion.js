@@ -1,44 +1,35 @@
 import {
   createLagReservoir,
   destroyTrack,
-  FIX_FLAGS,
   trimTrack,
 } from '../../data/contactPlayback.js';
 import {
-  FEED_EVICT_AFTER_MS,
-  FEED_STALE_AFTER_MS,
   MAX_VEHICLES_TOTAL,
-  MISSED_POLLS_TO_DROP,
-  isStaleVehicleFix,
+  TERRAIN_NEED,
   transitVehicleKey,
-  vehicleReportTimeMs,
 } from './policy.js';
 import {
+  vehicleFix,
+  FEED_EVICT_AFTER_MS,
+  FEED_STALE_AFTER_MS,
+  MISSED_POLLS_TO_DROP,
+  isStaleVehicleFix,
+  isTimetablePosition,
+} from '../../data/transitPolicy.js';
+import {
+  isDrawnTransitPositionSource,
   transitModeFor,
   transitModeResolved,
+  transitModelRouteType,
 } from '../../data/transitFeeds.js';
 import {
   attachFloorToPlace,
   initializePlayback,
+  noteReport,
   recordFix,
   updatePlayback,
   syncPlayback,
-} from './movement.js';
-
-/**
- * How far ahead of the snapshot's own fetch time a vehicle stamp may sit
- * before it is a clock fault rather than a report. A stamp an hour ahead once
- * made every honest fix that followed read as out of order, so the marker
- * froze for as long as the clock stayed wrong. Beyond this the fetch time is
- * the honest bound.
- */
-export const FUTURE_STAMP_TOLERANCE_MS = 10_000;
-/**
- * Consecutive out-of-order refusals after which the history is reset to the
- * incoming fix. A feed whose clock was corrected backwards would otherwise be
- * refused until real time caught up with its old mistake.
- */
-export const ORDER_REJECTS_BEFORE_RESET = 3;
+} from '../../data/transitMovement.js';
 
 /**
  * Fetching feeds through the proxy and turning snapshots into rendered points.
@@ -71,18 +62,20 @@ export function createIngestion({ state, services, parts, source }) {
   function removeVehicle(key) {
     const entry = state._vehicles.get(key);
     if (!entry) return;
+    // A first-person view on it loses its subject (cockpitSubject.js).
+    if (state._cockpitSubjectKey === key) state._cockpitSubjectKey = null;
     if (state._selectedKey === key) parts.selection.clearSelection();
-    if (entry.marker) entry.markerCollection?.remove(entry.marker);
+    parts.rendering.removeMarker(entry);
     entry.marker = null;
     entry.detectContact = null;
     state._visible.delete(entry);
-    parts.height.releaseVehicle(key, entry.heightCell);
     // A vehicle removed mid-glide takes its share of the hold with it, so the
     // set stays true without waiting for a frame that may never be requested.
     state._moving.delete(entry);
     state._heightDirty.delete(entry);
     parts.rendering.cancelWake(entry);
     destroyTrack(entry.track);
+    entry.placement?.forget(key);
     state._vehicles.delete(key);
     state._detectRevision += 1;
   }
@@ -102,12 +95,8 @@ export function createIngestion({ state, services, parts, source }) {
   /**
    * Drop what has aged out, whatever the reason.
    *
-   * Two independent clocks matter. A single vehicle can go quiet inside a feed
-   * that is otherwise healthy, and a whole feed can stop answering while its
-   * last snapshot still sits on the globe. The proxy serves a stale snapshot
-   * for up to ten minutes and then stops answering at all, and before this
-   * sweep existed that silence left the last fleet frozen in place, indefinitely
-   * and unlabelled. Both cases now end in removal.
+   * A vehicle can go quiet inside a healthy feed, and a whole feed can stop
+   * answering while its last snapshot is on the globe. Both end in removal.
    *
    * @param {number} nowMs
    * @returns {number} Vehicles removed.
@@ -116,10 +105,8 @@ export function createIngestion({ state, services, parts, source }) {
     let removed = 0;
     const deadFeeds = new Set();
     for (const [feedId, status] of state._feedStatus) {
-      // `upstreamAt` — when the OPERATOR last answered — not when this browser
-      // last received bytes. The proxy hands back its cached copy every 15 s
-      // during an outage, and counting those as updates meant a dead feed never
-      // aged at all.
+      // `upstreamAt` records when the operator last answered. The proxy can
+      // re-serve its cached copy during an outage.
       if (
         Number.isFinite(status.upstreamAt) &&
         nowMs - status.upstreamAt > FEED_EVICT_AFTER_MS
@@ -149,7 +136,7 @@ export function createIngestion({ state, services, parts, source }) {
       // fleet, so the hold would sit there held by a fleet that no longer exists.
       parts.rendering.syncRenderHold();
       governorRequestRender('transit-evict');
-      state._dataManager?.refreshLayerStats?.();
+      state._panel?.invalidate();
     }
     return removed;
   }
@@ -164,14 +151,9 @@ export function createIngestion({ state, services, parts, source }) {
       Number.isFinite(snapshot?.fetchedAt) ? snapshot.fetchedAt : now,
       now,
     );
-    // When the operator last ANSWERED, which is a different question. A feed
-    // whose file has not changed answers 304, and the proxy rightly keeps
-    // serving the body it already holds — but that body's fetch time stops
-    // advancing, so reading it as "when did we last hear from them" aged a
-    // perfectly healthy feed into DEGRADED at ninety seconds and emptied it at
-    // five minutes while every single request was succeeding. The proxy
-    // reports its last successful contact separately; absent that header the
-    // fetch time is the best we know.
+    // Use the proxy's contact header when available. A 304 keeps the same
+    // body and fetch time even though the operator answered. Without the
+    // header, use the fetch time.
     const contacted = Math.min(
       Number.isFinite(contactedAt) ? contactedAt : fetchedAt,
       now,
@@ -192,7 +174,7 @@ export function createIngestion({ state, services, parts, source }) {
       status.count = 0;
       parts.rendering.syncRenderHold();
       governorRequestRender('transit-stale-refused');
-      state._dataManager?.refreshLayerStats?.();
+      state._panel?.invalidate();
       return;
     }
 
@@ -218,61 +200,69 @@ export function createIngestion({ state, services, parts, source }) {
     }
 
     for (const record of records) {
+      // A position from a source this layer does not know is not drawn.
+      if (!isDrawnTransitPositionSource(record)) continue;
       if (isStaleVehicleFix(record, now, fetchedAt)) continue;
+      const timetable = isTimetablePosition(record);
       const key = transitVehicleKey(feed.id, record.id);
-      const mode = transitModeFor(feed, record.routeId, record.id);
+      const mode = transitModeFor(
+        feed,
+        record.routeId,
+        record.id,
+        record.routeType,
+      );
       const modeInferred = !transitModeResolved(
         feed,
         record.routeId,
         record.id,
+        record.routeType,
       );
-      // A stamp ahead of the fetch is a clock fault; the fetch time bounds it.
-      const stamped = vehicleReportTimeMs(record, fetchedAt);
-      const reportAt =
-        stamped > fetchedAt + FUTURE_STAMP_TOLERANCE_MS ? fetchedAt : stamped;
-      const fix = {
-        t: reportAt,
-        lat: record.lat,
-        lon: record.lon,
-        bearingDeg: Number.isFinite(record.bearing) ? record.bearing : NaN,
-        flags:
-          stamped !== reportAt
-            ? FIX_FLAGS.RECEIPT_TIME
-            : record.timestampSource === 'vehicle'
-              ? FIX_FLAGS.VEHICLE_TIME
-              : record.timestampSource === 'header'
-                ? FIX_FLAGS.FEED_TIME
-                : FIX_FLAGS.RECEIPT_TIME,
+      const routeType = transitModelRouteType(mode, record.routeType);
+      const fix = vehicleFix(record, fetchedAt);
+      const observation = {
+        receivedAt: now,
+        monoNowMs: monoNow,
+        wallNowMs: now,
+        replayed,
+        modeInferred,
+        context: {
+          trip: record.tripId || '',
+          route: record.routeId || '',
+          mode,
+        },
       };
       let entry = state._vehicles.get(key);
       if (entry) {
-        const heard = recordFix(entry, fix, {
-          receivedAt: now,
-          monoNowMs: monoNow,
-          wallNowMs: now,
-          replayed,
-          modeInferred,
-          context: {
-            trip: record.tripId || '',
-            route: record.routeId || '',
-            mode,
-          },
-        });
+        const heard = recordFix(entry, fix, observation);
         if (!heard.accepted) {
           entry.pollSeq = pollSeq;
           seen += 1;
           if (heard.reason !== 'repeat') rejectedFixes += 1;
           continue;
         }
+        // The route type picks the vehicle's model, and with it its view:
+        // set before the mode repaints it, and repainted when only it changed.
+        const routeTypeChanged = entry.routeType !== routeType;
+        entry.routeType = routeType;
+        // A vehicle placed from its timetable is drawn apart (rendering.js).
+        const timetableChanged = entry.timetable !== timetable;
+        entry.timetable = timetable;
         if (entry.mode !== mode) parts.rendering.paintMode(entry, mode);
+        else if (routeTypeChanged || timetableChanged)
+          parts.rendering.applySpriteStyle(entry);
         entry.modeInferred = modeInferred;
         updatePlayback(entry, now, monoNow);
         parts.rendering.schedulePlayback(entry);
         // Ground follows the vehicle, every poll: a mesh floor landing over a
         // DEM one, or a change of map regime, moves a parked vehicle too. A
-        // cell still cold takes the lowest neighbour as a prior, as before.
+        // cell still cold takes the lowest neighbour as a prior.
         const priorHeightM = entry.heightM;
-        const height = parts.height.requestHeight(record.lat, record.lon);
+        const height = parts.height.requestHeight(
+          record.lat,
+          record.lon,
+          null,
+          TERRAIN_NEED.MARKER,
+        );
         if (height.height !== null) {
           entry.heightCell = height.cell;
           entry.heightM = height.height;
@@ -300,24 +290,36 @@ export function createIngestion({ state, services, parts, source }) {
           state._heightDirty.add(entry);
         }
       } else {
-        if (state._vehicles.size >= MAX_VEHICLES_TOTAL) {
+        const vehicleCap = effectiveVehicleCap();
+        if (state._vehicles.size >= vehicleCap) {
           if (!state._limitWarned) {
             state._limitWarned = true;
             console.warn(
-              `[Data:Transit] vehicle cap ${MAX_VEHICLES_TOTAL} reached — extra vehicles are not rendered`,
+              `[Data:Transit] vehicle cap ${vehicleCap} reached — extra vehicles are not rendered`,
             );
           }
           continue;
         }
-        const height = parts.height.requestHeight(record.lat, record.lon);
+        const height = parts.height.requestHeight(
+          record.lat,
+          record.lon,
+          null,
+          TERRAIN_NEED.MARKER,
+        );
         // Keep the local prior separate from resolved historical floors.
         // A neighbouring cell is not a guaranteed lower bound.
         const prior = height.height === null ? height.prior : height.height;
         entry = {
           key,
           feedId: feed.id,
+          // A host-supplied placement, if any, draws it while live.
+          placement: services.placement ?? null,
           marker: null,
           mode,
+          // The GTFS route type its model is chosen by, when it has one.
+          routeType,
+          // Placed from its timetable by the server, not reported.
+          timetable,
           modeInferred,
           heightM: prior === null ? 0 : prior,
           heightCell: height.cell,
@@ -339,18 +341,7 @@ export function createIngestion({ state, services, parts, source }) {
           pollSeq,
         };
         initializePlayback(entry, state._historyBudget, status.lag);
-        const first = recordFix(entry, fix, {
-          receivedAt: now,
-          monoNowMs: monoNow,
-          wallNowMs: now,
-          replayed,
-          modeInferred,
-          context: {
-            trip: record.tripId || '',
-            route: record.routeId || '',
-            mode,
-          },
-        });
+        const first = recordFix(entry, fix, observation);
         if (!first.accepted) {
           destroyTrack(entry.track);
           continue;
@@ -370,6 +361,7 @@ export function createIngestion({ state, services, parts, source }) {
         if (entry.courseDeg !== null) state._rotationDirty = true;
       }
       entry.record = record;
+      noteReport(entry, record);
       entry.fetchedAt = fetchedAt;
       entry.pollSeq = pollSeq;
       seen += 1;
@@ -401,7 +393,13 @@ export function createIngestion({ state, services, parts, source }) {
       );
     }
     if (state._viewer)
-      registerDynamicCredit(state._viewer, transitFeedCredit(feed));
+      registerDynamicCredit(
+        state._viewer,
+        transitFeedCredit(feed, {
+          feedTimestamp: snapshot?.feedTimestamp,
+          fetchedAt,
+        }),
+      );
     if (
       state._selectedKey &&
       state._vehicles.get(state._selectedKey)?.feedId === feed.id
@@ -414,10 +412,12 @@ export function createIngestion({ state, services, parts, source }) {
     // trip and must never sit on the render path.
     parts.height.anchorFloors();
     state._detectRevision++;
+    // New markers are drawn now, hidden until the visibility sweep shows them.
+    parts.rendering.flushMarkers();
     parts.rendering.requestVisibility();
     parts.rendering.syncRenderHold();
     governorRequestRender('transit-poll');
-    state._dataManager?.refreshLayerStats?.();
+    state._panel?.invalidate();
   }
 
   /**
@@ -485,7 +485,7 @@ export function createIngestion({ state, services, parts, source }) {
         // A failed poll is exactly when old vehicles must be re-examined:
         // nothing else will tell the globe this feed has gone quiet.
         sweepAgedVehicles(Date.now());
-        state._dataManager?.refreshLayerStats?.();
+        state._panel?.invalidate();
       } finally {
         if (state._inFlight.get(feed.id)?.controller === controller) {
           state._inFlight.delete(feed.id);
@@ -494,6 +494,41 @@ export function createIngestion({ state, services, parts, source }) {
     })();
     state._inFlight.set(feed.id, { controller, promise });
     return promise;
+  }
+
+  function effectiveVehicleCap() {
+    return Number.isFinite(state._volumeCap?.maxVehicles) &&
+      state._volumeCap.maxVehicles > 0
+      ? Math.min(MAX_VEHICLES_TOTAL, Math.floor(state._volumeCap.maxVehicles))
+      : MAX_VEHICLES_TOTAL;
+  }
+
+  function reconcileVolumeCap() {
+    const cap = effectiveVehicleCap();
+    if (state._vehicles.size <= cap) return 0;
+    const keys = [...state._vehicles.keys()];
+    let removed = 0;
+    for (let i = keys.length - 1; i >= 0 && state._vehicles.size > cap; i--) {
+      const key = keys[i];
+      if (key === state._selectedKey) continue;
+      removeVehicle(key);
+      removed += 1;
+    }
+    if (removed > 0) {
+      for (const [feedId, status] of state._feedStatus) {
+        let count = 0;
+        for (const entry of state._vehicles.values()) {
+          if (entry.feedId === feedId) count += 1;
+        }
+        status.count = count;
+      }
+      parts.rendering.flushMarkers();
+      parts.rendering.requestVisibility();
+      parts.rendering.syncRenderHold();
+      governorRequestRender('transit-cap');
+      state._panel?.invalidate();
+    }
+    return removed;
   }
 
   function abortAllInFlight() {
@@ -509,5 +544,7 @@ export function createIngestion({ state, services, parts, source }) {
     applySnapshot,
     pollFeed,
     abortAllInFlight,
+    effectiveVehicleCap,
+    reconcileVolumeCap,
   };
 }

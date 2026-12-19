@@ -6,11 +6,20 @@
  * loading chip, layer cards and the voice card show them translated through
  * here, by their shape.
  *
- * Pure: imports only i18n and layer names, no DOM.
+ * Pure: imports only i18n, layer names and age wording, no DOM.
  * @module ui/statusText
  */
 import { sourceLabel } from './layerNames.js';
 import { formatNumber, msg, t, tn, translateKnown } from '../i18n/index.js';
+import { dataAgeText } from './dataAge.js';
+
+// The units an English status line's age counts in ("4 min ago"), ms.
+const AGE_UNIT_MS = Object.freeze({
+  s: 1000,
+  min: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+});
 
 const STATUS_SEPARATOR = ' · ';
 
@@ -76,10 +85,6 @@ const FEED_ERROR_PATTERNS = [
   [
     /^(.+) feed unavailable$/,
     ([, feed]) => t('{feed} feed unavailable', { feed: translateKnown(feed) }),
-  ],
-  [
-    /^Source snapshot (\d+) min old$/,
-    ([, minutes]) => t('Source snapshot {minutes} min old', { minutes }),
   ],
   [
     /^(.+) rate limited \(anonymous\)$/,
@@ -184,10 +189,14 @@ function shownFeedName(name) {
   return entry ? t('entry {n}', { n: entry[1] }) : name;
 }
 
-// Feed states named in a Local ADS-B feed problem ("feeds 1090, 978 stale").
+// Feed states named in a Local ADS-B feed problem ("feeds 1090, 978
+// unreachable"); a feed that stopped updating gives its age instead
+// ("feed 1090 updated 240s ago", below).
 const FEED_PROBLEM_FORMS = Object.freeze({
-  stale: (count, names) =>
-    tn(count, 'feed {names} stale', 'feeds {names} stale', { names }),
+  'not updating': (count, names) =>
+    tn(count, 'feed {names} not updating', 'feeds {names} not updating', {
+      names,
+    }),
   unreachable: (count, names) =>
     tn(count, 'feed {names} unreachable', 'feeds {names} unreachable', {
       names,
@@ -224,7 +233,15 @@ const STATUS_PIECE_PATTERNS = [
       }),
   ],
   [
-    /^feeds? (.+) (stale|unreachable|invalid)$/,
+    /^feed (.+) updated (\d+) (s|min|h|d) ago$/,
+    ([, name, count, unit]) =>
+      t('feed {name} updated {age}', {
+        name: shownFeedName(name),
+        age: dataAgeText(Number(count) * AGE_UNIT_MS[unit]),
+      }),
+  ],
+  [
+    /^feeds? (.+) (not updating|unreachable|invalid)$/,
     ([, names, status]) => {
       const list = names.split(', ');
       return FEED_PROBLEM_FORMS[status](
@@ -242,9 +259,57 @@ const STATUS_PIECE_PATTERNS = [
   ],
 ];
 
+// Shapes of installationFeedback() (data/installationFeedback.js), which stays
+// English for the analyst. Keep them in step with its wording.
+const MAPPED_SITE_PATTERNS = [
+  [
+    /^(.+) — retrying in (\d+)s$/,
+    ([, reason, seconds]) =>
+      t('{reason} — retrying in {seconds}s', {
+        reason: translateKnown(reason),
+        seconds,
+      }),
+  ],
+  [
+    /^(.+) — retry pending$/,
+    ([, reason]) =>
+      t('{reason} — retry pending', { reason: translateKnown(reason) }),
+  ],
+  [/^No mapped sites in view$/, () => t('No mapped sites in view')],
+  [
+    /^(\d+) mapped sites? in view$/,
+    ([, count]) =>
+      tn(
+        Number(count),
+        '{count} mapped site in view',
+        '{count} mapped sites in view',
+      ),
+  ],
+  [
+    /^No mapped sites within (\d+) km of the contact$/,
+    ([, km]) =>
+      t('No mapped sites within {km} km of the contact', {
+        km: formatNumber(Number(km)),
+      }),
+  ],
+  [
+    /^(\d+) mapped sites? within (\d+) km of the contact$/,
+    ([, count, km]) =>
+      tn(
+        Number(count),
+        '{count} mapped site within {km} km of the contact',
+        '{count} mapped sites within {km} km of the contact',
+        { km: formatNumber(Number(km)) },
+      ),
+  ],
+];
+
+// First match wins.
+const STATUS_SHAPES = [...STATUS_PIECE_PATTERNS, ...MAPPED_SITE_PATTERNS];
+
 /** A status piece by its shape in the UI language, or null. */
 function statusPatternText(piece) {
-  for (const [pattern, format] of STATUS_PIECE_PATTERNS) {
+  for (const [pattern, format] of STATUS_SHAPES) {
     const match = pattern.exec(piece);
     if (match) return format(match);
   }
@@ -264,4 +329,65 @@ export function translateStatusLine(text) {
     .split(STATUS_SEPARATOR)
     .map(translateStatusPiece)
     .join(STATUS_SEPARATOR);
+}
+
+/** Thousands separators out of an English number ("3,000" → 3000). */
+const englishNumber = (text) => Number(text.replace(/,/g, ''));
+
+// Coverage notes (transit/queries.js, bikeshare/controls.js). Their " · " is
+// inside one sentence, so they match whole before the line is split.
+const COVERAGE_NOTE_PATTERNS = [
+  [
+    /^Fly below ([\d,]+) km to a covered region$/,
+    ([, km]) =>
+      t('Fly below {km} km to a covered region', {
+        km: formatNumber(englishNumber(km)),
+      }),
+  ],
+  [
+    /^No feed here yet · ([\d,]+) regions available$/,
+    ([, regions]) => {
+      const count = englishNumber(regions);
+      return tn(
+        count,
+        'No feed here yet · {n} region available',
+        'No feed here yet · {n} regions available',
+        { n: formatNumber(count) },
+      );
+    },
+  ],
+  [
+    /^Fly below ([\d,]+) km to a covered city$/,
+    ([, km]) =>
+      t('Fly below {km} km to a covered city', {
+        km: formatNumber(englishNumber(km)),
+      }),
+  ],
+  [
+    /^No bike share here yet · ([\d,]+) systems available$/,
+    ([, systems]) => {
+      const count = englishNumber(systems);
+      return tn(
+        count,
+        'No bike share here yet · {n} system available',
+        'No bike share here yet · {n} systems available',
+        { n: formatNumber(count) },
+      );
+    },
+  ],
+];
+
+/**
+ * A layer's status message in the UI language: its catalog entry, a coverage
+ * note by its shape, or a status line translated piece by piece.
+ */
+export function translateStatusMessage(text) {
+  if (typeof text !== 'string') return text;
+  const known = translateKnown(text);
+  if (known !== text) return known;
+  for (const [pattern, format] of COVERAGE_NOTE_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match) return format(match);
+  }
+  return translateStatusLine(text);
 }

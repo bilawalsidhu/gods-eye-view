@@ -22,8 +22,10 @@
  * the model; the card shows them through the shown* helpers.
  */
 
+import { isAircraftLayer } from '../data/aircraftLayerIds.js';
 import { voiceLayer } from './layerManifest.js';
 import {
+  formatDate,
   formatNumber,
   getLocale,
   msg,
@@ -39,6 +41,8 @@ import {
 import { localizePlaceName } from '../ui/placeNames.js';
 import { CITY_POIS } from '../cityPois.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { ageUnit } from '../time/ageUnit.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 const LAYER_NOUNS = Object.freeze({
   flights: 'aircraft',
@@ -52,13 +56,11 @@ const LAYER_NOUNS = Object.freeze({
   'osm-places': 'places',
 });
 
-const AIRCRAFT_LAYERS = new Set(['flights', 'military', 'local-adsb']);
-const MAX_ANALYST_HEADLINE = 64;
+export const MAX_ANALYST_HEADLINE = 64;
 
 export function analystNounFor(layerKeys) {
   const keys = [...new Set((layerKeys || []).filter(Boolean))];
-  if (keys.length > 1 && keys.every((key) => AIRCRAFT_LAYERS.has(key)))
-    return 'aircraft';
+  if (keys.length > 1 && keys.every(isAircraftLayer)) return 'aircraft';
   if (keys.length !== 1) return 'results';
   const key = keys[0];
   return LAYER_NOUNS[key] || voiceLayer(key)?.aliases?.[0] || 'results';
@@ -66,9 +68,18 @@ export function analystNounFor(layerKeys) {
 
 /** The count/scope headline shared by the analyst card and spoken answer. */
 export function analystHeadline(result) {
-  const keys = (result?.coverage?.layersQueried || []).map(
-    (layer) => layer.layerKey,
-  );
+  const layers = result?.coverage?.layersQueried || [];
+  const keys = layers.map((layer) => layer.layerKey);
+  // No count yet is never a zero: name the layers still loading.
+  if (result?.count === null || result?.count === undefined) {
+    const loading = layers
+      .filter((layer) => layer.status === 'loading')
+      .map((layer) => layer.layerKey);
+    return spokenLabel(
+      `Loading ${analystNounFor(loading.length ? loading : keys)} ${result?.scopeLabel || ''}`,
+      MAX_ANALYST_HEADLINE,
+    );
+  }
   const count = Number(result?.count) || 0;
   const floor = result?.complete === false ? 'At least ' : '';
   return spokenLabel(
@@ -79,21 +90,44 @@ export function analystHeadline(result) {
 
 /** Feed states that change what a spoken answer means. */
 const MATERIAL_FEED_TAGS = Object.freeze({
-  stale: 'stale',
   degraded: 'degraded',
   unavailable: 'feed unavailable',
 });
 
+const SPOKEN_AGE_UNITS = Object.freeze({
+  s: 'second',
+  m: 'minute',
+  h: 'hour',
+  d: 'day',
+});
+
+/** An age as said aloud: "3 minutes", "1 hour"; '' when not known. */
+function spokenAge(ageSec) {
+  const age = ageUnit(Number.isFinite(ageSec) ? ageSec * 1000 : Number.NaN);
+  if (!age) return '';
+  return `${age.count} ${SPOKEN_AGE_UNITS[age.unit]}${age.count === 1 ? '' : 's'}`;
+}
+
 const MAX_LABEL = 48;
 
-/** Collapse whitespace and control characters, and bound a spoken label. */
-export function spokenLabel(value, max = MAX_LABEL) {
+/**
+ * Collapse whitespace and bound a label. Other characters stay: the card keeps
+ * the bidi isolates of a right-to-left headline.
+ */
+export function boundedLabel(value, max) {
   const text = String(value ?? '')
-    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= max) return text;
   return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** Collapse whitespace and control characters, and bound a spoken label. */
+export function spokenLabel(value, max = MAX_LABEL) {
+  return boundedLabel(
+    String(value ?? '').replace(/[\p{Cc}\p{Cf}]+/gu, ' '),
+    max,
+  );
 }
 
 function listPhrase(items) {
@@ -178,8 +212,26 @@ const KNOWN_ERRORS = new Map(
     ),
     msg('Could not arrive at the requested place'),
     msg('The nearest airborne aircraft could not be selected'),
+    // show_street_level
+    msg('Latitude must be within ±90° and longitude within ±180°'),
+    msg('Street Level is unavailable'),
+    msg('No street-level imagery source is configured'),
+    msg('Street Level could not be enabled'),
+    msg('Street Level changed while it looked for imagery'),
+    msg('Aim the view at a street'),
   ].map((text) => [text, text]),
 );
+
+/** The imagery filters an empty street-level result names, as its chips say them. */
+function shownImageryFilters(label) {
+  return [
+    label.includes('360°') ? '360°' : null,
+    label.includes('flat-photo') ? t('FLAT') : null,
+    label.includes('SINCE') ? t('SINCE') : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
 
 function noneWithinView(target, radius) {
   switch (target) {
@@ -258,6 +310,69 @@ const ERROR_PATTERNS = [
     /^No (\S+) within (\d+(?:\.\d+)?) km of the current view$/,
     ([, target, km]) => noneWithinView(target, shownKm(km)),
   ],
+  // show_street_level: the filter clause first, around the reason it extends.
+  [
+    /^(.+) with the (.+ filters?) on$/,
+    ([, reason, filters]) =>
+      t('{reason} (filters on: {filters})', {
+        reason: shownError(reason),
+        filters: shownImageryFilters(filters),
+      }),
+  ],
+  [
+    /^(.+) is not a street-level imagery source here$/,
+    ([, source]) =>
+      t('{source} is not a street-level imagery source here', { source }),
+  ],
+  [
+    /^(.+) needs its key$/,
+    ([, source]) =>
+      t('{source} needs its key', { source: translateKnown(source) }),
+  ],
+  [
+    /^(.+) needs the (.+) map, which is not available$/,
+    ([, source, map]) =>
+      t('{source} needs the {map} map, which is not available', {
+        source: translateKnown(source),
+        map: map === 'photoreal' ? 'Google 3D' : map,
+      }),
+  ],
+  [
+    /^(.+) could not be switched on$/,
+    ([, source]) =>
+      t('{source} could not be switched on', {
+        source: translateKnown(source),
+      }),
+  ],
+  [
+    /^(.+) is not available on this map$/,
+    ([, source]) =>
+      t('{source} is not available on this map', {
+        source: translateKnown(source),
+      }),
+  ],
+  [
+    /^(.+) imagery could not be opened$/,
+    ([, source]) =>
+      t('{source} imagery could not be opened', {
+        source: translateKnown(source),
+      }),
+  ],
+  [
+    /^(.+) has no position to look for imagery at$/,
+    ([, place]) =>
+      t('{place} has no position to look for imagery at', {
+        place: localizePlaceName(place),
+      }),
+  ],
+  [
+    /^No (.+) imagery near (.+)$/,
+    ([, source, place]) =>
+      t('No {source} imagery near {place}', {
+        source: translateKnown(source),
+        place: localizePlaceName(place),
+      }),
+  ],
 ];
 
 /** A tool error as the card shows it. */
@@ -285,7 +400,17 @@ function sentence(text) {
   return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function feedTag(state) {
+/**
+ * What a feed state adds to a spoken answer. Data that stopped updating
+ * says how old it is: "updated 3 minutes ago".
+ * @param {string|null|undefined} state Feed state.
+ * @param {number|null} [ageSec] How old stale data is.
+ */
+function feedTag(state, ageSec = null) {
+  if (state === 'stale') {
+    const age = spokenAge(ageSec);
+    return age ? `updated ${age} ago` : 'not updating';
+  }
   return MATERIAL_FEED_TAGS[state] || null;
 }
 
@@ -294,20 +419,29 @@ const FEED_STATE_LABELS = Object.freeze({
   nominal: msg('nominal'),
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function feedStateLabel(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows its age ("3 min ago"), Cached when that is not known.
+ */
+function feedStateLabel(state, ageSec = null) {
+  if (state === 'stale')
+    return Number.isFinite(ageSec)
+      ? dataAgeText(Math.max(0, ageSec) * 1000)
+      : t('Cached');
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
 
 /** A feed chip only when the state is worth seeing; nominal is the default. */
-function feedChips(state) {
-  return state && state !== 'nominal' ? [{ label: feedStateLabel(state) }] : [];
+function feedChips(state, ageSec = null) {
+  return state && state !== 'nominal'
+    ? [{ label: feedStateLabel(state, ageSec) }]
+    : [];
 }
 
 /** '{label} on' / '{label} off' as the card shows it. */
@@ -429,7 +563,7 @@ function setLayerVisibility(result, args = {}) {
     };
   }
   const on = result.enabled !== false;
-  const tag = on ? feedTag(result.feedState) : null;
+  const tag = on ? feedTag(result.feedState, result.ageSec) : null;
   const say =
     tag === 'feed unavailable'
       ? `${label} on, but its feed is unavailable.`
@@ -438,7 +572,7 @@ function setLayerVisibility(result, args = {}) {
     say,
     display: {
       title: switchedTitle(shownLayerLabel(result), on),
-      chips: on ? feedChips(result.feedState) : [],
+      chips: on ? feedChips(result.feedState, result.ageSec) : [],
       sources: shownSources(result.source),
     },
   };
@@ -480,8 +614,7 @@ function frameOverhead(result) {
     // unavailable camera move says the frame did not happen.
     const error = result?.error || '';
     let say;
-    if (/not enabled/i.test(error))
-      say = `The ${noun} layer is off. Turn it on?`;
+    if (/not enabled/i.test(error)) say = `The ${noun} layer is off.`;
     else if (result?.count === 0 && radius)
       say = `No ${noun} within ${radius}.`;
     else if (/unknown target/i.test(error)) say = "I can't frame that layer.";
@@ -501,7 +634,7 @@ function frameOverhead(result) {
     .filter((entry) => entry?.label || entry?.id)
     .map((entry, index) => ({
       n: index + 1,
-      id: entry.icao24 || entry.mmsi || entry.id || null,
+      id: entry.icao24 || entry.id || entry.mmsi || null,
       label: spokenLabel(entry.label || entry.id),
       layerId: result.layerId,
     }));
@@ -548,7 +681,7 @@ function selectNearestAircraft(result) {
       display: {
         title: nearestTitle(result?.layerId),
         lines: errorLines(result),
-        chips: feedChips(feed.state),
+        chips: feedChips(feed.state, feed.ageSec),
         sources,
       },
     };
@@ -557,7 +690,7 @@ function selectNearestAircraft(result) {
   const name = spokenLabel(aircraft.callsign || result.label || aircraft.id);
   const distance = kilometers(aircraft.distanceKm);
   const altitude = feet(aircraft.altitudeM);
-  const tag = feedTag(feed.state);
+  const tag = feedTag(feed.state, feed.ageSec);
   const say = sentence(
     [
       `Selected ${name}`,
@@ -585,12 +718,121 @@ function selectNearestAircraft(result) {
             })
           : null,
       ].filter(Boolean),
-      chips: feedChips(feed.state),
+      chips: feedChips(feed.state, feed.ageSec),
       sources,
     },
     referents: [
       { n: 1, id: aircraft.id || null, label: name, layerId: result.layerId },
     ],
+  };
+}
+
+/** Month and year an image was captured, or ''. */
+function capturedMonth(capturedAt) {
+  const ms = Number(capturedAt);
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  try {
+    // Dates are UTC months (Google: the first of the month).
+    return formatDate(new Date(ms), {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function showStreetLevel(result) {
+  // `location` is the flight's own result on a failed flight; its label is
+  // the place, never the object.
+  const place = spokenLabel(
+    result?.label ||
+      (typeof result?.location === 'string'
+        ? result.location
+        : result?.location?.label) ||
+      'there',
+  );
+  const source = spokenLabel(result?.providerName || 'Street Level');
+  // The card in the interface language; the spoken line stays English.
+  const shownSource = result?.providerName
+    ? spokenLabel(result.providerName)
+    : t('Street Level');
+  // The view centre is a phrase, not a place name: the card says it in the
+  // interface language.
+  const shown = result?.atViewCentre
+    ? t('the view centre')
+    : spokenLabel(localizePlaceName(result?.label || '')) || place;
+  if (result?.cancelled) return null;
+  if (!result?.ok) {
+    let say;
+    if (result?.stage === 'location') say = `Couldn't find ${place}.`;
+    else if (result?.stage === 'map')
+      say = `${source} needs the Google 3D map, which isn't available.`;
+    else if (result?.stage === 'key')
+      say = result?.keyRejected
+        ? `${source} refused its key.`
+        : `${source} needs its key.`;
+    else if (result?.stage === 'layer') say = "Couldn't turn on Street Level.";
+    else if (result?.stage === 'view')
+      say = 'Street-level photos are hidden in this view. Leave it first.';
+    else if (result?.stage === 'imagery' && result?.aim === 'sky')
+      say = 'Aim the middle of the view at a street first.';
+    else if (result?.stage === 'imagery' && result?.filter?.label)
+      say = `No ${source} imagery near ${place} with the ${result.filter.label} on.`;
+    else if (result?.stage === 'imagery' && result?.noImagery === true)
+      say = `No ${source} imagery near ${place}.`;
+    // The source waits for the viewer's permission: its notice offers Load.
+    else if (result?.stage === 'imagery' && result?.consentRequired === true)
+      say = `${source} waits for your permission: press Load on its notice.`;
+    // A service or viewer failure is not missing coverage.
+    else if (result?.stage === 'imagery')
+      say = `${source} could not open imagery near ${place}.`;
+    else say = `Couldn't open ${source}.`;
+    return {
+      say,
+      display: {
+        title: shownSource,
+        lines: errorLines(result),
+        sources: [],
+      },
+    };
+  }
+  if (result.armed === true && result.consentRequired === true)
+    return {
+      say: sentence(
+        `${source} is ready at ${place}: it waits for your permission, press Load on its notice`,
+      ),
+      display: {
+        title: shownSource,
+        lines: [
+          shown,
+          t('Google Street View loads only after you allow Google'),
+        ],
+        sources: [{ label: shownSource }],
+      },
+    };
+  if (result.armed === true)
+    return {
+      say: sentence(`${source} is ready at ${place}: press OPEN to load it`),
+      display: {
+        title: shownSource,
+        lines: [shown, t('Press OPEN to load the photo')],
+        sources: [{ label: shownSource }],
+      },
+    };
+  const title = spokenLabel(result.title || '', 60);
+  const month = capturedMonth(result.capturedAt);
+  return {
+    say: sentence(`${source} at ${title || place}`),
+    display: {
+      title: shownSource,
+      lines: [
+        title || shown,
+        month ? t('Captured {month}', { month }) : null,
+      ].filter(Boolean),
+      sources: [{ label: shownSource }],
+    },
   };
 }
 
@@ -688,10 +930,11 @@ function getEntityContext(result) {
 function getCurrentViewState(result) {
   if (!result?.ok) return null;
   const heightM = Number(result.camera?.heightM);
+  const metres = Math.round(heightM);
   const height = Number.isFinite(heightM)
-    ? heightM >= 1000
+    ? metres >= 1000
       ? `${Math.round(heightM / 1000).toLocaleString('en-US')} km up`
-      : `${Math.round(heightM)} m up`
+      : `${metres} m up`
     : null;
   const layers = Array.isArray(result.layers) ? result.layers : [];
   const enabled = layers.filter((layer) => layer.enabled !== false);
@@ -700,7 +943,7 @@ function getCurrentViewState(result) {
     .filter((layer) => feedTag(layer.feedState))
     .map(
       (layer) =>
-        `${spokenLabel(layer.name || layer.id, 24)} ${feedTag(layer.feedState)}`,
+        `${spokenLabel(layer.name || layer.id, 24)} ${feedTag(layer.feedState, layer.ageSec)}`,
     );
   const style = spokenLabel(result.style || 'normal', 20);
   const parts = [
@@ -720,7 +963,7 @@ function getCurrentViewState(result) {
       title: t('View state'),
       lines: enabled.map(
         (layer) =>
-          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal')}`,
+          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
       ),
     },
     schedule: 'silent',
@@ -746,6 +989,22 @@ function annotateMap(result) {
   const parts = [];
   if (failed.length)
     parts.push(`Couldn't place ${listPhrase(failed.slice(0, 3))}.`);
+  const far = (Array.isArray(result?.farMatches) ? result.farMatches : [])
+    .slice(0, 3)
+    .map((match) =>
+      [
+        spokenLabel(match?.name || match?.target, 80),
+        Number.isFinite(match?.distanceKm)
+          ? `${Math.round(match.distanceKm).toLocaleString('en-US')} km away`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' — '),
+    )
+    .filter(Boolean);
+  if (far.length)
+    parts.push(`None near the view; found far away: ${far.join('; ')}.`);
+  if (result?.measured === false) parts.push('Nothing was measured.');
   if (result?.ok && result.routeFallback)
     parts.push('That line is straight-line distance, not a street route.');
   if (result?.capped) parts.push('The map is full. Clear it first?');
@@ -776,7 +1035,12 @@ function analystQuery(result) {
     result.feedState ||
     result.feedProvenance?.overall ||
     result.coverage?.feedProvenance?.overall;
-  const tag = feedTag(state);
+  const tag = feedTag(
+    state,
+    staleProvenanceAgeSec(
+      result.feedProvenance || result.coverage?.feedProvenance,
+    ),
+  );
   const scope = spokenLabel(result.scopeLabel || '', 96);
   const answer =
     tag === 'feed unavailable'
@@ -790,8 +1054,31 @@ function analystQuery(result) {
   const missing = unanswered.length
     ? `Partial; ${listPhrase(unanswered.slice(0, 2))}${unanswered.length > 2 ? ` and ${unanswered.length - 2} more` : ''} not answered.`
     : 'Partial answer.';
+  // A Flights filter hides flights from the count: say so with it.
+  const filtered = result.flightsFilterNote
+    ? ` ${sentence(spokenLabel(result.flightsFilterNote, 160))}`
+    : '';
+  // None in view, with matches elsewhere among the loaded records.
+  const outsideCount = Number(result.outsideView?.count);
+  const outside =
+    outsideCount > 0
+      ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
+      : '';
+  // Layers whose read failed, said apart from those still loading.
+  const failedLayers = (
+    Array.isArray(result.layersUnavailable) ? result.layersUnavailable : []
+  )
+    .map((layer) => spokenLabel(layer, 24))
+    .filter(Boolean);
+  const failed = failedLayers.length
+    ? ` ${listPhrase(failedLayers)} unavailable.`
+    : '';
+  // Layers with no data at the time: where their data is.
+  const coverageNote = result.coverageNote
+    ? ` ${sentence(spokenLabel(result.coverageNote, 240))}`
+    : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}${failed}${coverageNote}`,
   };
 }
 
@@ -801,6 +1088,7 @@ export const SPEECH_BUILDERS = Object.freeze({
   fly_to_location: flyToLocation,
   frame_overhead: frameOverhead,
   select_nearest_aircraft: selectNearestAircraft,
+  show_street_level: showStreetLevel,
   get_entity_context: getEntityContext,
   get_current_view_state: getCurrentViewState,
   annotate_map: annotateMap,
@@ -856,6 +1144,14 @@ function annotationTargets(args) {
     .filter(Boolean);
 }
 
+/** Street-level sources as a plan step names them. */
+const STREET_LEVEL_SOURCE_NAMES = Object.freeze({
+  google: 'Street View',
+  mapillary: 'Mapillary',
+  kartaview: 'KartaView',
+  panoramax: 'Panoramax',
+});
+
 // frame_overhead targets as the schema names them.
 function frameStepLabel(target) {
   switch (target) {
@@ -883,11 +1179,14 @@ const STEP_TITLES = Object.freeze({
   control_cockpit: msg('Control cockpit'),
   set_visual_style: msg('Change visual style'),
   set_hud: msg('Adjust HUD'),
-  set_cyber_sonar: msg('Adjust cyber sonar'),
+  set_cyber_sonar: msg('Adjust sonar'),
   set_detection: msg('Adjust detection overlay'),
   set_map_stack: msg('Change map stack'),
   set_post_processing: msg('Adjust post-processing'),
+  open_stories: msg('Stories'),
   control_scene: msg('Control scene'),
+  control_time: msg('World time'),
+  filter_flights: msg('Flights'),
   control_cctv: msg('Control CCTV'),
   control_radio: msg('Control radio'),
   track_entity: msg('Track contact'),
@@ -896,8 +1195,11 @@ const STEP_TITLES = Object.freeze({
   move_camera: msg('Move camera'),
   fly_route: msg('Fly route'),
   analyst_query: msg('Analyst query'),
+  spotlight_entities: msg('Spotlight matching entities'),
+  clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
-  next_satellite_pass: msg('Next satellite pass'),
+  next_satellite_pass: msg('Next pass of a satellite'),
+  run_workflow: msg('Run a workflow'),
 });
 
 /** A short on-screen label for one tool call in the voice card's plan. */
@@ -926,6 +1228,29 @@ export function planStepLabel(name, args = {}) {
       return place
         ? t('Nearest aircraft to {place}', { place: shownPlace(place, 32) })
         : t('Nearest aircraft to Here');
+    }
+    case 'show_street_level': {
+      const source = STREET_LEVEL_SOURCE_NAMES[args.provider];
+      const query = String(args.query || '').trim();
+      // A pointed or numbered thing is found later (deixis): no place yet.
+      if (query.toLowerCase() === 'pointer' || args.referent != null)
+        return source || t('Street Level');
+      // "This spot" and "the view centre" are phrases, not place names:
+      // each is a message of its own, worded in the grammar of the language.
+      if (query) {
+        const place = shownPlace(query, 32);
+        return source
+          ? t('{source} at {place}', { source, place })
+          : t('Street level at {place}', { place });
+      }
+      // Coordinates count only as a pair, as show_street_level reads them.
+      if (args.latitude != null && args.longitude != null)
+        return source
+          ? t('{source} at this spot', { source })
+          : t('Street level at this spot');
+      return source
+        ? t('{source} at the view centre', { source })
+        : t('Street level at the view centre');
     }
     case 'set_layer_visibility': {
       const on = args.enabled !== false;
@@ -988,16 +1313,23 @@ export function narrationLabel(name, args = {}) {
         presetPlaceName(args.locationQuery || args.locationId || ''),
         32,
       );
+    case 'show_street_level':
+      return shownPlace(args.query || '', 32);
     case 'resolve_area':
       return displayName(args.query || '', 32);
     case 'find_imagery':
       return 'the imagery';
     case 'osm_query':
       return spokenLabel(args.what || '', 32);
+    case 'run_workflow':
+      return displayName(args.place || '', 32);
     default:
       return '';
   }
 }
+
+/** The place show_street_level reports when it names none. */
+export const VIEW_CENTRE_LABEL = 'the view centre';
 
 /** On-screen labels for progress steps. */
 const STEP_LABELS = Object.freeze({
@@ -1008,6 +1340,8 @@ const STEP_LABELS = Object.freeze({
   layer: msg('Turning on layer'),
   refresh: msg('Loading aircraft'),
   nearest: msg('Picking nearest'),
+  map: msg('Switching map'),
+  imagery: msg('Opening imagery'),
   draw: msg('Drawing outline'),
   catalog: msg('Searching imagery catalog'),
   drape: msg('Loading imagery'),
@@ -1021,10 +1355,11 @@ export function progressStepLabel(step, label) {
     : step
       ? spokenLabel(step, 24)
       : t('Working');
-  // The join is a catalog string so each language spaces its colon.
-  return label
-    ? t('{name}: {state}', { name: base, state: spokenLabel(label, 32) })
-    : base;
+  // The join is a catalog string so each language spaces its colon. The
+  // view centre is a phrase show_street_level reports in English, not a name.
+  const state =
+    label === VIEW_CENTRE_LABEL ? t('the view centre') : spokenLabel(label, 32);
+  return label ? t('{name}: {state}', { name: base, state }) : base;
 }
 
 /**
@@ -1056,6 +1391,12 @@ export function progressLine(step, label) {
       return 'Loading aircraft there.';
     case 'nearest':
       return 'Picking the nearest aircraft.';
+    case 'map':
+      return place === 'photoreal'
+        ? 'Switching to Google 3D.'
+        : 'Switching the map.';
+    case 'imagery':
+      return place ? `Looking for imagery at ${place}.` : null;
     case 'still':
       return place ? `Still working on ${place}.` : 'Still working on it.';
     default:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientNetworkKey, isLoopbackPeer } from './rate-limit.js';
+import { clientKey, clientNetworkKey, isLoopbackPeer } from './rate-limit.js';
 
 const req = (remoteAddress) => ({ socket: { remoteAddress } });
 
@@ -34,4 +34,22 @@ test('isLoopbackPeer recognizes every loopback form and nothing else', () => {
   ]) {
     assert.equal(isLoopbackPeer(address), false, String(address));
   }
+});
+
+test('a local reverse proxy is keyed apart from direct loopback requests', () => {
+  const headers = { 'x-forwarded-for': '203.0.113.9' };
+  assert.equal(clientKey(req('127.0.0.1')), '127.0.0.1');
+  assert.equal(
+    clientKey({ ...req('127.0.0.1'), headers }),
+    'proxied:127.0.0.1',
+  );
+  assert.equal(
+    clientKey({ ...req('::1'), headers: { 'x-forwarded-proto': 'https' } }),
+    'proxied:::1',
+  );
+  assert.equal(clientKey({ ...req('10.0.0.5'), headers }), '10.0.0.5');
+  assert.equal(
+    clientNetworkKey({ ...req('2001:db8::1'), headers }),
+    '2001:db8:0:0::/64',
+  );
 });
