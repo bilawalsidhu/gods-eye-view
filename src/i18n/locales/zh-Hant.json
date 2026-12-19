@@ -560,7 +560,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ 下游峽谷",
   "■ RELEASE CAMERA": "■ 釋放相機",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ 播放",
   "▶ PLAY SCENE": "▶ 播放場景",
   "▶ PLAY SHOT": "▶ 播放鏡頭",
@@ -1796,7 +1795,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "請在瀏覽器中完成 ChatGPT 登錄，正在等待其完成…",
   "fire": "火點",
   "FIRE": "火點",
-  "FIRE · {frp} MW": "火點 · {frp} MW",
   "FIRE · {name}": "火場 · {name}",
   "Fire · FRP {frp} MW": "火點 · FRP {frp} MW",
   "fire behavior|Active": "活躍",
@@ -5105,10 +5103,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次訪問 · 重新運行以獲取新的路線",
   "Kept from your last visit · Run again for a new result": "保留自上次訪問 · 重新運行以獲取新的結果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此時間段內沒有符合這些篩選條件的新聞",
@@ -5271,13 +5269,23 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 條匹配記錄的值未知，未計入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "沒有足夠高的值可顯示",
   "{count} cells": {
     "other": "{count} 個網格單元"
-  }
+  },
+  "confidence not published": "置信度未公布",
+  "THERMAL DETECTION · {frp}": "熱異常探測 · {frp}",
+  "FIRE · {frp}": "火點 · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · 熱異常，非已確認的野火",
+  "confidence n/a": "置信度不可用",
+  "▲ {frp}": "▲ {frp}",
+  "{count} DETECTIONS": {
+    "other": "{count} 次探測"
+  },
+  "FRP n/a": "FRP 不可用",
+  "{value} MW": "{value} MW",
+  "FRP {value}": "FRP {value}",
+  "Thermal detection · {frp}": "熱異常探測 · {frp}",
+  "THERMAL DETECTION": "熱異常探測",
+  "PARTIAL · {sources} unavailable": "部分可用 · {sources} 不可用"
 }

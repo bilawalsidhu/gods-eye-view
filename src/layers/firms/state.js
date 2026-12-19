@@ -17,6 +17,8 @@ export function createFirmsState({ services, config }) {
     _keyRequired: false,
     /** True when the proxy served a cached payload past TTL (upstream failing). */
     _stale: false,
+    _sources: [],
+    _sourceLabel: config.source,
     /** Surfaced error string when the live fetch failed outright. */
     _error: null,
     /** Every adapted detection in the current payload, before the filter. */

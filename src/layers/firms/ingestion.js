@@ -43,7 +43,15 @@ export function createIngestion({
         return;
       }
       layerState._keyRequired = false;
-      layerState._error = null;
+      layerState._sources = Array.isArray(payload.sources)
+        ? payload.sources
+        : [];
+      const failed = layerState._sources.filter((s) => s.ok === false);
+      // i18n-ignore: English status data; statusText translates it at paint.
+      layerState._error = failed.length
+        ? `PARTIAL · ${failed.map((s) => s.source).join(', ')} unavailable`
+        : null;
+      layerState._sourceLabel = payload.sourceLabel || config.source;
       layerState._stale = Boolean(payload?.stale);
       // A snapshot of the 24 hours to a set time names it; one of the
       // trailing 24 hours to now does not.

@@ -728,7 +728,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ GARGANTA INFERIOR",
   "■ RELEASE CAMERA": "■ LIBERAR CÁMARA",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ REPRODUCIR",
   "▶ PLAY SCENE": "▶ REPRODUCIR ESCENA",
   "▶ PLAY SHOT": "▶ REPRODUCIR PLANO",
@@ -1982,7 +1981,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "Termina de iniciar sesión en ChatGPT en el navegador. Esperando a que se complete…",
   "fire": "incendio",
   "FIRE": "INCENDIO",
-  "FIRE · {frp} MW": "INCENDIO · {frp} MW",
   "FIRE · {name}": "INCENDIO · {name}",
   "Fire · FRP {frp} MW": "Incendio · FRP {frp} MW",
   "fire behavior|Active": "actividad alta",
@@ -5634,5 +5632,22 @@
     "one": "{count} celda",
     "many": "{count} de celdas",
     "other": "{count} celdas"
-  }
+  },
+  "THERMAL DETECTION · {frp}": "DETECCIÓN TÉRMICA · {frp}",
+  "{value} MW": "{value} MW",
+  "confidence n/a": "confianza n/d",
+  "▲ {frp}": "▲ {frp}",
+  "Thermal detection · {frp}": "Detección térmica · {frp}",
+  "PARTIAL · {sources} unavailable": "PARCIAL · {sources} no disponible",
+  "FIRE · {frp}": "INCENDIO · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · anomalía térmica, incendio forestal no confirmado",
+  "FRP {value}": "FRP {value}",
+  "{count} DETECTIONS": {
+    "one": "{count} DETECCIÓN",
+    "many": "{count} DE DETECCIONES",
+    "other": "{count} DETECCIONES"
+  },
+  "confidence not published": "confianza no publicada",
+  "THERMAL DETECTION": "DETECCIÓN TÉRMICA",
+  "FRP n/a": "FRP n/d"
 }

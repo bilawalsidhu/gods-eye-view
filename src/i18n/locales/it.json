@@ -728,7 +728,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ GOLA INFERIORE",
   "■ RELEASE CAMERA": "■ RILASCIA LA CAMERA",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ AVVIA",
   "▶ PLAY SCENE": "▶ AVVIA SCENA",
   "▶ PLAY SHOT": "▶ AVVIA SCATTO",
@@ -1982,7 +1981,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "Completa l'accesso a ChatGPT nel browser. In attesa del completamento…",
   "fire": "incendio",
   "FIRE": "INCENDIO",
-  "FIRE · {frp} MW": "INCENDIO · {frp} MW",
   "FIRE · {name}": "INCENDIO · {name}",
   "Fire · FRP {frp} MW": "Incendio · FRP {frp} MW",
   "fire behavior|Active": "Attivo",
@@ -5634,5 +5632,22 @@
     "one": "{count} cella",
     "many": "{count} di celle",
     "other": "{count} celle"
-  }
+  },
+  "THERMAL DETECTION · {frp}": "RILEVAMENTO TERMICO · {frp}",
+  "confidence n/a": "confidenza n/d",
+  "Thermal detection · {frp}": "Rilevamento termico · {frp}",
+  "PARTIAL · {sources} unavailable": "PARZIALE · {sources} non disponibile",
+  "FIRE · {frp}": "INCENDIO · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · anomalia termica, non un incendio boschivo confermato",
+  "confidence not published": "confidenza non pubblicata",
+  "THERMAL DETECTION": "RILEVAMENTO TERMICO",
+  "FRP n/a": "FRP n/d",
+  "{count} DETECTIONS": {
+    "one": "{count} RILEVAMENTO",
+    "other": "{count} RILEVAMENTI",
+    "many": "{count} RILEVAMENTI"
+  },
+  "{value} MW": "{value} MW",
+  "▲ {frp}": "▲ {frp}",
+  "FRP {value}": "FRP {value}"
 }

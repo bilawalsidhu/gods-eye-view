@@ -68,7 +68,10 @@
     "{utc} UTC",
     "▲ {frp} MW",
     "{n} MW",
-    "HUD"
+    "HUD",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "de": [
     "1 min/s",
@@ -348,7 +351,10 @@
     "Phase",
     "{h} h {m} min",
     "{n} min",
-    "{n} ac"
+    "{n} ac",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "es": [
     "1 min/s",
@@ -573,7 +579,9 @@
     "{time} UTC",
     "Visible",
     "Visual",
-    "{n} ac"
+    "{n} ac",
+    "FRP {value}",
+    "{value} MW"
   ],
   "fr": [
     "1 min/s",
@@ -881,7 +889,10 @@
     "Cockpit",
     "HUD",
     "Guide",
-    "Style"
+    "Style",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "it": [
     "1 min/s",
@@ -1165,7 +1176,10 @@
     "camera feed|Replay",
     "REPLAY",
     "HUD",
-    "{n} ac"
+    "{n} ac",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "ja": [
     "1090 MHz",
@@ -1273,7 +1287,10 @@
     "{time} UTC",
     "Wikidata",
     "Wikipedia",
-    "HUD"
+    "HUD",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "pt": [
     "1 min/s",
@@ -1505,7 +1522,10 @@
     "{fps} fps",
     "Status",
     "HUD",
-    "{n} ac"
+    "{n} ac",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "ru": [
     "1900–1945",
@@ -1563,7 +1583,8 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "KEYHOLE"
+    "KEYHOLE",
+    "FRP {value}"
   ],
   "sv": [
     "1 min/s",
@@ -1785,7 +1806,9 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC"
+    "{time} UTC",
+    "{value} MW",
+    "FRP {value}"
   ],
   "uk": [
     "1900–1945",
@@ -1836,7 +1859,10 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1939,7 +1965,9 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "FRP {value}",
+    "{value} MW"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2042,7 +2070,10 @@
     "HUD",
     "{value} km²",
     "km²",
-    "{n} mm"
+    "{n} mm",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "he": [
     "1090 MHz",

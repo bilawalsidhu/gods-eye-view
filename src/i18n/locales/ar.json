@@ -980,7 +980,6 @@
   "≥ {value} MW": "{value} MW على الأقل",
   "⌖ LOWER GORGE": "⌖ الخانق السفلي",
   "■ RELEASE CAMERA": "■ تحرير الكاميرا",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ تشغيل",
   "▶ PLAY SCENE": "▶ تشغيل المشهد",
   "▶ PLAY SHOT": "▶ تشغيل اللقطة",
@@ -2261,7 +2260,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "أكمل تسجيل الدخول إلى ChatGPT في المتصفح. بانتظار اكتماله…",
   "fire": "حريق",
   "FIRE": "حريق",
-  "FIRE · {frp} MW": "حريق · {frp} MW",
   "FIRE · {name}": "حريق · {name}",
   "Fire · FRP {frp} MW": "حريق · FRP {frp} MW",
   "fire behavior|Active": "نشاط مرتفع",
@@ -5752,8 +5750,8 @@
   "Yes, low": "نعم، منخفض",
   "From {time} · {direction}": "من {time} · {direction}",
   "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
-  "Until {time} · {direction}": "حتى {time} · {direction}",
-  "Until {time} · {direction}, low": "حتى {time} · {direction}، منخفض",
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
   "{from}–{to}, low": "{from}–{to}، منخفض",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
@@ -6166,9 +6164,6 @@
     "many": "القيمة غير معروفة لـ {count} سجلًا مطابقًا، لم يُحتسب",
     "other": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب"
   },
-  "Until {time} · {direction}": "إلى {time} · {direction}",
-  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
-  "{from}–{to}, low": "{from}–{to}، منخفض",
   "No values high enough to show": "لا توجد قيم مرتفعة بما يكفي لعرضها",
   "{count} cells": {
     "zero": "{count} خلية",
@@ -6177,5 +6172,25 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "THERMAL DETECTION · {frp}": "رصد حراري · {frp}",
+  "confidence n/a": "الثقة غير متاحة",
+  "Thermal detection · {frp}": "رصد حراري · {frp}",
+  "PARTIAL · {sources} unavailable": "جزئي · {sources} غير متاح",
+  "FIRE · {frp}": "حريق · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · شذوذ حراري، وليس حريق غابات مؤكّدًا",
+  "confidence not published": "درجة الثقة غير منشورة",
+  "THERMAL DETECTION": "رصد حراري",
+  "FRP n/a": "FRP غير متاح",
+  "{count} DETECTIONS": {
+    "other": "عمليات الرصد: {count}",
+    "zero": "عمليات الرصد: {count}",
+    "one": "عمليات الرصد: {count}",
+    "two": "عمليات الرصد: {count}",
+    "few": "عمليات الرصد: {count}",
+    "many": "عمليات الرصد: {count}"
+  },
+  "{value} MW": "{value} MW",
+  "▲ {frp}": "▲ {frp}",
+  "FRP {value}": "FRP {value}"
 }
