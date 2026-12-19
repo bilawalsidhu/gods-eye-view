@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { createWeatherShell, detailWindow } from './shellRendering.js';
+import {
+  createWeatherShell,
+  detailWindow,
+  isConstrainedWeatherDevice,
+  WEATHER_SHELL_CACHE_BYTES,
+  WEATHER_SHELL_CONSTRAINED_CACHE_BYTES,
+  WEATHER_SHELL_CONSTRAINED_MAX_TEXTURE_SIZE,
+} from './shellRendering.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 import {
   followShellLift,
   shellLift,
@@ -714,9 +722,19 @@ test('detail windows hold while the view stays in their inner half and the span 
 });
 
 function camera(west, south, east, north) {
+  const startListeners = new Set();
   const listeners = new Set();
   let rectangle = Cesium.Rectangle.fromDegrees(west, south, east, north);
   return {
+    moveStart: {
+      addEventListener(listener) {
+        startListeners.add(listener);
+        return () => startListeners.delete(listener);
+      },
+      get size() {
+        return startListeners.size;
+      },
+    },
     moveEnd: {
       addEventListener(listener) {
         listeners.add(listener);
@@ -727,6 +745,9 @@ function camera(west, south, east, north) {
       },
     },
     computeViewRectangle: () => rectangle,
+    startMove() {
+      for (const listener of [...startListeners]) listener();
+    },
     look(...edges) {
       rectangle = Cesium.Rectangle.fromDegrees(...edges);
       for (const listener of [...listeners]) listener();
@@ -1315,4 +1336,328 @@ test('cancelling a supplied frame aborts the frame source request', async () => 
   );
   assert.equal(h.primitives().length, 0);
   h.shell.clear();
+});
+
+test('isConstrainedWeatherDevice matches Core mobile/touch and low-memory signals while keeping desktop unconstrained', () => {
+  const emptyEnv = {
+    document: { body: { classList: { contains: () => false } } },
+    matchMedia: () => ({ matches: false }),
+    navigator: { deviceMemory: 8 },
+  };
+  assert.equal(isConstrainedWeatherDevice(null, emptyEnv), false);
+
+  assert.equal(
+    isConstrainedWeatherDevice(null, {
+      ...emptyEnv,
+      document: {
+        body: { classList: { contains: (name) => name === 'mobile-shell' } },
+      },
+    }),
+    true,
+    'mobile-shell body class is constrained',
+  );
+
+  assert.equal(
+    isConstrainedWeatherDevice(null, {
+      ...emptyEnv,
+      matchMedia: (q) => ({
+        matches: q === '(pointer: coarse) and (hover: none)',
+      }),
+    }),
+    true,
+    'coarse non-hover pointer is constrained',
+  );
+
+  assert.equal(
+    isConstrainedWeatherDevice(null, {
+      ...emptyEnv,
+      matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }),
+    }),
+    true,
+    'touch-only pointer without any fine pointer is constrained',
+  );
+
+  assert.equal(
+    isConstrainedWeatherDevice(null, {
+      ...emptyEnv,
+      matchMedia: (q) => ({
+        matches: q === '(pointer: coarse)' || q === '(any-pointer: fine)',
+      }),
+    }),
+    false,
+    'hybrid touchscreen with fine pointer stays desktop',
+  );
+
+  assert.equal(
+    isConstrainedWeatherDevice(null, {
+      ...emptyEnv,
+      navigator: { deviceMemory: 4 },
+    }),
+    true,
+    'deviceMemory <= 4 GiB is constrained',
+  );
+
+  const touchViewer = {};
+  const unbindTouch = bindRenderer(touchViewer, {
+    quality: {
+      probe: () => ({ browser: { touchOnly: true, deviceMemory: undefined } }),
+    },
+  });
+  assert.equal(
+    isConstrainedWeatherDevice(touchViewer, emptyEnv),
+    true,
+    'renderer quality probe touchOnly marks iOS/touch devices constrained even without deviceMemory',
+  );
+  unbindTouch();
+
+  const lowMemViewer = {};
+  const unbindLowMem = bindRenderer(lowMemViewer, {
+    quality: {
+      probe: () => ({ browser: { touchOnly: false, deviceMemory: 4 } }),
+    },
+  });
+  assert.equal(isConstrainedWeatherDevice(lowMemViewer, emptyEnv), true);
+  unbindLowMem();
+});
+
+test('constrained profile caps radar and lightning shells to 2048x1024 and 32 MiB per product while desktop stays 4096x2048', async () => {
+  const MiB = 1024 * 1024;
+  assert.equal(WEATHER_SHELL_CACHE_BYTES, 128 * MiB);
+  assert.equal(WEATHER_SHELL_CONSTRAINED_CACHE_BYTES, 32 * MiB);
+  assert.equal(WEATHER_SHELL_CONSTRAINED_MAX_TEXTURE_SIZE, 2048);
+
+  const all = Array.from({ length: 5 }, (_, i) =>
+    new Date(Date.parse(times[0]) + i * 300_000).toISOString(),
+  );
+  const makeConstrained = (product) =>
+    harness({
+      product,
+      constrained: true,
+      camera: camera(-100, 35, -98, 36),
+      cesium: createShellCesium({ maximumTextureSize: 16_384 }),
+      decodeImage: async () => ({ width: 2048, height: 1024, close() {} }),
+    });
+
+  const radar = makeConstrained('radar');
+  const lightning = makeConstrained('lightning');
+
+  for (const h of [radar, lightning]) {
+    const snap = snapshot(h.shell.product, { times: all, latest: all.at(-1) });
+    assert.deepEqual(h.shell.getDiagnostics().imageSize, {
+      width: 2048,
+      height: 1024,
+    });
+    const pending = h.shell.setFrame(snap, all[0]);
+    await flush();
+    h.render();
+    assert.equal(await pending, true);
+    await flush();
+    h.render();
+
+    assert.equal(query(h.fetches[0].url).get('size'), '2048x1024');
+    assert.equal(query(h.fetches[1].url).get('size'), '2048x1024');
+    assert.equal(query(h.fetches[1].url).get('bbox'), '-102,34,-96,37');
+    assert.deepEqual(h.shell.getDiagnostics().shell.detail.size, {
+      width: 2048,
+      height: 1024,
+    });
+    assert.equal(h.shell.getDiagnostics().cache.bytes, 16 * MiB);
+
+    // Constrained prefetch warms only the full-extent frame, deferring detail.
+    const beforePrefetch = h.fetches.length;
+    assert.equal(await h.shell.prefetch(snap, all[1]), true);
+    const prefetched = h.fetches.slice(beforePrefetch);
+    assert.equal(prefetched.length, 1, 'detail preload is deferred');
+    assert.equal(query(prefetched[0].url).get('bbox'), null);
+    assert.equal(query(prefetched[0].url).get('size'), '2048x1024');
+    assert.equal(h.shell.getDiagnostics().cache.bytes, 24 * MiB);
+
+    // Stepping through additional frames keeps each shell at or below 32 MiB.
+    for (const time of all.slice(1)) {
+      const step = h.shell.setFrame(snap, time);
+      await flush();
+      h.render();
+      assert.equal(await step, true);
+      await flush();
+      h.render();
+      assert.ok(
+        h.shell.getDiagnostics().cache.bytes <=
+          WEATHER_SHELL_CONSTRAINED_CACHE_BYTES,
+        `${h.shell.product} cache stays within 32 MiB at ${time}`,
+      );
+    }
+  }
+
+  assert.ok(
+    radar.shell.getDiagnostics().cache.bytes +
+      lightning.shell.getDiagnostics().cache.bytes <=
+      64 * MiB,
+    'combined radar + lightning cache stays within 64 MiB on constrained devices',
+  );
+  radar.shell.clear();
+  lightning.shell.clear();
+
+  // Smaller hardware maxTextureSize still wins over the 2048 constrained cap.
+  const tiny = harness({
+    product: 'radar',
+    constrained: true,
+    cesium: createShellCesium({ maximumTextureSize: 1024 }),
+    decodeImage: async () => ({ width: 1024, height: 512, close() {} }),
+  });
+  assert.deepEqual(tiny.shell.getDiagnostics().imageSize, {
+    width: 1024,
+    height: 512,
+  });
+  const tinyPending = tiny.shell.setFrame(snapshot('radar'), times[0]);
+  await flush();
+  tiny.render();
+  assert.equal(await tinyPending, true);
+  assert.equal(query(tiny.fetches[0].url).get('size'), '1024x512');
+  tiny.shell.clear();
+
+  // Desktop stays completely unchanged: 4096x2048, proxy default size, dual prefetch.
+  const desktop = harness({
+    product: 'radar',
+    constrained: false,
+    camera: camera(-100, 35, -98, 36),
+    cesium: createShellCesium({ maximumTextureSize: 16_384 }),
+  });
+  assert.deepEqual(desktop.shell.getDiagnostics().imageSize, {
+    width: 4096,
+    height: 2048,
+  });
+  assert.equal(await show(desktop, times[0]), true);
+  await flush();
+  desktop.render();
+  assert.equal(query(desktop.fetches[0].url).get('size'), null);
+  assert.equal(query(desktop.fetches[1].url).get('size'), null);
+  assert.equal(await desktop.shell.prefetch(snapshot('radar'), times[1]), true);
+  assert.equal(
+    desktop.fetches.length,
+    4,
+    'desktop still warms coarse + detail',
+  );
+  assert.equal(desktop.shell.getDiagnostics().cache.bytes, 128 * MiB);
+  desktop.shell.clear();
+});
+
+test('camera movement defers detail preload and refresh until moveEnd, and clear unsubscribes both listeners', async () => {
+  const view = camera(-100, 35, -98, 36);
+  const h = harness({ camera: view, constrained: false });
+  assert.equal(await show(h, times[0]), true);
+  await flush();
+  h.render();
+  assert.equal(view.moveStart.size, 1);
+  assert.equal(view.moveEnd.size, 1);
+  assert.equal(h.fetches.length, 2);
+
+  // Moving the camera defers next-frame detail prefetch and detail refresh.
+  view.startMove();
+  assert.equal(await h.shell.prefetch(snapshot(), times[1]), true);
+  assert.equal(h.fetches.length, 3, 'moving prefetch warms coarse image only');
+  assert.equal(query(h.fetches[2].url).get('bbox'), null);
+
+  assert.equal(await show(h, times[1]), true);
+  await flush();
+  assert.equal(
+    h.fetches.length,
+    3,
+    'detail refresh waits while camera is moving',
+  );
+  assert.equal(h.shell.getDiagnostics().mosaic.cached, true);
+  assert.equal(h.shell.getDiagnostics().shell.detail.ready, false);
+
+  // Settling inside the same window triggers the deferred detail fetch.
+  view.look(-99.5, 35.2, -97.5, 36.2);
+  await flush();
+  h.render();
+  assert.equal(h.fetches.length, 4);
+  assert.equal(query(h.fetches[3].url).get('time'), times[1]);
+  assert.equal(query(h.fetches[3].url).get('bbox'), '-102,34,-96,37');
+  assert.equal(h.shell.getDiagnostics().shell.detail.ready, true);
+
+  h.shell.clear();
+  assert.equal(view.moveStart.size, 0);
+  assert.equal(view.moveEnd.size, 0);
+});
+
+test('evicted, cleared, and late-aborted shell canvases release their backing stores without touching active canvases', async () => {
+  const created = [];
+  const trackedCanvas = () => {
+    const out = canvas();
+    out.closed = 0;
+    out.close = () => {
+      out.closed += 1;
+    };
+    created.push(out);
+    return out;
+  };
+  const all = Array.from({ length: 5 }, (_, i) =>
+    new Date(Date.parse(times[0]) + i * 300_000).toISOString(),
+  );
+  const snap = snapshot('radar', { times: all, latest: all.at(-1) });
+  const h = harness({
+    constrained: true,
+    camera: camera(-100, 35, -98, 36),
+    decodeImage: async () => ({ width: 2048, height: 1024, close() {} }),
+    createCanvas: trackedCanvas,
+  });
+
+  // Load 4 frames (8 canvases: 4 coarse + 4 detail = 64 MiB produced against 32 MiB cap).
+  for (const time of all.slice(0, 4)) {
+    const step = h.shell.setFrame(snap, time);
+    await flush();
+    h.render();
+    assert.equal(await step, true);
+    await flush();
+    h.render();
+  }
+
+  const [shell] = h.primitives();
+  const activeCoarse = shell.appearance.material.uniforms.image;
+  const activeDetail = shell.appearance.material.uniforms.detail;
+  assert.equal(activeCoarse.width, 2048);
+  assert.equal(activeCoarse.height, 1024);
+  assert.equal(activeCoarse.closed, 0);
+  assert.equal(activeDetail.width, 2048);
+  assert.equal(activeDetail.height, 1024);
+  assert.equal(activeDetail.closed, 0);
+
+  const evicted = created.filter((c) => c.width === 0 && c.height === 0);
+  assert.equal(
+    evicted.length,
+    4,
+    'evicted canvases have backing stores zeroed to stay within 32 MiB',
+  );
+  assert.ok(evicted.every((c) => c.closed === 1));
+
+  // Clearing releases all remaining active and cached canvases.
+  h.shell.clear();
+  assert.ok(
+    created.every((c) => c.width === 0 && c.height === 0 && c.closed === 1),
+    'clear releases every cached canvas backing store',
+  );
+  assert.equal(h.shell.getDiagnostics().cache.mosaics, 0);
+  assert.equal(h.shell.getDiagnostics().cache.bytes, 0);
+
+  // A canvas produced right as the request aborts is released, never cached.
+  const abort = new AbortController();
+  const lateCreated = [];
+  const late = harness({
+    constrained: true,
+    decodeImage: async () => ({ width: 2048, height: 1024, close() {} }),
+    createCanvas: () => {
+      const out = canvas();
+      lateCreated.push(out);
+      abort.abort();
+      return out;
+    },
+  });
+  const res = await late.shell.setFrame(snap, all[0], { signal: abort.signal });
+  assert.equal(res, false);
+  assert.equal(lateCreated.length, 1);
+  assert.equal(lateCreated[0].width, 0);
+  assert.equal(lateCreated[0].height, 0);
+  assert.equal(late.shell.getDiagnostics().cache.mosaics, 0);
+  late.shell.clear();
 });
