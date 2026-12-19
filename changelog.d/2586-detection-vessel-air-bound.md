@@ -4,4 +4,4 @@
   each found from a bound of where it can be drawn
   (`src/data/detectionAirBound.js`). On a globe of about 13,500 aircraft with
   vessel labels showing, detection goes from 10.4–11.3 to 6.9–7.8 ms a frame;
-  the frames drawn are the same (samehkhamis).
+  the frames drawn are the same (samehkhamis, #2586).
