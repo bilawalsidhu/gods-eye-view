@@ -1,5 +1,5 @@
 /** Regional briefing requests, pages and rotation for the Cockpit controller. */
-import { formatNumber, t, tn, msg } from '../i18n/index.js';
+import { formatNumber, getLocale, t, tn, msg } from '../i18n/index.js';
 import {
   COCKPIT_BRIEF_ROTATE_MS,
   COCKPIT_REGIONAL_REFRESH_MS,
@@ -19,6 +19,7 @@ import {
   recentRegionalArticles,
   regionalNewsWindowHours,
 } from '../data/regionalNewsWindow.js';
+import { worldClock } from '../time/worldClock.js';
 
 const NEWS_ROWS = 4;
 
@@ -101,6 +102,13 @@ export function relocalizeBrief() {
     this.brief.local = { ...local, coordinates: this.brief.local.coordinates };
   }
   Object.assign(this.brief, cycleWords(this.briefAutoRotateEnabled));
+  // The place is named in the language it was asked in: drop a request
+  // still out in the old one and ask again on the next update, keeping
+  // this brief until the new one arrives.
+  this.regionalBriefAbort?.abort();
+  this.regionalBriefAbort = null;
+  this.regionalBriefRequestToken += 1;
+  this.regionalBriefFetchedAt = 0;
   this.showBriefPage(this.briefPageIndex);
   if (this.regionalBrief)
     this.renderRegionalBrief(this.regionalBrief, this.lastSubjectInfo);
@@ -200,6 +208,7 @@ export function maybeRefreshRegionalBrief(info) {
     this.regionalBrief = null;
     this.regionalBriefAnchor = null;
     this.regionalBriefFetchedAt = 0;
+    this.regionalBriefNewsAt = undefined;
   }
   const point = { latitude: info.latitude, longitude: info.longitude };
   const ageMs = Date.now() - this.regionalBriefFetchedAt;
@@ -207,22 +216,51 @@ export function maybeRefreshRegionalBrief(info) {
     this.regionalBriefAnchor,
     point,
   );
-  if (
+  // The world's time the brief is asked at: its headlines are the news then.
+  // A seek, or the time moving on by more than a refresh's interval, asks
+  // again whatever the age and distance, dropping an answer on its way.
+  const newsAt = worldClock.now();
+  const { jumps } = worldClock.getState();
+  const sameTime = (at, atJumps) =>
+    atJumps === jumps &&
+    Number.isFinite(at) &&
+    Math.abs(newsAt - at) <= COCKPIT_REGIONAL_REFRESH_MS;
+  const timeMoved =
+    this.regionalBriefNewsAt !== undefined &&
+    !sameTime(this.regionalBriefNewsAt, this.regionalBriefJumps);
+  if (timeMoved) {
+    this.regionalBriefAbort?.abort();
+    this.regionalBriefAbort = null;
+    this.regionalBriefRequestToken += 1;
+    // Another time's headlines: cleared at once, loading until the new brief.
+    this.regionalBrief = null;
+  } else if (
     this.regionalBriefAbort ||
     (ageMs < COCKPIT_REGIONAL_REFRESH_MS &&
       distanceM < COCKPIT_REGIONAL_REFRESH_DISTANCE_M)
   )
     return;
 
-  // The brief held stands in after a failed refresh only near where its news
-  // was read; past the refresh distance it is another place's.
+  // The brief held stands in after a failed refresh only near where, and at
+  // the world time when, its news was read; otherwise it is another's.
   const previous =
     this.services.regionalDistanceM(this.regionalBriefPoint, point) <
-    COCKPIT_REGIONAL_REFRESH_DISTANCE_M
+      COCKPIT_REGIONAL_REFRESH_DISTANCE_M && !timeMoved
       ? this.regionalBrief
       : null;
   this.regionalBriefAnchor = point;
   this.regionalBriefFetchedAt = Date.now();
+  this.regionalBriefNewsAt = newsAt;
+  this.regionalBriefJumps = jumps;
+  // An answer for a world time no longer the one shown is dropped; the next
+  // refresh asks for the time now.
+  const movedOn = () => {
+    const moved =
+      worldClock.getState().jumps !== jumps ||
+      Math.abs(worldClock.now() - newsAt) > COCKPIT_REGIONAL_REFRESH_MS;
+    if (moved) this.regionalBriefFetchedAt = 0;
+    return moved;
+  };
   const controller = new AbortController();
   const requestToken = ++this.regionalBriefRequestToken;
   this.regionalBriefAbort = controller;
@@ -230,6 +268,7 @@ export function maybeRefreshRegionalBrief(info) {
   this.services
     .fetchRegionalBrief(point.latitude, point.longitude, {
       signal: controller.signal,
+      language: getLocale(),
     })
     .then((payload) => {
       if (
@@ -238,8 +277,10 @@ export function maybeRefreshRegionalBrief(info) {
         subjectId !== this.regionalBriefSubjectId
       )
         return;
-      this.regionalBrief = withCachedNews(payload, previous);
-      if (this.regionalBrief === payload) this.regionalBriefPoint = point;
+      if (movedOn()) return;
+      const asked = payload ? { ...payload, newsAt } : payload;
+      this.regionalBrief = withCachedNews(asked, previous);
+      if (this.regionalBrief === asked) this.regionalBriefPoint = point;
       this.renderRegionalBrief(this.regionalBrief, info);
     })
     .catch((error) => {
@@ -247,7 +288,8 @@ export function maybeRefreshRegionalBrief(info) {
         error?.name !== 'AbortError' &&
         this.active &&
         requestToken === this.regionalBriefRequestToken &&
-        subjectId === this.regionalBriefSubjectId
+        subjectId === this.regionalBriefSubjectId &&
+        !movedOn()
       ) {
         if (previous) {
           this.regionalBrief = cachedNews(previous, previous);
@@ -278,6 +320,7 @@ function cachedNews(payload, previous) {
     newsSource: previous.newsSource,
     newsWindowHours: previous.newsWindowHours,
     newsFetchedAt: previous.newsFetchedAt ?? previous.retrievedAt ?? null,
+    newsAt: previous.newsAt,
     articles: previous.articles,
   };
 }
@@ -293,13 +336,15 @@ function withCachedNews(payload, previous) {
  * The Regional News state a brief presents. `ready` and `cached` have rows
  * inside the window; `cached` is a refresh that failed (a client-side failure,
  * or the local proxy's `stale` answer). `empty` is a source that answered with
- * nothing in the window; anything else is `unavailable`.
+ * nothing in the window; anything else is `unavailable`. The window ends at the
+ * world's time the brief was asked at (`newsAt`), else now.
  * @returns {{state: string, status: string, footer: string, articles: object[]}}
  */
 function regionalNewsView(payload) {
   const hours = regionalNewsWindowHours(payload?.newsWindowHours);
   // Old caches and the local path are held to the window here too.
   const articles = recentRegionalArticles(payload?.articles, {
+    now: Number.isFinite(payload?.newsAt) ? payload.newsAt : Date.now(),
     windowHours: hours,
     limit: NEWS_ROWS,
   });
@@ -370,6 +415,8 @@ export function renderRegionalBrief(payload, info) {
   const conditionKey = WEATHER_CONDITION_KEYS[condition];
   const placeLabel =
     payload?.place?.label || payload?.place?.country || t('REGION UNAVAILABLE');
+  // Headlines' ages from the world's time the brief is for; the cache's from the wall clock.
+  const newsAt = Number.isFinite(payload?.newsAt) ? payload.newsAt : Date.now();
   this.brief.news = {
     statusHidden: state === 'ready',
     state,
@@ -382,7 +429,7 @@ export function renderRegionalBrief(payload, info) {
       title: article.title,
       meta: t('{domain} · {age}', {
         domain: article.domain || t('SOURCE'),
-        age: formatCockpitBriefAge(article.publishedAt),
+        age: formatCockpitBriefAge(article.publishedAt, newsAt),
       }),
     })),
   };

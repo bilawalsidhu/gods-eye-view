@@ -1821,7 +1821,7 @@ export function createGpuIcons({
        * id's row, if there is one, its look as it is. False when every row is
        * to be written anew first.
        */
-      move(count, at) {
+      move(count, at, onMoved = null) {
         if (fresh) return false;
         // As after any write but columns: the next columns are read whole.
         columnIds = null;
@@ -1838,6 +1838,7 @@ export function createGpuIcons({
           writeMoving(row, own);
           const item = record.items.get(move.id);
           if (item) writeGround(row, groundOf(item, own));
+          onMoved?.(move.id);
         }
         return true;
       },
@@ -1930,6 +1931,8 @@ export function createGpuIcons({
         columnIds = ids;
         if (set.count === 0) maxRadiusSquared = 0;
         releaseSheetResources();
+        // The index runs written: what the columns changed.
+        return runs;
       },
       /**
        * After `setOptions`: the cull lift follows `horizonCull`, and every

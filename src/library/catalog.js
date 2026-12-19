@@ -21,6 +21,7 @@ import brandenburgBerlinDop20 from './entries/brandenburg-berlin-dop20.json' wit
 import cctvFloridaFl511 from './entries/cctv-florida-fl511.json' with { type: 'json' };
 import cctvLithuania from './entries/cctv-lithuania.json' with { type: 'json' };
 import cctvNycDot from './entries/cctv-nyc-dot.json' with { type: 'json' };
+import copernicusEffisBurntAreas from './entries/copernicus-effis-burnt-areas.json' with { type: 'json' };
 import ctStatewideImagery from './entries/ct-statewide-imagery.json' with { type: 'json' };
 import dakotaCountyMn from './entries/dakota-county-mn.json' with { type: 'json' };
 import dcStatewideImagery from './entries/dc-statewide-imagery.json' with { type: 'json' };
@@ -38,6 +39,7 @@ import emodnetVesselDensity from './entries/emodnet-vessel-density.json' with { 
 import epaSuperfundSites from './entries/epa-superfund-sites.json' with { type: 'json' };
 import epaToxicReleaseFacilities from './entries/epa-toxic-release-facilities.json' with { type: 'json' };
 import epcEnglandWales from './entries/epc-england-wales.json' with { type: 'json' };
+import farsFatalCrashes2023 from './entries/fars-fatal-crashes-2023.json' with { type: 'json' };
 import femaUsaStructures from './entries/fema-usa-structures.json' with { type: 'json' };
 import gbifOccurrenceDensity from './entries/gbif-occurrence-density.json' with { type: 'json' };
 import gdacsDisasterAlerts from './entries/gdacs-disaster-alerts.json' with { type: 'json' };
@@ -80,6 +82,7 @@ import marisMs from './entries/maris-ms.json' with { type: 'json' };
 import mdStatewideImagery from './entries/md-statewide-imagery.json' with { type: 'json' };
 import meStatewideImagery from './entries/me-statewide-imagery.json' with { type: 'json' };
 import melbournePedestrianCounters from './entries/melbourne-pedestrian-counters.json' with { type: 'json' };
+import metNorwayAlerts from './entries/met-norway-alerts.json' with { type: 'json' };
 import miStatewideImagery from './entries/mi-statewide-imagery.json' with { type: 'json' };
 import mountainVillageCo from './entries/mountain-village-co.json' with { type: 'json' };
 import msStatewideImagery from './entries/ms-statewide-imagery.json' with { type: 'json' };
@@ -91,12 +94,19 @@ import ncStatewideImagery from './entries/nc-statewide-imagery.json' with { type
 import nctcogTx from './entries/nctcog-tx.json' with { type: 'json' };
 import ndStatewideImagery from './entries/nd-statewide-imagery.json' with { type: 'json' };
 import newOrleansRpcLa from './entries/new-orleans-rpc-la.json' with { type: 'json' };
+import ngmdbMapviewDetail from './entries/ngmdb-mapview-detail.json' with { type: 'json' };
+import ngmdbMapviewOverview from './entries/ngmdb-mapview-overview.json' with { type: 'json' };
+import ngmdbNationalGeology from './entries/ngmdb-national-geology.json' with { type: 'json' };
 import nhStatewideImagery from './entries/nh-statewide-imagery.json' with { type: 'json' };
 import njStatewideImagery from './entries/nj-statewide-imagery.json' with { type: 'json' };
+import noaaAwcGairmet from './entries/noaa-awc-gairmet.json' with { type: 'json' };
+import noaaAwcIsigmet from './entries/noaa-awc-isigmet.json' with { type: 'json' };
+import noaaAwcMetars from './entries/noaa-awc-metars.json' with { type: 'json' };
 import noaaNauticalCharts from './entries/noaa-nautical-charts.json' with { type: 'json' };
 import noaaTideStations from './entries/noaa-tide-stations.json' with { type: 'json' };
 import nrwDop from './entries/nrw-dop.json' with { type: 'json' };
 import nswImagery from './entries/nsw-imagery.json' with { type: 'json' };
+import nveNorwayDams from './entries/nve-norway-dams.json' with { type: 'json' };
 import ntadNationalBridges from './entries/ntad-national-bridges.json' with { type: 'json' };
 import nwaBentonWashingtonAr from './entries/nwa-benton-washington-ar.json' with { type: 'json' };
 import nwsActiveAlerts from './entries/nws-active-alerts.json' with { type: 'json' };
@@ -116,10 +126,12 @@ import spcDay1ConvectiveOutlook from './entries/spc-day1-convective-outlook.json
 import swisstopoSwissimage from './entries/swisstopo-swissimage.json' with { type: 'json' };
 import swpcOvationAurora from './entries/swpc-ovation-aurora.json' with { type: 'json' };
 import tectonicPlateBoundaries from './entries/tectonic-plate-boundaries.json' with { type: 'json' };
+import trafficSaRoadEvents from './entries/traffic-sa-road-events.json' with { type: 'json' };
 import txStatewideImagery from './entries/tx-statewide-imagery.json' with { type: 'json' };
 import unionCountyOh from './entries/union-county-oh.json' with { type: 'json' };
 import usgsHydrography from './entries/usgs-hydrography.json' with { type: 'json' };
 import usgsTopo from './entries/usgs-topo.json' with { type: 'json' };
+import usgsVolcanoStatus from './entries/usgs-volcano-status.json' with { type: 'json' };
 import vaStatewideImagery from './entries/va-statewide-imagery.json' with { type: 'json' };
 import vegagerdinRoadWeather from './entries/vegagerdin-road-weather.json' with { type: 'json' };
 import vtStatewideImagery from './entries/vt-statewide-imagery.json' with { type: 'json' };
@@ -142,6 +154,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   cctvFloridaFl511,
   cctvLithuania,
   cctvNycDot,
+  copernicusEffisBurntAreas,
   ctStatewideImagery,
   dakotaCountyMn,
   dcStatewideImagery,
@@ -159,6 +172,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   epaSuperfundSites,
   epaToxicReleaseFacilities,
   epcEnglandWales,
+  farsFatalCrashes2023,
   femaUsaStructures,
   gbifOccurrenceDensity,
   gdacsDisasterAlerts,
@@ -201,6 +215,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   mdStatewideImagery,
   meStatewideImagery,
   melbournePedestrianCounters,
+  metNorwayAlerts,
   miStatewideImagery,
   mountainVillageCo,
   msStatewideImagery,
@@ -212,12 +227,19 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   nctcogTx,
   ndStatewideImagery,
   newOrleansRpcLa,
+  ngmdbMapviewDetail,
+  ngmdbMapviewOverview,
+  ngmdbNationalGeology,
   nhStatewideImagery,
   njStatewideImagery,
+  noaaAwcGairmet,
+  noaaAwcIsigmet,
+  noaaAwcMetars,
   noaaNauticalCharts,
   noaaTideStations,
   nrwDop,
   nswImagery,
+  nveNorwayDams,
   ntadNationalBridges,
   nwaBentonWashingtonAr,
   nwsActiveAlerts,
@@ -237,10 +259,12 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   swisstopoSwissimage,
   swpcOvationAurora,
   tectonicPlateBoundaries,
+  trafficSaRoadEvents,
   txStatewideImagery,
   unionCountyOh,
   usgsHydrography,
   usgsTopo,
+  usgsVolcanoStatus,
   vaStatewideImagery,
   vegagerdinRoadWeather,
   vtStatewideImagery,
