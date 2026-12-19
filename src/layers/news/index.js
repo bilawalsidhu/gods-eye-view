@@ -1421,7 +1421,8 @@ export function createNewsLayer({
       const need = keyNeed(cause);
       if (need) needs = { ...needs, conflicts: need };
       feed = {
-        ...feed,
+        // No news at the time asked: the rows of another time go.
+        ...(cause?.noNews === true ? emptyFeed() : feed),
         loading: false,
         error: need ? null : cause?.message || FEED_UNAVAILABLE,
       };
@@ -1546,8 +1547,14 @@ export function createNewsLayer({
         ...inView,
         // A missing key is read again with the next refresh, not each pan.
         readKey: need ? readKey : inView.readKey,
-        // World News API's news is kept an hour at most, as the server does.
-        minor: need || now() - inView.readAt >= 3_600_000 ? [] : inView.minor,
+        // World News API's news is kept an hour at most, as the server does,
+        // and never across a move back in time or a time with no news.
+        minor:
+          need ||
+          cause?.noNews === true ||
+          !(now() - inView.readAt >= 0 && now() - inView.readAt < 3_600_000)
+            ? []
+            : inView.minor,
         loading: false,
         error: need ? null : cause?.message || FEED_UNAVAILABLE,
       };
@@ -2055,6 +2062,15 @@ export function createNewsLayer({
         }
         unavailable = cause?.unavailable === true;
         error = cause?.message || FEED_UNAVAILABLE;
+        if (cause?.noNews === true) {
+          // No news at the time asked: nothing from another time stays shown.
+          hotspots = [];
+          hotspotsRead = true;
+          knownHotspotIds = [];
+          mapReports = [];
+          feed = { ...emptyFeed(), error };
+          render();
+        }
         // Local is read apart: Conflicts failing leaves it reading.
         void refreshInView({ force: inView.active });
         return true;
