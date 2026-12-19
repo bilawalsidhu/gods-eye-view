@@ -19,17 +19,23 @@
  * - A video is read into its texture once for each new frame it has, on a
  *   frame that draws its quad: Cesium's material would copy it every time
  *   the quad's primitive updates (each drawn frame, pick passes and off
- *   screen too), so its update runs only when the video presented a frame
- *   since its last read (`requestVideoFrameCallback`), or, where that is
- *   not reported, when its `currentTime` moved; it also runs after the
- *   video plays, seeks, has data again or gets a new source, and when its
- *   quad shows again. A material's first read (the texture's making) is
- *   never held back. A quad hidden, outside the view or behind the globe
- *   reads nothing, and takes the frame it missed once it draws again. A
- *   video keeps frames coming while it plays and its quad shows (starting
- *   again as it plays, seeks or has data again); a video whose size
- *   changes is read at its new size. A change between a video and another
- *   source makes a new material, so neither reads into the other's texture.
+ *   screen too). Its material's first update with a current frame makes
+ *   the texture and always runs, on whatever pass comes first, a pick pass
+ *   or a quad out of view included, so the quad never draws or picks
+ *   without one. After that, its update runs only on a render pass that
+ *   draws the quad (not a pick pass; the quad shown, in the view and not
+ *   behind the globe), and only when the video reported a frame since the
+ *   last read (`requestVideoFrameCallback`'s `presentedFrames` and
+ *   `mediaTime`), or its `currentTime` moved where no frame is reported or
+ *   ran past the newest reported frame by more than two frame steps (its
+ *   reports stopped), or a read is due: after the video plays, pauses,
+ *   seeks, has data again or gets a new source, when a seek's frame is
+ *   presented, and when its quad shows again. A quad that does not draw
+ *   takes the newest frame once it draws again. A video keeps frames
+ *   coming while it plays and its quad shows (starting again as it plays,
+ *   seeks or has data again); a video whose size changes is read at its
+ *   new size. A change between a video and another source makes a new
+ *   material, so neither reads into the other's texture.
  * - Quads are lit by the scene's light and always draw translucent, their
  *   image's own alpha read, as a plane entity's transparent image material
  *   does.
