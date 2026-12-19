@@ -430,10 +430,14 @@ function videoQuadScene(t) {
     video.currentTime += dt;
     if (video.pending.size) video.present();
   };
-  /** Wall time passes; the clock of a playing video runs with it. */
+  /**
+   * Wall time passes; the clock of a playing video runs with it (not while
+   * it waits for data or has ended).
+   */
   const wait = (ms) => {
     now += ms;
-    if (!video.paused) video.currentTime += ms / 1000;
+    if (!video.paused && !video.ended && video.readyState >= 2)
+      video.currentTime += ms / 1000;
     t.mock.timers.tick(ms);
   };
   /**
@@ -701,6 +705,37 @@ test('drawn only on request, a quad out of view asks for no frame, and is copied
   const back = play({ ms: 1000, report: false, demand: true });
   assert.ok(back.uploads.length >= 3, 'and copied each 250 ms again');
 });
+
+for (const [stop, how] of [
+  ['waits for data', (video) => (video.readyState = 1)],
+  ['ends with no pause', (video) => (video.ended = true)],
+])
+  test(`drawn only on request, a video that ${stop} lets its timer and frame callback go, and is followed again as it plays`, (t) => {
+    const { start, over, play, present, video, record, renders, wait } =
+      videoQuadScene(t);
+    start();
+    play({ ms: 500, demand: true });
+    // It stops right on a frame it reported and the texture took.
+    present();
+    assert.equal(over(), 1);
+    how(video);
+    // No frame comes, and nothing else draws.
+    play({ ms: 3000, report: false, demand: true });
+    const entry = record.quads.get('plane');
+    assert.equal(entry.safetyNet, null, 'no timer left');
+    assert.equal(video.pending.size, 0, 'no frame callback left');
+    const asked = renders.asked;
+    wait(5000);
+    assert.equal(renders.asked, asked, 'nothing asks for frames');
+
+    video.readyState = 4;
+    video.ended = false;
+    video.emit('playing');
+    over();
+    assert.equal(video.pending.size, 1, 'followed again');
+    const run = play({ ms: 2000, demand: true });
+    assert.equal(run.uploads.length, run.frames, 'its frames copied again');
+  });
 
 test('drawn only on request, a video reporting its frames asks for no frame more than it has', (t) => {
   const { start, play } = videoQuadScene(t);

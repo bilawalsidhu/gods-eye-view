@@ -40,12 +40,13 @@
  *   of another frame brings back the rule above, and a callback naming the
  *   frame reported already does not end the quiet spell. The timer runs only
  *   while the video is followed (playing, its quad shown) and stops as it
- *   pauses, ends, hides, changes source or goes. A quad that does not draw
- *   takes the newest frame once it draws again. A video keeps frames coming
- *   while it plays and its quad shows (starting again as it plays, seeks or
- *   has data again); a video whose size changes is read at its new size. A
- *   change between a video and another source makes a new material, so neither
- *   reads into the other's texture.
+ *   pauses, ends, waits for data, hides, changes source or goes (a tick that
+ *   finds it paused, ended or waiting lets its frames go itself, with no frame
+ *   drawn). A quad that does not draw takes the newest frame once it draws
+ *   again. A video keeps frames coming while it plays and its quad shows
+ *   (starting again as it plays, seeks or has data again); a video whose size
+ *   changes is read at its new size. A change between a video and another
+ *   source makes a new material, so neither reads into the other's texture.
  * - Quads are lit by the scene's light and always draw translucent, their
  *   image's own alpha read, as a plane entity's transparent image material
  *   does.
@@ -308,13 +309,22 @@ export function createQuadSets({
    * and its clock moved since the last read, so a scene drawn only on
    * request still reads it (`readsVideo`). A quad out of view asks for
    * nothing: the camera move that brings it back draws a frame of its own,
-   * which reads it. It compares numbers only: it allocates nothing.
+   * which reads it. A tick that finds the video paused, ended or waiting
+   * for data lets its frames go (`unfollowFrames`), drawn frame or not. It
+   * compares numbers only: it allocates nothing.
    */
   function safetyNetTickOf(entry) {
     return function safetyNetTick() {
       const video = entry.framesOf;
+      if (!video) return;
+      // Paused, ended or waiting for data: nothing to follow until it plays
+      // again (its play, playing and canplay wake it), and maybe no frame
+      // drawn meanwhile to let it go.
+      if (video.paused || video.ended || video.readyState < 2) {
+        unfollowFrames(entry);
+        return;
+      }
       if (
-        video &&
         entry.drawnLast &&
         video.currentTime !== entry.readTime &&
         performance.now() - entry.lastReportAt >= QUIET_MS
