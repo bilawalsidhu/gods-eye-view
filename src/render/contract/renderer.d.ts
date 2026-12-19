@@ -141,6 +141,14 @@ export interface CardPreviews {
     craft: CardCraft,
     events?: { onFailed?(): void; onReady?(): void },
   ): CardPreview<CardCraft>;
+  /**
+   * Each shown preview drawn now and copied in the same task, for a page
+   * screenshot to paint in place of its canvas: a preview's canvas may keep
+   * no drawing buffer to read later.
+   */
+  snapshot?(options?: {
+    documentRef?: Document;
+  }): Array<{ element: HTMLCanvasElement; image: CanvasImageSource }>;
 }
 
 /** A place on a card's route: an airport's code and position, degrees. */
