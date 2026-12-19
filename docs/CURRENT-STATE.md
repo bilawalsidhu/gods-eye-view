@@ -3211,20 +3211,21 @@ while the quad was drawn on the last render pass and its clock moved, so a
 scene drawn only on request recovers too (a quad out of view asks for nothing:
 the camera move that brings it back draws a frame, which copies it); a report
 of another frame brings back the rule above, and a callback naming the frame
-reported already does not end the quiet spell. The timer runs only while the
-video is followed and stops as it pauses, ends, waits for data, hides, changes
-source or goes (a tick that finds the video paused, ended or waiting lets its
-frames go itself, with no frame drawn). The one exception is the copy that
-makes the texture: a new video material's first update with a current frame
-always runs, whatever pass comes first, a pick pass or a quad out of view
-included, so the quad never draws or picks without a texture. Cesium's
-material alone would copy the video every time the quad's primitive updates.
-While the active camera's video plays on a shown plane, the layer also holds
-continuous rendering (`cctv-projection`), so the scene draws at the Display
-frame rate even when another holder asks for less; the hold follows the
-video's own events, its plane, its stream and other owners' holds, and goes
-when the video pauses, stalls or hides. A camera showing a still draws nothing
-between new images; until its first
+reported already neither ends the quiet spell nor asks for a frame. The timer
+runs only while the video is followed and stops as it pauses, ends, waits for
+data, hides, changes source or goes (its set disposed, even after its scene;
+its quad or host destroyed) (a tick that finds the video paused, ended or
+waiting lets its frames go itself, with no frame drawn). The one exception is
+the copy that makes the texture: a new video material's first update with a
+current frame always runs, whatever pass comes first, a pick pass or a quad
+out of view included, so the quad never draws or picks without a texture.
+Cesium's material alone would copy the video every time the quad's primitive
+updates. While the active camera's video plays on a shown plane, the layer
+also holds continuous rendering (`cctv-projection`), so the scene draws at the
+Display frame rate even when another holder asks for less; the hold follows
+the video's own events, its plane, its stream and other owners' holds, and
+goes when the video pauses, stalls or hides. A camera showing a still draws
+nothing between new images; until its first
 still arrives, its placeholder reaches the plane about once a second. The
 coverage cohort (the active camera and its nearest neighbours) is ranked in
 one bounded pass and kept until the active camera, the catalog or a camera's

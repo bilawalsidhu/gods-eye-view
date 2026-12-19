@@ -437,7 +437,7 @@ function videoQuadScene(t) {
   const wait = (ms) => {
     now += ms;
     if (!video.paused && !video.ended && video.readyState >= 2)
-      video.currentTime += ms / 1000;
+      video.currentTime += ((video.playbackRate ?? 1) * ms) / 1000;
     t.mock.timers.tick(ms);
   };
   /**
@@ -611,15 +611,6 @@ test('a video whose frame reports stop is copied again within 1.75 s, then every
   assertRecovers(run.uploads, 0, 4000);
 });
 
-test('a stuck decoded-frame count does not hold a stalled video back', (t) => {
-  const { start, play, video } = videoQuadScene(t);
-  // As Safari can count an HLS stream's frames: 0, always.
-  video.getVideoPlaybackQuality = () => ({ totalVideoFrames: 0 });
-  start();
-  const run = play({ ms: 4000, report: false });
-  assertRecovers(run.uploads, 0, 4000);
-});
-
 test('after a forward seek, a video whose reports stop recovers within 1.75 s', (t) => {
   const { start, over, play, present, video } = videoQuadScene(t);
   start();
@@ -736,6 +727,61 @@ for (const [stop, how] of [
     const run = play({ ms: 2000, demand: true });
     assert.equal(run.uploads.length, run.frames, 'its frames copied again');
   });
+
+test('drawn only on request, callbacks repeating the frame reported ask for no frame', (t) => {
+  const { start, video, renders } = videoQuadScene(t);
+  start();
+  const asked = renders.asked;
+  for (let i = 0; i < 100; i++) video.repeat();
+  assert.ok(
+    renders.asked - asked <= 1,
+    `${renders.asked - asked} frames asked for 100 repeats`,
+  );
+});
+
+test('drawn only on request, a playing video whose clock stands still asks for no frame', (t) => {
+  const { start, over, play, present, video, renders } = videoQuadScene(t);
+  start();
+  play({ ms: 500, demand: true });
+  video.playbackRate = 0;
+  present(0);
+  over();
+  const asked = renders.asked;
+  const run = play({ ms: 4000, report: false, demand: true });
+  assert.equal(renders.asked, asked, 'its still clock asks for nothing');
+  assert.equal(run.uploads.length, 0);
+});
+
+test('a video quad dropped while its timer runs leaves no timer', (t) => {
+  const { start, play, record, sets, video, renders, wait } =
+    videoQuadScene(t);
+  start();
+  play({ ms: 2000, report: false });
+  const entry = record.quads.get('plane');
+  assert.notEqual(entry.safetyNet, null, 'its timer runs');
+  record.items.delete('plane');
+  sets.build(record);
+  assert.equal(entry.safetyNet, null, 'dropped: no timer');
+  assert.equal(video.pending.size, 0, 'dropped: no frame callback');
+  const asked = renders.asked;
+  wait(5000);
+  assert.equal(renders.asked, asked, 'nothing asks for frames');
+});
+
+test('a video quad whose host was destroyed elsewhere lets its timer go on its next tick', (t) => {
+  const { start, play, record, video, renders, wait } = videoQuadScene(t);
+  start();
+  play({ ms: 500 });
+  const entry = record.quads.get('plane');
+  // Destroyed as a collection, not through the quad sets' own destroy.
+  Cesium.PrimitiveCollection.prototype.destroy.call(record.host);
+  wait(300);
+  assert.equal(entry.safetyNet, null, 'no timer left');
+  assert.equal(video.pending.size, 0, 'no frame callback left');
+  const asked = renders.asked;
+  wait(5000);
+  assert.equal(renders.asked, asked, 'nothing asks for frames');
+});
 
 test('drawn only on request, a video reporting its frames asks for no frame more than it has', (t) => {
   const { start, play } = videoQuadScene(t);

@@ -38,15 +38,17 @@
  *   only on request is read too (a quad out of view asks for nothing: the
  *   camera move that brings it back draws a frame, which reads it); a report
  *   of another frame brings back the rule above, and a callback naming the
- *   frame reported already does not end the quiet spell. The timer runs only
- *   while the video is followed (playing, its quad shown) and stops as it
- *   pauses, ends, waits for data, hides, changes source or goes (a tick that
- *   finds it paused, ended or waiting lets its frames go itself, with no frame
- *   drawn). A quad that does not draw takes the newest frame once it draws
- *   again. A video keeps frames coming while it plays and its quad shows
- *   (starting again as it plays, seeks or has data again); a video whose size
- *   changes is read at its new size. A change between a video and another
- *   source makes a new material, so neither reads into the other's texture.
+ *   frame reported already neither ends the quiet spell nor asks for a frame.
+ *   The timer runs only while the video is followed (playing, its quad shown)
+ *   and stops as it pauses, ends, waits for data, hides, changes source or
+ *   goes (its set disposed, even after its scene; its quad or host destroyed)
+ *   (a tick that finds it paused, ended or waiting lets its frames go itself,
+ *   with no frame drawn). A quad that does not draw takes the newest frame
+ *   once it draws again. A video keeps frames coming while it plays and its
+ *   quad shows (starting again as it plays, seeks or has data again); a video
+ *   whose size changes is read at its new size. A change between a video and
+ *   another source makes a new material, so neither reads into the other's
+ *   texture.
  * - Quads are lit by the scene's light and always draw translucent, their
  *   image's own alpha read, as a plane entity's transparent image material
  *   does.
@@ -249,11 +251,11 @@ export function createQuadSets({
    * Hold back a video material's update (Cesium's copy of the video into its
    * texture) unless it brings a new frame to a drawn quad (`newFrame`) or a
    * read is due (the video's events, a seek's frame, the quad showing
-   * again). Two updates always run, on any pass and whether or not the quad
-   * is in view: the first with a current frame, which makes the texture (a
-   * pick pass or a quad out of view included), so the quad never draws or
-   * picks without one; and any on a video with no current frame, which
-   * copies nothing.
+   * again). Until the texture is made, every update runs, on any pass and
+   * whether or not the quad is in view: one on a video with no current
+   * frame copies nothing, and the first with a current frame makes the
+   * texture (a pick pass or a quad out of view included), so the quad never
+   * draws or picks without one.
    */
   function readsVideo(entry, material, video) {
     const update = material.update;
@@ -310,13 +312,23 @@ export function createQuadSets({
    * request still reads it (`readsVideo`). A quad out of view asks for
    * nothing: the camera move that brings it back draws a frame of its own,
    * which reads it. A tick that finds the video paused, ended or waiting
-   * for data lets its frames go (`unfollowFrames`), drawn frame or not. It
+   * for data, or its quad or host destroyed, lets its frames go
+   * (`unfollowFrames`), drawn frame or not. It
    * compares numbers only: it allocates nothing.
    */
   function safetyNetTickOf(entry) {
     return function safetyNetTick() {
       const video = entry.framesOf;
       if (!video) return;
+      // Its quad or host destroyed (its scene gone, say): nothing to draw.
+      if (
+        !entry.fill ||
+        entry.fill.isDestroyed?.() ||
+        entry.host?.isDestroyed?.()
+      ) {
+        unfollowFrames(entry);
+        return;
+      }
       // Paused, ended or waiting for data: nothing to follow until it plays
       // again (its play, playing and canplay wake it), and maybe no frame
       // drawn meanwhile to let it go.
@@ -415,6 +427,7 @@ export function createQuadSets({
       }),
     );
     watchDraws(entry, entry.fill);
+    entry.host = host;
     entry.outline = null;
     if (item.outline) {
       const color = toColor(item.outline.color);
@@ -464,7 +477,7 @@ export function createQuadSets({
     freeMaterial(entry.material);
     unwatchVideo(entry);
     entry.fill = entry.outline = entry.material = null;
-    entry.source = entry.image = null;
+    entry.source = entry.image = entry.host = null;
   }
 
   /** A new material for an entry, the old one freed once the frame drew. */
@@ -618,12 +631,14 @@ export function createQuadSets({
         // that comes again for the frame shown already does not.
         const frames = metadata?.presentedFrames ?? (entry.frames ?? 0) + 1;
         const mediaTime = metadata?.mediaTime;
-        if (frames !== entry.frames || mediaTime !== entry.frameMediaTime)
-          entry.lastReportAt = performance.now();
+        const another =
+          frames !== entry.frames || mediaTime !== entry.frameMediaTime;
+        if (another) entry.lastReportAt = performance.now();
         entry.frames = frames;
         entry.frameMediaTime = mediaTime;
         entry.frameCallback = video.requestVideoFrameCallback(presented);
-        requestRender();
+        // A frame to draw: none for a callback naming the one drawn already.
+        if (another) requestRender();
       };
       entry.frameCallback = video.requestVideoFrameCallback(presented);
       // Its reports are quiet from here until the first.
@@ -686,5 +701,17 @@ export function createQuadSets({
     return playing;
   }
 
-  return { build: rebuild, upsert, beforeRender, afterRender };
+  /**
+   * Let a set's videos go, its GPU objects left alone: each entry's frame
+   * callback, safety-net timer and media listeners. For a set disposed
+   * after its scene, whose host is not destroyed (draw port's `dispose`).
+   */
+  function release(record) {
+    for (const entry of record.quads?.values() ?? []) {
+      unfollowFrames(entry);
+      unwatchVideo(entry);
+    }
+  }
+
+  return { build: rebuild, upsert, beforeRender, afterRender, release };
 }
