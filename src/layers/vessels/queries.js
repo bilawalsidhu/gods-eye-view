@@ -9,10 +9,12 @@ import {
   vesselTypeCss,
 } from '../../data/vesselLabels.js';
 import {
+  isStationaryMarkKind,
   nonVesselKind,
   normalizeMmsi,
   vesselCategory,
 } from '../../data/vesselTypes.js';
+import { recordMarkKind } from './rendering.js';
 import {
   resolveRecordFlagIso,
   resolveVesselCategoryForRecord,
@@ -933,17 +935,14 @@ export function createQueries({
      * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
      *   link's vessel, followed even when its category is hidden.
      * @returns {boolean} True if the camera follows the vessel; false for a
-     *   vessel of a hidden category otherwise, and for a station whose
-     *   ground is not known yet.
+     *   vessel of a hidden category otherwise, and for what never moves (an
+     *   aid to navigation, station or platform), which is left unselected.
      */
     trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
       if (!record) return false;
-      if (groundPending(record)) {
-        components.rendering.warmStationGround?.([record]);
-        return false;
-      }
+      if (isStationaryMarkKind(nonVesselKind(record))) return false;
       if (!shown(record) && origin !== 'share-restore') return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
@@ -1032,7 +1031,12 @@ export function createQueries({
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
       const record = state.selectedRecord;
-      const info = vesselCockpitInfo(record);
+      // What it is, from the layer's cached classification: this runs on
+      // every bridge frame.
+      const info = vesselCockpitInfo(
+        record,
+        record ? recordMarkKind(record) : null,
+      );
       if (!info || groundPending(record)) return null;
       // The time its fix's age counts to: the world's while following the
       // clock.
