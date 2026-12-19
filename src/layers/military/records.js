@@ -270,6 +270,13 @@ export class MilitaryFlightRecords {
     // Sticky merge — adsb.lol intermittently drops flight/t/r/ownOp; hold
     // last-known-good (bounded by the layer's eviction, which deletes the entry).
     const stickyType = stickyText(type, prevMeta?.type);
+    const rawCategory =
+      typeof aircraft?.category === 'string'
+        ? aircraft.category.trim() || null
+        : Number.isFinite(aircraft?.category)
+          ? aircraft.category
+          : null;
+    const stickyCategory = rawCategory ?? prevMeta?.category ?? null;
     const fixEpochMs = positionHeld ? judged.accepted.ms : reportedFixMs;
     const course = positionHeld
       ? { courseDeg: null, anchor: prevMeta?.courseAnchor ?? null }
@@ -286,13 +293,13 @@ export class MilitaryFlightRecords {
       callsign: stickyText(callsign, prevMeta?.callsign),
       type: stickyType,
       // The emitter category, kept for the fleet model a type-less row draws.
-      category: aircraft?.category ?? prevMeta?.category ?? null,
+      category: stickyCategory,
       // Type outranks category automatically inside classifyAircraft. A
       // ground transmitter or a test transmitter on the ground is a station
       // whatever its type; one reported airborne classes as any other.
       klass: classifyAircraft({
         typeCode: stickyType,
-        category: aircraft?.category,
+        category: stickyCategory,
         // The held callsign, as Flights: a report that omits it keeps the
         // class (and the mast or aircraft model it picks).
         callsign:
