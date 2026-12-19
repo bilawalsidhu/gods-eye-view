@@ -726,7 +726,7 @@ export function createProjection({
    */
 
   function ensureProjectionRuntime(record) {
-    if (!record) return null;
+    if (!record || record.camera?.feedType === 'embed') return null;
     if (!projectionAllowed(record.camera.id)) return null;
     if (
       parts.model.isVideoFeedCamera(record.camera) &&

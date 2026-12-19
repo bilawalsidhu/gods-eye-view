@@ -120,3 +120,16 @@ test('a live video is OK only once its frames are drawn', () => {
     state: 'error',
   });
 });
+
+for (const camera of [{ feedType: 'none' }, { noFeed: true }]) {
+  test(
+    'a mapped camera without public imagery is not shown as a healthy snapshot: ' +
+      JSON.stringify(camera),
+    () => {
+      assert.deepEqual(presentCctvSourceBadge(camera, true, IDLE), {
+        label: 'NO PUBLIC FEED',
+        state: 'no-feed',
+      });
+    },
+  );
+}
