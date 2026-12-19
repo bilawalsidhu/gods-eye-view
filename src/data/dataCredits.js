@@ -549,6 +549,14 @@ export const DATA_CREDITS = [
       '(public domain; audio delivered directly by each broadcaster)',
   },
   {
+    key: 'iptv-org',
+    html:
+      'Live TV channel directory: ' +
+      '<a href="https://github.com/iptv-org/api" target="_blank" rel="noopener">iptv-org</a> ' +
+      '(<a href="https://unlicense.org/" target="_blank" rel="noopener">Unlicense</a>; ' +
+      'broadcaster streams and logos retain their own terms)',
+  },
+  {
     key: 'reearth-terrain',
     html:
       'Terrain (keyless globe stacks): ' +

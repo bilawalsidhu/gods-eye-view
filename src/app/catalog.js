@@ -7,6 +7,7 @@ const CONTROL_LAYER_IDS = Object.freeze({
   streetLevelLayer: 'street-level',
   wildlifeSightingsLayer: 'wildlife-sightings',
   radioLayer: 'radio',
+  liveTvLayer: 'live-tv',
   bikeshareLayer: 'bikeshare',
   transitLayer: 'transit',
   aisLiveVesselsLayer: 'ais-live-vessels',

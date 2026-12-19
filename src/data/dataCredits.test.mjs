@@ -44,6 +44,17 @@ test('main attribution credits Open-Meteo for Context and Cockpit weather', () =
   assert.match(credit.html, /CC BY 4\.0/);
 });
 
+test('Live TV attributes iptv-org and the Unlicense without claiming broadcaster media', () => {
+  const credit = DATA_CREDITS.find((entry) => entry.key === 'iptv-org');
+  assert.ok(credit);
+  assert.match(credit.html, /github\.com\/iptv-org\/api/);
+  assert.match(credit.html, /unlicense\.org/);
+  assert.match(
+    credit.html,
+    /broadcaster streams and logos retain their own terms/,
+  );
+});
+
 test('adsbdb is credited and carries its published route-data restriction', () => {
   const credit = DATA_CREDITS.find((entry) => entry.key === 'adsbdb');
   assert.ok(

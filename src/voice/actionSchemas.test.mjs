@@ -91,6 +91,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // control_cctv, track_entity (fires), frame_overhead and set_panel_open
     // (radio/cctv) say they turn their layer on; control_cockpit and
     // resolve_area's AREA_TIMEOUT describe what they do.
+    // control_live_tv adds keyless Live TV controls for browsing and playback.
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
     // Mapped installations expose originalName to analyst queries.
@@ -106,7 +107,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
     // run_workflow adds one tool, then areaId and buffer_km.
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
-    'd98b6cebe2c7db1061d09959a4c2d3e117b2d59e449daf87f6c550395afb7791',
+    '64bfd72b79421cc50de85d95e689052ffcf8c9eb9a8ec6d1434b9180f7851d07',
   );
 });
 
@@ -210,6 +211,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'spotlight_entities',
         'clear_spotlight',
         'run_workflow',
+        'control_live_tv',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by

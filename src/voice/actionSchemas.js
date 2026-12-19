@@ -646,6 +646,38 @@ const schemas = [
     },
   },
   {
+    name: 'control_live_tv',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'enable',
+            'disable',
+            'play',
+            'pause',
+            'resume',
+            'stop',
+            'next',
+            'previous',
+            'next_working',
+            'mute',
+            'unmute',
+            'volume',
+            'status',
+          ],
+        },
+        country: { type: 'string', maxLength: 80 },
+        category: { type: 'string', maxLength: 64 },
+        channelQuery: { type: 'string', maxLength: 160 },
+        volumePct: { type: 'number', minimum: 0, maximum: 100 },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'track_entity',
     parameters: {
       type: 'object',

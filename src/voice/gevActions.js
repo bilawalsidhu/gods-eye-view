@@ -54,6 +54,7 @@ import { contextRadiusKm, overheadRangeKm } from '../ui/contextRadius.js';
 import { jsonBytes, TEXT_TOOL_MAX_BYTES } from './textProtocol.js';
 import { responseInstructionForToolResult } from './realtimeProtocol.js';
 import { RADIO_SOUNDING } from '../ui/radioContext.js';
+import { controlLiveTv } from './liveTvActions.js';
 import {
   captureMissionReveal,
   MISSION_LIST_REVEAL,
@@ -4088,6 +4089,9 @@ export function createGevActionRunner({
         placeSearch,
       });
     }
+
+    if (name === 'control_live_tv')
+      return controlLiveTv(dataManager, args, runOptions);
 
     if (name === 'track_entity') {
       // Fires are tracked on the FIRMS layer, and a named aircraft, vessel or

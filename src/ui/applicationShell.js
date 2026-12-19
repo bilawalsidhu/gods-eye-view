@@ -37,6 +37,7 @@ import {
 } from './streetLevelEvents.js';
 import { createWildlifeSightingCard } from './wildlifeSightingCard.js';
 import { RadioControls } from './radio.js';
+import { LiveTvControls } from './liveTvControls.js';
 import { LiveControls } from './liveControls.js';
 import { LocalSdrControls } from './localSdrControls.js';
 import { LocationNavigation } from './locationNavigation.js';
@@ -828,6 +829,7 @@ export class StyleManager extends ShellFacade {
     this._initLeftPanelAdaptiveLayout();
     this._initRightPanelAdaptiveLayout();
     this._initRadioPanel();
+    this._initLiveTvPanel();
     this._initCctvPanel();
     this._initStreetLevelControls();
     this._initWildlifeSightingCard();
@@ -1255,6 +1257,15 @@ export class StyleManager extends ShellFacade {
         },
       });
     }
+  }
+
+  /** Wire the floating Live TV player to the catalog layer and its manager. */
+  _initLiveTvPanel() {
+    this._liveTvControls?.destroy();
+    this._liveTvControls = new LiveTvControls({
+      layer: this.services.liveTvLayer,
+      dataManager: this._dataManager,
+    });
   }
 
   /**
@@ -2113,6 +2124,7 @@ export class StyleManager extends ShellFacade {
     this.services?.streetLevelLayer?.attachNavigation?.(null);
     this._streetLevelControls?.destroy();
     this._radioControls?.destroy();
+    this._liveTvControls?.destroy();
     this._liveControls?.destroy();
     this._liveOfferedUnwatch?.();
     this._liveOfferedUnwatch = null;
