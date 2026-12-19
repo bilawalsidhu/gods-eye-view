@@ -52,7 +52,10 @@ import {
 /**
  * Construct every service Core's tools read. `keylessGeocoder` (e.g.
  * `createPhotonGeocoder`) looks place names up when the app's own route says
- * it has no geocoder; none, the default, sends them nowhere else.
+ * it has no geocoder; none, the default, sends them nowhere else. `tileJsonUrl`
+ * is an absolute OpenFreeMap TileJSON address for Street Traffic and Mapped
+ * Installations; without one they use the page's setting, or the public one
+ * outside a page.
  */
 export function createToolServices({
   fetchImpl,
@@ -60,6 +63,7 @@ export function createToolServices({
   panelKey,
   viewBounds,
   keylessGeocoder = null,
+  tileJsonUrl,
 }) {
   if (typeof fetchImpl !== 'function')
     throw new TypeError('A fetch implementation is required');
@@ -87,7 +91,11 @@ export function createToolServices({
       getStations: createBikeshareSource({ fetchImpl }).getStations,
     },
     transit: createTransitSource({ fetchImpl }),
-    traffic: createTrafficSource({ fetchImpl, tileFetchImpl: fetchImpl }),
+    traffic: createTrafficSource({
+      fetchImpl,
+      tileFetchImpl: fetchImpl,
+      tileJsonUrl,
+    }),
     weather: requests.weather,
     weatherMaps: createWeatherSource({ fetchImpl }),
     wind: createWindSource({ fetchImpl }),
@@ -105,6 +113,7 @@ export function createToolServices({
     installations: createInstallationSource({
       fetchImpl,
       tileFetchImpl: fetchImpl,
+      tileJsonUrl,
     }),
     places: createGeocodePlaceService({
       fetchImpl,

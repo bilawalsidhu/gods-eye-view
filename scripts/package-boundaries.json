@@ -636,6 +636,7 @@
       "build/allowedHosts.js",
       "build/embed-framing.js",
       "build/localeChunks.js",
+      "build/openFreeMapTileJson.js",
       "build/panel.js",
       "build/photonEndpoint.js",
       "build/registerVue.js",
