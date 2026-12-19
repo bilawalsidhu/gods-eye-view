@@ -34,6 +34,7 @@ import {
   writeStoredVoiceTier,
   writeStoredVoiceLimits,
   withToolCatalog,
+  viewCatalog,
 } from './gevRealtime.js';
 import { createVoiceCostTracker } from './voiceCost.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
@@ -4621,6 +4622,20 @@ test('the tool catalog is loaded with the current view box for place names', asy
   );
   await run('plan_route', { from: { place: 'a' }, to: { place: 'b' } });
   assert.deepEqual(loaded, ['30.2,-97.85|30.32,-97.7']);
+});
+
+test('the aircraft lookup loads the catalog with the same view box function', async () => {
+  const seen = [];
+  const load = viewCatalog(
+    async (options) => {
+      seen.push(options);
+      return { lookupAircraft() {} };
+    },
+    undefined,
+  );
+  assert.equal(typeof (await load()).lookupAircraft, 'function');
+  assert.equal(typeof seen[0].viewBounds, 'function');
+  assert.equal(viewCatalog(undefined, undefined), null);
 });
 
 test('the controller forwards viewport escalation diagnostics to its debug log', async () => {
