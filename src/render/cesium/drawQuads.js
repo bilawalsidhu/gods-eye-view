@@ -184,28 +184,51 @@ export function createQuadSets({
   }
 
   /**
+   * How far a playing video's clock may run past the newest frame it
+   * reported before its reports count as stopped: two of its frame steps
+   * (half a second until it has reported two), and a tenth of a second for
+   * the frame's way to the screen. A clock moves on every drawn frame while
+   * the video plays, so its move alone is no new frame.
+   */
+  const reportsStoppedAfter = (entry) =>
+    2 * (entry.frameStep > 0 ? entry.frameStep : 0.25) + 0.1;
+
+  /**
    * Hold back a video material's update (Cesium's copy of the video into its
    * texture) unless it brings a new frame to a drawn quad: one the video
-   * presented since the last read (`followFrames` counts them), or where
-   * none is reported a moved `currentTime`, or a read made due by the
-   * video's events or the quad showing again. The update that makes the
-   * texture always runs, so the quad never draws without one; an update on
-   * a video with no current frame copies nothing, so it runs too.
+   * reported since the last read (`followFrames` keeps its
+   * `presentedFrames` and `mediaTime`), or a moved `currentTime` where no
+   * frame is reported or the clock ran past the newest reported frame
+   * (`reportsStoppedAfter`: its reports stopped), or a read made due by the
+   * video's events or the quad showing again. Two updates always run, on
+   * any pass and whether or not the quad is in view: the first with a
+   * current frame, which makes the texture (a pick pass or a quad out of
+   * view included), so the quad never draws or picks without one; and any
+   * on a video with no current frame, which copies nothing.
    */
   function readsVideo(entry, material, video) {
     const update = material.update;
     // What the texture holds: none yet, then the frame and time last read.
     let made = false;
     let readFrame = -1;
+    let readMediaTime = NaN;
     let readTime = NaN;
     material.update = function (context) {
       if (made) {
         if (!entry.drawing) return;
+        const reported = entry.framePresented && entry.framesOf === video;
+        const time = video.currentTime;
         const fresh =
           entry.readDue ||
-          (entry.framePresented && entry.framesOf === video
-            ? entry.frames !== readFrame
-            : video.currentTime !== readTime);
+          (reported &&
+            (entry.frames !== readFrame ||
+              entry.frameMediaTime !== readMediaTime)) ||
+          (time !== readTime &&
+            (!reported ||
+              !(
+                Math.abs(time - entry.frameMediaTime) <=
+                reportsStoppedAfter(entry)
+              )));
         if (!fresh) return;
       }
       if (video.readyState >= 2) {
@@ -213,6 +236,7 @@ export function createQuadSets({
         made = true;
         entry.readDue = false;
         readFrame = entry.frames;
+        readMediaTime = entry.frameMediaTime;
         readTime = video.currentTime;
       }
       return update.call(this, context);
@@ -477,7 +501,8 @@ export function createQuadSets({
   /**
    * Each frame the entry's playing video presents asks for one redraw, so the
    * scene redraws at the video's own rate and draws each of its frames, and
-   * is counted (`entry.frames`), so its texture reads each once. Until
+   * is kept (`entry.frames`, `entry.frameMediaTime`), so its texture reads
+   * each once. Until
    * its first frame is reported (and for a video that cannot report them),
    * its quad redraws every frame, as before, so the plane never waits on a
    * callback that does not come.
@@ -489,10 +514,15 @@ export function createQuadSets({
       if (typeof video.requestVideoFrameCallback !== 'function') return false;
       entry.framesOf = video;
       entry.framePresented = false;
-      const presented = () => {
+      const presented = (now, metadata) => {
         if (entry.framesOf !== video) return;
         entry.framePresented = true;
-        entry.frames = (entry.frames ?? 0) + 1;
+        // The frame as the video names it: its count and media time.
+        entry.frames = metadata?.presentedFrames ?? (entry.frames ?? 0) + 1;
+        const mediaTime = metadata?.mediaTime;
+        const step = mediaTime - entry.frameMediaTime;
+        if (step > 0) entry.frameStep = step;
+        entry.frameMediaTime = mediaTime;
         entry.frameCallback = video.requestVideoFrameCallback(presented);
         requestRender();
       };

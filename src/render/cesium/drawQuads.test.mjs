@@ -20,11 +20,20 @@ function playingVideo({ frameCallbacks = true } = {}) {
     };
     video.cancelVideoFrameCallback = (id) => video.pending.delete(id);
   }
-  // A new frame presented: its waiting callback runs once.
+  // A new frame presented: each waiting callback runs once, with the
+  // frame's metadata as a browser gives it.
+  video.presentedFrames = 0;
   video.present = () => {
-    const [id, callback] = [...video.pending][0];
-    video.pending.delete(id);
-    callback(0, {});
+    const waiting = [...video.pending];
+    assert.ok(waiting.length, 'a callback waits for the frame');
+    const metadata = {
+      presentedFrames: ++video.presentedFrames,
+      mediaTime: video.currentTime ?? 0,
+    };
+    for (const [id, callback] of waiting) {
+      video.pending.delete(id);
+      callback(0, metadata);
+    }
   };
   return video;
 }
@@ -432,6 +441,36 @@ test('a video whose frames are not reported is copied when its time moves', (t) 
   assert.equal(over(3), 0, 'its time stands: nothing copied');
   video.currentTime += 0.04;
   assert.equal(over(3), 1, 'its time moved: one copy');
+});
+
+test('a playing video whose frame callbacks stop is still copied as its time moves, not frozen', (t) => {
+  const { over, present, video } = videoQuadScene(t);
+  over();
+  present();
+  present();
+  assert.equal(over(), 1);
+  // The callbacks stop; playback goes on.
+  const copiedAt = [];
+  for (let i = 0; i < 10; i++) {
+    video.currentTime += 1 / 15;
+    if (over()) copiedAt.push(video.currentTime);
+  }
+  assert.ok(copiedAt.length >= 5, `copied ${copiedAt.length} of 10 renders`);
+  assert.equal(copiedAt.at(-1), video.currentTime, 'its newest frame shows');
+});
+
+test("a playing video's clock moving every render copies nothing more than its frames", (t) => {
+  const { over, present, video } = videoQuadScene(t);
+  over();
+  // The scene draws four times a video frame; the clock moves each draw,
+  // as a browser's does while it plays.
+  let copies = 0;
+  for (let i = 0; i < 40; i++) {
+    if (i % 4 === 0) present(0);
+    copies += over();
+    video.currentTime += 1 / 60;
+  }
+  assert.equal(copies, 10, 'one copy per frame presented');
 });
 
 test('a quad hidden, out of view or only picked copies nothing, and takes what it missed once drawn', (t) => {
