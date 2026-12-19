@@ -1,7 +1,8 @@
 <script setup>
-import { computed, useId } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, useId } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { cardFlightLevelDigits } from '../../../data/entityContext.js';
+import { heightsArePressure, onFlightLevelRuleChange } from '../../../data/flightLevelRule.js';
 import AirportLink from './AirportLink.vue';
 
 // Route and altitude in one view: how far along its route a flight is and how
@@ -59,10 +60,15 @@ const planeY = computed(() => {
   return y.value;
 });
 
+// Whether heights are pressure altitudes, kept so the level is worked out
+// again when that flips (../../../data/flightLevelRule.js).
+const pressure = shallowRef(heightsArePressure());
+onBeforeUnmount(onFlightLevelRuleChange((now) => (pressure.value = now)));
+
 const level = computed(() => {
   const m = props.altitudeM;
   if (!Number.isFinite(m)) return '';
-  const digits = cardFlightLevelDigits(m);
+  const digits = pressure.value ? cardFlightLevelDigits(m) : '';
   return digits ? t('FL{n}', { n: digits }) : t('{n} ft', { n: formatNumber(Math.round((m * 3.28084) / 100) * 100) });
 });
 const note = computed(() => [level.value, props.eta ? t('{time} left', { time: t('~{n}', { n: props.eta }) }) : ''].filter(Boolean).join(' · '));

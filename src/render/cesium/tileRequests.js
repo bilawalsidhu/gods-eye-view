@@ -40,11 +40,63 @@ export function lookAheadRequest() {
 /** Whether `request` came from {@link lookAheadRequest}. */
 export const isLookAhead = (request) => lookAheads.has(request);
 
+/** Cesium's server key of each URL's scheme and host, looked up once. */
+const serverKeys = new Map();
+
+/**
+ * `url`'s server key as Cesium's scheduler reckons it, cached by the part
+ * of the URL that holds its scheme and host. Cesium counts a server's
+ * requests only once `getServerKey` has registered it (and forgets them all
+ * on a reset): a cached key it does not count is looked up again.
+ */
+function serverKeyOf(url) {
+  const start = url.indexOf('//') + 2;
+  let end = url.length;
+  for (const stop of ['/', '?', '#']) {
+    const at = url.indexOf(stop, start);
+    if (at >= 0 && at < end) end = at;
+  }
+  const origin = url.slice(0, end);
+  let key = serverKeys.get(origin);
+  // Uncounted only: a count is never below -Infinity, an unknown one is NaN.
+  if (
+    key === undefined ||
+    !Cesium.RequestScheduler.serverHasOpenSlots(key, -Infinity)
+  ) {
+    key = Cesium.RequestScheduler.getServerKey(url);
+    serverKeys.set(origin, key);
+  }
+  return key;
+}
+
+/**
+ * Whether Cesium's request scheduler declines `request` for `url` now, its
+ * server's slots all taken: the scheduler's own first check, made here
+ * before anything is built for a request it would refuse. Cesium asks again
+ * for every tile it waits on each frame, on a new request each time, and
+ * while tiles load most are refused. A `data:` or `blob:` URL, which Cesium
+ * runs without asking a server, never is.
+ * @param {object} request Cesium `Request`.
+ * @param {string} url
+ */
+export function serverFull(request, url) {
+  if (
+    !Cesium.RequestScheduler.throttleRequests ||
+    request.throttleByServer !== true ||
+    /^(data|blob):/i.test(url)
+  )
+    return false;
+  // The key Cesium would give it, given now.
+  request.serverKey ??= serverKeyOf(url);
+  return !Cesium.RequestScheduler.serverHasOpenSlots(request.serverKey);
+}
+
 /**
  * Runs `run(controller)` as `request`'s fetch of `url` through Cesium's
  * request scheduler: it holds one of the server's slots until it settles,
- * and cancelling the request aborts `controller`. Undefined when the
- * scheduler declines it; the caller asks again on a later frame.
+ * and cancelling the request aborts `controller` (made as the fetch
+ * starts). Undefined when the scheduler declines it, or would
+ * (`serverFull`); the caller asks again on a later frame.
  * @param {object} request Cesium `Request`.
  * @param {string} url
  * @param {(controller: AbortController) => Promise<any>} run
@@ -56,12 +108,17 @@ export function scheduleFetch(request, url, run) {
     request.state === Cesium.RequestState.ACTIVE
   )
     throw new Cesium.RuntimeError('The request is already being fetched.');
-  const controller = new AbortController();
+  if (serverFull(request, url)) return undefined;
+  // Cesium cancels a request not yet started too: nothing to abort then.
+  let controller = null;
   request.url = url;
   request.state = Cesium.RequestState.UNISSUED;
   request.deferred = undefined;
-  request.cancelFunction = () => controller.abort();
-  request.requestFunction = () => run(controller);
+  request.cancelFunction = () => controller?.abort();
+  request.requestFunction = () => {
+    controller = new AbortController();
+    return run(controller);
+  };
   const promise = Cesium.RequestScheduler.request(request);
   if (!promise) return undefined;
   return promise.finally(() => {

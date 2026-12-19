@@ -238,12 +238,14 @@ function aidNameKey(name) {
 /**
  * Words a vessel type uses for an aid to navigation, a lightship, light vessel
  * or LANBY among them. A vessel that works on one ("Buoy Tender",
- * "Lightship Tender", "Buoy-Laying Vessel", "Buoy Layer") is a ship underway,
- * not a mark on the water.
+ * "Lightship Tender", "Buoy-Laying Vessel", "Buoy Layer", "Buoy Handling
+ * Vessel", "Beacon Maintenance Boat") is a ship underway, not a mark on the
+ * water: a vessel, ship or boat other than a light vessel says so.
  */
 const AID_TYPE_TEXT =
   /navaid|\baton\b|aids? to nav|nav(igation)? aid|racon|lighthouse|lightship|light[- ]?vessel|\blanby\b|reference point|hand mark|cardinal|safe water|preferred channel|isolated danger|special mark|beacon|buoy/i;
-const AID_WORKER_TEXT = /tender|lay(ing|er)\b/i;
+const AID_WORKER_TEXT =
+  /tender|lay(ing|er)\b|handling|maintenance|(?<!light[- ]?)\b(vessels?|ships?|boats?)\b/i;
 
 /**
  * Words a type uses for a station that is not a vessel: a vessel traffic
@@ -488,6 +490,35 @@ export function isAidToNavigation(vessel = {}) {
  */
 export function isVessel(vessel = {}) {
   return nonVesselKind(vessel) === null;
+}
+
+/** The kinds that are not a vessel and are drawn still: all but an aircraft. */
+const FIXED_MARK_KINDS = new Set(['aid', 'station', 'platform', 'beacon']);
+/** The kinds that never move: a fixed mark but a distress beacon. */
+const STATIONARY_MARK_KINDS = new Set(['aid', 'station', 'platform']);
+
+/**
+ * Whether a non-vessel kind ({@link nonVesselKind}) is a fixed mark: an aid
+ * to navigation, station, platform or distress beacon. It is drawn standing
+ * still, shows no speed or heading, and has no bridge to ride. A
+ * search-and-rescue aircraft moves, and a vessel (null) is no mark.
+ * @param {string|null|undefined} mark
+ * @returns {boolean}
+ */
+export function isFixedMarkKind(mark) {
+  return FIXED_MARK_KINDS.has(mark);
+}
+
+/**
+ * Whether a non-vessel kind ({@link nonVesselKind}) never moves: an aid to
+ * navigation, station or platform, with nothing to follow. A distress beacon
+ * drifts with a raft, a person in the water or wreckage, so it can be
+ * followed though it has no bridge.
+ * @param {string|null|undefined} mark
+ * @returns {boolean}
+ */
+export function isStationaryMarkKind(mark) {
+  return STATIONARY_MARK_KINDS.has(mark);
 }
 
 /**

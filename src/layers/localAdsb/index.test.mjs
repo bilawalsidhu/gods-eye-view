@@ -663,6 +663,47 @@ test('the trail head runs from the last fix to the marker every frame, dimmed be
   assert.equal(heads().length, 0, 'the head leaves with the selection');
 });
 
+test('the markers move on update frames only, while the map draws every frame', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  const listeners = new Map();
+  const frame = {
+    on(event, callback) {
+      listeners.set(event, callback);
+      return () => listeners.delete(event);
+    },
+  };
+  const viewer = { scene: {} };
+  const camera = fakeCameraPort({
+    pose: { right: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 0, z: 1 } },
+  });
+  const { draw } = bindFakeDraw(viewer, { camera: camera.port, frame });
+  const input = fakeInput(viewer);
+  const updates = { now: true };
+  const { layer } = await enabledLayer(receiver, clock, null, {
+    viewer: { draw, viewer, input },
+    services: {
+      render: {
+        governorRequestRender() {},
+        isUpdateFrame: () => updates.now,
+      },
+    },
+  });
+  t.after(() => layer.destroy());
+  receiver.set({ aircraft: [record()] });
+  await layer.update();
+  clock.now = 100_500;
+  listeners.get('preRender')();
+  const before = latitudeOf(draw, 'local-adsb:abc123');
+  updates.now = false;
+  clock.now = 101_000;
+  listeners.get('preRender')();
+  assert.equal(latitudeOf(draw, 'local-adsb:abc123'), before, 'held still');
+  updates.now = true;
+  listeners.get('preRender')();
+  assert.ok(latitudeOf(draw, 'local-adsb:abc123') > before, 'an update frame');
+});
+
 test('the DISPLAY 3D toggle gives local aircraft their fleet models in their mesh colours', async (t) => {
   const receiver = fakeReceiver({ mode: 'adsb', connected: true });
   const clock = { now: 100_000 };
@@ -1081,7 +1122,7 @@ test('row status reflects decoder feeds and the browser SDR together', () => {
   assert.equal(layerFeedState(stats), 'nominal');
   assert.equal(
     stats.loadingLabel,
-    '14 heard · USB 3.5 msg/s · feeds 1090 #1, 978 stale · feed 1090 #2 invalid',
+    '14 heard · USB 3.5 msg/s · feeds 1090 #1, 978 not updating · feed 1090 #2 invalid',
   );
 });
 
@@ -1098,14 +1139,16 @@ test('a stale decoder feed does not mark a streaming browser receiver degraded',
     feedState: {
       configured: true,
       polling: true,
-      feeds: [{ band: '1090', label: '1090 MHz', status: 'stale' }],
+      feeds: [
+        { band: '1090', label: '1090 MHz', status: 'stale', ageMs: 240_000 },
+      ],
     },
     heard: 3,
   });
   assert.deepEqual(stats, {
     source: 'WebUSB + decoder feeds',
     status: 'streaming',
-    loadingLabel: '3 heard · USB 5.8 msg/s · feed 1090 stale',
+    loadingLabel: '3 heard · USB 5.8 msg/s · feed 1090 updated 4 min ago',
   });
   assert.equal(layerFeedState(stats), 'nominal');
 });
@@ -1131,7 +1174,7 @@ test('a browser receiver error beside a live feed is a note on a nominal row', (
   assert.equal(stats.loadingLabel, '2 heard · USB error');
 });
 
-test('every feed stale reads STALE, not an error; unreachable stays an error', () => {
+test('every feed not updating reads stale, not an error; unreachable stays an error', () => {
   const idle = {
     webUsbSupported: true,
     connected: false,
@@ -1155,7 +1198,7 @@ test('every feed stale reads STALE, not an error; unreachable stays an error', (
   assert.equal(stats.status, 'stale');
   assert.equal(stats.error, undefined);
   assert.equal(layerFeedState(stats), 'stale');
-  assert.equal(stats.statusMessage, 'feeds 1090, 978 stale · 3 heard');
+  assert.equal(stats.statusMessage, 'feeds 1090, 978 not updating · 3 heard');
 
   // An invalid entry is a configuration note, not a reason to fail the row.
   stats = status(feedState(['1090', 'stale'], ['978', 'invalid']), 0);
