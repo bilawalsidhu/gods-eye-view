@@ -18,4 +18,5 @@
 *.glb binary
 *.wav binary
 *.pbf binary
+*.bin binary
 *.u16 binary
