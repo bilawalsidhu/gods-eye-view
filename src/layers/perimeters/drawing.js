@@ -8,6 +8,17 @@ import { hexColor } from '../../render/color.js';
 import { msg } from '../../i18n/index.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { outerEdges } from './edges.js';
+import { INFONA_ESTIMATE_COLOR } from './records.js';
+
+const INFONA_FILL = hexColor(INFONA_ESTIMATE_COLOR, 0.34);
+const INFONA_EDGE = {
+  widthPx: 1.4,
+  style: { kind: 'solid', color: hexColor(INFONA_ESTIMATE_COLOR, 0.84) },
+};
+const INFONA_HALO = {
+  widthPx: 2.6,
+  style: { kind: 'solid', color: hexColor(INFONA_ESTIMATE_COLOR, 0.22) },
+};
 
 const BURNED_COLOR = '#ff5a1f';
 
@@ -126,6 +137,17 @@ const PERIMETER_MARKER_SVG =
   `</radialGradient></defs>` +
   `<circle cx="64" cy="64" r="64" fill="url(#e)"/>` +
   `</svg>`;
+const INFONA_MARKER_SVG = PERIMETER_MARKER_SVG.replace(
+  /#(?:fff9e2|fdc84a|f06a28|d2401f|9e2a1b)/g,
+  (color) =>
+    ({
+      '#fff9e2': '#f2e8ff',
+      '#fdc84a': '#d8beff',
+      '#f06a28': INFONA_ESTIMATE_COLOR,
+      '#d2401f': '#7d56bf',
+      '#9e2a1b': '#542789',
+    })[color],
+);
 
 const PICK_PREFIX = 'fire-perimeter:';
 
@@ -280,7 +302,7 @@ export function createPerimeterDrawing({
       id: nextId(base),
       meta,
       geometry: { kind: 'polygon', rings: rings.map(ringDegrees) },
-      fill: PERIMETER_FILL,
+      fill: piece.estimated ? INFONA_FILL : PERIMETER_FILL,
       height: 'clampGround',
     }));
     let vertices = 0;
@@ -288,6 +310,7 @@ export function createPerimeterDrawing({
       for (const ring of rings) vertices += ring.length;
     return {
       fireId: piece.fireId,
+      estimated: piece.estimated === true,
       base,
       fills,
       polygons,
@@ -313,8 +336,8 @@ export function createPerimeterDrawing({
         const positions = run.map(([lon, lat]) => fromDegrees(lon, lat));
         vertices += positions.length;
         for (const [into, look, kind] of [
-          [halos, PERIMETER_HALO, 'halo:'],
-          [lines, PERIMETER_EDGE, 'line:'],
+          [halos, part.estimated ? INFONA_HALO : PERIMETER_HALO, 'halo:'],
+          [lines, part.estimated ? INFONA_EDGE : PERIMETER_EDGE, 'line:'],
         ])
           into.push({
             id: nextId(`${part.base}${kind}`),
@@ -760,7 +783,12 @@ export function createPerimeterDrawing({
         meta: { fireId: fire.id },
         pos: fromDegrees(lon, lat),
         height: 'absolute',
-        image: { svg: PERIMETER_MARKER_SVG },
+        image: {
+          svg:
+            fire.geometryKind === 'estimated-active-fire-area'
+              ? INFONA_MARKER_SVG
+              : PERIMETER_MARKER_SVG,
+        },
         size,
         anchor: 'center',
         displayRange: [handoffM, Infinity],

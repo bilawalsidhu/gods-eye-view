@@ -106,7 +106,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
     // run_workflow adds one tool, then areaId and buffer_km.
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
-    'd98b6cebe2c7db1061d09959a4c2d3e117b2d59e449daf87f6c550395afb7791',
+    // INFONA contributes distinct, attributed fire-estimate observations.
+    'def0b8d0bae80134a511cf4f3a52fc7354b19190e012052aad339f6cb893dbbd',
   );
 });
 

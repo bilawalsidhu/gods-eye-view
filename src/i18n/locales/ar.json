@@ -5752,8 +5752,8 @@
   "Yes, low": "نعم، منخفض",
   "From {time} · {direction}": "من {time} · {direction}",
   "From {time} · {direction}, low": "من {time} · {direction}، منخفض",
-  "Until {time} · {direction}": "حتى {time} · {direction}",
-  "Until {time} · {direction}, low": "حتى {time} · {direction}، منخفض",
+  "Until {time} · {direction}": "إلى {time} · {direction}",
+  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
   "{from}–{to}, low": "{from}–{to}، منخفض",
   "{from} – {to} UTC": "{from}–{to} UTC",
   "No news matches these filters in this time range": "لا توجد أخبار تطابق هذه المرشحات في هذه الفترة الزمنية",
@@ -6166,9 +6166,6 @@
     "many": "القيمة غير معروفة لـ {count} سجلًا مطابقًا، لم يُحتسب",
     "other": "القيمة غير معروفة لـ {count} سجل مطابق، لم يُحتسب"
   },
-  "Until {time} · {direction}": "إلى {time} · {direction}",
-  "Until {time} · {direction}, low": "إلى {time} · {direction}، منخفض",
-  "{from}–{to}, low": "{from}–{to}، منخفض",
   "No values high enough to show": "لا توجد قيم مرتفعة بما يكفي لعرضها",
   "{count} cells": {
     "zero": "{count} خلية",
@@ -6177,5 +6174,15 @@
     "few": "{count} خلايا",
     "many": "{count} خلية",
     "other": "{count} خلية"
-  }
+  },
+  "FIRE ESTIMATE · {name}": "تقدير حريق · {name}",
+  "Estimated area unknown": "المساحة المقدّرة غير معروفة",
+  "{source}: unavailable": "{source}: غير متاح",
+  "INFONA · grouped thermal detections": "INFONA · أرصاد حرارية مجمّعة",
+  "{source}: stale": "{source}: قديم",
+  "{area} ha estimated": "مساحة مقدّرة {area} هكتار",
+  "Report date: {date}": "تاريخ التقرير: {date}",
+  "{source}: truncated": "{source}: بيانات مبتورة",
+  "Report date unavailable": "تاريخ التقرير غير متاح",
+  "Estimated fire area (INFONA)": "مساحة حريق مقدّرة (INFONA)"
 }

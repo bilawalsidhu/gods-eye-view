@@ -1015,7 +1015,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '91f60d290579254801a389c6c60ee5badcdc5c2d0edcdad5ccc290ac87cfb075',
+    // INFONA adds attributed estimate fields to the perimeter manifest.
+    'c2ac4c686ae18c4bb916c670e9ad21a26433da72263b0d175fad930235678ae5',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1160,10 +1161,10 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // analyst_query gains show (list|highlight|only|hide), AIS vesselCategory/flag,
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
-  assert.equal(block.length, 31831, 'serialized tool schema length drifted');
+  assert.equal(block.length, 31907, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'b201073e696e625611355770f53ce9dec49a0d14ad20de2282fae382ce929073',
+    '2cb3fdfe8c4bb29855464b1c460ba9732fb8cdad9e426d446263aa8a6c278bb5',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

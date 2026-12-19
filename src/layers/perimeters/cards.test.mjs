@@ -272,3 +272,26 @@ test('a complex name with diacritics is title-cased by whole words', () => {
   assert.equal(titleCase('PIÑON COMPLEX'), 'Piñon Complex');
   assert.equal(titleCase("O'BRIEN-SMITH FIRE"), "O'Brien-Smith Fire");
 });
+
+test('INFONA cards identify estimates and never expose containment or an InciWeb link', () => {
+  const card = buildIncidentCard(
+    {
+      id: 'infona-1',
+      name: 'BENJAMIN ACEVAL',
+      source: 'INFONA',
+      geometryKind: 'estimated-active-fire-area',
+      hectares: 7.36,
+      district: 'BENJAMIN ACEVAL',
+      department: 'PRESIDENTE HAYES',
+      reportTime: Date.UTC(2026, 9, 14),
+    },
+    Date.UTC(2026, 9, 15),
+    { link: 'https://inciweb.wildfire.gov/test' },
+  );
+  assert.match(card.title, /^FIRE ESTIMATE/);
+  assert.equal(card.accent, '#b388ff');
+  assert.equal(card.interactive, false);
+  assert.ok(card.details.includes('7.36 ha estimated'));
+  assert.ok(card.details.includes('Report date: Oct 14, 2026'));
+  assert.doesNotMatch(card.details.join(' '), /contained|InciWeb|County/);
+});

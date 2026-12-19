@@ -1321,3 +1321,84 @@ test('a camera drag ending over a perimeter neither selects it nor opens Context
   h.clicks.handler({ position: { x: 10, y: 10 } });
   assert.equal(contextPicks.length, 1, 'a plain click still opens Context');
 });
+
+test('INFONA stays selectable with a separate legend and no incident link', async () => {
+  const estimate = {
+    stableId: 'infona-fixture',
+    source: 'INFONA',
+    name: 'Fixture Estimate',
+    geometryKind: 'estimated-active-fire-area',
+    hectares: 7.36,
+    containedPct: null,
+    polygons: [[ring]],
+  };
+  const h = harness(
+    {
+      getSnapshot: async () =>
+        firePerimeterSnapshot([estimate], {
+          sources: {
+            infona: { status: 'ok' },
+            wfigs: { status: 'unavailable' },
+          },
+        }),
+    },
+    {
+      pick: () => perimeterPick([...h.fills().items.keys()][0]),
+      inciwebIndex: [
+        { incident_id: '123', incident_title: estimate.name, tau: 'nm' },
+      ],
+      publication: () => assert.fail('an estimate must not load an incident'),
+    },
+  );
+  assert.equal(await h.layer.update(), true);
+  assert.deepEqual(
+    h.layer.getRowControls().legend.map((b) => b.count),
+    [0, 1],
+  );
+  assert.match(h.layer.getStats().error, /WFIGS: unavailable/);
+  assert.notDeepEqual([...h.fills().items.values()][0].fill, PERIMETER_FILL);
+  assert.notDeepEqual(
+    [...h.lines().items.values()][0].style,
+    PERIMETER_EDGE.style,
+  );
+  h.clicks.handler({ position: { x: 10, y: 10 } });
+  const [card] = h.overlay.entries.get('fire-perimeters');
+  assert.match(card.title, /^FIRE ESTIMATE/);
+  assert.equal(card.interactive, false);
+  await h.layer.update();
+  assert.match(h.layer.getStats().error, /WFIGS: unavailable/);
+  h.layer.destroy();
+});
+
+test('INFONA keeps unchanged pieces and redraws coordinate changes on the same report day', async () => {
+  let estimate = {
+    stableId: 'infona-same-day',
+    source: 'INFONA',
+    name: 'Fixture Estimate',
+    geometryKind: 'estimated-active-fire-area',
+    reportTime: Date.UTC(2026, 9, 15),
+    updatedTime: null,
+    hectares: 7.36,
+    polygons: [[ring]],
+  };
+  const h = harness({
+    getSnapshot: async () => firePerimeterSnapshot([estimate]),
+  });
+  assert.equal(await h.layer.update(), true);
+  const [original] = h.fills().items.keys();
+  const before = h.layer.getAnalystRecords()[0];
+
+  assert.equal(await h.layer.update(), true);
+  assert.deepEqual([...h.fills().items.keys()], [original]);
+
+  estimate = {
+    ...estimate,
+    polygons: [[ring.map(([lon, lat]) => [lon + 0.01, lat])]],
+  };
+  assert.equal(await h.layer.update(), true);
+  assert.notDeepEqual([...h.fills().items.keys()], [original]);
+  assert.ok(
+    Math.abs(h.layer.getAnalystRecords()[0].lon - before.lon - 0.01) < 1e-8,
+  );
+  h.layer.destroy();
+});

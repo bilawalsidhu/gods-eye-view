@@ -1973,5 +1973,6 @@
   "src/data/detectionSolve.test.mjs",
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
-  "src/data/detectionAllocation.test.mjs"
+  "src/data/detectionAllocation.test.mjs",
+  "scripts/qa-fire-perimeters.mjs"
 ]

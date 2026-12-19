@@ -15,16 +15,16 @@ export function createWfigsPerimeterSource({
      * unreachable.
      */
     async getSnapshot({ signal } = {}) {
-      const { rows, stale, fetchedAt } = await fetchProxyRows(
+      const { rows, stale, fetchedAt, sources } = await fetchProxyRows(
         fetchImpl,
         '/api/fire-perimeters',
         {
-          upstream: 'WFIGS',
+          upstream: 'Fire perimeters',
           malformed: msg('Malformed perimeter snapshot'),
           signal,
         },
       );
-      return firePerimeterSnapshot(rows, { fetchedAt, stale });
+      return firePerimeterSnapshot(rows, { fetchedAt, stale, sources });
     },
   };
 }

@@ -5105,10 +5105,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次访问 · 重新运行以获取新的路线",
   "Kept from your last visit · Run again for a new result": "保留自上次访问 · 重新运行以获取新的结果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此时间段内没有符合这些筛选条件的新闻",
@@ -5271,13 +5271,18 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 条匹配记录的值未知，未计入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "没有足够高的值可显示",
   "{count} cells": {
     "other": "{count} 个网格单元"
-  }
+  },
+  "FIRE ESTIMATE · {name}": "火区估算 · {name}",
+  "{area} ha estimated": "估算面积 {area} ha",
+  "Estimated area unknown": "估算面积未知",
+  "INFONA · grouped thermal detections": "INFONA · 聚合热异常探测",
+  "Report date: {date}": "报告日期：{date}",
+  "Report date unavailable": "报告日期不可用",
+  "Estimated fire area (INFONA)": "估算火区（INFONA）",
+  "{source}: stale": "{source}：过期",
+  "{source}: truncated": "{source}：数据不完整",
+  "{source}: unavailable": "{source}：不可用"
 }

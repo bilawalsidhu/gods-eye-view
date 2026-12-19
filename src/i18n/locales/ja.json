@@ -5108,8 +5108,8 @@
   "From {time} · {direction}": "{time}から · {direction}",
   "From {time} · {direction}, low": "{time}から · {direction}、低空",
   "Until {time} · {direction}": "{time}まで · {direction}",
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低空",
-  "{from}–{to}, low": "{from}–{to}、低空",
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い",
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
   "{n} ac": "{n}エーカー",
@@ -5271,10 +5271,18 @@
   "value unknown for {count} matching records, not counted": {
     "other": "該当する{count}件は値が不明なため集計していません"
   },
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い",
   "No values high enough to show": "表示できるほど高い値はありません",
   "{count} cells": {
     "other": "{count} セル"
-  }
+  },
+  "FIRE ESTIMATE · {name}": "火災の推定 · {name}",
+  "Estimated area unknown": "推定面積は不明",
+  "{source}: unavailable": "{source}：利用不可",
+  "INFONA · grouped thermal detections": "INFONA · グループ化された熱検出",
+  "{source}: stale": "{source}：古いデータ",
+  "{area} ha estimated": "推定 {area} ha",
+  "Report date: {date}": "報告日：{date}",
+  "{source}: truncated": "{source}：一部省略",
+  "Report date unavailable": "報告日は不明",
+  "Estimated fire area (INFONA)": "推定火災面積（INFONA）"
 }

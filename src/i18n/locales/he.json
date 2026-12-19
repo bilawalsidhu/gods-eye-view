@@ -5634,5 +5634,15 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "FIRE ESTIMATE · {name}": "אומדן שרפה · {name}",
+  "{area} ha estimated": "{area} הקטר לפי האומדן",
+  "Estimated area unknown": "שטח משוער לא ידוע",
+  "{source}: unavailable": "{source}: לא זמין",
+  "INFONA · grouped thermal detections": "INFONA · זיהויים תרמיים מקובצים",
+  "{source}: stale": "{source}: נתונים לא עדכניים",
+  "Report date: {date}": "תאריך הדיווח: {date}",
+  "{source}: truncated": "{source}: נתונים חלקיים",
+  "Report date unavailable": "תאריך הדיווח אינו זמין",
+  "Estimated fire area (INFONA)": "שטח שרפה משוער (INFONA)"
 }

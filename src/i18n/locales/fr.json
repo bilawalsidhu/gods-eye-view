@@ -5634,5 +5634,15 @@
     "one": "{count} cellule",
     "many": "{count} de cellules",
     "other": "{count} cellules"
-  }
+  },
+  "FIRE ESTIMATE · {name}": "ESTIMATION D’INCENDIE · {name}",
+  "Estimated area unknown": "Surface estimée inconnue",
+  "{source}: unavailable": "{source} : indisponible",
+  "INFONA · grouped thermal detections": "INFONA · détections thermiques regroupées",
+  "{source}: stale": "{source} : ancien",
+  "{area} ha estimated": "{area} ha estimés",
+  "Report date: {date}": "Date du rapport : {date}",
+  "{source}: truncated": "{source} : tronqué",
+  "Report date unavailable": "Date du rapport indisponible",
+  "Estimated fire area (INFONA)": "Surface d’incendie estimée (INFONA)"
 }

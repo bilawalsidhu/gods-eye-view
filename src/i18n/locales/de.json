@@ -5454,5 +5454,15 @@
   "{count} cells": {
     "one": "{count} Zelle",
     "other": "{count} Zellen"
-  }
+  },
+  "FIRE ESTIMATE · {name}": "BRANDSCHÄTZUNG · {name}",
+  "Estimated area unknown": "Geschätzte Fläche unbekannt",
+  "{source}: unavailable": "{source}: nicht verfügbar",
+  "INFONA · grouped thermal detections": "INFONA · gruppierte thermische Erkennungen",
+  "{source}: stale": "{source}: veraltet",
+  "{area} ha estimated": "geschätzt {area} ha",
+  "Report date: {date}": "Berichtsdatum: {date}",
+  "{source}: truncated": "{source}: gekürzt",
+  "Report date unavailable": "Berichtsdatum nicht verfügbar",
+  "Estimated fire area (INFONA)": "Geschätzte Brandfläche (INFONA)"
 }
