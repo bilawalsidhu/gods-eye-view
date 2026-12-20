@@ -313,6 +313,43 @@ test('a radius around a named place with no centre is placed by the place search
   runner.dispose();
 });
 
+test('a radius placed by name takes a partial match that names the place, not one naming another', async () => {
+  const placeSearch = {
+    async geocode(query) {
+      return {
+        answered: true,
+        place: /tokio/i.test(query)
+          ? {
+              lat: 35.68,
+              lng: 139.69,
+              name: 'Tokyo',
+              label: 'Tokyo, Japan',
+              partial_match: true,
+            }
+          : {
+              lat: 35.18,
+              lng: 136.9,
+              name: 'Nagoya',
+              label: 'Nagoya, Japan',
+              partial_match: true,
+            },
+      };
+    },
+  };
+  const { runner } = await runnerWith([quakes()], { placeSearch });
+  const count = (name) =>
+    runner('analyst_query', {
+      layers: ['earthquakes'],
+      scope: { kind: 'radius', name, km: 50 },
+      enableLayers: true,
+    });
+  const tokyo = await count('Tokio');
+  assert.equal(tokyo.ok, true, tokyo.error);
+  const heathrow = await count('LHR');
+  assert.equal(heathrow.ok, false, 'no count around Nagoya for LHR');
+  runner.dispose();
+});
+
 /** A vessels layer holding what loaded around the view: one ship near Atlanta's coast. */
 const viewVessels = () =>
   fakeLayer('ais-live-vessels', 'Live AIS Vessels', {

@@ -72,6 +72,7 @@ import { KEY_REJECTED_MESSAGE } from '../layers/streetLevel/providers/google/pol
 import { GEV_REALTIME_TOOLS } from '../../server/providers/openai/tools.js';
 import { presentResult } from './resultDisplay.js';
 import { searchAndFlyTo } from '../locations.js';
+import { placesNearViewRecovery } from '../annotations/annotationResolver.js';
 import { withEntityRecord } from '../data/entityRecords.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeSceneQuery } from '../testSupport/fakeCesiumScene.mjs';
@@ -673,6 +674,146 @@ test('a fly-to whose only match is a partial match is a miss; a full match flies
     true,
     'the camera flies',
   );
+});
+
+/** Accepted partial matches fly, marked approximate; plain mismatches do not. */
+test('a partial match that still names the place asked flies as approximate; one naming something else is a miss', async () => {
+  const place = (extra) => async () => ({
+    answered: true,
+    place: { partial_match: true, ...extra },
+  });
+  const cases = [
+    // A misspelling of the place it found.
+    [
+      'Tokio',
+      {
+        lat: 35.68,
+        lng: 139.69,
+        name: 'Tokyo',
+        label: 'Tokyo, Japan',
+        types: ['locality'],
+      },
+      true,
+    ],
+    // Accents and case do not matter.
+    [
+      'zurich',
+      {
+        lat: 47.37,
+        lng: 8.54,
+        name: 'Zürich',
+        label: 'Zürich, Switzerland',
+        types: ['locality'],
+      },
+      true,
+    ],
+    // A code that an airport carrying it answers.
+    [
+      'LHR',
+      {
+        lat: 51.47,
+        lng: -0.45,
+        name: 'Heathrow Airport',
+        label: 'London Heathrow Airport (LHR), UK',
+        types: ['airport'],
+      },
+      true,
+    ],
+    // A code a city answers, though its name has the letters.
+    [
+      'NAG',
+      {
+        lat: 35.18,
+        lng: 136.9,
+        name: 'Nagoya',
+        label: 'Nagoya, Japan',
+        types: ['locality'],
+      },
+      false,
+    ],
+    // Nothing of the query in the place found.
+    [
+      'Springfield Gorge',
+      { lat: 35.18, lng: 136.9, label: 'Nagoya, Japan', types: ['locality'] },
+      false,
+    ],
+  ];
+  for (const [query, found, flies] of cases) {
+    const { runner, order } = placeLookupRunner(place(found));
+    const result = await runner('fly_to_location', { query });
+    assert.equal(result.ok, flies, `${query}: ${result.error}`);
+    if (flies) assert.equal(result.approximate, true, query);
+    else assert.equal(result.code, 'PLACE_NOT_FOUND', query);
+    assert.equal(
+      order.some((step) => step.startsWith('fly')),
+      flies,
+      `${query}: camera`,
+    );
+  }
+});
+
+const viewRecoveryRunner = (placeSearch) =>
+  createGevActionRunner({
+    viewer: fakeVoiceViewer({
+      canvas: { addEventListener() {}, removeEventListener() {} },
+    }),
+    dataManager: fakeVoiceManager(),
+    ...(placeSearch ? { placeSearch } : {}),
+    searchNavigation: (viewer, query, options) =>
+      searchAndFlyTo(viewer, query, {
+        ...options,
+        resolveOnly: true,
+        recoverNearView: (v, q, geo, signal, service) =>
+          placesNearViewRecovery(v, q, geo, signal, service, {
+            lat: 30.27,
+            lon: -97.74,
+          }),
+      }),
+  });
+
+test('a fly-to with a frozen place search, or none, answers instead of throwing', async () => {
+  const none = await viewRecoveryRunner()('fly_to_location', {
+    query: 'Atlantis Qwz',
+  });
+  assert.equal(none.code, 'PLACE_SEARCH_UNAVAILABLE');
+  const frozen = viewRecoveryRunner(
+    Object.freeze({
+      async geocode() {
+        return { place: null, answered: true };
+      },
+    }),
+  );
+  const missed = await frozen('fly_to_location', { query: 'Atlantis Qwz' });
+  assert.equal(missed.code, 'PLACE_NOT_FOUND');
+});
+
+test('the nearby recovery behind a fly-to gets the place search itself: its cache holds and its receiver stays', async () => {
+  let searches = 0;
+  const runner = viewRecoveryRunner({
+    async geocode() {
+      return { place: null, answered: true };
+    },
+    async textSearch() {
+      searches += 1;
+      return [];
+    },
+  });
+  await runner('fly_to_location', { query: 'Nowhere Kiosk' });
+  await runner('fly_to_location', { query: 'Nowhere Kiosk' });
+  assert.equal(searches, 1, 'one search for a repeated miss');
+  class Service {
+    #places = [{ latitude: 30.2701, longitude: -97.7401, name: 'Zilker Hut' }];
+    async geocode() {
+      return { place: null, answered: true };
+    }
+    async textSearch() {
+      return this.#places;
+    }
+  }
+  const found = await viewRecoveryRunner(new Service())('fly_to_location', {
+    query: 'Zilker Hut',
+  });
+  assert.equal(found.ok, true, found.code);
 });
 
 test('a tilt with no voice flight pending runs at once', async () => {
