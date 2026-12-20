@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTextChat } from './textChat.js';
 import { t } from '../i18n/index.js';
+import { TOOL_ROUNDS_SPENT } from './realtimeProtocol.js';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const settle = async (count = 8) => {
@@ -33,6 +34,10 @@ const wire = {
     items: (body) => body.messages,
     userTexts: (items) =>
       items.filter((item) => item.role === 'user').map((item) => item.content),
+    results: (items) =>
+      items
+        .filter((item) => item.role === 'tool')
+        .map((item) => JSON.parse(item.content)),
     keyEnv: 'OPENAI_API_KEY',
   },
   gemini: {
@@ -53,6 +58,12 @@ const wire = {
       items
         .filter((item) => item.role === 'user' && item.parts[0].text)
         .map((item) => item.parts[0].text),
+    results: (items) =>
+      items.flatMap((item) =>
+        item.parts
+          .filter((part) => part.functionResponse)
+          .map((part) => part.functionResponse.response),
+      ),
     keyEnv: 'GEMINI_API_KEY',
   },
 };
@@ -73,7 +84,7 @@ function harness(provider, replies, options = {}) {
     fetchImpl: async (_url, init) => {
       const body = JSON.parse(init.body);
       requests.push(body);
-      const reply = replies(requests.length, body, init);
+      const reply = await replies(requests.length, body, init);
       return reply instanceof Response ? reply : Response.json(reply);
     },
     ...options.chat,
@@ -102,6 +113,7 @@ for (const provider of ['openai', 'gemini']) {
     await settle();
     assert.equal(h.errors().length, 1);
     assert.equal(h.errors()[0].detail, t('Could not connect. Try again.'));
+    assert.equal(h.errors()[0].reason, 'error');
     // The session stays usable: no restart is needed before the next send.
     assert.equal(h.chat.sendText('Third'), true);
     await settle();
@@ -349,36 +361,144 @@ for (const provider of ['openai', 'gemini']) {
     h.chat.sendText('Hello');
     await settle();
     assert.equal(h.errors()[0].detail, t('Connection timed out. Try again.'));
+    assert.equal(h.errors()[0].reason, 'timeout');
     h.chat.stop();
   });
 
-  test(`${provider}: a round with 17 calls hits the call cap before any action`, async () => {
-    const h = harness(provider, () => w.calls(17));
+  test(`${provider}: a reply cut off before it finished fails as incomplete`, async () => {
+    const h = harness(provider, () => ({
+      ...w.final('Half a'),
+      finishReason: provider === 'openai' ? 'length' : 'MAX_TOKENS',
+    }));
+    h.chat.start();
+    h.chat.sendText('Hello');
+    await settle();
+    assert.equal(
+      h.errors()[0].detail,
+      t('Reply interrupted. You can try again.'),
+    );
+    assert.equal(h.errors()[0].reason, 'incomplete');
+    h.chat.stop();
+  });
+
+  test(`${provider}: a request that outlives its deadline fails as a timeout`, async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const h = harness(provider, () => new Promise(() => {}), {
+      chat: { timeoutMs: 50 },
+    });
+    h.chat.start();
+    h.chat.sendText('Hello');
+    await settle();
+    context.mock.timers.tick(50);
+    await settle();
+    assert.equal(h.errors().length, 1);
+    assert.equal(h.errors()[0].reason, 'timeout');
+    h.chat.stop();
+  });
+
+  test(`${provider}: a round with 17 calls ends with one reply that has tools off`, async () => {
+    const h = harness(provider, (n) =>
+      n === 1 ? w.calls(17) : w.final('I could not do all of that at once.'),
+    );
     h.chat.start();
     h.chat.sendText('Do everything');
     await settle();
-    assert.equal(h.requests.length, 1);
     assert.deepEqual(h.actions, []);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[0].final, undefined);
+    assert.equal(h.requests[1].final, true);
+    const items = w.items(h.requests[1]);
+    assert.equal(w.userTexts(items).at(-1), TOOL_ROUNDS_SPENT);
+    // Every unrun call is answered, so the history stays paired.
+    assert.equal(w.results(items).length, 17);
+    assert.ok(w.results(items).every((result) => result.ok === false));
+    assert.equal(h.errors().length, 0);
+    assert.equal(h.completions().length, 1);
     assert.equal(
-      h.errors()[0].detail,
-      t('That request needed too many steps. Try a simpler request.'),
+      h.events.findLast((event) => event.type === 'transcript').text,
+      'I could not do all of that at once.',
     );
     h.chat.stop();
   });
 
-  test(`${provider}: the round limit says applied map changes stay`, async () => {
-    const h = harness(provider, (n) => w.calls(1, `round-${n}`));
+  test(`${provider}: after its last tool round a turn ends with one reply that has tools off`, async () => {
+    const h = harness(provider, (n, body) =>
+      body.final
+        ? w.final('Here is what I did.')
+        : n > 9
+          ? w.final('Next')
+          : w.calls(1, `round-${n}`),
+    );
     h.chat.start();
     h.chat.sendText('Keep going');
-    await settle(30);
-    assert.equal(h.requests.length, 8);
+    await settle(40);
     assert.equal(h.actions.length, 8);
+    assert.equal(h.requests.length, 9);
+    assert.ok(h.requests.slice(0, 8).every((body) => body.final === undefined));
+    assert.equal(h.requests[8].final, true);
+    assert.equal(w.userTexts(w.items(h.requests[8])).at(-1), TOOL_ROUNDS_SPENT);
+    assert.equal(h.errors().length, 0);
+    assert.equal(h.completions().length, 1);
     assert.equal(
-      h.errors()[0].detail,
-      t(
-        'That request needed too many steps. Changes already made to the map stay in place.',
-      ),
+      h.events.findLast((event) => event.type === 'transcript').text,
+      'Here is what I did.',
     );
+    // The next turn keeps the reply, not the instruction that asked for it.
+    h.chat.sendText('Thanks');
+    await settle();
+    assert.deepEqual(w.userTexts(w.items(h.requests[9])), [
+      'Keep going',
+      'Thanks',
+    ]);
+    h.chat.stop();
+  });
+
+  for (const [limit, reason, replies, expected] of [
+    [
+      'call',
+      'tool_limit',
+      (n) => (n === 1 ? w.calls(17) : null),
+      'That request needed too many steps. Try a simpler request.',
+    ],
+    [
+      'round',
+      'round_limit',
+      (n) => (n <= 8 ? w.calls(1, `round-${n}`) : null),
+      'That request needed too many steps. Changes already made to the map stay in place.',
+    ],
+  ])
+    test(`${provider}: a failed last reply at the ${limit} limit falls back to the step-limit error`, async () => {
+      const h = harness(
+        provider,
+        (n) =>
+          replies(n) ??
+          Response.json({ error: 'unavailable' }, { status: 503 }),
+      );
+      h.chat.start();
+      h.chat.sendText('Do everything');
+      await settle(40);
+      assert.equal(h.requests.at(-1).final, true);
+      assert.equal(h.errors().length, 1);
+      assert.equal(h.errors()[0].detail, t(expected));
+      assert.equal(h.errors()[0].reason, reason);
+      assert.equal(h.completions().length, 0);
+      // The next message continues from paired history.
+      h.chat.sendText('Again');
+      await settle();
+      assert.equal(h.requests.at(-1).final, undefined);
+      h.chat.stop();
+    });
+
+  test(`${provider}: a last reply that still asks for tools falls back to the step-limit error`, async () => {
+    const h = harness(provider, (n) =>
+      n === 1 ? w.calls(17) : w.calls(1, 'late'),
+    );
+    h.chat.start();
+    h.chat.sendText('Do everything');
+    await settle();
+    assert.deepEqual(h.actions, []);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.errors()[0].reason, 'tool_limit');
     h.chat.stop();
   });
 
