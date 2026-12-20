@@ -60,37 +60,48 @@ export const DRAWN_WORDS =
 
 /**
  * The shape those words mean, among the places a run can start
- * (src/app/workflows.js `runScopes`): the drawn shape whose card is open,
- * else the newest drawn shape; null when nothing is drawn.
+ * (src/app/workflows.js `runScopes`): the selected drawn shape, else the
+ * newest shape, else the newest pin; null when nothing is drawn. An outline
+ * resolve_area drew is no drawn shape.
  */
 export function drawnOption(options = []) {
+  const drawn = options.filter(
+    (option) => option.markId && /^drawn(?::|$)/.test(option.key),
+  );
   return (
-    options.find((option) => option.markId && option.selected) ??
-    options.find((option) => option.key === 'drawn') ??
+    drawn.find((option) => option.selected) ??
+    drawn.find((option) => option.scope?.geometry !== 'point') ??
+    drawn[0] ??
     null
   );
 }
 
+// Isolates t() puts around numbers ("منطقة ⁨1⁩") and composition do not count.
 const nameKey = (text) =>
   String(text ?? '')
+    .normalize('NFC')
+    .replace(/[\u2066-\u2069]/g, '')
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
 
 /**
- * The person's own area a typed place name means, among the places a run can
- * start: one named exactly so, or so without "the" and "area" ("the London
- * area" is an area named London). The open card's first, else the newest;
- * null when none is named so, and the name is looked up on the map.
+ * The drawn shape or resolve_area outline named `said`: the name whole, else
+ * without a leading "the", else also without a trailing "area" ("the London
+ * area" is an area named London). The selected one first, else the newest;
+ * null when none is named so.
  */
 export function namedAreaOption(options = [], said = '') {
   const whole = nameKey(said);
-  if (!whole) return null;
-  const bare = whole.replace(/^the\s+/, '').replace(/\s+area$/, '');
+  const plain = whole.replace(/^the\s+/, '');
+  const keys = [whole, plain]
+    .flatMap((key) => [key, key.replace(/\s+area$/, '')])
+    .filter(Boolean);
   const yours = options.filter((option) => option.markId && option.scope);
-  const named = (key) =>
-    yours.find(
-      (option) => option.selected && nameKey(option.scope.name) === key,
-    ) ?? yours.find((option) => nameKey(option.scope.name) === key);
-  return named(whole) ?? (bare && bare !== whole ? named(bare) : null) ?? null;
+  for (const key of keys) {
+    const named = yours.filter((option) => nameKey(option.scope.name) === key);
+    const found = named.find((option) => option.selected) ?? named[0];
+    if (found) return found;
+  }
+  return null;
 }

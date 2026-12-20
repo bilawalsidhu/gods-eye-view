@@ -1315,8 +1315,10 @@ cameras in Austin", "next satellite pass over Kyiv", "cameras at 50.45N,
 30.52E", "run satellite pass here", "live cameras near me"). Here is the
 first place "Runs on" offers that the workflow takes; "in this view" is the
 view; "from the drawn area", "on the selected area", "in this shape" or "in
-the area I drew" or "my area" is the drawn shape whose card is open, else the
-newest one (never a place to look up). A place named like one of your areas
+the area I drew" or "my area" is the drawn shape picked on the map, in Areas
+or by its card, else the newest shape, a pin only when nothing else is drawn
+(never a place to look up; "on" leads only these words or the view, so "on
+the map" or "on Monday" is no place). A place named like one of your areas
 ("London", "the London area") is that area, before any lookup; voice and chat
 `run_workflow` do the same, and each listed place carries its `name` for a
 host to match. A time ("in 2 hours") or a subject ("for the ISS") is no place, so such

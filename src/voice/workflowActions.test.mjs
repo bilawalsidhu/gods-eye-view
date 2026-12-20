@@ -586,7 +586,17 @@ test('a place named like one of your areas is that area: "London" or "London are
     assert.equal(yours.calls.at(-1).scope.name, 'London', place);
   }
   assert.deepEqual(search.asked, [], 'never looked up on the map');
-  // No area of yours by that name: the map's London, as before.
+  // Drawn-area words sent as the place are the drawn shape too.
+  for (const place of ['my area', 'the drawn area', 'this shape']) {
+    await runWorkflowAction(
+      yours.workflows,
+      { workflow: 'cameras', place },
+      { placeSearch: search },
+    );
+    assert.equal(yours.calls.at(-1).scope.name, 'Docks', place);
+  }
+  assert.deepEqual(search.asked, [], 'drawn words are never looked up');
+  // No area named Austin: looked up on the map.
   await runWorkflowAction(
     yours.workflows,
     { workflow: 'cameras', place: 'Austin' },

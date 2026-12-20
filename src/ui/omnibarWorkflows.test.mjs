@@ -229,3 +229,24 @@ test('the row keeps the phrase the line used, so an ISS phrase runs for the ISS'
     'satellite pass',
   );
 });
+
+test('"on" leads only the drawn shape or the view, so "on the map" or "on Monday" is no place', () => {
+  for (const line of [
+    'next satellite pass on Monday',
+    'next satellite pass on January 12',
+    'satellite pass on the ISS',
+    'show live cameras on the map',
+    'live cameras on the globe',
+    'live cameras on screen',
+    'live cameras on and flights on',
+  ])
+    assert.equal(ask(line), null, line);
+  assert.equal(
+    workflowAsk('run live cameras on the selected area', CORE_WORKFLOWS)?.where,
+    'drawn',
+  );
+  assert.equal(
+    workflowAsk('live cameras on this view', CORE_WORKFLOWS)?.where,
+    'view',
+  );
+});

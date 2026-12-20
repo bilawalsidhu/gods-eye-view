@@ -15,7 +15,10 @@ import { DRAWN_WORDS } from '../workflows/placeScope.js';
 
 const LEAD =
   /^(?:please\s+)?(?:(run|find|show(?:\s+me)?|list|check|get|start)\s+)?(?:the\s+)?/;
-const PLACE = /^\s+(?:at|in|on|near|over|around|above|from)\s+(.+)$/;
+const PLACE = /^\s+(?:at|in|near|over|around|above|from)\s+(.+)$/;
+// "on" leads only the person's own shape ("on the selected area"): "on the
+// map" or "on Monday" is no place.
+const ON = /^\s+on\s+(.+)$/;
 const HERE =
   /^\s*(?:(?:right\s+|around\s+|near\s+)?(?:here|me|my (?:location|position))|nearby|this (?:spot|place|area))$/;
 const VIEW = /^\s*(?:(?:in|on) (?:(?:this|the) )?view|(?:this|the) view)$/;
@@ -58,7 +61,9 @@ export function workflowAsk(line, workflows = []) {
     for (const name of namesOf(def)) {
       if (rest !== name && !rest.startsWith(`${name} `)) continue;
       const tail = rest.slice(name.length);
-      const placed = PLACE.exec(tail);
+      const on = ON.exec(tail);
+      const placed =
+        PLACE.exec(tail) ?? (on && DRAWN_WORDS.test(on[1].trim()) ? on : null);
       // "in this view": the view, whatever is selected or drawn.
       const view = VIEW.test(tail) || Boolean(placed && VIEW.test(placed[1]));
       // "from the drawn area", "in this shape": the person's own shape.

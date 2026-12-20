@@ -9,6 +9,7 @@
 import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
 import {
+  DRAWN_WORDS,
   drawnOption,
   namedAreaOption,
   placeScope,
@@ -114,6 +115,9 @@ export async function runWorkflowAction(
     );
   let scope;
   const areaId = String(args.areaId ?? '').trim();
+  const said = String(args.place ?? '').trim();
+  // "my area" or "the drawn area" sent as the place: the drawn shape.
+  const saysDrawn = DRAWN_WORDS.test(said);
   if (areaId) {
     scope = workflows
       .scopes()
@@ -129,8 +133,7 @@ export async function runWorkflowAction(
       );
     if (typeof areaOf === 'function')
       scope = resolvedArea(scope, areaOf(scope.resolvedAreaId));
-  } else if (String(args.place ?? '').trim()) {
-    const said = String(args.place).trim();
+  } else if (said && !saysDrawn) {
     // An area the person named so comes before the map's place.
     const yours = namedAreaOption(workflows.scopes(), said)?.scope;
     if (yours) {
@@ -157,7 +160,11 @@ export async function runWorkflowAction(
     }
   } else {
     const options = workflows.scopes();
-    const where = args.where && args.where !== 'here' ? args.where : null;
+    const where = saysDrawn
+      ? 'drawn'
+      : args.where && args.where !== 'here'
+        ? args.where
+        : null;
     // Here: the first place the workflow takes (a moving item is no
     // observer for a satellite pass).
     // Drawn: the shape whose card is open, else the newest.
