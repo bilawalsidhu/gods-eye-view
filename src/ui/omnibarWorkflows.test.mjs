@@ -154,6 +154,7 @@ test('"drawn area", "selected area" and "this shape" are the drawn shape, never 
     'live cameras in this shape',
     'live cameras in the area I drew',
     'live cameras in the selection',
+    'live cameras in my area',
   ])
     assert.deepEqual(where(line), ['live_cameras', null, 'drawn'], line);
   // A real place that only starts like one stays a place.

@@ -556,3 +556,41 @@ test('an ISS phrase asks for the ISS; another name for the workflow keeps its Se
   assert.equal(workflows.started[1].params.satellite, '');
   assert.deepEqual(workflows.started[1].params.category, ['imaging']);
 });
+
+test('a place named like one of your areas is that area: "London" or "London area" before the map', async () => {
+  const shape = (name) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 51, lon: 0 },
+      { lat: 52, lon: 0 },
+      { lat: 52, lon: 1 },
+    ],
+    name,
+  });
+  const yours = setup({
+    scopes: [
+      { key: 'drawn', markId: 'home', scope: shape('Docks') },
+      { key: 'drawn:ldn', markId: 'ldn', scope: shape('London') },
+      VIEW,
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const search = placeSearch(austin);
+  for (const place of ['London', 'london area', 'the London area']) {
+    await runWorkflowAction(
+      yours.workflows,
+      { workflow: 'cameras', place },
+      { placeSearch: search },
+    );
+    assert.equal(yours.calls.at(-1).scope.name, 'London', place);
+  }
+  assert.deepEqual(search.asked, [], 'never looked up on the map');
+  // No area of yours by that name: the map's London, as before.
+  await runWorkflowAction(
+    yours.workflows,
+    { workflow: 'cameras', place: 'Austin' },
+    { placeSearch: search },
+  );
+  assert.deepEqual(search.asked, ['Austin']);
+});

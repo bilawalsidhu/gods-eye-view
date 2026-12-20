@@ -25,7 +25,7 @@ import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { defaultParams, scopeFits } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { drawnOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { drawnOption, namedAreaOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -1065,8 +1065,9 @@ class ActionFailed extends Error {
 }
 
 /**
- * Start a workflow row's run on the place it names (typed coordinates, else
- * the place service, else the bundled cities), on the view when the line
+ * Start a workflow row's run on the place it names (one of your areas named
+ * so, else typed coordinates, the place service, the bundled cities), on the
+ * view when the line
  * asked for it, or else on the first place TOOLS ▸ Workflows offers that the
  * workflow takes: the selected item, the newest drawn shape or the view. A
  * named place is flown to, so the run's marks are in sight.
@@ -1077,7 +1078,11 @@ async function runWorkflowRow(item, signal, current) {
   const refuse = (text) => new ActionFailed(text, { translated: true });
   let place = null;
   let scope = null;
-  if (item.place) {
+  const yours = item.place && !typedCoordinates(item.place) ? namedAreaOption(runsStore.scopes(), item.place) : null;
+  if (yours) {
+    // An area the person named so comes before the map's place.
+    scope = yours.scope;
+  } else if (item.place) {
     place = typedCoordinates(item.place);
     if (!place && suggester.enabled) {
       const [suggested] = await suggester.suggest(item.place, { signal }).catch(() => []);

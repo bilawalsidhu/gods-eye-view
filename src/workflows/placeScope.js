@@ -52,11 +52,11 @@ export function typedCoordinates(text) {
 
 /**
  * Words for the person's own shape rather than a place to look up: "drawn
- * area", "my drawn shape", "the selected area", "this shape", "the area I
- * drew", "the selection".
+ * area", "my drawn shape", "my area", "the selected area", "this shape",
+ * "the area I drew", "the selection".
  */
 export const DRAWN_WORDS =
-  /^(?:(?:the|my|this|that)\s+)?(?:(?:drawn|selected)\s+(?:area|shape|polygon|box|outline)|(?:area|shape)\s+i\s+drew|shape|selection)$/i;
+  /^(?:my\s+area|(?:(?:the|my|this|that)\s+)?(?:(?:drawn|selected)\s+(?:area|shape|polygon|box|outline)|(?:area|shape)\s+i\s+drew|shape|selection))$/i;
 
 /**
  * The shape those words mean, among the places a run can start
@@ -69,4 +69,28 @@ export function drawnOption(options = []) {
     options.find((option) => option.key === 'drawn') ??
     null
   );
+}
+
+const nameKey = (text) =>
+  String(text ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+
+/**
+ * The person's own area a typed place name means, among the places a run can
+ * start: one named exactly so, or so without "the" and "area" ("the London
+ * area" is an area named London). The open card's first, else the newest;
+ * null when none is named so, and the name is looked up on the map.
+ */
+export function namedAreaOption(options = [], said = '') {
+  const whole = nameKey(said);
+  if (!whole) return null;
+  const bare = whole.replace(/^the\s+/, '').replace(/\s+area$/, '');
+  const yours = options.filter((option) => option.markId && option.scope);
+  const named = (key) =>
+    yours.find(
+      (option) => option.selected && nameKey(option.scope.name) === key,
+    ) ?? yours.find((option) => nameKey(option.scope.name) === key);
+  return named(whole) ?? (bare && bare !== whole ? named(bare) : null) ?? null;
 }

@@ -312,3 +312,34 @@ test('a box half the world wide or more, or reaching a pole, has no outline to j
   assert.equal(placePoints(box(-10, 30, 40, 70)).length, 4);
   assert.equal(placePoints(box(170, 10, -170, 20)).length, 4);
 });
+
+test('a typed name finds the area you named so, with or without "the … area"', async () => {
+  const { namedAreaOption } = await import('./placeScope.js');
+  const area = (markId, name, extra = {}) => ({
+    key: `drawn:${markId}`,
+    markId,
+    scope: { kind: 'aoi', geometry: 'polygon', name },
+    ...extra,
+  });
+  const options = [
+    area('docks', 'Docks'),
+    area('ldn', 'London'),
+    { key: 'view', scope: { kind: 'scene', name: 'This view' } },
+  ];
+  for (const said of ['London', 'london', ' London area ', 'the London area'])
+    assert.equal(namedAreaOption(options, said)?.markId, 'ldn', said);
+  // An area really called "Bay Area" keeps its whole name.
+  assert.equal(
+    namedAreaOption([area('bay', 'Bay Area')], 'bay area')?.markId,
+    'bay',
+  );
+  assert.equal(namedAreaOption(options, 'Austin'), null);
+  assert.equal(namedAreaOption(options, 'This view'), null, 'only your areas');
+  // Two named alike: the one whose card is open, else the newest (listed first).
+  const twice = [
+    area('new', 'London'),
+    area('old', 'London', { selected: true }),
+  ];
+  assert.equal(namedAreaOption(twice, 'London').markId, 'old');
+  assert.equal(namedAreaOption(twice.slice(0, 1), 'London').markId, 'new');
+});

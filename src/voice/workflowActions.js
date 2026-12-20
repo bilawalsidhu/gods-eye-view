@@ -8,7 +8,11 @@
  */
 import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
-import { drawnOption, placeScope } from '../workflows/placeScope.js';
+import {
+  drawnOption,
+  namedAreaOption,
+  placeScope,
+} from '../workflows/placeScope.js';
 import {
   defaultParams,
   findWorkflow,
@@ -127,21 +131,30 @@ export async function runWorkflowAction(
       scope = resolvedArea(scope, areaOf(scope.resolvedAreaId));
   } else if (String(args.place ?? '').trim()) {
     const said = String(args.place).trim();
-    let place = null;
-    try {
-      ({ place } = await placeSearch.geocode(said, { signal }));
-    } catch {
+    // An area the person named so comes before the map's place.
+    const yours = namedAreaOption(workflows.scopes(), said)?.scope;
+    if (yours) {
+      scope =
+        typeof areaOf === 'function' && yours.resolvedAreaId
+          ? resolvedArea(yours, areaOf(yours.resolvedAreaId))
+          : yours;
+    } else {
+      let place = null;
+      try {
+        ({ place } = await placeSearch.geocode(said, { signal }));
+      } catch {
+        if (signal?.aborted)
+          return refusal('CANCELLED', 'This request was superseded.', {
+            cancelled: true,
+          });
+      }
       if (signal?.aborted)
         return refusal('CANCELLED', 'This request was superseded.', {
           cancelled: true,
         });
+      scope = place ? placeScope(foundPlace(place, said)) : null;
+      if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
     }
-    if (signal?.aborted)
-      return refusal('CANCELLED', 'This request was superseded.', {
-        cancelled: true,
-      });
-    scope = place ? placeScope(foundPlace(place, said)) : null;
-    if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
   } else {
     const options = workflows.scopes();
     const where = args.where && args.where !== 'here' ? args.where : null;
