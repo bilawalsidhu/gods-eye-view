@@ -14,6 +14,7 @@ import { createControls as createInstallationControls } from '../layers/installa
 import { baladSite } from '../testSupport/baladInstallation.mjs';
 import { setLocale } from '../i18n/index.js';
 import { bindChatControl } from './chatControl.js';
+import { attachVoiceResult } from './speech.js';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from './cloudVoiceAuth.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { mountVoiceView } from '../testSupport/voiceView.mjs';
@@ -994,14 +995,64 @@ test('a typed turn that fails keeps its error and its cards in the conversation'
   await flush();
   const last = ui.chatMessages.at(-1);
   assert.equal(last.role, 'assistant');
+  // The message is the error; the card below it shows what was done.
+  assert.equal(last.text, 'Connection timed out. Try again.');
   assert.equal(last.results?.length, 1);
   assert.equal(last.results[0].callId, 'call-1');
-  // What was done comes first, in the card's words, then what went wrong.
   assert.equal(
-    last.text,
-    `${last.results[0].title} The rest did not finish: Connection timed out. Try again.`,
+    ui.chatMessages.flatMap((m) => m.results || []).length,
+    1,
+    'the card is attached once',
   );
   assert.equal(ui.state.chat.status, 'Connection timed out. Try again.');
+});
+
+test('a failed typed turn after a flight and a silent lookup shows only the error and the flight card', async (t) => {
+  const { ui, session, send } = chat(t);
+  await send('Fly to Istanbul and tell me what is on');
+  const steps = [
+    [
+      'fly_to_location',
+      { query: 'Istanbul' },
+      { ok: true, action: 'fly_to_location', label: 'Istanbul', arrived: true },
+    ],
+    [
+      'get_current_view_state',
+      {},
+      {
+        ok: true,
+        action: 'get_current_view_state',
+        camera: { heightM: 5000 },
+        style: 'dark',
+        layers: [{ id: 'flights', name: 'Flights', enabled: true, count: 10 }],
+      },
+    ],
+  ];
+  for (const [index, [name, args, raw]] of steps.entries()) {
+    const callId = `c${index}`;
+    session.emit({ type: 'action-call', callId, name, arguments: args });
+    session.emit({
+      type: 'action-result',
+      callId,
+      name,
+      result: attachVoiceResult(name, raw, args),
+    });
+  }
+  session.emit({
+    type: 'state',
+    state: 'error',
+    detail: 'Connection timed out. Try again.',
+    reason: 'timeout',
+  });
+  await flush();
+  const last = ui.chatMessages.at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.equal(last.text, 'Connection timed out. Try again.');
+  assert.deepEqual(
+    ui.chatMessages.flatMap((m) => m.results || []).map((r) => r.callId),
+    last.results.map((r) => r.callId),
+  );
+  assert.ok(last.results.some((r) => r.callId === 'c0'));
 });
 
 test('a typed turn that fails after its reply adds the error as its own message', async (t) => {

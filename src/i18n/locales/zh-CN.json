@@ -226,7 +226,6 @@
   "Refresh failed: from the last update": "刷新失败：数据来自上次更新",
   "{division}, {country}": "{country} {division}",
   "{domain} · {age}": "{domain} · {age}",
-  "{done} The rest did not finish: {error}": "{done} 其余部分未完成：{error}",
   "{drawn} of {total} parts drawn": {
     "other": "已绘制 {drawn}/{total} 个部分"
   },

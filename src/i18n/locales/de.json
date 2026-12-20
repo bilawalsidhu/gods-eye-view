@@ -281,7 +281,6 @@
   "Refresh failed: from the last update": "Aktualisierung fehlgeschlagen: Stand der letzten Aktualisierung",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
-  "{done} The rest did not finish: {error}": "{done} Der Rest wurde nicht abgeschlossen: {error}",
   "{drawn} of {total} parts drawn": {
     "one": "{drawn} von {total} Teil gezeichnet",
     "other": "{drawn} von {total} Teilen gezeichnet"
