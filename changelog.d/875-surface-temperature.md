@@ -10,4 +10,4 @@
 
 - When photoreal 3D tiles hide the globe-only filmstrip, the layer row shows
   map-source guidance instead of a false ready state, while retaining the
-  playback state for globe maps (Udaydsmls, #875).
+  playback state for globe maps (Udaydsmls and KnottyDyes, #875).

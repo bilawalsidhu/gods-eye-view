@@ -93,6 +93,7 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/maps/gibs.js",
       "src/data/flightLevelRule.js",
       "src/data/heldCameras.js",
       "src/ui/privacy/ExternalMediaNotice.vue",
@@ -1792,6 +1793,7 @@
     "exports": ["./ui/shell"],
     "modules": [
       "src/data/cctvFrameTime.js",
+      "src/maps/gibs.js",
       "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/bytesKey.js",
@@ -8919,6 +8921,7 @@
   "recent-imagery-extensions": {
     "exports": ["./layers/recent-imagery/extensions"],
     "modules": [
+      "src/maps/gibs.js",
       "src/data/archiveSatellites.js",
       "src/data/imageryExtensions.js",
       "src/i18n/marker.js",
@@ -11669,6 +11672,22 @@
   "temperature-layer": {
     "exports": ["./layers/temperature"],
     "modules": [
+      "src/styles/sensorWarp.js",
+      "src/styles/styleStages.js",
+      "src/input/sensorPick.js",
+      "src/data/pickRegistry.js",
+      "src/data/scenePick.js",
+      "src/geo/vector.js",
+      "src/input/dispatcher.js",
+      "src/geo/ellipsoid.js",
+      "src/render/color.js",
+      "src/maps/attribution.js",
+      "src/maps/keylessTerrain.js",
+      "src/i18n/shippedLocales.js",
+      "src/maps/globeEngine.js",
+      "src/render/applicationHooks.js",
+      "src/render/rendererOf.js",
+      "src/maps/engine.js",
       "src/i18n/locales/zh-Hant.json",
       "src/i18n/locales/sv.json",
       "src/i18n/locales/uk.json",

@@ -1,5 +1,5 @@
-import * as Cesium from 'cesium';
 import { gibsTileTemplate } from '../../maps/gibs.js';
+import { findFrame, findGlobe } from '../../render/rendererOf.js';
 import {
   CROSSFADE_SHARE,
   GIBS_LAYER,
@@ -75,15 +75,16 @@ export function blendAlphas(count, position, alpha) {
 /**
  * The playback frames as one stack of imagery layers.
  *
- * Every frame is added up front at alpha zero: Cesium streams tiles for a
- * shown, transparent layer but skips drawing it, so a whole year loads once
+ * Every frame is added up front at alpha zero: the renderer streams tiles for
+ * a shown, transparent layer but skips drawing it, so a whole year loads once
  * and each step is an alpha change rather than a wait on the network. A new
  * year loads the same way underneath the one on screen and replaces it only
  * once its tiles have landed, so switching year never blanks the globe.
  *
- * `addImageryProvider` appends, and MapSourceController inserts its basemap at
- * index 0 and only ever removes its own layer — so the frames survive a basemap
- * switch and composite on top of whichever stack is active.
+ * The frames go through the globe port's imagery, which appends them above
+ * the base and keeps them across a basemap switch, so they composite on top
+ * of whichever stack is active. They drape on the globe surface only: on a
+ * photoreal stack the globe is hidden and the layer says so (controls.js).
  */
 export function createFilmstrip({ state: layerState, services }) {
   const { governorRequestRender } = services.render;
@@ -92,13 +93,14 @@ export function createFilmstrip({ state: layerState, services }) {
 
   /**
    * Resolve once the globe has drawn every tile it wants, twice running, or
-   * after PRELOAD_TIMEOUT_MS. One quiet frame is not enough: Cesium can report
-   * loaded between requesting a level and receiving it.
+   * after PRELOAD_TIMEOUT_MS. One quiet frame is not enough: the renderer can
+   * report loaded between requesting a level and receiving it.
    * @param {AbortSignal} [signal] Cancellation.
    * @returns {Promise<boolean>} False when cancelled.
    */
   function whenTilesSettle(signal) {
-    const scene = layerState.viewer.scene;
+    const globe = findGlobe(layerState.viewer);
+    const frame = findFrame(layerState.viewer);
     return new Promise((resolve) => {
       let quiet = 0;
       let done = false;
@@ -112,8 +114,10 @@ export function createFilmstrip({ state: layerState, services }) {
       };
       const onAbort = () => finish(false);
       const timeout = setTimeout(() => finish(true), PRELOAD_TIMEOUT_MS);
-      const offRender = scene.postRender.addEventListener(() => {
-        if (scene.globe?.show === false || scene.globe?.tilesLoaded) quiet += 1;
+      // No frame port: nothing to wait on but the timeout.
+      const offRender = frame?.on('postRender', () => {
+        if (globe?.isGlobeVisible?.() === false || globe?.isSettled('imagery'))
+          quiet += 1;
         else quiet = 0;
         if (quiet >= 2) finish(true);
         else governorRequestRender('temperature-frames-load');
@@ -125,8 +129,7 @@ export function createFilmstrip({ state: layerState, services }) {
   }
 
   function removeLayers(strip) {
-    for (const layer of strip?.layers ?? [])
-      layerState.viewer?.imageryLayers?.remove(layer, true);
+    for (const layer of strip?.layers ?? []) layer.remove();
   }
 
   /** Drop the shown year and any year still loading. */
@@ -149,29 +152,29 @@ export function createFilmstrip({ state: layerState, services }) {
   async function load(dates, { signal } = {}) {
     if (!layerState.viewer || signal?.aborted) return false;
     removeLayers(pending);
-    const collection = layerState.viewer.imageryLayers;
+    const imagery = findGlobe(layerState.viewer)?.imagery;
+    if (!imagery) return false;
     const strip = {
       dates,
       position: 0,
       layers: dates.map((date) => {
-        const imagery = collection.addImageryProvider(
-          new Cesium.UrlTemplateImageryProvider({
-            url: gibsTileTemplate({
-              layer: GIBS_LAYER,
-              date,
-              maxLevel: GIBS_MAX_LEVEL,
-              sharded: true,
-            }),
-            subdomains: ['a', 'b', 'c'],
-            minimumLevel: 0,
-            maximumLevel: GIBS_MAX_LEVEL,
-            tilingScheme: new Cesium.WebMercatorTilingScheme(),
-            credit: 'NASA GIBS',
-            hasAlphaChannel: true,
+        const layer = imagery.add({
+          kind: 'xyz',
+          url: gibsTileTemplate({
+            layer: GIBS_LAYER,
+            date,
+            maxLevel: GIBS_MAX_LEVEL,
+            sharded: true,
           }),
-        );
-        imagery.alpha = 0;
-        return imagery;
+          subdomains: ['a', 'b', 'c'],
+          minLevel: 0,
+          maxLevel: GIBS_MAX_LEVEL,
+          tiling: 'webMercator',
+          credit: { text: 'NASA GIBS' },
+        });
+        layer.drapeOn = 'surface';
+        layer.alpha = 0;
+        return layer;
       }),
     };
     pending = strip;

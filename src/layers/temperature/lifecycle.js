@@ -1,14 +1,18 @@
-import * as Cesium from 'cesium';
+import { drawOf } from '../../render/rendererOf.js';
 import { createMonthIndicator } from './indicator.js';
+
+/** Each instance's marker set needs an id no live set holds. */
+let instances = 0;
 
 export function createLifecycle({ state: layerState, services, parts }) {
   const methods = {
     init(viewer) {
       layerState.viewer = viewer;
-      layerState.sampleDataSource = new Cesium.CustomDataSource(
-        'surface-temperature-sample',
-      );
-      viewer.dataSources.add(layerState.sampleDataSource);
+      layerState.sampleSet = drawOf(viewer).points({
+        id: `surface-temperature:sample:${++instances}`,
+        horizonCull: true,
+        pickable: false,
+      });
       parts.sampling.installInteraction(viewer);
       parts.indicator = createMonthIndicator({
         container: viewer.container,
@@ -39,13 +43,12 @@ export function createLifecycle({ state: layerState, services, parts }) {
       parts.ingestion.setStatus('idle');
     },
 
-    destroy(viewer) {
+    destroy() {
       this.disable();
-      layerState.clickHandler?.destroy();
-      layerState.clickHandler = null;
-      if (layerState.sampleDataSource && viewer)
-        viewer.dataSources.remove(layerState.sampleDataSource, true);
-      layerState.sampleDataSource = null;
+      layerState.offClick?.();
+      layerState.offClick = null;
+      layerState.sampleSet?.dispose();
+      layerState.sampleSet = null;
       parts.indicator?.destroy();
       parts.indicator = null;
       layerState.viewer = null;

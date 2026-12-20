@@ -1,6 +1,7 @@
 import { msg, t } from '../../i18n/index.js';
 import { frameLabel } from './labels.js';
 import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
+import { findGlobe } from '../../render/rendererOf.js';
 import { COVERAGE_NOTE, DEFAULT_ALPHA, LAYER_ID } from './policy.js';
 
 export function createControls({ state: layerState, services, parts }) {
@@ -38,7 +39,8 @@ export function createControls({ state: layerState, services, parts }) {
       // The filmstrip only paints on the globe; photoreal 3D tiles hide it.
       // Report the missing visible overlay without discarding the loaded year.
       const hiddenByMapSource =
-        layerState.enabled && layerState.viewer?.scene?.globe?.show === false;
+        layerState.enabled &&
+        findGlobe(layerState.viewer)?.isGlobeVisible?.() === false;
       return {
         // An imagery overlay has no records. Report 1 while frames are loaded
         // so the panel row reads as active rather than as empty.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 import { createControls } from './controls.js';
 import { createState } from './state.js';
 
@@ -8,7 +9,11 @@ test('photoreal 3D tiles report hidden temperature imagery and recover on a glob
   const state = createState();
   state.enabled = true;
   state.status = 'ready';
-  state.viewer = { scene: { globe: { show: false } } };
+  let globeShown = false;
+  state.viewer = {};
+  bindRenderer(state.viewer, {
+    globe: { isGlobeVisible: () => globeShown },
+  });
   state.filmstrip = { dates: ['2026-08-01'], layers: [{}], position: 0 };
   state.playback = { year: 2026 };
   state.date = '2026-08-01';
@@ -23,7 +28,7 @@ test('photoreal 3D tiles report hidden temperature imagery and recover on a glob
   assert.equal(hidden.loading, false);
   assert.equal(state.filmstrip.layers.length, 1, 'the loaded year is retained');
 
-  state.viewer.scene.globe.show = true;
+  globeShown = true;
   const visible = getStats();
   assert.equal(visible.status, 'ready');
   assert.equal(visible.count, 1);

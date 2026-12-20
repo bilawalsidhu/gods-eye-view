@@ -30,15 +30,15 @@ export function createState() {
     failureReason: null,
     abort: null,
     /**
-     * Click-to-read state. The readout lives on its own data source so
+     * Click-to-read state. The readout marker lives in its own draw set so
      * clearing a reading never disturbs the imagery overlay, and its abort
      * controller is separate so a new click supersedes only the previous
      * sample, not the year resolution.
      */
-    sampleDataSource: null,
+    sampleSet: null,
     sample: null,
     sampling: false,
     sampleAbort: null,
-    clickHandler: null,
+    offClick: null,
   };
 }

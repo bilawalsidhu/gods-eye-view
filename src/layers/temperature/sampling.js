@@ -1,6 +1,7 @@
-import * as Cesium from 'cesium';
-import { isPointerFree } from '../../data/inputOwnership.js';
+import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { formatNumber, t } from '../../i18n/index.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { hexColor } from '../../render/color.js';
 import { frameLabel, readingText } from './labels.js';
 import { SAMPLE_MARKER_COLOR } from './policy.js';
 
@@ -14,7 +15,7 @@ const READOUT_MARKER_PX = 11;
  * its qualifiers below.
  * @param {string} title Card title.
  * @param {Array<string>} lines Card body lines.
- * @param {Cesium.Cartesian3} position Readout anchor.
+ * @param {{x:number, y:number, z:number}} position Readout anchor (ECEF).
  * @returns {object} World-overlay entry.
  */
 export function readoutEntry(title, lines, position) {
@@ -48,8 +49,7 @@ export function createSampling({ state: layerState, services, parts, source }) {
   const overlay = services.overlay;
 
   function clearReadout() {
-    if (layerState.sampleDataSource?.entities)
-      layerState.sampleDataSource.entities.removeAll();
+    layerState.sampleSet?.clear();
     overlay?.clearSource(TEMPERATURE_OVERLAY_SOURCE_ID);
     layerState.sample = null;
     parts.playback?.refreshPanel();
@@ -103,23 +103,19 @@ export function createSampling({ state: layerState, services, parts, source }) {
   }
 
   function renderReadout(sample) {
-    if (!layerState.sampleDataSource) return;
-    layerState.sampleDataSource.entities.removeAll();
-    const position = Cesium.Cartesian3.fromDegrees(
-      sample.longitude,
-      sample.latitude,
-    );
-    layerState.sampleDataSource.entities.add({
-      id: 'temperature-sample',
-      position,
-      point: {
+    if (!layerState.sampleSet) return;
+    const position = fromDegrees(sample.longitude, sample.latitude);
+    layerState.sampleSet.set([
+      {
+        id: 'temperature-sample',
+        pos: position,
         pixelSize: READOUT_MARKER_PX,
-        color: Cesium.Color.fromCssColorString(SAMPLE_MARKER_COLOR),
-        outlineColor: Cesium.Color.BLACK.withAlpha(0.85),
+        color: hexColor(SAMPLE_MARKER_COLOR),
+        outlineColor: [0, 0, 0, 0.85],
         outlineWidth: 2,
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        disableDepthTest: Number.POSITIVE_INFINITY,
       },
-    });
+    ]);
     overlay?.setVisible(TEMPERATURE_OVERLAY_SOURCE_ID, true);
     overlay?.setEntries(
       TEMPERATURE_OVERLAY_SOURCE_ID,
@@ -176,26 +172,16 @@ export function createSampling({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Sample the shown frame under a screen position.
-   * @param {Cesium.Cartesian2} position Screen position.
+   * Sample the shown frame at the ground under a click.
+   * @param {{x:number, y:number, z:number}|null} ground Clicked point (ECEF).
    * @returns {Promise<void>} Resolves once the readout settles.
    */
-  async function sampleAt(position) {
-    const viewer = layerState.viewer;
-    if (!viewer || !layerState.enabled || !layerState.date) return;
-    // Read the globe surface, not an entity: a click on another layer's marker
-    // is that layer's click, and the ellipsoid pick is what "this point on the
-    // ground" means.
-    const cartesian = viewer.camera.pickEllipsoid(
-      position,
-      viewer.scene.globe.ellipsoid,
-    );
-    if (!cartesian) return;
-    const carto = Cesium.Cartographic.fromCartesian(cartesian);
-    return readPoint(
-      Cesium.Math.toDegrees(carto.latitude),
-      Cesium.Math.toDegrees(carto.longitude),
-    );
+  async function sampleAt(ground) {
+    if (!layerState.viewer || !layerState.enabled || !layerState.date) return;
+    if (!ground) return;
+    const { lat, lon } = toLonLatH(ground);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    return readPoint(lat, lon);
   }
 
   /**
@@ -210,16 +196,14 @@ export function createSampling({ state: layerState, services, parts, source }) {
   }
 
   function installInteraction(viewer) {
-    if (layerState.clickHandler) return;
-    layerState.clickHandler = new Cesium.ScreenSpaceEventHandler(
-      viewer.scene.canvas,
-    );
-    layerState.clickHandler.setInputAction((click) => {
-      // A drawing tool or another owner may hold the pointer lease.
-      if (!isPointerFree()) return;
-      if (!layerState.enabled) return;
-      void sampleAt(click.position);
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    if (layerState.offClick) return;
+    // The dispatcher holds clicks back while a tool has the pointer.
+    layerState.offClick = inputFor(viewer).onClick((event) => {
+      if (!layerState.enabled || event.overlay) return;
+      // Read the ground, not what was hit: a click on another layer's marker
+      // still names this point on the map.
+      void sampleAt(event.ground());
+    });
   }
 
   return {

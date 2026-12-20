@@ -113,6 +113,9 @@ const DRAW_FROM_CALLER = new Set([
   // Its site dots, outlines and selected fill draw through `drawOf`; it
   // follows a site and reads the globe through the camera and globe ports.
   './layers/installations',
+  // Its readout marker draws through `drawOf`; it drapes its frames through
+  // the globe port, waits on frames and takes clicks through the dispatcher.
+  './layers/temperature',
   // Its dots, tracked dot and orbit rings draw through `drawOf`; it follows,
   // ticks, projects and reads the eye through the ports.
   './layers/satellites',
