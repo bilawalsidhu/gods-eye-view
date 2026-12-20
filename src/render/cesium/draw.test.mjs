@@ -3403,7 +3403,9 @@ test('the installations layer draws its site dots, outlines and selected dot on 
       ],
     ],
   });
-  const records = [record('a', -97), record('b', -98)];
+  // In view of the fake scene's eye (over 0°, 0°): the dot sets are culled
+  // past the horizon.
+  const records = [record('a', 3), record('b', 2)];
   const state = {
     viewer,
     enabled: true,
@@ -3454,12 +3456,9 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   const dotsId = state.sets.dots.id;
   const dots = billboards(dotsId);
   assert.equal(dots.length, 2);
-  assert.ok(dots.every((dot) => dot instanceof Cesium.Billboard));
-  assert.ok(
-    dots.every(
-      (dot) => dot.heightReference === Cesium.HeightReference.CLAMP_TO_GROUND,
-    ),
-  );
+  // On the ground floor, not clamped: points, which read nothing from the
+  // drawn scene.
+  assert.ok(dots.every((dot) => dot instanceof Cesium.PointPrimitive));
   assert.ok(dots.every((dot) => dot.id.meta?.installationId));
   // Selecting a site hides its dot where it is and draws the selected one
   // in its own set: no other dot is drawn again.
@@ -3474,7 +3473,7 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   assert.equal(after.find((dot) => dot.id.id === 'b').show, false);
   assert.equal(after.find((dot) => dot.id.id === 'a').show, true);
   const [selected] = billboards(state.sets.selected.id);
-  assert.ok(selected instanceof Cesium.Billboard);
+  assert.ok(selected instanceof Cesium.PointPrimitive);
   assert.equal(selected.id.id, 'b');
   assert.equal(selected.id.meta, dots.find((dot) => dot.id.id === 'b').id.meta);
   rendering.detach();
@@ -8961,6 +8960,81 @@ test('a video quad keeps frames coming while it plays, read anew at a new size',
     } finally {
       globalThis.HTMLVideoElement = realVideo;
     }
+  }));
+
+test('a video quad set disposed after its scene was destroyed stops its timer, frame callback and listeners', (t) =>
+  withImageClasses(() => {
+    const realVideo = globalThis.HTMLVideoElement;
+    globalThis.HTMLVideoElement = class extends EventTarget {};
+    t.after(() => {
+      globalThis.HTMLVideoElement = realVideo;
+    });
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    // The quads' safety-net timers, while they run.
+    const running = new Set();
+    const setInterval = globalThis.setInterval;
+    const clearInterval = globalThis.clearInterval;
+    t.mock.method(globalThis, 'setInterval', (callback, ms) => {
+      const id = setInterval(callback, ms);
+      if (callback.name === 'safetyNetTick') running.add(id);
+      return id;
+    });
+    t.mock.method(globalThis, 'clearInterval', (id) => {
+      running.delete(id);
+      return clearInterval(id);
+    });
+    const scene = fakeScene();
+    scene.requestRender = () => {};
+    const part = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const set = part.port.quads({ id: 'feeds' });
+    const video = Object.assign(new globalThis.HTMLVideoElement(), {
+      readyState: 4,
+      paused: false,
+      ended: false,
+      videoWidth: 640,
+      videoHeight: 360,
+      callbacks: new Set(),
+      listeners: 0,
+    });
+    video.requestVideoFrameCallback = (callback) => {
+      video.callbacks.add(callback);
+      return callback;
+    };
+    video.cancelVideoFrameCallback = (id) => video.callbacks.delete(id);
+    const add = video.addEventListener.bind(video);
+    const remove = video.removeEventListener.bind(video);
+    video.addEventListener = (name, listener) => {
+      video.listeners += 1;
+      add(name, listener);
+    };
+    video.removeEventListener = (name, listener) => {
+      video.listeners -= 1;
+      remove(name, listener);
+    };
+    set.set([
+      {
+        id: 'v',
+        center: { x: 6378137, y: 0, z: 0 },
+        orientation: { x: 0, y: 0, z: 0, w: 1 },
+        size: [16, 9],
+        source: { video },
+        alpha: 0.95,
+      },
+    ]);
+    part.beforeRender();
+    part.afterRender();
+    assert.equal(running.size, 1, 'a playing video is followed');
+    assert.equal(video.callbacks.size, 1);
+    assert.ok(video.listeners > 0);
+    // The scene goes first; the layer disposes its set after.
+    scene.destroyed = true;
+    set.dispose();
+    assert.equal(running.size, 0, 'no timer left');
+    assert.equal(video.callbacks.size, 0, 'no frame callback left');
+    assert.equal(video.listeners, 0, 'no listener left');
   }));
 
 test('a quad given another canvas asks for the frames that bind it, then none', () =>

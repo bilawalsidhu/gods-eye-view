@@ -249,8 +249,10 @@ function updateVessel(nowMs) {
     this.exit({ restoreTracking: false });
     return;
   }
+  // Gone, another vessel, or found to be what has no bridge (an aid, a
+  // station, a platform, a distress beacon): the bridge ends.
   const info = this.readVesselInfo();
-  if (!info || info.id !== this.subjectId) {
+  if (!info || info.id !== this.subjectId || info.enterable === false) {
     this.exit({ restoreTracking: false });
     return;
   }

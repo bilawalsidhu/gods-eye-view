@@ -117,6 +117,27 @@ export function vesselFacts(record = {}) {
   };
 }
 
+/**
+ * What a vessels-layer Context card is when it is not a vessel: `aid`,
+ * `station`, `platform`, `aircraft` or `beacon` ({@link nonVesselKind}), read
+ * from the card's `modelSubject`. A card built without its record has none:
+ * its MMSI then says, from its facts or its vessel id, so an aid's or a
+ * station's card is never taken for a ship's. Null for a vessel and for
+ * another layer's card.
+ * @param {?{layerId?: string, modelSubject?: ?object, facts?: Array<object>,
+ *   identity?: ?{id?: *, vesselId?: *}}} card
+ * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
+ */
+export function cardNonVesselKind(card) {
+  if (card?.layerId !== 'ais-live-vessels') return null;
+  if (card.modelSubject) return nonVesselKind(card.modelSubject);
+  const mmsi =
+    card.facts?.find((fact) => fact.field === 'mmsi')?.value ??
+    card.identity?.vesselId ??
+    card.identity?.id;
+  return nonVesselKind({ mmsi });
+}
+
 /** A mark's kind, worded by `word`, and a distress beacon's device: "Distress beacon · EPIRB". */
 export function markLabel(facts, word) {
   const kind = word(MARK_WORDS[facts.mark]);
