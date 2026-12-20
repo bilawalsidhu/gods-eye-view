@@ -26,9 +26,10 @@ export function createIngestion({
   function loadHeatmap() {
     const load = readSnapshot();
     loading = load;
-    void load.finally(() => {
+    const settled = () => {
       if (loading === load) loading = null;
-    });
+    };
+    void load.then(settled, settled);
     return load;
   }
 
@@ -243,10 +244,16 @@ export function createIngestion({
       // and waits for it: a feed that follows a timeline may want another
       // time by then. Asks during one load share one read.
       if (loading) {
-        queued ??= loadsDone().then(() => {
-          queued = null;
-          return methods.update();
-        });
+        queued ??= loadsDone().then(
+          () => {
+            queued = null;
+            return methods.update();
+          },
+          (error) => {
+            queued = null;
+            throw error;
+          },
+        );
         return queued;
       }
       // Scheduled 10-minute poll (and the manager's immediate first update):
