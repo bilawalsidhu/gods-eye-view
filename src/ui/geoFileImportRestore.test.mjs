@@ -146,3 +146,17 @@ test('a file imported after a restore takes the next colour, not the restored on
     colors,
   );
 });
+
+test('a Shapefile picked as parts keeps one file of bytes a reload can import', async () => {
+  const t = setup();
+  const parts = ['roads.shp', 'roads.dbf', 'roads.prj'].map(
+    (name) => new File([new Uint8Array([1, 2, 3])], name),
+  );
+  const [out] = await t.tool.importFiles(parts);
+  assert.equal(out.ok, true);
+  const kept = t.tool.fileBytes(out.id);
+  assert.ok(kept instanceof Blob, 'the kept bytes are one file, not a bundle');
+  assert.equal(kept.name, 'roads.shp');
+  const head = new Uint8Array(await kept.slice(0, 4).arrayBuffer());
+  assert.deepEqual([...head], [0x50, 0x4b, 0x03, 0x04], 'its parts zipped');
+});

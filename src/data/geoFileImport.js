@@ -6,6 +6,7 @@ import {
   bundleShapefileFiles,
   lonePartError,
   shapefilePart,
+  shapefilePartsFile,
   shapefilesInZip,
   shapefilesToGeoJson,
 } from './geoImportShapefile.js';
@@ -23,6 +24,7 @@ export {
   MAX_IMPORT_ENTITIES,
   bundleShapefileFiles,
   importFeatureName,
+  shapefilePartsFile,
 };
 
 /** Largest file accepted, in bytes. */
@@ -1141,19 +1143,13 @@ export async function loadGeoFile(
       msg('That file is larger than {size} MiB.'),
       { size: MAX_IMPORT_BYTES / 1024 / 1024 },
     );
-  let bytes = null;
-  let format;
-  // A .shp picked or dropped with its .dbf and .prj (bundleShapefileFiles).
+  const part = shapefilePart(file.name);
+  if (part && part !== 'shp') throw lonePartError();
+  let bytes = new Uint8Array(await boundedImport(file.arrayBuffer(), signal));
+  let format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  // Parts picked together arrive zipped under the .shp's name.
+  if (format === 'shp' && isZip(bytes)) format = 'zip';
   let shapefiles = null;
-  if (file.shapefileParts) {
-    shapefiles = [await readShapefileParts(file.shapefileParts, signal)];
-    format = 'shp';
-  } else {
-    const part = shapefilePart(file.name);
-    if (part && part !== 'shp') throw lonePartError();
-    bytes = new Uint8Array(await boundedImport(file.arrayBuffer(), signal));
-    format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
-  }
   if (!format)
     throw new GeoImportError(
       msg('Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.'),
@@ -1263,13 +1259,11 @@ export async function loadGeoFile(
 }
 
 /** The bytes of a picked Shapefile's parts, read within the import's deadline. */
-async function readShapefileParts(parts, signal) {
-  const bytes = {};
-  for (const part of ['shp', 'dbf', 'prj', 'cpg']) {
-    if (parts[part])
-      bytes[part] = new Uint8Array(
-        await boundedImport(parts[part].arrayBuffer(), signal),
-      );
-  }
-  return bytes;
+function isZip(bytes) {
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04
+  );
 }

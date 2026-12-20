@@ -4,6 +4,7 @@ import {
   MAX_IMPORTED_FILES,
   bundleShapefileFiles,
   loadGeoFile,
+  shapefilePartsFile,
 } from '../data/geoFileImport.js';
 import {
   importedDrawingPoints,
@@ -338,7 +339,7 @@ export function initGeoFileImport({
   async function importBatch(list, generation, intent, restore) {
     const outcomes = [];
     if (destroyed || !list.length) return outcomes;
-    for (const [position, file] of list.entries()) {
+    for (let [position, file] of list.entries()) {
       if (destroyed) break;
       const saved = Array.isArray(restore) ? restore[position] : null;
       const fileName = String(file?.name || 'file');
@@ -359,6 +360,9 @@ export function initGeoFileImport({
           : COLORS[colorAt % COLORS.length];
       let loaded;
       try {
+        // Parts picked together become one zipped file: what is kept for a
+        // reload is then that file's bytes, like any other import's.
+        if (file?.shapefileParts) file = await shapefilePartsFile(file);
         loaded = await load(file, { viewer, color, signal: lifetime.signal });
       } catch (error) {
         outcomes.push({

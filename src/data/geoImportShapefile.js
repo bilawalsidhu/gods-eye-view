@@ -95,6 +95,69 @@ export function bundleShapefileFiles(files) {
   });
 }
 
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++)
+    c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * The parts of a Shapefile picked together (`bundleShapefileFiles`) as one
+ * file: a stored zip of them under the `.shp`'s name. The import reads it as
+ * a zip, and a host that keeps the person's files across a reload keeps
+ * these bytes like any other file's.
+ * @param {{name: string, shapefileParts: object}} bundle
+ * @returns {Promise<File>}
+ */
+export async function shapefilePartsFile({ name, shapefileParts }) {
+  const encoder = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  for (const part of Object.values(shapefileParts)) {
+    const data = new Uint8Array(await part.arrayBuffer());
+    const path = encoder.encode(String(part.name));
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // UTF-8 names
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, path.length, true);
+    const entry = new DataView(new ArrayBuffer(46));
+    entry.setUint32(0, 0x02014b50, true);
+    entry.setUint16(4, 20, true);
+    entry.setUint16(6, 20, true);
+    entry.setUint16(8, 0x0800, true);
+    entry.setUint32(16, crc, true);
+    entry.setUint32(20, data.length, true);
+    entry.setUint32(24, data.length, true);
+    entry.setUint16(28, path.length, true);
+    entry.setUint32(42, offset, true);
+    chunks.push(local, path, data);
+    central.push(entry, path);
+    offset += 30 + path.length + data.length;
+  }
+  const size = central.reduce((n, chunk) => n + chunk.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  const count = central.length / 2;
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, count, true);
+  end.setUint16(10, count, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  return new File([...chunks, ...central, end], name);
+}
+
 /**
  * The Shapefiles in a zip archive's entries, each as its parts' bytes. Mac
  * resource forks (`__MACOSX/`, `._name`) are skipped.
@@ -175,16 +238,21 @@ export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
         throw new Error('Truncated points');
       positions += count;
       const points = new Array(count);
-      for (let i = 0; i < count; i++) points[i] = position(view, at + i * 16);
+      for (let i = 0; i < count; i++) {
+        points[i] = position(view, at + i * 16);
+        // A point without numbers leaves its whole shape out, not the file.
+        if (!points[i]) return null;
+      }
       return points;
     };
     let geometry;
     if (kind === 'point') {
-      geometry = { type: 'Point', coordinates: readPoints(start + 4, 1)[0] };
+      const point = readPoints(start + 4, 1);
+      geometry = point && { type: 'Point', coordinates: point[0] };
     } else if (kind === 'multipoint') {
       if (start + 40 > offset) throw new Error('Truncated record');
       const points = readPoints(start + 40, view.getInt32(start + 36, true));
-      geometry = points.length
+      geometry = points?.length
         ? { type: 'MultiPoint', coordinates: points }
         : null;
     } else {
@@ -192,18 +260,25 @@ export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
       const partCount = view.getInt32(start + 36, true);
       const pointCount = view.getInt32(start + 40, true);
       const pointsAt = start + 44 + partCount * 4;
-      if (partCount < 1 || pointsAt > offset) throw new Error('Bad parts');
+      if (partCount < 0 || pointsAt > offset) throw new Error('Bad parts');
       const starts = [];
       for (let i = 0; i < partCount; i++)
         starts.push(view.getInt32(start + 44 + i * 4, true));
       const points = readPoints(pointsAt, pointCount);
-      const parts = starts.map((from, i) => {
-        const to = i + 1 < starts.length ? starts[i + 1] : pointCount;
-        if (from < 0 || to < from || to > pointCount)
-          throw new Error('Bad parts');
-        return points.slice(from, to);
-      });
-      geometry = kind === 'line' ? lineGeometry(parts) : polygonGeometry(parts);
+      const parts = points
+        ? starts.map((from, i) => {
+            const to = i + 1 < starts.length ? starts[i + 1] : pointCount;
+            if (from < 0 || to < from || to > pointCount)
+              throw new Error('Bad parts');
+            return points.slice(from, to);
+          })
+        : [];
+      // A shape with no parts is an empty shape: nothing to draw.
+      geometry = !parts.length
+        ? null
+        : kind === 'line'
+          ? lineGeometry(parts)
+          : polygonGeometry(parts);
     }
     if (positions > maxPositions) return { geometries, positions, over: true };
     geometries.push(geometry);
@@ -211,15 +286,23 @@ export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
   return { geometries, positions, over: false };
 }
 
-/** One x/y pair, checked to be longitude and latitude. */
+/**
+ * How far past ±180/±90 a coordinate may round (about a centimetre) before
+ * it counts as projected. Natural Earth writes 180.00000000000006.
+ */
+const ROUNDING = 1e-7;
+
+/**
+ * One x/y pair, checked to be longitude and latitude and clamped to their
+ * range, or null when either number is missing (NaN, infinite).
+ */
 function position(view, at) {
   const x = view.getFloat64(at, true);
   const y = view.getFloat64(at + 8, true);
-  if (!Number.isFinite(x) || !Number.isFinite(y))
-    throw new Error('Non-finite coordinate');
-  if (Math.abs(x) > 180 || Math.abs(y) > 90)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (Math.abs(x) > 180 + ROUNDING || Math.abs(y) > 90 + ROUNDING)
     throw new GeoImportError(PROJECTED);
-  return [x, y];
+  return [Math.max(-180, Math.min(180, x)), Math.max(-90, Math.min(90, y))];
 }
 
 function lineGeometry(parts) {

@@ -6,6 +6,7 @@ import {
   prjIsProjected,
   readDbfNames,
   readShpGeometries,
+  shapefilePartsFile,
   shapefilesInZip,
   shapefilesToGeoJson,
 } from './geoImportShapefile.js';
@@ -121,7 +122,9 @@ function dbf(fields, rows, { deleted = [] } = {}) {
     at += 1;
     fields.forEach((field, i) => {
       const value =
-        typeof row[i] === 'string' ? encode(row[i]) : row[i] || new Uint8Array();
+        typeof row[i] === 'string'
+          ? encode(row[i])
+          : row[i] || new Uint8Array();
       bytes.fill(0x20, at, at + field.length);
       bytes.set(value.subarray(0, field.length), at);
       at += field.length;
@@ -234,16 +237,19 @@ test('lines, points, and Z variants read their longitude and latitude', () => {
 });
 
 test('malformed or unsupported .shp files throw before drawing anything', () => {
-  assert.throws(() => readShpGeometries(new Uint8Array(100)), /Not a Shapefile/);
+  assert.throws(
+    () => readShpGeometries(new Uint8Array(100)),
+    /Not a Shapefile/,
+  );
   const multipatch = shp(5, [[OUTER]]);
   new DataView(multipatch.buffer).setInt32(32, 31, true);
-  assert.throws(() => readShpGeometries(multipatch), /Unsupported shape type 31/);
+  assert.throws(
+    () => readShpGeometries(multipatch),
+    /Unsupported shape type 31/,
+  );
   const truncated = shp(5, [[OUTER]]);
   assert.throws(
-    () =>
-      readShpGeometries(
-        truncated.subarray(0, truncated.length - 16),
-      ),
+    () => readShpGeometries(truncated.subarray(0, truncated.length - 16)),
     /Truncated/,
   );
 });
@@ -254,10 +260,10 @@ test('projected coordinates are refused, from the .prj or from the numbers', () 
   assert.equal(prjIsProjected('GEOGCRS["GDA2020",DATUM["GDA2020"]]'), false);
   assert.equal(prjIsProjected(''), null);
   const refusal = (error) =>
-    error instanceof GeoImportError && /projected coordinates/.test(error.message);
+    error instanceof GeoImportError &&
+    /projected coordinates/.test(error.message);
   assert.throws(
-    () =>
-      shapefilesToGeoJson([{ shp: shp(5, [[OUTER]]), prj: encode(UTM) }]),
+    () => shapefilesToGeoJson([{ shp: shp(5, [[OUTER]]), prj: encode(UTM) }]),
     refusal,
   );
   assert.throws(
@@ -306,15 +312,48 @@ test('dbf text is read as UTF-8, then Windows-1252, unless a .cpg names it', () 
   assert.deepEqual(readDbfNames(dbf(fields, [['Zürich']])).names, ['Zürich']);
   const latin = new Uint8Array([0x5a, 0xfc, 0x72, 0x69, 0x63, 0x68]);
   assert.deepEqual(readDbfNames(dbf(fields, [[latin]])).names, ['Zürich']);
-  assert.deepEqual(
-    readDbfNames(dbf(fields, [[latin]]), encode('1252')).names,
-    ['Zürich'],
-  );
+  assert.deepEqual(readDbfNames(dbf(fields, [[latin]]), encode('1252')).names, [
+    'Zürich',
+  ]);
   assert.deepEqual(
     readDbfNames(dbf([{ name: 'CODE', length: 4 }], [['A1']])).names,
     [undefined],
     'no name-like field, no name',
   );
+});
+
+test('longitudes a rounding step past 180 are read as 180', () => {
+  const ring = [
+    [170, -10],
+    [170, 10],
+    [180.00000000000006, 10],
+    [180.00000000000006, -10],
+    [170, -10],
+  ];
+  const { geojson } = shapefilesToGeoJson([
+    { shp: shp(5, [[ring]]), prj: encode(WGS84) },
+  ]);
+  const xs = geojson.features[0].geometry.coordinates[0].map(([x]) => x);
+  assert.equal(Math.max(...xs), 180);
+  assert.equal(Math.min(...xs), 170);
+});
+
+test('an empty polygon or a point without numbers is skipped, not the file', () => {
+  const empty = shp(5, [[OUTER], [ISLAND]]);
+  // The first record claims no parts and no points (an empty shape).
+  const view = new DataView(empty.buffer);
+  view.setInt32(100 + 8 + 36, 0, true);
+  view.setInt32(100 + 8 + 40, 0, true);
+  assert.equal(readShpGeometries(empty).geometries.filter(Boolean).length, 1);
+  const points = shp(1, [
+    [NaN, NaN],
+    [5, 5],
+  ]);
+  const read = readShpGeometries(points);
+  assert.deepEqual(read.geometries, [
+    null,
+    { type: 'Point', coordinates: [5, 5] },
+  ]);
 });
 
 test('a file over the point limit stops reading', () => {
@@ -405,7 +444,7 @@ test('a zipped Shapefile, or its parts chosen together, imports as named shapes'
     new File([parts.prj], 'areas.prj'),
   ]);
   assert.equal(picked.length, 1);
-  for (const file of [zipped, picked[0]]) {
+  for (const file of [zipped, await shapefilePartsFile(picked[0])]) {
     const loaded = await loadGeoFile(file, { viewer: importViewer() });
     try {
       assert.equal(loaded.format, 'shp');
