@@ -65,6 +65,8 @@ import {
   useEntityCardStore,
 } from './stores/entityCard.js';
 import { useOmnibarStore } from './stores/omnibar.js';
+import { isFixedMarkKind, isStationaryMarkKind } from '../data/vesselTypes.js';
+import { cardNonVesselKind } from '../data/vesselFacts.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
 import { useAreasStore } from './stores/areas.js';
@@ -503,6 +505,11 @@ export function installEntityContext({
     }
   }
 
+  // What on the vessels layer is not a vessel and has no bridge (an aid to
+  // navigation, station, platform or distress beacon), and what of it never
+  // moves, with nothing to follow (all but a beacon, which drifts).
+  const noBridge = (card) => isFixedMarkKind(cardNonVesselKind(card));
+  const neverMoves = (card) => isStationaryMarkKind(cardNonVesselKind(card));
   // Aircraft can be flown from, and a satellite ridden in the orbital view:
   // track the craft, then enter Cockpit on it. Only layers the tracking
   // action can follow are offered (local ADS-B cannot be tracked).
@@ -1375,10 +1382,10 @@ export function installEntityContext({
       (COCKPIT_LAYERS.has(card?.layerId)
         ? Boolean(omnibar.runner) &&
           (card.layerId !== 'satellites' || satelliteRideable(card))
-        : rideOffered(card)),
+        : rideOffered(card) && !noBridge(card)),
     canFollow: (card, { auto = false } = {}) =>
       (FOLLOWABLE.has(card?.layerId)
-        ? !auto || Boolean(omnibar.runner)
+        ? (!auto || Boolean(omnibar.runner)) && !neverMoves(card)
         : Boolean(selfFollowing(card))) && !store.layerOff(card.layerId),
     // Where the camera is, so a search prefers what is close by.
     here: () => {
@@ -1878,7 +1885,19 @@ export function installEntityContext({
   const offCard = _connectContextCard({
     // Nothing opens in Cockpit, as for a click.
     select: (item) => !inCockpit() && store.select(item),
-    clear: () => store.clear(),
+    clear: (match) => {
+      if (match && typeof match === 'object') {
+        if (!store.card) return false;
+        if (match.layerId && store.card.layerId !== match.layerId) return false;
+        if (
+          match.id != null &&
+          String(store.card.identity?.id ?? '') !== String(match.id)
+        )
+          return false;
+      }
+      store.clear();
+      return true;
+    },
   });
 
   // Drawn shapes take no picks: a click on one lands on the ground under it,

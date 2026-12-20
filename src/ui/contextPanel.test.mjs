@@ -7208,6 +7208,23 @@ test('the card uses a host ride label only for the matching provider item', asyn
   }
 });
 
+test('an open card words its entry button anew when the language changes', async (t) => {
+  applicationI18n();
+  t.after(() => setLocale('en'));
+  const { $, cards } = fixture(t, [
+    flightsOn([flight('ride01', HERE.lat, HERE.lon)]),
+  ]);
+  cards.canCockpit = () => true;
+  cards.select({ layerId: 'flights', id: 'ride01' }, { fly: false });
+  await nextTick();
+  const lead = $('[data-entity-cockpit-entry]');
+  assert.match(lead.textContent, /Enter Cockpit/);
+  await setLocale('sv');
+  await nextTick();
+  assert.equal($('[data-entity-cockpit-entry]'), lead);
+  assert.match(lead.textContent, /Öppna cockpit/);
+});
+
 test('a camera pinned while its video connects never saves another camera picked meanwhile', async (t) => {
   const first = { id: 'cam9', name: 'US 113 @ US 9', lat: 38.68, lon: -75.4 };
   const second = { id: 'cam10', name: 'US 13 @ SR 1', lat: 38.7, lon: -75.5 };

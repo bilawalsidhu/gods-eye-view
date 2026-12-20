@@ -108,7 +108,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // run_workflow adds one tool, then areaId and buffer_km.
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
     // track_entity's lookupOnly wording is shortened to fit the prompt budget.
-    '9dadf0af00dcb5db5a401b660fcd82e5bca1c120b64069344c82712204aab7ab',
+    // run_workflow's where names drawn ("my area").
+    'd4d6dc8002f62f74b6449a1ad98e4f4747ed8682f8e4fb36c4d9ba745ff0e850',
   );
 });
 

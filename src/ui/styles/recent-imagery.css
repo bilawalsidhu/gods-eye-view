@@ -166,6 +166,17 @@
   color: inherit;
   text-align: start;
 }
+/* A kept run's day is read-only, not a button. It takes the type a button
+   gets from the browser, so it reads as the live day does: `caption` is the
+   standard font for controls, and each engine then keeps its own button
+   keyword and drops the one it does not know. */
+.recent-imagery-readout div.ri-card-open {
+  font: caption;
+  font: -moz-button;
+  font: -webkit-small-control;
+  line-height: normal;
+  letter-spacing: normal;
+}
 .recent-imagery-readout .ri-card-open .ri-thumb {
   grid-row: 1 / -1;
   height: 37px;
@@ -856,4 +867,23 @@ body.gev-imagery-box .cesium-widget canvas {
   margin-left: -2px;
   border-radius: 1px;
   background: var(--accent);
+}
+
+/* The satellite dropdown spans the panel; its list as wide as the field. */
+.recent-imagery-readout .ri-satellites {
+  margin-bottom: 8px;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks-list {
+  left: 0;
+}
+.recent-imagery-readout .ri-satellites .run-setup__picks[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.recent-imagery-readout
+  .ri-satellites
+  .run-setup__picks[aria-expanded='true']::after {
+  content: '▴';
+}
+.recent-imagery-readout .ri-satellites .run-setup__pick {
+  padding: 2px 8px;
 }

@@ -441,7 +441,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   track_entity: {
     description:
-      'Follow an aircraft, ship or satellite on enabled layers. Camera follows it. lookupOnly:true: aircraft flight#/ICAO, no map move.',
+      'Follow an aircraft, ship or satellite on layers. Camera follows it. lookupOnly:true: aircraft flight#/ICAO, no move.',
     $position: 1,
     parameters: {
       properties: {
@@ -772,7 +772,7 @@ export const ACTION_DESCRIPTIONS = {
           $position: 1,
         },
         where: {
-          description: 'here: selected item, else drawn shape, else view.',
+          description: 'here: selected, else drawn, else view. drawn: my area.',
           $position: 1,
         },
         areaId: {

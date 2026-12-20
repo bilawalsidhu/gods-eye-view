@@ -261,7 +261,8 @@ export function createAnnotationEngine({
         break;
       }
     }
-    if (continuous) holdContinuousRender('annotations', { maxFps: 30 });
+    // The dashes flow on every frame drawn, at the Display Frame rate.
+    if (continuous) holdContinuousRender('annotations');
     else releaseContinuousRender('annotations');
   }
 
@@ -474,6 +475,10 @@ export function createAnnotationEngine({
    *   person (a workflow run's results): they have their own mark limit, stay
    *   out of `list()`, `count()`, clear and undo, and never move the camera.
    *   The owner removes them by id.
+   * @param {boolean} [opts.restore] Putting a saved board back: a manual
+   *   request's `id` is kept when no live mark has it, so whatever was saved
+   *   against that id still finds its mark, and `hidden: true` keeps it
+   *   hidden from its first frame. A restore never moves the camera.
    * @returns {Promise<{ok, drawn, failed, ids, results}>}
    */
   async function annotate(requests, opts = {}) {
@@ -606,7 +611,13 @@ export function createAnnotationEngine({
             );
             continue;
           }
-          const anno = buildAnnotation(spec, resolved, persist, owner);
+          const anno = buildAnnotation(
+            spec,
+            resolved,
+            persist,
+            owner,
+            opts.restore === true,
+          );
           // De-dup: the voice model re-narrates the same places across turns, and
           // annotations now accumulate by default — so without this, "Presidio" / "Marina"
           // pile up into duplicate stacked labels. A live mark that is semantically the SAME
@@ -979,7 +990,8 @@ export function createAnnotationEngine({
       notifyChange();
     }
     if (opts.flyTo && firstAnchor) frameAnnotation(firstAnchor);
-    else if (ids.length && !owner) ensureMarksVisible(ids);
+    else if (ids.length && !owner && opts.restore !== true)
+      ensureMarksVisible(ids);
 
     const drawn = results.filter((r) => r.ok).length;
     return {
@@ -1573,9 +1585,36 @@ export function createAnnotationEngine({
     return null;
   }
 
-  function buildAnnotation(spec, resolved, persist, owner = null) {
+  /**
+   * Move the id counter past `ids`, so a new mark never takes an id that a
+   * saved board (or anything else holding ids) still uses. Ids that are not
+   * `anno-<n>` are ignored.
+   */
+  function reserveIds(ids) {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const match = /^anno-(\d+)$/.exec(String(id));
+      if (match) _seq = Math.max(_seq, Number(match[1]));
+    }
+  }
+
+  function buildAnnotation(
+    spec,
+    resolved,
+    persist,
+    owner = null,
+    restore = false,
+  ) {
     const type = normalizeType(spec?.type);
-    const id = `anno-${++_seq}`;
+    // A restored mark keeps its saved id unless a live mark already has it.
+    const saved =
+      restore &&
+      spec?.manual === true &&
+      typeof spec.id === 'string' &&
+      !annotations.has(spec.id)
+        ? spec.id
+        : null;
+    if (saved) reserveIds([saved]);
+    const id = saved || `anno-${++_seq}`;
     const color = COLORS.has(spec?.color) ? spec.color : 'primary';
     const label =
       cleanLabel(spec?.label) ||
@@ -1583,6 +1622,7 @@ export function createAnnotationEngine({
       resolved?.from?.label ||
       null;
     const now = performance.now();
+    const hidden = restore && spec?.hidden === true;
 
     const base = {
       id,
@@ -1592,7 +1632,9 @@ export function createAnnotationEngine({
       createdAt: now,
       ttlMs: persist ? null : Number(spec?.ttlMs) || DEFAULT_TTL_MS,
       alpha: 0, // animate in
-      bornAt: now,
+      // A mark restored hidden skips its fade-in, as setHidden does, so
+      // showing it later is immediate.
+      bornAt: hidden ? now - 260 : now,
       expiring: false,
       // Drawn by hand (drawTool.js): listed under Draw, renamed and recoloured
       // there. `name` is the person's own label, before any distance is added.
@@ -1607,7 +1649,7 @@ export function createAnnotationEngine({
           ? spec.drawnAs
           : null,
       owner,
-      hidden: false,
+      hidden,
       // Single-focus automatic search outlines set `transient: true` so the UI
       // renders a hollow-circle cue and offers 1-click Keep; promoting via
       // `keep(id)` flips `transient` to false in place.
@@ -1743,6 +1785,18 @@ export function createAnnotationEngine({
     return n;
   }
 
+  /**
+   * Run `fn` as one renderer batch where the renderer has one (the board is
+   * presented once, not once per mark). `onFailed(id, error)` hears of each
+   * mark the renderer could not finish when the batch ended.
+   */
+  function runBatch(fn, onFailed) {
+    if (typeof renderer.batch !== 'function') return fn();
+    return renderer.batch(fn, (rendered, error) =>
+      onFailed?.(rendered?.id, error),
+    );
+  }
+
   function snapshotForUndo(marks) {
     const out = [];
     for (const anno of marks) {
@@ -1796,15 +1850,22 @@ export function createAnnotationEngine({
     for (const anno of keep ? doomed : annotations.values())
       anno.selected = false;
     let failure;
-    for (const anno of doomed) {
-      try {
-        removeRendered(anno);
-        annotations.delete(anno.id);
-      } catch (error) {
-        failure ||= error;
-      }
+    try {
+      runBatch(() => {
+        for (const anno of doomed) {
+          try {
+            removeRendered(anno);
+            annotations.delete(anno.id);
+          } catch (error) {
+            failure ||= error;
+          }
+        }
+        renderer.sync(annotations);
+      });
+    } catch (error) {
+      // The board still reports the marks that did go.
+      failure ||= error;
     }
-    renderer.sync(annotations);
     syncAnnotationHold();
     governorRequestRender('annotations');
     notifyChange();
@@ -1823,77 +1884,107 @@ export function createAnnotationEngine({
     const myGen = generation;
     const controller = new AbortController();
     let restored = 0;
-    for (const saved of snapshot) {
-      if (liveCount(null) >= MAX_LIVE_ANNOTATIONS) break;
-      const anno = {
-        ...saved,
-        alpha: 1,
-        bornAt: now - 260,
-        createdAt: now,
-        selected: false,
-        expiring: false,
-        fadeStart: null,
-        pendingOutline: false,
-      };
-      annotations.set(anno.id, anno);
-      try {
-        const ownership = installOptions(anno, controller, myGen);
-        const completion = renderer.add(anno, ownership);
-        if (completion?.then) {
-          anno.pendingOutline = true;
-          retainController(controller);
-          const record = beginBuildingInstall(anno);
-          Promise.resolve(completion)
-            .then((outcome) => {
-              if (!ownership.isCurrent())
-                throw new Error('Annotation superseded');
-              installedOutcome(anno, outcome);
-              record.accepted = true;
-              renderer.sync(annotations);
-              syncAnnotationHold();
-              governorRequestRender('annotations');
-              notifyChange();
-            })
-            .catch((error) => {
-              // i18n-ignore: structured annotation tool diagnostic, not UI text.
-              record.error = error?.message || 'Annotation installation failed';
-              anno.pendingOutline = false;
-              anno.outlineUnavailable = true;
-              const wasSelected = selectedId === anno.id;
-              if (wasSelected) selectedId = null;
-              try {
-                removeRendered(anno);
-                if (annotations.get(anno.id) === anno)
-                  annotations.delete(anno.id);
-              } catch {
-                /* keep failed cleanup addressable */
-              }
-              renderer.sync(annotations);
-              syncAnnotationHold();
-              governorRequestRender('annotations');
-              notifyChange();
-              if (wasSelected) {
-                dispatchBoardEvent('gev:annotation-deselected', {
-                  id: anno.id,
-                });
-              }
-            })
-            .finally(() => {
-              record.finish();
-              releaseController(controller);
-            });
-        }
-        restored += 1;
-      } catch {
-        rollbackRendererState(anno);
+    // The person's live marks, counted once and kept as marks come back
+    // (counting every mark again for each one restored is quadratic).
+    let live = liveCount(null);
+    const rollback = (anno) => {
+      rollbackRendererState(anno);
+      if (annotations.get(anno.id) === anno) {
         annotations.delete(anno.id);
+        live -= 1;
       }
+    };
+    let failure;
+    try {
+      runBatch(
+        () => {
+          for (const saved of snapshot) {
+            if (live >= MAX_LIVE_ANNOTATIONS) break;
+            const anno = {
+              ...saved,
+              alpha: 1,
+              bornAt: now - 260,
+              createdAt: now,
+              selected: false,
+              expiring: false,
+              fadeStart: null,
+              pendingOutline: false,
+            };
+            const replaced = annotations.get(anno.id);
+            annotations.set(anno.id, anno);
+            if (!replaced || replaced.owner) live += 1;
+            try {
+              const ownership = installOptions(anno, controller, myGen);
+              const completion = renderer.add(anno, ownership);
+              if (completion?.then) {
+                anno.pendingOutline = true;
+                retainController(controller);
+                const record = beginBuildingInstall(anno);
+                Promise.resolve(completion)
+                  .then((outcome) => {
+                    if (!ownership.isCurrent())
+                      throw new Error('Annotation superseded');
+                    installedOutcome(anno, outcome);
+                    record.accepted = true;
+                    renderer.sync(annotations);
+                    syncAnnotationHold();
+                    governorRequestRender('annotations');
+                    notifyChange();
+                  })
+                  .catch((error) => {
+                    record.error =
+                      // i18n-ignore: structured annotation tool diagnostic, not UI text.
+                      error?.message || 'Annotation installation failed';
+                    anno.pendingOutline = false;
+                    anno.outlineUnavailable = true;
+                    const wasSelected = selectedId === anno.id;
+                    if (wasSelected) selectedId = null;
+                    try {
+                      removeRendered(anno);
+                      if (annotations.get(anno.id) === anno)
+                        annotations.delete(anno.id);
+                    } catch {
+                      /* keep failed cleanup addressable */
+                    }
+                    renderer.sync(annotations);
+                    syncAnnotationHold();
+                    governorRequestRender('annotations');
+                    notifyChange();
+                    if (wasSelected) {
+                      dispatchBoardEvent('gev:annotation-deselected', {
+                        id: anno.id,
+                      });
+                    }
+                  })
+                  .finally(() => {
+                    record.finish();
+                    releaseController(controller);
+                  });
+              }
+              restored += 1;
+            } catch {
+              rollback(anno);
+            }
+          }
+          renderer.sync(annotations);
+        },
+        // A mark the board could not show once the batch ended goes, as
+        // one whose add threw goes.
+        (id) => {
+          const anno = annotations.get(id);
+          if (!anno || anno.owner) return;
+          rollback(anno);
+          restored -= 1;
+        },
+      );
+    } catch (error) {
+      failure = error;
     }
-    renderer.sync(annotations);
     syncAnnotationHold();
     governorRequestRender('annotations');
     ensureTicking();
     notifyChange();
+    if (failure) throw failure;
     return restored > 0;
   }
 
@@ -2225,6 +2316,7 @@ export function createAnnotationEngine({
     getSelectedId: () => selectedId,
     keep,
     remove,
+    reserveIds,
     setHidden,
     restyle,
     frame,

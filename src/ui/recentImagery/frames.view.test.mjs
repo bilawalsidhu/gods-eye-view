@@ -26,6 +26,15 @@ afterEach(() => resetRecentImageryExtensionsForTests());
 
 function registerWeather() {
   registerRecentImageryExtensions({
+    satellites: {
+      GZ1: {
+        name: 'Geo-1',
+        mission: 'Geo',
+        norad: 99001,
+        family: 'geo',
+        code: 'z1',
+      },
+    },
     products: {
       GX: {
         label: 'GX',
@@ -42,6 +51,7 @@ function registerWeather() {
         cloud: false,
         linkLetter: 'W',
         credit: 'Test credit',
+        satellites: ['GZ1'],
         frames: { stepMinutes: 10, hours: 6, latencyMinutes: 30 },
       },
     },
@@ -139,6 +149,11 @@ test('an hour card names its hour in UTC and the heading says the last hours', a
   // The time alone: the satellite is named once, above the cards.
   assert.equal(card.querySelector('.ri-card-sensor').textContent.trim(), '');
   assert.match($('.ri-days-head').textContent, /Last 6 hours · today/);
+  assert.equal(
+    $('.ri-satellites .run-setup__picks').textContent.trim(),
+    'Geo-1',
+    'the satellite dropdown names it',
+  );
 });
 
 test('a frames kind with nothing in the box says no hours', async (t) => {

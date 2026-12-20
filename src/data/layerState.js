@@ -237,6 +237,49 @@ function dynamicEnumOption(key, token, defaultValue, entries) {
   });
 }
 
+/**
+ * Recent Imagery's ticked satellites: 'any', or their ids joined by `,` in
+ * the order `entries()` gives (`S2C,L9`); a link carries their codes joined
+ * by `-` (`2c-l9`). Takes one id, the joined ids or a list. Any unknown id
+ * or code makes the whole value invalid.
+ */
+function satelliteListOption(key, token, entries) {
+  const ids = (list) => {
+    const known = entries();
+    if (!list.every((id) => known.some((pair) => pair[0] === id))) return null;
+    return known.map((pair) => pair[0]).filter((id) => list.includes(id));
+  };
+  return Object.freeze({
+    key,
+    token,
+    defaultValue: 'any',
+    normalize: (value) => {
+      if (value === 'any') return 'any';
+      const list = Array.isArray(value)
+        ? value
+        : typeof value === 'string' && value
+          ? value.split(',')
+          : null;
+      const picked = list && ids(list);
+      return picked?.length ? picked.join(',') : null;
+    },
+    encode: (value) =>
+      value
+        .split(',')
+        .map((id) => entries().find((pair) => pair[0] === id)?.[1])
+        .join('-'),
+    decode: (value) => {
+      if (value === 'a') return 'any'; // older links spelled Any out
+      const codes = typeof value === 'string' ? value.split('-') : [];
+      const list = codes.map(
+        (code) => entries().find((pair) => pair[1] === code)?.[0],
+      );
+      if (!list.length || list.some((id) => !id)) return null;
+      return ids(list).join(',');
+    },
+  });
+}
+
 function integerOption(key, token, defaultValue) {
   return Object.freeze({
     key,
@@ -647,8 +690,7 @@ const OPTION_GROUPS = Object.freeze({
     // The satellite filter on listed days (src/data/archiveSatellites.js);
     // an app's registered satellites bring their own codes.
     shareOnlyOption(
-      dynamicEnumOption('satellite', 'k', 'any', () => [
-        ['any', 'a'],
+      satelliteListOption('satellite', 'k', () => [
         ['S2A', '2a'],
         ['S2B', '2b'],
         ['S2C', '2c'],

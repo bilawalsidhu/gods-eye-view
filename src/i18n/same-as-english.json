@@ -66,7 +66,10 @@
     "{speed} {direction}",
     "{time} UTC",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} MW",
+    "HUD",
+    "{area} · {span}"
   ],
   "de": [
     "1 min/s",
@@ -138,7 +141,6 @@
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Latin",
@@ -163,7 +165,6 @@
     "Minimal",
     "Mode",
     "NAME",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NEWS",
     "NNW",
@@ -284,7 +285,6 @@
     "Workflows",
     "ZOOM {zoom}×",
     "acartia.io ↗",
-    "aircraft category|Regional",
     "dB",
     "feed status|live",
     "fire behavior|Minimal",
@@ -345,7 +345,12 @@
     "Name",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Phase",
+    "{h} h {m} min",
+    "{n} min",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "es": [
     "1 min/s",
@@ -416,7 +421,6 @@
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Local",
@@ -538,7 +542,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -569,7 +572,11 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Visible",
+    "Visual",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "fr": [
     "1 min/s",
@@ -660,7 +667,6 @@
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -837,7 +843,6 @@
     "{layers} +{count}",
     "{minutes} min",
     "{n} MW",
-    "{n} acres",
     "{n} cyclones",
     "{n} ft",
     "{n} ft/min",
@@ -874,7 +879,13 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "point",
-    "{time} UTC"
+    "{time} UTC",
+    "Visible",
+    "Cockpit",
+    "HUD",
+    "Guide",
+    "Style",
+    "{area} · {span}"
   ],
   "it": [
     "1 min/s",
@@ -972,7 +983,6 @@
     "Max",
     "Metal",
     "Min",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NE",
     "NNE",
@@ -1146,7 +1156,21 @@
     "{count} files ({features})",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "On",
+    "Off",
+    "Camera",
+    "Cockpit",
+    "Feed",
+    "Provider",
+    "Payload",
+    "Snapshot",
+    "Viewshed",
+    "camera feed|Replay",
+    "REPLAY",
+    "HUD",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "ja": [
     "1090 MHz",
@@ -1251,7 +1275,11 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Wikidata",
+    "Wikipedia",
+    "HUD",
+    "{area} · {span}"
   ],
   "pt": [
     "1 min/s",
@@ -1446,7 +1474,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -1478,7 +1505,14 @@
     "Zoom",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Visual",
+    "Snapshot",
+    "{fps} fps",
+    "Status",
+    "HUD",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "ru": [
     "1900–1945",
@@ -1535,7 +1569,9 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "KEYHOLE",
+    "{area} · {span}"
   ],
   "sv": [
     "1 min/s",
@@ -1597,7 +1633,6 @@
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -1619,7 +1654,6 @@
     "Min",
     "Minimal",
     "NADIR",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NOIR",
     "NORAD {id}",
@@ -1720,7 +1754,6 @@
     "view band|GLOBAL",
     "{county} County",
     "{count} stations",
-    "{count} video",
     "{h} h {m} min",
     "{kind} {name}",
     "{layers} +{count}",
@@ -1728,7 +1761,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -1761,7 +1793,8 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC"
+    "{time} UTC",
+    "{area} · {span}"
   ],
   "uk": [
     "1900–1945",
@@ -1812,7 +1845,8 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "{area} · {span}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1911,7 +1945,12 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm",
+    "{area} · {span}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2010,7 +2049,12 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm",
+    "{area} · {span}"
   ],
   "he": [
     "1090 MHz",
@@ -2135,6 +2179,7 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{area} · {span}"
   ]
 }
