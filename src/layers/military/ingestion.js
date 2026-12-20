@@ -1,4 +1,5 @@
 import { createIngestion as createAircraftIngestion } from '../flights/ingestion.js';
+import { timedReadFailures } from '../../time/timedReads.js';
 
 /** The reason the source gives for a snapshot (never only its age). */
 function snapshotReason(snapshot) {
@@ -29,6 +30,8 @@ export function createMilitaryFeed(source) {
   feed._lastError = null;
   feed._activeUpdateControllers = new Set();
   feed._lastStatus = null;
+  // Whether its reads at the world clock's time failed (timedReadFailures).
+  feed._timedReads = timedReadFailures();
   feed._lastSource = source?.label || 'Aircraft';
   feed._trackingRefreshEpoch = 0;
   // Live polls in the order they started, and the latest one applied.
