@@ -8,7 +8,12 @@
  */
 import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
-import { placeScope } from '../workflows/placeScope.js';
+import {
+  DRAWN_WORDS,
+  drawnOption,
+  namedAreaOption,
+  placeScope,
+} from '../workflows/placeScope.js';
 import {
   defaultParams,
   findWorkflow,
@@ -26,7 +31,7 @@ const refusal = (code, say, extra = {}) => ({
 });
 const NO_SCOPE = {
   selected: 'Nothing with a position is selected.',
-  drawn: 'No shape is drawn.',
+  drawn: 'Draw or select a shape first.',
 };
 
 /** Answers that are a spot, not an area: typed coordinates, a landmark. */
@@ -110,6 +115,9 @@ export async function runWorkflowAction(
     );
   let scope;
   const areaId = String(args.areaId ?? '').trim();
+  const said = String(args.place ?? '').trim();
+  // "my area" or "the drawn area" sent as the place: the drawn shape.
+  const saysDrawn = DRAWN_WORDS.test(said);
   if (areaId) {
     scope = workflows
       .scopes()
@@ -125,34 +133,49 @@ export async function runWorkflowAction(
       );
     if (typeof areaOf === 'function')
       scope = resolvedArea(scope, areaOf(scope.resolvedAreaId));
-  } else if (String(args.place ?? '').trim()) {
-    const said = String(args.place).trim();
-    let place = null;
-    try {
-      ({ place } = await placeSearch.geocode(said, { signal }));
-    } catch {
+  } else if (said && !saysDrawn) {
+    // An area the person named so comes before the map's place.
+    const yours = namedAreaOption(workflows.scopes(), said)?.scope;
+    if (yours) {
+      scope =
+        typeof areaOf === 'function' && yours.resolvedAreaId
+          ? resolvedArea(yours, areaOf(yours.resolvedAreaId))
+          : yours;
+    } else {
+      let place = null;
+      try {
+        ({ place } = await placeSearch.geocode(said, { signal }));
+      } catch {
+        if (signal?.aborted)
+          return refusal('CANCELLED', 'This request was superseded.', {
+            cancelled: true,
+          });
+      }
       if (signal?.aborted)
         return refusal('CANCELLED', 'This request was superseded.', {
           cancelled: true,
         });
+      scope = place ? placeScope(foundPlace(place, said)) : null;
+      if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
     }
-    if (signal?.aborted)
-      return refusal('CANCELLED', 'This request was superseded.', {
-        cancelled: true,
-      });
-    scope = place ? placeScope(foundPlace(place, said)) : null;
-    if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
   } else {
     const options = workflows.scopes();
-    const where = args.where && args.where !== 'here' ? args.where : null;
+    const where = saysDrawn
+      ? 'drawn'
+      : args.where && args.where !== 'here'
+        ? args.where
+        : null;
     // Here: the first place the workflow takes (a moving item is no
     // observer for a satellite pass).
+    // Drawn: the shape whose card is open, else the newest.
     scope = (
-      where
-        ? options.find(
-            (o) => o.key === where || (where === 'selected' && o.selected),
-          )
-        : options.find((o) => scopeFits(def, o.scope))
+      where === 'drawn'
+        ? drawnOption(options)
+        : where
+          ? options.find(
+              (o) => o.key === where || (where === 'selected' && o.selected),
+            )
+          : options.find((o) => scopeFits(def, o.scope))
     )?.scope;
     if (!scope)
       return refusal(
