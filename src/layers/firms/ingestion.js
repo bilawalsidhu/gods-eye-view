@@ -40,6 +40,7 @@ export function createIngestion({
     layerState._loading = true;
     // The time a feed that follows a timeline reads now (`feed.timeline.wanted()`).
     const time = feed.timeline?.wanted?.();
+    let announce = false;
 
     try {
       const payload = await feed.getSnapshot({ signal: request.signal });
@@ -49,12 +50,15 @@ export function createIngestion({
         !layerState._enabled
       )
         return;
+      // A queued read will fetch the new time. Never publish the obsolete
+      // snapshot or let its provider status overwrite the current one.
+      if (queued && feed.timeline?.wanted?.() !== time) return;
       if (payload.keyRequired) {
         layerState._keyRequired = true;
         layerState._at = null;
         layerState._error = null;
         layerState._stale = false;
-        components.rendering.announceFires?.();
+        announce = true;
         return;
       }
       // The fires change in several steps below; listeners hear once, after.
@@ -112,11 +116,9 @@ export function createIngestion({
       }
       components.rendering.renderCurrentLod(true);
       if (reselected) components.selection.selectFire(reselected, false);
-      components.rendering.holdFireNews?.(false);
-      components.rendering.announceFires?.();
+      announce = true;
       layerState._panel?.invalidate();
     } catch (error) {
-      components.rendering.holdFireNews?.(false);
       if (
         request.signal.aborted ||
         layerState.request !== request ||
@@ -133,6 +135,8 @@ export function createIngestion({
       if (layerState.request === request) {
         layerState.request = null;
         layerState._loading = false;
+        components.rendering.holdFireNews?.(false);
+        if (announce) components.rendering.announceFires?.();
       }
     }
   }

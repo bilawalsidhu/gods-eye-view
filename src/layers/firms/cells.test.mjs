@@ -1,3 +1,4 @@
+import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
@@ -305,4 +306,27 @@ test('a marker stand-in receives the focus footprint through the final release f
   assert.deepEqual(factors.slice(2, 4), [0.25, 0.25]);
   assert.ok(factors[4] < 1 && factors[4] > 0.25);
   assert.equal(factors[5], 1);
+});
+
+test('Spotlight hides a held marker while preserving the selection', async (t) => {
+  const h = harness([raw(30.5, -98.2, 75), raw(30.6, -98.3, 4)], 100_000);
+  t.after(() => {
+    clearSpotlight();
+    h.cleanup();
+  });
+  await h.layer.enable(h.viewer);
+  h.layer.setParams({ minFrp: 20 });
+  const [{ key }] = h.layer.getFilteredOutNearest(30.6, -98.3).rows;
+  assert.ok(h.layer.pickById(key));
+  assert.equal(h.icons().items.size, 2);
+  applySpotlight({
+    layers: ['firms'],
+    mode: 'exclude',
+    filters: [{ field: 'frp', op: 'eq', value: 4 }],
+  });
+  assert.equal(h.layer.getShownFires().length, 1);
+  assert.equal(h.icons().items.size, 1);
+  assert.ok(h.layer.isSelected(key));
+  clearSpotlight();
+  assert.equal(h.icons().items.size, 2);
 });

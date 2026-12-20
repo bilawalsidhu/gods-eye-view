@@ -173,7 +173,8 @@ export function createRendering({
   /** While set, an ingestion is under way: listeners hear once it ends. */
   let fireNewsHeld = false;
   /** The last `shownFires()` list, for the fires and Spotlight it was made for. */
-  const shownMemo = { fires: null, spotlightRev: -1, list: [] };
+  const emptyFires = Object.freeze([]);
+  const shownMemo = { fires: null, spotlightRev: -1, list: emptyFires };
 
   /**
    * The fires the layer shows: those the filter leaves and those held past
@@ -181,30 +182,35 @@ export function createRendering({
    * array until that set changes; empty while the layer is off.
    */
   function shownFires() {
-    if (!layerState._enabled) return [];
-    if (!isFirmsSpotlightHiding()) return layerState._fires;
-    const spotlightRev = getSpotlightRevision();
-    if (
-      shownMemo.fires !== layerState._fires ||
-      shownMemo.spotlightRev !== spotlightRev
-    ) {
-      shownMemo.fires = layerState._fires;
-      shownMemo.spotlightRev = spotlightRev;
-      shownMemo.list = layerState._fires.filter(
-        (fire) =>
-          !isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire),
-      );
+    if (!layerState._enabled) return emptyFires;
+    const fires = layerState._fires;
+    const hiding = isFirmsSpotlightHiding();
+    const rev = hiding ? getSpotlightRevision() : -1;
+    if (shownMemo.fires !== fires || shownMemo.spotlightRev !== rev) {
+      const next = hiding
+        ? fires.filter(
+            (fire) =>
+              !isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire),
+          )
+        : fires;
+      const previous = shownMemo.list;
+      if (
+        next.length !== previous.length ||
+        next.some((fire, i) => fire !== previous[i])
+      )
+        shownMemo.list = next.length
+          ? Object.freeze(hiding ? next : next.slice())
+          : emptyFires;
+      shownMemo.fires = fires;
+      shownMemo.spotlightRev = rev;
     }
     return shownMemo.list;
   }
 
-  /** What a change of which `subscribeFires` listeners hear. */
   const fireNews = () => [
     layerState._allFiresPayload,
-    layerState._fires,
+    shownFires(),
     layerState._keyRequired,
-    layerState._enabled,
-    isFirmsSpotlightHiding() ? getSpotlightRevision() : -1,
   ];
 
   /** Tell `subscribeFires` listeners when the snapshot, the shown fires or the key state changed. */
@@ -213,7 +219,13 @@ export function createRendering({
     const now = fireNews();
     if (now.every((value, i) => value === announced[i])) return;
     announced = now;
-    for (const listener of [...fireListeners]) listener();
+    for (const listener of [...fireListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.warn('[FIRMS] Fire listener failed:', error);
+      }
+    }
   }
 
   /** Hold announcements during an ingestion (`true`), then let them go (`false`). */
@@ -230,7 +242,10 @@ export function createRendering({
   function subscribeFires(listener) {
     if (!fireListeners.size) announced = fireNews();
     fireListeners.add(listener);
-    return () => fireListeners.delete(listener);
+    return () => {
+      fireListeners.delete(listener);
+      if (!fireListeners.size) announced = [];
+    };
   }
 
   /**
@@ -799,6 +814,10 @@ export function createRendering({
     for (const fire of layerState._heldFires)
       if (
         !candidates.includes(fire) &&
+        !(
+          spotlightHiding &&
+          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
+        ) &&
         (!bounds ||
           components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
       )
@@ -951,7 +970,7 @@ export function createRendering({
 
   function resetCaches() {
     shownMemo.fires = null;
-    shownMemo.list = [];
+    shownMemo.list = emptyFires;
     standInSkipped = false;
     notifiedStandIn = null;
     notifiedAllFires = null;
