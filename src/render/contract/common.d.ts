@@ -227,6 +227,8 @@ export type Capability =
   | 'lineBreaks'
   /** Shape and line sets that say when their latest write is drawn (`DrawnSet.on('drawn')`). */
   | 'setDrawn'
+  /** Point and icon sets that tell the height a floored item is drawn at (`DrawSet.flooredHeight`). */
+  | 'flooredItems'
   /** Screen-space clustering of icons. */
   | 'cluster'
   /** Post-processing styles. */

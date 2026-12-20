@@ -91,6 +91,26 @@ test('createApplication leaves out the views its omitViews names', () => {
   assert.deepEqual(hostNames(), ['welcome']);
 });
 
+test('a view takes the props the page gives it by name, and unknown names are refused', (t) => {
+  page(['scene-chrome']);
+  t.after(() => mountApplicationViews(document, { omit: ['scene-chrome'] }));
+  const noop = () => ({});
+  createApplication({
+    createScene: noop,
+    createControls: noop,
+    createData: noop,
+    createTools: noop,
+    viewProps: { 'scene-chrome': { worldTimelineControls: false } },
+  });
+  const app = document.querySelector('[data-gev-view="scene-chrome"]')
+    .__vue_app__;
+  assert.deepEqual(app._props, { worldTimelineControls: false });
+  assert.throws(
+    () => mountApplicationViews(document, { props: { nope: {} } }),
+    /Unknown application view: nope/,
+  );
+});
+
 // Boot the stock Context host without WebGL or live layers. The custom
 // factory supplies the normal shell service bag; standard controls build
 // their own bag over the same fake renderer and pass the ordinary requests.
