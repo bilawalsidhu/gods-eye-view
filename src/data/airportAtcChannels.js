@@ -3,16 +3,9 @@ import { approxDistanceKm } from './approxDistance.js';
 
 const NEARBY_LIMIT_KM = 100;
 
-// The catalog's Budapest channel entries predate the published reassignment.
-const BUDAPEST_SOURCE =
-  'https://ais.hungarocontrol.hu/aip/2026-09-03/2026-09-03-AIRAC/html/eAIP/LH-AD-2.LHBP-en-HU.html#LHBP-AD-2.18';
 const airports = catalog.map((airport) => ({
   ...airport,
-  channels: airport.code === 'LHBP' ? [] : airport.channels,
-  source:
-    airport.code === 'LHBP'
-      ? BUDAPEST_SOURCE
-      : `https://ourairports.com/airports/${encodeURIComponent(airport.ident)}/frequencies.html`,
+  source: `https://ourairports.com/airports/${encodeURIComponent(airport.ident)}/frequencies.html`,
 }));
 const byCode = new Map();
 for (const airport of airports) {

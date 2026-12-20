@@ -26,6 +26,9 @@ test('manual entry accepts short and comma-decimal channel labels', () => {
     ['118', '118.000'],
     ['121.5', '121.500'],
     [' 118,01 ', '118.010'],
+    ['118.72', '118.725'],
+    ['118,02', '118.025'],
+    ['136.97', '136.975'],
   ]) {
     assert.deepEqual(parseAtcChannel(input), parseAtcChannel(label));
   }

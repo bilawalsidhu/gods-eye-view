@@ -118,6 +118,12 @@ export class VesselRecords {
     this.unkeyed = [];
     this.all = [];
   }
+  /** No records: every vessel forgotten, keyed or not. */
+  reset() {
+    this.all = [];
+    this.byId = new Map();
+    this.unkeyed = [];
+  }
   /**
    * Fold a refresh into the records. Following the world clock (`follow`),
    * a vessel whose fix moves on keeps where it moved from, so it can be drawn

@@ -51,9 +51,11 @@ catalogued airport within 100 km of the aircraft. Choosing a preset retunes
 an open SDR or prepares the channel for **Connect**. The presets tune shared
 airport channels. Reception depends on the receiver's location and antenna.
 
-The catalogue is a snapshot of the public-domain OurAirports database.
-To refresh it, download `airports.csv` and `airport-frequencies.csv` from
-[OurAirports](https://github.com/davidmegginson/ourairports-data) and run
+The catalogue is community-maintained and can be stale or incomplete. It uses
+the same [OurAirports snapshot](https://github.com/davidmegginson/ourairports-data/tree/0232ba97e90a8784258495da8ea7b3b9b9ceeff3)
+as the airport cards. When refreshing either pack, download all three CSV
+files from the same commit, rebuild the airport cards with
+`node scripts/build-ourairports.mjs airports.csv runways.csv`, then run
 `node scripts/build-airport-atc-catalog.mjs airports.csv airport-frequencies.csv`.
 
 ## Configuring feeds

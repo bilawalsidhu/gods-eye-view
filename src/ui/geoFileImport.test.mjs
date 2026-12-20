@@ -7,10 +7,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initGeoFileImport, summarize } from './geoFileImport.js';
-import { GeoImportError, MAX_IMPORTED_FILES } from '../data/geoFileImport.js';
+import {
+  GeoImportError,
+  MAX_IMPORT_ENTITIES,
+  MAX_IMPORTED_FILES,
+} from '../data/geoFileImport.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { isReactive, reactive } from 'vue';
-import { createImportedDrawing } from '../data/geoImportPins.js';
+import {
+  createImportedDrawing,
+  settleImportedDrawing,
+} from '../data/geoImportPins.js';
+import { formatNumber, setLocale } from '../i18n/index.js';
 import { readGeoJsonFeatures } from '../data/geoImportFeatures.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
@@ -614,6 +622,32 @@ test('a refusal shows its counts in the language’s numerals, not the browser�
     'That file has 60,000 map objects; the limit is 50,000.',
   );
   t.tool.destroy();
+});
+
+test('a refusal that counts words its plural in the page language', async () => {
+  await setLocale('ru');
+  try {
+    const t = setup({
+      load: () =>
+        settleImportedDrawing(
+          {
+            features: [],
+            entityCount: MAX_IMPORT_ENTITIES + 1,
+            drawable: true,
+          },
+          {},
+        ),
+    });
+    const [out] = await t.tool.importFiles([file('huge.kml')]);
+    // 20 001 takes the singular in Russian.
+    assert.equal(
+      out.error,
+      `В файле ${formatNumber(MAX_IMPORT_ENTITIES + 1)} объект карты; лимит — ${formatNumber(MAX_IMPORT_ENTITIES)}.`,
+    );
+    t.tool.destroy();
+  } finally {
+    await setLocale('en');
+  }
 });
 
 /** A load that reads `geojson` and draws it on a renderer double. */

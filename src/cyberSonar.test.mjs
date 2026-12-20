@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { transformWithEsbuild } from 'vite';
+import { minify, transformWithOxc } from 'vite';
 import {
   syncCyberSonarAnimation,
   applyCyberSonarThemePhase,
@@ -23,10 +23,12 @@ test('production-transformed sonar defaults retain the document method receiver'
   ).replace(/'(\.\/[^']+\.js)'/g, (_, path) =>
     JSON.stringify(new URL(path, import.meta.url).href),
   );
-  const { code } = await transformWithEsbuild(source, 'cyberSonar.js', {
+  // Oxc lowers the syntax, then the minifier runs: the lowered `?.` calls must
+  // keep their receiver.
+  const lowered = await transformWithOxc(source, 'cyberSonar.js', {
     target: 'es2019',
-    minify: true,
   });
+  const { code } = await minify('cyberSonar.js', lowered.code);
   const compiled = await import(
     `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
   );
@@ -79,7 +81,8 @@ test('the sweep brightens contacts inside its sector and dims the remainder', ()
   const height = 800;
   const centerX = width / 2;
   const centerY = height / 2;
-  const at = (now) => createCyberSonarSampler(width, height, now, { dataset: {} }).at;
+  const at = (now) =>
+    createCyberSonarSampler(width, height, now, { dataset: {} }).at;
 
   assert.equal(at(0)(centerX, centerY - 200), 1);
   assert.equal(at(0)(centerX + 200, centerY), 0.84);

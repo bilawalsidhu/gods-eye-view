@@ -77,6 +77,7 @@ const boxKey = (box) =>
 export function panelOwnershipKey(snapshot) {
   return JSON.stringify([
     snapshot?.enabled ?? null,
+    snapshot?.kind ?? null,
     boxKey(snapshot?.box),
     snapshot?.pins?.a?.key ?? null,
     snapshot?.pins?.b?.key ?? null,
@@ -343,6 +344,9 @@ export async function findImagery(
       choose();
       return refused();
     }
+    // A spoken search is an optical one; another kind keeps its own pins.
+    const otherKind = before.kind && before.kind !== 'optical';
+    if (otherKind) layer.setKind?.('optical');
     if (sources) layer.setSources(sources);
     layer.setMode?.('image');
     if (!choose()) {
@@ -350,7 +354,9 @@ export async function findImagery(
         if (before.detail?.auto) layer.setParams({ detail: 'auto' });
         else layer.setSources(before.sources);
       }
-      if (before.mode) layer.setMode?.(before.mode);
+      // The other kind's mode comes back with it.
+      if (otherKind) layer.setKind?.(before.kind);
+      else if (before.mode) layer.setMode?.(before.mode);
       return refused();
     }
 

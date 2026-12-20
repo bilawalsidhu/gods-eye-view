@@ -13,7 +13,10 @@ export function parseAtcChannel(input) {
   if (!match) return null;
 
   const [, whole, fraction = ''] = match;
-  const channelKhz = Number(whole) * 1_000 + Number(fraction.padEnd(3, '0'));
+  let channelKhz = Number(whole) * 1_000 + Number(fraction.padEnd(3, '0'));
+  // A two-decimal 25 kHz shorthand drops the final 5 (118.72 → 118.725).
+  if (fraction.length === 2 && channelKhz % CHANNEL_BLOCK_KHZ === 20)
+    channelKhz += 5;
   if (channelKhz < AIRBAND_START_KHZ || channelKhz >= AIRBAND_END_KHZ)
     return null;
 

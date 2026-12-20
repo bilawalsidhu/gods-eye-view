@@ -9,7 +9,7 @@ import UiButton from '../../kit/UiButton.vue';
 const selected = useEntityCardStore();
 const radio = useRadioStore();
 const airports = computed(() =>
-  selected.card?.kind === 'aircraft' && !selected.lost
+  selected.card?.kind === 'aircraft'
     ? atcAirportsForAircraft(selected.card)
     : [],
 );
@@ -26,7 +26,7 @@ const airports = computed(() =>
           {{ service === 'TWR' ? t('Tower') : t('Approach') }} · {{ channel }}
         </UiButton>
       </div>
-      <a :href="airport.source" target="_blank" rel="noopener" translate="no">{{ airport.code === 'LHBP' ? 'HungaroControl eAIP' : 'OurAirports' }}</a>
+      <a :href="airport.source" target="_blank" rel="noopener" translate="no">OurAirports</a>
     </div>
   </section>
 </template>

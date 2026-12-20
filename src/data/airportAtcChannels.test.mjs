@@ -37,11 +37,14 @@ test('missing and unverified routes fall back to the nearby airport', () => {
   assert.deepEqual(atcAirportsForAircraft({}), []);
 });
 
-test('known outdated Budapest presets are replaced by the official reference', () => {
+test('Budapest uses the same catalogue and source as the other airports', () => {
   const [budapest] = atcAirportsForAircraft({
     route: { from: 'BUD', verified: true },
   });
   assert.equal(budapest.code, 'LHBP');
-  assert.deepEqual(budapest.channels, []);
-  assert.match(budapest.source, /hungarocontrol\.hu/);
+  assert.ok(budapest.channels.length);
+  assert.equal(
+    budapest.source,
+    'https://ourairports.com/airports/LHBP/frequencies.html',
+  );
 });

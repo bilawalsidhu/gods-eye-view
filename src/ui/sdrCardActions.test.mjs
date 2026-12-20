@@ -6,7 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
-import { localSdrGainOptionLabel } from './localSdrPresentation.js';
+import {
+  localSdrCardView,
+  localSdrGainOptionLabel,
+} from './localSdrPresentation.js';
 import { useRadioStore } from './stores/radio.js';
 import SdrCard from './views/panels/SdrCard.vue';
 
@@ -90,6 +93,31 @@ test('ATC accepts comma-decimal input and hides FM seek controls', async (t) => 
   await nextTick();
   assert.equal($('sdr-frequency-input').getAttribute('aria-invalid'), 'true');
   assert.match($('sdr-atc-channel-error').textContent, /118\.005/);
+});
+
+test('mode buttons cannot dispatch a switch while connecting or tuning', async (t) => {
+  const calls = mount(t);
+  const store = useRadioStore();
+  for (const status of ['connecting', 'tuning', 'streaming']) {
+    store.publishSdr(
+      localSdrCardView({
+        status,
+        webUsbSupported: true,
+        mode: 'fm',
+        gain: 'auto',
+        frequencyHz: 98_500_000,
+        volume: 0.8,
+        connected: status !== 'connecting',
+      }),
+    );
+    await nextTick();
+    for (const mode of ['fm', 'atc', 'adsb']) {
+      const button = $(`sdr-mode-${mode}-btn`);
+      assert.equal(button.disabled, status !== 'streaming');
+      if (button.disabled) button.click();
+    }
+  }
+  assert.deepEqual(calls, []);
 });
 
 test('the seek buttons step down and up', (t) => {
