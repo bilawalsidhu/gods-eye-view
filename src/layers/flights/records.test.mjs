@@ -230,6 +230,17 @@ test('a type from the type database styles the record; adsbdb answers win', () =
   assert.equal(untyped.meta.registration, null);
 });
 
+test('the database mark goes with the type it came with', () => {
+  const store = records();
+  const mark = (fields) =>
+    store.receive(observation(fields), view()).meta.typeFromDatabase;
+  assert.equal(mark({ typeCode: 'B738', typeFromDatabase: true }), true);
+  assert.equal(mark({}), true, 'held like the type');
+  store.reset();
+  assert.equal(mark({}), true, 'kept across a time jump');
+  assert.equal(mark({ typeCode: 'B738' }), false, "the feed's own");
+});
+
 test('a route belongs to its callsign: a new callsign drops it, a blank one keeps it', () => {
   const store = records();
   store.geoidReady = true;

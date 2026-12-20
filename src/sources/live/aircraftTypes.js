@@ -103,6 +103,7 @@ export function createAircraftTypeLookup({
         const entry = known.get(record.id);
         if (!entry) continue;
         record.typeCode = entry[0];
+        record.typeFromDatabase = true; // so adsbdb isn't asked about it
         record.registration ??= entry[1];
         record.typeName ??= entry[2];
       }

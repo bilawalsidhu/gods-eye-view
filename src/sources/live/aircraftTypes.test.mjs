@@ -54,7 +54,9 @@ test('untyped aircraft get type, name and registration; a feed type is kept', as
     typeCode: 'B738',
     typeName: 'BOEING 737-800',
     registration: 'N123AB',
+    typeFromDatabase: true,
   });
+  assert.equal(records[3].typeFromDatabase, undefined, 'a feed type');
   assert.equal(records[1].typeCode, 'C17');
   assert.equal(records[1].registration, null);
   assert.equal(records[2].typeCode, null, 'unknown to the database');
