@@ -4211,20 +4211,43 @@ export function createGevActionRunner({
         normalizeLayerId(targetRaw) ||
         'flights';
       return withLayersOn('frame_overhead', [layerId], runOptions, async () => {
-        // It counts what the layer holds: a layer whose first data has not
-        // arrived is waited for, and still loading after that says so
-        // rather than "none within" the radius.
-        if (
-          dataManager.isEnabled?.(layerId) &&
-          typeof dataManager.layers?.get?.(layerId)?.module?.getStats ===
-            'function'
-        ) {
-          const { status } = await waitForLayerCoverageAtMost(
+        // It counts what the layer holds: a layer holding nothing yet is
+        // waited for (its data at the world clock's time, away from live),
+        // and still loading after that says so rather than "none within"
+        // the radius. A layer already holding records is framed at once; one
+        // whose read failed is framed as it stands, without the wait.
+        const stats = dataManager.isEnabled?.(layerId)
+          ? dataManager.layers?.get?.(layerId)?.module?.getStats?.()
+          : null;
+        if (stats && typeof stats === 'object' && !(Number(stats.count) > 0)) {
+          const outcome = await waitForLayerCoverageAtMost(
             dataManager,
             layerId,
-            { signal: runOptions.signal, isCurrent: runOptions.isCurrent },
+            {
+              signal: runOptions.signal,
+              isCurrent: runOptions.isCurrent,
+              expectedAtMs: worldClock.isLive() ? null : worldClock.now(),
+            },
             LAYER_ON_WAIT_MS,
           );
+          const { status } = outcome;
+          if (status === 'outside_coverage' && outcome.coverage) {
+            const entry = outsideCoverageEntry(
+              layerId,
+              outcome.coverage,
+              outcome.atMs ?? worldClock.now(),
+              layerName(layerId),
+            );
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              code: 'OUTSIDE_COVERAGE',
+              layerId,
+              layersOutsideCoverage: [entry],
+              coverageNote: entry.note,
+              error: `${entry.note} Nothing was framed.`,
+            };
+          }
           if (status === 'cancelled' || !current())
             return {
               ok: false,

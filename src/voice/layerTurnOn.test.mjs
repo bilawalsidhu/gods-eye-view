@@ -11,6 +11,7 @@ import {
   installVoiceWindow,
 } from '../testSupport/voiceRunnerFakes.mjs';
 import { turns } from '../testSupport/until.mjs';
+import { worldClock } from '../time/worldClock.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -677,6 +678,127 @@ test('frame_overhead on a layer it turned on waits for its first data before fra
   // policy, so the flight itself is refused after the count).
   assert.deepEqual(counted, [true]);
   assert.doesNotMatch(String(result.error ?? ''), /No ships|loading/);
+  runner.dispose();
+});
+
+/** Settle pending work, then run the frame wait's 8 s out. */
+async function frameAfterWait(t, runner, args) {
+  const pending = runner('frame_overhead', args);
+  for (let i = 0; i < 20; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(8000);
+  for (let i = 0; i < 20; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  return pending;
+}
+
+test('frame_overhead on a historical snapshot with the clock paused frames it at once', async (t) => {
+  const at = Date.parse('2026-06-12T12:00:00Z');
+  worldClock.seek(at);
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const counted = [];
+  const vessels = fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getStats: () => ({
+      count: 1,
+      lastUpdate: at,
+      loading: false,
+      appliedGeneration: 1,
+      appliedAtMs: at,
+      appliedArea: { west: -180, south: -90, east: 180, north: 90 },
+    }),
+    getNearby: () => {
+      counted.push(true);
+      return [{ id: 'v1', position: { x: 1, y: 2, z: 3 } }];
+    },
+  });
+  const { runner, dataManager } = await runnerWith([vessels]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const result = await frameAfterWait(t, runner, { target: 'ships' });
+  assert.notEqual(result.code, 'NOT_READY', result.error);
+  assert.deepEqual(counted, [true], 'the vessels at that time were read');
+  runner.dispose();
+});
+
+test('frame_overhead on an empty historical snapshot answers at once, and outside its data says where its data is', async (t) => {
+  const at = Date.parse('2026-06-12T12:00:00Z');
+  worldClock.seek(at);
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  let stats = {
+    count: 0,
+    lastUpdate: at,
+    loading: false,
+    appliedGeneration: 1,
+    appliedAtMs: at,
+    appliedArea: { west: -180, south: -90, east: 180, north: 90 },
+  };
+  const vessels = fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getStats: () => stats,
+    getNearby: () => [],
+  });
+  const { runner, dataManager } = await runnerWith([vessels]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const started = Date.now();
+  const empty = await runner('frame_overhead', { target: 'ships' });
+  assert.ok(Date.now() - started < 4000, 'no wait on a ready snapshot');
+  assert.equal(empty.count, 0, empty.error);
+  assert.notEqual(empty.code, 'NOT_READY');
+  // Data only from a later day: none of it is of the time asked.
+  const later = Date.parse('2026-07-01T00:00:00Z');
+  stats = {
+    count: 0,
+    lastUpdate: null,
+    timeCoverage: { start: later, end: null },
+  };
+  const outside = await runner('frame_overhead', { target: 'ships' });
+  assert.equal(outside.ok, false);
+  assert.equal(outside.code, 'OUTSIDE_COVERAGE');
+  assert.match(outside.error, /Live AIS Vessels/);
+  assert.match(outside.say, /Live AIS Vessels/, 'the coverage note is said');
+  assert.equal(
+    outside.layersOutsideCoverage[0].dataFrom,
+    new Date(later).toISOString(),
+  );
+  runner.dispose();
+});
+
+test('frame_overhead on a layer holding records with no source time frames them', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const counted = [];
+  const flights = fakeLayer('flights', 'Flights', {
+    getStats: () => ({ count: 1, lastUpdate: null, loading: false }),
+    getNearby: () => {
+      counted.push(true);
+      return [{ id: 'a1', position: { x: 1, y: 2, z: 3 } }];
+    },
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const result = await frameAfterWait(t, runner, { target: 'flights' });
+  assert.notEqual(result.code, 'NOT_READY', result.error);
+  assert.deepEqual(counted, [true]);
+  runner.dispose();
+});
+
+test('frame_overhead on a layer whose read failed answers without waiting', async () => {
+  // No mocked clock: an 8 s wait here would outlast the test's own timeout.
+  const counted = [];
+  const vessels = fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getStats: () => ({ count: 0, lastUpdate: null, status: 'unavailable' }),
+    getNearby: () => {
+      counted.push(true);
+      return [];
+    },
+  });
+  const { runner, dataManager } = await runnerWith([vessels]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const started = Date.now();
+  const result = await runner('frame_overhead', { target: 'ships' });
+  assert.ok(Date.now() - started < 4000, 'no wait for a failed read');
+  assert.notEqual(result.code, 'NOT_READY');
+  assert.deepEqual(counted, [true], 'framed as main did');
   runner.dispose();
 });
 
