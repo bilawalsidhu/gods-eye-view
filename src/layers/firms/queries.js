@@ -25,6 +25,7 @@ import {
 } from '../../data/firmsIntensity.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
+import { noteShownAge } from '../../ui/ageTick.js';
 import {
   LOD_LEVELS,
   REFRESH_INTERVAL_MS,
@@ -38,6 +39,9 @@ import {
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
 } from '../../data/spotlight.js';
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
@@ -203,6 +207,32 @@ export function createQueries({
       outMemo.key = '';
     }
     return outMemo.out;
+  }
+
+  /**
+   * The row's subtitle words a live snapshot's age ('LIVE · updated 3m ago',
+   * `getStats`), but the panel reads the stats before it collects the ages a
+   * row shows, which it does while presenting the row's controls. Note that
+   * age here, as the span it reads the same over, so the row re-words it when
+   * the count changes: each minute, and from 90 minutes each rounded hour.
+   */
+  function noteLiveAge() {
+    if (
+      !layerState._enabled ||
+      layerState._loading ||
+      layerState._keyRequired ||
+      layerState._stale ||
+      layerState._error ||
+      Number.isFinite(layerState._at) ||
+      !layerState._lastUpdate
+    )
+      return;
+    const age = Math.max(0, Date.now() - layerState._lastUpdate);
+    noteShownAge(
+      age < 90 * MINUTE_MS
+        ? MINUTE_MS + (age % MINUTE_MS)
+        : HOUR_MS + ((age - 30 * MINUTE_MS) % HOUR_MS),
+    );
   }
 
   const methods = {
@@ -397,6 +427,7 @@ export function createQueries({
      * "N of M shown" counter.
      */
     getRowControls() {
+      noteLiveAge();
       const { minFrp, confidence } = layerState._filter;
       const labels = confidenceLabels();
       const titles = confidenceTitles();

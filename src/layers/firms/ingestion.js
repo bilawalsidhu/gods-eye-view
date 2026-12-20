@@ -17,15 +17,29 @@ export function createIngestion({
 }) {
   const { clearSelectedEntityContextForLayer } = services.context;
   const { id } = config;
+  // The load in flight, and the update asked for while it reads (`update`).
+  let loading = null,
+    queued = null;
 
   /** Replace a validated snapshot while preserving source freshness and selection identity. */
 
-  async function loadHeatmap() {
+  function loadHeatmap() {
+    const load = readSnapshot();
+    loading = load;
+    void load.finally(() => {
+      if (loading === load) loading = null;
+    });
+    return load;
+  }
+
+  async function readSnapshot() {
     if (!layerState._initialized || !layerState._enabled) return;
     layerState.request?.abort();
     const request = new AbortController();
     layerState.request = request;
     layerState._loading = true;
+    // The time a feed that follows a timeline reads now (`feed.timeline.wanted()`).
+    const time = feed.timeline?.wanted?.();
 
     try {
       const payload = await feed.getSnapshot({ signal: request.signal });
@@ -40,8 +54,11 @@ export function createIngestion({
         layerState._at = null;
         layerState._error = null;
         layerState._stale = false;
+        components.rendering.announceFires?.();
         return;
       }
+      // The fires change in several steps below; listeners hear once, after.
+      components.rendering.holdFireNews?.(true);
       layerState._keyRequired = false;
       layerState._sources = Array.isArray(payload.sources)
         ? payload.sources
@@ -95,8 +112,11 @@ export function createIngestion({
       }
       components.rendering.renderCurrentLod(true);
       if (reselected) components.selection.selectFire(reselected, false);
+      components.rendering.holdFireNews?.(false);
+      components.rendering.announceFires?.();
       layerState._panel?.invalidate();
     } catch (error) {
+      components.rendering.holdFireNews?.(false);
       if (
         request.signal.aborted ||
         layerState.request !== request ||
@@ -104,6 +124,9 @@ export function createIngestion({
       )
         return;
       console.warn(`[Data:${id}] FIRMS live load failed:`, error);
+      // The timeline moved on while this read was in flight: its time is no
+      // longer the one asked for, so its failure is not the layer's.
+      if (feed.timeline && feed.timeline.wanted?.() !== time) return;
       // English data (stats reach the voice tools); the panel translates it.
       layerState._error = msg('live feed unavailable');
     } finally {
@@ -181,6 +204,7 @@ export function createIngestion({
       : filterFires(layerState._allFiresByFrp, filter);
     layerState._count = layerState._fires.length;
     layerState._totalCount = layerState._allFires.length;
+    components.rendering.announceFires?.();
   }
 
   /**
@@ -203,10 +227,24 @@ export function createIngestion({
     else layerState._heldFires = [...held];
     return changesShown;
   }
+  /** Wait until no load is in flight. */
+  async function loadsDone() {
+    while (loading) await loading;
+  }
+
   const methods = {
     async update() {
-      if (layerState._destroyed || !layerState._enabled || layerState._loading)
-        return;
+      if (layerState._destroyed || !layerState._enabled) return;
+      // An update asked for while a load reads is made once that load ends,
+      // and waits for it: a feed that follows a timeline may want another
+      // time by then. Asks during one load share one read.
+      if (loading) {
+        queued ??= loadsDone().then(() => {
+          queued = null;
+          return methods.update();
+        });
+        return queued;
+      }
       // Scheduled 10-minute poll (and the manager's immediate first update):
       // refetch live fires through the proxy and re-render. Viewport-driven
       // re-renders between polls are handled by the LOD watcher.
