@@ -884,3 +884,43 @@ test('COMMAND offers and validates the same configured Overpass policy as dock c
   assert.equal(res.json.toolCalls.length, 0);
   assert.equal(res.json.toolCallFailed, true);
 });
+
+test('CHAT configuration never changes COMMAND discovery or credential routing', async () => {
+  const env = {
+    ...KEYED,
+    OPENAI_CHAT_BASE_URL: 'http://chat.lan/v1',
+    OPENAI_CHAT_API_KEY: 'chat-only-secret',
+    OLLAMA_BASE_URL: 'http://ollama.lan:11434/v1/',
+  };
+  const fetchImpl = stubFetch([{ body: { data: [] } }]);
+  const res = response();
+  await createAgentModelsHandler({ env, fetchImpl, limiter: admitAll })(
+    request({ url: '/?provider=ollama' }),
+    res,
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(fetchImpl.calls[0].url, 'http://ollama.lan:11434/v1/models');
+  assert.equal(fetchImpl.calls[0].init.headers.Authorization, undefined);
+});
+
+test('malformed COMMAND base URLs fail before discovery or completion', async () => {
+  const env = { OLLAMA_BASE_URL: 'http://user:secret@ollama.lan/v1' };
+  const fetchImpl = stubFetch([]);
+  const listing = response();
+  await createAgentModelsHandler({ env, fetchImpl, limiter: admitAll })(
+    request({ url: '/?provider=ollama' }),
+    listing,
+  );
+  assert.equal(listing.statusCode, 503);
+  assert.doesNotMatch(listing.body, /secret/);
+  const command = response();
+  await createAgentCommandHandler({ env, fetchImpl, limiter: admitAll })(
+    request({
+      method: 'POST',
+      body: JSON.stringify({ provider: 'ollama', model: 'qwen3:14b' }),
+    }),
+    command,
+  );
+  assert.equal(command.statusCode, 503);
+  assert.equal(fetchImpl.calls.length, 0);
+});

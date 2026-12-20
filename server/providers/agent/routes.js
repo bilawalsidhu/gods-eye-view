@@ -1,3 +1,4 @@
+import { normalizeChatBaseUrl } from '../common/chatCompletions.js';
 import {
   admitChatGptRequest,
   isLocalChatGptRequest,
@@ -131,9 +132,17 @@ function resolveRequestProvider(requestedId, res, env, req, chatgpt) {
     });
     return null;
   }
+  const baseUrl = normalizeChatBaseUrl(providerBaseUrl(provider, env));
+  if (!baseUrl) {
+    sendJson(res, 503, {
+      error: `${provider.label} has an invalid base URL.`,
+      provider: provider.id,
+    });
+    return null;
+  }
   return {
     provider,
-    baseUrl: providerBaseUrl(provider, env),
+    baseUrl,
     apiKey: providerApiKey(provider, env),
   };
 }

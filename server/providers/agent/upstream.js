@@ -1,5 +1,9 @@
 import { readResponseTextCapped } from '../common/http.js';
 import {
+  bearerAuthHeaders,
+  chatCompletionsUrl,
+} from '../common/chatCompletions.js';
+import {
   normalizeOllamaModel,
   normalizeOpenAiModel,
   normalizeOpenRouterModel,
@@ -89,16 +93,6 @@ function modelsUrl(provider, baseUrl) {
 }
 
 /**
- * Compose the chat-completions URL.
- *
- * @param {string} baseUrl
- * @returns {string}
- */
-function chatCompletionsUrl(baseUrl) {
-  return `${baseUrl}/chat/completions`;
-}
-
-/**
  * Headers for an upstream call.
  *
  * OpenRouter asks callers to identify themselves for attribution; sending a
@@ -109,8 +103,10 @@ function chatCompletionsUrl(baseUrl) {
  * @returns {Record<string,string>}
  */
 function authHeaders(provider, apiKey) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    ...bearerAuthHeaders(apiKey),
+  };
   if (provider?.id === 'openrouter') {
     headers['HTTP-Referer'] = 'https://github.com/bilawalsidhu/gods-eye-view';
     headers['X-Title'] = "God's Eye View";
