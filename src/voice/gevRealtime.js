@@ -1,6 +1,7 @@
 import { toFunctionOutput } from '../tools/functions.js';
 import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
 import { LOADING_ZERO_REFUSAL, createGevActionRunner } from './gevActions.js';
+import { analystHeadline } from './speech.js';
 import { createVoiceCommands } from './commands.js';
 import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
 import { createPointerPicker } from './pointerPick.js';
@@ -73,16 +74,26 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
-  return {
-    ...rest,
-    liveFeed: {
-      layer: search.layerKey,
-      count: total,
-      countedOver: search.countedOver,
-      source: `${search.tool}, the live feed`,
-      summary: found.summary,
-    },
+  const liveFeed = {
+    layer: search.layerKey,
+    count: total,
+    countedOver: search.countedOver,
+    source: `${search.tool}, the live feed`,
+    summary: found.summary,
   };
+  if (!loadingZero) return { ...rest, liveFeed };
+  // The loaded 0 was provisional: the answer, its spoken line and its card
+  // give the feed's count (the area it covered rides in liveFeed).
+  const fed = { ...rest, count: total, loadedCount: rest.count, liveFeed };
+  if (fed.summary && typeof fed.summary === 'object')
+    fed.summary = { ...fed.summary, count: total };
+  const note = 'counted by the live feed; the map is still loading';
+  fed.say = `${analystHeadline(fed)}, ${note}.`;
+  fed.display = {
+    ...fed.display,
+    caveat: fed.display?.caveat ? `${note}; ${fed.display.caveat}` : note,
+  };
+  return fed;
 }
 
 /** Compose the standalone action runner with the voice controls. */

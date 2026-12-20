@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import { withToolCatalog } from './gevRealtime.js';
+import { presentResult } from './resultDisplay.js';
 import {
   fakeVoiceViewer,
   installVoiceWindow,
@@ -624,6 +625,13 @@ test('a zero from a layer still loading stands when the live feed counts, and is
   const answered = await counted('analyst_query', asked);
   assert.equal(answered.ok, true, answered.error);
   assert.equal(answered.liveFeed.count, 4);
+  // Said and shown as the feed's 4, never the provisional 0.
+  assert.equal(answered.count, 4);
+  assert.equal(answered.loadedCount, 0);
+  assert.match(answered.say, /^4 ships in view,/);
+  assert.match(answered.say, /live feed/);
+  assert.match(answered.say, /still loading/);
+  assert.match(presentResult('analyst_query', answered).display.title, /^4 /);
   const silent = withToolCatalog(runner, async () => ({
     get: (name) => name === 'vessels_in_area',
     call: async () => {
