@@ -15,6 +15,7 @@ import { createApplicationMilitary } from './layers/militaryFlights.js';
 import { createApplicationVessels } from './layers/aisLiveVessels.js';
 import { createApplicationCctv } from './layers/cctv.js';
 import { createApplicationRadio } from './layers/radio.js';
+import { createApplicationLiveTv } from './layers/liveTv.js';
 import { createApplicationTraffic } from './layers/traffic.js';
 import { createApplicationBikeshare } from './layers/bikeshare.js';
 import { createApplicationDirections } from './layers/directions.js';
@@ -247,6 +248,7 @@ export function createApplicationCatalog({
           presentation: layerPresentation?.cctv ?? null,
         }),
         createApplicationRadio({ surface, source: sources.radio }),
+        createApplicationLiveTv({ source: sources['live-tv'] }),
         hostOr('transit', createApplicationTransit, {
           surface,
           source: sources.transit,
