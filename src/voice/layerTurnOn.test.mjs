@@ -50,12 +50,21 @@ const quakes = () =>
 
 async function runnerWith(
   layers,
-  { styleManager, placeSearch, callTurnMs } = {},
+  { styleManager, placeSearch, callTurnMs, viewBox } = {},
 ) {
   const { createGevActionRunner } = await import('./gevActions.js');
   const dataManager = new DataLayerManager(fakeVoiceViewer());
   for (const layer of layers) dataManager.register(layer);
   const viewer = fakeVoiceViewer();
+  // The view box in degrees, as Cesium's corner picks give it in radians.
+  if (viewBox)
+    viewer.camera.computeViewRectangle = () =>
+      Object.fromEntries(
+        Object.entries(viewBox).map(([edge, deg]) => [
+          edge,
+          (deg * Math.PI) / 180,
+        ]),
+      );
   bindFakeCesiumCamera(viewer);
   const runner = createGevActionRunner({
     viewer,
@@ -328,6 +337,52 @@ test('an area count on a layer loaded around the view also asks its live feed, f
   });
   assert.equal(filtered.liveFeedSearches, undefined);
   assert.match(filtered.loadedAroundView, /vessels_in_area/);
+  runner.dispose();
+});
+
+const noVessels = () =>
+  fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getAnalystRecords: () => [],
+  });
+test('an in-view count that finds nothing also asks the live feed over the view box', async () => {
+  const { runner, dataManager } = await runnerWith([noVessels()], {
+    viewBox: { west: -122.6, south: 37.6, east: -122, north: 38 },
+  });
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const empty = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(empty.ok, true, empty.error);
+  assert.equal(empty.count, 0);
+  assert.deepEqual(empty.liveFeedSearches, [
+    {
+      layerKey: 'ais-live-vessels',
+      tool: 'vessels_in_area',
+      args: { area: { bbox: [-122.6, 37.6, -122, 38] } },
+      countedOver:
+        'the view (west, south, east, north: -122.6, 37.6, -122, 38)',
+    },
+  ]);
+  // A filtered count only names the call; one that found records adds nothing.
+  const filtered = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'destination', op: 'contains', value: 'SAVANNAH' }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  runner.dispose();
+});
+
+test('an in-view count without a view box (the whole globe in view) adds no feed search', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const empty = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(empty.liveFeedSearches, undefined);
+  assert.equal(empty.loadedAroundView, undefined);
   runner.dispose();
 });
 

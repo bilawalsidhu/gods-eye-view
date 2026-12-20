@@ -898,15 +898,23 @@ export function createGevActionRunner({
           filter.value.trim(),
       )?.value;
       const kind = scope.kind || 'view';
-      if (!destination && (kind === 'view' || kind === 'pointer')) return [];
+      const plain = statuses.length === 1 && !filters.length && !asked.sortBy;
+      // A plain count of the view asks the feed over the view's box: right
+      // after a flight the layer has often loaded nothing there yet. With
+      // the whole globe in view there is no box, and nothing to ask.
+      const viewBox =
+        !destination && kind === 'view' && plain ? cameraViewBox(viewer) : null;
+      if (!destination && !viewBox && (kind === 'view' || kind === 'pointer'))
+        return [];
       const empty = answer.ok === true ? answer.count === 0 : true;
       const loading =
         status === 'loading' ||
         status === 'empty' ||
         (answer.layersStillLoading || []).includes(layerKey);
       if (!empty && !loading) return [];
-      const area =
-        kind === 'region' && scope.name
+      const area = viewBox
+        ? { bbox: viewBox.map((deg) => Math.round(deg * 1e4) / 1e4) }
+        : kind === 'region' && scope.name
           ? { place: scope.name }
           : kind === 'radius' && scope.center
             ? {
@@ -924,17 +932,18 @@ export function createGevActionRunner({
           layerKey,
           tool: search.tool,
           args,
-          // A plain count over a named area or a radius is the same question
-          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          // A plain count over the view, a named area or a radius is the same
+          // question the live feed answers, so the catalog runs it
+          // (gevRealtime.js).
           runnable:
-            statuses.length === 1 &&
-            !filters.length &&
-            !asked.sortBy &&
-            (kind === 'region' ||
+            plain &&
+            (Boolean(viewBox) ||
+              kind === 'region' ||
               (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
             !('place' in area && area.place === '<place>'),
-          countedOver:
-            kind === 'region'
+          countedOver: viewBox
+            ? `the view (west, south, east, north: ${area.bbox.join(', ')})`
+            : kind === 'region'
               ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
