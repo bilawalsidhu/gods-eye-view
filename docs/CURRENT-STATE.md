@@ -2125,10 +2125,13 @@ it. Sources and licence: `DATA_SOURCES.md`.
 The Data Layers header has a search button and a filter button
 (`src/ui/views/panels/LayerFinder.vue`). Search opens a field under the
 header that matches each layer's name on screen and its English name; Escape
-closes it and leaves the panel open. The filter is a small popover with two
+closes it and leaves the panel open. On desktop the filter opens as a small
+popover and stays open when a choice is made. The filter has two
 groups, Status (All layers, On, Off: whether the layer is enabled) and
 Category (the list's groups, kept by their key, so a language change keeps
 the choice). The arrows, Home and End move through it and Escape closes it.
+On a phone the filter opens inline under the header, closes after each choice
+and returns focus to its button; the Layers sheet scrolls as one surface.
 Rows and groups that are left out hide; chips under the header show the
 active filters and clear them, and "No layers match" says when nothing is
 left. The application passes its Finder store's filter to the layer list.

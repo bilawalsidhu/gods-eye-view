@@ -54,9 +54,10 @@ async function toggleFilter(event) {
   await nextTick();
   const menu = menuEl.value;
   if (!menu) return;
+  const activeOption = menu.querySelector('[aria-pressed="true"]') || options()[0];
   if (menu.ownerDocument.body.classList.contains('mobile-shell')) {
-    // The trigger stays in view; keyboard users can tab into the inline list.
-    if (event.detail === 0) options()[0]?.focus();
+    // A tap keeps the trigger in view. Keyboard activation follows desktop.
+    if (event.detail === 0) activeOption?.focus();
     return;
   }
   // Keep the menu inside the panel, which clips what leaves it.
@@ -65,7 +66,7 @@ async function toggleFilter(event) {
     ? panel.getBoundingClientRect().bottom - menu.getBoundingClientRect().top - 8
     : 0;
   menu.style.maxHeight = room > 80 ? `${Math.floor(room)}px` : '';
-  (menu.querySelector('[aria-pressed="true"]') || options()[0])?.focus();
+  activeOption?.focus();
 }
 function closeFilter({ refocus = false } = {}) {
   store.filtering = false;
