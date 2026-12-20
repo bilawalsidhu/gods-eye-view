@@ -5105,10 +5105,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次訪問 · 重新運行以獲取新的路線",
   "Kept from your last visit · Run again for a new result": "保留自上次訪問 · 重新運行以獲取新的結果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此時間段內沒有符合這些篩選條件的新聞",
@@ -5271,14 +5271,15 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 條匹配記錄的值未知，未計入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "沒有足夠高的值可顯示",
   "{count} cells": {
     "other": "{count} 個網格單元"
   },
+  "news list|The area": "該區域",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "顯示所有地區的新聞",
+  "Hotspot": "熱點",
+  "All hotspots": "所有熱點",
+  "Draw or select a shape first.": "請先繪製或選擇一個形狀。",
   "Street photo": "街景照片"
 }

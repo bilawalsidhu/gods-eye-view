@@ -5635,5 +5635,11 @@
     "many": "{count} di celle",
     "other": "{count} celle"
   },
+  "news list|The area": "L'area",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Mostra notizie da ovunque",
+  "Hotspot": "Focolaio",
+  "All hotspots": "Tutti i focolai",
+  "Draw or select a shape first.": "Prima disegna o seleziona una forma.",
   "Street photo": "Foto stradale"
 }

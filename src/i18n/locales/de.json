@@ -5455,5 +5455,11 @@
     "one": "{count} Zelle",
     "other": "{count} Zellen"
   },
+  "news list|The area": "Das Gebiet",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Nachrichten von überall zeigen",
+  "Hotspot": "Brennpunkt",
+  "All hotspots": "Alle Brennpunkte",
+  "Draw or select a shape first.": "Zuerst eine Form zeichnen oder auswählen.",
   "Street photo": "Straßenfoto"
 }

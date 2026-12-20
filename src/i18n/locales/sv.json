@@ -5455,5 +5455,11 @@
     "one": "{count} ruta",
     "other": "{count} rutor"
   },
+  "news list|The area": "Området",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Visa nyheter från överallt",
+  "Hotspot": "Oroshärd",
+  "All hotspots": "Alla oroshärdar",
+  "Draw or select a shape first.": "Rita eller välj en form först.",
   "Street photo": "Gatufoto"
 }
