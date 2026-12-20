@@ -643,6 +643,29 @@ test('a zero from a layer still loading stands when the live feed counts, and is
   runner.dispose();
 });
 
+test('a layer already on that is asked on again does not restart its warm-up', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { runner, state } = await warmingVessels();
+  state.loading = false;
+  t.mock.timers.tick(120_000); // on for two minutes
+  state.loading = true; // a routine refresh
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'destination', op: 'contains', value: 'SAVANNAH' }],
+  };
+  assert.equal((await runner('analyst_query', asked)).count, 0);
+  const again = await runner('set_layer_visibility', {
+    layerId: 'ais-live-vessels',
+    enabled: true,
+  });
+  assert.equal(again.ok, true, again.error);
+  const after = await runner('analyst_query', asked);
+  assert.equal(after.ok, true, `${after.code}: ${after.error}`);
+  assert.equal(after.count, 0);
+  runner.dispose();
+});
+
 test('frame_overhead on a layer it turned on waits for its first data before framing', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let loaded = false;

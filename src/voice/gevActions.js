@@ -1262,6 +1262,8 @@ export function createGevActionRunner({
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
       const enabled = Boolean(args.enabled);
+      // Only a layer switched on from off starts its warm-up.
+      const wasEnabled = dataManager.isEnabled?.(layerId) === true;
       if (enabled) {
         const pending = dataManager.getAll?.().find((l) => l.id === layerId);
         reportProgress('layer', pending?.name || layerId);
@@ -1353,7 +1355,8 @@ export function createGevActionRunner({
           ...lifecycleSummary,
         };
       }
-      if (enabled) _layerEnabledAt.set(layerId, Date.now());
+      if (!enabled) _layerEnabledAt.delete(layerId);
+      else if (!wasEnabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
       // The Radio layer is its stations on the map; sound is control_radio's.
