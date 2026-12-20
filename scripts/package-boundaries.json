@@ -10643,7 +10643,7 @@
   },
   "context-card": {
     "exports": ["./ui/context/card"],
-    "modules": ["src/ui/contextCard.js"],
+    "modules": ["src/ui/contextCard.js", "src/ui/contextEvents.js"],
     "external": []
   },
   "sprite-order": {

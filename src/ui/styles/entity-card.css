@@ -3529,6 +3529,34 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   margin: 0;
   font-weight: inherit;
 }
+/* A plain card (News): no block around it, its head a section label with
+   the count at its end. */
+.context-list-card.context-list-card--plain {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.context-list-card--plain .context-list-card__head {
+  color: rgba(232, 234, 237, 0.5);
+  font: 400 9px var(--font-mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+/* A plain head wraps: a long area name keeps its time span in view. */
+.context-list-card--plain .context-list-card__head .view-context__block-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.context-list-card--plain .context-list-card__head strong {
+  color: rgba(232, 234, 237, 0.72);
+  font: inherit;
+}
+
 /* An open run is a page, as Inspect's: no list card around it. */
 .workflow-runs.context-list-card--detail {
   padding-inline: 0;

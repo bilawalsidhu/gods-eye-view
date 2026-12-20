@@ -5454,5 +5454,10 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "news list|The area": "Området",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Visa nyheter från överallt",
+  "Hotspot": "Oroshärd",
+  "All hotspots": "Alla oroshärdar"
 }

@@ -68,6 +68,9 @@ import {
   hotspotLabel,
   hotspotTrend,
   inPolygons,
+  areaPins,
+  inArea,
+  inChosen,
   inTimeRange,
   isPressing,
   markerStyle,
@@ -380,11 +383,11 @@ export function createNewsLayer({
       windowMs,
       inView.areaPolygons,
     );
-  // The Local list: the time range applies before its limit.
+  // The Local list: the time range and area apply before its limit.
   const localListed = () =>
-    filters.range
+    filters.range || filters.area
       ? localReports(Infinity)
-          .filter((r) => inTimeRange(r, filters.range))
+          .filter((r) => inChosen(r, filters))
           .slice(0, NEWS_LOCAL_LIMIT)
       : localReports(NEWS_LOCAL_LIMIT);
   const shownWindowMs = () =>
@@ -750,11 +753,9 @@ export function createNewsLayer({
       // widely reported or major event also gets a static halo.
       const look = markerStyle(report, now());
       const css = severityStyle(report).color;
-      // Outside the chosen time range: faint, still there to click.
+      // Outside the chosen time range or area: faint, still there to click.
       const dim =
-        !isSelected && !inTimeRange(report, filters.range)
-          ? OUT_OF_RANGE_ALPHA
-          : 1;
+        !isSelected && !inChosen(report, filters) ? OUT_OF_RANGE_ALPHA : 1;
       const size = isSelected ? look.size + 4 : look.size;
       const sprite = markerSprite({ ...look, selected: isSelected });
       const pressing = isPressing(report, now());
@@ -829,7 +830,7 @@ export function createNewsLayer({
     const groups = countryGroups(shown);
     // A badge none of whose reports is in the time range dims like a marker.
     const inRangeKeys = new Set(
-      countryGroups(shown.filter((r) => inTimeRange(r, filters.range))).map(
+      countryGroups(shown.filter((r) => inChosen(r, filters))).map(
         (group) => group.key,
       ),
     );
@@ -884,7 +885,7 @@ export function createNewsLayer({
   function pictureCards(drawn, current, labels) {
     const cardable = cardEvents(
       drawn.filter(
-        (r) => r.id !== selectedId && onMap(r) && inTimeRange(r, filters.range),
+        (r) => r.id !== selectedId && onMap(r) && inChosen(r, filters),
       ),
       now(),
     );
@@ -968,10 +969,7 @@ export function createNewsLayer({
     return drawn
       .filter(
         (r) =>
-          r.pins.length &&
-          onMap(r) &&
-          inTimeRange(r, filters.range) &&
-          eventPicture(r),
+          r.pins.length && onMap(r) && inChosen(r, filters) && eventPicture(r),
       )
       .sort(
         (a, b) =>
@@ -1385,7 +1383,25 @@ export function createNewsLayer({
   }
 
   const shownCount = () =>
-    feed.items.filter((r) => passesFilters(r, filters, now(), windowMs)).length;
+    feed.items.filter(
+      (r) =>
+        passesFilters(r, filters, now(), windowMs) && inArea(r, filters.area),
+    ).length;
+
+  // Too few reports to fill the list: read older pages, a few at most.
+  function fillMore() {
+    if (
+      enabled &&
+      !feed.error &&
+      !feed.loading &&
+      feed.nextBefore &&
+      shownCount() < NEWS_FEED_PAGE / 3 &&
+      autoPages < AUTO_PAGES
+    ) {
+      autoPages++;
+      void loadFeed('append');
+    }
+  }
 
   async function loadFeed(mode) {
     if (!enabled || unavailable) return;
@@ -1430,16 +1446,7 @@ export function createNewsLayer({
       if (feedRequest === controller) feedRequest = null;
       notify();
     }
-    if (
-      enabled &&
-      !feed.error &&
-      feed.nextBefore &&
-      shownCount() < NEWS_FEED_PAGE / 3 &&
-      autoPages < AUTO_PAGES
-    ) {
-      autoPages++;
-      void loadFeed('append');
-    }
+    fillMore();
   }
 
   // "In view" (the Local section): below 3,000 km, the reports in the area
@@ -1674,7 +1681,7 @@ export function createNewsLayer({
         // The country's news is the Local list with the view over it.
         const group = countryBadges.get(id.slice(COUNTRY_PREFIX.length));
         if (!group) return;
-        layer.setParams({ filters: { section: 'local' } });
+        layer.setParams({ filters: { section: 'local', area: null } });
         focusAround(group.lon, group.lat);
         return;
       }
@@ -1707,7 +1714,7 @@ export function createNewsLayer({
     return feed.items.filter((r) => passesFilters(r, filters, at, windowMs));
   }
   function conflictsListed(at = now()) {
-    return conflictsPassing(at).filter((r) => inTimeRange(r, filters.range));
+    return conflictsPassing(at).filter((r) => inChosen(r, filters));
   }
   /**
    * When the reports behind the list's times were published (ms, newest
@@ -1763,7 +1770,7 @@ export function createNewsLayer({
     const report = selected();
     const total = hotspots.reduce((sum, h) => sum + h.last24h, 0);
     const passing = conflictsPassing(at);
-    const listed = passing.filter((r) => inTimeRange(r, filters.range));
+    const listed = passing.filter((r) => inChosen(r, filters));
     const nearby = localListed();
     const { times, from: timesFrom } = listTimes(at, passing);
     if (enabled) creditReports([...(local() ? nearby : listed), report]);
@@ -1836,7 +1843,15 @@ export function createNewsLayer({
 
   /** Apply the asked filters; `fly` frames a newly chosen hotspot. */
   function applyFilters(asked, { fly }) {
+    // Another hotspot is another place: a host's area no longer fits it.
+    if (
+      Object.hasOwn(asked, 'hotspot') &&
+      asked.hotspot !== filters.hotspot &&
+      !Object.hasOwn(asked, 'area')
+    )
+      asked = { ...asked, area: null };
     const next = normalizeFilters(asked, hotspots, filters);
+    const areaChanged = next.area !== filters.area;
     // The severity floor and the section change what is shown, not what
     // the Conflicts feed reads.
     const readKey = ({ hotspot, category }) => `${hotspot}|${category}`;
@@ -1853,6 +1868,11 @@ export function createNewsLayer({
     if (reread) feed = emptyFeed();
     render();
     if (reread) void loadFeed('replace');
+    else if (areaChanged && next.area) {
+      // A new area may hold none of the pages read so far.
+      autoPages = 0;
+      fillMore();
+    }
     if (sectionChanged) void refreshInView({ force: true });
     // The hotspot counts are the server's, so a new window reads them again.
     if (windowMs !== previousWindowMs) void layer.update(viewer);
@@ -1972,9 +1992,10 @@ export function createNewsLayer({
       feed = emptyFeed();
       inView = emptyInView();
       needs = { conflicts: null, local: null };
-      // A time range belongs to this sitting: News turned on again later
-      // lists the latest, not hours that may have left the window.
-      filters = { ...filters, range: null };
+      // A time range and an area belong to this sitting: News turned on
+      // again later lists the latest everywhere, not hours that may have left
+      // the window.
+      filters = { ...filters, range: null, area: null };
       mapReports = [];
       if (sets)
         for (const kind of ['halos', 'points', 'icons', 'boxes']) {
@@ -2100,6 +2121,7 @@ export function createNewsLayer({
           hours: null,
           hotspot: id,
           range: null,
+          area: null,
         },
         { fly: false },
       );
@@ -2199,7 +2221,10 @@ export function createNewsLayer({
     getAreaRecords() {
       if (!enabled || destroyed) return [];
       return reportsOnMap()
-        .filter((report) => inTimeRange(report, filters.range))
+        .filter(
+          (report) =>
+            inTimeRange(report, filters.range) && areaPins(report).length,
+        )
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
         .map((report) => {
           const [first] = report.pins;
@@ -2219,7 +2244,7 @@ export function createNewsLayer({
             reportId: report.id,
             publisher: report.publisher,
             publishedAt: report.publishedAt,
-            positions: report.pins.map(({ lat, lon }) => ({ lat, lon })),
+            positions: areaPins(report).map(({ lat, lon }) => ({ lat, lon })),
           };
         });
     },

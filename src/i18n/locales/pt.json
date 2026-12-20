@@ -5634,5 +5634,10 @@
     "one": "{count} célula",
     "many": "{count} de células",
     "other": "{count} células"
-  }
+  },
+  "news list|The area": "A área",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Mostrar notícias de todo o lado",
+  "Hotspot": "Foco",
+  "All hotspots": "Todos os focos"
 }
