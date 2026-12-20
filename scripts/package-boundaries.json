@@ -634,6 +634,7 @@
     "exports": ["./build/register-vue", "./build/vite"],
     "modules": [
       "build/allowedHosts.js",
+      "build/defaultAiProvider.js",
       "build/embed-framing.js",
       "build/localeChunks.js",
       "build/panel.js",

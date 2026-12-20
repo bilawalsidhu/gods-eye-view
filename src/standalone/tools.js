@@ -20,6 +20,9 @@ export function createStandaloneTools(options) {
     ...options,
     voice: {
       supportedProviders: ['openai', 'gemini'],
+      ...(import.meta.env?.GEV_DEFAULT_AI_PROVIDER
+        ? { defaultProvider: import.meta.env.GEV_DEFAULT_AI_PROVIDER }
+        : {}),
       panel: true,
       toolCatalog: loadToolCatalog,
       ...options?.voice,

@@ -11,6 +11,10 @@ import {
   createBrowserViteConfig,
   escapeFsDenyPath,
 } from '../../build/vite.js';
+import {
+  defaultAiProviderSetting,
+  resolveDefaultAiProvider,
+} from '../../build/defaultAiProvider.js';
 import standaloneConfig from '../../vite.config.js';
 import * as providers from '../../server/providers/local.js';
 import { apiNotFoundPlugin } from '../../server/standalone/api-not-found.js';
@@ -106,6 +110,19 @@ test('explicit build inputs preserve browser-only defines, plugin order and loop
     ],
     '"MLY|1|abc"',
   );
+  assert.equal(
+    createBrowserViteConfig({ defaultAiProvider: 'gemini' }).define[
+      'import.meta.env.GEV_DEFAULT_AI_PROVIDER'
+    ],
+    '"gemini"',
+  );
+  assert.equal(
+    createBrowserViteConfig({ defaultAiProvider: 'sk-secret-value' }).define[
+      'import.meta.env.GEV_DEFAULT_AI_PROVIDER'
+    ],
+    undefined,
+    'only known provider ids reach browser defines',
+  );
   // A wildcard bind keeps the Host-header check; LAN names are explicit.
   for (const host of ['0.0.0.0', '::'])
     assert.deepEqual(
@@ -198,6 +215,74 @@ test('standalone config passes a validated Photon setting into the browser defin
   } finally {
     if (previous === undefined) delete process.env.PHOTON_URL;
     else process.env.PHOTON_URL = previous;
+  }
+});
+
+test('default AI provider resolves from explicit override or configured server keys', () => {
+  assert.equal(defaultAiProviderSetting(' GEMINI '), 'gemini');
+  assert.equal(defaultAiProviderSetting('anthropic'), undefined);
+  assert.equal(resolveDefaultAiProvider({}), undefined);
+  assert.equal(
+    resolveDefaultAiProvider({ GEMINI_API_KEY: 'fixture-gemini' }),
+    'gemini',
+  );
+  assert.equal(
+    resolveDefaultAiProvider({
+      OPENAI_API_KEY: 'fixture-openai',
+      GEMINI_API_KEY: 'fixture-gemini',
+    }),
+    'openai',
+  );
+  assert.equal(
+    resolveDefaultAiProvider({
+      OPENAI_API_KEY: 'fixture-openai',
+      GEMINI_API_KEY: 'fixture-gemini',
+      GEV_DEFAULT_AI_PROVIDER: 'gemini',
+    }),
+    'gemini',
+  );
+  assert.equal(
+    resolveDefaultAiProvider({
+      GEMINI_API_KEY: 'fixture-gemini',
+      GEV_DEFAULT_AI_PROVIDER: 'invalid',
+    }),
+    'gemini',
+  );
+  assert.equal(
+    resolveDefaultAiProvider({
+      GEV_PREFER_CODEX_OAUTH: 'true',
+      GEMINI_API_KEY: 'fixture-gemini',
+    }),
+    'openai',
+  );
+});
+
+test('standalone config exposes the resolved default AI provider without leaking keys', () => {
+  const keys = [
+    'OPENAI_API_KEY',
+    'GEMINI_API_KEY',
+    'GEV_DEFAULT_AI_PROVIDER',
+    'GEV_PREFER_CODEX_OAUTH',
+  ];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.GEV_DEFAULT_AI_PROVIDER;
+  delete process.env.GEV_PREFER_CODEX_OAUTH;
+  process.env.GEMINI_API_KEY = 'fixture-secret-gemini-key';
+  try {
+    const config = standaloneConfig({ mode: 'test' }, { nominatimStorageDir });
+    assert.equal(
+      config.define['import.meta.env.GEV_DEFAULT_AI_PROVIDER'],
+      '"gemini"',
+    );
+    assert.ok(
+      !JSON.stringify(config.define).includes('fixture-secret-gemini-key'),
+    );
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
   }
 });
 
