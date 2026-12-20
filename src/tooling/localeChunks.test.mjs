@@ -4,6 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
 import {
   localeCatalogsDevPlugin,
   localeChunkProblems,
@@ -116,4 +118,32 @@ test('the dev server imports each catalog as the JavaScript module it serves', (
   for (const locale of shippedCatalogLocales())
     assert.ok(code.includes(`import('./locales/${locale}.json')`), locale);
   assert.equal(plugin.transform(source, `${ROOT}/i18n/locale.js`), null);
+});
+
+test('on a real dev server the catalog imports reach the browser without the JSON attribute', async () => {
+  const transformed = async (plugins) => {
+    const server = await createServer({
+      root: fileURLToPath(new URL('../..', import.meta.url)),
+      configFile: false,
+      envFile: false,
+      logLevel: 'silent',
+      plugins,
+      optimizeDeps: { noDiscovery: true, include: [] },
+      server: { middlewareMode: true, hmr: false, watch: null },
+    });
+    try {
+      return (await server.transformRequest('/src/i18n/index.js')).code;
+    } finally {
+      await server.close();
+    }
+  };
+  // Vite keeps the attribute on its own, which is why the plugin exists.
+  assert.match(await transformed([]), /type: 'json'/);
+  const code = await transformed([localeCatalogsDevPlugin()]);
+  assert.doesNotMatch(code, /type: 'json'/);
+  for (const locale of shippedCatalogLocales())
+    assert.ok(
+      code.includes(`import("/src/i18n/locales/${locale}.json?import")`),
+      locale,
+    );
 });
