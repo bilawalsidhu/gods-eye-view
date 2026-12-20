@@ -27,6 +27,14 @@ export function createState({ sweepClock, overlayHost }) {
     _picks: new Map(),
     /** Drawn areas, culled by their feature's reference each sweep. */
     _surfaceItems: [],
+    /** Unraised coastal landing pins eligible for close-up async terrain anchoring. */
+    _landingPins: [],
+    /** Generation token invalidating in-flight terrain reads across redraw/disable/destroy. */
+    _groundGeneration: 0,
+    /** Active AbortControllers for close-up terrain height requests. */
+    _groundControllers: new Set(),
+    /** Clock used for terrain fallback cooldowns (shared with sweep gate). */
+    _sweepClock: sweepClock,
     /** Fetched JSON kept across disable/enable (see releaseDrawing). */
     _cachedCableJson: null,
     _cachedLandingJson: null,

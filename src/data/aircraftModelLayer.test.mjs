@@ -8,6 +8,7 @@ import {
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
+import { createScreenSpeed, paceHzForSpeed } from '../renderPace.js';
 import * as flightsPolicy from '../layers/flights/policy.js';
 
 // The flights layer's own model policy: its radii, ceiling and caps.
@@ -99,6 +100,7 @@ function fleetFixture(
     ids: () => [...positions.keys()],
     has: (id) => positions.has(id),
     position: (id) => positions.get(id),
+    positionAt: (id) => positions.get(id),
     course: () => 90,
     alpha: () => alphaOf,
     focus: () => focusOf,
@@ -158,9 +160,12 @@ function fleetFixture(
         models._modelRegimeActive(),
     },
   };
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const models = createAircraftModels({
     state,
     services: {
+      render: { isUpdateFrame: () => frame.update },
       aircraftPresentation: { isTr3b },
       camera: { trackedModelScaleForPixelCap: ({ baseScale }) => baseScale },
       focus: { focusNowMs: () => now, getFocusTarget: () => null },
@@ -180,6 +185,7 @@ function fleetFixture(
     models,
     state,
     parts,
+    frame,
     draw: base,
     fleet: () => base.set(fleetId),
     fleetId,
@@ -409,6 +415,18 @@ test('a tuning change reaches the icons on the next frame, icons shown or not', 
   const before = f.iconRecedeSyncs();
   f.models._fleetTick();
   assert.ok(f.iconRecedeSyncs() > before, 'the icons are told');
+});
+
+test('the fleet does its own work on update frames only, while the map draws every frame', () => {
+  const f = fleetFixture(new Map([['a1', near(1)]]));
+  const before = f.iconRecedeSyncs();
+  f.frame.update = false;
+  f.models._fleetTick();
+  f.models._updateTrackedModel();
+  assert.equal(f.iconRecedeSyncs(), before, 'nothing between update frames');
+  f.frame.update = true;
+  f.models._fleetTick();
+  assert.equal(f.iconRecedeSyncs(), before + 1, 'an update frame');
 });
 
 test('a contact not there yet at the time drawn has its fleet model hidden, as one beyond the horizon', () => {
@@ -708,7 +726,12 @@ test('with iconTrueSize, eligibility uses apparent world size and dissolves smoo
         pos: { x: 0, y: 0, z: 9_900 },
         size: [20, 20],
         scale: 1,
-        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        scaleByDistance: {
+          near: 1000,
+          nearValue: 1.5,
+          far: 8e6,
+          farValue: 0.5,
+        },
         trueSizeM: 70,
         show: true,
         dissolve: undefined,
@@ -721,7 +744,12 @@ test('with iconTrueSize, eligibility uses apparent world size and dissolves smoo
         pos: { x: 20, y: 0, z: 9_900 },
         size: [20, 20],
         scale: 0.8,
-        scaleByDistance: { near: 1000, nearValue: 0.75, far: 8e6, farValue: 0.5 },
+        scaleByDistance: {
+          near: 1000,
+          nearValue: 0.75,
+          far: 8e6,
+          farValue: 0.5,
+        },
         trueSizeM: 8,
         show: true,
         dissolve: undefined,
@@ -735,6 +763,7 @@ test('with iconTrueSize, eligibility uses apparent world size and dissolves smoo
     has: (id) => items.has(id),
     item: (id) => items.get(id),
     position: (id) => items.get(id).pos,
+    positionAt: (id) => items.get(id).pos,
     course: () => 90,
     alpha: () => 1,
     focus: () => 1,
@@ -813,7 +842,11 @@ test('with iconTrueSize, eligibility uses apparent world size and dissolves smoo
   base.ready(fleetId, 'wide');
   tick(100);
   assert.equal(base.set(fleetId).items.get('wide').show, true);
-  assert.equal(items.get('wide').show, true, 'kept visible during 180 ms dissolve');
+  assert.equal(
+    items.get('wide').show,
+    true,
+    'kept visible during 180 ms dissolve',
+  );
   assert.equal(items.get('wide').dissolve?.direction, 'out');
 
   // After 180 ms: sprite hides cleanly and clears dissolve.
@@ -827,7 +860,10 @@ test('with iconTrueSize, eligibility uses apparent world size and dissolves smoo
   tick(100);
   assert.equal(items.get('wide').show, true);
   assert.equal(items.get('wide').dissolve?.direction, 'in');
-  assert.ok(base.set(fleetId).items.has('wide'), '3D model kept alive during exit dissolve');
+  assert.ok(
+    base.set(fleetId).items.has('wide'),
+    '3D model kept alive during exit dissolve',
+  );
 
   // After 180 ms: 3D model is released and sprite settles opaque with no dissolve.
   tick(200);
@@ -867,7 +903,12 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
         pos: { x: 0, y: 0, z: 9_900 },
         size: [20, 20],
         scale: 1,
-        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        scaleByDistance: {
+          near: 1000,
+          nearValue: 1.5,
+          far: 8e6,
+          farValue: 0.5,
+        },
         trueSizeM: 67.7,
         show: true,
         dissolve: undefined,
@@ -880,7 +921,12 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
         pos: { x: 10, y: 0, z: 9_900 },
         size: [20, 20],
         scale: 0.7,
-        scaleByDistance: { near: 1000, nearValue: 1.0, far: 8e6, farValue: 0.5 },
+        scaleByDistance: {
+          near: 1000,
+          nearValue: 1.0,
+          far: 8e6,
+          farValue: 0.5,
+        },
         trueSizeM: 4.62,
         show: true,
         dissolve: undefined,
@@ -894,6 +940,7 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
     has: (id) => items.has(id),
     item: (id) => items.get(id),
     position: (id) => items.get(id).pos,
+    positionAt: (id) => items.get(id).pos,
     course: () => 90,
     alpha: () => 1,
     focus: () => 1,
@@ -985,7 +1032,11 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
   tick();
   assert.ok(base.set(fleetId).items.has('wide'), 'widebody pre-warmed hidden');
   assert.equal(base.set(fleetId).items.get('wide').show, false);
-  assert.equal(base.set(fleetId).items.has('zveh'), false, 'ZVEH car stays sprite at 3 km');
+  assert.equal(
+    base.set(fleetId).items.has('zveh'),
+    false,
+    'ZVEH car stays sprite at 3 km',
+  );
   base.ready(fleetId, 'wide');
   tick(100);
   assert.equal(
@@ -1000,7 +1051,10 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
   tick(100);
   assert.equal(base.set(fleetId).items.get('wide').show, true);
   const bandMinPx = base.set(fleetId).items.get('wide').minPixelSize;
-  assert.ok(bandMinPx > 0, `handoff band sends positive minPixelSize (${bandMinPx})`);
+  assert.ok(
+    bandMinPx > 0,
+    `handoff band sends positive minPixelSize (${bandMinPx})`,
+  );
 
   // Advance ONLY 16 ms (well inside 80 ms FLEET_DR_INTERVAL_MS!) and zoom to deep zoom (100 m above target):
   // per-frame _syncHandoffModelSizes drops widebody minPixelSize to exact 0 immediately!
@@ -1058,7 +1112,12 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
         pos: { x: 0, y: 0, z: 9_900 },
         size: [20, 20],
         scale: 1,
-        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        scaleByDistance: {
+          near: 1000,
+          nearValue: 1.5,
+          far: 8e6,
+          farValue: 0.5,
+        },
         trueSizeM: 70,
         show: true,
         dissolve: undefined,
@@ -1071,7 +1130,12 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
         pos: { x: 10, y: 0, z: 9_900 },
         size: [20, 20],
         scale: 1,
-        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        scaleByDistance: {
+          near: 1000,
+          nearValue: 1.5,
+          far: 8e6,
+          farValue: 0.5,
+        },
         trueSizeM: 0,
         show: true,
         dissolve: undefined,
@@ -1085,6 +1149,7 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
     has: (id) => items.has(id),
     item: (id) => items.get(id),
     position: (id) => items.get(id).pos,
+    positionAt: (id) => items.get(id).pos,
     course: () => 90,
     alpha: () => 1,
     focus: () => 1,
@@ -1156,7 +1221,10 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
 
   // Both true-size widebody AND trueSizeM=0 fallback inside addM admit models!
   tick();
-  assert.deepEqual([...base.set(fleetId).items.keys()].sort(), ['fallback', 'wide']);
+  assert.deepEqual([...base.set(fleetId).items.keys()].sort(), [
+    'fallback',
+    'wide',
+  ]);
 
   // Ready -> starts enter dissolve ('out') on fleet icon.
   base.ready(fleetId, 'wide');
@@ -1179,8 +1247,14 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
 });
 
 test('a contact with no reported altitude poses its gear by the height it is drawn at', () => {
-  assert.equal(partsAltitudeM({ altitude: null, renderAltitudeM: 10_000 }), 10_000);
-  assert.equal(partsAltitudeM({ altitude: 3_000, renderAltitudeM: 10_000 }), 3_000);
+  assert.equal(
+    partsAltitudeM({ altitude: null, renderAltitudeM: 10_000 }),
+    10_000,
+  );
+  assert.equal(
+    partsAltitudeM({ altitude: 3_000, renderAltitudeM: 10_000 }),
+    3_000,
+  );
   assert.equal(partsAltitudeM({ altitude: null, renderAltitudeM: null }), null);
 });
 
@@ -1196,4 +1270,87 @@ test('the pace draws as often as the fastest frames in view step: a rotor, or a 
   assert.equal(f.models._paceHz(nowMs), 25);
   // Long since a frame was drawn: the pace rests.
   assert.equal(f.models._paceHz(nowMs + 5_000), still);
+});
+
+test('empty sky below the 33.6 km model altitude ceiling idles instead of holding 30 FPS', () => {
+  const f = fleetFixture(new Map(), { eyeM: 5_000 });
+  const nowMs = Date.now();
+  assert.equal(f.models._modelRegimeActive(), true, 'still inside model band');
+  assert.equal(f.state._models.size, 0, 'no active 3D models');
+  const hz = f.models._paceHz(nowMs);
+  assert.ok(Number.isFinite(hz) && hz < 5, `empty low-alt sky: ${hz} Hz`);
+
+  // Cockpit contact mode still holds full pace even with an empty sky.
+  f.state._cockpitContactMode = true;
+  assert.equal(f.models._paceHz(nowMs), Infinity);
+  f.state._cockpitContactMode = false;
+
+  // Active 3D models still hold full pace.
+  f.state._models.set('a1', {});
+  assert.equal(f.models._paceHz(nowMs), Infinity);
+});
+
+test('a path ending sooner is read stretched to the pace span, as a full one', () => {
+  // The fixture's camera looks along -z from its eye; each icon moves
+  // sideways (+x) in front of it, 500 km away.
+  const eye = fromDegrees(-97.71, 30.21, 3_000_000);
+  const start = { x: eye.x, y: eye.y, z: eye.z - 500_000 };
+  const hzFor = (endsInMs, metresPerMs) => {
+    const f = fleetFixture(new Map([['a', start]]), { eyeM: 3_000_000 });
+    const t0 = 1_000_000; // the fixture's display clock
+    f.state._icons.shown = () => true;
+    f.state._icons.expires = () => (endsInMs == null ? null : t0 + endsInMs);
+    f.state._icons.positionAt = (id, clock, out) => {
+      out.x = start.x + metresPerMs * (clock.t - t0);
+      out.y = start.y;
+      out.z = start.z;
+      return out;
+    };
+    return f.models._paceHz(Date.now());
+  };
+  // 1 km in the half second left reads as twice that move over the full
+  // second: what `add` reads given the move and a scale of 2.
+  const speed = createScreenSpeed();
+  speed.begin(
+    { position: eye, direction: { x: 0, y: 0, z: -1 }, fovy: Math.PI / 3 },
+    0,
+  );
+  speed.add(start, { x: start.x + 1_000, y: start.y, z: start.z }, 2);
+  const expected = paceHzForSpeed(speed.pxPerSec(1));
+  const short = hzFor(500, 2);
+  assert.ok(expected > 0, `expected: ${expected}`);
+  assert.ok(
+    Math.abs(short - expected) <= expected * 1e-9,
+    `${short} vs ${expected}`,
+  );
+  // A full path's second of the same speed reads near it (its end is a
+  // little further along).
+  assert.ok(Math.abs(hzFor(null, 2) - expected) <= expected * 1e-4);
+});
+
+test('the pace works out where an icon is now only for those whose move ends in view', () => {
+  // The fixture's camera looks along -z from its eye.
+  const eye = fromDegrees(-97.71, 30.21, 3_000_000);
+  const at = (dz) => ({ x: eye.x, y: eye.y, z: eye.z + dz });
+  const f = fleetFixture(
+    new Map([
+      ['seen', at(-500_000)],
+      ['behind', at(500_000)],
+    ]),
+    { eyeM: 3_000_000 },
+  );
+  f.state._icons.shown = () => true;
+  f.state._icons.expires = () => null;
+  const asked = [];
+  const positionAt = f.state._icons.positionAt;
+  f.state._icons.positionAt = (id, clock, out) => {
+    asked.push(id);
+    return positionAt(id, clock, out);
+  };
+  const hz = f.models._paceHz(Date.now());
+  assert.ok(Number.isFinite(hz), `hz: ${hz}`);
+  // Two positions for the icon in view (where it ends, then where it is);
+  // one for the icon behind the eye, whose move is not counted.
+  assert.equal(asked.filter((id) => id === 'seen').length, 2);
+  assert.equal(asked.filter((id) => id === 'behind').length, 1);
 });

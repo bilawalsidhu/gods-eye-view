@@ -97,7 +97,7 @@ The one exact standalone-import exception is `server/providers/local.js` to
 back-edges. Voice actions use plain `src/data/feedState.js`. Settings
 filesystem hardening belongs in `server/standalone/key-setup-hardening.mjs`; its
 settings policy is unchanged.
-Test modules and the Node-only allocation benchmark are outside browser runtime.
+Test modules are outside browser runtime.
 
 ## Build and standalone server configuration
 
@@ -150,14 +150,16 @@ credited thumbnail; it has no fetch, DOM or Node dependency.
 ## Place-search and routing providers
 
 `gods-eye-view/server/providers/places` exports the Google nearby-place and
-text-search plugin, OSRM route registration, and their shared Node helpers.
+text-search plugin, Valhalla route registration, and their shared Node helpers.
 The existing Overpass plugin still mounts `/api/route` in its original order.
 Google credentials are resolved on each request; the default uses the existing
 server-key precedence, and callers may supply `resolveApiKey`.
 
 `gods-eye-view/sources/places` exports portable response projections for Google
-place results and OSRM route results/profile aliases, and the turn-by-turn
-steps (`normalizeOsrmSteps`) Core's `/api/route` serves with `steps=1`. These functions own no
+place results, route profile aliases, the Valhalla request and trip reading
+(`valhallaRequest`, `projectValhallaTrip`, `valhallaSteps`, `ROUTE_AVOID`) behind the
+routes and turn-by-turn steps Core's `/api/route` serves with `steps=1`, and
+the OSRM step reader (`normalizeOsrmSteps`) for hosts that still route through OSRM. These functions own no
 credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
@@ -487,9 +489,22 @@ these components; initial state and action results retain their existing shape.
 
 `ui/context/card` lets a custom layer open and close the Context panel's item
 card, and hear when the map selection changes
-(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). It imports
+(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). An
+application can also add its own section under an item card's actions
+(`addContextCardSection(component)`, which returns its removal); the
+component gets the card's `item` as `{layerId, id, label, lat, lon}`: `id` is
+null when the layer has none, and `lat`/`lon` are null while the card
+withholds or blurs the position. The section is not shown on a drawn shape's
+card (its workflows are on its Areas page), a mission's card, a camera shown
+in the Cameras list, or under a search needle. It imports
 nothing: the app's Context connects the card and the selection to it when it
 starts, and until then nothing opens and nothing is heard.
+
+An application can likewise add a section of its own to a Context list, under
+its filters (`addContextListSection(listId, component)`, which returns its
+removal); only the News list (`news`) shows them. The component gets `view`,
+the view the list renders (News: the layer's feed view), and `onParams`, which
+sets the list's layer params as the list's own controls do.
 
 ## Cockpit controls
 

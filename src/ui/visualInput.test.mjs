@@ -56,6 +56,7 @@ function shortcuts() {
     'cycleDetection',
     'toggleCctv',
     'copyCursorPoint',
+    'toggleNorthLock',
   ];
   const actions = Object.fromEntries(
     names.map((name) => [name, (...args) => calls.push([name, ...args])]),
@@ -119,6 +120,16 @@ test('P copies the point under the mouse once per press, not while held', () => 
   f.press('p', new Element('INPUT'));
   f.press('p', new Element(), { ctrlKey: true });
   assert.deepEqual(f.calls, [['copyCursorPoint'], ['copyCursorPoint']]);
+});
+
+test('Shift+N toggles north-lock once per press while plain N is left alone', () => {
+  const f = shortcuts();
+  f.press('n');
+  f.press('N', new Element(), { shiftKey: true });
+  f.press('N', new Element(), { shiftKey: true, repeat: true });
+  f.press('N', new Element('INPUT'), { shiftKey: true });
+  f.press('N', new Element(), { shiftKey: true, ctrlKey: true });
+  assert.deepEqual(f.calls, [['toggleNorthLock']]);
 });
 
 test('browser and system chords on a shortcut key run no shortcut', () => {

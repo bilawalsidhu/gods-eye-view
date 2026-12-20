@@ -3,7 +3,7 @@ import test from 'node:test';
 import { COVERAGE_RETRY_MS } from './cityMarkers.js';
 import { cityMarkerScene } from '../../testSupport/cityMarkerScene.mjs';
 
-const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+import { until } from '../../testSupport/until.mjs';
 
 test('a saved Paris row id does not fly to Lyon after the coverage changes', async (t) => {
   const clock = { now: 1_000_000 };
@@ -31,14 +31,19 @@ test('a saved Paris row id does not fly to Lyon after the coverage changes', asy
       },
     ],
   });
-  await wait();
+  // Each coverage read ends with state.notify: Mapillary's and KartaView's.
+  let reads = 0;
+  state.notify = () => {
+    reads += 1;
+  };
+  await until(() => reads === 2);
   const [paris] = markers.cities();
   assert.equal(paris.name, 'Paris');
   const countBefore = markers.shownCount();
   state.providers.get('kartaview').on = false;
   clock.now += COVERAGE_RETRY_MS;
   markers.update();
-  await wait();
+  await until(() => reads === 3);
   assert.equal(markers.cities()[0].name, 'Lyon');
   assert.equal(
     markers.shownCount(),

@@ -50,9 +50,48 @@ export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
 
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
 
-/** Landing-point pins: CSS pixels square, anchored at the bottom tip. */
+/** Luminous coastal blue-cyan tint for zoom-revealed landing-station nodes. */
+export const CABLE_NODE_COLOR = '#72e8ff';
 
-export const CABLE_PIN_SIZE_PX = 6;
+/** Landing-point glowing node sprite size (CSS px square, centered). */
+export const CABLE_NODE_SIZE_PX = 16;
+
+/** Legacy alias for callers referencing the default landing pin size. */
+export const CABLE_PIN_SIZE_PX = CABLE_NODE_SIZE_PX;
+
+/**
+ * GPU fade curve for coastal landing nodes: hidden past 2,000 km orbit and
+ * smoothly fading in as the camera approaches the coast.
+ */
+export const CABLE_NODE_FADE_BY_DISTANCE = Object.freeze({
+  near: 350_000,
+  nearValue: 0.96,
+  far: 2_000_000,
+  farValue: 0,
+});
+
+/**
+ * GPU scale curve for coastal landing nodes: delicate on regional approach,
+ * crisp luminous dot at coastal close-up.
+ */
+export const CABLE_NODE_SCALE_BY_DISTANCE = Object.freeze({
+  near: 50_000,
+  nearValue: 1.1,
+  far: 2_000_000,
+  farValue: 0.45,
+});
+
+/** Distance range (m) within which coastal landing nodes are drawn. */
+export const CABLE_NODE_DISPLAY_RANGE = Object.freeze([0, 2_000_000]);
+
+/** Camera altitude (m) below which visible coastal landing pins resolve real terrain heights. */
+export const CABLE_GROUND_MAX_ALTITUDE_M = 50_000;
+
+/** Maximum number of visible close-up landing stations resolved per async terrain pass. */
+export const CABLE_GROUND_MAX_BATCH = 32;
+
+/** Cooldown (ms) before retrying a landing station whose terrain read returned only geoid fallback. */
+export const CABLE_GROUND_FALLBACK_COOLDOWN_MS = 60_000;
 
 /**
  * Pin sizes a GeoJSON feature may ask for (`marker-size`), the simplestyle

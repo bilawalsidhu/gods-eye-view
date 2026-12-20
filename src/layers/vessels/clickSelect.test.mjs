@@ -259,6 +259,23 @@ test('a second click on the selected vessel follows it where the layer draws it;
   assert.equal(app.camera.follows.length, 1, 'no fresh follow');
 });
 
+// What never moves (an aid to navigation, a station, a platform) has nothing
+// to follow: a second click keeps it selected and leaves the camera be. A
+// distress beacon drifts, so it is followed as a ship is.
+test('a second click on an aid to navigation does not follow it; a beacon is followed', (t) => {
+  const app = vesselsLayer(t);
+  app.vessel.mmsi = '992351234';
+  app.click('v1');
+  app.click('v1');
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.camera.follows.length, 0);
+  assert.equal(app.state.selectedRecord, app.vessel, 'still selected');
+  app.other.mmsi = '970123456';
+  app.click('v2');
+  app.click('v2');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v2');
+});
+
 test('a click on another vessel or the map while following ends the follow', (t) => {
   const app = vesselsLayer(t);
   app.click('v1');
@@ -370,4 +387,86 @@ test('with Context installed, a second click where the ship was follows it and k
   assert.equal(clears, 0, 'Context keeps the card');
   app.click(null, { x: 100, y: 100 });
   assert.equal(clears, 1, 'elsewhere the map lets go');
+});
+
+test('releaseCameraOwnership stops vessel follow while keeping selection, trail, and Context card open', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = vesselsLayer(t);
+  const pinia = createPinia();
+  const vesselLayer = {
+    id: 'ais-live-vessels',
+    name: 'Vessels',
+    module: {
+      getAnalystRecords: () => [
+        {
+          id: 'v1',
+          name: 'NORTHERN STAR',
+          lat: app.vessel.lat,
+          lon: app.vessel.lon,
+          speedKt: 12,
+          course: 90,
+          type: 'Cargo',
+        },
+      ],
+      isSelected: (id) => app.state.selectedRecord?.id === String(id),
+      isFollowed: () => app.selection.isSelectedFollowed(),
+    },
+  };
+  t.after(
+    installEntityContext({
+      viewer: app.viewer,
+      pinia,
+      getDataManager: () => ({
+        isEnabled: () => true,
+        layers: new Map([['ais-live-vessels', vesselLayer]]),
+        getAll: () => [vesselLayer],
+      }),
+    }),
+  );
+  const store = useEntityCardStore(pinia);
+  assert.equal(store.select({ layerId: 'ais-live-vessels', id: 'v1' }), true);
+
+  // Single pick: selected, not followed.
+  app.click('v1');
+  assert.equal(app.state.selectedRecord, app.vessel);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.selection.releaseCameraOwnership(), true);
+  assert.equal(app.state.selectedRecord, app.vessel);
+  assert.equal(currentSelection()?.id, 'v1');
+  assert.equal(store.card?.key, 'ais-live-vessels:v1');
+
+  // Follow -> camera-only release stops follow, clears store.following,
+  // preserves selection & card, and allows re-following cleanly.
+  app.click('v1');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+  assert.equal(store.following, 'ais-live-vessels:v1');
+  assert.equal(app.selection.releaseCameraOwnership(), true);
+  assert.equal(app.camera.followed, null);
+  t.mock.timers.tick(300);
+  assert.equal(store.following, null);
+  assert.equal(store.card?.key, 'ais-live-vessels:v1');
+  assert.equal(app.state.selectedRecord, app.vessel);
+  assert.equal(currentSelection()?.id, 'v1');
+
+  // Repeated release is idempotent and Follow can resume cleanly.
+  assert.equal(app.selection.releaseCameraOwnership(), true);
+  assert.equal(app.selection.followSelected(), true);
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+});
+
+test('the selected vessel is a wheel-zoom anchor: where it is drawn, and its speed', (t) => {
+  const app = vesselsLayer(t);
+  app.vessel.speed = 12;
+  app.drawAt(8);
+  app.click('v1');
+  const anchor = currentSelection()?.zoomAnchor?.();
+  assert.ok(anchor, 'the selection carries an anchor');
+  assert.ok(
+    distance(anchor.position, fromDegrees(app.vessel.lon, app.vessel.lat, 8)) <
+      1e-6,
+    'its drawn position',
+  );
+  assert.ok(Math.abs(anchor.speedMps - 12 * 0.514444) < 0.01, '12 kn in m/s');
+  assert.equal(anchor.minRangeM, 150);
+  assert.equal(anchor.clockId, 'ais-live-vessels');
 });

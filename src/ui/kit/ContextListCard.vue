@@ -4,8 +4,7 @@ import { reactive } from 'vue';
 // The card's per-card memory for the session and the split of its items
 // into groups for the bar under its heading.
 
-/** Rows on a page of every Context list. */
-export const LIST_PAGE_SIZE = 5;
+import { LIST_PAGE_SIZE } from '../contextNearby.js';
 
 /** How many groups the bar names before "Other". */
 export const GROUPS_NAMED = 3;
@@ -97,7 +96,7 @@ const props = defineProps({
   title: { type: String, required: true },
   /** A Material Symbols name. */
   icon: { type: String, default: '' },
-  /** The feed dot: `nominal`, `loading`, `stale`, …, with its words. */
+  /** The feed dot: `nominal`, `loading`, `stale`, `attention`, …, with its words. */
   tone: { type: String, default: 'nominal' },
   toneText: { type: String, default: '' },
   items: { type: Array, default: () => [] },
@@ -113,10 +112,21 @@ const props = defineProps({
   query: { type: String, default: '' },
   /** An item's group for the bar; no bar when not given. */
   groupBy: { type: Function, default: null },
+  /** How many groups the bar names before Other. */
+  groupsNamed: { type: Number, default: GROUPS_NAMED },
+  /** No block around the card, and its head a plain section label: no feed
+   * dot or icon, the count at its end. */
+  plain: Boolean,
   /** Which listed items belong to the headline count and breakdown. */
   summaryFilter: { type: Function, default: null },
   /** Let this roster fold away its filters, rows and pager. */
   collapsible: Boolean,
+  /** The caller draws Previous and Next in its filter slot, from the slot's
+   * `pager` and `turn`; none under the rows. */
+  pagerInFilter: Boolean,
+  /** The head for screen readers only: a card that is a tab's whole content,
+   * whose tab already names it. */
+  hideHead: Boolean,
   /** Keep matching rows open during search. */
   forceOpen: Boolean,
   /** The key of the item whose detail shows, or null for the list. */
@@ -211,7 +221,8 @@ const summaryItems = computed(() =>
 const providerGroups = computed(() => {
   if (!props.groupBy && !props.pageWindow?.groups) return [];
   const parts =
-    props.pageWindow?.groups ?? groupSplit(summaryItems.value, props.groupBy);
+    props.pageWindow?.groups ??
+    groupSplit(summaryItems.value, props.groupBy, props.groupsNamed);
   const other = t('Other');
   const aggregate = parts.some((part) => !part.other && part.label === other)
     ? t('Remaining groups')
@@ -273,6 +284,15 @@ const rangeText = computed(() =>
     total: formatNumber(total.value),
   }),
 );
+// Where the page stands, for a caller that draws its own Previous and Next.
+const pager = computed(() => ({
+  paged: paged.value,
+  from: first.value + 1,
+  to: Math.min(first.value + pageView.value.size, total.value),
+  total: total.value,
+  atStart: atStart.value,
+  atEnd: atEnd.value,
+}));
 // At either end its button stays focusable (aria-disabled), so a key held
 // on Next never drops focus to the page.
 function turn(step) {
@@ -488,15 +508,21 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="view-context__block nearby-lists context-list-card"
+    :class="{
+      'context-list-card--detail': detailShown,
+      'context-list-card--plain': plain,
+    }"
     :data-list-card="id"
     :aria-labelledby="headId"
   >
     <h4
       :id="headId"
       class="view-context__block-head context-list-card__head"
+      :class="{ 'context-list-card__head--hidden': hideHead }"
       tabindex="-1"
     >
       <i
+        v-if="!plain"
         class="view-context__dot"
         :class="`view-context__dot--${tone}`"
         :role="toneText ? 'img' : undefined"
@@ -505,7 +531,7 @@ onBeforeUnmount(() => {
         :title="toneText || undefined"
       ></i>
       <UiIcon
-        v-if="icon"
+        v-if="icon && !plain"
         class="entity-mark entity-mark--glyph"
         :name="icon"
         :size="null"
@@ -572,7 +598,13 @@ onBeforeUnmount(() => {
       <slot name="detail" :item="selectedItem" :close="back" />
     </div>
     <template v-if="!detailShown">
-      <slot v-if="rowsOpen" name="filter" :page-items="pageRows" />
+      <slot
+        v-if="rowsOpen"
+        name="filter"
+        :page-items="pageRows"
+        :pager="pager"
+        :turn="turn"
+      />
       <p
         v-if="presentationState === 'loading'"
         class="context-list-card__state"
@@ -645,6 +677,7 @@ onBeforeUnmount(() => {
           </ul>
           <!-- Previous, where the page is, Next: carets only. -->
           <nav
+            v-if="!pagerInFilter"
             class="context-list-card__pager"
             :class="{ 'context-list-card__pager--paged': paged }"
             :aria-label="t('Pages')"

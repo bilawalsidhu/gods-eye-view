@@ -14,18 +14,17 @@ import {
   aircraftModelSpec,
   fleetModelSet,
 } from '../../data/fleetModels.js';
-import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   feedJudgement,
   judgeFix,
   quadrantSuspects,
 } from '../../data/positionPlausibility.js';
 import {
-  GROUND_FLOOR_CLAMP_RADIUS_KM,
   GROUND_FLOOR_WARM_MAX_ALT_M,
   LANDED_MISSING_POLL_LIMIT,
   MISSING_POLL_LIMIT,
   TRACKED_RETENTION_MS,
+  floorNearEye,
   isSimulated,
 } from './recordPolicy.js';
 
@@ -110,6 +109,7 @@ export class FlightRecords {
     {
       viewerLatDeg,
       viewerLonDeg,
+      viewerHeightKm = 0,
       trackedId,
       floorWarmPoints,
       followsClock = false,
@@ -320,11 +320,10 @@ export class FlightRecords {
       // Grounded contacts near the viewer feed the floor warm/sampler
       // (the only ones whose exact height is visible; far contacts are
       // subpixel and always-on-top anyway).
-      if (
-        viewerLatDeg != null &&
-        approxDistanceKm(viewerLatDeg, viewerLonDeg, lat, lon) <=
-          GROUND_FLOOR_CLAMP_RADIUS_KM
-      ) {
+      // A parked contact's cell is read once and stays warm, so it is warmed
+      // from any height, ready when the camera comes down to it; the
+      // selected one too, only within the radius like the rest.
+      if (floorNearEye(viewerLatDeg, viewerLonDeg, 0, lat, lon)) {
         floorWarmPoints.push({ lat, lon });
       }
       // Last synchronous resort for a BRAND-NEW grounded contact with NO
@@ -397,27 +396,31 @@ export class FlightRecords {
     // elevated field, and rollout traffic still reported airborne renders from it.
     // Clamping every global contact would need unbounded terrain resolution; instead the
     // clamp covers the TRACKED contact (always) plus every low contact
-    // within GROUND_FLOOR_CLAMP_RADIUS_KM of the viewer — the only ones
-    // whose burial is visible. Cells warm in one batch after the loop.
+    // within GROUND_FLOOR_CLAMP_RADIUS_KM of the camera, its height counted
+    // (floorNearEye) — the only ones whose burial is visible. Cells warm in one batch after the loop.
     // Airborne only (grounded planes keep the surface-cache path above).
     // The ground under the contact in its render height's reference, where
     // the warm cache knows it: the surface it stands on, or the floor under a
     // low contact near the view. A landing is judged above it.
     let groundM = onGround ? surfaceM : null;
+    // The selected one reads the floor already known under it wherever it
+    // is; only one near the camera, its height counted, asks for a new one:
+    // from a whole-globe view none does.
+    const nearEye =
+      !onGround &&
+      renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
+      floorNearEye(viewerLatDeg, viewerLonDeg, viewerHeightKm, lat, lon);
     if (
       !onGround &&
       renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
-      (icao24 === trackedId ||
-        (viewerLatDeg != null &&
-          approxDistanceKm(viewerLatDeg, viewerLonDeg, lat, lon) <=
-            GROUND_FLOOR_CLAMP_RADIUS_KM))
+      (nearEye || icao24 === trackedId)
     ) {
       groundM = cachedGroundFloor(lat, lon);
       // A record with its own fixes around the time is placed on them, and
       // they are raised one by one (timelineRecord.js): lifted here, it would
       // lift them all.
       if (!ownFloor) renderAltitudeM = floorAltitudeM(renderAltitudeM, groundM);
-      floorWarmPoints.push({ lat, lon });
+      if (nearEye) floorWarmPoints.push({ lat, lon });
     }
 
     // Landing/takeoff transition: the on_ground flip restyles IN PLACE.

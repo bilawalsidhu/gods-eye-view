@@ -42,19 +42,21 @@ const STATION_NAME =
   /^(ISS\b|TIANGONG|TIANHE|WENTIAN|MENGTIAN|CSS\b|SHENZHOU|TIANZHOU|SOYUZ|PROGRESS|CREW DRAGON|DRAGON|CYGNUS|STARLINER|HTV\b|AXIOM)/i;
 const STARLINK_NAME = /^STARLINK/i;
 const IMAGING_NAME =
-  /^(SENTINEL|LANDSAT|WORLDVIEW|GEOEYE|PLEIADES|SPOT[ -]\d|ICEYE|CAPELLA|UMBRA|FLOCK|SKYSAT|PELICAN|SUPERDOVE|DOVE\b|NOAA[ -]?\d|GOES|METEOSAT|METOP|HIMAWARI|FENGYUN|FY-?\d|GAOFEN|JILIN|SUPERVIEW|KOMPSAT|RADARSAT|RCM-|TERRA\b|AQUA\b|SUOMI NPP|JPSS|CARTOSAT|RESOURCESAT|RISAT|EOS-\d|ALOS|COSMO-SKYMED|CSG-|TERRASAR|TANDEM-X|PAZ\b|SAOCOM|KANOPUS|RESURS|METEOR-M|ELEKTRO-L|ARKTIKA-M|YAOGAN|NUSAT|NEWSAT|BLACKSKY|GLOBAL-\d|GHGSAT|LEMUR|HAIYANG|HY-\d|ZIYUAN|ZY-\d|TIANHUI|SWOT|ICESAT|GRACE|CRYOSAT|SMAP|SMOS|PROBA-V|DEIMOS|THEOS|GOKTURK|EROS|OFEQ|OPTSAT|PRISMA|ENMAP|NISAR|BIOMASS|EARTHCARE|FORMOSAT|CBERS|AMAZONIA|SICH|DMSP|ELECTRO)/i;
+  /^(SENTINEL|LANDSAT|WORLDVIEW|LEGION[ -]?\d|GEOEYE|PLEIADES|SPOT[ -]\d|ICEYE|CAPELLA|UMBRA|FLOCK|SKYSAT|PELICAN|TANAGER|SUPERDOVE|DOVE\b|NOAA[ -]?\d|GOES|METEOSAT|METOP|HIMAWARI|FENGYUN|FY-?\d|GAOFEN|JILIN|SUPERVIEW|KOMPSAT|RADARSAT|RCM-|TERRA\b|AQUA\b|SUOMI NPP|JPSS|CARTOSAT|RESOURCESAT|RISAT|EOS-\d|ALOS|COSMO-SKYMED|CSG-|TERRASAR|TANDEM-X|PAZ\b|SAOCOM|KANOPUS|RESURS|METEOR-M|ELEKTRO-L|ARKTIKA-M|YAOGAN|NUSAT|NEWSAT|BLACKSKY|GLOBAL-\d|GHGSAT|LEMUR|HAIYANG|HY-\d|ZIYUAN|ZY-\d|TIANHUI|SWOT|ICESAT|GRACE|CRYOSAT|SMAP|SMOS|PROBA-V|DEIMOS|THEOS|GOKTURK|EROS|OFEQ|OPTSAT|PRISMA|ENMAP|NISAR|BIOMASS|EARTHCARE|FORMOSAT|CBERS|AMAZONIA|SICH|DMSP|ELECTRO)/i;
+const NAV_NAME =
+  /^(NAVSTAR|GPS\b|GLONASS|GSAT0|GALILEO|BEIDOU|QZS|IRNSS|NVS-)/i;
 const TELECOM_NAME =
-  /^(ONEWEB|IRIDIUM|GLOBALSTAR|ORBCOMM|INTELSAT|IS-\d|SES[ -]?\d|ASTRA|EUTELSAT|INMARSAT|VIASAT|ECHOSTAR|DIRECTV|SIRIUS|XM-|TDRS|NAVSTAR|GPS\b|GLONASS|GSAT0|GALILEO|BEIDOU|QZS|IRNSS|NVS-|KUIPER|LYNK|BLUEBIRD|O3B|TELESAT|ANIK|NIMIQ|AMAZONAS|HISPASAT|ARABSAT|NILESAT|TURKSAT|YAMAL|EXPRESS-|CHINASAT|ZHONGXING|APSTAR|ASIASAT|THAICOM|MEASAT|JCSAT|SUPERBIRD|OPTUS|SKYNET|WGS|MUOS|AEHF|MILSTAR|QIANFAN|GUOWANG|SPACEMOBILE|GONETS|MERIDIAN|LUCH|RADUGA|SKYTERRA|TERRESTAR|SPACEWAY|HYLAS|ARSAT|AMOS|BADR|KA-SAT|YAHSAT|THURAYA|SICRAL|GOVSAT)/i;
+  /^(ONEWEB|IRIDIUM|GLOBALSTAR|ORBCOMM|INTELSAT|IS-\d|SES[ -]?\d|ASTRA|EUTELSAT|INMARSAT|VIASAT|ECHOSTAR|DIRECTV|SIRIUS|XM-|TDRS|KUIPER|LYNK|BLUEBIRD|O3B|TELESAT|ANIK|NIMIQ|AMAZONAS|HISPASAT|ARABSAT|NILESAT|TURKSAT|YAMAL|EXPRESS-|CHINASAT|ZHONGXING|APSTAR|ASIASAT|THAICOM|MEASAT|JCSAT|SUPERBIRD|OPTUS|SKYNET|WGS|MUOS|AEHF|MILSTAR|QIANFAN|GUOWANG|SPACEMOBILE|GONETS|MERIDIAN|LUCH|RADUGA|SKYTERRA|TERRESTAR|SPACEWAY|HYLAS|ARSAT|AMOS|BADR|KA-SAT|YAHSAT|THURAYA|SICRAL|GOVSAT)/i;
 
 const IMAGING_PURPOSE =
   /earth observation|earth\/space observation|earth science|meteorolog|surveillance/i;
-const TELECOM_PURPOSE = /communications|navigation|positioning/i;
+const NAV_PURPOSE = /navigation|positioning/i;
+const TELECOM_PURPOSE = /communications/i;
 
 /**
  * Groups whose members are, by default, of one class. Not stations: it also
- * carries CubeSats deployed from the ISS. `classified` is the amateur
- * observers' classified satellites: reconnaissance, imaging and signals
- * intelligence, which the imaging class covers as surveillance.
+ * carries CubeSats deployed from the ISS. Not `classified`, which is a class
+ * of its own (see `classifySatellite`).
  */
 const GROUP_CLASS = Object.freeze({
   dense: 'starlink',
@@ -63,13 +65,20 @@ const GROUP_CLASS = Object.freeze({
   weather: 'imaging',
   planet: 'imaging',
   sar: 'imaging',
-  'gps-ops': 'telecom',
-  glonass: 'telecom',
-  'glo-ops': 'telecom',
-  galileo: 'telecom',
+  spire: 'imaging',
+  noaa: 'imaging',
+  goes: 'imaging',
+  'gps-ops': 'nav',
+  glonass: 'nav',
+  'glo-ops': 'nav',
+  galileo: 'nav',
+  beidou: 'nav',
   geo: 'telecom',
+  oneweb: 'telecom',
+  kuiper: 'telecom',
+  qianfan: 'telecom',
+  'iridium-NEXT': 'telecom',
   science: 'probes',
-  classified: 'imaging',
 });
 
 /** CelesTrak groups named for an orbit, not a mission: the last resort. */
@@ -94,7 +103,7 @@ function launchYearOf(launchDate) {
  *   satellite in both `visual` and `resource` is still imaging. `launchYear` is
  *   the TLE designator's; SATCAT's launch date wins where it has one (an
  *   object deployed from the ISS carries the station's 1998 designator).
- * @returns {'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris'}
+ * @returns {'stations'|'imaging'|'nav'|'telecom'|'starlink'|'probes'|'debris'|'classified'}
  */
 export function classifySatellite({
   noradId,
@@ -119,6 +128,11 @@ export function classifySatellite({
   if (!objectType && group === 'classified' && OBSERVER_DEBRIS_NAME.test(label))
     return 'debris';
   if (status !== null && DEAD_STATUSES.has(status)) return 'debris';
+  // The amateur observers' satellites, which no official catalog lists, are
+  // a class of their own, whatever their mission: reconnaissance, signals
+  // intelligence, early warning, data relay. Only where their set won: one
+  // CelesTrak also carries keeps its CelesTrak class.
+  if (group === 'classified') return 'classified';
 
   // CelesTrak's stations group also carries the CubeSats deployed from the
   // ISS (they share its 1998-067 designator): only a station or a visiting
@@ -131,10 +145,12 @@ export function classifySatellite({
     ? ''
     : ucs?.purpose || '';
   if (IMAGING_PURPOSE.test(purpose)) return 'imaging';
+  if (NAV_PURPOSE.test(purpose)) return 'nav';
   if (TELECOM_PURPOSE.test(purpose)) return 'telecom';
   if (purpose) return 'probes';
 
   if (IMAGING_NAME.test(label)) return 'imaging';
+  if (NAV_NAME.test(label)) return 'nav';
   if (TELECOM_NAME.test(label)) return 'telecom';
 
   // UCS lists working satellites only: a payload it never knew, whose SATCAT

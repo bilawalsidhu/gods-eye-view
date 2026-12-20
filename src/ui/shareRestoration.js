@@ -172,6 +172,7 @@ export class ShareRestoration {
     feedback,
     updateFeedback,
     applyFollowOffset = null,
+    syncTrackedCard = null,
     startLayers = [],
   }) {
     // The layers a bare address starts with; a link names its own.
@@ -187,6 +188,9 @@ export class ShareRestoration {
       // (entity, offset) => disposer: frame a followed entity from a shared
       // follow offset (shareFollow.js).
       applyFollowOffset,
+      // (result) => void: passively adopt the restored entity into entityCardStore
+      // without forcing collapsed Context open so 3D sensor cones hydrate on cold links.
+      syncTrackedCard,
     });
     this._lifetime = new UiLifetime();
     this._disposed = false;
@@ -700,6 +704,7 @@ export class ShareRestoration {
     }
     if (result.classification === 'followed') {
       this._applySharedFollowOffset(result);
+      this.syncTrackedCard?.(result);
       return;
     }
     if (result.classification === 'cancelled') return;

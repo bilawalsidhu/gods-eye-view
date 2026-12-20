@@ -20,6 +20,7 @@ import { toRadians } from '../geo/index.js';
 import { t, translateKnown } from '../i18n/index.js';
 import { GOOGLE_LABEL } from '../layers/streetLevel/providers/google/policy.js';
 import { STREET_LEVEL_LAYER_ID } from '../layers/streetLevel/policy.js';
+import { externalMediaAllowed } from '../privacy/externalMedia.js';
 import { cameraOf } from '../render/rendererOf.js';
 import {
   findDataLayerRow,
@@ -371,7 +372,9 @@ export function installViews({
       // On a phone Data Layers sits in a tab sheet: open it so OPEN shows.
       shell.revealPanel?.(DATA_LAYERS_PANEL_ID);
       await showStreetLevelRow(windowRef?.document ?? globalThis.document);
-      shell._showToast?.(armedToast());
+      // While Google waits for permission the row shows its notice and Load,
+      // not OPEN.
+      if (externalMediaAllowed('google')) shell._showToast?.(armedToast());
     }
   };
   const startStreetLevel = linkedStreetLevel(hashParams);

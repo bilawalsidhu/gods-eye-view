@@ -28,6 +28,7 @@ import {
   drawnLineSets,
   tileCentre,
 } from '../../../../testSupport/streetLevelFakes.mjs';
+import { turns } from '../../../../testSupport/until.mjs';
 import { fakeDrawPort } from '../../../../testSupport/fakeDrawPort.mjs';
 import {
   encodePanoramaxTile,
@@ -448,7 +449,7 @@ test('a click on a line with no ground under it changes nothing: the open sequen
     true,
     'the click is the provider’s, even with nothing to open',
   );
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await turns();
   assert.equal(env.instance.sequenceStats().selectedId, 'x');
   assert.equal(cones.count(), 6);
   assert.equal(env.source.calls.tiles.length, asked);
@@ -1059,7 +1060,7 @@ test('a lookup that comes back after the user moved on does not move the cones',
   await late;
   // The first lookup answers anyway (a source that ignores the abort).
   held.release();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await turns();
   await env.instance.selectSequence('long');
   assert.ok(await until(() => !env.instance.sequenceStats().loading));
   const [lon, lat] = items[399].geometry.coordinates;
@@ -1125,41 +1126,37 @@ function acrossWestEdge() {
   return { items, west };
 }
 
-test(
-  'the open picture’s own tile draws its cones at once; a neighbour’s join as it arrives',
-  { timeout: 10_000 },
-  async (t) => {
-    const { items, west } = acrossWestEdge();
-    const tiles = pictureTiles(items);
-    let release = null;
-    const env = await mounted({
-      items,
-      tiles: async (tile) => {
-        if (`${tile.z}/${tile.x}/${tile.y}` === west)
-          await new Promise((go) => (release = go));
-        return tiles(tile);
-      },
-    });
-    const cones = await withCones(t, env);
-    await env.instance.viewer.open('e-0');
-    const [lon, lat] = items[0].geometry.coordinates;
-    assert.equal(
-      pictureTilesAround({ lon, lat }).length,
-      2,
-      'the west neighbour is read too',
-    );
-    // Not awaited: a load that waited for the neighbour would hang here.
-    env.instance.selectSequence('e');
-    assert.ok(await until(() => release !== null), 'the neighbour is held');
-    assert.ok(
-      await until(() => cones.count() === 1),
-      'the home tile’s cone shows',
-    );
-    assert.deepEqual(cones.ids(), ['e-0']);
-    release();
-    assert.ok(await until(() => cones.count() === 2), 'the neighbour’s joins');
-  },
-);
+test('the open picture’s own tile draws its cones at once; a neighbour’s join as it arrives', async (t) => {
+  const { items, west } = acrossWestEdge();
+  const tiles = pictureTiles(items);
+  let release = null;
+  const env = await mounted({
+    items,
+    tiles: async (tile) => {
+      if (`${tile.z}/${tile.x}/${tile.y}` === west)
+        await new Promise((go) => (release = go));
+      return tiles(tile);
+    },
+  });
+  const cones = await withCones(t, env);
+  await env.instance.viewer.open('e-0');
+  const [lon, lat] = items[0].geometry.coordinates;
+  assert.equal(
+    pictureTilesAround({ lon, lat }).length,
+    2,
+    'the west neighbour is read too',
+  );
+  // Not awaited: a load that waited for the neighbour would hang here.
+  env.instance.selectSequence('e');
+  assert.ok(await until(() => release !== null), 'the neighbour is held');
+  assert.ok(
+    await until(() => cones.count() === 1),
+    'the home tile’s cone shows',
+  );
+  assert.deepEqual(cones.ids(), ['e-0']);
+  release();
+  assert.ok(await until(() => cones.count() === 2), 'the neighbour’s joins');
+});
 
 test('a neighbour tile that failed is not counted as shown: › into it re-centres the cones there', async (t) => {
   const { items, west } = acrossWestEdge();
@@ -1300,6 +1297,10 @@ test('a server error on the clicked sequence’s box search still falls back to 
 for (const order of ['500-first', '429-first']) {
   test(`a 429 on the clicked sequence stops the fallback (${order})`, async () => {
     const calls = [];
+    // The delayed search answers only once the other's answer is in and a
+    // turn has let its failure be handled (all in-process, microtasks).
+    let firstAnswered;
+    const answered = new Promise((resolve) => (firstAnswered = resolve));
     const fetchImpl = async (url) => {
       const u = new URL(String(url));
       const clicked = u.searchParams.get('collections') === 'clicked';
@@ -1307,7 +1308,10 @@ for (const order of ['500-first', '429-first']) {
       if (clicked) {
         const box = u.searchParams.has('bbox');
         const delayed = order === '500-first' ? box : !box;
-        if (delayed) await new Promise((r) => setTimeout(r, 30));
+        if (delayed) {
+          await answered;
+          await new Promise((r) => setImmediate(r));
+        } else firstAnswered();
         if (!box) return new Response('oops', { status: 500 });
         return new Response('slow down', {
           status: 429,

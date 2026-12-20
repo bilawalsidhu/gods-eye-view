@@ -10,6 +10,11 @@ import { t, msg, onLocaleChange } from '../i18n/index.js';
 import { h, render as renderVue } from 'vue';
 import BhoteKoshiMediaCards from '../ui/bhoteKoshi/BhoteKoshiMediaCards.vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import {
+  externalMediaAllowed,
+  externalMediaProviderName,
+  onExternalMediaChange,
+} from '../privacy/externalMedia.js';
 
 const YOUTUBE_HOSTS = new Set([
   'youtube.com',
@@ -49,6 +54,21 @@ const MEDIA_PRECONNECT_ORIGINS = Object.freeze({
   ]),
   facebook: Object.freeze(['https://www.facebook.com']),
 });
+
+/**
+ * The provider whose server `url` is on (one a preconnect reaches), or null.
+ */
+export function mediaProviderOfUrl(url) {
+  let origin;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return null;
+  }
+  for (const [provider, origins] of Object.entries(MEDIA_PRECONNECT_ORIGINS))
+    if (origins.includes(origin)) return provider;
+  return null;
+}
 
 // Known English from public/events/bhote-koshi-2026/event.json, translated at
 // display (whole or by " · " parts). Anything else shows as authored.
@@ -466,10 +486,7 @@ const YOUTUBE_PHASE_LABELS = Object.freeze({
 });
 
 function providerLabel(provider) {
-  return (
-    { youtube: 'YOUTUBE', facebook: 'FACEBOOK', x: 'X' }[provider] ||
-    t('SOURCE')
-  );
+  return externalMediaProviderName(provider)?.toUpperCase() || t('SOURCE');
 }
 
 function isPortraitMedia(media = {}) {
@@ -604,6 +621,9 @@ function createRoot(documentRef, viewer) {
  * Render one provider-owned player/post in a geographically anchored DOM card.
  * YouTube and Facebook sources use their provider player; approved local clips
  * remain available to bhoteKoshiEvent as a fallback when no embed is supported.
+ * Where the host asks first (src/privacy/externalMedia.js), a provider not yet
+ * allowed is neither preloaded nor preconnected: its card shows the permission
+ * notice and loads the provider once the viewer allows it.
  */
 export function createBhoteKoshiEmbeddedMedia({
   viewer,
@@ -660,6 +680,7 @@ export function createBhoteKoshiEmbeddedMedia({
           entering: current.entering,
           leaving: current.leaving,
           unavailable: current.unavailable,
+          consent: current.consent,
           label: current.label(),
           title: current.title(),
           status: current.status(),
@@ -676,6 +697,17 @@ export function createBhoteKoshiEmbeddedMedia({
     );
   }
   const offLocale = onLocaleChange(render);
+  // Permission flipped: drop a refused warmed player, and show the current
+  // card again (notice or player).
+  const offExternalMedia = onExternalMediaChange(() => {
+    if (warmRecord && !externalMediaAllowed(warmRecord.provider)) clearWarm();
+    const current = record;
+    if (!current) return;
+    if (current.consent === externalMediaAllowed(current.source.provider)) {
+      hide({ immediate: true, preserveWarm: true });
+      show(current.showArgs);
+    }
+  });
   const leavingRecords = new Set();
 
   /** Word a card's status and draw it. */
@@ -902,7 +934,11 @@ export function createBhoteKoshiEmbeddedMedia({
   function warm({ observation, sourceUrl } = {}) {
     const media = observation?.media || {};
     const source = resolveEmbeddedMediaSource(sourceUrl || media.sourceUrl);
-    if (!source || source.provider === 'x') {
+    if (
+      !source ||
+      source.provider === 'x' ||
+      !externalMediaAllowed(source.provider)
+    ) {
       clearWarm();
       return false;
     }
@@ -921,11 +957,12 @@ export function createBhoteKoshiEmbeddedMedia({
       host.setAttribute('aria-hidden', 'true');
       root.append(host);
       const facebookSession = createFacebookSession(source, host);
-      warmRecord = { key, facebookSession };
+      warmRecord = { key, provider: source.provider, facebookSession };
       return true;
     }
     warmRecord = {
       key,
+      provider: source.provider,
       frame: {
         src: embeddedMediaFrameUrl(source, {
           autoplay: false,
@@ -1012,6 +1049,12 @@ export function createBhoteKoshiEmbeddedMedia({
 
   function setPlayback(playing) {
     if (!playing) clearWarm();
+    // A notice plays nothing; the card shown once its provider is allowed
+    // follows the latest play or pause.
+    if (record?.consent) {
+      record.showArgs.autoplay = playing;
+      return false;
+    }
     // Removing an uncontrolled provider frame also cancels delayed autoplay.
     // Provider commands alone cannot stop a frame that has not loaded yet.
     if (!playing && record && !record.facebookSession) {
@@ -1033,15 +1076,20 @@ export function createBhoteKoshiEmbeddedMedia({
       source.provider === 'youtube'
         ? Math.max(0, Number(media.embedStartAtSec ?? media.clipInSec) || 0)
         : 0;
-    ensureProviderConnections(documentRef, source.provider);
+    // Nothing reaches a provider the viewer has not allowed: not even a
+    // preconnect.
+    const consent = !externalMediaAllowed(source.provider);
+    if (!consent) ensureProviderConnections(documentRef, source.provider);
     const endAtSec = media.embedEndAtSec;
     const warmKey = `${source.provider}:${source.id || source.url}:${startAtSec}:${endAtSec ?? ''}`;
-    const key =
+    const key = `${
       source.provider === 'facebook'
         ? warmKey
-        : `${warmKey}:${autoplay ? 1 : 0}`;
+        : `${warmKey}:${autoplay ? 1 : 0}`
+    }${consent ? ':consent' : ''}`;
     if (record?.key === key) {
       record.anchor = anchor;
+      record.showArgs = { observation, anchor, autoplay, sourceUrl };
       if (source.provider === 'facebook') setPlayback(autoplay);
       position();
       return true;
@@ -1063,6 +1111,10 @@ export function createBhoteKoshiEmbeddedMedia({
       entering: false,
       leaving: false,
       unavailable: false,
+      consent,
+      // What show() was given, to show the card again when its permission
+      // flips.
+      showArgs: { observation, anchor, autoplay, sourceUrl },
       label: () =>
         t('Embedded {provider} media for {source}', {
           provider: providerName(),
@@ -1087,7 +1139,7 @@ export function createBhoteKoshiEmbeddedMedia({
       if (element) current[name] = element;
     };
     let controlled = false;
-    if (source.provider === 'youtube') {
+    if (!consent && source.provider === 'youtube') {
       const url = new URL(
         embeddedMediaFrameUrl(source, {
           autoplay,
@@ -1132,29 +1184,31 @@ export function createBhoteKoshiEmbeddedMedia({
     cards.push(current);
     render();
 
-    if (source.provider === 'x') {
-      void mountX(current, token);
-    } else if (source.provider === 'facebook') {
-      bindFacebook(current, token, warmKey, autoplay);
-    } else if (controlled) {
-      current.youtubeSession = createTrimmedYouTubePlayback({
-        iframe: current.frameElement,
-        endAtSec: Number(endAtSec),
-        startAtSec,
-        globalRef,
-        loadApi: () => youtubeLoader(documentRef, globalRef),
-        isCurrent: () => token === generation && record === current,
-        onStatus: (phase) => {
-          if (phase !== 'completed')
-            setStatus(current, () =>
-              t('YOUTUBE {state} · OPEN ORIGINAL', {
-                state: YOUTUBE_PHASE_LABELS[phase]
-                  ? t(YOUTUBE_PHASE_LABELS[phase])
-                  : phase.toUpperCase(),
-              }),
-            );
-        },
-      });
+    if (!consent) {
+      if (source.provider === 'x') {
+        void mountX(current, token);
+      } else if (source.provider === 'facebook') {
+        bindFacebook(current, token, warmKey, autoplay);
+      } else if (controlled) {
+        current.youtubeSession = createTrimmedYouTubePlayback({
+          iframe: current.frameElement,
+          endAtSec: Number(endAtSec),
+          startAtSec,
+          globalRef,
+          loadApi: () => youtubeLoader(documentRef, globalRef),
+          isCurrent: () => token === generation && record === current,
+          onStatus: (phase) => {
+            if (phase !== 'completed')
+              setStatus(current, () =>
+                t('YOUTUBE {state} · OPEN ORIGINAL', {
+                  state: YOUTUBE_PHASE_LABELS[phase]
+                    ? t(YOUTUBE_PHASE_LABELS[phase])
+                    : phase.toUpperCase(),
+                }),
+              );
+          },
+        });
+      }
     }
     position();
     return true;
@@ -1162,6 +1216,7 @@ export function createBhoteKoshiEmbeddedMedia({
 
   function destroy() {
     offLocale();
+    offExternalMedia();
     hide({ immediate: true });
     for (const current of [...leavingRecords]) removeRecord(current);
     clearWarm();
@@ -1176,6 +1231,8 @@ export function createBhoteKoshiEmbeddedMedia({
     warm,
     show,
     getPlaybackState: () => record?.youtubeSession?.getState() || null,
+    /** The current card shows the permission notice instead of its player. */
+    waitsForConsent: () => record?.consent === true,
     play: () => setPlayback(true),
     pause: () => setPlayback(false),
     hide,

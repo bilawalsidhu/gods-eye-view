@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  GNSS_CONSTELLATIONS,
   SATELLITE_CLASSES,
+  classificationGroupsFor,
+  isGnssConstellation,
+  resolveSatelliteConstellation,
+  resolveSatelliteCountryCode,
   satelliteClassColor,
   satelliteClassLabel,
   satelliteClassOf,
   satelliteClassText,
+  satelliteOrbitClass,
 } from './satelliteClass.js';
 import satellitesLayer from './satellites.js';
-import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
+import {
+  CATALOG_GROUPS,
+  GNSS_NAV_COLOR_HEX,
+  classPointStyle,
+} from '../layers/satellites/policy.js';
 import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
+import { buildSpotlightPredicate } from './spotlight.js';
 
 const {
   _catalogGroupForTest,
@@ -250,7 +261,7 @@ test('a catalog rebuild refreshes the detection overlay class strings', async ()
 test('a dependency owner hiding the points surrenders the whole row', async () => {
   try {
     _setDenseCatalogStateForTest({});
-    assert.equal(satellitesLayer.getRowControls().chips.length, 6);
+    assert.equal(satellitesLayer.getRowControls().chips.length, 8);
 
     // Points hidden: nothing is drawn.
     satellitesLayer.setParams({ showPoints: false });
@@ -259,7 +270,7 @@ test('a dependency owner hiding the points surrenders the whole row', async () =
     assert.equal(owned.legend, undefined, 'no counts describing an empty sky');
 
     satellitesLayer.setParams({ showPoints: true });
-    assert.equal(satellitesLayer.getRowControls().chips.length, 6, 'released on restore');
+    assert.equal(satellitesLayer.getRowControls().chips.length, 8, 'released on restore');
   } finally {
     _clearDenseCatalogStateForTest();
   }
@@ -275,6 +286,7 @@ test('every class but Starlink shows by default; each class chip turns its class
     '/api/celestrak/stations': ISS_TLE,
     '/api/celestrak/resource': tleFor('90002', 'SENTINEL-2A'),
     '/api/celestrak/gps-ops': tleFor('90001', 'GPS BIII-1'),
+    '/api/celestrak/geo': tleFor('90004', 'INTELSAT 901'),
     '/api/celestrak/visual': tleFor('90003', 'SL-16 R/B'),
   };
   const shown = () => satellitesLayer.getAllPositions().map((row) => row.id).sort();
@@ -287,17 +299,30 @@ test('every class but Starlink shows by default; each class chip turns its class
       text: async () => served[String(url)] || '',
     });
     await satellitesLayer.update({ scene: { primitives: { add: (p) => p, remove() {} } } });
-    assert.deepEqual(shown(), [25544, 90001, 90002, 90003], 'all but Starlink');
+    assert.deepEqual(shown(), [25544, 90001, 90002, 90003, 90004], 'all but Starlink');
     assert.deepEqual(
       satellitesLayer.getRowControls().chips.map((entry) => entry.label),
-      ['STATIONS', 'IMAGING', 'TELECOM', 'STARLINK', 'PROBES', 'DEBRIS'],
+      [
+        'STATIONS',
+        'IMAGING',
+        'NAV',
+        'TELECOM',
+        'STARLINK',
+        'PROBES',
+        'DEBRIS',
+        'CLASSIFIED',
+      ],
     );
     assert.equal(chip('imaging').active, true);
+    assert.equal(chip('nav').active, true);
+    assert.equal(chip('nav').swatch, '#5fe3c0');
+    assert.equal(chip('nav').title, 'Navigation · GPS, GLONASS, Galileo, BeiDou');
     assert.equal(chip('telecom').active, true);
     assert.equal(
       satellitesLayer.getRowControls().chips.find((entry) => entry.id === 'catalog').active,
       false,
     );
+    assert.deepEqual(chip('nav').params, { classes: { nav: false } });
     assert.deepEqual(chip('telecom').params, { classes: { telecom: false } });
     // One pill per class carries what the legend did: an on class shows its
     // point colour and its count beside its name, an off one only its name.
@@ -308,17 +333,19 @@ test('every class but Starlink shows by default; each class chip turns its class
       [
         ['class-stations', SATELLITE_CLASS_DISPLAY.stations.color, 1],
         ['class-imaging', SATELLITE_CLASS_DISPLAY.imaging.color, 1],
+        ['class-nav', SATELLITE_CLASS_DISPLAY.nav.color, 1],
         ['class-telecom', SATELLITE_CLASS_DISPLAY.telecom.color, 1],
         ['catalog', undefined, undefined],
         // On, but nothing of the class is loaded: the colour shows, no count.
         ['class-probes', SATELLITE_CLASS_DISPLAY.probes.color, undefined],
         ['class-debris', SATELLITE_CLASS_DISPLAY.debris.color, 1],
+        ['class-classified', SATELLITE_CLASS_DISPLAY.classified.color, undefined],
       ],
     );
 
-    satellitesLayer.setParams(chip('telecom').params);
+    satellitesLayer.setParams(chip('nav').params);
     satellitesLayer.setParams(chip('debris').params);
-    assert.deepEqual(shown(), [25544, 90002], 'telecom and debris off');
+    assert.deepEqual(shown(), [25544, 90002, 90004], 'nav and debris off, telecom stays on');
     assert.equal(chip('debris').active, false);
     assert.equal(chip('debris').swatch, undefined, 'an off pill drops its colour');
     assert.equal(chip('debris').count, undefined, 'and its count');
@@ -326,15 +353,18 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.deepEqual(satellitesLayer.getParams().classes, {
       stations: true,
       imaging: true,
-      telecom: false,
+      nav: false,
+      telecom: true,
       starlink: false,
       probes: true,
       debris: false,
+      classified: true,
     });
 
+    satellitesLayer.setParams(chip('nav').params);
     satellitesLayer.setParams(chip('telecom').params);
     satellitesLayer.setParams(chip('imaging').params);
-    assert.deepEqual(shown(), [25544, 90001], 'telecom back on, imaging off');
+    assert.deepEqual(shown(), [25544, 90001], 'nav back on, telecom and imaging off');
     assert.equal(satellitesLayer.setParams({ classes: 'all' }), false, 'malformed request refused');
 
     // A saved or shared choice comes back as class letters.
@@ -342,10 +372,12 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.deepEqual(satellitesLayer.getParams().classes, {
       stations: true,
       imaging: true,
+      nav: false,
       telecom: false,
       starlink: false,
       probes: true,
       debris: false,
+      classified: true,
     });
     assert.deepEqual(shown(), [25544, 90002], 'restored from letters');
   } finally {
@@ -356,8 +388,9 @@ test('every class but Starlink shows by default; each class chip turns its class
   }
 });
 
-test('the shown class is the six-class one, with a subtype that says more', () => {
-  assert.equal(satelliteClassText('telecom', 'gps-ops'), 'TELECOM · GPS');
+test('the shown class is the eight-class one, with NAV for GNSS and a subtype that says more', () => {
+  assert.equal(satelliteClassText('nav', 'gps-ops'), 'NAV · GPS');
+  assert.equal(satelliteClassText('classified', 'classified'), 'CLASSIFIED');
   assert.equal(
     satelliteClassText('stations', 'visual', { isIss: true }),
     'STATIONS · ISS',
@@ -372,6 +405,252 @@ test('the shown class is the six-class one, with a subtype that says more', () =
   assert.equal(satelliteClassText(null, 'gps-ops'), 'NAV · GPS');
   assert.equal(
     satelliteClassText('telecom', 'gps-ops', { localize: false }),
-    'TELECOM · GPS',
+    'NAV · GPS',
+  );
+  // Live GNSS constellations read NAV · <CONSTELLATION> even when deduped under visual/geo.
+  assert.equal(
+    satelliteClassText('telecom', 'visual', {
+      constellation: 'beidou',
+      localize: false,
+    }),
+    'NAV · BEIDOU',
+  );
+  assert.equal(
+    satelliteClassText('telecom', 'geo', {
+      constellation: 'beidou',
+      localize: false,
+    }),
+    'NAV · BEIDOU',
+  );
+  // Non-GNSS telecom constellations keep TELECOM · <CONSTELLATION>.
+  assert.equal(
+    satelliteClassText('telecom', 'geo', {
+      constellation: 'oneweb',
+      localize: false,
+    }),
+    'TELECOM · ONEWEB',
+  );
+  // Debris never appends a constellation subtype or NAV prefix.
+  assert.equal(
+    satelliteClassText('debris', 'beidou', {
+      constellation: 'beidou',
+      localize: false,
+    }),
+    'DEBRIS',
+  );
+  // Live GNSS dots draw in distinct navigation mint-teal instead of lavender telecom.
+  const beidouStyle = classPointStyle('visual', 'telecom', {
+    constellation: 'beidou',
+  });
+  const gpsStyle = classPointStyle('gps-ops', 'telecom', {
+    constellation: 'gps',
+  });
+  const kuiperStyle = classPointStyle('kuiper', 'telecom', {
+    constellation: 'kuiper',
+  });
+  const debrisBeidouStyle = classPointStyle('beidou', 'debris', {
+    constellation: 'beidou',
+  });
+  assert.deepEqual(beidouStyle.color, gpsStyle.color);
+  assert.notDeepEqual(beidouStyle.color, kuiperStyle.color);
+  assert.notDeepEqual(debrisBeidouStyle.color, gpsStyle.color);
+  assert.match(GNSS_NAV_COLOR_HEX, /^#[0-9a-f]{6}$/);
+});
+
+test('multi-constellation metadata helpers resolve GNSS, LEO comms, weather, orbit class, and country code', () => {
+  assert.deepEqual([...GNSS_CONSTELLATIONS].sort(), [
+    'beidou',
+    'galileo',
+    'glonass',
+    'gps',
+  ]);
+  for (const name of ['gps', 'galileo', 'glonass', 'beidou']) {
+    assert.equal(isGnssConstellation(name), true);
+  }
+  assert.equal(isGnssConstellation('starlink'), false);
+  assert.equal(isGnssConstellation(null), false);
+
+  // BeiDou shares the NAV family color and resolves cleanly by group or name.
+  assert.equal(satelliteClassColor('beidou'), SATELLITE_CLASSES.nav.color);
+  assert.equal(satelliteClassLabel('beidou'), 'NAV · BEIDOU');
+  assert.equal(satelliteClassLabel('oneweb'), 'COMMS · ONEWEB');
+  assert.equal(satelliteClassLabel('kuiper'), 'COMMS · KUIPER');
+  assert.equal(satelliteClassLabel('qianfan'), 'COMMS · QIANFAN');
+  assert.equal(satelliteClassLabel('iridium-NEXT'), 'COMMS · IRIDIUM');
+  assert.equal(satelliteClassLabel('spire'), 'VISUAL · SPIRE');
+
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['visual', 'beidou'],
+      name: 'BEIDOU-3 M1',
+    }),
+    'beidou',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['geo'],
+      name: 'BEIDOU-3 G1',
+    }),
+    'beidou',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['oneweb'], name: 'ONEWEB-0123' }),
+    'oneweb',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['kuiper'], name: 'KUIPER-0001' }),
+    'kuiper',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['qianfan'],
+      name: 'QIANFAN-1',
+    }),
+    'qianfan',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['iridium-NEXT'],
+      name: 'IRIDIUM 106',
+    }),
+    'iridium',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['spire'], name: 'LEMUR-2-X' }),
+    'spire',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['noaa'], name: 'NOAA 20' }),
+    'noaa',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['goes'], name: 'GOES 18' }),
+    'goes',
+  );
+
+  // Classification group bridge preserves real groups and appends Core fallback aliases.
+  assert.deepEqual(classificationGroupsFor(['beidou']), ['beidou', 'galileo']);
+  assert.deepEqual(classificationGroupsFor(['oneweb', 'kuiper']), [
+    'oneweb',
+    'kuiper',
+    'geo',
+  ]);
+  assert.deepEqual(classificationGroupsFor(['noaa', 'goes']), [
+    'noaa',
+    'goes',
+    'weather',
+  ]);
+  assert.deepEqual(classificationGroupsFor(['spire']), ['spire', 'resource']);
+  assert.deepEqual(classificationGroupsFor(['military']), ['military']);
+
+  // Country code resolution prefers SATCAT, then UCS, then constellation fallback.
+  assert.equal(
+    resolveSatelliteCountryCode({
+      satcatOwner: 'PRC',
+      constellation: 'beidou',
+    }),
+    'CN',
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({
+      satcatOwner: 'CIS',
+      constellation: 'glonass',
+    }),
+    'RU',
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({ constellation: 'beidou' }),
+    'CN',
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({ constellation: 'galileo' }),
+    null,
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({ constellation: 'oneweb' }),
+    'GB',
+  );
+
+  // Orbit class buckets from satrec mean motion (rad/min) and eccentricity.
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 92, ecco: 0.001 }),
+    'LEO',
+  );
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 720, ecco: 0.002 }),
+    'MEO',
+  );
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 1436, ecco: 0.001 }),
+    'GEO',
+  );
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 718, ecco: 0.72 }),
+    'HEO',
+  );
+  assert.equal(satelliteOrbitClass(null), null);
+
+  // Spotlight constellation subtype predicate matches analyst AND live catalog records
+  // in parity while keeping debris excluded.
+  const onewebPredicate = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'satelliteClass', op: 'contains', value: 'oneweb' }],
+  });
+  assert.equal(
+    onewebPredicate('satellites', { satelliteClass: 'TELECOM · ONEWEB' }),
+    true,
+    'matches analyst record text',
+  );
+  assert.equal(
+    onewebPredicate('satellites', {
+      satelliteClass: 'telecom',
+      constellation: 'oneweb',
+      groups: ['oneweb'],
+    }),
+    true,
+    'matches live catalog record via canonical constellation',
+  );
+  assert.equal(
+    onewebPredicate('satellites', {
+      satelliteClass: 'debris',
+      constellation: 'oneweb',
+      groups: ['oneweb'],
+    }),
+    false,
+    'debris is never mis-matched by constellation subtype',
+  );
+  assert.equal(
+    onewebPredicate('satellites', {
+      satelliteClass: 'nav',
+      constellation: 'beidou',
+      groups: ['visual', 'beidou'],
+    }),
+    false,
+  );
+
+  const navPredicate = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'satelliteClass', op: 'eq', value: 'nav' }],
+  });
+  assert.equal(
+    navPredicate('satellites', { satelliteClass: 'NAV · BEIDOU' }),
+    true,
+    'NAV analyst record matches satelliteClass eq nav',
+  );
+  assert.equal(
+    navPredicate('satellites', {
+      satelliteClass: 'nav',
+      constellation: 'beidou',
+    }),
+    true,
+    'live nav catalog record matches satelliteClass eq nav',
+  );
+  assert.equal(
+    navPredicate('satellites', {
+      satelliteClass: 'telecom',
+      constellation: 'oneweb',
+    }),
+    false,
+    'telecom satellites do not match satelliteClass eq nav',
   );
 });

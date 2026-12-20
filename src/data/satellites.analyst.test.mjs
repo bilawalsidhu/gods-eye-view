@@ -214,6 +214,11 @@ test('satellite getAnalystRecords: a hidden class stays out, the tracked one sta
       satellitesLayer.getAnalystRecords(10).map((r) => r.noradId),
       ['25544', '90001'],
     );
+    // Tracked satellite is emitted first so caps never drop it on expanded catalogs.
+    assert.deepEqual(
+      satellitesLayer.getAnalystRecords(1).map((r) => r.noradId),
+      ['25544'],
+    );
   } finally {
     _clearDenseCatalogStateForTest();
   }

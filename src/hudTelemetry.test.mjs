@@ -21,6 +21,7 @@ import {
   layerProtocolCode,
   regionLabelFor,
   sanitizeTargetLabel,
+  staleAgeToken,
 } from './hudTelemetry.js';
 
 const NOW = 1_760_000_000_000;
@@ -189,6 +190,39 @@ test('azimuth, Euclidean slant range, and Target Lock line stay exact and <= 44 
   });
   assert.ok(longLock.length <= HUD_MAX_LINE_CHARS, longLock);
   assert.match(longLock, /^▲ LOCK EVERGREEN.* · AZM 284° · RNG 14KM$/);
+  assert.equal(longLock, '▲ LOCK EVERGREEN · AZM 284° · RNG 14KM');
+
+  // Satellite names with parenthetical aliases drop the alias or snap cleanly
+  // to a word boundary instead of clipping mid-token (`WORLDVIEW-3 WV` / `W`).
+  for (const rangeM of [950_000, 1_626_000, 2_212_000, 12_500_000]) {
+    const wv3 = formatHudLockLine({
+      targetName: 'WORLDVIEW-3 (WV-3)',
+      headingRad: (42 * Math.PI) / 180,
+      rangeM,
+    });
+    assert.ok(wv3.length <= HUD_MAX_LINE_CHARS, wv3);
+    assert.match(wv3, /^▲ LOCK WORLDVIEW-3 · AZM 042° · RNG \d+KM$/);
+  }
+  const wv3NoParens = formatHudLockLine({
+    targetName: 'WORLDVIEW-3 WV-3',
+    headingRad: (42 * Math.PI) / 180,
+    rangeM: 1_626_000,
+  });
+  assert.equal(wv3NoParens, '▲ LOCK WORLDVIEW-3 · AZM 042° · RNG 1626KM');
+
+  const noaa = formatHudLockLine({
+    targetName: 'NOAA 20 (JPSS-1)',
+    headingRad: (180 * Math.PI) / 180,
+    rangeM: 2_200_000,
+  });
+  assert.equal(noaa, '▲ LOCK NOAA 20 · AZM 180° · RNG 2200KM');
+
+  const iss = formatHudLockLine({
+    targetName: 'ISS (ZARYA)',
+    headingRad: (90 * Math.PI) / 180,
+    rangeM: 726_000,
+  });
+  assert.equal(iss, '▲ LOCK ISS ZARYA · AZM 090° · RNG 726KM');
 });
 
 test('Kinetic Turret slew line formats real slew, azimuth, slant range, LIMB, and stays <= 44 chars', () => {
@@ -411,7 +445,9 @@ test('Multi-INT Fusion Bus handles 0 layers, 1-3 layers, overflow +N, static ove
     { now: NOW },
   );
   assert.ok(stale.length <= HUD_MAX_LINE_CHARS, stale);
-  assert.match(stale, /AIS STALE$/);
+  // A feed that stopped updating says how old its data is.
+  assert.match(stale, /AIS 10M AGO$/);
+  assert.doesNotMatch(stale, /STALE/);
   assert.doesNotMatch(stale, /Δ \d+S/);
 
   // Unavailable feed
@@ -456,4 +492,33 @@ test('ingest delta, protocol codes, and honest viewport ground scale format clea
   );
   assert.equal(formatViewportScale(null, 72.4), 'ONA: 72.4°');
   assert.equal(formatViewportScale(null, NaN), 'VIEW: ---');
+});
+
+test('a feed that stopped updating reads as its age, within the 44-character line', () => {
+  assert.deepEqual(staleAgeToken(45), { full: '45S AGO', short: '45S' });
+  assert.deepEqual(staleAgeToken(180), { full: '3M AGO', short: '3M' });
+  assert.deepEqual(staleAgeToken(47 * 3600), { full: '47H AGO', short: '47H' });
+  assert.deepEqual(staleAgeToken(999 * 86_400), {
+    full: '999D AGO',
+    short: '999D',
+  });
+  assert.deepEqual(staleAgeToken(null), { full: 'CACHED', short: 'CACHED' });
+
+  const NOW = 1_700_000_000_000;
+  const ids = ['flights', 'military', 'ais-live-vessels', 'satellites', 'cctv'];
+  for (const ageMs of [59_000, 59 * 60_000, 47 * 3_600_000, 999 * 86_400_000]) {
+    const line = formatHudFusionBusLine(
+      ids.map((id, i) => ({
+        id,
+        enabled: true,
+        stats:
+          i === 0
+            ? { count: 9, stale: true, lastUpdate: NOW - ageMs }
+            : { count: 9, lastUpdate: NOW - 1_000 },
+      })),
+      { now: NOW },
+    );
+    assert.ok(line.length <= HUD_MAX_LINE_CHARS, line);
+    assert.match(line, / AGO$/, line);
+  }
 });

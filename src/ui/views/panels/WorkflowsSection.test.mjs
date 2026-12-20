@@ -84,8 +84,8 @@ function mountBoth(t, pinia) {
   t.after(() => app.unmount());
 }
 
-function mount(t, { scopes = [SELECTED, VIEW] } = {}) {
-  const registry = registryWith([DARK_SHIPS]);
+function mount(t, { scopes = [SELECTED, VIEW], extra = [] } = {}) {
+  const registry = registryWith([DARK_SHIPS, ...extra]);
   const runs = createRuns({
     registry,
     catalog: composeCatalog({
@@ -118,7 +118,7 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   assert.equal($('.tools-heading[data-group="workflows"]').textContent, 'Workflows');
   assert.deepEqual(
     [...document.querySelectorAll('.workflow-row .pp-label')].map((n) => n.textContent),
-    ['Live cameras here', 'Satellite passes', 'Next satellite pass', 'Dark ships'],
+    ['Live cameras here', 'Imaging passes', 'Next pass of a satellite', 'Dark ships'],
   );
   assert.equal(document.querySelector('.run-setup'), null, 'no Setup until a row is pressed');
   await choose('live_cameras');
@@ -128,7 +128,7 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   assert.equal(store.shown, true, 'Context comes forward on Runs');
   assert.deepEqual(
     [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent),
-    ['Selected: Congress at 6th', 'This view'],
+    ['Selected: Congress at 6th', 'This view', '+ New area…'],
   );
   const runButton = $('.run-setup__foot [data-workflow-action="run"]');
   assert.equal(runButton.getAttribute('type'), 'submit');
@@ -138,10 +138,22 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   await choose('satellite_pass');
   assert.equal($('.run-setup'), null, 'the pressed row closes it');
   await choose('live_cameras');
-  $('.run-setup__close').click();
+  $('[data-setup-action="close"]').click();
   await nextTick();
   assert.equal($('.run-setup'), null);
   assert.equal(row('live_cameras').getAttribute('aria-pressed'), 'false');
+});
+
+test('every workflow row ends with › to say it opens something, after its Running mark', async (t) => {
+  mount(t);
+  const rows = [...document.querySelectorAll('.workflow-row')];
+  assert.equal(rows.length, 4);
+  for (const each of rows) {
+    const last = each.lastElementChild;
+    assert.ok(last.classList.contains('workflow-row__open'), each.dataset.workflow);
+    assert.equal(last.textContent, 'chevron_right');
+    assert.equal(last.getAttribute('aria-hidden'), 'true');
+  }
 });
 
 test('Run starts the workflow on the chosen place with its defaults and shows it in Context', async (t) => {
@@ -193,31 +205,48 @@ test('values entered in Setup stay when it closes and opens again', async (t) =>
   assert.equal(runs.list()[0].resolvedInput.params.radiusKm, 7);
 });
 
-test('Next satellite pass offers the Satellites layer’s categories, with the ISS as the name', async (t) => {
+test('Next pass of a satellite ticks the Satellites layer’s categories, Imaging at first, with an empty name box', async (t) => {
   const { runs } = mount(t);
   await choose('satellite_pass');
   const form = setup('satellite_pass');
+  const field = form.querySelector('[data-param="category"] .run-setup__picks');
+  assert.equal(field.textContent.trim(), 'Imaging');
+  field.click();
+  await nextTick();
   assert.deepEqual(
-    [...form.querySelectorAll('[data-param="category"] option')].map((o) => o.value),
-    ['any', 'stations', 'imaging', 'telecom', 'probes', 'starlink'],
+    [...form.querySelectorAll('[data-param="category"] .run-setup__pick')].map(
+      (pick) => pick.dataset.value,
+    ),
+    [
+      'stations',
+      'imaging',
+      'nav',
+      'telecom',
+      'probes',
+      'classified',
+      'starlink',
+    ],
   );
-  assert.equal(form.querySelector('[data-param="satellite"] input').value, 'ISS');
+  const name = form.querySelector('[data-param="satellite"] input');
+  assert.equal(name.value, '');
+  assert.equal(name.hasAttribute('placeholder'), false);
   await run('satellite_pass');
   const [started] = runs.list();
-  assert.equal(started.resolvedInput.params.category, 'any');
-  assert.equal(started.resolvedInput.params.satellite, 'ISS');
+  assert.deepEqual(started.resolvedInput.params.category, ['imaging']);
+  assert.equal(started.resolvedInput.params.satellite, '');
 });
 
-test('Satellite passes asks for a lowest peak only when every pass overhead is shown', async (t) => {
+test('Imaging passes asks for a lowest peak only when Show all is ticked', async (t) => {
   mount(t);
   await choose('satellite_passes');
   const form = setup('satellite_passes');
   const peak = () => Boolean(form.querySelector('[data-param="minElevationDeg"]'));
-  const show = form.querySelector('[data-param="show"] select');
-  assert.equal(show.value, 'imaging');
+  assert.equal(form.querySelector('[data-param="show"]'), null, 'no Show dropdown');
+  const all = form.querySelector('[data-param="showAll"] input[type="checkbox"]');
+  assert.equal(all.checked, false);
   assert.equal(peak(), false, 'each sensor’s field decides what can image the place');
-  show.value = 'all';
-  show.dispatchEvent(new Event('change'));
+  all.checked = true;
+  all.dispatchEvent(new Event('change'));
   await nextTick();
   assert.equal(peak(), true);
 });
@@ -236,6 +265,7 @@ test('with nowhere to run, Setup says how to get a place and Run is off', async 
   assert.equal($('[data-param="scope"]'), null);
   assert.match($('.run-setup__hint').textContent, /draw a shape/);
   assert.equal($('.run-setup__foot [data-workflow-action="run"]').disabled, true);
+  assert.equal(Boolean($('[data-new-area-shape="rect"]')), true, 'New area’s shapes show at once');
 });
 
 test('the places follow the store: mounted before workflows connect, the list fills when they do and changes without reopening', async (t) => {
@@ -251,11 +281,11 @@ test('the places follow the store: mounted before workflows connect, the list fi
   await nextTick();
   await choose('live_cameras');
   const labels = () => [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent);
-  assert.deepEqual(labels(), ['This view']);
+  assert.deepEqual(labels(), ['This view', '+ New area…']);
   now = [SELECTED, VIEW];
   store.publishScopes(now);
   await nextTick();
-  assert.deepEqual(labels(), ['Selected: Congress at 6th', 'This view']);
+  assert.deepEqual(labels(), ['Selected: Congress at 6th', 'This view', '+ New area…']);
   assert.equal($('.workflow-scope__select').value, 'view', 'the place already chosen stays chosen');
   await run('live_cameras');
   assert.equal(runs.list()[0].resolvedInput.scope.kind, 'scene');
@@ -294,7 +324,7 @@ test('an emptied number field runs with the control’s default, and a toggle is
   assert.equal(started.resolvedInput.params.visibleOnly, true);
 });
 
-test('a moving item is not where Next satellite pass runs', async (t) => {
+test('a moving item is not where Next pass of a satellite runs', async (t) => {
   const ship = {
     key: 'selected',
     label: 'Selected: Ever Given',
@@ -304,7 +334,7 @@ test('a moving item is not where Next satellite pass runs', async (t) => {
   await choose('satellite_pass');
   await run('satellite_pass');
   assert.equal(runs.list().length, 0);
-  assert.equal($('.workflow-message').textContent, 'Next satellite pass cannot run on Selected: Ever Given.');
+  assert.equal($('.workflow-message').textContent, 'Next pass of a satellite cannot run on Selected: Ever Given.');
 });
 
 test('a drawn shape’s card opens Setup on that shape, with its size under the place', async (t) => {
@@ -320,4 +350,234 @@ test('a drawn shape’s card opens Setup on that shape, with its size under the 
   assert.equal($('.run-setup__place-detail').textContent, '26.8 ha · perimeter 2.1 km');
   await run('dark_ships');
   assert.equal(runs.list()[0].resolvedInput.scope.name, 'Yard');
+});
+
+// Recent Imagery's settings as Setup controls: the Data Layers rows' chips,
+// segmented switch and stepped slider.
+const IMAGERY = {
+  workflowId: 'imagery_here',
+  tool: 'find_cctv_cameras',
+  title: 'Imagery here',
+  group: 'detect',
+  appliesTo: { scopes: ['scene', 'entity'] },
+  controls: [
+    {
+      param: 'satellites',
+      kind: 'chips',
+      label: 'Satellites',
+      options: [{ value: 's2', label: 'S2' }, { value: 'l8', label: 'L8' }, { value: 's1', label: 'S1' }],
+      default: ['s2', 's1'],
+    },
+    {
+      param: 'detail',
+      kind: 'segmented',
+      label: 'Detail',
+      options: [{ value: '10m', label: '10 m' }, { value: '30m', label: '30 m' }, { value: '250m', label: '250 m' }],
+      default: '30m',
+    },
+    {
+      param: 'maxCloud',
+      kind: 'slider',
+      label: 'Max cloud',
+      options: [{ value: 'any', label: 'Any' }, { value: '80', label: '80' }, { value: '50', label: '50' }, { value: '20', label: '20' }],
+      default: 'any',
+    },
+  ],
+};
+
+test('chips, segmented and slider controls wear the Data Layers rows’ look and run with what they show', async (t) => {
+  const { runs, store } = mount(t, { extra: [IMAGERY] });
+  await choose('imagery_here');
+  const form = setup('imagery_here');
+  const chips = form.querySelector('[data-param="satellites"]');
+  assert.equal(chips.dataset.controlKind, 'chips');
+  assert.ok(chips.classList.contains('data-toggle-controls'), 'the rows’ wrapping container, never a sideways scroll');
+  const group = chips.querySelector('[role="group"]');
+  assert.equal(document.getElementById(group.getAttribute('aria-labelledby')).textContent, 'Satellites');
+  const pressed = () => [...chips.querySelectorAll('.data-toggle-chip')].map((chip) => `${chip.textContent}:${chip.getAttribute('aria-pressed')}`);
+  assert.deepEqual(pressed(), ['S2:true', 'L8:false', 'S1:true']);
+  chips.querySelector('[data-chip-id="l8"]').click();
+  chips.querySelector('[data-chip-id="s2"]').click();
+  await nextTick();
+  assert.deepEqual(pressed(), ['S2:false', 'L8:true', 'S1:true']);
+
+  const detail = form.querySelector('[data-param="detail"]');
+  assert.equal(detail.querySelector('.gev-segment.active').textContent, '30 m');
+  detail.querySelector('[data-chip-id="10m"]').click();
+  await nextTick();
+  assert.equal(detail.querySelector('.gev-segment.active').textContent, '10 m');
+
+  const cloud = form.querySelector('[data-param="maxCloud"]');
+  const slider = cloud.querySelector('input[type="range"]');
+  assert.deepEqual([slider.min, slider.max, slider.value], ['0', '3', '0']);
+  assert.equal(cloud.querySelector('.data-toggle-slider-value').textContent, 'Any');
+  assert.deepEqual([...cloud.querySelectorAll('.data-toggle-slider-tick')].map((tick) => tick.textContent), ['Any', '80', '50', '20']);
+  slider.value = '2';
+  slider.dispatchEvent(new Event('input'));
+  await nextTick();
+  assert.equal(cloud.querySelector('.data-toggle-slider-value').textContent, '50');
+
+  await run('imagery_here');
+  assert.deepEqual(runs.list()[0].resolvedInput.params, { satellites: ['l8', 's1'], detail: '10m', maxCloud: '50' });
+  assert.deepEqual(IMAGERY.controls[0].default, ['s2', 's1'], 'a default list is never changed in place');
+  assert.deepEqual(store.settingsOf({ workflowId: 'imagery_here' }).satellites, ['l8', 's1'], 'Setup keeps what was picked');
+});
+
+test('a chips value from elsewhere runs as its options, in their order', async (t) => {
+  const { runs, store } = mount(t, { extra: [IMAGERY] });
+  store.openSetup('imagery_here', { params: { satellites: ['s1', 'gone', 's2'], detail: 'gone' } });
+  await nextTick();
+  await run('imagery_here');
+  const { params } = runs.list()[0].resolvedInput;
+  assert.deepEqual(params.satellites, ['s2', 's1']);
+  assert.equal(params.detail, '30m', 'a choice that is not an option runs as the default');
+});
+
+test('Setup opened on a place the app does not list shows it first, runs on it, and drops it on close', async (t) => {
+  const { runs, store } = mount(t);
+  const shared = {
+    kind: 'scene',
+    bounds: { west: 10, south: 50, east: 11, north: 51 },
+    name: 'Shared area',
+  };
+  store.openSetup('live_cameras', {
+    place: { label: 'Shared area', scope: shared },
+  });
+  await nextTick();
+  const places = () =>
+    [...document.querySelectorAll('.workflow-scope__select option')].map(
+      (o) => o.textContent,
+    );
+  assert.deepEqual(places(), [
+    'Shared area',
+    'Selected: Congress at 6th',
+    'This view',
+    '+ New area…',
+  ]);
+  assert.equal($('.workflow-scope__select').value, 'given');
+  await run('live_cameras');
+  assert.deepEqual(runs.list()[0].resolvedInput.scope.bounds, shared.bounds);
+  assert.deepEqual(
+    store.scopeOptions.map((option) => option.key),
+    ['selected', 'view'],
+    'the run took Setup’s place, and the given place went with it',
+  );
+  store.openSetup('live_cameras', {
+    place: { label: 'Shared area', scope: shared },
+  });
+  store.closeSetup();
+  assert.equal(
+    store.setupScopes().some((option) => option.key === 'given'),
+    false,
+  );
+});
+
+test('Setup’s given place is Setup’s own: a typed run does not take it, and the same Setup opened again keeps it', async (t) => {
+  const { store } = mount(t);
+  const shared = {
+    kind: 'scene',
+    bounds: { west: 10, south: 50, east: 11, north: 51 },
+    name: 'Shared area',
+  };
+  store.openSetup('live_cameras', {
+    place: { label: 'Shared area', scope: shared },
+  });
+  await nextTick();
+  const keys = (list) => list.map((option) => option.key);
+  // The omnibar picks the first place that fits from scopes(): the selection.
+  assert.deepEqual(keys(store.scopes()), ['selected', 'view']);
+  assert.deepEqual(keys(store.setupScopes()), ['given', 'selected', 'view']);
+  // Context turned to another tab, then the same TOOLS row again.
+  store.leave();
+  store.toggleSetup('live_cameras');
+  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'given');
+  assert.deepEqual(keys(store.scopeOptions), ['given', 'selected', 'view']);
+  // Another workflow's Setup does not inherit it.
+  store.openSetup('satellite_pass');
+  await nextTick();
+  assert.deepEqual(keys(store.scopeOptions), ['selected', 'view']);
+});
+
+test('a workflow with section imagery lists only under Imagery', async (t) => {
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  registry.register({
+    workflowId: 'recent_imagery',
+    title: 'Recent imagery',
+    group: 'monitor',
+    section: 'imagery',
+    appliesTo: { scopes: ['scene'] },
+    live: { start: async () => ({}), stop() {}, panel: { name: 'Stub' } },
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => [VIEW] });
+  t.after(() => store.connect(null));
+  document.body.replaceChildren();
+  const app = createApp({
+    render: () => [
+      h('div', { id: 'workflows-home' }, [h(WorkflowsSection)]),
+      h('div', { id: 'imagery-home' }, [h(WorkflowsSection, { section: 'imagery' })]),
+    ],
+  }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+  await nextTick();
+  assert.equal(Boolean($('#workflows-home [data-workflow="recent_imagery"]')), false);
+  assert.equal(Boolean($('#workflows-home [data-workflow="satellite_passes"]')), true);
+  const imageryRow = $('#imagery-home [data-workflow="recent_imagery"]');
+  assert.equal(Boolean(imageryRow), true);
+  assert.equal(Boolean($('#imagery-home .tools-heading')), false);
+  assert.equal(Boolean($('#imagery-home [data-workflow="satellite_passes"]')), false);
+  imageryRow.click();
+  await nextTick();
+  assert.equal(store.setupWorkflowId, 'recent_imagery');
+});
+
+const TRAFFIC_CAMERAS = {
+  workflowId: 'traffic_cameras',
+  tool: 'find_cctv_cameras',
+  title: 'Traffic cameras',
+  group: 'verify',
+  appliesTo: { scopes: ['entity'], layers: ['traffic'] },
+};
+
+test('the workflows for the selected item: those its place fits, a layer’s own only on its items, none without an item', (t) => {
+  const road = {
+    key: 'selected',
+    label: 'Selected: I-35',
+    scope: { kind: 'entity', layer: 'traffic', id: 'seg-9', position: { lat: 30.3, lon: -97.7 }, name: 'I-35' },
+  };
+  const ship = {
+    key: 'selected',
+    label: 'Selected: Ever Given',
+    scope: { kind: 'entity', layer: 'ais-live-vessels', id: '353136000', position: { lat: 30, lon: 32.5 }, name: 'Ever Given', moving: true },
+  };
+  const scopes = [SELECTED, DRAWN, VIEW];
+  const { store } = mount(t, { scopes, extra: [TRAFFIC_CAMERAS] });
+  const ids = () => store.workflowsForSelected().map((def) => def.workflowId);
+  assert.ok(ids().includes('live_cameras'));
+  assert.equal(ids().includes('traffic_cameras'), false, 'not another layer’s');
+  assert.equal(ids().includes('dark_ships'), false, 'not an area’s');
+  scopes.splice(0, scopes.length, road, VIEW);
+  assert.ok(ids().includes('traffic_cameras'));
+  scopes.splice(0, scopes.length, ship, VIEW);
+  assert.deepEqual(ids(), ['live_cameras'], 'a moving item is no observer');
+  scopes.splice(0, scopes.length, DRAWN, VIEW);
+  assert.deepEqual(store.workflowsForSelected(), []);
+});
+
+test('Setup opened on the selected item runs on it, even when it was picked after Setup last listed the places', async (t) => {
+  const scopes = [VIEW];
+  const { store, runs } = mount(t, { scopes });
+  store.openSetup('live_cameras', { scopeKey: 'view' });
+  await nextTick();
+  scopes.unshift(SELECTED);
+  store.openSetup('live_cameras', { scopeKey: 'selected' });
+  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'selected');
+  await run('live_cameras');
+  assert.equal(runs.list()[0].resolvedInput.scope.id, 'austin-1');
 });

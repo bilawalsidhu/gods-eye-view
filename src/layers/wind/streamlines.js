@@ -1,4 +1,4 @@
-import { wrapLongitude } from '../../geo/vector.js';
+import { hypot2, wrapLongitude } from '../../geo/vector.js';
 import { metersPerDegreeLon, sampleWind } from './model.js';
 
 // Desktop density is bounded independently of viewport zoom; camera motion
@@ -27,7 +27,7 @@ function advance(field, point, seconds, scratch, bounds = null) {
   sampleWind(field, point[0], point[1], scratch);
   if (
     !Number.isFinite(scratch.u + scratch.v) ||
-    Math.hypot(scratch.u, scratch.v) < 0.15
+    hypot2(scratch.u, scratch.v) < 0.15
   )
     return null;
   const lonRate = scratch.u / metersPerDegreeLon(point[1]);
@@ -108,7 +108,7 @@ export function bakeWindStreamlines(
       rad;
     const center = [lon, lat];
     sampleWind(field, lon, lat, scratch);
-    const speed = Math.hypot(scratch.u, scratch.v);
+    const speed = hypot2(scratch.u, scratch.v);
     if (!Number.isFinite(speed) || speed < 0.15) continue;
     const backward = [];
     const forward = [];

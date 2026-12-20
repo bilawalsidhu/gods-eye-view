@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as RealCesium from 'cesium';
+import { holdOpening } from '../../app/openingState.js';
 import {
   browserMemoryClass,
+  collideAfterOpening,
   createGoogleDirectTileset,
   createGoogleIonTileset,
   createGoogleTokenTileset,
   loadPhotorealisticTileset,
   photorealCacheBudget,
+  photorealStreamingOptions,
   PHOTOREAL_STREAMING_OPTIONS,
   TILE_RETRY_MAX_MS,
   TILE_RETRY_MS,
@@ -20,7 +23,7 @@ const DESKTOP = {
   cacheBytes: 1536 * MIB,
   maximumCacheOverflowBytes: 1024 * MIB,
 };
-const PHONE = { cacheBytes: 384 * MIB, maximumCacheOverflowBytes: 128 * MIB };
+const PHONE = { cacheBytes: 160 * MIB, maximumCacheOverflowBytes: 32 * MIB };
 
 /** A tileset stand-in with the events and tiles a retry uses. */
 function fakeTileset(props) {
@@ -96,7 +99,7 @@ test('desktops keep the cache Cesium gives Google 3D', () => {
   assert.deepEqual(photorealCacheBudget({ deviceMemory: NaN }), DESKTOP);
 });
 
-test('touch-only and low-memory devices get 384 MiB and 128 MiB over', () => {
+test('touch-only and low-memory devices get 160 MiB and 32 MiB over', () => {
   assert.deepEqual(photorealCacheBudget({ touchOnly: true }), PHONE);
   assert.deepEqual(
     photorealCacheBudget({ touchOnly: true, deviceMemory: 8 }),
@@ -104,6 +107,31 @@ test('touch-only and low-memory devices get 384 MiB and 128 MiB over', () => {
   );
   assert.deepEqual(photorealCacheBudget({ deviceMemory: 4 }), PHONE);
   assert.deepEqual(photorealCacheBudget({ deviceMemory: 0.5 }), PHONE);
+});
+
+test('photorealStreamingOptions disables flight preloading on touch-only and low-memory devices while keeping desktop intact', () => {
+  assert.deepEqual(photorealStreamingOptions(), PHOTOREAL_STREAMING_OPTIONS);
+  assert.equal(
+    photorealStreamingOptions({ touchOnly: false, deviceMemory: 8 })
+      .preloadFlightDestinations,
+    true,
+  );
+  assert.equal(
+    photorealStreamingOptions({ touchOnly: true }).preloadFlightDestinations,
+    false,
+  );
+  assert.equal(
+    photorealStreamingOptions({ deviceMemory: 4 }).preloadFlightDestinations,
+    false,
+  );
+  assert.equal(
+    photorealStreamingOptions({ touchOnly: true }).foveatedScreenSpaceError,
+    true,
+  );
+  assert.equal(
+    photorealStreamingOptions({ touchOnly: true }).dynamicScreenSpaceError,
+    true,
+  );
 });
 
 test('the browser is touch only with a coarse pointer and no fine one', async () => {
@@ -160,12 +188,12 @@ test('every Google 3D route caches within the budget it is given', async (t) => 
   }
 });
 
-test('every Google 3D route reads the budget from the browser by default', async (t) => {
+test('every Google 3D route reads the budget and streaming options from the browser by default', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
-  for (const [browser, budget] of [
-    [{ coarse: true, fine: false }, PHONE],
-    [{ coarse: false, fine: true, deviceMemory: 2 }, PHONE],
-    [{ coarse: false, fine: true, deviceMemory: 8 }, DESKTOP],
+  for (const [browser, budget, preloadFlightDestinations] of [
+    [{ coarse: true, fine: false }, PHONE, false],
+    [{ coarse: false, fine: true, deviceMemory: 2 }, PHONE, false],
+    [{ coarse: false, fine: true, deviceMemory: 8 }, DESKTOP, true],
   ]) {
     const Cesium = fakeCesium();
     const routes = await inBrowser(browser, async () => [
@@ -180,6 +208,10 @@ test('every Google 3D route reads the budget from the browser by default', async
       assert.equal(
         options.maximumCacheOverflowBytes,
         budget.maximumCacheOverflowBytes,
+      );
+      assert.equal(
+        options.preloadFlightDestinations,
+        preloadFlightDestinations,
       );
     }
   }
@@ -454,4 +486,26 @@ test('every Google 3D route enables flight preloading and foveated streaming wit
   assert.equal(Cesium.options[0].cacheBytes, PHONE.cacheBytes);
   assert.equal(Cesium.options[1].cacheBytes, PHONE.cacheBytes);
   assert.equal(Cesium.options[2].cacheBytes, DESKTOP.cacheBytes);
+});
+
+test('the tiles stop the camera except while an opening plays', async () => {
+  const { tileset } = await loadPhotorealisticTileset(fakeCesium(), {
+    googleApiKey: 'key',
+  });
+  tileset.enableCollision = true;
+  assert.equal(tileset.enableCollision, true);
+  const release = holdOpening();
+  assert.equal(tileset.enableCollision, false, 'off while the opening plays');
+  release();
+  assert.equal(tileset.enableCollision, true, 'back on when it ends');
+
+  // A value set during the opening is the one it ends with.
+  let playing = true;
+  const other = collideAfterOpening({ enableCollision: false }, () => playing);
+  other.enableCollision = true;
+  assert.equal(other.enableCollision, false);
+  playing = false;
+  assert.equal(other.enableCollision, true);
+  other.enableCollision = false;
+  assert.equal(other.enableCollision, false);
 });

@@ -1,6 +1,8 @@
 import { createReferentRegistry } from './referents.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import { test } from 'node:test';
+import { turns, until } from '../testSupport/until.mjs';
+import { useRunsStore } from '../ui/stores/runs.js';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { fromDegrees } from '../geo/index.js';
@@ -484,18 +486,23 @@ const settledYet = (promise) => {
   return () => settled;
 };
 
-test('a tilt in the same reply as a fly-to waits for the flight to land', async () => {
+test('a tilt in the same reply as a fly-to waits for the flight to land', async (t) => {
   const { viewer, styleManager, order, flights } = tiltAfterFlightHarness();
   const runner = createGevActionRunner({
     viewer,
     styleManager,
     dataManager: fakeVoiceManager(),
   });
+  // The flight and lookup deadlines run out only when the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const fly = await runner('fly_to_location', { locationId: 'austin' });
   assert.equal(fly.ok, true);
   const tilt = runner('move_camera', { motion: 'tilt', pitchDeg: -45 });
   const tiltDone = settledYet(tilt);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await turns();
+  // A millisecond short of the motion's 20 s wait for the flight.
+  t.mock.timers.tick(19_999);
+  await turns();
   assert.equal(tiltDone(), false, 'the tilt must wait while the camera flies');
   assert.equal(
     order.slice(order.indexOf('fly')).includes('cancel'),
@@ -508,7 +515,9 @@ test('a tilt in the same reply as a fly-to waits for the flight to land', async 
   assert.equal(result.motion, 'tilt');
 });
 
-test('a tilt waits through a geocoded fly-to search, then for its flight', async () => {
+test('a tilt waits through a geocoded fly-to search, then for its flight', async (t) => {
+  // The flight and lookup deadlines run out only when the test moves the clock.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const { viewer, styleManager } = tiltAfterFlightHarness();
   let finishSearch;
   let landFlight;
@@ -527,11 +536,15 @@ test('a tilt waits through a geocoded fly-to search, then for its flight', async
   const fly = runner('fly_to_location', { query: 'Somewhere Far' });
   const tilt = runner('move_camera', { motion: 'tilt', pitchDeg: -45 });
   const tiltDone = settledYet(tilt);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await turns();
+  // A millisecond short of the 20 s lookup deadline.
+  t.mock.timers.tick(19_999);
+  await turns();
   assert.equal(tiltDone(), false, 'the tilt must wait for the place lookup');
   finishSearch();
   assert.equal((await fly).ok, true);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  // Still inside the 20 s wait, which covers a flight not yet seen to start.
+  await turns();
   assert.equal(tiltDone(), false, 'the tilt must wait for the flight too');
   landFlight();
   assert.equal((await tilt).ok, true);
@@ -1123,7 +1136,7 @@ test('a motion refuses when the flight a later failed lookup replaced was cancel
   assert.match(result.error, /did not arrive/);
 });
 
-test("a stale motion does not follow a newer reply's fly-to", async () => {
+test("a stale motion does not follow a newer reply's fly-to", async (t) => {
   const { viewer, styleManager, flights } = tiltAfterFlightHarness();
   const runner = createGevActionRunner({
     viewer,
@@ -1135,6 +1148,8 @@ test("a stale motion does not follow a newer reply's fly-to", async () => {
     (await runner('fly_to_location', { locationId: 'austin' })).ok,
     true,
   );
+  // The 20 s give-up never runs out: only the cancelled flight can end it.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const moved = runner(
     'move_camera',
     { motion: 'orbit' },
@@ -1147,10 +1162,11 @@ test("a stale motion does not follow a newer reply's fly-to", async () => {
     true,
   );
   flights[0].cancel();
-  // The newer flight never lands here: following it would hold this answer.
+  // The newer flight never lands here: following it would hold this answer,
+  // so it is answered before the next turn of the event loop.
   const result = await Promise.race([
     moved,
-    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 50)),
+    new Promise((resolve) => setImmediate(() => resolve('still waiting'))),
   ]);
   assert.notEqual(result, 'still waiting');
   assert.equal(result.ok, false);
@@ -5305,9 +5321,10 @@ async function withAwareness(harness, run) {
   }
 }
 
-function analystRunner(awareness, { getAll } = {}) {
+function analystRunner(awareness, { getAll, flightsStats, military } = {}) {
   const flights = {
     id: 'flights',
+    ...(flightsStats && { getStats: flightsStats }),
     // Deliberately a DIFFERENT population from the proximity window: this is
     // the record slice the old engine counted, and the unified answer must not
     // come from it.
@@ -5334,8 +5351,9 @@ function analystRunner(awareness, { getAll } = {}) {
       layers: new Map([
         ['flights', { module: flights }],
         ['military-awareness', { module: awareness }],
+        ...(military ? [['military', { module: military }]] : []),
       ]),
-      isEnabled: (id) => id === 'flights',
+      isEnabled: (id) => id === 'flights' || (military && id === 'military'),
       getAll:
         getAll ||
         (() => [
@@ -5349,6 +5367,134 @@ function analystRunner(awareness, { getAll } = {}) {
     },
   });
 }
+test("the Contacts cohort is not counted for a layer with no data at the world clock's time", async (t) => {
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: Array.from({ length: 6 }, (_, index) => ({
+      id: `F${index + 1}`,
+      icao24: `f${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({
+        count: 6,
+        lastUpdate: null,
+        timeCoverage: { start: Date.parse('2026-06-17T00:00:00Z'), end: null },
+      }),
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
+    assert.equal(result.count, null);
+    assert.equal(result.items, undefined);
+    const followUp = await runner('analyst_query', { followUp: true });
+    assert.notEqual(followUp.ok, true, 'no cohort remembered');
+  });
+});
+
+test("the Contacts count is not offered when an aircraft layer has no data at the world clock's time", async (t) => {
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: [{ id: 'F1', icao24: 'f1', distance: 1000 }],
+    military: Array.from({ length: 6 }, (_, index) => ({
+      id: `M${index + 1}`,
+      icao24: `m${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  // The panel's retained counts still hold the six military aircraft.
+  harness.snapshot.cohorts = [
+    { id: 'flights', count: 1, complete: true },
+    { id: 'military', count: 6, complete: true },
+  ];
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      military: {
+        id: 'military',
+        getStats: () => ({
+          count: 6,
+          lastUpdate: Date.now(),
+          timeCoverage: {
+            start: Date.parse('2026-06-17T00:00:00Z'),
+            end: null,
+          },
+        }),
+        getAnalystRecords: () => [
+          { id: 'M1', icao24: 'm1', lat: 29.9, lon: -97.9 },
+        ],
+      },
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.count, 1, 'Flights only');
+    assert.deepEqual(
+      result.layersOutsideCoverage.map(({ layerKey }) => layerKey),
+      ['military'],
+    );
+    assert.equal(result.countsReconciliation, undefined);
+    assert.equal(result.contactsWindowCount, undefined);
+  });
+});
+
+test('the Contacts cohort is not counted for an aircraft layer whose read at the time failed', async (t) => {
+  worldClock.seek(Date.parse('2026-08-01T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: [{ id: 'F1', icao24: 'aaa001', distance: 1000 }],
+    // The panel still holds six military aircraft from before.
+    military: Array.from({ length: 6 }, (_, index) => ({
+      id: `M${index + 1}`,
+      icao24: `m${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      military: {
+        id: 'military',
+        // Its read inside its coverage failed; its records were cleared.
+        getStats: () => ({
+          count: 0,
+          lastUpdate: null,
+          status: 'unavailable',
+          timedReadFailed: true,
+          timeCoverage: {
+            start: Date.parse('2026-06-17T00:00:00Z'),
+            end: null,
+          },
+        }),
+        getAnalystRecords: () => [],
+      },
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.count, 1, 'Flights only');
+    assert.notEqual(result.window?.engine, 'contacts-window');
+    assert.deepEqual(result.unanswered, ['military']);
+  });
+});
+
 test('front5: a nearby ask centres on the Contacts SUBJECT, not the selected datacenter', async () => {
   const harness = awarenessSubjectHarness({
     subject: { id: 'a1b2c3', label: 'N546PC' },
@@ -5996,7 +6142,7 @@ test('analyst_query and get_current_view_state carry stale feed provenance', asy
   const view = await runner('get_current_view_state');
   assert.equal(view.layers[0].feedState, 'stale');
   assert.equal(view.feedProvenance.overall, 'stale');
-  assert.match(view.feedProvenance.note, /STALE/);
+  assert.match(view.feedProvenance.note, /is cached, last updated/);
 
   const query = await runner('analyst_query', {
     layers: ['flights'],
@@ -7160,6 +7306,7 @@ function createStreetLevelHarness({
   placeSearch,
   duringMapSwitch = null,
   duringEnable = null,
+  consentRequired = false,
 } = {}) {
   const order = [];
   const lookups = [];
@@ -7216,6 +7363,7 @@ function createStreetLevelHarness({
                 ? `${names[id]} needs its key`
                 : null,
             groundClick: id === 'google',
+            consentRequired: consentRequired && id === 'google',
             billed: id === 'google',
             available: id !== 'google' || stack === 'photoreal',
           }
@@ -7231,6 +7379,7 @@ function createStreetLevelHarness({
           on: params[id] === true,
           configured: !keyRequired,
           keyRequired,
+          consentRequired: consentRequired && id === 'google',
           groundClick: id === 'google',
           filters: id === 'google' ? [] : ['pano', 'since'],
           hint: keyRequired ? `${id} needs its key` : '',
@@ -7922,6 +8071,44 @@ test('show_street_level retires its lookup when the turn is superseded, and says
     order.includes('open:signal:true'),
     'the lookup gets the turn signal',
   );
+});
+
+test('show_street_level tells the host that Google waits for permission and keeps the request for the notice', async () => {
+  const message = 'Google Street View loads only after you allow Google';
+  const options = {
+    enabled: true,
+    activeStack: 'photoreal',
+    consentRequired: true,
+    imageryError: message,
+  };
+  const args = {
+    latitude: 38.5799,
+    longitude: -121.4937,
+    provider: 'google',
+    fly: false,
+  };
+  const harness = createStreetLevelHarness(options);
+  const result = await harness.runner('show_street_level', args);
+  assert.deepEqual(
+    [result.ok, result.stage, result.imageryError, result.consentRequired],
+    [false, 'imagery', true, true],
+  );
+  assert.equal(result.error, message);
+  assert.equal(
+    harness.order.at(-1),
+    'arm:google:250:38.5799,-121.4937',
+    'the refused request waits, armed at its point, for the notice',
+  );
+  assert.match(result.say, /waits for your permission: press Load/);
+
+  // A link's billing arm says that the source waits too.
+  const link = createStreetLevelHarness(options);
+  const armed = await link.runner('show_street_level', {
+    ...args,
+    autoOpen: false,
+  });
+  assert.equal(armed.armed, true);
+  assert.equal(armed.consentRequired, true);
 });
 
 test('show_street_level with autoOpen:false arms a billed source and leaves the load to a click; a free source still opens', async () => {
@@ -8907,6 +9094,51 @@ test('set_panel_open for the Weather and Recent Imagery panels shows Inspect whi
   resetContextLists();
 });
 
+test('set_panel_open for Recent Imagery shows its live run in Runs', async (t) => {
+  const store = useRunsStore(applicationPinia());
+  const live = {
+    runId: 'run-ri',
+    workflowId: 'recent_imagery',
+    live: true,
+    liveOn: true,
+    status: 'succeeded',
+  };
+  store.connect({
+    runs: { list: () => [live], subscribe: () => () => {}, get: () => live },
+    registry: { list: () => [], subscribe: () => () => {} },
+  });
+  const { calls, runner } = listPanelRig();
+  imageryInInspect.value = true;
+  t.after(() => {
+    store.connect(null);
+    store.leave();
+    imageryInInspect.value = false;
+    runner.dispose();
+    resetContextLists();
+  });
+  store.leave();
+  const views = [];
+  const dispatch = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => views.push(event.type);
+  try {
+    const opened = await runner('set_panel_open', {
+      panelId: 'recent-imagery-panel',
+      open: true,
+    });
+    assert.equal(opened.ok, true);
+    assert.match(opened.say, /in Runs/);
+    assert.equal(store.shown, true);
+    assert.equal(store.selectedRunId, 'run-ri');
+    assert.deepEqual(views, [], 'Inspect is not asked for');
+    assert.deepEqual(calls, [
+      ['global-context-panel', false, { explicit: true }],
+      ['reveal', 'global-context-panel'],
+    ]);
+  } finally {
+    globalThis.dispatchEvent = dispatch;
+  }
+});
+
 test('at globe view Cyclone advisories alone open no Weather and the reply says to zoom in', async (t) => {
   const { calls, runner } = listPanelRig({ layersOn: ['weather-cyclones'] });
   t.after(() => {
@@ -9108,6 +9340,12 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
   assert.equal(result.say, '3 cameras.');
   assert.equal(started[0].workflowId, 'live_cameras');
   assert.equal(started[0].origin, 'voice');
+  await runner(
+    'run_workflow',
+    { workflow: 'live cameras', where: 'view' },
+    { textChat: true },
+  );
+  assert.equal(started[1].origin, 'chat', 'typed chat runs say chat');
 });
 
 test('a partial analyst card shows one partial chip', () => {
@@ -12664,9 +12902,9 @@ test('the Spotlight chip translates generated labels at render time and preserve
   });
   assert.equal(await chip(), 'Flights spotlight');
   await setLocale('es');
-  assert.equal(await chip(), 'Vuelos destacados');
+  assert.equal(await chip(), 'Vuelos resaltados');
   await runner('spotlight_entities', { operator: 'Delta' });
-  assert.equal(await chip(), 'Vuelos de Delta');
+  assert.equal(await chip(), 'Vuelos · Delta');
   await runner('spotlight_entities', {
     operator: 'Delta',
     label: 'Flights spotlight',
@@ -12682,6 +12920,68 @@ test('the Spotlight chip translates generated labels at render time and preserve
   });
   assert.equal(badRegion.ok, false);
   assert.match(badRegion.error, /resolve_area/);
+
+  // Multi-value OR satellite filters (Vantor, Planet) and military typeCode arrays
+  // execute cleanly without ReferenceError, while numeric array filters fail closed.
+  const vantor = await runner('spotlight_entities', {
+    mode: 'spotlight',
+    layers: ['satellites'],
+    filters: [
+      {
+        field: 'name',
+        op: 'contains',
+        value: ['WORLDVIEW', 'LEGION', 'GEOEYE'],
+      },
+    ],
+    label: 'Vantor imaging satellites',
+  });
+  assert.equal(vantor.ok, true);
+  assert.equal(getSpotlightState().active, true);
+  assert.equal(
+    isSpotlightMatch('satellites', 's1', {
+      id: 's1',
+      name: 'WORLDVIEW LEGION 1',
+    }),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch('satellites', 's2', { id: 's2', name: 'GEOEYE-1' }),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch('satellites', 's3', { id: 's3', name: 'STARLINK-1234' }),
+    false,
+  );
+
+  const planet = await runner('spotlight_entities', {
+    mode: 'spotlight',
+    layers: ['satellites'],
+    filters: [
+      {
+        field: 'name',
+        op: 'contains',
+        value: ['FLOCK', 'DOVE', 'SKYSAT', 'PELICAN', 'TANAGER', 'PLANET'],
+      },
+    ],
+    label: 'Planet imaging satellites',
+  });
+  assert.equal(planet.ok, true);
+  assert.equal(
+    isSpotlightMatch('satellites', 'p1', { id: 'p1', name: 'SKYSAT-C12' }),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch('satellites', 'p2', { id: 'p2', name: 'FLOCK 4Y-10' }),
+    true,
+  );
+
+  const badNumericArray = await runner('spotlight_entities', {
+    mode: 'spotlight',
+    layers: ['earthquakes'],
+    filters: [{ field: 'magnitude', op: 'neq', value: ['5'] }],
+  });
+  assert.equal(badNumericArray.ok, false);
+  assert.match(badNumericArray.error, /does not accept array string values/);
 
   // Scoped (non-anywhere) analyst_query spotlights compile a live spatial
   // region into spec.region (so every matching contact highlights without
@@ -13371,6 +13671,49 @@ test('outsideView diagnostic stays read-only and never overwrites Spotlight or f
   assert.equal(followUp.count, 0);
 });
 
+test('analyst_query paints no "only" spotlight when nothing matched only because the filtered value is unknown', async (t) => {
+  const routeless = (callsign, lat, lon) => ({
+    id: callsign,
+    icao24: callsign.toLowerCase(),
+    callsign,
+    operator: 'Delta Air Lines',
+    aircraftClass: 'airliner',
+    lat,
+    lon,
+    routeDestination: null,
+  });
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 40.64, lon: -73.78, height: 80_000 },
+    modules: {
+      flights: [
+        routeless('DAL1', 40.65, -73.79),
+        routeless('DAL2', 40.7, -73.8),
+      ],
+    },
+  });
+  const before = getSpotlightState();
+
+  const answer = await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    filters: [
+      { field: 'operator', op: 'contains', value: 'Delta' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+    show: 'only',
+  });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.count, 0);
+  assert.deepEqual(answer.unknownValues, [
+    { field: 'routeDestination', records: 2 },
+  ]);
+  assert.match(answer.unknownValuesNote, /2 with no routeDestination/);
+  assert.match(answer.spotlightSkipped, /Nothing was highlighted or hidden/);
+  assert.equal(answer.spotlight, undefined);
+  assert.equal(getSpotlightState().mode, before.mode);
+  assert.equal(getSpotlightState().spec, before.spec);
+});
+
 test('analyst_query atomically refuses Cockpit camera lock before touching layers or Spotlight', async (t) => {
   const { run, toggled } = makeSpotlightRunner(t, {
     styleManager: { getCockpitState: () => ({ active: true }) },
@@ -13491,6 +13834,11 @@ test('multi-layer show=only and show=hide keep explicit layers and emit a clean 
 });
 
 test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination coverage, and reports loading on timeout', async (t) => {
+  // The 12 s coverage wait runs out only when the test moves the clock.
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
   const query = {
     layers: ['ais-live-vessels'],
     scope: { kind: 'region', name: 'Strait of Hormuz' },
@@ -13507,8 +13855,9 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   });
 
   const pending = run('analyst_query', query);
-  await new Promise((r) => setTimeout(r, 20));
-  assert.ok(viewer.flights.length >= 1, 'auto-fly moves camera to Hormuz');
+  // Auto-fly moves the camera to Hormuz.
+  await until(() => viewer.flights.length >= 1);
+  await turns();
 
   setSnapshot({ lastUpdate: Date.now(), appliedGeneration: 2 });
   emitActivity({ type: 'data-updated', layerId: 'ais-live-vessels' });
@@ -13516,7 +13865,7 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   pending.then(() => {
     settledEarly = true;
   });
-  await new Promise((r) => setTimeout(r, 20));
+  await turns();
   assert.equal(settledEarly, false, 'stale SF snapshot must not settle Hormuz');
 
   setSnapshot(
@@ -13539,8 +13888,20 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   const cold = makeAisCoverageRunner(t, {
     camera: { lat: 37.77, lon: -122.42, height: 500_000 },
     appliedArea: SF_BBOX,
+    withActivity: true,
   });
-  const loading = await cold.run('analyst_query', query);
+  const coldPending = cold.run('analyst_query', query);
+  let coldSettled = false;
+  coldPending.then(() => {
+    coldSettled = true;
+  });
+  await until(() => cold.viewer.flights.length >= 1);
+  await turns();
+  t.mock.timers.tick(11_999);
+  await turns();
+  assert.equal(coldSettled, false, 'still waiting for Hormuz coverage');
+  t.mock.timers.tick(1);
+  const loading = await coldPending;
   assert.equal(loading.ok, true);
   assert.equal(loading.coverageStatus, 'loading');
   assert.equal(loading.complete, false);
@@ -13554,7 +13915,12 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
 });
 
 test('clear_spotlight during a pending analyst_query loading wait cancels cleanly even when Spotlight was inactive', async (t) => {
-  const { run } = makeAisCoverageRunner(t, {
+  // The 12 s coverage wait cannot run out first: only the test moves the clock.
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
+  const { run, viewer } = makeAisCoverageRunner(t, {
     camera: { lat: 37.77, lon: -122.42, height: 500_000 },
     appliedArea: SF_BBOX,
     withActivity: true,
@@ -13567,7 +13933,9 @@ test('clear_spotlight during a pending analyst_query loading wait cancels cleanl
     filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
     show: 'highlight',
   });
-  await new Promise((r) => setTimeout(r, 20));
+  // The query has flown to Hormuz and waits for its coverage.
+  await until(() => viewer.flights.length >= 1);
+  await turns();
   assert.equal((await run('clear_spotlight', {})).ok, true);
 
   const cancelled = await pending;
@@ -14109,7 +14477,7 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
   const frFire = getSpotlightState();
   assert.equal(
     sayWords(frFire.labelWords, frFire.label),
-    'Incendies · >100 MW',
+    'Feux actifs · >100 MW',
   );
 
   await runner.run('analyst_query', {
@@ -14119,7 +14487,10 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
     show: 'highlight',
   });
   const frTanker = getSpotlightState();
-  assert.equal(sayWords(frTanker.labelWords, frTanker.label), 'Pétroliers');
+  assert.equal(
+    sayWords(frTanker.labelWords, frTanker.label),
+    'Navires-citernes',
+  );
 
   await runner.run('spotlight_entities', {
     layer: 'ais-live-vessels',

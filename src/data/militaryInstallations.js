@@ -7,7 +7,8 @@ const sourceSlot = createSourceSlot(
   createInstallationSource(),
   ['getMappedSites', 'searchNearby'],
   'Installation source',
-  { destroy: () => {} },
+  // A source without the selected site's whole-footprint read has none.
+  { destroy: () => {}, getSiteFootprint: async () => null },
 );
 export const configureInstallationSource = sourceSlot.configure;
 const layer = createApplicationInstallations({

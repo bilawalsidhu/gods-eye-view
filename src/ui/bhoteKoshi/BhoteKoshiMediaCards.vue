@@ -1,5 +1,6 @@
 <script setup>
 import { t } from '../../i18n/index.js';
+import ExternalMediaNotice from '../privacy/ExternalMediaNotice.vue';
 
 // The Bhote Koshi event's embedded media cards and the hidden YouTube
 // preload, as src/data/bhoteKoshiEmbeddedMedia.js presents them inside its
@@ -14,8 +15,10 @@ defineProps({
   warm: { type: Object, default: null },
   /**
    * The cards in insertion order: `{id, provider, portrait, entering,
-   * leaving, unavailable, label, title, status, url, frame, bind}`; `frame`
-   * is `{src, title, onLoad}` for a YouTube card and null otherwise, and
+   * leaving, unavailable, consent, label, title, status, url, frame, bind}`;
+   * `frame` is `{src, title, onLoad}` for a YouTube card and null otherwise,
+   * `consent` is true while the provider waits for the viewer's permission
+   * (the notice shows in the player's place), and
    * `bind(name, element)` hands the owner the elements it places and fills.
    */
   cards: { type: Array, default: () => [] },
@@ -66,7 +69,14 @@ defineProps({
     </svg>
     <div class="bhote-embedded-callout-body" data-overlay-input>
       <div
-        v-if="card.frame"
+        v-if="card.consent"
+        :ref="(el) => card.bind('player', el)"
+        class="bhote-embedded-callout-player is-consent"
+      >
+        <ExternalMediaNotice :provider="card.provider" />
+      </div>
+      <div
+        v-else-if="card.frame"
         :ref="(el) => card.bind('player', el)"
         class="bhote-embedded-callout-player ui-scroll"
       >

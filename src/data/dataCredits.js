@@ -184,7 +184,15 @@ export const DATA_CREDITS = [
       "NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science " +
       'Data and Information System (ESDIS). ' +
       '<a href="https://gibs.earthdata.nasa.gov" target="_blank" rel="noopener">gibs.earthdata.nasa.gov</a> · ' +
-      '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS product page</a>',
+      // Each day's own data credit follows its link: the attribution list
+      // keeps the text after a link with that link.
+      '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS Sentinel-2</a>' +
+      ' days: Contains modified Copernicus Sentinel data · ' +
+      '<a href="https://lpdaac.usgs.gov/products/hlsl30v002/" target="_blank" rel="noopener">HLS Landsat</a>' +
+      ' days: Landsat image courtesy of the U.S. Geological Survey · ' +
+      '<a href="https://www.earthdata.nasa.gov/data/projects/lance" target="_blank" rel="noopener">VIIRS</a>' +
+      " days: We acknowledge the use of data and/or imagery from NASA's Land, Atmosphere Near real-time " +
+      "Capability for Earth observations (LANCE), part of NASA's Earth Science Data and Information System (ESDIS).",
   },
   {
     key: 'copernicus-sentinel',
@@ -320,6 +328,13 @@ export const DATA_CREDITS = [
       '<a href="https://data.gov.tw/license" target="_blank" rel="noopener">Open Government Data License, Taiwan (Version 1.0)</a>',
   },
   {
+    key: 'spain-cctv',
+    html:
+      'Traffic camera stills (Spain): ' +
+      '<a href="https://www.dgt.es/" target="_blank" rel="noopener">Dirección General de Tráfico (DGT)</a>, ' +
+      'Creative Commons Attribution (CC BY)',
+  },
+  {
     key: 'ottawa-cctv',
     html:
       'Traffic cameras (Ottawa, with an access certificate): ' +
@@ -358,6 +373,18 @@ export const DATA_CREDITS = [
       '<a href="https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa" target="_blank" rel="noopener">Open Government Licence – City of Calgary</a>',
   },
   {
+    key: 'singapore-cctv',
+    html:
+      // The Singapore Open Data Licence asks for a notice with the date of
+      // access and a link to the licence. Frames are read live, so the date
+      // is the day this app loaded.
+      'Traffic cameras (Singapore): Land Transport Authority. ' +
+      `Contains information from Traffic Images accessed on ${new Date().toISOString().slice(0, 10)} from ` +
+      '<a href="https://data.gov.sg/" target="_blank" rel="noopener">data.gov.sg</a> ' +
+      'which is made available under the terms of the ' +
+      '<a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence version 1.0</a>',
+  },
+  {
     key: 'florida-cctv',
     html:
       'Traffic cameras (Florida): FL511, Florida Department of Transportation. ' +
@@ -381,6 +408,14 @@ export const DATA_CREDITS = [
       '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> ' +
       '(<a href="https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions" target="_blank" rel="noopener">terms</a>); ' +
       'no endorsement by IRCA is implied',
+  },
+  {
+    key: 'luxembourg-cctv',
+    html:
+      'CCTV cameras &amp; frames (Luxembourg): motorway camera images, fetched live, from ' +
+      '<a href="https://www.cita.lu/" target="_blank" rel="noopener">CITA, Administration des ponts et chaussées</a> — ' +
+      'open data on <a href="https://data.public.lu/en/datasets/cita-cameras-autoroute/" target="_blank" rel="noopener">data.public.lu</a> ' +
+      '(<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>)',
   },
   {
     key: 'kingcounty-cctv',
@@ -461,10 +496,16 @@ export const DATA_CREDITS = [
       'camera list via the <a href="https://opendatahub.com/" target="_blank" rel="noopener">Open Data Hub</a> (NOI Techpark)',
   },
   {
+    key: 'usgs-hivis-cctv',
+    html:
+      'Stream and river cameras (United States): images, fetched live, from the ' +
+      '<a href="https://apps.usgs.gov/hivis/" target="_blank" rel="noopener">U.S. Geological Survey (HIVIS)</a>, public domain',
+  },
+  {
     key: 'gbfs',
     html:
       'Bikeshare availability: GBFS operator feeds ' +
-      '(e.g. Austin BCycle; Bike Share Toronto, operated by the Toronto Parking Authority; Bike Itaú and Tembici Bogotá, operated by Tembici; ' +
+      '(e.g. Austin BCycle; Bike Share Toronto, operated by the Toronto Parking Authority; Bike Itaú and Tembici Bogotá, operated by Tembici; BA Ecobici, Buenos Aires City Government, operated by Tembici; ' +
       'Bicing, Barcelona City Council (B:SM); AMBici, Àrea Metropolitana de Barcelona, operated by nextbike; ' +
       'BiciMAD, <a href="https://www.emtmadrid.es" target="_blank" rel="noopener">Powered by EMT de Madrid</a>; ' +
       'Bizi Zaragoza; BIKI, AUVASA (Valladolid); BiciCoruña; Dbizi (Donostia-San Sebastián); ' +
@@ -491,11 +532,11 @@ export const DATA_CREDITS = [
       '<a href="https://developer.jcdecaux.com/files/Open-Licence-fr.pdf" target="_blank" rel="noopener">Licence Ouverte</a>',
   },
   {
-    key: 'osrm-routing',
+    key: 'valhalla-routing',
     // The service asks for its attribution to carry a "fix the map" link, so
     // a reader who spots a wrong turn can go and correct the data it came from.
     html:
-      'Routing (voice routes and Directions): OSRM on the FOSSGIS servers — ' +
+      'Routing (voice routes and Directions): Valhalla on the FOSSGIS server — ' +
       '<a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">routing.openstreetmap.de</a> · ' +
       '<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>',
   },
@@ -627,6 +668,15 @@ export const DATA_CREDITS = [
       'used per the ' +
       '<a href="https://wsdot.wa.gov/about/policies/travel-information-disclaimer" target="_blank" rel="noopener">WSDOT travel information disclaimer</a> ' +
       '(low-volume public feed; catalog cached, frames proxied on demand)',
+  },
+  {
+    key: 'illinois-cctv',
+    html:
+      'CCTV cameras &amp; frames (Illinois): camera images, fetched live, from the ' +
+      '<a href="https://idot.illinois.gov/" target="_blank" rel="noopener">Illinois Department of Transportation</a> ' +
+      '(<a href="https://www.travelmidwest.com/" target="_blank" rel="noopener">Gateway Traveler Information System</a>) — ' +
+      '<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a> ' +
+      '(<a href="https://www.arcgis.com/home/item.html?id=8a885da23dfb46caaa1827ad920fb5b1" target="_blank" rel="noopener">dataset</a>)',
   },
   {
     key: 'tallinn-cctv',

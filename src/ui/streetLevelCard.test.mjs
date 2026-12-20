@@ -1445,60 +1445,56 @@ test('a Mapillary line click only selects Context after its provider returns a p
   assert.equal(cards.card?.key, streetLevelCardKey('mapillary:A'));
 });
 
-test(
-  'a KartaView coverage line opens only its resolved photo in Context',
-  { timeout: 3000 },
-  async (t) => {
-    const result = Promise.withResolvers();
-    const requested = [];
-    const provider = createKartaViewProvider({
-      source: {
-        getTile: async () => ({ lines: [] }),
-        nearestPhotos(point) {
-          requested.push(point);
-          return result.promise;
-        },
-        probeImage: async () => true,
-        getSequencePhotos: async () => ({ photos: [], hasMore: false }),
+test('a KartaView coverage line opens only its resolved photo in Context', async (t) => {
+  const result = Promise.withResolvers();
+  const requested = [];
+  const provider = createKartaViewProvider({
+    source: {
+      getTile: async () => ({ lines: [] }),
+      nearestPhotos(point) {
+        requested.push(point);
+        return result.promise;
       },
-      viewerOptions: {
-        load: async () => ({
-          src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
-        }),
-      },
-    });
-    const { cards, click } = await lineClickFixture(t, provider, 'kv:line:1');
-    const selected = t.mock.method(cards, 'select');
-    const photo = Promise.withResolvers();
-    document.addEventListener(STREET_LEVEL_PHOTO_EVENT, photo.resolve, {
-      once: true,
-    });
-    t.after(() =>
-      document.removeEventListener(STREET_LEVEL_PHOTO_EVENT, photo.resolve),
-    );
-    click();
-    await settle();
-    assert.equal(requested.length, 1);
-    assert.equal(selected.mock.callCount(), 0);
-    assert.equal(cards.card, null);
-    result.resolve([
-      {
-        id: '42',
-        lat: requested[0].lat,
-        lng: requested[0].lon,
-        projection: 'PLANE',
-        storage: 'storage2',
-        filepathProc: '2025/1/2/proc/42.jpg',
-      },
-    ]);
-    await photo.promise;
-    assert.deepEqual(
-      selected.mock.calls.map((call) => call.arguments[0].id),
-      ['kartaview:42'],
-    );
-    assert.equal(cards.card?.key, streetLevelCardKey('kartaview:42'));
-  },
-);
+      probeImage: async () => true,
+      getSequencePhotos: async () => ({ photos: [], hasMore: false }),
+    },
+    viewerOptions: {
+      load: async () => ({
+        src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+      }),
+    },
+  });
+  const { cards, click } = await lineClickFixture(t, provider, 'kv:line:1');
+  const selected = t.mock.method(cards, 'select');
+  const photo = Promise.withResolvers();
+  document.addEventListener(STREET_LEVEL_PHOTO_EVENT, photo.resolve, {
+    once: true,
+  });
+  t.after(() =>
+    document.removeEventListener(STREET_LEVEL_PHOTO_EVENT, photo.resolve),
+  );
+  click();
+  await settle();
+  assert.equal(requested.length, 1);
+  assert.equal(selected.mock.callCount(), 0);
+  assert.equal(cards.card, null);
+  result.resolve([
+    {
+      id: '42',
+      lat: requested[0].lat,
+      lng: requested[0].lon,
+      projection: 'PLANE',
+      storage: 'storage2',
+      filepathProc: '2025/1/2/proc/42.jpg',
+    },
+  ]);
+  await photo.promise;
+  assert.deepEqual(
+    selected.mock.calls.map((call) => call.arguments[0].id),
+    ['kartaview:42'],
+  );
+  assert.equal(cards.card?.key, streetLevelCardKey('kartaview:42'));
+});
 
 test('a photo pick reveals Context and selects the accepted photo', (t) => {
   const { store, request, announce, opened } = bridge(t);

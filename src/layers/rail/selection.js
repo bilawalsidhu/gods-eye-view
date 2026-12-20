@@ -250,6 +250,8 @@ export function createSelection({ state, services, parts }) {
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
+      // A covered feed's marker: fly down over it.
+      if (state._coverage?.click(event.drawHit)) return;
       const key = trainKeyOf(event.drawHit);
       if (key) clickTrain(key);
       else if (state._selectedKey) clearSelection();

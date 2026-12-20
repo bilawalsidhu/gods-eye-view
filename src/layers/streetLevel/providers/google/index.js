@@ -3,6 +3,10 @@ import { createMapsLoader } from './mapsLoader.js';
 import { getLocale } from '../../../../i18n/index.js';
 import { createGoogleViewer } from './viewer.js';
 import {
+  externalMediaAllowed,
+  onExternalMediaChange,
+} from '../../../../privacy/externalMedia.js';
+import {
   COLORS,
   GOOGLE_CREDIT_HTML,
   GOOGLE_KEY_ID,
@@ -45,6 +49,9 @@ function settleWithin(promise, { ms, signal, loader }) {
 /**
  * Google Street View provider: Google's panorama viewer and nearest-panorama
  * lookups. It draws no coverage; a click on a street opens the panorama.
+ * Where the host asks first (src/privacy/externalMedia.js), a switched-on
+ * provider reports `consentRequired` and asks Google nothing until the viewer
+ * allows it; the Street Level row offers Load and Always allow meanwhile.
  * @returns {import('../../registry.js').StreetLevelProvider}
  */
 export function createGoogleProvider({
@@ -93,6 +100,15 @@ export function createGoogleProvider({
           context.actions.reportError(KEY_REJECTED_MESSAGE);
         context.notify();
       });
+      // Redraw the row when Google is allowed or refused, here or elsewhere;
+      // a refusal also closes its panorama.
+      const stopConsentWatch = onExternalMediaChange(() => {
+        if (!externalMediaAllowed('google')) {
+          context.actions.closeViewer?.();
+          viewer.unmount();
+        }
+        context.notify();
+      });
 
       return {
         async status() {
@@ -114,6 +130,7 @@ export function createGoogleProvider({
         destroy() {
           active = false;
           stopAuthWatch();
+          stopConsentWatch();
         },
 
         /** No filter applies to Street View (see `filters`). */
@@ -121,14 +138,18 @@ export function createGoogleProvider({
 
         coverageStats() {
           const keyRejected = loader.authFailed();
+          const consentRequired = !externalMediaAllowed('google');
           return {
             count: 0,
             loading: false,
             hint:
-              !active || keyRequired || keyRejected ? '' : GROUND_CLICK_HINT,
+              !active || keyRequired || keyRejected || consentRequired
+                ? ''
+                : GROUND_CLICK_HINT,
             error: keyRejected ? KEY_REJECTED_MESSAGE : null,
             keyRequired,
             keyRejected,
+            consentRequired,
           };
         },
 
