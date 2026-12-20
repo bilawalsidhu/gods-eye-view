@@ -3083,6 +3083,7 @@
   "Next photo in this sequence (→)": "Следующая фотография съёмки (→)",
   "Next report": "Следующее сообщение",
   "Satellite overhead pass": "Пролёт спутника над местом",
+  "Next pass of a satellite": "Следующий пролёт спутника",
   "Next session: {pendingId} — this session stays on {modelId}": "Следующая сессия: {pendingId} — текущая остаётся на {modelId}",
   "Next station": "Следующая станция",
   "Next station view": "Следующий вид со станции",

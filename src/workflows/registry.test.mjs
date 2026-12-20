@@ -686,3 +686,17 @@ test('a live workflow may name `artifacts`, the overlays Show draws for a kept r
     /live\.artifacts must be a function/,
   );
 });
+
+test('a replacement spread from the registered workflow keeps its buffer off', () => {
+  const registry = createWorkflowRegistry();
+  const passes = CORE_WORKFLOWS.find(
+    (def) => def.workflowId === 'satellite_pass',
+  );
+  assert.equal(passes.buffers, false);
+  registry.register(passes);
+  registry.replace({
+    ...registry.get('satellite_pass'),
+    toolFor: () => undefined,
+  });
+  assert.equal(registry.get('satellite_pass').buffers, false);
+});

@@ -2786,6 +2786,7 @@
   "Next photo in this sequence (→)": "此序列中的下一张照片（→）",
   "Next report": "下一条报道",
   "Satellite overhead pass": "卫星过顶",
+  "Next pass of a satellite": "某颗卫星的下一次过境",
   "Next session: {pendingId} — this session stays on {modelId}": "下次会话：{pendingId}——本次会话仍使用 {modelId}",
   "Next station": "下一个电台",
   "Next station view": "下一个空间站视图",

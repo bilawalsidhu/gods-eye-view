@@ -538,7 +538,16 @@ export function createRuns({
     }
     if (controller.signal.aborted) return;
     const { params, scope: given } = records.get(runId).resolvedInput;
-    const toolName = def.toolFor?.(params) || def.tool;
+    let toolName;
+    try {
+      toolName = def.toolFor?.(params) || def.tool;
+    } catch (error) {
+      // A host's tool pick that throws fails its run, not the runner.
+      return finish(runId, {
+        status: 'failed',
+        error: Object.freeze(failure(error)),
+      });
+    }
     const tool = client?.get?.(toolName);
     if (!tool)
       return finish(runId, {

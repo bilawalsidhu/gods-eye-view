@@ -5,7 +5,7 @@ import test from 'node:test';
 import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
 import { placeScope, typedCoordinates } from '../workflows/placeScope.js';
 import { createOmnibar } from './omnibarRows.js';
-import { setLocale } from '../i18n/index.js';
+import { setLocale, translateKnown } from '../i18n/index.js';
 import {
   workflowAsk,
   workflowRefusal,
@@ -249,4 +249,23 @@ test('"on" leads only the drawn shape or the view, so "on the map" or "on Monday
     workflowAsk('live cameras on this view', CORE_WORKFLOWS)?.where,
     'view',
   );
+});
+
+test('in German, the title of Satellite overhead pass alone offers it, and with a place Enter runs it', async (t) => {
+  t.after(() => setLocale('en'));
+  await setLocale('de');
+  const passes = CORE_WORKFLOWS.find(
+    (def) => def.workflowId === 'satellite_pass',
+  );
+  const title = translateKnown(passes.title);
+  const ask = (line) => {
+    const found = workflowAsk(line, CORE_WORKFLOWS);
+    return found && [found.def.workflowId, found.place, found.asked];
+  };
+  assert.deepEqual(ask(title), ['satellite_pass', null, false], title);
+  assert.deepEqual(ask(`${title} in Berlin`), [
+    'satellite_pass',
+    'Berlin',
+    true,
+  ]);
 });

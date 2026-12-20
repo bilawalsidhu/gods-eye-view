@@ -337,8 +337,9 @@ export const satellitePassWorkflow = defineWorkflow({
     'satellite pass',
     'satellite passes',
     'next pass',
-    // Its name before it was Satellite overhead pass still finds it.
-    'next pass of a satellite',
+    // Its former title still finds it, and a run kept under it still reads
+    // in the person's language (the catalogs keep the key).
+    msg('Next pass of a satellite').toLowerCase(),
   ],
   phraseParams: {
     'iss pass': { satellite: 'ISS', category: ['stations'] },

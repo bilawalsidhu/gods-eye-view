@@ -1264,8 +1264,8 @@ swath pass in light of Sentinel-2A, 2B or 2C, Landsat 8 or 9, or NOAA-21
 has a camera mark in its row, and its card ("Recent pass", "Imaged it") an
 Image button: it turns Recent Imagery on over the place, filtered to that
 satellite, with that day pinned (`showPassImagery` in
-`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Next pass
-of a satellite (`next_satellite_pass`: the next pass
+`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Satellite
+overhead pass (`next_satellite_pass`: the next pass
 over the place of a satellite by name or NORAD number, the ISS when no name
 is typed and no category picked (Setup's name box starts empty, with a grey
 ISS); a name several satellites share, such as Sentinel-2, a constellation,

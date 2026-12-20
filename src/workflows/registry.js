@@ -408,6 +408,8 @@ export function defineWorkflow({
     controls: Object.freeze(frozenControls),
     // Setup offers a buffer round an area (src/workflows/bufferRules.js).
     buffers: buffer && scopes.includes('aoi'),
+    // Kept, so a definition spread into a replacement keeps its buffer off.
+    ...(buffer ? {} : { buffer: false }),
     placedByFields,
     runWhenSet,
     ...(frame ? { frame } : {}),
