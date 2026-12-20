@@ -20,6 +20,8 @@ const byteSize = (value) =>
     .length;
 const HISTORY_BYTES = 180000;
 const REQUEST_BYTES = 512 * 1024;
+// Core refuses a chat request with more messages than this.
+const REQUEST_MESSAGES = 96;
 // Results from earlier turns keep their outcome and say line, not their records.
 const COMPACT_RESULT_BYTES = 1500;
 // How a stopped reply answers its calls: the one under way may have taken
@@ -72,13 +74,15 @@ export function createTextChat({
   const compact = (items) =>
     items.map((item) => protocol.compactResult(item, COMPACT_RESULT_BYTES));
   // Drop whole completed user turns; never separate a function call/result pair.
+  const dropOldestTurn = (items) => {
+    const next = items.findIndex(
+      (item, index) => index > 0 && protocol.isUser(item),
+    );
+    return next < 0 ? [] : items.slice(next);
+  };
   const trim = (items, maxBytes) => {
-    while (items.length && (items.length > 64 || byteSize(items) > maxBytes)) {
-      const next = items.findIndex(
-        (item, index) => index > 0 && protocol.isUser(item),
-      );
-      items = next < 0 ? [] : items.slice(next);
-    }
+    while (items.length && (items.length > 64 || byteSize(items) > maxBytes))
+      items = dropOldestTurn(items);
     return items;
   };
   // Stop ends only the reply in progress; the conversation stays.
@@ -155,11 +159,15 @@ export function createTextChat({
     // Each upstream request and each map action gets its own deadline, so a
     // long multi-step turn is not cut off by the time its actions took.
     let deadline;
+    // Set while a capped turn's last request is out: its deadline ends the
+    // turn at the step limit, not as a timeout.
+    let finalLimit = null;
     const arm = () => {
       clearTimeout(deadline);
       deadline = setTimeout(() => {
         recordUsage(null);
-        fail(t('Connection timed out. Try again.'), 'timeout');
+        if (finalLimit) fail(stepLimitDetail(), finalLimit.reason);
+        else fail(t('Connection timed out. Try again.'), 'timeout');
       }, timeoutMs);
     };
     // The latest completed turn stays verbatim; older tool results shrink.
@@ -229,7 +237,19 @@ export function createTextChat({
     let answer = '';
     const tooManySteps = (message, reason) =>
       Object.assign(new Error(message), { tooManySteps: true, reason });
+    const stepLimitDetail = () =>
+      applied
+        ? t(
+            'That request needed too many steps. Changes already made to the map stay in place.',
+          )
+        : t('That request needed too many steps. Try a simpler request.');
     const encodeWithin = (final) => {
+      // Drop old turns until the turn and its last instruction fit.
+      while (
+        past.length &&
+        past.length + contents.length + (final ? 1 : 0) > REQUEST_MESSAGES
+      )
+        past = dropOldestTurn(past);
       let body = encode(final);
       if (byteSize(body) > REQUEST_BYTES) {
         // Shorten earlier results, then drop old turns, before giving up.
@@ -315,10 +335,12 @@ export function createTextChat({
     };
     // At the call or round limit the turn ends as voice does: one request
     // with tools off answers from what was done. True once it has answered.
-    const finalReply = async () => {
+    const finalReply = async (limit) => {
       let data;
       try {
-        data = await send(encodeWithin(true));
+        const body = encodeWithin(true);
+        finalLimit = limit;
+        data = await send(body);
       } catch {
         return false;
       }
@@ -329,7 +351,8 @@ export function createTextChat({
       } catch {
         return false;
       }
-      if (reply.calls.length || !reply.text || !reply.finished) return false;
+      if (reply.calls.length || !reply.text?.trim() || !reply.finished)
+        return false;
       contents.push(reply.content);
       showAnswer(reply.text);
       if (current()) complete();
@@ -492,7 +515,7 @@ export function createTextChat({
         openRound = null;
       }
       limit ??= tooManySteps('Round limit', 'round_limit');
-      if (await finalReply()) return;
+      if (await finalReply(limit)) return;
       if (!current()) return;
       throw limit;
     } catch (error) {
@@ -540,13 +563,7 @@ export function createTextChat({
                         : error?.incomplete
                           ? t('Reply interrupted. You can try again.')
                           : error?.tooManySteps
-                            ? applied
-                              ? t(
-                                  'That request needed too many steps. Changes already made to the map stay in place.',
-                                )
-                              : t(
-                                  'That request needed too many steps. Try a simpler request.',
-                                )
+                            ? stepLimitDetail()
                             : t('Could not connect. Try again.'),
         reason,
       );

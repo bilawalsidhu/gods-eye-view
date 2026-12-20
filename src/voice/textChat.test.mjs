@@ -502,6 +502,65 @@ for (const provider of ['openai', 'gemini']) {
     h.chat.stop();
   });
 
+  for (const [limit, reason, replies] of [
+    ['call', 'tool_limit', (n) => (n === 1 ? w.calls(17) : null)],
+    ['round', 'round_limit', (n) => (n <= 8 ? w.calls(1, `round-${n}`) : null)],
+  ])
+    test(`${provider}: a last reply at the ${limit} limit that outlives its deadline falls back to the step-limit error`, async (context) => {
+      context.mock.timers.enable({ apis: ['setTimeout'] });
+      let aborted = false;
+      const h = harness(
+        provider,
+        (n, _body, init) =>
+          replies(n) ??
+          new Promise(() => {
+            init.signal.addEventListener('abort', () => (aborted = true));
+          }),
+        { chat: { timeoutMs: 50 } },
+      );
+      h.chat.start();
+      h.chat.sendText('Do everything');
+      await settle(40);
+      assert.equal(h.requests.at(-1).final, true);
+      context.mock.timers.tick(50);
+      await settle(20);
+      assert.ok(aborted, 'the stalled request is aborted');
+      assert.equal(h.errors().length, 1);
+      assert.equal(h.errors()[0].reason, reason);
+      assert.match(
+        h.errors()[0].detail,
+        /^That request needed too many steps\./,
+      );
+      assert.equal(h.completions().length, 0);
+      h.chat.stop();
+    });
+
+  test(`${provider}: a blank last reply falls back to the step-limit error`, async () => {
+    const h = harness(provider, (n) =>
+      n === 1 ? w.calls(17) : w.final(' \n\t '),
+    );
+    h.chat.start();
+    h.chat.sendText('Do everything');
+    await settle(20);
+    assert.equal(h.requests.at(-1).final, true);
+    assert.equal(h.completions().length, 0);
+    assert.equal(h.errors().length, 1);
+    assert.equal(h.errors()[0].reason, 'tool_limit');
+    h.chat.stop();
+  });
+
+  test(`${provider}: a last reply with surrounding spaces still answers`, async () => {
+    const h = harness(provider, (n) =>
+      n === 1 ? w.calls(17) : w.final('  Done.  '),
+    );
+    h.chat.start();
+    h.chat.sendText('Do everything');
+    await settle(20);
+    assert.equal(h.errors().length, 0);
+    assert.equal(h.completions().length, 1);
+    h.chat.stop();
+  });
+
   test(`${provider}: the deadline covers each request, not the whole turn`, async (context) => {
     context.mock.timers.enable({ apis: ['setTimeout'] });
     let pending = 0;
@@ -555,6 +614,38 @@ for (const provider of ['openai', 'gemini']) {
     h.chat.stop();
   });
 }
+
+test('a capped turn after a full history keeps its last request within 96 messages', async () => {
+  const w = wire.openai;
+  const h = harness('openai', (_n, body) => {
+    if (body.final) return w.final('Summary');
+    const asked = w.userTexts(body.messages).at(-1);
+    if (asked === 'big' && !body.messages.some((m) => m.role === 'tool'))
+      return w.calls(30, 'big');
+    return w.final('ok');
+  });
+  h.chat.start();
+  // 32 exchanges keep 64 messages, the most history holds.
+  for (let i = 0; i < 32; i++) {
+    h.chat.sendText(`q${i}`);
+    await settle();
+  }
+  h.chat.sendText('big');
+  await settle(20);
+  const final = h.requests.find((body) => body.final);
+  assert.ok(final, 'a tools-off request was sent');
+  // Core refuses more than 96 messages.
+  assert.ok(final.messages.length <= 96, `${final.messages.length} messages`);
+  assert.equal(w.results(final.messages).length, 30);
+  assert.equal(w.userTexts(final.messages).at(-2), 'big');
+  assert.equal(h.errors().length, 0);
+  assert.equal(h.completions().length, 33);
+  assert.equal(
+    h.events.findLast((event) => event.type === 'transcript').text,
+    'Summary',
+  );
+  h.chat.stop();
+});
 
 test('long history shortens old tool results and keeps every call paired', async () => {
   const w = wire.openai;
