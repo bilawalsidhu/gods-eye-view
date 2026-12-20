@@ -161,8 +161,14 @@ test('the list shows the last 24 h as plain rows, with its tab only while News i
   assert.equal(first.querySelector('.news-card__age').textContent, '10 min');
   assert.ok(first.querySelector('.news-card__dot'));
   assert.ok(first.querySelector('.news-card__chevron'));
+  // A headline the model put in English says so on the row too.
+  assert.equal(
+    first.querySelector('.news-card__note').textContent,
+    'English headline by the model',
+  );
+  assert.equal(second.querySelector('.news-card__note'), null);
   // The rest waits for the open card.
-  for (const part of ['thumb', 'note', 'sides', 'chips', 'via', 'marker'])
+  for (const part of ['thumb', 'sides', 'chips', 'via', 'marker'])
     assert.equal(first.querySelector(`.news-card__${part}`), null, part);
   assert.equal(first.querySelector('time'), null);
   assert.equal(
@@ -972,6 +978,76 @@ test('an area heads the list with its name, and a button shows news from everywh
   news.update(view());
   assert.equal(panel.querySelector('.news-readout__everywhere'), null);
   news.destroy();
+});
+
+test('Local with an area and nothing in it says no news matches, not that nothing was reported', () => {
+  const { news, panel } = fixture();
+  const geometry = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [35, 49],
+        [37, 49],
+        [37, 51],
+        [35, 51],
+        [35, 49],
+      ],
+    ],
+  };
+  news.update(
+    view({
+      filters: normalizeFilters({
+        section: 'local',
+        area: { name: 'Area 1', geometry },
+      }),
+      inView: { active: true, loading: false, error: null, items: [] },
+    }),
+  );
+  assert.match(panel.textContent, /No news matches these filters/);
+  assert.doesNotMatch(panel.textContent, /Nothing reported near here/);
+  news.destroy();
+});
+
+test('a new area starts the list on its first page', async (t) => {
+  const { news, panel } = fixture();
+  resetListCardMemory();
+  t.after(() => {
+    news.destroy();
+    resetListCardMemory();
+  });
+  const square = (west) => ({
+    type: 'Polygon',
+    coordinates: [
+      [
+        [west, 49],
+        [west + 2, 49],
+        [west + 2, 51],
+        [west, 51],
+        [west, 49],
+      ],
+    ],
+  });
+  const items = Array.from({ length: 8 }, (_, i) =>
+    feedCardView(report(String(i + 1)), NOW),
+  );
+  const firstTitle = () =>
+    panel.querySelector('[data-list-card="news"] .news-card__title')
+      .textContent;
+  const withArea = (west) =>
+    view({
+      items,
+      filters: normalizeFilters({
+        area: { name: 'Area', geometry: square(west) },
+      }),
+    });
+  news.update(withArea(35));
+  const top = firstTitle();
+  panel.querySelector('[data-list-next]').click();
+  await nextTick();
+  assert.notEqual(firstTitle(), top);
+  news.update(withArea(30));
+  await nextTick();
+  assert.equal(firstTitle(), top);
 });
 
 test('a time range with no news in it says so', () => {

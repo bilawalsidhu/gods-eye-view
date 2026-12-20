@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, toRaw } from 'vue';
 import { formatDate, formatNumber, t, tn } from '../../i18n/index.js';
 import {
   _contextListSections,
@@ -165,6 +165,15 @@ const areaHead = computed(() => {
 });
 // The shown section's list: Local's, else the Conflicts feed.
 const list = computed(() => (local.value ? props.view.inView : props.view));
+// An area by its identity: the layer keeps one object while it is unchanged.
+const areaIds = new WeakMap();
+let areasSeen = 0;
+const areaKey = (area) => {
+  if (!area) return null;
+  const raw = toRaw(area);
+  if (!areaIds.has(raw)) areaIds.set(raw, ++areasSeen);
+  return areaIds.get(raw);
+};
 const listKey = computed(() =>
   JSON.stringify([
     filters.value.section,
@@ -174,6 +183,7 @@ const listKey = computed(() =>
     props.view.windowHours,
     local.value ? props.view.inView.area : null,
     filters.value.range,
+    areaKey(filters.value.area),
   ]),
 );
 const listState = computed(() => {
@@ -191,19 +201,21 @@ const empty = computed(() => {
     return { title: t('No news matches these filters in this time range') };
   const hours = { hours: formatNumber(view.windowHours) };
   return {
-    title: local.value
-      ? tn(
-          view.windowHours,
-          'Nothing reported near here in the last {hours} h',
-          'Nothing reported near here in the last {hours} h',
-          hours,
-        )
-      : tn(
-          view.windowHours,
-          'No news matches these filters in the last {hours} h',
-          'No news matches these filters in the last {hours} h',
-          hours,
-        ),
+    // With an area, the reports near here may only be outside it.
+    title:
+      local.value && !filters.value.area
+        ? tn(
+            view.windowHours,
+            'Nothing reported near here in the last {hours} h',
+            'Nothing reported near here in the last {hours} h',
+            hours,
+          )
+        : tn(
+            view.windowHours,
+            'No news matches these filters in the last {hours} h',
+            'No news matches these filters in the last {hours} h',
+            hours,
+          ),
   };
 });
 // A failed first read is the list's own state; a failed next page is here.

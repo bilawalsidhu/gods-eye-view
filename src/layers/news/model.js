@@ -754,13 +754,21 @@ function preparedOf(area) {
 }
 
 /**
+ * The places a report can be inside an area at: its pins, less those placed
+ * only at a country (they stand at the country's middle, which says nothing
+ * about where in it the news is).
+ */
+export const areaPins = (report) =>
+  (report?.pins || []).filter((pin) => pin.precision !== 'country');
+
+/**
  * Whether a report is pinned inside `area` at any of its places (a roundup
  * names several). Every report is when there is no area.
  */
 export function inArea(report, area) {
   if (!area) return true;
   const prepared = preparedOf(area);
-  const places = report?.pins?.length ? report.pins : [report?.geo];
+  const places = report?.pins ? areaPins(report) : [report?.geo];
   return places.some(
     (place) => place && pointInPreparedArea(prepared, place.lat, place.lon),
   );

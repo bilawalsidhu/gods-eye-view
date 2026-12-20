@@ -83,6 +83,9 @@ const redrawWithView = true;
         <span class="news-card__dot" aria-hidden="true"></span>
         <span class="news-card__body">
           <span class="news-card__title">{{ item.title }}</span>
+          <span v-if="item.original" class="news-card__note">{{
+            t('English headline by the model')
+          }}</span>
           <span class="news-card__meta news-card__meta--row ui-mono"
             ><span class="news-card__facts"
               ><span class="news-card__severity">{{ item.severityLabel }}</span

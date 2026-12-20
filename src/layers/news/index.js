@@ -68,6 +68,8 @@ import {
   hotspotLabel,
   hotspotTrend,
   inPolygons,
+  areaPins,
+  inArea,
   inChosen,
   inTimeRange,
   isPressing,
@@ -1381,7 +1383,25 @@ export function createNewsLayer({
   }
 
   const shownCount = () =>
-    feed.items.filter((r) => passesFilters(r, filters, now(), windowMs)).length;
+    feed.items.filter(
+      (r) =>
+        passesFilters(r, filters, now(), windowMs) && inArea(r, filters.area),
+    ).length;
+
+  // Too few reports to fill the list: read older pages, a few at most.
+  function fillMore() {
+    if (
+      enabled &&
+      !feed.error &&
+      !feed.loading &&
+      feed.nextBefore &&
+      shownCount() < NEWS_FEED_PAGE / 3 &&
+      autoPages < AUTO_PAGES
+    ) {
+      autoPages++;
+      void loadFeed('append');
+    }
+  }
 
   async function loadFeed(mode) {
     if (!enabled || unavailable) return;
@@ -1426,16 +1446,7 @@ export function createNewsLayer({
       if (feedRequest === controller) feedRequest = null;
       notify();
     }
-    if (
-      enabled &&
-      !feed.error &&
-      feed.nextBefore &&
-      shownCount() < NEWS_FEED_PAGE / 3 &&
-      autoPages < AUTO_PAGES
-    ) {
-      autoPages++;
-      void loadFeed('append');
-    }
+    fillMore();
   }
 
   // "In view" (the Local section): below 3,000 km, the reports in the area
@@ -1670,7 +1681,7 @@ export function createNewsLayer({
         // The country's news is the Local list with the view over it.
         const group = countryBadges.get(id.slice(COUNTRY_PREFIX.length));
         if (!group) return;
-        layer.setParams({ filters: { section: 'local' } });
+        layer.setParams({ filters: { section: 'local', area: null } });
         focusAround(group.lon, group.lat);
         return;
       }
@@ -1832,7 +1843,15 @@ export function createNewsLayer({
 
   /** Apply the asked filters; `fly` frames a newly chosen hotspot. */
   function applyFilters(asked, { fly }) {
+    // Another hotspot is another place: a host's area no longer fits it.
+    if (
+      Object.hasOwn(asked, 'hotspot') &&
+      asked.hotspot !== filters.hotspot &&
+      !Object.hasOwn(asked, 'area')
+    )
+      asked = { ...asked, area: null };
     const next = normalizeFilters(asked, hotspots, filters);
+    const areaChanged = next.area !== filters.area;
     // The severity floor and the section change what is shown, not what
     // the Conflicts feed reads.
     const readKey = ({ hotspot, category }) => `${hotspot}|${category}`;
@@ -1849,6 +1868,11 @@ export function createNewsLayer({
     if (reread) feed = emptyFeed();
     render();
     if (reread) void loadFeed('replace');
+    else if (areaChanged && next.area) {
+      // A new area may hold none of the pages read so far.
+      autoPages = 0;
+      fillMore();
+    }
     if (sectionChanged) void refreshInView({ force: true });
     // The hotspot counts are the server's, so a new window reads them again.
     if (windowMs !== previousWindowMs) void layer.update(viewer);
@@ -2197,7 +2221,10 @@ export function createNewsLayer({
     getAreaRecords() {
       if (!enabled || destroyed) return [];
       return reportsOnMap()
-        .filter((report) => inTimeRange(report, filters.range))
+        .filter(
+          (report) =>
+            inTimeRange(report, filters.range) && areaPins(report).length,
+        )
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
         .map((report) => {
           const [first] = report.pins;
@@ -2217,7 +2244,7 @@ export function createNewsLayer({
             reportId: report.id,
             publisher: report.publisher,
             publishedAt: report.publishedAt,
-            positions: report.pins.map(({ lat, lon }) => ({ lat, lon })),
+            positions: areaPins(report).map(({ lat, lon }) => ({ lat, lon })),
           };
         });
     },

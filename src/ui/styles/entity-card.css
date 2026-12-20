@@ -3545,6 +3545,13 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   text-transform: uppercase;
 }
 
+/* A plain head wraps: a long area name keeps its time span in view. */
+.context-list-card--plain .context-list-card__head .view-context__block-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .context-list-card--plain .context-list-card__head strong {
   color: rgba(232, 234, 237, 0.72);
   font: inherit;

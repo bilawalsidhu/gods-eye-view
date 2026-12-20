@@ -302,18 +302,18 @@
   color: var(--text-secondary);
 }
 .news-card__meta--row {
+  align-items: flex-start;
   gap: 6px;
   color: rgba(232, 234, 237, 0.5);
   font: 400 9px var(--font-mono);
   letter-spacing: 0.6px;
   text-transform: uppercase;
 }
+/* The facts wrap rather than cut the place, the last of them. */
 .news-card__facts {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .news-card__age {
   flex: none;
@@ -326,6 +326,9 @@
   flex: none;
   color: rgba(232, 234, 237, 0.55);
   font-size: 16px;
+}
+html[dir='rtl'] .news-card__chevron {
+  transform: scaleX(-1);
 }
 /* The service a report came through: credited, and kept quiet. */
 .news-card__via {

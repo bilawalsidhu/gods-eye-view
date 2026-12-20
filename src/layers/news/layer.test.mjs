@@ -2812,3 +2812,127 @@ test('turning News off or picking a hotspot drops the area; a shape that is no o
   assert.equal(layer.openHotspot('ua-ru-war'), true);
   assert.equal(layer.getRowControls().feed.filters.area, null);
 });
+
+test('picking another hotspot or a country badge drops the area; the same hotspot keeps it', async (t) => {
+  const anchor = {
+    lat: 49,
+    lon: 31,
+    place: 'Ukraine',
+    precision: 'country',
+    mappable: true,
+  };
+  const { layer, click } = fixture(t, {
+    height: 1_000_000,
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('national', { relevance: 'minor', pins: [anchor] }),
+          report('placed', { relevance: 'minor' }),
+        ],
+        nextBefore: null,
+      }),
+    },
+  });
+  const area = () => layer.getRowControls().feed.filters.area;
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { hotspot: 'ua-ru-war', area: AREA } });
+  assert.equal(area().name, 'Area 1');
+  layer.setParams({ filters: { hotspot: 'ua-ru-war' } });
+  assert.equal(area().name, 'Area 1', 'the same hotspot keeps it');
+  layer.setParams({ filters: { hotspot: 'all' } });
+  assert.equal(area(), null, 'another hotspot drops it');
+  layer.setParams({ filters: { section: 'local' } });
+  await settle();
+  layer.setParams({ filters: { area: AREA } });
+  click({ set: 'news:1:icons', id: 'news:country:Ukraine', surface: false });
+  assert.equal(area(), null, 'a country badge drops it');
+  assert.equal(layer.getRowControls().feed.filters.section, 'local');
+});
+
+test('a report placed only at a country is not inside an area, in the list or its records', async (t) => {
+  const country = {
+    lat: 50.9,
+    lon: 36,
+    place: 'Ukraine',
+    precision: 'country',
+    mappable: true,
+  };
+  const source = {
+    getFeed: async () => ({
+      reports: [
+        report('national', { pins: [country] }),
+        report('city', {
+          pins: [{ lat: 51, lon: 36, place: 'Sumy', mappable: true }],
+        }),
+        report('both', {
+          pins: [
+            country,
+            { lat: 51.5, lon: 36.2, place: 'Kharkiv', mappable: true },
+          ],
+        }),
+      ],
+      nextBefore: null,
+    }),
+  };
+  const { layer } = fixture(t, { source, reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { area: AREA } });
+  assert.deepEqual(
+    layer.getRowControls().feed.items.map((item) => item.id),
+    ['city', 'both'],
+  );
+  const records = layer.getAreaRecords();
+  assert.deepEqual(records.map((record) => record.reportId).sort(), [
+    'both',
+    'city',
+  ]);
+  assert.deepEqual(
+    records.find((record) => record.reportId === 'both').positions,
+    [{ lat: 51.5, lon: 36.2 }],
+  );
+});
+
+test('an area with no match on the pages read reads older pages for one', async (t) => {
+  const pages = [];
+  const source = {
+    getFeed: async (query) => {
+      pages.push(query.before ?? null);
+      if (query.before)
+        return {
+          reports: [
+            report('inside', {
+              publishedAt: '2026-10-28T01:00:00.000Z',
+              pins: [{ lat: 51, lon: 36, place: 'Sumy', mappable: true }],
+            }),
+          ],
+          nextBefore: null,
+        };
+      return {
+        reports: Array.from({ length: 30 }, (_, index) =>
+          report(`away-${index}`, {
+            publishedAt: new Date(NOW - (index + 1) * 60_000).toISOString(),
+            pins: [{ lat: 46.5, lon: 30.7, place: 'Odesa', mappable: true }],
+          }),
+        ),
+        nextBefore: '2026-10-28T02:00:00.000Z',
+      };
+    },
+  };
+  const { layer } = fixture(t, { source, reduced: true });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const feedReads = () => pages.length;
+  const before = feedReads();
+  layer.setParams({ filters: { area: AREA } });
+  await settle();
+  assert.ok(feedReads() > before, 'an older page is read');
+  assert.deepEqual(
+    layer.getRowControls().feed.items.map((item) => item.id),
+    ['inside'],
+  );
+});
