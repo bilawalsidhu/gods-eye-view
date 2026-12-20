@@ -1417,15 +1417,15 @@ export function createGevActionRunner({
       } catch {
         refreshed = false;
       }
-      if (!refreshed || !current()) {
+      // A refresh that failed leaves what was loaded before it: the nearest
+      // is still looked for there, and the answer says the refresh failed.
+      if (!current()) {
         return {
           ok: false,
           action: 'select_nearest_aircraft',
           stage: 'refresh',
-          cancelled: !current(),
-          error: !current()
-            ? 'Nearest-aircraft refresh was cancelled'
-            : `${layer.label || layerId} is enabled, but its destination refresh did not complete`,
+          cancelled: true,
+          error: 'Nearest-aircraft refresh was cancelled',
           location,
           layer,
         };
@@ -1440,6 +1440,7 @@ export function createGevActionRunner({
         count: Number.isFinite(Number(stats.count))
           ? Number(stats.count)
           : null,
+        ...(refreshed ? {} : { refreshed: false }),
         // How old data that stopped updating is, by the rule every surface
         // ages it by, so the answer can say so.
         ...(feedState === 'stale' && layerDataAgeMs(stats) !== null
@@ -1448,20 +1449,35 @@ export function createGevActionRunner({
       };
 
       reportProgress('nearest', location.label);
-      const nearest = await createAnalystEngine(
+      const nearestEngine = createAnalystEngine(
         analystProviders(viewer, dataManager, {
           recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
           placeSearch,
           resolveRegionRing,
         }),
-      ).query({
-        layers: [layerId],
-        scope: { kind: 'view' },
-        filters: [{ field: 'onGround', op: 'eq', value: false }],
-        sortBy: 'distance',
-        sortDir: 'asc',
-        limit: 1,
-      });
+      );
+      const nearestIn = (scope) =>
+        nearestEngine.query({
+          layers: [layerId],
+          scope,
+          filters: [{ field: 'onGround', op: 'eq', value: false }],
+          sortBy: 'distance',
+          sortDir: 'asc',
+          limit: 1,
+        });
+      let nearest = await nearestIn({ kind: 'view' });
+      // A city view can hold no airborne aircraft while one is just beyond
+      // it: the nearest within reach of the place itself is taken then.
+      const placed =
+        Number.isFinite(location.latitude) &&
+        Number.isFinite(location.longitude);
+      const widened = !nearest?.items?.[0] && placed && current();
+      if (widened)
+        nearest = await nearestIn({
+          kind: 'radius',
+          center: { lat: location.latitude, lon: location.longitude },
+          km: NEAREST_AIRCRAFT_REACH_KM,
+        });
       const aircraft = nearest?.items?.[0] || null;
       if (!aircraft || !current()) {
         return {
@@ -1473,10 +1489,11 @@ export function createGevActionRunner({
             ? 'Nearest-aircraft selection was cancelled'
             : feed.state === 'unavailable'
               ? `${layer.label || layerId} is enabled, but ${feed.source || 'its aircraft feed'} is unavailable`
-              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}, but no airborne aircraft is loaded in the ${location.label || 'destination'} view yet`,
+              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}${refreshed ? '' : ' (its refresh did not complete)'}, but no airborne aircraft is loaded ${widened ? `within ${NEAREST_AIRCRAFT_REACH_KM} km of ${location.label || 'the destination'}` : `in the ${location.label || 'destination'} view`} yet`,
           location,
           layer,
           feed,
+          ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
           count: nearest?.count || 0,
         };
       }
@@ -1507,6 +1524,8 @@ export function createGevActionRunner({
         layerId,
         label: selection.label,
         feed,
+        // Beyond the view, within this many km of the place.
+        ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
         aircraft: {
           id: stableAircraftId,
           callsign: aircraft.callsign || null,
@@ -4390,6 +4409,8 @@ function rounded(value) {
 const FAR_MATCHES_LISTED = 3;
 /** Nearest matches outside the view a view-scoped empty answer lists. */
 const OUTSIDE_VIEW_NEAREST = 3;
+/** How far from the place a nearest-aircraft search reaches when its view has none. */
+const NEAREST_AIRCRAFT_REACH_KM = 50;
 /**
  * Layers that load only around the view, with the catalog tool that reads the
  * same live feed in any area and the fields a destination filter names.

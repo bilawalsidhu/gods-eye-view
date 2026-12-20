@@ -1732,6 +1732,98 @@ test('fallback with zero airborne records reports enabled fallback without selec
   );
 });
 
+/** A nearest-aircraft run to Austin over one loaded airborne aircraft at `at`. */
+async function nearestToAustin({ at, refreshed = true }) {
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  let completeFlight = null;
+  viewer.camera.flyTo = (options) => {
+    completeFlight = options.complete;
+  };
+  styleManager.runImmediateLocationNavigation = (navigate) =>
+    styleManager.runImmediateNavigation('location', navigate);
+  let trackedId = null;
+  const flights = {
+    source: 'OpenSky Network',
+    getStats: () => ({
+      source: 'OpenSky Network',
+      count: 1,
+      lastUpdate: Date.now(),
+    }),
+    getAnalystRecords: () => [
+      {
+        id: 'NEAR1',
+        icao24: 'near-austin',
+        callsign: 'NEAR1',
+        lat: at.lat,
+        lon: at.lon,
+        altitudeM: 3000,
+        onGround: false,
+      },
+    ],
+    findByQuery: (query) =>
+      query === 'near-austin'
+        ? {
+            icao24: 'near-austin',
+            callsign: 'NEAR1',
+            latitude: at.lat,
+            longitude: at.lon,
+          }
+        : null,
+    trackById: (id) => {
+      trackedId = id;
+      return true;
+    },
+  };
+  const dataManager = {
+    layers: new Map([['flights', { module: flights }]]),
+    isEnabled: () => true,
+    async setEnabled() {
+      return true;
+    },
+    async refreshLayer() {
+      return refreshed;
+    },
+    getAll: () => [{ id: 'flights', name: 'Live Flights', enabled: true }],
+  };
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  const resultPromise = runner('select_nearest_aircraft', {
+    layerId: 'flights',
+    locationId: 'austin',
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  completeFlight();
+  return { result: await resultPromise, trackedId: () => trackedId };
+}
+
+test('a refresh that fails still picks from the aircraft already loaded, and says the refresh failed', async () => {
+  const { result, trackedId } = await nearestToAustin({
+    at: { lat: 30.28, lon: -97.74 },
+    refreshed: false,
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(trackedId(), 'near-austin');
+  assert.equal(result.feed.refreshed, false);
+});
+
+test('with no airborne aircraft in the view, the nearest within 50 km of the place is picked', async () => {
+  // About 45 km north of Austin: outside the city view, inside 50 km.
+  const { result, trackedId } = await nearestToAustin({
+    at: { lat: 30.67, lon: -97.74 },
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(trackedId(), 'near-austin');
+  assert.equal(result.searchedWithinKm, 50);
+});
+
+test('an aircraft farther than 50 km from the place is not picked', async () => {
+  const { result, trackedId } = await nearestToAustin({
+    at: { lat: 31.5, lon: -97.74 },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.stage, 'nearest');
+  assert.equal(trackedId(), null);
+});
+
 test('nearest-aircraft voice action rejects a missing destination without changing the map or layer', async () => {
   const { viewer, styleManager } = createVoiceNavigationHarness();
   let enabled = false;
