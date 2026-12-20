@@ -1198,7 +1198,7 @@ const STEP_TITLES = Object.freeze({
   spotlight_entities: msg('Spotlight matching entities'),
   clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
-  next_satellite_pass: msg('Next pass of a satellite'),
+  next_satellite_pass: msg('Satellite overhead pass'),
   run_workflow: msg('Run a workflow'),
 });
 

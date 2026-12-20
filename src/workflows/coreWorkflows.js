@@ -327,7 +327,7 @@ export const satellitePassWorkflow = defineWorkflow({
   // Only the place's centre counts, so a buffer would change nothing.
   buffer: false,
   tool: 'next_satellite_pass',
-  title: msg('Next pass of a satellite'),
+  title: msg('Satellite overhead pass'),
   summary: msg(
     'Every pass of a satellite over the place in the time window: rise, peak and set.',
   ),
@@ -337,6 +337,8 @@ export const satellitePassWorkflow = defineWorkflow({
     'satellite pass',
     'satellite passes',
     'next pass',
+    // Its name before it was Satellite overhead pass still finds it.
+    'next pass of a satellite',
   ],
   phraseParams: {
     'iss pass': { satellite: 'ISS', category: ['stations'] },
@@ -593,7 +595,7 @@ export const satellitePassWorkflow = defineWorkflow({
 });
 
 // A passes list searches whole categories in low orbit; Starlink's
-// thousands are left to Next pass of a satellite, and Telecom (GPS, Galileo,
+// thousands are left to Satellite overhead pass, and Telecom (GPS, Galileo,
 // GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
   (option) => !['starlink', 'nav', 'telecom'].includes(option.value),
@@ -805,7 +807,7 @@ export const satellitePassesWorkflow = defineWorkflow({
     {
       param: 'satellite',
       kind: 'text',
-      label: msg('Only satellites named (optional)'),
+      label: msg('Satellite (optional)'),
       default: '',
     },
     {

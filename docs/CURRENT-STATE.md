@@ -1178,16 +1178,19 @@ while Setup is open, through other Context tabs. A shrink that leaves
 nothing fails the run with its value ("A −5 km buffer leaves nothing of this
 area"). A buffered pin keeps Recent imagery's 15 km pin box until its disc
 is wider, and Live cameras searches the disc, with no point radius beside
-it. The view, a selected item and Next pass of a satellite have none. Opening
+it. The view, a selected item and Satellite overhead pass have none. Opening
 the run frames the buffered area, and its outline leaves the map with the
 run (Hide on map, a newer run, the layer turned off). A drawn shape's
 card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
 (numbers are held to their limits, and an emptied one takes its default). A
-workflow that does not fit the place says so (Next pass of a satellite does not
+workflow that does not fit the place says so (Satellite overhead pass does not
 start from a moving item: an aircraft, a ship or a satellite), and one
-already running cannot start again. A started run shows in Context ▸ Runs in
+already running cannot start again. Imaging passes' name box is Satellite
+(optional): a name keeps the rows to the satellites it matches. A host may
+put its own version of a Core workflow in its place (`registry.replace`) and
+a workflow may pick its tool per run (`toolFor(params)`). A started run shows in Context ▸ Runs in
 place of Setup: a tab that shows while the session has runs. A search finds
 runs by name and lists the first five areas it matches above them; a run
 made on an area names it at the row's end, a link in the area's colour that
