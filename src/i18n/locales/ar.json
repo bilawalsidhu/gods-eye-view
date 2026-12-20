@@ -501,6 +501,7 @@
   "Refresh failed: from the last update": "فشل التحديث: البيانات من آخر تحديث",
   "{division}, {country}": "{division}، {country}",
   "{domain} · {age}": "{domain} · {age}",
+  "{done} The rest did not finish: {error}": "{done} لم يكتمل الباقي: {error}",
   "{drawn} of {total} parts drawn": {
     "few": "الأجزاء المرسومة: {drawn} من {total}",
     "many": "الأجزاء المرسومة: {drawn} من {total}",

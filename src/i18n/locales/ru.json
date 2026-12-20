@@ -391,6 +391,7 @@
   "Refresh failed: from the last update": "Не удалось обновить: данные последнего обновления",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
+  "{done} The rest did not finish: {error}": "{done} Остальное не завершено: {error}",
   "{drawn} of {total} parts drawn": {
     "few": "Нарисовано частей: {drawn} из {total}",
     "many": "Нарисовано частей: {drawn} из {total}",

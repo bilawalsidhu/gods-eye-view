@@ -391,6 +391,7 @@
   "Refresh failed: from the last update": "Не вдалося оновити: дані останнього оновлення",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
+  "{done} The rest did not finish: {error}": "{done} Решту не завершено: {error}",
   "{drawn} of {total} parts drawn": {
     "few": "Намальовано частин: {drawn} з {total}",
     "many": "Намальовано частин: {drawn} з {total}",

@@ -336,6 +336,7 @@
   "Refresh failed: from the last update": "Échec de l'actualisation : données de la dernière mise à jour",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
+  "{done} The rest did not finish: {error}": "{done} Le reste n'a pas abouti : {error}",
   "{drawn} of {total} parts drawn": {
     "many": "Parties tracées : {drawn} sur {total}",
     "one": "Parties tracées : {drawn} sur {total}",

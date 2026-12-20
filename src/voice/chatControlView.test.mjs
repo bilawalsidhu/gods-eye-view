@@ -958,3 +958,79 @@ test('assistant chat text and minimized reply render **bold** spans cleanly and 
     ['N33PP', 'DCA'],
   );
 });
+
+test('a typed turn that fails keeps its error and its cards in the conversation', async (t) => {
+  const { ui, session, send } = chat(t);
+  await send('Highlight tankers in Hormuz, then list their flags');
+  session.emit({
+    type: 'action-call',
+    callId: 'call-1',
+    name: 'analyst_query',
+    args: { layers: ['ais-live-vessels'], show: 'highlight' },
+  });
+  session.emit({
+    type: 'action-result',
+    callId: 'call-1',
+    name: 'analyst_query',
+    result: {
+      ok: true,
+      action: 'analyst_query',
+      show: 'highlight',
+      count: 8,
+      complete: true,
+      coverageStatus: 'ready',
+      scopeLabel: 'in Strait of Hormuz',
+      say: 'Highlighted 8 tankers in the Strait of Hormuz.',
+      coverage: { layersQueried: [{ layerKey: 'ais-live-vessels', count: 8 }] },
+      items: [],
+    },
+  });
+  session.emit({
+    type: 'state',
+    state: 'error',
+    detail: 'Connection timed out. Try again.',
+    reason: 'timeout',
+  });
+  await flush();
+  const last = ui.chatMessages.at(-1);
+  assert.equal(last.role, 'assistant');
+  assert.equal(last.results?.length, 1);
+  assert.equal(last.results[0].callId, 'call-1');
+  // What was done comes first, in the card's words, then what went wrong.
+  assert.equal(
+    last.text,
+    `${last.results[0].title} The rest did not finish: Connection timed out. Try again.`,
+  );
+  assert.equal(ui.state.chat.status, 'Connection timed out. Try again.');
+});
+
+test('a typed turn that fails after its reply adds the error as its own message', async (t) => {
+  const { ui, session, send, reply, texts } = chat(t);
+  await send('Fly to Istanbul');
+  reply('On my way.', { final: true });
+  session.emit({
+    type: 'state',
+    state: 'error',
+    detail: 'Could not connect. Try again.',
+    reason: 'error',
+  });
+  await flush();
+  assert.deepEqual(texts(), [
+    'user:Fly to Istanbul',
+    'assistant:On my way.',
+    'assistant:Could not connect. Try again.',
+  ]);
+});
+
+test('a typed chat that fails to connect adds no assistant message', async (t) => {
+  const session = typedSession();
+  session.start = () => {
+    session.state = 'connecting';
+    session.emit({ type: 'state', state: 'connecting' });
+    session.state = 'error';
+    session.emit({ type: 'state', state: 'error', detail: 'No connection.' });
+  };
+  const { ui, send } = chat(t, { session });
+  await send('Hello');
+  assert.deepEqual(ui.chatMessages, []);
+});

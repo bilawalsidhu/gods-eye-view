@@ -226,6 +226,7 @@
   "Refresh failed: from the last update": "更新に失敗しました：前回の更新時点のデータ",
   "{division}, {country}": "{country}・{division}",
   "{domain} · {age}": "{domain} · {age}",
+  "{done} The rest did not finish: {error}": "{done} 残りは完了しませんでした：{error}",
   "{drawn} of {total} parts drawn": {
     "other": "描画したパーツ：{drawn}/{total}"
   },

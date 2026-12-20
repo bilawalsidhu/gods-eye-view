@@ -60,6 +60,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   // Call order within the turn: results may finish in any order.
   const callSeq = new Map();
   let turnSeq = 0;
+  // The latest thing this turn did, for a failed turn's message.
+  let turnDone = '';
   let latestReply;
   let typingFrame = 0;
   let lastTypingTime = 0;
@@ -338,8 +340,9 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
               result: event.result,
             });
         const shown = presentResult(event.name, event.result, callArgs);
+        let card = null;
         if (shown) {
-          const card = {
+          card = {
             seq,
             tool: event.name,
             callId: event.callId || null,
@@ -350,6 +353,10 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
           };
           attachTurnResult(card, toolResult);
         } else attachTurnResult(null, toolResult);
+        // A card's title is the say line in the active language.
+        const say = event.result?.say;
+        if (event.result?.ok === true && typeof say === 'string' && say.trim())
+          turnDone = card?.title || say.trim();
       }
       if (busy) {
         setStatus(() => t('Thinking…'));
@@ -392,7 +399,13 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       ['idle', 'error'].includes(event.state)
     ) {
       revision++;
+      // A sent turn that fails says so in the conversation and keeps the
+      // cards of what it did; a failed connection only sets the status.
+      const failedTurn =
+        typed && event.state === 'error' && busy && !connecting && !stopping;
       busy = false;
+      const results = pendingTurnResults;
+      const toolResults = pendingToolResults;
       resetTurnResults();
       activeCallArgs.clear();
       restoreUnsentQuestion();
@@ -402,6 +415,19 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
           : t('Session ended. Send a message to start a new conversation.');
       setStatus(text);
       finishTyping();
+      if (failedTurn)
+        message(
+          'assistant',
+          turnDone
+            ? t('{done} The rest did not finish: {error}', {
+                done: turnDone,
+                error: text,
+              })
+            : text,
+          results.length
+            ? { results: [...results], toolResults: [...toolResults] }
+            : null,
+        );
       if (event.state === 'error' || !replies.size) preview(text);
       sync();
     }
@@ -470,6 +496,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     replies.clear();
     activeCallArgs.clear();
     resetTurnResults();
+    turnDone = '';
     latestReply = undefined;
     sync();
     setStatus(() => t('Connecting…'));
