@@ -2,7 +2,19 @@
 .temperature-timeline {
   position: absolute;
   left: 50%;
-  bottom: 120px;
+  /* Above the command dock, as the annotation HUD sits: it rises with the
+     World Timeline (shown while a timed layer such as Satellites is on) and
+     with a wrapped attribution line, so neither covers the panel. */
+  bottom: calc(
+    var(
+        --omnibar-dock-raised,
+        calc(
+          1rem + var(--credit-line-height, 28px) + 10px +
+            var(--world-timeline-lift, 0px)
+        )
+      ) +
+      66px
+  );
   z-index: 90;
   width: min(420px, calc(100% - 32px));
   transform: translateX(-50%);
