@@ -9,7 +9,10 @@ import {
 test('compatible endpoints keep their path and reject ambiguous destinations', () => {
   const base = normalizeChatBaseUrl(' https://host.test/inference/v1/ ');
   assert.equal(base, 'https://host.test/inference/v1');
-  assert.equal(chatCompletionsUrl(base), 'https://host.test/inference/v1/chat/completions');
+  assert.equal(
+    chatCompletionsUrl(base),
+    'https://host.test/inference/v1/chat/completions',
+  );
   for (const input of [
     'host.test/v1',
     'http:host.test',

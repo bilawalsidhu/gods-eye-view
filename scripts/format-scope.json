@@ -1535,6 +1535,8 @@
   "server/providers/gemini/geminiChatServer.test.mjs",
   "src/voice/geminiTextChat.test.mjs",
   "server/providers/common/textChat.js",
+  "server/providers/common/chatCompletions.js",
+  "server/providers/common/chatCompletions.test.mjs",
   "server/providers/common/textInstructions.js",
   "server/providers/common/textTools.js",
   "server/providers/gemini/chat.js",
