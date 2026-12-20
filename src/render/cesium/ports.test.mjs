@@ -107,6 +107,7 @@ test('capabilities follow what the scene supports', () => {
     'fields',
     'lineBreaks',
     'setDrawn',
+    'flooredItems',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);
   // A scene with a globe reads its visibility back.
