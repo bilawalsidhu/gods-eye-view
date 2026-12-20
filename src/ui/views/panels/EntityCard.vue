@@ -31,6 +31,7 @@ import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
+import { cardNonVesselKind, markLabel } from '../../../data/vesselFacts.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
@@ -701,7 +702,15 @@ const SATELLITE_GRAPH_FIELDS = new Set(['altitudeM', 'speedMps']);
 const stripTiles = computed(() => card.value?.kind === 'satellite' && !lost.value
   ? tiles.value.filter((tile) => !SATELLITE_GRAPH_FIELDS.has(tile.field)) : tiles.value);
 
-const kindLabel = computed(() => (card.value ? t(card.value.kind) : ''));
+// What a vessel layer's item that is not a vessel is (an aid to navigation,
+// a coast station, a platform, a SAR aircraft or a distress beacon), as its
+// map callout names it; null for a vessel and every other layer's item.
+const nonVesselMark = computed(() => cardNonVesselKind(card.value));
+const kindLabel = computed(() => {
+  if (!card.value) return '';
+  const mark = nonVesselMark.value;
+  return mark ? markLabel({ mark, mmsi: card.value.modelSubject?.mmsi }, t) : t(card.value.kind);
+});
 // The mark before the kind line: the sprite the map draws the item with.
 const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.value) : ''));
 // What it is, then the layer it came from, unless the layer's name already
@@ -715,6 +724,8 @@ const kindLine = computed(() => {
   }
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
+  // Not a vessel: its own kind alone, never the vessels layer's name.
+  if (nonVesselMark.value) return kindLabel.value;
   const layer = current.layerName || '';
   const plain = (words) => words.toLowerCase().replace(/s\b/g, '');
   const shown = shownLayerName(layer, current.layerId);
@@ -787,7 +798,7 @@ watch(
             </div>
           </div>
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
-            <div :class="backRunId ? 'entity-card__action-row' : 'entity-card__lead-slot'">
+            <div :class="backRunId ? 'entity-card__action-row entity-card__action-row--lead' : 'entity-card__lead-slot'">
               <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
                 <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
               </UiButton>

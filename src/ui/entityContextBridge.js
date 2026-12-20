@@ -66,6 +66,8 @@ import {
   useEntityCardStore,
 } from './stores/entityCard.js';
 import { useOmnibarStore } from './stores/omnibar.js';
+import { isFixedMarkKind, isStationaryMarkKind } from '../data/vesselTypes.js';
+import { cardNonVesselKind } from '../data/vesselFacts.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
 import { useAreasStore } from './stores/areas.js';
@@ -532,6 +534,11 @@ export function installEntityContext({
     }
   }
 
+  // What on the vessels layer is not a vessel and has no bridge (an aid to
+  // navigation, station, platform or distress beacon), and what of it never
+  // moves, with nothing to follow (all but a beacon, which drifts).
+  const noBridge = (card) => isFixedMarkKind(cardNonVesselKind(card));
+  const neverMoves = (card) => isStationaryMarkKind(cardNonVesselKind(card));
   // Aircraft can be flown from, and a satellite ridden in the orbital view:
   // track the craft, then enter Cockpit on it. Only layers the tracking
   // action can follow are offered (local ADS-B cannot be tracked).
@@ -1404,10 +1411,10 @@ export function installEntityContext({
       (COCKPIT_LAYERS.has(card?.layerId)
         ? Boolean(omnibar.runner) &&
           (card.layerId !== 'satellites' || satelliteRideable(card))
-        : rideOffered(card)),
+        : rideOffered(card) && !noBridge(card)),
     canFollow: (card, { auto = false } = {}) =>
       (FOLLOWABLE.has(card?.layerId)
-        ? !auto || Boolean(omnibar.runner)
+        ? (!auto || Boolean(omnibar.runner)) && !neverMoves(card)
         : Boolean(selfFollowing(card))) && !store.layerOff(card.layerId),
     streetLevel,
     canStreetLevel,

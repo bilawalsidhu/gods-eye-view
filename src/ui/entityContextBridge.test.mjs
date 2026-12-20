@@ -17,6 +17,7 @@ import { controlCctv } from '../voice/gevActions.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
 import { installEntityContext } from './entityContextBridge.js';
+import { rideFaceFor } from './rideFace.js';
 import { createLayerCounts } from './layerCounts.js';
 import { announcePlacePick, installPlacePick } from './placePick.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
@@ -446,6 +447,75 @@ test('a moving item offers its own view only for the exact entry candidate', (t)
   assert.equal(store.canCockpit(), true, 'the cab view is offered');
   store.card = item('fires', 'f1');
   assert.equal(store.canCockpit(), false, 'a fire never is');
+});
+
+// What is on the vessels layer but never moves (an aid to navigation) has no
+// bridge and nothing to follow; a distress beacon drifts, so it is followed
+// but has no bridge. A vessel, one whose type names the buoys it works on
+// among them, keeps both, and a search-and-rescue aircraft's own view is its
+// cockpit, not a bridge. A card built without its record goes by its MMSI.
+test('a fixed mark on the vessels layer offers neither Bridge view nor Follow', (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const cockpit = useCockpitStore(pinia);
+  const vesselCard = (id, mmsi, type = null) => ({
+    key: `ais-live-vessels:${id}`,
+    layerId: 'ais-live-vessels',
+    kind: 'vessel',
+    identity: { layerId: 'ais-live-vessels', id },
+    modelSubject: { fleet: 'vessel', type, mmsi, virtual: false },
+  });
+  const offered = (id) => {
+    cockpit.publishPresence({
+      entryAvailable: true,
+      entryLayerId: 'ais-live-vessels',
+      entryId: id,
+    });
+    return { cockpit: store.canCockpit(), follow: store.canFollow() };
+  };
+  store.card = vesselCard('aid', '992351234');
+  assert.deepEqual(offered('aid'), { cockpit: false, follow: false });
+  store.card = vesselCard('beacon', '970123456');
+  assert.deepEqual(offered('beacon'), { cockpit: false, follow: true });
+  store.card = vesselCard('handler', '235000002', 'Buoy Handling Vessel');
+  assert.deepEqual(offered('handler'), { cockpit: true, follow: true });
+  // Built without its record (no model subject): its MMSI says what it is.
+  store.card = {
+    key: 'ais-live-vessels:992351234',
+    layerId: 'ais-live-vessels',
+    kind: 'vessel',
+    identity: {
+      layerId: 'ais-live-vessels',
+      id: '992351234',
+      vesselId: '992351234',
+    },
+  };
+  assert.deepEqual(offered('992351234'), { cockpit: false, follow: false });
+  store.card = vesselCard('ship', '235000001');
+  assert.deepEqual(offered('ship'), { cockpit: true, follow: true });
+  assert.equal(rideFaceFor(store.card, cockpit.presence).label, 'Bridge view');
+  store.card = vesselCard('sar', '111232500');
+  assert.deepEqual(offered('sar'), { cockpit: true, follow: true });
+  assert.deepEqual(rideFaceFor(store.card, cockpit.presence), {
+    icon: 'flight',
+    label: 'Enter Cockpit',
+  });
 });
 
 // The card says Following only while the camera follows the card's own item,

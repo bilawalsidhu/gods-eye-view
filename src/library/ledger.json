@@ -119,5 +119,16 @@
   ["ngmdb-mapview-overview", "39"],
   ["ngmdb-national-geology", "3a"],
   ["fars-fatal-crashes-2023", "3b"],
-  ["buenos-aires-enforcement-cameras", "3c"]
+  ["copernicus-effis-burnt-areas", "3c"],
+  ["met-norway-alerts", "3d"],
+  ["noaa-awc-gairmet", "3e"],
+  ["noaa-awc-isigmet", "3f"],
+  ["nve-norway-dams", "3g"],
+  ["traffic-sa-road-events", "3h"],
+  ["usgs-volcano-status", "3i"],
+  ["usgs-stream-gage-height", "3j"],
+  ["usgs-stream-discharge", "3k"],
+  ["usgs-lake-reservoir-levels", "3l"],
+  ["usgs-spring-gauges", "3m"],
+  ["buenos-aires-enforcement-cameras", "3n"]
 ]

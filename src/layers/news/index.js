@@ -37,6 +37,7 @@ import {
   NEWS_CARD_MIN_SOURCES,
   NEWS_CATEGORIES,
   NEWS_DETAIL_MAX_HEIGHT_M,
+  NEWS_FEED_MAX,
   NEWS_FEED_PAGE,
   NEWS_FOCUS_HEIGHT_M,
   NEWS_IN_VIEW_MAX_HEIGHT_M,
@@ -92,6 +93,7 @@ import {
 } from './model.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
+import { pinAnchor, pinHeight } from '../../data/floorPins.js';
 
 const FEED_UNAVAILABLE = msg('News feed unavailable');
 // The providers a server without a news pipeline reads each section from,
@@ -220,7 +222,10 @@ function reportPlace(geo) {
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * height, publishedAt, severity, color, image, video, credit }`, at its
  * marker: `height` is the marker's floor in metres above the ellipsoid, 0
- * without `groundFloor`, where the marker clamps to the ground), and the
+ * without `groundFloor`, where the marker clamps to the ground; `heightNow()`
+ * the height the marker is drawn at this frame, between its floor and the
+ * drawn ground while it switches as the camera comes within 2 km or goes,
+ * for a host that keeps its card at the marker), and the
  * selected report's id or null, whose own card the layer still draws at its
  * marker; it is called with no cards when the layer is turned off. With
  * `groundFloor`, close up, an event whose marker's floor is not read yet has
@@ -388,9 +393,10 @@ export function createNewsLayer({
   const askedHours = () =>
     windowMs < maxWindowMs ? windowMs / 3_600_000 : undefined;
 
-  // A pin stands at the ground floor's height for its place (`groundFloor`,
-  // its cache only: no read of the drawn scene), drawn at that height with
-  // no clamping. A pin whose floor is not cached yet is left out, with its
+  // A pin is given the ground floor's height for its place (`groundFloor`,
+  // its cache only: no read of the drawn scene) and stands on it while the
+  // eye is far from it, clamping up close (`Placed.floor`, the renderer's
+  // to switch). A pin whose floor is not cached yet is left out, with its
   // cards, until it is, never drawn at sea level under a city; its floor is
   // asked for after the render (`warmFloors`). With no ground floor given,
   // pins clamp to the ground as the scene draws it.
@@ -403,8 +409,9 @@ export function createNewsLayer({
 
   /**
    * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
-   * draw item's `pos` and `clamp` (its `height`); null while its floor is
-   * not cached (it is then asked for).
+   * draw item's `pos`, `clamp` (its `height`) and `floor` (none without a
+   * ground floor); null while its floor is not cached (it is then asked
+   * for).
    */
   function pinPlacement(report, pin = 0) {
     const { lat, lon } = reportMarkerPosition(report, pin);
@@ -426,7 +433,8 @@ export function createNewsLayer({
       lon,
       height: floor,
       pos: fromDegrees(lon, lat, floor),
-      clamp: 'absolute',
+      clamp: 'clampGround',
+      floor,
     };
   }
 
@@ -436,9 +444,32 @@ export function createNewsLayer({
     return { lat, lon, height: floorOf(lat, lon) ?? 0 };
   }
 
-  /** The pin's ECEF position, null while its floor is not cached. */
-  const markerCartesian = (report, pin = 0) =>
-    pinPlacement(report, pin)?.pos ?? null;
+  // The pin's height as its set draws it (between its floor and the drawn
+  // ground while it switches), for what stands at it: icons or dots.
+  const pinSets = {
+    flooredHeight: (id) =>
+      sets?.icons?.flooredHeight?.(id) ??
+      sets?.points?.flooredHeight?.(id) ??
+      null,
+  };
+  const pinSetsOf = () => pinSets;
+
+  /**
+   * Where a card or label stands at a report's pin: a position that follows
+   * the pin as drawn (`pinAnchor`); null while its floor is not cached.
+   */
+  function markerAnchor(report, pin = 0) {
+    const at = pinPlacement(report, pin);
+    if (!at) return null;
+    if (!groundFloor) return at.pos;
+    return pinAnchor(
+      pinSetsOf,
+      `${REPORT_PREFIX}${report.id}~${pin}`,
+      at.lon,
+      at.lat,
+      at.height,
+    );
+  }
 
   // The floors of the pins the last render left out, asked for one read at
   // a time. The pins are drawn again when the read brought one of them a
@@ -730,12 +761,13 @@ export function createNewsLayer({
       for (const [pin] of report.pins.entries()) {
         const placement = pinPlacement(report, pin);
         if (!placement) continue;
-        const { pos: position, clamp: height } = placement;
+        const { pos: position, clamp: height, floor } = placement;
         if (pressing)
           list.place('halos', {
             id: `${REPORT_PREFIX}${report.id}~${pin}~halo`,
             pos: position,
             height,
+            floor,
             pixelSize: look.size * 2.4,
             color: rgba(css, 0.22 * dim),
             outlineColor: rgba(css, 0.6 * dim),
@@ -748,6 +780,7 @@ export function createNewsLayer({
             id,
             pos: position,
             height,
+            floor,
             image: sprite,
             size: [
               Math.round(size * SPRITE_SCALE),
@@ -761,6 +794,7 @@ export function createNewsLayer({
             id,
             pos: position,
             height,
+            floor,
             pixelSize: size,
             color: dim < 1 ? rgba(css, dim) : rgba(css),
             outlineColor: isSelected
@@ -872,7 +906,7 @@ export function createNewsLayer({
       );
       if (!image) continue;
       const color = severityStyle(report).color;
-      const position = markerCartesian(report, isSelected ? selectedPin : 0);
+      const position = markerAnchor(report, isSelected ? selectedPin : 0);
       if (!position) continue;
       labels.push({
         id: `event-card:${report.id}`,
@@ -966,6 +1000,13 @@ export function createNewsLayer({
             lat: at.lat,
             lon: at.lon,
             height: at.height,
+            // The height its marker is drawn at now: it moves between the
+            // floor and the drawn ground as the camera comes near or goes.
+            heightNow: pinHeight(
+              pinSetsOf,
+              `${REPORT_PREFIX}${report.id}~0`,
+              at.height,
+            ),
             publishedAt: report.event?.lastAt || report.publishedAt || null,
             severity: reportSeverity(report),
             color: severityStyle(report).color,
@@ -1004,7 +1045,7 @@ export function createNewsLayer({
   function selectedCard(report, labels) {
     if (!report?.pins.length) return;
     const pin = report.pins[selectedPin] ? selectedPin : 0;
-    const position = markerCartesian(report, pin);
+    const position = markerAnchor(report, pin);
     if (!position) return;
     labels.push({
       id: `selected-report:${report.id}`,
@@ -1371,7 +1412,7 @@ export function createNewsLayer({
       feed = {
         // Kept for the server's whole window (the shown one filters the
         // view), so the rows between the head and the cursor are never lost.
-        ...mergeFeedPage(feed, page, mode, now(), undefined, maxWindowMs),
+        ...mergeFeedPage(feed, page, mode, now(), NEWS_FEED_MAX, maxWindowMs),
         loading: false,
         error: null,
       };
@@ -1380,7 +1421,8 @@ export function createNewsLayer({
       const need = keyNeed(cause);
       if (need) needs = { ...needs, conflicts: need };
       feed = {
-        ...feed,
+        // No news at the time asked: the rows of another time go.
+        ...(cause?.noNews === true ? emptyFeed() : feed),
         loading: false,
         error: need ? null : cause?.message || FEED_UNAVAILABLE,
       };
@@ -1505,8 +1547,14 @@ export function createNewsLayer({
         ...inView,
         // A missing key is read again with the next refresh, not each pan.
         readKey: need ? readKey : inView.readKey,
-        // World News API's news is kept an hour at most, as the server does.
-        minor: need || now() - inView.readAt >= 3_600_000 ? [] : inView.minor,
+        // World News API's news is kept an hour at most, as the server does,
+        // and never across a move back in time or a time with no news.
+        minor:
+          need ||
+          cause?.noNews === true ||
+          !(now() - inView.readAt >= 0 && now() - inView.readAt < 3_600_000)
+            ? []
+            : inView.minor,
         loading: false,
         error: need ? null : cause?.message || FEED_UNAVAILABLE,
       };
@@ -1664,9 +1712,13 @@ export function createNewsLayer({
   /**
    * When the reports behind the list's times were published (ms, newest
    * first, before the time range narrows them), and from when those times
-   * are whole: the window's start, or the oldest report loaded while older
-   * pages are unread (Local lists at most its limit). Null while the list
-   * shows nothing (Local zoomed out, or a key missing).
+   * are whole, never before the window's start: the window's start; or,
+   * while older pages are unread, the oldest report loaded (a page never
+   * splits one time's reports); or, once the feed holds NEWS_FEED_MAX and
+   * may have cut a time's reports, just after the oldest report kept.
+   * Local always gives the window's start, though it lists at most its
+   * limit. Null while the list shows nothing (Local zoomed out, or a key
+   * missing).
    */
   function listTimes(at, passing) {
     const start = at - windowMs;
@@ -1678,10 +1730,10 @@ export function createNewsLayer({
     }
     if (needs.conflicts) return { times: null, from: null };
     const oldest = feed.items.at(-1);
-    return {
-      times: passing.map(timeOf),
-      from: feed.nextBefore && oldest ? Math.max(start, timeOf(oldest)) : start,
-    };
+    let from = start;
+    if (feed.items.length >= NEWS_FEED_MAX) from = timeOf(oldest) + 1;
+    else if (feed.nextBefore && oldest) from = timeOf(oldest);
+    return { times: passing.map(timeOf), from: Math.max(start, from) };
   }
   const listKey = (list) => list.map((r) => r.id).join('\u0000');
   /** The reports Prev and Next step through: those the News list shows, in
@@ -2010,6 +2062,15 @@ export function createNewsLayer({
         }
         unavailable = cause?.unavailable === true;
         error = cause?.message || FEED_UNAVAILABLE;
+        if (cause?.noNews === true) {
+          // No news at the time asked: nothing from another time stays shown.
+          hotspots = [];
+          hotspotsRead = true;
+          knownHotspotIds = [];
+          mapReports = [];
+          feed = { ...emptyFeed(), error };
+          render();
+        }
         // Local is read apart: Conflicts failing leaves it reading.
         void refreshInView({ force: inView.active });
         return true;
