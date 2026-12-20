@@ -17,10 +17,24 @@ export function createIngestion({
 }) {
   const { clearSelectedEntityContextForLayer } = services.context;
   const { id } = config;
+  // Coalesce demand during a read, including the initial enable read.
+  // Queue semantics adapted from #2566; snapshot publishing stays separate.
+  let loading = null;
+  let queued = null;
 
   /** Replace a validated snapshot while preserving source freshness and selection identity. */
 
-  async function loadHeatmap() {
+  function loadHeatmap() {
+    const load = readSnapshot();
+    loading = load;
+    const settled = () => {
+      if (loading === load) loading = null;
+    };
+    void load.then(settled, settled);
+    return load;
+  }
+
+  async function readSnapshot() {
     if (!layerState._initialized || !layerState._enabled) return;
     layerState.request?.abort();
     const request = new AbortController();
@@ -203,10 +217,26 @@ export function createIngestion({
     else layerState._heldFires = [...held];
     return changesShown;
   }
+  async function loadsDone() {
+    while (loading) await loading;
+  }
+
   const methods = {
     async update() {
-      if (layerState._destroyed || !layerState._enabled || layerState._loading)
-        return;
+      if (layerState._destroyed || !layerState._enabled) return;
+      if (loading) {
+        queued ??= loadsDone().then(
+          () => {
+            queued = null;
+            return methods.update();
+          },
+          (error) => {
+            queued = null;
+            throw error;
+          },
+        );
+        return queued;
+      }
       // Scheduled 10-minute poll (and the manager's immediate first update):
       // refetch live fires through the proxy and re-render. Viewport-driven
       // re-renders between polls are handled by the LOD watcher.
