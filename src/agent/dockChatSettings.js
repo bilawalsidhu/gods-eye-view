@@ -8,6 +8,7 @@ export const DOCK_CHAT_SELECTION_KEY = 'godsEyeView.chat.connection.v1';
 export function bindDockChatSettings({
   ui,
   invalidate,
+  voiceProvider,
   fetchImpl = globalThis.fetch.bind(globalThis),
   storage,
   view = globalThis.window,
@@ -25,6 +26,12 @@ export function bindDockChatSettings({
   let provider = ['api', 'chatgpt'].includes(saved.provider)
     ? saved.provider
     : '';
+  // A generic legacy API preference cannot authorize a new provider default.
+  if (
+    provider === 'api' &&
+    (!voiceProvider || saved.apiVoiceProvider !== voiceProvider)
+  )
+    provider = '';
   let model = '';
   let status = null;
   let models = [];
@@ -78,6 +85,7 @@ export function bindDockChatSettings({
         DOCK_CHAT_SELECTION_KEY,
         JSON.stringify({
           provider,
+          ...(provider === 'api' ? { apiVoiceProvider: voiceProvider } : {}),
           models: {
             ...(saved.models || {}),
             ...(status?.active && model ? { [status.active]: model } : {}),

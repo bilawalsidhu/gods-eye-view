@@ -2,6 +2,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as tick } from 'node:timers/promises';
+import { readVoiceProvider } from '../voice/providerCommands.js';
 import {
   bindDockChatSettings,
   DOCK_CHAT_SELECTION_KEY,
@@ -21,6 +22,8 @@ const deferred = () => {
 function fixture(t, overrides = {}) {
   const ui = createTestVoiceUi({ panel: true, pinia: overrides.pinia });
   const store = new Map();
+  if (overrides.saved)
+    store.set(DOCK_CHAT_SELECTION_KEY, JSON.stringify(overrides.saved));
   const storage = {
     getItem: (key) => store.get(key),
     setItem: (key, value) => store.set(key, value),
@@ -81,6 +84,7 @@ function fixture(t, overrides = {}) {
   };
   const settings = bindDockChatSettings({
     ui,
+    voiceProvider: overrides.voiceProvider || 'openai',
     storage: overrides.storage || storage,
     view: overrides.view || { open: () => null },
     fetchImpl: overrides.fetchImpl || fetchImpl,
@@ -95,7 +99,7 @@ function fixture(t, overrides = {}) {
     unschedule() {},
   });
   adapter = settings.createTextSession({
-    provider: 'openai',
+    provider: overrides.voiceProvider || 'openai',
     emit: (event) => events.push(event),
     runAction: async () => ({ ok: true }),
     fetchImpl: overrides.fetchImpl || fetchImpl,
@@ -128,6 +132,99 @@ function fixture(t, overrides = {}) {
     },
   };
 }
+
+for (const voiceProvider of ['openai', 'gemini']) {
+  test(`a rejected ${voiceProvider} API request never retries another connection`, async (t) => {
+    const calls = [];
+    const f = fixture(t, {
+      voiceProvider,
+      fetchImpl: async (url, init) => {
+        calls.push({ url, headers: init.headers });
+        return Response.json({ error: 'Unauthorized' }, { status: 401 });
+      },
+    });
+    f.ui.emit('chat-connection', 'api');
+    await f.adapter.start();
+    assert.equal(f.adapter.sendText('API only'), true);
+    await flush();
+    assert.deepEqual(calls, [
+      {
+        url: `/api/${voiceProvider}/chat`,
+        headers: { 'Content-Type': 'application/json' },
+      },
+    ]);
+  });
+
+  test(`voice provider ${voiceProvider} never grants a chat connection or replaces ChatGPT`, async (t) => {
+    const selected = readVoiceProvider({ getItem: () => voiceProvider }, [
+      'openai',
+      'gemini',
+    ]);
+    assert.equal(selected, voiceProvider);
+    const f = fixture(t, { voiceProvider: selected });
+    assert.equal(await f.adapter.start(), false);
+    assert.equal(f.requests.length, 0);
+    await f.choose();
+    assert.equal(await f.adapter.start(), true);
+    assert.equal(f.adapter.sendText('OAuth only'), true);
+    await flush();
+    assert.equal(f.commands[0].provider, 'chatgpt');
+    assert.equal(f.commands[0].binding, 'binding-A');
+    f.ui.emit('chat-logout');
+    await flush();
+    assert.equal(await f.adapter.start(), false);
+    assert.equal(f.adapter.sendText('blocked'), false);
+    assert.ok(f.requests.every((url) => url.startsWith('/api/agent/')));
+  });
+
+  test(`voice provider ${voiceProvider} cannot revive a cancelled ChatGPT turn`, async (t) => {
+    const late = deferred();
+    let signal;
+    const f = fixture(t, {
+      voiceProvider,
+      command: (body, init) => {
+        signal = init.signal;
+        return late.promise;
+      },
+    });
+    await f.choose();
+    assert.equal(await f.adapter.start(), true);
+    assert.equal(f.adapter.sendText('cancel me'), true);
+    await flush();
+    assert.equal(f.adapter.cancelTurn(), true);
+    assert.equal(signal.aborted, true);
+    late.resolve(
+      Response.json({ message: { role: 'assistant', content: 'late' } }),
+    );
+    await flush();
+    assert.ok(!f.events.some((event) => event.text === 'late'));
+    assert.ok(f.requests.every((url) => url.startsWith('/api/agent/')));
+  });
+}
+
+test('legacy API and changed default require explicit connection confirmation', async (t) => {
+  const selected = readVoiceProvider({ getItem: () => null }, ['gemini']);
+  for (const saved of [
+    { provider: 'api' },
+    { provider: 'api', apiVoiceProvider: 'openai' },
+  ]) {
+    const f = fixture(t, { voiceProvider: selected, saved });
+    assert.equal(f.ui.state.chat.accountSettings.provider, '');
+    assert.equal(await f.adapter.start(), false);
+    assert.equal(f.adapter.sendText('must not send'), false);
+    assert.deepEqual(f.requests, []);
+    f.ui.emit('chat-connection', 'api');
+    assert.equal(
+      JSON.parse(f.store.get(DOCK_CHAT_SELECTION_KEY)).apiVoiceProvider,
+      'gemini',
+    );
+    const restored = fixture(t, {
+      voiceProvider: selected,
+      storage: f.storage,
+    });
+    assert.equal(restored.ui.state.chat.accountSettings.provider, 'api');
+  }
+});
 
 test('explicit ChatGPT connection and authorized model are required; no API fallback', async (t) => {
   const f = fixture(t);

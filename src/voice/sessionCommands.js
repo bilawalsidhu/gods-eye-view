@@ -92,6 +92,7 @@ export function createVoiceCommands({
     panelHost && !createTextSession && createChatSettings
       ? createChatSettings({
           ui,
+          voiceProvider: nativePanelProvider || provider,
           invalidate: () => {
             session?.stop();
             chat?.reset();
