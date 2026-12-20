@@ -61,6 +61,7 @@ import {
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { vesselPartState } from '../../data/modelPartDrivers.js';
 import {
+  isFixedMarkKind,
   nonVesselKind,
   vesselCategory,
   vesselKind,
@@ -402,9 +403,6 @@ const _movedFrom = vec();
  * line runs under 2 m inside the great circle the layer reads it on. */
 const SEGMENT_PIECE_M = 10000;
 
-/** What is not a vessel and is drawn standing still and upright. */
-const FIXED_MARKS = new Set(['aid', 'station', 'platform', 'beacon']);
-
 /** Each record's kind and category, with the fields they were read from. */
 const recordClasses = new WeakMap();
 
@@ -441,7 +439,7 @@ function recordClass(record) {
       fixed: false,
       shipKind: vesselKind(record.type),
     };
-    entry.fixed = FIXED_MARKS.has(entry.kind);
+    entry.fixed = isFixedMarkKind(entry.kind);
     recordClasses.set(record, entry);
   }
   return entry;
@@ -456,6 +454,16 @@ function recordClass(record) {
  */
 export function isFixedMark(record) {
   return recordClass(record).fixed;
+}
+
+/**
+ * What a record is when it is not a vessel ({@link nonVesselKind}), from
+ * the cached classification: read on every frame without working it out.
+ * @param {Object} record - Vessel record.
+ * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
+ */
+export function recordMarkKind(record) {
+  return recordClass(record).kind;
 }
 
 export function createRendering({

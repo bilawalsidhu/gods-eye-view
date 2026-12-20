@@ -35,6 +35,7 @@ import { installRenderFailureNotice } from './renderFailure.js';
 import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
+import { useTerrainFloor } from './eyeGroundHeight.js';
 
 export { cesiumViewerOf };
 
@@ -241,6 +242,9 @@ export function createCesiumRendererPlugin({
         // The Context card's previews, each in a small scene of its own
         // (cardPreviews.js).
         cardPreviews: cesiumCardPreviews,
+        // Where no ground can be over the camera, its 3D tiles are not read
+        // under it (eyeGroundHeight.js).
+        terrainFloor: (floor) => useTerrainFloor(viewer.scene, floor),
       };
     },
   });

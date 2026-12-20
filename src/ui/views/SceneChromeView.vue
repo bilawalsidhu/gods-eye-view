@@ -23,6 +23,11 @@ import Omnibar from './panels/Omnibar.vue';
 import RenderFailure from './panels/RenderFailure.vue';
 import WorldTimeline from './panels/WorldTimeline.vue';
 
+defineProps({
+  // false: the page draws its own world-time controls over the world
+  // timeline's bar (see WorldTimeline's `controls`).
+  worldTimelineControls: { type: Boolean, default: true },
+});
 // The title's logo goes back to live at the start view, as the shell answers it.
 const globeActions = useGlobeActionsStore();
 // The ACTIVE STYLE corner shows the style VisualSettings publishes.
@@ -144,5 +149,5 @@ function onToastLeave(kind, event) {
   <MissionReplayOverlay />
   <ScreenAnnotations />
   <AwarenessDirection />
-  <WorldTimeline />
+  <WorldTimeline :controls="worldTimelineControls" />
 </template>

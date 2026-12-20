@@ -473,7 +473,11 @@ Provider Settings. A page places each Vue view in `src/ui/views` with a host,
 screen (`#loading-screen` with a `.loader-status` line) as static markup so it
 paints before any script runs. `createApplication()` renders the views before
 anything reads the page; `omitViews` names views the application leaves out,
-such as `provider-settings`, and their hosts are removed. Leaving out
+such as `provider-settings`, and their hosts are removed. `viewProps` gives a
+view its props by name when it first renders: `{'scene-chrome':
+{worldTimelineControls: false}}` is for a page that draws its own world-time
+controls over the world timeline's bar, which keeps its place and size while
+its own controls stop following the clock. Leaving out
 `layer-panels` also leaves out the scene sharing dialogs it draws. If the host
 supplies its own Data Layers markup, Context opens it without applying the
 stock Suggestions filter. Omitting `scene-chrome` removes the before/after
