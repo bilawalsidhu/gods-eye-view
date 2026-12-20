@@ -5108,8 +5108,8 @@
   "From {time} · {direction}": "{time}から · {direction}",
   "From {time} · {direction}, low": "{time}から · {direction}、低空",
   "Until {time} · {direction}": "{time}まで · {direction}",
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低空",
-  "{from}–{to}, low": "{from}–{to}、低空",
+  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
+  "{from}–{to}, low": "{from}–{to}、低い",
   "{from} – {to} UTC": "{from}～{to} UTC",
   "No news matches these filters in this time range": "この時間帯で条件に合うニュースはありません",
   "{n} ac": "{n}エーカー",
@@ -5271,12 +5271,15 @@
   "value unknown for {count} matching records, not counted": {
     "other": "該当する{count}件は値が不明なため集計していません"
   },
-  "Until {time} · {direction}, low": "{time}まで · {direction}、低い",
-  "{from}–{to}, low": "{from}–{to}、低い",
   "No values high enough to show": "表示できるほど高い値はありません",
   "{count} cells": {
     "other": "{count} セル"
   },
+  "news list|The area": "このエリア",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "すべての地域のニュースを表示",
+  "Hotspot": "ホットスポット",
+  "All hotspots": "すべてのホットスポット",
   "Add a ChatGPT account": "ChatGPT アカウントを追加",
   "Agent backend unavailable": "エージェントのバックエンドが利用できません",
   "Chat connection": "チャット接続",

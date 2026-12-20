@@ -5635,6 +5635,11 @@
     "many": "{count} de cellules",
     "other": "{count} cellules"
   },
+  "news list|The area": "La zone",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Afficher les actualités de partout",
+  "Hotspot": "Foyer",
+  "All hotspots": "Tous les foyers",
   "Add a ChatGPT account": "Ajouter un compte ChatGPT",
   "Agent backend unavailable": "Service de l’agent indisponible",
   "Chat connection": "Connexion du chat",

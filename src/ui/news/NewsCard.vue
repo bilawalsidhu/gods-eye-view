@@ -2,8 +2,11 @@
 import { ref, watch } from 'vue';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 
-// One event in the News panel: the publisher's
+// One event in the News panel. In the list it is a plain row: a dot in the
+// severity colour, the headline, then severity, category and place, its age at
+// the end. Open, it is the whole card: the publisher's
 // picture when the event has one, the headline, a mono meta line (severity
 // marker, category, place, sources, age), who reported it, its attestation
 // and media chips, and the service it came through ("via …"), which some ask
@@ -45,18 +48,18 @@ watch(
     clipFailed.value = false;
   },
 );
+const placeText = () =>
+  props.item.place &&
+  (props.item.placedByModel
+    ? t('{place} (placed by model)', { place: props.item.place })
+    : props.item.place);
 const meta = () =>
-  [
-    props.item.category,
-    props.item.place &&
-      (props.item.placedByModel
-        ? t('{place} (placed by model)', { place: props.item.place })
-        : props.item.place),
-    props.item.sources,
-    props.item.age,
-  ]
+  [props.item.category, placeText(), props.item.sources, props.item.age]
     .filter(Boolean)
     .join(' · ');
+// A row's line after the severity: category and place; the age stands apart.
+const rowMeta = () =>
+  [props.item.category, placeText()].filter(Boolean).join(' · ');
 // The card's face is the slot of a UiButton, which renders inside the
 // button: a new item alone would reach it only on a later tick, but the panel
 // patches synchronously. A slot given under a condition (`redrawWithView`,
@@ -72,8 +75,34 @@ const redrawWithView = true;
     :style="{ '--news-color': item.color }"
   >
     <UiButton
+      v-if="!open"
+      class="news-card__main news-card__row"
+      :aria-expanded="selected ? 'true' : 'false'"
+      @click="onChoose(item)"
+      ><template v-if="redrawWithView" #default>
+        <span class="news-card__dot" aria-hidden="true"></span>
+        <span class="news-card__body">
+          <span class="news-card__title">{{ item.title }}</span>
+          <span v-if="item.original" class="news-card__note">{{
+            t('English headline by the model')
+          }}</span>
+          <span class="news-card__meta news-card__meta--row ui-mono"
+            ><span class="news-card__facts"
+              ><span class="news-card__severity">{{ item.severityLabel }}</span
+              >{{ rowMeta() ? ` · ${rowMeta()}` : '' }}</span
+            ><span class="news-card__age">{{ item.age }}</span></span
+          >
+        </span>
+        <UiIcon
+          class="news-card__chevron"
+          name="chevron_right"
+          :size="null"
+        /> </template
+    ></UiButton>
+    <UiButton
+      v-else
       class="news-card__main"
-      :aria-expanded="open || selected ? 'true' : 'false'"
+      aria-expanded="true"
       @click="onChoose(item)"
       ><template v-if="redrawWithView" #default>
         <span v-if="item.picture && !pictureFailed" class="news-card__thumb"

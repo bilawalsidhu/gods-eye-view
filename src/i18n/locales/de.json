@@ -5455,6 +5455,11 @@
     "one": "{count} Zelle",
     "other": "{count} Zellen"
   },
+  "news list|The area": "Das Gebiet",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Nachrichten von überall zeigen",
+  "Hotspot": "Brennpunkt",
+  "All hotspots": "Alle Brennpunkte",
   "Add a ChatGPT account": "ChatGPT-Konto hinzufügen",
   "Agent backend unavailable": "Agent-Backend nicht verfügbar",
   "Chat connection": "Chatverbindung",

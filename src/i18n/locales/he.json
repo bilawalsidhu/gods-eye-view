@@ -5635,6 +5635,11 @@
     "two": "{count} תאים",
     "other": "{count} תאים"
   },
+  "news list|The area": "האזור",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "הצגת חדשות מכל מקום",
+  "Hotspot": "מוקד",
+  "All hotspots": "כל המוקדים",
   "THINKING": "חושב",
   "RUNNING": "מבצע",
   "no provider": "אין ספק",
