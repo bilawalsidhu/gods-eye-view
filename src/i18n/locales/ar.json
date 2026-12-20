@@ -1498,7 +1498,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "اختر ملف TXT أو Markdown أو CSV أو JSON أو GeoJSON.",
   "Choose data-pack files": "اختر ملفات حزمة البيانات",
   "Choose files": "اختيار ملفات",
-  "Choose GeoJSON, KML, KMZ or GPX files": "اختر ملفات GeoJSON أو KML أو KMZ أو GPX",
   "Choose Internet stations to play this pin.": "اختر «محطات الإنترنت» لتشغيل هذه المحطة المثبّتة.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · موالف محلي واحد مشترك بين FM وطبقة «ADS-B المحلي».",
   "CINEMATIC": "سينمائي",
@@ -3512,7 +3511,6 @@
   "ON/OFF": "تشغيل/إيقاف",
   "Only {codes}": "{codes} فقط",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "أيام بدقة 10 م فقط: Sentinel-2 L2A كل 2–5 أيام",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "لا يمكن استيراد سوى ملفات GeoJSON وKML وKMZ وGPX.",
   "Only passes visible to the naked eye": "المرورات المرئية بالعين المجردة فقط",
   "Satellite (optional)": "القمر الصناعي (اختياري)",
   "Only the first {count} turns of this route are shown": "لا يُعرض من هذا المسار سوى أول {count} من الانعطافات",
@@ -4461,7 +4459,6 @@
   "Show the two-line element set": "إظهار مجموعة العناصر ثنائية السطر",
   "Show this scene on the Stories page": "عرض هذا المشهد في صفحة القصص",
   "Show Voice Preview": "عرض معاينة الصوت",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "اعرض ملفات GeoJSON أو KML أو KMZ أو GPX الخاصة بك على الكرة الأرضية (أو أفلتها عليها). تبقى بيانات الملفات على هذا الجهاز؛ وقد تظهر الطبقات في لقطات الخريطة التي تُشارك مع المساعد الصوتي.",
   "Showing {shown} of {total}": {
     "zero": "عرض {shown} من {total}",
     "one": "عرض {shown} من {total}",
@@ -6181,5 +6178,11 @@
   "Show news from everywhere": "عرض الأخبار من كل مكان",
   "Hotspot": "بؤرة ساخنة",
   "All hotspots": "كل البؤر الساخنة",
-  "Draw or select a shape first.": "ارسم شكلًا أو اختره أولًا."
+  "Draw or select a shape first.": "ارسم شكلًا أو اختره أولًا.",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "يستخدم ملف Shapefile هذا إحداثيات مُسقَطة. لا يمكن استيراد سوى إحداثيات خطوط الطول والعرض (مثل WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "هذا الملف جزء من ملف Shapefile: استورده مع ملف ‎.shp الخاص به، أو اضغطها معًا في ملف zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "لا يمكن استيراد سوى ملفات GeoJSON وKML وKMZ وGPX وShapefile.",
+  "That zip holds no KML document or Shapefile.": "لا يحتوي ملف zip هذا على مستند KML أو ملف Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "اعرض ملفات GeoJSON أو KML أو KMZ أو GPX أو Shapefile الخاصة بك على الكرة الأرضية (أو أفلتها عليها). تبقى بيانات الملفات على هذا الجهاز؛ وقد تظهر الطبقات في لقطات الخريطة التي تُشارك مع المساعد الصوتي.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "اختر ملفات GeoJSON أو KML أو KMZ أو GPX أو Shapefile"
 }

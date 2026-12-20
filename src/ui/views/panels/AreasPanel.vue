@@ -375,7 +375,7 @@ function pick() {
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="new" :label="t('New area')" :disabled="!draw" @click="newArea"><UiIcon name="add" :size="null" /></UiButton>
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="import" :label="t('Import a file')" :disabled="!geoImport" @click="openPicker"><UiIcon name="upload" :size="null" /></UiButton>
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="group" :label="t('New group')" @click="newGroup"><UiIcon name="category" :size="null" /></UiButton>
-        <input ref="picker" type="file" data-areas-picker accept=".geojson,.json,.kml,.kmz,.gpx" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ or GPX files')" @change="pick">
+        <input ref="picker" type="file" data-areas-picker accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')" @change="pick">
       </div>
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>

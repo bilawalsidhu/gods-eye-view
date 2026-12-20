@@ -1240,7 +1240,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Scegli un file TXT, Markdown, CSV, JSON o GeoJSON.",
   "Choose data-pack files": "Scegli i file del pacchetto dati",
   "Choose files": "Scegli i file",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Scegli file GeoJSON, KML, KMZ o GPX",
   "Choose Internet stations to play this pin.": "Scegli Stazioni internet per ascoltare questa stazione fissata.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un sintonizzatore locale condiviso tra FM e il livello ADS-B locale.",
   "CINEMATIC": "CINEMATOGRAFICO",
@@ -3203,7 +3202,6 @@
   "ON/OFF": "ON/OFF",
   "Only {codes}": "Solo {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Solo giorni a 10 m: Sentinel-2 L2A, ogni 2–5 giorni",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Si possono importare solo file GeoJSON, KML, KMZ e GPX.",
   "Only passes visible to the naked eye": "Solo passaggi visibili a occhio nudo",
   "Satellite (optional)": "Satellite (facoltativo)",
   "Only the first {count} turns of this route are shown": "Sono mostrate solo le prime {count} svolte di questo percorso",
@@ -4140,7 +4138,6 @@
   "Show the two-line element set": "Mostra il set di elementi a due righe",
   "Show this scene on the Stories page": "Mostra questa scena nella pagina Storie",
   "Show Voice Preview": "Mostra l'anteprima voce",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Mostra sul globo i tuoi file GeoJSON, KML, KMZ o GPX (o trascinali sopra). I dati dei file restano su questo dispositivo; gli overlay possono comparire negli screenshot della mappa condivisi con la voce.",
   "Showing {shown} of {total}": {
     "one": "{shown} di {total} mostrata",
     "many": "{shown} di {total} mostrate",
@@ -5641,5 +5638,11 @@
   "Show news from everywhere": "Mostra notizie da ovunque",
   "Hotspot": "Focolaio",
   "All hotspots": "Tutti i focolai",
-  "Draw or select a shape first.": "Prima disegna o seleziona una forma."
+  "Draw or select a shape first.": "Prima disegna o seleziona una forma.",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "Quello Shapefile usa coordinate proiettate. Si possono importare solo coordinate di longitudine e latitudine (come WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Quel file fa parte di uno Shapefile: importalo insieme al suo file .shp, oppure comprimili insieme in uno zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Si possono importare solo file GeoJSON, KML, KMZ, GPX e Shapefile.",
+  "That zip holds no KML document or Shapefile.": "Quello zip non contiene alcun documento KML né Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Mostra sul globo i tuoi file GeoJSON, KML, KMZ, GPX o Shapefile (o trascinali sopra). I dati dei file restano su questo dispositivo; gli overlay possono comparire negli screenshot della mappa condivisi con la voce.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Scegli file GeoJSON, KML, KMZ, GPX o Shapefile"
 }

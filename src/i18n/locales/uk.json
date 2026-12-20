@@ -1326,7 +1326,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Виберіть файл TXT, Markdown, CSV, JSON або GeoJSON.",
   "Choose data-pack files": "Виберіть файли пакетів даних",
   "Choose files": "Вибрати файли",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Виберіть файли GeoJSON, KML, KMZ або GPX",
   "Choose Internet stations to play this pin.": "Виберіть «Інтернет-станції», щоб увімкнути цю закріплену станцію.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · один локальний тюнер для FM і шару «Локальний ADS-B».",
   "CINEMATIC": "КІНОРЕЖИМ",
@@ -3306,7 +3305,6 @@
   "ON/OFF": "ПЕРЕМК.",
   "Only {codes}": "Лише {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Лише дні зі знімками 10 м: Sentinel-2 L2A, кожні 2–5 днів",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Імпортувати можна лише файли GeoJSON, KML, KMZ і GPX.",
   "Only passes visible to the naked eye": "Лише прольоти, видимі неозброєним оком",
   "Satellite (optional)": "Супутник (необовʼязково)",
   "Only the first {count} turns of this route are shown": "Показано лише перші повороти маршруту: {count}",
@@ -4247,7 +4245,6 @@
   "Show the two-line element set": "Показати дворядковий набір елементів",
   "Show this scene on the Stories page": "Показати цю сцену на сторінці «Історії»",
   "Show Voice Preview": "Показувати відповіді асистента",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показати на глобусі власні файли GeoJSON, KML, KMZ або GPX (чи перетягнути їх на глобус). Вміст файлів залишається на цьому пристрої; накладки можуть потрапити в знімки карти, які передаються голосовому асистентові.",
   "Showing {shown} of {total}": {
     "one": "Показано {shown} з {total}",
     "few": "Показано {shown} з {total}",
@@ -5821,5 +5818,11 @@
   "Show news from everywhere": "Показати новини звідусіль",
   "Hotspot": "Гаряча точка",
   "All hotspots": "Усі гарячі точки",
-  "Draw or select a shape first.": "Спочатку намалюйте або виберіть фігуру."
+  "Draw or select a shape first.": "Спочатку намалюйте або виберіть фігуру.",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "У цьому Shapefile використано спроєктовані координати. Імпортувати можна лише координати в довготі й широті (наприклад, WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Цей файл — частина Shapefile: імпортуйте його разом із файлом .shp або запакуйте їх разом у zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Імпортувати можна лише файли GeoJSON, KML, KMZ, GPX і Shapefile.",
+  "That zip holds no KML document or Shapefile.": "У цьому zip немає ні документа KML, ні Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показати на глобусі власні файли GeoJSON, KML, KMZ, GPX або Shapefile (чи перетягнути їх на глобус). Вміст файлів залишається на цьому пристрої; накладки можуть потрапити в знімки карти, які передаються голосовому асистентові.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Виберіть файли GeoJSON, KML, KMZ, GPX або Shapefile"
 }

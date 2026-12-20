@@ -1240,7 +1240,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "בחר קובץ TXT, Markdown, CSV, JSON או GeoJSON.",
   "Choose data-pack files": "בחירת קבצי חבילת נתונים",
   "Choose files": "בחירת קבצים",
-  "Choose GeoJSON, KML, KMZ or GPX files": "בחירת קבצי GeoJSON, KML, KMZ או GPX",
   "Choose Internet stations to play this pin.": "כדי להשמיע את התחנה המוצמדת, יש לבחור בתחנות אינטרנט.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · מכוון מקומי אחד המשותף ל-FM ולשכבת ADS-B מקומי.",
   "CINEMATIC": "קולנועי",
@@ -3203,7 +3202,6 @@
   "ON/OFF": "פעיל/כבוי",
   "Only {codes}": "רק {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "רק ימים ברזולוציה של 10 מ׳: Sentinel-2 L2A כל 2–5 ימים",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "ניתן לייבא רק קבצי GeoJSON, KML, KMZ ו-GPX.",
   "Only passes visible to the naked eye": "רק מעברים הנראים לעין בלתי מזוינת",
   "Satellite (optional)": "לוויין (לא חובה)",
   "Only the first {count} turns of this route are shown": "מוצגות רק {count} הפניות הראשונות של המסלול הזה",
@@ -4140,7 +4138,6 @@
   "Show the two-line element set": "הצגת ערכת האלמנטים הדו-שורתית",
   "Show this scene on the Stories page": "הצגת הסצנה בדף הסיפורים",
   "Show Voice Preview": "הצגת תצוגה מקדימה לקול",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "הצגת קבצי GeoJSON, KML, KMZ או GPX משלך על הגלובוס (או גרירתם אליו). תוכן הקבצים נשאר במכשיר הזה; שכבות-על עשויות להופיע בצילומי מסך המשותפים עם הקול.",
   "Showing {shown} of {total}": {
     "one": "מוצג {shown} מתוך {total}",
     "two": "מוצגים {shown} מתוך {total}",
@@ -5641,5 +5638,11 @@
   "Show news from everywhere": "הצגת חדשות מכל מקום",
   "Hotspot": "מוקד",
   "All hotspots": "כל המוקדים",
-  "Draw or select a shape first.": "שרטט או בחר צורה תחילה."
+  "Draw or select a shape first.": "שרטט או בחר צורה תחילה.",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "ה-Shapefile הזה משתמש בקואורדינטות מוטלות. ניתן לייבא רק קואורדינטות של קו אורך וקו רוחב (כמו WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "הקובץ הזה הוא חלק מ-Shapefile: יש לייבא אותו יחד עם קובץ ה-‎.shp שלו, או לדחוס את כולם יחד ל-zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "ניתן לייבא רק קבצי GeoJSON, KML, KMZ, GPX ו-Shapefile.",
+  "That zip holds no KML document or Shapefile.": "ב-zip הזה אין מסמך KML או Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "הצגת קבצי GeoJSON, KML, KMZ, GPX או Shapefile משלך על הגלובוס (או גרירתם אליו). תוכן הקבצים נשאר במכשיר הזה; שכבות-על עשויות להופיע בצילומי מסך המשותפים עם הקול.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "בחירת קבצי GeoJSON, KML, KMZ, GPX או Shapefile"
 }

@@ -1240,7 +1240,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Choisissez un fichier TXT, Markdown, CSV, JSON ou GeoJSON.",
   "Choose data-pack files": "Choisir des fichiers de paquet de données",
   "Choose files": "Choisir des fichiers",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Choisir des fichiers GeoJSON, KML, KMZ ou GPX",
   "Choose Internet stations to play this pin.": "Sélectionnez Stations Internet pour écouter cette station épinglée.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un seul tuner local partagé entre la FM et la couche ADS-B local.",
   "CINEMATIC": "CINÉMATIQUE",
@@ -3203,7 +3202,6 @@
   "ON/OFF": "ON/OFF",
   "Only {codes}": "Uniquement {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Jours à 10 m uniquement : Sentinel-2 L2A, tous les 2 à 5 jours",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Seuls les fichiers GeoJSON, KML, KMZ et GPX peuvent être importés.",
   "Only passes visible to the naked eye": "Seulement les passages visibles à l'œil nu",
   "Satellite (optional)": "Satellite (facultatif)",
   "Only the first {count} turns of this route are shown": "Seules les {count} premières manœuvres de cet itinéraire sont affichées",
@@ -4140,7 +4138,6 @@
   "Show the two-line element set": "Afficher le jeu d'éléments à deux lignes",
   "Show this scene on the Stories page": "Afficher cette scène sur la page Récits",
   "Show Voice Preview": "Afficher l'aperçu vocal",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Affichez vos propres fichiers GeoJSON, KML, KMZ ou GPX sur le globe (ou déposez-les dessus). Les fichiers restent sur cet appareil ; les surcouches peuvent apparaître dans les captures de carte partagées avec la voix.",
   "Showing {shown} of {total}": {
     "one": "{shown} sur {total} affichée",
     "many": "{shown} sur {total} affichées",
@@ -5641,5 +5638,11 @@
   "Show news from everywhere": "Afficher les actualités de partout",
   "Hotspot": "Foyer",
   "All hotspots": "Tous les foyers",
-  "Draw or select a shape first.": "Dessinez ou sélectionnez d'abord une forme."
+  "Draw or select a shape first.": "Dessinez ou sélectionnez d'abord une forme.",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "Ce Shapefile utilise des coordonnées projetées. Seules les coordonnées en longitude et latitude (comme WGS84) peuvent être importées.",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Ce fichier fait partie d’un Shapefile : importez-le avec son fichier .shp, ou compressez-les ensemble dans un zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Seuls les fichiers GeoJSON, KML, KMZ, GPX et Shapefile peuvent être importés.",
+  "That zip holds no KML document or Shapefile.": "Ce zip ne contient aucun document KML ni Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Affichez vos propres fichiers GeoJSON, KML, KMZ, GPX ou Shapefile sur le globe (ou déposez-les dessus). Les fichiers restent sur cet appareil ; les surcouches peuvent apparaître dans les captures de carte partagées avec la voix.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Choisir des fichiers GeoJSON, KML, KMZ, GPX ou Shapefile"
 }
