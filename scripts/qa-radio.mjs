@@ -332,6 +332,10 @@ async function main() {
       }
       // These background providers have their own tests. Supply local data so
       // their availability cannot determine the Radio browser gate result.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/military') {
+        request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ac: [] }) });
+        return;
+      }
       if (url.origin === APP_ORIGIN && url.pathname === '/api/fire-perimeters/inciweb/index') {
         request.respond({ status: 200, contentType: 'application/json', body: '[]' });
         return;
