@@ -217,7 +217,14 @@ function shownAnalystHeadline(result) {
     rawCount !== '' &&
     Number.isFinite(Number(rawCount));
   if (!hasCount || result?.coverageStatus === 'loading') {
-    const loadingItems = t('Loading {feeds}', { feeds: noun });
+    // Only the layers still loading: one with no data at the time, or that
+    // failed, is not.
+    const loadingKeys = (result?.coverage?.layersQueried || [])
+      .filter((layer) => layer.status === 'loading')
+      .map((layer) => layer.layerKey);
+    const loadingItems = t('Loading {feeds}', {
+      feeds: loadingKeys.length ? analystNounFor(loadingKeys) : noun,
+    });
     return boundedLabel(
       scope
         ? t('{items} {scope}', { items: loadingItems, scope })
