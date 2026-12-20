@@ -6,7 +6,7 @@ import { DEFAULT_ALLOWED_HOSTS, hostCheckPlugin } from './allowedHosts.js';
 import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
 import { photonEndpointSetting } from './photonEndpoint.js';
-import { localeChunksPlugin } from './localeChunks.js';
+import { localeCatalogsDevPlugin, localeChunksPlugin } from './localeChunks.js';
 
 /**
  * The repository root (this file lives at `<root>/build/vite.js`), as a
@@ -205,6 +205,8 @@ export function createBrowserViteConfig({
       panelBuildPlugin(),
       // Only the startup language's catalog loads with the page.
       localeChunksPlugin(),
+      // The dev server loads every language, not only English.
+      localeCatalogsDevPlugin(),
     ],
     ...(publicDir === undefined ? {} : { publicDir }),
     // A production build must not clean the dependency cache a running dev

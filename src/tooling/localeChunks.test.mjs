@@ -3,7 +3,9 @@
 // (build/localeChunks.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
+  localeCatalogsDevPlugin,
   localeChunkProblems,
   localeChunksPlugin,
   shippedCatalogLocales,
@@ -98,4 +100,20 @@ test('the browser build runs the check; a one-file build skips it', () => {
   plugin.generateBundle.call(context, {}, inlined);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /index\.js|panel\.js loads at startup/);
+});
+
+test('the dev server imports each catalog as the JavaScript module it serves', () => {
+  const plugins = createBrowserViteConfig().plugins.flat();
+  assert.ok(plugins.some((plugin) => plugin?.name === 'locale-catalogs-dev'));
+  const plugin = localeCatalogsDevPlugin();
+  assert.equal(plugin.apply, 'serve');
+  const source = readFileSync(
+    new URL('../i18n/index.js', import.meta.url),
+    'utf8',
+  );
+  const { code } = plugin.transform(source, translator);
+  assert.doesNotMatch(code, /type: 'json'/);
+  for (const locale of shippedCatalogLocales())
+    assert.ok(code.includes(`import('./locales/${locale}.json')`), locale);
+  assert.equal(plugin.transform(source, `${ROOT}/i18n/locale.js`), null);
 });
