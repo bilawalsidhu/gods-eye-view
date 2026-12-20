@@ -236,6 +236,26 @@ test('On and Off follow whether the layer is enabled', async (t) => {
   assert.equal(on.getAttribute('aria-pressed'), 'true');
 });
 
+test('phone filter applies the selection, closes, and returns focus', async (t) => {
+  const { shown, openFilter } = fixture(t);
+  document.body.classList.add('mobile-shell');
+  t.after(() => document.body.classList.remove('mobile-shell'));
+
+  const menu = await openFilter();
+  const weather = [...menu.querySelectorAll('button')].find((button) =>
+    button.textContent.trim().endsWith('Weather'),
+  );
+  weather.click();
+  await flush();
+
+  assert.deepEqual(shown(), ['weather-radar']);
+  assert.equal(document.getElementById('layer-finder-menu'), null);
+  assert.equal(
+    document.activeElement,
+    document.getElementById('layer-finder-filter-btn'),
+  );
+});
+
 test('Show all layers restores the full list from a further-filtered suggestion', async (t) => {
   const { shown, finder, openFilter, search } = fixture(t);
   await search('flights');

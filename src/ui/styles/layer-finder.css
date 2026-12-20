@@ -201,3 +201,55 @@
 .layer-finder__chip .material-symbols-outlined {
   font-size: 11px;
 }
+
+/* In the phone sheet the filter is an inline disclosure, not a second
+   scroller or a floating overlay covering the layer switches. */
+body.mobile-shell[data-mobile-sheet='layers']
+  #data-panel:not(.collapsed)
+  .panel-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  gap: 6px;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #data-panel
+  :is(.panel-divider, .panel-edge-btn) {
+  display: none;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #data-panel
+  .layer-finder__filter {
+  display: contents;
+}
+
+body.mobile-shell[data-mobile-sheet='layers'] #data-panel .layer-finder__btn {
+  width: 44px;
+  height: 44px;
+}
+
+body.mobile-shell[data-mobile-sheet='layers'] #data-panel .layer-finder__menu {
+  position: static;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
+  box-shadow: none;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #data-panel
+  .layer-finder__menu
+  button {
+  min-height: 44px;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #data-panel
+  .layer-finder__field
+  input {
+  font-size: 16px;
+}
