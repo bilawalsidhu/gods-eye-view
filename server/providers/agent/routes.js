@@ -308,20 +308,24 @@ function prepareCalls(message, options) {
 }
 
 /**
- * The assistant message carrying the ids `prepareCalls` settled on, so the
- * transcript the browser keeps pairs with the tool results it sends back.
+ * Keep provider diagnostics server-side. Both retries and browser history
+ * need the same pairing ids. Only Responses supplies encrypted continuation.
  */
-function messageWithPairingIds(message, prepared) {
-  const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
-  if (calls.every((call, index) => call?.id === prepared[index]?.id))
-    return message;
-  return {
-    ...message,
-    tool_calls: calls.map((call, index) => ({
-      ...call,
-      id: prepared[index].id,
-    })),
-  };
+function transcriptMessage(message, prepared, provider) {
+  const turn = { role: 'assistant', content: message.content ?? '' };
+  if (provider.id === 'chatgpt' && message.response_reasoning)
+    turn.response_reasoning = message.response_reasoning;
+  if (prepared.length) {
+    turn.tool_calls = prepared.map(({ id }, index) => {
+      const fn = message.tool_calls[index]?.function;
+      return {
+        id,
+        type: 'function',
+        function: { name: fn?.name, arguments: fn?.arguments },
+      };
+    });
+  }
+  return turn;
 }
 
 /**
@@ -459,22 +463,16 @@ function createAgentCommandHandler({
               finishReason: completion.finishReason,
             });
 
+        const turn = transcriptMessage(
+          completion.message,
+          prepared,
+          resolved.provider,
+        );
         if (!invalid.length) {
           sendJson(res, 200, {
             provider: resolved.provider.id,
             model: completion.model,
-            message: prepared.length
-              ? messageWithPairingIds(completion.message, prepared)
-              : {
-                  role: 'assistant',
-                  content: completion.message.content || '',
-                  ...(completion.message.response_reasoning
-                    ? {
-                        response_reasoning:
-                          completion.message.response_reasoning,
-                      }
-                    : {}),
-                },
+            message: turn,
             toolCalls: prepared.map((entry) => ({
               id: entry.id,
               name: entry.result.name,
@@ -509,7 +507,7 @@ function createAgentCommandHandler({
         // The same pairing the answer path applies: the correction prompt sends
         // this message back alongside a tool result per call, and an upstream
         // rejects the pair outright when the result's id matches no call.
-        corrections.push(messageWithPairingIds(completion.message, prepared));
+        corrections.push(turn);
         for (const entry of prepared) {
           corrections.push(
             toolResultMessage(

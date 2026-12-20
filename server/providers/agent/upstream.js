@@ -469,9 +469,40 @@ async function requestChatCompletion({
     return { ok: false, status, error: 'Upstream returned no message.' };
   }
 
+  const message = choice.message;
+  const calls = message.tool_calls;
+  if (
+    message.role !== 'assistant' ||
+    (message.content != null && typeof message.content !== 'string') ||
+    (calls != null && !Array.isArray(calls)) ||
+    calls?.some((call) => call?.type != null && call.type !== 'function')
+  ) {
+    return {
+      ok: false,
+      status,
+      error: 'Upstream returned an invalid assistant message.',
+    };
+  }
+
+  // Some local models prefix the answer with their reasoning. Keep hosted
+  // prose literal, including examples that discuss the tags themselves.
+  if (provider.id === 'ollama' && message.content) {
+    while (/^\s*<think>/.test(message.content)) {
+      const end = message.content.indexOf('</think>');
+      if (end < 0) {
+        message.reasoning_content = message.content;
+        message.content = '';
+        break;
+      }
+      message.content = message.content
+        .slice(end + '</think>'.length)
+        .trimStart();
+    }
+  }
+
   return {
     ok: true,
-    message: choice.message,
+    message,
     finishReason:
       typeof choice.finish_reason === 'string' ? choice.finish_reason : null,
     usage: data?.usage && typeof data.usage === 'object' ? data.usage : null,

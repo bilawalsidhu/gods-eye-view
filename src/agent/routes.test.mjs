@@ -924,3 +924,100 @@ test('malformed COMMAND base URLs fail before discovery or completion', async ()
   assert.equal(command.statusCode, 503);
   assert.equal(fetchImpl.calls.length, 0);
 });
+
+async function scriptedCommand(script, provider = 'ollama') {
+  const env = {
+    ...KEYED,
+    OPENAI_CHAT_BASE_URL: 'http://chat.lan/v1',
+    OPENAI_CHAT_API_KEY: 'chat-only-secret',
+    OLLAMA_BASE_URL: 'http://ollama.lan:11434/v1/',
+  };
+  const fetchImpl = stubFetch(script);
+  const res = response();
+  await createAgentCommandHandler({ env, fetchImpl, limiter: admitAll })(
+    request({
+      method: 'POST',
+      body: JSON.stringify({
+        provider,
+        model: provider === 'ollama' ? 'qwen3:14b' : 'gpt-5-mini',
+        messages: [{ role: 'user', content: 'show globe' }],
+      }),
+    }),
+    res,
+  );
+  return { res, calls: fetchImpl.calls };
+}
+
+test('local tool turns keep only transcript fields on correction and return', async () => {
+  const invalid = toolCallReply('unknown_tool', {});
+  const valid = toolCallReply('zoom_to_globe', {});
+  for (const reply of [invalid, valid]) {
+    const message = reply.body.choices[0].message;
+    message.content =
+      ' <think>private draft</think> <think>private trace</think> Ready';
+    message.reasoning = 'private trace';
+    message.response_reasoning = ['private state'];
+    message.tool_calls[0].metadata = 'private call';
+    message.tool_calls[0].function.extra = 'private function';
+  }
+  const { res, calls } = await scriptedCommand([invalid, valid]);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.url, 'http://ollama.lan:11434/v1/chat/completions');
+    assert.equal(call.init.headers.Authorization, undefined);
+    assert.doesNotMatch(
+      call.init.body,
+      /private (draft|trace|state|call|function)/,
+    );
+  }
+  assert.deepEqual(res.json.message, {
+    role: 'assistant',
+    content: 'Ready',
+    tool_calls: toolCallReply('zoom_to_globe', {}).body.choices[0].message
+      .tool_calls,
+  });
+});
+
+test('hosted prose stays literal and only ChatGPT may supply Responses state', async () => {
+  const text = '<think>literal example</think>';
+  const reply = answerReply(text);
+  reply.body.choices[0].message.response_reasoning = ['unexpected'];
+  const { res } = await scriptedCommand([reply], 'openai');
+  assert.deepEqual(res.json.message, { role: 'assistant', content: text });
+});
+
+test('internal reasoning still informs diagnostics without entering the transcript', async () => {
+  const reply = answerReply('');
+  reply.body.choices[0].finish_reason = 'length';
+  reply.body.choices[0].message.reasoning_content = 'private trace';
+  const { res } = await scriptedCommand([reply]);
+  assert.equal(res.json.warnings[0].code, 'reasoning-overflow');
+  assert.doesNotMatch(res.body, /private trace/);
+});
+
+test('malformed completions fail once without switching to a paid provider', async () => {
+  for (const fields of [
+    { content: false },
+    { content: 0 },
+    { tool_calls: {} },
+    { role: 'system' },
+    { tool_calls: [{ type: 'custom' }] },
+  ]) {
+    const reply = answerReply('Ready');
+    Object.assign(reply.body.choices[0].message, fields);
+    const { res, calls } = await scriptedCommand([reply]);
+    assert.equal(res.statusCode, 502);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.headers.Authorization, undefined);
+  }
+});
+
+test('truncated local thinking is diagnosed without displaying the unfinished draft', async () => {
+  const reply = answerReply('<think>private draft');
+  reply.body.choices[0].finish_reason = 'length';
+  const { res } = await scriptedCommand([reply]);
+  assert.equal(res.json.warnings[0].code, 'reasoning-overflow');
+  assert.equal(res.json.message.content, '');
+  assert.doesNotMatch(res.body, /private draft/);
+});
