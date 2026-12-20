@@ -269,3 +269,33 @@ test('a lookup names the page language and is cached apart per language', async 
   // English asks without `lang`.
   assert.deepEqual(requests, ['sv', null]);
 });
+
+test('a failed lookup says why, from the reason the route gave', async () => {
+  const places = createGeocodePlaceService({
+    fetchImpl: async () =>
+      Response.json(
+        { error: 'Place search is busy', code: 'BUSY' },
+        { status: 429 },
+      ),
+  });
+  const failure = await places.resolve('Paris').catch((error) => error);
+  assert.match(failure.message, /^Geocode HTTP 429: BUSY$/);
+  assert.equal(failure.status, 429);
+  assert.equal(failure.reason, 'BUSY');
+  const bare = createGeocodePlaceService({
+    fetchImpl: async () => new Response('down', { status: 502 }),
+  });
+  const plain = await bare.resolve('Paris').catch((error) => error);
+  assert.equal(plain.message, 'Geocode HTTP 502');
+  assert.equal(plain.reason, null);
+});
+
+test('a partial match keeps its mark through the place lookup', async () => {
+  const places = createGeocodePlaceService({
+    fetchImpl: async () =>
+      Response.json({
+        results: [{ ...answer.results[0], partial_match: true }],
+      }),
+  });
+  assert.equal((await places.resolve('Tokio')).partial_match, true);
+});

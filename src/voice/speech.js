@@ -620,8 +620,16 @@ function flyToLocation(result) {
     t('there');
   if (result?.cancelled) return null;
   if (!result?.ok) {
+    // A miss and an outage are said apart; an outage never claims there is
+    // no such place.
+    const say =
+      result?.code === 'PLACE_SEARCH_UNAVAILABLE'
+        ? "Place search isn't answering right now; try again in a moment."
+        : result?.code === 'PLACE_NOT_FOUND'
+          ? `No place called ${label} was found.`
+          : sentence(`Couldn't find ${label}`);
     return {
-      say: sentence(`Couldn't find ${label}`),
+      say,
       display: { title, lines: errorLines(result) },
     };
   }

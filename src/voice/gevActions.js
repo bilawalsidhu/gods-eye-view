@@ -3038,9 +3038,11 @@ export function createGevActionRunner({
         ) {
           let place = null;
           try {
-            ({ place } = await placeSearch.geocode(String(scope.name).trim(), {
-              signal: queryAbort.signal,
-            }));
+            ({ place } = exactPlace(
+              await placeSearch.geocode(String(scope.name).trim(), {
+                signal: queryAbort.signal,
+              }),
+            ));
           } catch (error) {
             if (error?.name === 'AbortError' && !queryStillCurrent()) {
               return cancelledAnswer();
@@ -8288,24 +8290,60 @@ async function flyToRequestedLocation(
     if (generation === false) return cancelled(query);
     onProgress('search', query);
     const managedDeferred = typeof reassertDeferred === 'function';
-    const destination = await searchNavigation(viewer, query, {
-      placeSearch,
-      signal,
-      ...(searchBias ? { bias: searchBias } : {}),
-      ...(rangeM ? { range: rangeM } : {}),
-      forceClose: args.viewMode === 'close',
-      // 'overview' frames the geocode viewport even for precise-place results —
-      // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
-      viewMode: args.viewMode || null,
-      duration: 2.2,
-      ...arrivalHooks,
-      beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
-      onStart: () => {
-        onFlightStart?.();
-        if (!managedDeferred) onStart?.();
+    // What the place search answered, so a miss and an outage are told
+    // apart; a partial match is no match to fly to.
+    let lookup = null;
+    const exactSearch = Object.assign(Object.create(placeSearch), {
+      async geocode(text, options) {
+        const outcome = exactPlace(await placeSearch.geocode(text, options));
+        lookup = outcome;
+        return outcome;
       },
     });
+    let destination;
+    try {
+      destination = await searchNavigation(viewer, query, {
+        placeSearch: exactSearch,
+        signal,
+        ...(searchBias ? { bias: searchBias } : {}),
+        ...(rangeM ? { range: rangeM } : {}),
+        forceClose: args.viewMode === 'close',
+        // 'overview' frames the geocode viewport even for precise-place results —
+        // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
+        viewMode: args.viewMode || null,
+        duration: 2.2,
+        ...arrivalHooks,
+        beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
+        onStart: () => {
+          onFlightStart?.();
+          if (!managedDeferred) onStart?.();
+        },
+      });
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+      lookup = { place: null, answered: false };
+      destination = null;
+    }
     if (destination?.cancelled) return cancelled(query);
+    if (!destination)
+      return lookup?.answered === false
+        ? {
+            ok: false,
+            action: 'fly_to_location',
+            code: 'PLACE_SEARCH_UNAVAILABLE',
+            query,
+            label: query,
+            error: PLACE_SEARCH_DOWN,
+          }
+        : {
+            ok: false,
+            action: 'fly_to_location',
+            code: 'PLACE_NOT_FOUND',
+            query,
+            label: query,
+            error: `No place called ${query} was found.`,
+            next: 'Try a nearby city or a street address.',
+          };
     const response = {
       ok: Boolean(destination),
       action: 'fly_to_location',
@@ -8324,6 +8362,21 @@ async function flyToRequestedLocation(
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
   );
+}
+
+/** What a fly-to says when the place search does not answer. */
+const PLACE_SEARCH_DOWN =
+  "Place search isn't answering right now; try again in a moment.";
+
+/**
+ * A geocode outcome whose place is only a partial match for the name
+ * (`partial_match`, as Google's geocoder marks one) is a miss: acting on it
+ * would go somewhere that was not asked for.
+ */
+function exactPlace(outcome) {
+  return outcome?.place?.partial_match === true
+    ? { ...outcome, place: null, answered: true }
+    : outcome;
 }
 
 /** A city preset's bounds as a search bias ("south,west|north,east"). */
