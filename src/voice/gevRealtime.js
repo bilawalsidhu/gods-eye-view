@@ -1,6 +1,6 @@
 import { toFunctionOutput } from '../tools/functions.js';
 import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
-import { createGevActionRunner } from './gevActions.js';
+import { LOADING_ZERO_REFUSAL, createGevActionRunner } from './gevActions.js';
 import { createVoiceCommands } from './commands.js';
 import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
 import { createPointerPicker } from './pointerPick.js';
@@ -43,15 +43,22 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
  * loading (`liveFeedSearches`): the catalog tool that reads the same live
  * feed in that area is asked too, and its count rides beside the analyst
  * answer (`liveFeed`), saying what area it covered. The analyst answer itself
- * is unchanged.
+ * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
+ * with no number from the feed, its refusal is the answer.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
   if (!Array.isArray(searches)) return result;
-  const { liveFeedSearches: _searches, ...rest } = result;
+  const {
+    liveFeedSearches: _searches,
+    [LOADING_ZERO_REFUSAL]: loadingZero,
+    ...rest
+  } = result;
+  const unanswered = (liveFeed) =>
+    loadingZero ? { ...loadingZero, ...(liveFeed ? { liveFeed } : {}) } : rest;
   const [search] = searches;
   const catalog = search ? await loadCatalog().catch(() => null) : null;
-  if (!catalog?.get?.(search.tool)) return rest;
+  if (!catalog?.get?.(search.tool)) return unanswered();
   const stale = () =>
     options.signal?.aborted || options.isCurrent?.() === false;
   let found;
@@ -60,11 +67,12 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
       signal: options.signal,
     });
   } catch (error) {
-    if (stale()) return rest;
-    return { ...rest, liveFeed: { tool: search.tool, error: error.message } };
+    if (stale()) return unanswered();
+    const liveFeed = { tool: search.tool, error: error.message };
+    return loadingZero ? unanswered(liveFeed) : { ...rest, liveFeed };
   }
   const total = found?.data?.total;
-  if (stale() || !Number.isFinite(total)) return rest;
+  if (stale() || !Number.isFinite(total)) return unanswered();
   return {
     ...rest,
     liveFeed: {

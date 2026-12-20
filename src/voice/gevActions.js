@@ -504,6 +504,13 @@ const callerHook = (hook) => {
 };
 const viewTargetCache = new WeakMap();
 
+/**
+ * On an analyst count of 0 from a layer still loading that asks the live
+ * feed too (`liveFeedSearches`): the answer to give instead when the feed
+ * brings no number (gevRealtime.js). A symbol, so it never reaches the model.
+ */
+export const LOADING_ZERO_REFUSAL = Symbol('loadingZeroRefusal');
+
 /** Create application actions over the supplied scene and services. */
 export function createGevActionRunner({
   viewer,
@@ -883,6 +890,47 @@ export function createGevActionRunner({
     layersOff: layerIds,
     turnOn: `analyst_query with enableLayers:true turns ${layerIds.map(layerName).join(', ')} on and answers; set_layer_visibility (layerId ${layerIds.map((id) => `"${id}"`).join(', ')}) turns ${layerIds.length > 1 ? 'them' : 'it'} on.`,
   });
+
+  /**
+   * An analyst count of 0 while a queried layer is both warming (turned on
+   * by voice moments ago) and still loading is not a count: it is refused
+   * as NOT_READY, naming the call that reads the live feed when there is
+   * one. When the live feed is asked too, the answer stands and carries the
+   * refusal for gevRealtime.js to give if the feed brings no number.
+   * @param {object} answer The analyst answer, as enriched.
+   * @param {string[]} loadingIds Layers whose coverage wait has not ended.
+   */
+  const withLoadingZero = (answer, loadingIds = []) => {
+    if (answer?.ok !== true || answer.count !== 0) return answer;
+    const loading = (answer.coverage?.layersQueried || [])
+      .filter(
+        ({ layerKey, status, feedState }) =>
+          (status === 'ok' || status === 'empty') &&
+          layerIsWarming(_layerEnabledAt, layerKey) &&
+          (feedState === 'loading' || loadingIds.includes(layerKey)),
+      )
+      .map(({ layerKey }) => layerKey);
+    if (!loading.length) return answer;
+    const names = loading.map(layerName).join(', ');
+    const next =
+      answer.loadedAroundView ||
+      'The same analyst_query call again answers once it has loaded.';
+    const refusal = {
+      ok: false,
+      action: 'analyst_query',
+      code: 'NOT_READY',
+      layersStillLoading: loading,
+      error: `${names} ${loading.length > 1 ? 'are' : 'is'} still loading, so its count of 0 is not an answer yet.`,
+      next,
+      ...(answer.layersTurnedOn
+        ? { layersTurnedOn: answer.layersTurnedOn }
+        : {}),
+      ...(answer.coverage ? { coverage: answer.coverage } : {}),
+    };
+    return answer.liveFeedSearches
+      ? { ...answer, [LOADING_ZERO_REFUSAL]: refusal }
+      : refusal;
+  };
 
   /**
    * A count beyond the view (anywhere, a region, a far point or a
@@ -3798,10 +3846,10 @@ export function createGevActionRunner({
               error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loadingIds.length > 1 ? 'they have' : 'it has'} loaded.${enriched.coverageNote ? ` ${enriched.coverageNote}` : ''}`,
             };
           }
-          return answer;
+          return withLoadingZero(answer, loadingIds);
         }
         const off = layersOffIn(enriched);
-        if (!off.length) return enriched;
+        if (!off.length) return withLoadingZero(enriched, loadingIds);
         return {
           ...enriched,
           ...layersOffContext(off),
@@ -4160,9 +4208,40 @@ export function createGevActionRunner({
         FRAME_TARGETS.get(targetRaw) ||
         normalizeLayerId(targetRaw) ||
         'flights';
-      return withLayersOn('frame_overhead', [layerId], runOptions, () =>
-        frameOverhead(viewer, dataManager, styleManager, args),
-      );
+      return withLayersOn('frame_overhead', [layerId], runOptions, async () => {
+        // It counts what the layer holds: a layer whose first data has not
+        // arrived is waited for, and still loading after that says so
+        // rather than "none within" the radius.
+        if (
+          dataManager.isEnabled?.(layerId) &&
+          typeof dataManager.layers?.get?.(layerId)?.module?.getStats ===
+            'function'
+        ) {
+          const { status } = await waitForLayerCoverageAtMost(
+            dataManager,
+            layerId,
+            { signal: runOptions.signal, isCurrent: runOptions.isCurrent },
+            LAYER_ON_WAIT_MS,
+          );
+          if (status === 'cancelled' || !current())
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              cancelled: true,
+              error: 'This request was superseded.',
+            };
+          if (status === 'loading')
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              code: 'NOT_READY',
+              layerId,
+              layersStillLoading: [layerId],
+              error: `${layerName(layerId)} is on and still loading, so nothing was framed yet; frame_overhead again answers once it has loaded.`,
+            };
+        }
+        return frameOverhead(viewer, dataManager, styleManager, args);
+      });
     }
 
     if (name === 'annotate_map') {

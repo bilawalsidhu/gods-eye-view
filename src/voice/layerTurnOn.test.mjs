@@ -50,7 +50,14 @@ const quakes = () =>
 
 async function runnerWith(
   layers,
-  { styleManager, placeSearch, callTurnMs, viewBox, autoEnableLayers } = {},
+  {
+    styleManager,
+    placeSearch,
+    callTurnMs,
+    viewBox,
+    viewCentre,
+    autoEnableLayers,
+  } = {},
 ) {
   const { createGevActionRunner } = await import('./gevActions.js');
   const dataManager = new DataLayerManager(fakeVoiceViewer());
@@ -65,6 +72,13 @@ async function runnerWith(
           (deg * Math.PI) / 180,
         ]),
       );
+  // The camera over a point, in degrees, at a height in metres.
+  if (viewCentre)
+    viewer.camera.positionCartographic = {
+      longitude: (viewCentre.lon * Math.PI) / 180,
+      latitude: (viewCentre.lat * Math.PI) / 180,
+      height: viewCentre.height,
+    };
   bindFakeCesiumCamera(viewer);
   const runner = createGevActionRunner({
     viewer,
@@ -547,6 +561,147 @@ test('a live search that fails leaves the view answer and says why', async () =>
       error: 'Transit feeds are unavailable right now',
     },
   });
+});
+
+/**
+ * Vessels loaded far from the view, voice-enabled seconds ago, whose next
+ * load is running while `state.loading` is true.
+ */
+async function warmingVessels(options = {}) {
+  const state = { loading: false };
+  const vessels = fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getAnalystRecords: () => [{ id: 'v1', lat: 0, lon: -160 }],
+    getStats: () => ({
+      count: 1,
+      lastUpdate: Date.now(),
+      loading: state.loading,
+    }),
+  });
+  const { runner, dataManager } = await runnerWith([vessels], {
+    viewBox: { west: -122.6, south: 37.6, east: -122, north: 38 },
+    viewCentre: { lat: 37.8, lon: -122.3, height: 50_000 },
+    ...options,
+  });
+  const on = await runner('set_layer_visibility', {
+    layerId: 'ais-live-vessels',
+    enabled: true,
+  });
+  assert.equal(on.ok, true, on.error);
+  state.loading = true;
+  return { runner, dataManager, state };
+}
+
+test('a zero from a layer still loading after it was turned on is not given as a count', async () => {
+  const { runner, state } = await warmingVessels();
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'destination', op: 'contains', value: 'SAVANNAH' }],
+  };
+  const loading = await runner('analyst_query', asked);
+  assert.equal(loading.ok, false);
+  assert.equal(loading.code, 'NOT_READY');
+  assert.deepEqual(loading.layersStillLoading, ['ais-live-vessels']);
+  assert.equal(loading.count, undefined, 'no zero to read out');
+  assert.match(loading.error, /Live AIS Vessels is still loading/);
+  assert.match(loading.next, /vessels_in_area/, 'names the feed call');
+  // Once its load has finished, the same zero is an answer.
+  state.loading = false;
+  const loaded = await runner('analyst_query', asked);
+  assert.equal(loaded.ok, true, loaded.error);
+  assert.equal(loaded.count, 0);
+  runner.dispose();
+});
+
+test('a zero from a layer still loading stands when the live feed counts, and is refused when it does not', async () => {
+  const { runner } = await warmingVessels();
+  const asked = { layers: ['ais-live-vessels'], scope: { kind: 'view' } };
+  const counted = withToolCatalog(runner, async () => ({
+    get: (name) => name === 'vessels_in_area',
+    call: async () => ({ summary: '4 vessels.', data: { total: 4 } }),
+  }));
+  const answered = await counted('analyst_query', asked);
+  assert.equal(answered.ok, true, answered.error);
+  assert.equal(answered.liveFeed.count, 4);
+  const silent = withToolCatalog(runner, async () => ({
+    get: (name) => name === 'vessels_in_area',
+    call: async () => {
+      throw new Error('The vessel feed is unavailable right now');
+    },
+  }));
+  const refused = await silent('analyst_query', asked);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'NOT_READY');
+  assert.equal(refused.count, undefined);
+  assert.equal(refused.say, undefined, 'no spoken zero');
+  assert.match(refused.next, /vessels_in_area/);
+  assert.equal(
+    refused.liveFeed.error,
+    'The vessel feed is unavailable right now',
+  );
+  runner.dispose();
+});
+
+test('frame_overhead on a layer it turned on waits for its first data before framing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let loaded = false;
+  const position = { x: 1, y: 2, z: 3 };
+  const vessels = {
+    id: 'ais-live-vessels',
+    name: 'Live AIS Vessels',
+    source: 'test',
+    updateInterval: -1,
+    async init() {},
+    async enable() {},
+    async disable() {},
+    async update() {},
+    getStats: () => ({
+      count: loaded ? 1 : 0,
+      lastUpdate: loaded ? Date.now() : null,
+    }),
+    getNearby: () => {
+      counted.push(loaded);
+      return loaded ? [{ id: 'v1', position }] : [];
+    },
+  };
+  const counted = [];
+  const { runner, dataManager } = await runnerWith([vessels]);
+  const pending = runner('frame_overhead', { target: 'ships' });
+  for (let i = 0; i < 20; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  // The data lands after the switch; the frame counts it, not zero.
+  loaded = true;
+  dataManager.refreshLayer('ais-live-vessels');
+  const result = await pending;
+  // Counted once, over the data that landed (this harness has no camera
+  // policy, so the flight itself is refused after the count).
+  assert.deepEqual(counted, [true]);
+  assert.doesNotMatch(String(result.error ?? ''), /No ships|loading/);
+  runner.dispose();
+});
+
+test('frame_overhead whose layer has not brought data after the wait says it is loading, not zero', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const vessels = fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    async update() {},
+    getStats: () => ({ count: 0, lastUpdate: null }),
+    getNearby: () => [],
+  });
+  const { runner } = await runnerWith([vessels]);
+  const pending = runner('frame_overhead', { target: 'ships' });
+  for (let i = 0; i < 20; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(8000);
+  for (let i = 0; i < 5; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(8000);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'NOT_READY');
+  assert.equal(result.count, undefined);
+  assert.match(result.error, /still loading/);
+  assert.match(result.say, /still loading/);
+  runner.dispose();
 });
 
 test('the calls one reply makes run in the order it made them', async () => {
