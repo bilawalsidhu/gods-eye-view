@@ -617,7 +617,10 @@ test('a fly-to that finds no place says so in plain words', async () => {
   assert.equal(result.say, 'No place called Atlantis was found.');
   assert.match(result.next, /nearby city or a street address/);
   assert.equal(flights.length, 0);
-  assert.equal(order.some((step) => step.startsWith('fly')), false);
+  assert.equal(
+    order.some((step) => step.startsWith('fly')),
+    false,
+  );
 });
 
 test('a fly-to whose place search does not answer says to try again, not that there is no such place', async () => {
