@@ -52,6 +52,38 @@ const AROUND_OUTLINE_MS = 6_000;
 /** Buffer radius around a landmark with no enclosing polygon. */
 const AROUND_DEFAULT_RADIUS_M = 250;
 const AROUND_MAX_RADIUS_M = 20_000;
+/** Place-search types a city answers with, as Google's geocoder names them. */
+const CITY_TYPES = new Set(['locality', 'postal_town']);
+/** A city's radius when the place search gives no extent, and its bounds. */
+const CITY_RADIUS_KM = 10;
+const CITY_RADIUS_MIN_KM = 3;
+const CITY_RADIUS_MAX_KM = 40;
+
+/**
+ * A city's radius in whole km: half the diagonal of the extent the place
+ * search gave, within bounds, else CITY_RADIUS_KM.
+ */
+function cityRadiusKm(place) {
+  const box = place?.viewport;
+  const corners = [
+    box?.southwest?.lat ?? box?.low?.latitude,
+    box?.southwest?.lng ?? box?.low?.longitude,
+    box?.northeast?.lat ?? box?.high?.latitude,
+    box?.northeast?.lng ?? box?.high?.longitude,
+  ];
+  if (!corners.every(Number.isFinite)) return CITY_RADIUS_KM;
+  const [south, west, north, east] = corners;
+  const kmPerDegree = 111.32;
+  const dy = (north - south) * kmPerDegree;
+  const dx =
+    (east - west) *
+    kmPerDegree *
+    Math.cos((((north + south) / 2) * Math.PI) / 180);
+  const half = Math.hypot(dx, dy) / 2;
+  return Math.round(
+    Math.max(CITY_RADIUS_MIN_KM, Math.min(CITY_RADIUS_MAX_KM, half)),
+  );
+}
 
 /** What the annotation resolver should treat a named area as. */
 const ENTITY_KIND = Object.freeze({
@@ -238,6 +270,7 @@ export function createVoiceAreas({
       return {
         ok: false,
         code: 'AREA_UNAVAILABLE',
+        retryable: false,
         error: 'Boundary lookup is unavailable here.',
       };
     let resolved;
@@ -276,10 +309,12 @@ export function createVoiceAreas({
           code: 'AREA_NOT_FOUND',
           error: `No boundary found for "${query}".`,
         };
+      const permanent = isUnavailableCapability(outline);
       return {
         ok: false,
         code: 'AREA_UNAVAILABLE',
-        error: isUnavailableCapability(outline)
+        retryable: !permanent,
+        error: permanent
           ? `No outline source can trace "${query}" here — it stays a point.`
           : `The boundary for "${query}" is not available right now — try again shortly.`,
       };
@@ -629,6 +664,8 @@ export function createVoiceAreas({
    * 3 s budget, answers in the engine's region shape. When no exact natural or
    * administrative polygon matches, falls back to an optional source-aware
    * silent scope resolver (`resolveNamedScope`) without drawing annotations.
+   * A lookup that timed out or failed for now answers `region-timeout`; a
+   * city with no boundary found is a radius around its geocoded point.
    */
   async function resolveRegion(name, { signal } = {}) {
     const result = await resolver.resolve(
@@ -649,8 +686,10 @@ export function createVoiceAreas({
         approximate: result.record.approximate,
       };
     if (result.needsClarification) return result;
-    if (result.code === 'AREA_TIMEOUT')
-      return { name, ring: null, error: 'region-timeout' };
+    // A lookup that ran out of time or failed for now is asked again, not
+    // reported as a place with no boundary.
+    const askAgain = { name, ring: null, error: 'region-timeout' };
+    if (result.code === 'AREA_TIMEOUT') return askAgain;
     if (typeof resolveNamedScope === 'function') {
       let fallback = null;
       try {
@@ -660,92 +699,141 @@ export function createVoiceAreas({
         fallback = null;
       }
       if (signal?.aborted) return null;
-      if (fallback && typeof fallback === 'object') {
-        const hasCenterRadius =
-          fallback.center &&
-          Number.isFinite(Number(fallback.center.lat)) &&
-          Number.isFinite(Number(fallback.center.lon)) &&
-          Number.isFinite(Number(fallback.radiusKm)) &&
-          Number(fallback.radiusKm) > 0;
-        const center = hasCenterRadius
-          ? {
-              lat: Number(fallback.center.lat),
-              lon: Number(fallback.center.lon),
-            }
-          : null;
-        const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
-        const geometry =
-          fallback.geometry ||
-          (Array.isArray(fallback.polygons) && fallback.polygons.length
-            ? fallback.polygons
-            : Array.isArray(fallback.ring) && fallback.ring.length >= 3
-              ? [[fallback.ring]]
-              : center && radiusKm
-                ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
-                : null);
-        if (geometry) {
-          const approximate =
-            fallback.approximate !== undefined
-              ? Boolean(fallback.approximate)
-              : Boolean(
-                  center &&
-                  radiusKm &&
-                  !fallback.geometry &&
-                  !fallback.polygons &&
-                  !fallback.ring,
-                );
-          const record = store.put({
-            geometry,
+      const region = regionFromFallback(name, fallback);
+      if (region) return region;
+    }
+    if (result.code === 'AREA_UNAVAILABLE' && result.retryable !== false)
+      return askAgain;
+    // A city with no boundary to be found: a radius around its point.
+    if (result.code === 'AREA_NOT_FOUND' || result.code === 'AREA_UNAVAILABLE')
+      return regionFromFallback(name, await cityRadiusScope(name, signal));
+    return null;
+  }
+
+  /**
+   * A city the place search knows, as a centre and a radius sized to the
+   * place (`CITY_RADIUS_KM` when it gives no extent), or null for anything
+   * that is not a city, a partial match, or no answer.
+   */
+  async function cityRadiusScope(name, signal) {
+    let outcome = null;
+    try {
+      outcome = await placeSearch.geocode(String(name), { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return null;
+    }
+    const place = outcome?.place;
+    if (
+      signal?.aborted ||
+      !place ||
+      place.partial_match === true ||
+      !Number.isFinite(place.lat) ||
+      !Number.isFinite(place.lng) ||
+      !(place.types || []).some((type) => CITY_TYPES.has(type))
+    )
+      return null;
+    const radiusKm = cityRadiusKm(place);
+    return {
+      name: String(place.name || name).trim() || String(name),
+      center: { lat: place.lat, lon: place.lng },
+      radiusKm,
+      source: 'approximate',
+      approximate: true,
+      basis: `${radiusKm} km around the place`,
+    };
+  }
+
+  /**
+   * An analyst region from a fallback scope (`resolveNamedScope`, or a city
+   * radius): its geometry, outline, centre and radius, or bounding box;
+   * null when it has none of these.
+   */
+  function regionFromFallback(name, fallback) {
+    if (fallback && typeof fallback === 'object') {
+      const hasCenterRadius =
+        fallback.center &&
+        Number.isFinite(Number(fallback.center.lat)) &&
+        Number.isFinite(Number(fallback.center.lon)) &&
+        Number.isFinite(Number(fallback.radiusKm)) &&
+        Number(fallback.radiusKm) > 0;
+      const center = hasCenterRadius
+        ? {
+            lat: Number(fallback.center.lat),
+            lon: Number(fallback.center.lon),
+          }
+        : null;
+      const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
+      const geometry =
+        fallback.geometry ||
+        (Array.isArray(fallback.polygons) && fallback.polygons.length
+          ? fallback.polygons
+          : Array.isArray(fallback.ring) && fallback.ring.length >= 3
+            ? [[fallback.ring]]
+            : center && radiusKm
+              ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
+              : null);
+      if (geometry) {
+        const approximate =
+          fallback.approximate !== undefined
+            ? Boolean(fallback.approximate)
+            : Boolean(
+                center &&
+                radiusKm &&
+                !fallback.geometry &&
+                !fallback.polygons &&
+                !fallback.ring,
+              );
+        const record = store.put({
+          geometry,
+          name: String(fallback.name || name).trim() || String(name),
+          source:
+            fallback.source || (approximate ? 'approximate' : 'natural-earth'),
+          sourceId: fallback.sourceId || undefined,
+          level: fallback.level || 'natural',
+          approximate,
+          meta: {
+            ...(center && radiusKm ? { center, radiusKm } : {}),
+            ...(fallback.basis ? { basis: fallback.basis } : {}),
+          },
+        });
+        if (record) {
+          return {
+            name: record.name,
+            level: record.level,
+            prepared: record.prepared,
+            geometry: record.geometry,
+            bbox:
+              Array.isArray(fallback.bbox) && fallback.bbox.length === 4
+                ? fallback.bbox
+                : record.bbox,
+            ...(center && radiusKm ? { center, radiusKm } : {}),
+            source: record.source,
+            sourceLabel:
+              fallback.sourceLabel ||
+              SOURCE_LABELS[record.source] ||
+              record.source,
+            areaId: record.areaId,
+            approximate: record.approximate,
+          };
+        }
+      } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
+        const prepared = prepareBboxArea(fallback.bbox);
+        if (prepared) {
+          const source = fallback.source || 'approximate';
+          return {
             name: String(fallback.name || name).trim() || String(name),
-            source:
-              fallback.source ||
-              (approximate ? 'approximate' : 'natural-earth'),
-            sourceId: fallback.sourceId || undefined,
-            level: fallback.level || 'natural',
-            approximate,
-            meta: {
-              ...(center && radiusKm ? { center, radiusKm } : {}),
-              ...(fallback.basis ? { basis: fallback.basis } : {}),
-            },
-          });
-          if (record) {
-            return {
-              name: record.name,
-              level: record.level,
-              prepared: record.prepared,
-              geometry: record.geometry,
-              bbox:
-                Array.isArray(fallback.bbox) && fallback.bbox.length === 4
-                  ? fallback.bbox
-                  : record.bbox,
-              ...(center && radiusKm ? { center, radiusKm } : {}),
-              source: record.source,
-              sourceLabel:
-                fallback.sourceLabel ||
-                SOURCE_LABELS[record.source] ||
-                record.source,
-              areaId: record.areaId,
-              approximate: record.approximate,
-            };
-          }
-        } else if (Array.isArray(fallback.bbox) && fallback.bbox.length === 4) {
-          const prepared = prepareBboxArea(fallback.bbox);
-          if (prepared) {
-            const source = fallback.source || 'approximate';
-            return {
-              name: String(fallback.name || name).trim() || String(name),
-              prepared,
-              bbox: prepared.bbox,
-              source,
-              sourceLabel:
-                fallback.sourceLabel || SOURCE_LABELS[source] || source,
-              approximate:
-                fallback.approximate !== undefined
-                  ? Boolean(fallback.approximate)
-                  : true,
-              ...(fallback.basis ? { basis: fallback.basis } : {}),
-            };
-          }
+            prepared,
+            bbox: prepared.bbox,
+            source,
+            sourceLabel:
+              fallback.sourceLabel || SOURCE_LABELS[source] || source,
+            approximate:
+              fallback.approximate !== undefined
+                ? Boolean(fallback.approximate)
+                : true,
+            ...(fallback.basis ? { basis: fallback.basis } : {}),
+          };
         }
       }
     }
