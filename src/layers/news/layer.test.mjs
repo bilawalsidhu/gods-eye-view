@@ -1826,8 +1826,10 @@ test('report pins stand on the ground floor at a height of their own, drawn over
     'a marker is drawn',
   );
   for (const { item } of pins) {
-    // Never clamped: a clamped pin reads the drawn scene under it.
-    assert.equal(item.height, 'absolute', item.id);
+    // Clamped with its floor given: the renderer stands it there while the
+    // eye is far, and clamps it only up close.
+    assert.equal(item.height, 'clampGround', item.id);
+    assert.ok(Number.isFinite(item.floor), item.id);
     assert.equal(item.disableDepthTest, Number.POSITIVE_INFINITY, item.id);
   }
   // Each at the floor of its own place.
@@ -1840,6 +1842,7 @@ test('report pins stand on the ground floor at a height of their own, drawn over
     near(marker.item.pos, fromDegrees(lon, lat, groundFloor.heightAt(lat))),
     'on its floor',
   );
+  assert.equal(marker.item.floor, groundFloor.heightAt(lat), 'its floor given');
   const halo = pins.find(({ item }) => item.id === 'news:report:major~0~halo');
   assert.ok(halo, 'the pressing report has a halo');
   assert.ok(near(halo.item.pos, marker.item.pos), 'the halo rings it');
@@ -1884,7 +1887,10 @@ test('a report pin and its card wait for its floor, never at sea level, and stan
   await flush();
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the pins are drawn once their floor is read');
-  for (const { item } of pins) assert.equal(item.height, 'absolute', item.id);
+  for (const { item } of pins) {
+    assert.equal(item.height, 'clampGround', item.id);
+    assert.ok(Number.isFinite(item.floor), item.id);
+  }
   const cards = handed.at(-1);
   assert.ok(cards.length > 0, 'the cards come with them');
   for (const card of cards)
@@ -1934,8 +1940,9 @@ test("the selected report's card waits for its marker's floor too", async (t) =>
   );
   const { lat, lon } = reportMarkerPosition(report('major'), 0);
   const floor = fromDegrees(lon, lat, groundFloor.heightAt(lat));
+  // At the marker as drawn (a getter, read each frame), at its floor here.
   for (const entry of cards)
-    assert.ok(near(entry.position, floor), `${entry.id} on the floor`);
+    assert.ok(near(entry.position(), floor), `${entry.id} on the floor`);
   layer.disable();
 });
 
@@ -2634,4 +2641,75 @@ test('a cap that splits reports of one time does not mark that time whole', asyn
   assert.equal(view.times.filter((ms) => ms === Date.parse(tied)).length, 1);
   // One 04:00 report was dropped, so 04:00 itself is not whole.
   assert.ok(view.timesFrom > Date.parse(tied));
+});
+
+test('a time with no news clears the map and the feed and says why', async (t) => {
+  let noNews = false;
+  const { layer } = fixture(t, {
+    source: {
+      getHotspots: async () => {
+        if (noNews)
+          throw Object.assign(new Error('No news before 1 Jan'), {
+            noNews: true,
+            retryable: false,
+          });
+        return hotspotsPayload;
+      },
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  assert.equal(layer.getStats().count, 2);
+  assert.ok(layer.getRowControls().feed.items.length > 0);
+  noNews = true;
+  await layer.update();
+  await settle();
+  const feed = layer.getRowControls().feed;
+  assert.equal(layer.getStats().count, 0);
+  assert.deepEqual(feed.items, []);
+  assert.equal(feed.error, 'No news before 1 Jan');
+});
+
+test('Local keeps no reports read at a later time once the clock moves back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let at = NOW;
+  let fail = false;
+  const { layer } = fixture(t, {
+    height: 1_000_000,
+    now: () => at,
+    source: {
+      getFeed: async (query) => {
+        if (query.relevance === '' && query.limit === 500) {
+          if (fail) throw new Error('boom');
+          return {
+            reports: [
+              report('broad', {
+                severity: 1,
+                relevance: 'minor',
+                publishedAt: new Date(NOW - 3 * 3_600_000).toISOString(),
+              }),
+            ],
+            nextBefore: null,
+          };
+        }
+        return { reports: [], nextBefore: null };
+      },
+    },
+  });
+  layer.enable();
+  layer.setParams({ filters: { section: 'local' } });
+  await layer.update();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.deepEqual(
+    layer.getRowControls().feed.inView.items.map((item) => item.id),
+    ['broad'],
+  );
+  // Two hours back, the read fails: what was read later is not kept, though
+  // it was published before then.
+  at = NOW - 2 * 3_600_000;
+  fail = true;
+  await layer.update();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.deepEqual(layer.getRowControls().feed.inView.items, []);
 });

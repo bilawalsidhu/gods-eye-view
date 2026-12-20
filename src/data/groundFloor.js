@@ -25,6 +25,8 @@ export const {
   cachedMeshFloor,
   _clearMeshFloorCellsForTest,
   cachedGroundFloor,
+  blockFloorTopM,
+  warmFloorBlock,
   floorPoint,
   readFloorPoint,
   pinFloorPoint,

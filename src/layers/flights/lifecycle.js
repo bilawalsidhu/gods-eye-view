@@ -87,6 +87,7 @@ export function createLifecycle({
       flightState.feed._retryAt = 0;
       flightState.feed._lastError = null;
       flightState.feed._lastStatus = null;
+      flightState.feed._timedReads?.reset();
       flightState.feed._lastSource =
         flightState.feed._source.label || 'Aircraft';
       flightState.feed._lastCoverage = 'worldwide upstream snapshot';

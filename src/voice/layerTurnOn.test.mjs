@@ -616,3 +616,444 @@ test('a voice reset releases the calls waiting their turn', async () => {
   assert.equal(dataManager.isEnabled('satellites'), false);
   runner.dispose();
 });
+
+test('enableLayers:true at a time before a layer has data says where its data starts, not that it is loading', async (t) => {
+  const { worldClock } = await import('../time/worldClock.js');
+  const startMs = Date.parse('2026-06-17T00:00:00Z');
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  // Off, the layer has no data; on, it knows its time coverage at once.
+  let on = false;
+  const flights = fakeLayer('flights', 'Flights', {
+    async enable() {
+      on = true;
+    },
+    getStats: () => ({
+      count: 0,
+      lastUpdate: null,
+      ...(on && { timeCoverage: { start: startMs, end: Date.now() } }),
+    }),
+    getAnalystRecords: () => [],
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  const result = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  assert.equal(dataManager.isEnabled('flights'), true);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'OUTSIDE_COVERAGE');
+  assert.equal(result.layersStillLoading, undefined);
+  assert.match(
+    result.error,
+    /^Flights has data from 2026-06-17T00:00Z to [^;]+; the world clock \(2026-06-12T12:00Z\) is before that/,
+  );
+  assert.doesNotMatch(result.error, /loading/);
+  assert.deepEqual(
+    result.layersOutsideCoverage.map(({ layerKey, dataFrom }) => [
+      layerKey,
+      dataFrom,
+    ]),
+    [['flights', '2026-06-17T00:00:00.000Z']],
+  );
+  runner.dispose();
+});
+
+test('enableLayers:true with a layer whose read failed at the time says it is unavailable, not loading', async (t) => {
+  const { worldClock } = await import('../time/worldClock.js');
+  worldClock.seek(Date.parse('2026-08-01T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const flights = fakeLayer('flights', 'Flights', {
+    getStats: () => ({
+      count: 0,
+      lastUpdate: null,
+      status: 'unavailable',
+      error: 'No data at this time',
+    }),
+    getAnalystRecords: () => [],
+  });
+  const { runner } = await runnerWith([flights]);
+  const result = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'FEED_UNAVAILABLE');
+  assert.equal(result.layersStillLoading, undefined);
+  assert.deepEqual(result.layersUnavailable, ['flights']);
+  runner.dispose();
+});
+
+/** The world clock paused at `iso` for the test; live again after it. */
+async function clockAt(t, iso) {
+  const { worldClock } = await import('../time/worldClock.js');
+  worldClock.seek(Date.parse(iso));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  return worldClock;
+}
+
+const DATA_FROM = Date.parse('2026-06-17T00:00:00Z');
+
+/** A layer whose stats are `stats()` as they stand. */
+const statsLayer = (id, name, stats, extra = {}) =>
+  fakeLayer(id, name, {
+    getStats: stats,
+    getAnalystRecords: () => [],
+    ...extra,
+  });
+
+test('a time coverage that becomes known after the switch answers at once, with nothing else announcing it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const worldClock = await clockAt(t, '2026-06-12T12:00:00Z');
+  let coverage = null;
+  const flights = statsLayer('flights', 'Flights', () => ({
+    count: 0,
+    lastUpdate: null,
+    ...(coverage && { timeCoverage: coverage }),
+  }));
+  const { runner } = await runnerWith([flights]);
+  // The source learns where its data starts a moment after the switch, and
+  // tells the clock (as a snapshot timeline does), not the data manager.
+  setTimeout(() => {
+    coverage = { start: DATA_FROM, end: null };
+    worldClock.coverageChanged();
+  }, 50);
+  const pending = runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  await turns(20);
+  t.mock.timers.tick(50);
+  const result = await pending;
+  assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
+  assert.equal(result.layersStillLoading, undefined);
+  assert.match(result.error, /^Flights has data from 2026-06-17T00:00Z;/);
+  runner.dispose();
+});
+
+test('at the deadline the layer is looked at once more', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  await clockAt(t, '2026-06-12T12:00:00Z');
+  let coverage = null;
+  const flights = statsLayer('flights', 'Flights', () => ({
+    count: 0,
+    lastUpdate: null,
+    ...(coverage && { timeCoverage: coverage }),
+  }));
+  const { runner } = await runnerWith([flights]);
+  // Known, but nothing tells anyone.
+  setTimeout(() => {
+    coverage = { start: DATA_FROM, end: null };
+  }, 50);
+  const pending = runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  await turns(20);
+  t.mock.timers.tick(12_000);
+  const result = await pending;
+  assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
+  runner.dispose();
+});
+
+test('a read at the time that fails while the question waits says unavailable, even while the layer warms up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const worldClock = await clockAt(t, '2026-08-01T12:00:00Z');
+  let failed = false;
+  // Military has no viewport wait: the engine judges it, just turned on.
+  const military = statsLayer('military', 'Military', () => ({
+    count: 0,
+    lastUpdate: null,
+    timeCoverage: { start: DATA_FROM, end: null },
+    ...(failed && { status: 'unavailable', error: 'No data at this time' }),
+  }));
+  const { runner } = await runnerWith([military]);
+  setTimeout(() => {
+    failed = true;
+    worldClock.coverageChanged();
+  }, 50);
+  const pending = runner('analyst_query', {
+    layers: ['military'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  await turns(20);
+  t.mock.timers.tick(50);
+  const result = await pending;
+  assert.equal(result.code, 'FEED_UNAVAILABLE', result.error);
+  assert.deepEqual(result.layersUnavailable, ['military']);
+  assert.equal(result.layersStillLoading, undefined);
+  assert.doesNotMatch(result.error, /loading/);
+  runner.dispose();
+});
+
+test('Flights already on, the clock before its data: the question says where the data starts; Military turned on with it too', async (t) => {
+  await clockAt(t, '2026-06-12T12:00:00Z');
+  const stats = () => ({
+    count: 0,
+    lastUpdate: null,
+    timeCoverage: { start: DATA_FROM, end: null },
+  });
+  const flights = statsLayer('flights', 'Flights', stats);
+  const military = statsLayer('military', 'Military', stats);
+  const { runner, dataManager } = await runnerWith([flights, military]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+
+  const alone = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(alone.code, 'OUTSIDE_COVERAGE', alone.error);
+  assert.match(alone.error, /^Flights has data from 2026-06-17T00:00Z;/);
+  assert.equal(alone.layersStillLoading, undefined);
+
+  const both = await runner('analyst_query', {
+    layers: ['flights', 'military'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  assert.equal(both.code, 'OUTSIDE_COVERAGE', both.error);
+  assert.deepEqual(
+    both.layersOutsideCoverage.map(({ layerKey }) => layerKey).sort(),
+    ['flights', 'military'],
+  );
+  assert.match(both.error, /Flights has data from 2026-06-17T00:00Z/);
+  assert.match(both.error, /Military has data from 2026-06-17T00:00Z/);
+  assert.doesNotMatch(both.error, /loading/);
+  assert.equal(both.layersStillLoading, undefined);
+  runner.dispose();
+});
+
+test('a partial answer and its follow-up keep the layer outside its coverage as it is, not loading', async (t) => {
+  await clockAt(t, '2026-06-12T12:00:00Z');
+  const flights = statsLayer('flights', 'Flights', () => ({
+    count: 0,
+    lastUpdate: null,
+    timeCoverage: { start: DATA_FROM, end: null },
+  }));
+  const { runner, dataManager } = await runnerWith([flights, quakes()]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  await dataManager.setEnabled('earthquakes', true, { origin: 'test' });
+  const first = await runner('analyst_query', {
+    layers: ['flights', 'earthquakes'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.count, 2);
+  assert.deepEqual(first.unanswered, ['flights']);
+  assert.deepEqual(
+    first.layersOutsideCoverage.map(({ layerKey }) => layerKey),
+    ['flights'],
+  );
+  assert.match(first.coverageNote, /^Flights has data from/);
+  const again = await runner('analyst_query', {
+    followUp: true,
+    sortBy: 'magnitude',
+  });
+  assert.equal(again.ok, true, again.error);
+  const remembered = again.coverage.layersQueried.find(
+    ({ layerKey }) => layerKey === 'flights',
+  );
+  assert.equal(remembered.status, 'outside_coverage');
+  assert.equal(remembered.dataFrom, '2026-06-17T00:00:00.000Z');
+  assert.deepEqual(
+    again.layersOutsideCoverage.map(({ layerKey }) => layerKey),
+    ['flights'],
+  );
+  assert.match(again.coverageNote, /^flights has data from 2026-06-17/);
+  runner.dispose();
+});
+
+test('a shown answer with one layer loading and one outside its coverage keeps each as it is', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  await clockAt(t, '2026-06-12T12:00:00Z');
+  const flights = statsLayer('flights', 'Flights', () => ({
+    count: 0,
+    lastUpdate: null,
+    timeCoverage: { start: DATA_FROM, end: null },
+  }));
+  // Vessels never load in this test.
+  const vessels = statsLayer('ais-live-vessels', 'Live AIS Vessels', () => ({
+    count: 0,
+    lastUpdate: null,
+  }));
+  const { runner, dataManager } = await runnerWith([flights, vessels]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const pending = runner('analyst_query', {
+    layers: ['flights', 'ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    show: 'highlight',
+  });
+  await turns(20);
+  t.mock.timers.tick(12_000);
+  const result = await pending;
+  assert.equal(result.coverageStatus, 'loading');
+  assert.equal(result.count, null);
+  assert.deepEqual(result.layersStillLoading, ['ais-live-vessels']);
+  assert.deepEqual(
+    result.coverage.layersQueried.map(({ layerKey, status }) => [
+      layerKey,
+      status,
+    ]),
+    [
+      ['flights', 'outside_coverage'],
+      ['ais-live-vessels', 'loading'],
+    ],
+  );
+  assert.match(result.display.caveat, /Flights has data from 2026-06-17/);
+  const { analystHeadline } = await import('./speech.js');
+  const headline = analystHeadline(result);
+  assert.match(headline, /^Loading /);
+  assert.doesNotMatch(headline, /\b0\b/);
+  runner.dispose();
+});
+
+test('a wait that ran out listens no more: later clock notices do no work', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const worldClock = await clockAt(t, '2026-08-01T12:00:00Z');
+  let reads = 0;
+  // Never ready, never outside: the wait runs to its deadline.
+  const flights = statsLayer('flights', 'Flights', () => {
+    reads += 1;
+    return { count: 0, lastUpdate: null };
+  });
+  const { runner } = await runnerWith([flights]);
+  const pending = runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  await turns(20);
+  t.mock.timers.tick(12_000);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.layersStillLoading, ['flights']);
+  const before = reads;
+  for (let i = 0; i < 5; i++) worldClock.coverageChanged();
+  await turns(5);
+  assert.equal(reads, before, 'no listener left behind');
+  runner.dispose();
+});
+
+test('the spoken answer names a failed layer apart from one still loading', async () => {
+  const { attachVoiceResult } = await import('./speech.js');
+  const { say } = attachVoiceResult('analyst_query', {
+    ok: true,
+    action: 'analyst_query',
+    count: null,
+    complete: false,
+    coverageStatus: 'loading',
+    scopeLabel: 'over Ukraine',
+    layersStillLoading: ['ais-live-vessels'],
+    layersUnavailable: ['flights'],
+    coverage: {
+      layersQueried: [
+        { layerKey: 'flights', status: 'error' },
+        { layerKey: 'ais-live-vessels', status: 'loading' },
+      ],
+    },
+  });
+  assert.match(say, /^Loading /);
+  assert.match(say, /flights unavailable\./);
+});
+
+test("play crossing into a layer's data while another loads: the answer counts its records and does not also say it has none", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // 30 ms before Military's data starts.
+  const worldClock = await clockAt(t, '2026-06-16T23:59:59.970Z');
+  const inside = () => worldClock.now() >= DATA_FROM;
+  const military = statsLayer(
+    'military',
+    'Military',
+    () => ({
+      count: inside() ? 1 : 0,
+      lastUpdate: inside() ? Date.now() : null,
+      timeCoverage: { start: DATA_FROM, end: null },
+    }),
+    {
+      getAnalystRecords: () =>
+        inside() ? [{ id: 'm1', lat: 37.8, lon: -122.4 }] : [],
+    },
+  );
+  let updates = 0;
+  let loaded = false;
+  const vessels = {
+    id: 'ais-live-vessels',
+    name: 'Live AIS Vessels',
+    source: 'test',
+    updateInterval: -1,
+    async init() {},
+    async enable() {},
+    async disable() {},
+    async update() {
+      updates += 1;
+      if (updates > 1) loaded = true;
+    },
+    getStats: () => ({
+      count: loaded ? 1 : 0,
+      lastUpdate: loaded ? Date.now() : null,
+    }),
+    getAnalystRecords: () =>
+      loaded ? [{ id: 'v1', lat: 37.8, lon: -122.4 }] : [],
+  };
+  const { runner, dataManager } = await runnerWith([military, vessels]);
+  const pending = runner('analyst_query', {
+    layers: ['military', 'ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  await turns(20);
+  assert.equal(inside(), false);
+  // Play crosses into Military's data while Vessels still load (the
+  // clock's play runs on the test's time).
+  t.mock.method(globalThis.performance, 'now', () => Date.now());
+  worldClock.play();
+  setTimeout(() => dataManager.refreshLayer('ais-live-vessels'), 50);
+  await turns(5);
+  t.mock.timers.tick(50);
+  assert.equal(inside(), true, 'play crossed in');
+  const result = await pending;
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 2, 'Military and Vessels');
+  assert.equal(result.layersOutsideCoverage, undefined);
+  assert.equal(result.coverageNote, undefined);
+  runner.dispose();
+});
+
+test('Satellites with a failed catalog refresh still answer at a past time: they place what they hold at any time', async (t) => {
+  await clockAt(t, '2026-06-12T12:00:00Z');
+  // The refresh failed; the catalog held is propagated to the clock's time.
+  const satellites = statsLayer(
+    'satellites',
+    'Satellites',
+    () => ({
+      count: 2,
+      lastUpdate: Date.now(),
+      status: 'unavailable',
+      error: 'Catalog refresh failed',
+    }),
+    {
+      getAnalystRecords: () => [
+        { id: 's1', lat: 10, lon: 20 },
+        { id: 's2', lat: -5, lon: 40 },
+      ],
+    },
+  );
+  const { runner, dataManager } = await runnerWith([satellites]);
+  await dataManager.setEnabled('satellites', true, { origin: 'test' });
+  const result = await runner('analyst_query', {
+    layers: ['satellites'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 2);
+  runner.dispose();
+});

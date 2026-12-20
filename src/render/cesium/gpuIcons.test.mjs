@@ -1267,7 +1267,10 @@ test('a write that moves a row as it already moves keeps its segment', () => {
 });
 
 test('rows draw where the shared evaluator puts them, with the course it gives', () => {
-  const t0 = Date.now();
+  // A fixed time, not the wall clock's: how near a row's drawn place comes
+  // to the evaluator's depends on the time it is read at, so a test read at
+  // the time it runs passed or failed by when it ran.
+  const t0 = Date.UTC(2026, 11, 18, 12, 0, 0);
   const fix = ecef(Cesium.Cartesian3.fromDegrees(-97.04, 32.9, 10_500));
   const to = { x: fix.x + 4000, y: fix.y - 2500, z: fix.z + 1200 };
   const items = [
@@ -1323,7 +1326,11 @@ test('rows draw where the shared evaluator puts them, with the course it gives',
     }),
   ];
   const { part, draw } = drawOver();
-  const set = draw.icons({ id: 'gpu:shared', motionClock: { kind: 'scene' } });
+  const set = draw.icons({
+    id: 'gpu:shared',
+    // Its clock stands at the same fixed time.
+    motionClock: { kind: 'scene', at: () => t0 },
+  });
   set.set(items);
   const { position, course } = rows(part, 'gpu:shared');
   for (const item of items)

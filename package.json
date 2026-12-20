@@ -484,6 +484,7 @@
     "./data/trail-continuity": "./src/data/trailContinuity.js",
     "./data/heading-degrees": "./src/data/headingDegrees.js",
     "./data/trail-floor": "./src/data/trailFloor.js",
+    "./data/floor-pins": "./src/data/floorPins.js",
     "./data/layer-tracking": "./src/data/layerTracking.js",
     "./render/view-centre": "./src/render/viewCentre.js",
     "./data/vessel-labels": "./src/data/vesselLabels.js",
