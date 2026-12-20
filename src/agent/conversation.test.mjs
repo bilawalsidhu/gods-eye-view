@@ -436,3 +436,106 @@ test('an impossibly long canonical ID is omitted whole rather than corrupted', (
   assert.deepEqual(parsed.items, []);
   assert.equal(parsed.itemsOmitted, 1);
 });
+
+const outsideCoverage = [
+  {
+    layerKey: 'flights',
+    dataFrom: '2026-06-17T00:00:00.000Z',
+    dataTo: null,
+    note: 'Flights has data from 2026-06-17T00:00Z; the world clock is before that.',
+  },
+  {
+    layerKey: 'vessels',
+    dataFrom: '2026-06-17T00:00:00.000Z',
+    dataTo: '2026-12-18T00:00:00.000Z',
+    note: 'Vessels has data from 2026-06-17 to 2026-12-18.',
+  },
+];
+const coverageNote = outsideCoverage.map(({ note }) => note).join(' ');
+
+test('large partial analyst results retain temporal warnings and numbered referents', () => {
+  const items = Array.from({ length: 5 }, (_, index) => ({
+    layerKey: 'military',
+    id: `aircraft-${index}-` + 'A'.repeat(1600),
+  }));
+  const result = {
+    ok: true,
+    action: 'analyst_query',
+    partial: true,
+    count: items.length,
+    layersOutsideCoverage: outsideCoverage,
+    coverageNote,
+    layersUnavailable: ['localAdsb'],
+    layersStillLoading: ['satellites'],
+    items,
+  };
+  assert.ok(JSON.stringify(result).length > MAX_TOOL_RESULT_CHARS);
+  const wire = toolResultMessage('coverage-call', result);
+  assert.ok(wire.content.length <= MAX_TOOL_RESULT_CHARS);
+  const parsed = JSON.parse(wire.content);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.partial, true);
+  assert.equal(parsed.count, items.length);
+  assert.equal(parsed.coverageNote, coverageNote);
+  assert.deepEqual(parsed.layersOutsideCoverage, outsideCoverage);
+  assert.deepEqual(parsed.layersUnavailable, result.layersUnavailable);
+  assert.deepEqual(parsed.layersStillLoading, result.layersStillLoading);
+  assert.ok(parsed.items.length > 0);
+  assert.deepEqual(parsed.items, items.slice(0, parsed.items.length));
+  assert.equal(parsed.itemsOmitted, items.length - parsed.items.length);
+  assert.equal(wire.tool_call_id, 'coverage-call');
+});
+
+test('outside-coverage failure retains its code and ranges in the emergency result', () => {
+  const result = {
+    ok: false,
+    code: 'OUTSIDE_COVERAGE',
+    coverageStatus: 'outside_coverage',
+    coverageNote,
+    layersOutsideCoverage: outsideCoverage,
+    error: 'x'.repeat(MAX_TOOL_RESULT_CHARS * 2),
+    feedState: 'unavailable',
+  };
+  const message = sanitizeMessage({
+    role: 'tool',
+    tool_call_id: 'coverage-failure',
+    content: result,
+  });
+  assert.ok(message.content.length <= MAX_TOOL_RESULT_CHARS);
+  const parsed = JSON.parse(message.content);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.code, result.code);
+  assert.equal(parsed.coverageStatus, result.coverageStatus);
+  assert.equal(parsed.coverageNote, coverageNote);
+  assert.deepEqual(parsed.layersOutsideCoverage, outsideCoverage);
+  assert.equal(parsed.feedState, result.feedState);
+  assert.match(parsed.error, /too large/);
+});
+
+test('an oversized coverage detail cannot crowd out the error code or exceed the cap', () => {
+  const result = {
+    ok: false,
+    code: 'OUTSIDE_COVERAGE',
+    coverageStatus: 'outside_coverage',
+    coverageNote: 'x'.repeat(MAX_TOOL_RESULT_CHARS * 2),
+    layersOutsideCoverage: outsideCoverage,
+  };
+  const json = boundedResultJson(result);
+  assert.ok(json.length <= MAX_TOOL_RESULT_CHARS);
+  const parsed = JSON.parse(json);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.code, result.code);
+  assert.equal(parsed.coverageStatus, result.coverageStatus);
+  assert.deepEqual(parsed.layersOutsideCoverage, outsideCoverage);
+  assert.match(parsed.error, /too large/);
+});
+
+test('a small temporal result passes through unchanged', () => {
+  const result = {
+    ok: false,
+    code: 'OUTSIDE_COVERAGE',
+    coverageNote,
+    layersOutsideCoverage: outsideCoverage,
+  };
+  assert.equal(boundedResultJson(result), JSON.stringify(result));
+});

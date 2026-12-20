@@ -44,6 +44,12 @@ const ESSENTIAL_RESULT_KEYS = Object.freeze([
   'ok',
   'action',
   'error',
+  'code',
+  'coverageStatus',
+  'coverageNote',
+  'layersOutsideCoverage',
+  'layersUnavailable',
+  'layersStillLoading',
   'say',
   'partial',
   'scopeLabel',
@@ -222,10 +228,23 @@ function boundedResultJson(
         overall: bounded.data.feedProvenance.overall,
       };
   }
-  json = JSON.stringify({
-    ...essentials,
-    error: 'Result too large to return',
-  });
+  const fallback = { ...essentials, error: 'Result too large to return' };
+  // Keep temporal status and ranges even when unrelated essentials overflow.
+  // Each value is kept whole only if it fits; never cut an ISO date or ID.
+  for (const key of [
+    'code',
+    'coverageStatus',
+    'partial',
+    'layersOutsideCoverage',
+    'coverageNote',
+    'layersUnavailable',
+    'layersStillLoading',
+  ]) {
+    if (!Object.hasOwn(bounded, key)) continue;
+    if (JSON.stringify({ ...fallback, [key]: bounded[key] }).length <= maxChars)
+      fallback[key] = bounded[key];
+  }
+  json = JSON.stringify(fallback);
   return json.length <= maxChars ? json : JSON.stringify({ ok: false });
 }
 
