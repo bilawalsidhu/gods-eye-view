@@ -115,6 +115,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.firstConnectStartedAt = null;
     state.feed.firstConnectDeadline = null;
     state.feed.firstConnectTimer = null;
+    state.feed.timedReads?.reset();
     state.feed.abort = null;
     state.feed.lastArea = null;
     state.feed.appliedArea = undefined;

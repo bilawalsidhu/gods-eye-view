@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import { setLocale } from '../i18n/index.js';
+import { worldClock } from '../time/worldClock.js';
 import {
   briefCycleTarget,
   cockpitBriefPages,
@@ -894,4 +895,118 @@ test("a refresh that fails after a move never shows the last location's brief as
   );
   assert.equal($('#cockpit-news-status').dataset.state, 'unavailable');
   assert.equal(rows(), 0);
+});
+
+test('the headlines are those of the world time the brief was asked at', async (t) => {
+  const { owner } = fixture(t);
+  const dated = (id, publishedAt) => ({ ...story(id), publishedAt });
+  const asked = Date.UTC(2026, 5, 20, 12);
+  worldClock.seek(asked);
+  t.after(() => worldClock.goLive());
+  const answers = [];
+  regionalOwner(owner, {
+    regionalDistanceM: () => 0,
+    fetchRegionalBrief: () => answers.shift()(),
+  });
+  showBriefPage.call(owner, 1);
+  answers.push(() =>
+    Promise.resolve({
+      status: 'ready',
+      newsStatus: 'ready',
+      newsWindowHours: 24,
+      articles: [
+        dated('then', new Date(asked - 2 * 3_600_000).toISOString()),
+        dated('before', new Date(asked - 30 * 3_600_000).toISOString()),
+      ],
+    }),
+  );
+  owner.regionalBriefFetchedAt = 0;
+  maybeRefreshRegionalBrief.call(owner, { ...INFO, icao24: 'abc123' });
+  await settle();
+  await nextTick();
+  assert.deepEqual(
+    [...document.querySelectorAll('#cockpit-news-list strong')].map(
+      (row) => row.textContent,
+    ),
+    ['Story then'],
+  );
+});
+
+test('a past brief dates its headlines from the time it is for', async (t) => {
+  const { owner } = fixture(t);
+  showBriefPage.call(owner, 1);
+  // A June brief, read in December: the wall clock is months past it.
+  const newsAt = Date.UTC(2026, 5, 20, 12);
+  const minutesBefore = (minutes) =>
+    new Date(newsAt - minutes * 60_000).toISOString();
+  renderRegionalBrief.call(
+    owner,
+    {
+      newsStatus: 'ready',
+      newsAt,
+      articles: [{ ...story('june'), publishedAt: minutesBefore(30) }],
+    },
+    INFO,
+  );
+  await nextTick();
+  assert.deepEqual(
+    [...document.querySelectorAll('#cockpit-news-list span')].map(
+      (row) => row.textContent,
+    ),
+    [owner.brief.news.articles[0].meta],
+  );
+  assert.match(owner.brief.news.articles[0].meta, / · 30M AGO$/);
+});
+
+test('a seek asks for the brief again, and an answer for the time before it is dropped', async (t) => {
+  const { $, owner } = fixture(t);
+  const dated = (id, publishedAt) => ({ ...story(id), publishedAt });
+  const december = Date.UTC(2026, 11, 10, 12);
+  const june = Date.UTC(2026, 5, 20, 12);
+  worldClock.seek(december);
+  t.after(() => worldClock.goLive());
+  const asked = [];
+  regionalOwner(owner, {
+    regionalDistanceM: () => 0,
+    fetchRegionalBrief: () =>
+      new Promise((resolve) => asked.push({ at: worldClock.now(), resolve })),
+  });
+  showBriefPage.call(owner, 1);
+  const answer = (at, id) => ({
+    status: 'ready',
+    newsStatus: 'ready',
+    newsWindowHours: 24,
+    articles: [dated(id, new Date(at - 3_600_000).toISOString())],
+  });
+  const headlines = () =>
+    [...document.querySelectorAll('#cockpit-news-list strong')].map(
+      (row) => row.textContent,
+    );
+  const subject = { ...INFO, icao24: 'abc123' };
+  maybeRefreshRegionalBrief.call(owner, subject);
+  assert.equal(asked.length, 1);
+  // A seek to June while December's brief is on its way: the subject has not
+  // moved and the brief is a moment old, yet June's is asked for.
+  worldClock.seek(june);
+  maybeRefreshRegionalBrief.call(owner, subject);
+  assert.equal(asked.length, 2);
+  assert.equal(asked[1].at, june);
+  asked[0].resolve(answer(december, 'december'));
+  asked[1].resolve(answer(june, 'june'));
+  await settle();
+  await nextTick();
+  assert.deepEqual(headlines(), ['Story june']);
+  // Back to December: asked again at once, June's headlines cleared while it loads.
+  worldClock.seek(december);
+  maybeRefreshRegionalBrief.call(owner, subject);
+  assert.equal(asked.length, 3);
+  await nextTick();
+  assert.deepEqual(headlines(), []);
+  assert.equal($('#cockpit-news-status').dataset.state, 'loading');
+  // An answer that arrives after the clock moved on again is not shown.
+  worldClock.seek(june);
+  asked[2].resolve(answer(december, 'december'));
+  await settle();
+  await nextTick();
+  assert.deepEqual(headlines(), []);
 });

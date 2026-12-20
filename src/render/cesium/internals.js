@@ -354,8 +354,10 @@ export function customShaderTexture(shader, uniform) {
  * one read for several frames this way. Not enumerable: `destroyObject` reads
  * every enumerable field of a scene it has already half taken apart.
  * @param {object} scene Cesium Scene.
- * @param {{get: (stale: boolean) => boolean, cleared: () => void}} answer
- *   What Cesium is told of its own flag, and a call after each ground read.
+ * @param {{get: (stale: boolean, settle: () => void) => boolean,
+ *   cleared: () => void}} answer What Cesium is told of its own flag (`get`
+ *   may `settle` it, clearing it as a read would, without `cleared`), and a
+ *   call after each ground read.
  * @returns {() => void} Give the flag back, set. Nothing is done to a scene
  *   without the flag.
  */
@@ -363,10 +365,13 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
   const own = Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
   if (!own?.configurable || !('value' in own)) return () => {};
   let stale = own.value;
+  const settle = () => {
+    stale = false;
+  };
   Object.defineProperty(scene, '_globeHeightDirty', {
     configurable: true,
     enumerable: false,
-    get: () => get(stale),
+    get: () => get(stale, settle),
     set(value) {
       stale = value;
       if (!value) cleared();
@@ -385,6 +390,62 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
  */
 export function groundHeightUnderCamera(scene) {
   return scene._globeHeight;
+}
+
+/**
+ * Set the ground height Cesium keeps under its camera (`Scene#globeHeight`),
+ * the one `Scene.initializeFrame` tells the camera underground by.
+ * @param {object} scene Cesium Scene.
+ * @param {number|undefined} height Metres above the ellipsoid.
+ */
+export function setGroundHeightUnderCamera(scene, height) {
+  scene._globeHeight = height;
+}
+
+/**
+ * Stop the 3D tilesets refreshing the ground height under the camera as
+ * their tiles load. After each read under the camera `Scene.initializeFrame`
+ * follows the ground under the eye (`Scene#updateHeight` at the camera's own
+ * `positionCartographic`); each tileset keeps that follow in its
+ * `_addHeightCallbacks` and, after a frame that selects a new tile under the
+ * eye, reads the height again (`Scene#getHeight`, which copies tile geometry
+ * back from the GPU). Here the tilesets' entries for the camera lose their
+ * callback, as Cesium's own removal does; the globe's follow (which reads no
+ * GPU memory) and every other follow (clamped billboards and models) are
+ * left as they are. The next read under the camera removes these entries
+ * and follows afresh. Allocates nothing.
+ * @param {object} scene Cesium Scene.
+ * @returns {number} How many it muted.
+ */
+export function muteTilesetGroundFollow(scene) {
+  const eye = scene?.camera?.positionCartographic;
+  const primitives = scene?.primitives;
+  if (!eye || !primitives) return 0;
+  let muted = 0;
+  // Cesium follows on the scene's own primitives, not nested ones.
+  for (let i = 0; i < primitives.length; i++) {
+    const primitive = primitives.get(i);
+    if (primitive?.isCesium3DTileset !== true) continue;
+    const follows = primitive._addHeightCallbacks;
+    if (!Array.isArray(follows)) continue;
+    for (let j = 0; j < follows.length; j++) {
+      const follow = follows[j];
+      if (follow.positionCartographic !== eye || !follow.callback) continue;
+      follow.callback = undefined;
+      muted++;
+    }
+  }
+  return muted;
+}
+
+/**
+ * The tiles a 3D tileset selected in its last update, those it draws and
+ * that `Cesium3DTileset#pick` (its height reads) intersects.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {object[]|undefined} Cesium3DTile, not to be changed.
+ */
+export function selectedTiles(tileset) {
+  return tileset?._selectedTiles;
 }
 
 /**
