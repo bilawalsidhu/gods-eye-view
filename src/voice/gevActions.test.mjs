@@ -10883,8 +10883,9 @@ function militaryOffManager({ militaryOn = false } = {}) {
   };
 }
 
-function militaryEntryRunner(manager, controlCockpit) {
+function militaryEntryRunner(manager, controlCockpit, options = {}) {
   return createGevActionRunner({
+    ...options,
     viewer: {
       clock: { onTick: { addEventListener: () => () => {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
@@ -10921,6 +10922,32 @@ test('a military voice Cockpit entry with Military Flights off reports it and ch
   assert.match(result.error, /enableLayers:true turns it on and enters/);
   assert.deepEqual(fixture.layerCalls, [], 'no layer is switched');
   assert.equal(fixture.enabled.has('military'), false);
+});
+
+test('with autoEnableLayers, a voice Cockpit entry turns its layer on without enableLayers; explicit false still refuses', async () => {
+  const fixture = militaryOffManager();
+  const runner = militaryEntryRunner(
+    fixture.manager,
+    () => ({ ok: true, action: 'control_cockpit', state: { active: true } }),
+    { autoEnableLayers: true },
+  );
+  const refused = await runner('control_cockpit', {
+    action: 'enter',
+    targetLayer: 'military',
+    enableLayers: false,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.layerOff, 'military');
+  assert.deepEqual(fixture.layerCalls, []);
+  const pending = runner('control_cockpit', {
+    action: 'enter',
+    targetLayer: 'military',
+  });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  fixture.landFirstData();
+  const result = await pending;
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(fixture.layerCalls, [['military', true, 'voice']]);
 });
 
 test('a military voice entry waits for a just-switched-on layer to report its first data', async () => {

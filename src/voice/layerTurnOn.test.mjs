@@ -50,7 +50,7 @@ const quakes = () =>
 
 async function runnerWith(
   layers,
-  { styleManager, placeSearch, callTurnMs, viewBox } = {},
+  { styleManager, placeSearch, callTurnMs, viewBox, autoEnableLayers } = {},
 ) {
   const { createGevActionRunner } = await import('./gevActions.js');
   const dataManager = new DataLayerManager(fakeVoiceViewer());
@@ -72,6 +72,7 @@ async function runnerWith(
     styleManager,
     ...(placeSearch ? { placeSearch } : {}),
     ...(callTurnMs ? { callTurnMs } : {}),
+    ...(autoEnableLayers !== undefined ? { autoEnableLayers } : {}),
   });
   return { runner, dataManager };
 }
@@ -188,6 +189,50 @@ test('a programmatic caller without enableLayers gets LAYER_OFF, stated as a fac
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LAYER_OFF');
   assert.doesNotMatch(result.error, /offer|turn it on|first/i);
+  assert.equal(dataManager.isEnabled('earthquakes'), false);
+  runner.dispose();
+});
+
+test('with autoEnableLayers, a question about a layer that is off turns it on and answers in one call', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()], {
+    autoEnableLayers: true,
+  });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(dataManager.isEnabled('earthquakes'), true);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 2);
+  assert.deepEqual(result.layersTurnedOn, ['earthquakes']);
+  runner.dispose();
+});
+
+test('with autoEnableLayers off, a question about a layer that is off still gets LAYER_OFF', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()], {
+    autoEnableLayers: false,
+  });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LAYER_OFF');
+  assert.equal(dataManager.isEnabled('earthquakes'), false);
+  runner.dispose();
+});
+
+test('with autoEnableLayers, an explicit enableLayers:false still refuses with LAYER_OFF', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()], {
+    autoEnableLayers: true,
+  });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+    enableLayers: false,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LAYER_OFF');
   assert.equal(dataManager.isEnabled('earthquakes'), false);
   runner.dispose();
 });

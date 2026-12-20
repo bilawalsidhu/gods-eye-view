@@ -524,6 +524,9 @@ export function createGevActionRunner({
   contextCard = null,
   workflows = null,
   callTurnMs = CALL_TURN_MS,
+  // The host's choice: a question about a layer that is off turns it on (as
+  // enableLayers:true does) unless the call says enableLayers:false.
+  autoEnableLayers = false,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
   // Speech builders turn results into say/display envelopes; callers extend
@@ -532,6 +535,10 @@ export function createGevActionRunner({
     ? { ...SPEECH_BUILDERS, ...speechBuilders }
     : SPEECH_BUILDERS;
   const _layerEnabledAt = new Map();
+  /** Whether a call turns the layers it needs on: asked, or the host's default. */
+  const enableLayersAsked = (args) =>
+    args.enableLayers === true ||
+    (autoEnableLayers === true && args.enableLayers == null);
   // The latest voice flight. A tilt, orbit, pan or rotate in the same reply
   // as "fly to X" waits for it to land: run at once, its navigation
   // cancelled the flight, or the flight (still geocoding) then replaced the
@@ -2340,7 +2347,7 @@ export function createGevActionRunner({
           !dataManager.isEnabled?.(targetLayer)
             ? targetLayer
             : null;
-        if (layerOff && args.enableLayers !== true)
+        if (layerOff && !enableLayersAsked(args))
           return {
             ok: false,
             action: 'control_cockpit',
@@ -2908,7 +2915,7 @@ export function createGevActionRunner({
       const shouldEnableLayers =
         hasExplicitShow && visualRequest
           ? args.enableLayers !== false
-          : args.enableLayers === true;
+          : enableLayersAsked(args);
 
       const hasFilters = Array.isArray(args.filters) && args.filters.length > 0;
       const hasNarrowingScope = Boolean(
