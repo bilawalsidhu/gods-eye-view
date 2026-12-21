@@ -6,7 +6,7 @@ ellipsoidal heights the globe draws.
 
 | File | Content | Size |
 | ---- | ------- | ---- |
-| `egm96_15.bin` | 721 rows (90° N to 90° S) × 1,440 columns (0° E eastward), a node each 15'; big-endian int16 centimetres, row-major | 2,076,480 bytes |
+| `egm96_15.bin.gz` | 721 rows (90° N to 90° S) × 1,440 columns (0° E eastward), a node each 15', int16 centimetres; stored as prediction residuals, gzipped | 530,583 bytes (2,076,480 decoded) |
 
 **Source:** the NGA EGM96 15' grid, as carried by
 [`egm96-universal`](https://github.com/nicolas-van/egm96-universal) 1.1.1
@@ -15,6 +15,10 @@ ellipsoidal heights the globe draws.
 **License:** EGM96 is a US Government (NGA/NASA) work in the public domain;
 `egm96-universal` is MIT.
 
-**Build:** `node scripts/build-egm96-grid.mjs` writes the bytes the package
-decodes, unchanged. `src/data/geoid.egm96.test.mjs` checks the file against the
-package and `geoidHeight` against its `meanSeaLevel`, bit for bit.
+**Build:** `node scripts/build-egm96-grid.mjs`, which describes the encoding.
+Hosts send the file as it is (an `octet-stream` is not compressed on the way),
+so it is stored small: each node as what is left after predicting it from its
+neighbours, then gzip. `decodeGeoidGrid` in `geoid.js` undoes it, at the first
+`ensureGeoidReady()`, into exactly the big-endian bytes the package decodes.
+`src/data/geoid.egm96.test.mjs` checks that, and `geoidHeight` against the
+package's `meanSeaLevel`, bit for bit.

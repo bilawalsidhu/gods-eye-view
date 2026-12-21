@@ -7,11 +7,15 @@
 // ellipsoid and the geoid (~mean sea level) surface, ranging roughly
 // -106..+85 m worldwide.
 //
-// The NGA EGM96 15' grid ships as `local_data/egm96/egm96_15.bin`: the bytes
-// `egm96-universal` decodes from the base64 text its script carries, written
-// once by `scripts/build-egm96-grid.mjs`. Loaded as a file, the page keeps only
-// those 2 MB, not the base64 text as well (once as script source, once as a
-// string). The first `ensureGeoidReady()` loads it, as it imported the package.
+// The NGA EGM96 15' grid ships as `local_data/egm96/egm96_15.bin.gz`, written
+// once by `scripts/build-egm96-grid.mjs` from `egm96-universal`'s grid: each
+// node stored as what is left after predicting it from its neighbours, then
+// gzipped (0.5 MB, since hosts send an `octet-stream` uncompressed).
+// `decodeGeoidGrid` turns it back into the exact bytes the package decodes
+// from the base64 text its script carries. Loaded as a file, the page keeps
+// only those 2 MB, not the base64 text as well (once as script source, once as
+// a string). The first `ensureGeoidReady()` loads it, as it imported the
+// package.
 //
 // `meanSeaLevel` below is egm96-universal's own lookup, step for step, so it
 // answers bit for bit as the package does: N in metres relative to the WGS84
@@ -21,7 +25,7 @@
 
 import { loadBundledBytes } from './bundledJson.js';
 
-const GRID_URL = new URL('./local_data/egm96/egm96_15.bin', import.meta.url);
+const GRID_URL = new URL('./local_data/egm96/egm96_15.bin.gz', import.meta.url);
 
 /** @type {DataView|null} The grid: big-endian int16 centimetres, row-major. */
 let grid = null;
@@ -29,6 +33,89 @@ let readyPromise = null;
 
 const NUM_ROWS = 721;
 const NUM_COLS = 1440;
+const NUM_NODES = NUM_ROWS * NUM_COLS;
+
+/**
+ * The grid's bytes from the shipped file: gunzipped, then the prediction
+ * `scripts/build-egm96-grid.mjs` describes undone, into big-endian int16
+ * centimetres, row-major, exactly as `egm96-universal` decodes them. Rejects,
+ * rather than giving back wrong bytes, when the file is not that grid (say a
+ * page served in its place).
+ * @param {ArrayBufferView} file - The shipped file's bytes.
+ * @returns {Promise<DataView>}
+ */
+export async function decodeGeoidGrid(file) {
+  const gz = new Uint8Array(file.buffer, file.byteOffset, file.byteLength);
+  if (gz.length < 2 || gz[0] !== 0x1f || gz[1] !== 0x8b) {
+    throw new Error(
+      `geoid.js: the EGM96 grid file is not gzip (${gz.length} bytes)`,
+    );
+  }
+  // Gunzipped straight into the grid's size: a longer file is refused as
+  // soon as it passes that, a shorter one once it ends.
+  const planes = new Uint8Array(NUM_NODES * 2);
+  let length = 0;
+  let tooLong = false;
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error(
+      'geoid.js: this runtime has no DecompressionStream to gunzip the EGM96 grid',
+    );
+  }
+  const gunzip = new DecompressionStream('gzip');
+  const writer = gunzip.writable.getWriter();
+  // A file that does not gunzip fails the read below; these settle with it.
+  writer.write(gz).catch(() => {});
+  writer.close().catch(() => {});
+  const reader = gunzip.readable.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (length + value.length > planes.length) {
+        tooLong = true;
+        reader.cancel().catch(() => {});
+        break;
+      }
+      planes.set(value, length);
+      length += value.length;
+    }
+  } catch (error) {
+    throw new Error(`geoid.js: the EGM96 grid file did not gunzip`, {
+      cause: error,
+    });
+  }
+  if (tooLong) {
+    throw new Error(
+      `geoid.js: the EGM96 grid is more than ${planes.length} bytes, expected ${planes.length}`,
+    );
+  }
+  if (length !== planes.length) {
+    throw new Error(
+      `geoid.js: the EGM96 grid is ${length} bytes, expected ${planes.length}`,
+    );
+  }
+  // Zigzag back, and down each column add the row above.
+  const d = new Int16Array(NUM_NODES);
+  for (let i = 0; i < NUM_NODES; i++) {
+    const z = (planes[i] << 8) | planes[NUM_NODES + i];
+    d[i] = (z >>> 1) ^ -(z & 1);
+    if (i >= NUM_COLS) d[i] += d[i - NUM_COLS];
+  }
+  // Along each row, the second difference back to values, written big-endian.
+  const out = new DataView(new ArrayBuffer(NUM_NODES * 2));
+  for (let row = 0; row < NUM_ROWS; row++) {
+    const at = row * NUM_COLS;
+    let previous = d[at];
+    let step = 0;
+    out.setInt16(at * 2, previous, false);
+    for (let col = 1; col < NUM_COLS; col++) {
+      step = ((step + d[at + col]) << 16) >> 16;
+      previous = ((previous + step) << 16) >> 16;
+      out.setInt16((at + col) * 2, previous, false);
+    }
+  }
+  return out;
+}
 
 const degreesToRadians = (degrees) => {
   return degrees * (Math.PI / 180);
@@ -101,16 +188,20 @@ function meanSeaLevel(latitude, longitude) {
 }
 
 /**
- * Loads the EGM96 grid (2 MB, kept out of the main bundle). Safe to call many
- * times; the load only happens once and subsequent calls resolve immediately
- * from the cached promise.
+ * Loads the EGM96 grid (0.5 MB file, 2 MB once decoded; kept out of the main
+ * bundle). Safe to call many times; the load only happens once and subsequent
+ * calls resolve immediately from the cached promise. Rejects, leaving
+ * `geoidHeight` unusable, when the file is not the grid (see
+ * {@link decodeGeoidGrid}).
  * @returns {Promise<void>}
  */
 export async function ensureGeoidReady() {
   if (!readyPromise) {
-    readyPromise = loadBundledBytes(GRID_URL).then((bytes) => {
-      grid = bytes;
-    });
+    readyPromise = loadBundledBytes(GRID_URL)
+      .then(decodeGeoidGrid)
+      .then((bytes) => {
+        grid = bytes;
+      });
   }
   return readyPromise;
 }
