@@ -238,6 +238,8 @@ export function reduceVoiceCard(state, event) {
           complete: shown.complete !== false,
           coverageStatus: shown.coverageStatus ?? null,
           show: shown.show ?? null,
+          kind: shown.kind ?? null,
+          extra: shown.extra ?? null,
         },
         announce: spokenLabel(shown.display.title, titleMax()),
       });
@@ -344,6 +346,8 @@ export function formatResultCardView(resultState) {
     complete: resultState?.complete !== false,
     coverageStatus: resultState?.coverageStatus ?? null,
     show: resultState?.show ?? null,
+    kind: resultState?.kind ?? null,
+    extra: resultState?.extra ?? null,
   };
 }
 
