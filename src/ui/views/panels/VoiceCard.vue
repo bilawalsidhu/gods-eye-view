@@ -15,7 +15,8 @@ import VoiceResultRows from './VoiceResultRows.vue';
 // the result with the turn's tool results.
 const props = defineProps({ card: { type: Object, required: true } });
 const Body = computed(() => answerSlots.cardBodies[props.card.result.kind] ?? null);
-// A list, so that no footer leaves no node in the markup.
+// A list, so that no footer leaves no node in the markup; it sits on the line
+// of the tag before it, as a line break there would add a whitespace node.
 const footers = computed(() => (answerSlots.replyFooter ? [answerSlots.replyFooter] : []));
 const emit = defineEmits(['dismiss']);
 </script>
@@ -43,8 +44,7 @@ const emit = defineEmits(['dismiss']);
             <summary>{{ t('NOTES & SOURCES') }}</summary>
             <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li v-for="(note, index) in card.result.notes" :key="index">{{ note }}</li></ul>
           </details>
-        </div>
-        <component :is="footer" v-for="footer in footers" :key="'footer'" :results="card.turnResults ?? []" surface="voice" />
+        </div><component :is="footer" v-for="footer in footers" :key="'footer'" :results="card.turnResults ?? []" surface="voice" />
         <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true">{{ card.announce }}</div>
       </section>
 </template>

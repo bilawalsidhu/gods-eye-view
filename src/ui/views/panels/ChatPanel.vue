@@ -23,7 +23,8 @@ const emit = (name, ...args) => controls.value?.emit(name, ...args);
 const list = ref(null);
 const layerChoice = ref('');
 // An application's line under each reply (answerSlots). A list, so that no
-// footer leaves no node in the markup.
+// footer leaves no node in the markup; it sits on the line of the tag before
+// it, as a line break there would add a whitespace node.
 const footersFor = (message) =>
   message.role === 'assistant' && answerSlots.replyFooter
     ? [answerSlots.replyFooter]
@@ -98,8 +99,7 @@ function inlineRuns(value) {
       </div>
       <div v-for="message in messages" :key="message.id" class="gev-chat-message" :data-role="message.role">
         <small>{{ message.role === 'user' ? t('YOU') : ASSISTANT_NAME }}</small><span v-if="message.text || !message.results?.length"><template v-if="message.role === 'assistant'"><template v-for="(run, index) in inlineRuns(message.text)" :key="index"><strong v-if="run.bold">{{ run.text }}</strong><template v-else>{{ run.text }}</template></template></template><template v-else>{{ message.text }}</template></span>
-        <div v-if="message.results?.length" class="gev-chat-results"><ChatResultCard v-for="(result, index) in message.results" :key="result.callId ?? index" :result="result" /></div>
-        <component :is="footer" v-for="footer in footersFor(message)" :key="'footer'" :results="message.toolResults ?? []" surface="chat" />
+        <div v-if="message.results?.length" class="gev-chat-results"><ChatResultCard v-for="(result, index) in message.results" :key="result.callId ?? index" :result="result" /></div><component :is="footer" v-for="footer in footersFor(message)" :key="'footer'" :results="message.toolResults ?? []" surface="chat" />
       </div>
     </div>
     <p id="gev-chat-status" role="status">{{ props.view.chat.status }}</p>

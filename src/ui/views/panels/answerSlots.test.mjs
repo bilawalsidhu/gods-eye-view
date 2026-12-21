@@ -31,6 +31,13 @@ const CHAT_BASELINE =
 const VOICE_RESULT_BASELINE =
   '<div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label">A</span></span></li></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes"><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li>n</li></ul></details></div>';
 
+// A chat log and a whole voice card with no application, captured from the
+// code before the slots: the slots add no node, not even whitespace.
+const CHAT_MESSAGES_BASELINE =
+  '<div class="gev-chat-message" data-role="user"><small>YOU</small><span>q</span> <!--v-if--></div><div class="gev-chat-message" data-role="assistant"><small>GEV</small><span>one</span> <!--v-if--></div><div class="gev-chat-message" data-role="assistant"><small>GEV</small><!--v-if--> <div class="gev-chat-results"><section class="gev-chat-result" data-tool="x"><div class="gev-chat-result-title">T</div> <div class="gev-chat-result-chips" hidden=""></div> <ul class="gev-chat-result-lines"><li>l</li></ul> <div class="gev-result-rows" hidden=""><!--v-if--> <ol class="gev-result-rows-list" aria-label="Referenced items" hidden=""></ol></div> <details class="gev-chat-result-notes" hidden=""><summary>NOTES &amp; SOURCES</summary> <ul class="gev-chat-result-lines"></ul></details></section></div></div>';
+const VOICE_CARD_BASELINE =
+  '<section id="gev-voice-card" class="gev-voice-card ui-scroll" data-busy="false" aria-label="Voice assistant"><div class="gev-voice-card-header"><span class="gev-voice-card-kicker">VOICE</span> <span id="gev-voice-card-phase" class="gev-voice-card-phase"></span> <button type="button" class="ui-button ui-focus ui-button--ghost ui-button--accent ui-close-button gev-voice-card-dismiss" aria-label="Dismiss voice card" id="gev-voice-card-dismiss">×</button></div> <p id="gev-voice-card-user" class="gev-voice-card-caption" data-role="user" hidden=""><span id="gev-voice-card-user-who" class="gev-voice-card-who">YOU</span><span id="gev-voice-card-user-text" class="gev-voice-card-text">…</span></p> <p id="gev-voice-card-pointer" class="gev-voice-card-pointer" hidden=""><span id="gev-voice-card-pointer-kind" class="gev-voice-card-who">THIS</span><span class="gev-voice-card-sr">: </span><span id="gev-voice-card-pointer-text" class="gev-voice-card-pointer-label"></span></p> <p id="gev-voice-card-assistant" class="gev-voice-card-caption" data-role="assistant" hidden=""><span class="gev-voice-card-who">GEV</span><span id="gev-voice-card-assistant-text" class="gev-voice-card-text"></span></p> <ol id="gev-voice-card-plan" class="gev-voice-card-plan" aria-label="Plan" hidden=""></ol> <div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips" hidden=""></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows" hidden=""><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items" hidden=""></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes" hidden=""><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"></ul></details></div> <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true"></div></section>';
+
 function mount(t, component, props, pinia = createPinia()) {
   const el = document.body.appendChild(document.createElement('div'));
   const app = createApp({ render: () => h(component, props) });
@@ -86,6 +93,38 @@ test('no slots: the voice result renders as today, with no footer', (t) => {
   const result = el.querySelector('#gev-voice-card-result');
   assert.equal(result.outerHTML, VOICE_RESULT_BASELINE);
   assert.equal(el.querySelector('.footer'), null);
+});
+
+test('no slots: chat messages serialize exactly as before', (t) => {
+  clear(t);
+  const pinia = createPinia();
+  useVoiceStore(pinia).publishChat([
+    { id: 1, role: 'user', text: 'q' },
+    { id: 2, role: 'assistant', text: 'one', toolResults: [] },
+    {
+      id: 3,
+      role: 'assistant',
+      text: '',
+      results: [
+        { tool: 'x', callId: 'c', title: 'T', chips: [], lines: ['l'], notes: [], referents: [] },
+      ],
+      toolResults: [],
+    },
+  ]);
+  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], miniReply: '', status: '', rows: 1, draft: '' };
+  const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } }, pinia);
+  const html = el.querySelector('#gev-chat-messages').innerHTML;
+  assert.equal(html.slice(html.indexOf('<div class="gev-chat-message"')), CHAT_MESSAGES_BASELINE);
+});
+
+test('no slots: the whole voice card serializes exactly as before', (t) => {
+  clear(t);
+  const card = voiceCardView({
+    ...initialVoiceCardState(),
+    visible: true,
+    result: { display: { title: 'T', lines: ['l'], notes: [] }, referents: [] },
+  });
+  assert.equal(mount(t, VoiceCard, { card }).innerHTML, VOICE_CARD_BASELINE);
 });
 
 test('a registered body replaces title/chips/lines/notes but keeps the numbered rows', (t) => {
