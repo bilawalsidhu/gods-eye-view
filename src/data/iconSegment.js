@@ -55,12 +55,19 @@ const STRAIGHT_BELOW_RAD_PER_SEC = 1e-4;
 
 const SPLIT = 65536.0;
 
+// The coordinate `writeSplit` splits, passed here rather than as an
+// argument: in Maglev a number passed to a call it does not inline is boxed
+// into a new heap number.
+const splitValue = new Float64Array(1);
+
 /**
- * One coordinate as its high part (a multiple of 65536 toward zero) and the
- * remainder, written at `high` and `low`: `EncodedCartesian3.encode` step
- * for step, so the stored floats are the same.
+ * One coordinate (`splitValue[0]`) as its high part (a multiple of 65536
+ * toward zero) and the remainder, written at `high` and `low`:
+ * `EncodedCartesian3.encode` step for step, so the stored floats are the
+ * same.
  */
-function writeSplit(out, high, low, value) {
+function writeSplit(out, high, low) {
+  const value = splitValue[0];
   let doubleHigh;
   if (value >= 0.0) {
     doubleHigh = Math.floor(value / SPLIT) * SPLIT;
@@ -117,9 +124,12 @@ function writeEastNorth(out, u, v, p) {
 }
 
 function writeBase(out, o, position) {
-  writeSplit(out, o + BASE_HIGH, o + BASE_LOW, position.x);
-  writeSplit(out, o + BASE_HIGH + 1, o + BASE_LOW + 1, position.y);
-  writeSplit(out, o + BASE_HIGH + 2, o + BASE_LOW + 2, position.z);
+  splitValue[0] = position.x;
+  writeSplit(out, o + BASE_HIGH, o + BASE_LOW);
+  splitValue[0] = position.y;
+  writeSplit(out, o + BASE_HIGH + 1, o + BASE_LOW + 1);
+  splitValue[0] = position.z;
+  writeSplit(out, o + BASE_HIGH + 2, o + BASE_LOW + 2);
 }
 
 function clearMotion(out, o) {
@@ -159,7 +169,10 @@ export function writeLerpSegment(out, row, segment) {
   out[o + AXIS_U + 2] = to.z - from.z;
   out[o + KIND] = SEGMENT_LERP;
   out[o + T0] = segment.t0;
-  out[o + P1] = Math.max(0, segment.t1 - segment.t0);
+  // `Math.max(0, span)` exactly (NaN stays NaN, -0 becomes +0), without
+  // the call Maglev makes for `Math.max`, boxing its numbers.
+  const span = segment.t1 - segment.t0;
+  out[o + P1] = span > 0 || span !== span ? span : 0;
   out[o + COURSE0] = norm360(segment.course0Deg || 0);
   out[o + COURSE_SLOPE] = segment.courseSlopeDeg || 0;
 }
@@ -186,9 +199,12 @@ export function writeArcSegment(out, row, segment) {
   out[o + P1] = segment.minDt;
   out[o + P2] = segment.maxDt;
   out[o + SPEED] = segment.speedMps || 0;
-  out[o + TRACK] = (segment.trackDeg || 0) * DEG;
+  const trackDeg = segment.trackDeg || 0;
+  out[o + TRACK] = trackDeg * DEG;
   out[o + OMEGA] = Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_SEC ? 0 : omega;
-  out[o + COURSE0] = norm360(segment.trackDeg || 0);
+  // `norm360(trackDeg)`, written out: with the rest of this function, Maglev
+  // does not inline it, and boxes the number passed and the one returned.
+  out[o + COURSE0] = ((trackDeg % 360) + 360) % 360;
   out[o + CLIMB] = segment.climbMps || 0;
 }
 
@@ -218,7 +234,11 @@ export function writeCourseGlide(
   const o = row * SEGMENT_STRIDE;
   out[o + SLEW_OFFSET] = 0;
   const target = targetCourse(out, o, t0);
-  out[o + SLEW_OFFSET] = offsetDeg ?? norm180(fromCourseDeg - target);
+  // `offsetDeg ?? norm180(…)` as two stores: one value made of either would
+  // be boxed in Maglev, the given number or the worked-out one.
+  if (offsetDeg === undefined || offsetDeg === null)
+    out[o + SLEW_OFFSET] = norm180(fromCourseDeg - target);
+  else out[o + SLEW_OFFSET] = offsetDeg;
   out[o + SLEW_T0] = t0;
   out[o + SLEW_RATE] = rateDps > 0 ? rateDps : -1;
 }
@@ -235,16 +255,43 @@ export function shiftSegmentTimes(out, row, deltaSec) {
   out[o + SLEW_T0] += deltaSec;
 }
 
-/** Elapsed fraction (lerp) or clamped elapsed seconds (arc) at `tau`. */
+// Where `segmentParameter` leaves its answer: in Maglev a number a call
+// returns, not inlined, is boxed into a new heap number.
+const parameterOut = new Float64Array(1);
+
+/**
+ * Elapsed fraction (lerp) or clamped elapsed seconds (arc) at `tau`, written
+ * to `parameterOut[0]`. The clamps are `Math.min(hi, Math.max(lo, x))`
+ * exactly (NaN in either gives NaN; of two zeros the larger is +0 and the
+ * smaller -0), written out: Maglev calls `Math.min` and `Math.max`, boxing
+ * their numbers.
+ */
 function segmentParameter(seg, o, tau) {
   const kind = seg[o + KIND];
   if (kind === SEGMENT_LERP) {
     const span = seg[o + P1];
-    return span > 0 ? Math.min(1, Math.max(0, (tau - seg[o + T0]) / span)) : 1;
+    if (!(span > 0)) {
+      parameterOut[0] = 1;
+      return;
+    }
+    const f = (tau - seg[o + T0]) / span;
+    // Math.min(1, Math.max(0, f)).
+    parameterOut[0] = f > 0 ? (f < 1 ? f : 1) : f !== f ? f : 0;
+    return;
   }
-  if (kind === SEGMENT_ARC)
-    return Math.min(seg[o + P2], Math.max(seg[o + P1], tau - seg[o + T0]));
-  return 0;
+  if (kind === SEGMENT_ARC) {
+    const dt = tau - seg[o + T0];
+    const lo = seg[o + P1];
+    const hi = seg[o + P2];
+    // Math.max(lo, dt).
+    const m =
+      dt > lo ? dt : lo > dt ? lo : dt === lo && dt !== 0 ? dt : dt + lo;
+    // Math.min(hi, m).
+    parameterOut[0] =
+      m < hi ? m : hi < m ? hi : m === hi && m !== 0 ? m : -(-m - hi);
+    return;
+  }
+  parameterOut[0] = 0;
 }
 
 function sinc(x) {
@@ -290,7 +337,8 @@ export function segmentTargetCourse(seg, row, tau) {
 /** The segment's own course at `tau`, before any glide. */
 function targetCourse(seg, o, tau) {
   const kind = seg[o + KIND];
-  const p = segmentParameter(seg, o, tau);
+  segmentParameter(seg, o, tau);
+  const p = parameterOut[0];
   let course = seg[o + COURSE0];
   if (kind === SEGMENT_LERP) course += seg[o + COURSE_SLOPE] * p;
   else if (kind === SEGMENT_ARC) course += (seg[o + OMEGA] / DEG) * p;
@@ -312,12 +360,14 @@ export function segmentPosition(seg, row, tau, result = { x: 0, y: 0, z: 0 }) {
   let z = seg[o + BASE_HIGH + 2] + seg[o + BASE_LOW + 2];
   const kind = seg[o + KIND];
   if (kind === SEGMENT_LERP) {
-    const f = segmentParameter(seg, o, tau);
+    segmentParameter(seg, o, tau);
+    const f = parameterOut[0];
     x += seg[o + AXIS_U] * f;
     y += seg[o + AXIS_U + 1] * f;
     z += seg[o + AXIS_U + 2] * f;
   } else if (kind === SEGMENT_ARC) {
-    const dt = segmentParameter(seg, o, tau);
+    segmentParameter(seg, o, tau);
+    const dt = parameterOut[0];
     const half = seg[o + OMEGA] * dt * 0.5;
     const reach = seg[o + SPEED] * dt * sinc(half);
     const heading = seg[o + TRACK] + half;
