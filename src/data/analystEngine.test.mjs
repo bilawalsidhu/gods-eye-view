@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalystEngine } from './analystEngine.js';
+import { prepareArea } from './areaGeometry.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 
@@ -1421,8 +1422,24 @@ test('analyst: region lookup receives the caller lifetime signal', async () => {
   assert.equal(result.code, 'region-timeout');
 });
 
+test('analyst: area and region scopes carry their level for the card; view and radius do not', async () => {
+  const prepared = prepareArea([[box(-100, 28, -94, 33)]]);
+  const engine = makeAreaEngine({
+    resolveRegionRing: async () => ({ ...TEXLAND, level: 'natural' }),
+    resolveAreaScope: async ({ areaId }) => ({
+      ok: true,
+      area: { areaId, name: 'Georgia', level: 'admin1', prepared },
+    }),
+  });
+  const level = async (scope) =>
+    (await engine.query({ layers: ['flights'], scope })).display.areaLevel;
+  assert.equal(await level({ kind: 'region', name: 'Texland' }), 'natural');
+  assert.equal(await level({ kind: 'area', areaId: 'ne:state:georgia' }), 'admin1');
+  assert.equal(await level({ kind: 'view' }), undefined);
+  assert.equal(await level({ kind: 'radius', km: 50 }), undefined);
+});
+
 test('analyst: an area scope counts inside the stored handle and names it', async () => {
-  const { prepareArea } = await import('./areaGeometry.js');
   const prepared = prepareArea([[box(-99, 30, -97.5, 31)]]);
   const seen = [];
   const engine = makeAreaEngine({
@@ -1456,7 +1473,6 @@ test('analyst: an area scope counts inside the stored handle and names it', asyn
 });
 
 test('analyst: an area scope superseded while resolving is cancelled and leaves no memory', async () => {
-  const { prepareArea } = await import('./areaGeometry.js');
   let current = true;
   const engine = makeAreaEngine({
     resolveAreaScope: async () => {
