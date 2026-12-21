@@ -1696,6 +1696,20 @@ export function createStubRenderer(options = {}) {
       return rayEllipsoid(ray);
     },
   };
+  // Depth reads without waiting: the stub's depth is the ellipsoid, answered
+  // as the reads a renderer resolves later would be.
+  if (capabilities.has('pickPosition'))
+    query.pickPositionsAsync = (points) =>
+      Promise.resolve(
+        points.map(({ x, y }) => {
+          const ellipsoid = query.pickEllipsoid(x, y);
+          return {
+            position: query.pickPosition(x, y),
+            ellipsoid,
+            globe: ellipsoid ? null : query.pickGlobe(pickRay(x, y)),
+          };
+        }),
+      );
   // The stub's only surface is the ellipsoid: a point is hidden behind its
   // horizon, answered at once.
   if (capabilities.has('occlusionTest'))
