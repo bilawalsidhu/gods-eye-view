@@ -3,6 +3,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createApp, defineComponent, h } from 'vue';
 import { createPinia } from 'pinia';
 import ChatResultCard from './ChatResultCard.vue';
@@ -175,11 +176,42 @@ test('the footer gets each reply its own toolResults; none without a footer', (t
     const footers = [...el.querySelectorAll('.footer')];
     assert.deepEqual(footers.map((f) => f.textContent), ['a', 'b,c', '']);
     assert.ok(footers.every((f) => f.dataset.surface === 'chat'));
+    // The class reaches the footer's root, so the chat styles can place it.
+    assert.ok(footers.every((f) => f.classList.contains('gev-chat-reply-footer')));
     assert.equal(
       footers[0].closest('.gev-chat-message').querySelector('small + span').textContent,
       'one',
     );
   });
+});
+
+test('a reply footer sits in the reply column, not the avatar column', async (t) => {
+  clear(t);
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = readFileSync(new URL('../../styles/ai-chat.css', import.meta.url), 'utf8');
+  t.after(() => style.remove());
+  setAnswerSlots({ replyFooter: Footer });
+  const pinia = createPinia();
+  useVoiceStore(pinia).publishChat([
+    { id: 1, role: 'assistant', text: 'one', toolResults: [] },
+    {
+      id: 2,
+      role: 'assistant',
+      text: '',
+      results: [{ tool: 'x', callId: 'c', title: 'T', chips: [], lines: [], notes: [], referents: [] }],
+      toolResults: [],
+    },
+  ]);
+  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], miniReply: '', status: '', rows: 1, draft: '' };
+  const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } }, pinia);
+  const footers = [...el.querySelectorAll('.footer')];
+  assert.equal(footers.length, 2);
+  for (const footer of footers) {
+    const column = getComputedStyle(footer).gridColumn;
+    assert.equal(column, getComputedStyle(footer.previousElementSibling).gridColumn);
+    assert.equal(column, '2');
+    assert.equal(getComputedStyle(footer).minWidth, '0');
+  }
 });
 
 test('the voice card draws the body and the footer with surface voice', (t) => {
