@@ -1521,6 +1521,13 @@ export class DetectionRowReader {
    * `courseDeg`: `motionCourse` (`iconMotion.js`) of its segment, own
    * course and glide, step for step, with no number passed to or returned
    * from a call (each would be boxed).
+   *
+   * Each `((x % 360) + 360) % 360` is wrapped without a remainder where
+   * none is needed (a remainder of numbers that are not small integers is
+   * a call into the engine), to the same number: an x within ±360 is its
+   * own remainder r, and w = r + 360, in (0, 720], has w as its remainder
+   * below 360 and w - 360 (exact) below 720; 720, NaN and the infinities
+   * take the remainders as written.
    */
   course(cols, slot) {
     const m = cols.motion;
@@ -1545,7 +1552,10 @@ export class DetectionRowReader {
         const span = Math.max(m[o + 7] - t0, LERP_STEP_MS);
         const f = Math.min(1, Math.max(0, (at - t0) / span));
         const slope = m[o + 9] || 0;
-        deg = (((c0 % 360) + 360) % 360) + slope * f;
+        // ((c0 % 360) + 360) % 360, wrapped (see `course`).
+        const r = c0 > -360 && c0 < 360 ? c0 : c0 % 360;
+        const w = r + 360;
+        deg = (w < 360 ? w : w < 720 ? w - 360 : w % 360) + slope * f;
       } else if (kind === MOTION_ARC) {
         let omega = (m[o + 8] || 0) * DEG;
         if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
@@ -1554,23 +1564,36 @@ export class DetectionRowReader {
           Math.max(m[o + 4], (at - m[o + 3]) / 1000),
         );
         const track = m[o + 7] || 0;
-        deg = (((track % 360) + 360) % 360) + (omega / DEG) * dt;
+        // ((track % 360) + 360) % 360, wrapped (see `course`).
+        const r = track > -360 && track < 360 ? track : track % 360;
+        const w = r + 360;
+        deg = (w < 360 ? w : w < 720 ? w - 360 : w % 360) + (omega / DEG) * dt;
       } else {
         const c = own === own ? own : 0;
-        deg = ((c % 360) + 360) % 360;
+        // ((c % 360) + 360) % 360, wrapped (see `course`).
+        const r = c > -360 && c < 360 ? c : c % 360;
+        const w = r + 360;
+        deg = w < 360 ? w : w < 720 ? w - 360 : w % 360;
       }
       if (pass === 0) target = deg;
       else start = deg;
     }
     if (!glided) {
-      this.out[OUT_COURSE] = ((target % 360) + 360) % 360;
+      // ((target % 360) + 360) % 360, wrapped (see `course`).
+      const r = target > -360 && target < 360 ? target : target % 360;
+      const w = r + 360;
+      this.out[OUT_COURSE] = w < 360 ? w : w < 720 ? w - 360 : w % 360;
       return;
     }
     const from = cols.glide[g];
     const glideT0 = cols.glide[g + 1];
     const rate = cols.glide[g + 2];
     // `glideOffset`: norm180 of the glide's start against the segment's.
-    let offset = (((from - start) % 360) + 360) % 360;
+    // (((from - start) % 360) + 360) % 360, wrapped (see `course`).
+    const d = from - start;
+    const dr = d > -360 && d < 360 ? d : d % 360;
+    const dw = dr + 360;
+    let offset = dw < 360 ? dw : dw < 720 ? dw - 360 : dw % 360;
     if (offset > 180) offset -= 360;
     let deg;
     if (!(rate > 0)) deg = start + offset;
@@ -1581,7 +1604,10 @@ export class DetectionRowReader {
       const gap = toward * (target - start - offset);
       deg = turned < gap ? start + offset + toward * turned : target;
     }
-    this.out[OUT_COURSE] = ((deg % 360) + 360) % 360;
+    // ((deg % 360) + 360) % 360, wrapped (see `course`).
+    const r = deg > -360 && deg < 360 ? deg : deg % 360;
+    const w = r + 360;
+    this.out[OUT_COURSE] = w < 360 ? w : w < 720 ? w - 360 : w % 360;
   }
 
   /**
@@ -1767,7 +1793,9 @@ export class DetectionRowReader {
     if (!Number.isFinite(nearSq) || !Number.isFinite(farSq) || farSq <= nearSq)
       return;
     const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
-    const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+    // Clamped to 1 or 0, its power is that number (`Math.pow` of either is
+    // it, exactly): the call only between them.
+    const t = rawT >= 1 ? 1 : rawT > 0 ? Math.pow(rawT, 0.2) : 0;
     sizer.nearFarScale = s[o + 3] + (s[o + 5] - s[o + 3]) * t;
   }
 }

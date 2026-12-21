@@ -1296,6 +1296,17 @@ function readLayerPoints(dataManager, layerId, module, options, summarize) {
           points: module.getViewRecords(ALL_RECORDS, options.viewArea) || [],
         });
       }
+      // A layer that computes its records off the main thread hands its
+      // latest answer as a lazy snapshot (light points with a position, and
+      // the source that builds a point's record), or says it has none yet;
+      // null reads them here.
+      const later = options.deferred
+        ? module?.getNearbyRecords?.(ALL_RECORDS)
+        : null;
+      if (later?.pending)
+        return { layerId, loading: true, count: null, items: [] };
+      if (later?.points)
+        return summarize({ source: later.source, points: later.points });
     } catch (error) {
       if (!options.onSnapshotFallback) throw error;
       options.onSnapshotFallback();
@@ -2515,6 +2526,7 @@ const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
  * @param {number} [options.minFrpExclusive] FIRMS only: count points whose raw FRP is above this and whose raw confidence is high.
+ * @param {boolean} [options.deferred] Take the layer's records computed off the main thread (`getNearbyRecords`) when it offers them: a panel that reads again when they arrive. `{loading: true}` until the first answer.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
  */
 export function nearbyForLayer(
@@ -2535,6 +2547,7 @@ export function nearbyForLayer(
     throwOnReadError = false,
     onSnapshotFallback,
     minFrpExclusive,
+    deferred = false,
   } = {},
 ) {
   if (
@@ -2654,7 +2667,7 @@ export function nearbyForLayer(
     dataManager,
     layerId,
     module,
-    { throwOnReadError, onSnapshotFallback },
+    { throwOnReadError, onSnapshotFallback, deferred },
     summarize,
   );
 }
