@@ -1088,6 +1088,51 @@ test('setTime moves scene time and draws it, leaving the clock running or not', 
   ports.dispose();
 });
 
+test('a capture under request-render mode with nothing asked for draws the frame it reads', async (t) => {
+  const { widget, scene } = tickingWidget();
+  const log = [];
+  // A context that keeps no drawing buffer: the frame is drawn to be read.
+  scene.context = {
+    _gl: { getContextAttributes: () => ({ preserveDrawingBuffer: false }) },
+  };
+  scene.canvas = {
+    width: 200,
+    height: 100,
+    clientWidth: 200,
+    clientHeight: 100,
+  };
+  scene._renderRequested = false;
+  // As Cesium's Scene#render: under request-render mode, only an asked-for frame draws.
+  scene.render = () => {
+    if (scene.requestRenderMode && !scene._renderRequested) return;
+    scene._renderRequested = false;
+    log.push('drew');
+  };
+  const saved = globalThis.document;
+  globalThis.document = {
+    createElement: () => {
+      const canvas = {
+        width: 0,
+        height: 0,
+        toBlob: (done, type) => done(new Blob(['x'], { type })),
+      };
+      canvas.getContext = () => ({
+        canvas,
+        drawImage: () => log.push('read'),
+      });
+      return canvas;
+    },
+  };
+  t.after(() => {
+    globalThis.document = saved;
+  });
+  const ports = createCesiumPorts(widget, { capabilities: all });
+  const blob = await ports.capture({ type: 'jpeg' });
+  assert.equal(blob.type, 'image/jpeg');
+  assert.deepEqual(log, ['drew', 'read'], 'a frame drawn, then read');
+  ports.dispose();
+});
+
 test('whenSettled under way fails as destroyed once the ports are disposed', async () => {
   const { widget, scene, raise } = tickingWidget();
   scene.primitives = listedPrimitives([]);

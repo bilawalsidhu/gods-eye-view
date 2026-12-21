@@ -603,7 +603,12 @@ export function createCesiumPorts(
    */
   async function capture({ type = 'png', quality, crop, scale = 1 } = {}) {
     if (disposed) throw destroyedError();
-    if (!frameKept()) scene.render(widget.clock.currentTime);
+    if (!frameKept()) {
+      // In request-render mode a scene draws only a frame asked for: asked
+      // here, the read below sees a drawn frame, not a cleared buffer.
+      scene.requestRender();
+      scene.render(widget.clock.currentTime);
+    }
     const out = document.createElement('canvas').getContext('2d');
     copyFrame(out, crop, scale);
     return new Promise((resolve, reject) =>
