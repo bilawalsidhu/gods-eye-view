@@ -66,6 +66,69 @@ import { createMeshSets } from './drawMeshes.js';
 import { createQuadSets } from './drawQuads.js';
 import { createCesiumFields } from './drawFields.js';
 
+// A line's positions as one flat array of numbers, kept to tell whether it
+// has moved: `{x, y, z}` points as their three numbers, `{lon, lat,
+// height}` places as their three and a NaN, a `Float64Array` as it is. A
+// line that moves on every frame writes its flat positions again in the
+// array it kept (`flatPositionsInto`), making nothing new.
+
+// The flat positions `flatPositionsInto` made: held only where it put them,
+// and compared only by value, so written again in place.
+const ownFlats = new WeakSet();
+
+/**
+ * A line's positions as a new flat array of numbers, to compare.
+ * @param {Float64Array|Array<{x: number, y: number, z: number}|{lon: number, lat: number, height?: number}>} positions
+ * @returns {number[]}
+ */
+export function flatPositions(positions) {
+  if (positions instanceof Float64Array) return Array.from(positions);
+  const flat = [];
+  for (const p of positions)
+    if ('x' in p) flat.push(p.x, p.y, p.z);
+    else flat.push(p.lon, p.lat, p.height ?? 0, NaN);
+  return flat;
+}
+
+/**
+ * `flatPositions(positions)` written into `own` when this made it, else in
+ * a new array of this module's own. Keep the array only where it was put,
+ * and compare it only by value: the next call writes it again.
+ * @param {number[]|null|undefined} own
+ * @param {Float64Array|Array<{x: number, y: number, z: number}|{lon: number, lat: number, height?: number}>} positions
+ * @returns {number[]}
+ */
+export function flatPositionsInto(own, positions) {
+  if (own == null || !ownFlats.has(own)) {
+    const made = flatPositions(positions);
+    ownFlats.add(made);
+    return made;
+  }
+  if (positions instanceof Float64Array) {
+    own.length = positions.length;
+    for (let i = 0; i < positions.length; i++) own[i] = positions[i];
+    return own;
+  }
+  let at = 0;
+  for (let i = 0; i < positions.length; i++) {
+    const p = positions[i];
+    if ('x' in p) {
+      own[at] = p.x;
+      own[at + 1] = p.y;
+      own[at + 2] = p.z;
+      at += 3;
+    } else {
+      own[at] = p.lon;
+      own[at + 1] = p.lat;
+      own[at + 2] = p.height ?? 0;
+      own[at + 3] = NaN;
+      at += 4;
+    }
+  }
+  own.length = at;
+  return own;
+}
+
 /** The contract's colour as Cesium's. */
 export function toColor(color, alpha = 1) {
   if (color === undefined || color === null)
@@ -932,8 +995,9 @@ const animating = (record) => record.gpu?.animating();
  *   scene's, with no reason); `date`, the epoch ms a `live` motion clock
  *   reads (by default the system clock's); `now`, the milliseconds settling
  *   waits are timed by (`performance.now` by default); `viewSheetScale`, the
- *   scale view sheets are decoded at (`viewSheetScale` in `ports.js`; 1 by
- *   default).
+ *   scale view sheets are drawn at (`viewSheetScale` in `ports.js`; 1 by
+ *   default): at 0.5, a sheet's half-size copy (`halfImage`) where it has
+ *   one; at any other scale the sheet itself.
  */
 export function createCesiumDraw({
   scene,
@@ -1110,7 +1174,8 @@ export function createCesiumDraw({
         if (patchDrawnIcons(record, list))
           return iconsPatched(ICONS_KEPT, shouldRequest);
         if (onGpu(record, list)) {
-          for (const item of list) items.set(item.id, item);
+          // By index: an iterator per item is a frame's garbage.
+          for (let i = 0; i < list.length; i++) items.set(list[i].id, list[i]);
           record.gpu.write(list);
           return patched(shouldRequest);
         }
@@ -1334,9 +1399,11 @@ export function createCesiumDraw({
     ]) {
       const call = handle[name];
       if (!call) continue;
-      handle[name] = (...args) => {
+      // Three arguments at most (`moveIcons`'s), passed on as given: a rest
+      // array would be made on every call.
+      handle[name] = (a, b, c) => {
         record.clusterKey = null;
-        return call(...args);
+        return call(a, b, c);
       };
     }
     const dispose = handle.dispose;
@@ -5061,16 +5128,6 @@ export function createCesiumDraw({
     };
   }
 
-  /** A line's positions as one flat array of numbers, to compare. */
-  function flatPositions(positions) {
-    if (positions instanceof Float64Array) return Array.from(positions);
-    const flat = [];
-    for (const p of positions)
-      if ('x' in p) flat.push(p.x, p.y, p.z);
-      else flat.push(p.lon, p.lat, p.height ?? 0, NaN);
-    return flat;
-  }
-
   /** Whether a line's age times are `times` (null: it does not fade). */
   const sameTimes = (item, times) =>
     aged(item)
@@ -5388,7 +5445,7 @@ export function createCesiumDraw({
         }
         if (old) deep.remove(old);
         if (batched) {
-          was.overlayFrom = flatPositions(item.positions);
+          was.overlayFrom = flatPositionsInto(was.overlayFrom, item.positions);
           was.overlayShape = overlayShape(item);
           overlayLeft(record, was);
         } else if (item.overlaid) overlayMoved(record, was, item);
@@ -5548,7 +5605,7 @@ export function createCesiumDraw({
         attributes.show,
       );
       was.batched = null;
-      was.positions = flatPositions(item.positions);
+      was.positions = flatPositionsInto(was.positions, item.positions);
       Object.assign(was, addPolyline(record, record.polylines, item, was.id));
       unsettle(record);
       return;
@@ -5564,7 +5621,7 @@ export function createCesiumDraw({
         was.reveal = null;
         // A batch building with it would draw it as it was.
         if (was.shape) {
-          was.positions = flatPositions(item.positions);
+          was.positions = flatPositionsInto(was.positions, item.positions);
           unsettle(record);
         }
         if (shouldRequest) requestRender();
@@ -5577,7 +5634,7 @@ export function createCesiumDraw({
       // settle where it now runs.
       Object.assign(was, addPolyline(record, was.home, item, was.id));
       if (was.shape) {
-        was.positions = flatPositions(item.positions);
+        was.positions = flatPositionsInto(was.positions, item.positions);
         unsettle(record);
       }
       if (shouldRequest) requestRender();
@@ -5586,7 +5643,7 @@ export function createCesiumDraw({
     // Only a change a batch would draw unsettles the set: a show is taken
     // when the batch swaps in, and lines that cannot settle are not in it.
     if (was.shape && (recolour || !flatEquals(item.positions, was.positions))) {
-      was.positions = flatPositions(item.positions);
+      was.positions = flatPositionsInto(was.positions, item.positions);
       unsettle(record);
     }
     // A line sent again where it runs keeps its positions: writing them
@@ -7620,13 +7677,17 @@ export function createCesiumDraw({
                     );
               }
             }
+            // At half scale the sheet's half-size copy is drawn, where it
+            // has one; else the sheet itself.
+            const half =
+              viewSheetScale === 0.5 && sheet.halfImage !== undefined;
             viewSheets.set(
               id,
               Object.freeze({
-                image: sheet.image,
+                image: half ? sheet.halfImage : sheet.image,
                 layout,
                 colour: sheet.colour === true,
-                scale: viewSheetScale,
+                half,
               }),
             );
             if (existed) scene.requestRender();

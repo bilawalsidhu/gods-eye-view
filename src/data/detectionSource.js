@@ -49,6 +49,7 @@ import {
 import { IconSizer } from './iconTrueSize.js';
 import { WGS84 } from '../geo/ellipsoid.js';
 import { EPSILON14, RADIANS_PER_DEGREE, Vec3 } from '../geo/vector.js';
+import { grownCapacity, grownColumn } from './grownColumn.js';
 
 const DEG = Math.PI / 180;
 
@@ -202,31 +203,21 @@ export const OUT_HEADING = 5;
 /** Numbers an override has: x, y, z, bracket half width and half height. */
 export const OVERRIDE_STRIDE = 5;
 
+// Each grown without keeping its old copy (`grownColumn`).
 function grownF64(a, size, per) {
-  const b = new Float64Array(size * per);
-  b.set(a);
-  return b;
+  return grownColumn(a, size * per);
 }
 function grownU8(a, size) {
-  const b = new Uint8Array(size);
-  b.set(a);
-  return b;
+  return grownColumn(a, size);
 }
 function grownU16(a, size) {
-  const b = new Uint16Array(size);
-  b.set(a);
-  return b;
+  return grownColumn(a, size);
 }
 function grownI32(a, size, fill = 0) {
-  const b = new Int32Array(size);
-  if (fill !== 0) b.fill(fill);
-  b.set(a);
-  return b;
+  return grownColumn(a, size, fill);
 }
 function grownU32(a, size) {
-  const b = new Uint32Array(size);
-  b.set(a);
-  return b;
+  return grownColumn(a, size);
 }
 
 /**
@@ -311,10 +302,28 @@ export class DetectionColumns {
     this.records = [];
   }
 
-  /** Grow every column to at least `n` slots. */
+  /**
+   * Grow every column to at least `n` slots: a sixteenth more than it has
+   * room for (`grownCapacity`), not twice, so a column holds little it does
+   * not use.
+   */
   ensureSlots(n) {
     if (n <= this.capacity) return;
-    const size = Math.max(n, this.capacity * 2, 64);
+    this._growSlots(grownCapacity(this.capacity, n));
+  }
+
+  /**
+   * Size every column for `n` slots at once, where how many it will hold is
+   * known before they are written (an answer's rows): one array a column,
+   * `n` long, not one a doubling; a few more than it has room for, an
+   * eighth more (`grownCapacity`). Never shrinks.
+   */
+  reserve(n) {
+    if (n > this.capacity) this._growSlots(grownCapacity(this.capacity, n));
+  }
+
+  /** Every column grown to `size` slots. */
+  _growSlots(size) {
     this.kind = grownU8(this.kind, size);
     this.motion = grownF64(this.motion, size, MOTION_STRIDE);
     this.course = grownF64(this.course, size, 1);
@@ -517,11 +526,10 @@ export class DetectionSource extends DetectionColumns {
     this._stage = new Float64Array(MOTION_STRIDE);
   }
 
-  ensureSlots(n) {
-    if (n <= this.capacity) return;
-    super.ensureSlots(n);
-    this._dirtyFlag = grownU8(this._dirtyFlag, this.capacity);
-    this._dirty = grownI32(this._dirty, this.capacity);
+  _growSlots(size) {
+    super._growSlots(size);
+    this._dirtyFlag = grownU8(this._dirtyFlag, size);
+    this._dirty = grownI32(this._dirty, size);
   }
 
   /** Mark a slot changed. */
