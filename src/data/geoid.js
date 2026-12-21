@@ -124,70 +124,63 @@ const degreesToRadians = (degrees) => {
   return degrees * (Math.PI / 180);
 };
 
-const normalizeRadians = (rads, center = 0) => {
-  return (
-    rads - 2 * Math.PI * Math.floor((rads + Math.PI - center) / (2 * Math.PI))
-  );
-};
-
 const INTERVAL = degreesToRadians(15 / 60);
 
-const getValue = (row, col) => {
-  const k = row * NUM_COLS + col;
-  return grid.getInt16(k * 2, false) / 100;
-};
-
-const linearInterpolation = (a, b, prop) => {
-  return a + (b - a) * prop;
-};
-
-const bilinearInterpolation = (
-  topLeft,
-  bottomLeft,
-  bottomRight,
-  topRight,
-  x,
-  y,
-) => {
-  const top = linearInterpolation(topLeft, topRight, x);
-  const bottom = linearInterpolation(bottomLeft, bottomRight, x);
-  return linearInterpolation(top, bottom, y);
-};
-
-/** egm96-universal's `meanSeaLevel`, over the loaded grid. */
+/**
+ * egm96-universal's `meanSeaLevel`, over the loaded grid: its helpers
+ * (`degreesToRadians`, `normalizeRadians`, `getValue`, the linear and
+ * bilinear interpolations) written out in place, the same operations in the
+ * same order. In Maglev each number passed to one of them or returned, as
+ * they are not inlined, was boxed into a new heap number.
+ */
 function meanSeaLevel(latitude, longitude) {
-  const lat = normalizeRadians(degreesToRadians(latitude));
+  // normalizeRadians(degreesToRadians(latitude)), about 0.
+  const latRadians = latitude * (Math.PI / 180);
+  const lat =
+    latRadians -
+    2 * Math.PI * Math.floor((latRadians + Math.PI - 0) / (2 * Math.PI));
   if (lat > Math.PI || lat < -Math.PI) {
     throw new Error('Invalid latitude');
   }
-  const lon = normalizeRadians(degreesToRadians(longitude));
+  // normalizeRadians(degreesToRadians(longitude)), about 0.
+  const lonRadians = longitude * (Math.PI / 180);
+  const lon =
+    lonRadians -
+    2 * Math.PI * Math.floor((lonRadians + Math.PI - 0) / (2 * Math.PI));
 
   let topRow = Math.floor((Math.PI / 2 - lat) / INTERVAL);
   topRow = topRow === NUM_ROWS - 1 ? topRow - 1 : topRow;
   const bottomRow = topRow + 1;
 
-  const leftCol = Math.floor(normalizeRadians(lon, Math.PI) / INTERVAL);
+  // normalizeRadians(lon, Math.PI).
+  const lonAboutPi =
+    lon - 2 * Math.PI * Math.floor((lon + Math.PI - Math.PI) / (2 * Math.PI));
+  const leftCol = Math.floor(lonAboutPi / INTERVAL);
   const rightCol = (leftCol + 1) % NUM_COLS;
 
-  const topLeft = getValue(topRow, leftCol);
-  const bottomLeft = getValue(bottomRow, leftCol);
-  const bottomRight = getValue(bottomRow, rightCol);
-  const topRight = getValue(topRow, rightCol);
+  // getValue(row, col): the node's centimetres, in metres.
+  const topLeft = grid.getInt16((topRow * NUM_COLS + leftCol) * 2, false) / 100;
+  const bottomLeft =
+    grid.getInt16((bottomRow * NUM_COLS + leftCol) * 2, false) / 100;
+  const bottomRight =
+    grid.getInt16((bottomRow * NUM_COLS + rightCol) * 2, false) / 100;
+  const topRight =
+    grid.getInt16((topRow * NUM_COLS + rightCol) * 2, false) / 100;
 
-  const lonLeft = normalizeRadians(leftCol * INTERVAL);
+  // normalizeRadians(leftCol * INTERVAL), about 0.
+  const lonLeftRadians = leftCol * INTERVAL;
+  const lonLeft =
+    lonLeftRadians -
+    2 * Math.PI * Math.floor((lonLeftRadians + Math.PI - 0) / (2 * Math.PI));
   const latTop = Math.PI / 2 - topRow * INTERVAL;
 
   const leftProp = (lon - lonLeft) / INTERVAL;
   const topProp = (latTop - lat) / INTERVAL;
 
-  return bilinearInterpolation(
-    topLeft,
-    bottomLeft,
-    bottomRight,
-    topRight,
-    leftProp,
-    topProp,
-  );
+  // bilinearInterpolation: along the top and bottom rows, then between them.
+  const top = topLeft + (topRight - topLeft) * leftProp;
+  const bottom = bottomLeft + (bottomRight - bottomLeft) * leftProp;
+  return top + (bottom - top) * topProp;
 }
 
 /**
