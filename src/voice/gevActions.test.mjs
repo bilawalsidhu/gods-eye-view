@@ -1,5 +1,6 @@
 import { createReferentRegistry } from './referents.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
+import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { test } from 'node:test';
 import { turns, until } from '../testSupport/until.mjs';
 import { useRunsStore } from '../ui/stores/runs.js';
@@ -772,9 +773,14 @@ const viewRecoveryRunner = (placeSearch) =>
   });
 
 test('a fly-to with a frozen place search, or none, answers instead of throwing', async () => {
-  const none = await viewRecoveryRunner()('fly_to_location', {
-    query: 'Atlantis Qwz',
-  });
+  // The file's runner wrapper brings a real geocoder; "none" is the
+  // unavailable service itself, so nothing here reaches the network.
+  const none = await viewRecoveryRunner(unavailablePlaceSearch)(
+    'fly_to_location',
+    {
+      query: 'Atlantis Qwz',
+    },
+  );
   assert.equal(none.code, 'PLACE_SEARCH_UNAVAILABLE');
   const frozen = viewRecoveryRunner(
     Object.freeze({
