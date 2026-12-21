@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GeoImportError, loadGeoFile } from './geoFileImport.js';
 import {
   bundleShapefileFiles,
-  prjIsProjected,
+  prjKind,
   readDbfNames,
   readShpGeometries,
   shapefilePartsFile,
@@ -97,21 +97,23 @@ function shp(type, records) {
 }
 
 /**
- * A `.dbf` with character `fields` ({name, length}) and `rows` of values
- * (strings, written as UTF-8, or raw bytes). `deleted` marks rows by index.
+ * A `.dbf` with character `fields` ({name, length}, or `nameBytes` for a raw
+ * name) and `rows` of values (strings, written as UTF-8, or raw bytes).
+ * `deleted` marks rows by index; `ldid` is the language driver byte.
  */
-function dbf(fields, rows, { deleted = [] } = {}) {
+function dbf(fields, rows, { deleted = [], ldid = 0 } = {}) {
   const headerLength = 32 + fields.length * 32 + 1;
   const recordLength = 1 + fields.reduce((n, f) => n + f.length, 0);
   const bytes = new Uint8Array(headerLength + rows.length * recordLength + 1);
   const view = new DataView(bytes.buffer);
   bytes[0] = 3;
+  bytes[29] = ldid;
   view.setUint32(4, rows.length, true);
   view.setUint16(8, headerLength, true);
   view.setUint16(10, recordLength, true);
   fields.forEach((field, i) => {
     const at = 32 + i * 32;
-    bytes.set(encode(field.name), at);
+    bytes.set((field.nameBytes || encode(field.name)).subarray(0, 11), at);
     bytes[at + 11] = (field.type || 'C').charCodeAt(0);
     bytes[at + 16] = field.length;
   });
@@ -255,20 +257,207 @@ test('malformed or unsupported .shp files throw before drawing anything', () => 
 });
 
 test('projected coordinates are refused, from the .prj or from the numbers', () => {
-  assert.equal(prjIsProjected(UTM), true);
-  assert.equal(prjIsProjected(WGS84), false);
-  assert.equal(prjIsProjected('GEOGCRS["GDA2020",DATUM["GDA2020"]]'), false);
-  assert.equal(prjIsProjected(''), null);
-  const refusal = (error) =>
-    error instanceof GeoImportError &&
-    /projected coordinates/.test(error.message);
+  assert.equal(prjKind(UTM), 'projected');
+  assert.equal(prjKind(WGS84), 'geographic');
+  assert.equal(prjKind('GEOGCRS["GDA2020",DATUM["GDA2020"]]'), 'geographic');
+  assert.equal(prjKind(''), 'absent');
+  // A .prj that was not converted first is refused naming its system.
   assert.throws(
     () => shapefilesToGeoJson([{ shp: shp(5, [[OUTER]]), prj: encode(UTM) }]),
-    refusal,
+    (error) =>
+      error instanceof GeoImportError &&
+      /coordinate system, WGS 1984 UTM Zone 55S, cannot be converted/.test(
+        error.message,
+      ),
   );
   assert.throws(
     () => shapefilesToGeoJson([{ shp: shp(1, [[500000, 6250000]]) }]),
-    refusal,
+    (error) =>
+      error instanceof GeoImportError &&
+      /projected coordinates but has no \.prj/.test(error.message),
+  );
+});
+
+test('a .prj is read as absent, geographic, projected or unrecognised', () => {
+  const vertical =
+    'VERT_CS["ODN height",VERT_DATUM["Ordnance Datum Newlyn",2005]]';
+  assert.equal(prjKind('\ufeff  \n'), 'absent');
+  assert.equal(
+    prjKind(`COMPD_CS["UTM + height",${UTM},${vertical}]`),
+    'projected',
+  );
+  assert.equal(
+    prjKind(`COMPD_CS["WGS 84 + height",${WGS84},${vertical}]`),
+    'geographic',
+  );
+  assert.equal(
+    prjKind(
+      'BOUNDCRS[SOURCECRS[PROJCRS["x",BASEGEOGCRS["y"]]],TARGETCRS[GEOGCRS["WGS 84"]]]',
+    ),
+    'projected',
+  );
+  assert.equal(
+    prjKind(UTM.replace(/\[/g, '(').replace(/\]/g, ')')),
+    'projected',
+  );
+  assert.equal(prjKind('GEOGCS("WGS 84",DATUM("WGS_1984"))'), 'geographic');
+  assert.equal(
+    prjKind('LOCAL_CS["site grid",LOCAL_DATUM["x",0]]'),
+    'unrecognised',
+  );
+  assert.equal(prjKind('not well-known text'), 'unrecognised');
+});
+
+test('a truncated .shp is refused, not read as a shorter file', () => {
+  const full = shp(1, [
+    [1, 1],
+    [2, 2],
+    [3, 3],
+  ]);
+  assert.equal(readShpGeometries(full).geometries.length, 3);
+  // Cut after the first record, and four bytes into the second's header.
+  assert.throws(() => readShpGeometries(full.slice(0, 128)), /Truncated/);
+  assert.throws(() => readShpGeometries(full.slice(0, 132)), /Truncated/);
+  // A declared length ending inside a record header is cut short too.
+  const cut = full.slice();
+  new DataView(cut.buffer).setInt32(24, 132 / 2, false);
+  assert.throws(() => readShpGeometries(cut), /Truncated/);
+});
+
+test('rings written in reversed winding still give their holes', () => {
+  // Counter-clockwise outside and clockwise holes, as RFC 7946 orders them.
+  const outer = OUTER.slice().reverse();
+  const hole = HOLE.slice().reverse();
+  const [reversed] = readShpGeometries(shp(5, [[outer, hole]])).geometries;
+  assert.equal(reversed.type, 'Polygon');
+  assert.equal(reversed.coordinates.length, 2);
+  assert.ok(area(reversed.coordinates[0]) > 0, 'outer ring counter-clockwise');
+  assert.ok(area(reversed.coordinates[1]) < 0, 'hole clockwise');
+  assert.deepEqual(reversed.coordinates[0], outer);
+  // An island in a lake stays its own polygon, in either winding.
+  const lake = [
+    [1, 1],
+    [9, 1],
+    [9, 9],
+    [1, 9],
+    [1, 1],
+  ];
+  const island = [
+    [4, 4],
+    [4, 6],
+    [6, 6],
+    [6, 4],
+    [4, 4],
+  ];
+  const reverse = (ring) => ring.slice().reverse();
+  for (const rings of [
+    [OUTER, lake, island],
+    [reverse(OUTER), reverse(lake), reverse(island)],
+  ]) {
+    const [geometry] = readShpGeometries(shp(5, [rings])).geometries;
+    assert.equal(geometry.type, 'MultiPolygon');
+    assert.deepEqual(
+      geometry.coordinates.map((polygon) => polygon.length).sort(),
+      [1, 2],
+    );
+  }
+});
+
+test('a .dbf header that does not fit its file is refused', () => {
+  const ok = () => dbf([{ name: 'NAME', length: 4 }], [['A'], ['B']]);
+  assert.deepEqual(readDbfNames(ok()).names, ['A', 'B']);
+  // Record length 0 with a large count: refused, not read 100,000 times.
+  const empty = ok();
+  new DataView(empty.buffer).setUint16(10, 0, true);
+  new DataView(empty.buffer).setUint32(4, 100000, true);
+  assert.throws(() => readDbfNames(empty), /dbf/);
+  // A field wider than its record would read the next record.
+  const wide = ok();
+  wide[32 + 16] = 8;
+  assert.throws(() => readDbfNames(wide), /dbf/);
+  // A header longer than the file.
+  const long = ok();
+  new DataView(long.buffer).setUint16(8, long.length + 1, true);
+  assert.throws(() => readDbfNames(long), /dbf/);
+  // More records declared than the file holds: only those it holds.
+  const short = ok();
+  new DataView(short.buffer).setUint32(4, 100000, true);
+  assert.deepEqual(readDbfNames(short).names, ['A', 'B']);
+});
+
+test('numeric .cpg code pages decode with their own encodings', () => {
+  for (const [cpg, bytes, text] of [
+    ['932', [0x93, 0x8c, 0x8b, 0x9e], '東京'],
+    ['936', [0xb1, 0xb1, 0xbe, 0xa9], '北京'],
+    ['949', [0xbc, 0xad, 0xbf, 0xef], '서울'],
+    ['950', [0xa5, 0x78, 0xa5, 0x5f], '台北'],
+    ['866', [0x8c, 0xae, 0xe1, 0xaa, 0xa2, 0xa0], 'Москва'],
+    ['1251', [0xcc, 0xee, 0xf1, 0xea, 0xe2, 0xe0], 'Москва'],
+    ['65001', [...encode('Zürich')], 'Zürich'],
+  ]) {
+    const file = dbf(
+      [{ name: 'NAME', length: bytes.length }],
+      [[new Uint8Array(bytes)]],
+    );
+    assert.equal(readDbfNames(file, encode(cpg)).names[0], text, `.cpg ${cpg}`);
+  }
+});
+
+test('field names decode like the values', () => {
+  const file = dbf(
+    [{ name: 'x', nameBytes: encode('Café'), length: 4 }],
+    [['abc']],
+  );
+  assert.deepEqual(readDbfNames(file, encode('UTF-8')).records[0], [
+    ['Café', 'abc'],
+  ]);
+  assert.deepEqual(readDbfNames(file).records[0], [['Café', 'abc']]);
+  const cyrillic = new Uint8Array([0xc8, 0xcc, 0xdf]); // ИМЯ in Windows-1251
+  const named = dbf([{ name: 'x', nameBytes: cyrillic, length: 3 }], [['abc']]);
+  assert.deepEqual(readDbfNames(named, encode('1251')).records[0], [
+    ['ИМЯ', 'abc'],
+  ]);
+});
+
+test('without a .cpg, the .dbf language driver names the encoding', () => {
+  const moscow = new Uint8Array([0xcc, 0xee, 0xf1, 0xea, 0xe2, 0xe0]);
+  const fields = [{ name: 'NAME', length: 6 }];
+  assert.equal(
+    readDbfNames(dbf(fields, [[moscow]], { ldid: 0xc9 })).names[0],
+    'Москва',
+  );
+  // A .cpg still wins over it.
+  assert.equal(
+    readDbfNames(dbf(fields, [[moscow]], { ldid: 0xc9 }), encode('1252'))
+      .names[0],
+    'Ìîñêâà',
+  );
+  const tokyo = new Uint8Array([0x93, 0x8c, 0x8b, 0x9e]);
+  assert.equal(
+    readDbfNames(dbf([{ name: 'NAME', length: 4 }], [[tokyo]], { ldid: 0x13 }))
+      .names[0],
+    '東京',
+  );
+  // No driver byte: UTF-8, else Windows-1252, as before.
+  assert.equal(readDbfNames(dbf(fields, [[moscow]])).names[0], 'Ìîñêâà');
+});
+
+test('integers too large for a number keep their digits', () => {
+  const file = dbf(
+    [
+      { name: 'NAME', length: 2 },
+      { name: 'ID', type: 'N', length: 19 },
+    ],
+    [
+      ['a', '1234567890123456789'],
+      ['b', '1234567890123456790'],
+      ['c', '9007199254740991'],
+      ['d', '12.5'],
+    ],
+  );
+  assert.deepEqual(
+    readDbfNames(file).records.map((record) => record[1][1]),
+    ['1234567890123456789', '1234567890123456790', 9007199254740991, 12.5],
   );
 });
 
@@ -387,6 +576,41 @@ test('parts picked together import as one item; others pass through', () => {
   });
   assert.equal(out[2], lone, 'a lone .shp imports by itself');
   assert.equal(out[3], orphan, 'a part without its .shp is explained later');
+});
+
+test('the sidecars ArcGIS and QGIS write beside a .shp join its bundle', () => {
+  const file = (name) => ({ name, size: 1 });
+  const parts = ['roads.shp', 'roads.shx', 'roads.dbf', 'roads.prj'].map(file);
+  const sidecars = [
+    'roads.sbn',
+    'roads.sbx',
+    'roads.shp.xml',
+    'Roads.QIX',
+    'roads.fix',
+    'roads.aih',
+    'roads.ain',
+    'roads.NAME.atx',
+  ].map(file);
+  const lakes = file('lakes.shp');
+  const lakesIndex = file('lakes.qix');
+  const strayIndex = file('rivers.sbn');
+  const out = bundleShapefileFiles([
+    ...sidecars,
+    ...parts,
+    lakes,
+    lakesIndex,
+    strayIndex,
+  ]);
+  assert.equal(out.length, 3);
+  assert.deepEqual(Object.keys(out[0].shapefileParts).sort(), [
+    'dbf',
+    'prj',
+    'shp',
+    'shx',
+  ]);
+  assert.equal(out[0].size, 4, 'the sidecars stay out of the zip');
+  assert.equal(out[1], lakes, 'a .shp with only a sidecar imports by itself');
+  assert.equal(out[2], strayIndex, 'a sidecar without its .shp passes through');
 });
 
 test('a zip lists each Shapefile with its parts, skipping Mac resource forks', () => {

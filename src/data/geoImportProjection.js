@@ -21,6 +21,10 @@ const NTF = '-168,-60,320';
 const NAD27 = '-8,160,176';
 // Tokyo (Japan): 1 m at Japan's geodetic origin.
 const TOKYO = '-146.414,507.337,680.507';
+// ED50 (Europe): EPSG:1133, the western European mean; about 10 m.
+const ED50 = '-87,-98,-121';
+// Pulkovo 1942 (Russia): EPSG:1254; about 10 m.
+const PULKOVO_1942 = '28,-130,-95';
 
 /** The shifts by DATUM name, without case, punctuation or a leading `D_`. */
 const DATUM_SHIFTS = new Map([
@@ -33,6 +37,10 @@ const DATUM_SHIFTS = new Map([
   ['northamericandatum1927', NAD27],
   ['nad27', NAD27],
   ['tokyo', TOKYO],
+  ['european1950', ED50],
+  ['europeandatum1950', ED50],
+  ['ed50', ED50],
+  ['pulkovo1942', PULKOVO_1942],
 ]);
 
 const stripBom = (text) => String(text ?? '').replace(/^﻿/, '');
@@ -40,16 +48,19 @@ const stripBom = (text) => String(text ?? '').replace(/^﻿/, '');
 /**
  * The system's name from its `.prj`, readable: the part after the last
  * " / " (EPSG's "OSGB 1936 / British National Grid"), underscores as spaces
- * (ESRI's "British_National_Grid"). Unnamed, its projection method's name.
+ * (ESRI's "British_National_Grid"). The projected system's own name, also
+ * inside a wrapper (COMPD_CS); unnamed, its projection method's name; with
+ * neither, the outermost name (LOCAL_CS).
  * @param {string} wkt
  * @returns {string}
  */
 export function projectionName(wkt) {
   const text = stripBom(wkt);
-  const own = /^\s*(?:PROJCS|PROJCRS|PROJECTEDCRS)\s*\[\s*"([^"]*)"/i.exec(
+  const own = /\b(?:PROJCS|PROJCRS|PROJECTEDCRS)\s*[[(]\s*"([^"]*)"/i.exec(
     text,
   )?.[1];
-  const method = /\b(?:PROJECTION|METHOD)\s*\[\s*"([^"]*)"/i.exec(text)?.[1];
+  const method = /\b(?:PROJECTION|METHOD)\s*[[(]\s*"([^"]*)"/i.exec(text)?.[1];
+  const outer = /^\s*\w+\s*[[(]\s*"([^"]*)"/.exec(text)?.[1];
   const readable = (name) =>
     String(name ?? '')
       .split(' / ')
@@ -58,7 +69,20 @@ export function projectionName(wkt) {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80);
-  return readable(own) || readable(method) || '?';
+  return readable(own) || readable(method) || readable(outer) || '?';
+}
+
+/**
+ * The refusal for a coordinate system that cannot be converted, naming it.
+ * @param {string} system As `projectionName` gives it.
+ * @returns {GeoImportError}
+ */
+export function unreadableSystemError(system) {
+  return new GeoImportError(
+    `That Shapefile’s coordinate system, ${system}, cannot be converted to longitude and latitude.`,
+    UNREADABLE,
+    { system },
+  );
 }
 
 /** The index of the `]` closing the bracket opened at `open`, or -1. */
@@ -111,11 +135,7 @@ export async function projectionToLonLat(wkt) {
     ({ forward } = proj4(withDatumShift(wkt), 'WGS84'));
   } catch {
     // proj4 throws strings as well as errors.
-    throw new GeoImportError(
-      `That Shapefile’s coordinate system, ${system}, cannot be converted to longitude and latitude.`,
-      UNREADABLE,
-      { system },
-    );
+    throw unreadableSystemError(system);
   }
   return {
     system,

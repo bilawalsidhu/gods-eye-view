@@ -8,6 +8,7 @@ import {
   withDatumShift,
 } from './geoImportProjection.js';
 import {
+  convertProjectedShapefiles,
   shapefilePartsFile,
   shapefilesToGeoJson,
 } from './geoImportShapefile.js';
@@ -251,6 +252,100 @@ test('a known point of each system lands where it belongs', async () => {
   }
   const { toLonLat } = await projectionToLonLat(SYSTEMS['Antarctic polar']);
   assert.ok(Math.abs(toLonLat(0, 0)[1] + 90) < 1e-9);
+});
+
+test('ED50 and Pulkovo 1942 .prj files without a shift get EPSG’s', async () => {
+  const INTERNATIONAL = '"International_1924",6378388.0,297.0';
+  const KRASOVSKY = '"Krasovsky_1940",6378245.0,298.3';
+  const withShift = (wkt, shift) =>
+    wkt.replace(/(SPHEROID\[[^\]]*\])/, `$1,TOWGS84[${shift}]`);
+  // [.prj as ESRI writes it, x/y in the file, EPSG's 3-parameter shift]
+  const cases = [
+    [
+      // Barcelona; EPSG:1133, ED50 to WGS 84 (1). 154 m off unshifted.
+      projcs(
+        'ED_1950_UTM_Zone_31N',
+        GCS('GCS_European_1950', 'D_European_1950', INTERNATIONAL),
+        'Transverse_Mercator',
+        TM(3, 0.9996, 500000, 0),
+      ),
+      [430000, 4580000],
+      '-87,-98,-121',
+    ],
+    [
+      // Moscow; EPSG:1254, Pulkovo 1942 to WGS 84 (1). 117 m off unshifted.
+      projcs(
+        'Pulkovo_1942_GK_Zone_7',
+        GCS('GCS_Pulkovo_1942', 'D_Pulkovo_1942', KRASOVSKY),
+        'Gauss_Kruger',
+        TM(39, 1, 7500000, 0),
+      ),
+      [7413000, 6180000],
+      '28,-130,-95',
+    ],
+  ];
+  for (const [wkt, xy, shift] of cases) {
+    const read = (await projectionToLonLat(wkt)).toLonLat(...xy);
+    const expected = (await projectionToLonLat(withShift(wkt, shift))).toLonLat(
+      ...xy,
+    );
+    // The same datum under a name outside the table: no shift.
+    const unlisted = wkt.replace(/DATUM\["D_/, 'DATUM["D_Unlisted_');
+    const unshifted = (await projectionToLonLat(unlisted)).toLonLat(...xy);
+    assert.ok(metres(read, expected) < 0.01, projectionName(wkt));
+    assert.ok(metres(unshifted, expected) > 100, 'the shift matters here');
+  }
+});
+
+test('a .prj wrapping a projected system converts; one naming none is refused', async () => {
+  const shp = polygonShp([square(530000, 180000)]);
+  const vertical =
+    'VERT_CS["ODN height",VERT_DATUM["Ordnance Datum Newlyn",2005],UNIT["metre",1]]';
+  const UTM32 = projcs(
+    'WGS_1984_UTM_Zone_32N',
+    WGS84,
+    'Transverse_Mercator',
+    TM(9, 0.9996, 500000, 0),
+  );
+  const BOUND = `BOUNDCRS[SOURCECRS[PROJCRS["WGS 84 / UTM zone 32N",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["UTM zone 32N",METHOD["Transverse Mercator",ID["EPSG",9807]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Longitude of natural origin",9,ANGLEUNIT["degree",0.0174532925199433]],PARAMETER["Scale factor at natural origin",0.9996,SCALEUNIT["unity",1]],PARAMETER["False easting",500000,LENGTHUNIT["metre",1]],PARAMETER["False northing",0,LENGTHUNIT["metre",1]]],CS[Cartesian,2],AXIS["easting",east,ORDER[1],LENGTHUNIT["metre",1]],AXIS["northing",north,ORDER[2],LENGTHUNIT["metre",1]]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["latitude",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["longitude",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]]]],ABRIDGEDTRANSFORMATION["WGS 84 to WGS 84",METHOD["Geocentric translations (geog2D domain)",ID["EPSG",9603]],PARAMETER["X-axis translation",0,ID["EPSG",8605]],PARAMETER["Y-axis translation",0,ID["EPSG",8606]],PARAMETER["Z-axis translation",0,ID["EPSG",8607]]]]`;
+  // [.prj, x/y, where it belongs, the system named]
+  const cases = [
+    [
+      `COMPD_CS["OSGB 1936 / British National Grid + ODN height",${BRITISH_GRID_GDAL},${vertical}]`,
+      [530000, 180000],
+      [-0.12835394, 51.50399083],
+      'British National Grid',
+    ],
+    [BOUND, [500000, 5400000], [9, 48.753013], 'UTM zone 32N'],
+    [
+      UTM32.replace(/\[/g, '(').replace(/\]/g, ')'),
+      [500000, 5400000],
+      [9, 48.753013],
+      'WGS 1984 UTM Zone 32N',
+    ],
+  ];
+  for (const [prj, xy, expected, name] of cases) {
+    const { shapefiles, systems } = await convertProjectedShapefiles([
+      { shp, prj: new TextEncoder().encode(prj) },
+    ]);
+    assert.deepEqual(systems, [name]);
+    assert.ok(metres(shapefiles[0].toLonLat(...xy), expected) < 1, name);
+  }
+  await assert.rejects(
+    convertProjectedShapefiles([
+      {
+        shp,
+        prj: new TextEncoder().encode(
+          'LOCAL_CS["site grid",LOCAL_DATUM["x",0],UNIT["metre",1]]',
+        ),
+      },
+    ]),
+    (error) =>
+      error instanceof GeoImportError &&
+      error.message ===
+        'That Shapefile’s coordinate system, site grid, cannot be converted to longitude and latitude.' &&
+      error.values.system === 'site grid',
+  );
 });
 
 test('a datum shift is added only where the .prj has none', () => {

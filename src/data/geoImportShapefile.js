@@ -11,7 +11,11 @@ import {
   IMPORT_FIELDS,
   importFields,
 } from './geoImportShared.js';
-import { projectionToLonLat } from './geoImportProjection.js';
+import {
+  projectionName,
+  projectionToLonLat,
+  unreadableSystemError,
+} from './geoImportProjection.js';
 import { msg } from '../i18n/marker.js';
 
 /** The files of one Shapefile, by extension. */
@@ -22,6 +26,11 @@ export const SHAPEFILE_PARTS = Object.freeze([
   'prj',
   'cpg',
 ]);
+
+// Indexes and metadata ArcGIS and QGIS write beside a `.shp`, which the
+// import does not read: `roads.sbn`, `roads.shp.xml`, `roads.NAME.atx`.
+const SIDECAR =
+  /(?:\.(?:sbn|sbx|qix|fix|aih|ain|qpj|qmd)|\.shp\.xml|\.[^.]+\.atx)$/i;
 
 const PROJECTED = msg(
   'That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.',
@@ -66,7 +75,8 @@ export function lonePartError() {
  * Fold the parts of each Shapefile among `files` into one item, so a person
  * can pick or drop the `.shp` with its `.dbf` and `.prj` together. A `.shp`
  * with companions becomes `{name, size, shapefileParts}`; a lone `.shp`, a
- * part without its `.shp` and every other file pass through unchanged.
+ * part without its `.shp` and every other file pass through unchanged. The
+ * sidecars of a `.shp` among them (`.sbn`, `.qix`, ...) are left out.
  * @param {Array<File>} files
  * @returns {Array<File|{name: string, size: number, shapefileParts: object}>}
  */
@@ -85,7 +95,11 @@ export function bundleShapefileFiles(files) {
   }
   return files.flatMap((file) => {
     const part = shapefilePart(file?.name);
-    if (!part) return [file];
+    if (!part) {
+      const name = String(file?.name || '');
+      const base = name.replace(SIDECAR, '').toLowerCase();
+      return SIDECAR.test(name) && groups.get(base)?.shp ? [] : [file];
+    }
     const parts = groups.get(baseOf(file));
     if (!parts.shp || Object.keys(parts).length === 1) return [file];
     if (parts[part] !== file) return [];
@@ -193,20 +207,40 @@ export function shapefilesInZip(entries) {
   return found;
 }
 
+const WKT_KINDS = new Map([
+  ['PROJCS', 'projected'],
+  ['PROJCRS', 'projected'],
+  ['PROJECTEDCRS', 'projected'],
+  ['GEOGCS', 'geographic'],
+  ['GEOGCRS', 'geographic'],
+  ['GEOGRAPHICCRS', 'geographic'],
+  ['GEODCRS', 'geographic'],
+  ['GEODETICCRS', 'geographic'],
+]);
+/** Wrappers proj4 reads as the system they hold. */
+const WKT_WRAPPERS = new Set(['COMPD_CS', 'COMPOUNDCRS', 'BOUNDCRS']);
+
 /**
- * What a `.prj` says about its coordinates: true for a projected system,
- * false for a geographic one, null when the text names neither.
- * @param {string} text Well-known text.
- * @returns {boolean|null}
+ * What a `.prj` says about its coordinates: `absent` with no text,
+ * `projected` or `geographic` for such a system, also as the first system in
+ * a wrapper proj4 reads (COMPD_CS, BOUNDCRS), and `unrecognised` for
+ * anything else (LOCAL_CS).
+ * @param {string} text Well-known text, with `[` or `(` brackets.
+ * @returns {'absent'|'geographic'|'projected'|'unrecognised'}
  */
-export function prjIsProjected(text) {
+export function prjKind(text) {
   const head = String(text || '')
     .replace(/^﻿/, '')
-    .trimStart()
+    .trim()
     .toUpperCase();
-  if (/^(PROJCS|PROJCRS|PROJECTEDCRS)\s*\[/.test(head)) return true;
-  if (/^(GEOGCS|GEOGCRS|GEOGRAPHICCRS)\s*\[/.test(head)) return false;
-  return null;
+  if (!head) return 'absent';
+  const keywords = head.match(/\b\w+(?=\s*[[(])/g) || [];
+  const systems = WKT_WRAPPERS.has(keywords[0])
+    ? keywords
+    : keywords.slice(0, 1);
+  for (const keyword of systems)
+    if (WKT_KINDS.has(keyword)) return WKT_KINDS.get(keyword);
+  return 'unrecognised';
 }
 
 /**
@@ -231,7 +265,8 @@ export function readShpGeometries(
   const fileType = view.getInt32(32, true);
   if (fileType !== 0 && !SHAPE_KINDS.has(fileType))
     throw new Error(`Unsupported shape type ${fileType}`);
-  const end = Math.min(bytes.length, view.getInt32(24, false) * 2);
+  const end = view.getInt32(24, false) * 2;
+  if (end > bytes.length) throw new Error('Truncated file');
   const geometries = [];
   let positions = 0;
   let offset = 100;
@@ -297,6 +332,7 @@ export function readShpGeometries(
     if (positions > maxPositions) return { geometries, positions, over: true };
     geometries.push(geometry);
   }
+  if (offset < end) throw new Error('Truncated record');
   return { geometries, positions, over: false };
 }
 
@@ -353,10 +389,24 @@ function ringContains(ring, [x, y]) {
   return inside;
 }
 
+/** A ring's `[west, south, east, north]`. */
+function ringBox(ring) {
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of ring) {
+    if (x < box[0]) box[0] = x;
+    if (y < box[1]) box[1] = y;
+    if (x > box[2]) box[2] = x;
+    if (y > box[3]) box[3] = y;
+  }
+  return box;
+}
+
 /**
  * Shapefile rings are clockwise outside and counter-clockwise for holes.
  * Each hole joins the first outer ring that contains it; a hole inside none
- * is drawn as an outer ring. Rings come out in GeoJSON's (RFC 7946) order:
+ * is drawn as an outer ring. An outer ring inside another, and not in one of
+ * its holes, is a hole written the other way round (as RFC 7946 orders
+ * rings): it joins that ring. Rings come out in GeoJSON's (RFC 7946) order:
  * outer counter-clockwise, holes clockwise.
  */
 function polygonGeometry(parts) {
@@ -368,23 +418,106 @@ function polygonGeometry(parts) {
     if (area < 0) outers.push([ring.slice().reverse()]);
     else if (area > 0) holes.push(ring);
   }
+  const clockwise = outers.length;
   for (const hole of holes) {
     const owner = outers.find((polygon) => ringContains(polygon[0], hole[0]));
     if (owner) owner.push(hole.slice().reverse());
     else outers.push([hole]);
   }
+  // Every counter-clockwise ring a hole: the winding is the format's own.
+  // Otherwise a clockwise ring may be a hole written the other way round.
+  if (outers.length === clockwise) return polygonResult(outers);
+  const boxes = new Map(
+    outers.map((polygon) => [polygon, ringBox(polygon[0])]),
+  );
+  for (let i = clockwise - 1; i >= 0; i--) {
+    const [ring, ...inner] = outers[i];
+    const [x, y] = ring[0];
+    const owner = outers.find((polygon, j) => {
+      const box = boxes.get(polygon);
+      if (
+        j === i ||
+        !box ||
+        x < box[0] ||
+        x > box[2] ||
+        y < box[1] ||
+        y > box[3]
+      )
+        return false;
+      return (
+        ringContains(polygon[0], ring[0]) &&
+        !polygon.slice(1).some((hole) => ringContains(hole, ring[0]))
+      );
+    });
+    if (!owner) continue;
+    outers.splice(i, 1);
+    owner.push(ring.slice().reverse());
+    // What it held as holes were islands in that hole.
+    for (const hole of inner) outers.push([hole.slice().reverse()]);
+  }
+  return polygonResult(outers);
+}
+
+function polygonResult(outers) {
   if (!outers.length) return null;
   return outers.length === 1
     ? { type: 'Polygon', coordinates: outers[0] }
     : { type: 'MultiPolygon', coordinates: outers };
 }
 
-/** The `.cpg` encoding label as a TextDecoder label: `1252` → `windows-1252`. */
-function decoderFor(cpg) {
+/** Windows code pages by number, as TextDecoder labels. */
+const CODE_PAGES = new Map([
+  [866, 'ibm866'],
+  [874, 'windows-874'],
+  [932, 'shift_jis'],
+  [936, 'gbk'],
+  [949, 'euc-kr'],
+  [950, 'big5'],
+  [65001, 'utf-8'],
+]);
+for (let page = 1250; page <= 1258; page++)
+  CODE_PAGES.set(page, `windows-${page}`);
+
+/**
+ * The code page a `.dbf`'s language driver byte names (where the platform
+ * decodes it), for a file without a `.cpg`. The Windows-1252 ones are left
+ * out: without a `.cpg` text falls back to Windows-1252 anyway.
+ */
+const DRIVER_CODE_PAGES = new Map([
+  [0x13, 932],
+  [0x26, 866],
+  [0x4d, 936],
+  [0x4e, 949],
+  [0x4f, 950],
+  [0x50, 874],
+  [0x65, 866],
+  [0x78, 950],
+  [0x79, 949],
+  [0x7a, 936],
+  [0x7b, 932],
+  [0x7c, 874],
+  [0xc8, 1250],
+  [0xc9, 1251],
+  [0xca, 1254],
+  [0xcb, 1253],
+  [0xcc, 1257],
+]);
+
+/**
+ * The `.cpg` encoding label as a TextDecoder: a code page by its number
+ * (`1252`, `CP936`) or a label as given (`UTF-8`). Without a `.cpg`, the
+ * code page `driver` names, if any.
+ */
+function decoderFor(cpg, driver) {
   const label = new TextDecoder().decode(cpg || new Uint8Array()).trim();
-  const codePage = /^(?:ANSI\s*|CP\s*)?(\d{3,4})$/i.exec(label)?.[1];
+  const codePage = label
+    ? /^(?:ANSI\s*|CP\s*)?(\d{3,5})$/i.exec(label)?.[1]
+    : DRIVER_CODE_PAGES.get(driver);
   try {
-    if (codePage) return new TextDecoder(`windows-${codePage}`);
+    if (codePage) {
+      const name = CODE_PAGES.get(Number(codePage));
+      return name ? new TextDecoder(name) : null;
+    }
     if (label) return new TextDecoder(label);
   } catch {
     // An encoding the platform does not know: guess as below.
@@ -409,9 +542,11 @@ function nameField(fields) {
 
 /**
  * Read each record's name and fields from a `.dbf`, and which records are
- * deleted. Without a `.cpg`, text is read as UTF-8, or as Windows-1252 when
- * it is not valid UTF-8. A record's fields are its non-empty values
- * (`importFields`): numbers as numbers, dates as `YYYY-MM-DD`.
+ * deleted. Without a `.cpg`, text is read in the code page the language
+ * driver byte names, else as UTF-8, or as Windows-1252 when it is not valid
+ * UTF-8. A record's fields are its non-empty values (`importFields`): numbers
+ * as numbers (integers too large for one as their digits), dates as
+ * `YYYY-MM-DD`. A header that does not fit its file throws a plain Error.
  * @param {Uint8Array} bytes
  * @param {Uint8Array} [cpg]
  * @returns {{names: Array<string|undefined>, deleted: boolean[],
@@ -426,17 +561,29 @@ export function readDbfNames(bytes, cpg) {
   const count = view.getUint32(4, true);
   const headerLength = view.getUint16(8, true);
   const recordLength = view.getUint16(10, true);
+  if (headerLength < 32 || headerLength > bytes.length)
+    throw new Error('Bad .dbf header');
+  const given = decoderFor(cpg, bytes[29]);
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const latin = new TextDecoder('windows-1252');
+  const decode = (value) => {
+    if (given) return given.decode(value);
+    try {
+      return utf8.decode(value);
+    } catch {
+      return latin.decode(value);
+    }
+  };
   const fields = [];
   let at = 1;
   for (
     let offset = 32;
-    offset + 32 <= Math.min(headerLength, bytes.length) &&
-    bytes[offset] !== 0x0d;
+    offset + 32 <= headerLength && bytes[offset] !== 0x0d;
     offset += 32
   ) {
     const raw = bytes.subarray(offset, offset + 11);
     const nul = raw.indexOf(0);
-    const name = String.fromCharCode(...(nul < 0 ? raw : raw.subarray(0, nul)));
+    const name = decode(nul < 0 ? raw : raw.subarray(0, nul));
     const length = bytes[offset + 16];
     fields.push({
       name,
@@ -446,26 +593,19 @@ export function readDbfNames(bytes, cpg) {
     });
     at += length;
   }
+  // Every field inside its record, so no value reads the next record's bytes.
+  if (recordLength < at) throw new Error('Bad .dbf header');
   const field = nameField(fields);
-  const given = decoderFor(cpg);
-  const utf8 = new TextDecoder('utf-8', { fatal: true });
-  const latin = new TextDecoder('windows-1252');
-  const read = (record, { at, length }) => {
-    const value = bytes.subarray(record + at, record + at + length);
-    let text;
-    if (given) text = given.decode(value);
-    else {
-      try {
-        text = utf8.decode(value);
-      } catch {
-        text = latin.decode(value);
-      }
-    }
-    return text.replace(/\u0000/g, '').trim();
-  };
-  for (let i = 0; i < count; i++) {
+  const read = (record, { at, length }) =>
+    decode(bytes.subarray(record + at, record + at + length))
+      .replace(/\u0000/g, '')
+      .trim();
+  const stored = Math.min(
+    count,
+    Math.floor((bytes.length - headerLength) / recordLength),
+  );
+  for (let i = 0; i < stored; i++) {
     const record = headerLength + i * recordLength;
-    if (record + recordLength > bytes.length) break;
     deleted.push(bytes[record] === 0x2a);
     records.push(importFields(dbfValues(record, fields, read)));
     names.push((field && read(record, field)) || undefined);
@@ -481,7 +621,9 @@ function* dbfValues(record, fields, read) {
     if (field.type === 'N' || field.type === 'F') {
       // An overflowing number is written as asterisks: no value.
       const number = Number(text);
-      if (Number.isFinite(number)) yield [field.name, number];
+      if (Number.isInteger(number) && !Number.isSafeInteger(number))
+        yield [field.name, text];
+      else if (Number.isFinite(number)) yield [field.name, number];
     } else if (field.type === 'D' && /^\d{8}$/.test(text))
       yield [
         field.name,
@@ -494,7 +636,8 @@ function* dbfValues(record, fields, read) {
 /**
  * Give each Shapefile whose `.prj` names a projected system its conversion
  * to longitude and latitude (`toLonLat`). Loads proj4 only for such a file.
- * Refuses, naming it, a system proj4 cannot read.
+ * Refuses, naming it, a system proj4 cannot read or a `.prj` that names
+ * neither a projected nor a geographic system (`prjKind`).
  * @param {Array<{prj?: Uint8Array}>} shapefiles
  * @returns {Promise<{shapefiles: Array<object>, systems: string[]}>}
  *   `systems`: the converted systems' names, each once.
@@ -503,8 +646,11 @@ export async function convertProjectedShapefiles(shapefiles) {
   const systems = new Set();
   const out = [];
   for (const shapefile of shapefiles) {
-    const text = shapefile.prj && new TextDecoder().decode(shapefile.prj);
-    if (!text || !prjIsProjected(text)) {
+    const text = new TextDecoder().decode(shapefile.prj || new Uint8Array());
+    const kind = prjKind(text);
+    if (kind === 'unrecognised')
+      throw unreadableSystemError(projectionName(text));
+    if (kind !== 'projected') {
       out.push(shapefile);
       continue;
     }
@@ -520,8 +666,8 @@ export async function convertProjectedShapefiles(shapefiles) {
  * read from each `.dbf`; a shape with none is named after its layer and
  * record number ("roads 3"). A Shapefile with `toLonLat`
  * (`convertProjectedShapefiles`) is converted; any other whose `.prj` names
- * a projected system is refused before reading any geometry. Stops at
- * `maxPositions` points in all and reports `over`.
+ * a projected system, or none it knows, is refused naming it before reading
+ * any geometry. Stops at `maxPositions` points in all and reports `over`.
  * @param {Array<{name?: string, shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array, toLonLat?: Function}>} shapefiles
  * @param {{maxPositions?: number}} [options]
  * @returns {{geojson: object, over: boolean}}
@@ -531,8 +677,9 @@ export function shapefilesToGeoJson(
   { maxPositions = Infinity } = {},
 ) {
   for (const { prj, toLonLat } of shapefiles) {
-    if (!toLonLat && prj && prjIsProjected(new TextDecoder().decode(prj)))
-      throw new GeoImportError(PROJECTED);
+    const text = new TextDecoder().decode(prj || new Uint8Array());
+    if (!toLonLat && ['projected', 'unrecognised'].includes(prjKind(text)))
+      throw unreadableSystemError(projectionName(text));
   }
   const features = [];
   let remaining = maxPositions;
