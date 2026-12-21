@@ -555,38 +555,6 @@ export function createCesiumQuery({
         releaseFrameCredits(scene);
       }
     },
-    pickPositionsAsync(points) {
-      if (disposed || !can('pickPosition') || !depthReadbackSupported(scene))
-        return null;
-      depthReadback ??= createDepthReadback(scene);
-      const attempt = (pick) => {
-        try {
-          return pick();
-        } catch {
-          return null;
-        }
-      };
-      // The ellipsoid and globe picks a caller falls back to, taken with the
-      // camera of the frame the depth comes from. A finite ellipsoid hit is
-      // on the surface, so the globe is asked only where the ellipsoid misses.
-      const surfaces = (x, y) => {
-        const ellipsoid = attempt(() => query.pickEllipsoid(x, y));
-        return {
-          ellipsoid,
-          globe: finite(ellipsoid)
-            ? null
-            : attempt(() => query.pickGlobe(query.pickRay(x, y))),
-        };
-      };
-      return depthReadback.read(points, surfaces).then(
-        (answers) =>
-          answers?.map(({ position, ellipsoid, globe }) => ({
-            position: ecef(position),
-            ellipsoid,
-            globe,
-          })) ?? null,
-      );
-    },
     pickEllipsoid(x, y) {
       return ecef(pickEllipsoidAt(scene, camera, x, y));
     },
@@ -771,6 +739,42 @@ export function createCesiumQuery({
         : null;
     },
   };
+  // Present exactly with the capability, as the contract types it.
+  if (can('pickPosition')) {
+    const pickPositionsAsync = (points) => {
+      if (disposed || !can('pickPosition') || !depthReadbackSupported(scene))
+        return null;
+      depthReadback ??= createDepthReadback(scene);
+      const attempt = (pick) => {
+        try {
+          return pick();
+        } catch {
+          return null;
+        }
+      };
+      // The ellipsoid and globe picks a caller falls back to, taken with the
+      // camera of the frame the depth comes from. A finite ellipsoid hit is
+      // on the surface, so the globe is asked only where the ellipsoid misses.
+      const surfaces = (x, y) => {
+        const ellipsoid = attempt(() => query.pickEllipsoid(x, y));
+        return {
+          ellipsoid,
+          globe: finite(ellipsoid)
+            ? null
+            : attempt(() => query.pickGlobe(query.pickRay(x, y))),
+        };
+      };
+      return depthReadback.read(points, surfaces).then(
+        (answers) =>
+          answers?.map(({ position, ellipsoid, globe }) => ({
+            position: ecef(position),
+            ellipsoid,
+            globe,
+          })) ?? null,
+      );
+    };
+    query.pickPositionsAsync = pickPositionsAsync;
+  }
   // Only where the scene keeps the depth it tests against.
   if (can('occlusionTest'))
     query.occlusionTest = () => createSceneOcclusionTest(scene);
