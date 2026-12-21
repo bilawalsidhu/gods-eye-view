@@ -119,7 +119,9 @@ export function boundedLabel(value, max) {
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
+  // Never keep half of a surrogate pair (an emoji).
+  const cut = text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '');
+  return `${cut.trimEnd()}…`;
 }
 
 /** Collapse whitespace and control characters, and bound a spoken label. */
@@ -250,38 +252,68 @@ function noneWithinView(target, radius) {
   }
 }
 
+/**
+ * select_nearest_aircraft with nothing found: on a named feed or not, after
+ * a refresh that failed or not, in the place's view or within a radius of it.
+ */
+function noAirborneAircraft([, layer, source, unrefreshed, place, km, near]) {
+  const vars = {
+    layer: shownLayerName(layer),
+    source: source && sourceLabel(source),
+    place: localizePlaceName(place ?? near),
+    radius: km && shownKm(km),
+  };
+  if (place === undefined) {
+    if (unrefreshed)
+      return source
+        ? t(
+            '{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet',
+            vars,
+          )
+        : t(
+            '{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet',
+            vars,
+          );
+    return source
+      ? t(
+          '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded within {radius} of {place} yet',
+          vars,
+        )
+      : t(
+          '{layer} is enabled, but no airborne aircraft is loaded within {radius} of {place} yet',
+          vars,
+        );
+  }
+  if (unrefreshed)
+    return source
+      ? t(
+          '{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet',
+          vars,
+        )
+      : t(
+          '{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet',
+          vars,
+        );
+  return source
+    ? t(
+        '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet',
+        vars,
+      )
+    : t(
+        '{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet',
+        vars,
+      );
+}
+
 const ERROR_PATTERNS = [
   [
-    /^(.+) is enabled on the (.+) feed, but no airborne aircraft is loaded in the (.+) view yet$/,
-    ([, layer, source, place]) =>
-      t(
-        '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet',
-        {
-          layer: shownLayerName(layer),
-          source: sourceLabel(source),
-          place: localizePlaceName(place),
-        },
-      ),
-  ],
-  [
-    /^(.+) is enabled, but no airborne aircraft is loaded in the (.+) view yet$/,
-    ([, layer, place]) =>
-      t(
-        '{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet',
-        { layer: shownLayerName(layer), place: localizePlaceName(place) },
-      ),
+    /^(.+?) is enabled(?: on the (.+) feed)?( \(its refresh did not complete\))?, but no airborne aircraft is loaded (?:in the (.+) view|within (\d+(?:\.\d+)?) km of (.+)) yet$/,
+    noAirborneAircraft,
   ],
   [
     /^(.+) is enabled, but its aircraft feed is unavailable$/,
     ([, layer]) =>
       t('{layer} is enabled, but its aircraft feed is unavailable', {
-        layer: shownLayerName(layer),
-      }),
-  ],
-  [
-    /^(.+) is enabled, but its destination refresh did not complete$/,
-    ([, layer]) =>
-      t('{layer} is enabled, but its destination refresh did not complete', {
         layer: shownLayerName(layer),
       }),
   ],
@@ -377,15 +409,18 @@ const ERROR_PATTERNS = [
 
 /** A tool error as the card shows it. */
 function shownError(error) {
-  if (typeof error !== 'string' || !error) return null;
-  const known = KNOWN_ERRORS.get(error);
+  if (typeof error !== 'string') return null;
+  // Strip external bidi controls (a geocoder's place name) before t() adds its own isolates.
+  const text = error.replace(/\p{Bidi_Control}/gu, '');
+  if (!text) return null;
+  const known = KNOWN_ERRORS.get(text);
   if (known) return t(known);
   for (const [pattern, show] of ERROR_PATTERNS) {
-    const match = pattern.exec(error);
+    const match = pattern.exec(text);
     const shown = match ? show(match) : null;
     if (shown) return shown;
   }
-  return translateKnown(error);
+  return translateKnown(text);
 }
 
 // The card wraps a failed result's lines rather than cutting them: a
@@ -691,12 +726,15 @@ function selectNearestAircraft(result) {
   const distance = kilometers(aircraft.distanceKm);
   const altitude = feet(aircraft.altitudeM);
   const tag = feedTag(feed.state, feed.ageSec);
+  // A refresh that failed: the aircraft is from what was loaded before it.
+  const unrefreshed = feed.refreshed === false;
   const say = sentence(
     [
       `Selected ${name}`,
       distance ? `${distance} from ${location}` : null,
       altitude,
       tag,
+      unrefreshed ? 'refresh failed' : null,
     ]
       .filter(Boolean)
       .join(', '),
@@ -719,6 +757,9 @@ function selectNearestAircraft(result) {
           : null,
       ].filter(Boolean),
       chips: feedChips(feed.state, feed.ageSec),
+      ...(unrefreshed
+        ? { notes: [t('Refresh failed: from the last update')] }
+        : {}),
       sources,
     },
     referents: [
@@ -1028,6 +1069,12 @@ function annotateMap(result) {
   };
 }
 
+/** How the spoken line names a filtered field a record has no value for. */
+const UNKNOWN_VALUE_WORDS = Object.freeze({
+  routeDestination: 'destination',
+  routeOrigin: 'origin',
+});
+
 function analystQuery(result) {
   if (!result?.ok || result.cancelled) return null;
   const headline = analystHeadline(result);
@@ -1064,6 +1111,18 @@ function analystQuery(result) {
     outsideCount > 0
       ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
       : '';
+  // Records with no value for a filtered field are not counted; say how many.
+  const unknownWords = [
+    ...new Set(
+      Object.keys(result.summary?.unknown || {}).map(
+        (field) => UNKNOWN_VALUE_WORDS[field] || 'value',
+      ),
+    ),
+  ];
+  const unknownRecords = result.summary?.unknownRecords;
+  const unknown = unknownRecords
+    ? ` ${unknownRecords.toLocaleString('en-US')} not counted: ${unknownWords.join(' or ')} unknown.`
+    : '';
   // Layers whose read failed, said apart from those still loading.
   const failedLayers = (
     Array.isArray(result.layersUnavailable) ? result.layersUnavailable : []
@@ -1078,7 +1137,7 @@ function analystQuery(result) {
     ? ` ${sentence(spokenLabel(result.coverageNote, 240))}`
     : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}${failed}${coverageNote}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${unknown}${outside}${filtered}${failed}${coverageNote}`,
   };
 }
 

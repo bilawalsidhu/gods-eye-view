@@ -772,8 +772,8 @@ export function createGevActionRunner({
 
   /**
    * An analyst answer over Flights while its filter is set says so: the
-   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
-   * first in the card's caveat, since hidden flights are not counted.
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also the
+   * first note of the card's caveat, since hidden flights are not counted.
    * @param {object} result
    */
   function withFlightFilter(result, requestedLayers) {
@@ -800,7 +800,7 @@ export function createGevActionRunner({
       answer.display = {
         ...answer.display,
         caveat: answer.display.caveat
-          ? `${flights.note} ${answer.display.caveat}`
+          ? `${flights.note}; ${answer.display.caveat}`
           : flights.note,
       };
     return answer;
@@ -891,6 +891,9 @@ export function createGevActionRunner({
     const searches = statuses.flatMap(({ layerKey, status }) => {
       const search = VIEW_LOADED_SEARCH[layerKey];
       if (!search || status === 'off') return [];
+      // A layer following the clock away from live shows a past time; the
+      // live feed counts the present, so it is not asked.
+      if (!worldClock.isLive() && worldClock.follows(layerKey)) return [];
       const destination = filters.find(
         (filter) =>
           search.destinationFields.includes(filter?.field) &&
@@ -898,15 +901,25 @@ export function createGevActionRunner({
           filter.value.trim(),
       )?.value;
       const kind = scope.kind || 'view';
-      if (!destination && (kind === 'view' || kind === 'pointer')) return [];
+      const plain = statuses.length === 1 && !filters.length && !asked.sortBy;
+      // A plain count of the view asks the feed over the view's box: right
+      // after a flight the layer has often loaded nothing there yet. A view
+      // box that spans the whole globe (the 3D view zoomed out, see
+      // viewRectangle.js) is not asked: that would count the whole world.
+      const box =
+        !destination && kind === 'view' && plain ? cameraViewBox(viewer) : null;
+      const viewBox = box && !spansWholeGlobe(box) ? box : null;
+      if (!destination && !viewBox && (kind === 'view' || kind === 'pointer'))
+        return [];
       const empty = answer.ok === true ? answer.count === 0 : true;
       const loading =
         status === 'loading' ||
         status === 'empty' ||
         (answer.layersStillLoading || []).includes(layerKey);
       if (!empty && !loading) return [];
-      const area =
-        kind === 'region' && scope.name
+      const area = viewBox
+        ? { bbox: viewBox.map((deg) => Math.round(deg * 1e4) / 1e4) }
+        : kind === 'region' && scope.name
           ? { place: scope.name }
           : kind === 'radius' && scope.center
             ? {
@@ -924,17 +937,18 @@ export function createGevActionRunner({
           layerKey,
           tool: search.tool,
           args,
-          // A plain count over a named area or a radius is the same question
-          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          // A plain count over the view, a named area or a radius is the same
+          // question the live feed answers, so the catalog runs it
+          // (gevRealtime.js).
           runnable:
-            statuses.length === 1 &&
-            !filters.length &&
-            !asked.sortBy &&
-            (kind === 'region' ||
+            plain &&
+            (Boolean(viewBox) ||
+              kind === 'region' ||
               (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
             !('place' in area && area.place === '<place>'),
-          countedOver:
-            kind === 'region'
+          countedOver: viewBox
+            ? `the view (west, south, east, north: ${area.bbox.join(', ')})`
+            : kind === 'region'
               ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
@@ -1408,15 +1422,15 @@ export function createGevActionRunner({
       } catch {
         refreshed = false;
       }
-      if (!refreshed || !current()) {
+      // A refresh that failed leaves what was loaded before it: the nearest
+      // is still looked for there, and the answer says the refresh failed.
+      if (!current()) {
         return {
           ok: false,
           action: 'select_nearest_aircraft',
           stage: 'refresh',
-          cancelled: !current(),
-          error: !current()
-            ? 'Nearest-aircraft refresh was cancelled'
-            : `${layer.label || layerId} is enabled, but its destination refresh did not complete`,
+          cancelled: true,
+          error: 'Nearest-aircraft refresh was cancelled',
           location,
           layer,
         };
@@ -1431,6 +1445,7 @@ export function createGevActionRunner({
         count: Number.isFinite(Number(stats.count))
           ? Number(stats.count)
           : null,
+        ...(refreshed ? {} : { refreshed: false }),
         // How old data that stopped updating is, by the rule every surface
         // ages it by, so the answer can say so.
         ...(feedState === 'stale' && layerDataAgeMs(stats) !== null
@@ -1439,20 +1454,35 @@ export function createGevActionRunner({
       };
 
       reportProgress('nearest', location.label);
-      const nearest = await createAnalystEngine(
+      const nearestEngine = createAnalystEngine(
         analystProviders(viewer, dataManager, {
           recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
           placeSearch,
           resolveRegionRing,
         }),
-      ).query({
-        layers: [layerId],
-        scope: { kind: 'view' },
-        filters: [{ field: 'onGround', op: 'eq', value: false }],
-        sortBy: 'distance',
-        sortDir: 'asc',
-        limit: 1,
-      });
+      );
+      const nearestIn = (scope) =>
+        nearestEngine.query({
+          layers: [layerId],
+          scope,
+          filters: [{ field: 'onGround', op: 'eq', value: false }],
+          sortBy: 'distance',
+          sortDir: 'asc',
+          limit: 1,
+        });
+      let nearest = await nearestIn({ kind: 'view' });
+      // A city view can hold no airborne aircraft while one is just beyond
+      // it: the nearest within reach of the place itself is taken then.
+      const placed =
+        Number.isFinite(location.latitude) &&
+        Number.isFinite(location.longitude);
+      const widened = !nearest?.items?.[0] && placed && current();
+      if (widened)
+        nearest = await nearestIn({
+          kind: 'radius',
+          center: { lat: location.latitude, lon: location.longitude },
+          km: NEAREST_AIRCRAFT_REACH_KM,
+        });
       const aircraft = nearest?.items?.[0] || null;
       if (!aircraft || !current()) {
         return {
@@ -1464,10 +1494,11 @@ export function createGevActionRunner({
             ? 'Nearest-aircraft selection was cancelled'
             : feed.state === 'unavailable'
               ? `${layer.label || layerId} is enabled, but ${feed.source || 'its aircraft feed'} is unavailable`
-              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}, but no airborne aircraft is loaded in the ${location.label || 'destination'} view yet`,
+              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}${refreshed ? '' : ' (its refresh did not complete)'}, but no airborne aircraft is loaded ${widened ? `within ${NEAREST_AIRCRAFT_REACH_KM} km of ${location.label || 'the destination'}` : `in the ${location.label || 'destination'} view`} yet`,
           location,
           layer,
           feed,
+          ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
           count: nearest?.count || 0,
         };
       }
@@ -1498,6 +1529,8 @@ export function createGevActionRunner({
         layerId,
         label: selection.label,
         feed,
+        // Beyond the view, within this many km of the place.
+        ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
         aircraft: {
           id: stableAircraftId,
           callsign: aircraft.callsign || null,
@@ -3472,6 +3505,8 @@ export function createGevActionRunner({
               preResolvedArea?.area?.name ||
               effectiveScope?.name ||
               null;
+            const scopeLevel =
+              preResolvedRegion?.level || preResolvedArea?.area?.level || null;
             const scopeLabel = scopeName
               ? `over ${scopeName}`
               : 'in the requested area';
@@ -3520,6 +3555,7 @@ export function createGevActionRunner({
               summary: { count: null },
               display: {
                 scope: scopeLabel,
+                ...(scopeLevel ? { areaLevel: scopeLevel } : {}),
                 caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}${unready.layersUnavailable ? `; ${unready.layersUnavailable.map(layerName).join(', ')} unavailable` : ''}${unready.coverageNote ? `; ${unready.coverageNote}` : ''}`,
               },
               coverage: {
@@ -3535,6 +3571,7 @@ export function createGevActionRunner({
               ),
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
+              layersStillLoading: loadingIds,
             };
           }
           return {
@@ -4381,6 +4418,8 @@ function rounded(value) {
 const FAR_MATCHES_LISTED = 3;
 /** Nearest matches outside the view a view-scoped empty answer lists. */
 const OUTSIDE_VIEW_NEAREST = 3;
+/** How far from the place a nearest-aircraft search reaches when its view has none. */
+const NEAREST_AIRCRAFT_REACH_KM = 50;
 /**
  * Layers that load only around the view, with the catalog tool that reads the
  * same live feed in any area and the fields a destination filter names.
@@ -9949,6 +9988,11 @@ function cameraViewBox(viewer) {
   const rect = findCamera(viewer)?.viewRectangle?.();
   if (!rect) return null;
   return [rect.west, rect.south, rect.east, rect.north];
+}
+
+/** Whether a [west, south, east, north] box covers every longitude and latitude. */
+function spansWholeGlobe([west, south, east, north]) {
+  return east - west >= 359.999 && north - south >= 179.999;
 }
 
 /** Identity fields every compact analyst item keeps when present. */
