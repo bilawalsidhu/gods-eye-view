@@ -274,6 +274,31 @@ test('nearest-aircraft results leave out an altitude the feed did not report', (
   ]);
 });
 
+test('a nearest aircraft picked after a failed refresh says the refresh failed', () => {
+  const picked = envelope('select_nearest_aircraft', {
+    ok: true,
+    location: 'Austin',
+    layerId: 'flights',
+    feed: { state: 'nominal', refreshed: false },
+    aircraft: { callsign: 'NEAR1', distanceKm: 1.2 },
+  });
+  assert.equal(picked.say, 'Selected NEAR1, 1.2 km from Austin, refresh failed.');
+  assertSpeakable(picked.say);
+  assert.deepEqual(picked.display.notes, [
+    'Refresh failed: from the last update',
+  ]);
+  // A refresh that went through adds nothing.
+  const fresh = envelope('select_nearest_aircraft', {
+    ok: true,
+    location: 'Austin',
+    layerId: 'flights',
+    feed: { state: 'nominal' },
+    aircraft: { callsign: 'NEAR1', distanceKm: 1.2 },
+  });
+  assert.equal(fresh.say, 'Selected NEAR1, 1.2 km from Austin.');
+  assert.equal(fresh.display.notes, undefined);
+});
+
 test('frame_overhead keeps the essential scope audible and lists referents', () => {
   const framed = envelope('frame_overhead', {
     ok: true,

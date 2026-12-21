@@ -278,6 +278,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · första {count} svängarna",
   "{distance} FLIGHT / VESSEL WINDOW": "{distance} FLYG-/FARTYGSFÖNSTER",
   "{distance} from {location}": "{distance} från {location}",
+  "Refresh failed: from the last update": "Uppdateringen misslyckades: data från den senaste uppdateringen",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {

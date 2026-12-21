@@ -333,6 +333,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · primeiras {count} conversões",
   "{distance} FLIGHT / VESSEL WINDOW": "JANELA DE VOOS / EMBARCAÇÕES DE {distance}",
   "{distance} from {location}": "A {distance} de {location}",
+  "Refresh failed: from the last update": "Falha na atualização: dados da última atualização",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {

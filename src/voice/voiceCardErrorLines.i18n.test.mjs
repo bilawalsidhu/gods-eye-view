@@ -142,3 +142,27 @@ test('es: a failed refresh and the 50 km search read in Spanish', () => {
   ]);
   setLocale('en');
 });
+
+test('es: an aircraft picked after a failed refresh says so on the card', () => {
+  const picked = {
+    name: 'select_nearest_aircraft',
+    args: { locationQuery: 'Madrid' },
+    result: {
+      ok: true,
+      action: 'select_nearest_aircraft',
+      location: { label: 'Madrid' },
+      layerId: 'flights',
+      feed: { state: 'nominal', source: 'OpenSky', refreshed: false },
+      aircraft: { id: 'a1', callsign: 'IBE1', distanceKm: 4 },
+    },
+  };
+  try {
+    assert.ok(
+      cardFor('es', picked).result.notes.includes(
+        'La actualización falló: datos de la última actualización',
+      ),
+    );
+  } finally {
+    setLocale('en');
+  }
+});

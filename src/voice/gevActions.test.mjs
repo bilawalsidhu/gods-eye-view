@@ -1803,6 +1803,13 @@ test('a refresh that fails still picks from the aircraft already loaded, and say
   assert.equal(result.ok, true, result.error);
   assert.equal(trackedId(), 'near-austin');
   assert.equal(result.feed.refreshed, false);
+  // Spoken and on the card, not only in the result.
+  assert.match(result.say, /^Selected NEAR1, .*, refresh failed\.$/);
+  assert.ok(
+    formatResultCardView(
+      presentResult('select_nearest_aircraft', result),
+    ).notes.includes('Refresh failed: from the last update'),
+  );
 });
 
 test('with no airborne aircraft in the view, the nearest within 50 km of the place is picked', async () => {

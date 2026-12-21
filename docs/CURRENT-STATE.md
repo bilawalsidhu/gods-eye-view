@@ -9987,7 +9987,8 @@ layer selection could not be restored` once the restore settles and the
   never enters Contacts or Cockpit unless either mode is named explicitly. The
   destination refresh also runs when the requested layer was already enabled.
   A failed refresh does not stop the action: the lookup runs on what was
-  loaded before, and the result notes that the refresh did not complete. When
+  loaded before, and the result, spoken and on the card, notes that the
+  refresh failed. When
   the destination view holds no airborne aircraft, the lookup widens to 50 km
   around the place, and the result says how far it looked.
   The lookup inspects the full loaded fleet and tracks by stable ICAO identity.

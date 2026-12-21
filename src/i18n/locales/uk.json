@@ -388,6 +388,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · перші повороти: {count}",
   "{distance} FLIGHT / VESSEL WINDOW": "РЕЙСИ / СУДНА · РАДІУС {distance}",
   "{distance} from {location}": "{location}: {distance}",
+  "Refresh failed: from the last update": "Не вдалося оновити: дані останнього оновлення",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {

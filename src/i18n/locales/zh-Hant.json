@@ -223,6 +223,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · 前 {count} 個轉向",
   "{distance} FLIGHT / VESSEL WINDOW": "{distance} 航班 / 船舶監視窗口",
   "{distance} from {location}": "距 {location} {distance}",
+  "Refresh failed: from the last update": "刷新失敗：數據來自上次更新",
   "{division}, {country}": "{country} {division}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {

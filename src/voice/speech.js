@@ -721,12 +721,15 @@ function selectNearestAircraft(result) {
   const distance = kilometers(aircraft.distanceKm);
   const altitude = feet(aircraft.altitudeM);
   const tag = feedTag(feed.state, feed.ageSec);
+  // A refresh that failed: the aircraft is from what was loaded before it.
+  const unrefreshed = feed.refreshed === false;
   const say = sentence(
     [
       `Selected ${name}`,
       distance ? `${distance} from ${location}` : null,
       altitude,
       tag,
+      unrefreshed ? 'refresh failed' : null,
     ]
       .filter(Boolean)
       .join(', '),
@@ -749,6 +752,9 @@ function selectNearestAircraft(result) {
           : null,
       ].filter(Boolean),
       chips: feedChips(feed.state, feed.ageSec),
+      ...(unrefreshed
+        ? { notes: [t('Refresh failed: from the last update')] }
+        : {}),
       sources,
     },
     referents: [

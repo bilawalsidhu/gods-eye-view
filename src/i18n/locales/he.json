@@ -333,6 +333,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · {count} הפניות הראשונות",
   "{distance} FLIGHT / VESSEL WINDOW": "חלון טיסות / אוניות של {distance}",
   "{distance} from {location}": "{distance} מ-{location}",
+  "Refresh failed: from the last update": "הרענון נכשל: הנתונים מהעדכון האחרון",
   "{division}, {country}": "{division}, {country}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {
