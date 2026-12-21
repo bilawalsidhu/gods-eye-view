@@ -900,10 +900,12 @@ export function createGevActionRunner({
       const kind = scope.kind || 'view';
       const plain = statuses.length === 1 && !filters.length && !asked.sortBy;
       // A plain count of the view asks the feed over the view's box: right
-      // after a flight the layer has often loaded nothing there yet. With
-      // the whole globe in view there is no box, and nothing to ask.
-      const viewBox =
+      // after a flight the layer has often loaded nothing there yet. A view
+      // box that spans the whole globe (the 3D view zoomed out, see
+      // viewRectangle.js) is not asked: that would count the whole world.
+      const box =
         !destination && kind === 'view' && plain ? cameraViewBox(viewer) : null;
+      const viewBox = box && !spansWholeGlobe(box) ? box : null;
       if (!destination && !viewBox && (kind === 'view' || kind === 'pointer'))
         return [];
       const empty = answer.ok === true ? answer.count === 0 : true;
@@ -9979,6 +9981,11 @@ function cameraViewBox(viewer) {
   const rect = findCamera(viewer)?.viewRectangle?.();
   if (!rect) return null;
   return [rect.west, rect.south, rect.east, rect.north];
+}
+
+/** Whether a [west, south, east, north] box covers every longitude and latitude. */
+function spansWholeGlobe([west, south, east, north]) {
+  return east - west >= 359.999 && north - south >= 179.999;
 }
 
 /** Identity fields every compact analyst item keeps when present. */

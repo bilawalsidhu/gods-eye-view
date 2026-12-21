@@ -374,13 +374,19 @@ test('an in-view count that finds nothing also asks the live feed over the view 
   runner.dispose();
 });
 
-test('an in-view count without a view box (the whole globe in view) adds no feed search', async () => {
-  const { runner, dataManager } = await runnerWith([viewVessels()]);
+test('an in-view count with the whole globe in view adds no feed search', async () => {
+  // The 3D view box spans the whole globe when fewer than two screen
+  // corners hit it (src/render/stub/viewRectangle.js).
+  const { runner, dataManager } = await runnerWith([noVessels()], {
+    viewBox: { west: -180, south: -90, east: 180, north: 90 },
+  });
   await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
   const empty = await runner('analyst_query', {
     layers: ['ais-live-vessels'],
     scope: { kind: 'view' },
   });
+  assert.equal(empty.ok, true, empty.error);
+  assert.equal(empty.count, 0);
   assert.equal(empty.liveFeedSearches, undefined);
   assert.equal(empty.loadedAroundView, undefined);
   runner.dispose();
