@@ -173,6 +173,20 @@ function cardHeightM(card) {
 }
 
 /**
+ * An error with no caller to take it, reported as the browser reports an
+ * uncaught one: what the camera port does with a listener's throw.
+ * @param {unknown} error
+ */
+function reportUncaught(error) {
+  if (typeof globalThis.reportError === 'function')
+    globalThis.reportError(error);
+  else
+    queueMicrotask(() => {
+      throw error;
+    });
+}
+
+/**
  * Connects the Context panel's entity card to the globe: a click on anything a
  * layer can identify opens its card, and the card's actions fly to it, follow
  * it or ask GEV about it. Layers keep their own click behaviour; this listens
@@ -1589,7 +1603,9 @@ export function installEntityContext({
           publish((x, y) => pickWorld?.(viewer, x, y));
         },
       )
-      .catch(() => {});
+      // Publishing throws as on the synchronous path, where the camera
+      // port reports a listener's throw as uncaught.
+      .catch(reportUncaught);
   };
   /** Publish a view read: its camera, and the ground from `hitAt(x, y)`. */
   function publishView(
