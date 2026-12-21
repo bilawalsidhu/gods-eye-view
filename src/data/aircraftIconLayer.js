@@ -417,6 +417,11 @@ function raised(position, lift) {
   return fromRadians(carto.lon, carto.lat, carto.height + lift);
 }
 
+// Where a coast is read along its arc, then raised into a point of its own
+// (`raised`): written in place, never kept.
+const coastAt = vec();
+const coastNext = vec();
+
 /**
  * A coast arc kept above the ground, as the CPU dead reckoning keeps it
  * (`floorCoastedPosition`): past its fix an icon never draws lower than
@@ -439,11 +444,6 @@ function raised(position, lift) {
  *   A replacement motion where the ground lifts the icon, and until when the
  *   plan holds; null when the ground never matters to this arc.
  */
-// Where a coast is read along its arc, then raised into a point of its own
-// (`raised`): written in place, never kept.
-const coastAt = vec();
-const coastNext = vec();
-
 export function floorCoastArc(arc, t, cachedGroundFloor) {
   if (!(arc.maxDtS > 0) || typeof cachedGroundFloor !== 'function') return null;
   const fixCarto = toCartographicRadians(arc.fix);
