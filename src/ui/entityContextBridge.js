@@ -1,5 +1,5 @@
 import { layerKindOf } from './layerRowState.js';
-import { ref, shallowRef, watch } from 'vue';
+import { nextTick, ref, shallowRef, watch } from 'vue';
 import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
 import {
@@ -75,7 +75,9 @@ import {
   isContextRailCovered,
   isContextSelectionBlocked,
   isContextSurfaceVisible,
+  MOBILE_SHEET_ATTR,
 } from './mobileSheets.js';
+import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useVoiceStore } from './stores/voice.js';
 import { recordLoadedCounts } from './contextLists.js';
 import { contextRadiusKm, contextRadiusVisible } from './contextRadius.js';
@@ -215,6 +217,12 @@ export function installEntityContext({
   const inspectOpen = () => isOpen() && context.inspectorTab === 'inspect';
   const doc = globalThis.document;
   const contextShown = () => isOpen() && isContextSurfaceVisible(doc?.body);
+  /**
+   * Whether Inspect is on screen. The phone shell leaves Context's disclosure
+   * open (as the desktop layout set it) and shows it only on its Context sheet.
+   */
+  const inspectShown = () =>
+    inspectOpen() && isContextSurfaceVisible(doc?.body);
   let disposed = false;
   let dockedCardPick = null;
   // The renderer's camera; looked up on use, as a renderer can be bound
@@ -1503,7 +1511,7 @@ export function installEntityContext({
     // opening ends (stopOpeningWatch below).
     if (openingPlaying()) return;
     const port = camera();
-    const inspect = inspectOpen();
+    const inspect = inspectShown();
     if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
       return;
     const pose = port.pose();
@@ -1644,14 +1652,39 @@ export function installEntityContext({
   const stopOpeningWatch = subscribeOpeningState((active) => {
     if (!active) readView();
   });
-  // Returning to Inspect refreshes its footprint even if the camera is now still.
-  const stopViewWatch = watch(inspectOpen, (shown) => {
+  // Returning to Inspect, or Inspect coming on screen (the phone's Context
+  // sheet, a covering mode or the event panel going), refreshes its footprint
+  // even if the camera is now still. The body's mode classes and sheet are not
+  // reactive: an observer counts their changes. The event panel's class on the
+  // rail follows its store after the render, so each change is looked at
+  // again once the DOM is updated.
+  const bodyModes = ref(0);
+  const bhote = useBhoteKoshiPanelStore(pinia);
+  const bodyWatch =
+    doc?.body && globalThis.MutationObserver
+      ? new MutationObserver(() => bodyModes.value++)
+      : null;
+  bodyWatch?.observe(doc.body, {
+    attributeFilter: ['class', MOBILE_SHEET_ATTR],
+  });
+  let wasShown = inspectShown();
+  const checkShown = () => {
+    const shown = inspectShown();
+    if (disposed || shown === wasShown) return;
+    wasShown = shown;
     if (shown) readView();
     else {
       groundPoint = null;
       groundRead++;
     }
-  });
+  };
+  const stopViewWatch = watch(
+    () => [inspectOpen(), bodyModes.value, bhote.visiblePanel],
+    () => {
+      checkShown();
+      nextTick(checkShown);
+    },
+  );
 
   const stopInspectorWatchers = [];
   let weather;
@@ -2315,6 +2348,7 @@ export function installEntityContext({
     offFollow();
     offCardFollow();
     stopViewWatch();
+    bodyWatch?.disconnect();
     stopOpeningWatch();
     offCardSelection();
     offRevealedFire();
