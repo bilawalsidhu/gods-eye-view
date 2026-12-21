@@ -97,7 +97,11 @@ test('upload imports the picked files', async (t) => {
   const input = $('[data-areas-picker]');
   assert.equal(input.type, 'file');
   assert.equal(input.multiple, true);
-  assert.equal(input.accept, '.geojson,.json,.kml,.kmz,.gpx');
+  // A Shapefile comes zipped or as its parts picked together.
+  assert.equal(
+    input.accept,
+    '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg',
+  );
   let picked = 0;
   input.click = () => (picked += 1);
   $('[data-areas-action="import"]').click();
