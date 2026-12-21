@@ -2785,6 +2785,7 @@
   "Next mission": "次のミッション",
   "Next photo in this sequence (→)": "このシーケンスの次の写真（→）",
   "Next report": "次の記事",
+  "Satellite overhead pass": "衛星の上空通過",
   "Next pass of a satellite": "衛星の次の通過",
   "Next session: {pendingId} — this session stays on {modelId}": "次回セッション：{pendingId}。このセッションは{modelId}のままです",
   "Next station": "次の局",
@@ -2998,7 +2999,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "10 m画像のある日のみ：Sentinel-2 L2A（2–5日ごと）",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "インポートできるのはGeoJSON、KML、KMZ、GPXファイルのみです。",
   "Only passes visible to the naked eye": "肉眼で見える通過のみ",
-  "Only satellites named (optional)": "衛星名で絞り込み（任意）",
+  "Satellite (optional)": "衛星（任意）",
   "Only the first {count} turns of this route are shown": "このルートは最初の{count}件の案内のみ表示しています",
   "Only what is loaded for this view is listed": "このビュー用に読み込んだものだけを表示しています",
   "Only what this instance serves": "このインスタンスが提供するもののみ",
@@ -5279,5 +5280,6 @@
   "{area} · {span}": "{area} · {span}",
   "Show news from everywhere": "すべての地域のニュースを表示",
   "Hotspot": "ホットスポット",
-  "All hotspots": "すべてのホットスポット"
+  "All hotspots": "すべてのホットスポット",
+  "Draw or select a shape first.": "先に図形を描くか選択してください。"
 }

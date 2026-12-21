@@ -2785,6 +2785,7 @@
   "Next mission": "下一個任務",
   "Next photo in this sequence (→)": "此序列中的下一張照片（→）",
   "Next report": "下一條報道",
+  "Satellite overhead pass": "衛星過頂",
   "Next pass of a satellite": "某顆衛星的下一次過境",
   "Next session: {pendingId} — this session stays on {modelId}": "下次會話：{pendingId}——本次會話仍使用 {modelId}",
   "Next station": "下一個電臺",
@@ -2998,7 +2999,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "僅列出有 10 m 影像的日期：Sentinel-2 L2A，每 2–5 天一次",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "只能導入 GeoJSON、KML、KMZ 和 GPX 文件。",
   "Only passes visible to the naked eye": "僅肉眼可見的過境",
-  "Only satellites named (optional)": "僅限名稱匹配的衛星（可選）",
+  "Satellite (optional)": "衛星（可選）",
   "Only the first {count} turns of this route are shown": "此路線僅顯示前 {count} 個轉向",
   "Only what is loaded for this view is listed": "僅列出為此視圖加載的內容",
   "Only what this instance serves": "僅顯示此實例提供的內容",
@@ -5279,5 +5280,6 @@
   "{area} · {span}": "{area} · {span}",
   "Show news from everywhere": "顯示所有地區的新聞",
   "Hotspot": "熱點",
-  "All hotspots": "所有熱點"
+  "All hotspots": "所有熱點",
+  "Draw or select a shape first.": "請先繪製或選擇一個形狀。"
 }

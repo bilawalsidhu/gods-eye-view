@@ -1178,16 +1178,19 @@ while Setup is open, through other Context tabs. A shrink that leaves
 nothing fails the run with its value ("A −5 km buffer leaves nothing of this
 area"). A buffered pin keeps Recent imagery's 15 km pin box until its disc
 is wider, and Live cameras searches the disc, with no point radius beside
-it. The view, a selected item and Next pass of a satellite have none. Opening
+it. The view, a selected item and Satellite overhead pass have none. Opening
 the run frames the buffered area, and its outline leaves the map with the
 run (Hide on map, a newer run, the layer turned off). A drawn shape's
 card opens Setup on that shape. The list
 follows the selection and the drawings; Run refuses when the place it shows
 has gone rather than run somewhere else. Setup keeps what was entered
 (numbers are held to their limits, and an emptied one takes its default). A
-workflow that does not fit the place says so (Next pass of a satellite does not
+workflow that does not fit the place says so (Satellite overhead pass does not
 start from a moving item: an aircraft, a ship or a satellite), and one
-already running cannot start again. A started run shows in Context ▸ Runs in
+already running cannot start again. Imaging passes' name box is Satellite
+(optional): a name keeps the rows to the satellites it matches. A host may
+put its own version of a Core workflow in its place (`registry.replace`) and
+a workflow may pick its tool per run (`toolFor(params)`). A started run shows in Context ▸ Runs in
 place of Setup: a tab that shows while the session has runs. A search finds
 runs by name and lists the first five areas it matches above them; a run
 made on an area names it at the row's end, a link in the area's colour that
@@ -1261,8 +1264,8 @@ swath pass in light of Sentinel-2A, 2B or 2C, Landsat 8 or 9, or NOAA-21
 has a camera mark in its row, and its card ("Recent pass", "Imaged it") an
 Image button: it turns Recent Imagery on over the place, filtered to that
 satellite, with that day pinned (`showPassImagery` in
-`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Next pass
-of a satellite (`next_satellite_pass`: the next pass
+`src/ui/imageryHere.js`), and shows it in Inspect over the card) and Satellite
+overhead pass (`next_satellite_pass`: the next pass
 over the place of a satellite by name or NORAD number, the ISS when no name
 is typed and no category picked (Setup's name box starts empty, with a grey
 ISS); a name several satellites share, such as Sentinel-2, a constellation,
@@ -1314,7 +1317,14 @@ title or one of its phrases with a place, "here" or "in this view" ("live
 cameras in Austin", "next satellite pass over Kyiv", "cameras at 50.45N,
 30.52E", "run satellite pass here", "live cameras near me"). Here is the
 first place "Runs on" offers that the workflow takes; "in this view" is the
-view. A time ("in 2 hours") or a subject ("for the ISS") is no place, so such
+view; "from the drawn area", "on the selected area", "in this shape" or "in
+the area I drew" or "my area" is the drawn shape picked on the map, in Areas
+or by its card, else the newest shape, a pin only when nothing else is drawn
+(never a place to look up; "on" leads only these words or the view, so "on
+the map" or "on Monday" is no place). A place named like one of your areas
+("London", "the London area") is that area, before any lookup; voice and chat
+`run_workflow` do the same, and each listed place carries its `name` for a
+host to match. A time ("in 2 hours") or a subject ("for the ISS") is no place, so such
 a line is left to the other rows. Enter runs it on "run …", or when the line
 names the workflow in more than one word with a place or "here"; a one-word
 name such as "cctv near austin" keeps the layer's own rows first and offers
@@ -1324,7 +1334,8 @@ its extent becomes the area searched, and the camera flies there. A row that
 cannot start says why in the page language. Voice and
 typed chat use `run_workflow` (`src/voice/workflowActions.js`): a workflow by
 id or name on a named place (a city or region as its area, a landmark or
-coordinates as a point), a spot or here, answered with the run's summary once
+coordinates as a point), a spot, here, or the drawn shape (the one whose
+card is open, else the newest), answered with the run's summary once
 it ends; it does not move the camera.
 
 ## The Visual panel

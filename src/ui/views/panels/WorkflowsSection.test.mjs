@@ -118,7 +118,7 @@ test('Workflows is a section of rows; a row shows its Setup in Context and stays
   assert.equal($('.tools-heading[data-group="workflows"]').textContent, 'Workflows');
   assert.deepEqual(
     [...document.querySelectorAll('.workflow-row .pp-label')].map((n) => n.textContent),
-    ['Live cameras here', 'Imaging passes', 'Next pass of a satellite', 'Dark ships'],
+    ['Live cameras here', 'Imaging passes', 'Satellite overhead pass', 'Dark ships'],
   );
   assert.equal(document.querySelector('.run-setup'), null, 'no Setup until a row is pressed');
   await choose('live_cameras');
@@ -205,7 +205,7 @@ test('values entered in Setup stay when it closes and opens again', async (t) =>
   assert.equal(runs.list()[0].resolvedInput.params.radiusKm, 7);
 });
 
-test('Next pass of a satellite ticks the Satellites layer’s categories, Imaging at first, with an empty name box', async (t) => {
+test('Satellite overhead pass ticks the Satellites layer’s categories, Imaging at first, with an empty name box', async (t) => {
   const { runs } = mount(t);
   await choose('satellite_pass');
   const form = setup('satellite_pass');
@@ -324,7 +324,7 @@ test('an emptied number field runs with the control’s default, and a toggle is
   assert.equal(started.resolvedInput.params.visibleOnly, true);
 });
 
-test('a moving item is not where Next pass of a satellite runs', async (t) => {
+test('a moving item is not where Satellite overhead pass runs', async (t) => {
   const ship = {
     key: 'selected',
     label: 'Selected: Ever Given',
@@ -334,7 +334,7 @@ test('a moving item is not where Next pass of a satellite runs', async (t) => {
   await choose('satellite_pass');
   await run('satellite_pass');
   assert.equal(runs.list().length, 0);
-  assert.equal($('.workflow-message').textContent, 'Next pass of a satellite cannot run on Selected: Ever Given.');
+  assert.equal($('.workflow-message').textContent, 'Satellite overhead pass cannot run on Selected: Ever Given.');
 });
 
 test('a drawn shape’s card opens Setup on that shape, with its size under the place', async (t) => {
