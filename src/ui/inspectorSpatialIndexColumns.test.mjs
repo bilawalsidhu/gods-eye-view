@@ -19,7 +19,10 @@ import {
   distanceToInspectorBounds,
   expandInspectorBounds,
   inspectorPointBounds,
+  inspectorPointRecord,
 } from './inspectorSpatialIndex.js';
+import { aircraftOverheadTest } from './inspectorOverhead.js';
+import { viewSummaryForLayer } from '../data/entityContext.js';
 import { createReferenceInspectorSpatialIndex } from '../testSupport/inspectorSpatialIndexReference.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -324,3 +327,207 @@ test('100,000 points take a fraction of the heap they took as objects', (t) => {
   );
   assert.ok(after.bytes < before.bytes / 2);
 });
+
+/**
+ * The object index behind the columnar index's reads by id: each id is a
+ * position object of the object index, kept as it is, never rewritten. A
+ * reader that kept a reused position without copying it would answer
+ * differently from the columnar index than from this.
+ */
+function objectIndexById(reference) {
+  const byId = [];
+  const ids = new Map();
+  const idOf = (at) => {
+    if (!ids.has(at)) {
+      ids.set(at, byId.length);
+      byId.push(at);
+    }
+    return ids.get(at);
+  };
+  const adapter = {
+    get count() {
+      return reference.count;
+    },
+    get pointOnly() {
+      return reference.pointOnly;
+    },
+    positionOf: (point) => reference.positionOf(point),
+    boxOf: (point) => reference.boxOf(point),
+    points: (bounds) => reference.points(bounds),
+    idOf(point) {
+      const at = reference.positionOf(point);
+      return at ? idOf(at) : -1;
+    },
+    positionAt: (id) => byId[id],
+    unitDot(id, x, y, z) {
+      const at = byId[id];
+      return x * at.x + y * at.y + z * at.z;
+    },
+    cellRuns(bounds) {
+      const list = [];
+      const starts = [0];
+      const cells = [];
+      for (const cell of reference.positionCells(bounds)) {
+        for (const at of cell) list.push(idOf(at));
+        cells.push(cells.length);
+        starts.push(list.length);
+      }
+      return { ids: list, starts, cells, count: cells.length };
+    },
+    *cellsByDistance(bounds, distance) {
+      for (const { cell, minKm } of reference.cellsByDistance(
+        bounds,
+        distance,
+      )) {
+        const list = cell.map(idOf);
+        yield {
+          cell,
+          minKm,
+          index: adapter,
+          ids: list,
+          start: 0,
+          end: list.length,
+        };
+      }
+    },
+  };
+  return adapter;
+}
+
+/** Aircraft, some aloft, some on the ground, crowded and scattered. */
+function aircraftRecords(n, rand) {
+  return Array.from({ length: n }, (_, i) => {
+    const crowded = i % 3 !== 0;
+    const lat = crowded ? 40 + rand() * 2 : rand() * 140 - 70;
+    const lon = crowded ? -74 + rand() * 2 : rand() * 360 - 180;
+    return {
+      id: `a${i}`,
+      hex: `h${i}`,
+      callsign: `${['UAL', 'DAL', 'AAL'][i % 3]}${i}`,
+      lat,
+      lon,
+      onGround: i % 5 === 0,
+      altitudeM: i % 5 === 0 ? 0 : 300 + rand() * 11_000,
+    };
+  });
+}
+
+/** The reads the Inspector makes of one layer, as entityCard.js builds them. */
+function summaries(layerId, index, rand) {
+  const row = { id: layerId, enabled: true };
+  const manager = { layers: new Map([[row.id, row]]) };
+  const out = [];
+  for (let n = 0; n < 24; n++) {
+    const center =
+      rand() < 0.6
+        ? { lat: 40 + rand() * 2, lon: -74 + rand() * 2 }
+        : { lat: rand() * 120 - 60, lon: rand() * 360 - 180 };
+    const size = [0.05, 0.3, 1, 4][n % 4];
+    const rect = {
+      west: center.lon - size,
+      east: center.lon + size,
+      south: center.lat - size,
+      north: center.lat + size,
+    };
+    const anchor = { lat: center.lat + 0.01, lon: center.lon - 0.01 };
+    const radius = [2, 10, 60][n % 3];
+    const closestLimit = 1500;
+    const closestOf = (bounds, distance) => ({
+      closestLimit,
+      closest: distance,
+      closestCells: index.cellsByDistance(
+        [expandInspectorBounds(bounds, closestLimit)],
+        distance,
+      ),
+    });
+    const inView = (extra = {}, bounds = [rect]) => ({
+      radius,
+      bounds,
+      index,
+      isPoint: inspectorPointRecord,
+      snapshot: { source: null, points: index.points(bounds) },
+      ...extra,
+    });
+    const read = (inspector, options = {}) =>
+      viewSummaryForLayer(manager, row, rect, center, {
+        clipViewport: true,
+        heightM: 60_000,
+        includeEmpty: true,
+        perLayer: 5,
+        inspector,
+        ...options,
+      });
+    const toRect = (at) => distanceToInspectorBounds(at, rect);
+    const fromAnchor = (at) => greatCircleKm(anchor, at);
+    const near = [inspectorPointBounds(anchor, radius)];
+    out.push(
+      // Nothing selected: In view.
+      read(inView()),
+      // Search.
+      read(inView(), { query: ['UAL', 'a1', 'zz'][n % 3] }),
+      // A page past the first rows.
+      read(inView({ page: { score: 0.9999, order: 3 } })),
+      // Past the view: the nearest outside it.
+      read(inView({ beyond: 4, ...closestOf(rect, toRect) })),
+      read(
+        inView(closestOf(rect, toRect), [
+          { ...rect, east: rect.west + 0.001, north: rect.south + 0.001 },
+        ]),
+      ),
+      // Overhead, with and without the aircraft test.
+      read(
+        inView({
+          overhead: {
+            radius: 40,
+            distance: toRect,
+            rowDistance: fromAnchor,
+            aircraft: aircraftOverheadTest({ ...anchor, altitudeM: 0 }),
+            previous: new Set(),
+          },
+        }),
+      ),
+      read(
+        inView({
+          overhead: {
+            radius: 40,
+            distance: toRect,
+            aircraft: null,
+            previous: new Set(),
+          },
+        }),
+      ),
+      // A selected item's radius, the dense read and the one leaving it out.
+      read(inView({ localScopes: { anchor } }, near)),
+      read(
+        inView(
+          {
+            localScopes: { anchor, excludeKey: `${layerId}:a3` },
+            ...closestOf(near[0], fromAnchor),
+            beyond: 3,
+          },
+          near,
+        ),
+      ),
+    );
+  }
+  return out;
+}
+
+for (const [layerId, make] of [
+  ['flights', (rand) => aircraftRecords(20_000, rand)],
+  ['parks', (rand) => records(20_000, rand)],
+]) {
+  test(`the Inspector's ${layerId} reads answer from the columns as from the objects`, () => {
+    const list = make(random(5));
+    const reference = createReferenceInspectorSpatialIndex();
+    const columns = createInspectorSpatialIndex();
+    for (const record of list) {
+      reference.add(record);
+      columns.add(record);
+    }
+    const expected = summaries(layerId, objectIndexById(reference), random(9));
+    const actual = summaries(layerId, columns, random(9));
+    assert.ok(expected.some((summary) => summary?.items?.length));
+    assert.deepEqual(actual, expected);
+  });
+}

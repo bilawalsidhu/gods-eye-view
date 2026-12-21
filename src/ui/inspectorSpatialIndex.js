@@ -205,19 +205,65 @@ function lowerBound(keys, count, key) {
   return low;
 }
 
-/** Packed cells' numbers in a rectangle, in the order `cellsInBounds` visits them. */
-function* packedCellsInBounds(cells, rect, scale) {
-  for (const [y, start, end] of cellRanges(rect, scale)) {
-    const from = cellKey(start, y);
-    const to = cellKey(end, y);
-    if (!(from <= to)) continue;
-    for (
-      let cell = lowerBound(cells.keys, cells.count, from);
-      cell < cells.count && cells.keys[cell] <= to;
-      cell++
-    )
-      yield cell;
+/** A growing list of cell numbers. */
+class CellList {
+  constructor() {
+    this.cells = new Int32Array(64);
+    this.count = 0;
   }
+
+  push(cell) {
+    if (this.count === this.cells.length) {
+      const grown = new Int32Array(this.count * 2);
+      grown.set(this.cells);
+      this.cells = grown;
+    }
+    this.cells[this.count++] = cell;
+  }
+}
+
+/**
+ * Lists the packed cells in `bounds`, each once, in the order the grid of
+ * cell arrays visited them: by rectangle, row by row, west to east, wrapped
+ * at the antimeridian.
+ */
+function listPackedCells(cells, bounds, scale, list) {
+  list.count = 0;
+  const seen = bounds.length > 1 ? new Set() : null;
+  const { keys, count } = cells;
+  for (let r = 0; r < bounds.length; r++) {
+    const rect = bounds[r];
+    const minY = cellIndex(rect.south, 90, scale, 180);
+    const maxY = cellIndex(rect.north, 90, scale, 180);
+    const west = cellIndex(rect.west, 180, scale, 360);
+    const east = cellIndex(rect.east, 180, scale, 360);
+    const wrapped = !(rect.west <= rect.east);
+    for (let y = minY; y <= maxY; y++)
+      for (let range = 0; range < (wrapped ? 2 : 1); range++) {
+        const start = range === 0 ? west : 0;
+        // Both edges of a nearly global viewport can fall in the same cell.
+        const end = !wrapped
+          ? east
+          : range === 0
+            ? 360 * scale - 1
+            : Math.min(east, west - 1);
+        const from = cellKey(start, y);
+        const to = cellKey(end, y);
+        if (!(from <= to)) continue;
+        for (
+          let cell = lowerBound(keys, count, from);
+          cell < count && keys[cell] <= to;
+          cell++
+        ) {
+          if (seen) {
+            if (seen.has(cell)) continue;
+            seen.add(cell);
+          }
+          list.push(cell);
+        }
+      }
+  }
+  return list;
 }
 
 const NO_CELLS = {
@@ -326,28 +372,22 @@ function overlapsGeometry(box, rect) {
 /** Columns per position: latitude, longitude and the unit vector's x, y, z. */
 const STRIDE = 5;
 
-/** An indexed point's position, made when read: the columns hold no objects. */
-class InspectorPosition {
-  constructor(lat, lon, x, y, z, point) {
-    this.lat = lat;
-    this.lon = lon;
-    this.x = x;
-    this.y = y;
-    this.z = z;
-    this.point = point;
-  }
-}
-
 /**
- * One cell's points: the ids `ids[start]` to `ids[end - 1]`, in the order
- * they were added. Iterating it gives each point's position.
+ * One cell's points: the ids `ids[start]` to `ids[end - 1]` of `index`, in
+ * the order they were added. Iterating it gives each point's position. From
+ * `cellsByDistance` it is also its own entry: `{cell, minKm}`.
  */
 class InspectorCell {
-  constructor(index, ids, start, end) {
+  constructor(index, ids, start, end, minKm = 0) {
     this.index = index;
     this.ids = ids;
     this.start = start;
     this.end = end;
+    this.minKm = minKm;
+  }
+
+  get cell() {
+    return this;
   }
 
   get length() {
@@ -408,14 +448,40 @@ export function createInspectorSpatialIndex() {
     packed = n;
   }
 
-  function* cellNumbers(bounds, cells, scale) {
-    const seen = bounds.length > 1 ? new Set() : null;
+  const cellsFor = (scale) => (scale === FINE ? fine : coarse);
+  // The cells of the last `cellRuns`.
+  const runs = {
+    ids: NO_CELLS.members,
+    starts: NO_CELLS.starts,
+    cells: null,
+    count: 0,
+  };
+  const runList = new CellList();
+
+  /** The records with geometry a read of `bounds` gives, in their order. */
+  function geometryIn(bounds) {
+    if (
+      bounds.some(
+        (r) =>
+          r.west === -180 &&
+          r.east === 180 &&
+          r.south === -90 &&
+          r.north === 90,
+      )
+    )
+      return geometryPoints;
+    const matches = new Set();
     for (const rect of bounds)
-      for (const cell of packedCellsInBounds(cells, rect, scale)) {
-        if (seen?.has(cell)) continue;
-        seen?.add(cell);
-        yield cell;
-      }
+      for (const [scale, grid] of geometryGrids)
+        for (const cell of cellsInBounds(grid, rect, scale))
+          for (const order of cell)
+            if (overlapsGeometry(geometryBoxes[order], rect))
+              matches.add(order);
+    // Preserve source order, including ties and features present in multiple cells.
+    return Array.from(
+      [...matches].sort((a, b) => a - b),
+      (order) => geometryPoints[order],
+    );
   }
 
   const index = {
@@ -423,17 +489,34 @@ export function createInspectorSpatialIndex() {
       const id = ids.get(point);
       return id === undefined ? undefined : index.positionAt(id);
     },
-    /** The position of the point added as `id`, made for this read. */
-    positionAt(id) {
+    /** The id `positionOf(point)` reads, or -1 for a record without one. */
+    idOf(point) {
+      return ids.get(point) ?? -1;
+    },
+    /**
+     * The position of the point added as `id`: written into `out` when
+     * given (a reader's own, reused from point to point), else made.
+     */
+    positionAt(id, out) {
       const at = id * STRIDE;
-      return new InspectorPosition(
-        columns[at],
-        columns[at + 1],
-        columns[at + 2],
-        columns[at + 3],
-        columns[at + 4],
-        records[id],
-      );
+      if (out) {
+        out.lat = columns[at];
+        out.lon = columns[at + 1];
+        out.x = columns[at + 2];
+        out.y = columns[at + 3];
+        out.z = columns[at + 4];
+        out.point = records[id];
+        return out;
+      }
+      // The columns hold no objects: a position is made when read.
+      return {
+        lat: columns[at],
+        lon: columns[at + 1],
+        x: columns[at + 2],
+        y: columns[at + 3],
+        z: columns[at + 4],
+        point: records[id],
+      };
     },
     /** The dot product of unit vector (x, y, z) and that of point `id`, without making its position. */
     unitDot(id, x, y, z) {
@@ -506,61 +589,113 @@ export function createInspectorSpatialIndex() {
     *positionCells(bounds) {
       pack();
       const scale = cellScale(bounds);
-      const cells = scale === FINE ? fine : coarse;
-      for (const cell of cellNumbers(bounds, cells, scale))
+      const cells = cellsFor(scale);
+      const list = listPackedCells(cells, bounds, scale, new CellList());
+      for (let c = 0; c < list.count; c++)
         yield new InspectorCell(
           index,
           cells.members,
-          cells.starts[cell],
-          cells.starts[cell + 1],
+          cells.starts[list.cells[c]],
+          cells.starts[list.cells[c] + 1],
         );
     },
-    /** The equatorial diagonal bounds the distance between any two points in a cell. */
+    /**
+     * `positionCells` without an object per cell: cell `c` of `count` is
+     * `ids[starts[cells[c]]]` to `ids[starts[cells[c] + 1] - 1]`. The
+     * answer is the index's own, rewritten by its next `cellRuns`.
+     */
+    cellRuns(bounds) {
+      pack();
+      const scale = cellScale(bounds);
+      const cells = cellsFor(scale);
+      listPackedCells(cells, bounds, scale, runList);
+      runs.ids = cells.members;
+      runs.starts = cells.starts;
+      runs.cells = runList.cells;
+      runs.count = runList.count;
+      return runs;
+    },
+    /**
+     * Position cells nearest first, each `{cell, minKm, ids, start, end}`.
+     * The equatorial diagonal bounds the distance between any two points
+     * in a cell.
+     */
     *cellsByDistance(bounds, distance) {
       const cellKm =
         (Math.SQRT2 * Math.PI * EARTH_RADIUS_KM) / (180 * cellScale(bounds)) +
         0.01;
-      const ordered = Array.from(index.positionCells(bounds), (cell) => ({
-        cell,
-        minKm: Math.max(
-          0,
-          distance(index.positionAt(cell.ids[cell.start])) - cellKm,
-        ),
-      }));
+      pack();
+      const scale = cellScale(bounds);
+      const cells = cellsFor(scale);
+      const list = listPackedCells(cells, bounds, scale, new CellList());
+      let first;
+      const ordered = new Array(list.count);
+      for (let c = 0; c < list.count; c++) {
+        const start = cells.starts[list.cells[c]];
+        first = index.positionAt(cells.members[start], first);
+        ordered[c] = new InspectorCell(
+          index,
+          cells.members,
+          start,
+          cells.starts[list.cells[c] + 1],
+          Math.max(0, distance(first) - cellKm),
+        );
+      }
       ordered.sort((a, b) => a.minKm - b.minKm);
       yield* ordered;
     },
-    *points(bounds) {
-      pack();
-      const scale = cellScale(bounds);
-      const cells = scale === FINE ? fine : coarse;
-      const { members, starts } = cells;
-      for (const cell of cellNumbers(bounds, cells, scale))
-        for (let i = starts[cell]; i < starts[cell + 1]; i++)
-          yield records[members[i]];
-      if (!geometryPoints.length) return;
-      if (
-        bounds.some(
-          (r) =>
-            r.west === -180 &&
-            r.east === 180 &&
-            r.south === -90 &&
-            r.north === 90,
-        )
-      ) {
-        yield* geometryPoints;
-        return;
-      }
-      const matches = new Set();
-      for (const rect of bounds)
-        for (const [scale, grid] of geometryGrids)
-          for (const cell of cellsInBounds(grid, rect, scale))
-            for (const order of cell)
-              if (overlapsGeometry(geometryBoxes[order], rect))
-                matches.add(order);
-      // Preserve source order, including ties and features present in multiple cells.
-      for (const order of [...matches].sort((a, b) => a - b))
-        yield geometryPoints[order];
+    /**
+     * The records in the bounds: the position cells' in cell order, then
+     * those with geometry in theirs. Its iterator reuses one result.
+     */
+    points(bounds) {
+      // 0 unread, 1 position cells, 2 records with geometry, 3 done.
+      let phase = 0;
+      let members, starts, list, geometry;
+      let c = 0,
+        i = 0,
+        end = 0,
+        g = 0;
+      const result = { value: undefined, done: false };
+      return {
+        next() {
+          if (phase === 0) {
+            pack();
+            const scale = cellScale(bounds);
+            const cells = cellsFor(scale);
+            ({ members, starts } = cells);
+            list = listPackedCells(cells, bounds, scale, new CellList());
+            phase = 1;
+          }
+          if (phase === 1) {
+            while (i >= end && c < list.count) {
+              i = starts[list.cells[c]];
+              end = starts[list.cells[c++] + 1];
+            }
+            if (i < end) {
+              result.value = records[members[i++]];
+              return result;
+            }
+            phase = 2;
+            geometry = geometryPoints.length ? geometryIn(bounds) : [];
+          }
+          if (phase === 2 && g < geometry.length) {
+            result.value = geometry[g++];
+            return result;
+          }
+          phase = 3;
+          result.value = undefined;
+          result.done = true;
+          return result;
+        },
+        return(value) {
+          phase = 3;
+          return { value, done: true };
+        },
+        [Symbol.iterator]() {
+          return this;
+        },
+      };
     },
   };
   return index;
