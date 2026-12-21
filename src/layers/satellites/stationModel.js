@@ -1,6 +1,6 @@
 import { eciToGeodetic, gstime, propagate } from 'satellite.js';
-import { fromRadians } from '../../geo/ellipsoid.js';
-import { headingPitchRollOfAxes } from '../../geo/frames.js';
+import { fromRadiansInto } from '../../geo/ellipsoid.js';
+import { eastNorthUpInto } from '../../geo/frames.js';
 import { orbitShellKm } from './orbitShell.js';
 import {
   copyInto,
@@ -226,13 +226,48 @@ export function stationModelShouldShow({
  *   for a degenerate state (zero position or velocity along it).
  */
 export function stationFlightAxes(positionEcef, velocityEcefAxes) {
-  const r = [positionEcef.x, positionEcef.y, positionEcef.z];
-  const v = [velocityEcefAxes.x, velocityEcefAxes.y, velocityEcefAxes.z];
-  const z = unit(r);
-  const y = unit(cross(r, v));
-  if (!z || !y) return null;
-  const x = cross(y, z);
-  return { x, y, z };
+  const axes = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+  return flightAxesInto(
+    positionEcef.x,
+    positionEcef.y,
+    positionEcef.z,
+    velocityEcefAxes.x,
+    velocityEcefAxes.y,
+    velocityEcefAxes.z,
+    axes,
+  )
+    ? axes
+    : null;
+}
+
+/**
+ * `stationFlightAxes` into `out`'s arrays, from the position and velocity as
+ * numbers: the same steps in the same order (the zenith as the position's
+ * unit, the orbit normal as the unit of position × velocity, along-track as
+ * normal × zenith), so the same numbers.
+ * @param {{x:number[], y:number[], z:number[]}} out
+ * @returns {boolean} False for a degenerate state, `out` then left part
+ *   written.
+ */
+function flightAxesInto(px, py, pz, vx, vy, vz, out) {
+  const { x, y, z } = out;
+  const rn = hypot3(px, py, pz);
+  if (!(rn > 0)) return false;
+  z[0] = px / rn;
+  z[1] = py / rn;
+  z[2] = pz / rn;
+  const nx = py * vz - pz * vy;
+  const ny = pz * vx - px * vz;
+  const nz = px * vy - py * vx;
+  const nn = hypot3(nx, ny, nz);
+  if (!(nn > 0)) return false;
+  y[0] = nx / nn;
+  y[1] = ny / nn;
+  y[2] = nz / nn;
+  x[0] = y[1] * z[2] - y[2] * z[1];
+  x[1] = y[2] * z[0] - y[0] * z[2];
+  x[2] = y[0] * z[1] - y[1] * z[0];
+  return true;
 }
 
 /**
@@ -251,19 +286,31 @@ export function temeToEcefAxes(v, gmst) {
 /**
  * The model's orientation for the renderer, `{heading, pitch, roll}` at
  * `position`, from the station's flight axes and which of them each model
- * axis points along (`localAxes`).
+ * axis points along (`localAxes`), written into `out`.
  * @param {{x:number,y:number,z:number}} position Earth-fixed.
  * @param {{x:number[], y:number[], z:number[]}} axes Flight axes.
  * @param {readonly string[]} localAxes
- * @returns {{heading: number, pitch: number, roll: number}}
+ * @param {object} enu Receives the local frame at `position`
+ *   (`eastNorthUpInto`).
+ * @param {{heading: number, pitch: number, roll: number}} out
+ * @returns {{heading: number, pitch: number, roll: number}} `out`.
  */
-function stationModelOrientation(position, axes, localAxes) {
-  const as = (key) => vec(axes[key][0], axes[key][1], axes[key][2]);
-  return headingPitchRollOfAxes(position, {
-    x: as(localAxes[0]),
-    y: as(localAxes[1]),
-    z: as(localAxes[2]),
-  });
+function stationModelOrientationInto(position, axes, localAxes, enu, out) {
+  // `headingPitchRollOfAxes`' steps, the body's axes read from the arrays:
+  // M = ENUᵀ · [x y z], then M = Rz(-heading) · Ry(-pitch) · Rx(roll).
+  const { x: east, y: north, z: up } = eastNorthUpInto(position, enu);
+  const bx = axes[localAxes[0]];
+  const by = axes[localAxes[1]];
+  const bz = axes[localAxes[2]];
+  const m00 = east.x * bx[0] + east.y * bx[1] + east.z * bx[2];
+  const m10 = north.x * bx[0] + north.y * bx[1] + north.z * bx[2];
+  const m20 = up.x * bx[0] + up.y * bx[1] + up.z * bx[2];
+  const m21 = up.x * by[0] + up.y * by[1] + up.z * by[2];
+  const m22 = up.x * bz[0] + up.y * bz[1] + up.z * bz[2];
+  out.heading = -Math.atan2(m10, m00);
+  out.pitch = Math.asin(Math.max(-1, Math.min(1, m20)));
+  out.roll = Math.atan2(m21, m22);
+  return out;
 }
 
 /**
@@ -310,20 +357,6 @@ export function createNodePoses() {
   };
 }
 
-function cross(a, b) {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-}
-
-function unit(a) {
-  const n = hypot3(a[0], a[1], a[2]);
-  if (!(n > 0)) return null;
-  return [a[0] / n, a[1] / n, a[2] / n];
-}
-
 /**
  * One station's model part.
  * @param {StationModelSpec} spec
@@ -341,6 +374,8 @@ export function createStationModel(
   /** The station's draw item, sent again each frame it is posed. */
   const itemId = `station:${spec.key}`;
   let item = null;
+  /** The item as the one-item list `upsert` is given, made once. */
+  const itemList = [null];
   /** Whether the renderer has the model loaded and posed. */
   let ready = false;
   let loading = false;
@@ -380,6 +415,12 @@ export function createStationModel(
   let orbitFaded = false;
   /** Station/companion NORAD ids whose close orbit ring rotates every frame. */
   let smoothOrbitNorads = null;
+  /**
+   * The lists `smoothOrbitNorads` takes, made once (the station alone) or
+   * when the tracked companion changes: its reader only reads them.
+   */
+  const smoothStationOnly = Object.freeze([norad]);
+  let smoothWithCompanion = null;
   /**
    * @type {Set<number>} Objects docked to the station, orbit against orbit,
    * at the last scan: the same body as the model whether or not it draws.
@@ -424,21 +465,42 @@ export function createStationModel(
   let companionRingFaded = null;
   const scratchPosition = vec();
   const scratchMountCentre = vec();
+  // What one frame is worked out in, made once (`_updateStationModel` runs
+  // every frame): the instant, the flight axes, the local frame at the
+  // station, and the item's orientation, two in turn so the one sent last
+  // frame is never changed under a renderer that kept it.
+  const frameDate = new Date(0);
+  const frameAxes = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+  const mountAxes = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+  const frameEnu = { x: vec(), y: vec(), z: vec(), origin: vec() };
+  const orientations = [
+    { heading: 0, pitch: 0, roll: 0 },
+    { heading: 0, pitch: 0, roll: 0 },
+  ];
+  let orientationTurn = 0;
+  /** `stationModelShouldShow`'s input, filled each time it is asked. */
+  const shouldShowInput = {
+    enabled: false,
+    showPoints: false,
+    hasStation: false,
+    classVisible: false,
+    tracked: false,
+  };
   /** The station centre the model last rendered at (for the tracked card). */
   const visualPosition = vec();
   let visualValid = false;
 
   function _shouldShow() {
-    return stationModelShouldShow({
-      enabled: layerState._enabled,
-      showPoints: layerState._params.showPoints,
-      hasStation: layerState._catalog.has(norad),
-      classVisible:
-        typeof parts.controls._pointVisible === 'function'
-          ? parts.controls._pointVisible(norad)
-          : parts.controls._classVisible(norad),
-      tracked: layerState._trackedNorad === norad,
-    });
+    const input = shouldShowInput;
+    input.enabled = layerState._enabled;
+    input.showPoints = layerState._params.showPoints;
+    input.hasStation = layerState._catalog.has(norad);
+    input.classVisible =
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(norad)
+        : parts.controls._classVisible(norad);
+    input.tracked = layerState._trackedNorad === norad;
+    return stationModelShouldShow(input);
   }
 
   /** The eye, from the camera port, or null without one. */
@@ -492,12 +554,13 @@ export function createStationModel(
       nodes: nodePoses.poses,
       show: false,
     };
-    set.upsert([item]);
+    itemList[0] = item;
+    set.upsert(itemList);
   }
 
   /** Send the item as it stands. */
   function _send() {
-    if (set && item) set.upsert([item]);
+    if (set && item) set.upsert(itemList);
   }
 
   /** Hide the model (nothing sent when it is hidden already). */
@@ -852,11 +915,17 @@ export function createStationModel(
       parts.rendering._setOrbitPathAlpha?.(fadedCompanion, alpha, 'station');
       companionRingFaded = fadedCompanion;
     }
+    if (
+      trackedCompanion !== null &&
+      (smoothWithCompanion === null ||
+        smoothWithCompanion[1] !== trackedCompanion)
+    )
+      smoothWithCompanion = Object.freeze([norad, trackedCompanion]);
     smoothOrbitNorads =
       cameraDistance < smoothFarM
         ? trackedCompanion !== null
-          ? [norad, trackedCompanion]
-          : [norad]
+          ? smoothWithCompanion
+          : smoothStationOnly
         : null;
   }
 
@@ -871,19 +940,21 @@ export function createStationModel(
    * motion (over 100 m) away from where the camera looks. Otherwise it is
    * placed from the station's own orbit now.
    * @param {{x:number,y:number,z:number}} result Receives the centre.
-   * @returns {{date: Date, axes: {x:number[], y:number[], z:number[]}}|null}
-   *   Null when the orbit cannot be propagated.
+   * @param {{x:number[], y:number[], z:number[]}} axes Receives the flight
+   *   axes.
+   * @returns {Date|null} The instant (`frameDate`, written again on the next
+   *   call), or null when the orbit cannot be propagated.
    */
-  function _stationFrame(result) {
+  function _stationFrame(result, axes) {
     const sat = layerState._catalog.get(norad);
     if (!sat) return null;
     const trackedSample =
       _trackedOnStation() && Number.isFinite(layerState._trackedFrameGeo?.atMs)
         ? layerState._trackedFrameGeo
         : null;
-    const date = new Date(
-      trackedSample ? trackedSample.atMs : layerState.now(),
-    );
+    // satellite.js reads the instant and keeps no hold of it.
+    const date = frameDate;
+    date.setTime(trackedSample ? trackedSample.atMs : layerState.now());
     let posVel;
     try {
       posVel = propagate(sat.satrec, date);
@@ -903,16 +974,23 @@ export function createStationModel(
       copyInto(layerState._trackedFrameCartesian, result);
     } else {
       const geo = eciToGeodetic(posVel.position, gmst);
-      copyInto(
-        fromRadians(geo.longitude, geo.latitude, geo.height * 1000),
-        result,
-      );
+      fromRadiansInto(geo.longitude, geo.latitude, geo.height * 1000, result);
     }
-    const axes = stationFlightAxes(
-      result,
-      temeToEcefAxes(posVel.velocity, gmst),
-    );
-    return axes ? { date, axes } : null;
+    // `temeToEcefAxes` and `stationFlightAxes`, as numbers into `axes`.
+    const velocity = posVel.velocity;
+    const c = Math.cos(gmst);
+    const s = Math.sin(gmst);
+    return flightAxesInto(
+      result.x,
+      result.y,
+      result.z,
+      c * velocity.x + s * velocity.y,
+      -s * velocity.x + c * velocity.y,
+      velocity.z,
+      axes,
+    )
+      ? date
+      : null;
   }
 
   /**
@@ -929,13 +1007,12 @@ export function createStationModel(
   function _cockpitMount(key = null) {
     if (!spec.cockpitMount) return null;
     if (!ready || !_trackedOnStation() || !_shouldShow()) return null;
-    const frame = _stationFrame(scratchMountCentre);
-    if (!frame) return null;
+    if (!_stationFrame(scratchMountCentre, mountAxes)) return null;
     layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
     return spec.cockpitMount({
       key,
       centre: scratchMountCentre,
-      axes: frame.axes,
+      axes: mountAxes,
       name: (noradId) => layerState._catalog.get(noradId)?.name ?? null,
       // An entry is offered to ride only when it has a dot to track.
       entry: (noradId) =>
@@ -1014,15 +1091,16 @@ export function createStationModel(
     }
     // Out of range the model would not draw anyway: no SGP4 sample is taken.
     const inRange = cameraDistance <= spec.maxDistanceM * 1.5;
-    const frame = ready && inRange ? _stationFrame(scratchPosition) : null;
+    const date =
+      ready && inRange ? _stationFrame(scratchPosition, frameAxes) : null;
     // Until the renderer has the model loaded and posed, the station's own dot
     // stands at every distance: the station never goes dark while the file
     // loads, nor for good when it fails to. Docked companions stay suppressed
     // under the station dot unless the station's own orbit cannot propagate.
-    if (!ready || (inRange && !frame)) {
+    if (!ready || (inRange && !date)) {
       _hide();
       _releaseDots();
-      if (ready && inRange && !frame && handedCompanions.size)
+      if (ready && inRange && !date && handedCompanions.size)
         _releaseCompanions();
       handingOver = false;
       _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
@@ -1045,14 +1123,14 @@ export function createStationModel(
     }
     _handOverDots(cameraDistance);
     _syncOrbitCloseUp(cameraDistance);
-    if (!frame) {
+    if (!date) {
       // Out of range: not drawn, and beyond its range the dots draw.
       _hide();
       _undrawn();
       return;
     }
     undrawnSince = null;
-    const { date, axes } = frame;
+    const axes = frameAxes;
     copyInto(scratchPosition, visualPosition);
     copyInto(scratchPosition, item.pos);
     const handoff = parts.stationHandoff?.(norad) ?? null;
@@ -1070,10 +1148,13 @@ export function createStationModel(
       dotMatchPx,
     );
     item.minPixelSize = currentMinPx * _drawingPixelRatio();
-    item.orientation = stationModelOrientation(
+    orientationTurn ^= 1;
+    item.orientation = stationModelOrientationInto(
       scratchPosition,
       axes,
       spec.localAxes,
+      frameEnu,
+      orientations[orientationTurn],
     );
     telemetry?.touch();
     articulation.update(nodePoses, date, scratchPosition, axes);
@@ -1152,6 +1233,7 @@ export function createStationModel(
     set?.dispose();
     set = null;
     item = null;
+    itemList[0] = null;
   }
 
   function _destroyStationModel() {
