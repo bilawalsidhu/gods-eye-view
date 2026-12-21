@@ -288,6 +288,45 @@ test('a file whose fields pass a million values keeps the first 50 of each area,
   assert.equal(fieldCount(again.fields[4321]), 200);
 });
 
+test('a Shapefile over the limit reads its fields only for the shapes it keeps, each with its own record', async () => {
+  // 20,002 records, the first deleted: 20,001 shapes, one over the limit.
+  const rows = 20_002;
+  const fields = [
+    { name: 'ID', type: 'N', length: 6 },
+    { name: 'KIND', type: 'C', length: 4 },
+  ];
+  const file = () =>
+    new File(
+      [storedZip([
+        { name: 'p.shp', data: pointShp(Array.from({ length: rows }, (_, i) => [(i % 360) - 180, 1])) },
+        { name: 'p.dbf', data: dbf(fields, Array.from({ length: rows }, (_, i) => [String(i), 'stop']), { deleted: [0] }) },
+      ])],
+      'p.zip',
+    );
+  const decode = TextDecoder.prototype.decode;
+  let decodes = 0;
+  TextDecoder.prototype.decode = function (...args) {
+    decodes += 1;
+    return decode.apply(this, args);
+  };
+  let offer;
+  try {
+    offer = await loadGeoFile(file(), { viewer: importViewer() }).catch((e) => e);
+  } finally {
+    TextDecoder.prototype.decode = decode;
+  }
+  assert.equal(offer.overLimit?.first, 20_000);
+  assert.ok(decodes < 100, `${decodes} values read before the offer`);
+  const first = await loadGeoFile(file(), {
+    viewer: importViewer(),
+    fit: { first: offer.overLimit.first },
+  });
+  first.revoke();
+  assert.equal(first.fields.length, 20_000);
+  assert.deepEqual(first.fields[0], [['ID', 1], ['KIND', 'stop']]);
+  assert.deepEqual(first.fields[19_999], [['ID', 20_000], ['KIND', 'stop']]);
+});
+
 
 test('KML placemarks keep ExtendedData and a plain description; HTML descriptions are left out', async () => {
   const { DOMParser, XMLSerializer } = new Window();

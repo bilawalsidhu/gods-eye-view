@@ -937,6 +937,130 @@ test('destroy while it asks loads nothing', async () => {
   assert.equal(t.added.length, 0);
 });
 
+/** The shell as navigation: it opens and reveals panels, and records it. */
+function panelShell() {
+  const calls = [];
+  return {
+    calls,
+    setPanelCollapsed: (...args) => calls.push(['collapse', ...args]),
+    revealPanel: (id) => calls.push(['reveal', id]),
+  };
+}
+const TOOLS_OPENED = [
+  ['collapse', 'utilities-panel', false, { explicit: true }],
+  ['reveal', 'utilities-panel'],
+];
+const small = (name) => ({
+  drawing: { show: true },
+  name,
+  format: 'geojson',
+  entityCount: 1,
+  removed: 0,
+  revoke() {},
+});
+
+test('a file over the limit opens TOOLS, so its card shows wherever the import started', async () => {
+  const shell = panelShell();
+  const t = setup({ load: overLimitLoad([]), navigation: shell });
+  // A drop on the globe, as Areas › Import and TOOLS › Import do, imports.
+  t.document.emit('drop', {
+    dataTransfer: { types: ['Files'], files: [file('counties.zip')] },
+  });
+  await turns(() => t.shown().overLimit);
+  assert.ok(t.shown().overLimit, 'the card is published');
+  assert.deepEqual(shell.calls, TOOLS_OPENED);
+  t.act('fitGeoImport', 'cancel');
+});
+
+test('a card that cannot show refuses its file with the reason, and the next import goes on', async () => {
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) =>
+      f.name === 'counties.zip' ? load(f, opts) : small(f.name),
+    navigation: panelShell(),
+  });
+  // TOOLS stays hidden (Cockpit, a clean view): the import control has no box.
+  t.els['geo-import-button'].getClientRects = () => [];
+  const [out] = await t.tool.importFiles([file('counties.zip')]);
+  assert.equal(out.ok, false);
+  assert.equal(out.error, 'That file is over the limit.');
+  assert.equal(t.shown().overLimit, null);
+  const [next] = await t.tool.importFiles([file('small.geojson')]);
+  assert.equal(next.ok, true);
+});
+
+test('a later import shows the waiting card again; it goes on once the card is answered, or when the card can no longer show', async () => {
+  const shell = panelShell();
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) =>
+      f.name === 'counties.zip' ? load(f, opts) : small(f.name),
+    navigation: shell,
+  });
+  let big = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  let smallDone = false;
+  let later = t.tool
+    .importFiles([file('a.geojson')])
+    .then(() => (smallDone = true));
+  assert.deepEqual(shell.calls, [...TOOLS_OPENED, ...TOOLS_OPENED]);
+  await turns(() => smallDone);
+  assert.equal(smallDone, false, 'it waits while the card shows');
+  t.act('fitGeoImport', 'cancel');
+  await big;
+  await later;
+  assert.equal(smallDone, true);
+
+  big = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.els['geo-import-button'].getClientRects = () => [];
+  later = t.tool.importFiles([file('b.geojson')]);
+  const [refused] = await big;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, 'That file is over the limit.');
+  assert.equal(t.shown().overLimit, null);
+  assert.equal((await later)[0].ok, true);
+});
+
+test('ground heights refresh while a file waits for its choice', async () => {
+  let refreshed = 0;
+  let mapChanged;
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) => {
+      if (f.name !== 'counties.zip')
+        return {
+          ...small(f.name),
+          refreshGround: async () => (refreshed += 1),
+        };
+      await gate;
+      return load(f, opts);
+    },
+    subscribeMapSource: (listener) => {
+      mapChanged = listener;
+      return () => {};
+    },
+  });
+  await t.tool.importFiles([file('a.geojson')]);
+  const big = t.tool.importFiles([file('counties.zip')]);
+  // The map changes while the big file is still being read: the refresh
+  // queues behind it, and runs once the file waits for the person.
+  mapChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(refreshed, 0, 'not while the file is read');
+  release();
+  await turns(() => t.shown().overLimit && refreshed);
+  assert.equal(refreshed, 1);
+  mapChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  await turns(() => refreshed > 1);
+  assert.equal(refreshed, 2, 'and again while it still waits');
+  t.act('fitGeoImport', 'cancel');
+  await big;
+});
+
 test('a file converted from a projected system says so in the hint and its published file', async () => {
   assert.equal(
     summarize([

@@ -22,9 +22,12 @@ import {
   shapefilesToGeoJson,
 } from './geoImportShapefile.js';
 import {
+  BUDGET_IMPORT_FIELDS,
   GeoImportError,
   IMPORT_FIELDS,
+  MAX_FILE_FIELD_VALUES,
   MAX_IMPORT_ENTITIES,
+  MAX_IMPORT_FIELDS,
   boundedImport,
   importFeatureName,
   fitFieldBudget,
@@ -327,7 +330,10 @@ function overLimitError({ over, features }) {
 
 /**
  * Each feature's own fields (`importFields`) by its place in the file: a
- * converted feature's as it carries them, else its properties.
+ * converted feature's as it carries them (or reads them, see
+ * `IMPORT_FIELDS`), else its properties. Within the file's budget
+ * (`fitFieldBudget`), kept to as they are read: once the values pass it,
+ * each feature keeps `BUDGET_IMPORT_FIELDS`.
  */
 function geoJsonFields(geojson) {
   const list =
@@ -336,16 +342,27 @@ function geoJsonFields(geojson) {
       : geojson.type === 'Feature'
         ? [geojson]
         : [];
-  const fields = [];
+  let fields = [];
+  let values = 0;
+  let max = MAX_IMPORT_FIELDS;
   list.forEach((feature, i) => {
     const { properties } = feature;
+    const given = feature[IMPORT_FIELDS];
     const own =
-      feature[IMPORT_FIELDS] !== undefined
-        ? feature[IMPORT_FIELDS]
-        : properties && typeof properties === 'object'
-          ? importFields(Object.entries(properties))
-          : null;
-    if (own) fields[i] = own;
+      typeof given === 'function'
+        ? given(max)
+        : given !== undefined
+          ? given
+          : properties && typeof properties === 'object'
+            ? importFields(Object.entries(properties), max)
+            : null;
+    if (!own) return;
+    fields[i] = own;
+    values += own.length;
+    if (max === MAX_IMPORT_FIELDS && values > MAX_FILE_FIELD_VALUES) {
+      fields = fitFieldBudget(fields);
+      max = BUDGET_IMPORT_FIELDS;
+    }
   });
   return fields;
 }
@@ -378,9 +395,12 @@ function prepareGeoJson(geojson) {
   }
 }
 
-/** A fit a caller asked for, if it is one: `{simplify: metres}` or `{first: count}`. */
+/**
+ * A fit a caller asked for, if it is one: `{simplify: metres}` (0 drops only
+ * the points lying on their neighbours' line) or `{first: count}`.
+ */
 function fitOf(fit) {
-  if (Number.isFinite(fit?.simplify) && fit.simplify > 0)
+  if (Number.isFinite(fit?.simplify) && fit.simplify >= 0)
     return { simplify: fit.simplify };
   if (Number.isInteger(fit?.first) && fit.first > 0)
     return { first: fit.first };
@@ -413,7 +433,7 @@ function fitToLimits(geojson, size, fit, name) {
     geojson.features.length = count;
     return { first: count };
   }
-  if (fit?.simplify && !shapesOver) {
+  if (fit && 'simplify' in fit && !shapesOver) {
     simplifyGeoJson(geojson, fit.simplify);
     if (countGeoJsonGeometry(geojson).over) throw refusal();
     return { simplify: fit.simplify };
@@ -1245,7 +1265,7 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
  *   revoke: Function, fit: object|null, simplified?: number}>}
  *   `fields[i]`: the own fields of the file's feature `i` (`importFields`),
  *   when it has any; `fit`, the fit made; `simplified`, its detail step as
- *   people read it, in metres.
+ *   people read it, in metres, when above 0.
  */
 export async function loadGeoFile(
   file,
@@ -1347,8 +1367,8 @@ export async function loadGeoFile(
         fitted = fitToLimits(geojson, size, fit, name);
         await new Promise((resolve) => setTimeout(resolve));
       }
-      // After any fit, so the fields stay with the features kept.
-      fields = fitFieldBudget(geoJsonFields(geojson));
+      // After any fit, so only the features kept have their fields read.
+      fields = geoJsonFields(geojson);
       prepareGeoJson(geojson);
       bytes = null;
       read = readGeoJsonFeatures(geojson, color);
@@ -1408,7 +1428,8 @@ export async function loadGeoFile(
     mount: () => drawn.drawing.mount(),
     refreshGround: drawn.refreshGround,
     fit: fitted,
-    ...(fitted?.simplify
+    // A 0 m step changes no shape: the file does not say it was simplified.
+    ...(fitted?.simplify > 0
       ? { simplified: roundedTolerance(fitted.simplify) }
       : {}),
   };

@@ -40,6 +40,11 @@ function geometryPoints(geometry) {
 const flyToDrawing = (viewer, drawing, options) =>
   flyToFootprint(viewer, importedDrawingPoints(drawing), options);
 
+// TOOLS, the panel the Import control and its over-limit card are in.
+const TOOLS_PANEL_ID = 'utilities-panel';
+// `askFit`'s answer when the card cannot show.
+const UNSHOWN = Symbol('unshown');
+
 // One color per file, in import order, from the whiteboard palette.
 const COLORS = ['#39d0ff', '#ffb547', '#5dff9f', '#ff6b6b', '#8be9ff'];
 
@@ -110,6 +115,10 @@ export function initGeoFileImport({
   let groundTimer,
     groundQueued = false,
     groundAgain = false;
+  // The queued refresh, started once: in its turn of the queue, or as soon
+  // as a file ahead of it waits for the person's choice (`askFit`).
+  let groundWaiting = false,
+    groundRun = null;
   const groundRemovers = [];
   const scheduleGround = () => {
     if (destroyed || !imports.length) return;
@@ -120,32 +129,40 @@ export function initGeoFileImport({
     clearTimeout(groundTimer);
     groundTimer = setTimeout(() => {
       groundQueued = true;
-      queue = queue
-        .catch(() => {})
-        .then(async () => {
-          try {
-            for (const item of imports) {
-              if (destroyed) return;
-              if (item.visible) await item.refreshGround?.(lifetime.signal);
-            }
-            render();
-          } catch {
-            if (!destroyed)
-              setHint(
-                t(
-                  'Ground heights could not be refreshed. Try the file again when the map has loaded.',
-                ),
-              );
-          } finally {
-            groundQueued = false;
-            if (groundAgain) {
-              groundAgain = false;
-              scheduleGround();
-            }
-          }
-        });
+      groundWaiting = true;
+      queue = queue.catch(() => {}).then(startGround);
+      // Nothing is read while a file waits for its choice: refresh now.
+      if (asking) startGround();
     }, 200);
   };
+  const startGround = () => {
+    if (!groundWaiting) return groundRun;
+    groundWaiting = false;
+    groundRun = refreshGround().finally(() => (groundRun = null));
+    return groundRun;
+  };
+  async function refreshGround() {
+    try {
+      for (const item of imports) {
+        if (destroyed) return;
+        if (item.visible) await item.refreshGround?.(lifetime.signal);
+      }
+      render();
+    } catch {
+      if (!destroyed)
+        setHint(
+          t(
+            'Ground heights could not be refreshed. Try the file again when the map has loaded.',
+          ),
+        );
+    } finally {
+      groundQueued = false;
+      if (groundAgain) {
+        groundAgain = false;
+        scheduleGround();
+      }
+    }
+  }
   removeMapSource = subscribeMapSource?.(scheduleGround);
   const camera = findCamera(viewer);
   if (camera) groundRemovers.push(camera.on('moveEnd', scheduleGround));
@@ -351,6 +368,9 @@ export function initGeoFileImport({
     // A Shapefile's .shp, .dbf and .prj chosen together import as one file.
     const list = bundleShapefileFiles([...(files || [])]);
     if (destroyed || !list.length) return Promise.resolve([]);
+    // These wait behind a file's over-limit card: show it again (the person
+    // may have closed TOOLS), or refuse that file when it cannot show.
+    if (asking && !revealChoice()) answer(UNSHOWN);
     // Capture the user's intent when the files are chosen, including time
     // spent waiting for an earlier batch. Later navigation must still win.
     const generation = beginAutoFly();
@@ -403,6 +423,10 @@ export function initGeoFileImport({
             // Over the limits: the person picks a fit, and it is read again.
             if (fit || destroyed || !error?.overLimit) throw error;
             fit = await askFit(error.overLimit);
+            // A ground refresh begun while it asked ends before any read.
+            await groundRun;
+            // A card that cannot show refuses the file with the reason.
+            if (fit === UNSHOWN) throw error;
             if (!fit) break;
             setHint(t('Reading {name}…', { name: fileName }));
           }
@@ -503,27 +527,46 @@ export function initGeoFileImport({
 
   /**
    * Show a file's over-limit card and wait for the person's choice: the fit
-   * to load it with, or null for Cancel (and when the import is destroyed).
+   * to load it with, null for Cancel (and when the import is destroyed), or
+   * UNSHOWN when the card cannot show.
    */
   function askFit(overLimit) {
+    if (!revealChoice()) return Promise.resolve(UNSHOWN);
     return new Promise((resolve) => {
       asking = { overLimit, resolve };
       setHint('');
+      startGround();
     });
+  }
+  /**
+   * Open TOOLS (on a phone, its sheet), where the card shows under Import,
+   * as the shell opens a panel for a feature. False when Import still has
+   * no box on the page (TOOLS hidden in Cockpit or a clean view).
+   */
+  function revealChoice() {
+    navigation?.setPanelCollapsed?.(TOOLS_PANEL_ID, false, { explicit: true });
+    navigation?.revealPanel?.(TOOLS_PANEL_ID);
+    const button = doc.getElementById('geo-import-button');
+    return !button?.getClientRects || button.getClientRects().length > 0;
+  }
+  /** End the wait for a choice with `fit`, taking the card away. */
+  function answer(fit) {
+    const { resolve } = asking;
+    asking = null;
+    present();
+    resolve(fit);
   }
   /** The card's buttons: 'simplify', 'first' or 'cancel'. */
   function chooseFit(choice) {
     if (!asking) return false;
-    const { overLimit, resolve } = asking;
+    const { overLimit } = asking;
     let fit = null;
     if (choice === 'simplify' && overLimit.simplify)
       fit = { simplify: overLimit.simplify.tolerance };
     else if (choice === 'first' && overLimit.first > 0)
       fit = { first: overLimit.first };
     else if (choice !== 'cancel') return false;
-    asking = null;
-    present();
-    resolve(fit);
+    answer(fit);
     return true;
   }
 

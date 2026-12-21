@@ -541,22 +541,26 @@ function nameField(fields) {
 }
 
 /**
- * Read each record's name and fields from a `.dbf`, and which records are
- * deleted. Without a `.cpg`, text is read in the code page the language
- * driver byte names, else as UTF-8, or as Windows-1252 when it is not valid
- * UTF-8. A record's fields are its non-empty values (`importFields`): numbers
- * as numbers (integers too large for one as their digits), dates as
- * `YYYY-MM-DD`. A header that does not fit its file throws a plain Error.
+ * Read each record's name from a `.dbf`, and which records are deleted;
+ * `record(i, max)` reads record `i`'s fields when asked, so a file fitted to
+ * the limits reads only the ones it keeps. Without a `.cpg`, text is read in
+ * the code page the language driver byte names, else as UTF-8, or as
+ * Windows-1252 when it is not valid UTF-8. A record's fields are its
+ * non-empty values (`importFields`, keeping `max`): numbers as numbers
+ * (integers too large for one as their digits), dates as `YYYY-MM-DD`.
+ * `records` reads every record's. A header that does not fit its file throws
+ * a plain Error.
  * @param {Uint8Array} bytes
  * @param {Uint8Array} [cpg]
  * @returns {{names: Array<string|undefined>, deleted: boolean[],
+ *   record: (i: number, max?: number) => Array<[string, string|number]>|null,
  *   records: Array<Array<[string, string|number]>|null>}}
  */
 export function readDbfNames(bytes, cpg) {
   const names = [];
   const deleted = [];
-  const records = [];
-  if (!bytes || bytes.length < 32) return { names, deleted, records };
+  if (!bytes || bytes.length < 32)
+    return { names, deleted, record: () => null, records: [] };
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = view.getUint32(4, true);
   const headerLength = view.getUint16(8, true);
@@ -607,10 +611,23 @@ export function readDbfNames(bytes, cpg) {
   for (let i = 0; i < stored; i++) {
     const record = headerLength + i * recordLength;
     deleted.push(bytes[record] === 0x2a);
-    records.push(importFields(dbfValues(record, fields, read)));
     names.push((field && read(record, field)) || undefined);
   }
-  return { names, deleted, records };
+  const record = (i, max) =>
+    i >= 0 && i < stored
+      ? importFields(
+          dbfValues(headerLength + i * recordLength, fields, read),
+          max,
+        )
+      : null;
+  return {
+    names,
+    deleted,
+    record,
+    get records() {
+      return names.map((_, i) => record(i));
+    },
+  };
 }
 
 /** A record's non-empty values as `[field, value]`. */
@@ -688,7 +705,7 @@ export function shapefilesToGeoJson(
     if (read.over)
       return { geojson: { type: 'FeatureCollection', features }, over: true };
     remaining -= read.positions;
-    const { names, deleted, records } = readDbfNames(dbf, cpg);
+    const { names, deleted, record } = readDbfNames(dbf, cpg);
     read.geometries.forEach((geometry, i) => {
       if (!geometry || deleted[i]) return;
       const name = names[i] || (layer ? `${layer} ${i + 1}` : null);
@@ -696,7 +713,8 @@ export function shapefilesToGeoJson(
         type: 'Feature',
         properties: name ? { name } : {},
         geometry,
-        [IMPORT_FIELDS]: records[i] ?? null,
+        // Read once the file is fitted to the limits (see IMPORT_FIELDS).
+        [IMPORT_FIELDS]: (max) => record(i, max),
       });
     });
   }

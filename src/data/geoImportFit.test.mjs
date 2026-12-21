@@ -319,3 +319,96 @@ test('a file nothing can fit is refused as before', async () => {
   assert.equal(error.overLimit, undefined);
   assert.match(error.message, /more than .* points \(the limit\)/);
 });
+
+const line = (coordinates) => ({
+  type: 'Feature',
+  properties: {},
+  geometry: { type: 'LineString', coordinates },
+});
+
+test('a zero-metre detail step, once offered, loads the file without claiming it was simplified', async () => {
+  // 12,501 tracks of 20 points: 19 samples standing still, then one step on.
+  const tracks = collection(
+    Array.from({ length: 12_501 }, (_, i) => {
+      const x = (i % 100) * 0.5;
+      const y = Math.floor(i / 100) * 0.5 - 60;
+      return line([...Array.from({ length: 19 }, () => [x, y]), [x + 0.01, y]]);
+    }),
+  );
+  const over = (
+    await refusal(loadGeoFile(geojsonFile(tracks), { viewer: importViewer() }))
+  ).overLimit;
+  assert.equal(over.simplify.tolerance, 0);
+  assert.equal(over.simplify.positions, 25_002, 'each track keeps its ends');
+  const loaded = await loadGeoFile(geojsonFile(tracks), {
+    viewer: importViewer(),
+    fit: { simplify: over.simplify.tolerance },
+  });
+  try {
+    assert.equal(loaded.entityCount, 12_501);
+    assert.deepEqual(loaded.fit, { simplify: 0 });
+    assert.equal(loaded.simplified, undefined, 'no "simplified ~0 m"');
+  } finally {
+    loaded.revoke();
+  }
+});
+
+test('Load the first shapes is offered only when they have something to draw', async () => {
+  const empty = Array.from({ length: MAX_IMPORT_ENTITIES }, () => ({
+    type: 'Feature',
+    properties: {},
+    geometry: null,
+  }));
+  const point = (lon) => ({
+    type: 'Feature',
+    properties: {},
+    geometry: { type: 'Point', coordinates: [lon, 1] },
+  });
+  assert.equal(
+    firstFittingFeatures(collection([...empty, point(1)]), {
+      maxPositions: 1_000,
+    }),
+    0,
+  );
+  const error = await refusal(
+    loadGeoFile(geojsonFile(collection([...empty, point(1)])), {
+      viewer: importViewer(),
+    }),
+  );
+  assert.ok(!error.overLimit?.first, 'no first shapes offered');
+  // A prefix with one point among the empty features is still offered.
+  assert.equal(
+    firstFittingFeatures(collection([point(2), ...empty, point(1)]), {
+      maxPositions: 1_000,
+    }),
+    MAX_IMPORT_ENTITIES,
+  );
+});
+
+test('planning a stationary track does not split its zero-distance runs one point at a time', () => {
+  // Quadratic splitting takes tens of seconds on 100,000 coincident points.
+  const still = Array.from({ length: 100_000 }, () => [5, 5]);
+  const fc = collection([line([...still, [5.1, 5]])]);
+  const started = performance.now();
+  const plan = simplifyToFit(fc, { maxPositions: 10 });
+  const ms = performance.now() - started;
+  assert.ok(ms < 2_000, `planned in ${ms.toFixed(0)} ms`);
+  assert.deepEqual(plan, { tolerance: 0, positions: 2 });
+  assert.equal(simplifyGeoJson(fc, plan.tolerance), plan.positions);
+});
+
+test('the step planned for collinear and doubled-back runs is the step simplifying keeps to', () => {
+  const path = [];
+  for (let i = 0; i < 400; i++) path.push([i / 1000, 0]);
+  // Back along the same line, then a run standing still, then a bend.
+  for (let i = 400; i > 100; i--) path.push([i / 1000, 0]);
+  for (let i = 0; i < 200; i++) path.push([0.1, 0]);
+  for (let i = 0; i < 300; i++) path.push([0.1, i / 1000]);
+  const fc = collection([line(path), polygon([circle(3, 3, 1, 500)])]);
+  for (const maxPositions of [20, 60, 300, 900]) {
+    const plan = simplifyToFit(fc, { maxPositions });
+    const copy = structuredClone(fc);
+    assert.equal(simplifyGeoJson(copy, plan.tolerance), plan.positions);
+    assert.ok(plan.positions <= maxPositions);
+  }
+});

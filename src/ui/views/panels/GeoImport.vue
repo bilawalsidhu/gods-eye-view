@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { formatDistanceText } from '../../../data/distanceFormat.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -71,6 +71,22 @@ const firstText = computed(() =>
 );
 const fit = (choice) => display.act('fitGeoImport', choice);
 
+// The card takes focus on its first choice; once it goes, focus returns to
+// Import unless the person moved it elsewhere meanwhile.
+const card = ref(null);
+const importButton = () => document.getElementById('geo-import-button');
+watch(
+  over,
+  (now, before) => {
+    if (now) card.value?.querySelector('[data-geo-import-fit]')?.focus();
+    else if (before) {
+      const at = document.activeElement;
+      if (!at || at === document.body) importButton()?.focus();
+    }
+  },
+  { flush: 'post' },
+);
+
 function pick() {
   const files = [...(picker.value.files || [])];
   // Clear the selection so choosing the same file again fires `change`.
@@ -86,13 +102,26 @@ function pick() {
       <span class="pp-label">{{ t('Import') }}</span>
     </UiButton>
     <input ref="picker" type="file" id="geo-import-input" accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg" multiple hidden @change="pick" :aria-label="t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')">
-    <span class="draw-hint geo-import-hint" id="geo-import-hint" aria-live="polite">{{ geoImport?.hint ?? '' }}</span>
-    <section v-if="over" class="geo-import-over" data-geo-import-over role="group" aria-labelledby="geo-import-over-title">
+    <!-- The live line says what the card says, for a screen reader only. -->
+    <span class="draw-hint geo-import-hint" id="geo-import-hint" aria-live="polite"><span v-if="over" class="geo-import-hint__spoken">{{ overText }}</span><template v-else>{{ geoImport?.hint ?? '' }}</template></span>
+    <section v-if="over" ref="card" class="geo-import-over" data-geo-import-over role="group" aria-labelledby="geo-import-over-title" aria-describedby="geo-import-hint">
       <h4 id="geo-import-over-title" class="geo-import-over__title" data-geo-import-over-title>{{ t('OVER THE LIMIT') }}</h4>
-      <p class="geo-import-over__text" data-geo-import-over-text>{{ overText }}</p>
+      <p class="geo-import-over__text" data-geo-import-over-text aria-hidden="true">{{ overText }}</p>
       <UiButton v-if="over.simplify" variant="primary" class="geo-import-over__choice" data-geo-import-fit="simplify" @click="fit('simplify')">{{ simplifyText }}</UiButton>
       <UiButton v-if="over.first" variant="action" class="geo-import-over__choice" data-geo-import-fit="first" @click="fit('first')">{{ firstText }}</UiButton>
       <UiButton variant="action" class="geo-import-over__choice" data-geo-import-fit="cancel" @click="fit('cancel')">{{ t('Cancel') }}</UiButton>
     </section>
   </div>
 </template>
+
+<style scoped>
+.geo-import-hint__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+</style>

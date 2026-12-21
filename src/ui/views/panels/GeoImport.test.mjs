@@ -167,3 +167,26 @@ test('over the shape limit, the card offers only the first shapes and Cancel', a
     ['cancel', 'Cancel'],
   ]);
 });
+
+test('the card is announced, takes focus on its first choice, and gives focus back to Import', async (t) => {
+  const { store } = mount(t);
+  store.publishGeoImport({ rows: [], hint: 'Reading counties.zip…', overLimit: null });
+  await nextTick();
+  store.publishGeoImport({ rows: [], hint: '', overLimit: COUNTIES });
+  await nextTick();
+  const sentence =
+    'cb_2023_us_county_500k.zip has 3,235 shapes with 1,033,837 points. Up to 250,000 points can be shown.';
+  assert.equal($('geo-import-hint').getAttribute('aria-live'), 'polite');
+  assert.equal($('geo-import-hint').textContent.trim(), sentence, 'the live line says it');
+  assert.equal(card().getAttribute('aria-describedby'), 'geo-import-hint');
+  assert.equal(
+    document.activeElement,
+    card().querySelector('[data-geo-import-fit="simplify"]'),
+  );
+  // A choice takes the card away: focus goes back to Import.
+  document.activeElement.blur();
+  store.publishGeoImport({ rows: [], hint: '', overLimit: null });
+  await nextTick();
+  assert.equal(document.activeElement, $('geo-import-button'));
+  assert.equal($('geo-import-hint').textContent, '');
+});

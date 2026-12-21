@@ -37,8 +37,9 @@ function geometrySize(geometry) {
 
 /**
  * How many of a FeatureCollection's first features, taken whole and in
- * order, fit every limit. Counts as `countGeoJsonGeometry` does: a feature
- * without geometry is one map object, a multipart one a map object per part.
+ * order, fit every limit, or 0 when those hold no point. Counts as
+ * `countGeoJsonGeometry` does: a feature without geometry is one map object,
+ * a multipart one a map object per part.
  * @param {object} geojson
  * @param {{maxPositions: number, maxEntities?: number, maxFeatures?: number}} limits
  * @returns {number}
@@ -69,7 +70,8 @@ export function firstFittingFeatures(
     entities += size.entities;
     count += 1;
   }
-  return count;
+  // First shapes without a point between them would draw nothing.
+  return positions ? count : 0;
 }
 
 /**
@@ -194,6 +196,9 @@ function pathWeights(path, closed, weights) {
     const [at, d] = farthest(from, to);
     const weight = weights[at] === Infinity ? Infinity : Math.min(d, parent);
     weights[at] = weight;
+    // Under a point of weight 0 every point weighs 0, as it already does: a
+    // run standing still or lying on its chord is not split point by point.
+    if (weight === 0) continue;
     stack.push(from, at, weight, at, to, weight);
   }
 }

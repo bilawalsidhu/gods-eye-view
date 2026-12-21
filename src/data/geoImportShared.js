@@ -52,7 +52,8 @@ export const MAX_FILE_LINES = 3;
 
 /**
  * The key a converted feature (a Shapefile record, a GPX point) carries its
- * fields under, so they are never read from a member a GeoJSON file wrote.
+ * fields under, so they are never read from a member a GeoJSON file wrote:
+ * `importFields`, or a function `(max) => importFields` that reads them.
  */
 export const IMPORT_FIELDS = Symbol('import fields');
 
@@ -71,11 +72,12 @@ const plainText = (value, max) => {
  * A feature's own fields as `[name, value]` pairs in the file's order:
  * numbers stay numbers, anything else becomes short plain text. Empty
  * values are left out, a repeated name keeps its first value, and the
- * first `MAX_IMPORT_FIELDS` are kept; `fieldCount` counts them all.
+ * first `max` are kept; `fieldCount` counts them all.
  * @param {Iterable<[unknown, unknown]>} entries
+ * @param {number} [max]
  * @returns {Array<[string, string|number]>|null} null when none is left.
  */
-export function importFields(entries) {
+export function importFields(entries, max = MAX_IMPORT_FIELDS) {
   const out = [];
   const seen = new Set();
   for (const [rawName, raw] of entries) {
@@ -97,7 +99,7 @@ export function importFields(entries) {
     } else value = plainText(raw, MAX_IMPORT_FIELD_VALUE);
     if (value === '') continue;
     seen.add(name);
-    if (out.length < MAX_IMPORT_FIELDS) out.push([name, value]);
+    if (out.length < max) out.push([name, value]);
   }
   if (seen.size > out.length) out[FIELD_COUNT] = seen.size;
   return out.length ? out : null;
