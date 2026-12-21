@@ -566,7 +566,6 @@ function advanceDissolveInto(
 class SpriteCandidate {
   constructor() {
     this.noradId = 0;
-    this.sat = null;
     this.isTracked = false;
     this.isStation = false;
     this.priority = 0;
@@ -591,11 +590,10 @@ class SpriteRecord {
     this.isStation = false;
     this.isTracked = false;
     this.subject = null;
-    /** What `subject` was read from (`_subjectOf`); `subjectSat` null when it may not be kept. */
-    this.subjectSat = null;
+    /** What `subject` was read from (`_subjectOf`); `subjectKept` false when it may not be kept. */
+    this.subjectKept = false;
     this.subjectClass = undefined;
     this.subjectName = undefined;
-    this.subjectSatcat = undefined;
     this.subjectObjectType = undefined;
     this.ref = null;
     this.sizePx = 0;
@@ -1412,38 +1410,31 @@ export function createSatelliteViewSprites({
   }
 
   /**
-   * `satelliteViewSubject` for a sprite, kept on its record while what it is
-   * read from stays the same: the entry, its class, its name (a string or
-   * none) and its SATCAT record and object type. It reads nothing else.
+   * `satelliteViewSubject` for a sprite, kept on its record (one a NORAD id)
+   * while what it is read from stays the same: its class, its name (a
+   * string or none) and its SATCAT object type. It reads nothing else. The
+   * values are kept, not the entry or its SATCAT record, which are valid
+   * only until the catalog's next read.
    */
-  function _subjectOf(rec, noradId, sat) {
-    const satcat = sat.satcat;
+  function _subjectOf(rec, noradId, satelliteClass, name, satcat) {
     if (
       rec !== undefined &&
-      rec.subjectSat === sat &&
-      rec.subjectClass === sat.satelliteClass &&
-      rec.subjectName === sat.name &&
-      rec.subjectSatcat === satcat &&
+      rec.subjectKept &&
+      rec.subjectClass === satelliteClass &&
+      rec.subjectName === name &&
       rec.subjectObjectType === satcat?.objectType
     )
       return rec.subject;
-    return satelliteViewSubject({
-      noradId,
-      satelliteClass: sat.satelliteClass,
-      name: sat.name,
-      satcat,
-    });
+    return satelliteViewSubject({ noradId, satelliteClass, name, satcat });
   }
 
   /** `rec.subject`, with what it was read from (`_subjectOf`). */
-  function _keepSubject(rec, subject, sat) {
-    const name = sat.name;
+  function _keepSubject(rec, subject, satelliteClass, name, objectType) {
     rec.subject = subject;
-    rec.subjectSat = typeof name === 'string' || name == null ? sat : null;
-    rec.subjectClass = sat.satelliteClass;
+    rec.subjectKept = typeof name === 'string' || name == null;
+    rec.subjectClass = satelliteClass;
     rec.subjectName = name;
-    rec.subjectSatcat = sat.satcat;
-    rec.subjectObjectType = sat.satcat?.objectType;
+    rec.subjectObjectType = objectType;
   }
 
   /** Where the dot is after this update, or none, into the record. */
@@ -1466,6 +1457,9 @@ export function createSatelliteViewSprites({
   function _scanEntry(sat, noradId) {
     const isTracked = noradId === scanTrackedNorad;
     if (isTracked && scanCockpitHeld) return;
+    // Its class read now: the class and spotlight checks below read other
+    // entries, which ends this one.
+    const satelliteClass = sat.satelliteClass;
     // `STATION_NORAD_SET.has(noradId)` (no id is NaN).
     let isStation = false;
     for (let i = 0; i < STATION_NORADS.length; i++) {
@@ -1502,9 +1496,9 @@ export function createSatelliteViewSprites({
     if (!isTracked) {
       if (isStation) {
         if (distM >= STATION_SPRITE_MAX_M) return;
-      } else if (sat.satelliteClass === 'starlink') {
+      } else if (satelliteClass === 'starlink') {
         if (distM >= NEARBY_STARLINK_MAX_M) return;
-      } else if (sat.satelliteClass === 'debris') {
+      } else if (satelliteClass === 'debris') {
         if (distM >= NEARBY_DEBRIS_MAX_M) return;
       } else if (distM >= NEARBY_PAYLOAD_MAX_M) {
         return;
@@ -1523,13 +1517,13 @@ export function createSatelliteViewSprites({
       const satRecord =
         typeof parts.controls?._spotlightRecord === 'function'
           ? parts.controls._spotlightRecord(noradId, dotPos)
-          : sat;
+          : layerState._catalog.get(noradId);
       if (isSpotlightHidden('satellites', noradId, satRecord)) return;
     }
 
     const distWeight = spriteDistanceWeight(
       noradId,
-      sat.satelliteClass,
+      satelliteClass,
       distM,
       isTracked,
     );
@@ -1545,7 +1539,6 @@ export function createSatelliteViewSprites({
     }
     candidateCount++;
     c.noradId = noradId;
-    c.sat = sat;
     c.isTracked = isTracked;
     c.isStation = isStation;
     c.priority = isTracked ? 1 : isStation ? 2 : 4;
@@ -1731,13 +1724,15 @@ export function createSatelliteViewSprites({
     for (let i = 0; i < orderCount; i++) {
       const c = order[i];
       if (c.priority >= 4 && nearbyCount >= NEARBY_SPRITE_BUDGET) continue;
+      // The candidate keeps its NORAD id: its entry is read again here.
+      const sat = layerState._catalog.get(c.noradId);
       // Sample current world-time position before admitting so a seek or stale
       // cached dot can never admit a distant satellite or reserve a budget slot.
       if (
         !_sampleInto(
           c,
           c.noradId,
-          c.sat,
+          sat,
           worldMs,
           gmst,
           gmstCos,
@@ -1751,7 +1746,7 @@ export function createSatelliteViewSprites({
       const actualDistM = distance(eye, c.pos);
       const actualDistWeight = spriteDistanceWeight(
         c.noradId,
-        c.sat.satelliteClass,
+        sat.satelliteClass,
         actualDistM,
         c.isTracked,
       );
@@ -1836,13 +1831,20 @@ export function createSatelliteViewSprites({
     for (let a = 0; a < acceptedCount; a++) {
       const c = order[a];
       const noradId = c.noradId;
-      const sat = c.sat;
+      // What this step reads of the entry, read before the style (which
+      // reads the catalog and so ends the entry).
+      const sat = layerState._catalog.get(noradId);
+      const group = sat.group;
+      const satelliteClass = sat.satelliteClass;
+      const name = sat.name;
+      const satcat = sat.satcat;
+      const objectType = satcat?.objectType;
       const prev = active.get(noradId);
-      const subject = _subjectOf(prev, noradId, sat);
+      const subject = _subjectOf(prev, noradId, satelliteClass, name, satcat);
       const ref = satelliteViewRef(subject);
       if (!ref) continue;
 
-      const style = parts.controls._pointStyleFor(noradId, sat.group);
+      const style = parts.controls._pointStyleFor(noradId, group);
       const dotDrawnPx = c.isTracked
         ? TRACKED_DOT_BASE_PX
         : pointDrawnPx(style.pixelSize || 6, c.distM);
@@ -1862,7 +1864,7 @@ export function createSatelliteViewSprites({
       spriteColorInto(
         noradId,
         style.color,
-        sat.satelliteClass === undefined ? null : sat.satelliteClass,
+        satelliteClass === undefined ? null : satelliteClass,
         c.isTracked,
         irBoost,
         colorScratch,
@@ -1966,7 +1968,7 @@ export function createSatelliteViewSprites({
       _keepDotPos(rec, noradId);
       rec.isStation = c.isStation;
       rec.isTracked = c.isTracked;
-      _keepSubject(rec, subject, sat);
+      _keepSubject(rec, subject, satelliteClass, name, objectType);
       rec.ref = ref;
       rec.sizePx = sizePx;
       rec.color.set(colorScratch);
@@ -2030,7 +2032,7 @@ export function createSatelliteViewSprites({
                   noradId,
                   parts.rendering._pointPosition(noradId),
                 )
-              : sat,
+              : layerState._catalog.get(noradId),
           )) ||
         (prev.isStation && _stationSuppressed(noradId)) ||
         (!prev.isStation && glbOwns);
@@ -2063,10 +2065,11 @@ export function createSatelliteViewSprites({
       }
       anyDissolving = true;
       const isTrackedNow = noradId === trackedNorad;
+      // Read again: the checks above read other entries.
       const sampled = _sampleInto(
         exitSample,
         noradId,
-        sat,
+        layerState._catalog.get(noradId),
         worldMs,
         gmst,
         gmstCos,
