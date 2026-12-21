@@ -43,12 +43,24 @@ test('every source kind the server packs emit is classified on purpose', () => {
       /export const [A-Z_]+_SOURCE_KIND = '([a-z0-9-]+)'/g,
     ))
       emitted.add(match[1]);
+    // World camera policies are keyed by source kind; Québec picks its
+    // kind per camera.
+    for (const match of text.matchAll(/^  '([a-z0-9-]+)': \{$/gm))
+      emitted.add(match[1]);
+    for (const match of text.matchAll(/'(quebec-[a-z0-9-]+)'/g))
+      emitted.add(match[1]);
   }
   assert.ok(emitted.size >= 30, `${emitted.size}`);
   // A new pack must be added to one list or the other, not left to chance.
   assert.deepEqual(
     [...emitted].filter((kind) => !ROAD_AGENCY_SOURCE_KINDS.has(kind)).sort(),
-    ['municipal-webcam', 'usgs-hivis'],
+    [
+      'mlit-river',
+      'municipal-webcam',
+      'quebec-montreal-osm',
+      'quebec-webcam-link',
+      'usgs-hivis',
+    ],
   );
   for (const kind of ROAD_AGENCY_SOURCE_KINDS)
     assert.ok(emitted.has(kind), `${kind} is no longer emitted`);

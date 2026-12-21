@@ -117,6 +117,12 @@ const STREET_UNKNOWN_STYLE = Object.freeze({
   imageLod: undefined,
   color: UNKNOWN_CAMERA_COLOR,
 });
+// A road-agency camera's glyph up close: the same white art, tinted orange.
+const STREET_ROAD_AGENCY_STYLE = Object.freeze({
+  image: IDLE_CAMERA_ICON,
+  imageLod: undefined,
+  color: ROAD_AGENCY_CAMERA_COLOR,
+});
 /** Pre-allocated opaque white RGBA tint for baked WebGL glow sprites. */
 const WHITE_COLOR = Object.freeze([1, 1, 1, 1]);
 
@@ -179,6 +185,10 @@ const makeStreetGlowStyle = (style, scale) =>
 const STREET_ACTIVE_GLOW_STYLE = makeStreetGlowStyle(ACTIVE_ICON_STYLE, 1.25);
 const STREET_VIDEO_GLOW_STYLE = makeStreetGlowStyle(STREET_VIDEO_STYLE, 1.0);
 const STREET_STILL_GLOW_STYLE = makeStreetGlowStyle(STREET_STILL_STYLE, 1.0);
+const STREET_ROAD_AGENCY_GLOW_STYLE = makeStreetGlowStyle(
+  STREET_ROAD_AGENCY_STYLE,
+  1.0,
+);
 const STREET_UNKNOWN_GLOW_STYLE = makeStreetGlowStyle(
   STREET_UNKNOWN_STYLE,
   1.0,
@@ -1252,9 +1262,11 @@ export function createRendering({
             ? STREET_ACTIVE_GLOW_STYLE
             : kind === 'video'
               ? STREET_VIDEO_GLOW_STYLE
-              : kind === 'still'
-                ? STREET_STILL_GLOW_STYLE
-                : STREET_UNKNOWN_GLOW_STYLE;
+              : isRoadAgencyCamera(record.camera)
+                ? STREET_ROAD_AGENCY_GLOW_STYLE
+                : kind === 'still'
+                  ? STREET_STILL_GLOW_STYLE
+                  : STREET_UNKNOWN_GLOW_STYLE;
         record._glowStyle = streetStyle;
         record._glowImage = streetStyle.image;
         record._glowColor = streetStyle.color;

@@ -737,7 +737,8 @@ export const HOVER_RELEASE_MS = 1_000;
 /**
  * Source kinds published by a department of transportation or road authority.
  * Anything else (municipal webcams, river cameras, seeds, operator-configured
- * sources) keeps the default marker.
+ * sources) keeps the default marker. `src/data/cctvMarkerColor.test.mjs`
+ * holds every kind the server packs emit to one list or the other.
  */
 export const ROAD_AGENCY_SOURCE_KINDS = Object.freeze(
   new Set([
@@ -764,12 +765,14 @@ export const ROAD_AGENCY_SOURCE_KINDS = Object.freeze(
     'nyc-dot-tmc',
     'ontario-511-open-data',
     'ottawa-traffic',
+    'quebec-511-browser',
     'singapore-traffic-images',
     'taiwan-highway-motc',
     'tallinn-ristmikud',
     'tarktee-datex',
     'tfl-open-data',
     'toronto-rescu-open-data',
+    'tripcheck-odot',
     'tw-freeway-motc',
     'txdot-its',
     'vegvesen-datex',
