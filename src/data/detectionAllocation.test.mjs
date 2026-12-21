@@ -175,9 +175,9 @@ allocationTest(
       clearMeasures() {},
     });
     t.after(() => useDetectionPhaseTimeline(before));
-    // Whole runs first, so what is sampled runs optimized, as after a few
-    // seconds in a page.
-    for (let run = 0; run < 6; run++) await runScene('still');
+    // Whole runs first, so what is sampled runs optimized (including TurboFan
+    // tier-up on V8 14 / Node 26), as after a few seconds in a page.
+    for (let run = 0; run < 8; run++) await runScene('still');
     let session = null;
     let started = null;
     let profile = null;

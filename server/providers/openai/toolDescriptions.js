@@ -772,7 +772,7 @@ export const ACTION_DESCRIPTIONS = {
           $position: 1,
         },
         where: {
-          description: 'here: selected item, else drawn shape, else view.',
+          description: 'here: selected, else drawn, else view. drawn: my area.',
           $position: 1,
         },
         areaId: {

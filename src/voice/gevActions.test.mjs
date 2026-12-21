@@ -5321,9 +5321,10 @@ async function withAwareness(harness, run) {
   }
 }
 
-function analystRunner(awareness, { getAll } = {}) {
+function analystRunner(awareness, { getAll, flightsStats, military } = {}) {
   const flights = {
     id: 'flights',
+    ...(flightsStats && { getStats: flightsStats }),
     // Deliberately a DIFFERENT population from the proximity window: this is
     // the record slice the old engine counted, and the unified answer must not
     // come from it.
@@ -5350,8 +5351,9 @@ function analystRunner(awareness, { getAll } = {}) {
       layers: new Map([
         ['flights', { module: flights }],
         ['military-awareness', { module: awareness }],
+        ...(military ? [['military', { module: military }]] : []),
       ]),
-      isEnabled: (id) => id === 'flights',
+      isEnabled: (id) => id === 'flights' || (military && id === 'military'),
       getAll:
         getAll ||
         (() => [
@@ -5365,6 +5367,134 @@ function analystRunner(awareness, { getAll } = {}) {
     },
   });
 }
+test("the Contacts cohort is not counted for a layer with no data at the world clock's time", async (t) => {
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: Array.from({ length: 6 }, (_, index) => ({
+      id: `F${index + 1}`,
+      icao24: `f${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({
+        count: 6,
+        lastUpdate: null,
+        timeCoverage: { start: Date.parse('2026-06-17T00:00:00Z'), end: null },
+      }),
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
+    assert.equal(result.count, null);
+    assert.equal(result.items, undefined);
+    const followUp = await runner('analyst_query', { followUp: true });
+    assert.notEqual(followUp.ok, true, 'no cohort remembered');
+  });
+});
+
+test("the Contacts count is not offered when an aircraft layer has no data at the world clock's time", async (t) => {
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: [{ id: 'F1', icao24: 'f1', distance: 1000 }],
+    military: Array.from({ length: 6 }, (_, index) => ({
+      id: `M${index + 1}`,
+      icao24: `m${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  // The panel's retained counts still hold the six military aircraft.
+  harness.snapshot.cohorts = [
+    { id: 'flights', count: 1, complete: true },
+    { id: 'military', count: 6, complete: true },
+  ];
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      military: {
+        id: 'military',
+        getStats: () => ({
+          count: 6,
+          lastUpdate: Date.now(),
+          timeCoverage: {
+            start: Date.parse('2026-06-17T00:00:00Z'),
+            end: null,
+          },
+        }),
+        getAnalystRecords: () => [
+          { id: 'M1', icao24: 'm1', lat: 29.9, lon: -97.9 },
+        ],
+      },
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.count, 1, 'Flights only');
+    assert.deepEqual(
+      result.layersOutsideCoverage.map(({ layerKey }) => layerKey),
+      ['military'],
+    );
+    assert.equal(result.countsReconciliation, undefined);
+    assert.equal(result.contactsWindowCount, undefined);
+  });
+});
+
+test('the Contacts cohort is not counted for an aircraft layer whose read at the time failed', async (t) => {
+  worldClock.seek(Date.parse('2026-08-01T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: [{ id: 'F1', icao24: 'aaa001', distance: 1000 }],
+    // The panel still holds six military aircraft from before.
+    military: Array.from({ length: 6 }, (_, index) => ({
+      id: `M${index + 1}`,
+      icao24: `m${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      military: {
+        id: 'military',
+        // Its read inside its coverage failed; its records were cleared.
+        getStats: () => ({
+          count: 0,
+          lastUpdate: null,
+          status: 'unavailable',
+          timedReadFailed: true,
+          timeCoverage: {
+            start: Date.parse('2026-06-17T00:00:00Z'),
+            end: null,
+          },
+        }),
+        getAnalystRecords: () => [],
+      },
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.count, 1, 'Flights only');
+    assert.notEqual(result.window?.engine, 'contacts-window');
+    assert.deepEqual(result.unanswered, ['military']);
+  });
+});
+
 test('front5: a nearby ask centres on the Contacts SUBJECT, not the selected datacenter', async () => {
   const harness = awarenessSubjectHarness({
     subject: { id: 'a1b2c3', label: 'N546PC' },
@@ -12772,9 +12902,9 @@ test('the Spotlight chip translates generated labels at render time and preserve
   });
   assert.equal(await chip(), 'Flights spotlight');
   await setLocale('es');
-  assert.equal(await chip(), 'Vuelos destacados');
+  assert.equal(await chip(), 'Vuelos resaltados');
   await runner('spotlight_entities', { operator: 'Delta' });
-  assert.equal(await chip(), 'Vuelos de Delta');
+  assert.equal(await chip(), 'Vuelos · Delta');
   await runner('spotlight_entities', {
     operator: 'Delta',
     label: 'Flights spotlight',
@@ -13539,6 +13669,49 @@ test('outsideView diagnostic stays read-only and never overwrites Spotlight or f
   const followUp = await run('analyst_query', { followUp: true, show: 'list' });
   assert.equal(followUp.ok, true);
   assert.equal(followUp.count, 0);
+});
+
+test('analyst_query paints no "only" spotlight when nothing matched only because the filtered value is unknown', async (t) => {
+  const routeless = (callsign, lat, lon) => ({
+    id: callsign,
+    icao24: callsign.toLowerCase(),
+    callsign,
+    operator: 'Delta Air Lines',
+    aircraftClass: 'airliner',
+    lat,
+    lon,
+    routeDestination: null,
+  });
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 40.64, lon: -73.78, height: 80_000 },
+    modules: {
+      flights: [
+        routeless('DAL1', 40.65, -73.79),
+        routeless('DAL2', 40.7, -73.8),
+      ],
+    },
+  });
+  const before = getSpotlightState();
+
+  const answer = await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    filters: [
+      { field: 'operator', op: 'contains', value: 'Delta' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+    show: 'only',
+  });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.count, 0);
+  assert.deepEqual(answer.unknownValues, [
+    { field: 'routeDestination', records: 2 },
+  ]);
+  assert.match(answer.unknownValuesNote, /2 with no routeDestination/);
+  assert.match(answer.spotlightSkipped, /Nothing was highlighted or hidden/);
+  assert.equal(answer.spotlight, undefined);
+  assert.equal(getSpotlightState().mode, before.mode);
+  assert.equal(getSpotlightState().spec, before.spec);
 });
 
 test('analyst_query atomically refuses Cockpit camera lock before touching layers or Spotlight', async (t) => {
@@ -14310,7 +14483,7 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
   const frFire = getSpotlightState();
   assert.equal(
     sayWords(frFire.labelWords, frFire.label),
-    'Incendies · >100 MW',
+    'Feux actifs · >100 MW',
   );
 
   await runner.run('analyst_query', {
@@ -14320,7 +14493,10 @@ test('unified spotlight labels preserve negated/comparison filters and emit loca
     show: 'highlight',
   });
   const frTanker = getSpotlightState();
-  assert.equal(sayWords(frTanker.labelWords, frTanker.label), 'Pétroliers');
+  assert.equal(
+    sayWords(frTanker.labelWords, frTanker.label),
+    'Navires-citernes',
+  );
 
   await runner.run('spotlight_entities', {
     layer: 'ais-live-vessels',

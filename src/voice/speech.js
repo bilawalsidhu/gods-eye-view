@@ -68,9 +68,18 @@ export function analystNounFor(layerKeys) {
 
 /** The count/scope headline shared by the analyst card and spoken answer. */
 export function analystHeadline(result) {
-  const keys = (result?.coverage?.layersQueried || []).map(
-    (layer) => layer.layerKey,
-  );
+  const layers = result?.coverage?.layersQueried || [];
+  const keys = layers.map((layer) => layer.layerKey);
+  // No count yet is never a zero: name the layers still loading.
+  if (result?.count === null || result?.count === undefined) {
+    const loading = layers
+      .filter((layer) => layer.status === 'loading')
+      .map((layer) => layer.layerKey);
+    return spokenLabel(
+      `Loading ${analystNounFor(loading.length ? loading : keys)} ${result?.scopeLabel || ''}`,
+      MAX_ANALYST_HEADLINE,
+    );
+  }
   const count = Number(result?.count) || 0;
   const floor = result?.complete === false ? 'At least ' : '';
   return spokenLabel(
@@ -1055,8 +1064,21 @@ function analystQuery(result) {
     outsideCount > 0
       ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
       : '';
+  // Layers whose read failed, said apart from those still loading.
+  const failedLayers = (
+    Array.isArray(result.layersUnavailable) ? result.layersUnavailable : []
+  )
+    .map((layer) => spokenLabel(layer, 24))
+    .filter(Boolean);
+  const failed = failedLayers.length
+    ? ` ${listPhrase(failedLayers)} unavailable.`
+    : '';
+  // Layers with no data at the time: where their data is.
+  const coverageNote = result.coverageNote
+    ? ` ${sentence(spokenLabel(result.coverageNote, 240))}`
+    : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}${failed}${coverageNote}`,
   };
 }
 
@@ -1176,7 +1198,7 @@ const STEP_TITLES = Object.freeze({
   spotlight_entities: msg('Spotlight matching entities'),
   clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
-  next_satellite_pass: msg('Next pass of a satellite'),
+  next_satellite_pass: msg('Satellite overhead pass'),
   run_workflow: msg('Run a workflow'),
 });
 

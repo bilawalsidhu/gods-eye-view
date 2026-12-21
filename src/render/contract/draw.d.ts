@@ -117,6 +117,11 @@ export interface SetSpec {
    * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
    * its anchor in CSS pixels. Omitted for surface sets. */
   positionBoundsPaddingPx?: number;
+  /** GPU icons distributed in an Earth-centred shell beyond the surface: bound the set
+   * in O(1) by an Earth-centred sphere reaching the farthest written row endpoint plus
+   * this CSS-pixel reach guard. Ignored when `positionBoundsPaddingPx` is set; sets
+   * whose rows exceed the Earth floor auto-expand with a default orbital guard. */
+  radialBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**
@@ -180,8 +185,32 @@ export interface SetSpec {
          * for one (the owner writes as a frame begins).
          */
         frames?: 'set' | 'owner';
+        /**
+         * The wall time (epoch ms) the set's motion is drawn at, before
+         * `delayMs`; when it is not a finite number (or not given), the
+         * renderer's wall time this frame. An owner that moves its marks on
+         * some frames only gives the time of the last, so its icons hold
+         * still between them as the rest of it does.
+         */
+        at?: () => number;
       }
-    | { kind: 'scene' };
+    | {
+        kind: 'scene';
+        /**
+         * The scene time (epoch ms) the set's motion is drawn at; when it is
+         * not a finite number (or not given), the frame's. An owner that
+         * moves its marks on some frames only gives the scene time of the
+         * last.
+         */
+        at?: () => number;
+      };
+  /**
+   * The clock (`performance.now()` ms) a line set's `flow` dashes run on;
+   * when it is not a finite number (or not given), the renderer's own each
+   * frame. An owner that updates on some frames only gives the time of the
+   * last, so its dashes hold still between them.
+   */
+  flowClock?: () => number;
   show?: boolean;
   /**
    * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via
@@ -197,6 +226,16 @@ export interface Placed {
   id: string;
   pos: Position;
   height?: HeightMode;
+  /**
+   * Points and icons: the ground's height under a clamped item
+   * (`clampGround`, `relativeGround`), metres above the ellipsoid, as the
+   * application knows it without reading the drawn scene (its ground
+   * floor). A renderer may draw the item unclamped at it while the eye is
+   * far from the ground (`relativeGround`: `pos.height` above it), where
+   * clamping would read the scene under it, and clamp it as `height` says
+   * up close, keeping it drawn across the switch. Ignored otherwise.
+   */
+  floor?: number;
   meta?: Meta;
   show?: boolean;
   /** `false`: this item never takes part in picks. */
@@ -843,7 +882,9 @@ export interface FieldHandle extends Handle {
    * `fields`: what the spec or the last `update` asked for is drawn now.
    * Once per such change; never while hidden. Changes made before one is
    * drawn (the spec and updates, or updates while hidden) are told once,
-   * when the latest is drawn.
+   * when the latest is drawn. A failed build withholds `drawn` until an
+   * update that rebuilds the field's content or geometry draws and the
+   * field is shown.
    */
   on(event: 'drawn', cb: () => void): Off;
 }
@@ -919,6 +960,14 @@ export interface DrawSet<T> {
   ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
+  /**
+   * Points and icons: the height, metres above the ellipsoid, a clamped
+   * item given a `floor` is drawn at now (its floor, its clamped ground, or
+   * between them while it switches), for what is drawn at it (a label)
+   * to follow; null for any other item. Optional: without it, what follows
+   * an item stands at its floor.
+   */
+  flooredHeight?(id: string): number | null;
   /** Items in the set. */
   size(): number;
   show: boolean;
@@ -950,6 +999,8 @@ export interface DrawnSet<T> extends DrawSet<T> {
    * one set to another can stay in the first until the second says so, with
    * no frame where neither draws them. Once per write; writes made before
    * one is drawn are told once, when the latest is; never while hidden.
+   * A shown item's failed build withholds `drawn` until a write hides that
+   * item or rebuilds it successfully.
    */
   on(event: 'drawn', cb: () => void): Off;
 }

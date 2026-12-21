@@ -713,6 +713,63 @@ test('analyst: route fields queryable from cached enrichment only', async () => 
   assert.deepEqual(r.items.map((i) => i.id), ['SWA1'], 'null route fields never match');
 });
 
+test('analyst: rows with no value for a filtered field are reported as unknown, not as non-matches', async () => {
+  // Three airline flights near the airport, one with a known route to it,
+  // two with none (live flights mostly carry no route), plus another airline.
+  const flights = [
+    { id: 'DAL1', callsign: 'DAL1', lat: 40.64, lon: -73.78, routeDestination: null },
+    { id: 'DAL2', callsign: 'DAL2', lat: 40.70, lon: -73.80, routeDestination: '' },
+    { id: 'DAL3', callsign: 'DAL3', lat: 40.60, lon: -73.70, routeDestination: 'ATL' },
+    { id: 'UAL4', callsign: 'UAL4', lat: 40.65, lon: -73.79, routeDestination: null },
+  ];
+  const engine = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? flights : []),
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const r = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'operator', op: 'contains', value: 'Delta' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.equal(r.count, 0);
+  // DAL3 is a real non-match (going to ATL); UAL4 fails the airline filter.
+  assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
+  assert.deepEqual(r.summary.unknown, { routeDestination: 2 });
+  assert.match(r.display.caveat, /^routeDestination is unknown for 2 records that match the rest of the query/);
+
+  const known = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'ATL' }],
+  });
+  assert.equal(known.count, 1);
+  assert.deepEqual(known.unknownValues, [{ field: 'routeDestination', records: 3 }]);
+
+  const descending = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'verticalRateMps', op: 'lt', value: 0 }],
+  });
+  assert.equal(descending.count, 0);
+  assert.deepEqual(descending.unknownValues, [{ field: 'verticalRateMps', records: 4 }]);
+
+  const one = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'callsign', op: 'eq', value: 'DAL1' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.match(one.display.caveat, /^routeDestination is unknown for 1 record that matches the rest of the query, so it is not counted/);
+
+  const plain = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [{ field: 'operator', op: 'contains', value: 'Delta' }],
+  });
+  assert.equal(plain.count, 3);
+  assert.equal(plain.unknownValues, undefined, 'an airline match is not a missing value');
+});
+
 test('analyst: satellites and local infrastructure are queryable layers', async () => {
   const SATS = [
     { id: 'ISS (ZARYA)', noradId: '25544', name: 'ISS (ZARYA)', lat: 30.3, lon: -97.7, altitudeM: 410000, satelliteClass: 'STATION · ISS', group: 'stations' },
@@ -1150,6 +1207,10 @@ test('mixed off/loading/unavailable layers refuse; a partly answerable query say
   assert.equal(none.ok, false);
   assert.equal(none.code, 'NOT_READY');
   assert.deepEqual(none.layerStatus.map((l) => l.status), ['error', 'loading', 'off']);
+  assert.equal(
+    none.error,
+    'local-firms, flights are still loading or off — no records yet. earthquakes is unavailable right now.',
+  );
   assert.equal(engine.hasMemory(), false, 'a refusal never becomes follow-up memory');
   const down = await engine.query({ layers: ['earthquakes', 'flights'] });
   assert.equal(down.code, 'FEED_UNAVAILABLE');
@@ -1158,6 +1219,95 @@ test('mixed off/loading/unavailable layers refuse; a partly answerable query say
   assert.equal(partial.partial, true);
   assert.deepEqual(partial.unanswered, ['earthquakes']);
   assert.match(partial.display.caveat, /earthquakes error/);
+});
+
+test('a layer whose time coverage does not reach the world clock says where its data is, never that it is loading', async () => {
+  const atMs = Date.parse('2026-06-12T12:00:00Z');
+  const coverage = { start: Date.parse('2026-06-17T00:00:00Z'), end: null };
+  const engine = createAnalystEngine({
+    now: () => atMs,
+    // Flights still holds records of another time: none of them count.
+    getRecords: (key) => ({ 'ais-live-vessels': SHIPS, flights: FLIGHTS }[key] || []),
+    // The layer reads as loading: with its coverage known, that no longer decides.
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'loading' }),
+    getTimeOutsideCoverage: (key) => (key === 'flights' ? coverage : null),
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  const none = await engine.query({ layers: ['flights'], scope: { kind: 'anywhere' } });
+  assert.equal(none.ok, false);
+  assert.equal(none.code, 'OUTSIDE_COVERAGE');
+  assert.equal(
+    none.error,
+    'flights has data from 2026-06-17T00:00Z; the world clock (2026-06-12T12:00Z) is before that, so it has no records at this time.',
+  );
+  assert.doesNotMatch(none.error, /loading/);
+  assert.deepEqual(none.layersOutsideCoverage, [
+    {
+      layerKey: 'flights',
+      dataFrom: '2026-06-17T00:00:00.000Z',
+      dataTo: null,
+      note: none.error,
+    },
+  ]);
+  assert.deepEqual(none.layerStatus, [{ layerKey: 'flights', status: 'outside_coverage' }]);
+
+  // Answerable layers still answer; the one without data at the time is named.
+  const partial = await engine.query({ layers: ['ais-live-vessels', 'flights'], scope: { kind: 'anywhere' } });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.count, SHIPS.length);
+  assert.deepEqual(partial.unanswered, ['flights']);
+  assert.deepEqual(partial.layersOutsideCoverage.map((l) => l.layerKey), ['flights']);
+  assert.match(partial.display.caveat, /flights: has data from 2026-06-17T00:00Z/);
+  assert.ok(partial.items.every((item) => item.layerKey === 'ais-live-vessels'));
+  const flightsQueried = partial.coverage.layersQueried.find((l) => l.layerKey === 'flights');
+  assert.equal(flightsQueried.returned, 0);
+  assert.equal(flightsQueried.total, 0);
+  const again = await engine.query({ followUp: true, sortBy: 'speedKts' });
+  assert.equal(again.count, SHIPS.length, 'follow-up memory holds no flights');
+  assert.ok(again.items.every((item) => item.layerKey === 'ais-live-vessels'));
+
+  // A failed read is no warm-up: unavailable, not loading.
+  const warming = createAnalystEngine({
+    getRecords: () => [],
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'unavailable' }),
+    isWarming: () => true,
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  assert.equal((await warming.query({ layers: ['military'] })).code, 'FEED_UNAVAILABLE');
+
+  // Another layer still loading is named alone, with the coverage words after.
+  const mixed = await engine.query({ layers: ['flights', 'earthquakes'] });
+  assert.equal(mixed.code, 'NOT_READY');
+  assert.match(mixed.error, /^earthquakes is still loading or off — no records yet\. flights has data from/);
+});
+
+test('a layer whose read at the time failed counts none of what it still holds', async () => {
+  let truncatedAsked = 0;
+  const engine = createAnalystEngine({
+    // Military still holds aircraft from before its read failed.
+    getRecords: (key) => ({ 'ais-live-vessels': SHIPS, military: FLIGHTS }[key] || []),
+    getRecordCoverage: () => {
+      truncatedAsked += 1;
+      return { truncated: true };
+    },
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'live' }),
+    getTimeReadFailed: (key) => key === 'military',
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  const none = await engine.query({ layers: ['military'], scope: { kind: 'anywhere' } });
+  assert.equal(none.ok, false);
+  assert.equal(none.code, 'FEED_UNAVAILABLE');
+  assert.deepEqual(none.layerStatus, [{ layerKey: 'military', status: 'error' }]);
+  const partial = await engine.query({ layers: ['ais-live-vessels', 'military'], scope: { kind: 'anywhere' } });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.count, SHIPS.length);
+  assert.deepEqual(partial.unanswered, ['military']);
+  assert.ok(partial.items.every((item) => item.layerKey === 'ais-live-vessels'));
+  const military = partial.coverage.layersQueried.find((l) => l.layerKey === 'military');
+  assert.equal(military.status, 'error');
+  assert.equal(military.total, 0);
+  assert.equal(military.truncated, false);
+  assert.equal(truncatedAsked, 1, 'only the vessels were read');
 });
 
 test('returned items are copies: mutating them cannot change the remembered answer', async () => {

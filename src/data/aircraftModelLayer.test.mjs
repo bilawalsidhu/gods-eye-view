@@ -160,9 +160,12 @@ function fleetFixture(
         models._modelRegimeActive(),
     },
   };
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const models = createAircraftModels({
     state,
     services: {
+      render: { isUpdateFrame: () => frame.update },
       aircraftPresentation: { isTr3b },
       camera: { trackedModelScaleForPixelCap: ({ baseScale }) => baseScale },
       focus: { focusNowMs: () => now, getFocusTarget: () => null },
@@ -182,6 +185,7 @@ function fleetFixture(
     models,
     state,
     parts,
+    frame,
     draw: base,
     fleet: () => base.set(fleetId),
     fleetId,
@@ -411,6 +415,18 @@ test('a tuning change reaches the icons on the next frame, icons shown or not', 
   const before = f.iconRecedeSyncs();
   f.models._fleetTick();
   assert.ok(f.iconRecedeSyncs() > before, 'the icons are told');
+});
+
+test('the fleet does its own work on update frames only, while the map draws every frame', () => {
+  const f = fleetFixture(new Map([['a1', near(1)]]));
+  const before = f.iconRecedeSyncs();
+  f.frame.update = false;
+  f.models._fleetTick();
+  f.models._updateTrackedModel();
+  assert.equal(f.iconRecedeSyncs(), before, 'nothing between update frames');
+  f.frame.update = true;
+  f.models._fleetTick();
+  assert.equal(f.iconRecedeSyncs(), before + 1, 'an update frame');
 });
 
 test('a contact not there yet at the time drawn has its fleet model hidden, as one beyond the horizon', () => {

@@ -85,6 +85,7 @@ import {
   trailOnGroundAt,
 } from '../../data/trailFloor.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { heightsArePressure } from '../../data/flightLevelRule.js';
 import {
   createTrackingRestore,
   emitWindowEvent,
@@ -146,6 +147,11 @@ export function createTracking({
   const trackedIcon = createTrackedAircraftIcon({
     viewer: () => flightState._viewer,
     setPrefix: 'flights',
+    // Re-posed, and dissolved, on update frames only, as the fleet moves.
+    isUpdateFrame: () => services.render?.isUpdateFrame?.('flights') ?? true,
+    updateFrameTime: services.render?.updateFrameTime
+      ? () => services.render.updateFrameTime('flights')
+      : null,
   });
 
   /** The camera's pose, or null without a camera to ask. */
@@ -604,6 +610,8 @@ export function createTracking({
   /** Each drawn frame, before it draws: the trail moved on, then the live
    *  head where the aircraft is now. */
   function _drawTrailHead() {
+    // On update frames only, as the fleet moves (renderGovernor.js).
+    if (services.render?.isUpdateFrame?.('flights') === false) return;
     _trailTick();
     flightState._trail?.setHead(_trailHeadPositions());
   }
@@ -1107,7 +1115,7 @@ export function createTracking({
       ? t('On the ground')
       : altFt === null
         ? t('Alt unknown')
-        : altFt >= 18000
+        : altFt >= 18000 && heightsArePressure()
           ? `FL${Math.round(altFt / 100)}`
           : quantity(altFt, 'ft');
     const spd = info.velocity
@@ -1381,8 +1389,10 @@ export function createTracking({
     // the aircraft has no fix.
     const getTrackedPosition = () =>
       parts.motion._trackedDisplayPosition(icao24) ||
-      parts.icons._iconPosition(icao24, vec()) ||
-      iconPosition;
+      // An unseen contact (not drawn yet) has no drawn place to fall back to.
+      (flightState._icons?.unseen?.(icao24)
+        ? null
+        : parts.icons._iconPosition(icao24, vec()) || iconPosition);
 
     // The tracked billboard: a 2D icon when zoomed out, handing over to the 3D model when zoomed
     // in past the TRACKED altitude ceiling. That handoff is DEFAULT behaviour — it does NOT wait on

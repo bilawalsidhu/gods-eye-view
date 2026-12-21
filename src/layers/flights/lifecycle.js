@@ -87,6 +87,7 @@ export function createLifecycle({
       flightState.feed._retryAt = 0;
       flightState.feed._lastError = null;
       flightState.feed._lastStatus = null;
+      flightState.feed._timedReads?.reset();
       flightState.feed._lastSource =
         flightState.feed._source.label || 'Aircraft';
       flightState.feed._lastCoverage = 'worldwide upstream snapshot';
@@ -212,6 +213,10 @@ export function createLifecycle({
      */
     disable(viewer) {
       flightState.timeline.stop();
+      // Off, detection never asks for the aircraft: the objects made for it
+      // (and the last list handed) go now, not with the layer.
+      flightState._detectionObjects?.clear();
+      if (flightState._detectionResult) flightState._detectionResult.length = 0;
       parts.ingestion.abortAll();
       parts.tracking._cancelPendingTrackingRestore();
       if (flightState._icons) flightState._icons.show = false;

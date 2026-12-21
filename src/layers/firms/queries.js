@@ -499,13 +499,8 @@ export function createQueries({
         loading: layerState._loading,
         stale: layerState._stale,
         // The end of the 24 hours shown when the snapshot ends at a set time;
-        // null for the trailing 24 hours to now. Such a snapshot is not live,
-        // so the row names the provider without the catalog's "LIVE"; nor
-        // does a live one, whose label already says LIVE.
+        // null for the trailing 24 hours to now.
         at: Number.isFinite(layerState._at) ? layerState._at : null,
-        ...(Number.isFinite(layerState._at) || labelSaysLive
-          ? { source: 'NASA FIRMS' }
-          : {}),
         // The machine-readable half of the keyless state, ahead of the human
         // strings below: without it "no key configured" is indistinguishable
         // from a broken feed, and the row reads as a fault instead of a step
@@ -550,8 +545,9 @@ export function createQueries({
     /**
      * The FRP walk as a detection source: the same fires, in the same order
      * (the selected fire first, then by power up to `maxCount`), each at its
-     * anchor, made again only when the fires, the selected fire, the cap or
-     * the anchor heights change (`fireAnchorRevision`). The floor cells its
+     * anchor, made again only when the fires, the selected fire or the cap
+     * change; when only the anchor heights change (`fireAnchorRevision`)
+     * just its points are read again. The floor cells its
      * fires read are pinned (`pinFireAnchor`) while they are listed, so they
      * stay however long nothing reads them. Null (objects instead,
      * `getDetectableObjects`) at orbital heights and for `drawnOnly` asks;
@@ -588,13 +584,12 @@ export function createQueries({
       const selectedFire = layerState._selectedFire;
       const revision = services.anchors?.fireAnchorRevision?.() ?? null;
       if (
-        revision === null ||
         detect.fires !== fires ||
         detect.selected !== selectedFire ||
-        detect.maxCount !== maxCount ||
-        detect.revision !== revision
+        detect.maxCount !== maxCount
       )
         walkInto(fires, selectedFire, maxCount);
+      else if (revision === null || detect.revision !== revision) moveWalk();
       detect.revision = revision;
       detect.used = true;
       return detect.source;
@@ -923,6 +918,26 @@ export function createQueries({
     detect.maxCount = maxCount;
   }
 
+  /**
+   * The walk again when only the anchors changed (the same fires, selection
+   * and cap): the same fires stay listed in the same slots and order, so
+   * only their points are read again (a point that did not move changes
+   * nothing in the source).
+   */
+  function moveWalk() {
+    const src = detect.source;
+    for (let i = 0; i < detect.slots.length; i++) {
+      const slot = detect.slots[i];
+      const fire = detect.bySlot[slot];
+      const position = components.model.firePosition(fire);
+      if (fire._pinnedPoint !== fire._anchorPoint) {
+        unpinListed(fire);
+        pinListed(fire);
+      }
+      src.setPoint(slot, position);
+    }
+  }
+
   /** Let go of the walk: its fires, their pins and its source's slots. */
   function forgetWalk() {
     for (const [key, fire] of detect.listed) {
@@ -930,6 +945,7 @@ export function createQueries({
       detect.source.release(key);
     }
     detect.listed.clear();
+    detect.next.clear();
     detect.bySlot.length = 0;
     detect.slots.length = 0;
     detect.source.setOrder(detect.slots, 0);
@@ -941,6 +957,10 @@ export function createQueries({
 
   function resetCaches() {
     forgetWalk();
+    // The last objects handed detection (`getDetectableObjects`) and the
+    // pool they are made from (each holds its fire's position).
+    if (layerState._detectResult) layerState._detectResult.length = 0;
+    layerState._detectPool = undefined;
     seenMemo.of = null;
     seenMemo.records = [];
     outMemo.of = null;

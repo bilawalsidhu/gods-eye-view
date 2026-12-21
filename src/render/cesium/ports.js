@@ -104,8 +104,12 @@ export function cesiumCapabilities(scene, only) {
     'lineBreaks',
     // Shape and line sets say when their latest write is drawn (`draw.js`).
     'setDrawn',
+    // Floored points and icons tell the height they are drawn at
+    // (`flooredItems.js`).
+    'flooredItems',
     'followFrame',
     'pointVisibility',
+    'eyeHeight',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
     'followAutodetect',
     'cameraChangeThreshold',
@@ -512,6 +516,7 @@ export function createCesiumPorts(
       followFrame: capabilities.has('followFrame'),
       keepEarthFramed: capabilities.has('keepEarthFramed'),
       northLock: capabilities.has('northLock'),
+      eyeHeight: capabilities.has('eyeHeight'),
     });
   const cameraPart = controlled
     ? { port: controlled.port, dispose: () => controlled.dispose() }
@@ -532,6 +537,12 @@ export function createCesiumPorts(
   const cameraPort = cameraPart.port;
   if (capabilities.has('pointVisibility'))
     cameraPort.visiblePoints = createPointsVisibility(scene, camera);
+  // A camera controller's port reads its own pose (it keeps the last one).
+  if (
+    capabilities.has('eyeHeight') &&
+    typeof cameraPort.eyeHeight !== 'function'
+  )
+    cameraPort.eyeHeight = () => cameraPort.pose().height;
   measureCameraChanged = cameraPart.measureChanged ?? null;
   const effectsPart = createCesiumEffects(scene, {
     capabilities,
@@ -796,6 +807,8 @@ export function createCesiumPorts(
           () => false,
         );
         if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+        if (drawPart.buildFailed())
+          return { state: 'failed', blockers: ['draw'] };
         if (!drawn) break;
         if (modelSets().some((r) => r.host.failed > 0))
           return { state: 'failed', blockers: ['models'] };
@@ -816,6 +829,8 @@ export function createCesiumPorts(
         quiet = 0;
       }
       if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+      if (drawPart.buildFailed())
+        return { state: 'failed', blockers: ['draw'] };
       const blockers = [];
       if (!globeLoaded()) blockers.push('globe');
       if (!tilesLoaded()) blockers.push('tiles');
@@ -838,6 +853,7 @@ export function createCesiumPorts(
         tilesLoaded() &&
         icons === 'settled' &&
         !drawPart.building() &&
+        !drawPart.buildFailed() &&
         !modelSets().some((r) => r.host.loading > 0 || r.host.failed > 0)
       );
     }

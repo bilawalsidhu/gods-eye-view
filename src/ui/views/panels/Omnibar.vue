@@ -25,7 +25,7 @@ import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { defaultParams, scopeFits } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { drawnOption, namedAreaOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -485,7 +485,14 @@ watch(stripPlace, async (place) => {
   }
 });
 
+// The list is read only while it can show: a blurred or dismissed field
+// keeps its text but builds no rows, strip or counts, so a layer that bumps
+// layerRevision (a Radio volume drag, a feed poll) searches nothing. Voice
+// is left out on purpose: noCommand reads the rows while voice is on.
+const listActive = computed(() => focused.value && !dismissed.value);
+
 const strip = computed(() => {
+  if (!listActive.value) return null;
   const asked = query.value.trim();
   if (asked && countQuery.value) {
     const counted = countQuery.value;
@@ -743,6 +750,9 @@ const nearCount = computed(() => {
   const selection = nearSelection.value;
   if (selection?.text !== text || selection.generation !== entityCard.selectionGeneration())
     return { state: 'ready', place };
+  // Counted only while the list can show it (the watch below reads only the
+  // states above, and chooses only from an open list).
+  if (!listActive.value) return null;
   void entityCard.layerRevision;
   void layerRevision.value;
   const records = entityCard.allLayers();
@@ -761,6 +771,7 @@ const nearCount = computed(() => {
 // them in the strip, and a row that goes there.
 // A magnitude floor ("above M5") is read for earthquakes only.
 const countQuery = computed(() => {
+  if (!listActive.value) return null;
   const text = query.value.trim();
   const asked = reader.value.countRequest(text);
   if (!asked) return null;
@@ -807,6 +818,7 @@ watch(
 // The rows for what is typed, and the one Enter runs before any is chosen
 // with the keyboard (-1 for none): one call into the reader.
 const built = computed(() => {
+  if (!listActive.value) return { rows: [], defaultIndex: -1 };
   const text = query.value.trim();
   const card = selected.value;
   void entityCard.layerRevision;
@@ -840,6 +852,8 @@ const items = computed(() => built.value.rows);
 const countAnnouncement = ref('');
 let countAnnounced = '';
 watch(items, (rows) => {
+  // A closed list keeps what was said, so focusing again says nothing new.
+  if (!listActive.value) return;
   const counts = rows.filter((item) => item.key.startsWith('count-near'));
   const key = counts
     .map((item) => `${item.kind === 'count-near-open' && !item.needsCoverage ? `${item.key}:count` : `${item.key}:${item.label}`}:${item.where?.name ?? ''}`)
@@ -944,7 +958,7 @@ const defaultRow = computed(() => built.value.defaultIndex);
 
 // While voice is on the list gives way to the waveform: it is not open, and
 // Enter runs nothing.
-const open = computed(() => focused.value && !dismissed.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
+const open = computed(() => listActive.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
 
 // Recent chips from the bundled packs credit Wikidata.
 watch(
@@ -953,7 +967,7 @@ watch(
     if (shown) controls.value?.creditPlaces?.();
   },
 );
-const noCommand = computed(() => focused.value && !dismissed.value && query.value.trim().startsWith('>') && !items.value.length);
+const noCommand = computed(() => listActive.value && query.value.trim().startsWith('>') && !items.value.length);
 // An error stays in view while voice is on, even with the voice panel open.
 const showFeedback = computed(() => feedback.value && (focused.value || !assistantOpen.value || voiceOn.value));
 const showResults = computed(() => open.value || showFeedback.value || noCommand.value);
@@ -1051,8 +1065,9 @@ class ActionFailed extends Error {
 }
 
 /**
- * Start a workflow row's run on the place it names (typed coordinates, else
- * the place service, else the bundled cities), on the view when the line
+ * Start a workflow row's run on the place it names (one of your areas named
+ * so, else typed coordinates, the place service, the bundled cities), on the
+ * view when the line
  * asked for it, or else on the first place TOOLS ▸ Workflows offers that the
  * workflow takes: the selected item, the newest drawn shape or the view. A
  * named place is flown to, so the run's marks are in sight.
@@ -1063,7 +1078,11 @@ async function runWorkflowRow(item, signal, current) {
   const refuse = (text) => new ActionFailed(text, { translated: true });
   let place = null;
   let scope = null;
-  if (item.place) {
+  const yours = item.place && !typedCoordinates(item.place) ? namedAreaOption(runsStore.scopes(), item.place) : null;
+  if (yours) {
+    // An area the person named so comes before the map's place.
+    scope = yours.scope;
+  } else if (item.place) {
     place = typedCoordinates(item.place);
     if (!place && suggester.enabled) {
       const [suggested] = await suggester.suggest(item.place, { signal }).catch(() => []);
@@ -1078,10 +1097,10 @@ async function runWorkflowRow(item, signal, current) {
     scope = placeScope({ ...place, name: place.name || item.place });
   } else {
     const options = runsStore.scopes();
-    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : options.find((option) => scopeFits(def, option.scope));
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => scopeFits(def, option.scope));
     scope = chosen?.scope ?? null;
   }
-  if (!scope) throw refuse(workflowRefusal('nowhere'));
+  if (!scope) throw refuse(workflowRefusal(item.where === 'drawn' ? 'no_drawn' : 'nowhere'));
   const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
   if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
@@ -1401,14 +1420,21 @@ function onKeydown(event) {
     chipIndex.value = (chipIndex.value + step + chips.length) % chips.length;
     showChip();
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    if (!items.value.length && !chips.length) return;
-    event.preventDefault();
+    // A dismissed list built nothing: read it as it would show, and leave it
+    // dismissed when it has nothing to show.
+    const wasDismissed = dismissed.value;
     dismissed.value = false;
+    const listChips = strip.value?.chips || [];
+    if (!items.value.length && !listChips.length) {
+      dismissed.value = wasDismissed;
+      return;
+    }
+    event.preventDefault();
     const down = event.key === 'ArrowDown';
     if (inStrip.value) {
       inStrip.value = false;
       active.value = down ? 0 : items.value.length - 1;
-    } else if (chips.length && (!items.value.length || (!down && active.value === 0) || (down && active.value === items.value.length - 1))) {
+    } else if (listChips.length && (!items.value.length || (!down && active.value === 0) || (down && active.value === items.value.length - 1))) {
       enterStrip();
     } else if (active.value < 0) {
       // Nothing picked yet (an empty field): start at either end.
@@ -1570,6 +1596,8 @@ onUpdated(() => followFocus());
 watch(
   () => strip.value?.chips.length || 0,
   (count) => {
+    // A closed list keeps the chip it was on.
+    if (!listActive.value) return;
     if (!count) {
       inStrip.value = false;
       chipIndex.value = 0;
