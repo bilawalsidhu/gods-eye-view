@@ -783,3 +783,43 @@ test('the new group’s name field keeps Escape and Enter to itself, and waits f
   assert.equal(enter.defaultPrevented, true);
   assert.deepEqual(seen, ['Enter'], 'only the composing Enter reached the page');
 });
+
+test('a file with fields of its own offers Choose lines for this file in its ⋮', async (t) => {
+  const { display, calls } = mount(t);
+  const plain = importFile('import-1', 1);
+  const withFields = {
+    ...importFile('import-2', 2),
+    lines: [],
+  };
+  withFields.features = withFields.features.map((f, i) => ({
+    ...f,
+    fields: [
+      ['KIND', 'port'],
+      ['DEPTH', 10 + i],
+    ],
+  }));
+  display.publishGeoImport({ rows: [], hint: '', files: [plain, withFields] });
+  await settle();
+  $('[data-area-group="import-1"] [data-area-more]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-area-menu="lines"]'), null);
+  $('[data-area-group="import-2"] [data-area-more]').click();
+  await settle();
+  const item = $('[data-area-group="import-2"] [data-area-menu="lines"]');
+  assert.match(item.textContent, /Choose lines for this file$/);
+  item.click();
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-2"] [data-area-menu="lines"]'),
+    null,
+    'the menu gives way',
+  );
+  const boxes = $$('[data-area-group="import-2"] [data-line-field]');
+  assert.deepEqual(
+    boxes.map((box) => box.dataset.lineField),
+    ['KIND', 'DEPTH'],
+  );
+  boxes[1].checked = true;
+  boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
+  assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'import-2', ['DEPTH']]);
+});

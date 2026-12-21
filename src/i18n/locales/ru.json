@@ -5824,5 +5824,10 @@
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Импортировать можно только файлы GeoJSON, KML, KMZ, GPX и Shapefile.",
   "That zip holds no KML document or Shapefile.": "В этом zip нет ни документа KML, ни Shapefile.",
   "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показать на глобусе свои файлы GeoJSON, KML, KMZ, GPX или Shapefile (или перетащите их на глобус). Содержимое файлов остаётся на этом устройстве; наложения могут попасть в снимки карты, которые передаются голосовому ассистенту.",
-  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Выберите файлы GeoJSON, KML, KMZ, GPX или Shapefile"
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Выберите файлы GeoJSON, KML, KMZ, GPX или Shapefile",
+  "Choose lines for this file": "Выбрать строки для этого файла",
+  "Details from the file · {count}": "Сведения из файла · {count}",
+  "Details from the file": "Сведения из файла",
+  "Show all {count}": "Показать все ({count})",
+  "Lines: up to {count}": "Строки: до {count}"
 }

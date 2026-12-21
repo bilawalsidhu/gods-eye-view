@@ -5464,5 +5464,10 @@
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Endast GeoJSON-, KML-, KMZ-, GPX- och Shapefile-filer kan importeras.",
   "That zip holds no KML document or Shapefile.": "Zip-filen innehåller varken ett KML-dokument eller en Shapefile.",
   "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Visa egna GeoJSON-, KML-, KMZ-, GPX- eller Shapefile-filer på globen (eller släpp dem på den). Filinnehållet stannar på den här enheten; överlägg kan synas i kartskärmbilder som delas med röststyrningen.",
-  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Välj GeoJSON-, KML-, KMZ-, GPX- eller Shapefile-filer"
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Välj GeoJSON-, KML-, KMZ-, GPX- eller Shapefile-filer",
+  "Choose lines for this file": "Välj rader för den här filen",
+  "Details from the file · {count}": "Uppgifter från filen · {count}",
+  "Details from the file": "Uppgifter från filen",
+  "Show all {count}": "Visa alla {count}",
+  "Lines: up to {count}": "Rader: upp till {count}"
 }

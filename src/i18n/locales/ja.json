@@ -5284,5 +5284,10 @@
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "インポートできるのはGeoJSON、KML、KMZ、GPX、Shapefileファイルのみです。",
   "That zip holds no KML document or Shapefile.": "このzipにはKMLドキュメントもShapefileも含まれていません。",
   "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "手元のGeoJSON、KML、KMZ、GPX、Shapefileファイルを地球上に表示します（地球にドロップすることもできます）。ファイルのデータはこのデバイスから出ません。オーバーレイは、音声アシスタントと共有される地図のスクリーンショットに写る場合があります。",
-  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "GeoJSON、KML、KMZ、GPX、Shapefileファイルを選択"
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "GeoJSON、KML、KMZ、GPX、Shapefileファイルを選択",
+  "Choose lines for this file": "このファイルの表示行を選ぶ",
+  "Details from the file · {count}": "ファイルの詳細 · {count}",
+  "Details from the file": "ファイルの詳細",
+  "Show all {count}": "すべて表示（{count}）",
+  "Lines: up to {count}": "行：最大{count}"
 }

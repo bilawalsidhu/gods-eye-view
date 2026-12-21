@@ -5644,5 +5644,10 @@
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Seuls les fichiers GeoJSON, KML, KMZ, GPX et Shapefile peuvent être importés.",
   "That zip holds no KML document or Shapefile.": "Ce zip ne contient aucun document KML ni Shapefile.",
   "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Affichez vos propres fichiers GeoJSON, KML, KMZ, GPX ou Shapefile sur le globe (ou déposez-les dessus). Les fichiers restent sur cet appareil ; les surcouches peuvent apparaître dans les captures de carte partagées avec la voix.",
-  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Choisir des fichiers GeoJSON, KML, KMZ, GPX ou Shapefile"
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Choisir des fichiers GeoJSON, KML, KMZ, GPX ou Shapefile",
+  "Choose lines for this file": "Choisir les lignes pour ce fichier",
+  "Details from the file · {count}": "Détails du fichier · {count}",
+  "Details from the file": "Détails du fichier",
+  "Show all {count}": "Tout afficher ({count})",
+  "Lines: up to {count}": "Lignes : jusqu’à {count}"
 }

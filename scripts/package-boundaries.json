@@ -568,6 +568,8 @@
       "src/ui/views/panels/AreasPanel.vue",
       "src/ui/views/panels/AreaPage.vue",
       "src/ui/views/panels/AreaInside.vue",
+      "src/ui/views/panels/FileLinesPicker.vue",
+      "src/data/geoImportShared.js",
       "src/annotations/drawMode.js",
       "src/ui/dataAge.js",
       "src/time/ageUnit.js",

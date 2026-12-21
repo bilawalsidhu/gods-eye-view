@@ -5284,5 +5284,10 @@
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "只能導入 GeoJSON、KML、KMZ、GPX 和 Shapefile 文件。",
   "That zip holds no KML document or Shapefile.": "該 zip 中既沒有 KML 文檔，也沒有 Shapefile。",
   "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上顯示自己的 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件（也可直接拖放到地球上）。文件內容僅保留在本設備上；疊加層可能出現在隨語音分享的地圖截圖中。",
-  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "選擇 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件"
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "選擇 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件",
+  "Choose lines for this file": "選擇此文件顯示的行",
+  "Details from the file · {count}": "文件中的詳細信息 · {count}",
+  "Details from the file": "文件中的詳細信息",
+  "Show all {count}": "全部顯示（{count}）",
+  "Lines: up to {count}": "行：最多 {count} 個"
 }

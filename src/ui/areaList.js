@@ -8,7 +8,7 @@
  */
 import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
-import { t } from '../i18n/index.js';
+import { formatNumber, t } from '../i18n/index.js';
 import { matchesNeedle } from './contextSearch.js';
 
 /** The kinds of drawn shape the Drawn group lists. */
@@ -463,4 +463,49 @@ export function areaGeoJson(area) {
       geometry: area.mark.geometry,
     };
   return null;
+}
+
+/** Words in a field's name that make its number a year or a code, not a count. */
+const UNGROUPED_FIELD = /(^|[^a-z])(year|yr|id|code|fips|zip)([^a-z]|$)/i;
+
+/**
+ * One of a file's own field values as the page shows it: a number in local
+ * numerals (a year, an id or a code without grouping), anything else as given.
+ * @param {string} name The field's name.
+ * @param {string|number} value
+ * @returns {string}
+ */
+export function fieldValueText(name, value) {
+  if (typeof value !== 'number') return String(value);
+  return formatNumber(value, {
+    maximumFractionDigits: 10,
+    ...(UNGROUPED_FIELD.test(name) ? { useGrouping: false } : {}),
+  });
+}
+
+/**
+ * Every field any of a file's areas has, in the order first met: what
+ * Choose lines for this file offers.
+ * @param {{features?: Array<{fields?: Array<[string, unknown]>|null}>}} file
+ * @returns {string[]}
+ */
+export function fileFieldNames(file) {
+  const names = new Set();
+  for (const feature of file?.features ?? [])
+    for (const [name] of feature.fields ?? []) names.add(name);
+  return [...names];
+}
+
+/**
+ * The lines chosen for a file, as one of its areas has them: each chosen
+ * field it has, with its value as text.
+ * @param {{lines?: string[]}} file
+ * @param {{fields?: Array<[string, string|number]>|null}} feature
+ * @returns {Array<{name: string, text: string}>}
+ */
+export function featureLines(file, feature) {
+  const fields = new Map(feature?.fields ?? []);
+  return (file?.lines ?? [])
+    .filter((name) => fields.has(name))
+    .map((name) => ({ name, text: fieldValueText(name, fields.get(name)) }));
 }

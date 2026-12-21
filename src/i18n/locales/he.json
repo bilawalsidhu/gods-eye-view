@@ -5644,5 +5644,10 @@
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "ניתן לייבא רק קבצי GeoJSON, KML, KMZ, GPX ו-Shapefile.",
   "That zip holds no KML document or Shapefile.": "ב-zip הזה אין מסמך KML או Shapefile.",
   "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "הצגת קבצי GeoJSON, KML, KMZ, GPX או Shapefile משלך על הגלובוס (או גרירתם אליו). תוכן הקבצים נשאר במכשיר הזה; שכבות-על עשויות להופיע בצילומי מסך המשותפים עם הקול.",
-  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "בחירת קבצי GeoJSON, KML, KMZ, GPX או Shapefile"
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "בחירת קבצי GeoJSON, KML, KMZ, GPX או Shapefile",
+  "Choose lines for this file": "בחירת שורות לקובץ הזה",
+  "Details from the file · {count}": "פרטים מהקובץ · {count}",
+  "Details from the file": "פרטים מהקובץ",
+  "Show all {count}": "הצגת כל ה־{count}",
+  "Lines: up to {count}": "שורות: עד {count}"
 }
