@@ -476,7 +476,7 @@ test('an in-view count that finds nothing also asks the live feed over the view 
       args: { area: { bbox: [-122.6, 37.6, -122, 38] } },
       countedOver:
         'the view (west, south, east, north: -122.6, 37.6, -122, 38)',
-      sameScope: true,
+      sameScope: false,
     },
   ]);
   // A filtered count only names the call; one that found records adds nothing.
@@ -671,7 +671,10 @@ test('a zero from a layer still loading after it was turned on is not given as a
 
 test('a zero from a layer still loading stands when the live feed counts, and is refused when it does not', async () => {
   const { runner } = await warmingVessels();
-  const asked = { layers: ['ais-live-vessels'], scope: { kind: 'view' } };
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km: 50 },
+  };
   const counted = withToolCatalog(runner, async () => ({
     get: (name) => name === 'vessels_in_area',
     call: async () => ({ summary: '4 vessels.', data: { total: 4 } }),
@@ -682,7 +685,7 @@ test('a zero from a layer still loading stands when the live feed counts, and is
   // Said and shown as the feed's 4, never the provisional 0.
   assert.equal(answered.count, 4);
   assert.equal(answered.loadedCount, 0);
-  assert.match(answered.say, /^4 ships in view,/);
+  assert.match(answered.say, /^4 ships/);
   assert.match(answered.say, /live feed/);
   assert.match(answered.say, /still loading/);
   assert.match(presentResult('analyst_query', answered).display.title, /^4 /);
@@ -692,6 +695,17 @@ test('a zero from a layer still loading stands when the live feed counts, and is
       throw new Error('The vessel feed is unavailable right now');
     },
   }));
+  // The view is counted as a circle around its centre, the feed reads the
+  // view's box: the box count rides beside the refusal, not as the answer.
+  const inView = await counted('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(inView.ok, false);
+  assert.equal(inView.code, 'NOT_READY');
+  assert.equal(inView.count, undefined);
+  assert.equal(inView.liveFeed.count, 4);
+  assert.match(inView.liveFeed.countedOver, /^the view \(west, south/);
   const refused = await silent('analyst_query', asked);
   assert.equal(refused.ok, false);
   assert.equal(refused.code, 'NOT_READY');
@@ -715,7 +729,7 @@ test('the card of a zero the live feed counted gives its notes in the UI languag
   }));
   const answered = await counted('analyst_query', {
     layers: ['ais-live-vessels'],
-    scope: { kind: 'view' },
+    scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km: 50 },
   });
   assert.equal(answered.count, 4, answered.error);
   const { notes } = presentResult('analyst_query', answered).display;
@@ -993,6 +1007,30 @@ test('frame_overhead on Flights whose first read failed with an HTTP status answ
   assert.ok(Date.now() - started < 4000, 'no wait for a failed read');
   assert.notEqual(result.code, 'NOT_READY');
   assert.deepEqual(counted, [true], 'framed as it stands');
+  runner.dispose();
+});
+
+test('frame_overhead on Flights with a failed read, before its first snapshot, says where its data is', async (t) => {
+  // Seeking before the first snapshot clears the contacts but keeps the error.
+  const at = Date.parse('2026-06-12T12:00:00Z');
+  worldClock.seek(at);
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  t.after(worldClock.hold('flights'));
+  const flights = fakeLayer('flights', 'Flights', {
+    getStats: () => ({
+      count: 0,
+      lastUpdate: null,
+      status: 503,
+      error: 'HTTP 503',
+      timeCoverage: { start: Date.parse('2026-06-17T00:00:00Z'), end: null },
+    }),
+    getNearby: () => [],
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const result = await runner('frame_overhead', { target: 'flights' });
+  assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
   runner.dispose();
 });
 

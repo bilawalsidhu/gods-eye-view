@@ -1006,9 +1006,10 @@ export function createGevActionRunner({
             : kind === 'region'
               ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
-          // The view's box and a radius are the area asked about; a region's
-          // box is wider than its outline, so its count only rides beside.
-          sameScope: Boolean(viewBox) || kind === 'radius',
+          // Only a radius is the area asked about: the view is counted as a
+          // circle around its centre and a region as its outline, while the
+          // feed reads a box, so those counts only ride beside.
+          sameScope: !viewBox && kind === 'radius',
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
@@ -4232,7 +4233,13 @@ export function createGevActionRunner({
           stats &&
           typeof stats === 'object' &&
           !(Number(stats.count) > 0) &&
-          layerFeedState(stats) !== 'unavailable'
+          // A failed read is framed as it stands, unless the clock is outside
+          // the layer's coverage: the wait then answers that at once.
+          (layerFeedState(stats) !== 'unavailable' ||
+            timeOutsideCoverage(
+              stats,
+              worldClock.isLive() ? null : worldClock.now(),
+            ))
         ) {
           const outcome = await waitForLayerCoverageAtMost(
             dataManager,
