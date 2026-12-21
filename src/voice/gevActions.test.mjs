@@ -5321,9 +5321,10 @@ async function withAwareness(harness, run) {
   }
 }
 
-function analystRunner(awareness, { getAll } = {}) {
+function analystRunner(awareness, { getAll, flightsStats, military } = {}) {
   const flights = {
     id: 'flights',
+    ...(flightsStats && { getStats: flightsStats }),
     // Deliberately a DIFFERENT population from the proximity window: this is
     // the record slice the old engine counted, and the unified answer must not
     // come from it.
@@ -5350,8 +5351,9 @@ function analystRunner(awareness, { getAll } = {}) {
       layers: new Map([
         ['flights', { module: flights }],
         ['military-awareness', { module: awareness }],
+        ...(military ? [['military', { module: military }]] : []),
       ]),
-      isEnabled: (id) => id === 'flights',
+      isEnabled: (id) => id === 'flights' || (military && id === 'military'),
       getAll:
         getAll ||
         (() => [
@@ -5365,6 +5367,134 @@ function analystRunner(awareness, { getAll } = {}) {
     },
   });
 }
+test("the Contacts cohort is not counted for a layer with no data at the world clock's time", async (t) => {
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: Array.from({ length: 6 }, (_, index) => ({
+      id: `F${index + 1}`,
+      icao24: `f${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({
+        count: 6,
+        lastUpdate: null,
+        timeCoverage: { start: Date.parse('2026-06-17T00:00:00Z'), end: null },
+      }),
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
+    assert.equal(result.count, null);
+    assert.equal(result.items, undefined);
+    const followUp = await runner('analyst_query', { followUp: true });
+    assert.notEqual(followUp.ok, true, 'no cohort remembered');
+  });
+});
+
+test("the Contacts count is not offered when an aircraft layer has no data at the world clock's time", async (t) => {
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: [{ id: 'F1', icao24: 'f1', distance: 1000 }],
+    military: Array.from({ length: 6 }, (_, index) => ({
+      id: `M${index + 1}`,
+      icao24: `m${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  // The panel's retained counts still hold the six military aircraft.
+  harness.snapshot.cohorts = [
+    { id: 'flights', count: 1, complete: true },
+    { id: 'military', count: 6, complete: true },
+  ];
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      military: {
+        id: 'military',
+        getStats: () => ({
+          count: 6,
+          lastUpdate: Date.now(),
+          timeCoverage: {
+            start: Date.parse('2026-06-17T00:00:00Z'),
+            end: null,
+          },
+        }),
+        getAnalystRecords: () => [
+          { id: 'M1', icao24: 'm1', lat: 29.9, lon: -97.9 },
+        ],
+      },
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.count, 1, 'Flights only');
+    assert.deepEqual(
+      result.layersOutsideCoverage.map(({ layerKey }) => layerKey),
+      ['military'],
+    );
+    assert.equal(result.countsReconciliation, undefined);
+    assert.equal(result.contactsWindowCount, undefined);
+  });
+});
+
+test('the Contacts cohort is not counted for an aircraft layer whose read at the time failed', async (t) => {
+  worldClock.seek(Date.parse('2026-08-01T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  const harness = awarenessSubjectHarness({
+    subject: { id: 'a1b2c3', label: 'N546PC' },
+    flights: [{ id: 'F1', icao24: 'aaa001', distance: 1000 }],
+    // The panel still holds six military aircraft from before.
+    military: Array.from({ length: 6 }, (_, index) => ({
+      id: `M${index + 1}`,
+      icao24: `m${index + 1}`,
+      distance: index * 1000,
+    })),
+  });
+  await withAwareness(harness, async (awareness) => {
+    const runner = analystRunner(awareness, {
+      flightsStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      military: {
+        id: 'military',
+        // Its read inside its coverage failed; its records were cleared.
+        getStats: () => ({
+          count: 0,
+          lastUpdate: null,
+          status: 'unavailable',
+          timedReadFailed: true,
+          timeCoverage: {
+            start: Date.parse('2026-06-17T00:00:00Z'),
+            end: null,
+          },
+        }),
+        getAnalystRecords: () => [],
+      },
+    });
+    const result = await runner('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', km: 250 },
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.count, 1, 'Flights only');
+    assert.notEqual(result.window?.engine, 'contacts-window');
+    assert.deepEqual(result.unanswered, ['military']);
+  });
+});
+
 test('front5: a nearby ask centres on the Contacts SUBJECT, not the selected datacenter', async () => {
   const harness = awarenessSubjectHarness({
     subject: { id: 'a1b2c3', label: 'N546PC' },
@@ -14445,4 +14575,63 @@ test('a target aircraft with no reported altitude reads as altitude unknown in i
     target: { layerId: 'flights', id: 'abc123', lat: 30.3, lon: -97.7 },
   });
   assert.equal(ctx.selected.properties.altitude, 'Alt unknown');
+});
+
+test('analyst_query loading card names every waiting layer in a non-English UI', async (t) => {
+  // Flights already on, AIS turned on by the request,
+  // both still waiting for destination coverage when the 12 s wait runs out.
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
+  const { setLocale } = await import('../i18n/index.js');
+  const sfStats = () => ({
+    count: 0,
+    lastUpdate: Date.now(),
+    appliedArea: SF_BBOX,
+    appliedGeneration: 1,
+    appliedAtMs: null,
+  });
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 37.77, lon: -122.42, height: 500_000 },
+    region: HORMUZ_SCOPE,
+    withActivity: true,
+    modules: {
+      flights: { getStats: sfStats, getAnalystRecords: () => [] },
+      'ais-live-vessels': {
+        enabled: false,
+        getStats: sfStats,
+        getAnalystRecords: () => [],
+      },
+    },
+  });
+  const pending = run('analyst_query', {
+    layers: ['flights', 'ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+    show: 'highlight',
+  });
+  let done = false;
+  pending.then(() => {
+    done = true;
+  });
+  for (let i = 0; i < 80 && !done; i++) {
+    await turns();
+    t.mock.timers.tick(1000);
+  }
+  const res = await pending;
+  assert.equal(res.coverageStatus, 'loading');
+  assert.deepEqual([...res.layersStillLoading].sort(), [
+    'ais-live-vessels',
+    'flights',
+  ]);
+  setLocale('sv');
+  try {
+    const [note] = formatResultCardView(
+      presentResult('analyst_query', res),
+    ).notes;
+    assert.match(note, /Liveflyg/);
+    assert.match(note, /Livefartyg/);
+  } finally {
+    setLocale('en');
+  }
 });

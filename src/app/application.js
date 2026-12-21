@@ -8,8 +8,9 @@ const STOP_ORDER = ['tools', 'controls', 'data', 'scene'];
  * Constructors receive earlier components, an AbortSignal and defer(cleanup).
  * Register cleanup immediately after acquiring each resource, before any await.
  * The page's views render first; `omitViews` names the ones this application
- * leaves out (see mountApplicationViews).
- * @param {{createScene:Function,createControls:Function,createData:Function,createTools:Function,omitViews?:string[]}} constructors
+ * leaves out, and `viewProps` gives views their props by name (see
+ * mountApplicationViews).
+ * @param {{createScene:Function,createControls:Function,createData:Function,createTools:Function,omitViews?:string[],viewProps?:Object<string, object>}} constructors
  * @returns {{start:Function,destroy:Function,subscribe:Function,getState:Function,getComponents:Function}}
  */
 export function createApplication({
@@ -18,9 +19,13 @@ export function createApplication({
   createData,
   createTools,
   omitViews = [],
+  viewProps = {},
 }) {
   // A host's page needs its views before any phase reads the markup.
-  mountApplicationViews(globalThis.document, { omit: omitViews });
+  mountApplicationViews(globalThis.document, {
+    omit: omitViews,
+    props: viewProps,
+  });
   const factories = {
     scene: createScene,
     controls: createControls,

@@ -419,6 +419,31 @@ each position and its heights above it, and an image fill where the scene
 cannot drape materials (no depth textures). The check `draw.shapes.clamped`
 draws each.
 
+A clamped point or icon given a `floor` (`Placed.floor`: the ground's height
+under it as the application knows it, its ground floor) may be drawn
+unclamped at that floor while the eye is far from it, and clamped as its
+`height` says up close. The Cesium port does this
+(`src/render/cesium/flooredItems.js`): each such item clamps once it comes
+within 2,000 m of the eye and stands on its floor again past 2,500 m, the
+band keeping it from switching back and forth at one distance. Clamped, it
+is placed where Cesium's own clamp places a billboard, by the same reads
+(one as it comes near, then one each time a tile loads under it); on its
+floor it reads nothing. The item reaches its set unclamped at the height
+chosen, so a switch moves it on the primitive that draws it and it is shown
+in every frame across the switch. A switch is not a step: the item moves
+from where it is drawn to its new height over 400 ms (`FLOOR_BLEND_MS`,
+eased), written each frame with no read and nothing allocated, frames asked
+for while it moves; it then stands where the clamp (or its floor) puts it.
+An item's distance changes by no more than the eye moves, so each is looked
+at again only once the eye has moved as far as it stood from crossing the
+band: a frame in which none can cross, writing and blending nothing, does no
+work and allocates nothing, and a write of a set's other items (none floored,
+nor ever was) is handed to the set as it is.
+With the capability `flooredItems`, `DrawSet.flooredHeight(id)` tells the
+height an item is drawn at now, blend included, so a label or card drawn at
+it follows it (`pinAnchor`, `src/data/floorPins.js`). A renderer that
+ignores `floor` clamps the item at any distance.
+
 A set clamped as an overlay (`clampTo: 'overlay'`) draws its clamped flat
 fills and outlines, and its draped lines, as a flat layer over everything:
 on the ellipsoid, after the 3D tiles and terrain and without their depth, so

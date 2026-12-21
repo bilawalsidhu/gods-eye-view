@@ -32,15 +32,18 @@ export function createGeocodePlaceService({
   // Asked when the app's route has no geocoder configured: `geocode(name,
   // { bias, signal })` gives `{ place, answered }` (createPhotonGeocoder).
   keylessGeocoder = null,
+  // () => the page's language ("sv"); "en" or null sends no `lang`.
+  language = () => null,
 } = {}) {
   // Recent answers by name, so tools that combine others resolve a place to
   // the same point once instead of once per section. A pending lookup is
   // shared by its callers: it has its own deadline, is cancelled when every
   // caller has given up, and only a successful answer stays cached.
   const cache = new Map();
-  async function lookup(name, near, signal) {
+  async function lookup(name, near, lang, signal) {
     const query = new URLSearchParams({ q: name });
     if (near) query.set('bounds', near);
+    if (lang) query.set('lang', lang);
     const response = await fetchImpl(`/api/geocode?${query}`, { signal });
     if (keylessGeocoder && (await saysNoGeocoder(response.clone()))) {
       const { place, answered } = await keylessGeocoder.geocode(name, {
@@ -55,7 +58,7 @@ export function createGeocodePlaceService({
     const payload = await response.json();
     return placeFromGeocodeResult(payload?.results?.[0]);
   }
-  function start(key, name, near) {
+  function start(key, name, near, lang) {
     const controller = new AbortController();
     const entry = {
       at: now(),
@@ -65,6 +68,7 @@ export function createGeocodePlaceService({
       place: lookup(
         name,
         near,
+        lang,
         AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
       ),
     };
@@ -113,12 +117,14 @@ export function createGeocodePlaceService({
       } catch {
         near = null;
       }
-      const key = `${near || ''}\n${name.trim().toLowerCase()}`;
+      const value = language();
+      const lang = value && value !== 'en' ? value : null;
+      const key = `${near || ''}\n${lang || ''}\n${name.trim().toLowerCase()}`;
       let entry = cache.get(key);
       if (entry && now() - entry.at < cacheMs) {
         cache.delete(key);
         cache.set(key, entry);
-      } else entry = start(key, name, near);
+      } else entry = start(key, name, near, lang);
       return join(key, entry, signal);
     },
   };
