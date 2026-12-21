@@ -1330,9 +1330,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       return null;
     const where = options.where ?? view.value;
     const tier = options.tier ?? scopeTier.value;
-    const row =
-      options.row ??
-      allLayers().find((layer) => layer.id === id && layer.enabled);
+    const row = options.row ?? liveLayer(id);
     if (!where?.center || !tier || !row) return null;
     const module = layerOf(id);
     const selected = options.anchor != null;
@@ -1827,6 +1825,30 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
+  /**
+   * The row `allLayers(dm).find((row) => row.id === id)` finds, made alone
+   * (`getLayerRow`) rather than with every other layer's.
+   */
+  function layerRowOf(id, dm) {
+    try {
+      const manager = dm ?? dataManager();
+      if (
+        typeof manager?.getAll === 'function' &&
+        typeof manager.getLayerRow === 'function'
+      )
+        return manager.getLayerRow(id) ?? undefined;
+      return (manager?.getAll?.() || []).find((row) => row.id === id);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The row `liveLayers(dm).find((row) => row.id === id)` finds. */
+  function liveLayer(id, dm) {
+    const row = layerRowOf(id, dm);
+    return row?.enabled ? row : undefined;
+  }
+
   /** What a layer's items are made of (see layerBreakdown). */
   function breakdown(layerId, options) {
     return layerBreakdown(shell.value?.dataManager?.(), layerId, options);
@@ -2118,7 +2140,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     void managerVersion.value;
     void layerRevision.value;
     void inspectorPulse.value;
-    const row = allLayers().find(({ id }) => id === layerId);
+    const row = layerRowOf(layerId);
     const module = layerModule(layerId);
     const unavailable = { state: 'unavailable' };
     const loading = { state: 'loading' };
@@ -3219,6 +3241,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     openInside,
     alertsAt,
     liveLayers,
+    liveLayer,
     allLayers,
     managerVersion,
     layerRevision,
