@@ -21,6 +21,7 @@ import GlobeActions from './panels/GlobeActions.vue';
 import { useGlobeActionsStore } from '../stores/globeActions.js';
 import Omnibar from './panels/Omnibar.vue';
 import RenderFailure from './panels/RenderFailure.vue';
+import NavControl from './panels/NavControl.vue';
 import WorldTimeline from './panels/WorldTimeline.vue';
 
 defineProps({
@@ -150,4 +151,5 @@ function onToastLeave(kind, event) {
   <ScreenAnnotations />
   <AwarenessDirection />
   <WorldTimeline :controls="worldTimelineControls" />
+  <NavControl />
 </template>
