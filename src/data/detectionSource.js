@@ -604,6 +604,17 @@ export class DetectionSource extends DetectionColumns {
   }
 
   /**
+   * Room for `n` more strings before the table is next compacted
+   * (`_compactStrings`): for a fill about to write that many new ones, all
+   * of them used, which compacting in its middle (as often as the table
+   * doubles) would renumber for nothing.
+   */
+  reserveStrings(n) {
+    const at = this.strings.length + n;
+    if (at > this._compactAt) this._compactAt = at;
+  }
+
+  /**
    * Keep only the strings live slots use, renumbered in their order: a
    * table appended to only grows with every label, metric and card a long
    * session writes. The next message is a full one (its receiver's table is
