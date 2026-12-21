@@ -686,6 +686,13 @@ export function createStubRenderer(options = {}) {
       },
       enumerable: true,
     });
+    // `backgroundLines`: the stub builds every write at once, a line set
+    // made with `build: 'background'` too, so every set is ready.
+    if (capabilities.has('backgroundLines'))
+      Object.defineProperty(handle, 'ready', {
+        get: () => true,
+        enumerable: true,
+      });
     // `setDrawn`: a shape or line set's latest write is drawn by the next
     // render while the set shows: 'drawn' then, once.
     if (
