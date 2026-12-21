@@ -7210,6 +7210,7 @@ allocation test in a predictable V8 (`src/testSupport/predictableV8.mjs`,
 - Geodetic to ECEF (`src/geo/ellipsoid.js`): `fromRadians`/`fromDegrees` make only their answer, bit for bit as before.
 - Icon segments (`src/data/iconSegment.js`), in Maglev (`--no-turbofan`, as most code runs on a phone): a lerp, a hold and a course glide make nothing a row, an arc only the two `Math.sqrt` boxes of its east and north axes. Coordinates pass to `writeSplit` and the segment parameter back from `segmentParameter` through module `Float64Array`s, and the `Math.min`/`Math.max` clamps are written out exactly (NaN and signed zeros as before); checked bit for bit against the old module kept in `src/testSupport/iconSegmentReference.mjs` (`iconSegmentAllocation.test.mjs`, `iconSegmentExact.test.mjs`). `predictableTests` takes `v8Flags` for such a V8.
 - Label crowding vector (`src/data/labelArbiter.js` `neighborVectorExcludingOwnerAt`), in Maglev: its running sums sit in a module `Float64Array`, so a contact makes only the boxes of its `Math.sqrt` calls (a root a neighbour), bit for bit as before (`labelArbiterAllocation.test.mjs`, `labelArbiterExact.test.mjs`, which also holds `_cellKey` within a 31-bit Smi).
+- Geoid lookup (`src/data/geoid.js` `meanSeaLevel`), in Maglev: egm96-universal's helpers are written out in place, so a call makes only the number it answers, still bit for bit the package's (`geoidAllocation.test.mjs`, `geoid.egm96.test.mjs`).
 
 ## Releasing a turned-off layer's memory
 
