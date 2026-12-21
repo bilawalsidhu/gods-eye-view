@@ -4223,18 +4223,27 @@ export function createGevActionRunner({
         // waited for (its data at the world clock's time, away from live),
         // and still loading after that says so rather than "none within"
         // the radius. A layer already holding records is framed at once; one
-        // whose read failed is framed as it stands, without the wait.
+        // whose read failed is framed as it stands, without the wait. Only a
+        // layer following the clock is waited for at the clock's time.
         const stats = dataManager.isEnabled?.(layerId)
           ? dataManager.layers?.get?.(layerId)?.module?.getStats?.()
           : null;
-        if (stats && typeof stats === 'object' && !(Number(stats.count) > 0)) {
+        if (
+          stats &&
+          typeof stats === 'object' &&
+          !(Number(stats.count) > 0) &&
+          layerFeedState(stats) !== 'unavailable'
+        ) {
           const outcome = await waitForLayerCoverageAtMost(
             dataManager,
             layerId,
             {
               signal: runOptions.signal,
               isCurrent: runOptions.isCurrent,
-              expectedAtMs: worldClock.isLive() ? null : worldClock.now(),
+              expectedAtMs:
+                worldClock.isLive() || !worldClock.follows(layerId)
+                  ? null
+                  : worldClock.now(),
             },
             LAYER_ON_WAIT_MS,
           );

@@ -833,6 +833,8 @@ test('frame_overhead on an empty historical snapshot answers at once, and outsid
   worldClock.seek(at);
   worldClock.pause();
   t.after(() => worldClock.goLive());
+  // A layer holding a snapshot of a past time follows the clock.
+  t.after(worldClock.hold('ais-live-vessels'));
   let stats = {
     count: 0,
     lastUpdate: at,
@@ -906,6 +908,60 @@ test('frame_overhead on a layer whose read failed answers without waiting', asyn
   assert.ok(Date.now() - started < 4000, 'no wait for a failed read');
   assert.notEqual(result.code, 'NOT_READY');
   assert.deepEqual(counted, [true], 'framed as main did');
+  runner.dispose();
+});
+
+test('frame_overhead on a live-only layer with the clock paused does not wait for data at that time', async (t) => {
+  // No mocked clock: an 8 s wait here would outlast the test's own timeout.
+  worldClock.seek(Date.parse('2026-06-12T12:00:00Z'));
+  worldClock.pause();
+  t.after(() => worldClock.goLive());
+  assert.equal(worldClock.follows('ais-live-vessels'), false);
+  const vessels = fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    // A completed, empty live snapshot: no time of its own.
+    getStats: () => ({
+      count: 0,
+      lastUpdate: null,
+      loading: false,
+      appliedGeneration: 1,
+      appliedAtMs: null,
+      appliedArea: { west: -180, south: -90, east: 180, north: 90 },
+    }),
+    getNearby: () => [],
+  });
+  const { runner, dataManager } = await runnerWith([vessels]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const started = Date.now();
+  const result = await runner('frame_overhead', { target: 'ships' });
+  assert.ok(Date.now() - started < 4000, 'no wait on a ready snapshot');
+  assert.notEqual(result.code, 'NOT_READY', result.error);
+  assert.equal(result.count, 0, result.error);
+  runner.dispose();
+});
+
+test('frame_overhead on Flights whose first read failed with an HTTP status answers without waiting', async () => {
+  // No mocked clock: an 8 s wait here would outlast the test's own timeout.
+  const counted = [];
+  const flights = fakeLayer('flights', 'Flights', {
+    // How Flights shows a failed read: a numeric status and an error.
+    getStats: () => ({
+      count: 0,
+      lastUpdate: null,
+      status: 503,
+      error: 'HTTP 503',
+    }),
+    getNearby: () => {
+      counted.push(true);
+      return [];
+    },
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const started = Date.now();
+  const result = await runner('frame_overhead', { target: 'flights' });
+  assert.ok(Date.now() - started < 4000, 'no wait for a failed read');
+  assert.notEqual(result.code, 'NOT_READY');
+  assert.deepEqual(counted, [true], 'framed as it stands');
   runner.dispose();
 });
 
