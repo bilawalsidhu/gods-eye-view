@@ -568,53 +568,82 @@ export function createStationModel(
       if (handedCompanions.size) _releaseCompanions();
       return;
     }
-    const candidateIds =
-      layerState._coreIds?.length > 0
-        ? layerState._coreIds
-        : layerState._points.keys();
-    for (const noradId of candidateIds) {
-      if (noradId === norad) continue;
-      const point = layerState._points.get(noradId);
-      if (!point?.pos) continue;
-      const entry = layerState._catalog.get(noradId);
-      if (entry?.group === 'dense') continue;
-      let docked = false;
-      if (distance(point.pos, stationPosition) <= spec.companionCoarseM) {
-        const teme = _temeKm(entry?.satrec, date);
-        docked =
-          Boolean(teme) &&
-          hypot3(
-            teme.x - stationTeme.x,
-            teme.y - stationTeme.y,
-            teme.z - stationTeme.z,
-          ) *
-            1000 <=
-            // Docked, it stays so until well clear (UNDOCK_RADIUS_FACTOR).
-            spec.companionRadiusM *
-              (dockedByOrbit.has(noradId) ? UNDOCK_RADIUS_FACTOR : 1);
-      }
-      if (docked) dockedByOrbit.add(noradId);
-      else dockedByOrbit.delete(noradId);
-      if (docked && suppress) {
-        parts.rendering._setPointDisplayRange(noradId, suppressedRange); // no-op when equal
-        if (!handedCompanions.has(noradId)) {
-          handedCompanions.add(noradId);
-          companionRevision++;
-        }
-      } else if (handedCompanions.has(noradId)) {
-        parts.rendering._setPointDisplayRange(noradId, null);
-        parts.rendering._setPointAlphaFactor?.(noradId, 1);
-        handedCompanions.delete(noradId);
-        companionRevision++;
-      }
+    // The core ids by index: an iterator would make a result for each id
+    // while the scan runs unoptimized (the first scans of a page).
+    const coreIds = layerState._coreIds;
+    if (coreIds?.length > 0)
+      for (let i = 0; i < coreIds.length; i++)
+        _scanCompanion(
+          coreIds[i],
+          stationPosition,
+          stationTeme,
+          date,
+          suppress,
+        );
+    else
+      for (const noradId of layerState._points.keys())
+        _scanCompanion(noradId, stationPosition, stationTeme, date, suppress);
+    // Through `forEach` and functions made once, as the ids above: an
+    // iterator would make a result for each.
+    dockedByOrbit.forEach(_forgetGoneDocked);
+    handedCompanions.forEach(_forgetGoneHanded);
+  }
+
+  /** Forget a docked object whose dot is gone. */
+  function _forgetGoneDocked(noradId) {
+    if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
+  }
+
+  /** Forget a handed-over object whose dot is gone. */
+  function _forgetGoneHanded(noradId) {
+    if (!layerState._points.has(noradId)) {
+      handedCompanions.delete(noradId);
+      companionRevision++;
     }
-    for (const noradId of dockedByOrbit)
-      if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
-    for (const noradId of handedCompanions)
-      if (!layerState._points.has(noradId)) {
-        handedCompanions.delete(noradId);
+  }
+
+  /** `_scanCompanions` for one object (`noradId`). */
+  function _scanCompanion(
+    noradId,
+    stationPosition,
+    stationTeme,
+    date,
+    suppress,
+  ) {
+    if (noradId === norad) return;
+    const point = layerState._points.get(noradId);
+    if (!point?.pos) return;
+    const entry = layerState._catalog.get(noradId);
+    if (entry?.group === 'dense') return;
+    let docked = false;
+    if (distance(point.pos, stationPosition) <= spec.companionCoarseM) {
+      const teme = _temeKm(entry?.satrec, date);
+      docked =
+        Boolean(teme) &&
+        hypot3(
+          teme.x - stationTeme.x,
+          teme.y - stationTeme.y,
+          teme.z - stationTeme.z,
+        ) *
+          1000 <=
+          // Docked, it stays so until well clear (UNDOCK_RADIUS_FACTOR).
+          spec.companionRadiusM *
+            (dockedByOrbit.has(noradId) ? UNDOCK_RADIUS_FACTOR : 1);
+    }
+    if (docked) dockedByOrbit.add(noradId);
+    else dockedByOrbit.delete(noradId);
+    if (docked && suppress) {
+      parts.rendering._setPointDisplayRange(noradId, suppressedRange); // no-op when equal
+      if (!handedCompanions.has(noradId)) {
+        handedCompanions.add(noradId);
         companionRevision++;
       }
+    } else if (handedCompanions.has(noradId)) {
+      parts.rendering._setPointDisplayRange(noradId, null);
+      parts.rendering._setPointAlphaFactor?.(noradId, 1);
+      handedCompanions.delete(noradId);
+      companionRevision++;
+    }
   }
 
   /**
