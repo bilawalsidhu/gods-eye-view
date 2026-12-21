@@ -54,7 +54,7 @@ export function createGeocodePlaceService({
       if (!answered) throw new Error('The keyless geocoder did not answer');
       return place ? placeFromKeylessResult(place) : null;
     }
-    if (!response.ok) throw new Error(`Geocode HTTP ${response.status}`);
+    if (!response.ok) throw await geocodeFailure(response);
     const payload = await response.json();
     return placeFromGeocodeResult(payload?.results?.[0]);
   }
@@ -138,6 +138,23 @@ async function saysNoGeocoder(response) {
   );
 }
 
+/**
+ * A failed `/api/geocode` answer as an error that says why: the reason the
+ * route put in its body (`code`, `reason` or the geocoder's `status`), also
+ * kept as `reason`, with the HTTP `status`.
+ */
+async function geocodeFailure(response) {
+  const payload = await response.json().catch(() => null);
+  const reason =
+    [payload?.code, payload?.reason, payload?.status].find(
+      (value) => typeof value === 'string' && value.trim(),
+    ) || null;
+  return Object.assign(
+    new Error(`Geocode HTTP ${response.status}${reason ? `: ${reason}` : ''}`),
+    { status: response.status, reason },
+  );
+}
+
 /** A keyless (Photon) answer in the same shape as a geocode result's. */
 function placeFromKeylessResult({ lat, lng, label, name, viewport }) {
   return placeFromGeocodeResult({
@@ -176,6 +193,9 @@ export function placeFromGeocodeResult(result) {
     name: result.formatted_address || null,
     bounds,
     point: { lat: location.lat, lon: location.lng },
+    // Only a partial match for the name asked (Google's mark): a caller
+    // acting on it alone may treat it as no match.
+    ...(result.partial_match === true ? { partial_match: true } : {}),
   };
 }
 

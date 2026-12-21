@@ -6886,7 +6886,9 @@ body.recording-mode .context-corner {
 }
 
 /* Switching views: the one that was showing stays under the new one until
-   it has drawn, then the new one fades in over it. Never a black tile. */
+   it has drawn, then the new one fades in over it. Never a black tile. A
+   see-through view (3D, Route) drops it as it shows instead, or it would show
+   through (EntityPreview.vue SEE_THROUGH). */
 .entity-hero .entity-hero__layer.is-behind {
   z-index: 0;
 }

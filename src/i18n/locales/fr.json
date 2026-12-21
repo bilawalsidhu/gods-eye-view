@@ -4518,6 +4518,8 @@
   "The flights layer is not enabled": "La couche des vols n'est pas activée",
   "the flights layer loads by viewport": "la couche des vols se charge selon la vue",
   "the ships layer loads by viewport": "la couche des navires se charge selon la vue",
+  "counted by the live feed": "compté par le flux en direct",
+  "the map is still loading": "la carte est encore en cours de chargement",
   "approximate outline": "contour approximatif",
   "drawn by hand": "dessiné à la main",
   "map outline": "contour sur la carte",

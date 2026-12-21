@@ -375,6 +375,9 @@ const FIXED_NOTES = new Map(
     msg('the flights layer loads by viewport'),
     msg('the ships layer loads by viewport'),
     msg('distance is ground distance, not overhead'),
+    // A loading zero the live feed counted (gevRealtime.js).
+    msg('counted by the live feed'),
+    msg('the map is still loading'),
     msg(
       'the count is a lower bound because at least one layer reached its retained limit.',
     ),

@@ -4626,6 +4626,8 @@
   "The flights layer is not enabled": "Шар рейсів не ввімкнено",
   "the flights layer loads by viewport": "шар рейсів завантажується для видимої області карти",
   "the ships layer loads by viewport": "шар суден завантажується для видимої області карти",
+  "counted by the live feed": "пораховано за потоком у реальному часі",
+  "the map is still loading": "карта ще завантажується",
   "approximate outline": "приблизний контур",
   "drawn by hand": "намальовано вручну",
   "map outline": "контур на карті",

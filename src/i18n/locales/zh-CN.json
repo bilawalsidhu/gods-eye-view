@@ -4302,6 +4302,8 @@
   "The flights layer is not enabled": "航班图层未开启",
   "the flights layer loads by viewport": "航班图层按视口加载",
   "the ships layer loads by viewport": "船舶图层按视口加载",
+  "counted by the live feed": "由实时数据源计数",
+  "the map is still loading": "地图仍在加载",
   "approximate outline": "大致轮廓",
   "drawn by hand": "手绘",
   "map outline": "地图轮廓",

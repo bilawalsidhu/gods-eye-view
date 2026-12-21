@@ -4410,6 +4410,8 @@
   "The flights layer is not enabled": "Die Ebene „Live-Flüge“ ist nicht aktiviert",
   "the flights layer loads by viewport": "die Ebene „Live-Flüge“ lädt Daten für den jeweiligen Bildausschnitt",
   "the ships layer loads by viewport": "die Ebene „Live-Schiffe“ lädt Daten für den jeweiligen Bildausschnitt",
+  "counted by the live feed": "vom Live-Feed gezählt",
+  "the map is still loading": "die Karte lädt noch",
   "approximate outline": "ungefährer Umriss",
   "drawn by hand": "von Hand gezeichnet",
   "map outline": "Kartenumriss",
