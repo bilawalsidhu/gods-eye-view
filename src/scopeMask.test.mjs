@@ -565,6 +565,91 @@ test('a disabled scope does no canvas work and samples no camera heights', () =>
   }
 });
 
+/**
+ * Count `style.display` writes and record the display each fill lands under,
+ * so a test sees the mask shown BEFORE its ink, in the same call.
+ */
+function watchMaskDisplay(canvas) {
+  const watch = { writes: 0, displayAtFill: [] };
+  let display;
+  canvas.style = {
+    get display() { return display; },
+    set display(value) { watch.writes += 1; display = value; },
+  };
+  const getContext = canvas.getContext;
+  canvas.getContext = (...args) => {
+    const ctx = getContext(...args);
+    const { fill, fillRect } = ctx;
+    ctx.fill = (...a) => { watch.displayAtFill.push(display); return fill.apply(ctx, a); };
+    ctx.fillRect = (...a) => { watch.displayAtFill.push(display); return fillRect.apply(ctx, a); };
+    return ctx;
+  };
+  return watch;
+}
+
+test('the mask is display:none while it holds no ink and shown in the draw that paints it', () => {
+  const dom = stubScopeMaskDom({ width: 1000, height: 800, dpr: 1 });
+  const rig = stubScopeViewer(dom.container, 14_000_000);
+  const watch = watchMaskDisplay(dom.canvas);
+  try {
+    installScopeMask(rig.viewer);
+    assert.equal(dom.canvas.style.display, '', 'the install paint shows the mask');
+    assert.ok(watch.displayAtFill.length > 0);
+    assert.ok(watch.displayAtFill.every((value) => value === ''),
+      'every fill lands on a displayed canvas');
+    const shownWrites = watch.writes;
+
+    // Repaints that keep ink (a ratio change, a feather change) write nothing.
+    dom.setDpr(2);
+    setScopeMaskFeather(0.5);
+    assert.equal(watch.writes, shownWrites, 'no display write without a transition');
+
+    setScopeMaskEnabled(false);
+    assert.equal(dom.canvas.style.display, 'none', 'the cleared mask is hidden');
+    assert.equal(watch.writes, shownWrites + 1, 'with one write');
+    setScopeMaskEnabled(false);
+    rig.setHeight(1_000);
+    rig.raisePreRender(10);
+    setScopeMaskFeather(0.25);
+    assert.equal(watch.writes, shownWrites + 1, 'and none while it stays off');
+
+    const fillsBefore = watch.displayAtFill.length;
+    setScopeMaskEnabled(true);
+    assert.equal(dom.canvas.style.display, '', 'enabling shows it again');
+    assert.equal(watch.writes, shownWrites + 2);
+    assert.ok(watch.displayAtFill.length > fillsBefore);
+    assert.ok(watch.displayAtFill.slice(fillsBefore).every((value) => value === ''),
+      'shown before the re-enabled ink goes on');
+  } finally {
+    setScopeMaskFeather(SCOPE_FEATHER_RATIO_DEFAULT);
+    destroyScopeMask();
+    dom.restore();
+  }
+});
+
+test('a mask installed while disabled starts display:none and writes nothing more while off', () => {
+  const dom = stubScopeMaskDom({ width: 1000, height: 800, dpr: 1 });
+  const rig = stubScopeViewer(dom.container, 14_000_000);
+  const watch = watchMaskDisplay(dom.canvas);
+  try {
+    setScopeMaskEnabled(false);
+    installScopeMask(rig.viewer);
+    assert.equal(dom.canvas.style.display, 'none');
+    assert.equal(watch.writes, 1, 'the one write is the install');
+    assert.equal(watch.displayAtFill.length, 0, 'nothing painted');
+    dom.setDpr(2);
+    assert.equal(watch.writes, 1);
+    setScopeMaskEnabled(true);
+    assert.equal(dom.canvas.style.display, '');
+    assert.ok(watch.displayAtFill.length > 0);
+    assert.ok(watch.displayAtFill.every((value) => value === ''));
+  } finally {
+    setScopeMaskEnabled(true);
+    destroyScopeMask();
+    dom.restore();
+  }
+});
+
 test('a DPR change that also crosses a terminus step paints once, not twice', () => {
   const dom = stubScopeMaskDom({ width: 1000, height: 800, dpr: 1 });
   const rig = stubScopeViewer(dom.container, SCOPE_TERMINUS_FAR_M);
