@@ -28,6 +28,8 @@ import {
   classPointStyle,
 } from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
+import { pointInto } from './pointInto.js';
+import { vec } from '../../geo/vector.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
@@ -115,6 +117,8 @@ export function createControls({ state: layerState, services, parts, source }) {
   }
 
   const _spotlightGeo = new LonLat();
+  /** The nearest list's dot, read into a copy of its own (`pointInto`). */
+  const nearAt = vec();
 
   /**
    * Return the catalog record for spotlight evaluation, attaching propagated
@@ -602,7 +606,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       const classes = new Set(excludeClasses);
       const dense = layerState._denseIds.length > 0;
       for (const noradId of layerState._points.keys()) {
-        const p = parts.rendering._pointPosition(noradId);
+        const p = pointInto(parts.rendering, noradId, nearAt) ? nearAt : null;
         if (!p || excluded.has(String(noradId))) continue;
         if (!_classVisible(noradId)) continue;
         const sat = layerState._catalog.get(noradId);
@@ -617,7 +621,12 @@ export function createControls({ state: layerState, services, parts, source }) {
         // Insertion into a short sorted list: no copy or sort of the rest.
         let at = nearest.length;
         while (at > 0 && nearest[at - 1].distanceSq > distanceSq) at -= 1;
-        nearest.splice(at, 0, { noradId, p, distanceSq });
+        // Its own copy: the next dot is read into `nearAt`.
+        nearest.splice(at, 0, {
+          noradId,
+          p: vec(p.x, p.y, p.z),
+          distanceSq,
+        });
         if (nearest.length > cap) nearest.pop();
       }
       const result = [];

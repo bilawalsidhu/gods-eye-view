@@ -31,6 +31,7 @@ import {
   orbitCatalogFixture,
   SHENZHOU_ID,
 } from './orbitCatalogFixture.mjs';
+import { reuseOnePoint } from './reusedPoint.mjs';
 
 /** World time a frame. */
 const FRAME_MS = 16;
@@ -114,14 +115,16 @@ function scripted(f, view) {
 
 /**
  * @param {Function} create `createStationModel`, the part's or a reference's.
- * @param {{log?: boolean, events?: boolean, companionScanMs?: number}} [options]
+ * @param {{log?: boolean, events?: boolean, companionScanMs?: number,
+ *   reusePoint?: 'xyz'|'view'|null}} [options]
  *   `companionScanMs` is the docked-object rescan interval (the ISS's spec's
  *   by default; 0 rescans every frame, so two runs scan alike whatever the
- *   wall clock does).
+ *   wall clock does). `reusePoint` makes the rendering hand out one reused
+ *   point (testSupport/reusedPoint.mjs).
  */
 export function stationModelScene(
   create,
-  { log = false, events = false, companionScanMs } = {},
+  { log = false, events = false, companionScanMs, reusePoint = null } = {},
 ) {
   const out = log ? [] : null;
   const put = out ? (...values) => out.push(...values) : null;
@@ -225,6 +228,9 @@ export function stationModelScene(
     },
     reset() {},
   };
+  // A host with no object per dot (testSupport/reusedPoint.mjs): 'xyz'
+  // offers `_pointPositionInto`, 'view' the reused view alone.
+  if (reusePoint) reuseOnePoint(parts.rendering, { xyz: reusePoint === 'xyz' });
   const spec = {
     ...issModelSpec({ parts }),
     createArticulation: () => articulation,
