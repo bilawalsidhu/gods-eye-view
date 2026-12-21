@@ -45,7 +45,8 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
  * feed in that area is asked too, and its count rides beside the analyst
  * answer (`liveFeed`), saying what area it covered. The analyst answer itself
  * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
- * with no number from the feed, its refusal is the answer.
+ * with no number from the feed, or one over a wider area than asked
+ * (`sameScope` false), its refusal is the answer.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
@@ -82,6 +83,8 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
     summary: found.summary,
   };
   if (!loadingZero) return { ...rest, liveFeed };
+  // A feed count over a wider area than asked (a region's box) is no answer.
+  if (!search.sameScope) return unanswered(liveFeed);
   // The loaded 0 was provisional: the answer, its spoken line and its card
   // give the feed's count (the area it covered rides in liveFeed).
   const fed = { ...rest, count: total, loadedCount: rest.count, liveFeed };

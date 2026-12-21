@@ -1006,6 +1006,9 @@ export function createGevActionRunner({
             : kind === 'region'
               ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
+          // The view's box and a radius are the area asked about; a region's
+          // box is wider than its outline, so its count only rides beside.
+          sameScope: Boolean(viewBox) || kind === 'radius',
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
@@ -1013,11 +1016,12 @@ export function createGevActionRunner({
     if (!searches.length) return answer;
     const runnable = searches
       .filter((search) => search.runnable)
-      .map(({ layerKey, tool, args, countedOver }) => ({
+      .map(({ layerKey, tool, args, countedOver, sameScope }) => ({
         layerKey,
         tool,
         args,
         countedOver,
+        sameScope,
       }));
     return {
       ...answer,

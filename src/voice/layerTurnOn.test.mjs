@@ -59,6 +59,7 @@ async function runnerWith(
     viewBox,
     viewCentre,
     autoEnableLayers,
+    areaOptions,
   } = {},
 ) {
   const { createGevActionRunner } = await import('./gevActions.js');
@@ -89,6 +90,7 @@ async function runnerWith(
     ...(placeSearch ? { placeSearch } : {}),
     ...(callTurnMs ? { callTurnMs } : {}),
     ...(autoEnableLayers !== undefined ? { autoEnableLayers } : {}),
+    ...(areaOptions ? { areaOptions } : {}),
   });
   return { runner, dataManager };
 }
@@ -410,6 +412,7 @@ test('an area count on a layer loaded around the view also asks its live feed, f
       args: { area: { place: 'Oakland' } },
       countedOver:
         'the bounding box of "Oakland" (vessels_in_area looks a place up as its box, not its outline)',
+      sameScope: false,
     },
   ]);
   const sorted = await runner('analyst_query', {
@@ -428,6 +431,7 @@ test('an area count on a layer loaded around the view also asks its live feed, f
     scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 50 },
   });
   assert.equal(near.liveFeedSearches[0].countedOver, '50 km around 0, -160');
+  assert.equal(near.liveFeedSearches[0].sameScope, true);
   const filtered = await runner('analyst_query', {
     layers: ['ais-live-vessels'],
     scope: { kind: 'region', name: 'Oakland' },
@@ -460,6 +464,7 @@ test('an in-view count that finds nothing also asks the live feed over the view 
       args: { area: { bbox: [-122.6, 37.6, -122, 38] } },
       countedOver:
         'the view (west, south, east, north: -122.6, 37.6, -122, 38)',
+      sameScope: true,
     },
   ]);
   // A filtered count only names the call; one that found records adds nothing.
@@ -685,6 +690,40 @@ test('a zero from a layer still loading stands when the live feed counts, and is
     refused.liveFeed.error,
     'The vessel feed is unavailable right now',
   );
+  runner.dispose();
+});
+
+test('a zero from a layer still loading over an outline is not replaced by the feed count over its box', async () => {
+  // Fixture City's outline around the view; the vessel loaded is far away.
+  const ring = [
+    [-122.5, 37.7],
+    [-122.1, 37.7],
+    [-122.1, 37.9],
+    [-122.5, 37.9],
+    [-122.5, 37.7],
+  ];
+  const { runner } = await warmingVessels({
+    areaOptions: {
+      annotationResolver: { resolveAnnotationTarget: async () => null },
+      resolveNamedScope: async () => ({ ring, approximate: true }),
+    },
+  });
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Fixture City' },
+  };
+  const counted = withToolCatalog(runner, async () => ({
+    get: (name) => name === 'vessels_in_area',
+    call: async () => ({ summary: '4 vessels.', data: { total: 4 } }),
+  }));
+  const answer = await counted('analyst_query', asked);
+  // The feed counted the city's box, not its outline: no headline count.
+  assert.equal(answer.ok, false);
+  assert.equal(answer.code, 'NOT_READY');
+  assert.equal(answer.count, undefined);
+  assert.equal(answer.say, undefined);
+  assert.equal(answer.liveFeed.count, 4);
+  assert.match(answer.liveFeed.countedOver, /bounding box of "Fixture City"/);
   runner.dispose();
 });
 
