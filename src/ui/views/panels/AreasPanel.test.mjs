@@ -828,6 +828,23 @@ test('a file with fields of its own offers Choose lines for this file in its ⋮
   assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'import-2', ['DEPTH']]);
 });
 
+test('closing the lines picker hands the focus back to the file’s ⋮', async (t) => {
+  const { display } = mount(t);
+  const file = { ...importFile('import-1', 1), lines: [] };
+  file.features = file.features.map((f) => ({ ...f, fields: [['KIND', 'port']] }));
+  display.publishGeoImport({ rows: [], hint: '', files: [file] });
+  await settle();
+  const more = $('[data-area-group="import-1"] [data-area-more]');
+  more.click();
+  await settle();
+  $('[data-area-group="import-1"] [data-area-menu="lines"]').click();
+  await settle();
+  $('[data-area-group="import-1"] [data-lines-picker-done]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-lines-picker]'), null);
+  assert.ok(document.activeElement === more, 'the focus is back on the ⋮');
+});
+
 test('a simplified file is marked on its group', async (t) => {
   const { display } = mount(t);
   display.publishGeoImport({
