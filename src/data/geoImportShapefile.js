@@ -162,19 +162,23 @@ export async function shapefilePartsFile({ name, shapefileParts }) {
  * The Shapefiles in a zip archive's entries, each as its parts' bytes. Mac
  * resource forks (`__MACOSX/`, `._name`) are skipped.
  * @param {Map<string, Uint8Array>} entries Entry path → contents.
- * @returns {Array<{shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>}
+ * @returns {Array<{name: string, shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>}
+ *   `name`: the layer, the `.shp`'s file name without its folder or extension.
  */
 export function shapefilesInZip(entries) {
   const byLowerPath = new Map();
+  const original = new Map();
   for (const [path, bytes] of entries) {
     if (/(^|\/)(__MACOSX\/|\._)/.test(path)) continue;
     byLowerPath.set(path.toLowerCase(), bytes);
+    original.set(path.toLowerCase(), path);
   }
   const found = [];
   for (const [path, shp] of byLowerPath) {
     if (!path.endsWith('.shp')) continue;
     const base = path.slice(0, -4);
-    const parts = { shp };
+    const name = original.get(path).slice(0, -4).split('/').pop();
+    const parts = { name, shp };
     for (const part of ['dbf', 'prj', 'cpg']) {
       const bytes = byLowerPath.get(`${base}.${part}`);
       if (bytes) parts[part] = bytes;
@@ -454,10 +458,11 @@ export function readDbfNames(bytes, cpg) {
 
 /**
  * Convert Shapefiles to one GeoJSON FeatureCollection, the feature names
- * read from each `.dbf`. Refuses a `.prj` that names a projected system
+ * read from each `.dbf`; a shape with none is named after its layer and
+ * record number ("roads 3"). Refuses a `.prj` that names a projected system
  * before reading any geometry. Stops at `maxPositions` points in all and
  * reports `over`.
- * @param {Array<{shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>} shapefiles
+ * @param {Array<{name?: string, shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>} shapefiles
  * @param {{maxPositions?: number}} [options]
  * @returns {{geojson: object, over: boolean}}
  */
@@ -471,7 +476,7 @@ export function shapefilesToGeoJson(
   }
   const features = [];
   let remaining = maxPositions;
-  for (const { shp, dbf, cpg } of shapefiles) {
+  for (const { name: layer, shp, dbf, cpg } of shapefiles) {
     const read = readShpGeometries(shp, { maxPositions: remaining });
     if (read.over)
       return { geojson: { type: 'FeatureCollection', features }, over: true };
@@ -479,9 +484,10 @@ export function shapefilesToGeoJson(
     const { names, deleted } = readDbfNames(dbf, cpg);
     read.geometries.forEach((geometry, i) => {
       if (!geometry || deleted[i]) return;
+      const name = names[i] || (layer ? `${layer} ${i + 1}` : null);
       features.push({
         type: 'Feature',
-        properties: names[i] ? { name: names[i] } : {},
+        properties: name ? { name } : {},
         geometry,
       });
     });

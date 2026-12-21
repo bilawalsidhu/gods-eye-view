@@ -400,11 +400,32 @@ test('a zip lists each Shapefile with its parts, skipping Mac resource forks', (
   ]);
   assert.deepEqual(shapefilesInZip(entries), [
     {
+      name: 'LGA_2024',
       shp: new Uint8Array([1]),
       dbf: new Uint8Array([2]),
       prj: new Uint8Array([3]),
     },
   ]);
+});
+
+test('a shape with no name reads as its layer (the .shp name) and record number', () => {
+  const { geojson } = shapefilesToGeoJson([
+    {
+      name: 'roads',
+      shp: shp(1, [
+        [146.9, -36.1],
+        [151.7, -30.5],
+      ]),
+      dbf: dbf([{ name: 'CODE', length: 4 }], [['A1'], ['B2']]),
+    },
+  ]);
+  assert.deepEqual(
+    geojson.features.map((feature) => feature.properties.name),
+    ['roads 1', 'roads 2'],
+  );
+  // With no layer name either, the shape stays unnamed (the list says Feature N).
+  const bare = shapefilesToGeoJson([{ shp: shp(1, [[146.9, -36.1]]) }]);
+  assert.deepEqual(bare.geojson.features[0].properties, {});
 });
 
 /** A viewer bound to the ground renderer double the import draws into. */

@@ -1182,7 +1182,7 @@ export async function loadGeoFile(
         format = 'shp';
       }
     } else if (format === 'shp') {
-      shapefiles ??= [{ shp: bytes }];
+      shapefiles ??= [{ name: file.name.replace(/\.shp$/i, ''), shp: bytes }];
     }
     if (format === 'geojson' || format === 'gpx' || format === 'shp') {
       let geojson;

@@ -30,12 +30,18 @@ const FEATURE_KINDS = { polygon: 'area', line: 'line', point: 'point' };
 
 const drawnId = (markId) => `drawn:${markId}`;
 
-/** An imported feature's name: its own, else "Feature N" (counted from 1). */
+/**
+ * An imported feature's name: its own, else its layer (the file's name
+ * without its extension) and number, else "Feature N"; numbers count from 1.
+ */
 export function featureName(feature) {
   const own = feature?.properties?.name;
-  return typeof own === 'string' && own.trim()
-    ? own
-    : t('Feature {n}', { n: (feature?.index ?? 0) + 1 });
+  if (typeof own === 'string' && own.trim()) return own;
+  const n = (feature?.index ?? 0) + 1;
+  const layer = String(feature?.source?.name ?? '')
+    .replace(/.[^.]*$/, '')
+    .trim();
+  return layer ? `${layer} ${n}` : t('Feature {n}', { n });
 }
 
 /** `lat°, lon°` to three decimals. */
