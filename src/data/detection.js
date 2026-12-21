@@ -1859,8 +1859,9 @@ class SourceRecord {
     this.metricDim = false;
     this.type = undefined;
     this.tier = undefined;
+    // Its point only: nothing reads a record's `positionXYZ` (rows are read
+    // from detection's own `_rowXYZ`), so it keeps no array of its own.
     this.position = new RecordPoint();
-    this.positionXYZ = new Float64Array(3);
     this.skipLabel = false;
     this.tracked = undefined;
     this.pipLod = false;
@@ -1924,19 +1925,11 @@ function _fillRecord(rec, cols, slot) {
   rec._of = cols;
 }
 
-/** Write the row read (`_candXYZ`) into a record's point and numbers. */
-function _placeRecord(point, xyz) {
-  // Number by number: `set`, a call into the engine's builtin, cost more
-  // than the three copies (a row is placed many times a paint).
-  const x = _candXYZ[0];
-  const y = _candXYZ[1];
-  const z = _candXYZ[2];
-  xyz[0] = x;
-  xyz[1] = y;
-  xyz[2] = z;
-  point.x = x;
-  point.y = y;
-  point.z = z;
+/** Write the row read (`_candXYZ`) into a record's point. */
+function _placeRecord(point) {
+  point.x = _candXYZ[0];
+  point.y = _candXYZ[1];
+  point.z = _candXYZ[2];
 }
 
 /**
@@ -1956,7 +1949,7 @@ function _rowRecord(cols, slot) {
     rec._of !== cols
   )
     _fillRecord(rec, cols, slot);
-  _placeRecord(rec.position, rec.positionXYZ);
+  _placeRecord(rec.position);
   return rec;
 }
 
