@@ -25,7 +25,7 @@ import {
 } from '../../data/firmsIntensity.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
-import { noteShownAge } from '../../ui/ageTick.js';
+import { HOUR_MS, MINUTE_MS, noteShownAge } from '../../ui/ageTick.js';
 import {
   LOD_LEVELS,
   REFRESH_INTERVAL_MS,
@@ -39,9 +39,6 @@ import {
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
 } from '../../data/spotlight.js';
-
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
@@ -210,24 +207,44 @@ export function createQueries({
   }
 
   /**
-   * The row's subtitle words a live snapshot's age ('LIVE · updated 3m ago',
-   * `getStats`), but the panel reads the stats before it collects the ages a
-   * row shows, which it does while presenting the row's controls. Note that
-   * age here, as the span it reads the same over, so the row re-words it when
-   * the count changes: each minute, and from 90 minutes each rounded hour.
+   * The row's status words for `getStats`, and the age they give when they
+   * say 'LIVE · updated' (absent when they say anything else).
+   * @param {number} now
+   * @returns {{label: string, liveAge?: number}}
+   */
+  function statusLabel(now) {
+    if (layerState._loading)
+      return {
+        label: layerState._fires.length ? t('refreshing...') : t('loading...'),
+      };
+    if (layerState._keyRequired) return { label: t('KEY REQUIRED') };
+    // A refresh that failed says so, cached fires shown or not.
+    if (layerState._error) return { label: layerState._error };
+    // Cached fires: the row says how old they are (or Cached), once.
+    if (layerState._stale) return { label: '' };
+    if (Number.isFinite(layerState._at))
+      return { label: firmsWindowLabel(layerState._at) };
+    if (!layerState._lastUpdate) return { label: '' };
+    const age = now - layerState._lastUpdate;
+    return {
+      label: t('LIVE · updated {age}', {
+        age: components.model.formatAgoMinutes(age),
+      }),
+      liveAge: Math.max(0, age),
+    };
+  }
+
+  /**
+   * `getStats` words the live age outside `collectShownAges`; the panel
+   * collects ages while it builds this row's controls, so note the age here.
+   * The noted value is not the age: its ageTick step ends when
+   * `formatAgoMinutes` (model.js) re-words it (each minute; from 90 min,
+   * each half hour past the hour, where the rounded hour changes). Change
+   * both together.
    */
   function noteLiveAge() {
-    if (
-      !layerState._enabled ||
-      layerState._loading ||
-      layerState._keyRequired ||
-      layerState._stale ||
-      layerState._error ||
-      Number.isFinite(layerState._at) ||
-      !layerState._lastUpdate
-    )
-      return;
-    const age = Math.max(0, Date.now() - layerState._lastUpdate);
+    const age = statusLabel(Date.now()).liveAge;
+    if (age === undefined) return;
     noteShownAge(
       age < 90 * MINUTE_MS
         ? MINUTE_MS + (age % MINUTE_MS)
@@ -498,29 +515,7 @@ export function createQueries({
      * Xh ago', and no `error`.
      */
     getStats() {
-      const now = Date.now();
-      let loadingLabel = '';
-      let labelSaysLive = false;
-      if (layerState._loading) {
-        loadingLabel = layerState._fires.length
-          ? t('refreshing...')
-          : t('loading...');
-      } else if (layerState._keyRequired) {
-        loadingLabel = t('KEY REQUIRED');
-      } else if (layerState._error) {
-        // A refresh that failed says so, cached fires shown or not.
-        loadingLabel = layerState._error;
-      } else if (layerState._stale) {
-        // Cached fires: the row says how old they are (or Cached), once.
-        loadingLabel = '';
-      } else if (Number.isFinite(layerState._at)) {
-        loadingLabel = firmsWindowLabel(layerState._at);
-      } else if (layerState._lastUpdate) {
-        loadingLabel = t('LIVE · updated {age}', {
-          age: components.model.formatAgoMinutes(now - layerState._lastUpdate),
-        });
-        labelSaysLive = true;
-      }
+      const { label: loadingLabel } = statusLabel(Date.now());
       return {
         // Shown (filtered) detections; `total` is the loaded payload.
         count: layerState._count,

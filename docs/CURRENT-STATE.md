@@ -6788,9 +6788,11 @@ High, and an "N of M shown" counter. The default is 0 MW and
 All, because many of the strongest detections are rated low confidence. The
 filter runs once in `ingestion.applyFilter()` before rendering, so markers,
 cards, the heatmap, the shared context store, the top-fires query and the
-analyst records all see one filtered set. A selected fire stays drawn until
-released. Opening a detection from "Outside the filter" draws that fire while
-keeping the filter in place. The layer state keeps both options under the `w` (`local-firms`)
+analyst records all see one filtered set. A selected fire stays drawn past
+the filter until released, and opening a detection from "Outside the filter"
+draws that fire while keeping the filter in place. Spotlight Isolate and
+Exclude still hide either fire's marker; the selected fire's card stays.
+The layer state keeps both options under the `w` (`local-firms`)
 share token as `f` (whole megawatts, 0–10,000) and `c` (`a`, `n`, `h`),
 including the short share codec; a link without them restores the defaults.
 
@@ -6804,6 +6806,16 @@ terrain-anchor batching. The standalone entry supplies the FIRMS source
 and scene services. Disable and teardown cancel pending refreshes; malformed
 snapshots preserve the last good display. Refresh restoration keeps selection
 identity without announcing a new user selection.
+An instance tells an application what it holds and shows: `ingestedSnapshot()`
+returns the snapshot it last ingested (null before the first and after
+`releaseMemory()`), `getShownFires()` the fires it shows after the filter, held
+fires and Spotlight Isolate or Exclude (a frozen array, the same one until that
+set changes, empty while the layer is off), and `subscribeFires(listener)` calls
+the listener after either changes or the key-required state does. While a
+Spotlight hides fires by their age, the shown set follows the clock that
+Spotlight reads. With a listener and the layer on, the layer checks the set
+each minute and when the world clock jumps, and redraws the markers when the
+set changes.
 The layer draws its fire glows through the renderer's draw port and does not
 reach Cesium; a caller handing it a Cesium viewer, with no
 renderer bound, loads the `./render/cesium/unbound` export once first.

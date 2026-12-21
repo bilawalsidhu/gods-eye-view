@@ -258,7 +258,10 @@ test('disabling or destroying the layer lets the walk and its pins go', async ()
         clearContextRegistrations: noop,
       },
       viewport: { removeMoveEndWatcher: noop, removeLodWatcher: noop },
-      rendering: { removeDetectionCollections: noop },
+      rendering: {
+        removeDetectionCollections: noop,
+        announceFires: noop,
+      },
     };
     const layerState = layer.layerState;
     layerState._visibility = { show: true };
