@@ -48,7 +48,13 @@ function harness() {
   let payload = { fires: RAW };
   const components = {
     model: createModel({ layerState, services: { anchors: {} } }),
-    rendering: { renderCurrentLod() {} },
+    rendering: {
+      renderCurrentLod() {},
+      holdFireNews() {},
+      resetShownMemo() {},
+      releaseFireNews() {},
+      announceFires() {},
+    },
     cards: { rebuildAmbientLabels() {} },
   };
   components.model.firePosition = () => ({ x: 0, y: 0, z: 0 });

@@ -21,16 +21,18 @@
  *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
  *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
  *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
- *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
+ *   resolveRegionRing(name, {signal}?) → Promise<{name, level?, geometry|ring, prepared?, source?}
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
- *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, prepared,
+ *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
  *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
+ *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
  *   getViewContext() → {lat, lon, viewRadiusKm, bounds?}  (camera-derived)
  *
  * @module data/analystEngine
  */
 
+import { isAircraftLayer } from './aircraftLayerIds.js';
 import { feedProvenanceEnvelope } from './layerSnapshot.js';
 import {
   coverageNoteOf,
@@ -922,7 +924,10 @@ export async function selectAnalystRows(
   // A row that fails only filters whose field it has no value for (a flight
   // without a known destination) is not a non-match: its value is unknown.
   // Counted per field, so an answer of 0 can say the filter, not the area,
-  // emptied it.
+  // emptied it. A row of a layer that has no such field (a vessel, for a
+  // flight's destination) is a non-match. An aircraft has the fields of every
+  // queried aircraft layer: a military feed carries no route, so its route is
+  // unknown, not absent.
   const checkable = filters.map(
     ({ field }) =>
       !INDIRECT_FILTER_FIELDS.has(field) &&
@@ -930,16 +935,30 @@ export async function selectAnalystRows(
       field !== AGE_FIELD,
   );
   const anyCheckable = checkable.some(Boolean);
+  const aircraft = layerKeys.filter(isAircraftLayer);
+  const layerFields = new Map(
+    groups.map(({ key }) => [
+      key,
+      new Set(analystFieldsFor(isAircraftLayer(key) ? aircraft : [key])),
+    ]),
+  );
   const unknown = {};
+  let unknownRecords = 0;
   const countUnknown = (key, row) => {
     const missing = new Set();
     for (const [i, test] of passes.tests.entries()) {
       if (test(key, row)) continue;
       const { field } = filters[i];
-      if (!checkable[i] || !isUnknownValue(read(key, row, field))) return;
+      if (
+        !checkable[i] ||
+        !layerFields.get(key)?.has(field) ||
+        !isUnknownValue(read(key, row, field))
+      )
+        return;
       missing.add(field);
     }
     for (const field of missing) unknown[field] = (unknown[field] || 0) + 1;
+    if (missing.size) unknownRecords++;
   };
   const sortField = sortBy === 'distance' ? 'distanceKm' : sortBy;
   const sortType =
@@ -991,7 +1010,7 @@ export async function selectAnalystRows(
     matched.push({ key, rows: kept });
   }
   const summary = { count };
-  if (Object.keys(unknown).length) summary.unknown = unknown;
+  if (unknownRecords) Object.assign(summary, { unknown, unknownRecords });
   if (sortField && sortBy !== 'distance' && Number.isFinite(min)) {
     summary[`${sortBy}Min`] = min;
     summary[`${sortBy}Max`] = max;
@@ -1275,6 +1294,7 @@ export function createAnalystEngine(providers) {
     let scopeLabel =
       rememberedPresentation?.scopeLabel || 'anywhere in the loaded data';
     let scopeDetail = rememberedPresentation?.display?.scope || scopeLabel;
+    let scopeAreaLevel = rememberedPresentation?.display?.areaLevel || null;
     // A follow-up re-filters a set that was already scoped, so it only narrows
     // further when a new scope is given.
     const scope = spec.scope || { kind: followUp ? 'anywhere' : 'view' };
@@ -1336,6 +1356,7 @@ export function createAnalystEngine(providers) {
       scopeNote = `region:${region.name}`;
       scopeSource = region.source || null;
       scopeLabel = `over ${region.name}`;
+      scopeAreaLevel = region.level || null;
       const regionSource = region.sourceLabel || region.source;
       scopeDetail = `${scopeLabel}${region.approximate ? ' (approximate outline)' : ''}${regionSource ? ` · ${regionSource}` : ''}`;
     } else if (
@@ -1370,6 +1391,7 @@ export function createAnalystEngine(providers) {
       };
       scopeNote = `area:${area.areaId || scope.kind}`;
       scopeLabel = `inside ${area.name}`;
+      scopeAreaLevel = area.level || null;
       const sourceLabel = area.sourceLabel || area.source;
       scopeDetail = `${scopeLabel}${area.approximate ? ' (approximate outline)' : ''}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
       if (area.areaId) resolvedScope.areaId = area.areaId;
@@ -1404,6 +1426,7 @@ export function createAnalystEngine(providers) {
       scopeLabel = resolvedScope.centeredOn
         ? `within ${resolvedScope.km} km of ${resolvedScope.centeredOn}`
         : `within ${resolvedScope.km} km`;
+      scopeAreaLevel = null;
       scopeDetail = scopeLabel;
     } else if (scope.kind === 'view') {
       const view = providers.getViewContext();
@@ -1415,6 +1438,7 @@ export function createAnalystEngine(providers) {
       // TODO: "in view" is a radius around the camera centre, not the visible
       // footprint; the display detail says so until a footprint scope lands.
       scopeLabel = 'in view';
+      scopeAreaLevel = null;
       scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
     }
     // A fixed scope (an area, or a radius around a given centre) places a
@@ -1516,13 +1540,26 @@ export function createAnalystEngine(providers) {
     const unknownValues = Object.entries(selection.summary?.unknown || {}).map(
       ([field, records]) => ({ field, records }),
     );
-    if (unknownValues.length)
-      caveats.unshift(
-        ...unknownValues.map(
-          ({ field, records }) =>
-            `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
-        ),
-      );
+    const unknownNotes = unknownValues.map(
+      ({ field, records }) =>
+        `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
+    );
+    // What a follow-up keeps: the scope, the window and the caveats of the
+    // set it filters. The notes on unknown values are each query's own.
+    const standingCaveat =
+      rememberedPresentation?.display?.caveat || caveats.join('; ');
+    const standingDisplay = {
+      scope: scopeDetail,
+      ...(scopeAreaLevel ? { areaLevel: scopeAreaLevel } : {}),
+      ...(rememberedPresentation?.display?.window || windows.length
+        ? {
+            window:
+              rememberedPresentation?.display?.window || windows.join('; '),
+          }
+        : {}),
+      ...(standingCaveat ? { caveat: standingCaveat } : {}),
+    };
+    const caveat = [...unknownNotes, standingCaveat].filter(Boolean).join('; ');
 
     const result = {
       ok: true,
@@ -1536,22 +1573,8 @@ export function createAnalystEngine(providers) {
       items: selection.items,
       summary: selection.summary,
       scopeLabel,
-      // For on-screen text; the model speaks the count and scopeLabel only.
-      display: {
-        scope: scopeDetail,
-        ...(rememberedPresentation?.display?.window || windows.length
-          ? {
-              window:
-                rememberedPresentation?.display?.window || windows.join('; '),
-            }
-          : {}),
-        ...(rememberedPresentation?.display?.caveat || caveats.length
-          ? {
-              caveat:
-                rememberedPresentation?.display?.caveat || caveats.join('; '),
-            }
-          : {}),
-      },
+      // For on-screen text; the spoken line (src/voice/speech.js) does not read it.
+      display: { ...standingDisplay, ...(caveat ? { caveat } : {}) },
       coverage: {
         layersQueried,
         records: totals,
@@ -1603,7 +1626,7 @@ export function createAnalystEngine(providers) {
       presentation: structuredClone(
         memoryOverride?.presentation || {
           scopeLabel: result.scopeLabel,
-          display: result.display,
+          display: standingDisplay,
           coverageScope: result.coverage?.scope,
           ...(result.coverage?.scopeSource
             ? { coverageScopeSource: result.coverage.scopeSource }
