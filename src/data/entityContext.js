@@ -3273,12 +3273,16 @@ export function viewSummaryForLayer(
     if (fastRadius) {
       const { x, y, z } = radiusVector;
       let cutoff = keep > 0 ? -Infinity : Infinity;
-      for (const cell of inspector.index.positionCells(inspector.bounds)) {
-        for (const at of cell) {
-          const score = x * at.x + y * at.y + z * at.z;
+      const { index } = inspector;
+      // Scored from the index's columns: a position is made only for a kept row.
+      const cells = index.positionCells(inspector.bounds);
+      for (const { ids, start, end } of cells) {
+        for (let i = start; i < end; i++) {
+          const score = index.unitDot(ids[i], x, y, z);
           if (score < radiusScore) continue;
           nearbyCount++;
           if (score <= cutoff) continue;
+          const at = index.positionAt(ids[i]);
           keepBest(nearbyBest, keep, score, at.point, at);
           if (nearbyBest.length === keep) cutoff = nearbyBest.at(-1).score;
         }
