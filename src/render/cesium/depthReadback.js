@@ -179,7 +179,9 @@ export function decodePoint(frame, bytes, point, position) {
  * A scene's asynchronous depth picks. `read(points, surfaces)` answers, per
  * window point, `{position, ...surfaces(x, y)}` with `position` the depth
  * pick (a Cesium Cartesian3, or undefined on a miss) and `surfaces` called
- * in the same `postRender` the depth is taken in. It rejects when the GPU
+ * in the same `postRender` the depth is taken in. It resolves null once
+ * `destroy()` has run (the reads are dropped, not answered), and rejects
+ * when the GPU
  * never answers or the context is lost.
  * @param {object} scene Cesium Scene.
  * @returns {{read: (points: Array<{x: number, y: number}>,
@@ -362,23 +364,32 @@ export function createDepthReadback(scene) {
     }
   }
 
+  let destroyed = false;
   return {
     read(points, surfacesAt) {
+      if (destroyed) return Promise.resolve(null);
+      // Reads are taken and answered in `postRender`: while the render loop
+      // is suspended (a hidden tab, a stopped widget) a read waits, and it
+      // settles once frames resume.
       return new Promise((resolve, reject) => {
         queued.push({ points, surfacesAt, resolve, reject });
         stopListening ??= scene.postRender.addEventListener(onPostRender);
         scene.requestRender();
       });
     },
+    /** Stop: every pending read resolves null, and its buffer and fence go. */
     destroy() {
+      destroyed = true;
       stopListening?.();
       stopListening = null;
-      const error = new Error('destroyed');
-      fail(queued, error);
+      for (const { resolve } of queued) resolve(null);
       queued = [];
       for (const entry of inFlight.splice(0)) {
-        if (entry.gl.isContextLost()) fail(entry.reads, error);
-        else drop(entry, error);
+        if (!entry.gl.isContextLost()) {
+          entry.gl.deleteBuffer(entry.buffer);
+          entry.gl.deleteSync(entry.sync);
+        }
+        for (const { resolve } of entry.reads) resolve(null);
       }
     },
   };
