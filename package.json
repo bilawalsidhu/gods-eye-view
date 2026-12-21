@@ -106,6 +106,7 @@
     "./application": "./src/app/application.js",
     "./application/viewer": "./src/render/cesium/applicationViewer.js",
     "./time": "./src/time/worldClock.js",
+    "./user-timing": "./src/userTiming.js",
     "./i18n": "./src/i18n/page.js",
     "./build/vite": {
       "node": "./build/vite.js"
