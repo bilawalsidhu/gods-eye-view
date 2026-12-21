@@ -101,14 +101,15 @@ const STATION_MODEL_RETRY_AFTER_MS = 30_000;
  * Margin of the docked scan's shell test (`_buildShellSkips`): an object is
  * passed over only when its orbit's shell and the station's are more than
  * the docking radius and this apart. The shells (orbitShell.js) bound the
- * mean-element radii and SGP4's drag; what is left is the short-period J2
- * terms, the gap between Kozai and Brouwer mean motion, and, for deep-space
- * orbits, the lunar, solar and resonance terms over the elements' age (at
- * most seven days). Measured over ±7 days, those take an object at most
- * about 10 km below its perigee (an equatorial orbit) or 5 km above its
- * apogee in LEO and 20 km (Molniya) in deep space, so at most about 40 km
- * for a pair; 100 km covers that more than twice. With no margin at all,
- * orbits just beyond the radius are missed (companionShell.test.mjs).
+ * mean-element radii, SGP4's drag, its J3 term and, for deep-space orbits,
+ * the lunar and solar terms; what is left is the short-period J2 terms, the
+ * gap between Kozai and Brouwer mean motion and the resonance terms of 12
+ * and 24 hour orbits over the elements' age (at most seven days). Measured
+ * over ±7 days, those take a near-Earth object at most about 10 km outside
+ * its shell (an equatorial orbit sits under its mean radius) and leave
+ * deep-space orbits inside theirs, so at most about 20 km for a pair; 100 km
+ * covers that five times. With no margin at all, orbits just beyond the
+ * radius are missed (companionShell.test.mjs).
  */
 export const COMPANION_SHELL_MARGIN_KM = 100;
 /**

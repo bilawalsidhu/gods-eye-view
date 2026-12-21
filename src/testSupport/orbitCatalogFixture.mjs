@@ -17,8 +17,29 @@ export const ISS_DOCKED_IDS = [49044, 57213, 58130, 59001];
 /** Drifts along the ISS's orbit and through it within the first day after `FIXTURE_AT_MS`. */
 export const ISS_FREE_FLYER_ID = 59500;
 export const SHENZHOU_ID = 60010;
+/**
+ * Eccentric orbits whose perigee reaches down to the ISS's altitude: a
+ * cislunar rocket body (perigee 6,920 km, apogee 400,000 km, near-polar), a
+ * near-polar HEO (perigee 6,800 km, a 45,000 km) and a near-Earth orbit
+ * of e 0.43 (perigee 6,890 km, a 12,000 km). SGP4 takes the first some
+ * 300 km under its mean perigee.
+ */
+export const CISLUNAR_ID = 61001;
+export const HEO_ID = 61002;
+export const ECCENTRIC_LEO_ID = 61003;
 
 const MS_PER_DAY = 86_400_000;
+const GM_KM3_S2 = 398600.8;
+
+/** Mean motion, revolutions a day, of an orbit of semi-major axis `aKm`. */
+export function revsPerDay(aKm) {
+  return (Math.sqrt(GM_KM3_S2 / aKm ** 3) * 86_400) / (2 * Math.PI);
+}
+
+/** Elements with perigee `perigeeKm` and semi-major axis `aKm`. */
+function perigeeOrbit(perigeeKm, aKm, rest) {
+  return { n: revsPerDay(aKm), e: 1 - perigeeKm / aKm, ...rest };
+}
 
 /**
  * An OMM record as CelesTrak serves it.
@@ -186,5 +207,41 @@ export function orbitCatalogFixture(seed = 7) {
       bstar: 0.0001,
       epochMs: aged(),
     });
+  // Eccentric orbits reaching down to the ISS's altitude.
+  // Read half a day before `FIXTURE_AT_MS`, at perigee two days later.
+  const cislunarA = (6_920 + 400_000) / 2;
+  add(
+    CISLUNAR_ID,
+    perigeeOrbit(6_920, cislunarA, {
+      i: 88,
+      raan: 30,
+      argp: 270,
+      ma: 360 - 360 * revsPerDay(cislunarA) * 2,
+      bstar: 0.0001,
+      epochMs: FIXTURE_AT_MS - 0.5 * MS_PER_DAY,
+    }),
+  );
+  add(
+    HEO_ID,
+    perigeeOrbit(6_800, 45_000, {
+      i: 87,
+      raan: 150,
+      argp: 250,
+      ma: 10,
+      bstar: 0,
+      epochMs: aged(),
+    }),
+  );
+  add(
+    ECCENTRIC_LEO_ID,
+    perigeeOrbit(6_890, 12_000, {
+      i: 89,
+      raan: 300,
+      argp: 100,
+      ma: 200,
+      bstar: 0.0001,
+      epochMs: aged(),
+    }),
+  );
   return out;
 }
