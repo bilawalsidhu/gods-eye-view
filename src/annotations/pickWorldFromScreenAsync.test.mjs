@@ -85,17 +85,15 @@ test('the asynchronous pick answers each point as the synchronous cascade does',
   assert.ok(Math.abs(hits[0].height - 30) < 1e-6);
 });
 
-test('without asynchronous picks the caller picks synchronously; a failed read answers synchronously', async (t) => {
+test('without asynchronous picks the caller picks synchronously; a failed read rejects and a disposed renderer answers null', async (t) => {
   const none = bindFakeQuery(t, { pickPositionsAsync: () => null });
   assert.equal(pickWorldFromScreenAsync(none.viewer, POINTS), null);
   assert.equal(pickWorldFromScreenAsync({}, POINTS), null);
+  const lost = new Error('lost');
   const failing = bindFakeQuery(t, {
-    pickPositionsAsync: () => Promise.reject(new Error('lost')),
+    pickPositionsAsync: () => Promise.reject(lost),
   });
-  assert.deepEqual(
-    await pickWorldFromScreenAsync(failing.viewer, POINTS),
-    POINTS.map(([x, y]) => pickWorldFromScreen(failing.viewer, x, y)),
-  );
+  await assert.rejects(pickWorldFromScreenAsync(failing.viewer, POINTS), lost);
   const disposed = bindFakeQuery(t, {
     pickPositionsAsync: () => Promise.resolve(null),
   });

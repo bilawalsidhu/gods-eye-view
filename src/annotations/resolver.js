@@ -2428,8 +2428,8 @@ export function createAnnotationResolver({
    * from one drawn frame (`QueryPort.pickPositionsAsync`), answered a frame or
    * two later, each hit or null in the points' order. Null where the renderer
    * cannot pick that way, the caller then picks synchronously. The answer is
-   * null when the renderer is disposed first. A read that fails is answered
-   * by the synchronous picks then.
+   * null when the renderer is disposed first; a read that fails rejects, and
+   * the caller decides whether to pick synchronously instead.
    */
   function pickWorldFromScreenAsync(viewer, points) {
     const query = viewer ? findQuery(viewer) : null;
@@ -2445,7 +2445,6 @@ export function createAnnotationResolver({
           if (isPickedWorldPosition(ellipsoid)) return worldHit(ellipsoid);
           return worldHit(globe);
         }) ?? null,
-      () => points.map(([nx, ny]) => pickWorldFromScreen(viewer, nx, ny)),
     );
   }
 
