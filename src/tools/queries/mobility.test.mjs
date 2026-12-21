@@ -341,7 +341,7 @@ test('a transit vehicle a server placed from its timetable is marked so; an unkn
 
 test('a route is found by the name riders see, before any raw id that equals it', async () => {
   const vehicle = (id, routeId) => ({ id, lat: 47.3, lon: 5.04, routeId });
-  const ask = async (feedId, vehicles, route) => {
+  const ask = async (feedId, vehicles, query) => {
     const source = transit({
       ok: true,
       status: 200,
@@ -356,25 +356,28 @@ test('a route is found by the name riders see, before any raw id that equals it'
     });
     const result = await catalog.call('get_transit_vehicles', {
       area: { lat: 47.3, lon: 5.04, radius_km: 2 },
-      route,
+      ...query,
     });
     return result.data.rows.map((row) => [row.id, row.route ?? null]);
   };
   const dijon = [vehicle('tram', '4-T1'), vehicle('other', 'x')];
-  assert.deepEqual(await ask('divia-dijon', dijon, 't1'), [['tram', 'T1']]);
+  assert.deepEqual(await ask('divia-dijon', dijon, { route: 't1' }), [
+    ['tram', 'T1'],
+  ]);
   assert.deepEqual(
-    await ask('divia-dijon', dijon, '4-T1'),
+    await ask('divia-dijon', dijon, { route: '4-T1' }),
     [['tram', 'T1']],
     'a route_id from an earlier answer still works',
   );
   // Lila Presqu'île sends line 10 as raw id 2 and line 2 as raw id 4.
+  const lila = [vehicle('line-10', '2'), vehicle('line-2', '4')];
+  assert.deepEqual(await ask('lila-presquile-guerande', lila, { route: '2' }), [
+    ['line-2', '2'],
+  ]);
   assert.deepEqual(
-    await ask(
-      'lila-presquile-guerande',
-      [vehicle('line-10', '2'), vehicle('line-2', '4')],
-      '2',
-    ),
-    [['line-2', '2']],
+    await ask('lila-presquile-guerande', lila, { route_id: '2' }),
+    [['line-10', '10']],
+    'a route_id copied from an answer keeps meaning that route',
   );
 });
 

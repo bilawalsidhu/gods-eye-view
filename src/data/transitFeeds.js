@@ -2209,11 +2209,21 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
   }),
   ...FRANCE_TRANSIT_FEED_ROWS.map(franceTransitFeed),
   ...[...CATALOGUE_TRANSIT_FEED_ROWS, ...JAPAN_TRANSIT_FEED_ROWS].map(
-    ({ routeModes, ...row }) =>
+    ({ routeModes, routeNames, unpadRouteIds, ...row }) =>
       transitFeed({
         defaultMode: 'bus',
         ...row,
         ...(routeModes ? { routeMode: routeModeTable(routeModes) } : {}),
+        ...(routeNames
+          ? {
+              routeLabel: (routeId) =>
+                routeId && Object.hasOwn(routeNames, routeId)
+                  ? routeNames[routeId]
+                  : unpadRouteIds && routeId
+                    ? routeId.replace(/^0+(?=\d)/, '')
+                    : routeId,
+            }
+          : {}),
       }),
   ),
 ]);

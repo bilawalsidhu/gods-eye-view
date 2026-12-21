@@ -8,6 +8,7 @@ import {
   publicTransitCatalog,
   transitFeedsInRange,
   transitModeFor,
+  transitRouteLabel,
 } from './transitFeeds.js';
 import { CATALOGUE_TRANSIT_FEED_ROWS } from './transitFeedsCatalogue.js';
 import { RAIL_FEED_REGISTRY } from './railFeeds.js';
@@ -131,6 +132,27 @@ test('a catalogue feed that mixes buses with rail or trolleybuses tells them apa
     assert.equal(
       transitModeFor(getTransitFeed(id), routeId),
       mode,
+      `${id} ${routeId}`,
+    );
+});
+
+test('a catalogue feed that sends internal route ids shows the line a rider would say', () => {
+  const cases = [
+    ['rtec-chisinau', '3', '5'],
+    ['rtec-chisinau', '5', '12'],
+    ['rtec-chisinau', '60', '9A'],
+    ['rtec-chisinau', 'not-listed', 'not-listed'],
+    ['sacramento-regional-transit', '051', '51'],
+    ['sacramento-regional-transit', '001', '1'],
+    ['sacramento-regional-transit', '106', '106'],
+    ['sacramento-regional-transit', '507', 'Gold'],
+    ['gcrta-cleveland', '66', 'Red Line'],
+    ['gcrta-cleveland', '6', '6'],
+  ];
+  for (const [id, routeId, line] of cases)
+    assert.equal(
+      transitRouteLabel(getTransitFeed(id), routeId),
+      line,
       `${id} ${routeId}`,
     );
 });

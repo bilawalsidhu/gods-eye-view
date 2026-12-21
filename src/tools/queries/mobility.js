@@ -171,7 +171,13 @@ export const getTransitVehicles = defineTool({
         minLength: 1,
         maxLength: 64,
         description:
-          'Line name, route id or vehicle label to match, such as "1" or "Red".',
+          'Line name or vehicle label riders see, such as "1" or "Red".',
+      },
+      route_id: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 64,
+        description: 'Exact `route_id` from an earlier answer.',
       },
       limit: LIMIT_SCHEMA,
     },
@@ -247,7 +253,11 @@ export const getTransitVehicles = defineTool({
       .flatMap((result) =>
         result.status === 'fulfilled' ? result.value.vehicles : [],
       )
-      .filter(({ vehicle }) => areaContains(area, vehicle))
+      .filter(
+        ({ vehicle }) =>
+          areaContains(area, vehicle) &&
+          (!args.route_id || vehicle.routeId === args.route_id),
+      )
       .map(({ feed, vehicle }) => ({
         feed,
         vehicle,
@@ -308,7 +318,8 @@ export const getTransitVehicles = defineTool({
         : []),
       ...skippedNote(skipped, (feed) => feed.name),
     ];
-    const what = args.route ? ` on route ${args.route}` : '';
+    const asked = args.route ?? args.route_id;
+    const what = asked ? ` on route ${asked}` : '';
     return {
       summary:
         `${countNoun(rows.length, 'transit vehicle')}${what} in ${area.label}` +
