@@ -772,8 +772,8 @@ export function createGevActionRunner({
 
   /**
    * An analyst answer over Flights while its filter is set says so: the
-   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
-   * first in the card's caveat, since hidden flights are not counted.
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also the
+   * first note of the card's caveat, since hidden flights are not counted.
    * @param {object} result
    */
   function withFlightFilter(result, requestedLayers) {
@@ -800,7 +800,7 @@ export function createGevActionRunner({
       answer.display = {
         ...answer.display,
         caveat: answer.display.caveat
-          ? `${flights.note} ${answer.display.caveat}`
+          ? `${flights.note}; ${answer.display.caveat}`
           : flights.note,
       };
     return answer;

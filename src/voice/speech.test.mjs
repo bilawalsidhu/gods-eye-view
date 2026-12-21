@@ -12,6 +12,7 @@ import {
 import { presentResult } from './resultDisplay.js';
 import { countWords, findHedges } from './speechLint.js';
 import { setLocale, t } from '../i18n/index.js';
+import { selectAnalystRows } from '../data/analystEngine.js';
 
 function envelope(name, result, args) {
   return attachVoiceResult(name, result, args);
@@ -476,6 +477,72 @@ test('analyst speech counts matches outside an empty view', () => {
     outsideView: { count: 2, nearest: [] },
   });
   assert.match(result.say, / 2 outside the view\.$/);
+});
+
+test('analyst speech says how many records an unknown value left out of the count', () => {
+  const raw = {
+    ok: true,
+    action: 'analyst_query',
+    count: 0,
+    complete: true,
+    scopeLabel: 'in view',
+    coverage: { layersQueried: [{ layerKey: 'flights' }] },
+    items: [],
+  };
+  assert.equal(
+    attachVoiceResult('analyst_query', {
+      ...raw,
+      summary: {
+        count: 0,
+        unknown: { routeDestination: 2 },
+        unknownRecords: 2,
+      },
+    }).say,
+    '0 aircraft in view. 2 not counted: destination unknown.',
+  );
+  // One sentence for every field, counting each record once.
+  const both = attachVoiceResult('analyst_query', {
+    ...raw,
+    summary: {
+      count: 0,
+      unknown: { routeOrigin: 1, verticalRateMps: 1200 },
+      unknownRecords: 1200,
+    },
+  }).say;
+  assert.equal(
+    both,
+    '0 aircraft in view. 1,200 not counted: origin or value unknown.',
+  );
+  assertSpeakable(both);
+  assert.equal(attachVoiceResult('analyst_query', raw).say, '0 aircraft in view.');
+});
+
+test('a Contacts-window answer names the unknown field it left records out for', async () => {
+  const rows = [
+    { id: 'a', icao24: 'a', lat: 30, lon: -97, routeDestination: null },
+    { id: 'b', icao24: 'b', lat: 30.1, lon: -97, routeDestination: null },
+  ];
+  const selection = await selectAnalystRows([{ key: 'flights', rows }], {
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+    layerKeys: ['flights'],
+  });
+  assert.equal(selection.summary.unknownRecords, 2);
+  // The Contacts-window answer carries summary but no unknownValues
+  // (aircraftProximityWindowForQuery in gevActions.js).
+  const { say } = attachVoiceResult('analyst_query', {
+    ok: true,
+    action: 'analyst_query',
+    count: selection.count,
+    complete: true,
+    scopeLabel: 'within 250 km of AAL1',
+    listed: 0,
+    items: [],
+    summary: selection.summary,
+    coverage: { layersQueried: [{ layerKey: 'flights' }] },
+    display: { scope: 'within 250 km of AAL1 (Contacts window)' },
+  });
+  assert.doesNotMatch(say, /:\s+unknown/, say);
+  assert.match(say, /2 not counted: destination unknown\./, say);
 });
 
 test('analyst speech preserves exact counts, lower bounds and partial status', () => {
