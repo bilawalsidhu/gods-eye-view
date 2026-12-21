@@ -4413,6 +4413,8 @@
   "The flights layer is not enabled": "Lagret ”Liveflyg” är inte aktiverat",
   "the flights layer loads by viewport": "lagret ”Liveflyg” laddar data för aktuell vy",
   "the ships layer loads by viewport": "lagret ”Livefartyg” laddar data för aktuell vy",
+  "counted by the live feed": "räknat av liveflödet",
+  "the map is still loading": "kartan laddas fortfarande",
   "approximate outline": "ungefärlig kontur",
   "drawn by hand": "ritad för hand",
   "map outline": "kontur på kartan",

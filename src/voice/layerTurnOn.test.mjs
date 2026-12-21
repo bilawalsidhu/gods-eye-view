@@ -13,6 +13,7 @@ import {
 } from '../testSupport/voiceRunnerFakes.mjs';
 import { turns } from '../testSupport/until.mjs';
 import { worldClock } from '../time/worldClock.js';
+import { setLocale } from '../i18n/index.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -701,6 +702,25 @@ test('a zero from a layer still loading stands when the live feed counts, and is
     refused.liveFeed.error,
     'The vessel feed is unavailable right now',
   );
+  runner.dispose();
+});
+
+test('the card of a zero the live feed counted gives its notes in the UI language', async (t) => {
+  await setLocale('es');
+  t.after(() => setLocale('en'));
+  const { runner } = await warmingVessels();
+  const counted = withToolCatalog(runner, async () => ({
+    get: (name) => name === 'vessels_in_area',
+    call: async () => ({ summary: '4 vessels.', data: { total: 4 } }),
+  }));
+  const answered = await counted('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(answered.count, 4, answered.error);
+  const { notes } = presentResult('analyst_query', answered).display;
+  assert.ok(notes.includes('contado por la fuente en vivo'), notes.join(' | '));
+  assert.ok(notes.includes('el mapa aún se está cargando'), notes.join(' | '));
   runner.dispose();
 });
 

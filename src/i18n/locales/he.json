@@ -4521,6 +4521,8 @@
   "The flights layer is not enabled": "שכבת הטיסות אינה מופעלת",
   "the flights layer loads by viewport": "שכבת הטיסות נטענת לפי אזור התצוגה",
   "the ships layer loads by viewport": "שכבת האוניות נטענת לפי אזור התצוגה",
+  "counted by the live feed": "נספר על ידי הפיד החי",
+  "the map is still loading": "המפה עדיין בטעינה",
   "approximate outline": "קו מתאר משוער",
   "drawn by hand": "צויר ביד",
   "map outline": "קו מתאר במפה",
