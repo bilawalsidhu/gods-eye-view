@@ -24,6 +24,10 @@ import { unboundDrawPart } from './draw.js';
 import { drawHitOf } from './drawHit.js';
 import { rememberPick } from './pickMemo.js';
 import { createSceneOcclusionTest } from './sceneOcclusionProbe.js';
+import {
+  createDepthReadback,
+  depthReadbackSupported,
+} from './depthReadback.js';
 
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
 const DRILL_DEPTH = 16;
@@ -245,6 +249,8 @@ export function createCesiumQuery({
 
   const heights = () => heightsFor(scene);
   const can = (capability) => capabilities.has(capability);
+  /** `pickPositionsAsync`'s reads, made on first use. */
+  let depthReadback = null;
   const globeShown = () => Boolean(scene.globe?.show);
 
   /**
@@ -534,6 +540,36 @@ export function createCesiumQuery({
       } finally {
         releaseFrameCredits(scene);
       }
+    },
+    pickPositionsAsync(points) {
+      if (!can('pickPosition') || !depthReadbackSupported(scene)) return null;
+      depthReadback ??= createDepthReadback(scene);
+      const attempt = (pick) => {
+        try {
+          return pick();
+        } catch {
+          return null;
+        }
+      };
+      // The ellipsoid and globe picks a caller falls back to, taken with the
+      // camera of the frame the depth comes from. A finite ellipsoid hit is
+      // on the surface, so the globe is asked only where the ellipsoid misses.
+      const surfaces = (x, y) => {
+        const ellipsoid = attempt(() => query.pickEllipsoid(x, y));
+        return {
+          ellipsoid,
+          globe: finite(ellipsoid)
+            ? null
+            : attempt(() => query.pickGlobe(query.pickRay(x, y))),
+        };
+      };
+      return depthReadback.read(points, surfaces).then((answers) =>
+        answers.map(({ position, ellipsoid, globe }) => ({
+          position: ecef(position),
+          ellipsoid,
+          globe,
+        })),
+      );
     },
     pickEllipsoid(x, y) {
       return ecef(pickEllipsoidAt(scene, camera, x, y));
