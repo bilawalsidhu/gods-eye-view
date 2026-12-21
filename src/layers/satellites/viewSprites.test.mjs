@@ -674,8 +674,9 @@ function makeHarness({
         ring = r;
       },
       _trackedDotState: () => trackedDotState,
+      // The rendering copies the position into its dot's own.
       _movePoint(id, pos) {
-        points.set(id, pos);
+        points.set(id, { x: pos.x, y: pos.y, z: pos.z });
       },
     },
     labels: { _syncIssOverlay: onSyncIssOverlay },
