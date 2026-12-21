@@ -3,7 +3,7 @@
  * An adapter receives { emit, runAction, signal } and supplies start, stop,
  * sendText and sendMapEvent. It owns its microphone/connection and wire messages.
  * Events: state, transcript, action-call, progress, action-result, interruption,
- * completion, turn-metrics.
+ * user-input (input admitted without an interruption), completion, turn-metrics.
  */
 /** Default per-action timeout so a hung tool never stalls voice or typed chat. Sits above CALL_TURN_MS (35s) and find_imagery's combined layer/search/drape budgets. */
 const DEFAULT_ACTION_TIMEOUT_MS = 40_000;

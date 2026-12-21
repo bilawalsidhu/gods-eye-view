@@ -4,6 +4,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindChatControl } from './chatControl.js';
+import { GevRealtimeController } from './realtimeController.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import {
   initialVoiceCardState,
@@ -240,7 +241,79 @@ test('a late result from a stopped turn is not a tool result of the next turn', 
   );
 });
 
-test('voice turnResults start fresh after a spoken answer, not after a delta', () => {
+test('an in-band spoken update between two tool rounds keeps both results', () => {
+  const call = (callId) => ({ type: 'action-call', callId, name: 'osm_query' });
+  const done = (callId) => ({
+    type: 'action-result',
+    callId,
+    name: 'osm_query',
+    result: { ok: true },
+  });
+  const said = (text, responseId) => ({
+    type: 'transcript',
+    role: 'assistant',
+    text,
+    final: true,
+    responseId,
+  });
+  const state = [
+    call('c1'),
+    done('c1'),
+    said('Now checking the second city.', 'r2'),
+    call('c2'),
+    done('c2'),
+    said('Berlin has 1, Paris has 1.', 'r3'),
+  ].reduce(reduceVoiceCard, initialVoiceCardState());
+  assert.deepEqual(
+    voiceCardView(state).turnResults.map((r) => [r.seq, r.callId]),
+    [
+      [1, 'c1'],
+      [2, 'c2'],
+    ],
+  );
+});
+
+test('a typed command in an OpenAI voice session starts fresh results', () => {
+  const events = [];
+  const controller = new GevRealtimeController({
+    runner: async () => ({ ok: true }),
+    backend: {},
+    debugSink: null,
+    ui: createTestVoiceUi(),
+    onSessionEvent: (event) => events.push(event),
+  });
+  controller.dc = {
+    readyState: 'open',
+    send() {},
+    close() {
+      this.readyState = 'closed';
+    },
+  };
+  controller.status = 'listening';
+  controller._turns.narration = null;
+  let state = [
+    { type: 'action-call', callId: 'c1', name: 'osm_query' },
+    {
+      type: 'action-result',
+      callId: 'c1',
+      name: 'osm_query',
+      result: { ok: true },
+    },
+    {
+      type: 'transcript',
+      role: 'assistant',
+      text: 'Here are the hospitals.',
+      final: true,
+    },
+  ].reduce(reduceVoiceCard, initialVoiceCardState());
+  assert.equal(voiceCardView(state).turnResults.length, 1);
+  controller.sendTextCommand('How is the weather?');
+  state = events.reduce(reduceVoiceCard, state);
+  // The next answer may use no tools at all; its footer must not cite c1.
+  assert.deepEqual(voiceCardView(state).turnResults, []);
+});
+
+test('user input keeps the card and leaves out late results of earlier calls', () => {
   const call = (callId) => ({ type: 'action-call', callId, name: 'osm_query' });
   const done = (callId) => ({
     type: 'action-result',
@@ -250,51 +323,19 @@ test('voice turnResults start fresh after a spoken answer, not after a delta', (
   });
   const ids = (state) =>
     voiceCardView(state).turnResults.map((r) => [r.seq, r.callId]);
-  const spoken = (final) => ({
-    type: 'transcript',
-    role: 'assistant',
-    text: 'Done.',
-    final,
-  });
-  let state = [call('a'), done('a'), spoken(true), call('b'), done('b')].reduce(
+  const before = [call('a'), done('a'), call('b')].reduce(
     reduceVoiceCard,
     initialVoiceCardState(),
   );
-  assert.deepEqual(ids(state), [[1, 'b']]);
-  state = [call('a'), spoken(false), call('b'), done('b'), done('a')].reduce(
-    reduceVoiceCard,
-    initialVoiceCardState(),
-  );
-  assert.deepEqual(ids(state), [
-    [1, 'a'],
-    [2, 'b'],
-  ]);
-});
-
-test('a progress line is not the answer; a late result from before the answer is not its source', () => {
-  const call = (callId) => ({ type: 'action-call', callId, name: 'osm_query' });
-  const done = (callId) => ({
-    type: 'action-result',
-    callId,
-    name: 'osm_query',
-    result: { ok: true },
-  });
-  const say = (extra) => ({
-    type: 'transcript',
-    role: 'assistant',
-    text: 'Heading there.',
-    final: true,
-    ...extra,
-  });
-  const ids = (events) =>
-    voiceCardView(
-      events.reduce(reduceVoiceCard, initialVoiceCardState()),
-    ).turnResults.map((r) => r.callId);
+  let state = reduceVoiceCard(before, { type: 'user-input' });
+  assert.deepEqual(ids(state), []);
+  // What the card shows is untouched.
   assert.deepEqual(
-    ids([call('a'), say({ progress: true }), done('a'), call('b'), done('b')]),
-    ['a', 'b'],
+    { ...voiceCardView(state), turnResults: null },
+    { ...voiceCardView(before), turnResults: null },
   );
-  assert.deepEqual(ids([call('a'), say(), call('b'), done('a'), done('b')]), [
-    'b',
-  ]);
+  // Nothing collected, nothing changes: the card does not render again.
+  assert.equal(reduceVoiceCard(state, { type: 'user-input' }), state);
+  state = [done('b'), call('c'), done('c')].reduce(reduceVoiceCard, state);
+  assert.deepEqual(ids(state), [[1, 'c']]);
 });

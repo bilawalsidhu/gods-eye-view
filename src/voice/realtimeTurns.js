@@ -163,6 +163,9 @@ export class RealtimeTurns {
       },
     };
     if (!this.sendRealtimeEvent(itemEvent, 'client.user_text')) return;
+    // The card stays as it is (no interruption), but the answer's tool
+    // results start here.
+    this.emitSessionEvent({ type: 'user-input', source: 'text' });
     this.globeRequest = { failed: false, pending: new Set() };
     this.turnToolResponses.clear();
     this.requestUserTextResponse();
@@ -254,12 +257,7 @@ export class RealtimeTurns {
       return;
     }
     const sessionEvent = realtimeSessionEvent(payload);
-    if (sessionEvent) {
-      // A progress line is not the answer; consumers of the event can tell.
-      if (sessionEvent.type === 'transcript' && this.isProgressEvent(payload))
-        sessionEvent.progress = true;
-      this.emitSessionEvent(sessionEvent);
-    }
+    if (sessionEvent) this.emitSessionEvent(sessionEvent);
     this.metrics?.serverEvent(payload);
     this.observeSpeech(payload);
     // Streaming deltas are skipped: their `.done` events carry the full text,

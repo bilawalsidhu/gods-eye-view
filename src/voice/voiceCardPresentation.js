@@ -14,9 +14,9 @@ import { getLocale, msg, t } from '../i18n/index.js';
  * the current plan, the latest result and its numbered referents.
  *
  * `reduceVoiceCard` folds provider-neutral session events (`state`,
- * `interruption`, `transcript`, `action-call`, `progress`, `action-result`)
- * plus the card's own `outline` and `dismiss` events into a snapshot;
- * `voiceCardView` derives what each element shows.
+ * `interruption`, `user-input`, `transcript`, `action-call`, `progress`,
+ * `action-result`) plus the card's own `outline` and `dismiss` events into a
+ * snapshot; `voiceCardView` derives what each element shows.
  */
 
 const MAX_STEPS = 6;
@@ -53,7 +53,6 @@ export function initialVoiceCardState() {
     result: null,
     turnResults: [],
     turnCalls: 0,
-    answered: false,
     answerFromStep: 0,
     announce: '',
   };
@@ -82,7 +81,6 @@ function newTurn(state) {
     result: null,
     turnResults: [],
     turnCalls: 0,
-    answered: false,
     answerFromStep: 0,
   };
 }
@@ -130,6 +128,18 @@ export function reduceVoiceCard(state, event) {
         : state;
     case 'interruption':
       return newTurn(state);
+    case 'user-input': {
+      // Input that keeps the card (a typed command in OpenAI voice) still
+      // starts the next answer's results; calls made before it are not theirs.
+      const answerFromStep = state.stepSeq + 1;
+      if (
+        !state.turnResults?.length &&
+        !state.turnCalls &&
+        state.answerFromStep === answerFromStep
+      )
+        return state;
+      return { ...state, turnResults: [], turnCalls: 0, answerFromStep };
+    }
     case 'dismiss':
       return { ...state, visible: false, dismissed: true };
     case 'idle':
@@ -178,21 +188,16 @@ export function reduceVoiceCard(state, event) {
         ...state,
         assistant,
         assistantResponse: event.responseId || null,
-        answered: state.answered || (Boolean(event.final) && !event.progress),
         announce: event.final ? caption(text) : state.announce,
       });
     }
     case 'action-call': {
       const stepSeq = state.stepSeq + 1;
-      // A call after a spoken answer starts the next answer's results.
-      const fresh = Boolean(state.answered);
-      const turnCalls = (fresh ? 0 : state.turnCalls || 0) + 1;
+      const turnCalls = (state.turnCalls || 0) + 1;
       return reveal({
         ...state,
         stepSeq,
         turnCalls,
-        answered: false,
-        ...(fresh && { turnResults: [], answerFromStep: stepSeq }),
         steps: [
           ...state.steps,
           {
@@ -241,7 +246,7 @@ export function reduceVoiceCard(state, event) {
       const matched = next.steps.find(
         (step, index) => step !== state.steps[index],
       );
-      // A result for a call from before the current answer is not its source.
+      // A result for a call made before the user's latest input is not its source.
       if (matched.id >= (state.answerFromStep || 0)) {
         next.turnResults = [
           ...(state.turnResults || []),
