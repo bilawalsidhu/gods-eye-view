@@ -214,6 +214,21 @@ export function stationModelShouldShow({
 }
 
 /**
+ * A station's three flight axes, each a unit vector as `[x, y, z]`. A class,
+ * not an object literal: a literal `{x, y, z}` would share the hidden class
+ * of every `{x, y, z}` vector (`vec()`), and holding arrays in it would turn
+ * their number fields into boxed ones, so that every vector write anywhere
+ * allocated.
+ */
+class FlightAxes {
+  constructor() {
+    this.x = [0, 0, 0];
+    this.y = [0, 0, 0];
+    this.z = [0, 0, 0];
+  }
+}
+
+/**
  * A station's flight axes in the Earth-fixed frame, from one SGP4 state: a
  * station normally flies "+XVV", its modules along the velocity, the truss or
  * labs across the orbit plane, the same side always to the Earth. Returned
@@ -226,7 +241,7 @@ export function stationModelShouldShow({
  *   for a degenerate state (zero position or velocity along it).
  */
 export function stationFlightAxes(positionEcef, velocityEcefAxes) {
-  const axes = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+  const axes = new FlightAxes();
   return flightAxesInto(
     positionEcef.x,
     positionEcef.y,
@@ -470,8 +485,8 @@ export function createStationModel(
   // station, and the item's orientation, two in turn so the one sent last
   // frame is never changed under a renderer that kept it.
   const frameDate = new Date(0);
-  const frameAxes = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
-  const mountAxes = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+  const frameAxes = new FlightAxes();
+  const mountAxes = new FlightAxes();
   const frameEnu = { x: vec(), y: vec(), z: vec(), origin: vec() };
   const orientations = [
     { heading: 0, pitch: 0, roll: 0 },
