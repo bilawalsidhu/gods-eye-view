@@ -1289,6 +1289,8 @@ function fakeLayer(layer, seen, world) {
       return result;
     },
   };
+  // A scene may switch it off (its `_record`, as a data manager's).
+  layer._adapter = adapter;
   if (layer.port) portAdapter(adapter, layer, seen, world, byId, isFlights);
   if (byId) {
     adapter.getDetectableObjectById = (sourceId, pass) => {

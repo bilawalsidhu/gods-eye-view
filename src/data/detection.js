@@ -42,6 +42,7 @@ import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
 import { LabelArbiter, SpatialHash } from './labelArbiter.js';
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
+import { AirBound } from './detectionAirBound.js';
 import { declareDetectionFields } from './detectionFields.js';
 import {
   DetectionRowReader,
@@ -675,9 +676,12 @@ const _airCheckObj = { position: null };
 
 /**
  * Dedicated viewport-clipped flat buffer of visible aircraft sprite footprints
- * populated on every solve and non-solve paint (including viewport-entry
- * aircraft between solves) so unselected vessel callouts yield cleanly to
- * aircraft without altering flight grouping or allocating spatial-hash cells.
+ * populated on every solve, and on every paint between solves (including
+ * viewport-entry aircraft; those the collection left out where a vessel
+ * label is tested near them, `_vesselAirHits`), so unselected vessel callouts yield cleanly to aircraft without altering
+ * flight grouping or allocating spatial-hash cells. Read only by vessel
+ * labels: a solve's placements (`_buildLabelPlacementsInto`), the paint's
+ * (`_vesselOverlapsAir` in `rectHardBlocked`) and exit fades'.
  */
 let _vesselAirLeft = new Float64Array(128);
 let _vesselAirTop = new Float64Array(128);
@@ -783,6 +787,273 @@ function _rectHitsVesselAir(rect, pad) {
     return true;
   }
   return false;
+}
+
+/**
+ * Aircraft a collection between solves left out (`_pushHeldSourceRows`)
+ * while vessels are on. None is measured for the rectangles vessel labels
+ * avoid until a vessel label's rectangle is tested where its own could be
+ * (`_vesselAirHits`): then it is measured as the sweep measures an aircraft
+ * for them (`_measureLeftAir`), once a paint, and its rectangle recorded
+ * with theirs, so a test reads the rectangles every aircraft would give.
+ */
+const _leftAirCols = [];
+const _leftAirLayer = [];
+let _leftAirSlot = new Int32Array(256);
+let _leftAirGen = new Uint32Array(256);
+let _leftAirCount = 0;
+/**
+ * Each one's screen bound this paint (`_boundLeftAir`): centre and reach,
+ * its rectangle wherever it is drawn inside them; and whether it is
+ * measured this paint (`LEFT_AIR_*`).
+ */
+let _leftAirX = new Float64Array(256);
+let _leftAirY = new Float64Array(256);
+let _leftAirRX = new Float64Array(256);
+let _leftAirRY = new Float64Array(256);
+let _leftAirState = new Uint8Array(256);
+const LEFT_AIR_UNBOUNDED = 0;
+const LEFT_AIR_BOUNDED = 1;
+const LEFT_AIR_MEASURED = 2;
+/** How many are not measured this paint; none outside a sweep between solves. */
+let _leftAirLeft = 0;
+let _leftAirBounded = false;
+/** The sweep's view, as it measures an aircraft for vessel labels. */
+const _leftAirView = {
+  occluder: null,
+  collectOccluder: null,
+  vp: null,
+  camPos: null,
+  width: 0,
+  height: 0,
+  spotlightActive: false,
+  surfaceFactor: 1,
+  suppressAmbientSurface: false,
+};
+
+function _leaveAir(source, slot, layerId) {
+  const i = _leftAirCount++;
+  if (_leftAirSlot.length < _leftAirCount) {
+    const cap = _leftAirSlot.length * 2;
+    const slots = new Int32Array(cap);
+    slots.set(_leftAirSlot);
+    _leftAirSlot = slots;
+    const gens = new Uint32Array(cap);
+    gens.set(_leftAirGen);
+    _leftAirGen = gens;
+    _leftAirX = new Float64Array(cap);
+    _leftAirY = new Float64Array(cap);
+    _leftAirRX = new Float64Array(cap);
+    _leftAirRY = new Float64Array(cap);
+    _leftAirState = new Uint8Array(cap);
+  }
+  _leftAirCols[i] = source;
+  _leftAirLayer[i] = layerId;
+  _leftAirSlot[i] = slot;
+  _leftAirGen[i] = source.gen[slot];
+}
+
+function _dropLeftAir() {
+  for (let i = 0; i < _leftAirCount; i++) {
+    _leftAirCols[i] = undefined;
+    _leftAirLayer[i] = undefined;
+  }
+  _leftAirCount = 0;
+  _leftAirLeft = 0;
+}
+
+/** The sweep between solves begins: the aircraft left out are to measure. */
+function _openLeftAir(
+  occluder,
+  vp,
+  camPos,
+  width,
+  height,
+  spotlightActive,
+  surfaceFactor,
+  suppressAmbientSurface,
+) {
+  const v = _leftAirView;
+  v.occluder = occluder;
+  v.collectOccluder = occluder ?? null;
+  v.vp = vp;
+  v.camPos = camPos;
+  v.width = width;
+  v.height = height;
+  v.spotlightActive = spotlightActive;
+  v.surfaceFactor = surfaceFactor;
+  v.suppressAmbientSurface = suppressAmbientSurface;
+  _leftAirLeft = _leftAirCount;
+  _leftAirBounded = false;
+}
+
+/** The bound of an aircraft left out (`detectionAirBound.js`). */
+const _airBound = new AirBound();
+
+/**
+ * Where each aircraft left out can be drawn this paint (`AirBound`), into
+ * `_leftAirX`..`_leftAirRY`; one it cannot bound (or any, through a warped
+ * lens) is measured at the first test.
+ */
+function _boundLeftAir() {
+  _leftAirBounded = true;
+  const v = _leftAirView;
+  if (!_rowsViewed) _viewRows();
+  _airBound.view(v.vp, v.width, v.height, _rowReader.sizer);
+  const warp = _sensor.warp;
+  const b = _airBound;
+  for (let i = 0; i < _leftAirCount; i++) {
+    if (warp || !b.bound(_leftAirCols[i], _leftAirSlot[i])) {
+      _leftAirState[i] = LEFT_AIR_UNBOUNDED;
+      continue;
+    }
+    _leftAirX[i] = b.x;
+    _leftAirY[i] = b.y;
+    _leftAirRX[i] = b.rx;
+    _leftAirRY[i] = b.ry;
+    _leftAirState[i] = LEFT_AIR_BOUNDED;
+  }
+}
+
+/** What measuring one writes, as it was before (a test is made mid-paint). */
+const _leftAirSaved = new Float64Array(16);
+
+/**
+ * Measure an aircraft left out for vessel labels, as the sweep between
+ * solves measures one of its rows (`_readRow` on): its position, the
+ * collection's horizon test, then the sweep's tests and its rectangle.
+ */
+function _measureLeftAir(i) {
+  const cols = _leftAirCols[i];
+  const slot = _leftAirSlot[i];
+  if (
+    cols.ids[slot] === undefined ||
+    cols.gen[slot] !== _leftAirGen[i] ||
+    (cols.flags[slot] & FLAG_HIDDEN) !== 0
+  )
+    return;
+  const v = _leftAirView;
+  const sv = _leftAirSaved;
+  sv[0] = _candXYZ[0];
+  sv[1] = _candXYZ[1];
+  sv[2] = _candXYZ[2];
+  sv[3] = _glyphScreen.x;
+  sv[4] = _glyphScreen.y;
+  sv[5] = _extentScratch.halfW;
+  sv[6] = _extentScratch.halfH;
+  sv[7] = _rowBracket[0];
+  sv[8] = _rowBracket[1];
+  const out = _rowReader.out;
+  for (let k = 0; k < out.length && k < 7; k++) sv[9 + k] = out[k];
+  _measureLeftAirRow(cols, slot, _leftAirLayer[i], v);
+  _candXYZ[0] = sv[0];
+  _candXYZ[1] = sv[1];
+  _candXYZ[2] = sv[2];
+  _glyphScreen.x = sv[3];
+  _glyphScreen.y = sv[4];
+  _extentScratch.halfW = sv[5];
+  _extentScratch.halfH = sv[6];
+  _rowBracket[0] = sv[7];
+  _rowBracket[1] = sv[8];
+  for (let k = 0; k < out.length && k < 7; k++) out[k] = sv[9 + k];
+}
+
+function _measureLeftAirRow(cols, slot, layerId, v) {
+  _rowReader.position(cols, slot, _candXYZ);
+  if (_slotPastHorizon(cols, slot, v.collectOccluder)) return;
+  const flags = cols.flags[slot];
+  const sourceId = cols.ids[slot];
+  const width = v.width;
+  const height = v.height;
+  if ((flags & FLAG_PIP_LOD) !== 0) {
+    _recordPipLodVesselAir(
+      cols,
+      slot,
+      layerId,
+      sourceId,
+      v.occluder,
+      v.vp,
+      v.camPos,
+      width,
+      height,
+      v.spotlightActive,
+    );
+    return;
+  }
+  if (
+    _detectionSpotlightHidden(
+      v.spotlightActive,
+      false,
+      layerId,
+      sourceId,
+      v.spotlightActive ? _spotRecord(cols, slot) : null,
+    )
+  )
+    return;
+  if (!_rowAboveHorizon(v.occluder, cols, slot, 'AIR', null)) return;
+  const screen = _projectRowAt(cols, slot, v.vp, width, height);
+  if (!screen) return;
+  const sx = screen.x;
+  const sy = screen.y;
+  if (!_insideSensorAperture(sx, sy, width, height)) return;
+  if (
+    v.suppressAmbientSurface &&
+    v.surfaceFactor < 0.999 &&
+    _rowAmbientSurface(
+      v.spotlightActive,
+      'AIR',
+      false,
+      layerId,
+      sourceId,
+      cols,
+      slot,
+    )
+  )
+    return;
+  _rowBaseHalfExtents(cols, slot, 'AIR', v.camPos, false, _extentScratch);
+  const halfW = _extentScratch.halfW;
+  const halfH = _extentScratch.halfH;
+  if (sx < -halfW || sx > width + halfW || sy < -halfH || sy > height + halfH)
+    return;
+  _vesselAirArgs[0] = sx;
+  _vesselAirArgs[1] = sy;
+  _vesselAirArgs[2] = Math.max(6.5, halfW);
+  _vesselAirArgs[3] = Math.max(6.5, halfH);
+  _vesselAirArgs[4] = width;
+  _vesselAirArgs[5] = height;
+  _recordVesselAir();
+}
+
+/**
+ * `_rectHitsVesselAir`, the aircraft left out that can be drawn where they
+ * would meet it measured first (each once a paint): what it gives with
+ * every aircraft measured.
+ */
+function _vesselAirHits(rect, pad) {
+  if (_leftAirLeft > 0) {
+    if (!_leftAirBounded) _boundLeftAir();
+    const rLeft = rect.x - pad;
+    const rTop = rect.y - pad;
+    const rRight = rect.x + rect.w + pad;
+    const rBottom = rect.y + rect.h + pad;
+    for (let i = 0; i < _leftAirCount; i++) {
+      const state = _leftAirState[i];
+      if (state === LEFT_AIR_MEASURED) continue;
+      if (state === LEFT_AIR_BOUNDED) {
+        const x = _leftAirX[i];
+        const y = _leftAirY[i];
+        const rx = _leftAirRX[i];
+        const ry = _leftAirRY[i];
+        if (x + rx < rLeft || x - rx > rRight) continue;
+        if (y + ry < rTop || y - ry > rBottom) continue;
+      }
+      _leftAirState[i] = LEFT_AIR_MEASURED;
+      _leftAirLeft--;
+      _measureLeftAir(i);
+      if (_leftAirLeft === 0) break;
+    }
+  }
+  return _rectHitsVesselAir(rect, pad);
 }
 
 /** Pooled live aircraft refs from the latest solve for 60 fps non-solve reprojection. */
@@ -1228,6 +1499,7 @@ function _pushRow(cols, slot, layerId) {
 
 /** Let go of the rows' columns and objects (the slots emptied, not cut). */
 function _releaseRows() {
+  _dropLeftAir();
   for (let i = 0; i < _rowCount; i++) {
     _rowCols[i] = undefined;
     _rowLayer[i] = undefined;
@@ -1413,12 +1685,7 @@ function _collectSourceSlot(source, slot, layerId) {
   _rowXYZ[o] = _candXYZ[0];
   _rowXYZ[o + 1] = _candXYZ[1];
   _rowXYZ[o + 2] = _candXYZ[2];
-  if (
-    _collectOccluder !== null &&
-    source.params[PARAM_HORIZON_CULLS] === 1 &&
-    (source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&
-    !_liftedVisible(source, _collectOccluder)
-  ) {
+  if (_slotPastHorizon(source, slot, _collectOccluder)) {
     _rowCount = r;
     _rowCols[r] = undefined;
     _rowLayer[r] = undefined;
@@ -1427,6 +1694,20 @@ function _collectSourceSlot(source, slot, layerId) {
     return false;
   }
   return true;
+}
+
+/**
+ * Whether the collection leaves the slot's contact (its point in
+ * `_candXYZ`) out as past the horizon: its source culls so, and it is
+ * neither tracked nor unculled.
+ */
+function _slotPastHorizon(source, slot, occluder) {
+  return (
+    occluder !== null &&
+    source.params[PARAM_HORIZON_CULLS] === 1 &&
+    (source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&
+    !_liftedVisible(source, occluder)
+  );
 }
 
 /** The point `_liftedVisible` judges. */
@@ -1484,6 +1765,87 @@ function _pushSourceSlot(source, slot, layerId) {
   const id = source.ids[slot];
   if (id === undefined || _nonSolveSeenIds.has(id)) return;
   if (_collectSourceSlot(source, slot, layerId)) _nonSolveSeenIds.add(id);
+}
+
+/**
+ * The slots `_pushHeldSourceRows` keeps, by stamp: a slot is held when its
+ * stamp is `_heldSlotStamp`.
+ */
+let _heldSlots = new Uint32Array(256);
+let _heldSlotStamp = 0;
+/** What `_markHeldSlot` marks in: the source, and whether an id was lost. */
+const _heldMarking = { source: null, lost: false };
+
+/** Hold the slot of a box's or a label's id (a map's or a set's callback). */
+function _markHeldSlot(value, id) {
+  if (_heldMarking.lost) return;
+  const source = _heldMarking.source;
+  const slot = source.slotOf(id);
+  if (slot < 0) return;
+  if (source.ids[slot] !== id) {
+    _heldMarking.lost = true;
+    return;
+  }
+  _heldSlots[slot] = _heldSlotStamp;
+}
+
+/**
+ * `_pushSourceRows` of an aircraft source between solves while vessels are
+ * on: the same rows
+ * in the same order, but of its aircraft only those the sweep reads past
+ * its first tests (its tracked contacts, those with a box `boxes` holds and
+ * those labelled in `labels`). The other aircraft the sweep would only
+ * measure for vessel labels to avoid (left to `_vesselAirHits`, by
+ * `_leaveAir`); every row of another type is kept.
+ * Nothing is collected where the rows must all be: a capped query (its cap
+ * counts the rows taken) or an id not at the slot the source gives.
+ * @returns {number} -1 where nothing was collected, else how many rows
+ *   were left out.
+ */
+function _pushHeldSourceRows(source, layerId, query, boxes, labels) {
+  const n = source.count;
+  if (query.maxCount < n) return -1;
+  if (_heldSlots.length < source.capacity) {
+    _heldSlots = new Uint32Array(source.capacity);
+    _heldSlotStamp = 0;
+  }
+  _heldSlotStamp = (_heldSlotStamp + 1) >>> 0;
+  if (_heldSlotStamp === 0) {
+    _heldSlots.fill(0);
+    _heldSlotStamp = 1;
+  }
+  _heldMarking.source = source;
+  _heldMarking.lost = false;
+  // A callback of the module's: iterating by entries makes an array each.
+  if (boxes) boxes.forEach(_markHeldSlot);
+  if (labels) labels.forEach(_markHeldSlot);
+  _heldMarking.source = null;
+  if (_heldMarking.lost) return -1;
+  const order = source.order;
+  const flags = source.flags;
+  const ids = source.ids;
+  const types = source.types;
+  const type = source.type;
+  const held = _heldSlots;
+  const stamp = _heldSlotStamp;
+  let left = 0;
+  for (let i = 0; i < n; i++) {
+    const slot = order[i];
+    if ((flags[slot] & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
+    // Only an aircraft is left out: a satellite's row, say, still feeds the
+    // fly-over cutouts (`_recordOrbitalScreen`).
+    if (
+      (flags[slot] & FLAG_TRACKED) === 0 &&
+      held[slot] !== stamp &&
+      types[type[slot]] === 'AIR'
+    ) {
+      left++;
+      _leaveAir(source, slot, layerId);
+      continue;
+    }
+    _collectSourceSlot(source, slot, layerId);
+  }
+  return left;
 }
 
 /** Whether a source row's contact moves (as `_collectDetectableObjects` asks). */
@@ -3561,6 +3923,123 @@ function _paintDetectionLane(frame) {
 const _nonSolveSeenIds = new Set();
 
 /**
+ * The aircraft sources a collection left rows of out (`_pushHeldSourceRows`),
+ * with each one's layer id, module and query: collected whole after all if
+ * the collection has no row.
+ */
+const _heldLeftSources = [];
+const _heldLeftIds = [];
+const _heldLeftMods = [];
+const _heldLeftQueries = [];
+/** Each one's rows: from `_heldLeftStarts[h]` to before `_heldLeftEnds[h]`. */
+let _heldLeftStarts = new Int32Array(8);
+let _heldLeftEnds = new Int32Array(8);
+let _heldLeftCount = 0;
+/**
+ * Whether a row collected after rows were left out is a packed object with
+ * neither `sourceId` nor `id`: its identity is its row's index
+ * (`_rowSourceId`), which the rows left out would shift.
+ */
+let _heldShiftsIndex = false;
+/** Whether the last such collection collected them whole after all. */
+let _heldFellBack = false;
+
+function _holdLeftRows(source, layerId, query, start) {
+  if (_heldLeftCount >= _heldLeftStarts.length) {
+    const starts = new Int32Array(_heldLeftStarts.length * 2);
+    starts.set(_heldLeftStarts);
+    _heldLeftStarts = starts;
+    const ends = new Int32Array(_heldLeftEnds.length * 2);
+    ends.set(_heldLeftEnds);
+    _heldLeftEnds = ends;
+  }
+  _heldLeftSources[_heldLeftCount] = source;
+  _heldLeftIds[_heldLeftCount] = layerId;
+  _heldLeftMods[_heldLeftCount] = _collectingMod;
+  _heldLeftQueries[_heldLeftCount] = query;
+  _heldLeftStarts[_heldLeftCount] = start;
+  _heldLeftEnds[_heldLeftCount] = _rowCount;
+  _heldLeftCount++;
+}
+
+/** Push a packed object's row, noting an identity its index gives. */
+function _pushPackedRow(packed, item, layerId) {
+  if (_heldLeftCount > 0 && (item.sourceId ?? item.id) == null)
+    _heldShiftsIndex = true;
+  _pushRow(packed, packed.add(item), layerId);
+}
+
+/** The rows a collection had, kept while it is collected again. */
+const _keptRowCols = [];
+const _keptRowLayer = [];
+const _keptRowMod = [];
+let _keptRowSlot = new Int32Array(256);
+let _keptRowGen = new Uint32Array(256);
+let _keptRowXYZ = new Float64Array(256 * 3);
+
+/** Push the kept rows `from` to before `to` again, as they were. */
+function _pushKeptRows(from, to) {
+  for (let r = from; r < to; r++) {
+    _collectingMod = _keptRowMod[r];
+    const at = _rowCount;
+    _pushRow(_keptRowCols[r], _keptRowSlot[r], _keptRowLayer[r]);
+    _rowGen[at] = _keptRowGen[r];
+    _rowXYZ[at * 3] = _keptRowXYZ[r * 3];
+    _rowXYZ[at * 3 + 1] = _keptRowXYZ[r * 3 + 1];
+    _rowXYZ[at * 3 + 2] = _keptRowXYZ[r * 3 + 2];
+  }
+}
+
+/**
+ * Collect again, whole, the aircraft sources whose rows were left out, in
+ * their places among the rows collected (`_heldLeftStarts`): the rows a
+ * collection that left none out has, in its order and at its indexes.
+ */
+function _collectHeldWhole() {
+  _dropLeftAir();
+  const n = _rowCount;
+  if (_keptRowSlot.length < n) {
+    _keptRowSlot = new Int32Array(_rowSlot.length);
+    _keptRowGen = new Uint32Array(_rowSlot.length);
+    _keptRowXYZ = new Float64Array(_rowSlot.length * 3);
+  }
+  for (let r = 0; r < n; r++) {
+    _keptRowCols[r] = _rowCols[r];
+    _keptRowLayer[r] = _rowLayer[r];
+    _keptRowMod[r] = _rowMod[r];
+    _keptRowSlot[r] = _rowSlot[r];
+    _keptRowGen[r] = _rowGen[r];
+    // Copied one by one: a view of the rows (`subarray`) is an object.
+    _keptRowXYZ[r * 3] = _rowXYZ[r * 3];
+    _keptRowXYZ[r * 3 + 1] = _rowXYZ[r * 3 + 1];
+    _keptRowXYZ[r * 3 + 2] = _rowXYZ[r * 3 + 2];
+  }
+  // The rows and their runs only: the packed columns keep their objects.
+  for (let k = 0; k < n; k++) {
+    _rowCols[k] = undefined;
+    _rowLayer[k] = undefined;
+    _rowMod[k] = undefined;
+  }
+  _rowCount = 0;
+  for (let k = 0; k < _spanCount; k++) {
+    _spanIds[k] = undefined;
+    _spanMods[k] = undefined;
+  }
+  _spanCount = 0;
+  for (let h = 0; h < _heldLeftCount; h++) {
+    _pushKeptRows(h === 0 ? 0 : _heldLeftEnds[h - 1], _heldLeftStarts[h]);
+    _collectingMod = _heldLeftMods[h];
+    _pushSourceRows(_heldLeftSources[h], _heldLeftIds[h], _heldLeftQueries[h]);
+  }
+  _pushKeptRows(_heldLeftEnds[_heldLeftCount - 1], n);
+  for (let k = 0; k < n; k++) {
+    _keptRowCols[k] = undefined;
+    _keptRowLayer[k] = undefined;
+    _keptRowMod[k] = undefined;
+  }
+}
+
+/**
  * Compact O(B + L) non-solve object collector: for dense layers that expose
  * `getDetectableObjectById` (flights, military, vessels), refreshes ONLY the
  * active/fading box handles, live label identities, and tracked target instead
@@ -3575,6 +4054,9 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
   const trackVesselAir = _hasEnabledVesselLayer();
+  _heldLeftCount = 0;
+  _heldShiftsIndex = false;
+  _heldFellBack = false;
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
@@ -3586,9 +4068,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
       : _cappedQuery;
     // Satellites keep full collection on non-solve frames too (usually <= 840)
     // so every passing orbital satellite updates the 3D fly-over cutout buffer.
-    // Aircraft layers also keep full collection when vessels are enabled so
-    // newly entering aircraft protect against overlapping vessel callouts on
-    // frame 1 even at continental and globe altitudes.
+    // While vessels are on, an aircraft source's rows are those the sweep
+    // reads (`_pushHeldSourceRows`), in the same order: the others, which
+    // only vessel labels avoid, are measured where a vessel label is tested
+    // near them (`_vesselAirHits`), entering aircraft too.
     const isAircraftLayer =
       layerId === 'flights' ||
       layerId === 'military' ||
@@ -3607,7 +4090,19 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     }
     if (source !== null) {
       if (!byId) {
-        _pushSourceRows(source, layerId, query);
+        const start = _rowCount;
+        const left =
+          trackVesselAir && isAircraftLayer
+            ? _pushHeldSourceRows(
+                source,
+                layerId,
+                query,
+                _boxStatesByLayer.get(layerId),
+                renderIdentities?.get(layerId),
+              )
+            : -1;
+        if (left < 0) _pushSourceRows(source, layerId, query);
+        else if (left > 0) _holdLeftRows(source, layerId, query, start);
         continue;
       }
       if (_nonSolveSeenIds.size > 0) _nonSolveSeenIds.clear();
@@ -3633,7 +4128,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
           if (tracked && tracked.sourceId != null) {
             tracked._layerId = layerId;
             _nonSolveSeenIds.add(tracked.sourceId);
-            _pushRow(packed, packed.add(tracked), layerId);
+            _pushPackedRow(packed, tracked, layerId);
           }
         }
         const bySource = _boxStatesByLayer.get(layerId);
@@ -3647,7 +4142,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              _pushRow(packed, packed.add(item), layerId);
+              _pushPackedRow(packed, item, layerId);
             }
           }
         }
@@ -3662,7 +4157,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
             if (item) {
               item._layerId = layerId;
               _nonSolveSeenIds.add(sourceId);
-              _pushRow(packed, packed.add(item), layerId);
+              _pushPackedRow(packed, item, layerId);
             }
           }
         }
@@ -3680,7 +4175,7 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
         for (let j = 0; j < items.length; j++) {
           const item = items[j];
           item._layerId = layerId;
-          _pushRow(packed, packed.add(item), layerId);
+          _pushPackedRow(packed, item, layerId);
         }
       }
     } catch {
@@ -3688,7 +4183,22 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     }
     packed.trim();
   }
+  // No row at all is a paint of its own (`_drawOverlay`), and an object
+  // with no id is named by its row's index: where aircraft rows were left
+  // out, every row is collected as before, so a paint has rows exactly when
+  // it had them, each at its index.
+  if (_heldLeftCount > 0 && (_rowCount === 0 || _heldShiftsIndex)) {
+    _heldFellBack = true;
+    _collectHeldWhole();
+  }
   _collectingMod = null;
+  for (let h = 0; h < _heldLeftCount; h++) {
+    _heldLeftSources[h] = undefined;
+    _heldLeftIds[h] = undefined;
+    _heldLeftMods[h] = undefined;
+    _heldLeftQueries[h] = undefined;
+  }
+  _heldLeftCount = 0;
   return _rowCount;
 }
 
@@ -6358,8 +6868,8 @@ function _buildLabelPlacementsInto(
       !isIncumbent &&
       layerId === 'ais-live-vessels' &&
       !emphasis &&
-      _vesselAirCount > 0 &&
-      _rectHitsVesselAir(cardRect, 6)
+      (_vesselAirCount > 0 || _leftAirLeft > 0) &&
+      _vesselAirHits(cardRect, 6)
     ) {
       continue;
     }
@@ -7325,10 +7835,10 @@ function _hasEnabledVesselLayer() {
 
 function _vesselOverlapsAir(rect, entry) {
   return (
-    _vesselAirCount > 0 &&
+    (_vesselAirCount > 0 || _leftAirLeft > 0) &&
     entry.layerId === 'ais-live-vessels' &&
     !entry.emphasis &&
-    _rectHitsVesselAir(rect, 6)
+    _vesselAirHits(rect, 6)
   );
 }
 
@@ -7353,6 +7863,7 @@ function _drawOverlay(frame) {
   _airRectCount = 0;
   _airScreenHash.reset();
   _vesselAirCount = 0;
+  _leftAirLeft = 0;
   _protectedBracketByEntity.clear();
   _activeTrackedBracket = null;
   const { width, height } = frame;
@@ -7516,7 +8027,9 @@ function _drawOverlay(frame) {
     (_boxStatesByLayer.size === 0 && _labelArbiter.states.size === 0)
   )
     _collectDetectableObjects(allGlyphs);
-  else _collectNonSolveDetectableObjects(renderIdentities);
+  else {
+    _collectNonSolveDetectableObjects(renderIdentities);
+  }
   phaseEnd(PHASE_COLLECT);
   _collectOccluder = null;
   const rowCount = _rowCount;
@@ -7757,6 +8270,19 @@ function _drawOverlay(frame) {
       // Above Regional, only refresh the bounded cohort between text solves.
       phaseBegin(PHASE_SWEEP);
       const trackVesselAir = _hasEnabledVesselLayer();
+      // The aircraft the collection left out are measured for vessel labels
+      // where a label is tested near them (`_vesselAirHits`).
+      if (trackVesselAir && _leftAirCount > 0)
+        _openLeftAir(
+          occluder,
+          viewProjection,
+          camPos,
+          width,
+          height,
+          spotlightActive,
+          surfaceFactor,
+          suppressAmbientSurface,
+        );
       let cachedLayerId = '';
       let cachedBoxMap = null;
       let cachedRenderSet = null;
