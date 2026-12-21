@@ -17,6 +17,7 @@ import { bindChatControl } from './chatControl.js';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from './cloudVoiceAuth.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { mountVoiceView } from '../testSupport/voiceView.mjs';
+import { readStylesheet } from '../testSupport/readStylesheet.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const flush = async () => {
@@ -956,5 +957,58 @@ test('assistant chat text and minimized reply render **bold** spans cleanly and 
   assert.deepEqual(
     [...miniText.querySelectorAll('strong')].map((el) => el.textContent),
     ['N33PP', 'DCA'],
+  );
+});
+
+test('typed and answered text takes its direction from its words; an empty input follows the interface', async (t) => {
+  const frames = manualFrames(t);
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui, session, reply } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+
+  const input = $('#gev-chat-input');
+  assert.equal(
+    input.getAttribute('dir'),
+    null,
+    'empty: the interface direction',
+  );
+  input.value = 'איפה היו רעידות אדמה היום?';
+  input.dispatchEvent(new Event('input'));
+  await settle();
+  assert.equal(input.getAttribute('dir'), 'auto', 'typed: its own direction');
+  ui.emit('chat-submit');
+  await flush();
+  await settle();
+  assert.equal(input.value, '');
+  assert.equal(input.getAttribute('dir'), null, 'sent: empty again');
+
+  reply('היום נרשמו 20 רעידות אדמה.', { final: true });
+  session.emit({ type: 'completion', status: 'completed' });
+  while (frames.pending) frames.step();
+  await settle();
+  const spans = [
+    ...document.querySelectorAll('#gev-chat-messages .gev-chat-message > span'),
+  ];
+  assert.equal(spans.length, 2);
+  for (const span of spans) assert.equal(span.getAttribute('dir'), 'auto');
+  assert.equal($('#gev-chat-mini-text').getAttribute('dir'), 'auto');
+
+  // Recent holds the question just sent; a chip fills the input through its owner.
+  const chips = [...document.querySelectorAll('#gev-chat-suggestions button')];
+  assert.ok(
+    chips.some((chip) => chip.textContent === 'איפה היו רעידות אדמה היום?'),
+  );
+  for (const chip of chips) assert.equal(chip.getAttribute('dir'), 'auto');
+  chips[0].click();
+  await settle();
+  assert.equal(input.value, chips[0].textContent);
+  assert.equal(input.getAttribute('dir'), 'auto', 'filled by its owner');
+
+  // The panel aligns left; that text aligns to its own start.
+  const css = readStylesheet(new URL('../../style.css', import.meta.url));
+  assert.match(
+    css,
+    /#gev-chat-panel \[dir='auto'\] \{\s*text-align: start;\s*\}/,
   );
 });

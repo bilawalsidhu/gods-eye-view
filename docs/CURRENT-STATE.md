@@ -7826,7 +7826,12 @@ Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, *
   Hebrew text, Noto Sans Arabic and Noto Sans Hebrew in the font stacks, the
   intel HUD kept as a left-to-right instrument overlay, FM seek and the radio
   dial kept left to right. Intl formatters get `ar-u-nu-latn`, so numbers and
-  dates keep Western digits.
+  dates keep Western digits. What the user typed or said and what GEV answered
+  (chat messages, the minimized reply, the chat input once it holds text,
+  Recent, the voice transcripts) take their direction from their own words
+  (`dir="auto"`) in any interface language, and the chat panel aligns them to
+  their start. An empty input has no words of its own and follows the
+  interface.
 - **Gate.** `npm run i18n` (and `src/i18n/catalog.test.mjs` under `npm test`)
   extracts every message and fails on missing, empty, unused,
   placeholder-mismatched, still-English (plural forms included) or
