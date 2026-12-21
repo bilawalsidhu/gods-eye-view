@@ -142,6 +142,13 @@ import {
 } from '../data/spotlight.js';
 import { voiceLayer, voiceLayerAliasMap } from './layerManifest.js';
 import { layerFeedState } from '../data/feedState.js';
+import {
+  coverageNoteOf,
+  coverageRangeText,
+  outsideCoverageEntry,
+  timedReadFailed,
+  timeOutsideCoverage,
+} from '../data/timeCoverage.js';
 import { layerDataAgeMs } from '../time/ageUnit.js';
 import {
   initCameraVerbs,
@@ -428,6 +435,49 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/**
+ * Whether a layer's coverage wait ended with it still loading: not ready, not
+ * failed, and not at a time outside its data.
+ */
+const stillLoading = (status) =>
+  status !== 'ready' &&
+  status !== 'unavailable' &&
+  status !== 'outside_coverage';
+/**
+ * A layer whose coverage wait did not end ready, as the analyst engine lists
+ * a queried layer (`coverage.layersQueried`): its own status (a failed read
+ * is `'error'`) and, outside its time coverage, where its data starts and
+ * ends. A bare id is a layer still loading.
+ * @param {string|{layerId: string, status?: string,
+ *   coverage?: {start: number, end: number|null}, atMs?: number}} entry
+ */
+function unansweredLayerEntry(entry) {
+  const { layerId, status, coverage, atMs } =
+    typeof entry === 'string' ? { layerId: entry } : entry;
+  const judgedAt = atMs ?? worldClock.now();
+  const outside =
+    status === 'outside_coverage' && coverage
+      ? outsideCoverageEntry(layerId, coverage, judgedAt)
+      : null;
+  return {
+    layerKey: layerId,
+    status: outside
+      ? 'outside_coverage'
+      : status === 'unavailable'
+        ? 'error'
+        : 'loading',
+    ...(outside
+      ? {
+          note: coverageRangeText(coverage, judgedAt),
+          dataFrom: outside.dataFrom,
+          dataTo: outside.dataTo,
+        }
+      : {}),
+    returned: 0,
+    total: null,
+    truncated: false,
+  };
+}
 /**
  * Resolves once `before` settles or any of `signals` aborts, whichever comes
  * first, and leaves no listener behind on a signal that did not abort.
@@ -760,6 +810,45 @@ export function createGevActionRunner({
   const layerName = (layerId) =>
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
+
+  /**
+   * What layers whose coverage wait did not end ready report: those still
+   * loading, those whose read failed, and those whose time coverage does not
+   * reach the world clock, with where their data starts and ends.
+   * @param {Array<{layerId: string, status: string,
+   *   coverage?: {start: number, end: number|null}, atMs?: number}>} entries
+   *   `atMs`: the time the coverage was judged at.
+   */
+  const readinessFields = (entries) => {
+    const loading = entries
+      .filter(({ status }) => stillLoading(status))
+      .map(({ layerId }) => layerId);
+    const unavailable = entries
+      .filter(({ status }) => status === 'unavailable')
+      .map(({ layerId }) => layerId);
+    const outside = entries
+      .filter(
+        ({ status, coverage }) => status === 'outside_coverage' && coverage,
+      )
+      .map(({ layerId, coverage, atMs }) =>
+        outsideCoverageEntry(
+          layerId,
+          coverage,
+          atMs ?? worldClock.now(),
+          layerName(layerId),
+        ),
+      );
+    return {
+      ...(loading.length ? { layersStillLoading: loading } : {}),
+      ...(unavailable.length ? { layersUnavailable: unavailable } : {}),
+      ...(outside.length
+        ? {
+            layersOutsideCoverage: outside,
+            coverageNote: coverageNoteOf(outside),
+          }
+        : {}),
+    };
+  };
 
   /** Where an aircraft layer that is off says how it is turned on. */
   const layerOffNote = (layerId) =>
@@ -3227,27 +3316,22 @@ export function createGevActionRunner({
                 autoFlyTarget && voiceLayer(layerId)?.query?.viewportLoaded
                   ? autoFlyTarget
                   : null;
-              let outcome = { status: 'loading' };
-              await waitAtMost(
-                waitForLayerCoverage(dataManager, layerId, {
+              const outcome = await waitForLayerCoverageAtMost(
+                dataManager,
+                layerId,
+                {
                   signal: queryAbort.signal,
                   isCurrent: queryStillCurrent,
                   target: targetForLayer,
                   expectedAtMs,
                   minGeneration: baselineGenerations.get(layerId) ?? 0,
                   didMove: didAutoFly,
-                }).then((res) => {
-                  outcome = res;
-                }),
+                },
                 remaining,
-                queryAbort.signal,
               );
-              return { layerId, status: outcome.status };
+              return { layerId, ...outcome };
             }),
           );
-          const loading = readiness
-            .filter(({ status }) => status !== 'ready')
-            .map(({ layerId }) => layerId);
           waitingLayers = readiness.filter(({ status }) => status !== 'ready');
           turned = {
             layersTurnedOn: [
@@ -3256,7 +3340,7 @@ export function createGevActionRunner({
                 ...readiness.map(({ layerId }) => layerId),
               ]),
             ].filter((layerId) => dataManager.isEnabled?.(layerId)),
-            ...(loading.length ? { layersStillLoading: loading } : {}),
+            ...readinessFields(waitingLayers),
             ...(failed.length ? { layersNotTurnedOn: failed } : {}),
           };
           if (failed.length === offAtStart.length) {
@@ -3307,22 +3391,20 @@ export function createGevActionRunner({
                   0,
                   ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
                 );
-                let outcome = { status: 'loading' };
-                await waitAtMost(
-                  waitForLayerCoverage(dataManager, layerId, {
+                const outcome = await waitForLayerCoverageAtMost(
+                  dataManager,
+                  layerId,
+                  {
                     signal: queryAbort.signal,
                     isCurrent: queryStillCurrent,
                     target: autoFlyTarget,
                     expectedAtMs,
                     minGeneration: baselineGenerations.get(layerId) ?? 0,
                     didMove: didAutoFly,
-                  }).then((res) => {
-                    outcome = res;
-                  }),
+                  },
                   remaining,
-                  queryAbort.signal,
                 );
-                return { layerId, status: outcome.status };
+                return { layerId, ...outcome };
               }),
             );
             if (!queryStillCurrent()) return cancelledAnswer(turned);
@@ -3350,6 +3432,23 @@ export function createGevActionRunner({
           const allUnavailable = unreadyForDestination.every(
             ({ status }) => status === 'unavailable',
           );
+          const unready = readinessFields(unreadyForDestination);
+          if (!allUnavailable && !unready.layersStillLoading) {
+            // Nothing left loading: each layer either failed or has no data
+            // at the world clock's time. Say where the data is.
+            const failedIds = unready.layersUnavailable || [];
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'OUTSIDE_COVERAGE',
+              coverageStatus: 'outside_coverage',
+              complete: false,
+              count: null,
+              ...(turned || {}),
+              ...unready,
+              error: `${unready.coverageNote}${failedIds.length ? ` ${failedIds.map(layerName).join(', ')} ${failedIds.length > 1 ? 'are' : 'is'} unavailable right now.` : ''}`,
+            };
+          }
           if (allUnavailable) {
             return {
               ok: false,
@@ -3362,9 +3461,7 @@ export function createGevActionRunner({
               error: `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
             };
           }
-          const loadingIds = unreadyForDestination.map(
-            ({ layerId }) => layerId,
-          );
+          const loadingIds = unready.layersStillLoading;
           if (visualRequest && queryStillCurrent()) {
             const regionSpec = buildSpotlightRegionFromScope(
               preResolvedRegion || preResolvedArea?.area || null,
@@ -3384,13 +3481,8 @@ export function createGevActionRunner({
               {
                 items: [],
                 coverage: {
-                  layersQueried: requestedLayers.map((layerKey) => ({
-                    layerKey,
-                    status: 'loading',
-                    returned: 0,
-                    total: null,
-                    truncated: false,
-                  })),
+                  layersQueried:
+                    unreadyForDestination.map(unansweredLayerEntry),
                   scope: scopeName ? `region:${scopeName}` : 'loading',
                 },
               },
@@ -3421,23 +3513,17 @@ export function createGevActionRunner({
               count: null,
               complete: false,
               coverageStatus: 'loading',
-              layersStillLoading: loadingIds,
+              ...unready,
               scopeLabel,
               listed: 0,
               items: [],
               summary: { count: null },
               display: {
                 scope: scopeLabel,
-                caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}`,
+                caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}${unready.layersUnavailable ? `; ${unready.layersUnavailable.map(layerName).join(', ')} unavailable` : ''}${unready.coverageNote ? `; ${unready.coverageNote}` : ''}`,
               },
               coverage: {
-                layersQueried: requestedLayers.map((layerKey) => ({
-                  layerKey,
-                  status: 'loading',
-                  returned: 0,
-                  total: null,
-                  truncated: false,
-                })),
+                layersQueried: unreadyForDestination.map(unansweredLayerEntry),
                 records: { returned: 0, total: null, truncated: false },
                 scope: scopeName ? `region:${scopeName}` : 'loading',
                 followUp: false,
@@ -3458,9 +3544,9 @@ export function createGevActionRunner({
             coverageStatus: 'loading',
             complete: false,
             count: null,
-            layersStillLoading: loadingIds,
+            ...unready,
             ...(turned || {}),
-            error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} still loading for the destination area; try again in a moment.`,
+            error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} still loading for the destination area; try again in a moment.${unready.coverageNote ? ` ${unready.coverageNote}` : ''}`,
           };
         }
 
@@ -3483,9 +3569,8 @@ export function createGevActionRunner({
                 ),
               }
             : queryArgs;
-        const extraUnanswered = unreadyForDestination.map(
-          ({ layerId }) => layerId,
-        );
+        // The layers left out, as they stand, for follow-up memory.
+        const extraUnanswered = unreadyForDestination;
         const query = async () => {
           const engine = runEngineForCall();
           const answer = await ask(engine, execQueryArgs, {
@@ -3561,7 +3646,32 @@ export function createGevActionRunner({
 
         const rawAnswer = await query();
         if (!queryStillCurrent()) return cancelledAnswer(turned || {});
-        const loadingIds = waitingLayers.map(({ layerId }) => layerId);
+        // The engine's read is the later one: a layer it read records from
+        // (play crossed into its data while the others loaded) is not
+        // also named as having none at the earlier time.
+        const engineRead = new Set(
+          (rawAnswer?.coverage?.layersQueried || [])
+            .filter(({ status }) => status === 'ok' || status === 'empty')
+            .map(({ layerKey }) => layerKey),
+        );
+        const {
+          layersOutsideCoverage: waitingOutside = [],
+          coverageNote: _waitingNote,
+          ...waiting
+        } = readinessFields(
+          waitingLayers.filter(
+            ({ layerId, status }) =>
+              status !== 'outside_coverage' || !engineRead.has(layerId),
+          ),
+        );
+        const loadingIds = waiting.layersStillLoading || [];
+        const outsideLayers = [
+          ...waitingOutside,
+          ...(rawAnswer?.layersOutsideCoverage || []).filter(
+            ({ layerKey }) =>
+              !waitingOutside.some((entry) => entry.layerKey === layerKey),
+          ),
+        ];
         const partialUnready =
           unreadyForDestination.length > 0 &&
           requestedLayers &&
@@ -3572,7 +3682,13 @@ export function createGevActionRunner({
               ...rawAnswer,
               ...(hasExplicitShow ? { show: showMode } : {}),
               ...(didAutoFly ? { autoFlew: true } : {}),
-              ...(loadingIds.length ? { layersStillLoading: loadingIds } : {}),
+              ...waiting,
+              ...(outsideLayers.length
+                ? {
+                    layersOutsideCoverage: outsideLayers,
+                    coverageNote: coverageNoteOf(outsideLayers),
+                  }
+                : {}),
               ...(partialUnready
                 ? {
                     partial: true,
@@ -3601,15 +3717,44 @@ export function createGevActionRunner({
           ),
           queryArgs,
         );
+        // A refusal keeps the engine's code and words, with the words for
+        // every layer outside its time coverage, those this call left out
+        // of the engine's query too.
+        if (enriched?.ok !== true && enriched.coverageNote) {
+          const engineNote = rawAnswer?.coverageNote;
+          const error = String(enriched.error || '');
+          enriched.error =
+            engineNote && error.includes(engineNote)
+              ? error.replace(engineNote, enriched.coverageNote)
+              : `${error}${error ? ' ' : ''}${enriched.coverageNote}`;
+        }
         if (turned) {
+          // Readiness as it stands after the engine's read (`waiting`).
+          const {
+            layersStillLoading: _turnedLoading,
+            layersUnavailable: _turnedUnavailable,
+            layersOutsideCoverage: _turnedOutside,
+            coverageNote: _turnedNote,
+            ...turnedRest
+          } = turned;
+          const answer = {
+            ...enriched,
+            ...turnedRest,
+            ...waiting,
+            ...(outsideLayers.length
+              ? {
+                  layersOutsideCoverage: outsideLayers,
+                  coverageNote: coverageNoteOf(outsideLayers),
+                }
+              : {}),
+          };
           if (enriched?.ok !== true && loadingIds.length) {
             return {
-              ...enriched,
-              ...turned,
-              error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loadingIds.length > 1 ? 'they have' : 'it has'} loaded.`,
+              ...answer,
+              error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loadingIds.length > 1 ? 'they have' : 'it has'} loaded.${enriched.coverageNote ? ` ${enriched.coverageNote}` : ''}`,
             };
           }
-          return { ...enriched, ...turned };
+          return answer;
         }
         const off = layersOffIn(enriched);
         if (!off.length) return enriched;
@@ -5786,7 +5931,11 @@ function areaCoversTarget(area, target) {
 
 /**
  * Evaluate whether a layer's stats show an applied snapshot covering `target`
- * and `expectedAtMs`. Returns `'ready' | 'unavailable' | 'waiting'`.
+ * and `expectedAtMs`. Returns `'ready' | 'unavailable' | 'outside_coverage' |
+ * 'waiting'`: `'outside_coverage'` when the layer's time coverage is known
+ * (`timeCoverage`) and `expectedAtMs` is outside it, so waiting would never
+ * bring data; `'unavailable'` when its read failed (status `'unavailable'` or
+ * `'error'`).
  */
 function evaluateLayerCoverage(
   stats,
@@ -5798,7 +5947,9 @@ function evaluateLayerCoverage(
   } = {},
 ) {
   if (!stats || typeof stats !== 'object') return 'waiting';
-  if (stats.status === 'unavailable' || stats.keyRequired === true) {
+  if (stats.keyRequired === true) return 'unavailable';
+  if (timeOutsideCoverage(stats, expectedAtMs)) return 'outside_coverage';
+  if (stats.status === 'unavailable' || stats.status === 'error') {
     return 'unavailable';
   }
   const tracksApplied =
@@ -5840,10 +5991,54 @@ function evaluateLayerCoverage(
   return 'ready';
 }
 
+/** Whether a coverage check has settled: waiting longer changes nothing. */
+const coverageSettled = (state) =>
+  state === 'ready' || state === 'unavailable' || state === 'outside_coverage';
+
+/**
+ * Where a layer stands for the target and the world clock's time now: its
+ * evaluateLayerCoverage state, with the layer's time coverage and the time
+ * it was judged at when that time is outside it.
+ * @returns {{status: 'ready'|'unavailable'|'outside_coverage'|'waiting',
+ *   coverage?: {start: number, end: number|null}, atMs?: number}}
+ */
+function layerCoverageNow(
+  dataManager,
+  layerId,
+  {
+    target = null,
+    expectedAtMs = null,
+    minGeneration = 0,
+    didMove = false,
+  } = {},
+) {
+  try {
+    const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+    const status = evaluateLayerCoverage(stats, {
+      target,
+      expectedAtMs,
+      minGeneration,
+      didMove,
+    });
+    const coverage =
+      status === 'outside_coverage'
+        ? timeOutsideCoverage(stats, expectedAtMs)
+        : null;
+    return coverage ? { status, coverage, atMs: expectedAtMs } : { status };
+  } catch {
+    return { status: 'waiting' };
+  }
+}
+
 /**
  * Wait for a layer to hold an applied snapshot covering the target viewport
- * and world clock (not a pre-fetch `lastArea` or stale prior viewport).
- * @returns {Promise<{status: 'ready'|'loading'|'unavailable'|'cancelled'}>}
+ * and world clock (not a pre-fetch `lastArea` or stale prior viewport). A
+ * layer whose time coverage does not reach `expectedAtMs` answers with
+ * `'outside_coverage'`, that `coverage` and the time judged (`atMs`). Away
+ * from live, the world clock's notices (a layer's coverage becoming known,
+ * a read at the time failing) are checked as well as the manager's.
+ * @returns {Promise<{status: 'ready'|'loading'|'unavailable'|'outside_coverage'|'cancelled',
+ *   coverage?: {start: number, end: number|null}, atMs?: number}>}
  */
 function waitForLayerCoverage(
   dataManager,
@@ -5857,26 +6052,24 @@ function waitForLayerCoverage(
     didMove = false,
   } = {},
 ) {
+  // The last check: its outcome is the answer once it settles.
+  let last = { status: 'waiting' };
   const check = () => {
-    try {
-      const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
-      return evaluateLayerCoverage(stats, {
-        target,
-        expectedAtMs,
-        minGeneration,
-        didMove,
-      });
-    } catch {
-      return 'waiting';
-    }
+    last = layerCoverageNow(dataManager, layerId, {
+      target,
+      expectedAtMs,
+      minGeneration,
+      didMove,
+    });
+    return last.status;
   };
+  const settles = coverageSettled;
+  const outcome = (status) => (status === last.status ? last : { status });
   if (signal?.aborted || (typeof isCurrent === 'function' && !isCurrent())) {
     return Promise.resolve({ status: 'cancelled' });
   }
   const initial = check();
-  if (initial === 'ready' || initial === 'unavailable') {
-    return Promise.resolve({ status: initial });
-  }
+  if (settles(initial)) return Promise.resolve(outcome(initial));
   if (typeof dataManager.subscribeActivity !== 'function') {
     return Promise.resolve({ status: 'loading' });
   }
@@ -5887,7 +6080,7 @@ function waitForLayerCoverage(
       if (settled) return;
       settled = true;
       for (const off of offs) off?.();
-      resolve({ status });
+      resolve(outcome(status));
     };
     const onAbort = () => done('cancelled');
     signal?.addEventListener?.('abort', onAbort, { once: true });
@@ -5899,7 +6092,7 @@ function waitForLayerCoverage(
         }
         if (!dataManager.isEnabled?.(layerId)) return done('unavailable');
         const state = check();
-        if (state === 'ready' || state === 'unavailable') return done(state);
+        if (settles(state)) return done(state);
         if (
           change?.type === 'data-updated' &&
           change.layerId === layerId &&
@@ -5907,7 +6100,7 @@ function waitForLayerCoverage(
           !didMove
         ) {
           const after = check();
-          if (after === 'ready' || after === 'unavailable') done(after);
+          if (settles(after)) done(after);
         }
       }),
     );
@@ -5919,7 +6112,54 @@ function waitForLayerCoverage(
         }
       }),
     );
+    if (expectedAtMs !== null)
+      offs.push(
+        worldClock.subscribe(() => {
+          if (typeof isCurrent === 'function' && !isCurrent())
+            return done('cancelled');
+          const state = check();
+          if (settles(state)) done(state);
+        }),
+      );
   });
+}
+
+/**
+ * waitForLayerCoverage for at most `ms`. At the deadline the layer is
+ * checked once more, so a layer whose coverage became known or whose read
+ * failed with nothing announcing it still answers as it stands; else it is
+ * `'loading'`.
+ */
+async function waitForLayerCoverageAtMost(dataManager, layerId, options, ms) {
+  let outcome = { status: 'loading' };
+  // The wait's own cancellation: the deadline winning ends it too, so
+  // nothing it listens to outlives the question.
+  const own = new AbortController();
+  const outer = options.signal;
+  const cancel = () => own.abort();
+  outer?.addEventListener?.('abort', cancel, { once: true });
+  let settled = false;
+  await waitAtMost(
+    waitForLayerCoverage(dataManager, layerId, {
+      ...options,
+      signal: own.signal,
+    }).then((res) => {
+      if (!settled) outcome = res;
+    }),
+    ms,
+    outer,
+  );
+  settled = true;
+  own.abort();
+  outer?.removeEventListener?.('abort', cancel);
+  if (
+    outcome.status !== 'loading' ||
+    options.signal?.aborted ||
+    (typeof options.isCurrent === 'function' && !options.isCurrent())
+  )
+    return outcome;
+  const now = layerCoverageNow(dataManager, layerId, options);
+  return coverageSettled(now.status) ? now : outcome;
 }
 
 /**
@@ -8603,6 +8843,25 @@ async function aircraftProximityWindowForQuery(
   const wanted = layers.filter(
     (layer) => layer === 'flights' || layer === 'military',
   );
+  // The panel's cohort is of the layers' records as they stand: a layer with
+  // no data at the world clock's time, or whose read failed, has none to
+  // give, so the general engine answers, saying why.
+  const withheld = (result?.coverage?.layersQueried || []).some(
+    ({ layerKey, status }) =>
+      wanted.includes(layerKey) &&
+      (status === 'outside_coverage' || status === 'error'),
+  );
+  if (
+    withheld ||
+    (!worldClock.isLive() &&
+      wanted.some((key) => {
+        const stats = dataManager.layers.get(key)?.module?.getStats?.();
+        return (
+          timeOutsideCoverage(stats, worldClock.now()) || timedReadFailed(stats)
+        );
+      }))
+  )
+    return null;
   // Provenance belongs to the Awareness evaluation, not the current layer
   // registry. The panel deliberately retains a cohort between render-cadence
   // refreshes, so a live registry read here could already describe a newer
@@ -9613,6 +9872,30 @@ function analystProviders(
       return Number.isFinite(at) ? at : null;
     },
     isWarming,
+    /**
+     * The layer's time coverage when the world clock is away from live and
+     * `atMs` (the time the query judges at; the clock's now by default) is
+     * outside it, else null (live, coverage not known, or the time inside).
+     * @returns {{start: number, end: number|null}|null}
+     */
+    getTimeOutsideCoverage(layerKey, atMs = worldClock.now()) {
+      if (worldClock.isLive() || !dataManager.isEnabled?.(layerKey))
+        return null;
+      const stats = dataManager.layers?.get?.(layerKey)?.module?.getStats?.();
+      return timeOutsideCoverage(stats, atMs);
+    },
+    /**
+     * Whether the layer's read at the world clock's time failed (away from
+     * live): what it still holds is from before, not of that time.
+     * @returns {boolean}
+     */
+    getTimeReadFailed(layerKey) {
+      if (worldClock.isLive() || !dataManager.isEnabled?.(layerKey))
+        return false;
+      return timedReadFailed(
+        dataManager.layers?.get?.(layerKey)?.module?.getStats?.(),
+      );
+    },
     /** The layer's own status text for an empty result, e.g. "Fly below 400 km". */
     getEmptyNote(layerKey) {
       const stats =
@@ -9761,6 +10044,8 @@ const ANALYST_REFUSAL_FIELDS = Object.freeze([
   'needsClarification',
   'candidates',
   'query',
+  'layersOutsideCoverage',
+  'coverageNote',
 ]);
 
 const VIEWPORT_COVERAGE_NOTE = 'the flights layer loads by viewport';
@@ -9869,9 +10154,10 @@ async function runAnalystQuery(
           projected.memory.coverage = coverage;
         }
         entityWindow = projected?.answer || null;
-        const unansweredExtra = Array.isArray(extraUnanswered)
-          ? extraUnanswered.filter(Boolean)
-          : [];
+        const extraEntries = (
+          Array.isArray(extraUnanswered) ? extraUnanswered.filter(Boolean) : []
+        ).map(unansweredLayerEntry);
+        const unansweredExtra = extraEntries.map(({ layerKey }) => layerKey);
         if (unansweredExtra.length) {
           const baseMemory = projected?.memory || {};
           const mergedUnanswered = [
@@ -9885,15 +10171,9 @@ async function runAnalystQuery(
             ? baseCoverage.layersQueried
             : [];
           const seen = new Set(existingLayers.map((l) => l.layerKey));
-          const extraEntries = unansweredExtra
-            .filter((layerKey) => !seen.has(layerKey))
-            .map((layerKey) => ({
-              layerKey,
-              status: 'loading',
-              returned: 0,
-              total: null,
-              truncated: false,
-            }));
+          const unseenEntries = extraEntries.filter(
+            ({ layerKey }) => !seen.has(layerKey),
+          );
           const mergedLayerKeys = [
             ...new Set([
               ...(baseMemory.layerKeys ||
@@ -9908,7 +10188,7 @@ async function runAnalystQuery(
             unanswered: mergedUnanswered,
             coverage: {
               ...baseCoverage,
-              layersQueried: [...existingLayers, ...extraEntries],
+              layersQueried: [...existingLayers, ...unseenEntries],
             },
           };
         }
@@ -9934,8 +10214,14 @@ async function runAnalystQuery(
   // Warm-up honesty: a layer enabled seconds ago hasn't finished its first
   // poll (entity layers render one interval behind live BY DESIGN) — so a low
   // count is "still loading", not fact.
+  // A layer that failed or has no data at the time is not loading.
   const warming = (result.coverage?.layersQueried || [])
-    .filter((l) => layerIsWarming(_layerEnabledAt, l.layerKey))
+    .filter(
+      (l) =>
+        l.status !== 'error' &&
+        l.status !== 'outside_coverage' &&
+        layerIsWarming(_layerEnabledAt, l.layerKey),
+    )
     .map((l) => l.layerKey);
   if (warming.length) {
     const note = `${warming.join(', ')} just turned on — still loading, counts will rise`;
@@ -9994,9 +10280,26 @@ async function runAnalystQuery(
     return entityWindow;
   }
 
-  const contactsWindow = activeContactsWindow(dataManager);
-  const aircraftQueried = (result.coverage?.layersQueried || []).some(
-    (l) => l.layerKey === 'flights' || l.layerKey === 'military',
+  // An aircraft layer with no data at the time, or whose read failed, has
+  // none in this answer: the Contacts window's retained count still holds
+  // its aircraft, so it is not offered as the answer then.
+  const aircraftLayer = (key) => key === 'flights' || key === 'military';
+  const aircraftWithheld = [
+    ...(result.coverage?.layersQueried || []),
+    ...(Array.isArray(extraUnanswered)
+      ? extraUnanswered.filter(Boolean)
+      : []
+    ).map(unansweredLayerEntry),
+  ].some(
+    ({ layerKey, status }) =>
+      aircraftLayer(layerKey) &&
+      (status === 'outside_coverage' || status === 'error'),
+  );
+  const contactsWindow = aircraftWithheld
+    ? null
+    : activeContactsWindow(dataManager);
+  const aircraftQueried = (result.coverage?.layersQueried || []).some((l) =>
+    aircraftLayer(l.layerKey),
   );
   const windowAircraft = Number.isFinite(contactsWindow?.aircraft)
     ? contactsWindow.aircraft
@@ -10021,6 +10324,13 @@ async function runAnalystQuery(
     complete: result.complete !== false && !discovering.length,
     ...(result.partial
       ? { partial: true, unanswered: result.unanswered || [] }
+      : {}),
+    // Layers with no data at the world clock's time, and where theirs is.
+    ...(result.layersOutsideCoverage
+      ? {
+          layersOutsideCoverage: result.layersOutsideCoverage,
+          coverageNote: result.coverageNote,
+        }
       : {}),
     ...(result.areaId ? { areaId: result.areaId } : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),

@@ -77,6 +77,29 @@ export interface ApplicationHooks {
   }): () => void;
   /** The Context card's previews of a picked aircraft. */
   cardPreviews?: CardPreviews;
+  /**
+   * Bound the ground under the camera by the application's terrain floor,
+   * so the renderer reads its 3D tiles under the camera only near them.
+   * Returns its removal.
+   */
+  terrainFloor?(floor: TerrainFloor): () => void;
+}
+
+/**
+ * The application's terrain floor, read from its cache without waiting.
+ */
+export interface TerrainFloor {
+  /**
+   * The highest terrain height, metres above the WGS84 ellipsoid, over the
+   * point's coarse floor cell and the cells around it; null while any of
+   * them is not cached.
+   */
+  topM(lat: number, lon: number): number | null;
+  /**
+   * Ask for the cells `topM` reads around a point; settles once they are
+   * answered or have failed.
+   */
+  warm(lat: number, lon: number): Promise<void>;
 }
 
 /**
@@ -118,6 +141,14 @@ export interface CardPreviews {
     craft: CardCraft,
     events?: { onFailed?(): void; onReady?(): void },
   ): CardPreview<CardCraft>;
+  /**
+   * Each shown preview drawn now and copied in the same task, for a page
+   * screenshot to paint in place of its canvas: a preview's canvas may keep
+   * no drawing buffer to read later.
+   */
+  snapshot?(options?: {
+    documentRef?: Document;
+  }): Array<{ element: HTMLCanvasElement; image: CanvasImageSource }>;
 }
 
 /** A place on a card's route: an airport's code and position, degrees. */

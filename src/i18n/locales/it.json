@@ -2983,6 +2983,7 @@
   "Next mission": "Missione successiva",
   "Next photo in this sequence (→)": "Foto successiva in questa sequenza (→)",
   "Next report": "Notizia successiva",
+  "Satellite overhead pass": "Passaggio di un satellite sopra la zona",
   "Next pass of a satellite": "Prossimo passaggio di un satellite",
   "Next session: {pendingId} — this session stays on {modelId}": "Prossima sessione: {pendingId}. Questa sessione resta su {modelId}",
   "Next station": "Stazione successiva",
@@ -3204,7 +3205,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Solo giorni a 10 m: Sentinel-2 L2A, ogni 2–5 giorni",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Si possono importare solo file GeoJSON, KML, KMZ e GPX.",
   "Only passes visible to the naked eye": "Solo passaggi visibili a occhio nudo",
-  "Only satellites named (optional)": "Filtra per nome del satellite (facoltativo)",
+  "Satellite (optional)": "Satellite (facoltativo)",
   "Only the first {count} turns of this route are shown": "Sono mostrate solo le prime {count} svolte di questo percorso",
   "Only what is loaded for this view is listed": "È elencato solo ciò che è caricato per questa vista",
   "Only what this instance serves": "Solo ciò che offre questa istanza",
@@ -5634,5 +5635,11 @@
     "one": "{count} cella",
     "many": "{count} di celle",
     "other": "{count} celle"
-  }
+  },
+  "news list|The area": "L'area",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Mostra notizie da ovunque",
+  "Hotspot": "Focolaio",
+  "All hotspots": "Tutti i focolai",
+  "Draw or select a shape first.": "Prima disegna o seleziona una forma."
 }

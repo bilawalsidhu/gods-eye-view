@@ -38,14 +38,16 @@ const mounted = new WeakMap();
  * them; omit views before any control code is wired to them. Call before anything
  * reads or translates the page; repeated calls are harmless.
  * @param {Document} [doc] Page document.
- * @param {{omit?: string[]}} [options] Views this page leaves out; their
- *   hosts are removed, unmounting a view an earlier call rendered.
+ * @param {{omit?: string[], props?: Object<string, object>}} [options]
+ *   `omit`: views this page leaves out; their hosts are removed, unmounting a
+ *   view an earlier call rendered. `props`: a view's props by its name, given
+ *   when it first renders (`{'scene-chrome': {worldTimelineControls: false}}`).
  */
 export function mountApplicationViews(
   doc = globalThis.document,
-  { omit = [] } = {},
+  { omit = [], props = {} } = {},
 ) {
-  for (const name of omit) {
+  for (const name of [...omit, ...Object.keys(props)]) {
     if (!Object.hasOwn(APPLICATION_VIEWS, name))
       throw new Error(`Unknown application view: ${name}`);
   }
@@ -60,7 +62,7 @@ export function mountApplicationViews(
     if (mounted.has(host)) continue;
     if (!Object.hasOwn(APPLICATION_VIEWS, name))
       throw new Error(`Unknown application view: ${name}`);
-    const app = createApp(APPLICATION_VIEWS[name])
+    const app = createApp(APPLICATION_VIEWS[name], props[name])
       .use(applicationPinia())
       .use(applicationI18n());
     app.mount(host);

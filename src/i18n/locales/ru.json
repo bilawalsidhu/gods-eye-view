@@ -3082,6 +3082,7 @@
   "Next mission": "Следующая миссия",
   "Next photo in this sequence (→)": "Следующая фотография съёмки (→)",
   "Next report": "Следующее сообщение",
+  "Satellite overhead pass": "Пролёт спутника над местом",
   "Next pass of a satellite": "Следующий пролёт спутника",
   "Next session: {pendingId} — this session stays on {modelId}": "Следующая сессия: {pendingId} — текущая остаётся на {modelId}",
   "Next station": "Следующая станция",
@@ -3307,7 +3308,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Только дни со снимками 10 м: Sentinel-2 L2A, каждые 2–5 дней",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Импортировать можно только файлы GeoJSON, KML, KMZ и GPX.",
   "Only passes visible to the naked eye": "Только пролёты, видимые невооружённым глазом",
-  "Only satellites named (optional)": "Фильтр по названию спутника (необязательно)",
+  "Satellite (optional)": "Спутник (необязательно)",
   "Only the first {count} turns of this route are shown": "Показаны только первые повороты маршрута: {count}",
   "Only what is loaded for this view is listed": "Показано только загруженное для этого вида",
   "Only what this instance serves": "Только то, что доступно на этом экземпляре",
@@ -5814,5 +5815,11 @@
     "few": "{count} ячейки",
     "many": "{count} ячеек",
     "other": "{count} ячейки"
-  }
+  },
+  "news list|The area": "Область",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Показать новости отовсюду",
+  "Hotspot": "Горячая точка",
+  "All hotspots": "Все горячие точки",
+  "Draw or select a shape first.": "Сначала нарисуйте или выберите фигуру."
 }

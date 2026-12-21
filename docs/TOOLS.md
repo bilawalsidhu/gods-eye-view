@@ -87,12 +87,13 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   satellite: an `entity` scope with `moving: true`) from being where it runs.
   `scopeFits(def, scope)` says whether a scope will do. A workflow that takes
   `aoi` takes a buffer (`buffers: true` on the definition) unless it says
-  `buffer: false`, as Next pass of a satellite does: only the place's centre
+  `buffer: false`, as Satellite overhead pass does: only the place's centre
   counts there.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
   their defaults. A control with `when: { param, value }` shows only while
   another control holds that value. `toArgs(params, scope)` builds the tool's arguments
-  (default: the params). `collect(result, { params, scope })` returns
+  (default: the params). `toolFor(params)` names the tool a run with those
+  params calls when it is not `tool`; returning nothing keeps `tool`. `collect(result, { params, scope })` returns
   `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
   run's frozen input (default: those keys of `result.data`). `setupPanel:
   { component, params }` adds a panel of the workflow's own under Setup's
@@ -106,7 +107,9 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
-  order. A host registers its own the same way. `findWorkflow(defs, name)`
+  order. A host registers its own the same way, and `replace(def)` puts its
+  own version in the place of a registered workflow with the same id (it
+  returns the undo). `findWorkflow(defs, name)`
   finds one by id, English title or phrase.
 - `createRuns({ registry, catalog, artifacts })` starts and keeps runs for the
   session. `catalog` is the full tool catalog or a loader for it, not the
@@ -155,7 +158,7 @@ In the application, `createApplicationTools` installs workflows only when the
 host passes `workflowCatalog` (a loader of the full catalog; the standalone
 app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
 registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here,
-Imaging passes and Next pass of a satellite) and returns `workflows`: `{ registry, runs, scopes, start,
+Imaging passes and Satellite overhead pass) and returns `workflows`: `{ registry, runs, scopes, start,
 forSelected, openSetup, destroy }`. A host registers more on
 `workflows.registry`; `forSelected()` lists the workflows that fit the
 selected item and `openSetup(workflowId)` opens one's Setup on it (false

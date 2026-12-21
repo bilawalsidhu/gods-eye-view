@@ -2884,6 +2884,7 @@
   "Next mission": "Nästa uppdrag",
   "Next photo in this sequence (→)": "Nästa foto i sekvensen (→)",
   "Next report": "Nästa rapport",
+  "Satellite overhead pass": "Satellitpassage ovanför",
   "Next pass of a satellite": "Nästa passage för en satellit",
   "Next session: {pendingId} — this session stays on {modelId}": "Nästa session: {pendingId} – den här sessionen fortsätter med {modelId}",
   "Next station": "Nästa station",
@@ -3101,7 +3102,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Endast dagar med 10 m: Sentinel-2 L2A, med 2–5 dagars mellanrum",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Endast GeoJSON-, KML-, KMZ- och GPX-filer kan importeras.",
   "Only passes visible to the naked eye": "Endast passager som syns med blotta ögat",
-  "Only satellites named (optional)": "Bara satelliter som heter (valfritt)",
+  "Satellite (optional)": "Satellit (valfritt)",
   "Only the first {count} turns of this route are shown": "Endast de första {count} svängarna på rutten visas",
   "Only what is loaded for this view is listed": "Bara det som laddats för den här vyn listas",
   "Only what this instance serves": "Bara det instansen tillhandahåller",
@@ -5454,5 +5455,11 @@
   "{count} cells": {
     "one": "{count} ruta",
     "other": "{count} rutor"
-  }
+  },
+  "news list|The area": "Området",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Visa nyheter från överallt",
+  "Hotspot": "Oroshärd",
+  "All hotspots": "Alla oroshärdar",
+  "Draw or select a shape first.": "Rita eller välj en form först."
 }

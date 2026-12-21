@@ -2983,6 +2983,7 @@
   "Next mission": "המשימה הבאה",
   "Next photo in this sequence (→)": "התמונה הבאה ברצף הזה (→)",
   "Next report": "הדיווח הבא",
+  "Satellite overhead pass": "מעבר לוויין מעל המקום",
   "Next pass of a satellite": "המעבר הבא של לוויין",
   "Next session: {pendingId} — this session stays on {modelId}": "ההפעלה הבאה: {pendingId} — ההפעלה הזאת נשארת על {modelId}",
   "Next station": "התחנה הבאה",
@@ -3204,7 +3205,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "רק ימים ברזולוציה של 10 מ׳: Sentinel-2 L2A כל 2–5 ימים",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "ניתן לייבא רק קבצי GeoJSON, KML, KMZ ו-GPX.",
   "Only passes visible to the naked eye": "רק מעברים הנראים לעין בלתי מזוינת",
-  "Only satellites named (optional)": "סינון לפי שמות לוויינים (לא חובה)",
+  "Satellite (optional)": "לוויין (לא חובה)",
   "Only the first {count} turns of this route are shown": "מוצגות רק {count} הפניות הראשונות של המסלול הזה",
   "Only what is loaded for this view is listed": "מוצג רק מה שנטען לתצוגה זו",
   "Only what this instance serves": "רק מה שהמופע הזה מספק",
@@ -5634,5 +5635,11 @@
     "one": "{count} תא",
     "two": "{count} תאים",
     "other": "{count} תאים"
-  }
+  },
+  "news list|The area": "האזור",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "הצגת חדשות מכל מקום",
+  "Hotspot": "מוקד",
+  "All hotspots": "כל המוקדים",
+  "Draw or select a shape first.": "שרטט או בחר צורה תחילה."
 }

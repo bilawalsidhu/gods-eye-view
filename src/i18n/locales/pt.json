@@ -2983,6 +2983,7 @@
   "Next mission": "Próxima missão",
   "Next photo in this sequence (→)": "Próxima foto da sequência (→)",
   "Next report": "Próxima notícia",
+  "Satellite overhead pass": "Passagem de um satélite por cima",
   "Next pass of a satellite": "Próxima passagem de um satélite",
   "Next session: {pendingId} — this session stays on {modelId}": "Próxima sessão: {pendingId} — esta sessão continua em {modelId}",
   "Next station": "Próxima estação",
@@ -3204,7 +3205,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Apenas dias a 10 m: Sentinel-2 L2A, a cada 2–5 dias",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Só é possível importar arquivos GeoJSON, KML, KMZ e GPX.",
   "Only passes visible to the naked eye": "Somente passagens visíveis a olho nu",
-  "Only satellites named (optional)": "Filtrar por nome do satélite (opcional)",
+  "Satellite (optional)": "Satélite (opcional)",
   "Only the first {count} turns of this route are shown": "Só as primeiras {count} conversões desta rota são mostradas",
   "Only what is loaded for this view is listed": "Só é listado o que foi carregado para esta vista",
   "Only what this instance serves": "Só o que esta instância oferece",
@@ -5634,5 +5635,11 @@
     "one": "{count} célula",
     "many": "{count} de células",
     "other": "{count} células"
-  }
+  },
+  "news list|The area": "A área",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "Mostrar notícias de todo o lado",
+  "Hotspot": "Foco",
+  "All hotspots": "Todos os focos",
+  "Draw or select a shape first.": "Primeiro desenhe ou selecione uma forma."
 }
