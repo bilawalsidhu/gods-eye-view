@@ -2244,9 +2244,10 @@ destination filter) that finds nothing or is still loading adds
 `loadedAroundView`, which says so and names the exact `aircraft_in_area` or
 `vessels_in_area` call for that area. A plain count in the view that finds
 nothing does the same over the view's box. A view box that spans the whole
-globe is not asked. For a plain count in the view, a region or a radius, voice
-also runs that call and adds its count beside the answer, with the area it
-covered. Voice offers the same queries next to its app
+globe is not asked, and neither is the feed for a layer that follows the
+world clock away from live: the feed counts the present. For a plain count in
+the view, a region or a radius, voice also runs that call and adds its count
+beside the answer, with the area it covered. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
 catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
 MCP only for now because voice's Realtime prompt is at its size budget.

@@ -891,6 +891,9 @@ export function createGevActionRunner({
     const searches = statuses.flatMap(({ layerKey, status }) => {
       const search = VIEW_LOADED_SEARCH[layerKey];
       if (!search || status === 'off') return [];
+      // A layer following the clock away from live shows a past time; the
+      // live feed counts the present, so it is not asked.
+      if (!worldClock.isLive() && worldClock.follows(layerKey)) return [];
       const destination = filters.find(
         (filter) =>
           search.destinationFields.includes(filter?.field) &&
