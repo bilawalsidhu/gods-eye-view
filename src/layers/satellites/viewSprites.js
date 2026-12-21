@@ -17,6 +17,7 @@ import {
   hypot2,
   hypot3,
   smoothstep,
+  vec,
   Vec3,
 } from '../../geo/vector.js';
 import {
@@ -35,6 +36,7 @@ import {
   ORBIT_RECKON_LIMIT_MS,
   STATIONS,
 } from './policy.js';
+import { pointInto } from './pointInto.js';
 import { modelFor } from './stationModels.js';
 
 /** Station sprite outer range (metres): dot crossfades to sprite over [4000, 3000 km]. */
@@ -573,7 +575,8 @@ class SpriteCandidate {
     this.sortDist = 0;
     this.wasActiveIn = false;
     this.distWeight = 0;
-    this.dotPos = null;
+    /** Its dot where the scan read it, a copy of its own. */
+    this.dotPos = vec();
     this.pos = new Vec3();
     this.courseDeg = 0;
   }
@@ -811,6 +814,14 @@ export function createSatelliteViewSprites({
   let scanCockpitHeld = false;
   let scanEye = null;
   const scanEyeXYZ = new Float64Array(3);
+  /**
+   * Dots read into copies of the scan's own (`pointInto`): the tracked
+   * satellite's (kept over the update), a station's (kept while its model is
+   * asked) and the entry's (kept while the entry's checks run).
+   */
+  const scanTrackedAt = vec();
+  const scanStationAt = vec();
+  const scanDotAt = vec();
 
   function _bindStyleEvents() {
     if (typeof window === 'undefined' || styleListeners.length > 0) return;
@@ -1468,28 +1479,38 @@ export function createSatelliteViewSprites({
         break;
       }
     }
-    const dotPos = isTracked
-      ? scanTrackedPos
-      : parts.rendering._pointPosition(noradId);
-    if (!dotPos) return;
     // A renderer that keeps each dot's position as numbers may offer
     // `_pointXYZ(noradId)`: [x, y, z], the same position `_pointPosition`
     // gives this frame, not an older or rounded copy. The distance is then
     // the same sum `distance` takes. When it offers none, or any coordinate
-    // is not finite, `distance` measures.
-    const xyz = isTracked ? null : parts.rendering._pointXYZ?.(noradId);
+    // is not finite, the dot is read (`pointInto`) and `distance` measures.
+    // Either way the entry's checks read the scan's copy (`scanDotAt`).
+    let dotPos;
     let distM;
+    const xyz = isTracked ? null : parts.rendering._pointXYZ?.(noradId);
     if (
       xyz &&
       Number.isFinite(xyz[0]) &&
       Number.isFinite(xyz[1]) &&
       Number.isFinite(xyz[2])
     ) {
+      scanDotAt.x = xyz[0];
+      scanDotAt.y = xyz[1];
+      scanDotAt.z = xyz[2];
+      dotPos = scanDotAt;
       const x = scanEyeXYZ[0] - xyz[0],
         y = scanEyeXYZ[1] - xyz[1],
         z = scanEyeXYZ[2] - xyz[2];
       distM = Math.sqrt(x * x + y * y + z * z);
-    } else distM = distance(scanEye, dotPos);
+    } else {
+      dotPos = isTracked
+        ? scanTrackedPos
+        : pointInto(parts.rendering, noradId, scanDotAt)
+          ? scanDotAt
+          : null;
+      if (!dotPos) return;
+      distM = distance(scanEye, dotPos);
+    }
 
     // Cheap range reject first: the checks after it are pure and only drop
     // more, so the order changes nothing drawn.
@@ -1529,8 +1550,6 @@ export function createSatelliteViewSprites({
     );
     if (distWeight <= 0.001) return;
 
-    if (isStation) stationPositions[stationPositionCount++] = dotPos;
-
     const wasActiveIn = active.get(noradId)?.dissolve?.direction === 'in';
     let c = candidatePool[candidateCount];
     if (c === undefined) {
@@ -1538,6 +1557,11 @@ export function createSatelliteViewSprites({
       candidatePool[candidateCount] = c;
     }
     candidateCount++;
+    // Kept over the update: copied, as the next entry reads into `dotPos`.
+    c.dotPos.x = dotPos.x;
+    c.dotPos.y = dotPos.y;
+    c.dotPos.z = dotPos.z;
+    if (isStation) stationPositions[stationPositionCount++] = c.dotPos;
     c.noradId = noradId;
     c.isTracked = isTracked;
     c.isStation = isStation;
@@ -1546,7 +1570,6 @@ export function createSatelliteViewSprites({
     c.sortDist = wasActiveIn ? distM * HYSTERESIS_SORT_DIST_RATIO : distM;
     c.wasActiveIn = wasActiveIn;
     c.distWeight = distWeight;
-    c.dotPos = dotPos;
   }
 
   /** `active.forEach`: the records into `activeSnapshot`. */
@@ -1588,7 +1611,9 @@ export function createSatelliteViewSprites({
       trackedNorad !== null
         ? (trackedState?.pos ??
           layerState._trackedFrameCartesian ??
-          parts.rendering._pointPosition(trackedNorad))
+          (pointInto(parts.rendering, trackedNorad, scanTrackedAt)
+            ? scanTrackedAt
+            : null))
         : null;
     const cockpitHeld = Boolean(parts.cockpit?._cockpitHeld?.());
     const irBoost = visionIrBoost || Boolean(services.display?.()?.irBoost);
@@ -1659,7 +1684,9 @@ export function createSatelliteViewSprites({
       for (let s = 0; s < STATIONS.length; s++) {
         const st = STATIONS[s];
         if (trackedNorad === st.norad) continue;
-        const stDotPos = parts.rendering._pointPosition(st.norad);
+        const stDotPos = pointInto(parts.rendering, st.norad, scanStationAt)
+          ? scanStationAt
+          : null;
         const model = modelFor(parts, st.norad);
         const dockedHere =
           layerState._trackedDockedToStation === st.norad ||

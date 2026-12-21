@@ -24,6 +24,7 @@ import {
   ISS_FREE_FLYER_ID,
   orbitCatalogFixture,
 } from './orbitCatalogFixture.mjs';
+import { reuseOnePoint } from './reusedPoint.mjs';
 
 /** How far the eye rides from the ISS, metres. */
 export const SCENE_RANGE_M = 1_500_000;
@@ -101,14 +102,16 @@ function dotAt(sat, atMs, gmst, out) {
  * A scene of the view sprites made by `create` (`createSatelliteViewSprites`
  * or its reference copy).
  * @param {Function} create
- * @param {{log?: boolean, events?: boolean, stationModel?: boolean}} [options]
+ * @param {{log?: boolean, events?: boolean, stationModel?: boolean,
+ *   reusePoint?: 'xyz'|'view'|null}} [options]
  *   `events` runs the scripted changes (tracking, a time jump, a class
  *   hidden, cockpit-hidden dots, a station model taking over); without it
- *   the eye only turns as the world time runs.
+ *   the eye only turns as the world time runs. `reusePoint` makes the
+ *   rendering hand out one reused point (testSupport/reusedPoint.mjs).
  */
 export function satelliteViewScene(
   create,
-  { log = false, events = false, stationModel = false } = {},
+  { log = false, events = false, stationModel = false, reusePoint = null } = {},
 ) {
   const catalog = sceneCatalog();
   const points = new Map();
@@ -316,6 +319,9 @@ export function satelliteViewScene(
     stationModels,
   };
 
+  // A host with no object per dot (testSupport/reusedPoint.mjs): 'xyz'
+  // offers `_pointPositionInto`, 'view' the reused view alone.
+  if (reusePoint) reuseOnePoint(parts.rendering, { xyz: reusePoint === 'xyz' });
   const reckonAll = () => {
     const gmst = gstime(new Date(worldMs));
     for (const [id, sat] of catalog) {
