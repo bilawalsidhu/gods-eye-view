@@ -354,5 +354,61 @@ export function createPointSets({
     return added ? POINTS_ADDED : POINTS_KEPT;
   }
 
-  return { buildPoints, syncPointShown, patchPoints };
+  /**
+   * Remove points from a set drawn by one point collection where they are,
+   * as the items that stay keep drawing. False, changing nothing, for a set
+   * drawn otherwise.
+   */
+  function removePoints(record, ids) {
+    if (
+      record.kind !== 'points' ||
+      !record.pointHost ||
+      record.host !== record.pointHost ||
+      record.pointHost.isDestroyed?.()
+    )
+      return false;
+    const gone = new Set();
+    for (const id of ids) {
+      const was = record.patchable.get(id);
+      if (!was) continue;
+      record.patchable.delete(id);
+      record.pointHost.remove(was.primitive);
+      gone.add(was.primitive);
+    }
+    if (gone.size) {
+      record.pickIds = record.pickIds.filter((pick) =>
+        record.patchable.has(pick.id),
+      );
+      record.placed = record.placed.filter(
+        (placed) => !gone.has(placed.primitive),
+      );
+    }
+    return true;
+  }
+
+  /** Draw a points set's points at the set's alpha, `setAlpha`. */
+  function setPointsAlpha(record, setAlpha) {
+    for (const [id, entry] of record.patchable) {
+      const item = record.items.get(id);
+      if (!item) continue;
+      if (entry.dot === undefined) {
+        entry.primitive.color = toColor(item.color, setAlpha);
+        entry.primitive.outlineColor = toColor(
+          item.outlineColor ?? [0, 0, 0, 0],
+          setAlpha,
+        );
+        syncPointShown(record, entry.placed, item);
+      } else {
+        entry.primitive.color = Cesium.Color.WHITE.withAlpha(setAlpha);
+      }
+    }
+  }
+
+  return {
+    buildPoints,
+    syncPointShown,
+    patchPoints,
+    removePoints,
+    setPointsAlpha,
+  };
 }
