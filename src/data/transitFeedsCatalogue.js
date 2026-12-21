@@ -16,6 +16,9 @@
  * Each feed answered with real vehicle positions on 2026-11-13; `center` and
  * `loadRadiusKm` come from where those vehicles were.
  *
+ * `routeModes` names, by mode, the routes that are not buses in a feed that
+ * mixes them; every other route is then a bus.
+ *
  * Pure data: no imports.
  */
 
@@ -78,7 +81,7 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     terms: {
       quote:
         'grants you (Licensee) non-exclusive, limited and revocable rights to use, reproduce, and redistribute Transit District Data',
-      note: 'Developer resources page read 2026-11-13. Acceptance is by use. Agency trademarks may not be used with the data unless approved, so the credit is the name as text. 127 vehicles on 2026-11-13.',
+      note: 'Developer resources page read 2026-11-13. Acceptance is by use. Agency trademarks may not be used with the data unless approved, so the credit is the name as text. No MetroLink train was in the feed on 2026-12-21, so every vehicle draws as a bus. 127 vehicles on 2026-11-13.',
     },
   },
   {
@@ -232,10 +235,14 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     license: 'GCRTA Developer’s License Agreement',
     licenseUrl: 'https://www.riderta.com/developers',
     attribution: 'Greater Cleveland Regional Transit Authority (GCRTA)',
+    routeModes: {
+      subway: ['66'],
+      tram: ['67', '68', '69'],
+    },
     terms: {
       quote:
         'non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data',
-      note: 'Agreement read 2026-11-13. It asks licensees to “Clearly acknowledge GCRTA as the provider of the Data”, forbids implying GCRTA commissioned the product and forbids its logos, so the credit is text. Acceptance is by use. 294 vehicles on 2026-11-13.',
+      note: 'Agreement read 2026-11-13. It asks licensees to “Clearly acknowledge GCRTA as the provider of the Data”, forbids implying GCRTA commissioned the product and forbids its logos, so the credit is text. Acceptance is by use. The Red Line and the light-rail lines are those GCRTA’s routes.txt lists (read 2026-12-21). 294 vehicles on 2026-11-13.',
     },
   },
   {
@@ -437,7 +444,7 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     licenseUrl: 'https://mobilitydatabase.org/feeds/gtfs_rt/mdb-3452',
     attribution: 'TEP PARMA',
     terms: {
-      note: 'Keyless feed on s3.eu-south-1.amazonaws.com, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. 62 vehicles on 2026-11-13.',
+      note: 'Keyless feed on s3.eu-south-1.amazonaws.com, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. Parma also runs trolleybuses; the route list found does not mark them, so they draw as buses. 62 vehicles on 2026-11-13.',
     },
   },
   {
@@ -456,8 +463,43 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     licenseUrl: 'https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2342',
     attribution:
       'Regia Transport Electric Chișinău, Î.M. Parcul Urban de Autobuze',
+    routeModes: {
+      trolleybus: [
+        '3',
+        '4',
+        '5',
+        '6',
+        '7',
+        '8',
+        '9',
+        '10',
+        '11',
+        '12',
+        '13',
+        '14',
+        '15',
+        '16',
+        '17',
+        '18',
+        '19',
+        '20',
+        '21',
+        '22',
+        '24',
+        '25',
+        '26',
+        '27',
+        '28',
+        '29',
+        '30',
+        '31',
+        '32',
+        '33',
+        '37',
+      ],
+    },
     terms: {
-      note: 'Keyless feed on chisinau-rt-feed.gtfs.ro, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. 409 vehicles on 2026-11-13.',
+      note: 'Keyless feed on chisinau-rt-feed.gtfs.ro, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. Trolleybus lines are those the operator’s routes.txt lists (read 2026-12-21). 409 vehicles on 2026-11-13.',
     },
   },
   {
@@ -1069,8 +1111,11 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     license: 'Public realtime vehicle feed',
     licenseUrl: 'https://mobilitydatabase.org/feeds/gtfs_rt/tld-3391-vp',
     attribution: 'Sacramento Regional Transit',
+    routeModes: {
+      tram: ['507', '519', '533'],
+    },
     terms: {
-      note: 'Keyless feed on bustime.sacrt.com, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. 137 vehicles on 2026-11-13.',
+      note: 'Keyless feed on bustime.sacrt.com, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. The light-rail lines are those SacRT’s routes.txt lists (read 2026-12-21); none was in the feed that day. 137 vehicles on 2026-11-13.',
     },
   },
   {
@@ -2532,11 +2577,34 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     license: 'Open Licence – Republic of Croatia',
     licenseUrl: 'https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669',
     attribution: 'Zagrebački električni tramvaj (ZET)',
-    defaultMode: 'tram',
+    routeModes: {
+      tram: [
+        '1',
+        '2',
+        '3',
+        '4',
+        '5',
+        '6',
+        '7',
+        '8',
+        '9',
+        '11',
+        '12',
+        '13',
+        '14',
+        '15',
+        '17',
+        '31',
+        '32',
+        '33',
+        '34',
+        '35',
+      ],
+    },
     terms: {
       quote:
         'ustupljeni su pod Otvorenom dozvolom/Open Licence - The Republic of Croatia.',
-      note: 'ZET’s GTFS page, read 2026-11-13, places its GTFS and GTFS-realtime data under the Croatian open licence. The feed mixes trams and buses; route ids do not tell them apart, so the default is a guess. 345 vehicles on 2026-11-13.',
+      note: 'ZET’s GTFS page, read 2026-11-13, places its GTFS and GTFS-realtime data under the Croatian open licence. The feed mixes trams and buses; the tram lines are those ZET’s routes.txt lists (read 2026-12-21). 345 vehicles on 2026-11-13.',
     },
   },
 ];

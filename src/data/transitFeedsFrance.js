@@ -343,7 +343,7 @@ export const FRANCE_TRANSIT_FEED_ROWS = [
     vehicles: 55,
     attribution: 'Azalys – Communauté d’agglomération de Blois "Agglopolys"',
     speedUnit: 'km/h',
-    note: 'Speeds are km/h: readings ran 6.63 times the measured movement on 2026-11-13, so the proxy converts them. Where a route id is not the line name, the name comes from `routes.txt` in the same record’s GTFS.',
+    note: 'The `apiKey` in the URL is not a credential of ours: the public record lists this same URL, key included (checked 2026-12-21). Speeds are km/h: readings ran 6.63 times the measured movement on 2026-11-13, so the proxy converts them. Where a route id is not the line name, the name comes from `routes.txt` in the same record’s GTFS.',
   },
   {
     id: 'rubis-bourg-en-bresse',
@@ -400,8 +400,9 @@ export const FRANCE_TRANSIT_FEED_ROWS = [
     routeModes: {
       A: 'tram',
       B: 'tram',
+      C: 'aerial_lift',
     },
-    note: 'Served by the national access point’s own proxy of the operator feed. Lines A and B are the tramway; line C is the cable car, which has no mode of its own here and draws as a bus. Vehicles carry no timestamp of their own, so the feed header’s is used.',
+    note: 'Served by the national access point’s own proxy of the operator feed. Lines A and B are the tramway; line C is the cable car. Vehicles carry no timestamp of their own, so the feed header’s is used.',
   },
   {
     id: 'beemob-beziers',

@@ -8619,13 +8619,13 @@ catalog's `defaultMode`. A catalog adds at most 500 feeds
 (`CATALOG_MAX_ADDED_FEEDS`), in its own order. A catalog entry never changes a registered feed, and
 the bundled proxy's catalog lists exactly the registered feeds. Until the
 catalog answers, or while it fails (asked again after 30 s, doubling to 10
-minutes, never sooner for a camera move), the registered feeds are polled. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
-Helsinki, the Netherlands, Norway, South East Queensland, Cairns, Rio de Janeiro
-(municipal buses and the Mobi-Rio BRT, two feeds), Szczecin, the Lisbon Metropolitan Area and the city of Lisbon, Prague and Central Bohemia, Warsaw, Kraków (buses and trams, two feeds), Poznań, Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice (buses and waterbuses, two feeds), Bordeaux, Montpellier, Rouen, Toulon, Le Havre, Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver, Edmonton, Halifax, Victoria,
-Philadelphia, Seattle, Cincinnati, Charlotte, Toyama (the Manyōsen and the
-city tram, two feeds), and ten in Ontario — Toronto (TTC surface vehicles; the
-subway publishes no positions), MiWay, Hamilton HSR, Durham Region, YRT/Viva,
-Guelph, Burlington, Barrie, Kingston and Waterloo Region (ION light rail).
+minutes, never sooner for a camera move), the registered feeds are polled. The registry holds 357 feeds in 311 regions; the Transit rows of
+`DATA_SOURCES.md` name every one. Most are in France, the United States and
+Japan, with others across Europe, Canada, Australia, Brazil and Malaysia. In
+Toronto the TTC feed carries surface vehicles only (the subway publishes no
+positions), and Waterloo Region's is the ION light rail. The proxy admits 120
+upstream requests a minute across all feeds and 8 for any one, enough for the
+densest view a camera can hold, around Toyama.
 City-core rail (trams, light rail, streetcars and metro) is Transit's, not
 Rail's: the Rail layer draws railway only. Mode silhouettes
 identify buses, trolleybuses, trams, cable cars, subways, monorails, trains,

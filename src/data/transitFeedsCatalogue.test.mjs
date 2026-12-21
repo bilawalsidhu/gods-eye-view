@@ -112,6 +112,29 @@ test('no feed added here draws the trains the Rail layer already draws', () => {
   }
 });
 
+test('a catalogue feed that mixes buses with rail or trolleybuses tells them apart', () => {
+  const cases = [
+    ['zet-zagreb', '6', 'tram'],
+    ['zet-zagreb', '35', 'tram'],
+    ['zet-zagreb', '115', 'bus'],
+    ['zet-zagreb', null, 'bus'],
+    ['rtec-chisinau', '3', 'trolleybus'],
+    ['rtec-chisinau', '37', 'trolleybus'],
+    ['rtec-chisinau', '23', 'bus'],
+    ['gcrta-cleveland', '66', 'subway'],
+    ['gcrta-cleveland', '68', 'tram'],
+    ['gcrta-cleveland', '6', 'bus'],
+    ['sacramento-regional-transit', '533', 'tram'],
+    ['sacramento-regional-transit', '051', 'bus'],
+  ];
+  for (const [id, routeId, mode] of cases)
+    assert.equal(
+      transitModeFor(getTransitFeed(id), routeId),
+      mode,
+      `${id} ${routeId}`,
+    );
+});
+
 test('licences that ask for specific credit get it', () => {
   const bilbao = getTransitFeed('metro-bilbao');
   assert.equal(bilbao.creditDated, true);

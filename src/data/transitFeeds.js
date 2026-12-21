@@ -2208,8 +2208,13 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     defaultMode: 'tram',
   }),
   ...FRANCE_TRANSIT_FEED_ROWS.map(franceTransitFeed),
-  ...[...CATALOGUE_TRANSIT_FEED_ROWS, ...JAPAN_TRANSIT_FEED_ROWS].map((row) =>
-    transitFeed({ defaultMode: 'bus', ...row }),
+  ...[...CATALOGUE_TRANSIT_FEED_ROWS, ...JAPAN_TRANSIT_FEED_ROWS].map(
+    ({ routeModes, ...row }) =>
+      transitFeed({
+        defaultMode: 'bus',
+        ...row,
+        ...(routeModes ? { routeMode: routeModeTable(routeModes) } : {}),
+      }),
   ),
 ]);
 

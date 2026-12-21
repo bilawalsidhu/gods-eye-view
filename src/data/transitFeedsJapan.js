@@ -15,8 +15,7 @@
  * network.
  *
  * Toyama City’s small community buses carry `refreshMs`: a dozen networks
- * overlap there, and asking these half as often keeps one viewpoint within the
- * proxy’s upstream allowance.
+ * overlap there on one host, and asking these half as often eases its load.
  *
  * Pure data: no imports.
  */

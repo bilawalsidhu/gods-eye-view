@@ -18,3 +18,9 @@
 - Add 47 Japanese bus networks to the Transit layer, the first in Toyama,
   Mie, Kumamoto, Kōchi, Aichi and Aomori prefectures, each recorded under
   CC0 1.0 or CC BY 4.0 with the operator credited in Japanese (#1716).
+- Raise the Transit proxy's allowance from 40 to 120 upstream requests a
+  minute across all feeds, so panning around a dense area such as Toyama no
+  longer leaves some feeds rate-limited. The limit per feed stays at 8 (#1716).
+- `get_transit_vehicles` finds a route by the line name riders see, reads up
+  to 12 overlapping feeds instead of 3, and returns the source link and data
+  date that some licences ask a credit to carry (#1716).

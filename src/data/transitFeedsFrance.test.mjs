@@ -12,6 +12,7 @@ import {
   transitRouteLabel,
 } from './transitFeeds.js';
 import { FRANCE_TRANSIT_FEED_ROWS } from './transitFeedsFrance.js';
+import { RANGE_SLACK_KM } from './transitPolicy.js';
 import { FRANCE_ROUTE_NAMES } from './transitRouteNamesFrance.js';
 import {
   TRANSIT_ADMISSION_MAX_GLOBAL,
@@ -97,26 +98,43 @@ test('no French row repeats a feed that is already registered', () => {
   }
 });
 
-test('one viewpoint never asks for more feeds than the proxy admits', () => {
-  // The proxy asks an upstream once per fresh window for the feeds in range,
-  // and admits a fixed number of requests a minute across all feeds.
+test('one viewer panning anywhere stays within what the proxy admits', () => {
+  // The proxy asks an upstream once per fresh window for each active feed, and
+  // admits a fixed number of requests a minute across all feeds. The layer
+  // keeps a feed it already polls until the camera is RANGE_SLACK_KM past its
+  // edge, so a pan can hold every feed within that slack at once.
+  let densest = { requests: 0 };
   for (const feed of TRANSIT_FEED_REGISTRY) {
-    const inRange = transitFeedsInRange(feed.center.lat, feed.center.lon);
-    const requests = inRange.reduce(
-      (sum, near) => sum + TRANSIT_ADMISSION_WINDOW_MS / transitFeedTtlMs(near),
-      0,
-    );
-    assert.ok(
-      requests <= TRANSIT_ADMISSION_MAX_GLOBAL,
-      `${inRange.length} feeds overlap at ${feed.id}: ${requests} requests a minute`,
-    );
+    const { lat, lon } = feed.center;
+    const lonKm = 111 * Math.cos((lat * Math.PI) / 180);
+    for (let north = -60; north <= 60; north += 15) {
+      for (let east = -60; east <= 60; east += 15) {
+        const held = transitFeedsInRange(
+          lat + north / 111,
+          lon + east / lonKm,
+          RANGE_SLACK_KM,
+        );
+        const requests = held.reduce(
+          (sum, near) =>
+            sum + TRANSIT_ADMISSION_WINDOW_MS / transitFeedTtlMs(near),
+          0,
+        );
+        if (requests > densest.requests)
+          densest = { requests, feeds: held.length, near: feed.id };
+      }
+    }
   }
+  assert.ok(
+    densest.requests <= TRANSIT_ADMISSION_MAX_GLOBAL,
+    `${densest.feeds} feeds held near ${densest.near}: ${densest.requests} requests a minute`,
+  );
 });
 
-test('French trams and boats take their mode; every other route stays a default', () => {
+test('French trams, boats and the Brest cable car take their mode; every other route stays a default', () => {
   const cases = [
     ['divia-dijon', '4-T1', 'tram'],
     ['bibus-brest', 'A', 'tram'],
+    ['bibus-brest', 'C', 'aerial_lift'],
     ['setram-le-mans', 'T2', 'tram'],
     ['lignes-dazur-nice', 'L2', 'tram'],
     ['irigo-angers', 'C', 'tram'],

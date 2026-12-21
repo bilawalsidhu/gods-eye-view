@@ -6,6 +6,11 @@
  * copied from `routes.txt` (`route_id` to `route_short_name`) in the GTFS of
  * the feed's own transport.data.gouv.fr record, read 2026-11-13, under that
  * record's licence. An id missing here renders as its raw key.
+ *
+ * The tables are data, not MIT code: each keeps its record's licence, Licence
+ * Ouverte 2.0 or ODbL 1.0 (the feed's `license` in the registry), with the
+ * feed's credit. A modified ODbL table must be offered under ODbL. See "Bundled
+ * OSM-derived data" and the note after it in DATA_SOURCES.md.
  */
 export const FRANCE_ROUTE_NAMES = {
   'capbus-agde': {
