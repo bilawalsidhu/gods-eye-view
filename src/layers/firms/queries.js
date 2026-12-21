@@ -931,7 +931,7 @@ export function createQueries({
    * Room for the slots the walk on from `fires[at]` (as `walkOn`) may take
    * (`fresh` more already counted), made before it, all columns grown once:
    * a fire whose key is listed keeps its slot, a new key takes a freed slot
-   * before a new one.
+   * before a new one. And room in its string table for theirs.
    */
   function reserveWalk(fires, selectedFire, at, walked, maxCount, fresh) {
     const src = detect.source;
@@ -940,6 +940,12 @@ export function createQueries({
     const most = fresh + Math.min(fires.length - at, maxCount - walked);
     if (src.high + most - freed <= src.capacity) return;
     const listed = detect.listed;
+    // Few listed: at most those few more than it takes, not counted.
+    if (listed.size * 8 <= most) {
+      if (most > freed) src.reserve(src.high + most - freed);
+      src.reserveStrings(2 * most);
+      return;
+    }
     const skip = detect.emittedSelected ? selectedFire : undefined;
     for (let i = at; i < fires.length && walked < maxCount; i++) {
       const fire = fires[i];
@@ -948,6 +954,8 @@ export function createQueries({
       if (!listed.has((fire._detKey ??= fireDetectionKey(fire)))) fresh++;
     }
     if (fresh > freed) src.reserve(src.high + fresh - freed);
+    // And its strings: each new fire's card, and its metric at most.
+    src.reserveStrings(2 * fresh);
   }
 
   /** The order detection reads: the listed slots. */
