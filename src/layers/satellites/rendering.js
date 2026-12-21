@@ -1903,6 +1903,8 @@ export function createRendering({
     let activeCount = 0;
     for (const [noradId, point] of points || []) {
       if (noradId === trackedId || !point?.pos) continue;
+      // Its colour first: the catalog read behind it would end the record.
+      const base = baseColorFor(noradId);
       const satRecord = _spotlightRecord(noradId, point.pos);
       const cameraDistance = cameraDistanceFor(point.pos);
       const distanceScale = nearFarScalarValueAtDistance(
@@ -1928,7 +1930,6 @@ export function createRendering({
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
-      const base = baseColorFor(noradId);
       point._baseColor = base;
       point._basePixelSize = basePx;
       point._focusAlpha = focus.factor;
