@@ -3601,6 +3601,35 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * `portFlyOver` with a layer after the satellites handing satellites of
+   * its own over the aircraft: between solves the fly-over aperture is cut
+   * around both layers' satellites, in the layers' order.
+   */
+  portFlyOverSatAfter: {
+    camera: { lon: -100, lat: 40, height: 3_200_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 25,
+    build(random) {
+      const layers = SCENES.portFlyOver.build(random);
+      const stations = geoContacts(
+        random,
+        80,
+        'st',
+        () => [-118 + random() * 36, 31 + random() * 18, 600_000],
+        { type: 'SAT' },
+      );
+      return [...layers, { id: 'stations', objects: stations }];
+    },
+    step(f, world) {
+      SCENES.portFlyOver.step(f, world);
+    },
+    expect: { sourceFrames: 48, flyOverFrames: 24 },
+  },
+
+  /**
    * A source past its paint's cap (2,600) taking its first rows, as a
    * ranked layer walks to its cap: fires, a few hidden by the view, the
    * first rows out of view and the last in it.
