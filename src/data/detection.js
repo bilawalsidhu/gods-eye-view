@@ -1764,7 +1764,9 @@ function _collectOrbitalWhole(start, end, query) {
     _keptRowXYZ[k * 3 + 2] = _rowXYZ[r * 3 + 2];
     _keptRowSeenAbove[k] = _rowSeenAbove[r];
   }
-  // Back to the rows before the satellites', and their runs.
+  // Back to the rows before the satellites', and their runs. The rows held
+  // past them stay counted, for the collection's end to empty.
+  _rowsHeld = Math.max(_rowsHeld, n);
   _rowCount = start;
   while (
     _spanCount > 0 &&
@@ -1777,7 +1779,18 @@ function _collectOrbitalWhole(start, end, query) {
   if (_spanCount > 0 && _spanEnds[_spanCount - 1] > start)
     _spanEnds[_spanCount - 1] = start;
   _collectingMod = mod;
-  _pushSourceRows(source, layerId, query);
+  try {
+    _pushSourceRows(source, layerId, query);
+  } catch (error) {
+    // Rare (the fallback), so a try here costs nothing on the common path:
+    // the kept rows' objects are not held past a collection that threw.
+    for (let k = 0; k < kept; k++) {
+      _keptRowCols[k] = undefined;
+      _keptRowLayer[k] = undefined;
+      _keptRowMod[k] = undefined;
+    }
+    throw error;
+  }
   for (let k = 0; k < kept; k++) {
     _collectingMod = _keptRowMod[k];
     const at = _rowCount;
