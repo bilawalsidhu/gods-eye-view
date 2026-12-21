@@ -14,10 +14,7 @@ import { decodeGeoidGrid, ensureGeoidReady, geoidHeight } from './geoid.js';
 
 const ROWS = 721;
 const COLS = 1440;
-const GRID_FILE = new URL(
-  './local_data/egm96/egm96_15.bin.gz',
-  import.meta.url,
-);
+const GRID_FILE = new URL('./local_data/egm96/egm96_15.grid', import.meta.url);
 
 /** The decoded grid's bytes, as a Buffer. */
 const bytesOf = (view) =>

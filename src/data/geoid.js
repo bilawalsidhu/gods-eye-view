@@ -7,10 +7,13 @@
 // ellipsoid and the geoid (~mean sea level) surface, ranging roughly
 // -106..+85 m worldwide.
 //
-// The NGA EGM96 15' grid ships as `local_data/egm96/egm96_15.bin.gz`, written
+// The NGA EGM96 15' grid ships as `local_data/egm96/egm96_15.grid`, written
 // once by `scripts/build-egm96-grid.mjs` from `egm96-universal`'s grid: each
 // node stored as what is left after predicting it from its neighbours, then
-// gzipped (0.5 MB, since hosts send an `octet-stream` uncompressed).
+// gzipped (0.5 MB, since hosts send an `octet-stream` uncompressed). Not
+// named `.gz`: static servers (Vite's sirv among them) mark a `.gz` file
+// `Content-Encoding: gzip`, so fetch would gunzip it before
+// `decodeGeoidGrid` could.
 // `decodeGeoidGrid` turns it back into the exact bytes the package decodes
 // from the base64 text its script carries. Loaded as a file, the page keeps
 // only those 2 MB, not the base64 text as well (once as script source, once as
@@ -25,7 +28,7 @@
 
 import { loadBundledBytes } from './bundledJson.js';
 
-const GRID_URL = new URL('./local_data/egm96/egm96_15.bin.gz', import.meta.url);
+const GRID_URL = new URL('./local_data/egm96/egm96_15.grid', import.meta.url);
 
 /** @type {DataView|null} The grid: big-endian int16 centimetres, row-major. */
 let grid = null;

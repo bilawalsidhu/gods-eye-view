@@ -6,7 +6,7 @@ ellipsoidal heights the globe draws.
 
 | File | Content | Size |
 | ---- | ------- | ---- |
-| `egm96_15.bin.gz` | 721 rows (90° N to 90° S) × 1,440 columns (0° E eastward), a node each 15', int16 centimetres; stored as prediction residuals, gzipped | 530,583 bytes (2,076,480 decoded) |
+| `egm96_15.grid` | 721 rows (90° N to 90° S) × 1,440 columns (0° E eastward), a node each 15', int16 centimetres; stored as prediction residuals, gzipped | 530,583 bytes (2,076,480 decoded) |
 
 **Source:** the NGA EGM96 15' grid, as carried by
 [`egm96-universal`](https://github.com/nicolas-van/egm96-universal) 1.1.1
