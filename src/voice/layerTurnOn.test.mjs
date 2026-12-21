@@ -328,13 +328,21 @@ test('a radius placed by name takes a partial match that names the place, not on
               label: 'Tokyo, Japan',
               partial_match: true,
             }
-          : {
-              lat: 35.18,
-              lng: 136.9,
-              name: 'Nagoya',
-              label: 'Nagoya, Japan',
-              partial_match: true,
-            },
+          : query === '京都'
+            ? {
+                lat: 35.01,
+                lng: 135.77,
+                name: '京都',
+                label: '日本、京都府京都市',
+                partial_match: true,
+              }
+            : {
+                lat: 35.18,
+                lng: 136.9,
+                name: 'Nagoya',
+                label: 'Nagoya, Japan',
+                partial_match: true,
+              },
       };
     },
   };
@@ -347,6 +355,9 @@ test('a radius placed by name takes a partial match that names the place, not on
     });
   const tokyo = await count('Tokio');
   assert.equal(tokyo.ok, true, tokyo.error);
+  // A short name in a script without case is a name, not an airport code.
+  const kyoto = await count('京都');
+  assert.equal(kyoto.ok, true, `${kyoto.code}: ${kyoto.error}`);
   const heathrow = await count('LHR');
   assert.equal(heathrow.ok, false, 'no count around Nagoya for LHR');
   runner.dispose();

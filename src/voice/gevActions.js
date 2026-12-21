@@ -8456,8 +8456,8 @@ function wordNamed(asked, found) {
  * A geocode outcome whose place matches the name only in part
  * (`partial_match`, Google's mark) and plainly names something else is a
  * miss: no word of the name asked is in the place's name or label
- * (accents, case and a letter or two aside), or a short code ("LHR")
- * found something other than an airport carrying that code. Any other
+ * (accents, case and a letter or two aside), or a short Latin-letter code
+ * ("LHR") found something other than an airport carrying that code. Any other
  * partial match ("Tokio" for Tokyo) stands.
  */
 function exactPlace(outcome, query) {
@@ -8468,7 +8468,7 @@ function exactPlace(outcome, query) {
   const said = String(query || '').trim();
   const code =
     asked.length === 1 &&
-    /^\p{L}{2,4}$/u.test(said) &&
+    /^[A-Za-z]{2,4}$/.test(said) &&
     (said === said.toUpperCase() || !/[aeiouy]/i.test(said));
   const named = code
     ? (place.types || []).includes('airport') && found.includes(asked[0])
