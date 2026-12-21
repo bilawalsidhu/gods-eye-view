@@ -1250,7 +1250,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Choisissez un fichier TXT, Markdown, CSV, JSON ou GeoJSON.",
   "Choose data-pack files": "Choisir des fichiers de paquet de données",
   "Choose files": "Choisir des fichiers",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Choisir des fichiers GeoJSON, KML, KMZ ou GPX",
   "Choose Internet stations to play this pin.": "Sélectionnez Stations Internet pour écouter cette station épinglée.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un seul tuner local partagé entre la FM et la couche ADS-B local.",
   "CINEMATIC": "CINÉMATIQUE",
@@ -3213,7 +3212,6 @@
   "ON/OFF": "ON/OFF",
   "Only {codes}": "Uniquement {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Jours à 10 m uniquement : Sentinel-2 L2A, tous les 2 à 5 jours",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Seuls les fichiers GeoJSON, KML, KMZ et GPX peuvent être importés.",
   "Only passes visible to the naked eye": "Seulement les passages visibles à l'œil nu",
   "Satellite (optional)": "Satellite (facultatif)",
   "Only the first {count} turns of this route are shown": "Seules les {count} premières manœuvres de cet itinéraire sont affichées",
@@ -4153,7 +4151,6 @@
   "Show the two-line element set": "Afficher le jeu d'éléments à deux lignes",
   "Show this scene on the Stories page": "Afficher cette scène sur la page Récits",
   "Show Voice Preview": "Afficher l'aperçu vocal",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Affichez vos propres fichiers GeoJSON, KML, KMZ ou GPX sur le globe (ou déposez-les dessus). Les fichiers restent sur cet appareil ; les surcouches peuvent apparaître dans les captures de carte partagées avec la voix.",
   "Showing {shown} of {total}": {
     "one": "{shown} sur {total} affichée",
     "many": "{shown} sur {total} affichées",
@@ -5660,5 +5657,46 @@
   "Show news from everywhere": "Afficher les actualités de partout",
   "Hotspot": "Foyer",
   "All hotspots": "Tous les foyers",
-  "Draw or select a shape first.": "Dessinez ou sélectionnez d'abord une forme."
+  "Draw or select a shape first.": "Dessinez ou sélectionnez d'abord une forme.",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Ce fichier fait partie d’un Shapefile : importez-le avec son fichier .shp, ou compressez-les ensemble dans un zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Seuls les fichiers GeoJSON, KML, KMZ, GPX et Shapefile peuvent être importés.",
+  "That zip holds no KML document or Shapefile.": "Ce zip ne contient aucun document KML ni Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Affichez vos propres fichiers GeoJSON, KML, KMZ, GPX ou Shapefile sur le globe (ou déposez-les dessus). Les fichiers restent sur cet appareil ; les surcouches peuvent apparaître dans les captures de carte partagées avec la voix.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Choisir des fichiers GeoJSON, KML, KMZ, GPX ou Shapefile",
+  "Choose lines for this file": "Choisir les lignes pour ce fichier",
+  "Details from the file · {count}": "Détails du fichier · {count}",
+  "Details from the file": "Détails du fichier",
+  "Show all {count}": "Tout afficher ({count})",
+  "Lines: up to {count}": "Lignes : jusqu’à {count}",
+  "OVER THE LIMIT": "AU-DELÀ DE LA LIMITE",
+  "simplified ~{distance}": "simplifié ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "{name} contient {count} forme. Jusqu’à {limit} formes peuvent être affichées.",
+    "many": "{name} contient {count} formes. Jusqu’à {limit} formes peuvent être affichées.",
+    "other": "{name} contient {count} formes. Jusqu’à {limit} formes peuvent être affichées."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "{name} contient {count} forme de {points} points. Jusqu’à {limit} points peuvent être affichés.",
+    "many": "{name} contient {count} formes de {points} points. Jusqu’à {limit} points peuvent être affichés.",
+    "other": "{name} contient {count} formes de {points} points. Jusqu’à {limit} points peuvent être affichés."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Simplifier pour tenir · {count} forme, environ {distance} de détail en moins",
+    "many": "Simplifier pour tenir · les {count} formes, environ {distance} de détail en moins",
+    "other": "Simplifier pour tenir · les {count} formes, environ {distance} de détail en moins"
+  },
+  "Load the first {count} shapes": {
+    "one": "Charger la première forme ({count})",
+    "many": "Charger les {count} premières formes",
+    "other": "Charger les {count} premières formes"
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "Ce Shapefile utilise des coordonnées projetées, mais n’a pas de fichier .prj pour les convertir. Importez-le avec son fichier .prj, ou compressez-les ensemble dans un zip.",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "Le système de coordonnées de ce Shapefile, {system}, ne peut pas être converti en longitude et latitude.",
+  "Added {count} files · {name} converted from {system}.": {
+    "one": "{count} fichier ajouté · {name} converti depuis {system}.",
+    "many": "{count} de fichiers ajoutés · {name} converti depuis {system}.",
+    "other": "{count} fichiers ajoutés · {name} converti depuis {system}."
+  },
+  "Converted from {system}": "Converti depuis {system}",
+  "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}"
 }

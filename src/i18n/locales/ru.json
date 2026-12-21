@@ -1336,7 +1336,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Выберите файл TXT, Markdown, CSV, JSON или GeoJSON.",
   "Choose data-pack files": "Выберите файлы пакетов данных",
   "Choose files": "Выбрать файлы",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Выберите файлы GeoJSON, KML, KMZ или GPX",
   "Choose Internet stations to play this pin.": "Выберите интернет-станции, чтобы включить эту закреплённую станцию.",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · один локальный тюнер для FM и слоя «Локальный ADS-B».",
   "CINEMATIC": "КИНОРЕЖИМ",
@@ -3316,7 +3315,6 @@
   "ON/OFF": "ВКЛ/ВЫКЛ",
   "Only {codes}": "Только {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Только дни со снимками 10 м: Sentinel-2 L2A, каждые 2–5 дней",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Импортировать можно только файлы GeoJSON, KML, KMZ и GPX.",
   "Only passes visible to the naked eye": "Только пролёты, видимые невооружённым глазом",
   "Satellite (optional)": "Спутник (необязательно)",
   "Only the first {count} turns of this route are shown": "Показаны только первые повороты маршрута: {count}",
@@ -4260,7 +4258,6 @@
   "Show the two-line element set": "Показать двухстрочный набор элементов",
   "Show this scene on the Stories page": "Показать эту сцену на странице «Истории»",
   "Show Voice Preview": "Показывать предпросмотр голоса",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показать на глобусе свои файлы GeoJSON, KML, KMZ или GPX (или перетащите их на глобус). Содержимое файлов остаётся на этом устройстве; наложения могут попасть в снимки карты, которые передаются голосовому ассистенту.",
   "Showing {shown} of {total}": {
     "one": "Показано {shown} из {total}",
     "few": "Показано {shown} из {total}",
@@ -5840,5 +5837,51 @@
   "Show news from everywhere": "Показать новости отовсюду",
   "Hotspot": "Горячая точка",
   "All hotspots": "Все горячие точки",
-  "Draw or select a shape first.": "Сначала нарисуйте или выберите фигуру."
+  "Draw or select a shape first.": "Сначала нарисуйте или выберите фигуру.",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Этот файл — часть Shapefile: импортируйте его вместе с файлом .shp или упакуйте их вместе в zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Импортировать можно только файлы GeoJSON, KML, KMZ, GPX и Shapefile.",
+  "That zip holds no KML document or Shapefile.": "В этом zip нет ни документа KML, ни Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показать на глобусе свои файлы GeoJSON, KML, KMZ, GPX или Shapefile (или перетащите их на глобус). Содержимое файлов остаётся на этом устройстве; наложения могут попасть в снимки карты, которые передаются голосовому ассистенту.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Выберите файлы GeoJSON, KML, KMZ, GPX или Shapefile",
+  "Choose lines for this file": "Выбрать строки для этого файла",
+  "Details from the file · {count}": "Сведения из файла · {count}",
+  "Details from the file": "Сведения из файла",
+  "Show all {count}": "Показать все ({count})",
+  "Lines: up to {count}": "Строки: до {count}",
+  "OVER THE LIMIT": "СВЕРХ ЛИМИТА",
+  "simplified ~{distance}": "упрощено ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "В {name} {count} фигура. Показать можно до {limit} фигур.",
+    "few": "В {name} {count} фигуры. Показать можно до {limit} фигур.",
+    "many": "В {name} {count} фигур. Показать можно до {limit} фигур.",
+    "other": "В {name} {count} фигуры. Показать можно до {limit} фигур."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "В {name} {count} фигура с {points} точками. Показать можно до {limit} точек.",
+    "few": "В {name} {count} фигуры с {points} точками. Показать можно до {limit} точек.",
+    "many": "В {name} {count} фигур с {points} точками. Показать можно до {limit} точек.",
+    "other": "В {name} {count} фигуры с {points} точками. Показать можно до {limit} точек."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Упростить до лимита · {count} фигура, примерно на {distance} меньше деталей",
+    "few": "Упростить до лимита · все {count} фигуры, примерно на {distance} меньше деталей",
+    "many": "Упростить до лимита · все {count} фигур, примерно на {distance} меньше деталей",
+    "other": "Упростить до лимита · все {count} фигуры, примерно на {distance} меньше деталей"
+  },
+  "Load the first {count} shapes": {
+    "one": "Загрузить первую {count} фигуру",
+    "few": "Загрузить первые {count} фигуры",
+    "many": "Загрузить первые {count} фигур",
+    "other": "Загрузить первые {count} фигуры"
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "В этом Shapefile используются спроецированные координаты, но нет файла .prj, чтобы их преобразовать. Импортируйте его вместе с файлом .prj или упакуйте их вместе в zip.",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "Систему координат этого Shapefile, {system}, нельзя преобразовать в долготу и широту.",
+  "Added {count} files · {name} converted from {system}.": {
+    "one": "Добавлен {count} файл · {name} преобразован из {system}.",
+    "few": "Добавлено {count} файла · {name} преобразован из {system}.",
+    "many": "Добавлено {count} файлов · {name} преобразован из {system}.",
+    "other": "Добавлено {count} файла · {name} преобразован из {system}."
+  },
+  "Converted from {system}": "Преобразовано из {system}",
+  "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}"
 }

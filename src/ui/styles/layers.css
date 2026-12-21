@@ -784,6 +784,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   margin-left: 34px;
   margin-right: 10px;
 }
+/* The over-limit card starts under Import's name and takes the row's width. */
+#utilities-panel .utilities-tools .geo-import-over {
+  margin-left: 34px;
+}
 
 /* TOOLS reads as Data Layers does: a heading per section. */
 .tools-section + .tools-section,
