@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build src/data/local_data/egm96/egm96_15.bin.gz, the EGM96 15' geoid grid
+ * Build src/data/local_data/egm96/egm96_15.grid, the EGM96 15' geoid grid
  * that src/data/geoid.js reads, from the `egm96-universal` package (a dev
  * dependency kept as the reference the tests compare against).
  *
@@ -47,7 +47,7 @@ const OUT = path.join(
   'data',
   'local_data',
   'egm96',
-  'egm96_15.bin.gz',
+  'egm96_15.grid',
 );
 
 /**
