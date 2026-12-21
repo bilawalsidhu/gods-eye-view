@@ -1160,6 +1160,17 @@ export function createCesiumDraw({
       own: null,
       // Each point or icon at its position, for the horizon cull.
       placed: [],
+      // `backgroundLines`: a line set made with `build: 'background'` builds
+      // its lines' primitives asynchronously (`buildLines`), its host hidden
+      // until they are built (`building`), what it drew before still drawn
+      // (`retiring`).
+      background:
+        kind === 'lines' &&
+        spec.build === 'background' &&
+        capabilities.has('backgroundLines'),
+      building: null,
+      // During a background build, the primitives it makes asynchronously.
+      buildNext: null,
     };
     // Each build records its items' pick ids, for height queries to see
     // through.
@@ -1399,6 +1410,8 @@ export function createCesiumDraw({
         if (record.host && !record.host.isDestroyed?.() && live())
           scene.primitives.remove(record.host);
         record.host = null;
+        // Its builds went with its host: nothing more is waited on.
+        record.building = null;
         retire(record);
         // A newer set under the same id is not this handle's to remove.
         if (sets.get(spec.id) === record) sets.delete(spec.id);
@@ -1569,6 +1582,16 @@ export function createCesiumDraw({
       },
       enumerable: true,
     });
+    // `backgroundLines`: whether every primitive of the set's latest build
+    // is built; always for a set built at once, and a disposed one.
+    if (capabilities.has('backgroundLines'))
+      Object.defineProperty(handle, 'ready', {
+        get: () =>
+          record.disposed ||
+          !record.background ||
+          (!record.building && !record.pending),
+        enumerable: true,
+      });
     const on = handle.on;
     handle.on = (event, cb) => (record.disposed ? () => {} : on(event, cb));
     const disposeOnce = handle.dispose;
@@ -1755,6 +1778,8 @@ export function createCesiumDraw({
   ) {
     const old = record.host;
     const waiting = ground?.length ? ground : null;
+    // `build: 'background'`: the primitives this build makes asynchronously.
+    const building = record.buildNext?.length ? record.buildNext : null;
     const wasGround = !!record.ground?.length;
     // The set keeps its place among the scene's primitives: a rebuild draws
     // where it drew, so stacking (and picks among overlapping items) does
@@ -1768,11 +1793,25 @@ export function createCesiumDraw({
     // Named for code that finds a set's host among the scene's primitives
     // (`uploadProbe.js`).
     host.drawSetId = record.spec.id;
+    // A background set's host builds while hidden (`buildsHidden`).
+    if (record.background) buildsHidden(record, host);
     // `blend`: its commands turned to the set's blend each frame drawn.
     blendSetHost(record, host);
+    // Built in the background, the new host draws nothing until it is
+    // built: the old one, drawn whole, draws whole until then. One still
+    // building itself (or its ground) goes now, and one already retiring
+    // stays.
+    if (
+      old &&
+      building &&
+      !record.retiring &&
+      !record.pending &&
+      !record.building
+    )
+      record.retiring = old;
     // Only old ground primitives wait for the new ones: the rest of the old
     // host goes now, as the new host's own parts draw at once.
-    if (
+    else if (
       old &&
       waiting &&
       groundShown &&
@@ -1789,10 +1828,11 @@ export function createCesiumDraw({
       // still retiring draws them, until the new one is ready.
       showRetiringShapes(record);
     }
-    if (!waiting || !groundShown) retire(record);
+    if ((!waiting && !building) || !groundShown) retire(record);
     // Hidden one by one: a hidden collection would not build them.
     if (waiting) for (const primitive of waiting) primitive.show = false;
     record.pending = waiting;
+    record.building = building;
     record.ground = waiting;
     record.own = waiting ? own : null;
     record.host = host;
@@ -1986,8 +2026,49 @@ export function createCesiumDraw({
 
   function showHosts(record) {
     const show = record.spec.show !== false;
-    if (record.host) record.host.show = show;
+    // A host still building in the background shows once it is built.
+    if (record.host) record.host.show = show && !record.building;
     if (record.retiring) record.retiring.show = show;
+  }
+
+  /**
+   * `build: 'background'`: a line set's host, hidden (while it builds, or
+   * with its set), still builds what its set waits on, drawing none of it.
+   * Cesium updates nothing in a hidden collection, and builds a primitive
+   * only as it is updated: these are updated hidden, one by one. A host
+   * that is not a collection holds nothing built asynchronously.
+   */
+  function buildsHidden(record, host) {
+    if (!(host instanceof Cesium.PrimitiveCollection)) return;
+    const update = host.update;
+    host.update = function (frameState) {
+      if (this.show) return update.call(this, frameState);
+      updateHidden(record.building, frameState);
+      updateHidden(record.pending, frameState);
+    };
+  }
+
+  /** Update each primitive of `list` not yet ready, hidden for the update. */
+  function updateHidden(list, frameState) {
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const primitive = list[i];
+      if (primitive.isDestroyed() || primitive.ready) continue;
+      const shown = primitive.show;
+      primitive.show = false;
+      try {
+        primitive.update(frameState);
+      } finally {
+        primitive.show = shown;
+      }
+    }
+  }
+
+  /** Whether every primitive of `list` is built (or gone, or failed). */
+  function built(list) {
+    for (let i = 0; i < list.length; i++)
+      if (!list[i].isDestroyed() && !list[i].ready) return false;
+    return true;
   }
 
   function retire(record) {
@@ -2007,14 +2088,23 @@ export function createCesiumDraw({
   function swapReady() {
     for (const record of sets.values()) {
       const ground = record.pending;
-      if (!ground) continue;
+      // A background set's host swaps in once all of it is built.
+      const building = record.building;
+      if (!ground && !building) continue;
       // Cesium calls a failed build ready too. Show only what can draw
       // when the old host is retired.
-      if (ground.some((p) => liveBuild(p) && !p.ready)) continue;
-      showPending(record);
-      for (const primitive of ground)
-        if (liveBuild(primitive)) primitive.show = true;
-      record.pending = null;
+      if (ground && ground.some((p) => liveBuild(p) && !p.ready)) continue;
+      if (building && !built(building)) continue;
+      if (ground) {
+        showPending(record);
+        for (const primitive of ground)
+          if (liveBuild(primitive)) primitive.show = true;
+        record.pending = null;
+      }
+      if (building) {
+        record.building = null;
+        showHosts(record);
+      }
       retire(record);
       requestRender();
     }
@@ -2024,6 +2114,7 @@ export function createCesiumDraw({
   function canSayDrawn(record) {
     return (
       !record.pending &&
+      !record.building &&
       record.spec.show !== false &&
       !visibleGroundFailure(record)
     );
@@ -3661,6 +3752,22 @@ export function createCesiumDraw({
     broken(item);
 
   /**
+   * `build: 'background'`: whether a line primitive made now is built
+   * asynchronously, by Cesium's workers: one made by a background set's
+   * build (`buildLines`), but not one turned with the sky (its build would
+   * keep the frame it started in). Lines changed in place are built at once.
+   */
+  const inBackground = (record, item) =>
+    Boolean(record.buildNext) && item?.frame !== 'inertial';
+
+  /** A primitive built asynchronously, noted for its set to wait on. */
+  function noteBuild(record, primitive) {
+    if (primitive.asynchronous && record.buildNext)
+      record.buildNext.push(primitive);
+    return primitive;
+  }
+
+  /**
    * Build one `Cesium.Primitive` holding every drawable run of a broken
    * overlaid line item, with horizon-culled `overlayLineAppearance` and
    * matching `depthFailAppearance` so the set draws in one command per bucket.
@@ -3688,14 +3795,15 @@ export function createCesiumDraw({
     if (!instances.length) return null;
     const material = lineMaterial(record, item.style);
     const depthMaterial = lineMaterial(record, item.depthFail ?? item.style);
-    return new UnpickablePrimitive({
+    const primitive = new UnpickablePrimitive({
       geometryInstances: instances,
       appearance: overlayLineAppearance(material),
       depthFailAppearance: overlayLineAppearance(depthMaterial),
       show: item.show !== false,
-      asynchronous: false,
+      asynchronous: inBackground(record, item),
       allowPicking: false,
     });
+    return noteBuild(record, primitive);
   }
 
   /**
@@ -3719,7 +3827,8 @@ export function createCesiumDraw({
    * an instance under its pick id, in its colour (times the set's alpha)
    * where the surface hides it too, and its fragments past the horizon
    * dropped (`overlayColorAppearance`). Built at once, as `depthFailLine`
-   * builds one line. Null when none makes a line.
+   * builds one line (in a background set's build, asynchronously,
+   * `inBackground`). Null when none makes a line.
    */
   function overlayBatch(record, entries) {
     const alpha = setAlphaOf(record);
@@ -3755,13 +3864,13 @@ export function createCesiumDraw({
       geometryInstances: instances,
       appearance: overlayColorAppearance(),
       depthFailAppearance: overlayColorAppearance(),
-      asynchronous: false,
+      asynchronous: inBackground(record),
       // A set that never picks keeps these out of the pick pass too.
       allowPicking: pickable,
     });
     for (const { part } of entries) part.overlayBatch = primitive;
     record.overlayBatchAlpha = alpha;
-    return primitive;
+    return noteBuild(record, primitive);
   }
 
   /**
@@ -3795,8 +3904,9 @@ export function createCesiumDraw({
   /**
    * A line not draped that has a `depthFail` style: a primitive of its own,
    * drawn in that style where the surface hides it. Built at once, so one
-   * built anew where it moves draws in the frame it replaces the old one.
-   * Null when its positions make no line.
+   * built anew where it moves draws in the frame it replaces the old one
+   * (in a background set's build, asynchronously, `inBackground`). Null
+   * when its positions make no line.
    */
   function depthFailLine(record, item, id) {
     const positions = linePositions(item);
@@ -3832,12 +3942,12 @@ export function createCesiumDraw({
         ? look(lineMaterial(record, item.depthFail, reveal, age))
         : undefined,
       show: item.show !== false,
-      asynchronous: false,
+      asynchronous: inBackground(record, item),
       // A set that never picks keeps these out of the pick pass too.
       allowPicking: record.spec.pickable !== false,
     });
     claimAges(record, primitive);
-    return primitive;
+    return noteBuild(record, primitive);
   }
 
   /**
@@ -4363,7 +4473,22 @@ export function createCesiumDraw({
     });
   }
 
+  /**
+   * A line set's build. A background set's lines drawn over the surface
+   * (`batchedOverlayLine`, `overlayBatch`, `depthFailLine`) are built
+   * asynchronously, as they would be at once otherwise; its host swaps in
+   * once they are built (`swapReady`).
+   */
   function buildLines(record) {
+    record.buildNext = record.background ? [] : null;
+    try {
+      buildLinesNow(record);
+    } finally {
+      record.buildNext = null;
+    }
+  }
+
+  function buildLinesNow(record) {
     // Refused before anything changes, so the set keeps drawing as it was.
     for (const item of record.items.values())
       if (item.mode === 'draped' && !DRAPED_STYLES.has(item.style.kind))
@@ -7409,14 +7534,15 @@ export function createCesiumDraw({
       if (!record || record.kind !== 'icons' || !record.gpu) return null;
       return record.gpu.drawnAt(ref.id, aheadMs, time ? { time } : undefined);
     },
-    /** Whether a set's ground primitives are still being built. */
+    /** Whether a shown set's ground primitives, or what it builds in the
+     * background, are still being built. */
     building: () =>
       fieldPart.building() ||
       anySet(
         (record) =>
           record.spec.show !== false &&
-          record.pending &&
-          !visibleGroundFailure(record),
+          (record.building ||
+            (record.pending && !visibleGroundFailure(record))),
       ),
     /** Whether a shown set or field has a failed build in view
      * (`whenSettled` fails with 'draw'). */

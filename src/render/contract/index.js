@@ -48,6 +48,7 @@ export const CAPABILITIES = Object.freeze([
   'lineTimeWindow',
   'lineBreaks',
   'setDrawn',
+  'backgroundLines',
   'flooredItems',
   'cluster',
   'styles',
@@ -295,6 +296,7 @@ export const PORTS = deepFreeze({
     ['setColumns', 'columns'],
     ['moveIcons', 'iconMoves'],
     ['flooredHeight', 'flooredItems'],
+    ['ready', 'backgroundLines'],
   ]),
   imageryLayer: Object.fromEntries([
     ...required(

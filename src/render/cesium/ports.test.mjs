@@ -112,6 +112,7 @@ test('capabilities follow what the scene supports', () => {
     'fields',
     'lineBreaks',
     'setDrawn',
+    'backgroundLines',
     'flooredItems',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);

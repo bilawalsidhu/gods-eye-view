@@ -202,6 +202,24 @@ optional:
   (`swapReady`), any other after the next frame drawn. The stub tells it
   after the next frame rendered while the set shows. The check
   `draw.sets.drawn` covers it on a shape set and a line set.
+- Renderers with the `backgroundLines` capability build a line set made with
+  `SetSpec.build: 'background'` off the frame: each write that builds the
+  set anew is built over the frames that follow instead of in one, even
+  while the set is hidden (`show: false`, `alpha: 0`), and draws once all
+  of it is built, the same as a set built at once draws it; until then the
+  set draws what it drew before. `DrawSet.ready`, on every set of such a
+  renderer, says whether the latest write is built: false while it builds,
+  true once it is (a failed build counts), at once for a write that draws
+  nothing, and always for any other set. Reading it allocates nothing, so a
+  layer can make a set hidden, poll `ready` each frame, and show it once it
+  is ready. The default, `build: 'sync'`, builds as before. The Cesium port
+  lists it: a background set's lines drawn over the surface (a batch of
+  plain ones, a line in runs batched, a line with a depth-fail style) are
+  built by Cesium's workers (`asynchronous: true`, all else the same), its
+  host hidden and updated hidden until they are built, its old host drawn
+  until then (`draw.js`); lines changed in place are still built at once.
+  `drawn` waits for the build too. The stub lists it, every set ready at
+  once. The check `draw.lines.background` covers it.
 - A solid line's `outline.widthPx` is the outline's whole width, half on
   each side, inside the line's own width: an 8 px line with a 4 px outline
   is 2 px of outline, 4 px of colour and 2 px of outline, as Cesium draws
