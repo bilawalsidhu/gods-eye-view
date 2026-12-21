@@ -451,6 +451,7 @@ const PORT_SCENES = [
   'portSatellites',
   'portFlyOver',
   'portFlyOverIdless',
+  'portFlyOverSatAfter',
   'portCap',
 ];
 
@@ -615,4 +616,22 @@ test('between solves, a marker with no id after the satellites keeps its index, 
     compareWithGolden(readGolden('portFlyOverIdless'), frames),
     null,
   );
+});
+
+test('between solves, satellites of a layer after the satellites cut the fly-over aperture after theirs, the satellites collected whole: caught (portFlyOverSatAfter)', async (t) => {
+  // Leaving the satellites' rows out gives the aperture the later layer's
+  // satellites first.
+  const mutant = mutantTree([
+    ["|| obj.type === 'SAT') return true;", ') return true;'],
+    ["} else if (cols.types[cols.type[slot]] === 'SAT') return true;", '}'],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portFlyOverSatAfter',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  const diff = compareWithGolden(readGolden('portFlyOverSatAfter'), frames);
+  assert.notEqual(diff, null);
+  assert.deepEqual(diff.parts, ['draw']);
 });
