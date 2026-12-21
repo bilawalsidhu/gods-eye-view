@@ -5463,6 +5463,7 @@
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
       "src/data/geoImportPins.js",
+      "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
       "src/data/geoImportShared.js",
       "src/data/geoid.js",
@@ -6990,6 +6991,7 @@
       "mgrs",
       "pbf",
       "pinia",
+      "proj4",
       "satellite.js",
       "vue",
       "vue-i18n"
@@ -7150,6 +7152,7 @@
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
       "src/data/geoImportPins.js",
+      "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
       "src/data/geoImportShared.js",
       "src/data/geoid.js",
@@ -8003,6 +8006,7 @@
       "mgrs",
       "pbf",
       "pinia",
+      "proj4",
       "satellite.js",
       "vue",
       "vue-i18n"
@@ -9866,6 +9870,7 @@
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
       "src/data/geoImportPins.js",
+      "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
       "src/data/geoImportShared.js",
       "src/data/geojsonPins.js",
@@ -9962,7 +9967,7 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
-    "external": ["cesium", "kdbush"]
+    "external": ["cesium", "kdbush", "proj4"]
   },
   "ghostmaps-source": {
     "exports": ["./layers/ghostmaps/source"],

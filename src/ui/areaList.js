@@ -315,6 +315,10 @@ export function areaGroups({
         id: file.id,
         type: 'file',
         title: file.name,
+        // A Shapefile converted from a projected system says which.
+        converted: file.convertedFrom
+          ? t('Converted from {system}', { system: file.convertedFrom })
+          : null,
         color: file.color ?? null,
         icon: 'category',
         // A file simplified to fit the import's limits says by how much.

@@ -5279,7 +5279,6 @@
   "Hotspot": "热点",
   "All hotspots": "所有热点",
   "Draw or select a shape first.": "请先绘制或选择一个形状。",
-  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "该 Shapefile 使用投影坐标。只能导入经纬度坐标（例如 WGS84）。",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "该文件是 Shapefile 的一部分：请与对应的 .shp 文件一起导入，或将它们一起打包为 zip。",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "只能导入 GeoJSON、KML、KMZ、GPX 和 Shapefile 文件。",
   "That zip holds no KML document or Shapefile.": "该 zip 中既没有 KML 文档，也没有 Shapefile。",
@@ -5303,5 +5302,11 @@
   },
   "Load the first {count} shapes": {
     "other": "加载前 {count} 个形状"
-  }
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "该 Shapefile 使用投影坐标，但没有可用于转换的 .prj 文件。请与对应的 .prj 文件一起导入，或将它们一起打包为 zip。",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "该 Shapefile 的坐标系 {system} 无法转换为经纬度。",
+  "Added {count} files · {name} converted from {system}.": {
+    "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
+  },
+  "Converted from {system}": "已从 {system} 转换"
 }

@@ -5639,7 +5639,6 @@
   "Hotspot": "Foco",
   "All hotspots": "Todos os focos",
   "Draw or select a shape first.": "Primeiro desenhe ou selecione uma forma.",
-  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "Esse Shapefile usa coordenadas projetadas. Só é possível importar coordenadas de longitude e latitude (como WGS84).",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Esse arquivo faz parte de um Shapefile: importe-o junto com o arquivo .shp ou compacte-os juntos em um zip.",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Só é possível importar arquivos GeoJSON, KML, KMZ, GPX e Shapefile.",
   "That zip holds no KML document or Shapefile.": "Esse zip não contém nenhum documento KML nem Shapefile.",
@@ -5671,5 +5670,13 @@
     "one": "Carregar a primeira forma ({count})",
     "many": "Carregar as primeiras {count} formas",
     "other": "Carregar as primeiras {count} formas"
-  }
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "Esse Shapefile usa coordenadas projetadas, mas não tem um arquivo .prj para convertê-las. Importe-o junto com o arquivo .prj ou compacte-os juntos em um zip.",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "O sistema de coordenadas desse Shapefile, {system}, não pode ser convertido para longitude e latitude.",
+  "Added {count} files · {name} converted from {system}.": {
+    "one": "{count} arquivo adicionado · {name} convertido de {system}.",
+    "many": "{count} de arquivos adicionados · {name} convertido de {system}.",
+    "other": "{count} arquivos adicionados · {name} convertido de {system}."
+  },
+  "Converted from {system}": "Convertido de {system}"
 }

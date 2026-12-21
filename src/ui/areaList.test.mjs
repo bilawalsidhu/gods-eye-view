@@ -413,3 +413,21 @@ test('a file simplified to fit says so on its group', () => {
   });
   assert.equal(far.groups[0].note, 'simplified ~1.3 km');
 });
+
+test('a file converted from a projected system says so under its group', () => {
+  const converted = {
+    ...file('import-1', 1),
+    convertedFrom: 'British National Grid',
+  };
+  const [group, plain] = areaGroups({
+    files: [converted, file('import-2', 1)],
+  }).groups;
+  assert.equal(group.converted, 'Converted from British National Grid');
+  assert.equal(plain.converted, null);
+  // Converted and simplified, it says both.
+  const [both] = areaGroups({
+    files: [{ ...converted, simplified: 270 }],
+  }).groups;
+  assert.equal(both.converted, 'Converted from British National Grid');
+  assert.equal(both.note, 'simplified ~270 m');
+});

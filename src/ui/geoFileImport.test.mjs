@@ -936,3 +936,41 @@ test('destroy while it asks loads nothing', async () => {
   assert.equal(loads.length, 1);
   assert.equal(t.added.length, 0);
 });
+
+test('a file converted from a projected system says so in the hint and its published file', async () => {
+  assert.equal(
+    summarize([
+      {
+        name: 'british_grid_sample.zip',
+        ok: true,
+        removed: 0,
+        convertedFrom: 'British National Grid',
+      },
+    ]),
+    'Added 1 file · british_grid_sample.zip converted from British National Grid.',
+  );
+  assert.equal(
+    summarize([
+      { name: 'a.geojson', ok: true, removed: 0 },
+      { name: 'b.zip', ok: true, removed: 0, convertedFrom: 'RD New' },
+    ]),
+    'Added 2 files · b.zip converted from RD New.',
+  );
+  const t = setup({
+    load: async (picked) => ({
+      drawing: { show: true },
+      name: picked.name,
+      format: 'shp',
+      convertedFrom: 'British National Grid',
+      entityCount: 1,
+      removed: 0,
+      revoke: () => {},
+    }),
+  });
+  await t.tool.importFiles([file('british_grid_sample.zip')]);
+  assert.equal(
+    t.shown().hint,
+    'Added 1 file · british_grid_sample.zip converted from British National Grid.',
+  );
+  assert.equal(t.shown().files[0].convertedFrom, 'British National Grid');
+});

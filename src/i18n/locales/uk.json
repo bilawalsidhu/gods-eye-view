@@ -5819,7 +5819,6 @@
   "Hotspot": "Гаряча точка",
   "All hotspots": "Усі гарячі точки",
   "Draw or select a shape first.": "Спочатку намалюйте або виберіть фігуру.",
-  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "У цьому Shapefile використано спроєктовані координати. Імпортувати можна лише координати в довготі й широті (наприклад, WGS84).",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Цей файл — частина Shapefile: імпортуйте його разом із файлом .shp або запакуйте їх разом у zip.",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Імпортувати можна лише файли GeoJSON, KML, KMZ, GPX і Shapefile.",
   "That zip holds no KML document or Shapefile.": "У цьому zip немає ні документа KML, ні Shapefile.",
@@ -5855,5 +5854,14 @@
     "few": "Завантажити перші {count} фігури",
     "many": "Завантажити перші {count} фігур",
     "other": "Завантажити перші {count} фігури"
-  }
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "У цьому Shapefile використано спроєктовані координати, але немає файлу .prj, щоб їх перетворити. Імпортуйте його разом із файлом .prj або запакуйте їх разом у zip.",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "Систему координат цього Shapefile, {system}, не можна перетворити на довготу й широту.",
+  "Added {count} files · {name} converted from {system}.": {
+    "one": "Додано {count} файл · {name} перетворено з {system}.",
+    "few": "Додано {count} файли · {name} перетворено з {system}.",
+    "many": "Додано {count} файлів · {name} перетворено з {system}.",
+    "other": "Додано {count} файлу · {name} перетворено з {system}."
+  },
+  "Converted from {system}": "Перетворено з {system}"
 }

@@ -1,16 +1,17 @@
 /**
  * ESRI Shapefile reading for the session-local file import, with no
  * dependency: geometry from the `.shp`, a feature name from the `.dbf`, the
- * text encoding from the `.cpg`, and a check from the `.prj` that the
- * coordinates are longitude and latitude. The `.shx` index is not needed:
- * records are read in order. Projected coordinates are refused, not
- * reprojected.
+ * text encoding from the `.cpg`, and from the `.prj` whether the coordinates
+ * are longitude and latitude or projected. Projected ones are converted
+ * (geoImportProjection.js); without a `.prj` they are refused. The `.shx`
+ * index is not needed: records are read in order.
  */
 import {
   GeoImportError,
   IMPORT_FIELDS,
   importFields,
 } from './geoImportShared.js';
+import { projectionToLonLat } from './geoImportProjection.js';
 import { msg } from '../i18n/marker.js';
 
 /** The files of one Shapefile, by extension. */
@@ -23,7 +24,7 @@ export const SHAPEFILE_PARTS = Object.freeze([
 ]);
 
 const PROJECTED = msg(
-  'That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.',
+  'That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.',
 );
 const LONE_PART = msg(
   'That file is part of a Shapefile: import it with its .shp file, or zip them together.',
@@ -210,15 +211,20 @@ export function prjIsProjected(text) {
 
 /**
  * Read the geometries of a `.shp`, one per record (null for a null shape),
- * as GeoJSON geometries in longitude and latitude. Stops once more than
- * `maxPositions` points have been read and reports `over`. A malformed file
- * throws a plain Error; coordinates outside longitude and latitude throw the
+ * as GeoJSON geometries in longitude and latitude, each point converted by
+ * `toLonLat` when given. Stops once more than `maxPositions` points have been
+ * read and reports `over`. A malformed file throws a plain Error; without
+ * `toLonLat`, coordinates outside longitude and latitude throw the
  * projected-coordinates refusal.
  * @param {Uint8Array} bytes
- * @param {{maxPositions?: number}} [options]
+ * @param {{maxPositions?: number,
+ *   toLonLat?: (x: number, y: number) => number[]|null}} [options]
  * @returns {{geometries: Array<object|null>, positions: number, over: boolean}}
  */
-export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
+export function readShpGeometries(
+  bytes,
+  { maxPositions = Infinity, toLonLat } = {},
+) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 100 || view.getInt32(0, false) !== 9994)
     throw new Error('Not a Shapefile');
@@ -247,7 +253,7 @@ export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
       positions += count;
       const points = new Array(count);
       for (let i = 0; i < count; i++) {
-        points[i] = position(view, at + i * 16);
+        points[i] = position(view, at + i * 16, toLonLat);
         // A point without numbers leaves its whole shape out, not the file.
         if (!points[i]) return null;
       }
@@ -301,15 +307,22 @@ export function readShpGeometries(bytes, { maxPositions = Infinity } = {}) {
 const ROUNDING = 1e-7;
 
 /**
- * One x/y pair, checked to be longitude and latitude and clamped to their
- * range, or null when either number is missing (NaN, infinite).
+ * One x/y pair, converted by `toLonLat` when given, checked to be longitude
+ * and latitude and clamped to their range, or null when either number is
+ * missing (NaN, infinite) or a conversion fails.
  */
-function position(view, at) {
-  const x = view.getFloat64(at, true);
-  const y = view.getFloat64(at + 8, true);
+function position(view, at, toLonLat) {
+  let x = view.getFloat64(at, true);
+  let y = view.getFloat64(at + 8, true);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  if (Math.abs(x) > 180 + ROUNDING || Math.abs(y) > 90 + ROUNDING)
+  if (toLonLat) {
+    [x, y] = toLonLat(x, y) ?? [];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  }
+  if (Math.abs(x) > 180 + ROUNDING || Math.abs(y) > 90 + ROUNDING) {
+    if (toLonLat) return null;
     throw new GeoImportError(PROJECTED);
+  }
   return [Math.max(-180, Math.min(180, x)), Math.max(-90, Math.min(90, y))];
 }
 
@@ -479,12 +492,37 @@ function* dbfValues(record, fields, read) {
 }
 
 /**
+ * Give each Shapefile whose `.prj` names a projected system its conversion
+ * to longitude and latitude (`toLonLat`). Loads proj4 only for such a file.
+ * Refuses, naming it, a system proj4 cannot read.
+ * @param {Array<{prj?: Uint8Array}>} shapefiles
+ * @returns {Promise<{shapefiles: Array<object>, systems: string[]}>}
+ *   `systems`: the converted systems' names, each once.
+ */
+export async function convertProjectedShapefiles(shapefiles) {
+  const systems = new Set();
+  const out = [];
+  for (const shapefile of shapefiles) {
+    const text = shapefile.prj && new TextDecoder().decode(shapefile.prj);
+    if (!text || !prjIsProjected(text)) {
+      out.push(shapefile);
+      continue;
+    }
+    const { system, toLonLat } = await projectionToLonLat(text);
+    systems.add(system);
+    out.push({ ...shapefile, toLonLat });
+  }
+  return { shapefiles: out, systems: [...systems] };
+}
+
+/**
  * Convert Shapefiles to one GeoJSON FeatureCollection, the feature names
  * read from each `.dbf`; a shape with none is named after its layer and
- * record number ("roads 3"). Refuses a `.prj` that names a projected system
- * before reading any geometry. Stops at `maxPositions` points in all and
- * reports `over`.
- * @param {Array<{name?: string, shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array}>} shapefiles
+ * record number ("roads 3"). A Shapefile with `toLonLat`
+ * (`convertProjectedShapefiles`) is converted; any other whose `.prj` names
+ * a projected system is refused before reading any geometry. Stops at
+ * `maxPositions` points in all and reports `over`.
+ * @param {Array<{name?: string, shp: Uint8Array, dbf?: Uint8Array, prj?: Uint8Array, cpg?: Uint8Array, toLonLat?: Function}>} shapefiles
  * @param {{maxPositions?: number}} [options]
  * @returns {{geojson: object, over: boolean}}
  */
@@ -492,14 +530,14 @@ export function shapefilesToGeoJson(
   shapefiles,
   { maxPositions = Infinity } = {},
 ) {
-  for (const { prj } of shapefiles) {
-    if (prj && prjIsProjected(new TextDecoder().decode(prj)))
+  for (const { prj, toLonLat } of shapefiles) {
+    if (!toLonLat && prj && prjIsProjected(new TextDecoder().decode(prj)))
       throw new GeoImportError(PROJECTED);
   }
   const features = [];
   let remaining = maxPositions;
-  for (const { name: layer, shp, dbf, cpg } of shapefiles) {
-    const read = readShpGeometries(shp, { maxPositions: remaining });
+  for (const { name: layer, shp, dbf, cpg, toLonLat } of shapefiles) {
+    const read = readShpGeometries(shp, { maxPositions: remaining, toLonLat });
     if (read.over)
       return { geojson: { type: 'FeatureCollection', features }, over: true };
     remaining -= read.positions;

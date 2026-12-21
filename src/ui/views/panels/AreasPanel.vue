@@ -429,6 +429,7 @@ function pick() {
             <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
             <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
+          <p v-if="group.converted" class="areas-group__converted" data-area-group-converted>{{ group.converted }}</p>
           <div v-if="menuFor === group.id && group.type === 'folder'" class="areas-group__menu">
             <UiButton variant="action" data-area-menu="rename" @click="renameGroup(group)"><UiIcon name="edit" :size="null" />{{ t('Rename') }}</UiButton>
             <UiButton variant="action" data-area-menu="remove-group" @click="removeGroup(group)"><UiIcon name="close" :size="null" />{{ t('Remove group') }}</UiButton>

@@ -14,6 +14,7 @@ import {
 import { settleImportedDrawing } from './geoImportPins.js';
 import {
   bundleShapefileFiles,
+  convertProjectedShapefiles,
   lonePartError,
   shapefilePart,
   shapefilePartsFile,
@@ -1238,11 +1239,12 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
  * @param {{viewer: object, color?: string, signal?: AbortSignal,
  *   fit?: {simplify: number}|{first: number}}} options `color` is a CSS color.
  * @returns {Promise<{drawing: object, name: string,
- *   format: string, entityCount: number, fields: Array<Array|undefined>,
- *   removed: number, mount: Function, revoke: Function, fit: object|null,
- *   simplified?: number}>} `fields[i]`: the own fields of the file's feature
- *   `i` (`importFields`), when it has any; `fit`, the fit made;
- *   `simplified`, its detail step as people read it, in metres.
+ *   format: string, convertedFrom: string|null, entityCount: number,
+ *   fields: Array<Array|undefined>, removed: number, mount: Function,
+ *   revoke: Function, fit: object|null, simplified?: number}>}
+ *   `fields[i]`: the own fields of the file's feature `i` (`importFields`),
+ *   when it has any; `fit`, the fit made; `simplified`, its detail step as
+ *   people read it, in metres.
  */
 export async function loadGeoFile(
   file,
@@ -1268,6 +1270,7 @@ export async function loadGeoFile(
   // Parts picked together arrive zipped under the .shp's name.
   if (format === 'shp' && isZip(bytes)) format = 'zip';
   let shapefiles = null;
+  let convertedFrom = null;
   if (!format)
     throw new GeoImportError(
       msg('Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.'),
@@ -1307,6 +1310,9 @@ export async function loadGeoFile(
     if (format === 'geojson' || format === 'gpx' || format === 'shp') {
       let geojson;
       if (format === 'shp') {
+        const projected = await convertProjectedShapefiles(shapefiles);
+        shapefiles = projected.shapefiles;
+        convertedFrom = projected.systems.join(', ') || null;
         const converted = shapefilesToGeoJson(shapefiles, {
           maxPositions: MAX_READ_POSITIONS,
         });
@@ -1387,11 +1393,13 @@ export async function loadGeoFile(
     throw error;
   }
   // The display name travels beside the drawing (the file name, not
-  // anything the document says about itself).
+  // anything the document says about itself). `convertedFrom` names the
+  // projected systems a Shapefile was converted from.
   return {
     drawing: drawn.drawing,
     name,
     format,
+    convertedFrom,
     entityCount: drawn.entityCount,
     fields,
     removed,

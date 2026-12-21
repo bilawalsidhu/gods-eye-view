@@ -837,3 +837,23 @@ test('a simplified file is marked on its group', async (t) => {
     'simplified ~270 m',
   );
 });
+
+test('a converted file’s group says what it was converted from', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      { ...importFile('import-1', 2), convertedFrom: 'British National Grid' },
+      importFile('import-2', 1),
+    ],
+  });
+  await settle();
+  assert.deepEqual(
+    $$('[data-area-group-converted]').map((note) => note.textContent.trim()),
+    ['Converted from British National Grid'],
+  );
+  assert.ok(
+    $('[data-area-group="import-1"] .areas-group__head + [data-area-group-converted]'),
+  );
+});

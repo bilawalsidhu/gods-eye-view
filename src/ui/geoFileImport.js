@@ -201,6 +201,7 @@ export function initGeoFileImport({
           name: item.name,
           color: item.color,
           visible: Boolean(item.visible),
+          convertedFrom: item.convertedFrom,
           count: list.length,
           features: markRaw([...list]),
           // The fields shown under each of its areas' names.
@@ -459,6 +460,7 @@ export function initGeoFileImport({
         source: file,
         name: loaded.name || fileName,
         format: loaded.format,
+        convertedFrom: loaded.convertedFrom || null,
         ownStyles: loaded.format === 'kml' || loaded.format === 'kmz',
         entityCount: loaded.entityCount,
         fields: Array.isArray(loaded.fields) ? loaded.fields : null,
@@ -481,6 +483,7 @@ export function initGeoFileImport({
         ok: true,
         id: item.id,
         removed: item.removed,
+        convertedFrom: item.convertedFrom,
       });
       // Fly to the first file of a batch that lands, so a drop shows its
       // result, unless something else took the camera meanwhile.
@@ -691,17 +694,32 @@ export function initGeoFileImport({
 }
 
 /**
- * One line for the hint after an import batch.
+ * One line for the hint after an import batch. The first file converted
+ * from a projected system is named with that system.
  * @param {Array<{name: string, ok: boolean, error?: string, removed?: number,
- *   cancelled?: boolean}>} outcomes
+ *   cancelled?: boolean, convertedFrom?: string|null}>} outcomes
  * @returns {string}
  */
 export function summarize(outcomes) {
   // A file the person chose not to load (Cancel on its card) says nothing.
   const failed = outcomes.filter((o) => !o.ok && !o.cancelled);
   const added = outcomes.filter((o) => o.ok).length;
+  const converted = outcomes.find((o) => o.ok && o.convertedFrom);
   const parts = [];
-  if (added)
+  if (added && converted)
+    parts.push(
+      tn(
+        added,
+        'Added {count} file · {name} converted from {system}.',
+        'Added {count} files · {name} converted from {system}.',
+        {
+          count: formatNumber(added),
+          name: converted.name,
+          system: converted.convertedFrom,
+        },
+      ),
+    );
+  else if (added)
     parts.push(
       tn(added, 'Added {count} file.', 'Added {count} files.', {
         count: formatNumber(added),

@@ -1887,6 +1887,15 @@
   font-size: 0.6rem;
   font-weight: 400;
 }
+/* A line under a file's head, as "Converted from British National Grid",
+   starting under its title: past the head's arrow and mark (1.05rem glyphs,
+   each followed by the fold's 6px gap). */
+.areas-group__converted {
+  margin: 0;
+  padding-left: calc(2 * 1.05rem + 12px);
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+}
 .areas-group--hidden .areas-group__rows {
   opacity: 0.5;
 }

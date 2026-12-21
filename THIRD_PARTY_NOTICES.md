@@ -3,7 +3,7 @@
 The project depends on third-party npm packages whose own licenses apply. This
 file records the packages added for the browser-local SDR feature, the
 Street Level viewer, the Data Library's GeoParquet reader, the GNSS Integrity
-layer's hexagon grid, Recent Imagery's Sentinel-2 reader and workflow buffers; the complete resolved dependency inventory remains in
+layer's hexagon grid, Recent Imagery's Sentinel-2 reader, workflow buffers and projected Shapefile import; the complete resolved dependency inventory remains in
 `package-lock.json`.
 
 ## Web RTL-SDR
@@ -94,3 +94,13 @@ layer's hexagon grid, Recent Imagery's Sentinel-2 reader and workflow buffers; t
 - Source: <https://github.com/countertype/clipper2-ts>
 - License: Boost Software License 1.0
 - License text: <https://www.boost.org/LICENSE_1_0.txt>
+
+## proj4
+
+- Package: `proj4` 2.23.0, loaded only when a Shapefile in a projected
+  coordinate system is imported
+- Author: Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier
+  Terral, Calvin Metcalf and contributors
+- Source: <https://github.com/proj4js/proj4js>
+- License: MIT
+- Dependencies: wkt-parser 1.9.0 and mgrs 1.0.0 (MIT, same authors).
