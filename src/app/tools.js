@@ -101,7 +101,7 @@ export function createApplicationTools({
   data,
   loadingScreen,
   placeSearch,
-  voice: { answerHost = null, ...voice } = {},
+  voice: voiceOptions = {},
   startChrome,
   onSceneDirector,
   sceneDataPacks,
@@ -349,6 +349,7 @@ export function createApplicationTools({
     layerDetail: areaLayerDetail,
   });
   defer(() => areaHost.destroy());
+  const { answerHost = null, ...voice } = voiceOptions ?? {};
   const answers = answerHost ? installAnswerHost(answerHost) : null;
   defer(() => answers?.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
