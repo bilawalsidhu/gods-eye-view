@@ -105,13 +105,34 @@ test('parallel calls that finish out of order keep call order', async (t) => {
     reply.toolResults.map((r) => r.callId),
     ['c1', 'c2'],
   );
+  // Visible cards keep the order they arrived in, as without an application.
   assert.deepEqual(
     reply.results.map((c) => c.callId),
-    ['c1', 'c2'],
+    ['c2', 'c1'],
   );
   assert.deepEqual(
     reply.results.map((c) => c.seq),
-    [1, 2],
+    [2, 1],
+  );
+});
+
+test('a card arriving after the reply is appended', async (t) => {
+  const { session, send, call, result, lastReply } = chat(t);
+  await send('hi');
+  call('c1', 'osm_query');
+  call('c2', 'osm_query');
+  result('c2', 'osm_query');
+  session.emit({
+    type: 'transcript',
+    role: 'assistant',
+    itemId: 'r1',
+    text: 'Done.',
+    final: true,
+  });
+  result('c1', 'osm_query');
+  assert.deepEqual(
+    lastReply().results.map((c) => c.callId),
+    ['c2', 'c1'],
   );
 });
 

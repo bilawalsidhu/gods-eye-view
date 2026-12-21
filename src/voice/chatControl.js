@@ -196,17 +196,17 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     if (latestReply?.entry) {
       const entry = latestReply.entry;
       if (card) {
-        entry.results = bySeq(
-          Array.isArray(entry.results) ? entry.results : [],
+        entry.results = [
+          ...(Array.isArray(entry.results) ? entry.results : []),
           card,
-        );
+        ];
       }
       if (toolResult)
         entry.toolResults = bySeq(entry.toolResults || [], toolResult);
       publishMessages();
       return;
     }
-    if (card) pendingTurnResults = bySeq(pendingTurnResults, card);
+    if (card) pendingTurnResults = [...pendingTurnResults, card];
     if (toolResult) pendingToolResults = bySeq(pendingToolResults, toolResult);
   }
   const preview = (text) => ui.update('chat', { miniReply: text });
