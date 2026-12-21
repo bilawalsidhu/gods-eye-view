@@ -22,6 +22,6 @@
   minute across all feeds, so panning around a dense area such as Toyama no
   longer leaves some feeds rate-limited. The limit per feed stays at 8 (#1716).
 - `get_transit_vehicles` finds a route by the line name riders see, takes an
-  exact `route_id` from an earlier answer as its own argument, reads up
-  to 12 overlapping feeds instead of 3, and returns the source link and data
-  date that some licences ask a credit to carry (#1716).
+  exact `route_id` and `feed_id` from an earlier answer, reads up to 12
+  overlapping feeds instead of 3, and returns the licence link, source link and
+  data date that some licences ask a credit to carry (#1716).

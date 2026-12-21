@@ -282,6 +282,7 @@ test('transit vehicles come from nearby feeds and can be limited to a route', as
   assert.deepEqual(source.requested, ['capmetro']);
   assert.deepEqual(all.data.rows[0], {
     feed: 'CapMetro',
+    feed_id: 'capmetro',
     id: 'v1',
     label: '1 North',
     route_id: '1',
@@ -339,46 +340,108 @@ test('a transit vehicle a server placed from its timetable is marked so; an unkn
   assert.equal('position_source' in byId.get('reported'), false);
 });
 
-test('a route is found by the name riders see, before any raw id that equals it', async () => {
-  const vehicle = (id, routeId) => ({ id, lat: 47.3, lon: 5.04, routeId });
-  const ask = async (feedId, vehicles, query) => {
-    const source = transit({
+/** Rows of a transit query over one point where `fleets` ({feedId: vehicles}) run. */
+async function askTransit(fleets, query) {
+  const center = { lat: 47.3, lon: 5.04 };
+  const source = {
+    getFeeds: async () =>
+      Object.keys(fleets).map((id) => ({ ...feed, id, name: id, center })),
+    requestSnapshot: async (id) => ({
       ok: true,
       status: 200,
-      json: async () => ({ vehicles }),
-    });
-    source.getFeeds = async () => [
-      { ...feed, id: feedId, center: { lat: 47.3, lon: 5.04 } },
-    ];
-    const catalog = composeCatalog({
-      tools: coreTools,
-      services: { transit: source, clock },
-    });
-    const result = await catalog.call('get_transit_vehicles', {
-      area: { lat: 47.3, lon: 5.04, radius_km: 2 },
-      ...query,
-    });
-    return result.data.rows.map((row) => [row.id, row.route ?? null]);
+      json: async () => ({
+        vehicles: fleets[id].map(([vehicleId, routeId, label]) => ({
+          ...center,
+          id: vehicleId,
+          routeId,
+          label,
+        })),
+      }),
+    }),
   };
-  const dijon = [vehicle('tram', '4-T1'), vehicle('other', 'x')];
-  assert.deepEqual(await ask('divia-dijon', dijon, { route: 't1' }), [
-    ['tram', 'T1'],
-  ]);
-  assert.deepEqual(
-    await ask('divia-dijon', dijon, { route: '4-T1' }),
-    [['tram', 'T1']],
-    'a route_id from an earlier answer still works',
-  );
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: source, clock },
+  });
+  const result = await catalog.call('get_transit_vehicles', {
+    area: { ...center, radius_km: 2 },
+    ...query,
+  });
+  return result.data.rows.map((row) => row.id).sort();
+}
+
+test('a route is the line riders see, never another line whose internal id equals it', async () => {
+  const dijon = {
+    'divia-dijon': [
+      ['tram', '4-T1'],
+      ['other', 'x'],
+    ],
+  };
+  assert.deepEqual(await askTransit(dijon, { route: 't1' }), ['tram']);
   // Lila Presqu'île sends line 10 as raw id 2 and line 2 as raw id 4.
-  const lila = [vehicle('line-10', '2'), vehicle('line-2', '4')];
-  assert.deepEqual(await ask('lila-presquile-guerande', lila, { route: '2' }), [
-    ['line-2', '2'],
+  const line10 = ['line-10', '2'];
+  const lila = 'lila-presquile-guerande';
+  assert.deepEqual(
+    await askTransit({ [lila]: [line10, ['line-2', '4']] }, { route: '2' }),
+    ['line-2'],
+  );
+  assert.deepEqual(await askTransit({ [lila]: [line10] }, { route: '2' }), []);
+  // A neighbour's match hides nothing.
+  assert.deepEqual(
+    await askTransit(
+      {
+        [lila]: [['line-2', '4']],
+        capmetro: [
+          ['bus-2', '2'],
+          ['bus-9', '9', '2'],
+        ],
+      },
+      { route: '2' },
+    ),
+    ['bus-2', 'bus-9', 'line-2'],
+  );
+});
+
+test('a route may be asked with or without "Line" and leading zeros', async () => {
+  const cleveland = {
+    'gcrta-cleveland': [
+      ['train', '66'],
+      ['bus', '6'],
+    ],
+  };
+  for (const route of ['Red', 'red line'])
+    assert.deepEqual(await askTransit(cleveland, { route }), ['train'], route);
+  const sacramento = {
+    'sacramento-regional-transit': [
+      ['train', '507'],
+      ['bus', '051'],
+    ],
+  };
+  assert.deepEqual(await askTransit(sacramento, { route: 'Gold Line' }), [
+    'train',
+  ]);
+  for (const route of ['51', '051'])
+    assert.deepEqual(await askTransit(sacramento, { route }), ['bus'], route);
+});
+
+test('a route_id from an earlier answer finds that route again, in its own feed', async () => {
+  const long = 'r'.repeat(256);
+  const fleets = {
+    'glazgo-auray': [
+      ['line-a', '13'],
+      ['long', long],
+    ],
+    'kiceo-vannes': [['line-20', '13']],
+  };
+  assert.deepEqual(await askTransit(fleets, { route_id: '13' }), [
+    'line-20',
+    'line-a',
   ]);
   assert.deepEqual(
-    await ask('lila-presquile-guerande', lila, { route_id: '2' }),
-    [['line-10', '10']],
-    'a route_id copied from an answer keeps meaning that route',
+    await askTransit(fleets, { route_id: '13', feed_id: 'glazgo-auray' }),
+    ['line-a'],
   );
+  assert.deepEqual(await askTransit(fleets, { route_id: long }), ['long']);
 });
 
 test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {
@@ -408,6 +471,10 @@ test('transit reads every feed over a dense city, and credits each as its licenc
       .source_url,
     fairfax.sourceUrl,
   );
+  const nice = getTransitFeed('lignes-dazur-nice');
+  const niceCredit = await credit({ ...nice.center, radius_km: 1 }, nice.name);
+  assert.equal(niceCredit.license_url, nice.licenseUrl);
+  assert.equal(niceCredit.data_date, '2026-01-01');
   const bilbao = getTransitFeed('metro-bilbao');
   assert.equal(
     (await credit({ ...bilbao.center, radius_km: 1 }, bilbao.name)).data_date,

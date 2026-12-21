@@ -955,6 +955,8 @@ function franceTransitFeed(row) {
     ...fields,
     license: odbl ? 'ODbL' : 'Licence Ouverte 2.0',
     licenseUrl: `https://transport.data.gouv.fr/datasets/${record}`,
+    // Licence Ouverte 2.0 asks a credit for the date of the last update.
+    ...(odbl ? {} : { creditDated: true }),
     terms: {
       quote: `licence: ${licence}`,
       note: [

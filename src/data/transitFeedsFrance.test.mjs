@@ -11,6 +11,7 @@ import {
   transitModeResolved,
   transitRouteLabel,
 } from './transitFeeds.js';
+import { transitFeedCredit } from './dataCredits.js';
 import { FRANCE_TRANSIT_FEED_ROWS } from './transitFeedsFrance.js';
 import { RANGE_SLACK_KM } from './transitPolicy.js';
 import { FRANCE_ROUTE_NAMES } from './transitRouteNamesFrance.js';
@@ -218,5 +219,19 @@ test('every French feed is documented with its licence', () => {
       line.includes(feed.license),
       `${feed.name} row names its licence`,
     );
+  }
+});
+
+test('a Licence Ouverte credit names the record and the date of the data', () => {
+  const openLicence = FRANCE_TRANSIT_FEED_ROWS.filter(
+    (row) => row.licence === 'lov2',
+  );
+  assert.ok(openLicence.length > 0);
+  for (const { id } of openLicence) {
+    const { html } = transitFeedCredit(getTransitFeed(id), {
+      feedTimestamp: 1767225600,
+    });
+    assert.match(html, /data of 2026-01-01/, id);
+    assert.match(html, /transport\.data\.gouv\.fr\/datasets\//, id);
   }
 });

@@ -156,6 +156,14 @@ export const getBikeShare = defineTool({
   },
 });
 
+/** A line name as compared: "Red Line" is "red", and "051" is "51". */
+const lineKey = (name) =>
+  String(name ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+line$/, '')
+    .replace(/^0+(?=\d)/, '');
+
 export const getTransitVehicles = defineTool({
   name: 'get_transit_vehicles',
   title: 'Transit vehicles',
@@ -176,8 +184,16 @@ export const getTransitVehicles = defineTool({
       route_id: {
         type: 'string',
         minLength: 1,
+        // The longest id the decoder keeps (GTFS_MAX_STRING_CHARS).
+        maxLength: 256,
+        description:
+          'Exact `route_id` from an earlier answer; give its `feed_id` too.',
+      },
+      feed_id: {
+        type: 'string',
+        minLength: 1,
         maxLength: 64,
-        description: 'Exact `route_id` from an earlier answer.',
+        description: '`feed_id` from an earlier answer: only that feed.',
       },
       limit: LIMIT_SCHEMA,
     },
@@ -189,7 +205,9 @@ export const getTransitVehicles = defineTool({
     const area = await resolveArea(args.area, { services, signal });
     const { selected: feeds, skipped } = covering(
       area,
-      await services.transit.getFeeds({ signal }),
+      (await services.transit.getFeeds({ signal })).filter(
+        (feed) => !args.feed_id || feed.id === args.feed_id,
+      ),
       (feed) => feed.center,
       (feed) => feed.loadRadiusKm ?? 0,
       MAX_TRANSIT_FEEDS,
@@ -247,8 +265,7 @@ export const getTransitVehicles = defineTool({
         'unavailable',
         'Transit feeds are unavailable right now',
       );
-    const wanted = args.route?.trim().toLowerCase();
-    const same = (value) => String(value || '').toLowerCase() === wanted;
+    const wanted = lineKey(args.route);
     const inArea = results
       .flatMap((result) =>
         result.status === 'fulfilled' ? result.value.vehicles : [],
@@ -267,19 +284,17 @@ export const getTransitVehicles = defineTool({
           vehicle.routeId,
         ),
       }));
-    // One line's raw id can equal another line's name, so names come first.
-    const named = wanted
-      ? inArea.filter(
-          ({ vehicle, route }) => same(route) || same(vehicle.label),
-        )
-      : inArea;
-    const rows = (
-      named.length
-        ? named
-        : inArea.filter(({ vehicle }) => same(vehicle.routeId))
-    )
+    // The published name only: a raw id can equal another line's name, and
+    // `route_id` asks for one exactly.
+    const rows = inArea
+      .filter(
+        ({ vehicle, route }) =>
+          !wanted ||
+          [route, vehicle.label].some((name) => lineKey(name) === wanted),
+      )
       .map(({ feed, vehicle, route }) => ({
         feed: feed.name,
+        feed_id: feed.id,
         id: vehicle.id,
         label: vehicle.label ?? null,
         route_id: vehicle.routeId ?? null,
@@ -341,6 +356,7 @@ export const getTransitVehicles = defineTool({
           operator: feed.operator ?? null,
           attribution: feed.attribution ?? null,
           license: feed.license ?? null,
+          ...(feed.licenseUrl ? { license_url: feed.licenseUrl } : {}),
           // The link and date some licences ask a credit to carry.
           ...(feed.sourceUrl ? { source_url: feed.sourceUrl } : {}),
           ...(feed.creditDated === true && results[index].value
