@@ -1705,14 +1705,18 @@ function _pushOrbitalRows(source, layerId, renderIdentities) {
  * Whether a row from `from` on needs the satellites' source collected
  * whole: a packed object with no id, named by its row's index, which the
  * satellites' rows left out would move to another (and so to another's
- * box and label).
+ * box and label); or a satellite, whose point the sweep gives the fly-over
+ * aperture at once, before those of the source's satellites
+ * (`_fillOrbitalScreen`), where collecting them all gives it after.
  */
 function _rowsAfterOrbitalNeedWhole(from) {
   for (let r = from; r < _rowCount; r++) {
     const cols = _rowCols[r];
-    if (!cols.packed) continue;
-    const obj = cols.records[_rowSlot[r]];
-    if ((obj.sourceId ?? obj.id) == null) return true;
+    const slot = _rowSlot[r];
+    if (cols.packed) {
+      const obj = cols.records[slot];
+      if ((obj.sourceId ?? obj.id) == null || obj.type === 'SAT') return true;
+    } else if (cols.types[cols.type[slot]] === 'SAT') return true;
   }
   return false;
 }
@@ -4054,7 +4058,8 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     }
     packed.trim();
   }
-  // A row after the satellites' that their rows left out would move: every
+  // A row after the satellites' that their rows left out would move, or
+  // whose point the fly-over aperture would take before theirs: every
   // satellite is collected as before (`_collectOrbitalWhole`).
   if (_orbitalSlots.source !== null && _rowsAfterOrbitalNeedWhole(orbitalEnd))
     _collectOrbitalWhole(orbitalStart, orbitalEnd, orbitalQuery);
