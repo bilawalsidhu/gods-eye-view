@@ -392,3 +392,44 @@ test('changed elements build the list again', () => {
   model._reconcileCompanions();
   assert.equal(model._companionShellSkipped(80_001), false);
 });
+
+test('an entry that gives its own shell is asked for it; only objects it does not pass over have their satrec read', () => {
+  const reference = modelOver(layerOver(CATALOG, ISS_ID)).model;
+  reference._reconcileCompanions();
+  const layer = layerOver(CATALOG, ISS_ID);
+  const read = new Set();
+  let asked = 0;
+  for (const [id, entry] of layer.state._catalog) {
+    if (id === ISS_ID) continue;
+    const satrec = entry.satrec;
+    layer.state._catalog.set(id, {
+      group: entry.group,
+      get satrec() {
+        read.add(id);
+        return satrec;
+      },
+      orbitShellKm(atMs, horizonMs, out) {
+        asked++;
+        return orbitShellKm(satrec, atMs, horizonMs, out);
+      },
+    });
+  }
+  const { model } = modelOver(layer);
+  model._reconcileCompanions();
+  assert.equal(asked, CATALOG.length - 1);
+  let skipped = 0;
+  for (const [id] of CATALOG) {
+    const passedOver = model._companionShellSkipped(id);
+    assert.equal(passedOver, reference._companionShellSkipped(id), `${id}`);
+    if (passedOver) {
+      skipped++;
+      assert.equal(read.has(id), false, `satrec of ${id} read`);
+    }
+  }
+  assert.ok(skipped > CATALOG.length / 2, `skipped ${skipped}`);
+  for (const id of ISS_DOCKED_IDS)
+    assert.equal(
+      model._suppressesCompanion(id),
+      reference._suppressesCompanion(id),
+    );
+});
