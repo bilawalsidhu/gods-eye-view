@@ -2242,7 +2242,11 @@ as well: the flights and vessels layers load only around the view, so an
 `analyst_query` beyond the view (anywhere, a region, a far point or a
 destination filter) that finds nothing or is still loading adds
 `loadedAroundView`, which says so and names the exact `aircraft_in_area` or
-`vessels_in_area` call for that area. Voice offers the same queries next to its app
+`vessels_in_area` call for that area. A plain count in the view that finds
+nothing does the same over the view's box. A view box that spans the whole
+globe is not asked. For a plain count in the view, a region or a radius, voice
+also runs that call and adds its count beside the answer, with the area it
+covered. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
 catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
 MCP only for now because voice's Realtime prompt is at its size budget.
@@ -9981,6 +9985,10 @@ layer selection could not be restored` once the restore settles and the
   airborne lookup → aircraft selection path, excludes on-ground records, and
   never enters Contacts or Cockpit unless either mode is named explicitly. The
   destination refresh also runs when the requested layer was already enabled.
+  A failed refresh does not stop the action: the lookup runs on what was
+  loaded before, and the result notes that the refresh did not complete. When
+  the destination view holds no airborne aircraft, the lookup widens to 50 km
+  around the place, and the result says how far it looked.
   The lookup inspects the full loaded fleet and tracks by stable ICAO identity.
   That complete route is one atomic voice action, so Realtime sibling calls
   cannot race the nearest-aircraft query ahead of layer enablement. A healthy fallback feed is
