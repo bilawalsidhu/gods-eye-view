@@ -2943,6 +2943,22 @@ test('a failed read falls back to picking point by point only when it is the new
   assert.deepEqual(published, [true]);
 });
 
+test('a throw while publishing an answer is reported, not swallowed', async (t) => {
+  const { store, reads } = asyncViewFixture(t);
+  const reported = [];
+  const reportError = globalThis.reportError;
+  globalThis.reportError = (error) => reported.push(error);
+  t.after(() => (globalThis.reportError = reportError));
+  const broken = new Error('setView broke');
+  store.setView = () => {
+    throw broken;
+  };
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(reported, [broken]);
+});
+
 test('without asynchronous picks, or with Inspect hidden by the time they arrive, the view is read as before', async (t) => {
   const { store, reads, published, syncPicks, emit } = asyncViewFixture(t);
   t.mock.timers.tick(0);
