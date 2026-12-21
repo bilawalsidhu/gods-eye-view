@@ -3573,6 +3573,7 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/ageUnit.js",
+      "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/dataAge.js"
     ],

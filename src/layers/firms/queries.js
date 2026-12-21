@@ -25,6 +25,7 @@ import {
 } from '../../data/firmsIntensity.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
+import { HOUR_MS, MINUTE_MS, noteShownAge } from '../../ui/ageTick.js';
 import {
   LOD_LEVELS,
   REFRESH_INTERVAL_MS,
@@ -203,6 +204,52 @@ export function createQueries({
       outMemo.key = '';
     }
     return outMemo.out;
+  }
+
+  /**
+   * The row's status words for `getStats`, and the age they give when they
+   * say 'LIVE · updated' (absent when they say anything else).
+   * @param {number} now
+   * @returns {{label: string, liveAge?: number}}
+   */
+  function statusLabel(now) {
+    if (layerState._loading)
+      return {
+        label: layerState._fires.length ? t('refreshing...') : t('loading...'),
+      };
+    if (layerState._keyRequired) return { label: t('KEY REQUIRED') };
+    // A refresh that failed says so, cached fires shown or not.
+    if (layerState._error) return { label: layerState._error };
+    // Cached fires: the row says how old they are (or Cached), once.
+    if (layerState._stale) return { label: '' };
+    if (Number.isFinite(layerState._at))
+      return { label: firmsWindowLabel(layerState._at) };
+    if (!layerState._lastUpdate) return { label: '' };
+    const age = now - layerState._lastUpdate;
+    return {
+      label: t('LIVE · updated {age}', {
+        age: components.model.formatAgoMinutes(age),
+      }),
+      liveAge: Math.max(0, age),
+    };
+  }
+
+  /**
+   * `getStats` words the live age outside `collectShownAges`; the panel
+   * collects ages while it builds this row's controls, so note the age here.
+   * The noted value is not the age: its ageTick step ends when
+   * `formatAgoMinutes` (model.js) re-words it (each minute; from 90 min,
+   * each half hour past the hour, where the rounded hour changes). Change
+   * both together.
+   */
+  function noteLiveAge() {
+    const age = statusLabel(Date.now()).liveAge;
+    if (age === undefined) return;
+    noteShownAge(
+      age < 90 * MINUTE_MS
+        ? MINUTE_MS + (age % MINUTE_MS)
+        : HOUR_MS + ((age - 30 * MINUTE_MS) % HOUR_MS),
+    );
   }
 
   const methods = {
@@ -395,6 +442,7 @@ export function createQueries({
      * "N of M shown" counter.
      */
     getRowControls() {
+      noteLiveAge();
       const { minFrp, confidence } = layerState._filter;
       const labels = confidenceLabels();
       const titles = confidenceTitles();
@@ -467,29 +515,7 @@ export function createQueries({
      * Xh ago', and no `error`.
      */
     getStats() {
-      const now = Date.now();
-      let loadingLabel = '';
-      let labelSaysLive = false;
-      if (layerState._loading) {
-        loadingLabel = layerState._fires.length
-          ? t('refreshing...')
-          : t('loading...');
-      } else if (layerState._keyRequired) {
-        loadingLabel = t('KEY REQUIRED');
-      } else if (layerState._error) {
-        // A refresh that failed says so, cached fires shown or not.
-        loadingLabel = layerState._error;
-      } else if (layerState._stale) {
-        // Cached fires: the row says how old they are (or Cached), once.
-        loadingLabel = '';
-      } else if (Number.isFinite(layerState._at)) {
-        loadingLabel = firmsWindowLabel(layerState._at);
-      } else if (layerState._lastUpdate) {
-        loadingLabel = t('LIVE · updated {age}', {
-          age: components.model.formatAgoMinutes(now - layerState._lastUpdate),
-        });
-        labelSaysLive = true;
-      }
+      const { label: loadingLabel } = statusLabel(Date.now());
       return {
         // Shown (filtered) detections; `total` is the loaded payload.
         count: layerState._count,
