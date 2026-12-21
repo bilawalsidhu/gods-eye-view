@@ -3288,7 +3288,7 @@ export function destroyDetection() {
   _cockpitActive = false;
   _orbitalActive = false;
   _debugBanner = false;
-  if (_hostSurface) _hostSurface.style.display = 'none';
+  // Unregistering the last detection lane hides the host's surface.
   _hostLane?.unregister?.();
   _hostLane = null;
   _surfaceBracketLane?.unregister?.();
@@ -3716,7 +3716,8 @@ function _syncSurfaceVisibility() {
   // removing it is safe).
   governorRequestRender('detection-visibility');
   if (!_hostSurface) return;
-  _hostSurface.style.display = _mode === MODE_OFF ? 'none' : 'block';
+  // The host shows the surface only while it holds ink, and hides it as soon
+  // as the last detection lane switches off (OFF, suspended, the opening).
   _hostSurface.style.opacity = _suspended || openingPlaying() ? '0' : '1';
 }
 
