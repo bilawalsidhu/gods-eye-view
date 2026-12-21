@@ -1,0 +1,194 @@
+// An application's card bodies and the line under each reply: with none
+// registered, the cards draw exactly as before.
+import '../../../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp, defineComponent, h } from 'vue';
+import { createPinia } from 'pinia';
+import ChatResultCard from './ChatResultCard.vue';
+import ChatPanel from './ChatPanel.vue';
+import VoiceCard from './VoiceCard.vue';
+import { useVoiceStore } from '../../stores/voice.js';
+import { answerSlots, setAnswerSlots } from '../../answerSlots.js';
+import { installAnswerHost } from '../../../app/answerHost.js';
+import { presentResult } from '../../../voice/resultDisplay.js';
+import {
+  initialVoiceCardState,
+  voiceCardView,
+} from '../../../voice/voiceCardPresentation.js';
+
+const CHAT_RESULT = {
+  tool: 'x',
+  title: 'T',
+  chips: ['c'],
+  lines: ['l'],
+  notes: ['n'],
+  referents: [{ n: 1, label: 'A' }],
+};
+// The markup both cards had before the slots, captured from the code then.
+const CHAT_BASELINE =
+  '<section class="gev-chat-result" data-tool="x"><div class="gev-chat-result-title">T</div> <div class="gev-chat-result-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul class="gev-chat-result-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label">A</span></span></li></ol></div> <details class="gev-chat-result-notes"><summary>NOTES &amp; SOURCES</summary> <ul class="gev-chat-result-lines"><li>n</li></ul></details></section>';
+const VOICE_RESULT_BASELINE =
+  '<div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label">A</span></span></li></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes"><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li>n</li></ul></details></div>';
+
+function mount(t, component, props, pinia = createPinia()) {
+  const el = document.body.appendChild(document.createElement('div'));
+  const app = createApp({ render: () => h(component, props) });
+  app.use(pinia).mount(el);
+  t.after(() => {
+    app.unmount();
+    el.remove();
+  });
+  return el;
+}
+const clear = (t) => {
+  setAnswerSlots(null);
+  t.after(() => setAnswerSlots(null));
+};
+const Body = defineComponent({
+  props: { card: Object, surface: String },
+  setup: (p) => () =>
+    h('p', { class: 'body', 'data-surface': p.surface }, `body:${p.card.title}`),
+});
+const Footer = defineComponent({
+  props: { results: Array, surface: String },
+  setup: (p) => () =>
+    h(
+      'p',
+      { class: 'footer', 'data-surface': p.surface },
+      p.results.map((r) => r.callId).join(','),
+    ),
+});
+const voiceView = (result, turnResults = []) => ({
+  ...voiceCardView({
+    ...initialVoiceCardState(),
+    visible: true,
+    result,
+    turnResults,
+  }),
+});
+const VOICE_RESULT = {
+  display: { title: 'T', chips: [{ label: 'c' }], lines: ['l'], notes: ['n'] },
+  referents: [{ n: 1, label: 'A' }],
+};
+
+test('no slots: a chat card renders title, chips, lines, rows and notes as today', (t) => {
+  clear(t);
+  const el = mount(t, ChatResultCard, { result: CHAT_RESULT });
+  assert.equal(el.innerHTML, CHAT_BASELINE);
+});
+
+test('no slots: the voice result renders as today, with no footer', (t) => {
+  clear(t);
+  const el = mount(t, VoiceCard, {
+    card: voiceView(VOICE_RESULT, [{ seq: 1, callId: 'a' }]),
+  });
+  const result = el.querySelector('#gev-voice-card-result');
+  assert.equal(result.outerHTML, VOICE_RESULT_BASELINE);
+  assert.equal(el.querySelector('.footer'), null);
+});
+
+test('a registered body replaces title/chips/lines/notes but keeps the numbered rows', (t) => {
+  clear(t);
+  setAnswerSlots({ cardBodies: { k: Body } });
+  const el = mount(t, ChatResultCard, { result: { ...CHAT_RESULT, kind: 'k' } });
+  assert.equal(el.querySelector('.body').textContent, 'body:T');
+  assert.equal(el.querySelector('.body').dataset.surface, 'chat');
+  assert.equal(el.querySelector('.gev-chat-result-title'), null);
+  assert.equal(el.querySelector('.gev-chat-result-chips'), null);
+  assert.equal(el.querySelector('.gev-chat-result-notes'), null);
+  assert.equal(el.querySelector('.gev-result-row-label').textContent, 'A');
+});
+
+test('a kind nobody registered keeps Core markup', (t) => {
+  clear(t);
+  setAnswerSlots({ cardBodies: { k: Body } });
+  const el = mount(t, ChatResultCard, { result: { ...CHAT_RESULT, kind: 'other' } });
+  assert.equal(el.innerHTML, CHAT_BASELINE);
+});
+
+test('the footer gets each reply its own toolResults; none without a footer', (t) => {
+  clear(t);
+  const pinia = createPinia();
+  const store = useVoiceStore(pinia);
+  const chat = {
+    open: true,
+    empty: false,
+    attachments: [],
+    layers: [],
+    suggestions: [],
+    miniReply: '',
+    status: '',
+    rows: 1,
+    draft: '',
+  };
+  store.publishChat([
+    { id: 1, role: 'user', text: 'q' },
+    { id: 2, role: 'assistant', text: 'one', toolResults: [{ seq: 1, callId: 'a' }] },
+    { id: 3, role: 'assistant', text: 'two', toolResults: [{ seq: 2, callId: 'b' }, { seq: 3, callId: 'c' }] },
+    { id: 4, role: 'assistant', text: 'three' },
+  ]);
+  const view = { chat, voicePanel: {}, placement: {}, panel: false };
+  const el = mount(t, ChatPanel, { view }, pinia);
+  assert.equal(el.querySelectorAll('.footer').length, 0, 'none without a footer');
+  setAnswerSlots({ replyFooter: Footer });
+  return Promise.resolve().then(() => new Promise((r) => setImmediate(r))).then(() => {
+    const footers = [...el.querySelectorAll('.footer')];
+    assert.deepEqual(footers.map((f) => f.textContent), ['a', 'b,c', '']);
+    assert.ok(footers.every((f) => f.dataset.surface === 'chat'));
+    assert.equal(
+      footers[0].closest('.gev-chat-message').querySelector('small + span').textContent,
+      'one',
+    );
+  });
+});
+
+test('the voice card draws the body and the footer with surface voice', (t) => {
+  clear(t);
+  setAnswerSlots({ cardBodies: { k: Body }, replyFooter: Footer });
+  const el = mount(t, VoiceCard, {
+    card: voiceView({ ...VOICE_RESULT, kind: 'k' }, [{ seq: 1, callId: 'a' }, { seq: 2, callId: 'b' }]),
+  });
+  const body = el.querySelector('#gev-voice-card-result .body');
+  assert.equal(body.textContent, 'body:T');
+  assert.equal(body.dataset.surface, 'voice');
+  assert.equal(el.querySelector('#gev-voice-card-result-title'), null);
+  assert.equal(el.querySelector('.gev-result-row-label').textContent, 'A');
+  const footer = el.querySelector('.footer');
+  assert.equal(footer.textContent, 'a,b');
+  assert.equal(footer.dataset.surface, 'voice');
+});
+
+test('installAnswerHost sets presenter and slots; destroy clears both', (t) => {
+  clear(t);
+  const OSM = {
+    ok: true,
+    count: 3,
+    kind: 'hospitals',
+    area: 'Berlin',
+    complete: true,
+    referents: [{ n: 1, label: 'A' }],
+    display: { merged: 'A, B, C', caveat: 'Partial; check', source: 'OpenStreetMap' },
+  };
+  const before = presentResult('osm_query', OSM);
+  const host = installAnswerHost({
+    presentResult: () => ({ display: { title: 'P' }, kind: 'k' }),
+    cardBodies: { k: Body },
+    replyFooter: Footer,
+  });
+  assert.equal(answerSlots.replyFooter, Footer);
+  assert.equal(answerSlots.cardBodies.k, Body);
+  assert.equal(presentResult('osm_query', OSM).kind, 'k');
+  host.destroy();
+  assert.equal(answerSlots.replyFooter, null);
+  assert.deepEqual(answerSlots.cardBodies, {});
+  assert.deepEqual(presentResult('osm_query', OSM), before);
+});
+
+test('installAnswerHost with nothing changes nothing', (t) => {
+  clear(t);
+  const host = installAnswerHost();
+  assert.equal(answerSlots.replyFooter, null);
+  assert.deepEqual(answerSlots.cardBodies, {});
+  host.destroy();
+});
