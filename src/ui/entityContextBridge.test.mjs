@@ -2816,6 +2816,76 @@ test('no view reads while the opening plays; one when it ends', (t) => {
   assert.notEqual(store.view, null);
 });
 
+// The phone shell keeps Context's disclosure open while another sheet, or
+// none, covers it: the camera's moves read nothing from the GPU until the
+// Context sheet shows Inspect, which then reads the view at once.
+test('a hidden Inspect reads no view while the camera moves; showing it reads at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const { port, emit } = fakeCameraPort();
+  const unbind = bindRenderer(viewer, { camera: port });
+  const picks = [];
+  const body = document.body;
+  body.classList.add('mobile-shell');
+  body.setAttribute('data-mobile-sheet', 'layers');
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: (_, x, y) => {
+      picks.push([x, y]);
+      return { lon: x - 0.5, lat: y - 0.5 };
+    },
+  });
+  t.after(() => {
+    disconnect();
+    body.classList.remove('mobile-shell');
+    body.removeAttribute('data-mobile-sheet');
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  emit('changed');
+  t.mock.timers.tick(1300);
+  emit('changed');
+  t.mock.timers.tick(1300);
+  emit('moveEnd');
+  body.removeAttribute('data-mobile-sheet');
+  await setImmediate();
+  emit('changed');
+  t.mock.timers.tick(1300);
+  assert.deepEqual(
+    picks,
+    [],
+    'no pick while the flag says open and no sheet shows it',
+  );
+  assert.equal(store.view, null);
+  body.setAttribute('data-mobile-sheet', 'context');
+  await setImmediate();
+  await nextTick();
+  assert.equal(
+    picks.length,
+    5,
+    'the Context sheet reads the centre and corners at once',
+  );
+  assert.equal(store.view.corners.length, 4);
+  body.setAttribute('data-mobile-sheet', 'layers');
+  await setImmediate();
+  await nextTick();
+  picks.length = 0;
+  emit('changed');
+  t.mock.timers.tick(1300);
+  assert.deepEqual(picks, [], 'leaving the sheet stops the reads again');
+});
+
 test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnibar still reads its centre', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pinia = createPinia();
