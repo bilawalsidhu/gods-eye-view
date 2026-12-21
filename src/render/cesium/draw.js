@@ -4623,7 +4623,9 @@ export function createCesiumDraw({
 
   /** Track a patched overlay line for the horizon cull, as built now. */
   function overlayMoved(record, part, item) {
-    part.overlayFrom = flatPositions(item.positions);
+    // Written again in the array it kept: one moved every frame makes
+    // nothing new.
+    part.overlayFrom = flatPositionsInto(part.overlayFrom, item.positions);
     part.overlayShape = overlayShape(item);
     const lines = record.overlayLines;
     const at = lines.findIndex((line) => line.part === part);
@@ -5374,9 +5376,15 @@ export function createCesiumDraw({
       // A draped line that fades with age is built anew: its times may
       // have changed with or without its positions.
       if (aged(item)) return false;
+      // Where it moved to is written in its spare flat positions, which it
+      // takes when it moves (`moveDraped`), giving its old ones as the
+      // spare: one moved every frame makes nothing new. An item sent again
+      // in the list has its own.
       const flat = flatEquals(item.positions, was.positions)
         ? was.positions
-        : flatPositions(item.positions);
+        : flats.has(item.id)
+          ? flatPositions(item.positions)
+          : (was.spareFlat = flatPositionsInto(was.spareFlat, item.positions));
       // A segmented line that moves is built anew, segment by segment (so
       // one that moves every frame is not drawn until it stops: segments
       // are for lines that move only now and then).
@@ -5886,6 +5894,10 @@ export function createCesiumDraw({
     }
     hideRetiring(record, item.id);
     part.solo = true;
+    // Its spare flat positions taken (`patchLines`), its old ones are the
+    // spare.
+    if (flat === part.spareFlat && flat !== part.positions)
+      part.spareFlat = part.positions;
     part.positions = flat;
     part.pendingShow = undefined;
     const positions = linePositions(item);
