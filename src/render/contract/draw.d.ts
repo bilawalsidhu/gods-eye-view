@@ -269,6 +269,15 @@ export interface Placed {
 export interface ViewSheet {
   /** The sheet's URL. */
   image: string;
+  /**
+   * The URL of the same sheet at half size, for a device short of memory:
+   * `cellPx / 2` px cells, each texel its 2 × 2 block of `image`, colour
+   * averaged by alpha and alpha averaged. A renderer drawing sheets at half
+   * size draws this image in place of `image`, as it is, and refuses one of
+   * another size; without it, it draws `image`. Needs an even `cellPx`.
+   * [absent: `image` everywhere]
+   */
+  halfImage?: string;
   cellPx: number;
   columns: number;
   rows: number;

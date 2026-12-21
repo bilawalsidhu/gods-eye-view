@@ -42,3 +42,23 @@ test('the pose key imports no renderer', () => {
   );
   assert.doesNotMatch(source, /from 'cesium'/);
 });
+
+test('a pose its key cannot be made from throws, and the next pose is keyed as itself', () => {
+  const first = { ...pose, position: { x: 1, y: 2, z: 3 } };
+  const key = poseSignature(first);
+  const at = { x: 1000, y: 2, z: 3 };
+  // A heading that reads as the first's number but cannot be written.
+  const heading = {
+    valueOf: () => first.heading,
+    toFixed() {
+      throw new Error('no heading');
+    },
+  };
+  assert.throws(() => poseSignature({ ...first, position: at, heading }));
+  // The same numbers, written: its own key, not the first pose's.
+  assert.equal(
+    poseSignature({ ...first, position: { ...at } }),
+    '100:0:0:1.235:-0.707:0.000',
+  );
+  assert.equal(poseSignature(first), key);
+});

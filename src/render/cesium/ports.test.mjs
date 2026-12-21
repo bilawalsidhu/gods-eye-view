@@ -12,7 +12,7 @@ import {
 import { dropFailedBuildError, updateCameraChanged } from './internals.js';
 import { createNativeClick } from './nativeClick.js';
 
-test('view sheets are halved on a device short of memory, whole elsewhere', () => {
+test('view sheets are drawn at half scale on a device short of memory, whole elsewhere', () => {
   assert.equal(viewSheetScale(), 1);
   assert.equal(viewSheetScale({ touchOnly: false, deviceMemory: 8 }), 1);
   assert.equal(viewSheetScale({ deviceMemory: NaN }), 1);
@@ -22,10 +22,10 @@ test('view sheets are halved on a device short of memory, whole elsewhere', () =
   assert.equal(viewSheetScale({ deviceMemory: 2 }), 0.5);
 });
 
-test('createCesiumPorts registers view sheets at the scale of the device', (t) => {
-  for (const [deviceMemory, scale] of [
-    [undefined, 1],
-    [4, 0.5],
+test('createCesiumPorts draws a sheet’s half-size copy on a device short of memory, else the sheet', (t) => {
+  for (const [deviceMemory, half] of [
+    [undefined, false],
+    [4, true],
   ]) {
     if (deviceMemory !== undefined) {
       Object.defineProperty(navigator, 'deviceMemory', {
@@ -62,7 +62,12 @@ test('createCesiumPorts registers view sheets at the scale of the device', (t) =
       },
     ]);
     const primitive = scene.added.find((p) => typeof p._views === 'function');
-    assert.equal(primitive._views(0).scale, scale);
+    const sheet = primitive._views(0);
+    assert.equal(sheet.half, half);
+    assert.equal(
+      sheet.image,
+      half ? AIRCRAFT_VIEWS.sheet.halfImage : AIRCRAFT_VIEWS.sheet.image,
+    );
     ports.dispose();
   }
 });
