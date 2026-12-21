@@ -2795,11 +2795,14 @@ function asyncViewFixture(t) {
       return ground(...args);
     },
     pickWorldAsync: (_, points) => {
-      const { promise, resolve } = Promise.withResolvers();
+      const { promise, resolve, reject } = Promise.withResolvers();
       reads.push({
         points,
         // The GPU's answer: what the frame had at each point.
         answer: () => resolve(points.map(([x, y]) => ground(_, x, y))),
+        // The renderer went away first.
+        drop: () => resolve(null),
+        fail: () => reject(new Error('depth read timed out')),
       });
       return promise;
     },
@@ -2901,6 +2904,43 @@ test('an answer from the GPU keeps the settle of its read, unless the camera mov
   reads[5].answer();
   await setImmediate();
   assert.deepEqual(published, [true, false, false, false, true]);
+});
+
+test('a failed read falls back to picking point by point only when it is the newest; a dropped one publishes nothing', async (t) => {
+  const { store, reads, syncPicks, published, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  emit('moveEnd');
+  assert.equal(reads.length, 2);
+  reads[0].fail();
+  await setImmediate();
+  assert.deepEqual(syncPicks, [], 'a superseded read does no picking');
+  assert.deepEqual(published, []);
+  reads[1].fail();
+  await setImmediate();
+  assert.deepEqual(
+    syncPicks,
+    [
+      [0.5, 0.5],
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+      [1, 0.25],
+    ],
+    'the centre, the corners, then the side down from the missed corner',
+  );
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(store.view.corners.at(-1), {
+    lat: 0.5,
+    lon: 1,
+    edge: true,
+  });
+  syncPicks.length = 0;
+  emit('moveEnd');
+  reads[2].drop();
+  await setImmediate();
+  assert.deepEqual(syncPicks, []);
+  assert.deepEqual(published, [true]);
 });
 
 test('without asynchronous picks, or with Inspect hidden by the time they arrive, the view is read as before', async (t) => {
