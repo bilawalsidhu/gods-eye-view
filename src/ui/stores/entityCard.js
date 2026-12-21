@@ -944,6 +944,25 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       lastDirectOn.value = null;
   }
 
+  /** Each layer's last seen `stats.nearbyRevision`. */
+  const nearbyRevisions = new Map();
+
+  /** Whether a layer's off-thread Nearby records moved since last seen. */
+  function nearbyAnswerArrived(manager, layerId) {
+    const module = manager?.layers?.get?.(layerId)?.module;
+    if (typeof module?.getNearbyRecords !== 'function') return false;
+    let revision;
+    try {
+      revision = module.getStats?.()?.nearbyRevision;
+    } catch {
+      return false;
+    }
+    if (revision === undefined || nearbyRevisions.get(layerId) === revision)
+      return false;
+    nearbyRevisions.set(layerId, revision);
+    return true;
+  }
+
   function listen(manager) {
     if (subscription.manager === manager) return;
     const previous = subscription;
@@ -972,12 +991,17 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     inViewMemo.clear();
     recentParamsChangeAt.clear();
     pendingPanelRefreshes.clear();
+    nearbyRevisions.clear();
     try {
       next.off = manager?.subscribe?.((change) => {
         if (subscription === next) onLayerChange(change);
       });
       next.offActivity = manager?.subscribeActivity?.(({ type, layerId }) => {
         if (subscription !== next) return;
+        // A layer's Nearby records computed off the main thread arrived
+        // (getNearbyRecords): the panels read that layer again.
+        if (type === 'panel' && nearbyAnswerArrived(manager, layerId))
+          layerRevision.value++;
         // When a moving layer (e.g. Flights) widens/clears a filter and finishes
         // its out-of-band refill, `panel.invalidate()` publishes `type: 'panel'`.
         // Schedule a coalesced cache invalidation + Context recompute so the
@@ -1217,7 +1241,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         changed = true;
       }
     for (const row of rows) {
-      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}`;
+      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}:${row.stats?.nearbyRevision ?? ''}`;
       const kept = cache.get(row.id);
       const refreshByAge =
         entityKind(row.id).moving || row.id === 'wildlife-sightings';
@@ -1963,6 +1987,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             shownLayerName,
             throwOnReadError: true,
             onSnapshotFallback,
+            // The panels read again when off-thread records arrive; an
+            // uncached read (the assistant's export) reads them here.
+            deferred: cache !== false,
           },
         ),
       NEARBY_MOVING_MAX_MS,

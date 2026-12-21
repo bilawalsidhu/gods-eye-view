@@ -540,6 +540,7 @@
     "./layers/satellites/controls": "./src/layers/satellites/controls.js",
     "./layers/satellites/ingestion": "./src/layers/satellites/ingestion.js",
     "./layers/satellites/interaction": "./src/layers/satellites/interaction.js",
+    "./layers/satellites/positions-client": "./src/layers/satellites/positionsClient.js",
     "./layers/satellites/iss-articulation": "./src/layers/satellites/issArticulation.js",
     "./layers/satellites/iss-command": "./src/layers/satellites/issCommand.js",
     "./layers/satellites/iss-model": "./src/layers/satellites/issModel.js",

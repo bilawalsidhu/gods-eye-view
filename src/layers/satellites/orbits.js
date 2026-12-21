@@ -15,6 +15,7 @@ import {
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { ORBIT_PATH_STEPS, ISS_NORAD } from './policy.js';
 import { orbitChevrons } from './orbitChevrons.js';
+import { geodeticState } from './sgp4Geodetic.js';
 import { hypot2, hypot3 } from '../../geo/vector.js';
 
 /** The Earth's rotation rate, rad/s (WGS84). */
@@ -117,33 +118,21 @@ export function createOrbits({ state: layerState, services, parts, source }) {
 
   function propagatePosition(satrec, date) {
     try {
-      const posVel = propagate(satrec, date);
-      if (!posVel.position || typeof posVel.position === 'boolean') return null;
-
-      const gmst = gstime(date);
-      const geo = eciToGeodetic(posVel.position, gmst);
-      const velocity =
-        posVel.velocity && typeof posVel.velocity !== 'boolean'
-          ? posVel.velocity
-          : null;
-      const speedMps = velocity
-        ? hypot3(velocity.x, velocity.y, velocity.z) * 1000
-        : null;
-
-      const latitude = degreesLat(geo.latitude);
-      const longitude = degreesLong(geo.longitude);
+      const state = geodeticState(satrec, date);
+      if (!state) return null;
+      const { latitude, longitude } = state;
       const trackMotion = groundTrackMotion(
-        posVel.position,
-        velocity,
-        gmst,
+        state.position,
+        state.velocity,
+        state.gmst,
         latitude,
         longitude,
       );
       return {
         longitude,
         latitude,
-        altitude: geo.height * 1000, // km → meters
-        speedMps: Number.isFinite(speedMps) ? speedMps : null,
+        altitude: state.altitude,
+        speedMps: state.speedMps,
         groundTrackDeg: trackMotion?.bearingDeg ?? null,
         groundSpeedMps: trackMotion?.groundSpeedMps ?? null,
       };

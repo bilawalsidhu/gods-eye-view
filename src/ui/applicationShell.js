@@ -1595,6 +1595,24 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Suspends detection for `reason`: nothing of it is solved, painted or
+   * drawn until `resumeDetection(reason)`, whatever else resumes it. For a host
+   * that hides the world overlay a while (detection's boxes and labels).
+   * @param {string} reason
+   */
+  suspendDetection(reason) {
+    this.services.suspendDetection(reason);
+  }
+
+  /**
+   * Resumes detection after `suspendDetection(reason)`.
+   * @param {string} reason
+   */
+  resumeDetection(reason) {
+    this.services.resumeDetection(reason);
+  }
+
+  /**
    * Switches the basemap stack and reports whether the switch landed.
    * @param {string} stackId - One of mapStackController.getStacks() ids.
    * @returns {Promise<{ok: boolean, activeStack?: string, error?: string|null, available?: string[]}>}

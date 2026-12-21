@@ -182,6 +182,8 @@ export function createState({ services }) {
 
   /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
   state._panel = null;
+  /** Moves when the positions worker answers (positionsClient.js). */
+  state._nearbyRevision = 0;
 
   /** @type {Set<number>} NORAD ids co-located with the tracked satellite. */
 

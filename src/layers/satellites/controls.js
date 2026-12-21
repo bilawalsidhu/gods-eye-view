@@ -1025,6 +1025,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         // SATCAT refines the classes; when it is stale or unavailable the
         // classes rest on UCS, names and groups alone.
         classEvidence: layerState._satcatState,
+        // Nearby's records come later from the positions worker; this moves
+        // when they arrive (records.js getNearbyRecords).
+        nearbyRevision: layerState._nearbyRevision,
       };
     },
   };

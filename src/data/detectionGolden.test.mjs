@@ -449,6 +449,7 @@ const PORT_SCENES = [
   'portLimb',
   'portVessels',
   'portSatellites',
+  'portFlyOver',
   'portCap',
 ];
 
@@ -509,8 +510,8 @@ test('sources sent through a transport that copies them as postMessage does, at 
 test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {
   const mutant = mutantTree([
     [
-      '(source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) === 0 &&',
-      '(source.flags[slot] & FLAG_TRACKED) === 0 &&',
+      '(source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) !== 0',
+      '(source.flags[slot] & FLAG_TRACKED) !== 0',
     ],
   ]);
   t.after(() => mutant.dispose());
@@ -522,12 +523,26 @@ test('a row the layer hands whatever the horizon is not left out past it: caught
   assert.notEqual(compareWithGolden(readGolden('portLimb'), frames), null);
 });
 
+test('a row the collection kept by the horizon in an earlier pass is tested again: caught (portLimbReuse)', async (t) => {
+  // The collection's horizon test, kept for the pass that made it
+  // (`_rowSeenAbove`), kept for any pass: a paint reading the last
+  // collection again takes contacts the limb has since crossed as on this
+  // side of it.
+  const mutant = mutantTree([
+    ['_rowSeenAbove[i] === _detectionPass &&', '_rowSeenAbove[i] > 0 &&'],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portLimbReuse',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('portLimbReuse'), frames), null);
+});
+
 test('a source taking its first rows to the cap is caught taking a stride (portCap)', async (t) => {
   const mutant = mutantTree([
-    [
-      'cap === n || source.params[PARAM_TAKE_FIRST] === 1',
-      'cap === n',
-    ],
+    ['cap === n || source.params[PARAM_TAKE_FIRST] === 1', 'cap === n'],
   ]);
   t.after(() => mutant.dispose());
   const { frames } = await runInChild({
@@ -536,4 +551,49 @@ test('a source taking its first rows to the cap is caught taking a stride (portC
     variant: `tree:${mutant.root}`,
   });
   assert.notEqual(compareWithGolden(readGolden('portCap'), frames), null);
+});
+
+test('between solves, the satellites a source does not collect as rows still cut the fly-over aperture, by every test of the sweep: caught (portFlyOver)', async (t) => {
+  // Each mutant leaves out a part of placing the satellites' other slots
+  // (`_fillOrbitalScreen`): the whole of it, the rows the sweep placed, or
+  // one of its tests. Each cuts the callouts otherwise.
+  const mutants = {
+    'none placed': [
+      ['    _fillOrbitalScreen(splitIdx);', '    void splitIdx;'],
+    ],
+    'rows left out': [
+      ['if (_orbitalKeptAt[slot] !== stamp) continue;', 'continue;'],
+    ],
+    'past the horizon': [
+      [
+        '        if (\n          !_rowAboveHorizon(\n            kept.occluder,',
+        '        if (\n          false &&\n          !_rowAboveHorizon(\n            kept.occluder,',
+      ],
+    ],
+    'hidden by the spotlight': [
+      [
+        '          _detectionSpotlightHidden(\n            spotlightActive,\n            false,',
+        '          false &&\n          _detectionSpotlightHidden(\n            spotlightActive,\n            false,',
+      ],
+    ],
+    'drawn at level of detail only': [
+      [
+        '(flags[slot] & (FLAG_HIDDEN | FLAG_PIP_LOD)) !== 0 ||',
+        '(flags[slot] & FLAG_HIDDEN) !== 0 ||',
+      ],
+    ],
+  };
+  const golden = readGolden('portFlyOver');
+  for (const [name, edits] of Object.entries(mutants)) {
+    const mutant = mutantTree(edits);
+    t.after(() => mutant.dispose());
+    const { frames } = await runInChild({
+      scene: 'portFlyOver',
+      renderer: RENDERERS.cesium,
+      variant: `tree:${mutant.root}`,
+    });
+    const diff = compareWithGolden(golden, frames);
+    assert.notEqual(diff, null, name);
+    assert.deepEqual(diff.parts, ['draw'], name);
+  }
 });
