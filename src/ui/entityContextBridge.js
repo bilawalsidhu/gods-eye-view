@@ -1,5 +1,6 @@
 import { layerKindOf } from './layerRowState.js';
 import { ref, shallowRef, watch } from 'vue';
+import { libraryEntryIdOf } from '../data/libraryLayerIds.js';
 import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
 import {
@@ -413,6 +414,34 @@ export function installEntityContext({
         layerId: card.layerId,
       }),
     ).catch(() => {});
+  }
+
+  // A Data Library feature is a place on the ground (a power plant, a
+  // camera post): the nearest street-level photo shows what stands there.
+  const canStreetLevel = (card) =>
+    Boolean(omnibar.runner) &&
+    libraryEntryIdOf(card?.layerId) !== null &&
+    Number.isFinite(card?.lat) &&
+    Number.isFinite(card?.lon);
+
+  /**
+   * Opens the photo; resolves to why it did not open (the action's own
+   * line, in the interface language), or null when it opened or was called
+   * off. A click that opens nothing says so on the card.
+   */
+  async function streetLevel(card) {
+    if (!canStreetLevel(card)) return null;
+    let result = null;
+    try {
+      result = await omnibar.runner('show_street_level', {
+        latitude: card.lat,
+        longitude: card.lon,
+      });
+    } catch {
+      // A runner that throws opened nothing, as a failed result.
+    }
+    if (result?.ok || result?.cancelled) return null;
+    return result?.display?.lines?.[0] || t('Street Level is unavailable');
   }
 
   /** Whether `card`'s item is the one selection (src/data/clickSelect.js). */
@@ -1387,6 +1416,8 @@ export function installEntityContext({
       (FOLLOWABLE.has(card?.layerId)
         ? (!auto || Boolean(omnibar.runner)) && !neverMoves(card)
         : Boolean(selfFollowing(card))) && !store.layerOff(card.layerId),
+    streetLevel,
+    canStreetLevel,
     // Where the camera is, so a search prefers what is close by.
     here: () => {
       const pose = camera()?.pose();
