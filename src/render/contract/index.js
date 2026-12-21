@@ -235,6 +235,7 @@ export const PORTS = deepFreeze({
       'rayCast',
     ),
     ['occlusionTest', 'occlusionTest'],
+    ['pickPositionsAsync', 'pickPosition'],
   ]),
   input: Object.fromEntries(
     required(
