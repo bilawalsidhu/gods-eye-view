@@ -5308,5 +5308,6 @@
   "Added {count} files · {name} converted from {system}.": {
     "other": "已添加 {count} 個文件 · {name} 已從 {system} 轉換。"
   },
-  "Converted from {system}": "已從 {system} 轉換"
+  "Converted from {system}": "已從 {system} 轉換",
+  "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項"
 }

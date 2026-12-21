@@ -473,7 +473,7 @@ export function readDbfNames(bytes, cpg) {
   return { names, deleted, records };
 }
 
-/** A record's values as `[field, value]`, read only as far as they are taken. */
+/** A record's non-empty values as `[field, value]`. */
 function* dbfValues(record, fields, read) {
   for (const field of fields) {
     const text = read(record, field);

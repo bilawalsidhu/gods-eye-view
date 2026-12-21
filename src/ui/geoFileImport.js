@@ -11,7 +11,7 @@ import {
   removeImportedDrawing,
   showImportedDrawing,
 } from '../data/geoImportPins.js';
-import { fileLines } from '../data/geoImportShared.js';
+import { fieldCount, fileLines } from '../data/geoImportShared.js';
 import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
 import { flyToFootprint } from './flyToDataSource.js';
@@ -165,7 +165,8 @@ export function initGeoFileImport({
   /**
    * One file's features as areas: `import:<file>:<index>` ids, the file they
    * came from, their name as their only property, and their own fields from
-   * the file (`[name, value]` pairs, or null). Kept per drawing.
+   * the file (`[name, value]` pairs, or null) with how many it has, kept or
+   * not (`fieldCount`). Kept per drawing.
    */
   function featuresOf(item) {
     if (!item?.drawing?.features) return [];
@@ -180,6 +181,7 @@ export function initGeoFileImport({
           source: { importId: item.id, name: item.name },
           properties: feature.name ? { name: feature.name } : {},
           fields: item.fields?.[feature.index] ?? null,
+          fieldCount: fieldCount(item.fields?.[feature.index]),
         }),
       ),
     );

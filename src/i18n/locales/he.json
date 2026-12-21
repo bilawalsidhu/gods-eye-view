@@ -5678,5 +5678,6 @@
     "two": "נוספו {count} קבצים · {name} הומר מ-{system}.",
     "other": "נוספו {count} קבצים · {name} הומר מ-{system}."
   },
-  "Converted from {system}": "הומר מ-{system}"
+  "Converted from {system}": "הומר מ-{system}",
+  "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}"
 }

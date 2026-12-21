@@ -5678,5 +5678,6 @@
     "many": "{count} de arquivos adicionados · {name} convertido de {system}.",
     "other": "{count} arquivos adicionados · {name} convertido de {system}."
   },
-  "Converted from {system}": "Convertido de {system}"
+  "Converted from {system}": "Convertido de {system}",
+  "Details from the file · first {kept} of {count}": "Detalhes do arquivo · os primeiros {kept} de {count}"
 }

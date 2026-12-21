@@ -5493,5 +5493,6 @@
     "one": "{count} Datei hinzugefügt · {name} aus {system} umgerechnet.",
     "other": "{count} Dateien hinzugefügt · {name} aus {system} umgerechnet."
   },
-  "Converted from {system}": "Aus {system} umgerechnet"
+  "Converted from {system}": "Aus {system} umgerechnet",
+  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}"
 }

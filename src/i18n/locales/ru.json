@@ -5863,5 +5863,6 @@
     "many": "Добавлено {count} файлов · {name} преобразован из {system}.",
     "other": "Добавлено {count} файла · {name} преобразован из {system}."
   },
-  "Converted from {system}": "Преобразовано из {system}"
+  "Converted from {system}": "Преобразовано из {system}",
+  "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}"
 }

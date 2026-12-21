@@ -27,6 +27,7 @@ import {
   MAX_IMPORT_ENTITIES,
   boundedImport,
   importFeatureName,
+  fitFieldBudget,
   importFields,
 } from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
@@ -1347,7 +1348,7 @@ export async function loadGeoFile(
         await new Promise((resolve) => setTimeout(resolve));
       }
       // After any fit, so the fields stay with the features kept.
-      fields = geoJsonFields(geojson);
+      fields = fitFieldBudget(geoJsonFields(geojson));
       prepareGeoJson(geojson);
       bytes = null;
       read = readGeoJsonFeatures(geojson, color);
@@ -1375,7 +1376,7 @@ export async function loadGeoFile(
       const normalizedSize = countKmlGeometry(doc);
       if (normalizedSize.over) throw overLimitError(normalizedSize);
       read = readKmlFeatures(doc, { fields: kmlFields });
-      fields = read.fields;
+      fields = fitFieldBudget(read.fields);
     }
   } catch (error) {
     revoke();

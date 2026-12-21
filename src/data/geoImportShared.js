@@ -35,7 +35,14 @@ export function importFeatureName(value) {
 }
 
 /** Most of a feature's own fields kept from a file. */
-export const MAX_IMPORT_FIELDS = 50;
+export const MAX_IMPORT_FIELDS = 200;
+/**
+ * Most field values a file keeps in all (some 40 MB). A file over it keeps
+ * `BUDGET_IMPORT_FIELDS` of each feature instead (`fitFieldBudget`).
+ */
+export const MAX_FILE_FIELD_VALUES = 1_000_000;
+/** The fields of each feature a file over `MAX_FILE_FIELD_VALUES` keeps. */
+export const BUDGET_IMPORT_FIELDS = 50;
 /** Longest field value kept, in characters. */
 const MAX_IMPORT_FIELD_VALUE = 200;
 /** Longest field name kept, in characters. */
@@ -49,6 +56,9 @@ export const MAX_FILE_LINES = 3;
  */
 export const IMPORT_FIELDS = Symbol('import fields');
 
+/** How many fields a feature has, when it kept fewer (`fieldCount`). */
+const FIELD_COUNT = Symbol('field count');
+
 const plainText = (value, max) => {
   const text = String(value)
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
@@ -60,8 +70,8 @@ const plainText = (value, max) => {
 /**
  * A feature's own fields as `[name, value]` pairs in the file's order:
  * numbers stay numbers, anything else becomes short plain text. Empty
- * values are left out, a repeated name keeps its first value, and reading
- * stops at `MAX_IMPORT_FIELDS`.
+ * values are left out, a repeated name keeps its first value, and the
+ * first `MAX_IMPORT_FIELDS` are kept; `fieldCount` counts them all.
  * @param {Iterable<[unknown, unknown]>} entries
  * @returns {Array<[string, string|number]>|null} null when none is left.
  */
@@ -69,7 +79,6 @@ export function importFields(entries) {
   const out = [];
   const seen = new Set();
   for (const [rawName, raw] of entries) {
-    if (out.length >= MAX_IMPORT_FIELDS) break;
     const name = plainText(rawName ?? '', MAX_IMPORT_FIELD_NAME);
     if (!name || seen.has(name) || raw == null) continue;
     let value;
@@ -88,9 +97,36 @@ export function importFields(entries) {
     } else value = plainText(raw, MAX_IMPORT_FIELD_VALUE);
     if (value === '') continue;
     seen.add(name);
-    out.push([name, value]);
+    if (out.length < MAX_IMPORT_FIELDS) out.push([name, value]);
   }
+  if (seen.size > out.length) out[FIELD_COUNT] = seen.size;
   return out.length ? out : null;
+}
+
+/**
+ * How many fields a feature has in its file, the ones it kept and the rest.
+ * @param {Array|null|undefined} fields `importFields`, as kept.
+ */
+export function fieldCount(fields) {
+  return fields?.[FIELD_COUNT] ?? fields?.length ?? 0;
+}
+
+/**
+ * A file's fields (`importFields` by feature) within `MAX_FILE_FIELD_VALUES`:
+ * as they are when within it, else the first `BUDGET_IMPORT_FIELDS` of each
+ * feature, each still counting all of its own.
+ * @param {Array<Array|undefined>} fields
+ */
+export function fitFieldBudget(fields) {
+  let values = 0;
+  for (const own of fields) values += own?.length ?? 0;
+  if (values <= MAX_FILE_FIELD_VALUES) return fields;
+  return fields.map((own) => {
+    if (!own || own.length <= BUDGET_IMPORT_FIELDS) return own;
+    const kept = own.slice(0, BUDGET_IMPORT_FIELDS);
+    kept[FIELD_COUNT] = fieldCount(own);
+    return kept;
+  });
 }
 
 /**

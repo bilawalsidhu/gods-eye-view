@@ -6233,5 +6233,6 @@
     "many": "أُضيف {count} ملفًا · حُوِّل {name} من {system}.",
     "other": "أُضيف {count} ملف · حُوِّل {name} من {system}."
   },
-  "Converted from {system}": "حُوِّل من {system}"
+  "Converted from {system}": "حُوِّل من {system}",
+  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}"
 }

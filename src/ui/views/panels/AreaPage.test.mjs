@@ -967,6 +967,26 @@ test("the file's own fields fold at the foot of the area's block: the first 12, 
   assert.equal($('[data-area-fields-all]'), null);
 });
 
+test("a file over the field budget says how many of the area's fields it kept", async (t) => {
+  const all = Array.from({ length: 168 }, (_, i) => [`F${i}`, `v${i}`]);
+  const file = countries();
+  file.features[1] = { ...file.features[1], fields: all.slice(0, 50), fieldCount: 168 };
+  mount(t, 'import:c1:1', { files: [file] });
+  await settle();
+  const toggle = $('[data-area-fields-toggle]');
+  assert.equal(
+    toggle.querySelector('.drawn-shape-workflows__head').textContent,
+    'Details from the file · first 50 of 168',
+  );
+  toggle.click();
+  await settle();
+  assert.equal(
+    $('[data-area-fields-all]').textContent.replace('›', '').trim(),
+    'Show all 50',
+    'all the kept ones',
+  );
+});
+
 test('the lines chosen for its file show under the title, value by value', async (t) => {
   mount(t, 'import:c1:1', {
     files: [countries(['CONTINENT', 'POP_EST', 'NOT_HERE'])],

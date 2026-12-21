@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { initGeoFileImport } from './geoFileImport.js';
 import { createImportedDrawing } from '../data/geoImportPins.js';
 import { readGeoJsonFeatures } from '../data/geoImportFeatures.js';
+import { importFields } from '../data/geoImportShared.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
 const TWO = {
@@ -226,6 +227,21 @@ test('a restored file keeps the lines chosen for it', async () => {
   });
   assert.deepEqual(t.published().files[0].lines, ['CONTINENT']);
   assert.deepEqual(t.tool.features('import-4')[0].fields, FIELDS[0]);
+});
+
+test('an area counts all its fields, the kept ones and the rest, after a restore too', async () => {
+  const wide = importFields(Array.from({ length: 250 }, (_, i) => [`F${i}`, i]));
+  const t = setup({ fields: [wide] });
+  const [out] = await t.tool.importFiles([file('a.zip')]);
+  const [first, second] = t.tool.features(out.id);
+  assert.equal(first.fields.length, 200);
+  assert.equal(first.fieldCount, 250);
+  assert.equal(second.fieldCount, 0);
+  const r = setup({ fields: [wide] });
+  await r.tool.importFiles([file('a.zip')], {
+    restore: [{ id: 'import-4', color: '#123456', visible: true }],
+  });
+  assert.equal(r.published().files[0].features[0].fieldCount, 250);
 });
 
 test('a restored file is fitted as it was before the reload, without asking again', async () => {

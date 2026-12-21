@@ -1,12 +1,22 @@
 // An imported file keeps each feature's own fields (a Shapefile's .dbf
 // attributes, GeoJSON properties, KML ExtendedData, a GPX description), up to
-// 50 per feature with values cut to 200 characters, empty ones left out.
+// 200 per feature with values cut to 200 characters, empty ones left out. A
+// file whose fields would pass a million values in all keeps the first 50 of
+// each feature instead.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { loadGeoFile } from './geoFileImport.js';
 import { readDbfNames, shapefilesToGeoJson } from './geoImportShapefile.js';
-import { MAX_IMPORT_FIELDS, fileLines, importFields } from './geoImportShared.js';
+import {
+  BUDGET_IMPORT_FIELDS,
+  MAX_FILE_FIELD_VALUES,
+  MAX_IMPORT_FIELDS,
+  fieldCount,
+  fileLines,
+  fitFieldBudget,
+  importFields,
+} from './geoImportShared.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
 const encode = (text) => new TextEncoder().encode(text);
@@ -116,14 +126,46 @@ test('fields keep numbers as numbers and the rest as short plain text', () => {
   assert.equal(importFields([['a', ''], ['', 'x']]), null);
 });
 
-test(`at most ${MAX_IMPORT_FIELDS} fields are kept, the first ones, and a name only once`, () => {
-  const many = Array.from({ length: 168 }, (_, i) => [`F${i}`, i % 3 ? `v${i}` : '']);
+test('every field up to 200 is kept: all 168 of a Natural Earth country', () => {
+  assert.equal(MAX_IMPORT_FIELDS, 200);
+  const many = Array.from({ length: 168 }, (_, i) => [`F${i}`, `v${i}`]);
+  const fields = importFields(many);
+  assert.equal(fields.length, 168);
+  assert.equal(fieldCount(fields), 168);
+  assert.deepEqual(fields[167], ['F167', 'v167']);
+});
+
+test(`at most ${MAX_IMPORT_FIELDS} fields are kept, the first ones, a name only once, and all are counted`, () => {
+  const many = Array.from({ length: 330 }, (_, i) => [`F${i}`, i % 3 ? `v${i}` : '']);
   const fields = importFields([['F1', 'first'], ...many]);
   assert.equal(fields.length, MAX_IMPORT_FIELDS);
   assert.deepEqual(fields[0], ['F1', 'first']);
   assert.ok(!fields.slice(1).some(([name]) => name === 'F1'));
   assert.ok(fields.every(([, value]) => value !== ''));
+  // The 220 non-empty ones of F0..F329, F1 among them, once.
+  assert.equal(fieldCount(fields), 220);
+  assert.equal(fieldCount(null), 0);
 });
+
+test('a file within a million values keeps every field; over it, the first 50 of each feature', () => {
+  assert.equal(MAX_FILE_FIELD_VALUES, 1_000_000);
+  assert.equal(BUDGET_IMPORT_FIELDS, 50);
+  const row = (n) => importFields(Array.from({ length: n }, (_, i) => [`F${i}`, i]));
+  const within = Array.from({ length: 5000 }, () => row(200));
+  within[3] = undefined;
+  assert.equal(fitFieldBudget(within), within, '1,000,000 - 200 values in all');
+  const over = [row(168), undefined, ...Array.from({ length: 5999 }, () => row(168))];
+  const fitted = fitFieldBudget(over);
+  assert.equal(fitted.length, over.length);
+  assert.equal(fitted[1], undefined);
+  assert.equal(fitted[0].length, BUDGET_IMPORT_FIELDS);
+  assert.deepEqual(fitted[0][49], ['F49', 49]);
+  assert.equal(fieldCount(fitted[0]), 168, 'the feature still counts all its fields');
+  const short = fitFieldBudget([row(10), ...over.slice(2)]);
+  assert.equal(short[0].length, 10);
+  assert.equal(fieldCount(short[0]), 10);
+});
+
 
 test('chosen lines are up to three distinct names', () => {
   assert.deepEqual(fileLines(['A', 'B', 'A', '', 7, 'C', 'D']), ['A', 'B', 'C']);
@@ -150,8 +192,8 @@ test('GeoJSON features keep their properties as fields, by their place in the fi
     ['depth', 12.5],
   ]);
   assert.equal(loaded.fields[1] ?? null, null);
-  assert.equal(loaded.fields[2].length, MAX_IMPORT_FIELDS);
-  assert.deepEqual(loaded.fields[2][49], ['P49', 49]);
+  assert.equal(loaded.fields[2].length, 168);
+  assert.deepEqual(loaded.fields[2][167], ['P167', 167]);
 });
 
 test('a GeoJSON member cannot pose as converted fields', async () => {
@@ -198,7 +240,7 @@ test("a Shapefile's .dbf attributes become fields: numbers parsed, empty ones sk
   assert.equal(loaded.fields[0] ?? null, null, 'no .dbf, no fields');
 });
 
-test('a zipped Shapefile keeps the fields of the shapes it draws, capped', async () => {
+test('a zipped Shapefile keeps the fields of the shapes it draws', async () => {
   const fields = Array.from({ length: 60 }, (_, i) => ({ name: `F${i}`, type: 'C', length: 4 }));
   const rows = [fields.map((_, i) => `v${i}`), fields.map((_, i) => (i < 5 ? '' : `w${i}`))];
   const entries = [
@@ -210,9 +252,42 @@ test('a zipped Shapefile keeps the fields of the shapes it draws, capped', async
   });
   loaded.revoke();
   assert.equal(loaded.format, 'shp');
-  assert.equal(loaded.fields[0].length, MAX_IMPORT_FIELDS);
+  assert.equal(loaded.fields[0].length, 60);
   assert.deepEqual(loaded.fields[1][0], ['F5', 'w5']);
 });
+
+/** A zipped point Shapefile of `count` records with `columns` one-digit fields. */
+function wideShapefile(count, columns) {
+  const fields = Array.from({ length: columns }, (_, i) => ({ name: `F${i}`, type: 'N', length: 1 }));
+  const row = fields.map((_, i) => String(i % 10));
+  const points = Array.from({ length: count }, (_, i) => [(i % 360) - 180, Math.floor(i / 360) % 90]);
+  return new File(
+    [storedZip([
+      { name: 'w.shp', data: pointShp(points) },
+      { name: 'w.dbf', data: dbf(fields, Array.from({ length: count }, () => row)) },
+    ])],
+    'w.zip',
+  );
+}
+
+test('a file whose fields pass a million values keeps the first 50 of each area, counting all, on every load', async () => {
+  // 5,001 areas of 200 fields: 1,000,200 values.
+  const file = wideShapefile(5001, 200);
+  const first = await loadGeoFile(file, { viewer: importViewer() });
+  first.revoke();
+  assert.equal(first.fields.length, 5001);
+  assert.equal(first.fields[0].length, BUDGET_IMPORT_FIELDS);
+  assert.equal(fieldCount(first.fields[5000]), 200);
+  // A reload imports the kept bytes again: the same rule, the same fields.
+  const again = await loadGeoFile(new File([await file.arrayBuffer()], file.name), {
+    viewer: importViewer(),
+  });
+  again.revoke();
+  assert.equal(again.fields[4321].length, BUDGET_IMPORT_FIELDS);
+  assert.deepEqual(again.fields[4321], first.fields[4321]);
+  assert.equal(fieldCount(again.fields[4321]), 200);
+});
+
 
 test('KML placemarks keep ExtendedData and a plain description; HTML descriptions are left out', async () => {
   const { DOMParser, XMLSerializer } = new Window();

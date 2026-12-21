@@ -86,10 +86,18 @@ const subtitle = computed(() => {
 
 // An imported feature's own fields from its file: the lines chosen for the
 // file under its name, and all of them under Details from the file, closed
-// at first, the first dozen and then Show all.
+// at first, the first dozen and then Show all. A file that kept only some of
+// an area's fields says how many of how many.
 const FIELDS_SHOWN = 12;
 const imported = computed(() => (area.value && !drawn.value ? area.value : null));
 const fields = computed(() => imported.value?.feature.fields ?? []);
+const fieldsHead = computed(() => {
+  const kept = fields.value.length;
+  const count = imported.value?.feature.fieldCount ?? kept;
+  return count > kept
+    ? t('Details from the file · first {kept} of {count}', { kept: formatNumber(kept), count: formatNumber(count) })
+    : t('Details from the file · {count}', { count: formatNumber(kept) });
+});
 const fieldsOpen = ref(false);
 const allFields = ref(false);
 const shownFields = computed(() =>
@@ -340,7 +348,7 @@ function openRun(run) {
     </div>
     <section v-if="fields.length" class="area-page__fields" data-area-fields :aria-label="t('Details from the file')">
       <UiButton class="area-page__fields-toggle" data-area-fields-toggle :aria-expanded="String(fieldsOpen)" @click="fieldsOpen = !fieldsOpen">
-        <span class="drawn-shape-workflows__head">{{ t('Details from the file · {count}', { count: formatNumber(fields.length) }) }}</span>
+        <span class="drawn-shape-workflows__head">{{ fieldsHead }}</span>
         <span class="drawn-shape-workflows__head area-page__fields-chevron" aria-hidden="true">›</span>
       </UiButton>
       <template v-if="fieldsOpen">
