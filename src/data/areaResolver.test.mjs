@@ -201,6 +201,14 @@ test('a bundled state resolves by name with no lookup', async () => {
   assert.equal(calls.outline.length, 0);
 });
 
+test('a verified outline level takes precedence over a natural region request', async () => {
+  const { resolver } = makeResolver({
+    resolveNamedOutline: async () => ({ ...BAGMATI, adminLevel: 'admin1' }),
+  });
+  const result = await resolver.resolve({ query: 'Bagmati', level: 'natural' });
+  assert.equal(result.record.level, 'admin1');
+});
+
 test('Bagmati goes to the outline ladder and keeps its hole', async () => {
   const { resolver, calls } = makeResolver();
   const result = await resolver.resolve({ query: 'Bagmati province' });

@@ -21,11 +21,12 @@
  *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
  *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
  *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
- *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
+ *   resolveRegionRing(name, {signal}?) → Promise<{name, level?, geometry|ring, prepared?, source?}
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
- *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, prepared,
+ *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
  *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
+ *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
  *   getViewContext() → {lat, lon, viewRadiusKm, bounds?}  (camera-derived)
  *
  * @module data/analystEngine
@@ -1293,6 +1294,7 @@ export function createAnalystEngine(providers) {
     let scopeLabel =
       rememberedPresentation?.scopeLabel || 'anywhere in the loaded data';
     let scopeDetail = rememberedPresentation?.display?.scope || scopeLabel;
+    let scopeAreaLevel = rememberedPresentation?.display?.areaLevel || null;
     // A follow-up re-filters a set that was already scoped, so it only narrows
     // further when a new scope is given.
     const scope = spec.scope || { kind: followUp ? 'anywhere' : 'view' };
@@ -1354,6 +1356,7 @@ export function createAnalystEngine(providers) {
       scopeNote = `region:${region.name}`;
       scopeSource = region.source || null;
       scopeLabel = `over ${region.name}`;
+      scopeAreaLevel = region.level || null;
       const regionSource = region.sourceLabel || region.source;
       scopeDetail = `${scopeLabel}${region.approximate ? ' (approximate outline)' : ''}${regionSource ? ` · ${regionSource}` : ''}`;
     } else if (
@@ -1388,6 +1391,7 @@ export function createAnalystEngine(providers) {
       };
       scopeNote = `area:${area.areaId || scope.kind}`;
       scopeLabel = `inside ${area.name}`;
+      scopeAreaLevel = area.level || null;
       const sourceLabel = area.sourceLabel || area.source;
       scopeDetail = `${scopeLabel}${area.approximate ? ' (approximate outline)' : ''}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
       if (area.areaId) resolvedScope.areaId = area.areaId;
@@ -1422,6 +1426,7 @@ export function createAnalystEngine(providers) {
       scopeLabel = resolvedScope.centeredOn
         ? `within ${resolvedScope.km} km of ${resolvedScope.centeredOn}`
         : `within ${resolvedScope.km} km`;
+      scopeAreaLevel = null;
       scopeDetail = scopeLabel;
     } else if (scope.kind === 'view') {
       const view = providers.getViewContext();
@@ -1433,6 +1438,7 @@ export function createAnalystEngine(providers) {
       // TODO: "in view" is a radius around the camera centre, not the visible
       // footprint; the display detail says so until a footprint scope lands.
       scopeLabel = 'in view';
+      scopeAreaLevel = null;
       scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
     }
     // A fixed scope (an area, or a radius around a given centre) places a
@@ -1544,6 +1550,7 @@ export function createAnalystEngine(providers) {
       rememberedPresentation?.display?.caveat || caveats.join('; ');
     const standingDisplay = {
       scope: scopeDetail,
+      ...(scopeAreaLevel ? { areaLevel: scopeAreaLevel } : {}),
       ...(rememberedPresentation?.display?.window || windows.length
         ? {
             window:

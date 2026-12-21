@@ -25,6 +25,7 @@ import {
 } from './speech.js';
 import {
   formatDate,
+  formatList,
   formatNumber,
   getLocale,
   msg,
@@ -32,8 +33,17 @@ import {
   tn,
   translateKnown,
 } from '../i18n/index.js';
-import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
-import { localizePlaceName } from '../ui/placeNames.js';
+import {
+  layerNameForId,
+  panelLayerName,
+  sourceLabel,
+} from '../ui/layerNames.js';
+import {
+  localizeAreaName,
+  localizePlaceName,
+  UNNAMED_DRAWN_AREA,
+  UNNAMED_OUTLINED_AREA,
+} from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
@@ -59,6 +69,8 @@ function notesOf(...values) {
 // "Al menos 12 aeronaves militares en un radio de 40 km de Los Ángeles" is 67.
 // English keeps the spoken bound, so its card title still equals `say`.
 const SHOWN_HEADLINE_MAX = 120;
+/** The card's line cap (voiceCardPresentation). */
+export const MAX_SHOWN_LINE = 80;
 
 /** Area levels in words. */
 const LEVEL_WORDS = Object.freeze({
@@ -158,6 +170,19 @@ const FIXED_SCOPES = new Map(
   ]),
 );
 
+/** areaActions' names for an unnamed drawing or outline, as whole phrases. */
+const UNNAMED_AREAS = new Map([
+  [UNNAMED_DRAWN_AREA, msg('inside the drawn area')],
+  [UNNAMED_OUTLINED_AREA, msg('inside the outlined area')],
+]);
+
+/** gevActions' fixed area names in a "still loading" note, as whole phrases. */
+const STILL_LOADING_AREAS = new Map([
+  ['this area', msg('{layers} still loading for this area')],
+  [UNNAMED_DRAWN_AREA, msg('{layers} still loading for the drawn area')],
+  [UNNAMED_OUTLINED_AREA, msg('{layers} still loading for the outlined area')],
+]);
+
 /**
  * The engine's scope phrases (analystEngine, the Contacts window in
  * gevActions) as the card shows them. The English is exactly the engine's;
@@ -189,16 +214,51 @@ const SCOPE_PATTERNS = [
     /^within (\d+(?:\.\d+)?) km$/,
     ([, km]) => t('within {radius}', { radius: shownRadius(km) }),
   ],
-  [/^over (.+)$/, ([, region]) => t('over {region}', { region })],
+  // analystEngine's region and area lines: "over Baltic Sea (approximate
+  // outline) · Natural Earth". The source is a name or one of areaActions'
+  // SOURCE_LABELS phrases.
+  [
+    /^(over|inside) (.+?)( \(approximate outline\))?(?: · (.+))?$/,
+    ([, preposition, name, approximate, source], { areaLevel }) =>
+      shownAreaScope(preposition, name, areaLevel, approximate, source),
+  ],
 ];
 
-function shownScope(text) {
-  const scope = String(text || '').trim();
+function shownAreaScope(preposition, name, areaLevel, approximate, source) {
+  const qualifier = approximate ? ` (${t('approximate outline')})` : '';
+  // An approximate area's source is often that same phrase. Say it once.
+  const tail =
+    source && !(approximate && source === 'approximate outline')
+      ? ` · ${translateKnown(source)}`
+      : '';
+  const unnamed = UNNAMED_AREAS.get(name);
+  if (unnamed) return t(unnamed) + qualifier + tail;
+  const scope = (place) =>
+    preposition === 'over'
+      ? t('over {region}', { region: place })
+      : t('inside {area}', { area: place });
+  const place = localizeAreaName(name, areaLevel);
+  const whole = scope(place);
+  // A line with a qualifier or a source fits the card by cutting the name only.
+  const over = whole.length + qualifier.length + tail.length - MAX_SHOWN_LINE;
+  if (over <= 0 || !(qualifier || tail)) return whole + qualifier + tail;
+  return (
+    scope(boundedLabel(place, Math.max(place.length - over, 1))) +
+    qualifier +
+    tail
+  );
+}
+
+function shownScope(text, context = {}) {
+  // Strip external bidi controls before t() adds its own isolates.
+  const scope = String(text || '')
+    .replace(/\p{Bidi_Control}/gu, '')
+    .trim();
   if (!scope) return '';
   if (FIXED_SCOPES.has(scope)) return t(FIXED_SCOPES.get(scope));
   for (const [pattern, show] of SCOPE_PATTERNS) {
     const match = pattern.exec(scope);
-    if (match) return show(match);
+    if (match) return show(match, context);
   }
   return translateKnown(scope);
 }
@@ -209,7 +269,9 @@ function shownAnalystHeadline(result) {
     (layer) => layer.layerKey,
   );
   const noun = analystNounFor(keys);
-  const scope = shownScope(result?.scopeLabel);
+  const scope = shownScope(result?.scopeLabel, {
+    areaLevel: result?.display?.areaLevel,
+  });
   const rawCount = result?.count;
   const hasCount =
     rawCount !== null &&
@@ -308,6 +370,7 @@ export function shownSnapshotTime(iso, now = Date.now()) {
 const FIXED_NOTES = new Map(
   [
     msg('the flights layer loads by viewport'),
+    msg('the ships layer loads by viewport'),
     msg('distance is ground distance, not overhead'),
     msg(
       'the count is a lower bound because at least one layer reached its retained limit.',
@@ -493,6 +556,23 @@ function shownNote(text) {
   return translateStatusMessage(text);
 }
 
+/** gevActions' note on a card whose layers are still loading: "<layers> still loading for <area>". */
+function shownStillLoading(note, result) {
+  const ids = result.layersStillLoading;
+  const match = / still loading for (.+)$/.exec(note);
+  // English keeps the engine's text, which names each layer as the layer list does.
+  if (!match || getLocale() === 'en' || !Array.isArray(ids) || !ids.length)
+    return null;
+  const layers = formatList(ids.map((id) => panelLayerName(id)));
+  const area = match[1];
+  const fixed = STILL_LOADING_AREAS.get(area);
+  if (fixed) return t(fixed, { layers });
+  return t('{layers} still loading for {area}', {
+    layers,
+    area: localizeAreaName(area, result.display?.areaLevel),
+  });
+}
+
 /** Feed states as the card's chips show them; the values stay English. */
 const FEED_STATE_LABELS = Object.freeze({
   loading: msg('loading'),
@@ -546,7 +626,9 @@ function analystCard(result, args = {}) {
       title: shownAnalystHeadline(result),
       // The precise scope, unless the title already says exactly that.
       lines: [
-        display.scope !== result.scopeLabel ? shownScope(display.scope) : null,
+        display.scope !== result.scopeLabel
+          ? shownScope(display.scope, { areaLevel: display.areaLevel })
+          : null,
         shownWindow(display.window),
       ].filter(Boolean),
       chips: [
@@ -562,7 +644,9 @@ function analystCard(result, args = {}) {
       // overflow in its existing Notes disclosure rather than dropping them.
       preserveNotes: true,
       notes: [
-        ...notesOf(result.coverage?.note, display.caveat).map(shownNote),
+        ...notesOf(result.coverage?.note, display.caveat).map(
+          (note) => shownStillLoading(note, result) || shownNote(note),
+        ),
         ...(unanswered.length
           ? [
               t('Not answered: {layers}', {

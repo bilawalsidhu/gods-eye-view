@@ -251,3 +251,21 @@ test('a server geocoder that failed is not replaced by the keyless one', async (
   });
   await assert.rejects(places.resolve('Paris'), /Geocode HTTP 502/);
 });
+
+test('a lookup names the page language and is cached apart per language', async () => {
+  const requests = [];
+  let language = 'sv';
+  const places = createGeocodePlaceService({
+    language: () => language,
+    fetchImpl: async (url) => {
+      requests.push(new URL(url, 'http://localhost').searchParams.get('lang'));
+      return Response.json(answer);
+    },
+  });
+  await places.resolve('Tokyo');
+  await places.resolve('Tokyo');
+  language = 'en';
+  await places.resolve('Tokyo');
+  // English asks without `lang`.
+  assert.deepEqual(requests, ['sv', null]);
+});
