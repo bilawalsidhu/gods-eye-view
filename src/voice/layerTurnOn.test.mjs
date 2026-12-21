@@ -50,12 +50,21 @@ const quakes = () =>
 
 async function runnerWith(
   layers,
-  { styleManager, placeSearch, callTurnMs } = {},
+  { styleManager, placeSearch, callTurnMs, viewBox } = {},
 ) {
   const { createGevActionRunner } = await import('./gevActions.js');
   const dataManager = new DataLayerManager(fakeVoiceViewer());
   for (const layer of layers) dataManager.register(layer);
   const viewer = fakeVoiceViewer();
+  // The view box in degrees, as Cesium's corner picks give it in radians.
+  if (viewBox)
+    viewer.camera.computeViewRectangle = () =>
+      Object.fromEntries(
+        Object.entries(viewBox).map(([edge, deg]) => [
+          edge,
+          (deg * Math.PI) / 180,
+        ]),
+      );
   bindFakeCesiumCamera(viewer);
   const runner = createGevActionRunner({
     viewer,
@@ -328,6 +337,83 @@ test('an area count on a layer loaded around the view also asks its live feed, f
   });
   assert.equal(filtered.liveFeedSearches, undefined);
   assert.match(filtered.loadedAroundView, /vessels_in_area/);
+  runner.dispose();
+});
+
+const noVessels = () =>
+  fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getAnalystRecords: () => [],
+  });
+test('an in-view count that finds nothing also asks the live feed over the view box', async () => {
+  const { runner, dataManager } = await runnerWith([noVessels()], {
+    viewBox: { west: -122.6, south: 37.6, east: -122, north: 38 },
+  });
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const empty = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(empty.ok, true, empty.error);
+  assert.equal(empty.count, 0);
+  assert.deepEqual(empty.liveFeedSearches, [
+    {
+      layerKey: 'ais-live-vessels',
+      tool: 'vessels_in_area',
+      args: { area: { bbox: [-122.6, 37.6, -122, 38] } },
+      countedOver:
+        'the view (west, south, east, north: -122.6, 37.6, -122, 38)',
+    },
+  ]);
+  // A filtered count only names the call; one that found records adds nothing.
+  const filtered = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'destination', op: 'contains', value: 'SAVANNAH' }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  runner.dispose();
+});
+
+test('an in-view count with the whole globe in view adds no feed search', async () => {
+  // The 3D view box spans the whole globe when fewer than two screen
+  // corners hit it (src/render/stub/viewRectangle.js).
+  const { runner, dataManager } = await runnerWith([noVessels()], {
+    viewBox: { west: -180, south: -90, east: 180, north: 90 },
+  });
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const empty = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(empty.ok, true, empty.error);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.liveFeedSearches, undefined);
+  assert.equal(empty.loadedAroundView, undefined);
+  runner.dispose();
+});
+
+test('an in-view count on a layer following the world clock into the past does not ask the live feed', async (t) => {
+  const { worldClock } = await import('../time/worldClock.js');
+  worldClock.seek(Date.now() - 24 * 3600_000);
+  worldClock.pause();
+  // The layer follows the clock, as its snapshot timeline makes it do.
+  const release = worldClock.hold('ais-live-vessels');
+  t.after(() => {
+    release();
+    worldClock.goLive();
+  });
+  const { runner, dataManager } = await runnerWith([noVessels()], {
+    viewBox: { west: -122.6, south: 37.6, east: -122, north: 38 },
+  });
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const past = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(past.count, 0);
+  // The live feed counts the present, not the time the view shows.
+  assert.equal(past.liveFeedSearches, undefined);
+  assert.equal(past.loadedAroundView, undefined);
   runner.dispose();
 });
 
