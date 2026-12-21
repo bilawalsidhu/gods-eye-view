@@ -115,12 +115,18 @@ test('parallel calls that finish out of order keep call order', async (t) => {
 });
 
 test('results arriving after the reply exists are inserted in call order', async (t) => {
-  const { send, call, result, answer, lastReply } = chat(t);
+  const { session, send, call, result, lastReply } = chat(t);
   await send('hi');
   call('c1', 'osm_query');
   call('c2', 'osm_query');
   result('c2', 'osm_query');
-  answer();
+  session.emit({
+    type: 'transcript',
+    role: 'assistant',
+    itemId: 'r1',
+    text: 'Done.',
+    final: true,
+  });
   result('c1', 'osm_query');
   assert.deepEqual(
     lastReply().toolResults.map((r) => r.callId),
@@ -215,5 +221,52 @@ test('no host: chat messages and the voice card view keep their old fields', asy
     'turnResults',
     'user',
     'visible',
+  ]);
+});
+
+test('a late result from a stopped turn is not a tool result of the next turn', async (t) => {
+  const { ui, send, call, result, answer, lastReply } = chat(t);
+  await send('first');
+  call('c1', 'osm_query');
+  ui.emit('chat-stop');
+  await send('second');
+  result('c1', 'osm_query');
+  call('c9', 'osm_query');
+  result('c9', 'osm_query');
+  answer('r2');
+  assert.deepEqual(
+    lastReply().toolResults.map((r) => [r.seq, r.callId]),
+    [[1, 'c9']],
+  );
+});
+
+test('voice turnResults start fresh after a spoken answer, not after a delta', () => {
+  const call = (callId) => ({ type: 'action-call', callId, name: 'osm_query' });
+  const done = (callId) => ({
+    type: 'action-result',
+    callId,
+    name: 'osm_query',
+    result: { ok: true },
+  });
+  const ids = (state) =>
+    voiceCardView(state).turnResults.map((r) => [r.seq, r.callId]);
+  const spoken = (final) => ({
+    type: 'transcript',
+    role: 'assistant',
+    text: 'Done.',
+    final,
+  });
+  let state = [call('a'), done('a'), spoken(true), call('b'), done('b')].reduce(
+    reduceVoiceCard,
+    initialVoiceCardState(),
+  );
+  assert.deepEqual(ids(state), [[1, 'b']]);
+  state = [call('a'), spoken(false), call('b'), done('b'), done('a')].reduce(
+    reduceVoiceCard,
+    initialVoiceCardState(),
+  );
+  assert.deepEqual(ids(state), [
+    [1, 'a'],
+    [2, 'b'],
   ]);
 });

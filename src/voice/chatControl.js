@@ -191,6 +191,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   }
   // `card` is null for a tool that shows nothing; `toolResult` is frozen so
   // Vue does not make the raw result reactive.
+  // A null `toolResult` is a late result: only its card (if any) is kept.
   function attachTurnResult(card, toolResult) {
     if (latestReply?.entry) {
       const entry = latestReply.entry;
@@ -200,12 +201,13 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
           card,
         );
       }
-      entry.toolResults = bySeq(entry.toolResults || [], toolResult);
+      if (toolResult)
+        entry.toolResults = bySeq(entry.toolResults || [], toolResult);
       publishMessages();
       return;
     }
     if (card) pendingTurnResults = bySeq(pendingTurnResults, card);
-    pendingToolResults = bySeq(pendingToolResults, toolResult);
+    if (toolResult) pendingToolResults = bySeq(pendingToolResults, toolResult);
   }
   const preview = (text) => ui.update('chat', { miniReply: text });
   // The reveal writes only the message list each frame. The minimized bar's
@@ -320,15 +322,21 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         const key = event.callId || event.name;
         const callArgs = activeCallArgs.get(key) || {};
         activeCallArgs.delete(key);
-        const seq = callSeq.get(key) ?? ++turnSeq;
+        const recorded = callSeq.has(key);
+        // A result with a call id this turn never made is a late one from a
+        // stopped turn.
+        const late = !recorded && Boolean(event.callId);
+        const seq = recorded ? callSeq.get(key) : late ? 0 : ++turnSeq;
         callSeq.delete(key);
-        const toolResult = Object.freeze({
-          seq,
-          tool: event.name,
-          callId: event.callId || null,
-          args: callArgs,
-          result: event.result,
-        });
+        const toolResult = late
+          ? null
+          : Object.freeze({
+              seq,
+              tool: event.name,
+              callId: event.callId || null,
+              args: callArgs,
+              result: event.result,
+            });
         const shown = presentResult(event.name, event.result, callArgs);
         if (shown) {
           const card = {

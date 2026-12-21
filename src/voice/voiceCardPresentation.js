@@ -53,6 +53,7 @@ export function initialVoiceCardState() {
     result: null,
     turnResults: [],
     turnCalls: 0,
+    answered: false,
     announce: '',
   };
 }
@@ -80,6 +81,7 @@ function newTurn(state) {
     result: null,
     turnResults: [],
     turnCalls: 0,
+    answered: false,
   };
 }
 
@@ -174,20 +176,26 @@ export function reduceVoiceCard(state, event) {
         ...state,
         assistant,
         assistantResponse: event.responseId || null,
+        answered: state.answered || Boolean(event.final),
         announce: event.final ? caption(text) : state.announce,
       });
     }
     case 'action-call': {
       const stepSeq = state.stepSeq + 1;
+      // A call after a spoken answer starts the next answer's results.
+      const fresh = Boolean(state.answered);
+      const turnCalls = (fresh ? 0 : state.turnCalls || 0) + 1;
       return reveal({
         ...state,
         stepSeq,
-        turnCalls: (state.turnCalls || 0) + 1,
+        turnCalls,
+        answered: false,
+        ...(fresh && { turnResults: [] }),
         steps: [
           ...state.steps,
           {
             id: stepSeq,
-            seq: (state.turnCalls || 0) + 1,
+            seq: turnCalls,
             callId: event.callId || null,
             name: event.name,
             label: planStepLabel(event.name, event.arguments || {}),
