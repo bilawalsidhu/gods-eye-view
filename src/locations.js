@@ -322,10 +322,16 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     !signal?.aborted && (beforeFly === null || beforeFly() !== false);
   const center = options.beforeRecover ? recoveryCenter(viewer) : undefined;
   // An explicit bias (a named city the place belongs to) replaces the view's.
-  const outcome = await placeSearch.geocode(query, {
+  const geocoded = await placeSearch.geocode(query, {
     bias: options.bias || viewportBias(viewer),
     signal,
   });
+  // A caller may screen the answer (a voice fly-to refuses a partial match
+  // that names another place); recovery still asks the service itself.
+  const outcome =
+    typeof options.screenGeocode === 'function'
+      ? options.screenGeocode(geocoded) || geocoded
+      : geocoded;
   signal?.throwIfAborted();
   if (options.beforeRecover?.() === false) return CANCELLED_SEARCH;
   const result = outcome.place;

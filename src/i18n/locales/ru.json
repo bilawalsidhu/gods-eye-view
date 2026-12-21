@@ -4629,6 +4629,8 @@
   "The flights layer is not enabled": "Слой рейсов не включён",
   "the flights layer loads by viewport": "слой рейсов загружается по области вида",
   "the ships layer loads by viewport": "слой судов загружается по области вида",
+  "counted by the live feed": "подсчитано по потоку в реальном времени",
+  "the map is still loading": "карта ещё загружается",
   "approximate outline": "приблизительный контур",
   "drawn by hand": "нарисовано вручную",
   "map outline": "контур на карте",
