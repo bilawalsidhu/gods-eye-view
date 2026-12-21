@@ -9287,6 +9287,7 @@
       "src/data/aircraftModelLighting.js",
       "src/data/aircraftRecession.js",
       "src/data/approxDistance.js",
+      "src/data/bundledJson.js",
       "src/data/clickSelect.js",
       "src/data/contactPlayback.js",
       "src/data/contactTrailRenderer.js",
