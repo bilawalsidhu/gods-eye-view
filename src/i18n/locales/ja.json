@@ -4305,6 +4305,8 @@
   "The flights layer is not enabled": "フライトレイヤーが有効になっていません",
   "the flights layer loads by viewport": "フライトレイヤーは表示範囲ごとに読み込まれます",
   "the ships layer loads by viewport": "船舶レイヤーは表示範囲ごとに読み込まれます",
+  "counted by the live feed": "ライブフィードで数えました",
+  "the map is still loading": "地図はまだ読み込み中です",
   "approximate outline": "おおよその輪郭",
   "drawn by hand": "手描き",
   "map outline": "地図上の輪郭",

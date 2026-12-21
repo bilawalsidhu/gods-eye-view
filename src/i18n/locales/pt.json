@@ -4521,6 +4521,8 @@
   "The flights layer is not enabled": "A camada de voos não está ativada",
   "the flights layer loads by viewport": "a camada de voos carrega conforme a vista",
   "the ships layer loads by viewport": "a camada de embarcações carrega conforme a vista",
+  "counted by the live feed": "contado pelo feed ao vivo",
+  "the map is still loading": "o mapa ainda está carregando",
   "approximate outline": "contorno aproximado",
   "drawn by hand": "desenhado à mão",
   "map outline": "contorno no mapa",
