@@ -5641,5 +5641,6 @@
   "Show news from everywhere": "הצגת חדשות מכל מקום",
   "Hotspot": "מוקד",
   "All hotspots": "כל המוקדים",
-  "Draw or select a shape first.": "שרטט או בחר צורה תחילה."
+  "Draw or select a shape first.": "שרטט או בחר צורה תחילה.",
+  "{name} opacity": "אטימות של {name}"
 }

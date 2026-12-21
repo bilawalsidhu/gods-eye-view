@@ -6181,5 +6181,6 @@
   "Show news from everywhere": "عرض الأخبار من كل مكان",
   "Hotspot": "بؤرة ساخنة",
   "All hotspots": "كل البؤر الساخنة",
-  "Draw or select a shape first.": "ارسم شكلًا أو اختره أولًا."
+  "Draw or select a shape first.": "ارسم شكلًا أو اختره أولًا.",
+  "{name} opacity": "عتامة {name}"
 }
