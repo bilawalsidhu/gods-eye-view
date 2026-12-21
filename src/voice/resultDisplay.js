@@ -847,7 +847,10 @@ let presenter = null;
  * keep Core's. A card may carry `kind` (a string) and `extra` (an object);
  * both are passed through to the card view untouched. A presenter that
  * throws, or returns a card without a title, is ignored. Cancelled and silent
- * results never reach it. Pass null to remove it.
+ * results never reach it. Pass null to remove it. The presented card is also
+ * what the numbered references read (`referents.js` calls `presentResult`), so
+ * a card that drops `referents` leaves nothing to number. The presenter must
+ * be pure and must not depend on `args`, which only some callers pass.
  * @param {((name: string, result: object, args: object, card: object|null) => object|null|undefined)|null} fn
  */
 export function setResultPresenter(fn) {

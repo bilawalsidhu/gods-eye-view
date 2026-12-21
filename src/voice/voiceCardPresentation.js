@@ -51,6 +51,8 @@ export function initialVoiceCardState() {
     steps: [],
     stepSeq: 0,
     result: null,
+    turnResults: [],
+    turnCalls: 0,
     announce: '',
   };
 }
@@ -76,6 +78,8 @@ function newTurn(state) {
     assistantResponse: null,
     steps: [],
     result: null,
+    turnResults: [],
+    turnCalls: 0,
   };
 }
 
@@ -178,16 +182,19 @@ export function reduceVoiceCard(state, event) {
       return reveal({
         ...state,
         stepSeq,
+        turnCalls: (state.turnCalls || 0) + 1,
         steps: [
           ...state.steps,
           {
             id: stepSeq,
+            seq: (state.turnCalls || 0) + 1,
             callId: event.callId || null,
             name: event.name,
             label: planStepLabel(event.name, event.arguments || {}),
             status: 'running',
             detail: '',
             annotationIds: [],
+            args: event.arguments || {},
           },
         ].slice(-MAX_STEPS),
       });
@@ -220,6 +227,21 @@ export function reduceVoiceCard(state, event) {
       );
       // A result for a call this turn never showed is stale.
       if (next === state) return state;
+      // `seq` is the call's position in this turn.
+      const matched = next.steps.find(
+        (step, index) => step !== state.steps[index],
+      );
+      const turnResults = [
+        ...(state.turnResults || []),
+        Object.freeze({
+          seq: matched.seq,
+          tool: event.name,
+          callId: event.callId || null,
+          args: matched.args || {},
+          result,
+        }),
+      ].sort((a, b) => a.seq - b.seq);
+      next.turnResults = turnResults;
       // One adapter decides what a result shows; a silent lookup or a
       // refusal without a question informs the model and leaves the card.
       const shown = presentResult(event.name, result);
@@ -381,6 +403,7 @@ export function voiceCardView(state) {
       detail: step.detail || '',
     })),
     result: formatResultCardView(state.result),
+    turnResults: state.turnResults || [],
     announce: state.announce || '',
   };
 }
