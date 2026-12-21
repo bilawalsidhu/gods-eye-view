@@ -369,23 +369,25 @@ export function createOrbits({ state: layerState, services, parts, source }) {
         : { status: 'not-found' };
     }
     const q = text.toLowerCase();
-    const rows = [...layerState._catalog].filter(([, sat]) => sat.satrec);
-    const exact = rows.filter(
-      ([, sat]) => String(sat.name).toLowerCase() === q,
-    );
+    // Each entry's name is read in its own step: an entry is valid only
+    // until the catalog's next step.
+    const rows = [];
+    for (const [noradId, sat] of layerState._catalog)
+      if (sat.satrec) rows.push([noradId, sat.name]);
+    const exact = rows.filter(([, name]) => String(name).toLowerCase() === q);
     const matches = exact.length
       ? exact
-      : rows.filter(([, sat]) => String(sat.name).toLowerCase().includes(q));
+      : rows.filter(([, name]) => String(name).toLowerCase().includes(q));
     if (!matches.length) return { status: 'not-found' };
     if (matches.length > 1)
       return {
         status: 'ambiguous',
         candidates: matches
           .slice(0, 8)
-          .map(([noradId, sat]) => ({ noradId, name: sat.name })),
+          .map(([noradId, name]) => ({ noradId, name })),
         totalMatches: matches.length,
       };
-    return { status: 'ok', noradId: matches[0][0], name: matches[0][1].name };
+    return { status: 'ok', noradId: matches[0][0], name: matches[0][1] };
   }
 
   /**

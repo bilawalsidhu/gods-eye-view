@@ -269,10 +269,13 @@ export function createCockpitSubject({ state: layerState, parts }) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
       const noradId = layerState._trackedNorad;
+      // The frame's sample first: it reads the catalog, which would end the
+      // entry read for the subject.
+      const fix = parts.tracking._getTrackedFramePosition();
       return satelliteCockpitInfo(
         noradId,
         layerState._catalog.get(noradId),
-        parts.tracking._getTrackedFramePosition(),
+        fix,
       );
     },
 
