@@ -5289,5 +5289,19 @@
   "Details from the file · {count}": "ファイルの詳細 · {count}",
   "Details from the file": "ファイルの詳細",
   "Show all {count}": "すべて表示（{count}）",
-  "Lines: up to {count}": "行：最大{count}"
+  "Lines: up to {count}": "行：最大{count}",
+  "OVER THE LIMIT": "上限超過",
+  "simplified ~{distance}": "簡略化 約{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "other": "{name}には{count}個の図形があります。表示できるのは{limit}個までです。"
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "other": "{name}には{count}個の図形と{points}個の点があります。表示できる点は{limit}個までです。"
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "other": "収まるように簡略化 · 全{count}個の図形、詳細を約{distance}落とす"
+  },
+  "Load the first {count} shapes": {
+    "other": "最初の{count}個の図形を読み込む"
+  }
 }

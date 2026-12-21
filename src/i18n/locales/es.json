@@ -5649,5 +5649,27 @@
   "Details from the file · {count}": "Detalles del archivo · {count}",
   "Details from the file": "Detalles del archivo",
   "Show all {count}": "Mostrar los {count}",
-  "Lines: up to {count}": "Líneas: hasta {count}"
+  "Lines: up to {count}": "Líneas: hasta {count}",
+  "OVER THE LIMIT": "SUPERA EL LÍMITE",
+  "simplified ~{distance}": "simplificado ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "{name} tiene {count} forma. Se pueden mostrar hasta {limit} formas.",
+    "many": "{name} tiene {count} formas. Se pueden mostrar hasta {limit} formas.",
+    "other": "{name} tiene {count} formas. Se pueden mostrar hasta {limit} formas."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "{name} tiene {count} forma con {points} puntos. Se pueden mostrar hasta {limit} puntos.",
+    "many": "{name} tiene {count} formas con {points} puntos. Se pueden mostrar hasta {limit} puntos.",
+    "other": "{name} tiene {count} formas con {points} puntos. Se pueden mostrar hasta {limit} puntos."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Simplificar para que quepa · {count} forma, unos {distance} menos de detalle",
+    "many": "Simplificar para que quepa · las {count} formas, unos {distance} menos de detalle",
+    "other": "Simplificar para que quepa · las {count} formas, unos {distance} menos de detalle"
+  },
+  "Load the first {count} shapes": {
+    "one": "Cargar la primera forma ({count})",
+    "many": "Cargar las primeras {count} formas",
+    "other": "Cargar las primeras {count} formas"
+  }
 }

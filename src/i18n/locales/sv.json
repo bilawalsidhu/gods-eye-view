@@ -5469,5 +5469,23 @@
   "Details from the file · {count}": "Uppgifter från filen · {count}",
   "Details from the file": "Uppgifter från filen",
   "Show all {count}": "Visa alla {count}",
-  "Lines: up to {count}": "Rader: upp till {count}"
+  "Lines: up to {count}": "Rader: upp till {count}",
+  "OVER THE LIMIT": "ÖVER GRÄNSEN",
+  "simplified ~{distance}": "förenklad ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "{name} har {count} form. Upp till {limit} former kan visas.",
+    "other": "{name} har {count} former. Upp till {limit} former kan visas."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "{name} har {count} form med {points} punkter. Upp till {limit} punkter kan visas.",
+    "other": "{name} har {count} former med {points} punkter. Upp till {limit} punkter kan visas."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Förenkla så att den ryms · {count} form, cirka {distance} mindre detalj",
+    "other": "Förenkla så att den ryms · alla {count} former, cirka {distance} mindre detalj"
+  },
+  "Load the first {count} shapes": {
+    "one": "Läs in den första {count} formen",
+    "other": "Läs in de första {count} formerna"
+  }
 }

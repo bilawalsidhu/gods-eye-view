@@ -423,6 +423,7 @@ function pick() {
               <UiIcon name="chevron_right" :size="null" />
               <UiIcon class="areas-group__mark" :name="group.icon" :size="null" />
               <span class="areas-group__title" :title="group.title">{{ group.title }}</span>
+              <span v-if="group.note" class="areas-group__note" data-area-group-note>{{ group.note }}</span>
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
             <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>

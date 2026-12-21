@@ -6189,5 +6189,39 @@
   "Details from the file · {count}": "تفاصيل من الملف · {count}",
   "Details from the file": "تفاصيل من الملف",
   "Show all {count}": "عرض الكل ({count})",
-  "Lines: up to {count}": "الأسطر: حتى {count}"
+  "Lines: up to {count}": "الأسطر: حتى {count}",
+  "OVER THE LIMIT": "تجاوز الحد",
+  "simplified ~{distance}": "مُبسَّط ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "zero": "يحتوي {name} على {count} شكل. يمكن عرض ما يصل إلى {limit} شكل.",
+    "one": "يحتوي {name} على شكل واحد ({count}). يمكن عرض ما يصل إلى {limit} شكل.",
+    "two": "يحتوي {name} على شكلين ({count}). يمكن عرض ما يصل إلى {limit} شكل.",
+    "few": "يحتوي {name} على {count} أشكال. يمكن عرض ما يصل إلى {limit} شكل.",
+    "many": "يحتوي {name} على {count} شكلًا. يمكن عرض ما يصل إلى {limit} شكل.",
+    "other": "يحتوي {name} على {count} شكل. يمكن عرض ما يصل إلى {limit} شكل."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "zero": "يحتوي {name} على {count} شكل بها {points} نقطة. يمكن عرض ما يصل إلى {limit} نقطة.",
+    "one": "يحتوي {name} على شكل واحد ({count}) به {points} نقطة. يمكن عرض ما يصل إلى {limit} نقطة.",
+    "two": "يحتوي {name} على شكلين ({count}) بهما {points} نقطة. يمكن عرض ما يصل إلى {limit} نقطة.",
+    "few": "يحتوي {name} على {count} أشكال بها {points} نقطة. يمكن عرض ما يصل إلى {limit} نقطة.",
+    "many": "يحتوي {name} على {count} شكلًا بها {points} نقطة. يمكن عرض ما يصل إلى {limit} نقطة.",
+    "other": "يحتوي {name} على {count} شكل بها {points} نقطة. يمكن عرض ما يصل إلى {limit} نقطة."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "zero": "تبسيط ليتسع · {count} شكل، بتفاصيل أقل بنحو {distance}",
+    "one": "تبسيط ليتسع · شكل واحد ({count})، بتفاصيل أقل بنحو {distance}",
+    "two": "تبسيط ليتسع · الشكلان ({count})، بتفاصيل أقل بنحو {distance}",
+    "few": "تبسيط ليتسع · كل الأشكال الـ{count}، بتفاصيل أقل بنحو {distance}",
+    "many": "تبسيط ليتسع · كل الأشكال الـ{count}، بتفاصيل أقل بنحو {distance}",
+    "other": "تبسيط ليتسع · كل الأشكال الـ{count}، بتفاصيل أقل بنحو {distance}"
+  },
+  "Load the first {count} shapes": {
+    "zero": "تحميل أول {count} شكل",
+    "one": "تحميل الشكل الأول ({count})",
+    "two": "تحميل أول شكلين ({count})",
+    "few": "تحميل أول {count} أشكال",
+    "many": "تحميل أول {count} شكلًا",
+    "other": "تحميل أول {count} شكل"
+  }
 }

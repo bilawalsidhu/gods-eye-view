@@ -5289,5 +5289,19 @@
   "Details from the file · {count}": "文件中的詳細信息 · {count}",
   "Details from the file": "文件中的詳細信息",
   "Show all {count}": "全部顯示（{count}）",
-  "Lines: up to {count}": "行：最多 {count} 個"
+  "Lines: up to {count}": "行：最多 {count} 個",
+  "OVER THE LIMIT": "超出上限",
+  "simplified ~{distance}": "已簡化 約{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "other": "{name} 有 {count} 個形狀。最多可顯示 {limit} 個形狀。"
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "other": "{name} 有 {count} 個形狀，共 {points} 個點。最多可顯示 {limit} 個點。"
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "other": "簡化以適配 · 全部 {count} 個形狀，細節減少約 {distance}"
+  },
+  "Load the first {count} shapes": {
+    "other": "加載前 {count} 個形狀"
+  }
 }

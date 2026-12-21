@@ -401,3 +401,15 @@ test('grouped by kind, a file with nothing to list keeps a group of its own', ()
     ],
   );
 });
+
+test('a file simplified to fit says so on its group', () => {
+  const model = areaGroups({
+    files: [{ ...file('import-1', 2), simplified: 270 }, file('import-2', 1)],
+  });
+  assert.equal(model.groups[0].note, 'simplified ~270 m');
+  assert.equal(model.groups[1].note, null);
+  const far = areaGroups({
+    files: [{ ...file('import-1', 2), simplified: 1300 }],
+  });
+  assert.equal(far.groups[0].note, 'simplified ~1.3 km');
+});

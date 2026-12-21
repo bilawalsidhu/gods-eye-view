@@ -196,7 +196,13 @@ test('the lines chosen for a file are published with it, up to three', async () 
   const t = setup({ fields: FIELDS });
   const [out] = await t.tool.importFiles([file('a.zip')]);
   assert.equal(
-    t.act('setGeoImportLines', out.id, ['POP_EST', 'CONTINENT', 'POP_EST', 'A', 'B']),
+    t.act('setGeoImportLines', out.id, [
+      'POP_EST',
+      'CONTINENT',
+      'POP_EST',
+      'A',
+      'B',
+    ]),
     true,
   );
   assert.deepEqual(t.published().files[0].lines, ['POP_EST', 'CONTINENT', 'A']);
@@ -210,9 +216,29 @@ test('a restored file keeps the lines chosen for it', async () => {
   const t = setup({ fields: FIELDS });
   await t.tool.importFiles([file('a.zip')], {
     restore: [
-      { id: 'import-4', color: '#123456', visible: true, lines: ['CONTINENT', 7] },
+      {
+        id: 'import-4',
+        color: '#123456',
+        visible: true,
+        lines: ['CONTINENT', 7],
+      },
     ],
   });
   assert.deepEqual(t.published().files[0].lines, ['CONTINENT']);
   assert.deepEqual(t.tool.features('import-4')[0].fields, FIELDS[0]);
+});
+
+test('a restored file is fitted as it was before the reload, without asking again', async () => {
+  const t = setup();
+  await t.tool.importFiles([file('counties.zip')], {
+    restore: [
+      {
+        id: 'import-2',
+        color: '#123456',
+        visible: true,
+        fit: { simplify: 263.4 },
+      },
+    ],
+  });
+  assert.deepEqual(t.loads[0].fit, { simplify: 263.4 });
 });

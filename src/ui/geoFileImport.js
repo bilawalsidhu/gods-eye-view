@@ -92,6 +92,8 @@ export function initGeoFileImport({
   let dragDepth = 0;
   let cameraIntent = 0;
   let hint = '';
+  // A file over the limits waiting for the person's choice (`askFit`).
+  let asking = null;
   const lifetime = new AbortController();
   let removeMapSource;
 
@@ -187,6 +189,9 @@ export function initGeoFileImport({
   /** Publish the file list and hint; the view renders them. */
   function present() {
     return publish({
+      // A file over the limits: its counts and the fits it offers, until the
+      // person picks one (`fitGeoImport`).
+      overLimit: asking?.overLimit ?? null,
       // The files with their features, for the Areas tab. The feature lists
       // stay raw: a file may hold twenty thousand.
       files: imports.map((item) => {
@@ -200,6 +205,8 @@ export function initGeoFileImport({
           features: markRaw([...list]),
           // The fields shown under each of its areas' names.
           lines: [...item.lines],
+          ...(item.fit ? { fit: item.fit } : {}),
+          ...(item.simplified ? { simplified: item.simplified } : {}),
         };
       }),
       rows: imports.map((item) => ({
@@ -329,12 +336,13 @@ export function initGeoFileImport({
    * a Shapefile's parts chosen together as one.
    * @param {Iterable<File>} files
    * @param {{restore?: Array<{id: string, color: string, visible: boolean,
-   *   lines?: string[]}>}} [options] `restore[i]` gives `files[i]` back the
-   *   id, color, shown state and chosen lines it had before a reload, without
-   *   flying the camera. An id already in use is ignored and the file takes
-   *   a fresh one.
+   *   lines?: string[], fit?: object}>}} [options] `restore[i]` gives
+   *   `files[i]` back the id, color, shown state, chosen lines and fit to the
+   *   limits it had before a reload, without flying the camera or asking
+   *   again. An id already in use is ignored and the file takes a fresh one.
    * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
-   *   removed?: number, error?: string}>>}
+   *   removed?: number, error?: string, cancelled?: boolean}>>} `cancelled`:
+   *   a file over the limits the person chose not to load.
    */
   function importFiles(files, { restore } = {}) {
     // A Shapefile's .shp, .dbf and .prj chosen together import as one file.
@@ -374,11 +382,28 @@ export function initGeoFileImport({
           ? saved.color
           : COLORS[colorAt % COLORS.length];
       let loaded;
+      let fit = saved?.fit ?? null;
       try {
         // Parts picked together become one zipped file: what is kept for a
         // reload is then that file's bytes, like any other import's.
         if (file?.shapefileParts) file = await shapefilePartsFile(file);
-        loaded = await load(file, { viewer, color, signal: lifetime.signal });
+        for (;;) {
+          try {
+            loaded = await load(file, {
+              viewer,
+              color,
+              signal: lifetime.signal,
+              ...(fit ? { fit } : {}),
+            });
+            break;
+          } catch (error) {
+            // Over the limits: the person picks a fit, and it is read again.
+            if (fit || destroyed || !error?.overLimit) throw error;
+            fit = await askFit(error.overLimit);
+            if (!fit) break;
+            setHint(t('Reading {name}…', { name: fileName }));
+          }
+        }
       } catch (error) {
         outcomes.push({
           name: fileName,
@@ -393,6 +418,11 @@ export function initGeoFileImport({
                   )
               : t('That file could not be read.'),
         });
+        continue;
+      }
+      if (!loaded) {
+        if (destroyed) break;
+        outcomes.push({ name: fileName, ok: false, cancelled: true });
         continue;
       }
       if (destroyed) {
@@ -439,6 +469,8 @@ export function initGeoFileImport({
         drawing: loaded.drawing,
         revoke: loaded.revoke,
         refreshGround: loaded.refreshGround,
+        fit: loaded.fit ?? null,
+        simplified: loaded.simplified,
       };
       imports.push(item);
       if (!item.visible) showImportedDrawing(item.drawing, false);
@@ -462,6 +494,32 @@ export function initGeoFileImport({
     }
     if (!destroyed) setHint(summarize(outcomes));
     return outcomes;
+  }
+
+  /**
+   * Show a file's over-limit card and wait for the person's choice: the fit
+   * to load it with, or null for Cancel (and when the import is destroyed).
+   */
+  function askFit(overLimit) {
+    return new Promise((resolve) => {
+      asking = { overLimit, resolve };
+      setHint('');
+    });
+  }
+  /** The card's buttons: 'simplify', 'first' or 'cancel'. */
+  function chooseFit(choice) {
+    if (!asking) return false;
+    const { overLimit, resolve } = asking;
+    let fit = null;
+    if (choice === 'simplify' && overLimit.simplify)
+      fit = { simplify: overLimit.simplify.tolerance };
+    else if (choice === 'first' && overLimit.first > 0)
+      fit = { first: overLimit.first };
+    else if (choice !== 'cancel') return false;
+    asking = null;
+    present();
+    resolve(fit);
+    return true;
   }
 
   // ---- controls ----------------------------------------------------------
@@ -495,6 +553,7 @@ export function initGeoFileImport({
     flyToGeoImportFeature: (id, index) => handle.flyToFeature(id, index),
     highlightGeoImportFeature: highlightFeature,
     setGeoImportLines: setLines,
+    fitGeoImport: chooseFit,
   });
 
   // ---- drop onto the globe ----------------------------------------------
@@ -546,7 +605,7 @@ export function initGeoFileImport({
     fileBytes: (id) => find(id)?.source ?? null,
     list: () =>
       imports.map(
-        ({ id, name, format, entityCount, removed, visible, lines }) => ({
+        ({ id, name, format, entityCount, removed, visible, lines, fit }) => ({
           id,
           name,
           format,
@@ -554,6 +613,7 @@ export function initGeoFileImport({
           removed,
           visible,
           lines: [...lines],
+          ...(fit ? { fit } : {}),
         }),
       ),
     setVisible,
@@ -606,6 +666,8 @@ export function initGeoFileImport({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      asking?.resolve(null);
+      asking = null;
       disconnect();
       highlight.destroy();
       lifetime.abort();
@@ -630,12 +692,14 @@ export function initGeoFileImport({
 
 /**
  * One line for the hint after an import batch.
- * @param {Array<{name: string, ok: boolean, error?: string, removed?: number}>} outcomes
+ * @param {Array<{name: string, ok: boolean, error?: string, removed?: number,
+ *   cancelled?: boolean}>} outcomes
  * @returns {string}
  */
 export function summarize(outcomes) {
-  const failed = outcomes.filter((o) => !o.ok);
-  const added = outcomes.length - failed.length;
+  // A file the person chose not to load (Cancel on its card) says nothing.
+  const failed = outcomes.filter((o) => !o.ok && !o.cancelled);
+  const added = outcomes.filter((o) => o.ok).length;
   const parts = [];
   if (added)
     parts.push(

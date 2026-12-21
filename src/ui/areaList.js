@@ -317,6 +317,12 @@ export function areaGroups({
         title: file.name,
         color: file.color ?? null,
         icon: 'category',
+        // A file simplified to fit the import's limits says by how much.
+        note: file.simplified
+          ? t('simplified ~{distance}', {
+              distance: formatDistanceText(file.simplified),
+            })
+          : null,
       },
       rows,
       rowSort,

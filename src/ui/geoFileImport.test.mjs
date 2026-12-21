@@ -352,7 +352,12 @@ test('destroy removes every file and listener and the window handle', async () =
     assert.equal(t.viewer.container.listeners.length, 0);
     assert.equal(t.document.listeners.length, 0);
     assert.equal(t.actions(), null, 'the view is disconnected');
-    assert.deepEqual(t.shown(), { files: [], rows: [], hint: '' });
+    assert.deepEqual(t.shown(), {
+      overLimit: null,
+      files: [],
+      rows: [],
+      hint: '',
+    });
     assert.equal(globalThis.window.__gevGeoImport, undefined);
     assert.equal(t.tool.diagnostics().destroyed, true);
   } finally {
@@ -811,4 +816,123 @@ test('Zoom on an area flies to that feature', async () => {
   assert.equal(t.act('flyToGeoImportFeature', first.id, 1), true);
   assert.equal(t.act('flyToGeoImportFeature', first.id, 9), false);
   assert.deepEqual(flights, ['file']);
+});
+
+/** A loader for a file over the limit: it asks until it is told how to fit. */
+function overLimitLoad(loads) {
+  const overLimit = {
+    name: 'counties.zip',
+    over: 'positions',
+    shapes: 3235,
+    points: 1_033_837,
+    limit: 250_000,
+    first: 522,
+    simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+  };
+  return async (f, opts) => {
+    loads.push(opts);
+    if (!opts.fit) {
+      const error = new GeoImportError('That file is over the limit.');
+      error.overLimit = overLimit;
+      throw error;
+    }
+    return {
+      drawing: { show: true },
+      name: f.name,
+      format: 'shp',
+      entityCount: opts.fit.first ?? 3235,
+      removed: 0,
+      fit: opts.fit,
+      ...(opts.fit.simplify ? { simplified: 270 } : {}),
+      revoke() {},
+    };
+  };
+}
+const turns = async (until) => {
+  for (let turn = 0; turn < 50 && !until(); turn += 1)
+    await new Promise((r) => setImmediate(r));
+};
+
+test('a file over the limit asks how to fit it, and Simplify loads it simplified', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  assert.deepEqual(t.shown().overLimit, {
+    name: 'counties.zip',
+    over: 'positions',
+    shapes: 3235,
+    points: 1_033_837,
+    limit: 250_000,
+    first: 522,
+    simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+  });
+  assert.equal(t.added.length, 0, 'nothing loads while it asks');
+  t.act('fitGeoImport', 'simplify');
+  const [out] = await done;
+  assert.equal(out.ok, true);
+  assert.deepEqual(loads.at(-1).fit, { simplify: 263.4 });
+  assert.equal(t.shown().overLimit, null);
+  assert.equal(t.added.length, 1);
+  const [shown] = t.shown().files;
+  assert.deepEqual(shown.fit, { simplify: 263.4 });
+  assert.equal(shown.simplified, 270);
+  assert.deepEqual(t.tool.list()[0].fit, { simplify: 263.4 });
+  assert.equal(t.shown().hint, 'Added 1 file.');
+});
+
+test('Load the first shapes loads them; Cancel loads nothing and says nothing', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  let done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.act('fitGeoImport', 'first');
+  await done;
+  assert.deepEqual(loads.at(-1).fit, { first: 522 });
+  assert.equal(t.shown().files[0].simplified, undefined);
+
+  done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  const asked = loads.length;
+  t.act('fitGeoImport', 'cancel');
+  const [out] = await done;
+  assert.equal(out.ok, false);
+  assert.equal(out.cancelled, true);
+  assert.equal(loads.length, asked, 'not read again');
+  assert.equal(t.shown().overLimit, null);
+  assert.equal(t.tool.list().length, 1);
+  assert.equal(t.shown().hint, '');
+});
+
+test('a choice the file does not offer is not taken', async () => {
+  const loads = [];
+  const load = overLimitLoad(loads);
+  const t = setup({
+    load: async (f, opts) => {
+      try {
+        return await load(f, opts);
+      } catch (error) {
+        error.overLimit = { ...error.overLimit, simplify: null };
+        throw error;
+      }
+    },
+  });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.act('fitGeoImport', 'simplify');
+  await new Promise((r) => setImmediate(r));
+  assert.ok(t.shown().overLimit, 'still asking');
+  t.act('fitGeoImport', 'cancel');
+  await done;
+});
+
+test('destroy while it asks loads nothing', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.tool.destroy();
+  await done;
+  assert.equal(loads.length, 1);
+  assert.equal(t.added.length, 0);
 });

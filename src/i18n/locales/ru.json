@@ -5829,5 +5829,31 @@
   "Details from the file · {count}": "Сведения из файла · {count}",
   "Details from the file": "Сведения из файла",
   "Show all {count}": "Показать все ({count})",
-  "Lines: up to {count}": "Строки: до {count}"
+  "Lines: up to {count}": "Строки: до {count}",
+  "OVER THE LIMIT": "СВЕРХ ЛИМИТА",
+  "simplified ~{distance}": "упрощено ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "В {name} {count} фигура. Показать можно до {limit} фигур.",
+    "few": "В {name} {count} фигуры. Показать можно до {limit} фигур.",
+    "many": "В {name} {count} фигур. Показать можно до {limit} фигур.",
+    "other": "В {name} {count} фигуры. Показать можно до {limit} фигур."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "В {name} {count} фигура с {points} точками. Показать можно до {limit} точек.",
+    "few": "В {name} {count} фигуры с {points} точками. Показать можно до {limit} точек.",
+    "many": "В {name} {count} фигур с {points} точками. Показать можно до {limit} точек.",
+    "other": "В {name} {count} фигуры с {points} точками. Показать можно до {limit} точек."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Упростить до лимита · {count} фигура, примерно на {distance} меньше деталей",
+    "few": "Упростить до лимита · все {count} фигуры, примерно на {distance} меньше деталей",
+    "many": "Упростить до лимита · все {count} фигур, примерно на {distance} меньше деталей",
+    "other": "Упростить до лимита · все {count} фигуры, примерно на {distance} меньше деталей"
+  },
+  "Load the first {count} shapes": {
+    "one": "Загрузить первую {count} фигуру",
+    "few": "Загрузить первые {count} фигуры",
+    "many": "Загрузить первые {count} фигур",
+    "other": "Загрузить первые {count} фигуры"
+  }
 }

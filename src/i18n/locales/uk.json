@@ -5829,5 +5829,31 @@
   "Details from the file · {count}": "Відомості з файлу · {count}",
   "Details from the file": "Відомості з файлу",
   "Show all {count}": "Показати всі ({count})",
-  "Lines: up to {count}": "Рядки: до {count}"
+  "Lines: up to {count}": "Рядки: до {count}",
+  "OVER THE LIMIT": "ПОНАД ЛІМІТ",
+  "simplified ~{distance}": "спрощено ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "У {name} {count} фігура. Показати можна до {limit} фігур.",
+    "few": "У {name} {count} фігури. Показати можна до {limit} фігур.",
+    "many": "У {name} {count} фігур. Показати можна до {limit} фігур.",
+    "other": "У {name} {count} фігури. Показати можна до {limit} фігур."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "У {name} {count} фігура з {points} точками. Показати можна до {limit} точок.",
+    "few": "У {name} {count} фігури з {points} точками. Показати можна до {limit} точок.",
+    "many": "У {name} {count} фігур з {points} точками. Показати можна до {limit} точок.",
+    "other": "У {name} {count} фігури з {points} точками. Показати можна до {limit} точок."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Спростити до ліміту · {count} фігура, приблизно на {distance} менше деталей",
+    "few": "Спростити до ліміту · усі {count} фігури, приблизно на {distance} менше деталей",
+    "many": "Спростити до ліміту · усі {count} фігур, приблизно на {distance} менше деталей",
+    "other": "Спростити до ліміту · усі {count} фігури, приблизно на {distance} менше деталей"
+  },
+  "Load the first {count} shapes": {
+    "one": "Завантажити першу {count} фігуру",
+    "few": "Завантажити перші {count} фігури",
+    "many": "Завантажити перші {count} фігур",
+    "other": "Завантажити перші {count} фігури"
+  }
 }

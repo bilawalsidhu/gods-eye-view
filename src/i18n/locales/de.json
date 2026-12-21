@@ -5469,5 +5469,23 @@
   "Details from the file · {count}": "Details aus der Datei · {count}",
   "Details from the file": "Details aus der Datei",
   "Show all {count}": "Alle {count} zeigen",
-  "Lines: up to {count}": "Zeilen: bis zu {count}"
+  "Lines: up to {count}": "Zeilen: bis zu {count}",
+  "OVER THE LIMIT": "ÜBER DEM LIMIT",
+  "simplified ~{distance}": "vereinfacht ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "{name} hat {count} Form. Bis zu {limit} Formen können angezeigt werden.",
+    "other": "{name} hat {count} Formen. Bis zu {limit} Formen können angezeigt werden."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "{name} hat {count} Form mit {points} Punkten. Bis zu {limit} Punkte können angezeigt werden.",
+    "other": "{name} hat {count} Formen mit {points} Punkten. Bis zu {limit} Punkte können angezeigt werden."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "Passend vereinfachen · {count} Form, etwa {distance} weniger Detail",
+    "other": "Passend vereinfachen · alle {count} Formen, etwa {distance} weniger Detail"
+  },
+  "Load the first {count} shapes": {
+    "one": "Erste {count} Form laden",
+    "other": "Die ersten {count} Formen laden"
+  }
 }

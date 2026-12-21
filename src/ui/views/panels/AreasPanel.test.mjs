@@ -823,3 +823,17 @@ test('a file with fields of its own offers Choose lines for this file in its ⋮
   boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
   assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'import-2', ['DEPTH']]);
 });
+
+test('a simplified file is marked on its group', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [{ ...importFile('import-1', 2), simplified: 270 }],
+  });
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-1"] [data-area-group-note]').textContent.trim(),
+    'simplified ~270 m',
+  );
+});

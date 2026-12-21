@@ -1857,6 +1857,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A file simplified to fit the import's limits: a line of its own under
+   the file's name, which keeps the head's width, in the amber of the card
+   that offered it (GeoImport.vue). */
+.areas-group__fold:has(.areas-group__note) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.areas-group__fold:has(.areas-group__note) .areas-group__title {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: start;
+}
+.areas-group__note {
+  order: 1;
+  flex-basis: 100%;
+  padding-inline-start: calc(1.05rem + 0.9rem + 12px);
+  color: rgba(255, 207, 138, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
 .areas-group__count {
   margin-left: auto;
   color: rgba(225, 236, 242, 0.72);

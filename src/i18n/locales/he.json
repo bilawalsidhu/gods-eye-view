@@ -5649,5 +5649,27 @@
   "Details from the file · {count}": "פרטים מהקובץ · {count}",
   "Details from the file": "פרטים מהקובץ",
   "Show all {count}": "הצגת כל ה־{count}",
-  "Lines: up to {count}": "שורות: עד {count}"
+  "Lines: up to {count}": "שורות: עד {count}",
+  "OVER THE LIMIT": "מעל המגבלה",
+  "simplified ~{distance}": "מפושט ~{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "one": "ב-{name} יש צורה {count}. אפשר להציג עד {limit} צורות.",
+    "two": "ב-{name} יש {count} צורות. אפשר להציג עד {limit} צורות.",
+    "other": "ב-{name} יש {count} צורות. אפשר להציג עד {limit} צורות."
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "one": "ב-{name} יש צורה {count} עם {points} נקודות. אפשר להציג עד {limit} נקודות.",
+    "two": "ב-{name} יש {count} צורות עם {points} נקודות. אפשר להציג עד {limit} נקודות.",
+    "other": "ב-{name} יש {count} צורות עם {points} נקודות. אפשר להציג עד {limit} נקודות."
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "one": "פישוט כדי להתאים · צורה {count}, בערך {distance} פחות פירוט",
+    "two": "פישוט כדי להתאים · כל {count} הצורות, בערך {distance} פחות פירוט",
+    "other": "פישוט כדי להתאים · כל {count} הצורות, בערך {distance} פחות פירוט"
+  },
+  "Load the first {count} shapes": {
+    "one": "טעינת הצורה הראשונה ({count})",
+    "two": "טעינת {count} הצורות הראשונות",
+    "other": "טעינת {count} הצורות הראשונות"
+  }
 }
