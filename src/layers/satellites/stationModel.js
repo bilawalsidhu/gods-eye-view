@@ -1,6 +1,7 @@
 import { eciToGeodetic, gstime, propagate } from 'satellite.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { headingPitchRollOfAxes } from '../../geo/frames.js';
+import { orbitShellKm } from './orbitShell.js';
 import {
   copyInto,
   distance,
@@ -54,6 +55,10 @@ import {
  * @property {number} companionRadiusM Objects within this of the station,
  *   orbit against orbit, are docked to it.
  * @property {number} companionCoarseM Only dots within this are checked.
+ * @property {number} [companionShellMarginKm] How far apart, beyond the
+ *   docked radius, two orbits' shells must be for an object to be passed
+ *   over by the scan. Default `COMPANION_SHELL_MARGIN_KM`; Infinity passes
+ *   nothing over.
  * @property {number} companionScanMs How often the docked set is rescanned.
  * @property {readonly string[]} localAxes Which flight axis each of the
  *   model's local axes points along (see ISS_MODEL_LOCAL_AXES).
@@ -91,6 +96,27 @@ const STATION_MODEL_UNLOAD_AFTER_MS = 60_000;
  * update, and a model that is not ready is not sent).
  */
 const STATION_MODEL_RETRY_AFTER_MS = 30_000;
+
+/**
+ * Margin of the docked scan's shell test (`_buildShellSkips`): an object is
+ * passed over only when its orbit's shell and the station's are more than
+ * the docking radius and this apart. The shells (orbitShell.js) bound the
+ * mean-element radii and SGP4's drag; what is left is the short-period J2
+ * terms, the gap between Kozai and Brouwer mean motion, and, for deep-space
+ * orbits, the lunar, solar and resonance terms over the elements' age (at
+ * most seven days). Measured over ±7 days, those take an object at most
+ * about 10 km below its perigee (an equatorial orbit) or 5 km above its
+ * apogee in LEO and 20 km (Molniya) in deep space, so at most about 40 km
+ * for a pair; 100 km covers that more than twice. With no margin at all,
+ * orbits just beyond the radius are missed (companionShell.test.mjs).
+ */
+export const COMPANION_SHELL_MARGIN_KM = 100;
+/**
+ * A shell list holds while the scanned time stays within this of the time
+ * it was built at, and is built again beyond it (the shells widen with the
+ * time from the elements' epoch).
+ */
+const COMPANION_SHELL_HORIZON_MS = 6 * 3_600_000;
 
 /** Default apparent pixel size matching the ISS hero dot at `maxDistanceM`. */
 export const STATION_DOT_MATCH_PX = 18;
@@ -372,6 +398,27 @@ export function createStationModel(
   /** Wall-clock ms since when the model has not been drawn, or null. */
   let undrawnSince = null;
   let lastCompanionScanMs = Number.NEGATIVE_INFINITY;
+  /**
+   * Per core id, by index in `_coreIds`: 1 when its orbit can never come
+   * within the docking radius of the station's (`_buildShellSkips`). Built
+   * once a catalog revision (and on the station's elements changing, or the
+   * scanned time leaving `COMPANION_SHELL_HORIZON_MS`); grown, never shrunk.
+   */
+  let shellSkips = new Uint8Array(0);
+  /** What the shell list was built for: the id array, its length, the catalog revision, the station's elements. */
+  let shellIds = null;
+  let shellLength = -1;
+  let shellRevision = Number.NaN;
+  let shellStation = null;
+  /** The scanned times the shell list holds for, ms. */
+  let shellFromMs = 0;
+  let shellToMs = -1;
+  /** How many core ids the shell list passes over. */
+  let shellSkipped = 0;
+  const shellMarginKm =
+    spec.companionShellMarginKm ?? COMPANION_SHELL_MARGIN_KM;
+  const stationShell = new Float64Array(2);
+  const objectShell = new Float64Array(2);
   /** The tracked docked object whose ring alpha was dimmed for close-up, or null. */
   let companionRingFaded = null;
   const scratchPosition = vec();
@@ -563,7 +610,8 @@ export function createStationModel(
     // up), so their spacing only rules out what is nowhere near. Whether an
     // object is docked is read from both orbits at one instant.
     const date = new Date(layerState.now());
-    const stationTeme = _temeKm(layerState._catalog.get(norad)?.satrec, date);
+    const stationSatrec = layerState._catalog.get(norad)?.satrec;
+    const stationTeme = _temeKm(stationSatrec, date);
     if (!stationPosition || !stationTeme) {
       if (handedCompanions.size) _releaseCompanions();
       return;
@@ -571,22 +619,97 @@ export function createStationModel(
     // The core ids by index: an iterator would make a result for each id
     // while the scan runs unoptimized (the first scans of a page).
     const coreIds = layerState._coreIds;
-    if (coreIds?.length > 0)
-      for (let i = 0; i < coreIds.length; i++)
-        _scanCompanion(
-          coreIds[i],
-          stationPosition,
-          stationTeme,
-          date,
-          suppress,
-        );
-    else
+    if (coreIds?.length > 0) {
+      const atMs = date.getTime();
+      if (
+        coreIds !== shellIds ||
+        coreIds.length !== shellLength ||
+        (layerState._catalogRevision ?? -1) !== shellRevision ||
+        stationSatrec !== shellStation ||
+        !(atMs >= shellFromMs && atMs <= shellToMs)
+      )
+        _buildShellSkips(coreIds, stationSatrec, atMs);
+      for (let i = 0; i < coreIds.length; i++) {
+        const noradId = coreIds[i];
+        // Passed over, it would be found not docked: so it is when it was
+        // not before, and nothing changes.
+        if (
+          shellSkips[i] === 1 &&
+          !dockedByOrbit.has(noradId) &&
+          !handedCompanions.has(noradId)
+        )
+          continue;
+        _scanCompanion(noradId, stationPosition, stationTeme, date, suppress);
+      }
+    } else
       for (const noradId of layerState._points.keys())
         _scanCompanion(noradId, stationPosition, stationTeme, date, suppress);
     // Through `forEach` and functions made once, as the ids above: an
     // iterator would make a result for each.
     dockedByOrbit.forEach(_forgetGoneDocked);
     handedCompanions.forEach(_forgetGoneHanded);
+  }
+
+  /**
+   * Mark the core ids whose orbit can never come within the docked radius
+   * of the station's (`shellSkips`): their shells (orbitShell.js) are more
+   * than `companionRadiusM` and `COMPANION_SHELL_MARGIN_KM` apart while the
+   * scanned time is within `COMPANION_SHELL_HORIZON_MS` of `atMs`. Docking
+   * needs the orbits within that radius whatever the dots show, so such an
+   * object never docks; one docked already (held to the wider undocking
+   * radius) is scanned in full whatever its mark. An object without a shell
+   * (elements missing, odd or old) is never passed over, nor is any when the
+   * station has none.
+   * @param {number[]} coreIds
+   * @param {object|undefined} stationSatrec
+   * @param {number} atMs The scanned time, ms.
+   */
+  function _buildShellSkips(coreIds, stationSatrec, atMs) {
+    shellIds = coreIds;
+    shellLength = coreIds.length;
+    shellRevision = layerState._catalogRevision ?? -1;
+    shellStation = stationSatrec;
+    shellFromMs = atMs - COMPANION_SHELL_HORIZON_MS;
+    shellToMs = atMs + COMPANION_SHELL_HORIZON_MS;
+    if (shellSkips.length < coreIds.length)
+      shellSkips = new Uint8Array(coreIds.length);
+    else shellSkips.fill(0);
+    shellSkipped = 0;
+    if (
+      !orbitShellKm(
+        stationSatrec,
+        atMs,
+        COMPANION_SHELL_HORIZON_MS,
+        stationShell,
+      )
+    )
+      return;
+    const apartKm = spec.companionRadiusM / 1000 + shellMarginKm;
+    for (let i = 0; i < coreIds.length; i++) {
+      const noradId = coreIds[i];
+      if (noradId === norad) continue;
+      if (
+        orbitShellKm(
+          layerState._catalog.get(noradId)?.satrec,
+          atMs,
+          COMPANION_SHELL_HORIZON_MS,
+          objectShell,
+        ) &&
+        (objectShell[0] - stationShell[1] > apartKm ||
+          stationShell[0] - objectShell[1] > apartKm)
+      ) {
+        shellSkips[i] = 1;
+        shellSkipped++;
+      }
+    }
+  }
+
+  /** Whether the last shell list passes over `noradId` (tests). */
+  function _companionShellSkipped(noradId) {
+    if (!shellIds) return false;
+    for (let i = 0; i < shellLength; i++)
+      if (shellIds[i] === noradId) return shellSkips[i] === 1;
+    return false;
   }
 
   /** Forget a docked object whose dot is gone. */
@@ -1030,6 +1153,7 @@ export function createStationModel(
     nodePoses.clear();
     telemetry?.destroy();
     dockedByOrbit.clear();
+    shellIds = null;
     lastCompanionScanMs = Number.NEGATIVE_INFINITY;
     _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
   }
@@ -1069,6 +1193,9 @@ export function createStationModel(
     /** Bumped whenever the companions it suppresses change. */
     _companionRevision: () => companionRevision,
     _reconcileCompanions,
+    _companionShellSkipped,
+    /** How many core ids the last shell list passes over. */
+    _companionShellSkips: () => shellSkipped,
     _hitNorad,
     _cockpitMount,
     _trackedOnStation,
