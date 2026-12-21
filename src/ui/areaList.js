@@ -39,7 +39,7 @@ export function featureName(feature) {
   if (typeof own === 'string' && own.trim()) return own;
   const n = (feature?.index ?? 0) + 1;
   const layer = String(feature?.source?.name ?? '')
-    .replace(/.[^.]*$/, '')
+    .replace(/\.[^.]*$/, '')
     .trim();
   return layer ? `${layer} ${n}` : t('Feature {n}', { n });
 }

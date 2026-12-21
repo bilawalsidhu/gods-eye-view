@@ -237,6 +237,11 @@ test('an imported feature becomes a run place like a drawn shape', () => {
     }),
     'roads.v2 1',
   );
+  // A name with no extension is kept whole.
+  assert.equal(
+    featureName({ index: 1, properties: {}, source: { name: 'parks' } }),
+    'parks 2',
+  );
   const pin = importedScopeOf(
     feature('import-1', 1, 'P', { type: 'Point', coordinates: [5, 6] }),
   );
