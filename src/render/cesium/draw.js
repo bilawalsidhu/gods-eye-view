@@ -129,6 +129,66 @@ export function flatPositionsInto(own, positions) {
   return own;
 }
 
+/** How many points `linePositions` makes of `positions` before any are cut along an arc. */
+const pointCount = (positions) =>
+  positions instanceof Float64Array
+    ? Math.ceil(positions.length / 3)
+    : positions.length;
+
+/** The `i`th of those points, made as `linePositions` makes it. */
+const pointAt = (positions, i) =>
+  positions instanceof Float64Array
+    ? new Cesium.Cartesian3(
+        positions[i * 3],
+        positions[i * 3 + 1],
+        positions[i * 3 + 2],
+      )
+    : toCartesian(positions[i]);
+
+/**
+ * Points along a line for the horizon test: up to 16 of its positions,
+ * evenly spread, and between each two the point on the surface's curve
+ * halfway (so a long arc under the eye is not taken as past the horizon).
+ */
+export function overlayEnds(positions, maxPicks = 16) {
+  // Only the positions picked are made into points (each as
+  // `linePositions` makes it): a line moved every frame makes up to 16,
+  // not one a position.
+  const n = pointCount(positions);
+  if (!n) return [];
+  const picks = Math.min(n, maxPicks);
+  const probes = [];
+  let previous = null;
+  for (let k = 0; k < picks; k++) {
+    const at = pointAt(
+      positions,
+      Math.round((k * (n - 1)) / Math.max(1, picks - 1)),
+    );
+    if (previous) {
+      const mid = Cesium.Cartesian3.midpoint(
+        previous,
+        at,
+        new Cesium.Cartesian3(),
+      );
+      const radius =
+        (Cesium.Cartesian3.magnitude(previous) +
+          Cesium.Cartesian3.magnitude(at)) /
+        2;
+      if (Cesium.Cartesian3.magnitude(mid) > 0)
+        probes.push(
+          Cesium.Cartesian3.multiplyByScalar(
+            Cesium.Cartesian3.normalize(mid, mid),
+            radius,
+            mid,
+          ),
+        );
+    }
+    probes.push(at);
+    previous = at;
+  }
+  return probes;
+}
+
 /** The contract's colour as Cesium's. */
 export function toColor(color, alpha = 1) {
   if (color === undefined || color === null)
@@ -4554,7 +4614,12 @@ export function createCesiumDraw({
       const last = segmentShow.lastIndexOf(true);
       if (first < 0) line.show = false;
       else if (first > 0 || last < segmentShow.length - 1) {
-        line.positions = linePositions(item).slice(first, last + 2);
+        // Only the points it keeps are made (`linePositions` of a draped
+        // line makes a point a position).
+        const end = Math.min(last + 2, pointCount(item.positions));
+        line.positions = [];
+        for (let i = first; i < end; i++)
+          line.positions.push(pointAt(item.positions, i));
         // Its runs' starts, among the positions it keeps.
         if (broken(item))
           line.breaks = Array.from(item.breaks)
@@ -4636,45 +4701,6 @@ export function createCesiumDraw({
       shown: item.show !== false,
       ends: overlayEnds(item.positions),
     });
-  }
-
-  /**
-   * Points along a line for the horizon test: up to 16 of its positions,
-   * evenly spread, and between each two the point on the surface's curve
-   * halfway (so a long arc under the eye is not taken as past the horizon).
-   */
-  function overlayEnds(positions, maxPicks = 16) {
-    const all = linePositions({ positions });
-    if (!all.length) return [];
-    const picks = Math.min(all.length, maxPicks);
-    const probes = [];
-    let previous = null;
-    for (let k = 0; k < picks; k++) {
-      const at =
-        all[Math.round((k * (all.length - 1)) / Math.max(1, picks - 1))];
-      if (previous) {
-        const mid = Cesium.Cartesian3.midpoint(
-          previous,
-          at,
-          new Cesium.Cartesian3(),
-        );
-        const radius =
-          (Cesium.Cartesian3.magnitude(previous) +
-            Cesium.Cartesian3.magnitude(at)) /
-          2;
-        if (Cesium.Cartesian3.magnitude(mid) > 0)
-          probes.push(
-            Cesium.Cartesian3.multiplyByScalar(
-              Cesium.Cartesian3.normalize(mid, mid),
-              radius,
-              mid,
-            ),
-          );
-      }
-      probes.push(at);
-      previous = at;
-    }
-    return probes;
   }
 
   function buildLines(record) {
