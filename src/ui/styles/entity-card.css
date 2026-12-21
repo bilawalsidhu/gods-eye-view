@@ -2117,6 +2117,7 @@ body.mobile-shell .areas-tick {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  margin-top: 4px;
 }
 .area-page__line {
   color: var(--text-primary);
@@ -2147,6 +2148,13 @@ body.mobile-shell .areas-tick {
 .area-lines-picker__head.drawn-shape-workflows__head {
   padding: 2px 8px;
 }
+/* Clear and Done stay in view while the ticks scroll. */
+.area-lines-picker__list .run-setup__picks-foot {
+  position: sticky;
+  bottom: -6px;
+  padding-bottom: 6px;
+  background: #151a1f;
+}
 /* Details from the file: a head like What's inside now's, folded, with a
    chevron at its end that turns down while open; then field | value rows
    as a card's fact rows, values from the column's start. */
@@ -2154,7 +2162,7 @@ body.mobile-shell .areas-tick {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 0.3rem;
+  margin-block: 0.75rem 4px;
 }
 .area-page__fields-toggle {
   display: flex;
@@ -2177,9 +2185,8 @@ body.mobile-shell .areas-tick {
 .area-page__fields-toggle > .drawn-shape-workflows__head {
   margin: 0;
 }
-.area-page__fields-chevron {
-  color: var(--text-secondary);
-  font-size: 1rem;
+.area-page__fields-toggle > .area-page__fields-chevron {
+  letter-spacing: 0;
   transition: transform 0.15s ease;
 }
 .area-page__fields-toggle[aria-expanded='true'] .area-page__fields-chevron {
@@ -2188,10 +2195,25 @@ body.mobile-shell .areas-tick {
 .area-page__field-rows.mission-card__rows {
   margin: 0;
 }
+/* Compact, on the page's own scale: names in the section label's face,
+   values at the size of the line under the title. */
+.area-page__field-rows .mission-card__row {
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.7rem;
+}
 .area-page__field-rows .mission-card__row dt {
+  overflow: hidden;
+  color: var(--text-secondary);
   font-family: var(--font-mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .area-page__field-rows .mission-card__row dd {
+  color: var(--text-primary);
   text-align: start;
 }
 /* What's inside now: a head with how many layers are on, then a row per
