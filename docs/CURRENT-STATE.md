@@ -2237,11 +2237,7 @@ designator in the callsign, or operator, country or type for aircraft; type or
 destination for ships; the ten largest groups, then other and unknown counts;
 the summary says when a feed reports none of the field) and summarize airborne
 altitude and speed (`stats`: count, min, median, mean, max).
-Both cover all matches, not just the rows returned. `aircraft_in_area` says
-what area its count covers: a place name is counted over its bounding box,
-so the summary reads "in the bounding box of Sweden, which is wider than its
-outline", and `counted_over` gives that box (or the box or circle asked for).
-Voice offers these two
+Both cover all matches, not just the rows returned. Voice offers these two
 as well: the flights and vessels layers load only around the view, so an
 `analyst_query` beyond the view (anywhere, a region, a far point or a
 destination filter) that finds nothing or is still loading adds
@@ -2259,6 +2255,10 @@ See [tools and the MCP server](TOOLS.md).
 Aircraft altitude-band queries require a reported barometric or geometric altitude
 for each match, so a grounded contact that reports none is left out of a band too.
 Queries without an altitude band retain unknown-altitude contacts.
+`aircraft_in_area` says what area its count covers: a place name is counted
+over a box around it, not its outline, so the summary reads "in a box around
+Sweden, not its outline", and `counted_over` gives that box (or the box or
+circle asked for).
 `find_submarine_cables` lists and counts each cable once: TeleGeography splits
 a few cables (2Africa, Echo) into several features under one id, and such a
 cable matches when any of its parts crosses the area.
