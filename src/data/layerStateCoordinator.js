@@ -9,6 +9,7 @@ import {
   LAYER_STATE_STORAGE_KEY,
   REGISTRY_BY_ID,
   SHARE_TRACKING_RESTORE_POLICIES,
+  SMART_LAYER_ORIGIN,
   cloneLayerState,
   createDefaultLayerState,
   isExplicitLayerStateOrigin,
@@ -58,6 +59,12 @@ const CONSTRAINED_DEPENDENT_LAYERS = new Set([
   'military-awareness',
 ]);
 
+/**
+ * Local storage: ids of the layers the user switched off by hand and nothing
+ * has handed back since. Only start layers are ever held off by it.
+ */
+export const CLEARED_LAYERS_STORAGE_KEY = 'gev:cleared-layers:v1';
+
 /** Re-check cadence while a shared subject waits for its feed row to arrive. */
 const PENDING_TRACKING_POLL_MS = 1_000;
 
@@ -89,6 +96,8 @@ export class LayerStateCoordinator {
       restoreGate = null,
       onDurableStateChange = null,
       onTrackingRestoreStatus = null,
+      // () => boolean: whether the start layers the user cleared stay off.
+      keepClearedStartLayers = () => false,
       profile = () => defaultProfileOf(),
       now = () => Date.now(),
       // Injectable so the pending-window behavior is deterministically testable
@@ -108,6 +117,7 @@ export class LayerStateCoordinator {
     this.restoreGate = restoreGate;
     this.onDurableStateChange = onDurableStateChange;
     this.onTrackingRestoreStatus = onTrackingRestoreStatus;
+    this.keepClearedStartLayers = keepClearedStartLayers;
     this.profile = profile;
     this.now = now;
     this.setTimer = setTimer;
@@ -116,6 +126,8 @@ export class LayerStateCoordinator {
     this._source = 'defaults';
     this._destroyed = false;
     this._restoreControllers = new Map();
+    // Per layer, the newest request of the user's and the choice before it.
+    this._clearedRequests = new Map();
     this._shareCreatedAtMs = null;
     this._trackingRestoreController = null;
     this._trackingRestoreGeneration = 0;
@@ -164,7 +176,13 @@ export class LayerStateCoordinator {
     if (!selected && startLayerIds.length) {
       // The layers the application starts with when nothing names any:
       // restored passively, so they are never written as the user's choice.
-      selected = this._normalize({ enabledLayerIds: startLayerIds });
+      // With Smart Layers off, those the user cleared stay off.
+      const cleared = this.keepClearedStartLayers()
+        ? this._readClearedLayers()
+        : new Set();
+      selected = this._normalize({
+        enabledLayerIds: startLayerIds.filter((id) => !cleared.has(id)),
+      });
       this._source = 'start';
     } else if (!selected && !allowLocalState) {
       // A valid historical camera/style share with no v2 layer payload keeps
@@ -242,6 +260,42 @@ export class LayerStateCoordinator {
     return cloneLayerState(this._durableState);
   }
 
+  _readClearedLayers() {
+    try {
+      const saved = JSON.parse(
+        this.storage?.getItem?.(CLEARED_LAYERS_STORAGE_KEY) || '[]',
+      );
+      return new Set(Array.isArray(saved) ? saved : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  _writeClearedLayers({ off = [], on = [] }) {
+    const cleared = this._readClearedLayers();
+    const before = JSON.stringify([...cleared].sort());
+    for (const id of off) cleared.add(id);
+    for (const id of on) cleared.delete(id);
+    const after = JSON.stringify([...cleared].sort());
+    if (after === before) return;
+    try {
+      this.storage?.setItem?.(CLEARED_LAYERS_STORAGE_KEY, after);
+    } catch {
+      /* storage can be unavailable or quota-limited */
+    }
+  }
+
+  /**
+   * Whether this change hands a cleared layer back without a request of the
+   * user's (`_handleVisibilityRequest` records those): they took over a layer
+   * already on, or a switched-on Smart Layers turned it on. A link, a scene, a
+   * mode or a tour only borrows the layer.
+   */
+  _endsCleared({ origin, adopted }) {
+    if (isExplicitLayerStateOrigin(origin)) return adopted === true;
+    return origin === SMART_LAYER_ORIGIN && !this.keepClearedStartLayers();
+  }
+
   _notifyDurableState() {
     try {
       this.onDurableStateChange?.(this.getDurableState());
@@ -252,6 +306,15 @@ export class LayerStateCoordinator {
 
   _handleVisibilityRequest(change) {
     if (!isExplicitLayerStateOrigin(change?.origin)) return;
+    // Recorded as asked, not as settled: a feed that is down, or a reload
+    // before the layer settles, does not undo what the user chose.
+    this._clearedRequests.set(change.layerId, {
+      intentEpoch: change.intentEpoch,
+      wasCleared: this._readClearedLayers().has(change.layerId),
+    });
+    this._writeClearedLayers({
+      [change.enabled ? 'on' : 'off']: [change.layerId],
+    });
     this._restoreControllers
       .get(change.layerId)
       ?.abort('superseded-by-explicit-visibility');
@@ -305,7 +368,25 @@ export class LayerStateCoordinator {
     ) {
       this._revokePendingTrackingWatch('owner-layer-disabled');
     }
+    if (
+      change.type === 'visibility' &&
+      change.enabled &&
+      this._endsCleared(change)
+    )
+      this._writeClearedLayers({ on: [change.layerId] });
     if (!isExplicitLayerStateOrigin(change.origin)) return;
+    if (
+      change.type === 'visibility-cancelled' &&
+      change.cancellationReason === 'caller-abort'
+    ) {
+      // Whoever asked took the request back, so the choice before it stands.
+      const asked = this._clearedRequests.get(change.layerId);
+      if (asked?.intentEpoch === change.intentEpoch)
+        this._writeClearedLayers({
+          [asked.wasCleared ? 'off' : 'on']: [change.layerId],
+        });
+      return;
+    }
     if (change.type === 'selection-cleared') {
       // Only layers a newer request turned back on survive Clear All. Any
       // other saved layer would reappear from the share link or a reload.
@@ -314,6 +395,7 @@ export class LayerStateCoordinator {
         (id) => !stillEnabled.has(id),
       );
       if (dropped.length === 0) return;
+      this._writeClearedLayers({ off: dropped });
       for (const layerId of dropped) {
         this._restoreControllers
           .get(layerId)
@@ -428,6 +510,9 @@ export class LayerStateCoordinator {
   }
 
   async _restoreSelectedState(origin) {
+    // With Smart Layers on, a clear lasts until the layer is next on.
+    if (!this.keepClearedStartLayers())
+      this._writeClearedLayers({ on: this._durableState.enabledLayerIds });
     // One controller set per run: a superseded run must not clear the newer
     // run's controllers when it settles.
     const controllers = new Map();

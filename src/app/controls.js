@@ -6,6 +6,7 @@ import { createViewSky } from '../viewSky.js';
 import { createViewFrameRate } from '../viewFrameRate.js';
 import { createViewQuality } from '../viewQuality.js';
 import { findGlobe } from '../render/rendererOf.js';
+import { readSmartLayersEnabled } from '../smartLayers/preference.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { t } from '../i18n/index.js';
@@ -25,6 +26,7 @@ export { START_VIEW };
  * across a rebuild.
  * `startLayers` are the layer ids a bare address (one that carries no link)
  * starts with: none by default; a host may pass `['flights', 'satellites']`.
+ * While Smart Layers is switched off, those the user cleared stay off.
  * `services.cockpitSubjects` adds the application's own first-person subjects
  * to the Cockpit (src/cockpitSubjectProviders.js).
  * `entityLookup`, optional, finds aircraft, ships, cameras and satellites
@@ -86,6 +88,9 @@ export function createApplicationControls({
     localePicker,
     homeView,
     startLayers,
+    // With Smart Layers off nothing manages the start layers for the user, so
+    // the ones they cleared stay off.
+    keepClearedStartLayers: () => !readSmartLayersEnabled(),
   });
   defer(() => styleManager.orbitController.stop());
   defer(() => styleManager.hud.destroy());
