@@ -6969,7 +6969,6 @@
       "@mapbox/vector-tile",
       "cesium",
       "clipper2-ts",
-      "egm96-universal",
       "fzstd",
       "geotiff",
       "h3-js",
@@ -7985,7 +7984,6 @@
       "@jtarrio/webrtlsdr",
       "@mapbox/vector-tile",
       "cesium",
-      "egm96-universal",
       "geotiff",
       "h3-js",
       "hls.js",
@@ -8154,7 +8152,6 @@
     "external": [
       "@mapbox/vector-tile",
       "cesium",
-      "egm96-universal",
       "kdbush",
       "mgrs",
       "pbf",
@@ -9412,7 +9409,7 @@
       "src/ui/contextTime.js",
       "src/ui/dataAge.js"
     ],
-    "external": ["cesium", "egm96-universal", "kdbush", "pbf"]
+    "external": ["cesium", "kdbush", "pbf"]
   },
   "transit-layer": {
     "exports": ["./layers/transit"],
@@ -11251,6 +11248,6 @@
       "src/data/flowMatch.js",
       "src/time/timedReads.js"
     ],
-    "external": ["egm96-universal", "satellite.js"]
+    "external": ["satellite.js"]
   }
 }
