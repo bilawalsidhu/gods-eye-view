@@ -7,28 +7,109 @@
 // ellipsoid and the geoid (~mean sea level) surface, ranging roughly
 // -106..+85 m worldwide.
 //
-// `egm96-universal` embeds the NGA EGM96 15' grid. A lazy dynamic import keeps the ~2.7
-// MB grid out of the eager bundle.
+// The NGA EGM96 15' grid ships as `local_data/egm96/egm96_15.bin`: the bytes
+// `egm96-universal` decodes from the base64 text its script carries, written
+// once by `scripts/build-egm96-grid.mjs`. Loaded as a file, the page keeps only
+// those 2 MB, not the base64 text as well (once as script source, once as a
+// string). The first `ensureGeoidReady()` loads it, as it imported the package.
 //
-// egm96-universal's `meanSeaLevel(lat, lon)` already returns exactly N in
-// metres (relative to WGS84 ellipsoid) with internal longitude
-// normalization (wraps to [-180, 180) before the grid lookup), so no extra
-// wrap/interpolation logic is needed here.
+// `meanSeaLevel` below is egm96-universal's own lookup, step for step, so it
+// answers bit for bit as the package does: N in metres relative to the WGS84
+// ellipsoid, bilinear between the four nodes around the point, with its
+// longitude wrap and its errors (an out-of-grid read throws the DataView's
+// RangeError, as the package's does).
 
-let egm96Module = null;
+import { loadBundledBytes } from './bundledJson.js';
+
+const GRID_URL = new URL('./local_data/egm96/egm96_15.bin', import.meta.url);
+
+/** @type {DataView|null} The grid: big-endian int16 centimetres, row-major. */
+let grid = null;
 let readyPromise = null;
 
+const NUM_ROWS = 721;
+const NUM_COLS = 1440;
+
+const degreesToRadians = (degrees) => {
+  return degrees * (Math.PI / 180);
+};
+
+const normalizeRadians = (rads, center = 0) => {
+  return (
+    rads - 2 * Math.PI * Math.floor((rads + Math.PI - center) / (2 * Math.PI))
+  );
+};
+
+const INTERVAL = degreesToRadians(15 / 60);
+
+const getValue = (row, col) => {
+  const k = row * NUM_COLS + col;
+  return grid.getInt16(k * 2, false) / 100;
+};
+
+const linearInterpolation = (a, b, prop) => {
+  return a + (b - a) * prop;
+};
+
+const bilinearInterpolation = (
+  topLeft,
+  bottomLeft,
+  bottomRight,
+  topRight,
+  x,
+  y,
+) => {
+  const top = linearInterpolation(topLeft, topRight, x);
+  const bottom = linearInterpolation(bottomLeft, bottomRight, x);
+  return linearInterpolation(top, bottom, y);
+};
+
+/** egm96-universal's `meanSeaLevel`, over the loaded grid. */
+function meanSeaLevel(latitude, longitude) {
+  const lat = normalizeRadians(degreesToRadians(latitude));
+  if (lat > Math.PI || lat < -Math.PI) {
+    throw new Error('Invalid latitude');
+  }
+  const lon = normalizeRadians(degreesToRadians(longitude));
+
+  let topRow = Math.floor((Math.PI / 2 - lat) / INTERVAL);
+  topRow = topRow === NUM_ROWS - 1 ? topRow - 1 : topRow;
+  const bottomRow = topRow + 1;
+
+  const leftCol = Math.floor(normalizeRadians(lon, Math.PI) / INTERVAL);
+  const rightCol = (leftCol + 1) % NUM_COLS;
+
+  const topLeft = getValue(topRow, leftCol);
+  const bottomLeft = getValue(bottomRow, leftCol);
+  const bottomRight = getValue(bottomRow, rightCol);
+  const topRight = getValue(topRow, rightCol);
+
+  const lonLeft = normalizeRadians(leftCol * INTERVAL);
+  const latTop = Math.PI / 2 - topRow * INTERVAL;
+
+  const leftProp = (lon - lonLeft) / INTERVAL;
+  const topProp = (latTop - lat) / INTERVAL;
+
+  return bilinearInterpolation(
+    topLeft,
+    bottomLeft,
+    bottomRight,
+    topRight,
+    leftProp,
+    topProp,
+  );
+}
+
 /**
- * Lazily loads the EGM96 grid (dynamic import — code-split by Vite so the
- * ~2.7 MB grid data stays out of the eager main bundle). Safe to call many
- * times; the underlying import only happens once and subsequent calls
- * resolve immediately from the cached promise.
+ * Loads the EGM96 grid (2 MB, kept out of the main bundle). Safe to call many
+ * times; the load only happens once and subsequent calls resolve immediately
+ * from the cached promise.
  * @returns {Promise<void>}
  */
 export async function ensureGeoidReady() {
   if (!readyPromise) {
-    readyPromise = import('egm96-universal').then((mod) => {
-      egm96Module = mod;
+    readyPromise = loadBundledBytes(GRID_URL).then((bytes) => {
+      grid = bytes;
     });
   }
   return readyPromise;
@@ -43,13 +124,13 @@ export async function ensureGeoidReady() {
  * @returns {number}
  */
 export function geoidHeight(latDeg, lonDeg) {
-  if (!egm96Module) {
+  if (!grid) {
     throw new Error(
       'geoid.js: geoidHeight() called before ensureGeoidReady() resolved — ' +
         'await ensureGeoidReady() first.',
     );
   }
-  return egm96Module.meanSeaLevel(latDeg, lonDeg);
+  return meanSeaLevel(latDeg, lonDeg);
 }
 
 /**
