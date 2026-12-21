@@ -979,6 +979,32 @@ test('a picked Route view that has drawn shows nothing of the view it replaced',
   );
 });
 
+// A see-through view that has not drawn yet is revealed by the fallback timer;
+// the view it replaces goes then too, not 260 ms later.
+test('a see-through view revealed before it draws shows nothing of the view it replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const wrapper = mountPreview(flight('route-fallback'));
+  t.after(() => wrapper.unmount());
+  await settle(wrapper);
+  await photoLoads(wrapper);
+  const photoLayer = () => wrapper.get('.entity-hero__photo').classes();
+  assert.ok(photoLayer().includes('is-shown'), 'photo on show before the pick');
+
+  await wrapper.get('button[aria-label="Route"]').trigger('click');
+  await settle(wrapper);
+  assert.ok(
+    photoLayer().includes('is-behind'),
+    'the photo holds while the globe draws',
+  );
+  t.mock.timers.tick(350);
+  await settle(wrapper);
+  assert.deepEqual(shown(wrapper), ['Route']);
+  assert.ok(
+    !photoLayer().includes('is-shown'),
+    `photo still shown under the undrawn globe: ${photoLayer().join(' ')}`,
+  );
+});
+
 // An opaque view keeps the crossfade: the old view stays under it until the
 // new one has faded in, so the tile is never empty.
 test('a picked Photos view still fades in over the view it replaced', async (t) => {
