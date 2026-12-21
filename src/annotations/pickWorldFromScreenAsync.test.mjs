@@ -96,4 +96,8 @@ test('without asynchronous picks the caller picks synchronously; a failed read a
     await pickWorldFromScreenAsync(failing.viewer, POINTS),
     POINTS.map(([x, y]) => pickWorldFromScreen(failing.viewer, x, y)),
   );
+  const disposed = bindFakeQuery(t, {
+    pickPositionsAsync: () => Promise.resolve(null),
+  });
+  assert.equal(await pickWorldFromScreenAsync(disposed.viewer, POINTS), null);
 });

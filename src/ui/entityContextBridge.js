@@ -187,7 +187,8 @@ function cardHeightM(card) {
  * @param {(viewer: object, points: Array<[number, number]>) => (Promise<Array<{lat: number, lon: number}|null>>|null)} [options.pickWorldAsync]
  *   `pickWorld` at several points of one drawn frame without waiting on the
  *   GPU, answered a frame or two later; null where it cannot, and Inspect's
- *   view is then read with `pickWorld`.
+ *   view is then read with `pickWorld`. The answer is null when the renderer
+ *   is gone.
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -1558,9 +1559,9 @@ export function installEntityContext({
     const changes = cameraChanges;
     pending
       .then((hits) => {
-        // A later read publishes instead; a hidden Inspect is read again when
-        // it shows.
-        if (disposed || read !== viewRead || !inspectShown()) return;
+        // Null: the renderer went away first. A later read publishes
+        // instead; a hidden Inspect is read again when it shows.
+        if (!hits || disposed || read !== viewRead || !inspectShown()) return;
         const byPoint = new Map(
           VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
         );
