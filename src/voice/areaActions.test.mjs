@@ -697,6 +697,38 @@ test('a city with no boundary is counted over a radius around its geocoded point
   assert.deepEqual(asked, ['Springfield', 'Gotham', 'Atlantis']);
 });
 
+test('a boundary lookup that threw is asked again, never a radius around the city', async () => {
+  const hostAsked = [];
+  const { areas } = makeAreas({
+    placeSearch: {
+      geocode: async () => ({
+        answered: true,
+        place: {
+          lat: 39.8,
+          lng: -89.65,
+          name: 'Springfield',
+          types: ['locality', 'political'],
+        },
+      }),
+    },
+    annotationResolver: {
+      resolveAnnotationTarget: async () => {
+        throw new Error('503 Service Unavailable');
+      },
+    },
+    resolveNamedScope: async (name) => {
+      hostAsked.push(name);
+      return null;
+    },
+  });
+  assert.deepEqual(await areas.resolveRegion('Springfield'), {
+    name: 'Springfield',
+    ring: null,
+    error: 'region-timeout',
+  });
+  assert.deepEqual(hostAsked, ['Springfield'], 'the host resolver is asked');
+});
+
 test('an area around a landmark uses its enclosing outline, else a labelled buffer', async () => {
   const around = (outline, extra = {}) => ({
     resolveAnnotationTarget: async (request) => {

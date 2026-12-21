@@ -287,7 +287,13 @@ export function createVoiceAreas({
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      resolved = null;
+      // A lookup that threw failed for now: it says nothing about the place.
+      return {
+        ok: false,
+        code: 'AREA_UNAVAILABLE',
+        retryable: true,
+        error: `The boundary for "${query}" is not available right now — try again shortly.`,
+      };
     }
     if (!resolved)
       return {
