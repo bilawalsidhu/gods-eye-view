@@ -270,3 +270,31 @@ test('voice turnResults start fresh after a spoken answer, not after a delta', (
     [2, 'b'],
   ]);
 });
+
+test('a progress line is not the answer; a late result from before the answer is not its source', () => {
+  const call = (callId) => ({ type: 'action-call', callId, name: 'osm_query' });
+  const done = (callId) => ({
+    type: 'action-result',
+    callId,
+    name: 'osm_query',
+    result: { ok: true },
+  });
+  const say = (extra) => ({
+    type: 'transcript',
+    role: 'assistant',
+    text: 'Heading there.',
+    final: true,
+    ...extra,
+  });
+  const ids = (events) =>
+    voiceCardView(
+      events.reduce(reduceVoiceCard, initialVoiceCardState()),
+    ).turnResults.map((r) => r.callId);
+  assert.deepEqual(
+    ids([call('a'), say({ progress: true }), done('a'), call('b'), done('b')]),
+    ['a', 'b'],
+  );
+  assert.deepEqual(ids([call('a'), say(), call('b'), done('a'), done('b')]), [
+    'b',
+  ]);
+});

@@ -366,3 +366,26 @@ test('tools report start, progress and finish to narration; Radio stays silent',
   });
   assert.equal(calls.find((call) => call[0] === 'start')?.[3], false);
 });
+
+test('a transcript from a progress response is marked as progress, one from a normal response is not', async () => {
+  const { controller, event, progressLine } = controllerFixture();
+  const seen = [];
+  controller.emitSessionEvent = (e) => {
+    if (e.type === 'transcript') seen.push(e);
+  };
+  await progressLine('resp_p');
+  await event({
+    type: 'response.output_audio_transcript.done',
+    response_id: 'resp_p',
+    transcript: 'Heading to Austin.',
+  });
+  await event({ type: 'response.created', response: { id: 'resp_1' } });
+  await event({
+    type: 'response.output_audio_transcript.done',
+    response_id: 'resp_1',
+    transcript: 'Here you go.',
+  });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].progress, true);
+  assert.equal(seen[1].progress, undefined);
+});

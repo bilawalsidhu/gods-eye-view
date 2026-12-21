@@ -54,6 +54,7 @@ export function initialVoiceCardState() {
     turnResults: [],
     turnCalls: 0,
     answered: false,
+    answerFromStep: 0,
     announce: '',
   };
 }
@@ -82,6 +83,7 @@ function newTurn(state) {
     turnResults: [],
     turnCalls: 0,
     answered: false,
+    answerFromStep: 0,
   };
 }
 
@@ -176,7 +178,7 @@ export function reduceVoiceCard(state, event) {
         ...state,
         assistant,
         assistantResponse: event.responseId || null,
-        answered: state.answered || Boolean(event.final),
+        answered: state.answered || (Boolean(event.final) && !event.progress),
         announce: event.final ? caption(text) : state.announce,
       });
     }
@@ -190,7 +192,7 @@ export function reduceVoiceCard(state, event) {
         stepSeq,
         turnCalls,
         answered: false,
-        ...(fresh && { turnResults: [] }),
+        ...(fresh && { turnResults: [], answerFromStep: stepSeq }),
         steps: [
           ...state.steps,
           {
@@ -239,17 +241,19 @@ export function reduceVoiceCard(state, event) {
       const matched = next.steps.find(
         (step, index) => step !== state.steps[index],
       );
-      const turnResults = [
-        ...(state.turnResults || []),
-        Object.freeze({
-          seq: matched.seq,
-          tool: event.name,
-          callId: event.callId || null,
-          args: matched.args || {},
-          result,
-        }),
-      ].sort((a, b) => a.seq - b.seq);
-      next.turnResults = turnResults;
+      // A result for a call from before the current answer is not its source.
+      if (matched.id >= (state.answerFromStep || 0)) {
+        next.turnResults = [
+          ...(state.turnResults || []),
+          Object.freeze({
+            seq: matched.seq,
+            tool: event.name,
+            callId: event.callId || null,
+            args: matched.args || {},
+            result,
+          }),
+        ].sort((a, b) => a.seq - b.seq);
+      }
       // One adapter decides what a result shows; a silent lookup or a
       // refusal without a question informs the model and leaves the card.
       const shown = presentResult(event.name, result);

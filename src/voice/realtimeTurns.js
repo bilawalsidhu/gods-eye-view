@@ -254,7 +254,12 @@ export class RealtimeTurns {
       return;
     }
     const sessionEvent = realtimeSessionEvent(payload);
-    if (sessionEvent) this.emitSessionEvent(sessionEvent);
+    if (sessionEvent) {
+      // A progress line is not the answer; consumers of the event can tell.
+      if (sessionEvent.type === 'transcript' && this.isProgressEvent(payload))
+        sessionEvent.progress = true;
+      this.emitSessionEvent(sessionEvent);
+    }
     this.metrics?.serverEvent(payload);
     this.observeSpeech(payload);
     // Streaming deltas are skipped: their `.done` events carry the full text,
