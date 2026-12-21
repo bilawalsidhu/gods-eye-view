@@ -225,6 +225,17 @@ let _solveDirty = true;
 let _canvasNeedsClear = true;
 let _detectionSurfaceNeedsClear = true;
 let _surfaceCanvasNeedsClear = true;
+/**
+ * Whether the shared canvas and the detection surface are displayed. Each is
+ * `display: none` while it holds no ink: an empty canvas is transparent, so
+ * hiding it changes nothing on screen, and a hidden one costs the compositor
+ * no full-screen layer. Each is shown in the same task as, and before, the
+ * draw that puts ink on it. The style is written only on a change.
+ */
+let _canvasShown = false;
+let _detectionSurfaceShown = false;
+/** Whether this frame's paint has put anything on the shared canvas yet. */
+let _sharedInk = false;
 let _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
 let _canvasWidth = 0;
 let _canvasHeight = 0;
@@ -1196,6 +1207,17 @@ function invalidateHost({ solve = true, layout = false } = {}) {
   requestOverlayRender();
 }
 
+/**
+ * The last detection lane switched off hides its surface at once, as its
+ * owner's own hide used to: the pixels it keeps until the next frame clears
+ * them are never shown.
+ */
+function hideIdleDetectionSurface(record) {
+  if (record.target !== PAINT_TARGET_DETECTION) return;
+  if (activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) > 0) return;
+  showDetectionSurface(false);
+}
+
 function inertPaintLaneHandle() {
   return { surface: null, setActive() {}, requestPaint() {}, unregister() {} };
 }
@@ -1251,6 +1273,7 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
     const index = _customPaintLaneList.indexOf(record);
     if (index >= 0) _customPaintLaneList.splice(index, 1);
     record.active = false;
+    hideIdleDetectionSurface(record);
     invalidateHost({ solve: false });
   };
   return {
@@ -1266,6 +1289,7 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
       const next = active === true;
       if (record.active === next) return;
       record.active = next;
+      if (!next) hideIdleDetectionSurface(record);
       invalidateHost({ solve: false });
     },
     requestPaint() {
@@ -1844,6 +1868,11 @@ function ensureOverlayDom() {
     if (surface.width !== 0) surface.width = 0;
     if (surface.height !== 0) surface.height = 0;
   }
+  // Nor is anything drawn: both stay hidden until their first ink.
+  _canvas.style.display = 'none';
+  _detectionSurface.style.display = 'none';
+  _canvasShown = false;
+  _detectionSurfaceShown = false;
 }
 
 function sizeCanvasSurface(canvas, ctx, width, height, dpr) {
@@ -1939,6 +1968,7 @@ function releaseDetectionSurface() {
   _detectionSurface.width = 0;
   _detectionSurface.height = 0;
   _detectionSurfaceNeedsClear = false;
+  showDetectionSurface(false);
 }
 
 /**
@@ -2113,7 +2143,11 @@ function refreshUiOccluders(timestamp, force = false) {
   _occludersDirty = false;
   _uiOcclusionRects.length = 0;
   _calloutUiRects.length = 0;
-  const canvasRect = _canvas.getBoundingClientRect?.() || { left: 0, top: 0 };
+  // The root's box, which the canvas fills: a hidden (empty) canvas has none.
+  const canvasRect = (_root || _canvas).getBoundingClientRect?.() || {
+    left: 0,
+    top: 0,
+  };
   const seen = new Set();
   for (const selector of WORLD_OVERLAY_OCCLUDER_SELECTORS) {
     const matches =
@@ -2382,6 +2416,26 @@ function activeEntryCount() {
     if (sourceActive(source)) count += source.entries.size;
   }
   return count;
+}
+
+/** Show or hide the shared canvas, writing its style only on a change. */
+function showSharedCanvas(shown) {
+  if (_canvasShown === shown || !_canvas) return;
+  _canvasShown = shown;
+  _canvas.style.display = shown ? 'block' : 'none';
+}
+
+/** Show or hide the detection surface, writing its style only on a change. */
+function showDetectionSurface(shown) {
+  if (_detectionSurfaceShown === shown || !_detectionSurface) return;
+  _detectionSurfaceShown = shown;
+  _detectionSurface.style.display = shown ? 'block' : 'none';
+}
+
+/** The first ink of a frame on the shared canvas shows it, before it draws. */
+function markSharedInk() {
+  _sharedInk = true;
+  showSharedCanvas(true);
 }
 
 function activeCustomPaintLaneCount(target = null) {
@@ -3771,8 +3825,15 @@ function paintCustomLane(lane) {
     if (!surface || !ctx) continue;
     _customPaintFrame.surface = surface;
     _customPaintFrame.ctx = ctx;
-    if (record.shouldPaint && record.shouldPaint(_customPaintFrame) === false)
+    if (record.shouldPaint && record.shouldPaint(_customPaintFrame) === false) {
+      // A held frame keeps the pixels it already shows.
+      if (detectionTarget && _detectionSurfaceNeedsClear)
+        showDetectionSurface(true);
       continue;
+    }
+    // Whether a painter draws is its own business: one that runs counts as ink.
+    if (detectionTarget) showDetectionSurface(true);
+    else if (!surfaceTarget && !_sharedInk) markSharedInk();
     if (detectionTarget && !_detectionSurfacePrepared) {
       clearCanvas(false, true, false);
       _detectionSurfacePrepared = true;
@@ -3946,6 +4007,7 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
       ? finalAlpha * 0.35
       : finalAlpha;
   const paintCtx = useSurfaceCanvas ? _surfaceCtx : _ctx;
+  if (!useSurfaceCanvas && !_sharedInk) markSharedInk();
   if (useSurfaceCanvas && !_surfaceCanvasPrepared) {
     clearCanvas(false, false, true);
     _surfaceCanvasPrepared = true;
@@ -4261,13 +4323,13 @@ function paintFrame(keyhole, timestamp) {
     : null;
   setWorldOverlayGlassWeight(overlayGlassWeight(_eyeHeight, _canvasHeight));
   clearCanvas(true, false, false);
+  _sharedInk = false;
   _detectionSurfacePrepared = false;
   _surfaceCanvasPrepared = false;
-  if (
-    activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) === 0 &&
-    _detectionSurfaceNeedsClear
-  )
-    clearCanvas(false, true, false);
+  if (activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) === 0) {
+    if (_detectionSurfaceNeedsClear) clearCanvas(false, true, false);
+    showDetectionSurface(false);
+  }
   if (!surfaceCanvasNeeded() && _surfaceCanvasNeedsClear)
     clearCanvas(false, false, true);
   _paintRectCount = 0;
@@ -4328,6 +4390,8 @@ function paintFrame(keyhole, timestamp) {
   _diagnostics.paintMs = nowMs() - started;
   syncAccessibleActions();
   syncPaintVisibility();
+  // A frame that drew nothing on the shared canvas leaves it empty: hidden.
+  if (!_sharedInk) showSharedCanvas(false);
   _canvasNeedsClear =
     _paintRectCount > 0 || activeCustomPaintLaneCount(PAINT_TARGET_SHARED) > 0;
 }
@@ -4391,6 +4455,8 @@ function drawWorldOverlay() {
     // shared canvas is left as it is (a dormant host never sizes it).
     releaseDetectionSurface();
     releaseSurfaceCanvas();
+    showSharedCanvas(false);
+    showDetectionSurface(false);
     // Nothing is painted now, so nothing can be hit.
     _hitRectCount = 0;
     if (_accessibilitySignature) syncAccessibleActions();
@@ -4682,6 +4748,9 @@ export function destroyWorldOverlay() {
   _surfaceCanvasNeedsClear = true;
   _detectionSurfacePrepared = false;
   _surfaceCanvasPrepared = false;
+  _canvasShown = false;
+  _detectionSurfaceShown = false;
+  _sharedInk = false;
   _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
   _canvasWidth = 0;
   _canvasHeight = 0;

@@ -5119,3 +5119,219 @@ test('subscribeAnnotationCalloutRects notifies synchronously without waking a do
     env.cleanup();
   }
 });
+
+// ── Empty canvases are display:none ─────────────────────────────────────────
+// A displayed full-screen canvas costs the compositor a layer even when it
+// holds nothing. The host hides the shared canvas and the detection surface
+// while they hold no ink and shows each in the same frame, before, the draw
+// that inks it, writing `style.display` only on a change.
+
+/** Count `style.display` writes on an element, keeping its other styles. */
+function watchDisplay(element) {
+  const watch = { writes: 0 };
+  const style = element.style;
+  element.style = new Proxy(style, {
+    set(target, key, value) {
+      if (key === 'display') watch.writes++;
+      target[key] = value;
+      return true;
+    },
+  });
+  return watch;
+}
+
+test('the shared canvas is hidden while empty and shown in the frame that paints an entry', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  const canvas = env.document.getElementById('world-overlay-canvas');
+  const watch = watchDisplay(canvas);
+  try {
+    initWorldOverlay(env.viewer);
+    assert.equal(canvas.style.display, 'none', 'hidden until its first ink');
+    const atInit = watch.writes;
+    for (let frame = 0; frame < 3; frame++) {
+      env.advanceTime(120);
+      env.postRender.raise();
+    }
+    assert.equal(watch.writes, atInit, 'dormant frames write nothing');
+
+    setOverlayEntries('shown-on-ink', [selectedEntry('first-ink')]);
+    env.advanceTime(120);
+    env.postRender.raise();
+    assert.equal(getWorldOverlayDiagnostics().paintedCount, 1);
+    assert.equal(
+      canvas.style.display,
+      'block',
+      'shown in the frame that inks it',
+    );
+    assert.equal(watch.writes, atInit + 1);
+    for (let frame = 0; frame < 3; frame++) {
+      env.advanceTime(120);
+      env.postRender.raise();
+    }
+    assert.equal(
+      watch.writes,
+      atInit + 1,
+      'steady painted frames write nothing',
+    );
+
+    clearOverlaySource('shown-on-ink');
+    for (let frame = 0; frame < 6; frame++) {
+      env.advanceTime(200);
+      env.postRender.raise();
+    }
+    assert.equal(getWorldOverlayDiagnostics().paintedCount, 0);
+    assert.equal(
+      canvas.style.display,
+      'none',
+      'hidden once a frame draws nothing',
+    );
+    assert.equal(watch.writes, atInit + 2);
+    env.postRender.raise();
+    assert.equal(watch.writes, atInit + 2, 'and stays so without writes');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('a paint that draws only surface-canvas or no entries hides the shared canvas in that frame', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  const canvas = env.document.getElementById('world-overlay-canvas');
+  initWorldOverlay(env.viewer);
+  // A lane that keeps the host painting but draws on the detection surface.
+  const lane = registerWorldOverlayPaintLane('detection', () => {}, {
+    id: 'keeps-host-awake',
+    active: true,
+    target: 'detection',
+  });
+  try {
+    setOverlayEntries('one-frame', [selectedEntry('ink')]);
+    env.postRender.raise();
+    assert.equal(canvas.style.display, 'block');
+    // The entry is gone; the detection lane keeps the paint pipeline running.
+    setOverlaySourceVisible('one-frame', false);
+    for (let frame = 0; frame < 6; frame++) {
+      env.advanceTime(200);
+      env.postRender.raise();
+    }
+    assert.equal(getWorldOverlayDiagnostics().paintedCount, 0);
+    assert.equal(canvas.style.display, 'none');
+  } finally {
+    lane.unregister();
+    env.cleanup();
+  }
+});
+
+test('a shared custom lane shows the canvas before its painter runs', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  const canvas = env.document.getElementById('world-overlay-canvas');
+  const seen = [];
+  try {
+    initWorldOverlay(env.viewer);
+    const watch = watchDisplay(canvas);
+    const lane = registerWorldOverlayPaintLane(
+      'ambient-label',
+      (frame) => seen.push(frame.surface.style.display),
+      { id: 'shared-ink', active: true },
+    );
+    env.postRender.raise();
+    env.postRender.raise();
+    assert.deepEqual(seen, ['block', 'block'], 'shown before every paint');
+    assert.equal(watch.writes, 1, 'with one write');
+    lane.setActive(false);
+    env.postRender.raise();
+    assert.equal(canvas.style.display, 'none');
+    assert.equal(watch.writes, 2);
+    lane.unregister();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('the detection surface shows before its painter, keeps a held frame, and hides when its lanes stop', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 2 });
+  let paint = true;
+  const seen = [];
+  try {
+    initWorldOverlay(env.viewer);
+    const surface = env.document.getElementById(
+      'world-overlay-detection-surface',
+    );
+    assert.equal(surface.style.display, 'none', 'hidden until its first ink');
+    const watch = watchDisplay(surface);
+    const lane = registerWorldOverlayPaintLane(
+      'detection',
+      (frame) => seen.push(frame.surface.style.display),
+      {
+        id: 'detection-ink',
+        active: true,
+        target: 'detection',
+        shouldPaint: () => paint,
+      },
+    );
+    env.postRender.raise();
+    assert.deepEqual(seen, ['block'], 'shown before the painter inks it');
+    assert.equal(watch.writes, 1);
+
+    // Held frames keep the pixels on screen and write nothing.
+    paint = false;
+    env.postRender.raise();
+    env.postRender.raise();
+    assert.equal(surface.style.display, 'block');
+    assert.equal(watch.writes, 1);
+
+    // The last detection lane switching off hides it at once, before a frame.
+    lane.setActive(false);
+    assert.equal(surface.style.display, 'none');
+    assert.equal(watch.writes, 2);
+    env.postRender.raise();
+    assert.equal(surface.width, 0);
+    assert.equal(
+      watch.writes,
+      2,
+      'the frame that empties it writes nothing more',
+    );
+
+    // Switched back on, a held frame shows nothing (the surface is empty)...
+    lane.setActive(true);
+    env.postRender.raise();
+    assert.equal(surface.style.display, 'none');
+    // ...and the next paint shows it again.
+    paint = true;
+    env.postRender.raise();
+    assert.equal(surface.style.display, 'block');
+    assert.equal(watch.writes, 3);
+
+    lane.unregister();
+    assert.equal(surface.style.display, 'none', 'unregistering hides it');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('a detection lane switched off and on before a frame shows the pixels it still holds', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  let paint = true;
+  try {
+    initWorldOverlay(env.viewer);
+    const surface = env.document.getElementById(
+      'world-overlay-detection-surface',
+    );
+    const lane = registerWorldOverlayPaintLane('detection', () => {}, {
+      id: 'detection-held',
+      active: true,
+      target: 'detection',
+      shouldPaint: () => paint,
+    });
+    env.postRender.raise();
+    assert.equal(surface.style.display, 'block');
+    lane.setActive(false);
+    assert.equal(surface.style.display, 'none');
+    lane.setActive(true);
+    paint = false;
+    env.postRender.raise();
+    assert.equal(surface.style.display, 'block', 'held pixels are shown again');
+    lane.unregister();
+  } finally {
+    env.cleanup();
+  }
+});
