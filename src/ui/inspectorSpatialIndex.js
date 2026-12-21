@@ -160,13 +160,14 @@ const cellKey = (x, y) => y * 360 * FINE + x;
 const cellIndex = (value, offset, scale, max) =>
   clamp(Math.floor((value + offset) * scale), 0, max * scale - 1);
 
-function addToCell(cells, key, point) {
+function addToCell(cells, key, value) {
   const cell = cells.get(key);
-  if (cell) cell.push(point);
-  else cells.set(key, [point]);
+  if (cell) cell.push(value);
+  else cells.set(key, [value]);
 }
 
-function* cellsInBounds(cells, rect, scale) {
+/** The cells of a rectangle, row by row and west to east, wrapped at the antimeridian. */
+function* cellRanges(rect, scale) {
   const minY = cellIndex(rect.south, 90, scale, 180);
   const maxY = cellIndex(rect.north, 90, scale, 180);
   const west = cellIndex(rect.west, 180, scale, 360);
@@ -181,11 +182,88 @@ function* cellsInBounds(cells, rect, scale) {
           [0, Math.min(east, west - 1)],
         ];
   for (let y = minY; y <= maxY; y++)
-    for (const [start, end] of ranges)
-      for (let x = start; x <= end; x++) {
-        const cell = cells.get(cellKey(x, y));
-        if (cell) yield cell;
-      }
+    for (const [start, end] of ranges) yield [y, start, end];
+}
+
+function* cellsInBounds(cells, rect, scale) {
+  for (const [y, start, end] of cellRanges(rect, scale))
+    for (let x = start; x <= end; x++) {
+      const cell = cells.get(cellKey(x, y));
+      if (cell) yield cell;
+    }
+}
+
+/** First of `count` ascending keys at or past `key`. */
+function lowerBound(keys, count, key) {
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (keys[mid] < key) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/** Packed cells' numbers in a rectangle, in the order `cellsInBounds` visits them. */
+function* packedCellsInBounds(cells, rect, scale) {
+  for (const [y, start, end] of cellRanges(rect, scale)) {
+    const from = cellKey(start, y);
+    const to = cellKey(end, y);
+    if (!(from <= to)) continue;
+    for (
+      let cell = lowerBound(cells.keys, cells.count, from);
+      cell < cells.count && cells.keys[cell] <= to;
+      cell++
+    )
+      yield cell;
+  }
+}
+
+const NO_CELLS = {
+  keys: new Int32Array(0),
+  starts: new Int32Array(1),
+  members: new Int32Array(0),
+  count: 0,
+};
+const RADIX = 12;
+const DIGIT = (1 << RADIX) - 1;
+
+/**
+ * Point ids grouped by cell key: cells in ascending key order, each a run of
+ * `members` from `starts[cell]` to `starts[cell + 1]` with ids in the order
+ * they were added. Keys are below 2^24: a stable two-pass radix sort.
+ */
+function packCells(keys, n) {
+  let order = new Int32Array(n);
+  let spare = new Int32Array(n);
+  const counts = new Int32Array(DIGIT + 2);
+  for (let id = 0; id < n; id++) order[id] = id;
+  for (let shift = 0; shift < 2 * RADIX; shift += RADIX) {
+    counts.fill(0);
+    for (let i = 0; i < n; i++) counts[((keys[i] >> shift) & DIGIT) + 1]++;
+    for (let digit = 1; digit <= DIGIT + 1; digit++)
+      counts[digit] += counts[digit - 1];
+    for (let i = 0; i < n; i++) {
+      const id = order[i];
+      spare[counts[(keys[id] >> shift) & DIGIT]++] = id;
+    }
+    [order, spare] = [spare, order];
+  }
+  let count = 0;
+  for (let i = 0; i < n; i++)
+    if (i === 0 || keys[order[i]] !== keys[order[i - 1]]) count++;
+  const cellKeys = new Int32Array(count);
+  const starts = new Int32Array(count + 1);
+  for (let i = 0, cell = -1; i < n; i++) {
+    const key = keys[order[i]];
+    if (cell < 0 || key !== cellKeys[cell]) {
+      cellKeys[++cell] = key;
+      starts[cell] = i;
+    }
+  }
+  starts[count] = n;
+  return { keys: cellKeys, starts, members: order, count };
 }
 
 /** Bounds of records that say their geometry never changes (CONTEXT_STATIC). */
@@ -202,7 +280,6 @@ function geometryBounds(point, anchor) {
   }
   return measureGeometryBounds(point, anchor);
 }
-
 // Include every position the exact reader can use: the record anchor, isolated
 // parts, drawn paths and polygon interiors. Wrapped paths have conservative bounds.
 function measureGeometryBounds(point, anchor) {
@@ -246,38 +323,129 @@ function overlapsGeometry(box, rect) {
   );
 }
 
-/** Built from a layer snapshot. Geometry is retained for the existing intersection reader. */
+/** Columns per position: latitude, longitude and the unit vector's x, y, z. */
+const STRIDE = 5;
+
+/** An indexed point's position, made when read: the columns hold no objects. */
+class InspectorPosition {
+  constructor(lat, lon, x, y, z, point) {
+    this.lat = lat;
+    this.lon = lon;
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this.point = point;
+  }
+}
+
+/**
+ * One cell's points: the ids `ids[start]` to `ids[end - 1]`, in the order
+ * they were added. Iterating it gives each point's position.
+ */
+class InspectorCell {
+  constructor(index, ids, start, end) {
+    this.index = index;
+    this.ids = ids;
+    this.start = start;
+    this.end = end;
+  }
+
+  get length() {
+    return this.end - this.start;
+  }
+
+  *[Symbol.iterator]() {
+    for (let i = this.start; i < this.end; i++)
+      yield this.index.positionAt(this.ids[i]);
+  }
+}
+
+/**
+ * Built from a layer snapshot. Geometry is retained for the existing
+ * intersection reader. A point's position lives in typed columns and its
+ * cells list ids: the index makes no object per point.
+ */
 export function createInspectorSpatialIndex() {
-  const coarse = new Map();
-  const fine = new Map();
-  const geometry = [];
+  // Position points: columns by id, the record each id was added as, and
+  // the last id each record was added under.
+  let columns = new Float64Array(0);
+  const records = [];
+  const ids = new Map();
+  // Cells, packed from every position added before a read.
+  let packed = 0;
+  let fine = NO_CELLS;
+  let coarse = NO_CELLS;
+  // Records with geometry, in the order added; their cells list that order.
+  const geometryPoints = [];
+  const geometryBoxes = [];
   // Use larger cells for wide features so one long path cannot fill the fine grid.
   const geometryGrids = new Map();
-  const positions = new WeakMap();
   const boxes = new WeakMap();
+  const unit = { x: 0, y: 0, z: 0 };
   let count = 0;
-  function* positionCells(bounds) {
-    const scale = cellScale(bounds);
-    const cells = scale === FINE ? fine : coarse;
+
+  function pack() {
+    const n = records.length;
+    if (packed === n) return;
+    // A build is read once it is done: let go of the room left to grow.
+    if (columns.length > n * STRIDE) columns = columns.slice(0, n * STRIDE);
+    const keys = new Int32Array(n);
+    for (let id = 0; id < n; id++) {
+      const lon = columns[id * STRIDE + 1];
+      keys[id] = cellKey(
+        cellIndex(lon === 180 ? lon : longitude(lon), 180, FINE, 360),
+        cellIndex(columns[id * STRIDE], 90, FINE, 180),
+      );
+    }
+    fine = packCells(keys, n);
+    const row = 360 * FINE;
+    for (let id = 0; id < n; id++) {
+      const x = keys[id] % row;
+      const y = (keys[id] - x) / row;
+      keys[id] = cellKey(Math.floor(x / FINE), Math.floor(y / FINE));
+    }
+    coarse = packCells(keys, n);
+    packed = n;
+  }
+
+  function* cellNumbers(bounds, cells, scale) {
     const seen = bounds.length > 1 ? new Set() : null;
     for (const rect of bounds)
-      for (const cell of cellsInBounds(cells, rect, scale)) {
+      for (const cell of packedCellsInBounds(cells, rect, scale)) {
         if (seen?.has(cell)) continue;
         seen?.add(cell);
         yield cell;
       }
   }
 
-  return {
+  const index = {
     positionOf(point) {
-      return positions.get(point);
+      const id = ids.get(point);
+      return id === undefined ? undefined : index.positionAt(id);
+    },
+    /** The position of the point added as `id`, made for this read. */
+    positionAt(id) {
+      const at = id * STRIDE;
+      return new InspectorPosition(
+        columns[at],
+        columns[at + 1],
+        columns[at + 2],
+        columns[at + 3],
+        columns[at + 4],
+        records[id],
+      );
+    },
+    /** The dot product of unit vector (x, y, z) and that of point `id`, without making its position. */
+    unitDot(id, x, y, z) {
+      const at = id * STRIDE;
+      return x * columns[at + 2] + y * columns[at + 3] + z * columns[at + 4];
     },
     /** The bounds a record with geometry was indexed under, or undefined. */
     boxOf(point) {
       return boxes.get(point);
     },
     get pointOnly() {
-      return geometry.length === 0;
+      return geometryPoints.length === 0;
     },
     get count() {
       return count;
@@ -291,8 +459,9 @@ export function createInspectorSpatialIndex() {
       ) {
         const box = geometryBounds(point, at);
         boxes.set(point, box);
-        const entry = { point, box, order: geometry.length };
-        geometry.push(entry);
+        const order = geometryPoints.length;
+        geometryPoints.push(point);
+        geometryBoxes.push(box);
         if (box.west <= box.east && box.south <= box.north) {
           const span = Math.max(box.east - box.west, box.north - box.south);
           const scale = span <= 1 ? 1 : span <= 10 ? 0.1 : 1 / 90;
@@ -308,43 +477,68 @@ export function createInspectorSpatialIndex() {
               x <= cellIndex(box.east, 180, scale, 360);
               x++
             )
-              addToCell(grid, cellKey(x, y), entry);
+              addToCell(grid, cellKey(x, y), order);
         }
         count++;
         return;
       }
       if (!at) return;
-      unitVector(at.lat, at.lon, at);
-      at.point = point;
-      positions.set(point, at);
-      const lon = at.lon === 180 ? at.lon : longitude(at.lon);
-      const x = cellIndex(lon, 180, FINE, 360);
-      const y = cellIndex(at.lat, 90, FINE, 180);
-      addToCell(fine, cellKey(x, y), at);
-      addToCell(
-        coarse,
-        cellKey(Math.floor(x / FINE), Math.floor(y / FINE)),
-        at,
-      );
+      const id = records.length;
+      if (columns.length < (id + 1) * STRIDE) {
+        const grown = new Float64Array(
+          Math.max(columns.length * 2, STRIDE * 1024),
+        );
+        grown.set(columns);
+        columns = grown;
+      }
+      unitVector(at.lat, at.lon, unit);
+      const offset = id * STRIDE;
+      columns[offset] = at.lat;
+      columns[offset + 1] = at.lon;
+      columns[offset + 2] = unit.x;
+      columns[offset + 3] = unit.y;
+      columns[offset + 4] = unit.z;
+      records.push(point);
+      ids.set(point, id);
       count++;
     },
-    positionCells,
+    /** Each position cell in the bounds, once. */
+    *positionCells(bounds) {
+      pack();
+      const scale = cellScale(bounds);
+      const cells = scale === FINE ? fine : coarse;
+      for (const cell of cellNumbers(bounds, cells, scale))
+        yield new InspectorCell(
+          index,
+          cells.members,
+          cells.starts[cell],
+          cells.starts[cell + 1],
+        );
+    },
     /** The equatorial diagonal bounds the distance between any two points in a cell. */
     *cellsByDistance(bounds, distance) {
       const cellKm =
         (Math.SQRT2 * Math.PI * EARTH_RADIUS_KM) / (180 * cellScale(bounds)) +
         0.01;
-      const ordered = Array.from(positionCells(bounds), (cell) => ({
+      const ordered = Array.from(index.positionCells(bounds), (cell) => ({
         cell,
-        minKm: Math.max(0, distance(cell[0]) - cellKm),
+        minKm: Math.max(
+          0,
+          distance(index.positionAt(cell.ids[cell.start])) - cellKm,
+        ),
       }));
       ordered.sort((a, b) => a.minKm - b.minKm);
       yield* ordered;
     },
     *points(bounds) {
-      for (const cell of positionCells(bounds))
-        for (const at of cell) yield at.point;
-      if (!geometry.length) return;
+      pack();
+      const scale = cellScale(bounds);
+      const cells = scale === FINE ? fine : coarse;
+      const { members, starts } = cells;
+      for (const cell of cellNumbers(bounds, cells, scale))
+        for (let i = starts[cell]; i < starts[cell + 1]; i++)
+          yield records[members[i]];
+      if (!geometryPoints.length) return;
       if (
         bounds.some(
           (r) =>
@@ -354,20 +548,22 @@ export function createInspectorSpatialIndex() {
             r.north === 90,
         )
       ) {
-        for (const entry of geometry) yield entry.point;
+        yield* geometryPoints;
         return;
       }
       const matches = new Set();
       for (const rect of bounds)
         for (const [scale, grid] of geometryGrids)
           for (const cell of cellsInBounds(grid, rect, scale))
-            for (const entry of cell)
-              if (overlapsGeometry(entry.box, rect)) matches.add(entry);
+            for (const order of cell)
+              if (overlapsGeometry(geometryBoxes[order], rect))
+                matches.add(order);
       // Preserve source order, including ties and features present in multiple cells.
-      for (const entry of [...matches].sort((a, b) => a.order - b.order))
-        yield entry.point;
+      for (const order of [...matches].sort((a, b) => a - b))
+        yield geometryPoints[order];
     },
   };
+  return index;
 }
 
 /** Load each feed version outside UI reads, and give up promptly when its panel closes. */
