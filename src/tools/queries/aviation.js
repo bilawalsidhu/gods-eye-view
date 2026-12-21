@@ -106,11 +106,11 @@ function feedFor(services, military) {
   return services.military;
 }
 
-/** The area a count covered: a place's bounding box, a box or a circle. */
+/** The area a count covered: a box around a place, a box or a circle. */
 function countedOver(given, area) {
   const bbox = [area.west, area.south, area.east, area.north];
   if (given.place != null)
-    return { kind: 'place_bounding_box', place: area.label, bbox };
+    return { kind: 'place_box', place: area.label, bbox };
   if (area.center)
     return {
       kind: 'radius',
@@ -126,8 +126,7 @@ export const aircraftInArea = defineTool({
   title: 'Aircraft in an area',
   description:
     'Aircraft currently reported inside an area, nearest the center first. ' +
-    'A place name is counted over its bounding box, which is wider than its ' +
-    'outline: the summary and counted_over say so, and the answer should too. ' +
+    'A place name is counted over a box around it, not its outline; say so in the answer. ' +
     'Optionally military aircraft only, airborne only, or within an altitude band. ' +
     'group_by counts every matched aircraft by airline (the ICAO designator ' +
     'in its callsign), operator, country or type, and ' +
@@ -183,12 +182,11 @@ export const aircraftInArea = defineTool({
       .map((record) => aircraftRow(record, center))
       .sort((a, b) => a.distance_km - b.distance_km);
     const kind = args.military ? 'military aircraft' : 'aircraft';
-    // A place name is looked up as its bounding box, which is wider than the
-    // place (Sweden's takes in Copenhagen): the answer names the box, so its count
-    // is not read as the count inside the outline.
+    // A place uses the geocoder's viewport or a small box around its point.
+    // Name the box so the count isn't read as a count inside the outline.
     const where =
       args.area.place != null
-        ? `the bounding box of ${area.label}, which is wider than its outline`
+        ? `a box around ${area.label}, not its outline`
         : area.label;
     // A regional fallback feed covers only part of the world around the
     // area's center; say so rather than imply a worldwide answer.

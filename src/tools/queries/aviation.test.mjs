@@ -4,6 +4,7 @@ import { composeCatalog, coreTools } from '../index.js';
 import { airlineDesignator } from './aviation.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
 import { createMcpServer } from '../mcp/index.js';
+import { placeFromGeocodeResult } from '../places.js';
 import { createToolServices } from '../services.js';
 
 const record = (id, latitude, longitude, extra = {}) => ({
@@ -436,7 +437,7 @@ const overSwedenAndCopenhagen = [
   record('dnk001', 55.62, 12.65),
 ];
 
-test('a count for a place name says it is over the place’s bounding box', async () => {
+test('a count for a place name says it is over a box around the place', async () => {
   const result = await composeCatalog({
     tools: coreTools,
     services: { aircraft: feed(overSwedenAndCopenhagen), places: sweden },
@@ -446,12 +447,40 @@ test('a count for a place name says it is over the place’s bounding box', asyn
   });
   assert.equal(
     result.summary,
-    '2 aircraft in the bounding box of Sweden, which is wider than its outline; no type reported.',
+    '2 aircraft in a box around Sweden, not its outline; no type reported.',
   );
   assert.deepEqual(result.data.counted_over, {
-    kind: 'place_bounding_box',
+    kind: 'place_box',
     place: 'Sweden',
     bbox: [10.6, 55.1, 24.2, 69.1],
+  });
+});
+
+test('a place the geocoder gives no viewport is counted over a small box round its point', async () => {
+  const places = {
+    resolve: async () =>
+      placeFromGeocodeResult({
+        formatted_address: 'Sweden',
+        geometry: { location: { lat: 62, lng: 15 } },
+      }),
+  };
+  const aircraft = feed([
+    record('swe001', 59.65, 17.92),
+    record('swe002', 62.0, 15.1),
+  ]);
+  const result = await composeCatalog({
+    tools: coreTools,
+    services: { aircraft, places },
+  }).call('aircraft_in_area', { area: { place: 'Sweden' } });
+  assert.equal(
+    result.summary,
+    '1 aircraft in a box around Sweden, not its outline.',
+  );
+  assert.doesNotMatch(result.summary, /bounding box|wider/);
+  assert.deepEqual(result.data.counted_over, {
+    kind: 'place_box',
+    place: 'Sweden',
+    bbox: [14.75, 61.75, 15.25, 62.25],
   });
 });
 
@@ -484,7 +513,10 @@ test('the tool tells its caller that a place name is counted over a box', () => 
   const { description } = coreTools.find(
     (tool) => tool.name === 'aircraft_in_area',
   );
-  assert.match(description, /place name is counted over its bounding box/);
+  assert.match(
+    description,
+    /place name is counted over a box around it, not its outline/,
+  );
 });
 
 test('aircraft searches say when a feed that answered is stale', async () => {

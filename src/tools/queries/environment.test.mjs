@@ -733,7 +733,7 @@ test('brief sections use a named place at its own point', async () => {
   assert.deepEqual(queries[0], { latitude: 35.6769, longitude: 139.7639 });
   assert.match(
     result.data.sections.aircraft.summary,
-    /in the bounding box of Tokyo, Japan, which is wider than its outline\.$/,
+    /in a box around Tokyo, Japan, not its outline\.$/,
   );
 });
 
