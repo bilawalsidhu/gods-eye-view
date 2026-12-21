@@ -1370,6 +1370,56 @@ test('the same double-click on the vessel alone enters its bridge', async (t) =>
   assert.equal(cockpit.subjectKind, 'vessel');
 });
 
+// An aid to navigation or a distress beacon is selected on the vessels layer
+// like a vessel but has no bridge: no entry is offered and none is made. A
+// search-and-rescue aircraft keeps its view, and so does a ship whose type
+// names the buoys it works on.
+test('a selected fixed mark offers no bridge view and cannot be entered', async (t) => {
+  manualClock(t, 10_000);
+  for (const mmsi of ['992351234', '970123456']) {
+    const { cockpit, store } = fixture(t, {
+      vessel: { ...VESSEL, id: mmsi, mmsi, type: '', speed: 0 },
+    });
+    cockpit.syncEntry();
+    await nextTick();
+    assert.equal(store.presence.entryAvailable, false, mmsi);
+    assert.equal(cockpit.enter(), false, mmsi);
+    assert.equal(cockpit.enter({ kind: 'vessel' }), false, mmsi);
+    assert.equal(store.presence.active, false, mmsi);
+  }
+  for (const [mmsi, type] of [
+    ['111232500', ''],
+    ['235000002', 'Buoy Handling Vessel'],
+  ]) {
+    const { cockpit, store } = fixture(t, {
+      vessel: { ...VESSEL, id: mmsi, mmsi, type },
+    });
+    cockpit.syncEntry();
+    await nextTick();
+    assert.equal(store.presence.entryAvailable, true, mmsi);
+    assert.equal(store.presence.entryKind, 'vessel');
+  }
+});
+
+// A ship's bridge whose next fix names it a coast station: what has no
+// bridge is left, as it would never have been entered.
+test('the bridge ends when its ship is found to be a station', async (t) => {
+  const clock = manualClock(t, 10_000);
+  const vessel = { ...VESSEL };
+  const { cockpit, store } = fixture(t, { vessel });
+  cockpit.syncEntry();
+  assert.equal(cockpit.enter(), true);
+  clock.advance(1000);
+  cockpit.update();
+  await nextTick();
+  assert.equal(store.presence.active, true, 'riding the ship');
+  vessel.type = 'Coast Station';
+  clock.advance(1000);
+  cockpit.update();
+  await nextTick();
+  assert.equal(store.presence.active, false, 'the bridge ended');
+});
+
 test("a moving vessel's first bridge update after entry stands the anchor on its fix", async (t) => {
   const clock = manualClock(t, 10_000);
   const { cockpit } = fixture(t, { vessel: VESSEL });

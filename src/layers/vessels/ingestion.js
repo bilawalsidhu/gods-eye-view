@@ -1,4 +1,5 @@
 import { AIS_FIRST_CONNECT_LABEL } from './recordPolicy.js';
+import { timedReadFailures } from '../../time/timedReads.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 import { KNOT_MPS } from '../../data/units.js';
 
@@ -178,21 +179,33 @@ export function createIngestion({
    * whether it was applied: `{ reachMs }`, the newest fix its records carry,
    * when they carry fixes; else true, or false when it was not.
    * @param {number} atMs
-   * @param {{signal?: AbortSignal|null, replace?: boolean,
+   * @param {{signal?: AbortSignal|null, replace?: boolean, quiet?: boolean,
    *   applying?: () => void}} [options] `applying` is called just before
    *   the snapshot's rows replace the drawn ones (snapshotTimeline).
+   *   Whether reads at the time failed is kept in the feed's `timedReads`
+   *   (timedReadFailures) for its stats.
    * @returns {Promise<boolean|{reachMs: number}>}
    */
   async function loadAt(
     atMs,
-    { signal = null, replace = false, applying = null } = {},
+    { signal = null, replace = false, quiet = false, applying = null } = {},
   ) {
     // Whatever polls or loads for another time no longer applies: the
     // timeline asks for one time at a time.
     pendingMoveRefresh = false;
     pendingMoveViewer = null;
     if (feed.loading) dropLoad();
-    return loadPositions(readViewer(), { atMs, replace, signal, applying });
+    const read = { signal, replace, quiet };
+    feed.timedReads ??= timedReadFailures();
+    feed.timedReads.starting(atMs, read);
+    const applied = await loadPositions(readViewer(), {
+      atMs,
+      replace,
+      signal,
+      applying,
+    });
+    feed.timedReads.settled(atMs, read, applied);
+    return applied;
   }
 
   async function loadPositions(
@@ -524,6 +537,8 @@ export function createVesselFeed() {
     acceptedRowCount: 0,
     sessionId: 0,
     firstConnectPhase: 'idle',
+    /** Whether its reads at the world clock's time failed (timedReadFailures). */
+    timedReads: timedReadFailures(),
     firstConnectStartedAt: null,
     firstConnectDeadline: null,
     firstConnectTimer: null,

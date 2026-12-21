@@ -380,3 +380,27 @@ test('Edit shows the run’s own buffer', async () => {
     'none given: Setup starts the shape at its own default',
   );
 });
+
+test('each listed place carries its own name, for a host matching typed names', () => {
+  const { store, setPlaces } = setup();
+  setPlaces([
+    {
+      key: 'drawn',
+      label: 'Drawn: London',
+      markId: 'ldn',
+      scope: { ...AREA, name: 'London' },
+    },
+    VIEW,
+  ]);
+  store.publishScopes([
+    {
+      key: 'drawn',
+      label: 'Drawn: London',
+      markId: 'ldn',
+      scope: { ...AREA, name: 'London' },
+    },
+    VIEW,
+  ]);
+  const listed = store.scopeOptions.find((option) => option.markId === 'ldn');
+  assert.equal(listed.name, 'London');
+});

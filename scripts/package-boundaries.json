@@ -860,15 +860,20 @@
       "server/providers/cctv/catalogPair.js",
       "server/providers/cctv/constants.js",
       "server/providers/cctv/groundHeights.js",
+      "server/providers/cctv/illinois.js",
       "server/providers/cctv/lithuania.js",
+      "server/providers/cctv/luxembourg.js",
       "server/providers/cctv/media.js",
       "server/providers/cctv/normalize.js",
       "server/providers/cctv/ottawa.js",
       "server/providers/cctv/quebec.js",
+      "server/providers/cctv/singapore.js",
       "server/providers/cctv/range.js",
       "server/providers/cctv/sources.js",
+      "server/providers/cctv/spain.js",
       "server/providers/cctv/stream.js",
       "server/providers/cctv/taiwan.js",
+      "server/providers/cctv/usgsHivis.js",
       "server/providers/cctv/worldCameras.js",
       "server/providers/common/geo.js",
       "server/providers/common/http.js",
@@ -1693,7 +1698,8 @@
       "src/ui/panelRailGeometry.js",
       "src/ui/rail/panelContent.js",
       "src/ui/styleOrder.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/time/worldClock.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2673,7 +2679,8 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/time/timedReads.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2866,6 +2873,7 @@
       "src/styles/styleStages.js",
       "src/time/ageUnit.js",
       "src/time/snapshotTimeline.js",
+      "src/time/timedReads.js",
       "src/time/timelineFixes.js",
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
@@ -3079,6 +3087,7 @@
       "src/styles/styleStages.js",
       "src/time/ageUnit.js",
       "src/time/snapshotTimeline.js",
+      "src/time/timedReads.js",
       "src/time/timelineFixes.js",
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
@@ -5583,6 +5592,7 @@
       "src/data/surfaceServices.js",
       "src/data/terrainHeights.js",
       "src/data/tileBudget.js",
+      "src/data/timeCoverage.js",
       "src/data/timelineHistory.js",
       "src/data/timelineRecord.js",
       "src/data/tomtomTiles.js",
@@ -6201,6 +6211,7 @@
       "src/library/entries/cctv-florida-fl511.json",
       "src/library/entries/cctv-lithuania.json",
       "src/library/entries/cctv-nyc-dot.json",
+      "src/library/entries/copernicus-effis-burnt-areas.json",
       "src/library/entries/ct-statewide-imagery.json",
       "src/library/entries/dakota-county-mn.json",
       "src/library/entries/dc-statewide-imagery.json",
@@ -6261,6 +6272,7 @@
       "src/library/entries/md-statewide-imagery.json",
       "src/library/entries/me-statewide-imagery.json",
       "src/library/entries/melbourne-pedestrian-counters.json",
+      "src/library/entries/met-norway-alerts.json",
       "src/library/entries/mi-statewide-imagery.json",
       "src/library/entries/mountain-village-co.json",
       "src/library/entries/ms-statewide-imagery.json",
@@ -6277,12 +6289,15 @@
       "src/library/entries/ngmdb-national-geology.json",
       "src/library/entries/nh-statewide-imagery.json",
       "src/library/entries/nj-statewide-imagery.json",
+      "src/library/entries/noaa-awc-gairmet.json",
+      "src/library/entries/noaa-awc-isigmet.json",
       "src/library/entries/noaa-awc-metars.json",
       "src/library/entries/noaa-nautical-charts.json",
       "src/library/entries/noaa-tide-stations.json",
       "src/library/entries/nrw-dop.json",
       "src/library/entries/nsw-imagery.json",
       "src/library/entries/ntad-national-bridges.json",
+      "src/library/entries/nve-norway-dams.json",
       "src/library/entries/nwa-benton-washington-ar.json",
       "src/library/entries/nws-active-alerts.json",
       "src/library/entries/ny-statewide-imagery.json",
@@ -6291,8 +6306,8 @@
       "src/library/entries/or-statewide-imagery.json",
       "src/library/entries/pa-statewide-imagery.json",
       "src/library/entries/pegelonline-water-levels.json",
-      "src/library/entries/pl-ortofotomapa.json",
       "src/library/entries/pl-ortofotomapa-hd.json",
+      "src/library/entries/pl-ortofotomapa.json",
       "src/library/entries/pnoa-ma.json",
       "src/library/entries/portland-metro-or.json",
       "src/library/entries/pt-dgt-ortos.json",
@@ -6301,10 +6316,16 @@
       "src/library/entries/swisstopo-swissimage.json",
       "src/library/entries/swpc-ovation-aurora.json",
       "src/library/entries/tectonic-plate-boundaries.json",
+      "src/library/entries/traffic-sa-road-events.json",
       "src/library/entries/tx-statewide-imagery.json",
       "src/library/entries/union-county-oh.json",
       "src/library/entries/usgs-hydrography.json",
+      "src/library/entries/usgs-lake-reservoir-levels.json",
+      "src/library/entries/usgs-spring-gauges.json",
+      "src/library/entries/usgs-stream-discharge.json",
+      "src/library/entries/usgs-stream-gage-height.json",
       "src/library/entries/usgs-topo.json",
+      "src/library/entries/usgs-volcano-status.json",
       "src/library/entries/va-statewide-imagery.json",
       "src/library/entries/vegagerdin-road-weather.json",
       "src/library/entries/vt-statewide-imagery.json",
@@ -6977,7 +6998,8 @@
       "src/data/local_data/natural_earth/names/uk.json",
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
-      "src/data/naturalEarthNames.js"
+      "src/data/naturalEarthNames.js",
+      "src/time/timedReads.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7990,7 +8012,8 @@
       "src/ui/dataAge.js",
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
-      "src/layers/flights/trackedCues.js"
+      "src/layers/flights/trackedCues.js",
+      "src/time/timedReads.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8505,7 +8528,8 @@
     "modules": [
       "src/data/approxDistance.js",
       "src/layers/flights/ingestion.js",
-      "src/layers/flights/recordPolicy.js"
+      "src/layers/flights/recordPolicy.js",
+      "src/time/timedReads.js"
     ],
     "external": []
   },
@@ -8561,7 +8585,8 @@
       "src/i18n/marker.js",
       "src/layers/flights/ingestion.js",
       "src/layers/flights/recordPolicy.js",
-      "src/layers/military/ingestion.js"
+      "src/layers/military/ingestion.js",
+      "src/time/timedReads.js"
     ],
     "external": []
   },
@@ -8619,7 +8644,8 @@
       "src/data/units.js",
       "src/layers/vessels/ingestion.js",
       "src/layers/vessels/recordPolicy.js",
-      "src/layers/vessels/viewArea.js"
+      "src/layers/vessels/viewArea.js",
+      "src/time/timedReads.js"
     ],
     "external": []
   },
@@ -9044,6 +9070,7 @@
       "src/library/entries/cctv-florida-fl511.json",
       "src/library/entries/cctv-lithuania.json",
       "src/library/entries/cctv-nyc-dot.json",
+      "src/library/entries/copernicus-effis-burnt-areas.json",
       "src/library/entries/ct-statewide-imagery.json",
       "src/library/entries/dakota-county-mn.json",
       "src/library/entries/dc-statewide-imagery.json",
@@ -9104,6 +9131,7 @@
       "src/library/entries/md-statewide-imagery.json",
       "src/library/entries/me-statewide-imagery.json",
       "src/library/entries/melbourne-pedestrian-counters.json",
+      "src/library/entries/met-norway-alerts.json",
       "src/library/entries/mi-statewide-imagery.json",
       "src/library/entries/mountain-village-co.json",
       "src/library/entries/ms-statewide-imagery.json",
@@ -9120,12 +9148,15 @@
       "src/library/entries/ngmdb-national-geology.json",
       "src/library/entries/nh-statewide-imagery.json",
       "src/library/entries/nj-statewide-imagery.json",
+      "src/library/entries/noaa-awc-gairmet.json",
+      "src/library/entries/noaa-awc-isigmet.json",
       "src/library/entries/noaa-awc-metars.json",
       "src/library/entries/noaa-nautical-charts.json",
       "src/library/entries/noaa-tide-stations.json",
       "src/library/entries/nrw-dop.json",
       "src/library/entries/nsw-imagery.json",
       "src/library/entries/ntad-national-bridges.json",
+      "src/library/entries/nve-norway-dams.json",
       "src/library/entries/nwa-benton-washington-ar.json",
       "src/library/entries/nws-active-alerts.json",
       "src/library/entries/ny-statewide-imagery.json",
@@ -9134,8 +9165,8 @@
       "src/library/entries/or-statewide-imagery.json",
       "src/library/entries/pa-statewide-imagery.json",
       "src/library/entries/pegelonline-water-levels.json",
-      "src/library/entries/pl-ortofotomapa.json",
       "src/library/entries/pl-ortofotomapa-hd.json",
+      "src/library/entries/pl-ortofotomapa.json",
       "src/library/entries/pnoa-ma.json",
       "src/library/entries/portland-metro-or.json",
       "src/library/entries/pt-dgt-ortos.json",
@@ -9144,10 +9175,16 @@
       "src/library/entries/swisstopo-swissimage.json",
       "src/library/entries/swpc-ovation-aurora.json",
       "src/library/entries/tectonic-plate-boundaries.json",
+      "src/library/entries/traffic-sa-road-events.json",
       "src/library/entries/tx-statewide-imagery.json",
       "src/library/entries/union-county-oh.json",
       "src/library/entries/usgs-hydrography.json",
+      "src/library/entries/usgs-lake-reservoir-levels.json",
+      "src/library/entries/usgs-spring-gauges.json",
+      "src/library/entries/usgs-stream-discharge.json",
+      "src/library/entries/usgs-stream-gage-height.json",
       "src/library/entries/usgs-topo.json",
+      "src/library/entries/usgs-volcano-status.json",
       "src/library/entries/va-statewide-imagery.json",
       "src/library/entries/vegagerdin-road-weather.json",
       "src/library/entries/vt-statewide-imagery.json",
@@ -10654,7 +10691,7 @@
   },
   "context-card": {
     "exports": ["./ui/context/card"],
-    "modules": ["src/ui/contextCard.js"],
+    "modules": ["src/ui/contextCard.js", "src/ui/contextEvents.js"],
     "external": []
   },
   "sprite-order": {
@@ -11267,7 +11304,8 @@
       "src/smartLayers/coverage.js",
       "src/layers/bikeshare/registry.js",
       "src/sources/retryAfter.js",
-      "src/data/flowMatch.js"
+      "src/data/flowMatch.js",
+      "src/time/timedReads.js"
     ],
     "external": ["egm96-universal", "satellite.js"]
   }

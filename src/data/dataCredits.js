@@ -321,6 +321,13 @@ export const DATA_CREDITS = [
       '<a href="https://data.gov.tw/license" target="_blank" rel="noopener">Open Government Data License, Taiwan (Version 1.0)</a>',
   },
   {
+    key: 'spain-cctv',
+    html:
+      'Traffic camera stills (Spain): ' +
+      '<a href="https://www.dgt.es/" target="_blank" rel="noopener">Dirección General de Tráfico (DGT)</a>, ' +
+      'Creative Commons Attribution (CC BY)',
+  },
+  {
     key: 'ottawa-cctv',
     html:
       'Traffic cameras (Ottawa, with an access certificate): ' +
@@ -359,6 +366,18 @@ export const DATA_CREDITS = [
       '<a href="https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa" target="_blank" rel="noopener">Open Government Licence – City of Calgary</a>',
   },
   {
+    key: 'singapore-cctv',
+    html:
+      // The Singapore Open Data Licence asks for a notice with the date of
+      // access and a link to the licence. Frames are read live, so the date
+      // is the day this app loaded.
+      'Traffic cameras (Singapore): Land Transport Authority. ' +
+      `Contains information from Traffic Images accessed on ${new Date().toISOString().slice(0, 10)} from ` +
+      '<a href="https://data.gov.sg/" target="_blank" rel="noopener">data.gov.sg</a> ' +
+      'which is made available under the terms of the ' +
+      '<a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence version 1.0</a>',
+  },
+  {
     key: 'florida-cctv',
     html:
       'Traffic cameras (Florida): FL511, Florida Department of Transportation. ' +
@@ -382,6 +401,14 @@ export const DATA_CREDITS = [
       '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> ' +
       '(<a href="https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions" target="_blank" rel="noopener">terms</a>); ' +
       'no endorsement by IRCA is implied',
+  },
+  {
+    key: 'luxembourg-cctv',
+    html:
+      'CCTV cameras &amp; frames (Luxembourg): motorway camera images, fetched live, from ' +
+      '<a href="https://www.cita.lu/" target="_blank" rel="noopener">CITA, Administration des ponts et chaussées</a> — ' +
+      'open data on <a href="https://data.public.lu/en/datasets/cita-cameras-autoroute/" target="_blank" rel="noopener">data.public.lu</a> ' +
+      '(<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>)',
   },
   {
     key: 'kingcounty-cctv',
@@ -460,6 +487,12 @@ export const DATA_CREDITS = [
       'Motorway webcams (A22 Brennero–Modena): images © ' +
       '<a href="https://www.autobrennero.it/" target="_blank" rel="noopener">Autostrada del Brennero S.p.A.</a>, ' +
       'camera list via the <a href="https://opendatahub.com/" target="_blank" rel="noopener">Open Data Hub</a> (NOI Techpark)',
+  },
+  {
+    key: 'usgs-hivis-cctv',
+    html:
+      'Stream and river cameras (United States): images, fetched live, from the ' +
+      '<a href="https://apps.usgs.gov/hivis/" target="_blank" rel="noopener">U.S. Geological Survey (HIVIS)</a>, public domain',
   },
   {
     key: 'gbfs',
@@ -628,6 +661,15 @@ export const DATA_CREDITS = [
       'used per the ' +
       '<a href="https://wsdot.wa.gov/about/policies/travel-information-disclaimer" target="_blank" rel="noopener">WSDOT travel information disclaimer</a> ' +
       '(low-volume public feed; catalog cached, frames proxied on demand)',
+  },
+  {
+    key: 'illinois-cctv',
+    html:
+      'CCTV cameras &amp; frames (Illinois): camera images, fetched live, from the ' +
+      '<a href="https://idot.illinois.gov/" target="_blank" rel="noopener">Illinois Department of Transportation</a> ' +
+      '(<a href="https://www.travelmidwest.com/" target="_blank" rel="noopener">Gateway Traveler Information System</a>) — ' +
+      '<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a> ' +
+      '(<a href="https://www.arcgis.com/home/item.html?id=8a885da23dfb46caaa1827ad920fb5b1" target="_blank" rel="noopener">dataset</a>)',
   },
   {
     key: 'tallinn-cctv',

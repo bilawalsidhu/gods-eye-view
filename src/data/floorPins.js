@@ -5,7 +5,8 @@ import { fromDegreesInto } from '../geo/ellipsoid.js';
  * card, that follows the pin as its set draws it: at the height the set
  * says it is drawn at now (`flooredHeight`, between its floor and the drawn
  * ground while it switches), else at `height`. Read each frame by the
- * overlay, it allocates nothing: the same object is written each time.
+ * overlay, it allocates nothing: the same object is answered each time,
+ * written again only once the pin has moved.
  * @param {() => object|null} setOf The pin's draw set, or null.
  * @param {string} id The pin's item id.
  * @param {number} lon
@@ -15,8 +16,18 @@ import { fromDegreesInto } from '../geo/ellipsoid.js';
  */
 export function pinAnchor(setOf, id, lon, lat, height) {
   const out = { x: 0, y: 0, z: 0 };
-  return () =>
-    fromDegreesInto(lon, lat, setOf()?.flooredHeight?.(id) ?? height, out);
+  // The height `out` was written at (NaN before any), in a typed array: a
+  // number in a closure's variable is boxed anew each time it changes.
+  const writtenAt = new Float64Array([NaN]);
+  return () => {
+    const at = setOf()?.flooredHeight?.(id) ?? height;
+    // Written again only once the pin has moved.
+    if (at !== writtenAt[0]) {
+      writtenAt[0] = at;
+      fromDegreesInto(lon, lat, at, out);
+    }
+    return out;
+  };
 }
 
 /**
@@ -137,6 +148,18 @@ export function createFloorPins({ groundFloor, redraw, live }) {
       return floor === null
         ? null
         : { height: floor, clamp: 'clampGround', floor };
+    },
+
+    /**
+     * Whether `peek` places a pin at a point (its floor cached, or no
+     * ground floor at all), without making its answer: for a caller asking
+     * on every frame.
+     * @param {number} lat
+     * @param {number} lon
+     * @returns {boolean}
+     */
+    placed(lat, lon) {
+      return !groundFloor || floorOf(lat, lon) !== null;
     },
 
     /** The ground floor's revision (`floorRevision`): it moves when a floor lands. */

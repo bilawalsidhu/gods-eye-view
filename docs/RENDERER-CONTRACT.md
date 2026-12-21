@@ -434,6 +434,11 @@ in every frame across the switch. A switch is not a step: the item moves
 from where it is drawn to its new height over 400 ms (`FLOOR_BLEND_MS`,
 eased), written each frame with no read and nothing allocated, frames asked
 for while it moves; it then stands where the clamp (or its floor) puts it.
+An item's distance changes by no more than the eye moves, so each is looked
+at again only once the eye has moved as far as it stood from crossing the
+band: a frame in which none can cross, writing and blending nothing, does no
+work and allocates nothing, and a write of a set's other items (none floored,
+nor ever was) is handed to the set as it is.
 With the capability `flooredItems`, `DrawSet.flooredHeight(id)` tells the
 height an item is drawn at now, blend included, so a label or card drawn at
 it follows it (`pinAnchor`, `src/data/floorPins.js`). A renderer that

@@ -2789,6 +2789,7 @@
   "Next mission": "下一个任务",
   "Next photo in this sequence (→)": "此序列中的下一张照片（→）",
   "Next report": "下一条报道",
+  "Satellite overhead pass": "卫星过顶",
   "Next pass of a satellite": "某颗卫星的下一次过境",
   "Next session: {pendingId} — this session stays on {modelId}": "下次会话：{pendingId}——本次会话仍使用 {modelId}",
   "Next station": "下一个电台",
@@ -3002,7 +3003,7 @@
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "仅列出有 10 m 影像的日期：Sentinel-2 L2A，每 2–5 天一次",
   "Only GeoJSON, KML, KMZ and GPX files can be imported.": "只能导入 GeoJSON、KML、KMZ 和 GPX 文件。",
   "Only passes visible to the naked eye": "仅肉眼可见的过境",
-  "Only satellites named (optional)": "仅限名称匹配的卫星（可选）",
+  "Satellite (optional)": "卫星（可选）",
   "Only the first {count} turns of this route are shown": "此路线仅显示前 {count} 个转向",
   "Only what is loaded for this view is listed": "仅列出为此视图加载的内容",
   "Only what this instance serves": "仅显示此实例提供的内容",
@@ -5116,10 +5117,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次访问 · 重新运行以获取新的路线",
   "Kept from your last visit · Run again for a new result": "保留自上次访问 · 重新运行以获取新的结果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此时间段内没有符合这些筛选条件的新闻",
@@ -5282,13 +5283,14 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 条匹配记录的值未知，未计入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "没有足够高的值可显示",
   "{count} cells": {
     "other": "{count} 个网格单元"
-  }
+  },
+  "news list|The area": "该区域",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "显示所有地区的新闻",
+  "Hotspot": "热点",
+  "All hotspots": "所有热点",
+  "Draw or select a shape first.": "请先绘制或选择一个形状。"
 }

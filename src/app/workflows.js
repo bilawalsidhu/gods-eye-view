@@ -202,23 +202,26 @@ export function drawnScope(marks = []) {
  * outlines resolve_area drew. A moving item (an
  * aircraft, a ship, a satellite) is marked `moving`; a view with no ground
  * in it is no place.
- * @param {{card?: object, view?: object, marks?: object[]}} now
+ * @param {{card?: object, view?: object, marks?: object[],
+ *   selectedMarkId?: string|null}} now `selectedMarkId`: the mark picked on
+ *   the map or in Areas, before a drawn shape's open card.
  * @returns {{key: string, label: string, detail?: string, markId?: string,
  *   selected?: boolean, scope: object}[]}
  */
-export function runScopes({ card, view, marks } = {}) {
+export function runScopes({ card, view, marks, selectedMarkId: picked } = {}) {
   const scopes = [];
   const identity = card?.identity;
   const lat = identity?.lat ?? card?.lat;
   const lon = identity?.lon ?? card?.lon;
   // A drawn shape's own card (src/ui/placeCard.js drawnPlaceIdentity): the
   // shape is the place, listed first below, not a point at its centre.
-  const selectedMarkId =
+  const cardMarkId =
     typeof identity?.id === 'string' && identity.id.startsWith('drawn:')
       ? identity.id.slice('drawn:'.length)
       : null;
+  const selectedMarkId = picked ?? cardMarkId;
   if (
-    !selectedMarkId &&
+    !cardMarkId &&
     identity?.layerId &&
     identity.id != null &&
     Number.isFinite(lat) &&
@@ -457,6 +460,7 @@ export function installWorkflows({
       card: shareableCard(),
       view: currentView ? currentView() : cards.view,
       marks: annotations?.list?.() ?? [],
+      selectedMarkId: annotations?.getSelectedId?.() ?? null,
     });
   store.connect({
     runs,
