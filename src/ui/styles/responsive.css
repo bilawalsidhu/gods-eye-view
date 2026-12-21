@@ -168,6 +168,8 @@
   }
 
   #right-context-rail #pp-toggles.collapsed .pp-header-row,
+  #right-context-rail #solunar-panel,
+  #right-context-rail #solunar-panel.collapsed,
   #right-context-rail #global-context-panel,
   #right-context-rail #global-context-panel.collapsed {
     width: 100%;
