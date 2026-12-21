@@ -143,10 +143,7 @@ test('satrecs packed for the worker come back field for field', () => {
   const back = unpackSatrecs(structuredClone(packSatrecs(satrecs)));
   assert.equal(back[1], null);
   for (const i of [0, 2, 3]) {
-    assert.deepEqual(
-      Object.keys(back[i]).sort(),
-      Object.keys(satrecs[i]).sort(),
-    );
+    assert.deepEqual(Object.keys(back[i]), Object.keys(satrecs[i]));
     for (const key of Object.keys(satrecs[i]))
       assert.ok(Object.is(back[i][key], satrecs[i][key]), `${i}.${key}`);
   }
