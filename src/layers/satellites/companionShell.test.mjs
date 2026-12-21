@@ -13,7 +13,10 @@ import { propagate } from 'satellite.js';
 import { createStationModel } from './stationModel.js';
 import { orbitShellKm } from './orbitShell.js';
 import {
+  CISLUNAR_ID,
+  ECCENTRIC_LEO_ID,
   FIXTURE_AT_MS,
+  HEO_ID,
   ISS_DOCKED_IDS,
   ISS_FREE_FLYER_ID,
   ISS_ID,
@@ -21,6 +24,7 @@ import {
   TIANGONG_ID,
   issElements,
   orbitCatalogFixture,
+  revsPerDay,
   satrecOf,
 } from '../../testSupport/orbitCatalogFixture.mjs';
 
@@ -172,37 +176,51 @@ test('the free flyer docks and undocks while the shell test stands', () => {
 
 /**
  * Orbits just beyond the margin. With a docking radius of 3,000 km, a
- * station on the ISS's orbit and objects in equatorial orbits about 3,000 km
- * above it: an equatorial orbit sits some 10 km under its mean perigee
- * (SGP4's J2 terms), so the first two, whose shells are about 1.5 and
- * 3.5 km beyond the radius, come within it (by about 3 and 1 km, some four
- * and six hours before the station's epoch); the others never do. A test
- * without a margin passes the first two over and misses them.
+ * station in an equatorial orbit at 9,900 km and objects in polar orbits
+ * about 3,000 km under it: the equatorial orbit sits a few km under its mean
+ * radius and the polar ones a few km over theirs (SGP4's short-period J2
+ * terms, which the shells leave to the margin), so the first two, whose
+ * shells are about 1 and 3 km beyond the radius, come within it (by about 4
+ * and 2 km, crossing under the station at its epoch); the others never do.
+ * A test without a margin passes the first two over and misses them.
  */
 test('orbits just beyond the radius: the shell test changes nothing', () => {
+  const STATION_ID = 90;
   const near = [
-    [91, { n: 8.95297879, i: 0.3, ma: 135.5 }],
-    [92, { n: 8.95023793, i: 0.3, ma: 343.5 }],
-    [93, { n: 8.95023793, i: 179.7, ma: 101.5 }],
-    [94, { n: 8.95297879, i: 179.7, ma: 254 }],
-    [95, { n: 8.94476039, i: 0.3, ma: 135 }],
-    [96, { n: 8.94476039, i: 179.7, ma: 253.5 }],
+    [91, { n: 15.15559238, argp: 90, ma: 270 }],
+    [92, { n: 15.16218662, argp: 90, ma: 270 }],
+    [93, { n: 15.15559238, argp: 0, ma: 0 }],
+    [94, { n: 15.14241822, argp: 0, ma: 0 }],
+    [95, { n: 15.15559238, argp: 90, ma: 90 }],
+    [96, { n: 15.16218662, argp: 0, ma: 180 }],
   ];
   const catalog = [
-    [ISS_ID, satrecOf(ISS_ID, issElements(FIXTURE_AT_MS))],
+    [
+      STATION_ID,
+      satrecOf(STATION_ID, {
+        n: revsPerDay(9_900),
+        e: 0.0001,
+        i: 0.3,
+        raan: 0,
+        argp: 0,
+        ma: 0,
+        bstar: 0.0001,
+        epochMs: FIXTURE_AT_MS,
+      }),
+    ],
     ...near.map(([id, elements]) => [
       id,
       satrecOf(id, {
         e: 0.0001,
+        i: 90,
         raan: 0,
-        argp: 0,
         bstar: 0.0001,
         epochMs: FIXTURE_AT_MS,
         ...elements,
       }),
     ]),
   ];
-  const layer = layerOver(catalog, ISS_ID);
+  const layer = layerOver(catalog, STATION_ID);
   const { everDocked } = sameAtEveryStep(
     layer,
     steps(FIXTURE_AT_MS - 6 * HOUR_MS, FIXTURE_AT_MS + 6 * HOUR_MS, 10_000),
@@ -230,9 +248,16 @@ test('a LEO station passes over GEO, GNSS and other LEO shells, never its own ve
   let geo = 0;
   let gnss = 0;
   let crossing = 0;
+  let unbounded = 0;
   for (const [id] of CATALOG) {
     const shell = shellOf(id);
-    if (!shell) continue;
+    // No shell (Molniya, GTO, cislunar: deep space and eccentric): never
+    // passed over.
+    if (!shell) {
+      unbounded++;
+      assert.equal(skipped(id), false, `no shell ${id}`);
+      continue;
+    }
     // Out at GEO, and GNSS out at 20,000 to 26,000 km.
     if (shell[0] > 40_000) {
       geo++;
@@ -241,20 +266,45 @@ test('a LEO station passes over GEO, GNSS and other LEO shells, never its own ve
       gnss++;
       assert.equal(skipped(id), true, `GNSS ${id}`);
     }
-    // GTO orbits pass through the station's altitude.
-    if (shell[0] < 6_800 && shell[1] > 20_000) {
+    // Orbits that pass through the station's altitude.
+    if (shell[0] < 6_900 && shell[1] > 7_500) {
       crossing++;
       assert.equal(skipped(id), false, `crossing ${id}`);
     }
   }
   assert.ok(
-    geo >= 100 && gnss >= 90 && crossing >= 5,
-    JSON.stringify({ geo, gnss, crossing }),
+    geo >= 100 && gnss >= 90 && unbounded >= 20 && crossing >= 1,
+    JSON.stringify({ geo, gnss, unbounded, crossing }),
   );
   for (const id of [...ISS_DOCKED_IDS, ISS_FREE_FLYER_ID])
     assert.equal(skipped(id), false, `vehicle ${id}`);
   assert.equal(skipped(ISS_ID), false);
   assert.ok(model._companionShellSkips() > CATALOG.length / 2);
+});
+
+test('eccentric orbits that reach the station’s altitude are never passed over', () => {
+  const layer = layerOver(CATALOG, ISS_ID);
+  const { model } = modelOver(layer);
+  model._reconcileCompanions();
+  const stationShell = new Float64Array(2);
+  orbitShellKm(
+    layer.state._catalog.get(ISS_ID).satrec,
+    FIXTURE_AT_MS,
+    0,
+    stationShell,
+  );
+  for (const id of [CISLUNAR_ID, HEO_ID, ECCENTRIC_LEO_ID]) {
+    const satrec = layer.state._catalog.get(id).satrec;
+    let lowest = Infinity;
+    for (let t = 0; t <= 3 * 24 * HOUR_MS; t += 5 * MINUTE_MS) {
+      const p = propagate(satrec, new Date(FIXTURE_AT_MS + t))?.position;
+      if (p && typeof p !== 'boolean')
+        lowest = Math.min(lowest, Math.hypot(p.x, p.y, p.z));
+    }
+    // It reaches within the docking radius and margin of the station's shell.
+    assert.ok(lowest - stationShell[1] < 5 + 100, `${id}: ${lowest}`);
+    assert.equal(model._companionShellSkipped(id), false, `${id}`);
+  }
 });
 
 test('missing or odd elements are never passed over', () => {
@@ -270,6 +320,11 @@ test('missing or odd elements are never passed over', () => {
     { ...iss, no: 0 },
     { ...iss, no: -0.01 },
     { ...iss, error: 1 },
+    // J3 takes the eccentricity to 1.
+    { ...iss, ecco: 0.9995 },
+    // Deep space: too eccentric, or out beyond the GEO graveyard.
+    { ...iss, method: 'd', ecco: 0.6 },
+    { ...iss, method: 'd', no: 0.0005 },
   ])
     assert.equal(orbitShellKm(odd, FIXTURE_AT_MS, HOUR_MS, out), false);
   // Elements a fortnight from the scanned time give no shell either.
