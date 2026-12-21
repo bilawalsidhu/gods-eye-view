@@ -657,7 +657,7 @@ class ViewSignature {
     this.lastProp = 0;
     this.lastReckonMs = 0;
     this.activeFocusCount = 0;
-    /** The catalog mode, and the shown classes as a bit mask (-1 for none given). */
+    /** The catalog mode, and the shown classes as a bit mask (null when no classes are given; -1 until the first update). */
     this.classMode = '';
     this.classMask = -1;
     this.spotlightRev = 0;
