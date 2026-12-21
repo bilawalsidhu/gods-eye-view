@@ -661,6 +661,12 @@ export function createStationModel(
    * radius) is scanned in full whatever its mark. An object without a shell
    * (elements missing, odd or old) is never passed over, nor is any when the
    * station has none.
+   *
+   * A catalog entry may give its own shell: `entry.orbitShellKm(atMs,
+   * horizonMs, out)`, answering as `orbitShellKm` does for its elements
+   * (true with `out` = [inner, outer] km, or false for no shell). The entry's
+   * `satrec` is then never read, so a catalog that makes one only when asked
+   * is not made to make them all.
    * @param {number[]} coreIds
    * @param {object|undefined} stationSatrec
    * @param {number} atMs The scanned time, ms.
@@ -689,13 +695,16 @@ export function createStationModel(
     for (let i = 0; i < coreIds.length; i++) {
       const noradId = coreIds[i];
       if (noradId === norad) continue;
+      const entry = layerState._catalog.get(noradId);
       if (
-        orbitShellKm(
-          layerState._catalog.get(noradId)?.satrec,
-          atMs,
-          COMPANION_SHELL_HORIZON_MS,
-          objectShell,
-        ) &&
+        (typeof entry?.orbitShellKm === 'function'
+          ? entry.orbitShellKm(atMs, COMPANION_SHELL_HORIZON_MS, objectShell)
+          : orbitShellKm(
+              entry?.satrec,
+              atMs,
+              COMPANION_SHELL_HORIZON_MS,
+              objectShell,
+            )) &&
         (objectShell[0] - stationShell[1] > apartKm ||
           stationShell[0] - objectShell[1] > apartKm)
       ) {
