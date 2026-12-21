@@ -25,7 +25,8 @@ import { hypot2 } from './geo/vector.js';
  * altitude span, sets that) and a parked camera costs none. Under the idle
  * render governor a parked camera produces no frames at all, so the sampler is
  * literally free at rest. SCOPE OFF costs even less: no sampling, and no
- * canvas work beyond the single clear on the disable transition.
+ * canvas work beyond the single clear on the disable transition, after which
+ * the empty canvas is `display: none` and holds no compositor layer.
  */
 
 /** Matches the page background the emergent scope faded into. */
@@ -98,6 +99,13 @@ let _lastTerminusSampleMs = -Infinity;
 let _terminusRepaints = 0;
 /** Whether the canvas currently holds ink (drives the disabled-state early-out). */
 let _painted = false;
+/**
+ * Whether the canvas is displayed. A canvas holding no ink is `display: none`
+ * (an empty canvas is transparent, so nothing on screen changes) and stops
+ * costing the compositor a full-screen layer; it is shown again in the same
+ * draw that puts ink on it. Written only on a change.
+ */
+let _shown = false;
 /** Set while a coalescing scope is open; draw() defers to its single paint. */
 let _paintDirty = false;
 let _coalescingPaint = false;
@@ -361,6 +369,13 @@ export function scopeMaskGeometry(width, height, featherRatio = _featherRatio) {
   };
 }
 
+/** Show or hide the mask canvas, writing its style only on a change. */
+function setMaskShown(shown) {
+  if (_shown === shown || !_canvas) return;
+  _shown = shown;
+  _canvas.style.display = shown ? '' : 'none';
+}
+
 function draw() {
   if (_coalescingPaint) {
     _paintDirty = true;
@@ -379,6 +394,7 @@ function draw() {
       clearCtx.clearRect(0, 0, _canvas.width, _canvas.height);
     }
     _painted = false;
+    setMaskShown(false);
     return;
   }
   const width = _container.clientWidth;
@@ -392,11 +408,20 @@ function draw() {
   _canvas.width = Math.round(width * dpr);
   _canvas.height = Math.round(height * dpr);
   const ctx = _canvas.getContext('2d');
-  if (!ctx) return;
+  // The resize above wiped the surface; ink goes on below, if any.
+  _painted = false;
+  if (!ctx) {
+    setMaskShown(false);
+    return;
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  _painted = false; // resize+clear wiped the surface; ink goes on below
-  if (!geo) return;
+  if (!geo) {
+    setMaskShown(false);
+    return;
+  }
+  // Shown in the same draw that paints it, before the ink goes on.
+  setMaskShown(true);
   const { r, g, b } = SCOPE_OUTSIDE_COLOR;
   if (geo.outerR - geo.innerR < 1) {
     // Zero/near-zero feather: a radial gradient with equal radii is
@@ -449,6 +474,9 @@ export function installScopeMask(viewer) {
   _canvas.id = 'scope-mask';
   _canvas.setAttribute('aria-hidden', 'true');
   _canvas.style.opacity = String(_maskOpacity);
+  // Hidden until a draw puts ink on it.
+  _canvas.style.display = 'none';
+  _shown = false;
   _container.appendChild(_canvas);
   _resizeObserver = new ResizeObserver(() => draw());
   _resizeObserver.observe(_container);
@@ -590,6 +618,7 @@ export function destroyScopeMask() {
   _container = null;
   _viewer = null;
   _painted = false;
+  _shown = false;
 }
 
 /** Test seam. */
@@ -612,6 +641,7 @@ export function _resetScopeMaskForTest() {
   _terminusOverride = null;
   _terminusRepaints = 0;
   _painted = false;
+  _shown = false;
   _paintDirty = false;
   _coalescingPaint = false;
 }
