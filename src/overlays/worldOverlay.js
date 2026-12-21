@@ -234,6 +234,13 @@ let _surfaceCanvasNeedsClear = true;
  */
 let _canvasShown = false;
 let _detectionSurfaceShown = false;
+/**
+ * Whether the detection surface's backing store holds pixels a painter put
+ * there: set when a detection painter runs, cleared only when the surface is
+ * really cleared, resized or given back. Held frames show it by this, not by
+ * the needs-clear flag.
+ */
+let _detectionSurfaceInk = false;
 /** Whether this frame's paint has put anything on the shared canvas yet. */
 let _sharedInk = false;
 let _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
@@ -1873,6 +1880,7 @@ function ensureOverlayDom() {
   _detectionSurface.style.display = 'none';
   _canvasShown = false;
   _detectionSurfaceShown = false;
+  _detectionSurfaceInk = false;
 }
 
 function sizeCanvasSurface(canvas, ctx, width, height, dpr) {
@@ -1968,6 +1976,7 @@ function releaseDetectionSurface() {
   _detectionSurface.width = 0;
   _detectionSurface.height = 0;
   _detectionSurfaceNeedsClear = false;
+  _detectionSurfaceInk = false;
   showDetectionSurface(false);
 }
 
@@ -2008,13 +2017,20 @@ function ensureCanvasSize() {
     surface.height,
     dpr,
   );
-  sizeCanvasSurface(
-    _detectionSurface,
-    _detectionCtx,
-    detection.width,
-    detection.height,
-    dpr,
-  );
+  // Only a resize clears the detection surface: when only another surface
+  // changed size, the pixels it holds are still there.
+  if (
+    sizeCanvasSurface(
+      _detectionSurface,
+      _detectionCtx,
+      detection.width,
+      detection.height,
+      dpr,
+    )
+  ) {
+    _detectionSurfaceNeedsClear = false;
+    _detectionSurfaceInk = false;
+  }
   sizeCanvasSurface(_canvas, _ctx, width, height, dpr);
   _canvasWidth = width;
   _canvasHeight = height;
@@ -2026,7 +2042,6 @@ function ensureCanvasSize() {
   _canvasNeedsClear = true;
   // Resizing a canvas clears its backing store by definition.
   _surfaceCanvasNeedsClear = false;
-  _detectionSurfaceNeedsClear = false;
   _layoutRevision++;
   return true;
 }
@@ -2402,6 +2417,7 @@ function clearCanvas(
   if (clearDetection) {
     clearCanvasSurface(_detectionSurface, _detectionCtx);
     _detectionSurfaceNeedsClear = false;
+    _detectionSurfaceInk = false;
   }
   if (clearSurface) {
     clearCanvasSurface(_surfaceCanvas, _surfaceCtx);
@@ -3826,9 +3842,8 @@ function paintCustomLane(lane) {
     _customPaintFrame.surface = surface;
     _customPaintFrame.ctx = ctx;
     if (record.shouldPaint && record.shouldPaint(_customPaintFrame) === false) {
-      // A held frame keeps the pixels it already shows.
-      if (detectionTarget && _detectionSurfaceNeedsClear)
-        showDetectionSurface(true);
+      // A held frame keeps the pixels it already holds, and shows them.
+      if (detectionTarget && _detectionSurfaceInk) showDetectionSurface(true);
       continue;
     }
     // Whether a painter draws is its own business: one that runs counts as ink.
@@ -3848,7 +3863,10 @@ function paintCustomLane(lane) {
       // Each custom lane applies the exclusions appropriate to its content.
       // Detection clips bracket strokes against HUD text on the shared lane.
       record.painter(_customPaintFrame);
-      if (detectionTarget) _detectionSurfaceNeedsClear = true;
+      if (detectionTarget) {
+        _detectionSurfaceNeedsClear = true;
+        _detectionSurfaceInk = true;
+      }
       if (surfaceTarget) _surfaceCanvasNeedsClear = true;
     } finally {
       ctx.restore();
@@ -4750,6 +4768,7 @@ export function destroyWorldOverlay() {
   _surfaceCanvasPrepared = false;
   _canvasShown = false;
   _detectionSurfaceShown = false;
+  _detectionSurfaceInk = false;
   _sharedInk = false;
   _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
   _canvasWidth = 0;

@@ -5335,3 +5335,53 @@ test('a detection lane switched off and on before a frame shows the pixels it st
     env.cleanup();
   }
 });
+
+test('held detection pixels are shown again when only the surface-marker canvas resized', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  let paint = true;
+  try {
+    initWorldOverlay(env.viewer);
+    const surface = env.document.getElementById(
+      'world-overlay-detection-surface',
+    );
+    const markers = env.document.getElementById('world-overlay-surface-canvas');
+    const lane = registerWorldOverlayPaintLane('detection', () => {}, {
+      id: 'detection-held-resize',
+      active: true,
+      target: 'detection',
+      shouldPaint: () => paint,
+    });
+    env.postRender.raise();
+    assert.equal(surface.style.display, 'block');
+    assert.equal(markers.width, 0);
+    const detectionWidth = surface.width;
+
+    // Off and on again before a frame; meanwhile a surface-marker lane wakes,
+    // so the next frame resizes the marker canvas and nothing else.
+    lane.setActive(false);
+    assert.equal(surface.style.display, 'none');
+    lane.setActive(true);
+    const markerLane = registerWorldOverlayPaintLane('detection', () => {}, {
+      id: 'marker-wake',
+      active: true,
+      target: 'surface',
+    });
+    paint = false;
+    env.postRender.raise();
+    assert.equal(markers.width, 400, 'the marker canvas was sized');
+    assert.equal(
+      surface.width,
+      detectionWidth,
+      'the detection surface was not',
+    );
+    assert.equal(
+      surface.style.display,
+      'block',
+      'the pixels it still holds are shown on the held frame',
+    );
+    markerLane.unregister();
+    lane.unregister();
+  } finally {
+    env.cleanup();
+  }
+});
