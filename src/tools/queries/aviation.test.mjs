@@ -423,6 +423,70 @@ test('a regional fallback feed is named in the answer', async () => {
   assert.match(result.summary, /\(regional feed: 250nm regional fallback\)\.$/);
 });
 
+// Sweden's box takes in Copenhagen, which its outline does not.
+const sweden = {
+  resolve: async () => ({
+    name: 'Sweden',
+    bounds: { west: 10.6, south: 55.1, east: 24.2, north: 69.1 },
+    point: { lat: 60.1, lon: 18.6 },
+  }),
+};
+const overSwedenAndCopenhagen = [
+  record('swe001', 59.65, 17.92),
+  record('dnk001', 55.62, 12.65),
+];
+
+test('a count for a place name says it is over the place’s bounding box', async () => {
+  const result = await composeCatalog({
+    tools: coreTools,
+    services: { aircraft: feed(overSwedenAndCopenhagen), places: sweden },
+  }).call('aircraft_in_area', {
+    area: { place: 'Sweden' },
+    group_by: 'type_code',
+  });
+  assert.equal(
+    result.summary,
+    '2 aircraft in the bounding box of Sweden, which is wider than its outline; no type reported.',
+  );
+  assert.deepEqual(result.data.counted_over, {
+    kind: 'place_bounding_box',
+    place: 'Sweden',
+    bbox: [10.6, 55.1, 24.2, 69.1],
+  });
+});
+
+test('a count for a box or a radius names that area as given', async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { aircraft: feed(overSwedenAndCopenhagen) },
+  });
+  const box = await catalog.call('aircraft_in_area', {
+    area: { bbox: [10.6, 55.1, 24.2, 69.1] },
+  });
+  assert.equal(box.summary, '2 aircraft in the requested box.');
+  assert.deepEqual(box.data.counted_over, {
+    kind: 'bbox',
+    bbox: [10.6, 55.1, 24.2, 69.1],
+  });
+  const radius = await catalog.call('aircraft_in_area', {
+    area: { lat: 59.65, lon: 17.92, radius_km: 50 },
+  });
+  assert.equal(radius.summary, '1 aircraft in 50 km around 59.650, 17.920.');
+  assert.deepEqual(radius.data.counted_over, {
+    kind: 'radius',
+    lat: 59.65,
+    lon: 17.92,
+    radius_km: 50,
+  });
+});
+
+test('the tool tells its caller that a place name is counted over a box', () => {
+  const { description } = coreTools.find(
+    (tool) => tool.name === 'aircraft_in_area',
+  );
+  assert.match(description, /place name is counted over its bounding box/);
+});
+
 test('aircraft searches say when a feed that answered is stale', async () => {
   const stale = feed([], { freshness: 'stale' });
   const result = await composeCatalog({
