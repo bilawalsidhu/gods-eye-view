@@ -450,6 +450,7 @@ const PORT_SCENES = [
   'portVessels',
   'portSatellites',
   'portFlyOver',
+  'portFlyOverIdless',
   'portCap',
 ];
 
@@ -596,4 +597,22 @@ test('between solves, the satellites a source does not collect as rows still cut
     assert.notEqual(diff, null, name);
     assert.deepEqual(diff.parts, ['draw'], name);
   }
+});
+
+test('between solves, a marker with no id after the satellites keeps its index, the satellites collected whole: caught (portFlyOverIdless)', async (t) => {
+  // Leaving the satellites' rows out before it names it by another index,
+  // so another's box and label.
+  const mutant = mutantTree([
+    ['if ((obj.sourceId ?? obj.id) == null', 'if (false'],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portFlyOverIdless',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(
+    compareWithGolden(readGolden('portFlyOverIdless'), frames),
+    null,
+  );
 });

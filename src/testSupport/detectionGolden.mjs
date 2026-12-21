@@ -3563,6 +3563,44 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * `portFlyOver` with a layer after the satellites handing markers with
+   * no id (each named by its row's index), over the aircraft: between
+   * solves each keeps its box and label only at the index the solve gave
+   * it.
+   */
+  portFlyOverIdless: {
+    camera: { lon: -100, lat: 40, height: 3_200_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 25,
+    build(random) {
+      // The satellites only: a solve collects the aircraft otherwise than a
+      // paint between solves does, the markers then at other indexes.
+      const [flights, satellites] = SCENES.portFlyOver.build(random);
+      const markers = geoContacts(random, 60, 'mk', () => [
+        -116 + random() * 32,
+        32 + random() * 16,
+        10_000,
+      ]);
+      for (const obj of markers) {
+        delete obj.sourceId;
+        delete obj.id;
+      }
+      return [
+        { ...flights, objects: [] },
+        satellites,
+        { id: 'markers', objects: markers },
+      ];
+    },
+    step(f, world) {
+      SCENES.portFlyOver.step(f, world);
+    },
+    expect: { sourceFrames: 48, flyOverFrames: 24 },
+  },
+
+  /**
    * A source past its paint's cap (2,600) taking its first rows, as a
    * ranked layer walks to its cap: fires, a few hidden by the view, the
    * first rows out of view and the last in it.
