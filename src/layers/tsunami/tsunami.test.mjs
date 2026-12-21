@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { tsunamiProxy } from '../../../server/providers/tsunami.js';
 import { createTsunamiLayer } from './index.js';
 import {
@@ -265,14 +266,9 @@ test('the source reads the same-origin route and validates it', async () => {
 });
 
 function harness(source, nowMs = Date.parse(ISSUED) + 3_600_000) {
-  const sources = [];
   const published = [];
-  const viewer = {
-    dataSources: {
-      add: (value) => sources.push(value),
-      remove: (value) => sources.splice(sources.indexOf(value), 1),
-    },
-  };
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
   const layer = createTsunamiLayer({
     source,
     now: () => nowMs,
@@ -284,14 +280,14 @@ function harness(source, nowMs = Date.parse(ISSUED) + 3_600_000) {
   });
   layer.init(viewer);
   layer.enable(viewer);
-  return { layer, viewer, sources, published };
+  return { layer, viewer, draw, published };
 }
 const rows = () => parseTsunamiFeed(feed(), 'NTWC');
 
 test('a recent bulletin is drawn and labelled; an old one is only listed', async () => {
   const h = harness({ getSnapshot: async () => rows() });
   assert.equal(await h.layer.update(h.viewer), true);
-  assert.equal(h.sources[0].entities.values.length, 1);
+  assert.equal(h.draw.find('tsunami:').items.size, 1);
   assert.deepEqual(
     h.published.at(-1)[1].map((item) => item.title),
     ['Tsunami information · M6.9 · NTWC'],
@@ -305,7 +301,7 @@ test('a recent bulletin is drawn and labelled; an old one is only listed', async
     Date.parse(ISSUED) + 30 * 24 * 3_600_000,
   );
   await old.layer.update(old.viewer);
-  assert.equal(old.sources[0].entities.values.length, 0);
+  assert.equal(old.draw.find('tsunami:').items.size, 0);
   assert.equal(old.layer.getStats().drawn, 0);
   assert.deepEqual(
     old.layer.getAnalystRecords().map((record) => record.current),
@@ -328,7 +324,7 @@ test('a failed refresh keeps the display; a late one cannot publish', async () =
   fail = true;
   assert.equal(await h.layer.update(h.viewer), false);
   assert.equal(h.layer.getStats().error, 'Tsunami HTTP 502');
-  assert.equal(h.sources[0].entities.values.length, 1);
+  assert.equal(h.draw.find('tsunami:').items.size, 1);
   h.layer.destroy(h.viewer);
 
   let resolve;

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 import { cameraSees, detectHazardCameras, findCueCamera } from './cameras.js';
 import {
   createCableIndex,
@@ -476,25 +478,28 @@ test('stored settings survive bad data and a blocked store', () => {
 });
 
 function harness(services = {}, { stored } = {}) {
-  const sources = [];
   const published = [];
   const toasts = [];
   const flights = [];
   const store = new Map(stored ? [[ALERTS_STORAGE_KEY, stored]] : []);
   let clock = Date.UTC(2026, 9, 11);
-  const viewer = {
-    dataSources: {
-      add: (value) => sources.push(value),
-      remove: (value) => sources.splice(sources.indexOf(value), 1),
+  const viewer = {};
+  const camera = fakeCameraPort({
+    viewRectangle: {
+      west: -1.1459,
+      south: -1.1459,
+      east: 1.1459,
+      north: 1.1459,
     },
-    camera: {
-      view: { west: -0.02, south: -0.02, east: 0.02, north: 0.02 },
-      computeViewRectangle() {
-        return this.view;
-      },
-      flyTo: (options) => flights.push(options),
-    },
-  };
+  });
+  camera.port.flyTo = (destination, options) =>
+    flights.push({ destination, options });
+  const { draw } = bindFakeDraw(viewer, { camera: camera.port });
+  // The layer's two draw sets, by what they hold.
+  const setNamed = (suffix) =>
+    [...draw.sets.values()].find(
+      (record) => !record.disposed && record.spec.id.endsWith(suffix),
+    );
   const layer = createAlertsLayer({
     services,
     now: () => clock,
@@ -514,7 +519,9 @@ function harness(services = {}, { stored } = {}) {
   return {
     layer,
     viewer,
-    sources,
+    camera,
+    marks: () => setNamed(':marks'),
+    zones: () => setNamed(':zones'),
     published,
     toasts,
     flights,
@@ -544,7 +551,7 @@ test('alerts combine what the other layers hold and announce new ones once', asy
     ],
   );
   assert.deepEqual(h.toasts, ['3 new alerts: UAL1 squawking 7700…']);
-  assert.equal(h.sources[0].entities.values.length, 3);
+  assert.equal(h.marks().items.size, 3);
   assert.equal(h.published.at(-1)[0], 'alerts');
   assert.equal(h.layer.getStats().count, 3);
   const first = h.layer.getAnalystRecords()[0].firstSeenMs;
@@ -567,7 +574,7 @@ test('alerts combine what the other layers hold and announce new ones once', asy
   h.layer.disable();
   assert.deepEqual(h.layer.getAnalystRecords(), []);
   h.layer.destroy(h.viewer);
-  assert.equal(h.sources.length, 0);
+  assert.equal(h.marks(), undefined);
 });
 
 test('layers that are off, missing or throwing contribute nothing', async () => {
@@ -655,17 +662,23 @@ test('the followed contact opens the camera that sees it, once', async () => {
 test('a watch zone is set from the view, stored, reported on and removed', async () => {
   let rows = [];
   const h = harness({ flights: { getAnalystRecords: () => rows } });
-  h.viewer.camera.view = { west: -3, south: -3, east: 3, north: 3 };
+  // The camera port's rectangle is in degrees: a near-global view first.
+  h.camera.setViewRectangle({ west: -172, south: -80, east: 172, north: 80 });
   assert.equal(h.layer.getRowControls().chips[0].onClick(), false);
   assert.equal(h.toasts.at(-1), 'Zoom in to set a watch zone');
-  h.viewer.camera.view = { west: -0.02, south: -0.02, east: 0.02, north: 0.02 };
+  h.camera.setViewRectangle({
+    west: -1.1459,
+    south: -1.1459,
+    east: 1.1459,
+    north: 1.1459,
+  });
   assert.equal(h.layer.getRowControls().chips[0].onClick(), true);
   assert.equal(h.toasts.at(-1), 'Watching Zone 1');
   const [zone] = h.layer.getWatchZones();
   assert.equal(zone.name, 'Zone 1');
   assert.ok(Math.abs(zone.ring[0][0] + 1.1459) < 0.001);
   assert.equal(JSON.parse(h.store.get(ALERTS_STORAGE_KEY)).zones.length, 1);
-  assert.equal(h.sources[1].entities.values.length, 1);
+  assert.equal(h.zones().items.size, 1);
 
   await h.layer.update();
   rows = [plane({ lat: 0.5, lon: 0.5 })];
@@ -686,7 +699,7 @@ test('a watch zone is set from the view, stored, reported on and removed', async
   assert.equal(remove.label, '✕ Zone 1');
   h.layer.setParams(remove.params);
   assert.deepEqual(h.layer.getWatchZones(), []);
-  assert.equal(h.sources[1].entities.values.length, 0);
+  assert.equal(h.zones().items.size, 0);
   h.layer.destroy(h.viewer);
 
   // Zones come back from storage in a new session.

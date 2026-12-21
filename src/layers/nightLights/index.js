@@ -1,5 +1,5 @@
-import * as Cesium from 'cesium';
 import { t } from '../../i18n/index.js';
+import { findGlobe } from '../../render/rendererOf.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
 import {
   DEFAULT_NIGHT_LIGHT_MODE,
@@ -15,11 +15,12 @@ const MERCATOR_LAT_LIMIT = 85.0511;
 
 /**
  * Own one draped night-lights image. It has no data to fetch or parse: it
- * mounts a NASA GIBS tile layer on whichever surface the map stack offers and
- * moves it when that surface changes.
+ * mounts a NASA GIBS tile layer through the globe port's imagery
+ * (`findGlobe(viewer).imagery`), which drapes it on whichever surface the
+ * map stack shows, and mounts it again when that surface changes.
  */
 export function createNightLightsLayer({
-  cesium = Cesium,
+  imageryOf = (viewer) => findGlobe(viewer)?.imagery ?? null,
   host = resolveImageryHost,
   requestRender = () => {},
   now = () => Date.now(),
@@ -37,9 +38,9 @@ export function createNightLightsLayer({
   function unmount() {
     if (!_mounted) return;
     try {
-      _mounted.collection.remove(_mounted.layer, true);
+      _mounted.layer.remove();
     } catch {
-      /* the collection is already gone */
+      /* the renderer is already gone */
     }
     _mounted = null;
   }
@@ -62,23 +63,27 @@ export function createNightLightsLayer({
       unmount();
     if (!target.collection || _mounted) return;
     const spec = NIGHT_LIGHT_MODES[_mode];
-    const layer = target.collection.addImageryProvider(
-      new cesium.UrlTemplateImageryProvider({
-        url: nightLightsTemplate(_mode, nowMs),
-        subdomains: ['a', 'b', 'c'],
-        minimumLevel: 0,
-        maximumLevel: spec.maxLevel,
-        tilingScheme: new cesium.WebMercatorTilingScheme(),
-        rectangle: cesium.Rectangle.fromDegrees(
-          -180,
-          -MERCATOR_LAT_LIMIT,
-          180,
-          MERCATOR_LAT_LIMIT,
-        ),
-        credit: 'NASA GIBS / Black Marble',
-        hasAlphaChannel: true,
-      }),
-    );
+    const imagery = imageryOf(_viewer);
+    if (!imagery) {
+      _hostKind = 'none';
+      return;
+    }
+    const layer = imagery.add({
+      kind: 'xyz',
+      url: nightLightsTemplate(_mode, nowMs),
+      subdomains: ['a', 'b', 'c'],
+      minLevel: 0,
+      maxLevel: spec.maxLevel,
+      tiling: 'webMercator',
+      rectangle: {
+        west: -180,
+        south: -MERCATOR_LAT_LIMIT,
+        east: 180,
+        north: MERCATOR_LAT_LIMIT,
+      },
+      credit: { text: 'NASA GIBS / Black Marble' },
+      shows: 'night-lights',
+    });
     layer.alpha = ALPHA;
     _mounted = { layer, collection: target.collection, key };
     _lastUpdate = nowMs;
@@ -93,9 +98,11 @@ export function createNightLightsLayer({
     // No feed to poll; this only notices a changed map surface or a new day.
     updateInterval: 5000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (_viewer) throw new Error('Night lights layer is already initialized');
       _viewer = viewer;
+      // The panels' handle: invalidated when the row's controls change.
+      _controlsListener = panel ? () => panel.invalidate() : null;
       _enabled = false;
     },
 
@@ -128,10 +135,6 @@ export function createNightLightsLayer({
     attachTileset(tileset) {
       _tileset = tileset || null;
       if (_enabled) sync();
-    },
-
-    setRowControlsListener(listener) {
-      _controlsListener = typeof listener === 'function' ? listener : null;
     },
 
     getRowControls() {

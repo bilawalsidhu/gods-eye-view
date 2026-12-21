@@ -20,18 +20,16 @@ import {
 import { createLibrarySource } from './source.js';
 import {
   createLibraryDatasetLayer,
+  createLibraryGridLayer,
   createLibraryTileLayer,
   createLibraryViewLayer,
 } from './layers.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
+import { browserStorage } from '../browserStorage.js';
 
-function safeLocalStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
+/** A required catalog that did not answer is asked again after this, doubling. */
+const CATALOG_RETRY_MS = 30_000;
+const CATALOG_RETRY_MAX_MS = 10 * 60_000;
 
 /**
  * @param {object} options
@@ -44,6 +42,16 @@ function safeLocalStorage() {
  * @param {(reason: string) => void} [options.requestRender]
  * @param {(extent: object) => boolean} [options.zoomTo] Fly to an extent
  *   through the shell's navigation authority; false when refused.
+ * @param {Function} [options.fetchTile] A tiles entry's tile fetch in place
+ *   of the renderer's (`createLibrarySource`).
+ * @param {Function} [options.fetchData] A proxied dataset's fetch
+ *   (`createLibrarySource`).
+ * @param {boolean} [options.requireCatalog] Offer only what the server's
+ *   catalog names, nothing while it does not answer; it is asked again later.
+ * @param {typeof fetch} [options.fetchImpl] Asks the library server (its
+ *   catalog) in place of the page's fetch (`createLibrarySource`).
+ * @param {(layerId: string) => void} [options.onRemoved] Told the layer id
+ *   of an entry removed from the library, its layer gone or never registered.
  */
 export function createDataLibrary({
   entries = LIBRARY_ENTRIES,
@@ -56,8 +64,23 @@ export function createDataLibrary({
   initialHash = globalThis.location?.hash ?? '',
   requestRender = () => {},
   zoomTo = null,
-  storage = safeLocalStorage(),
-  source = createLibrarySource({ entries }),
+  storage = browserStorage(),
+  fetchTile = null,
+  fetchData = null,
+  requireCatalog = false,
+  fetchImpl = undefined,
+  onRemoved = () => {},
+  source = createLibrarySource({
+    entries,
+    storage,
+    fetchImpl,
+    fetchTile,
+    fetchData,
+    requireCatalog,
+  }),
+  retryMs = CATALOG_RETRY_MS,
+  setTimer = (run, ms) => setTimeout(run, ms),
+  clearTimer = (timer) => clearTimeout(timer),
 }) {
   if (!dataManager?.registerLibraryLayer)
     throw new TypeError('A sealed layer manager is required');
@@ -80,6 +103,8 @@ export function createDataLibrary({
   let destroyed = false;
   const listeners = new Set();
   const pending = new Map();
+  let retryTimer = null;
+  let retryDelay = retryMs;
 
   const notify = () => {
     for (const listener of [...listeners]) {
@@ -117,6 +142,15 @@ export function createDataLibrary({
         console.warn(`[Library] ${entry.id} remove failed:`, error),
       );
     };
+    if (entry.kind === 'dataset' && entry.source.format === 'grid')
+      return createLibraryGridLayer(entry, {
+        source,
+        getTileset,
+        mapStackController,
+        requestRender,
+        onZoom,
+        onRemove,
+      });
     if (entry.kind === 'dataset' && entry.source.view)
       return createLibraryViewLayer(entry, {
         source,
@@ -315,6 +349,7 @@ export function createDataLibrary({
     if (destroyed) return;
     availability = answer.availability;
     serverPresent = answer.server;
+    if (answer.retry) scheduleRetry(signal);
     const stored = readStoredLibrarySelection(storage, switchable);
     savedOn = stored.on;
     // A share opened in this tab while availability loaded wins over the
@@ -340,6 +375,37 @@ export function createDataLibrary({
       if (entry && addable(id)) register(entry);
     }
     applySelection(next, linked ? 'share-restore' : 'local-restore');
+  }
+
+  /**
+   * Ask a required catalog again until it answers, then restore what the
+   * library holds as start-up would have.
+   */
+  function scheduleRetry(signal) {
+    if (destroyed || retryTimer !== null || signal?.aborted) return;
+    retryTimer = setTimer(async () => {
+      retryTimer = null;
+      let answer;
+      try {
+        answer = await source.getAvailability({ signal });
+      } catch {
+        return;
+      }
+      if (destroyed) return;
+      availability = answer.availability;
+      serverPresent = answer.server;
+      if (answer.retry) {
+        retryDelay = Math.min(retryDelay * 2, CATALOG_RETRY_MAX_MS);
+        scheduleRetry(signal);
+        notify();
+        return;
+      }
+      for (const id of selection.added) {
+        const entry = byId.get(id);
+        if (entry && addable(id)) register(entry);
+      }
+      applySelection(selection, 'local-restore');
+    }, retryDelay);
   }
 
   /**
@@ -406,6 +472,7 @@ export function createDataLibrary({
         on: selection.on.filter((other) => other !== id),
       };
       persist();
+      onRemoved(libraryLayerId(id));
       return true;
     })();
     pending.set(id, work);
@@ -460,7 +527,13 @@ export function createDataLibrary({
    * @returns {Array<{ entry: object, available: boolean, reason: string|null, added: boolean, on: boolean, busy: boolean }>}
    */
   function list() {
-    return entries.map((entry) => {
+    // A required catalog shows nothing until it answers, and an entry this
+    // instance's server does not list is not shown at all.
+    if (source.requireCatalog && !loaded) return [];
+    const shown = entries.filter(
+      (entry) => availability.get(entry.id)?.listed !== false,
+    );
+    return shown.map((entry) => {
       const state = availability.get(entry.id) || {
         available: false,
         reason: started ? 'server-unavailable' : null,
@@ -482,7 +555,7 @@ export function createDataLibrary({
   /**
    * The library at a glance, for the Browse dialog's stats strip.
    * `features` sums the features currently loaded by dataset layers that are
-   * on; tiles are drapes and have no count.
+   * on; tiles and grids are drapes, and a grid's cells are not features.
    * @returns {{ entries: number, kinds: { dataset: number, tiles: number, pack: number }, themes: string[], available: number, unavailable: number, added: number, on: number, features: number, featureLayers: number }}
    */
   function summary() {
@@ -492,7 +565,12 @@ export function createDataLibrary({
     let featureLayers = 0;
     for (const row of rows) {
       kinds[row.entry.kind] += 1;
-      if (!row.on || row.entry.kind !== 'dataset') continue;
+      if (
+        !row.on ||
+        row.entry.kind !== 'dataset' ||
+        row.entry.source.format === 'grid'
+      )
+        continue;
       const count = dataManager.layers
         .get(libraryLayerId(row.entry.id))
         ?.module?.getStats?.()?.count;
@@ -538,6 +616,8 @@ export function createDataLibrary({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (retryTimer !== null) clearTimer(retryTimer);
+      retryTimer = null;
       unsubscribeManager?.();
       shareLink?.setLibraryParamsEncoder?.(null);
       shareLink?.setLibraryShareListener?.(null);

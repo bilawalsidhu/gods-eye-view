@@ -1,14 +1,26 @@
 // Behavioral tests for DISPLAY ▸ Import: the controller is driven against
 // fake DOM and viewer doubles with an injected loader, and its observable
-// effects are asserted — data sources added and removed, the rows and hint it
+// effects are asserted — drawings mounted and removed, the rows and hint it
 // publishes, drop handling, the file limit, and what destroy() gives back.
 // The Display panel renders the published list (`displayPanel.test.mjs`);
 // real parsing and rendering run in `scripts/qa-geo-import.mjs`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { initGeoFileImport, summarize } from './geoFileImport.js';
-import { GeoImportError, MAX_IMPORTED_FILES } from '../data/geoFileImport.js';
+import {
+  GeoImportError,
+  MAX_IMPORT_ENTITIES,
+  MAX_IMPORTED_FILES,
+} from '../data/geoFileImport.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { isReactive, reactive } from 'vue';
+import {
+  createImportedDrawing,
+  settleImportedDrawing,
+} from '../data/geoImportPins.js';
+import { formatNumber, setLocale } from '../i18n/index.js';
+import { readGeoJsonFeatures } from '../data/geoImportFeatures.js';
+import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 
 class FakeClassList {
   constructor() {
@@ -59,7 +71,14 @@ class FakeElement {
   }
 }
 
-function setup({ load, navigation, flyToSource, subscribeMapSource } = {}) {
+function setup({
+  load,
+  navigation,
+  flyToSource,
+  subscribeMapSource,
+  ports,
+  highlight,
+} = {}) {
   const els = {
     'geo-import-button': new FakeElement('button', 'geo-import-button'),
   };
@@ -78,18 +97,11 @@ function setup({ load, navigation, flyToSource, subscribeMapSource } = {}) {
   const viewer = {
     container: new FakeElement('div', 'cesiumContainer'),
     scene: { requestRender: () => (renders += 1) },
-    dataSources: {
-      add: async (ds) => {
-        added.push(ds);
-        return ds;
-      },
-      remove: (ds, destroy) => {
-        removed.push({ ds, destroy });
-        return true;
-      },
-    },
     flyTo: (target) => flights.push(target),
   };
+  // The renderer's ports, when the test gives them, bound before the import
+  // starts as the application binds its renderer.
+  if (ports) bindRenderer(viewer, ports);
   const revoked = [];
   const loads = [];
   const defaultLoad = async (file, opts) => {
@@ -97,7 +109,7 @@ function setup({ load, navigation, flyToSource, subscribeMapSource } = {}) {
     if (file.fail) throw new GeoImportError(file.fail);
     if (file.crash) throw new Error('boom');
     return {
-      dataSource: { show: true },
+      drawing: { show: true },
       name: file.name,
       format: 'geojson',
       entityCount: 3,
@@ -105,12 +117,28 @@ function setup({ load, navigation, flyToSource, subscribeMapSource } = {}) {
       revoke: () => revoked.push(file.name),
     };
   };
+  // Each loaded file's drawing, recorded when the import mounts it and when
+  // it takes it off the globe.
+  const recorded = async (file, opts) => {
+    const loaded = await (load || defaultLoad)(file, opts);
+    const drawing = loaded.drawing ?? {};
+    drawing.destroy = () => removed.push({ ds: drawing, destroy: true });
+    return {
+      ...loaded,
+      drawing,
+      mount() {
+        loaded.mount?.();
+        added.push(drawing);
+      },
+    };
+  };
   const tool = initGeoFileImport({
     viewer,
-    load: load || defaultLoad,
+    load: recorded,
     document,
     ...(navigation ? { navigation } : {}),
     ...(subscribeMapSource ? { subscribeMapSource } : {}),
+    ...(highlight ? { highlight } : {}),
     flyToSource: flyToSource || ((_viewer, ds) => flights.push(ds)),
     publish: (view) => {
       shown = view;
@@ -191,12 +219,21 @@ test('row buttons hide, show, fly to and remove a file', async () => {
   await t.tool.importFiles([file('a.gpx')]);
   const [{ id }] = t.tool.list();
   const ds = t.added[0];
+  ds.ids = { icons: 'i', lines: 'l', shapes: 's' };
+  ds.items = () => ({ icons: [{ id: 'p0' }], lines: [], shapes: [] });
   const glyphClick = (name) => press(t, rows(t)[0], name);
   assert.equal(ds.show, true);
   glyphClick('toggle');
   assert.equal(ds.show, false);
+  assert.deepEqual(t.tool.drawn(id), {
+    sets: { icons: 'i', lines: 'l', shapes: 's' },
+    show: false,
+    icons: [{ id: 'p0' }],
+    lines: [],
+    shapes: [],
+  });
   assert.equal(t.tool.list()[0].visible, false);
-  assert.equal(action(rows(t)[0], 'toggle').pressed, 'false');
+  assert.equal(action(rows(t)[0], 'toggle').pressed, false);
   assert.equal(action(rows(t)[0], 'toggle').icon, 'visibility_off');
   assert.equal(action(rows(t)[0], 'toggle').label, 'Show a.gpx');
   glyphClick('fly');
@@ -207,6 +244,7 @@ test('row buttons hide, show, fly to and remove a file', async () => {
   assert.deepEqual(t.revoked, ['a.gpx']);
   assert.equal(t.tool.list().length, 0);
   assert.deepEqual(rows(t), []);
+  assert.equal(t.tool.drawn(id), null);
   assert.equal(t.tool.remove(id), false);
 });
 
@@ -228,6 +266,32 @@ test('a refused file says why and does not stop the rest of the batch', async ()
     /^Added 1 file\. 2 files could not be added \(bad\.kml: That KML file is not valid XML\.\)/,
   );
   assert.equal(t.tool.list().length, 1);
+});
+
+test('a file the renderer will not draw is refused and released, and the batch goes on', async () => {
+  const t = setup({
+    load: async (file) => ({
+      drawing: { show: true },
+      name: file.name,
+      format: 'kml',
+      entityCount: 1,
+      revoke: () => t.revoked.push(file.name),
+      mount() {
+        if (file.name === 'odd.kml') throw new Error('refused');
+      },
+    }),
+  });
+  const out = await t.tool.importFiles([file('odd.kml'), file('good.kml')]);
+  assert.deepEqual(
+    out.map((o) => o.ok),
+    [false, true],
+  );
+  assert.match(out[0].error, /could not be read\./);
+  assert.deepEqual(t.revoked, ['odd.kml']);
+  assert.deepEqual(
+    t.tool.list().map((f) => f.name),
+    ['good.kml'],
+  );
 });
 
 test('the number of files on the globe is bounded', async () => {
@@ -288,7 +352,12 @@ test('destroy removes every file and listener and the window handle', async () =
     assert.equal(t.viewer.container.listeners.length, 0);
     assert.equal(t.document.listeners.length, 0);
     assert.equal(t.actions(), null, 'the view is disconnected');
-    assert.deepEqual(t.shown(), { rows: [], hint: '' });
+    assert.deepEqual(t.shown(), {
+      overLimit: null,
+      files: [],
+      rows: [],
+      hint: '',
+    });
     assert.equal(globalThis.window.__gevGeoImport, undefined);
     assert.equal(t.tool.diagnostics().destroyed, true);
   } finally {
@@ -304,7 +373,7 @@ test('a file that finishes loading after destroy is released, not added', async 
     load: async () => {
       await gate;
       return {
-        dataSource: {},
+        drawing: {},
         name: 'late',
         format: 'kml',
         entityCount: 1,
@@ -321,41 +390,6 @@ test('a file that finishes loading after destroy is released, not added', async 
   await pending;
   assert.equal(t.added.length, 0);
   assert.deepEqual(revoked, ['late']);
-});
-
-test('the application composition wires the import and owns its teardown', () => {
-  const tools = fs.readFileSync(
-    new URL('../app/tools.js', import.meta.url),
-    'utf8',
-  );
-  const drawAt = tools.indexOf('const drawTool = initDrawTool({');
-  const importAt = tools.indexOf('const geoFileImport = initGeoFileImport({');
-  assert.ok(importAt > drawAt && drawAt >= 0);
-  // Fly-to goes through the application shell's navigation policy.
-  assert.match(
-    tools.slice(importAt, importAt + 200),
-    /navigation: styleManager/,
-  );
-  assert.ok(tools.indexOf('defer(() => geoFileImport?.destroy());') > importAt);
-  // The list renders from the store and its controls answer through it.
-  assert.match(
-    tools.slice(importAt, importAt + 400),
-    /publish: \(view\) => displayStore\.publishGeoImport\(view\),\s*connect: connectDisplay,/,
-  );
-  const markup = fs.readFileSync(
-    new URL('./views/panels/GeoImport.vue', import.meta.url),
-    'utf8',
-  );
-  for (const id of [
-    'geo-import-button',
-    'geo-import-input',
-    'geo-import-list',
-    'geo-import-hint',
-  ])
-    assert.ok(
-      markup.includes(`id="${id}"`),
-      `${id} missing from the Import template`,
-    );
 });
 
 test('two imports at once never pass the file cap: batches run one after another', async () => {
@@ -408,7 +442,7 @@ test('a direct camera gesture cancels the fly-to of a file still being read', as
           name: 'slow.geojson',
           format: 'geojson',
           entityCount: 1,
-          dataSource: {},
+          drawing: {},
         };
       },
     });
@@ -439,36 +473,6 @@ test('dropping on panel controls is accepted and file drags prevent browser navi
   assert.equal(t.tool.list()[0].name, 'panel.kml');
   t.tool.destroy();
   assert.equal(t.document.listeners.length, 0);
-});
-
-test('ground refresh coalesces map changes and releases its subscription on teardown', async () => {
-  let changed,
-    unsubscribed = 0,
-    refreshed = 0;
-  const t = setup({
-    subscribeMapSource: (listener) => {
-      changed = listener;
-      return () => unsubscribed++;
-    },
-    load: async () => ({
-      name: 'point.geojson',
-      format: 'geojson',
-      entityCount: 1,
-      dataSource: {},
-      refreshGround: async () => refreshed++,
-    }),
-  });
-  await t.tool.importFiles([file('point.geojson')]);
-  changed();
-  changed();
-  changed();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(refreshed, 1);
-  t.tool.destroy();
-  changed();
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  assert.equal(refreshed, 1);
-  assert.equal(unsubscribed, 1);
 });
 
 test('Fly to is an immediate navigation that Cockpit can refuse', async () => {
@@ -505,7 +509,7 @@ test('a slow import does not fly once something newer took the camera', async ()
     load: async (f) => {
       await gate;
       return {
-        dataSource: {},
+        drawing: {},
         name: f.name,
         format: 'geojson',
         entityCount: 1,
@@ -539,7 +543,7 @@ test('a queued import cannot fly over navigation that happened while it waited',
     load: async (f) => {
       if (f.name === 'first.geojson') await gate;
       return {
-        dataSource: {},
+        drawing: {},
         name: f.name,
         format: 'geojson',
         entityCount: 1,
@@ -574,7 +578,7 @@ test('a refused deferred stamp (Cockpit) imports without flying', async () => {
 test('KML and KMZ rows say they keep their own styles instead of showing a color', async () => {
   const t = setup({
     load: async (f) => ({
-      dataSource: {},
+      drawing: {},
       name: f.name,
       format: f.name.endsWith('.kml') ? 'kml' : 'gpx',
       entityCount: 2,
@@ -593,7 +597,7 @@ test('KML and KMZ rows say they keep their own styles instead of showing a color
 test('the map-object count in a row title keeps digit grouping', async () => {
   const t = setup({
     load: async (f) => ({
-      dataSource: {},
+      drawing: {},
       name: f.name,
       format: 'geojson',
       entityCount: 12345,
@@ -623,4 +627,474 @@ test('a refusal shows its counts in the language’s numerals, not the browser�
     'That file has 60,000 map objects; the limit is 50,000.',
   );
   t.tool.destroy();
+});
+
+test('a refusal that counts words its plural in the page language', async () => {
+  await setLocale('ru');
+  try {
+    const t = setup({
+      load: () =>
+        settleImportedDrawing(
+          {
+            features: [],
+            entityCount: MAX_IMPORT_ENTITIES + 1,
+            drawable: true,
+          },
+          {},
+        ),
+    });
+    const [out] = await t.tool.importFiles([file('huge.kml')]);
+    // 20 001 takes the singular in Russian.
+    assert.equal(
+      out.error,
+      `В файле ${formatNumber(MAX_IMPORT_ENTITIES + 1)} объект карты; лимит — ${formatNumber(MAX_IMPORT_ENTITIES)}.`,
+    );
+    t.tool.destroy();
+  } finally {
+    await setLocale('en');
+  }
+});
+
+/** A load that reads `geojson` and draws it on a renderer double. */
+const realLoad = (geojson) => async (f) => {
+  const viewer = {};
+  bindFakeGroundRenderer(viewer);
+  const drawing = createImportedDrawing(
+    viewer,
+    readGeoJsonFeatures(geojson, '#39d0ff').features,
+  );
+  return {
+    drawing,
+    name: f.name,
+    format: 'geojson',
+    entityCount: 3,
+    removed: 0,
+    revoke() {},
+    mount: () => drawing.mount(),
+  };
+};
+const TWIN = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { name: 'Twin' },
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [
+          [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+          [
+            [
+              [5, 0],
+              [6, 0],
+              [6, 1],
+              [5, 0],
+            ],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'Point', coordinates: [3, 4] },
+    },
+  ],
+};
+
+test('a hit on an imported shape names its file and feature', async () => {
+  const t = setup({ load: realLoad(TWIN) });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  const sets = t.tool.drawn(first.id).sets;
+  assert.deepEqual(t.tool.featureAtHit({ set: sets.shapes, id: 's1' }), {
+    importId: first.id,
+    index: 0,
+  });
+  assert.deepEqual(t.tool.featureAtHit({ set: sets.icons, id: 'p2' }), {
+    importId: first.id,
+    index: 1,
+  });
+  assert.deepEqual(
+    t.tool.features(first.id).map((f) => [f.id, f.kind, f.properties]),
+    [
+      [`import:${first.id}:0`, 'polygon', { name: 'Twin' }],
+      [`import:${first.id}:1`, 'point', {}],
+    ],
+  );
+  assert.deepEqual(t.tool.features(first.id)[0].source, {
+    importId: first.id,
+    name: 'twin.geojson',
+  });
+  t.tool.remove(first.id);
+  assert.equal(t.tool.featureAtHit({ set: sets.shapes, id: 's1' }), null);
+  assert.equal(t.tool.featureAtHit({ set: 'flights', id: 's1' }), null);
+  assert.ok(
+    t.tool.featureAtHit({ set: t.tool.drawn(second.id).sets.shapes, id: 's0' }),
+  );
+});
+
+test('published files carry features without making them reactive', async () => {
+  const t = setup({ load: realLoad(TWIN) });
+  await t.tool.importFiles([file('twin.geojson')]);
+  const files = t.shown().files;
+  assert.equal(files.length, 1);
+  assert.equal(files[0].name, 'twin.geojson');
+  assert.equal(files[0].visible, true);
+  assert.equal(files[0].count, 2);
+  assert.equal(files[0].features.length, 2);
+  assert.equal(isReactive(reactive({ files }).files[0].features), false);
+});
+
+test('the open area is highlighted, and goes with its file', async () => {
+  const shown = [];
+  let destroyed = 0;
+  const highlight = {
+    show: (geometry) => shown.push(geometry?.type ?? null),
+    destroy: () => (destroyed += 1),
+  };
+  const t = setup({ load: realLoad(TWIN), highlight });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.act('highlightGeoImportFeature', first.id, 1);
+  t.act('highlightGeoImportFeature', null);
+  assert.deepEqual(shown, ['MultiPolygon', 'Point', null]);
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.tool.remove(second.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'another file going keeps it');
+  t.tool.remove(first.id);
+  assert.equal(shown.at(-1), null, 'its own file going clears it');
+  t.tool.destroy();
+  assert.equal(destroyed, 1);
+});
+
+test('hiding a file takes its open area’s highlight; showing it brings it back', async () => {
+  const shown = [];
+  const highlight = {
+    show: (geometry) => shown.push(geometry?.type ?? null),
+    destroy() {},
+  };
+  const t = setup({ load: realLoad(TWIN), highlight });
+  await t.tool.importFiles([file('twin.geojson'), file('other.geojson')]);
+  const [first, second] = t.tool.list();
+  t.act('highlightGeoImportFeature', first.id, 0);
+  t.act('toggleGeoImport', second.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'another file hiding keeps it');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), null, 'its own file hiding takes it');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), 'MultiPolygon', 'shown again, it is back');
+  t.act('toggleGeoImport', first.id);
+  t.act('highlightGeoImportFeature', first.id, 1);
+  assert.equal(shown.at(-1), null, 'an area of a hidden file opens unlit');
+  t.act('toggleGeoImport', first.id);
+  assert.equal(shown.at(-1), 'Point', 'and lights when its file shows');
+  t.tool.destroy();
+});
+
+test('Zoom on an area flies to that feature', async () => {
+  const flights = [];
+  const t = setup({
+    load: realLoad(TWIN),
+    navigation: {
+      runImmediateNavigation: (kind, fly) => {
+        flights.push(kind);
+        return fly();
+      },
+    },
+  });
+  await t.tool.importFiles([file('twin.geojson')]);
+  const [first] = t.tool.list();
+  assert.equal(t.act('flyToGeoImportFeature', first.id, 1), true);
+  assert.equal(t.act('flyToGeoImportFeature', first.id, 9), false);
+  assert.deepEqual(flights, ['file']);
+});
+
+/** A loader for a file over the limit: it asks until it is told how to fit. */
+function overLimitLoad(loads) {
+  const overLimit = {
+    name: 'counties.zip',
+    over: 'positions',
+    shapes: 3235,
+    points: 1_033_837,
+    limit: 250_000,
+    first: 522,
+    simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+  };
+  return async (f, opts) => {
+    loads.push(opts);
+    if (!opts.fit) {
+      const error = new GeoImportError('That file is over the limit.');
+      error.overLimit = overLimit;
+      throw error;
+    }
+    return {
+      drawing: { show: true },
+      name: f.name,
+      format: 'shp',
+      entityCount: opts.fit.first ?? 3235,
+      removed: 0,
+      fit: opts.fit,
+      ...(opts.fit.simplify ? { simplified: 270 } : {}),
+      revoke() {},
+    };
+  };
+}
+const turns = async (until) => {
+  for (let turn = 0; turn < 50 && !until(); turn += 1)
+    await new Promise((r) => setImmediate(r));
+};
+
+test('a file over the limit asks how to fit it, and Simplify loads it simplified', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  assert.deepEqual(t.shown().overLimit, {
+    name: 'counties.zip',
+    over: 'positions',
+    shapes: 3235,
+    points: 1_033_837,
+    limit: 250_000,
+    first: 522,
+    simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+  });
+  assert.equal(t.added.length, 0, 'nothing loads while it asks');
+  t.act('fitGeoImport', 'simplify');
+  const [out] = await done;
+  assert.equal(out.ok, true);
+  assert.deepEqual(loads.at(-1).fit, { simplify: 263.4 });
+  assert.equal(t.shown().overLimit, null);
+  assert.equal(t.added.length, 1);
+  const [shown] = t.shown().files;
+  assert.deepEqual(shown.fit, { simplify: 263.4 });
+  assert.equal(shown.simplified, 270);
+  assert.deepEqual(t.tool.list()[0].fit, { simplify: 263.4 });
+  assert.equal(t.shown().hint, 'Added 1 file.');
+});
+
+test('Load the first shapes loads them; Cancel loads nothing and says nothing', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  let done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.act('fitGeoImport', 'first');
+  await done;
+  assert.deepEqual(loads.at(-1).fit, { first: 522 });
+  assert.equal(t.shown().files[0].simplified, undefined);
+
+  done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  const asked = loads.length;
+  t.act('fitGeoImport', 'cancel');
+  const [out] = await done;
+  assert.equal(out.ok, false);
+  assert.equal(out.cancelled, true);
+  assert.equal(loads.length, asked, 'not read again');
+  assert.equal(t.shown().overLimit, null);
+  assert.equal(t.tool.list().length, 1);
+  assert.equal(t.shown().hint, '');
+});
+
+test('a choice the file does not offer is not taken', async () => {
+  const loads = [];
+  const load = overLimitLoad(loads);
+  const t = setup({
+    load: async (f, opts) => {
+      try {
+        return await load(f, opts);
+      } catch (error) {
+        error.overLimit = { ...error.overLimit, simplify: null };
+        throw error;
+      }
+    },
+  });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.act('fitGeoImport', 'simplify');
+  await new Promise((r) => setImmediate(r));
+  assert.ok(t.shown().overLimit, 'still asking');
+  t.act('fitGeoImport', 'cancel');
+  await done;
+});
+
+test('destroy while it asks loads nothing', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.tool.destroy();
+  await done;
+  assert.equal(loads.length, 1);
+  assert.equal(t.added.length, 0);
+});
+
+/** The shell as navigation: it opens and reveals panels, and records it. */
+function panelShell() {
+  const calls = [];
+  return {
+    calls,
+    setPanelCollapsed: (...args) => calls.push(['collapse', ...args]),
+    revealPanel: (id) => calls.push(['reveal', id]),
+  };
+}
+const TOOLS_OPENED = [
+  ['collapse', 'utilities-panel', false, { explicit: true }],
+  ['reveal', 'utilities-panel'],
+];
+const small = (name) => ({
+  drawing: { show: true },
+  name,
+  format: 'geojson',
+  entityCount: 1,
+  removed: 0,
+  revoke() {},
+});
+
+test('a file over the limit opens TOOLS, so its card shows wherever the import started', async () => {
+  const shell = panelShell();
+  const t = setup({ load: overLimitLoad([]), navigation: shell });
+  // A drop on the globe, as Areas › Import and TOOLS › Import do, imports.
+  t.document.emit('drop', {
+    dataTransfer: { types: ['Files'], files: [file('counties.zip')] },
+  });
+  await turns(() => t.shown().overLimit);
+  assert.ok(t.shown().overLimit, 'the card is published');
+  assert.deepEqual(shell.calls, TOOLS_OPENED);
+  t.act('fitGeoImport', 'cancel');
+});
+
+test('a card that cannot show refuses its file with the reason, and the next import goes on', async () => {
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) =>
+      f.name === 'counties.zip' ? load(f, opts) : small(f.name),
+    navigation: panelShell(),
+  });
+  // TOOLS stays hidden (Cockpit, a clean view): the import control has no box.
+  t.els['geo-import-button'].getClientRects = () => [];
+  const [out] = await t.tool.importFiles([file('counties.zip')]);
+  assert.equal(out.ok, false);
+  assert.equal(out.error, 'That file is over the limit.');
+  assert.equal(t.shown().overLimit, null);
+  const [next] = await t.tool.importFiles([file('small.geojson')]);
+  assert.equal(next.ok, true);
+});
+
+test('a later import shows the waiting card again; it goes on once the card is answered, or when the card can no longer show', async () => {
+  const shell = panelShell();
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) =>
+      f.name === 'counties.zip' ? load(f, opts) : small(f.name),
+    navigation: shell,
+  });
+  let big = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  let smallDone = false;
+  let later = t.tool
+    .importFiles([file('a.geojson')])
+    .then(() => (smallDone = true));
+  assert.deepEqual(shell.calls, [...TOOLS_OPENED, ...TOOLS_OPENED]);
+  await turns(() => smallDone);
+  assert.equal(smallDone, false, 'it waits while the card shows');
+  t.act('fitGeoImport', 'cancel');
+  await big;
+  await later;
+  assert.equal(smallDone, true);
+
+  big = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.els['geo-import-button'].getClientRects = () => [];
+  later = t.tool.importFiles([file('b.geojson')]);
+  const [refused] = await big;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, 'That file is over the limit.');
+  assert.equal(t.shown().overLimit, null);
+  assert.equal((await later)[0].ok, true);
+});
+
+test('ground heights refresh while a file waits for its choice', async () => {
+  let refreshed = 0;
+  let mapChanged;
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) => {
+      if (f.name !== 'counties.zip')
+        return {
+          ...small(f.name),
+          refreshGround: async () => (refreshed += 1),
+        };
+      await gate;
+      return load(f, opts);
+    },
+    subscribeMapSource: (listener) => {
+      mapChanged = listener;
+      return () => {};
+    },
+  });
+  await t.tool.importFiles([file('a.geojson')]);
+  const big = t.tool.importFiles([file('counties.zip')]);
+  // The map changes while the big file is still being read: the refresh
+  // queues behind it, and runs once the file waits for the person.
+  mapChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(refreshed, 0, 'not while the file is read');
+  release();
+  await turns(() => t.shown().overLimit && refreshed);
+  assert.equal(refreshed, 1);
+  mapChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  await turns(() => refreshed > 1);
+  assert.equal(refreshed, 2, 'and again while it still waits');
+  t.act('fitGeoImport', 'cancel');
+  await big;
+});
+
+test('a file converted from a projected system says so in the hint and its published file', async () => {
+  assert.equal(
+    summarize([
+      {
+        name: 'british_grid_sample.zip',
+        ok: true,
+        removed: 0,
+        convertedFrom: 'British National Grid',
+      },
+    ]),
+    'Added 1 file · british_grid_sample.zip converted from British National Grid.',
+  );
+  assert.equal(
+    summarize([
+      { name: 'a.geojson', ok: true, removed: 0 },
+      { name: 'b.zip', ok: true, removed: 0, convertedFrom: 'RD New' },
+    ]),
+    'Added 2 files · b.zip converted from RD New.',
+  );
+  const t = setup({
+    load: async (picked) => ({
+      drawing: { show: true },
+      name: picked.name,
+      format: 'shp',
+      convertedFrom: 'British National Grid',
+      entityCount: 1,
+      removed: 0,
+      revoke: () => {},
+    }),
+  });
+  await t.tool.importFiles([file('british_grid_sample.zip')]);
+  assert.equal(
+    t.shown().hint,
+    'Added 1 file · british_grid_sample.zip converted from British National Grid.',
+  );
+  assert.equal(t.shown().files[0].convertedFrom, 'British National Grid');
 });

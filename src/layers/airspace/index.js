@@ -1,5 +1,7 @@
-import * as Cesium from 'cesium';
 import { msg } from '../../i18n/index.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { drawOf } from '../../render/rendererOf.js';
+import { cssColor, withAlpha } from '../../render/color.js';
 import {
   AIRSPACE_OVERLAY_SOURCE_ID,
   AIRSPACE_OVERLAY_COHORT_LIMIT,
@@ -15,7 +17,14 @@ import {
 export * from './model.js';
 export { createFaaAirspaceSource } from './source.js';
 
-/** Own one temporary-flight-restriction display and its refresh lifecycle. */
+/** Each layer's draw set has its own id, so several can share a renderer. */
+let instances = 0;
+
+/**
+ * Own one temporary-flight-restriction display and its refresh lifecycle.
+ * Each restriction is an extruded polygon in one renderer draw set
+ * (`drawOf(viewer)`), made at `init`.
+ */
 export function createAirspaceLayer({
   source,
   overlayHost,
@@ -27,7 +36,7 @@ export function createAirspaceLayer({
   if (!overlayHost) throw new TypeError('Airspace requires an overlay host');
   let _viewer = null;
   let _request = null;
-  let _dataSource = null;
+  let _shapes = null;
   let _rows = [];
   let _drawn = 0;
   let _lastUpdate = null;
@@ -64,9 +73,10 @@ export function createAirspaceLayer({
     init(viewer) {
       if (_viewer) throw new Error('Airspace layer is already initialized');
       _viewer = viewer;
-      _dataSource = new Cesium.CustomDataSource('airspace');
-      _dataSource.show = false;
-      viewer.dataSources.add(_dataSource);
+      _shapes = drawOf(viewer).shapes({
+        id: `airspace:${++instances}`,
+        show: false,
+      });
       _rows = [];
       _drawn = 0;
       _lastUpdate = null;
@@ -77,7 +87,7 @@ export function createAirspaceLayer({
 
     enable() {
       _enabled = true;
-      if (_dataSource) _dataSource.show = true;
+      if (_shapes) _shapes.show = true;
       overlayHost.setVisible(AIRSPACE_OVERLAY_SOURCE_ID, true);
     },
 
@@ -85,13 +95,13 @@ export function createAirspaceLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      if (_dataSource) _dataSource.show = false;
+      if (_shapes) _shapes.show = false;
       overlayHost.clearSource(AIRSPACE_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(AIRSPACE_OVERLAY_SOURCE_ID, false);
     },
 
     async update() {
-      if (!_enabled || !_dataSource) return false;
+      if (!_enabled || !_shapes) return false;
       _request?.abort();
       const request = new AbortController();
       _request = request;
@@ -110,43 +120,39 @@ export function createAirspaceLayer({
         );
         if (superseded()) return false;
 
-        const nextEntities = [];
+        const nextItems = [];
         const overlayEntries = [];
         for (const [index, { row, status }] of shown.entries()) {
           const { floorM, ceilingM } = airspaceVolumeM(row, grounds[index]);
-          const color = Cesium.Color.fromCssColorString(airspaceColor(row));
+          const color = cssColor(airspaceColor(row));
           const active = status === 'active';
-          nextEntities.push(
-            new Cesium.Entity({
-              id: `airspace:${row.stableId}`,
-              name: row.title,
-              polygon: {
-                hierarchy: new Cesium.PolygonHierarchy(
-                  Cesium.Cartesian3.fromDegreesArray(row.ring.flat()),
-                ),
-                height: floorM,
-                extrudedHeight: ceilingM,
-                material: color.withAlpha(active ? 0.16 : 0.06),
-                outline: true,
-                outlineColor: color.withAlpha(active ? 0.85 : 0.4),
-              },
-            }),
-          );
+          // The ring at the floor, extruded to the ceiling (the renderer
+          // reads a polygon's base height from its first position).
+          nextItems.push({
+            id: `airspace:${row.stableId}`,
+            geometry: {
+              kind: 'polygon',
+              rings: [
+                row.ring.map(([lon, lat]) => ({ lon, lat, height: floorM })),
+              ],
+            },
+            height: 'absolute',
+            extrudeHeight: ceilingM,
+            fill: withAlpha(color, active ? 0.16 : 0.06),
+            outline: withAlpha(color, active ? 0.85 : 0.4),
+            outlineWidth: 1,
+            meta: { layer: 'airspace', id: row.stableId },
+          });
           overlayEntries.push(
             createAirspaceOverlayEntry({
               row,
               status,
-              position: Cesium.Cartesian3.fromDegrees(
-                row.lon,
-                row.lat,
-                ceilingM,
-              ),
+              position: fromDegrees(row.lon, row.lat, ceilingM),
             }),
           );
         }
 
-        _dataSource.entities.removeAll();
-        for (const entity of nextEntities) _dataSource.entities.add(entity);
+        _shapes.set(nextItems);
         overlayHost.setEntries(
           AIRSPACE_OVERLAY_SOURCE_ID,
           selectAirspaceOverlayCohort(overlayEntries),
@@ -158,7 +164,7 @@ export function createAirspaceLayer({
         );
 
         _rows = rows;
-        _drawn = nextEntities.length;
+        _drawn = nextItems.length;
         _lastUpdate = Date.now();
         _lastError = null;
         return true;
@@ -172,17 +178,15 @@ export function createAirspaceLayer({
       }
     },
 
-    destroy(viewer = _viewer) {
+    destroy() {
       _request?.abort();
       _request = null;
       _viewer = null;
       _enabled = false;
       overlayHost.clearSource(AIRSPACE_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(AIRSPACE_OVERLAY_SOURCE_ID, false);
-      if (_dataSource) {
-        viewer.dataSources.remove(_dataSource, true);
-        _dataSource = null;
-      }
+      _shapes?.dispose();
+      _shapes = null;
       _rows = [];
       _drawn = 0;
       _lastUpdate = null;

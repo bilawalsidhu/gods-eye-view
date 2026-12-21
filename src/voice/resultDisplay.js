@@ -13,13 +13,22 @@
  * What the model receives stays English (`analystHeadline` feeds the spoken
  * answer); the card shows the same answer in the active language.
  *
+ * An application may install a presenter (`setResultPresenter`) to replace
+ * the card for any result; with none installed Core's cards are unchanged.
+ *
  * Pure: no DOM, no Cesium.
  * @module voice/resultDisplay
  */
 
-import { analystNounFor, spokenLabel } from './speech.js';
+import {
+  analystNounFor,
+  boundedLabel,
+  MAX_ANALYST_HEADLINE,
+  spokenLabel,
+} from './speech.js';
 import {
   formatDate,
+  formatList,
   formatNumber,
   getLocale,
   msg,
@@ -27,10 +36,20 @@ import {
   tn,
   translateKnown,
 } from '../i18n/index.js';
-import { layerNameForId, sourceLabel } from '../ui/layerNames.js';
-import { localizePlaceName } from '../ui/placeNames.js';
+import {
+  layerNameForId,
+  panelLayerName,
+  sourceLabel,
+} from '../ui/layerNames.js';
+import {
+  localizeAreaName,
+  localizePlaceName,
+  UNNAMED_DRAWN_AREA,
+  UNNAMED_OUTLINED_AREA,
+} from '../ui/placeNames.js';
 import { translateStatusMessage } from '../ui/statusText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 /** Split "a; b" caveat text into separate notes. */
 function notesOf(...values) {
@@ -49,12 +68,12 @@ function notesOf(...values) {
   ];
 }
 
-/** The count/scope headline shared by the analyst card and spoken answer. */
-const ANALYST_HEADLINE_MAX = 64;
 // The card's headline wraps, and a translation runs longer than the English:
 // "Al menos 12 aeronaves militares en un radio de 40 km de Los Ángeles" is 67.
 // English keeps the spoken bound, so its card title still equals `say`.
 const SHOWN_HEADLINE_MAX = 120;
+/** The card's line cap (voiceCardPresentation). */
+export const MAX_SHOWN_LINE = 80;
 
 /** Area levels in words. */
 const LEVEL_WORDS = Object.freeze({
@@ -63,14 +82,6 @@ const LEVEL_WORDS = Object.freeze({
   district: msg('neighbourhood'),
   natural: msg('natural region'),
 });
-
-function boundedHeadline(value, max = ANALYST_HEADLINE_MAX) {
-  const text = String(value || '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
 
 /** Candidate lines for a clarification: "1 · Punjab — state or province, India". */
 function candidateLines(candidates) {
@@ -162,6 +173,19 @@ const FIXED_SCOPES = new Map(
   ]),
 );
 
+/** areaActions' names for an unnamed drawing or outline, as whole phrases. */
+const UNNAMED_AREAS = new Map([
+  [UNNAMED_DRAWN_AREA, msg('inside the drawn area')],
+  [UNNAMED_OUTLINED_AREA, msg('inside the outlined area')],
+]);
+
+/** gevActions' fixed area names in a "still loading" note, as whole phrases. */
+const STILL_LOADING_AREAS = new Map([
+  ['this area', msg('{layers} still loading for this area')],
+  [UNNAMED_DRAWN_AREA, msg('{layers} still loading for the drawn area')],
+  [UNNAMED_OUTLINED_AREA, msg('{layers} still loading for the outlined area')],
+]);
+
 /**
  * The engine's scope phrases (analystEngine, the Contacts window in
  * gevActions) as the card shows them. The English is exactly the engine's;
@@ -193,16 +217,51 @@ const SCOPE_PATTERNS = [
     /^within (\d+(?:\.\d+)?) km$/,
     ([, km]) => t('within {radius}', { radius: shownRadius(km) }),
   ],
-  [/^over (.+)$/, ([, region]) => t('over {region}', { region })],
+  // analystEngine's region and area lines: "over Baltic Sea (approximate
+  // outline) · Natural Earth". The source is a name or one of areaActions'
+  // SOURCE_LABELS phrases.
+  [
+    /^(over|inside) (.+?)( \(approximate outline\))?(?: · (.+))?$/,
+    ([, preposition, name, approximate, source], { areaLevel }) =>
+      shownAreaScope(preposition, name, areaLevel, approximate, source),
+  ],
 ];
 
-function shownScope(text) {
-  const scope = String(text || '').trim();
+function shownAreaScope(preposition, name, areaLevel, approximate, source) {
+  const qualifier = approximate ? ` (${t('approximate outline')})` : '';
+  // An approximate area's source is often that same phrase. Say it once.
+  const tail =
+    source && !(approximate && source === 'approximate outline')
+      ? ` · ${translateKnown(source)}`
+      : '';
+  const unnamed = UNNAMED_AREAS.get(name);
+  if (unnamed) return t(unnamed) + qualifier + tail;
+  const scope = (place) =>
+    preposition === 'over'
+      ? t('over {region}', { region: place })
+      : t('inside {area}', { area: place });
+  const place = localizeAreaName(name, areaLevel);
+  const whole = scope(place);
+  // A line with a qualifier or a source fits the card by cutting the name only.
+  const over = whole.length + qualifier.length + tail.length - MAX_SHOWN_LINE;
+  if (over <= 0 || !(qualifier || tail)) return whole + qualifier + tail;
+  return (
+    scope(boundedLabel(place, Math.max(place.length - over, 1))) +
+    qualifier +
+    tail
+  );
+}
+
+function shownScope(text, context = {}) {
+  // Strip external bidi controls before t() adds its own isolates.
+  const scope = String(text || '')
+    .replace(/\p{Bidi_Control}/gu, '')
+    .trim();
   if (!scope) return '';
   if (FIXED_SCOPES.has(scope)) return t(FIXED_SCOPES.get(scope));
   for (const [pattern, show] of SCOPE_PATTERNS) {
     const match = pattern.exec(scope);
-    if (match) return show(match);
+    if (match) return show(match, context);
   }
   return translateKnown(scope);
 }
@@ -212,16 +271,41 @@ function shownAnalystHeadline(result) {
   const keys = (result?.coverage?.layersQueried || []).map(
     (layer) => layer.layerKey,
   );
-  const count = Number(result?.count) || 0;
-  const counted = shownCount(count, analystNounFor(keys));
+  const noun = analystNounFor(keys);
+  const scope = shownScope(result?.scopeLabel, {
+    areaLevel: result?.display?.areaLevel,
+  });
+  const rawCount = result?.count;
+  const hasCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount));
+  if (!hasCount || result?.coverageStatus === 'loading') {
+    // Only the layers still loading: one with no data at the time, or that
+    // failed, is not.
+    const loadingKeys = (result?.coverage?.layersQueried || [])
+      .filter((layer) => layer.status === 'loading')
+      .map((layer) => layer.layerKey);
+    const loadingItems = t('Loading {feeds}', {
+      feeds: loadingKeys.length ? analystNounFor(loadingKeys) : noun,
+    });
+    return boundedLabel(
+      scope
+        ? t('{items} {scope}', { items: loadingItems, scope })
+        : loadingItems,
+      getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
+    );
+  }
+  const count = Number(rawCount);
+  const counted = shownCount(count, noun);
   const items =
     result?.complete === false
       ? t('At least {items}', { items: counted })
       : counted;
-  const scope = shownScope(result?.scopeLabel);
-  return boundedHeadline(
+  return boundedLabel(
     scope ? t('{items} {scope}', { items, scope }) : items,
-    getLocale() === 'en' ? ANALYST_HEADLINE_MAX : SHOWN_HEADLINE_MAX,
+    getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
   );
 }
 
@@ -289,7 +373,11 @@ export function shownSnapshotTime(iso, now = Date.now()) {
 const FIXED_NOTES = new Map(
   [
     msg('the flights layer loads by viewport'),
+    msg('the ships layer loads by viewport'),
     msg('distance is ground distance, not overhead'),
+    // A loading zero the live feed counted (gevRealtime.js).
+    msg('counted by the live feed'),
+    msg('the map is still loading'),
     msg(
       'the count is a lower bound because at least one layer reached its retained limit.',
     ),
@@ -363,18 +451,63 @@ const NOTE_PATTERNS = [
       }),
   ],
   [
+    /^(\w+) is unknown for ([\d,]+) records? that match(?:es)? the rest of the query, so (?:it is|they are) not counted$/,
+    ([, field, n]) => {
+      const count = countOf(n);
+      const values = { count: formatNumber(count) };
+      if (field === 'routeDestination')
+        return tn(
+          count,
+          'destination unknown for {count} matching flight, not counted',
+          'destination unknown for {count} matching flights, not counted',
+          values,
+        );
+      if (field === 'routeOrigin')
+        return tn(
+          count,
+          'origin unknown for {count} matching flight, not counted',
+          'origin unknown for {count} matching flights, not counted',
+          values,
+        );
+      return tn(
+        count,
+        'value unknown for {count} matching record, not counted',
+        'value unknown for {count} matching records, not counted',
+        values,
+      );
+    },
+  ],
+  [
     /^counted the first ([\d,]+) loaded records$/,
     ([, returned]) =>
-      t('counted the first {returned} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-      }),
+      tn(
+        countOf(returned),
+        'counted the first {returned} loaded record',
+        'counted the first {returned} loaded records',
+        { returned: formatNumber(countOf(returned)) },
+      ),
   ],
   [
     /^counted ([\d,]+) of ([\d,]+) loaded records$/,
     ([, returned, total]) =>
-      t('counted {returned} of {total} loaded records', {
-        returned: formatNumber(Number(returned.replace(/,/g, ''))),
-        total: formatNumber(Number(total.replace(/,/g, ''))),
+      tn(
+        countOf(returned),
+        'counted {returned} of {total} loaded records',
+        'counted {returned} of {total} loaded records',
+        {
+          returned: formatNumber(countOf(returned)),
+          total: formatNumber(countOf(total)),
+        },
+      ),
+  ],
+  [
+    // The layer card's line, for a network still discovering its stations.
+    /^(.+): loading stations, ([\d,]+) of ([\d,]+)$/,
+    ([, network, n, m]) =>
+      t('{network}: loading stations, {n} of {m}', {
+        network,
+        n: formatNumber(countOf(n)),
+        m: formatNumber(countOf(m)),
       }),
   ],
   [
@@ -425,21 +558,45 @@ function shownNote(text) {
   }
   // A layer's empty note can be its coverage note ("Fly below 2,850 km to a
   // covered region") or its status line, English pieces joined by " · "
-  // ("feeds 1090, 978 stale · 0 heard", "TTC 0 (95s old)").
+  // ("feed 1090 updated 4 min ago · 0 heard", "TTC 0 (95s old)").
   return translateStatusMessage(text);
+}
+
+/** gevActions' note on a card whose layers are still loading: "<layers> still loading for <area>". */
+function shownStillLoading(note, result) {
+  const ids = result.layersStillLoading;
+  const match = / still loading for (.+)$/.exec(note);
+  // English keeps the engine's text, which names each layer as the layer list does.
+  if (!match || getLocale() === 'en' || !Array.isArray(ids) || !ids.length)
+    return null;
+  const layers = formatList(ids.map((id) => panelLayerName(id)));
+  const area = match[1];
+  const fixed = STILL_LOADING_AREAS.get(area);
+  if (fixed) return t(fixed, { layers });
+  return t('{layers} still loading for {area}', {
+    layers,
+    area: localizeAreaName(area, result.display?.areaLevel),
+  });
 }
 
 /** Feed states as the card's chips show them; the values stay English. */
 const FEED_STATE_LABELS = Object.freeze({
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function shownFeedState(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows how old the oldest of it is ("3 min ago"), Cached when not known.
+ */
+function shownFeedState(state, provenance) {
+  if (state === 'stale') {
+    const ageSec = staleProvenanceAgeSec(provenance);
+    return ageSec === null ? t('Cached') : dataAgeText(ageSec * 1000);
+  }
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
@@ -462,17 +619,27 @@ function analystCard(result, args = {}) {
         .filter(Boolean),
     ),
   ].map((label) => ({ label }));
+  const rawCount = result.count;
+  const totalCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount))
+      ? Number(rawCount)
+      : null;
   return {
     display: {
       title: shownAnalystHeadline(result),
       // The precise scope, unless the title already says exactly that.
       lines: [
-        display.scope !== result.scopeLabel ? shownScope(display.scope) : null,
+        display.scope !== result.scopeLabel
+          ? shownScope(display.scope, { areaLevel: display.areaLevel })
+          : null,
         shownWindow(display.window),
       ].filter(Boolean),
       chips: [
         ...(result.feedState && result.feedState !== 'nominal'
-          ? [{ label: shownFeedState(result.feedState) }]
+          ? [{ label: shownFeedState(result.feedState, provenance) }]
           : []),
         // A partial feed state already says it.
         ...(result.partial && result.feedState !== 'partial'
@@ -483,7 +650,9 @@ function analystCard(result, args = {}) {
       // overflow in its existing Notes disclosure rather than dropping them.
       preserveNotes: true,
       notes: [
-        ...notesOf(result.coverage?.note, display.caveat).map(shownNote),
+        ...notesOf(result.coverage?.note, display.caveat).map(
+          (note) => shownStillLoading(note, result) || shownNote(note),
+        ),
         ...(unanswered.length
           ? [
               t('Not answered: {layers}', {
@@ -495,6 +664,10 @@ function analystCard(result, args = {}) {
       sources: sources.map(({ label }) => ({ label: sourceLabel(label) })),
     },
     referents: Array.isArray(result.items) ? result.items : [],
+    totalCount,
+    complete: result.complete !== false,
+    ...(result.coverageStatus ? { coverageStatus: result.coverageStatus } : {}),
+    ...(result.show ? { show: result.show } : {}),
     resultSet: true,
   };
 }
@@ -566,11 +739,15 @@ function imageryCard(result) {
   return {
     display: {
       title: shown
-        ? `${spokenLabel(shown.source, 32)} · ${shown.date}`
+        ? result.before && result.before.source !== shown.source
+          ? `${spokenLabel(result.before.source, 32)} · ${result.before.date} → ${spokenLabel(shown.source, 32)} · ${shown.date}`
+          : `${spokenLabel(shown.source, 32)} · ${result.before ? `${result.before.date} → ` : ''}${shown.date}`
         : t('No matching imagery'),
       lines: lines.filter(Boolean),
       chips:
-        shown && !shown.onMap ? [{ label: shownFeedState('loading') }] : [],
+        shown && (!shown.onMap || result.before?.onMap === false)
+          ? [{ label: shownFeedState('loading') }]
+          : [],
       notes: notesOf(display.caveat).map(shownNote),
     },
     referents: [],
@@ -608,6 +785,8 @@ function osmCard(result) {
       sources: display.source ? [{ label: display.source }] : [],
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
+    totalCount: Number.isFinite(count) ? count : null,
+    complete: result.complete !== false,
     resultSet: true,
   };
 }
@@ -632,6 +811,19 @@ const ADAPTERS = Object.freeze({
 export function presentResult(name, result, args = {}) {
   if (!result || typeof result !== 'object' || result.cancelled) return null;
   if (result.schedule === 'silent') return null;
+  const card = coreCard(name, result, args);
+  if (!presenter) return card;
+  try {
+    const value = presenter(name, result, args || {}, card);
+    if (value?.display?.title) return value;
+  } catch {
+    /* A presenter never breaks a result. */
+  }
+  return card;
+}
+
+/** The card Core itself builds for a result, or null. */
+function coreCard(name, result, args) {
   const adapter = ADAPTERS[name];
   if (adapter) {
     try {
@@ -647,4 +839,23 @@ export function presentResult(name, result, args = {}) {
     display: result.display,
     referents: Array.isArray(result.referents) ? result.referents : [],
   };
+}
+
+let presenter = null;
+
+/**
+ * Let an application look at each tool result before its card is shown. The
+ * presenter receives `(name, result, args, card)` where `card` is what Core
+ * would show (or null) and returns a replacement card, or null/undefined to
+ * keep Core's. A card may carry `kind` (a string) and `extra` (an object);
+ * both are passed through to the card view untouched. A presenter that
+ * throws, or returns a card without a title, is ignored. Cancelled and silent
+ * results never reach it. Pass null to remove it. The presented card is also
+ * what the numbered references read (`referents.js` calls `presentResult`), so
+ * a card that drops `referents` leaves nothing to number. The presenter must
+ * be pure and must not depend on `args`, which only some callers pass.
+ * @param {((name: string, result: object, args: object, card: object|null) => object|null|undefined)|null} fn
+ */
+export function setResultPresenter(fn) {
+  presenter = typeof fn === 'function' ? fn : null;
 }

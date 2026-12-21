@@ -20,7 +20,11 @@ import {
 /** The three entry kinds this build renders. */
 export const LIBRARY_KINDS = Object.freeze(['dataset', 'tiles', 'pack']);
 
-/** Vector formats a `dataset` entry may declare, normalized to GeoJSON. */
+/**
+ * Formats a `dataset` entry may declare: vector formats, normalized to
+ * GeoJSON, and `grid`, a list of `[lon, lat, value]` cells on a regular
+ * lattice drawn as one image.
+ */
 export const DATASET_FORMATS = Object.freeze([
   'geojson',
   'geojsonl',
@@ -28,6 +32,7 @@ export const DATASET_FORMATS = Object.freeze([
   'json',
   'arcgis',
   'geoparquet',
+  'grid',
 ]);
 
 /** Raster formats a `tiles` entry may declare. */
@@ -67,6 +72,55 @@ export function libraryTileUrl(template, z, x, y) {
     .replaceAll('{y}', String(y));
 }
 
+/** The finest and coarsest grid a proxied view box snaps to, in degrees. */
+const VIEW_GRID_MIN_DEG = 2 ** -10;
+const VIEW_GRID_MAX_DEG = 1;
+
+/**
+ * The box a view-bounded entry asks a proxy for: the camera's box snapped
+ * out to a grid of two cells a side, the cell the smallest power of two
+ * (degrees) at least as large as the box. Nearby views name the same box,
+ * so a proxy and the caches in front of it see few distinct requests, and
+ * each box always holds the box it came from.
+ * @param {number[]} box `[west, south, east, north]` in degrees.
+ * @returns {number[]|null} The snapped box, or null for one too large.
+ */
+export function libraryViewBox([west, south, east, north]) {
+  const span = Math.max(east - west, north - south);
+  if (!(span > 0)) return null;
+  let cell = VIEW_GRID_MIN_DEG;
+  while (cell < span) cell *= 2;
+  if (cell > VIEW_GRID_MAX_DEG) return null;
+  const left = Math.floor(west / cell) * cell;
+  const bottom = Math.floor(south / cell) * cell;
+  return [left, bottom, left + 2 * cell, bottom + 2 * cell];
+}
+
+/**
+ * Parse a proxied view box (`west,south,east,north`) as
+ * {@link libraryViewBox} writes it: two grid cells a side, on the grid, and
+ * written exactly as `String` writes its numbers, so every box has one
+ * spelling.
+ * @param {string|null} text
+ * @returns {number[]|null}
+ */
+export function parseLibraryViewBox(text) {
+  if (typeof text !== 'string' || text.length > 128) return null;
+  const box = text.split(',').map(Number);
+  if (box.length !== 4 || !box.every(Number.isFinite)) return null;
+  if (box.join(',') !== text) return null;
+  const [west, south, east, north] = box;
+  const cell = (east - west) / 2;
+  if (north - south !== 2 * cell) return null;
+  if (!(cell >= VIEW_GRID_MIN_DEG && cell <= VIEW_GRID_MAX_DEG)) return null;
+  if (2 ** Math.round(Math.log2(cell)) !== cell) return null;
+  if (!Number.isInteger(west / cell) || !Number.isInteger(south / cell))
+    return null;
+  if (west < -180 - 2 * cell || east > 180 + 2 * cell) return null;
+  if (south < -90 - 2 * cell || north > 90 + 2 * cell) return null;
+  return box;
+}
+
 /** How the browser reaches the upstream. */
 export const FETCH_MODES = Object.freeze(['browser-direct', 'proxied']);
 
@@ -103,6 +157,13 @@ export const DEFAULT_MAX_FEATURES = 10_000;
 export const MAX_MAX_FEATURES = 20_000;
 export const DEFAULT_ARCGIS_PAGES = 5;
 export const MAX_ARCGIS_PAGES = 10;
+/** A grid's cap: the `[lon, lat, value]` records it reads. */
+export const DEFAULT_GRID_MAX_CELLS = 262_144;
+export const MAX_GRID_MAX_CELLS = 1_048_576;
+/** A grid's declared cell size in degrees: above the minimum, up to the maximum. */
+export const MIN_GRID_CELL_DEG = 0.01;
+export const MAX_GRID_CELL_DEG = 10;
+const MAX_RAMP_STOPS = 16;
 export const MAX_TILE_ZOOM = 22;
 /** View-bounded datasets load only below this camera height range (m). */
 export const MIN_VIEW_ALTITUDE_M = 300;
@@ -147,6 +208,8 @@ const SOURCE_KEYS = new Set([
   'encoding',
   'tileSize',
   'key',
+  'cellDegrees',
+  'maxCells',
 ]);
 const DISPLAY_KEYS = new Set([
   'color',
@@ -159,6 +222,8 @@ const DISPLAY_KEYS = new Set([
   'opacity',
   'aerial',
   'noDataColor',
+  'threshold',
+  'ramp',
 ]);
 const COUNTRY_PATTERN = /^[A-Z]{2}$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -171,6 +236,11 @@ const isObject = (value) =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isText = (value, max) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+/** A dataset whose source is a `grid` of values rather than features. */
+const isGrid = (entry) =>
+  entry.kind === 'dataset' &&
+  isObject(entry.source) &&
+  entry.source.format === 'grid';
 
 /**
  * Parse an upstream URL a manifest may name: https, no credentials, no
@@ -338,7 +408,8 @@ function checkSource(entry, errors) {
         `source.view needs maxAltitudeM (${MIN_VIEW_ALTITUDE_M}–${MAX_VIEW_ALTITUDE_M}) and an optional sample bbox`,
       );
     // View-bounded loading queries the camera's box; this build does that
-    // for ArcGIS layers and partitioned GeoParquet, fetched by the browser.
+    // for ArcGIS layers and partitioned GeoParquet, fetched by the browser
+    // (or, when a server routes the entry, by its proxy).
     if (
       !['arcgis', 'geoparquet'].includes(source.format) ||
       source.fetch !== 'browser-direct'
@@ -371,10 +442,36 @@ function checkSource(entry, errors) {
       errors.push('a partitioned source must be view-bounded (source.view)');
   }
   if (source.records !== undefined) {
-    if (source.format !== 'json')
-      errors.push('source.records applies to json only');
+    if (!['json', 'grid'].includes(source.format))
+      errors.push('source.records applies to json and grid only');
     else if (!FIELD_PATTERN.test(source.records))
       errors.push('source.records must be a property path');
+  }
+  if (source.cellDegrees !== undefined) {
+    if (!isGrid(entry)) errors.push('source.cellDegrees applies to grid only');
+    else if (!(
+      Number.isFinite(source.cellDegrees) &&
+      source.cellDegrees > MIN_GRID_CELL_DEG &&
+      source.cellDegrees <= MAX_GRID_CELL_DEG
+    ))
+      errors.push(
+        `source.cellDegrees must be in (${MIN_GRID_CELL_DEG}, ${MAX_GRID_CELL_DEG}]`,
+      );
+  }
+  if (source.maxCells !== undefined) {
+    if (!isGrid(entry)) errors.push('source.maxCells applies to grid only');
+    else if (!boundedInteger(source.maxCells, 1, MAX_GRID_MAX_CELLS))
+      errors.push(
+        `source.maxCells must be a whole number from 1 to ${MAX_GRID_MAX_CELLS}`,
+      );
+  }
+  // A grid is read whole from one fixed URL and capped by cells, not
+  // features. Its columns, view, partitions and maxPages are refused by
+  // their own checks, which name the formats they apply to.
+  if (isGrid(entry)) {
+    if (source.query !== undefined) errors.push('a grid takes no source.query');
+    if (source.maxFeatures !== undefined)
+      errors.push('a grid takes no source.maxFeatures (use source.maxCells)');
   }
   if (source.columns !== undefined) {
     const valid =
@@ -434,9 +531,58 @@ function checkSource(entry, errors) {
   }
 }
 
+/**
+ * A grid's drawing: cells at or above `threshold` are coloured along `ramp`
+ * (2–16 stops of ascending value, each a `#rrggbb` colour with an optional
+ * opacity in (0, 1], default 1, so a cell drawn always shows, and an
+ * optional legend label); the rest stay clear.
+ * Its legend is the labelled stops, and it has no features to colour or
+ * label.
+ */
+function checkGridDisplay(display, errors) {
+  if (!Number.isFinite(display.threshold))
+    errors.push('a grid needs display.threshold, a number');
+  const { ramp } = display;
+  const valid =
+    Array.isArray(ramp) &&
+    ramp.length >= 2 &&
+    ramp.length <= MAX_RAMP_STOPS &&
+    ramp.every(
+      (stop) =>
+        isObject(stop) &&
+        Object.keys(stop).every((key) =>
+          ['value', 'color', 'opacity', 'label'].includes(key),
+        ) &&
+        Number.isFinite(stop.value) &&
+        COLOR_PATTERN.test(stop.color ?? '') &&
+        (stop.opacity === undefined ||
+          (Number.isFinite(stop.opacity) &&
+            stop.opacity > 0 &&
+            stop.opacity <= 1)) &&
+        (stop.label === undefined || isText(stop.label, 40)),
+    );
+  if (!valid)
+    errors.push(
+      `a grid needs display.ramp: 2–${MAX_RAMP_STOPS} { value, color: #rrggbb, opacity (0, 1], label } stops`,
+    );
+  else if (ramp.some((stop, i) => i > 0 && stop.value <= ramp[i - 1].value))
+    errors.push('display.ramp values must ascend');
+  for (const key of ['color', 'label', 'fields', 'rank', 'colorBy'])
+    if (display[key] !== undefined)
+      errors.push(`a grid takes no display.${key}`);
+  if (display.legend !== undefined)
+    errors.push(
+      'display.legend and a grid: the grid legend is built from display.ramp',
+    );
+}
+
 function checkDisplay(entry, errors) {
   const { display, kind } = entry;
-  if (display === undefined) return;
+  if (display === undefined) {
+    // A grid draws nothing without its threshold and ramp.
+    if (isGrid(entry)) checkGridDisplay({}, errors);
+    return;
+  }
   if (!isObject(display)) {
     errors.push('display must be an object');
     return;
@@ -559,6 +705,11 @@ function checkDisplay(entry, errors) {
     errors.push(
       'display.label, fields, rank and colorBy apply to datasets only',
     );
+  if (isGrid(entry)) checkGridDisplay(display, errors);
+  else
+    for (const key of ['threshold', 'ramp'])
+      if (display[key] !== undefined)
+        errors.push(`display.${key} applies to grid only`);
 }
 
 /** What an imagery entry shows: the registry's product types. */
@@ -709,7 +860,9 @@ function freezeEntry(raw) {
     entry.source.cacheSeconds ??= DEFAULT_CACHE_SECONDS;
     if (entry.kind === 'dataset') {
       entry.source.maxBytes ??= DEFAULT_MAX_BYTES;
-      entry.source.maxFeatures ??= DEFAULT_MAX_FEATURES;
+      if (entry.source.format === 'grid')
+        entry.source.maxCells ??= DEFAULT_GRID_MAX_CELLS;
+      else entry.source.maxFeatures ??= DEFAULT_MAX_FEATURES;
       if (entry.source.format === 'arcgis')
         entry.source.maxPages ??= DEFAULT_ARCGIS_PAGES;
     }

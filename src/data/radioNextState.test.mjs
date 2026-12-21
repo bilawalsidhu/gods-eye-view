@@ -30,7 +30,6 @@ function render(state) {
       store: { publish: (published) => (view = published), publishTuner() {} },
       actions: {
         getLifecycle: () => null,
-        preservePanelStateDuringClear: () => false,
         setPanelCollapsed() {},
         scheduleLayout() {},
       },
@@ -41,7 +40,6 @@ function render(state) {
       error: Boolean(view.playback.error),
       button: view.transport.play.text,
       stopDisabled: view.transport.stopDisabled,
-      cockpit: view.cockpit.play.glyph,
     };
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
@@ -49,7 +47,7 @@ function render(state) {
   }
 }
 
-const readyToPlay = { status: READY, error: false, button: 'PLAY', stopDisabled: true, cockpit: '▶' };
+const readyToPlay = { status: READY, error: false, button: 'PLAY', stopDisabled: true };
 
 test('Next before Play only selects, and Play tries just that station', async () => {
   await withLayer([stations[1].streamUrl], async ({ playUrls }) => {
@@ -64,6 +62,19 @@ test('Next before Play only selects, and Play tries just that station', async ()
     assert.deepEqual(playUrls, [stations[1].streamUrl], 'no fallback picked by the silent step');
     assert.equal(state.selected?.id, ids[1]);
     assert.equal(state.audioState, 'error');
+  });
+});
+
+test('cycling a filtered directory can reach matches beyond the tuner band', async () => {
+  const rows = Array.from({ length: 752 }, (_, index) => radioStationRow({
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    name: `Station ${index}`,
+  }));
+  await withRadioLayer({ stations: rows }, async () => {
+    const stationIds = rows.map(({ id }) => id);
+    radioLayer.selectStation(stationIds[749], { autoplay: false });
+    assert.equal(radioLayer.cycleStation(1, { stationIds, autoplay: false }), true);
+    assert.equal(radioLayer.getUIState().selected.id, stationIds[750]);
   });
 });
 
@@ -244,7 +255,6 @@ test('while a stream connects the transport buttons offer Pause, because a click
   });
   assert.equal(shown.status, 'Connecting directly to broadcaster…');
   assert.equal(shown.button, 'PAUSE');
-  assert.equal(shown.cockpit, 'Ⅱ');
 });
 
 test('a dial release plays only if a stream was active when the drag began', async () => {
@@ -269,106 +279,6 @@ test('a dial release plays only if a stream was active when the drag began', asy
     assert.deepEqual(playUrls, [stations[1].streamUrl, stations[2].streamUrl]);
     assert.equal(state.audioState, 'playing');
     assert.equal(state.playingStationId, ids[2]);
-  });
-});
-
-// Like Chrome, resume() flips `state` only once the device starts, and suspend()
-// on a context that is still suspended resolves at once without effect.
-const RESUME_MS = 5;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function withFakeAudioContext(body) {
-  const log = { contexts: [], sources: [] };
-  const node = () => ({ connect() {}, disconnect() {} });
-  class FakeAudioContext {
-    constructor() {
-      Object.assign(this, { state: 'suspended', sampleRate: 8000, currentTime: 0, destination: {} });
-      log.contexts.push(this);
-    }
-    resume() {
-      if (this.state === 'running') return Promise.resolve();
-      return new Promise((resolve) => setTimeout(() => {
-        if (this.state !== 'closed') this.state = 'running';
-        resolve();
-      }, RESUME_MS));
-    }
-    suspend() {
-      if (this.state === 'running') this.state = 'suspended';
-      return Promise.resolve();
-    }
-    close() { this.state = 'closed'; return Promise.resolve(); }
-    createBuffer(_channels, length) { return { getChannelData: () => new Float32Array(length) }; }
-    createBufferSource() {
-      const source = { ...node(), started: false, stopped: false, start() { this.started = true; }, stop() { this.stopped = true; } };
-      log.sources.push(source);
-      return source;
-    }
-    createBiquadFilter() { return { ...node(), frequency: { value: 0 }, Q: { value: 0 } }; }
-    createGain() {
-      return { ...node(), gain: { value: 0, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} } };
-    }
-  }
-  const original = globalThis.AudioContext;
-  globalThis.AudioContext = FakeAudioContext;
-  return Promise.resolve(body(log)).finally(() => {
-    if (original === undefined) delete globalThis.AudioContext;
-    else globalThis.AudioContext = original;
-  });
-}
-
-test('a silent dial release stops the tuner noise and suspends its audio context, even before resume() settles', async () => {
-  await withFakeAudioContext(async ({ contexts, sources }) => {
-    await withLayer([], async ({ playUrls }) => {
-      radioLayer.selectStation(ids[0], { autoplay: false });
-      assert.equal(radioLayer.beginTuning(), true);
-      radioLayer.previewTuningStation(ids[1], { rotate: false });
-      assert.equal(radioLayer.commitTuningStation(ids[1], { origin: 'user' }).ok, true);
-      await sleep(RESUME_MS * 4);
-      assert.deepEqual(playUrls, []);
-      assert.equal(sources[0].started, true);
-      assert.equal(sources[0].stopped, true, 'noise source still looping');
-      assert.equal(contexts[0].state, 'suspended', 'audio context still running');
-    });
-  });
-});
-
-test('a second gesture before the first resume() settles keeps its noise graph', async () => {
-  await withFakeAudioContext(async ({ contexts, sources }) => {
-    await withLayer([], async () => {
-      radioLayer.selectStation(ids[0], { autoplay: false });
-      radioLayer.beginTuning();
-      radioLayer.commitTuningStation(ids[0], { origin: 'user' });
-      assert.equal(radioLayer.beginTuning(), true);
-      await sleep(RESUME_MS * 4);
-      assert.equal(contexts[0].state, 'running', 'second gesture lost its context');
-      assert.equal(sources.at(-1).stopped, false, 'second gesture lost its source');
-      radioLayer.commitTuningStation(ids[1], { origin: 'user' });
-      await sleep(RESUME_MS * 4);
-      assert.equal(sources.at(-1).stopped, true);
-      assert.equal(contexts[0].state, 'suspended');
-    });
-  });
-});
-
-test('a dial release from a paused stream only selects, without static', async () => {
-  await withFakeAudioContext(async ({ contexts }) => {
-    await withLayer([], async ({ playUrls }) => {
-      radioLayer.selectStation(ids[0], { autoplay: true, origin: 'user' });
-      await settle();
-      await radioLayer.togglePlayback({ origin: 'user' });
-      assert.equal(radioLayer.getUIState().audioState, 'paused');
-      assert.equal(radioLayer.beginTuning(), true);
-      await sleep(RESUME_MS * 4);
-      radioLayer.previewTuningStation(ids[1], { rotate: false });
-      radioLayer.commitTuningStation(ids[1], { origin: 'user' });
-      await sleep(RESUME_MS * 4);
-      const state = radioLayer.getUIState();
-      assert.deepEqual(playUrls, [stations[0].streamUrl]);
-      assert.equal(state.selected?.id, ids[1]);
-      assert.equal(state.audioState, 'stopped');
-      assert.equal(state.tuningStatic, false);
-      assert.equal(state.tuningAwaitingStationId, null);
-      assert.equal(contexts[0].state, 'suspended');
-    });
   });
 });
 
@@ -413,5 +323,23 @@ test('a silent dial release drops the fallback a voice step left behind', async 
     await settle();
     assert.deepEqual(playUrls, [stations[0].streamUrl]);
     assert.equal(radioLayer.getUIState().audioState, 'error');
+  });
+});
+
+test('Prev and Next on the Data Layers row step through the stations, silent while nothing plays', async () => {
+  await withLayer([], async ({ playUrls }) => {
+    radioLayer.selectStation(ids[0], { autoplay: false });
+    const chip = (id) => radioLayer.getRowControls()?.chips.find((one) => one.id === id);
+    for (const id of ['previous-station', 'next-station'])
+      assert.match(chip(id).title, /broadcasters.*IP address/);
+    const before = radioLayer.getUIState().selected?.id;
+    chip('next-station').onClick();
+    await settle();
+    const after = radioLayer.getUIState().selected?.id;
+    assert.ok(after && after !== before, 'the next station is selected');
+    assert.deepEqual(playUrls, [], 'nothing starts playing');
+    chip('previous-station').onClick();
+    await settle();
+    assert.equal(radioLayer.getUIState().selected?.id, before, 'and back');
   });
 });

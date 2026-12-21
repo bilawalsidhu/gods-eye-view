@@ -7,12 +7,14 @@
  * Every upstream a library entry names is answered from fixtures in the
  * browser (EONET, the EIA ArcGIS pages, the GIBS tiles and the proxied
  * volcano route), so the gate is deterministic and offline apart from the
- * app itself. It drives the real panel and dialog: Browse opens a modal,
+ * app itself (the aurora grid is answered from the OVATION excerpt in
+ * src/data/fixtures). It drives the real panel and dialog: Browse opens a modal,
  * Add registers a layer under the Library heading and switches it on, the
  * share link carries `lib=`, a reload restores the selection, Escape and
  * clean view close the dialog, and Remove destroys the layer.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { default: puppeteer } = await import('puppeteer');
 const args = process.argv.slice(2);
@@ -32,8 +34,15 @@ const PNG = Buffer.from(
   'base64',
 );
 
+// A 420-row excerpt of a real OVATION file: both sides of 180°, 55–75° N.
+const OVATION = readFileSync(
+  new URL('../src/data/fixtures/swpc-ovation-excerpt.json', import.meta.url),
+  'utf8',
+);
+
 const seen = {
   eonet: 0,
+  ovation: 0,
   arcgisPages: [],
   tiles: 0,
   proxied: 0,
@@ -113,6 +122,15 @@ function fixtureFor(url) {
       }),
     };
   }
+  if (url.hostname === 'services.swpc.noaa.gov') {
+    seen.ovation += 1;
+    return {
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: OVATION,
+    };
+  }
   if (url.hostname === 'gibs.earthdata.nasa.gov') {
     seen.tiles += 1;
     return { status: 200, headers: cors, contentType: 'image/png', body: PNG };
@@ -156,16 +174,33 @@ async function open(page, hash = '') {
   );
 }
 
-const libraryRows = (page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('#data-toggles [data-library-entry]')].map(
-      (row) => ({
-        id: row.dataset.libraryEntry,
-        on: row.querySelector('.data-toggle-btn')?.classList.contains('active'),
-        count: row.querySelector('.data-count')?.textContent,
-      }),
-    ),
-  );
+/**
+ * Open Data Layers before reading its rows: they repaint while it is
+ * displayed, and it starts collapsed.
+ */
+const openDataLayers = (page) =>
+  page.evaluate(() => {
+    const panel = document.getElementById('data-panel');
+    if (panel?.classList.contains('collapsed'))
+      panel.querySelector('[data-collapse-target="data-panel"]')?.click();
+  });
+
+// The rows paint on the frame after a layer changes: read them after one.
+const libraryRows = async (page) => {
+  await openDataLayers(page);
+  return page.evaluate(async () => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    return [
+      ...document.querySelectorAll('#data-toggles [data-library-entry]'),
+    ].map((row) => ({
+      id: row.dataset.libraryEntry,
+      on: row.querySelector('.data-toggle-btn')?.classList.contains('active'),
+      count: row.querySelector('.data-count')?.textContent,
+    }));
+  });
+};
 
 try {
   const page = await browser.newPage();
@@ -210,8 +245,8 @@ try {
   await step(
     'Browse opens a labelled modal with addable entries first and packs last',
     async () => {
+      await openDataLayers(page);
       await page.evaluate(() => {
-        document.getElementById('data-panel')?.classList.remove('collapsed');
         document.getElementById('data-library-browse').click();
       });
       const dialog = await page.$eval('#data-library', (node) => ({
@@ -434,9 +469,7 @@ try {
     async () => {
       const chip =
         '#data-toggles [data-layer-id="lib-eia-power-plants"] [data-chip-id="zoom"]';
-      await page.evaluate(() =>
-        document.getElementById('data-panel')?.classList.remove('collapsed'),
-      );
+      await openDataLayers(page);
       // The icons work while the layer is off; Zoom switches it back on.
       await page.evaluate(() =>
         window.__godsEyeView.dataManager.setEnabled(
@@ -508,8 +541,8 @@ try {
     async () => {
       await page.evaluate(() => {
         window.__gevDataLibrary.browser.close();
-        document.getElementById('data-panel')?.classList.remove('collapsed');
       });
+      await openDataLayers(page);
       const chip =
         '#data-toggles [data-layer-id="lib-eia-power-plants"] [data-chip-id="remove"]';
       await page.evaluate(() =>
@@ -597,6 +630,68 @@ try {
             .module.getDiagnostics().tooHigh,
         { timeout: 30_000, polling: 250 },
       );
+    },
+  );
+
+  await step(
+    'a grid drapes one image, counts its cells and stops loading when off',
+    async () => {
+      const id = 'lib-swpc-ovation-aurora';
+      const diagnostics = () =>
+        page.evaluate(
+          (layerId) =>
+            window.__godsEyeView.dataManager.layers
+              .get(layerId)
+              ?.module.getDiagnostics(),
+          id,
+        );
+      await page.evaluate(() =>
+        window.__gevDataLibrary.library.add('swpc-ovation-aurora'),
+      );
+      await page.waitForFunction(
+        (layerId) =>
+          window.__godsEyeView.dataManager.layers
+            .get(layerId)
+            ?.module.getDiagnostics().draped,
+        { timeout: 60_000, polling: 250 },
+        id,
+      );
+      const loaded = await diagnostics();
+      assert.equal(loaded.cells, 420, 'every excerpt row is a cell');
+      assert.ok(loaded.above > 0 && loaded.above <= 420);
+      const row = (await libraryRows(page)).find(
+        (entry) => entry.id === 'swpc-ovation-aurora',
+      );
+      assert.equal(row.on, true);
+      assert.match(row.count, /\d+ cells?/);
+      assert.equal(seen.ovation, 1, 'one request per load');
+      await page.evaluate(
+        (layerId) =>
+          window.__godsEyeView.dataManager.setEnabled(layerId, false),
+        id,
+      );
+      await page.waitForFunction(
+        (layerId) =>
+          !window.__godsEyeView.dataManager.layers
+            .get(layerId)
+            .module.getDiagnostics().draped,
+        { timeout: 15_000, polling: 250 },
+        id,
+      );
+      // On again within cacheSeconds: drawn from the grid it has.
+      await page.evaluate(
+        (layerId) => window.__godsEyeView.dataManager.setEnabled(layerId, true),
+        id,
+      );
+      await page.waitForFunction(
+        (layerId) =>
+          window.__godsEyeView.dataManager.layers
+            .get(layerId)
+            .module.getDiagnostics().draped,
+        { timeout: 15_000, polling: 250 },
+        id,
+      );
+      assert.equal(seen.ovation, 1, 'no new request inside cacheSeconds');
     },
   );
 

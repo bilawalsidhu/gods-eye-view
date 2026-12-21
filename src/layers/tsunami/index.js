@@ -1,5 +1,7 @@
-import * as Cesium from 'cesium';
 import { msg } from '../../i18n/index.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { drawOf } from '../../render/rendererOf.js';
+import { cssColor, withAlpha } from '../../render/color.js';
 import {
   TSUNAMI_OVERLAY_SOURCE_ID,
   TSUNAMI_OVERLAY_COHORT_LIMIT,
@@ -13,6 +15,9 @@ import {
 export * from './model.js';
 export { createTsunamiSource } from './source.js';
 
+/** Each layer's draw set has its own id, so several can share a renderer. */
+let instances = 0;
+
 /** Own one tsunami bulletin display and its refresh lifecycle. */
 export function createTsunamiLayer({
   source,
@@ -25,7 +30,7 @@ export function createTsunamiLayer({
     throw new TypeError('Tsunami bulletins require an overlay host');
   let _viewer = null;
   let _request = null;
-  let _dataSource = null;
+  let _points = null;
   let _rows = [];
   let _drawn = 0;
   let _lastUpdate = null;
@@ -42,9 +47,11 @@ export function createTsunamiLayer({
     init(viewer) {
       if (_viewer) throw new Error('Tsunami layer is already initialized');
       _viewer = viewer;
-      _dataSource = new Cesium.CustomDataSource('tsunami');
-      _dataSource.show = false;
-      viewer.dataSources.add(_dataSource);
+      _points = drawOf(viewer).points({
+        id: `tsunami:${++instances}`,
+        horizonCull: true,
+        show: false,
+      });
       _rows = [];
       _drawn = 0;
       _lastUpdate = null;
@@ -55,7 +62,7 @@ export function createTsunamiLayer({
 
     enable() {
       _enabled = true;
-      if (_dataSource) _dataSource.show = true;
+      if (_points) _points.show = true;
       overlayHost.setVisible(TSUNAMI_OVERLAY_SOURCE_ID, true);
     },
 
@@ -63,13 +70,13 @@ export function createTsunamiLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      if (_dataSource) _dataSource.show = false;
+      if (_points) _points.show = false;
       overlayHost.clearSource(TSUNAMI_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(TSUNAMI_OVERLAY_SOURCE_ID, false);
     },
 
     async update() {
-      if (!_enabled || !_dataSource) return false;
+      if (!_enabled || !_points) return false;
       _request?.abort();
       const request = new AbortController();
       _request = request;
@@ -78,33 +85,28 @@ export function createTsunamiLayer({
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
 
-        const nextEntities = [];
+        const nextItems = [];
         const overlayEntries = [];
         const nowMs = now();
         for (const row of rows) {
           // Kept for queries, but an old bulletin is not drawn as news.
           if (!tsunamiIsCurrent(row, nowMs)) continue;
-          const position = Cesium.Cartesian3.fromDegrees(row.lon, row.lat);
-          const color = Cesium.Color.fromCssColorString(tsunamiColor(row));
-          nextEntities.push(
-            new Cesium.Entity({
-              id: `tsunami:${row.stableId}`,
-              name: row.region ?? row.stableId,
-              position,
-              point: {
-                pixelSize: tsunamiPixelSize(row),
-                color: color.withAlpha(0.9),
-                outlineColor: Cesium.Color.BLACK.withAlpha(0.7),
-                outlineWidth: 1,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-              },
-            }),
-          );
+          const position = fromDegrees(row.lon, row.lat);
+          const color = cssColor(tsunamiColor(row));
+          nextItems.push({
+            id: `tsunami:${row.stableId}`,
+            pos: position,
+            pixelSize: tsunamiPixelSize(row),
+            color: withAlpha(color, 0.9),
+            outlineColor: [0, 0, 0, 0.7],
+            outlineWidth: 1,
+            // Marks sit on terrain the globe may not have loaded yet.
+            disableDepthTest: Infinity,
+          });
           overlayEntries.push(createTsunamiOverlayEntry({ row, position }));
         }
 
-        _dataSource.entities.removeAll();
-        for (const entity of nextEntities) _dataSource.entities.add(entity);
+        _points.set(nextItems);
         overlayHost.setEntries(
           TSUNAMI_OVERLAY_SOURCE_ID,
           overlayEntries.slice(0, TSUNAMI_OVERLAY_COHORT_LIMIT),
@@ -116,7 +118,7 @@ export function createTsunamiLayer({
         );
 
         _rows = rows;
-        _drawn = nextEntities.length;
+        _drawn = nextItems.length;
         _lastUpdate = Date.now();
         _lastError = null;
         return true;
@@ -131,17 +133,15 @@ export function createTsunamiLayer({
       }
     },
 
-    destroy(viewer = _viewer) {
+    destroy() {
       _request?.abort();
       _request = null;
       _viewer = null;
       _enabled = false;
       overlayHost.clearSource(TSUNAMI_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(TSUNAMI_OVERLAY_SOURCE_ID, false);
-      if (_dataSource) {
-        viewer.dataSources.remove(_dataSource, true);
-        _dataSource = null;
-      }
+      _points?.dispose();
+      _points = null;
       _rows = [];
       _drawn = 0;
       _lastUpdate = null;

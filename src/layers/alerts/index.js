@@ -1,5 +1,7 @@
-import * as Cesium from 'cesium';
 import { msg, t } from '../../i18n/index.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { drawOf, findCamera } from '../../render/rendererOf.js';
+import { cssColor, withAlpha } from '../../render/color.js';
 import { detectHazardCameras, findCueCamera } from './cameras.js';
 import {
   createCableIndex,
@@ -37,6 +39,8 @@ const CAMERA_CACHE_MS = 60_000;
 const CUE_COOLDOWN_MS = 5 * 60_000;
 const PANEL_ALERTS = 8;
 const ZONE_COLOR = '#4dd2ff';
+/** Each layer's draw sets have their own ids, so several can share a renderer. */
+let instances = 0;
 
 /**
  * Own the cross-layer alert display: read what the other layers currently
@@ -66,8 +70,8 @@ export function createAlertsLayer({
   } = services;
 
   let _viewer = null;
-  let _dataSource = null;
-  let _zoneSource = null;
+  let _marks = null;
+  let _zones = null;
   let _enabled = false;
   let _alerts = [];
   let _lastUpdate = null;
@@ -100,22 +104,21 @@ export function createAlertsLayer({
   };
 
   function drawZones() {
-    if (!_zoneSource) return;
-    _zoneSource.entities.removeAll();
-    const color = Cesium.Color.fromCssColorString(ZONE_COLOR);
-    for (const zone of _settings.zones)
-      _zoneSource.entities.add({
+    if (!_zones) return;
+    const color = withAlpha(cssColor(ZONE_COLOR), 0.9);
+    _zones.set(
+      _settings.zones.map((zone) => ({
         id: `watch-zone:${zone.id}`,
-        name: zone.name,
-        polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArray(
-            [...zone.ring, zone.ring[0]].flat(),
-          ),
-          width: 2,
-          material: color.withAlpha(0.9),
-          clampToGround: true,
-        },
-      });
+        // The ring closed, draped on the ground.
+        positions: [...zone.ring, zone.ring[0]].map(([lon, lat]) =>
+          fromDegrees(lon, lat),
+        ),
+        widthPx: 2,
+        mode: 'draped',
+        style: { kind: 'solid', color },
+        meta: { layer: 'alerts', zone: zone.id },
+      })),
+    );
   }
 
   // Cameras with pose, refreshed at most once a minute: the CCTV layer builds
@@ -309,11 +312,9 @@ export function createAlertsLayer({
       );
       return false;
     }
-    const view = _viewer.camera.computeViewRectangle?.();
+    const view = findCamera(_viewer)?.viewRectangle?.() ?? null;
     const degrees = view
-      ? ['west', 'south', 'east', 'north'].map((side) =>
-          Cesium.Math.toDegrees(view[side]),
-        )
+      ? [view.west, view.south, view.east, view.north]
       : null;
     if (
       !degrees ||
@@ -355,15 +356,23 @@ export function createAlertsLayer({
     source: 'Derived from enabled layers',
     updateInterval: 15_000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (_viewer) throw new Error('Alerts layer is already initialized');
       _viewer = viewer;
-      _dataSource = new Cesium.CustomDataSource('alerts');
-      _zoneSource = new Cesium.CustomDataSource('alert-watch-zones');
-      _dataSource.show = false;
-      _zoneSource.show = false;
-      viewer.dataSources.add(_dataSource);
-      viewer.dataSources.add(_zoneSource);
+      // The panels' handle: invalidated when the row's controls change.
+      _controlsListener = panel ? () => panel.invalidate() : null;
+      const draw = drawOf(viewer);
+      const prefix = `alerts:${++instances}`;
+      _marks = draw.points({
+        id: `${prefix}:marks`,
+        horizonCull: true,
+        show: false,
+      });
+      _zones = draw.lines({
+        id: `${prefix}:zones`,
+        clampTo: 'both',
+        show: false,
+      });
       _lifetime = new AbortController();
       _settings = readAlertSettings(storage);
       overlayHost.setVisible(ALERTS_OVERLAY_SOURCE_ID, false);
@@ -371,16 +380,14 @@ export function createAlertsLayer({
 
     enable() {
       _enabled = true;
-      if (_dataSource) _dataSource.show = true;
-      if (_zoneSource) _zoneSource.show = true;
+      if (_marks) _marks.show = _zones.show = true;
       drawZones();
       overlayHost.setVisible(ALERTS_OVERLAY_SOURCE_ID, true);
     },
 
     disable() {
       _enabled = false;
-      if (_dataSource) _dataSource.show = false;
-      if (_zoneSource) _zoneSource.show = false;
+      if (_marks) _marks.show = _zones.show = false;
       _alerts = [];
       _firstSeen.clear();
       _orbits.clear();
@@ -393,7 +400,7 @@ export function createAlertsLayer({
     },
 
     async update() {
-      if (!_enabled || !_dataSource) return false;
+      if (!_enabled || !_marks) return false;
       try {
         const nowMs = now();
         const derived = derive(nowMs);
@@ -420,29 +427,28 @@ export function createAlertsLayer({
         );
         _alerts = sortAlerts([...derived, ...lingering]).slice(0, ALERTS_LIMIT);
 
-        _dataSource.entities.removeAll();
+        const marks = [];
         const entries = [];
         for (const alert of _alerts) {
-          const position = Cesium.Cartesian3.fromDegrees(
+          const position = fromDegrees(
             alert.lon,
             alert.lat,
             alert.altitudeM ?? 0,
           );
-          const color = Cesium.Color.fromCssColorString(alertColor(alert));
-          _dataSource.entities.add({
+          const color = cssColor(alertColor(alert));
+          marks.push({
             id: `alert:${alert.id}`,
-            name: alert.title,
-            position,
-            point: {
-              pixelSize: 8 + alert.severity * 3,
-              color: color.withAlpha(0.15),
-              outlineColor: color,
-              outlineWidth: 2,
-              disableDepthTestDistance: Number.POSITIVE_INFINITY,
-            },
+            pos: position,
+            pixelSize: 8 + alert.severity * 3,
+            color: withAlpha(color, 0.15),
+            outlineColor: color,
+            outlineWidth: 2,
+            disableDepthTest: Infinity,
+            meta: { layer: 'alerts', id: alert.id },
           });
           entries.push(createAlertOverlayEntry({ alert, position }));
         }
+        _marks.set(marks);
         overlayHost.setEntries(
           ALERTS_OVERLAY_SOURCE_ID,
           entries.slice(0, ALERTS_OVERLAY_COHORT_LIMIT),
@@ -464,15 +470,15 @@ export function createAlertsLayer({
       }
     },
 
-    destroy(viewer = _viewer) {
+    destroy() {
       layer.disable();
       _lifetime?.abort();
       _lifetime = null;
       _cableIndex = null;
-      for (const source of [_dataSource, _zoneSource])
-        if (source) viewer.dataSources.remove(source, true);
-      _dataSource = null;
-      _zoneSource = null;
+      _marks?.dispose();
+      _zones?.dispose();
+      _marks = null;
+      _zones = null;
       _viewer = null;
       _lastUpdate = null;
       _lastError = null;
@@ -482,10 +488,6 @@ export function createAlertsLayer({
     attachShellServices(shell) {
       _showToast =
         typeof shell?.showToast === 'function' ? shell.showToast : null;
-    },
-
-    setRowControlsListener(listener) {
-      _controlsListener = typeof listener === 'function' ? listener : null;
     },
 
     getRowControls() {
@@ -549,14 +551,14 @@ export function createAlertsLayer({
       if (typeof params.focusAlert === 'string') {
         const alert = _alerts.find(({ id }) => id === params.focusAlert);
         if (alert && _viewer)
-          _viewer.camera.flyTo({
-            destination: Cesium.Cartesian3.fromDegrees(
-              alert.lon,
-              alert.lat,
-              (alert.altitudeM ?? 0) + 60_000,
-            ),
-            duration: 1.8,
-          });
+          findCamera(_viewer)?.flyTo(
+            {
+              lon: alert.lon,
+              lat: alert.lat,
+              height: (alert.altitudeM ?? 0) + 60_000,
+            },
+            { durationS: 1.8 },
+          );
         // An alert that names a camera opens it too.
         if (alert?.related?.layer === 'cctv')
           cctv?.selectCamera?.(alert.related.id);

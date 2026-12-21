@@ -1,5 +1,7 @@
-import * as Cesium from 'cesium';
 import { msg } from '../../i18n/index.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { drawOf } from '../../render/rendererOf.js';
+import { cssColor, withAlpha } from '../../render/color.js';
 import {
   OUTAGE_OVERLAY_SOURCE_ID,
   OUTAGE_OVERLAY_COHORT_LIMIT,
@@ -15,6 +17,9 @@ import {
 export * from './model.js';
 export { createOdinOutageSource } from './source.js';
 
+/** Each layer's draw set has its own id, so several can share a renderer. */
+let instances = 0;
+
 /** Own one power outage display and its refresh lifecycle. */
 export function createPowerOutagesLayer({ source, overlayHost } = {}) {
   if (typeof source?.getSnapshot !== 'function')
@@ -23,7 +28,7 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
     throw new TypeError('Power outages require an overlay host');
   let _viewer = null;
   let _request = null;
-  let _dataSource = null;
+  let _points = null;
   let _rows = [];
   let _lastUpdate = null;
   let _lastError = null;
@@ -40,9 +45,11 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
     init(viewer) {
       if (_viewer) throw new Error('Power outage layer is already initialized');
       _viewer = viewer;
-      _dataSource = new Cesium.CustomDataSource('power-outages');
-      _dataSource.show = false;
-      viewer.dataSources.add(_dataSource);
+      _points = drawOf(viewer).points({
+        id: `power-outages:${++instances}`,
+        horizonCull: true,
+        show: false,
+      });
       _rows = [];
       _lastUpdate = null;
       _lastError = null;
@@ -52,7 +59,7 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
 
     enable() {
       _enabled = true;
-      if (_dataSource) _dataSource.show = true;
+      if (_points) _points.show = true;
       overlayHost.setVisible(OUTAGE_OVERLAY_SOURCE_ID, true);
     },
 
@@ -60,13 +67,13 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
       _request?.abort();
       _request = null;
       _enabled = false;
-      if (_dataSource) _dataSource.show = false;
+      if (_points) _points.show = false;
       overlayHost.clearSource(OUTAGE_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(OUTAGE_OVERLAY_SOURCE_ID, false);
     },
 
     async update() {
-      if (!_enabled || !_dataSource) return false;
+      if (!_enabled || !_points) return false;
       _request?.abort();
       const request = new AbortController();
       _request = request;
@@ -75,32 +82,26 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
 
-        const nextEntities = [];
+        const nextItems = [];
         const overlayEntries = [];
         for (const row of rows) {
-          const position = Cesium.Cartesian3.fromDegrees(row.lon, row.lat);
-          const color = Cesium.Color.fromCssColorString(outageColor(row));
-          nextEntities.push(
-            new Cesium.Entity({
-              id: `power-outage:${row.stableId}`,
-              name: row.county ?? row.fips,
-              position,
-              point: {
-                pixelSize: outagePixelSize(row),
-                color: color.withAlpha(0.9),
-                outlineColor: Cesium.Color.BLACK.withAlpha(0.7),
-                outlineWidth: 1,
-                // County centroids sit on terrain the globe may not have loaded yet.
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-              },
-            }),
-          );
+          const position = fromDegrees(row.lon, row.lat);
+          const color = cssColor(outageColor(row));
+          nextItems.push({
+            id: `power-outage:${row.stableId}`,
+            pos: position,
+            pixelSize: outagePixelSize(row),
+            color: withAlpha(color, 0.9),
+            outlineColor: [0, 0, 0, 0.7],
+            outlineWidth: 1,
+            // County centroids sit on terrain the globe may not have loaded yet.
+            disableDepthTest: Infinity,
+          });
           if (outageSeverity(row) >= OUTAGE_LABEL_SEVERITY)
             overlayEntries.push(createOutageOverlayEntry({ row, position }));
         }
 
-        _dataSource.entities.removeAll();
-        for (const entity of nextEntities) _dataSource.entities.add(entity);
+        _points.set(nextItems);
         overlayHost.setEntries(
           OUTAGE_OVERLAY_SOURCE_ID,
           selectOutageOverlayCohort(overlayEntries),
@@ -126,17 +127,15 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
       }
     },
 
-    destroy(viewer = _viewer) {
+    destroy() {
       _request?.abort();
       _request = null;
       _viewer = null;
       _enabled = false;
       overlayHost.clearSource(OUTAGE_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(OUTAGE_OVERLAY_SOURCE_ID, false);
-      if (_dataSource) {
-        viewer.dataSources.remove(_dataSource, true);
-        _dataSource = null;
-      }
+      _points?.dispose();
+      _points = null;
       _rows = [];
       _lastUpdate = null;
       _lastError = null;

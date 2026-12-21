@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { createAirspaceLayer } from './index.js';
 import {
   AIRSPACE_UNKNOWN_CEILING_M,
@@ -321,18 +322,9 @@ test('the source reads the same-origin route and validates the snapshot', async 
 });
 
 function harness(source, options = {}) {
-  const sources = [];
   const published = [];
-  const viewer = {
-    dataSources: {
-      add(value) {
-        sources.push(value);
-      },
-      remove(value) {
-        sources.splice(sources.indexOf(value), 1);
-      },
-    },
-  };
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
   const layer = createAirspaceLayer({
     source,
     now: () => Date.UTC(2026, 9, 5),
@@ -347,7 +339,7 @@ function harness(source, options = {}) {
   });
   layer.init(viewer);
   layer.enable(viewer);
-  return { layer, viewer, sources, published };
+  return { layer, viewer, draw, published };
 }
 const rows = () =>
   buildAirspaceRows(
@@ -394,13 +386,10 @@ test('restrictions in effect are drawn as volumes on the resolved ground', async
       { lat: 48.5, lon: -120.5 },
     ],
   ]);
-  const [hazard, vip] = h.sources[0].entities.values;
-  assert.equal(hazard.polygon.height.getValue(), 500);
-  assert.equal(hazard.polygon.extrudedHeight.getValue(), 3048);
-  assert.equal(
-    vip.polygon.extrudedHeight.getValue(),
-    500 + AIRSPACE_UNKNOWN_CEILING_M,
-  );
+  const [hazard, vip] = h.draw.find('airspace:').items.values();
+  assert.equal(hazard.geometry.rings[0][0].height, 500);
+  assert.equal(hazard.extrudeHeight, 3048);
+  assert.equal(vip.extrudeHeight, 500 + AIRSPACE_UNKNOWN_CEILING_M);
   const [sourceId, entries] = h.published.at(-1);
   assert.equal(sourceId, 'airspace');
   assert.deepEqual(
@@ -423,7 +412,7 @@ test('restrictions in effect are drawn as volumes on the resolved ground', async
   assert.deepEqual(h.layer.getAnalystRecords(), []);
   assert.deepEqual(h.layer.getActiveRestrictions(), []);
   h.layer.destroy(h.viewer);
-  assert.equal(h.sources.length, 0);
+  assert.equal(h.draw.find('airspace:'), undefined);
 });
 
 test('unavailable terrain falls back to sea level instead of failing', async () => {
@@ -438,7 +427,8 @@ test('unavailable terrain falls back to sea level instead of failing', async () 
     },
   );
   assert.equal(await h.layer.update(h.viewer), true);
-  assert.equal(h.sources[0].entities.values[0].polygon.height.getValue(), 0);
+  const [item] = h.draw.find('airspace:').items.values();
+  assert.equal(item.geometry.rings[0][0].height, 0);
   h.layer.destroy(h.viewer);
 });
 
@@ -455,7 +445,7 @@ test('a failed refresh keeps the last good display and reports the error', async
   assert.equal(await h.layer.update(h.viewer), false);
   assert.equal(h.layer.getStats().count, 3);
   assert.equal(h.layer.getStats().error, 'Airspace HTTP 502');
-  assert.equal(h.sources[0].entities.values.length, 2);
+  assert.equal(h.draw.find('airspace:').items.size, 2);
   h.layer.destroy(h.viewer);
 });
 

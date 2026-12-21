@@ -17,19 +17,20 @@ import {
  * trails, fires and camera geometry stand on — and the rendered-mesh sampler
  * from `surface.meshFloor`, so a mesh floor the application resolves for a
  * cell is the floor transit draws on, and a transit-only session warms its
- * own mesh floors. An earlier cut imported the legacy module-level singleton
- * instead and could not see either.
+ * own mesh floors.
  *
  * `displayParams` reads the Flights layer's DISPLAY-rail 3D preference, under
  * which nearby vehicles are drawn as fleet models.
  *
- * @param {{surface: object, source?: object,
+ * `placement` is a host-supplied placement for its live vehicles, or null.
+ * @param {{surface: object, source?: object, placement?: object|null,
  *   displayParams?: () => object|null, resolveAsset?: (url: string) => string}} options
  * @returns {object}
  */
 export function createApplicationTransit({
   surface,
   source,
+  placement = null,
   displayParams = null,
   resolveAsset,
 }) {
@@ -43,6 +44,7 @@ export function createApplicationTransit({
       sprites,
       picking,
       overlays,
+      placement,
       credits: { registerDynamicCredit, transitFeedCredit },
       ground: {
         GROUND_FLOOR_LIFT_M: groundFloor.GROUND_FLOOR_LIFT_M,
@@ -50,8 +52,6 @@ export function createApplicationTransit({
         coarseFloorCoord: groundFloor.coarseFloorCoord,
         neighborFloorM: groundFloor.neighborFloorM,
         warmGroundFloor: groundFloor.warmGroundFloor,
-        corridorFloorCells: groundFloor.corridorFloorCells,
-        allocateCorridorCells: groundFloor.allocateCorridorCells,
       },
       mesh: { sampleMeshFloorCells: meshFloor.sampleMeshFloorCells },
       fleet: fleetModelServices({

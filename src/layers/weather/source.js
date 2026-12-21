@@ -1,15 +1,7 @@
 import { readResponseJsonCapped } from '../../sources/httpBody.js';
-
-// Shared with the AI tools, so no i18n import: failures stay English here and
-// the weather layer translates them where it shows them (t / translateKnown).
-const msg = (text) => text;
-
-const WEATHER_PRODUCTS = Object.freeze([
-  'radar',
-  'clouds',
-  'clouds-regional',
-  'lightning',
-]);
+import { requestWithDeadline } from '../../sources/requestDeadline.js';
+// Failures stay English here; the weather layer translates them where it shows them.
+import { msg } from '../../i18n/marker.js';
 
 /** Only bounded, explicit observations may become imagery requests. */
 export function validateWeatherSnapshot(value, product) {
@@ -55,6 +47,7 @@ export const WEATHER_IMAGE_SIZES = Object.freeze({
   clouds: Object.freeze({ width: 2048, height: 1024 }),
   lightning: Object.freeze({ width: 4096, height: 2048 }),
 });
+const WEATHER_PRODUCTS = Object.freeze(Object.keys(WEATHER_IMAGE_SIZES));
 /** Largest detail-window image for every product; also the proxy default. */
 export const WEATHER_DETAIL_SIZE = Object.freeze({ width: 4096, height: 2048 });
 
@@ -121,6 +114,10 @@ export function weatherTileUrl(product, time, { size } = {}) {
  * degrees) a detail window of it. `getFrameTile` returns one `size`-pixel tile
  * of the geographic tiling scheme, or null for a transparent tile. Rows run
  * top-down (north first), as an image does. Both honour `signal`.
+ * `frameMaximumLevel` names the deepest level of that scheme the feed's tiles
+ * of a product hold detail at (0–12), or null for the layer's own: with it,
+ * global clouds are drawn from the feed's tiles to that level instead of from
+ * one 2048 × 1024 image.
  * @typedef {object} WeatherFrameFeed
  * @property {(request: { product: string, time: string,
  *   size: { width: number, height: number },
@@ -129,19 +126,25 @@ export function weatherTileUrl(product, time, { size } = {}) {
  * @property {(request: { product: string, time: string, z: number, x: number,
  *   y: number, size: number, signal: AbortSignal })
  *   => Promise<WeatherPixels | null>} [getFrameTile]
+ * @property {(product: string) => number | null} [frameMaximumLevel]
  */
 
 /**
  * The frame source a feed provides, or null when it has neither method. A
  * missing method is left undefined, so that path keeps the routes.
  * @param {WeatherFrameFeed | undefined} feed
- * @returns {{ getImage?: Function, getTile?: Function } | null}
+ * @returns {{ getImage?: Function, getTile?: Function,
+ *   maximumLevel?: Function } | null}
  */
 export function weatherFrameSource(feed) {
   const image = typeof feed?.getFrameImage === 'function';
   const tile = typeof feed?.getFrameTile === 'function';
   if (!image && !tile) return null;
+  const level = typeof feed?.frameMaximumLevel === 'function';
   return {
+    maximumLevel: level
+      ? (product) => feed.frameMaximumLevel(product)
+      : undefined,
     getImage: image
       ? ({ product, time, size, bbox = null, signal }) =>
           feed.getFrameImage({ product, time, size, bbox, signal })
@@ -182,27 +185,27 @@ export function createWeatherSource({
     async getSnapshot({ product = 'radar', signal } = {}) {
       if (!WEATHER_PRODUCTS.includes(product))
         throw new Error('Unknown weather product');
-      const controller = new AbortController();
-      const abort = () => controller.abort(signal.reason);
-      signal?.addEventListener('abort', abort, { once: true });
-      const timer = setTimeout(
-        () => controller.abort(new Error(msg('Weather request timed out'))),
-        timeoutMs,
-      );
       try {
-        signal?.throwIfAborted();
-        const response = await fetchImpl(
-          `/api/weather/manifest?product=${product}`,
-          { signal: controller.signal, cache: 'no-store', redirect: 'error' },
+        return await requestWithDeadline(
+          async (active) => {
+            const response = await fetchImpl(
+              `/api/weather/manifest?product=${product}`,
+              { signal: active, cache: 'no-store', redirect: 'error' },
+            );
+            if (!response.ok)
+              throw new Error(`Weather HTTP ${response.status}`);
+            return validateWeatherSnapshot(
+              await readResponseJsonCapped(response, 16_384, active),
+              product,
+            );
+          },
+          { signal, timeoutMs },
         );
-        if (!response.ok) throw new Error(`Weather HTTP ${response.status}`);
-        return validateWeatherSnapshot(
-          await readResponseJsonCapped(response, 16_384, controller.signal),
-          product,
-        );
-      } finally {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', abort);
+      } catch (error) {
+        // Swap the deadline's TimeoutError for the message the layer translates.
+        if (error?.name === 'TimeoutError' && !signal?.aborted)
+          throw new Error(msg('Weather request timed out'));
+        throw error;
       }
     },
     /** Read one image frame through the bounded image route. */

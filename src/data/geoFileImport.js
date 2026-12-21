@@ -1,8 +1,48 @@
 /** Session-local geodata loading with bounded geometry and local-only file references. */
-import * as Cesium from 'cesium';
 import { createImportImageBudget } from './geoImportImages.js';
-import { createImportedPins } from './geoImportPins.js';
+import {
+  readGeoJsonFeatures,
+  readKmlFeatures,
+  readKmlFields,
+} from './geoImportFeatures.js';
+import {
+  firstFittingFeatures,
+  roundedTolerance,
+  simplifyGeoJson,
+  simplifyToFit,
+} from './geoImportFit.js';
+import { settleImportedDrawing } from './geoImportPins.js';
+import {
+  bundleShapefileFiles,
+  convertProjectedShapefiles,
+  lonePartError,
+  shapefilePart,
+  shapefilePartsFile,
+  shapefilesInZip,
+  shapefilesToGeoJson,
+} from './geoImportShapefile.js';
+import {
+  BUDGET_IMPORT_FIELDS,
+  GeoImportError,
+  IMPORT_FIELDS,
+  MAX_FILE_FIELD_VALUES,
+  MAX_IMPORT_ENTITIES,
+  MAX_IMPORT_FIELDS,
+  boundedImport,
+  importFeatureName,
+  fitFieldBudget,
+  importFields,
+} from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
+import { tn } from '../i18n/index.js';
+
+export {
+  GeoImportError,
+  MAX_IMPORT_ENTITIES,
+  bundleShapefileFiles,
+  importFeatureName,
+  shapefilePartsFile,
+};
 
 /** Largest file accepted, in bytes. */
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -10,16 +50,18 @@ const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const MAX_KMZ_INFLATED_BYTES = 120 * 1024 * 1024;
 /** Most files on the globe at once. */
 export const MAX_IMPORTED_FILES = 12;
-/** Most entities one file may create before it is refused. */
-export const MAX_IMPORT_ENTITIES = 20_000;
 /** Most vertices (points of every line, ring and marker) in one file. */
 export const MAX_IMPORT_POSITIONS = 250_000;
+/**
+ * Most vertices read from a GeoJSON, GPX or Shapefile before it is refused
+ * outright. Up to here a file over the limits can still be fitted to them.
+ */
+const MAX_READ_POSITIONS = 8 * MAX_IMPORT_POSITIONS;
 /** Most normalized style definitions and local image links in one KML/KMZ. */
 const MAX_KML_LINKS = 2_000;
-/** Longest plain-text name kept from a file's features. */
-const MAX_IMPORT_NAME_LENGTH = 120;
 /** What the file picker offers. */
-export const GEO_FILE_ACCEPT = '.geojson,.json,.kml,.kmz,.gpx';
+export const GEO_FILE_ACCEPT =
+  '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg';
 
 const GEOJSON_TYPES = new Set([
   'FeatureCollection',
@@ -63,30 +105,17 @@ const KML_REMOVED_ELEMENTS = new Set([
 ]);
 
 /**
- * An error whose message is meant for the person who chose the file. The
- * message stays English; `template` and `values`, when given, let the UI show
- * it in the active language. Numbers stay numbers in `values`: the UI formats
- * them in that language's numerals.
- */
-export class GeoImportError extends Error {
-  constructor(message, template = message, values = {}) {
-    super(message);
-    this.name = 'GeoImportError';
-    this.template = template;
-    this.values = values;
-  }
-}
-
-/**
- * The format of a file, from its name first and its first bytes second.
+ * The format of a file, from its name first and its first bytes second. A
+ * `.zip` may hold a KML document or Shapefiles; the loader looks inside.
  * @param {string} name File name.
  * @param {Uint8Array} [head] The first bytes of the file.
- * @returns {'geojson'|'kml'|'kmz'|'gpx'|null}
+ * @returns {'geojson'|'kml'|'kmz'|'gpx'|'zip'|'shp'|null}
  */
 export function detectGeoFileFormat(name, head) {
   const ext = /\.([a-z0-9]+)$/i.exec(String(name || ''))?.[1]?.toLowerCase();
   if (ext === 'geojson') return 'geojson';
   if (ext === 'kml' || ext === 'kmz' || ext === 'gpx') return ext;
+  if (ext === 'zip' || ext === 'shp') return ext;
   if (!head?.length) return ext === 'json' ? 'geojson' : null;
   if (
     head[0] === 0x50 &&
@@ -95,6 +124,9 @@ export function detectGeoFileFormat(name, head) {
     head[3] === 0x04
   )
     return 'kmz';
+  // A Shapefile's main file starts with the big-endian file code 9994.
+  if (head[0] === 0 && head[1] === 0 && head[2] === 0x27 && head[3] === 0x0a)
+    return 'shp';
   const text = new TextDecoder()
     .decode(head.subarray(0, 1024))
     .replace(/^﻿/, '')
@@ -212,8 +244,8 @@ export function countGeoJsonGeometry(
       MultiPolygon: 3,
     }[node.type];
     if (depth !== undefined) {
-      // Multipart geometries create one Cesium entity per component, even
-      // when the document wraps them in just one Feature.
+      // Multipart geometries are one map object per component, even when
+      // the document wraps them in just one Feature.
       entities += node.type.startsWith('Multi')
         ? Array.isArray(node.coordinates)
           ? node.coordinates.length
@@ -280,9 +312,13 @@ function overLimitError({ over, features }) {
   if (features)
     return new GeoImportError(
       `That file has more than ${limit} points (the limit) across ${features.toLocaleString()} features.`,
-      msg(
-        'That file has more than {limit} points (the limit) across {features} features.',
-      ),
+      (values) =>
+        tn(
+          features,
+          'That file has more than {limit} points (the limit) across {features} feature.',
+          'That file has more than {limit} points (the limit) across {features} features.',
+          values,
+        ),
       { limit: MAX_IMPORT_POSITIONS, features },
     );
   return new GeoImportError(
@@ -292,8 +328,47 @@ function overLimitError({ over, features }) {
   );
 }
 
-// The import uses WGS84 ground footprints and a short name only. Remove
-// loader-sensitive metadata before Cesium allocates properties or entity IDs.
+/**
+ * Each feature's own fields (`importFields`) by its place in the file: a
+ * converted feature's as it carries them (or reads them, see
+ * `IMPORT_FIELDS`), else its properties. Within the file's budget
+ * (`fitFieldBudget`), kept to as they are read: once the values pass it,
+ * each feature keeps `BUDGET_IMPORT_FIELDS`.
+ */
+function geoJsonFields(geojson) {
+  const list =
+    geojson.type === 'FeatureCollection'
+      ? geojson.features
+      : geojson.type === 'Feature'
+        ? [geojson]
+        : [];
+  let fields = [];
+  let values = 0;
+  let max = MAX_IMPORT_FIELDS;
+  list.forEach((feature, i) => {
+    const { properties } = feature;
+    const given = feature[IMPORT_FIELDS];
+    const own =
+      typeof given === 'function'
+        ? given(max)
+        : given !== undefined
+          ? given
+          : properties && typeof properties === 'object'
+            ? importFields(Object.entries(properties), max)
+            : null;
+    if (!own) return;
+    fields[i] = own;
+    values += own.length;
+    if (max === MAX_IMPORT_FIELDS && values > MAX_FILE_FIELD_VALUES) {
+      fields = fitFieldBudget(fields);
+      max = BUDGET_IMPORT_FIELDS;
+    }
+  });
+  return fields;
+}
+
+// The import uses WGS84 ground footprints and a short name only (the
+// fields are read first). Remove everything else before the features are read.
 function prepareGeoJson(geojson) {
   const stack = [geojson];
   while (stack.length) {
@@ -318,6 +393,72 @@ function prepareGeoJson(geojson) {
       }
     }
   }
+}
+
+/**
+ * A fit a caller asked for, if it is one: `{simplify: metres}` (0 drops only
+ * the points lying on their neighbours' line) or `{first: count}`.
+ */
+function fitOf(fit) {
+  if (Number.isFinite(fit?.simplify) && fit.simplify >= 0)
+    return { simplify: fit.simplify };
+  if (Number.isInteger(fit?.first) && fit.first > 0)
+    return { first: fit.first };
+  return null;
+}
+
+/**
+ * Bring a file over the shape or point limits under them as `fit` asks, or
+ * refuse it. The refusal of a file that can be fitted carries `overLimit`:
+ * its counts and the ways it fits, for the person to choose from.
+ * @returns {{simplify: number}|{first: number}} The fit made.
+ */
+function fitToLimits(geojson, size, fit, name) {
+  const shapesOver =
+    size.features > MAX_IMPORT_ENTITIES || size.entities > MAX_IMPORT_ENTITIES;
+  const refusal = () =>
+    overLimitError({
+      over:
+        size.features > MAX_IMPORT_ENTITIES
+          ? 'features'
+          : size.entities > MAX_IMPORT_ENTITIES
+            ? 'entities'
+            : 'positions',
+      features: size.features,
+    });
+  const limits = { maxPositions: MAX_IMPORT_POSITIONS };
+  if (fit?.first) {
+    const count = Math.min(fit.first, firstFittingFeatures(geojson, limits));
+    if (!count) throw refusal();
+    geojson.features.length = count;
+    return { first: count };
+  }
+  if (fit && 'simplify' in fit && !shapesOver) {
+    simplifyGeoJson(geojson, fit.simplify);
+    if (countGeoJsonGeometry(geojson).over) throw refusal();
+    return { simplify: fit.simplify };
+  }
+  const first = firstFittingFeatures(geojson, limits);
+  const plan = shapesOver ? null : simplifyToFit(geojson, limits);
+  if (!first && !plan) throw refusal();
+  const error = refusal();
+  error.overLimit = {
+    name,
+    over: shapesOver ? 'shapes' : 'positions',
+    shapes:
+      shapesOver && size.features <= MAX_IMPORT_ENTITIES
+        ? size.entities
+        : size.features,
+    points: size.positions,
+    limit: shapesOver ? MAX_IMPORT_ENTITIES : MAX_IMPORT_POSITIONS,
+    first,
+    simplify: plan && {
+      tolerance: plan.tolerance,
+      distance: roundedTolerance(plan.tolerance),
+      positions: plan.positions,
+    },
+  };
+  throw error;
 }
 
 /** Inflate raw-deflate bytes with the platform's stream, stopping at `maxBytes`. */
@@ -520,7 +661,7 @@ export function kmzImageResolver(
  * Strip everything from a parsed KML document that would make the page reach
  * outside the file. `resolveLocal(href)` returns a URL for an image packed in
  * the same KMZ (or null); every other href is removed, so icons fall back to
- * Cesium's default pin and a ground overlay without a local image is dropped.
+ * the default pin and a ground overlay without a local image is dropped.
  * @param {Document} doc
  * @param {(href: string) => string|null} [resolveLocal]
  * @returns {{removed: number}} How many elements were taken out.
@@ -534,8 +675,8 @@ export function sanitizeKmlDocument(doc, resolveLocal = () => null) {
     }
   };
   // One snapshot and pass, rather than rescanning the whole XML tree for
-  // every discarded element type. Strip unused metadata before the loader
-  // constructs descriptions, availability intervals and camera objects.
+  // every discarded element type. Strip unused metadata (descriptions,
+  // times and cameras) before the features are read.
   for (const el of [...doc.getElementsByTagName('*')])
     if (
       KML_REMOVED_ELEMENTS.has(el.localName) ||
@@ -557,8 +698,8 @@ export function sanitizeKmlDocument(doc, resolveLocal = () => null) {
         drop(overlay);
         continue;
       }
-      // An empty Icon explicitly hides the billboard in Cesium. Remove the
-      // blocked icon definition so the loader supplies its local default pin.
+      // An empty Icon explicitly hides the icon. Remove the blocked icon
+      // definition so the placemark gets the local default pin.
       // Authored empty Icons (with no blocked href) still mean no marker.
       drop(
         icon?.localName === 'Icon' && icon.parentNode?.localName === 'IconStyle'
@@ -579,9 +720,8 @@ export function sanitizeKmlDocument(doc, resolveLocal = () => null) {
         !childrenNamed(pair, 'Style').length)
     )
       drop(pair);
-  // Draw recorded KML paths as their original static vertices. Letting the
-  // loader build time-dynamic tracks would expand each into thousands of
-  // interpolated points later and exceed the checked geometry budget.
+  // Draw recorded KML paths as their original static vertices, the
+  // geometry the budget checked, never as time-dynamic tracks.
   for (const track of elementsNamed(doc, 'Track')) {
     const line = doc.createElementNS(
       'http://www.opengis.net/kml/2.2',
@@ -647,11 +787,11 @@ const childText = (el, localName) =>
   (childrenNamed(el, localName)[0]?.textContent || '').trim();
 
 /**
- * Share identical styles before the loader builds their graphics. Inline
+ * Share identical styles before the features are read. Inline
  * overrides stay inline StyleMaps, so an existing styleUrl still supplies
  * properties the override leaves unset. Named references are redirected.
  * Random-color styles remain unchanged; duplicate IDs
- * keep the loader's original precedence instead of being rewritten.
+ * keep their original precedence instead of being rewritten.
  * @param {Document} doc Sanitized KML.
  * @param {{serializeStyle?: Function, maxStyles?: number}} [options]
  * @returns {number} Number of original style blocks replaced.
@@ -754,8 +894,8 @@ export function deduplicateKmlStyles(
 }
 
 /**
- * Count placemarks and vertices in a parsed KML document before Cesium reads
- * it: every `<coordinates>` tuple and every `gx:coord`, plus normalized
+ * Count placemarks and vertices in a parsed KML document before it is read:
+ * every `<coordinates>` tuple and every `gx:coord`, plus normalized
  * style definitions and distinct image `<href>` values (`links`).
  * Inline StyleMaps are references, not additional shared style definitions.
  * @param {Document} doc
@@ -805,8 +945,8 @@ export function countKmlGeometry(
       )
         throw new GeoImportError(msg('That KML has invalid geometry bounds.'));
     }
-    // Cesium creates entities for folders, a parent for every placemark, and
-    // a child for each geometry in a MultiGeometry, including nested containers.
+    // A map object for each folder, a parent for every placemark, and a
+    // child for each geometry in a MultiGeometry, including nested containers.
     if (
       name === 'Placemark' ||
       name === 'Folder' ||
@@ -866,8 +1006,8 @@ function checkKmlPosition(tuple) {
 /**
  * Read a parsed GPX document into GeoJSON: waypoints become points, each
  * route a line and each track one MultiLineString with a line per `<trkseg>`
- * (segment breaks are gaps in the recording and stay gaps). Only names are
- * kept, and no times, so a dated track draws without a clock. Throws
+ * (segment breaks are gaps in the recording and stay gaps). Only names and
+ * descriptions are kept, and no times, so a dated track draws without a clock. Throws
  * `GeoImportError` past the size limits.
  * @param {Document} doc
  * @returns {object} A FeatureCollection.
@@ -907,22 +1047,24 @@ export function gpxToGeoJson(
       });
     return [lon, lat];
   };
-  const add = (name, geometry) => {
+  const add = (el, geometry) => {
     if (features.length >= maxFeatures)
       throw overLimitError({
         over: 'features',
         features: features.length + 1,
         positions,
       });
+    const name = childText(el, 'name');
     features.push({
       type: 'Feature',
       properties: name ? { name } : {},
       geometry,
+      [IMPORT_FIELDS]: importFields([['desc', childText(el, 'desc')]]),
     });
   };
   for (const wpt of childrenNamed(root, 'wpt')) {
     const at = point(wpt);
-    if (at) add(childText(wpt, 'name'), { type: 'Point', coordinates: at });
+    if (at) add(wpt, { type: 'Point', coordinates: at });
   }
   for (const rte of childrenNamed(root, 'rte')) {
     const line = [];
@@ -930,8 +1072,7 @@ export function gpxToGeoJson(
       const at = point(pt);
       if (at) line.push(at);
     }
-    if (line.length >= 2)
-      add(childText(rte, 'name'), { type: 'LineString', coordinates: line });
+    if (line.length >= 2) add(rte, { type: 'LineString', coordinates: line });
   }
   for (const trk of childrenNamed(root, 'trk')) {
     const lines = [];
@@ -944,101 +1085,12 @@ export function gpxToGeoJson(
       if (line.length >= 2) lines.push(line);
     }
     if (lines.length)
-      add(childText(trk, 'name'), {
+      add(trk, {
         type: 'MultiLineString',
         coordinates: lines,
       });
   }
   return { type: 'FeatureCollection', features };
-}
-
-/** A feature name as short plain text (no control characters), or undefined. */
-export function importFeatureName(value) {
-  const text = String(value ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!text) return undefined;
-  return text.length > MAX_IMPORT_NAME_LENGTH
-    ? `${text.slice(0, MAX_IMPORT_NAME_LENGTH - 1)}…`
-    : text;
-}
-
-/**
- * Make every entity of an imported data source inert: no description,
- * balloon, extended data or properties, no native label, and a name that is
- * short plain text. Generated pin canvases share a data URL so Cesium uploads
- * each image once, rather than allocating a texture entry for every entity.
- * Returns how many entities were touched.
- * @param {{entities: {values: object[]}}} dataSource
- * @returns {number}
- */
-export function scrubImportedEntities(dataSource) {
-  const collection = dataSource?.entities;
-  const list = collection?.values || [];
-  const images = new Map();
-  collection?.suspendEvents?.();
-  try {
-    for (let i = 0; i < list.length; i++) {
-      const entity = list[i];
-      let name;
-      try {
-        name = importFeatureName(
-          typeof entity.name === 'string' ? entity.name : undefined,
-        );
-      } catch {
-        name = undefined;
-      }
-      entity.name = name;
-      entity.description = undefined;
-      entity.label = undefined;
-      entity.properties = undefined;
-      if (entity.kml && typeof entity.kml === 'object') entity.kml = undefined;
-      if (
-        entity.billboard?.heightReference?.getValue?.() ===
-        Cesium.HeightReference.CLAMP_TO_GROUND
-      )
-        entity.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
-      const property = entity.billboard?.image;
-      if (property?.isConstant === false) continue;
-      const image = property?.getValue?.();
-      if (image?.tagName === 'CANVAS') {
-        let url = images.get(image);
-        if (!url) {
-          url = image.toDataURL();
-          images.set(image, url);
-        }
-        entity.billboard.image = url;
-      }
-    }
-  } finally {
-    collection?.resumeEvents?.();
-  }
-  return list.length;
-}
-
-/**
- * Take time out of an imported data source so adding it cannot move the app's
- * shared clock: the data source reports no clock (the viewer adopts the clock
- * of every added source that has one), every entity is available for all
- * time. KML tracks have already become their original static vertices in
- * `sanitizeKmlDocument`, so no sampled-position fallback is needed here.
- * @param {object} dataSource
- * @returns {object} The same data source.
- */
-export function detachImportedTime(dataSource) {
-  Object.defineProperty(dataSource, 'clock', {
-    configurable: true,
-    enumerable: false,
-    get: () => undefined,
-    set: () => {},
-  });
-  const list = dataSource?.entities?.values || [];
-  for (let i = 0; i < list.length; i++) {
-    const entity = list[i];
-    entity.availability = undefined;
-  }
-  return dataSource;
 }
 
 /** Repair only the first KML opening tag, scanning its delimiter once. */
@@ -1137,7 +1189,7 @@ export function repairKmlRootNamespaces(value, what = 'KML') {
 
 /** Parse KML or GPX with the shared namespace repairs and XML validation. */
 export function parseXml(text, what) {
-  // Match the namespace repairs Cesium applies to ordinary exported KML.
+  // The namespace repairs ordinary exported KML needs.
   if (what !== 'GPX') text = repairKmlRootNamespaces(text, what);
   const doc = new DOMParser().parseFromString(
     String(text).replace(/^﻿/, ''),
@@ -1195,178 +1247,31 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
   }
 }
 
-// Cesium also processes KML in deferred tasks; an exception there does not
-// reject its load promise. Keep a failed file from blocking the serial queue.
-async function loadKml(doc, viewer, signal) {
-  let removeError;
-  try {
-    return await boundedImport(
-      Promise.race([
-        Cesium.KmlDataSource.load(doc, {
-          camera: viewer.scene.camera,
-          canvas: viewer.scene.canvas,
-          clampToGround: true,
-        }),
-        new Promise((_, reject) => {
-          const failed = () => {
-            reject(new GeoImportError(msg('That KML could not be read.')));
-          };
-          globalThis.addEventListener?.('error', failed);
-          removeError = () => globalThis.removeEventListener?.('error', failed);
-        }),
-      ]),
-      signal,
-    );
-  } finally {
-    removeError?.();
-  }
-}
-
-// Resolve a static file's ground pins in batches before they are visualized.
-// Per-billboard CLAMP_TO_GROUND subscriptions scale poorly on large imports.
-const groundPins = new WeakMap();
-async function settleGroundPins(dataSource, viewer, signal) {
-  let pins = groundPins.get(dataSource);
-  if (!pins) {
-    pins = [];
-    for (const entity of dataSource.entities.values) {
-      const reference = entity.billboard?.heightReference?.getValue?.();
-      if (
-        reference === Cesium.HeightReference.CLAMP_TO_GROUND ||
-        reference === Cesium.HeightReference.RELATIVE_TO_GROUND
-      ) {
-        const position = entity.position?.getValue?.(Cesium.JulianDate.now());
-        if (!position) continue;
-        const cartographic = Cesium.Cartographic.fromCartesian(position);
-        if (!cartographic)
-          throw new GeoImportError(
-            msg('That file has invalid point coordinates.'),
-          );
-        pins.push({
-          entity,
-          original: position,
-          cartographic,
-          offset:
-            reference === Cesium.HeightReference.RELATIVE_TO_GROUND
-              ? cartographic.height
-              : 0,
-        });
-        entity.billboard.heightReference = Cesium.HeightReference.NONE;
-        entity.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
-      }
-    }
-    groundPins.set(dataSource, pins);
-  }
-  for (let at = 0; at < pins.length; at += 256) {
-    signal?.throwIfAborted();
-    const batch = pins.slice(at, at + 256);
-    const positions = batch.map(
-      ({ cartographic: c }) =>
-        new Cesium.Cartographic(c.longitude, c.latitude, 0),
-    );
-    const mesh =
-      viewer.scene?.globe?.show === false &&
-      viewer.scene?.clampToHeightSupported;
-    // A coarse rendered ellipsoid mesh can report a height kilometres below
-    // zero. Its provider's exact height is zero even while a 3D map hides it;
-    // a buried starting point can make the downward mesh ray miss the surface.
-    const ellipsoid =
-      viewer.terrainProvider instanceof Cesium.EllipsoidTerrainProvider;
-    for (let i = 0; i < positions.length; i++) {
-      const sampled = ellipsoid
-        ? 0
-        : viewer.scene?.globe?.getHeight?.(positions[i]);
-      positions[i].height = mesh
-        ? (batch[i].groundHeight ??
-          Math.max(0, Number.isFinite(sampled) ? sampled : 0))
-        : Number.isFinite(sampled)
-          ? sampled
-          : batch[i].groundHeight || 0;
-    }
-    const points = positions.map((c) =>
-      Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, c.height),
-    );
-    const height = viewer.camera?.positionCartographic?.height;
-    if (mesh && Number.isFinite(height) && height < 250_000) {
-      const rectangle = viewer.camera.computeViewRectangle?.();
-      const indices = [];
-      for (let i = 0; i < positions.length; i++)
-        if (rectangle && Cesium.Rectangle.contains(rectangle, positions[i]))
-          indices.push(i);
-      if (indices.length) {
-        const resolved = await boundedImport(
-          viewer.scene.clampToHeightMostDetailed(
-            indices.map((i) => {
-              const c = positions[i];
-              return Cesium.Cartesian3.fromRadians(
-                c.longitude,
-                c.latitude,
-                Math.max(0, c.height),
-              );
-            }),
-          ),
-          signal,
-        );
-        for (let i = 0; i < indices.length; i++)
-          if (resolved[i]) points[indices[i]] = resolved[i];
-      }
-    }
-    signal?.throwIfAborted();
-    for (let i = 0; i < batch.length; i++) {
-      const item = batch[i];
-      const c = points[i] && Cesium.Cartographic.fromCartesian(points[i]);
-      if (!c)
-        throw new GeoImportError(
-          msg(
-            'Ground heights are not available for that file. Try again when the map has loaded.',
-          ),
-        );
-      item.groundHeight = c.height;
-      c.height += item.offset;
-      item.entity.position =
-        Math.abs(c.height - item.cartographic.height) < 1e-6
-          ? item.original
-          : Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, c.height);
-    }
-    if (at + batch.length < pins.length)
-      await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-}
-
-async function boundedImport(promise, signal) {
-  let timer, abort;
-  try {
-    signal?.throwIfAborted();
-    return await Promise.race([
-      promise,
-      new Promise((_, reject) => {
-        abort = () => reject(signal.reason);
-        signal?.addEventListener('abort', abort, { once: true });
-        timer = setTimeout(
-          () =>
-            reject(new GeoImportError(msg('That file took too long to read.'))),
-          60_000,
-        );
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
-  }
-}
-
 /**
- * Load a ground footprint, retaining explicit KML altitude modes. Call mount after
- * adding the source; revoke owns pin and blob cleanup.
+ * Load a ground footprint, retaining explicit KML altitude modes. Call mount
+ * to draw it; revoke owns the drawing and blob cleanup.
+ *
+ * A GeoJSON, GPX or Shapefile over the shape or point limits is refused with
+ * `overLimit` on the error (see `fitToLimits`) unless `fit` says how to fit
+ * it: `{simplify: metres}` simplifies every line and ring at that detail
+ * step, `{first: count}` keeps the first shapes. A file within the limits
+ * ignores `fit`.
  * @param {File|Blob & {name?: string}} file
- * @param {{viewer: Cesium.Viewer, color?: string}} options `color` is a CSS color.
- * @returns {Promise<{dataSource: Cesium.DataSource, name: string,
- *   format: string, entityCount: number, removed: number, mount: Function, revoke: Function}>}
+ * @param {{viewer: object, color?: string, signal?: AbortSignal,
+ *   fit?: {simplify: number}|{first: number}}} options `color` is a CSS color.
+ * @returns {Promise<{drawing: object, name: string,
+ *   format: string, convertedFrom: string|null, entityCount: number,
+ *   fields: Array<Array|undefined>, removed: number, mount: Function,
+ *   revoke: Function, fit: object|null, simplified?: number}>}
+ *   `fields[i]`: the own fields of the file's feature `i` (`importFields`),
+ *   when it has any; `fit`, the fit made; `simplified`, its detail step as
+ *   people read it, in metres, when above 0.
  */
 export async function loadGeoFile(
   file,
-  { viewer, color = '#39d0ff', signal } = {},
+  { viewer, color = '#39d0ff', signal, fit = null } = {},
 ) {
+  fit = fitOf(fit);
   signal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(60_000)])
     : AbortSignal.timeout(60_000);
@@ -1379,58 +1284,98 @@ export async function loadGeoFile(
       msg('That file is larger than {size} MiB.'),
       { size: MAX_IMPORT_BYTES / 1024 / 1024 },
     );
+  const part = shapefilePart(file.name);
+  if (part && part !== 'shp') throw lonePartError();
   let bytes = new Uint8Array(await boundedImport(file.arrayBuffer(), signal));
-  const format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  let format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  // Parts picked together arrive zipped under the .shp's name.
+  if (format === 'shp' && isZip(bytes)) format = 'zip';
+  let shapefiles = null;
+  let convertedFrom = null;
   if (!format)
     throw new GeoImportError(
-      msg('Only GeoJSON, KML, KMZ and GPX files can be imported.'),
+      msg('Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.'),
     );
-  const stroke = Cesium.Color.fromCssColorString(color);
   const urls = [];
-  let pins;
+  let drawn;
   const revoke = () => {
-    pins?.destroy();
+    drawn?.drawing.destroy();
     urls.splice(0).forEach((url) => URL.revokeObjectURL(url));
   };
   const name = importDisplayName(file.name);
-  let dataSource;
+  let read;
+  let fields = [];
   let removed = 0;
+  let fitted = null;
   try {
-    if (format === 'geojson' || format === 'gpx') {
+    let entries;
+    let main;
+    if (format === 'kmz' || format === 'zip') {
+      entries = await readZipEntries(bytes);
+      main = kmzMainDocument(entries);
+      if (main) format = 'kmz';
+      else {
+        shapefiles = shapefilesInZip(entries);
+        if (!shapefiles.length)
+          throw new GeoImportError(
+            format === 'kmz'
+              ? msg('That KMZ holds no KML document.')
+              : msg('That zip holds no KML document or Shapefile.'),
+          );
+        entries.clear();
+        format = 'shp';
+      }
+    } else if (format === 'shp') {
+      shapefiles ??= [{ name: file.name.replace(/\.shp$/i, ''), shp: bytes }];
+    }
+    if (format === 'geojson' || format === 'gpx' || format === 'shp') {
       let geojson;
-      if (format === 'gpx') {
-        geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'));
+      if (format === 'shp') {
+        const projected = await convertProjectedShapefiles(shapefiles);
+        shapefiles = projected.shapefiles;
+        convertedFrom = projected.systems.join(', ') || null;
+        const converted = shapefilesToGeoJson(shapefiles, {
+          maxPositions: MAX_READ_POSITIONS,
+        });
+        if (converted.over) throw overLimitError({ over: 'positions' });
+        geojson = converted.geojson;
+        shapefiles = null;
+      } else if (format === 'gpx') {
+        geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'), {
+          maxFeatures: MAX_READ_POSITIONS,
+          maxPositions: MAX_READ_POSITIONS,
+        });
       } else {
         geojson = parseGeoJsonText(new TextDecoder().decode(bytes));
       }
-      const size = countGeoJsonGeometry(geojson);
+      const size = countGeoJsonGeometry(geojson, {
+        maxFeatures: Infinity,
+        maxEntities: Infinity,
+        maxPositions: MAX_READ_POSITIONS,
+      });
       if (size.over) throw overLimitError(size);
       if (!size.positions)
         throw new GeoImportError(msg('That file has nothing to draw.'));
+      if (
+        size.features > MAX_IMPORT_ENTITIES ||
+        size.entities > MAX_IMPORT_ENTITIES ||
+        size.positions > MAX_IMPORT_POSITIONS
+      ) {
+        // Reading, fitting and drawing a large file each take a moment: let
+        // the page paint between them.
+        await new Promise((resolve) => setTimeout(resolve));
+        fitted = fitToLimits(geojson, size, fit, name);
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      // After any fit, so only the features kept have their fields read.
+      fields = geoJsonFields(geojson);
       prepareGeoJson(geojson);
       bytes = null;
-      dataSource = await boundedImport(
-        Cesium.GeoJsonDataSource.load(geojson, {
-          clampToGround: true,
-          stroke,
-          fill: stroke.withAlpha(0.25),
-          strokeWidth: 3,
-          markerColor: stroke,
-          // No HTML description table is built from the file's properties.
-          describe: () => undefined,
-        }),
-        signal,
-      );
+      read = readGeoJsonFeatures(geojson, color);
     } else {
       let text;
-      let entries;
-      let main;
       let resolveLocal = () => null;
       if (format === 'kmz') {
-        entries = await readZipEntries(bytes);
-        main = kmzMainDocument(entries);
-        if (!main)
-          throw new GeoImportError(msg('That KMZ holds no KML document.'));
         text = decodeXml(entries.get(main));
         resolveLocal = kmzImageResolver(entries, main, (url) => urls.push(url));
       } else {
@@ -1444,12 +1389,14 @@ export async function loadGeoFile(
       const size = countKmlGeometry(doc, { maxLinks: Infinity });
       if (size.over) throw overLimitError(size);
       checkLocalImages(doc, entries, main);
+      const kmlFields = readKmlFields(doc);
       removed = sanitizeKmlDocument(doc, resolveLocal).removed;
       entries?.clear();
       deduplicateKmlStyles(doc);
       const normalizedSize = countKmlGeometry(doc);
       if (normalizedSize.over) throw overLimitError(normalizedSize);
-      dataSource = await loadKml(doc, viewer, signal);
+      read = readKmlFeatures(doc, { fields: kmlFields });
+      fields = fitFieldBudget(read.fields);
     }
   } catch (error) {
     revoke();
@@ -1460,69 +1407,40 @@ export async function loadGeoFile(
       { format: format.toUpperCase() },
     );
   }
-  const entityCount = dataSource.entities.values.length;
-  if (entityCount > MAX_IMPORT_ENTITIES) {
-    revoke();
-    throw new GeoImportError(
-      `That file has ${entityCount.toLocaleString()} map objects; the limit is ${MAX_IMPORT_ENTITIES.toLocaleString()}.`,
-      msg('That file has {count} map objects; the limit is {limit}.'),
-      {
-        count: entityCount,
-        limit: MAX_IMPORT_ENTITIES,
-      },
-    );
-  }
-  const now = Cesium.JulianDate.now();
-  const drawable = dataSource.entities.values.some(
-    (e) =>
-      e.billboard?.image?.getValue(now) ||
-      e.point ||
-      e.rectangle ||
-      e.polyline?.positions?.getValue(now)?.length >= 2 ||
-      e.wall?.positions?.getValue(now)?.length >= 2 ||
-      e.polygon?.hierarchy?.getValue(now)?.positions?.length >= 3,
-  );
-  if (!drawable) {
-    revoke();
-    throw new GeoImportError(msg('That file has nothing to draw.'));
-  }
-  scrubImportedEntities(dataSource);
   try {
-    await settleGroundPins(dataSource, viewer, signal);
+    drawn = await settleImportedDrawing(read, viewer, signal);
   } catch (error) {
     revoke();
-    throw error instanceof GeoImportError
-      ? error
-      : new GeoImportError(
-          msg('Ground heights could not be read. Try that file again.'),
-        );
+    throw error;
   }
-  // Keep the clock invariant explicit even though unused KML dates have
-  // already been stripped and all supported geometries are static.
-  detachImportedTime(dataSource);
-  try {
-    pins = createImportedPins(dataSource, viewer);
-  } catch {
-    revoke();
-    throw new GeoImportError(msg('That file has invalid point graphics.'));
-  }
-  // The display name travels beside the data source (the file name, not
-  // anything the document says about itself).
+  // The display name travels beside the drawing (the file name, not
+  // anything the document says about itself). `convertedFrom` names the
+  // projected systems a Shapefile was converted from.
   return {
-    dataSource,
+    drawing: drawn.drawing,
     name,
     format,
-    entityCount,
+    convertedFrom,
+    entityCount: drawn.entityCount,
+    fields,
     removed,
     revoke,
-    mount: () => pins.mount(),
-    refreshGround: (refreshSignal) =>
-      settleGroundPins(
-        dataSource,
-        viewer,
-        refreshSignal
-          ? AbortSignal.any([refreshSignal, AbortSignal.timeout(15_000)])
-          : AbortSignal.timeout(15_000),
-      ).then(() => pins.sync()),
+    mount: () => drawn.drawing.mount(),
+    refreshGround: drawn.refreshGround,
+    fit: fitted,
+    // A 0 m step changes no shape: the file does not say it was simplified.
+    ...(fitted?.simplify > 0
+      ? { simplified: roundedTolerance(fitted.simplify) }
+      : {}),
   };
+}
+
+/** The bytes of a picked Shapefile's parts, read within the import's deadline. */
+function isZip(bytes) {
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04
+  );
 }

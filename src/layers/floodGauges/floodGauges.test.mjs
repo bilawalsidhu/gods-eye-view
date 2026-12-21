@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { createFloodGaugesLayer } from './index.js';
 import {
   floodGaugeColor,
@@ -189,18 +190,9 @@ test('the source asks one fixed nationwide question and validates the answer', a
 });
 
 function harness(source) {
-  const sources = [];
   const published = [];
-  const viewer = {
-    dataSources: {
-      add(value) {
-        sources.push(value);
-      },
-      remove(value) {
-        sources.splice(sources.indexOf(value), 1);
-      },
-    },
-  };
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
   const layer = createFloodGaugesLayer({
     source,
     overlayHost: {
@@ -213,7 +205,7 @@ function harness(source) {
   });
   layer.init(viewer);
   layer.enable(viewer);
-  return { layer, viewer, sources, published };
+  return { layer, viewer, draw, published };
 }
 const rows = () =>
   normalizeFloodGaugeSnapshot({
@@ -226,7 +218,7 @@ const rows = () =>
 test('every gauge is drawn and only flooding ones are labelled', async () => {
   const h = harness({ getSnapshot: async () => rows() });
   assert.equal(await h.layer.update(h.viewer), true);
-  assert.equal(h.sources[0].entities.values.length, 2);
+  assert.equal(h.draw.find('flood-gauges:').items.size, 2);
   assert.equal(h.layer.getStats().count, 2);
   assert.equal(h.layer.getStats().flooding, 1);
   const [sourceId, entries] = h.published.at(-1);
@@ -247,7 +239,7 @@ test('every gauge is drawn and only flooding ones are labelled', async () => {
   h.layer.disable(h.viewer);
   assert.deepEqual(h.layer.getAnalystRecords(), []);
   h.layer.destroy(h.viewer);
-  assert.equal(h.sources.length, 0);
+  assert.equal(h.draw.find('flood-gauges:'), undefined);
 });
 
 test('a failed refresh keeps the last good display and reports the error', async () => {
@@ -263,7 +255,7 @@ test('a failed refresh keeps the last good display and reports the error', async
   assert.equal(await h.layer.update(h.viewer), false);
   assert.equal(h.layer.getStats().count, 2);
   assert.equal(h.layer.getStats().error, 'NOAA HTTP 503');
-  assert.equal(h.sources[0].entities.values.length, 2);
+  assert.equal(h.draw.find('flood-gauges:').items.size, 2);
   h.layer.destroy(h.viewer);
 });
 

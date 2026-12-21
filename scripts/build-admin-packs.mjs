@@ -28,10 +28,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { normalizeAdminName } from '../src/data/adminBoundaries.js';
+import { douglasPeucker } from '../src/sources/featureGeometry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
-const NE_BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson`;
+export const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
+export const NE_BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson`;
 
 export const SOURCES = Object.freeze({
   countries: {
@@ -39,6 +40,9 @@ export const SOURCES = Object.freeze({
     sha256: '239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255',
   },
   mapUnits: {
+    // Only the UK's four countries.
+    nameField: 'GEOUNIT',
+    keep: (properties) => properties.ADM0_A3 === 'GBR',
     url: `${NE_BASE}/ne_10m_admin_0_map_units.geojson`,
     sha256: '57da82be755f4afccd8f3b14251bb2752f5df1395f47d2d86f817470c4a48862',
   },
@@ -162,53 +166,6 @@ export function signedArea(ring) {
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
     sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
   return sum / 2;
-}
-
-function segDist(p, a, b) {
-  let [x, y] = p;
-  const [x1, y1] = a;
-  const [x2, y2] = b;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  if (dx !== 0 || dy !== 0) {
-    const t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy);
-    if (t > 1) {
-      x -= x2;
-      y -= y2;
-      return Math.hypot(x, y);
-    }
-    if (t > 0) {
-      x -= x1 + dx * t;
-      y -= y1 + dy * t;
-      return Math.hypot(x, y);
-    }
-  }
-  return Math.hypot(x - x1, y - y1);
-}
-
-/** Iterative Douglas-Peucker over an open point list. */
-function douglasPeucker(points, tolerance) {
-  if (points.length <= 2) return points.slice();
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const stack = [[0, points.length - 1]];
-  while (stack.length) {
-    const [first, last] = stack.pop();
-    let maxDist = 0;
-    let index = -1;
-    for (let i = first + 1; i < last; i++) {
-      const d = segDist(points[i], points[first], points[last]);
-      if (d > maxDist) {
-        maxDist = d;
-        index = i;
-      }
-    }
-    if (maxDist > tolerance && index !== -1) {
-      keep[index] = 1;
-      stack.push([first, index], [index, last]);
-    }
-  }
-  return points.filter((_, i) => keep[i]);
 }
 
 /**
@@ -350,13 +307,15 @@ export function encodeUnit({ polygons, decimals }) {
   return polygons.map((poly) => poly.map((ring) => encodeRing(ring, decimals)));
 }
 
-function geojsonPolygons(geometry) {
+/** Returns the polygons of a GeoJSON Polygon or MultiPolygon, or an empty list for any other geometry. */
+export function geojsonPolygons(geometry) {
   if (geometry?.type === 'Polygon') return [geometry.coordinates];
   if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
   return [];
 }
 
-function bboxOf(polygons) {
+/** The [west, south, east, north] box around the outer rings of `polygons` (lon/lat). */
+export function bboxOf(polygons) {
   let w = Infinity;
   let s = Infinity;
   let e = -Infinity;
@@ -542,10 +501,10 @@ async function buildCountries() {
   }
   for (const { properties: p, geometry } of JSON.parse(mapUnits.bytes)
     .features) {
-    if (p.ADM0_A3 !== 'GBR') continue;
+    if (!SOURCES.mapUnits.keep(p)) continue;
     const unit = simplifyUnit(geojsonPolygons(geometry), params);
     features.push({
-      name: p.GEOUNIT,
+      name: p[SOURCES.mapUnits.nameField],
       country: p.ADMIN,
       iso: p.GU_A3,
       iso2: 'GB',
@@ -558,7 +517,10 @@ async function buildCountries() {
   return {
     meta: {
       title: 'Natural Earth admin-0 countries',
-      mapUnits: SOURCES.mapUnits,
+      mapUnits: {
+        url: SOURCES.mapUnits.url,
+        sha256: SOURCES.mapUnits.sha256,
+      },
       source: 'ne_10m_admin_0_countries',
       url: SOURCES.countries.url,
       sha256: source.digest,

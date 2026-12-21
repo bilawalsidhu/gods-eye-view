@@ -1,15 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
+  catalogPath,
   checkCatalog,
+  checkZhHant,
   extractMessages,
   findUnmarked,
   markedTemplate,
   readCatalog,
+  repeatedEntries,
   shippedLocales,
+  toZhHant,
   unmarkedMarkup,
   unmarkedScript,
+  zhHantCatalog,
 } from '../../scripts/i18n.mjs';
 import { LOCALES } from './locale.js';
 
@@ -24,17 +30,127 @@ test('every catalog file is a shipped locale and every non-English locale has a 
 
 for (const locale of shippedLocales()) {
   test(`${locale} catalog matches the code (npm run i18n)`, () => {
+    const source = readFileSync(catalogPath(locale), 'utf8');
     const { missing, stale, errors } = checkCatalog(
       locale,
-      readCatalog(locale),
+      JSON.parse(source),
       messages,
     );
     assert.deepEqual(
       { missing, stale, errors },
       { missing: [], stale: [], errors: [] },
     );
+    assert.deepEqual(repeatedEntries(source), []);
   });
 }
+
+test('repeatedEntries names a message a catalog has two entries for', () => {
+  const text = [
+    '{',
+    '  "Until {time}": "bis {time}",',
+    '  "{count} \\"low\\" pass": {',
+    '    "one": "{count} Überflug",',
+    '    "Until {time}": "nested, not an entry"',
+    '  },',
+    '  "{count} \\"low\\" pass": "x",',
+    '  "Until {time}": "bis {time} Uhr"',
+    '}',
+  ].join('\n');
+  assert.deepEqual(repeatedEntries(text), [
+    '{count} "low" pass',
+    'Until {time}',
+  ]);
+  assert.deepEqual(repeatedEntries('{\n  "a": "1",\n  "b": "2"\n}\n'), []);
+});
+
+test('zh-Hant is zh-CN converted to Traditional characters (npm run i18n -- --zh-hant)', () => {
+  assert.deepEqual(
+    checkZhHant(readCatalog('zh-CN'), readCatalog('zh-Hant')),
+    [],
+  );
+});
+
+test('toZhHant converts characters, not vocabulary, and fixes what s2tw picks wrongly', () => {
+  // s2twp would write 影片, 伺服器 and 載入; zh-Hant keeps the zh-CN words.
+  assert.equal(toZhHant('视频'), '視頻');
+  assert.equal(toZhHant('服务器'), '服務器');
+  assert.equal(toZhHant('加载'), '加載');
+  assert.equal(toZhHant('50 年历史'), '50 年歷史');
+  assert.equal(toZhHant('发布于 {date}'), '發布於 {date}');
+  assert.equal(toZhHant('1 周/秒'), '1 週/秒');
+  assert.equal(toZhHant('已宣布紧急情况'), '已宣布緊急情況');
+  assert.equal(toZhHant('全部 {n} 个中'), '全部 {n} 個中');
+  // 併道 only where the English key is about merging.
+  assert.equal(toZhHant('前方并道路段', 'Merge ahead'), '前方併道路段');
+  assert.equal(
+    toZhHant('事故并道路封闭', 'Crash, road closed'),
+    '事故並道路封閉',
+  );
+  assert.equal(toZhHant('挥手并道谢', 'Waved and thanked'), '揮手並道謝');
+  assert.deepEqual(
+    zhHantCatalog({
+      'Merge {direction} onto {road}': '{direction}并道，进入 {road}',
+      'maneuver|Merge': '并道',
+      'Closed and apologized': '已关闭并道歉',
+    }),
+    {
+      'Merge {direction} onto {road}': '{direction}併道，進入 {road}',
+      'maneuver|Merge': '併道',
+      'Closed and apologized': '已關閉並道歉',
+    },
+  );
+});
+
+test('checkZhHant names each entry that is not the conversion of zh-CN', () => {
+  const zhCN = {
+    Video: '视频',
+    Server: '服务器',
+    '{count} ships': { other: '{count} 艘船' },
+  };
+  const generated = zhHantCatalog(zhCN);
+  assert.deepEqual(generated, {
+    Video: '視頻',
+    Server: '服務器',
+    '{count} ships': { other: '{count} 艘船' },
+  });
+  assert.deepEqual(checkZhHant(zhCN, generated), []);
+
+  const fix =
+    'zh-Hant is generated: edit zh-CN, then run npm run i18n -- --zh-hant';
+  const { Server, ...withoutServer } = generated;
+  assert.deepEqual(
+    checkZhHant(zhCN, {
+      ...withoutServer,
+      Video: '影片',
+      '{count} ships': { other: '{count} 艘船隻' },
+      Extra: '多餘',
+    }),
+    [
+      `"Video" is "影片", not zh-CN converted ("視頻"). ${fix}`,
+      `"Server" is in zh-CN but not here. ${fix}`,
+      `"{count} ships" is {"other":"{count} 艘船隻"}, not zh-CN converted ({"other":"{count} 艘船"}). ${fix}`,
+      `"Extra" is not in zh-CN. ${fix}`,
+    ],
+  );
+  assert.deepEqual(checkZhHant(zhCN, { Server, ...withoutServer }), [
+    'entries leave the zh-CN order at "Video": run npm run i18n -- --zh-hant',
+  ]);
+  // A key checkCatalog already lists as missing is not reported twice.
+  assert.deepEqual(checkZhHant(zhCN, withoutServer, new Set(['Server'])), []);
+});
+
+test('a zh-Hant entry still in English points to zh-CN and its same-as-English line', () => {
+  const fixture = new Map([['Bloom', { plural: false }]]);
+  const errors = (locale) =>
+    checkCatalog(locale, { Bloom: 'Bloom' }, fixture, new Set()).errors;
+  assert.deepEqual(errors('zh-Hant'), [
+    '"Bloom" is still English: translate it in zh-CN and run npm run i18n -- --zh-hant, or list it under "zh-Hant" in src/i18n/same-as-english.json as under "zh-CN"',
+  ]);
+  assert.match(
+    errors('zh-CN')[0],
+    /^"Bloom" is still English: translate it, or/,
+  );
+});
 
 test('every UI string is marked for translation or kept on purpose (npm run i18n)', () => {
   assert.deepEqual(

@@ -3,14 +3,18 @@
  * displayed type and a representative bridge eye height from the AIS type.
  * The Cockpit owns camera placement; this module owns what AIS says.
  */
-import { normalizeVesselType } from '../../data/vesselTypes.js';
+import {
+  isFixedMarkKind,
+  nonVesselKind,
+  normalizeVesselType,
+} from '../../data/vesselTypes.js';
 import { displayVesselType } from '../../data/vesselLabels.js';
+import { KNOT_MPS } from '../../data/units.js';
+import { finiteNumber } from './records.js';
+import { vesselFixAgeSec } from '../../cockpitSubjects.js';
 
 /** The layer id a vessel subject carries through Cockpit events and state. */
 export const VESSEL_COCKPIT_LAYER_ID = 'ais-live-vessels';
-
-/** Knots to metres per second, as the AIS source uses. */
-const KNOTS_TO_MPS = 0.514444;
 
 /**
  * Bridge eye height above the waterline by normalized AIS type family. AIS
@@ -83,12 +87,6 @@ export function vesselEyeHeightM(type) {
   return matched ? matched.heightM : null;
 }
 
-function finiteOrNull(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
 /**
  * Normalize a selected vessel record into Cockpit subject info.
  *
@@ -96,18 +94,23 @@ function finiteOrNull(value) {
  * moves: a ship faces its true heading while current and wind set it along
  * its course over ground. Either falls back to the other when one is missing.
  * @param {object|null} record Vessel record from the vessel layer.
+ * @param {?string} [mark] What it is when not a vessel ({@link nonVesselKind}),
+ *   when the caller already knows: worked out from the record otherwise.
  * @returns {object|null} Subject info, or null without a usable fix.
  */
-export function vesselCockpitInfo(record) {
+export function vesselCockpitInfo(
+  record,
+  mark = record ? nonVesselKind(record) : null,
+) {
   if (!record?.id) return null;
   const latitude = Number(record.lat);
   const longitude = Number(record.lon);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  const heading = finiteOrNull(record.heading);
-  const course = finiteOrNull(record.course);
-  const speedKt = finiteOrNull(record.speed);
-  const epochSec = finiteOrNull(record.lastPositionEpoch);
-  const feedEpochSec = finiteOrNull(record.fixFeedEpoch);
+  const heading = finiteNumber(record.heading);
+  const course = finiteNumber(record.course);
+  const speedKt = finiteNumber(record.speed);
+  const epochSec = finiteNumber(record.lastPositionEpoch);
+  const feedEpochSec = finiteNumber(record.fixFeedEpoch);
   return {
     kind: 'vessel',
     layerId: VESSEL_COCKPIT_LAYER_ID,
@@ -122,7 +125,7 @@ export function vesselCockpitInfo(record) {
     heading,
     course,
     speedKt,
-    velocityMps: speedKt === null ? null : Math.max(0, speedKt) * KNOTS_TO_MPS,
+    velocityMps: speedKt === null ? null : Math.max(0, speedKt) * KNOT_MPS,
     track: heading ?? course,
     // What `track` is: the true heading, or course over ground standing in
     // for a ship that reports none. The HUD says which.
@@ -133,10 +136,36 @@ export function vesselCockpitInfo(record) {
     // When this client first received the fix (its own clock) and the
     // newest fix in that refresh (the feed's clock): the fix's age without
     // clock skew, still ageing while the feed re-serves it.
-    receivedAtMs: finiteOrNull(record.fixReceivedAtMs),
+    receivedAtMs: finiteNumber(record.fixReceivedAtMs),
     feedEpochMs: feedEpochSec === null ? null : feedEpochSec * 1000,
     eyeHeightM: vesselEyeHeightM(record.type),
     stale: (record.missedRefreshes || 0) > 0,
     onGround: false,
+    // A fixed mark (an aid to navigation, station, platform or distress
+    // beacon) has no bridge: the view is not offered on it. A vessel and a
+    // search-and-rescue aircraft can be entered.
+    enterable: !isFixedMarkKind(mark),
   };
+}
+
+/**
+ * How old a vessel record's fix is now, seconds (see vesselFixAgeSec: each
+ * part read on one clock), or null without a fix time.
+ * @param {object} record
+ * @param {number} [nowMs]
+ * @returns {number|null}
+ */
+export function vesselRecordFixAgeSec(record, nowMs = Date.now()) {
+  const epochSec = finiteNumber(
+    record?.lastPositionEpoch ?? record?.positionEpochSec,
+  );
+  const feedSec = finiteNumber(record?.fixFeedEpoch);
+  return vesselFixAgeSec(
+    {
+      fixEpochMs: epochSec === null ? null : epochSec * 1000,
+      receivedAtMs: finiteNumber(record?.fixReceivedAtMs),
+      feedEpochMs: feedSec === null ? null : feedSec * 1000,
+    },
+    nowMs,
+  );
 }

@@ -21,20 +21,25 @@ import { greatCircleKm } from '../../geoDistance.js';
  * A train has at most one copy per feed; the strongest matches join first.
  *
  * Choosing the copy drawn:
- *  1. position source: live GPS, then station reports;
+ *  1. position source: live GPS, then station reports, then a server's
+ *     timetable placement;
  *  2. the line: a copy bound to its operator's shape (a built pack), then
  *     one without.
  * The copy drawn stays drawn until another scores strictly higher, so equal
- * copies never trade places. A losing copy keeps its playback and is only
- * hidden; when a feed leaves the viewport its copies' partners come back.
- * The comparison runs once per poll, never per frame.
+ * copies never trade places. A copy a first-person view holds
+ * (cockpitSubject.js) stays drawn whatever the scores until the view lets
+ * go: the view knows the train by that copy's key and rides it where that
+ * copy's feed puts it, tens of kilometres from another feed's copy at
+ * times. A losing copy keeps its playback and is only hidden; when a feed
+ * leaves the viewport its copies' partners come back. The comparison runs
+ * once per poll, never per frame.
  */
 
 /**
  * Copies farther apart than this are different trains (km): two copies of
  * one train at one moment differ only by where each feed reports it.
  */
-export const MATCH_RADIUS_KM = 15;
+const MATCH_RADIUS_KM = 15;
 /**
  * Copies with the same number match up to this far apart (km): two feeds
  * report one train at different moments, and one polled every few minutes
@@ -52,6 +57,7 @@ const CELL_DEG = 0.25;
 const POSITION_RANK = Object.freeze({
   gps: 2,
   event: 1,
+  schedule: 0,
 });
 /**
  * Products whose trains carry short numbers of their own (`EC 7`, `NJ 40`).
@@ -130,15 +136,6 @@ export function recordNumbers(record) {
   return number ? { number, line: null } : named;
 }
 
-/**
- * A record's train number (recordNumbers), or null.
- * @param {object} record
- * @returns {string|null}
- */
-export function recordTrainNumber(record) {
-  return recordNumbers(record).number;
-}
-
 /** Whether two lines can be one: one number, and one product where both name it. */
 function sameLine(a, b) {
   return (
@@ -170,11 +167,6 @@ export function matchStrength(a, b) {
   return a.line && b.line && a.category != null && a.category === b.category
     ? 1 - km / (2 * MATCH_RADIUS_KM)
     : 0;
-}
-
-/** Whether two copies are the same physical train. */
-export function sameTrain(a, b) {
-  return matchStrength(a, b) > 0;
 }
 
 /**
@@ -288,10 +280,12 @@ function better(a, b) {
  * scores strictly higher.
  * @param {object[][]} groups From matchCopies.
  * @param {Map<string, string>} [previous] copy key → key drawn last time.
+ * @param {string|null} [held] A copy drawn whatever the scores: the train a
+ *   first-person view holds.
  * @returns {{winners: Map<string, string>, hidden: Set<string>}}
  *   `winners`: every grouped copy's key → the key drawn for its train.
  */
-export function chooseCopies(groups, previous = new Map()) {
+export function chooseCopies(groups, previous = new Map(), held = null) {
   const winners = new Map();
   const hidden = new Set();
   for (const group of groups) {
@@ -301,10 +295,10 @@ export function chooseCopies(groups, previous = new Map()) {
       .map((copy) => previous.get(copy.key))
       .find((key) => key && keys.has(key));
     let best =
-      scored.find(({ copy }) => copy.key === incumbentKey) ??
-      scored.reduce((a, b) => (better(b.score, a.score) ? b : a));
+      scored.find(({ copy }) => copy.key === incumbentKey) ?? scored[0];
     for (const candidate of scored)
       if (better(candidate.score, best.score)) best = candidate;
+    best = scored.find(({ copy }) => copy.key === held) ?? best;
     for (const { copy } of scored) {
       winners.set(copy.key, best.copy.key);
       if (copy.key !== best.copy.key) hidden.add(copy.key);
@@ -318,7 +312,8 @@ export function chooseCopies(groups, previous = new Map()) {
  * loaded feed carries, marks the copies not drawn (`entry.duplicate`), and
  * moves a selection that sat on a copy now hidden to the copy drawn, so the
  * card follows the same physical train (its feed line names the new
- * source).
+ * source). A held copy is never the one hidden, so the hold and the
+ * selection stay on it.
  * @param {{state: object, parts: object,
  *   defer?: (fn: Function) => unknown}} context
  */
@@ -329,7 +324,6 @@ export function createDuplicateFilter({
 }) {
   let previous = new Map();
   let pending = false;
-  let lastStats = { groups: 0, hidden: 0 };
 
   /** The comparable view of one drawn train. */
   function copyOf(entry) {
@@ -355,6 +349,7 @@ export function createDuplicateFilter({
     const { winners, hidden } = chooseCopies(
       matchCopies(entries.map(copyOf)),
       previous,
+      state._cockpitSubjectKey ?? null,
     );
     previous = winners;
     for (const entry of entries) {
@@ -368,13 +363,10 @@ export function createDuplicateFilter({
     const selected = state._selectedKey;
     if (selected && hidden.has(selected)) {
       const drawn = winners.get(selected);
-      if (drawn && state._trains.has(drawn)) parts.selection.selectTrain(drawn);
+      if (drawn && state._trains.has(drawn))
+        parts.selection.selectTrain(drawn, { sameTrain: true });
     }
-    lastStats = {
-      groups: new Set(winners.values()).size,
-      hidden: hidden.size,
-    };
-    return lastStats;
+    return { groups: new Set(winners.values()).size, hidden: hidden.size };
   }
 
   /** Coalesce the refreshes of several feeds' polls into one. */
@@ -389,6 +381,5 @@ export function createDuplicateFilter({
   return {
     refresh,
     scheduleRefresh,
-    stats: () => ({ ...lastStats }),
   };
 }

@@ -27,14 +27,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
   'src/firstRunExperience.test.mjs',
-  'src/standalone/startupChrome.test.mjs',
+  'src/app/startupChrome.test.mjs',
   'src/firstRunLauncherView.test.mjs',
 ];
 
 const FILES = {
   keyboard: path.join(ROOT, 'src', 'ui', 'surfaceKeyboard.js'),
   module: path.join(ROOT, 'src', 'firstRunExperience.js'),
-  copy: path.join(ROOT, 'src', 'firstRunCopy.js'),
   surfaces: path.join(ROOT, 'src', 'exclusiveSurfaces.js'),
   html: path.join(ROOT, 'src', 'ui', 'views', 'WelcomeView.vue'),
   css: path.join(ROOT, 'src', 'ui', 'styles', 'first-run.css'),
@@ -46,7 +45,6 @@ const FILES = {
   main: path.join(ROOT, 'src', 'app', 'startupChrome.js'),
   ui: path.join(ROOT, 'src', 'ui', 'panelPositionControls.js'),
   radio: path.join(ROOT, 'src', 'ui', 'radioBindings.js'),
-  docs: path.join(ROOT, 'docs', 'CURRENT-STATE.md'),
 };
 
 /** @type {Array<{defect: string, file: keyof FILES, from: string, to: string}>} */
@@ -209,13 +207,6 @@ const MUTATIONS = [
     from: '  const syncToExclusiveSurfaces = () => {\n    if (closing) return;',
     to: '  const syncToExclusiveSurfaces = () => {\n    if (closing) return;\n    globalThis.setTimeout?.(reveal, 45000);',
   },
-  {
-    defect:
-      'the accepted no-show vanishes from CURRENT-STATE and reads as a bug',
-    file: 'docs',
-    from: 'a surface class that never clears means no launcher for that page',
-    to: 'the launcher always turns up eventually for that page',
-  },
 
   // ── The checkbox may not promise what storage refused ─────────────────────
   {
@@ -275,22 +266,22 @@ const MUTATIONS = [
     to: "layerIds: Object.freeze(['earthquakes']),",
   },
   {
-    defect: 'the tile stops promising the fires it actually turns on',
+    defect: 'the 1-screen welcome headline drops the unified brand tagline',
     file: 'html',
-    from: "  'Live earthquakes and active fires, from USGS and NASA',",
-    to: "  'Live earthquakes worldwide, straight from USGS',",
+    from: '<h2 id="first-run-title">{{ t(\'Your window to the world\') }}</h2>',
+    to: '<h2 id="first-run-title">Choose your mode</h2>',
   },
   {
-    defect: 'the owner-authored first-run line is quietly rewritten',
+    defect: 'the maintainer-authored first-run line is quietly rewritten',
     file: 'html',
     from: 'It feels like a forbidden cockpit—then you realize the sources are public and the data is real.',
-    to: "It feels like a forbidden cockpit. It isn't — every feed is public, and every contact is live.",
+    to: 'A live 3D globe of public data. Pick a view to begin.',
   },
   {
     defect: 'the ledgered global-chip defect loses its pointer to the real fix',
     file: 'module',
-    from: '    // means a KEY REQUIRED terminal state in src/loadingFeedback.js, a state',
-    to: '    // (note removed)',
+    from: '    // ends KEY REQUIRED (src/loadingFeedback.js), and the quakes half of the',
+    to: '    // ends KEY REQUIRED, and the quakes half of the',
   },
   {
     defect: 'the globe missions never pull the camera out',
@@ -307,27 +298,20 @@ const MUTATIONS = [
   {
     defect: 'a cancelled globe flight fails the whole mission',
     file: 'module',
-    from: '    .catch(() => null);',
-    to: '    .catch(() => { throw new Error("flight failed"); });',
+    from: '          .catch(() => null)\n      : null;',
+    to: '          .catch(() => { throw new Error("flight failed"); })\n      : null;',
   },
   {
     defect: 'Explore manually quietly runs a mission instead of nothing',
     file: 'module',
     from: "if (mission.kind === 'none') return { ok: true, choice };",
-    to: "if (mission.kind === 'none') return { ok: true, choice, ran: await setContextMode('contacts') };",
+    to: "if (mission.kind === 'none') return { ok: true, choice, ran: await setLayerEnabled('rocket-launches') };",
   },
   {
     defect: 'an unknown choice is treated as a success',
     file: 'module',
     from: 'if (!mission) return { ok: false, choice };',
     to: 'if (!mission) return { ok: true, choice };',
-  },
-  {
-    defect:
-      'the fires/quakes tile name stops being switchable from one constant',
-    file: 'copy',
-    from: 'ENVIRONMENTAL_LABEL_KEYS[choice] || ENVIRONMENTAL_LABEL_KEYS.ENVIRONMENTAL;',
-    to: 'ENVIRONMENTAL_LABEL_KEYS.ENVIRONMENTAL;',
   },
 
   // ── Defaults interplay (the ruling this whole integration turns on) ────────
@@ -348,15 +332,14 @@ const MUTATIONS = [
   {
     defect: 'a mission persists a 3D-models choice nobody made',
     file: 'module',
-    from: '      const result = await styleManager.setContextMode(mode);',
-    to: '      styleManager._setModels3dEnabled?.(true);\n          const result = await styleManager.setContextMode(mode);',
+    from: "        setLayerEnabled: (layerId) =>\n          dataManager.setEnabled(layerId, true, { origin: 'user' }),",
+    to: "        setLayerEnabled: (layerId) => {\n          styleManager._setModels3dEnabled?.(true);\n          return dataManager.setEnabled(layerId, true, { origin: 'user' });\n        },",
   },
   {
-    defect:
-      'the Context panel is left collapsed, hiding the mode that just started',
+    defect: 'a mission writes panel chrome nobody chose',
     file: 'module',
-    from: "            styleManager.setPanelCollapsed?.('global-context-panel', false, {\n              explicit: true,\n            });",
-    to: '            // panel reveal removed',
+    from: '        flyToGlobe: () => styleManager.resetToGlobeView(),',
+    to: "        flyToGlobe: () => {\n          styleManager.setPanelCollapsed?.('global-context-panel', false, { explicit: true });\n          return styleManager.resetToGlobeView();\n        },",
   },
   {
     defect:
@@ -369,16 +352,23 @@ const MUTATIONS = [
   // ── Accessibility and the transplant defects ──────────────────────────────
   {
     defect:
-      'disabling the focused tile drops the keyboard to <body> mid-flight',
+      'disabling the focused CTA drops the keyboard to <body> mid-flight',
     file: 'html',
-    from: ':aria-disabled="launcher?.busy ?? undefined" @click="controls?.choose(\'contacts\')"',
-    to: ':disabled="launcher?.busy === \'true\'" @click="controls?.choose(\'contacts\')"',
+    from: ':aria-disabled="String(launcher?.busy === \'true\')"',
+    to: ':disabled="launcher?.busy === \'true\'"',
   },
   {
     defect: 'Tab escapes into an app the visitor has not seen yet',
     file: 'keyboard',
     from: "if (event.key !== 'Tab') return;",
     to: 'return;',
+  },
+  {
+    defect:
+      'Shift+Tab on the auto-focused dialog container escapes behind the card',
+    file: 'keyboard',
+    from: '} else if (event.shiftKey && (focused === first || focused === root)) {',
+    to: '} else if (event.shiftKey && focused === first) {',
   },
   {
     defect: 'ESC no longer dismisses the launcher',
@@ -421,8 +411,8 @@ const MUTATIONS = [
     defect:
       'the card loses its viewport cap and clips on a short landscape phone',
     file: 'css',
-    from: '  max-height: calc(100dvh - 1.5rem);',
-    to: '  /* cap removed */',
+    from: '  body.mobile-shell #first-run-launcher {\n    bottom: calc(5.8rem + env(safe-area-inset-bottom, 0px));\n    max-height: calc(100vh - 6.55rem - env(safe-area-inset-bottom, 0px));\n    max-height: calc(100dvh - 6.55rem - env(safe-area-inset-bottom, 0px));\n  }',
+    to: '  body.mobile-shell #first-run-launcher {\n    bottom: calc(5.8rem + env(safe-area-inset-bottom, 0px));\n    /* cap removed */\n  }',
   },
   {
     defect:
@@ -437,28 +427,28 @@ const MUTATIONS = [
     // those instead and prove nothing about this feature.
     defect: "the launcher's reduced-motion opt-out is dropped",
     file: 'css',
-    from: '  #first-run-launcher,\n  .first-run-choices button,\n  .first-run-arrow {\n    transition: none;\n  }\n  /* Scrolling a tile into view must not animate either. */\n  .first-run-choices {\n    scroll-behavior: auto;\n  }',
+    from: '  #first-run-launcher,\n  .first-run-backdrop,\n  .first-run-suppress input,\n  .first-run-enter {\n    transition: none;\n  }\n\n  .first-run-choices {\n    scroll-behavior: auto;\n  }',
     to: '  .first-run-nothing {\n    transition: none;\n  }',
   },
 
   // ── Markup and startup ordering ───────────────────────────────────────────
   {
-    defect: 'a mission tile is dropped from the menu',
+    defect: 'the single-click ENTER KEYHOLE CTA loses its explore choice hook',
     file: 'html',
-    from: '      <button type="button" data-first-run-choice="space-missions"',
-    to: '      <button type="button" data-first-run-choice-disabled="space-missions"',
+    from: 'data-first-run-choice="explore"',
+    to: 'data-first-run-choice-removed="explore"',
   },
   {
-    defect: "the menu order stops matching the owner's",
+    defect: 'the dialog container loses tabindex="-1" for halo-free auto-focus',
     file: 'html',
-    from: '<button type="button" data-first-run-choice="environmental"',
-    to: '<button type="button" data-first-run-choice="zzz-environmental"',
+    from: 'tabindex="-1"',
+    to: 'data-no-tabindex="1"',
   },
   {
-    defect: 'the "don\'t show again" checkbox is removed',
+    defect: 'the "don\'t show again" checkbox loses its hook',
     file: 'html',
-    from: '<input type="checkbox" data-first-run-suppress @change="onSuppress" />',
-    to: '<span data-first-run-suppress-removed></span>',
+    from: '<UiCheckbox class="first-run-suppress" :input-attrs="suppressBoxAttrs" @change="onSuppress">',
+    to: '<UiCheckbox class="first-run-suppress" @change="onSuppress">',
   },
   {
     defect: 'the status line stops being a polite live region',

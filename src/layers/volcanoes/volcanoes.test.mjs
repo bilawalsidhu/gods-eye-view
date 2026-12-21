@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { createVolcanoesLayer } from './index.js';
 import {
   mapAnalystRecord,
@@ -179,18 +180,9 @@ test('the source requests both fixed USGS endpoints and validates the join', asy
 });
 
 function harness(source) {
-  const sources = [];
   const published = [];
-  const viewer = {
-    dataSources: {
-      add(value) {
-        sources.push(value);
-      },
-      remove(value) {
-        sources.splice(sources.indexOf(value), 1);
-      },
-    },
-  };
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
   const layer = createVolcanoesLayer({
     source,
     overlayHost: {
@@ -203,7 +195,7 @@ function harness(source) {
   });
   layer.init(viewer);
   layer.enable(viewer);
-  return { layer, viewer, sources, published };
+  return { layer, viewer, draw, published };
 }
 const rows = () =>
   normalizeVolcanoSnapshot(
@@ -214,7 +206,7 @@ const rows = () =>
 test('every volcano is drawn and only elevated ones are labelled', async () => {
   const h = harness({ getSnapshot: async () => rows() });
   assert.equal(await h.layer.update(h.viewer), true);
-  assert.equal(h.sources[0].entities.values.length, 2);
+  assert.equal(h.draw.find('volcanoes:').items.size, 2);
   assert.deepEqual(h.layer.getStats().count, 2);
   assert.equal(h.layer.getStats().elevated, 1);
   const [sourceId, entries] = h.published.at(-1);
@@ -233,7 +225,7 @@ test('every volcano is drawn and only elevated ones are labelled', async () => {
   h.layer.disable(h.viewer);
   assert.deepEqual(h.layer.getAnalystRecords(), []);
   h.layer.destroy(h.viewer);
-  assert.equal(h.sources.length, 0);
+  assert.equal(h.draw.find('volcanoes:'), undefined);
 });
 
 test('a failed refresh keeps the last good display and reports the error', async () => {
@@ -249,7 +241,7 @@ test('a failed refresh keeps the last good display and reports the error', async
   assert.equal(await h.layer.update(h.viewer), false);
   assert.equal(h.layer.getStats().count, 2);
   assert.equal(h.layer.getStats().error, 'USGS HTTP 503');
-  assert.equal(h.sources[0].entities.values.length, 2);
+  assert.equal(h.draw.find('volcanoes:').items.size, 2);
   h.layer.destroy(h.viewer);
 });
 

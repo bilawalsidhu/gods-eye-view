@@ -1,4 +1,4 @@
-- New **Cross-Layer Alerts** layer in the Utilities group. It fetches nothing:
+- New **Cross-Layer Alerts** layer in the Tools list beside Directions. It fetches nothing:
   it reads what the layers that are switched on already hold and reports
   combinations no single layer can see. Emergency squawks (7500, 7600, 7700);
   aircraft inside a flight restriction in effect; aircraft orbiting (two or
@@ -47,14 +47,6 @@
   from the 2016 composite to the real VIIRS night band from two nights ago.
   Share token `06` (eric, #0000).
 
-- New `next_imaging_overpass` query tool: when Sentinel-2A/B/C and Landsat 8/9
-  will next pass with a location inside their swath in daylight, from the
-  CelesTrak `resource` group. An orbit prediction, not a tasking schedule: it
-  knows nothing about cloud or whether the pass is recorded (eric, #0000).
-
-- Flight records now carry the transponder `squawk` code from both aircraft
-  feeds, exposed to `analyst_query` on the Flights layer (eric, #0000).
-
 - CCTV gains two keyless US packs: Colorado (COtrip, ~1,040 cameras, stills
   pinned to `cocam.carsprogram.org`) and Alaska (Alaska 511, one camera per
   site view, frames built on `511.alaska.gov/map/Cctv/`). Each has a kill
@@ -69,6 +61,7 @@
   drops your own neighbourhood first (eric, #0000).
 
 - CCTV markers from road-agency feeds (every DOT and road-authority pack) are
-  now traffic-cone orange (`#ff6700`); municipal webcams and operator-configured
-  sources keep the cyan marker. A selected camera brightens toward yellow
-  (eric, #0000).
+  tinted traffic-cone orange (`#ff8a33`) at every zoom; municipal webcams,
+  river cameras and operator-configured sources keep the default tints, and
+  live video feeds keep their green. A selected camera still brightens toward
+  yellow (eric, #0000).

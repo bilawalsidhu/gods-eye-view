@@ -1,4 +1,3 @@
-import * as Cesium from 'cesium';
 import {
   RADIO_OVERLAY_SOURCE_ID,
   DEFAULT_RADIO_VOLUME,
@@ -15,18 +14,15 @@ export function createLifecycle({
   const { clearOverlaySource, setOverlaySourceVisible } = services.overlays;
 
   const methods = {
-    /** Initialize the Cesium data source and the single audio element. */
-    init(viewer) {
+    /** Initialize the stations' rendering and the single audio element. */
+    init(viewer, { panel = null } = {}) {
+      parts.controls?.watchRowControls?.(panel);
       layerState._sessionGeneration += 1;
       layerState._viewer = viewer;
       parts.clustering.resetRadioClusterOverlayIdentities();
       parts.playback.installAudio();
-      if (!layerState._dataSource) {
-        layerState._dataSource = new Cesium.CustomDataSource('Radio stations');
-        viewer.dataSources.add(layerState._dataSource);
-        parts.rendering.installClusterStyling();
-      }
-      layerState._dataSource.show = false;
+      parts.rendering.installDataSource(viewer);
+      parts.rendering.setStationsShown(false);
       clearOverlaySource(RADIO_OVERLAY_SOURCE_ID);
       setOverlaySourceVisible(RADIO_OVERLAY_SOURCE_ID, false);
     },
@@ -38,8 +34,19 @@ export function createLifecycle({
       parts.presentation.emitState();
     },
 
-    /** Hide the layer and stop playback without forgetting the selected station. */
+    /**
+     * Hide the layer and stop playback without forgetting the selected
+     * station. A stream the app asked to keep (keepStreamWhenOff, a pinned
+     * station) plays on, or stays paused, as a docked view stays live with
+     * its layer off.
+     */
     disable() {
+      const keepStream =
+        ['loading', 'buffering', 'playing', 'paused'].includes(
+          layerState._audioState,
+        ) &&
+        Boolean(layerState._audioStationId) &&
+        layerState._keepStreamWhenOff?.(layerState._audioStationId) === true;
       layerState._sessionGeneration += 1;
       layerState._enabled = false;
       parts.navigation.invalidateRadioCameraNavigation();
@@ -54,11 +61,10 @@ export function createLifecycle({
       parts.tuning.endRadioTuning();
       layerState._cancelledTuningPresentationStation = null;
       layerState._tuningUnavailableStationId = null;
-      parts.playback.stopRadioPlayback({ origin: 'layer-disable' });
-      if (layerState._dataSource) layerState._dataSource.show = false;
-      if (layerState._selectedEntity && layerState._viewer)
-        layerState._viewer.entities.remove(layerState._selectedEntity);
-      layerState._selectedEntity = null;
+      if (keepStream) parts.playback.clearPlayFallback();
+      else parts.playback.stopRadioPlayback({ origin: 'layer-disable' });
+      parts.rendering.setStationsShown(false);
+      parts.rendering.removeSelectionEntity();
       if (layerState._overlayPublishTimer)
         clearTimeout(layerState._overlayPublishTimer);
       layerState._overlayPublishTimer = null;
@@ -72,6 +78,8 @@ export function createLifecycle({
 
     /** Release rendering, event, request, and playback resources. */
     destroy() {
+      parts.controls?.watchRowControls?.(null);
+      layerState._keepStreamWhenOff = null;
       this.disable();
       parts.volume.cancelRadioVolumeTransition();
       layerState._voiceDucked = false;
@@ -83,17 +91,14 @@ export function createLifecycle({
       if (layerState._audio) layerState._audio.volume = DEFAULT_RADIO_VOLUME;
       layerState._audio = null;
       layerState._userVolume = DEFAULT_RADIO_VOLUME;
-      layerState._removeClusterListener?.();
-      layerState._removeClusterListener = null;
-      if (layerState._dataSource && layerState._viewer)
-        layerState._viewer.dataSources.remove(layerState._dataSource, true);
-      layerState._dataSource = null;
+      parts.rendering.removeDataSource();
       clearOverlaySource(RADIO_OVERLAY_SOURCE_ID);
       layerState._stations = [];
       layerState._acceptedCatalogSnapshot = EMPTY_ACCEPTED_CATALOG_SNAPSHOT;
       layerState._stationById.clear();
       layerState._categories = Object.freeze([]);
       layerState._filter = DEFAULT_RADIO_FILTER;
+      layerState._source = 'internet';
       layerState._renderById.clear();
       parts.clustering.resetRadioClusterOverlayIdentities();
       layerState._lastHorizonCameraPosition = null;
