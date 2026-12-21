@@ -1,6 +1,10 @@
 /** Session-local geodata loading with bounded geometry and local-only file references. */
 import { createImportImageBudget } from './geoImportImages.js';
-import { readGeoJsonFeatures, readKmlFeatures } from './geoImportFeatures.js';
+import {
+  readGeoJsonFeatures,
+  readKmlFeatures,
+  readKmlFields,
+} from './geoImportFeatures.js';
 import { settleImportedDrawing } from './geoImportPins.js';
 import {
   bundleShapefileFiles,
@@ -12,9 +16,11 @@ import {
 } from './geoImportShapefile.js';
 import {
   GeoImportError,
+  IMPORT_FIELDS,
   MAX_IMPORT_ENTITIES,
   boundedImport,
   importFeatureName,
+  importFields,
 } from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
 import { tn } from '../i18n/index.js';
@@ -306,8 +312,33 @@ function overLimitError({ over, features }) {
   );
 }
 
-// The import uses WGS84 ground footprints and a short name only. Remove
-// everything else before the features are read.
+/**
+ * Each feature's own fields (`importFields`) by its place in the file: a
+ * converted feature's as it carries them, else its properties.
+ */
+function geoJsonFields(geojson) {
+  const list =
+    geojson.type === 'FeatureCollection'
+      ? geojson.features
+      : geojson.type === 'Feature'
+        ? [geojson]
+        : [];
+  const fields = [];
+  list.forEach((feature, i) => {
+    const { properties } = feature;
+    const own =
+      feature[IMPORT_FIELDS] !== undefined
+        ? feature[IMPORT_FIELDS]
+        : properties && typeof properties === 'object'
+          ? importFields(Object.entries(properties))
+          : null;
+    if (own) fields[i] = own;
+  });
+  return fields;
+}
+
+// The import uses WGS84 ground footprints and a short name only (the
+// fields are read first). Remove everything else before the features are read.
 function prepareGeoJson(geojson) {
   const stack = [geojson];
   while (stack.length) {
@@ -879,8 +910,8 @@ function checkKmlPosition(tuple) {
 /**
  * Read a parsed GPX document into GeoJSON: waypoints become points, each
  * route a line and each track one MultiLineString with a line per `<trkseg>`
- * (segment breaks are gaps in the recording and stay gaps). Only names are
- * kept, and no times, so a dated track draws without a clock. Throws
+ * (segment breaks are gaps in the recording and stay gaps). Only names and
+ * descriptions are kept, and no times, so a dated track draws without a clock. Throws
  * `GeoImportError` past the size limits.
  * @param {Document} doc
  * @returns {object} A FeatureCollection.
@@ -920,22 +951,24 @@ export function gpxToGeoJson(
       });
     return [lon, lat];
   };
-  const add = (name, geometry) => {
+  const add = (el, geometry) => {
     if (features.length >= maxFeatures)
       throw overLimitError({
         over: 'features',
         features: features.length + 1,
         positions,
       });
+    const name = childText(el, 'name');
     features.push({
       type: 'Feature',
       properties: name ? { name } : {},
       geometry,
+      [IMPORT_FIELDS]: importFields([['desc', childText(el, 'desc')]]),
     });
   };
   for (const wpt of childrenNamed(root, 'wpt')) {
     const at = point(wpt);
-    if (at) add(childText(wpt, 'name'), { type: 'Point', coordinates: at });
+    if (at) add(wpt, { type: 'Point', coordinates: at });
   }
   for (const rte of childrenNamed(root, 'rte')) {
     const line = [];
@@ -943,8 +976,7 @@ export function gpxToGeoJson(
       const at = point(pt);
       if (at) line.push(at);
     }
-    if (line.length >= 2)
-      add(childText(rte, 'name'), { type: 'LineString', coordinates: line });
+    if (line.length >= 2) add(rte, { type: 'LineString', coordinates: line });
   }
   for (const trk of childrenNamed(root, 'trk')) {
     const lines = [];
@@ -957,7 +989,7 @@ export function gpxToGeoJson(
       if (line.length >= 2) lines.push(line);
     }
     if (lines.length)
-      add(childText(trk, 'name'), {
+      add(trk, {
         type: 'MultiLineString',
         coordinates: lines,
       });
@@ -1125,7 +1157,9 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
  * @param {File|Blob & {name?: string}} file
  * @param {{viewer: object, color?: string}} options `color` is a CSS color.
  * @returns {Promise<{drawing: object, name: string,
- *   format: string, entityCount: number, removed: number, mount: Function, revoke: Function}>}
+ *   format: string, entityCount: number, fields: Array<Array|undefined>,
+ *   removed: number, mount: Function, revoke: Function}>} `fields[i]`: the
+ *   own fields of the file's feature `i` (`importFields`), when it has any.
  */
 export async function loadGeoFile(
   file,
@@ -1162,6 +1196,7 @@ export async function loadGeoFile(
   };
   const name = importDisplayName(file.name);
   let read;
+  let fields = [];
   let removed = 0;
   try {
     let entries;
@@ -1202,6 +1237,7 @@ export async function loadGeoFile(
       if (size.over) throw overLimitError(size);
       if (!size.positions)
         throw new GeoImportError(msg('That file has nothing to draw.'));
+      fields = geoJsonFields(geojson);
       prepareGeoJson(geojson);
       bytes = null;
       read = readGeoJsonFeatures(geojson, color);
@@ -1222,12 +1258,14 @@ export async function loadGeoFile(
       const size = countKmlGeometry(doc, { maxLinks: Infinity });
       if (size.over) throw overLimitError(size);
       checkLocalImages(doc, entries, main);
+      const kmlFields = readKmlFields(doc);
       removed = sanitizeKmlDocument(doc, resolveLocal).removed;
       entries?.clear();
       deduplicateKmlStyles(doc);
       const normalizedSize = countKmlGeometry(doc);
       if (normalizedSize.over) throw overLimitError(normalizedSize);
-      read = readKmlFeatures(doc);
+      read = readKmlFeatures(doc, { fields: kmlFields });
+      fields = read.fields;
     }
   } catch (error) {
     revoke();
@@ -1251,6 +1289,7 @@ export async function loadGeoFile(
     name,
     format,
     entityCount: drawn.entityCount,
+    fields,
     removed,
     revoke,
     mount: () => drawn.drawing.mount(),

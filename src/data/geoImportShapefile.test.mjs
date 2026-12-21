@@ -285,10 +285,9 @@ test('the .dbf gives each feature a name, skipping deleted records', () => {
     ],
     { deleted: [1] },
   );
-  assert.deepEqual(readDbfNames(names), {
-    names: ['Albury', 'Armidale', 'Ballina'],
-    deleted: [false, true, false],
-  });
+  const read = readDbfNames(names);
+  assert.deepEqual(read.names, ['Albury', 'Armidale', 'Ballina']);
+  assert.deepEqual(read.deleted, [false, true, false]);
   const { geojson, over } = shapefilesToGeoJson([
     {
       shp: shp(1, [

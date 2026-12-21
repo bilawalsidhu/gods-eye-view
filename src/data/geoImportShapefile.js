@@ -6,7 +6,11 @@
  * records are read in order. Projected coordinates are refused, not
  * reprojected.
  */
-import { GeoImportError } from './geoImportShared.js';
+import {
+  GeoImportError,
+  IMPORT_FIELDS,
+  importFields,
+} from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
 
 /** The files of one Shapefile, by extension. */
@@ -391,17 +395,20 @@ function nameField(fields) {
 }
 
 /**
- * Read each record's name from a `.dbf`, and which records are deleted.
- * Without a `.cpg`, text is read as UTF-8, or as Windows-1252 when it is not
- * valid UTF-8.
+ * Read each record's name and fields from a `.dbf`, and which records are
+ * deleted. Without a `.cpg`, text is read as UTF-8, or as Windows-1252 when
+ * it is not valid UTF-8. A record's fields are its non-empty values
+ * (`importFields`): numbers as numbers, dates as `YYYY-MM-DD`.
  * @param {Uint8Array} bytes
  * @param {Uint8Array} [cpg]
- * @returns {{names: Array<string|undefined>, deleted: boolean[]}}
+ * @returns {{names: Array<string|undefined>, deleted: boolean[],
+ *   records: Array<Array<[string, string|number]>|null>}}
  */
 export function readDbfNames(bytes, cpg) {
   const names = [];
   const deleted = [];
-  if (!bytes || bytes.length < 32) return { names, deleted };
+  const records = [];
+  if (!bytes || bytes.length < 32) return { names, deleted, records };
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = view.getUint32(4, true);
   const headerLength = view.getUint16(8, true);
@@ -430,18 +437,8 @@ export function readDbfNames(bytes, cpg) {
   const given = decoderFor(cpg);
   const utf8 = new TextDecoder('utf-8', { fatal: true });
   const latin = new TextDecoder('windows-1252');
-  for (let i = 0; i < count; i++) {
-    const record = headerLength + i * recordLength;
-    if (record + recordLength > bytes.length) break;
-    deleted.push(bytes[record] === 0x2a);
-    if (!field) {
-      names.push(undefined);
-      continue;
-    }
-    const value = bytes.subarray(
-      record + field.at,
-      record + field.at + field.length,
-    );
+  const read = (record, { at, length }) => {
+    const value = bytes.subarray(record + at, record + at + length);
     let text;
     if (given) text = given.decode(value);
     else {
@@ -451,9 +448,34 @@ export function readDbfNames(bytes, cpg) {
         text = latin.decode(value);
       }
     }
-    names.push(text.replace(/\u0000/g, '').trim() || undefined);
+    return text.replace(/\u0000/g, '').trim();
+  };
+  for (let i = 0; i < count; i++) {
+    const record = headerLength + i * recordLength;
+    if (record + recordLength > bytes.length) break;
+    deleted.push(bytes[record] === 0x2a);
+    records.push(importFields(dbfValues(record, fields, read)));
+    names.push((field && read(record, field)) || undefined);
   }
-  return { names, deleted };
+  return { names, deleted, records };
+}
+
+/** A record's values as `[field, value]`, read only as far as they are taken. */
+function* dbfValues(record, fields, read) {
+  for (const field of fields) {
+    const text = read(record, field);
+    if (!text) continue;
+    if (field.type === 'N' || field.type === 'F') {
+      // An overflowing number is written as asterisks: no value.
+      const number = Number(text);
+      if (Number.isFinite(number)) yield [field.name, number];
+    } else if (field.type === 'D' && /^\d{8}$/.test(text))
+      yield [
+        field.name,
+        `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6)}`,
+      ];
+    else if (field.type !== 'L' || text !== '?') yield [field.name, text];
+  }
 }
 
 /**
@@ -481,7 +503,7 @@ export function shapefilesToGeoJson(
     if (read.over)
       return { geojson: { type: 'FeatureCollection', features }, over: true };
     remaining -= read.positions;
-    const { names, deleted } = readDbfNames(dbf, cpg);
+    const { names, deleted, records } = readDbfNames(dbf, cpg);
     read.geometries.forEach((geometry, i) => {
       if (!geometry || deleted[i]) return;
       const name = names[i] || (layer ? `${layer} ${i + 1}` : null);
@@ -489,6 +511,7 @@ export function shapefilesToGeoJson(
         type: 'Feature',
         properties: name ? { name } : {},
         geometry,
+        [IMPORT_FIELDS]: records[i] ?? null,
       });
     });
   }
