@@ -8,7 +8,9 @@ import {
   satelliteOwner,
   tleEpochMs,
 } from './classes.js';
+import { vec } from '../../geo/vector.js';
 import { ISS_COMPANION_COARSE_M, ISS_NORAD } from './policy.js';
+import { pointInto } from './pointInto.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
@@ -148,6 +150,9 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
  * hold hid or dimmed.
  */
 export function createCockpitSubject({ state: layerState, parts }) {
+  /** The station's dot and another's, read for the companions (`pointInto`). */
+  const companionStationAt = vec();
+  const companionAt = vec();
   /** The subject is held only while it is the tracked satellite. */
   function _cockpitHeld() {
     return (
@@ -394,14 +399,16 @@ export function createCockpitSubject({ state: layerState, parts }) {
       const station = trackedStation(layerState, parts);
       if (!station) return [];
       const ids = new Set(layerState._dockedCompanions);
-      const at = parts.rendering._pointPosition(station.norad);
-      if (at) {
+      // Its own copies: the station's position is kept while every other
+      // dot is read.
+      const at = companionStationAt;
+      if (pointInto(parts.rendering, station.norad, at)) {
         ids.add(station.norad);
         const reachSq = ISS_COMPANION_COARSE_M ** 2;
+        const p = companionAt;
         for (const noradId of layerState._points.keys()) {
           if (noradId === station.norad) continue;
-          const p = parts.rendering._pointPosition(noradId);
-          if (!p) continue;
+          if (!pointInto(parts.rendering, noradId, p)) continue;
           const dx = p.x - at.x;
           const dy = p.y - at.y;
           const dz = p.z - at.z;

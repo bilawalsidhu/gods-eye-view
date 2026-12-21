@@ -20,6 +20,7 @@ import {
   stationTrackedOn,
   UNDOCK_RADIUS_FACTOR,
 } from './policy.js';
+import { pointInto } from './pointInto.js';
 
 /**
  * A space station as a 3D model when the camera is close, driven by a
@@ -480,6 +481,13 @@ export function createStationModel(
   let companionRingFaded = null;
   const scratchPosition = vec();
   const scratchMountCentre = vec();
+  /**
+   * The station's dot, read into copies of the model's own (`pointInto`):
+   * for the frame's update, and for the companion scan it runs, which reads
+   * every other dot while it keeps the station's.
+   */
+  const stationDotAt = vec();
+  const companionStationAt = vec();
   // What one frame is worked out in, made once (`_updateStationModel` runs
   // every frame): the instant, the flight axes, the local frame at the
   // station, and the item's orientation, two in turn so the one sent last
@@ -684,7 +692,13 @@ export function createStationModel(
   function _scanCompanions(nowMs, suppress, force = false) {
     if (!force && nowMs - lastCompanionScanMs < spec.companionScanMs) return;
     lastCompanionScanMs = nowMs;
-    const stationPosition = parts.rendering._pointPosition(norad);
+    const stationPosition = pointInto(
+      parts.rendering,
+      norad,
+      companionStationAt,
+    )
+      ? companionStationAt
+      : null;
     // The dots are placed at different moments (far apart with the clock sped
     // up), so their spacing only rules out what is nowhere near. Whether an
     // object is docked is read from both orbits at one instant.
@@ -1064,7 +1078,10 @@ export function createStationModel(
    */
   function _updateStationModel() {
     visualValid = false;
-    const dotPosition = parts.rendering._pointPosition(norad);
+    // Kept past the companion scan, which reads every other dot.
+    const dotPosition = pointInto(parts.rendering, norad, stationDotAt)
+      ? stationDotAt
+      : null;
     const show = _shouldShow() && Boolean(dotPosition);
     if (!show) {
       _hide();

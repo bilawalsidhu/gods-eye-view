@@ -1878,7 +1878,9 @@ const ON_ISS = 39_002;
  * cockpit hold and a Spotlight, over frames with a moving eye. Returns every
  * renderer call in order, with the dot alphas and ring after each frame, as
  * JSON. `xyz` offers the rendering's `_pointXYZ`: 'exact', the dot's own
- * numbers; 'nonfinite', a coordinate that is not a number for each dot.
+ * numbers; 'nonfinite', a coordinate that is not a number for each dot;
+ * 'into', `_pointPositionInto` in its place, copying the dot into the
+ * caller's vector.
  */
 function scanSceneLog({ xyz = null } = {}) {
   const classes = [
@@ -1918,7 +1920,16 @@ function scanSceneLog({ xyz = null } = {}) {
     probes: true,
   };
   const numbers = new Map();
-  if (xyz)
+  if (xyz === 'into')
+    h.parts.rendering._pointPositionInto = (id, out) => {
+      const pos = h.points.get(id);
+      if (!pos) return false;
+      out.x = pos.x;
+      out.y = pos.y;
+      out.z = pos.z;
+      return true;
+    };
+  else if (xyz)
     h.parts.rendering._pointXYZ = (id) => {
       const pos = h.points.get(id);
       if (!pos) return null;
@@ -2015,6 +2026,10 @@ test('numeric dot positions draw the busy scene as the dots themselves do', () =
 
 test('a numeric position that is not finite is not trusted: the dot is measured', () => {
   assert.equal(scanSceneLog({ xyz: 'nonfinite' }), scanSceneLog());
+});
+
+test('dots copied into vectors of the scan draw the busy scene as the dots themselves do', () => {
+  assert.equal(scanSceneLog({ xyz: 'into' }), scanSceneLog());
 });
 
 test('numeric positions measure exactly the distance the dots do, at the edge of the sprite band', () => {

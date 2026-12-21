@@ -891,6 +891,26 @@ export function createRendering({
   }
 
   /**
+   * Where a dot is drawn (ECEF), copied into the caller's `out` (x, y, z, in
+   * that order): true, or false with `out` untouched when it has none (where
+   * `_pointPosition` answers null). The form a host that keeps no object per
+   * dot implements: what a caller keeps is its own. Such a host may answer
+   * `_pointPosition` with one view it re-aims on every call, so Core code
+   * that keeps a position past another read reads it here (`pointInto`).
+   * @param {number} noradId
+   * @param {{x: number, y: number, z: number}} out
+   * @returns {boolean}
+   */
+  function _pointPositionInto(noradId, out) {
+    const pos = layerState._points.get(noradId)?.pos;
+    if (!pos) return false;
+    out.x = pos.x;
+    out.y = pos.y;
+    out.z = pos.z;
+    return true;
+  }
+
+  /**
    * The apparent outer pixel diameter of a satellite's ambient dot at
    * `distanceM` (`(pixelSize + 2 * outlineWidth) * scale`, matching Cesium's
    * `PointPrimitiveCollectionVS`), or null when the satellite has no dot.
@@ -2044,6 +2064,7 @@ export function createRendering({
     _removePoint,
     _clearPoints,
     _pointPosition,
+    _pointPositionInto,
     _pointDrawnSizeAt,
     _hidePoint,
     _restorePoint,
