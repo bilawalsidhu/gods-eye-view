@@ -16,22 +16,31 @@ import {
 } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
-import { isDrawnTransitPositionSource } from '../../data/transitFeeds.js';
+import {
+  getRegisteredTransitFeed,
+  isDrawnTransitPositionSource,
+  transitRouteLabel,
+} from '../../data/transitFeeds.js';
 import {
   FEED_STALE_AFTER_MS,
   isStaleVehicleFix,
 } from '../../data/transitPolicy.js';
 
 const MAX_SYSTEMS = 3;
+/**
+ * Transit feeds read for one answer. Networks of one city overlap in full
+ * (ten cover central Toyama), so a smaller area cannot separate them.
+ */
+const MAX_TRANSIT_FEEDS = 12;
 
 const round = (value, digits) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
 
 /**
  * Systems or feeds whose coverage reaches the area, nearest first: the
- * nearest MAX_SYSTEMS are read and the rest are returned as `skipped`.
+ * nearest `max` are read and the rest are returned as `skipped`.
  */
-function covering(area, entries, centerOf, radiusOf) {
+function covering(area, entries, centerOf, radiusOf, max = MAX_SYSTEMS) {
   const center = areaCenter(area);
   const reach = areaRadiusKm(area);
   const reaching = entries
@@ -40,8 +49,8 @@ function covering(area, entries, centerOf, radiusOf) {
     .sort((a, b) => a.distance - b.distance)
     .map(({ entry }) => entry);
   return {
-    selected: reaching.slice(0, MAX_SYSTEMS),
-    skipped: reaching.slice(MAX_SYSTEMS),
+    selected: reaching.slice(0, max),
+    skipped: reaching.slice(max),
   };
 }
 
@@ -162,7 +171,7 @@ export const getTransitVehicles = defineTool({
         minLength: 1,
         maxLength: 64,
         description:
-          'Route id or vehicle label to match, such as "1" or "Red".',
+          'Line name, route id or vehicle label to match, such as "1" or "Red".',
       },
       limit: LIMIT_SCHEMA,
     },
@@ -177,6 +186,7 @@ export const getTransitVehicles = defineTool({
       await services.transit.getFeeds({ signal }),
       (feed) => feed.center,
       (feed) => feed.loadRadiusKm ?? 0,
+      MAX_TRANSIT_FEEDS,
     );
     if (!feeds.length)
       return {
@@ -217,6 +227,9 @@ export const getTransitVehicles = defineTool({
         );
         return {
           stale,
+          dataMs: Number.isFinite(snapshot.feedTimestamp)
+            ? snapshot.feedTimestamp * 1000
+            : fetchedAt,
           expired: vehicles.length - current.length,
           vehicles: current.map((vehicle) => ({ feed, vehicle })),
         };
@@ -229,23 +242,38 @@ export const getTransitVehicles = defineTool({
         'Transit feeds are unavailable right now',
       );
     const wanted = args.route?.trim().toLowerCase();
-    const rows = results
+    const same = (value) => String(value || '').toLowerCase() === wanted;
+    const inArea = results
       .flatMap((result) =>
         result.status === 'fulfilled' ? result.value.vehicles : [],
       )
       .filter(({ vehicle }) => areaContains(area, vehicle))
-      .filter(
-        ({ vehicle }) =>
-          !wanted ||
-          [vehicle.routeId, vehicle.label].some(
-            (value) => String(value || '').toLowerCase() === wanted,
-          ),
-      )
       .map(({ feed, vehicle }) => ({
+        feed,
+        vehicle,
+        // The line a rider would say, where the feed sends internal keys.
+        route: transitRouteLabel(
+          getRegisteredTransitFeed(feed.id),
+          vehicle.routeId,
+        ),
+      }));
+    // One line's raw id can equal another line's name, so names come first.
+    const named = wanted
+      ? inArea.filter(
+          ({ vehicle, route }) => same(route) || same(vehicle.label),
+        )
+      : inArea;
+    const rows = (
+      named.length
+        ? named
+        : inArea.filter(({ vehicle }) => same(vehicle.routeId))
+    )
+      .map(({ feed, vehicle, route }) => ({
         feed: feed.name,
         id: vehicle.id,
         label: vehicle.label ?? null,
         route_id: vehicle.routeId ?? null,
+        ...(route && route !== vehicle.routeId ? { route } : {}),
         trip_id: vehicle.tripId ?? null,
         lat: vehicle.lat,
         lon: vehicle.lon,
@@ -302,6 +330,11 @@ export const getTransitVehicles = defineTool({
           operator: feed.operator ?? null,
           attribution: feed.attribution ?? null,
           license: feed.license ?? null,
+          // The link and date some licences ask a credit to carry.
+          ...(feed.sourceUrl ? { source_url: feed.sourceUrl } : {}),
+          ...(feed.creditDated === true && results[index].value
+            ? { data_date: isoTime(results[index].value.dataMs)?.slice(0, 10) }
+            : {}),
         })),
       },
     };

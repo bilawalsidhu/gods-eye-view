@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../index.js';
+import {
+  getTransitFeed,
+  publicTransitCatalog,
+} from '../../data/transitFeeds.js';
 import { GBFS_CITY_REGISTRY } from '../../layers/bikeshare/registry.js';
 
 const system = (id, city, centerLat, centerLon) => ({
@@ -333,6 +337,79 @@ test('a transit vehicle a server placed from its timetable is marked so; an unkn
   assert.deepEqual([...byId.keys()].sort(), ['placed', 'reported']);
   assert.equal(byId.get('placed').position_source, 'schedule');
   assert.equal('position_source' in byId.get('reported'), false);
+});
+
+test('a route is found by the name riders see, before any raw id that equals it', async () => {
+  const vehicle = (id, routeId) => ({ id, lat: 47.3, lon: 5.04, routeId });
+  const ask = async (feedId, vehicles, route) => {
+    const source = transit({
+      ok: true,
+      status: 200,
+      json: async () => ({ vehicles }),
+    });
+    source.getFeeds = async () => [
+      { ...feed, id: feedId, center: { lat: 47.3, lon: 5.04 } },
+    ];
+    const catalog = composeCatalog({
+      tools: coreTools,
+      services: { transit: source, clock },
+    });
+    const result = await catalog.call('get_transit_vehicles', {
+      area: { lat: 47.3, lon: 5.04, radius_km: 2 },
+      route,
+    });
+    return result.data.rows.map((row) => [row.id, row.route ?? null]);
+  };
+  const dijon = [vehicle('tram', '4-T1'), vehicle('other', 'x')];
+  assert.deepEqual(await ask('divia-dijon', dijon, 't1'), [['tram', 'T1']]);
+  assert.deepEqual(
+    await ask('divia-dijon', dijon, '4-T1'),
+    [['tram', 'T1']],
+    'a route_id from an earlier answer still works',
+  );
+  // Lila Presqu'île sends line 10 as raw id 2 and line 2 as raw id 4.
+  assert.deepEqual(
+    await ask(
+      'lila-presquile-guerande',
+      [vehicle('line-10', '2'), vehicle('line-2', '4')],
+      '2',
+    ),
+    [['line-2', '2']],
+  );
+});
+
+test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {
+  const source = transit({
+    ok: true,
+    status: 200,
+    json: async () => ({ vehicles: [], feedTimestamp: 1767225600 }),
+  });
+  source.getFeeds = async () => publicTransitCatalog();
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: source, clock },
+  });
+  const toyama = await catalog.call('get_transit_vehicles', {
+    area: { lat: 36.7, lon: 137.213, radius_km: 1 },
+  });
+  assert.ok(toyama.data.feeds.length > 3);
+  assert.ok(source.requested.includes('jp-manyosen'));
+  assert.deepEqual(toyama.data.feeds_not_searched, []);
+  const credit = async (area, name) =>
+    (await catalog.call('get_transit_vehicles', { area })).data.feeds.find(
+      (entry) => entry.name === name,
+    );
+  const fairfax = getTransitFeed('fairfax-connector');
+  assert.equal(
+    (await credit({ ...fairfax.center, radius_km: 1 }, fairfax.name))
+      .source_url,
+    fairfax.sourceUrl,
+  );
+  const bilbao = getTransitFeed('metro-bilbao');
+  assert.equal(
+    (await credit({ ...bilbao.center, radius_km: 1 }, bilbao.name)).data_date,
+    '2026-01-01',
+  );
 });
 
 test('a transit bearing that rounds to 360 reads as 0', async () => {

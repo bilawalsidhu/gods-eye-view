@@ -960,7 +960,9 @@ function franceTransitFeed(row) {
       note: [
         `Dataset record’s licence field quoted; this is the record’s own GTFS-RT vehicle feed (${vehicles} vehicles on 2026-11-13).`,
         odbl
-          ? 'ODbL asks for credit and share-alike on a derived database; the layer draws positions and redistributes no database.'
+          ? names
+            ? 'ODbL asks for credit and share-alike on a derived database; the layer draws positions and archives none. The line names bundled for this feed are an extract of the record’s GTFS and stay under ODbL.'
+            : 'ODbL asks for credit and share-alike on a derived database; the layer draws positions and redistributes no database.'
           : '',
         note ?? '',
       ]
@@ -2422,6 +2424,8 @@ export function publicTransitCatalog() {
     license: feed.license,
     licenseUrl: feed.licenseUrl,
     attribution: feed.attribution,
+    ...(feed.sourceUrl ? { sourceUrl: feed.sourceUrl } : {}),
+    ...(feed.creditDated === true ? { creditDated: true } : {}),
     historyRetention: feed.historyRetention === true,
   }));
 }
