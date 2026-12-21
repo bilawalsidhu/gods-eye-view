@@ -402,7 +402,7 @@ test('a route is the line riders see, never another line whose internal id equal
   );
 });
 
-test('a route may be asked with or without "Line" and leading zeros', async () => {
+test('a route may be asked with or without "Line"; leading zeros count', async () => {
   const cleveland = {
     'gcrta-cleveland': [
       ['train', '66'],
@@ -411,17 +411,13 @@ test('a route may be asked with or without "Line" and leading zeros', async () =
   };
   for (const route of ['Red', 'red line'])
     assert.deepEqual(await askTransit(cleveland, { route }), ['train'], route);
-  const sacramento = {
-    'sacramento-regional-transit': [
-      ['train', '507'],
-      ['bus', '051'],
-    ],
+  // Rio runs both a municipal bus 010 and a BRT line 10.
+  const rio = {
+    'smtr-rio-onibus': [['bus-010', 'O0010AAA0A']],
+    'smtr-rio-brt': [['brt-10', '20000101130']],
   };
-  assert.deepEqual(await askTransit(sacramento, { route: 'Gold Line' }), [
-    'train',
-  ]);
-  for (const route of ['51', '051'])
-    assert.deepEqual(await askTransit(sacramento, { route }), ['bus'], route);
+  assert.deepEqual(await askTransit(rio, { route: '010' }), ['bus-010']);
+  assert.deepEqual(await askTransit(rio, { route: '10' }), ['brt-10']);
 });
 
 test('a route_id from an earlier answer finds that route again, in its own feed', async () => {
@@ -442,6 +438,25 @@ test('a route_id from an earlier answer finds that route again, in its own feed'
     ['line-a'],
   );
   assert.deepEqual(await askTransit(fleets, { route_id: long }), ['long']);
+});
+
+test('a feed_id that is unknown or elsewhere is not reported as missing coverage', async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: transit(), clock },
+  });
+  const elsewhere = await catalog.call('get_transit_vehicles', {
+    area: downtown,
+    feed_id: 'far',
+  });
+  assert.equal(
+    elsewhere.summary,
+    'Far Away does not cover 2 km around 30.267, -97.743.',
+  );
+  await assert.rejects(
+    catalog.call('get_transit_vehicles', { area: downtown, feed_id: 'nope' }),
+    (error) => error.code === 'invalid_arguments' && /nope/.test(error.message),
+  );
 });
 
 test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {

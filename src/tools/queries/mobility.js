@@ -156,13 +156,12 @@ export const getBikeShare = defineTool({
   },
 });
 
-/** A line name as compared: "Red Line" is "red", and "051" is "51". */
+/** A line name as compared: "Red Line" is "red". */
 const lineKey = (name) =>
   String(name ?? '')
     .trim()
     .toLowerCase()
-    .replace(/\s+line$/, '')
-    .replace(/^0+(?=\d)/, '');
+    .replace(/\s+line$/, '');
 
 export const getTransitVehicles = defineTool({
   name: 'get_transit_vehicles',
@@ -203,18 +202,25 @@ export const getTransitVehicles = defineTool({
   requires: ['transit'],
   async run(args, { services, signal }) {
     const area = await resolveArea(args.area, { services, signal });
+    const known = await services.transit.getFeeds({ signal });
+    const asked = known.find((feed) => feed.id === args.feed_id);
+    if (args.feed_id && !asked)
+      throw new ToolError(
+        'invalid_arguments',
+        `No transit feed has the id ${args.feed_id}`,
+      );
     const { selected: feeds, skipped } = covering(
       area,
-      (await services.transit.getFeeds({ signal })).filter(
-        (feed) => !args.feed_id || feed.id === args.feed_id,
-      ),
+      known.filter((feed) => !args.feed_id || feed.id === args.feed_id),
       (feed) => feed.center,
       (feed) => feed.loadRadiusKm ?? 0,
       MAX_TRANSIT_FEEDS,
     );
     if (!feeds.length)
       return {
-        summary: `No supported transit feed covers ${area.label}.`,
+        summary: asked
+          ? `${asked.name} does not cover ${area.label}.`
+          : `No supported transit feed covers ${area.label}.`,
         data: { ...capRows([], args.limit), feeds: [] },
       };
     const center = areaCenter(area);
@@ -333,8 +339,8 @@ export const getTransitVehicles = defineTool({
         : []),
       ...skippedNote(skipped, (feed) => feed.name),
     ];
-    const asked = args.route ?? args.route_id;
-    const what = asked ? ` on route ${asked}` : '';
+    const line = args.route ?? args.route_id;
+    const what = line ? ` on route ${line}` : '';
     return {
       summary:
         `${countNoun(rows.length, 'transit vehicle')}${what} in ${area.label}` +
