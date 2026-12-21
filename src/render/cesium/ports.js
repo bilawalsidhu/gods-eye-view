@@ -23,7 +23,11 @@ import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
-import { createCesiumQuery, queryCapabilities } from './query.js';
+import {
+  createCesiumQuery,
+  disposeCesiumQuery,
+  queryCapabilities,
+} from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
 import {
@@ -919,6 +923,7 @@ export function createCesiumPorts(
       effectsPart.dispose();
       globePart.dispose();
       qualityPart.dispose();
+      disposeCesiumQuery(query);
       for (const settle of [...pendingRenders]) settle(destroyedError());
     },
   };

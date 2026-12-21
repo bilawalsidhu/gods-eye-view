@@ -29,6 +29,19 @@ import {
   depthReadbackSupported,
 } from './depthReadback.js';
 
+/** Each query port's own teardown (`disposeCesiumQuery`). */
+const teardowns = new WeakMap();
+
+/**
+ * Stop a query port made by `createCesiumQuery`: its pending
+ * `pickPositionsAsync` reads resolve null and free what they hold on the GPU,
+ * and later calls answer null.
+ * @param {import('../contract/query').QueryPort} query
+ */
+export function disposeCesiumQuery(query) {
+  teardowns.get(query)?.();
+}
+
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
 const DRILL_DEPTH = 16;
 
@@ -251,6 +264,7 @@ export function createCesiumQuery({
   const can = (capability) => capabilities.has(capability);
   /** `pickPositionsAsync`'s reads, made on first use. */
   let depthReadback = null;
+  let disposed = false;
   const globeShown = () => Boolean(scene.globe?.show);
 
   /**
@@ -542,7 +556,8 @@ export function createCesiumQuery({
       }
     },
     pickPositionsAsync(points) {
-      if (!can('pickPosition') || !depthReadbackSupported(scene)) return null;
+      if (disposed || !can('pickPosition') || !depthReadbackSupported(scene))
+        return null;
       depthReadback ??= createDepthReadback(scene);
       const attempt = (pick) => {
         try {
@@ -563,12 +578,13 @@ export function createCesiumQuery({
             : attempt(() => query.pickGlobe(query.pickRay(x, y))),
         };
       };
-      return depthReadback.read(points, surfaces).then((answers) =>
-        answers.map(({ position, ellipsoid, globe }) => ({
-          position: ecef(position),
-          ellipsoid,
-          globe,
-        })),
+      return depthReadback.read(points, surfaces).then(
+        (answers) =>
+          answers?.map(({ position, ellipsoid, globe }) => ({
+            position: ecef(position),
+            ellipsoid,
+            globe,
+          })) ?? null,
       );
     },
     pickEllipsoid(x, y) {
@@ -758,6 +774,11 @@ export function createCesiumQuery({
   // Only where the scene keeps the depth it tests against.
   if (can('occlusionTest'))
     query.occlusionTest = () => createSceneOcclusionTest(scene);
+  teardowns.set(query, () => {
+    disposed = true;
+    depthReadback?.destroy();
+    depthReadback = null;
+  });
   return query;
 }
 
@@ -790,5 +811,5 @@ provideUnboundQuery((viewer) => {
     },
     capabilities: new Set(queryCapabilities(scene)),
   });
-  return { port, dispose() {} };
+  return { port, dispose: () => disposeCesiumQuery(port) };
 });

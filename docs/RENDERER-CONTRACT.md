@@ -287,7 +287,8 @@ optional:
   `pickEllipsoid` and the globe pick along each point's ray for several
   points of one drawn frame, a frame or two later, without the main thread
   waiting on the GPU; null where the renderer cannot (the synchronous picks
-  answer there). The Cesium port copies the pick-depth texels into a pixel
+  answer there). Its promise resolves null when the renderer is disposed
+  first and rejects when the read fails. The Cesium port copies the pick-depth texels into a pixel
   buffer after the frame, fences them and decodes them as Cesium's own
   `pickPosition` would in that frame (`render/cesium/depthReadback.js`),
   with WebGL 2, depth textures and opaque depth picking in 3D. Context's

@@ -6,6 +6,7 @@ import {
   depthReadbackSupported,
   unpackPickDepth,
 } from './depthReadback.js';
+import { createCesiumQuery, disposeCesiumQuery } from './query.js';
 
 const {
   BoundingRectangle,
@@ -357,6 +358,51 @@ test('a read the GPU never answers, or on a lost context, rejects', async () => 
   gl.isContextLost = () => true;
   scene.postRender.raiseEvent(scene);
   await assert.rejects(lost, /context lost/);
+});
+
+test('destroying the reads drops them: each resolves null, frees its buffer and fence, and the frame listener goes', async () => {
+  const { scene, gl } = fakeScene({
+    useLogDepth: false,
+    texel: () => [1, 2, 3, 4],
+  });
+  gl.state.signalAfter = Infinity;
+  const freed = [];
+  gl.deleteBuffer = (buffer) => freed.push(['buffer', buffer]);
+  gl.deleteSync = (sync) => freed.push(['sync', sync]);
+  const readback = createDepthReadback(scene);
+  const inFlight = readback.read([{ x: 1, y: 1 }], () => ({}));
+  scene.postRender.raiseEvent(scene);
+  const queued = readback.read([{ x: 2, y: 2 }], () => ({}));
+  assert.equal(scene.postRender.numberOfListeners, 1);
+  readback.destroy();
+  assert.equal(await inFlight, null);
+  assert.equal(await queued, null);
+  assert.deepEqual(
+    freed.map(([kind]) => kind),
+    ['buffer', 'sync'],
+  );
+  assert.equal(scene.postRender.numberOfListeners, 0);
+  assert.equal(await readback.read([{ x: 1, y: 1 }], () => ({})), null);
+  assert.equal(scene.postRender.numberOfListeners, 0);
+});
+
+test('disposing the query port drops its pending asynchronous picks and answers null after', async () => {
+  const { scene } = fakeScene({
+    useLogDepth: false,
+    texel: () => [1, 2, 3, 4],
+  });
+  const query = createCesiumQuery({
+    scene,
+    draw: { sets: new Map(), version: () => 0 },
+    capabilities: new Set(['pickPosition']),
+  });
+  const pending = query.pickPositionsAsync([{ x: 3, y: 4 }]);
+  assert.ok(pending);
+  assert.equal(scene.postRender.numberOfListeners, 1);
+  disposeCesiumQuery(query);
+  assert.equal(await pending, null);
+  assert.equal(scene.postRender.numberOfListeners, 0);
+  assert.equal(query.pickPositionsAsync([{ x: 3, y: 4 }]), null);
 });
 
 test('only WebGL 2 depth picking of opaque depth in 3D reads this way', () => {

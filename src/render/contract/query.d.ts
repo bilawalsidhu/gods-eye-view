@@ -85,16 +85,14 @@ export interface QueryPort {
    * pick ray, all of one drawn frame and as the synchronous picks would
    * answer them in it; the globe pick only where the ellipsoid misses. Answers
    * a frame or two after the call. Null where the renderer cannot read depth
-   * this way (the synchronous picks then answer); rejects when the read
-   * fails.
+   * this way (the synchronous picks then answer). Resolves null when the
+   * renderer is disposed first; rejects when the read fails.
    */
-  pickPositionsAsync?(points: ScreenXY[]): Promise<
-    Array<{
-      position: Ecef | null;
-      ellipsoid: Ecef | null;
-      globe: Ecef | null;
-    }>
-  > | null;
+  pickPositionsAsync?(points: ScreenXY[]): Promise<Array<{
+    position: Ecef | null;
+    ellipsoid: Ecef | null;
+    globe: Ecef | null;
+  }> | null> | null;
   pickEllipsoid(x: number, y: number): Ecef | null;
   /** Where a ray meets the globe surface (not tiles). */
   pickGlobe(ray: Ray): Ecef | null;
