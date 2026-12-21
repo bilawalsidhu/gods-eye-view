@@ -2149,7 +2149,9 @@ body.mobile-shell .areas-tick {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 .area-page__line {
   color: var(--text-primary);
@@ -2174,8 +2176,15 @@ body.mobile-shell .areas-tick {
 .area-lines-picker__list.run-setup__picks-list {
   right: auto;
   left: 0;
+  max-width: 100%;
   max-height: 16rem;
   overflow-y: auto;
+}
+/* A long field name is cut short; its tick's tip has it whole. */
+.area-lines-picker__list .run-setup__pick > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .area-lines-picker__head.drawn-shape-workflows__head {
   padding: 2px 8px;
