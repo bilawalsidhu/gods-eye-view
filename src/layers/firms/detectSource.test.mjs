@@ -533,3 +533,52 @@ test('a cap changed alone grows the columns once and lists only what the walk di
   assert.equal(layer.counts.reads, reads);
   assert.equal(grows, 1);
 });
+
+test('an orbital trip keeps the walk unpinned, and coming back lists nothing anew', () => {
+  const layer = firmsLayer(400);
+  layer.layerState._selectedFire = layer.fires[350];
+  const source = layer.methods.getDetectionSource(QUERY);
+  const order = [...source.order.subarray(0, source.count)];
+  const pinned = new Map(layer.counts.pinned);
+  assert.equal(pinned.size, 300);
+  let made = 0;
+  const slotFor = source.slotFor;
+  source.slotFor = function (id) {
+    made++;
+    return slotFor.call(this, id);
+  };
+  // Out: objects instead, every pin let go, detection's records dropped.
+  source.records[order[0]] = { held: true };
+  layer.setCameraHeight(20_000_000);
+  assert.equal(layer.methods.getDetectionSource(QUERY), null);
+  assert.equal(layer.methods.getDetectionSource(null), null);
+  assert.equal(layer.counts.pinned.size, 0);
+  assert.equal(source.records[order[0]], undefined);
+  // The floor moves while out, with no revision to tell.
+  layer.height.value = 640;
+  // Back: the same slots and order, every point read again and pinned.
+  layer.setCameraHeight(1_500_000);
+  assert.equal(layer.methods.getDetectionSource(QUERY), source);
+  assert.equal(made, 0, 'no fire listed anew');
+  assert.deepEqual([...source.order.subarray(0, source.count)], order);
+  assert.deepEqual(layer.counts.pinned, pinned);
+  assert.deepEqual(
+    rows(source),
+    objects(layer.methods.getDetectableObjects(QUERY)),
+  );
+  // Out again, then back to other fires: those still among them keep
+  // their slots, and the pins are theirs.
+  layer.setCameraHeight(20_000_000);
+  layer.methods.getDetectionSource(QUERY);
+  layer.layerState._firesByFrp = layer.fires.slice(100);
+  layer.layerState._selectedFire = null;
+  layer.setCameraHeight(1_500_000);
+  assert.deepEqual(
+    rows(layer.methods.getDetectionSource(QUERY)),
+    objects(layer.methods.getDetectableObjects(QUERY)),
+  );
+  assert.equal(layer.counts.pinned.size, 300);
+  for (const n of layer.counts.pinned.values()) assert.equal(n, 1);
+  layer.resetCaches();
+  assert.equal(layer.counts.pinned.size, 0);
+});

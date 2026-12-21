@@ -552,7 +552,8 @@ export function createQueries({
      * read again. The floor cells its
      * fires read are pinned (`pinFireAnchor`) while they are listed, so they
      * stay however long nothing reads them. Null (objects instead,
-     * `getDetectableObjects`) at orbital heights and for `drawnOnly` asks;
+     * `getDetectableObjects`) at orbital heights, where the walk is kept
+     * unpinned for the way back (`quietWalk`), and for `drawnOnly` asks;
      * an ask with no query reads the last walk.
      */
     getDetectionSource(query) {
@@ -576,7 +577,7 @@ export function createQueries({
         components.cards?.rebuildAmbientLabels?.();
       }
       if (orbitalQuiet) {
-        forgetWalk();
+        quietWalk();
         return null;
       }
       const maxCount = Number.isFinite(query.maxCount)
@@ -588,8 +589,13 @@ export function createQueries({
       if (detect.fires !== fires || detect.selected !== selectedFire)
         walkInto(fires, selectedFire, maxCount);
       else if (detect.maxCount !== maxCount) recapWalk(maxCount);
-      else if (revision === null || detect.revision !== revision)
+      else if (
+        detect.quiet ||
+        revision === null ||
+        detect.revision !== revision
+      )
         moveWalk(detect.count);
+      detect.quiet = false;
       detect.revision = revision;
       detect.used = true;
       return detect.source;
@@ -828,6 +834,8 @@ export function createQueries({
     emittedSelected: false,
     at: 0,
     walked: 0,
+    // Kept through orbital quiet (`quietWalk`): listed, its pins let go.
+    quiet: false,
     // Each slot's fire, for the spotlight's tests (`describe`).
     bySlot: [],
   };
@@ -1076,6 +1084,26 @@ export function createQueries({
     }
   }
 
+  /**
+   * At orbital heights the walk is kept, not let go, so that coming back
+   * reads it again (`moveWalk`, or a walk on from it when the fires, the
+   * selected fire or the cap changed) rather than listing every fire anew:
+   * its fires' points are unpinned, as when it is let go, and detection's
+   * records of its slots dropped. Its listing, slots and columns stay.
+   */
+  function quietWalk() {
+    if (!detect.quiet) {
+      const src = detect.source;
+      for (let i = 0; i < detect.count; i++) {
+        const slot = detect.slots[i];
+        unpinListed(detect.bySlot[slot]);
+        src.records[slot] = undefined;
+      }
+      detect.quiet = true;
+    }
+    detect.used = false;
+  }
+
   /** Let go of the walk: its fires, their pins and its source's slots. */
   function forgetWalk() {
     for (const [key, fire] of detect.listed) {
@@ -1089,6 +1117,7 @@ export function createQueries({
     detect.walkedAt.length = 0;
     detect.firesAt.length = 0;
     detect.count = 0;
+    detect.quiet = false;
     detect.source.setOrder(detect.slots, 0);
     detect.fires = null;
     detect.selected = undefined;
