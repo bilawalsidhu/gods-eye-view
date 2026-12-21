@@ -283,6 +283,15 @@ optional:
   (`createDepthOcclusionTest`, given a `DepthSource`: depth packed into
   RGBA8 or a depth texture, standard or logarithmic, with the view it was
   drawn from).
+- `query.pickPositionsAsync(points)` (optional) answers `pickPosition`,
+  `pickEllipsoid` and the globe pick along each point's ray for several
+  points of one drawn frame, a frame or two later, without the main thread
+  waiting on the GPU; null where the renderer cannot (the synchronous picks
+  answer there). The Cesium port copies the pick-depth texels into a pixel
+  buffer after the frame, fences them and decodes them as Cesium's own
+  `pickPosition` would in that frame (`render/cesium/depthReadback.js`),
+  with WebGL 2, depth textures and opaque depth picking in 3D. Context's
+  Inspect reads its view's centre and corners this way.
 - `RendererPlugin.applicationHooks(renderer)` hands the application what
   lies beside the contract (`ApplicationHooks`); see
   [The application and its renderer](#the-application-and-its-renderer).

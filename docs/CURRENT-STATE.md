@@ -7264,8 +7264,11 @@ geostationary, so no real contact is rejected. **A degenerate pick is a
 MISSED pick:** the cascade in `getViewTargetCartesian()` and
 `pickWorldFromScreen()` falls through to `pickEllipsoid` and then the globe
 ray, and callers receive the same `null` they already handle for a miss —
-there is no separate sentinel. Two consumers have no owner for a throw and
-guard themselves: the moveEnd view-target prewarm runs inside
+there is no separate sentinel. `pickWorldFromScreenAsync()` runs the same
+cascade over the picks `query.pickPositionsAsync` takes from one drawn
+frame, for Context's Inspect view read (centre, corners and side rows),
+which otherwise reads depth synchronously up to eleven times a read. Two
+consumers have no owner for a throw and guard themselves: the moveEnd view-target prewarm runs inside
 `requestIdleCallback` and catches, reporting once per viewer at
 `console.debug`, and `IntelHUD._updateSummary()` awaits its context INSIDE
 a guard, because every caller invokes it as `void this._updateSummary(...)`

@@ -135,6 +135,24 @@ const DEFAULT_RANGE = 8_000;
 const UNKNOWN_GROUND_RANGE = 7_000;
 /** How near a drawn pin, line or area edge a click still picks it, CSS px. */
 const DRAWN_SHAPE_REACH_PX = 8;
+/** The screen's corners, normalized: top left, then anticlockwise. */
+const SCREEN_CORNERS = [
+  [0, 0],
+  [0, 1],
+  [1, 1],
+  [1, 0],
+];
+/** Where down a side a missed top corner looks for the ground, in order. */
+const SIDE_ROWS = [0.25, 0.5, 0.75];
+/**
+ * Every point Inspect's view read can pick: the centre, the corners and the
+ * side rows, read together where the renderer reads them without waiting.
+ */
+const VIEW_POINTS = [
+  [0.5, 0.5],
+  ...SCREEN_CORNERS,
+  ...[0, 1].flatMap((x) => SIDE_ROWS.map((y) => [x, y])),
+];
 /**
  * Items the camera can follow: their layers follow through the camera port
  * with a key naming the item (src/data/followed.js).
@@ -166,6 +184,10 @@ function cardHeightM(card) {
  * @param {(viewer: object, x: number, y: number) => ({lat: number, lon: number}|null)} [options.pickWorld]
  *   The ground under a normalized screen point; the view's centre falls back
  *   to the point under the camera without it.
+ * @param {(viewer: object, points: Array<[number, number]>) => (Promise<Array<{lat: number, lon: number}|null>>|null)} [options.pickWorldAsync]
+ *   `pickWorld` at several points of one drawn frame without waiting on the
+ *   GPU, answered a frame or two later; null where it cannot, and Inspect's
+ *   view is then read with `pickWorld`.
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -186,6 +208,7 @@ export function installEntityContext({
   getDataManager,
   pinia,
   pickWorld,
+  pickWorldAsync,
   regionalBrief,
   spotWeather,
   manualCameraInputCount,
@@ -1449,14 +1472,10 @@ export function installEntityContext({
     }
     return null;
   }
-  function readScreenCorners() {
-    const corners = [
-      [0, 0],
-      [0, 1],
-      [1, 1],
-      [1, 0],
-    ].map(([x, y]) => {
-      const hit = pickWorld?.(viewer, x, y);
+  /** The view's corners from `hitAt(x, y)`, the ground at a normalized point. */
+  function readScreenCorners(hitAt) {
+    const corners = SCREEN_CORNERS.map(([x, y]) => {
+      const hit = hitAt(x, y);
       return hit ? { lat: hit.lat, lon: hit.lon } : null;
     });
     // A hit lower on a side keeps its plane. The horizon supplies the top edge.
@@ -1466,8 +1485,8 @@ export function installEntityContext({
         [3, 1],
       ]) {
         if (corners[i]) continue;
-        for (const y of [0.25, 0.5, 0.75]) {
-          const hit = pickWorld?.(viewer, x, y);
+        for (const y of SIDE_ROWS) {
+          const hit = hitAt(x, y);
           if (!hit) continue;
           corners[i] = { lat: hit.lat, lon: hit.lon, edge: true };
           break;
@@ -1504,6 +1523,11 @@ export function installEntityContext({
       tanX: tanY * pose.aspectRatio,
     };
   }
+  // Each read is numbered; an answer from the GPU publishes only if no read
+  // came after it. A camera change after a settled read's request leaves its
+  // answer unsettled: the camera is moving again.
+  let viewRead = 0;
+  let cameraChanges = 0;
   const readView = ({ settled = !moving && quiet === null } = {}) => {
     // The opening flies the camera in from far out. Reading the view picks the
     // screen's centre and corners from the GPU and redraws Context, which cost
@@ -1517,11 +1541,51 @@ export function installEntityContext({
     const pose = port.pose();
     // An invalid pose keeps the previous snapshot and leaves the motion fence set.
     if (![pose.lat, pose.lon, pose.height].every(Number.isFinite)) return;
-    const middle = pickWorld?.(viewer, 0.5, 0.5);
+    const read = ++viewRead;
+    const footprint = port.viewRectangle();
+    const manualInputCount = manualCameraInputCount?.() ?? 0;
+    // Inspect's centre and corners come from one drawn frame, read without
+    // waiting on the GPU where the renderer can.
+    const pending = inspect ? pickWorldAsync?.(viewer, VIEW_POINTS) : null;
+    if (!pending) {
+      const hitAt = (x, y) => pickWorld?.(viewer, x, y);
+      publishView(
+        { pose, footprint, manualInputCount, inspect, settled },
+        hitAt,
+      );
+      return;
+    }
+    const changes = cameraChanges;
+    pending
+      .then((hits) => {
+        // A later read publishes instead; a hidden Inspect is read again when
+        // it shows.
+        if (disposed || read !== viewRead || !inspectShown()) return;
+        const byPoint = new Map(
+          VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
+        );
+        publishView(
+          {
+            pose,
+            footprint,
+            manualInputCount,
+            inspect,
+            settled: settled && changes === cameraChanges,
+          },
+          (x, y) => byPoint.get(`${x},${y}`),
+        );
+      })
+      .catch(() => {});
+  };
+  /** Publish a view read: its camera, and the ground from `hitAt(x, y)`. */
+  function publishView(
+    { pose, footprint, manualInputCount, inspect, settled },
+    hitAt,
+  ) {
+    const middle = hitAt(0.5, 0.5);
     const center = middle
       ? { lat: middle.lat, lon: middle.lon }
       : { lat: pose.lat, lon: pose.lon };
-    const footprint = port.viewRectangle();
     const rect = footprint ?? {
       west: -180,
       south: -90,
@@ -1535,14 +1599,14 @@ export function installEntityContext({
         center,
         rect,
         groundFootprint: footprint != null || middle != null,
-        corners: inspect ? readScreenCorners() : null,
+        corners: inspect ? readScreenCorners(hitAt) : null,
         heightM: pose.height,
         groundM: readGround(settled),
         // Horizon tests use the camera position even when the view is tilted.
         eye: { lat: pose.lat, lon: pose.lon },
         // The camera's frame, for aircraft in a view with only sky in it.
         frustum: inspect ? viewFrustum(pose) : null,
-        manualInputCount: manualCameraInputCount?.() ?? 0,
+        manualInputCount,
         // Keep the camera's orientation so the view can be pinned.
         pose: {
           lon: pose.lon,
@@ -1557,7 +1621,7 @@ export function installEntityContext({
     );
     // Release the weather motion fence only after a valid settled snapshot.
     if (settled) motionPending.value = false;
-  };
+  }
   let lastRead = 0;
   let trailing = null;
   let quiet = null;
@@ -1567,6 +1631,7 @@ export function installEntityContext({
     quiet = null;
   };
   const onChanged = () => {
+    cameraChanges++;
     motionPending.value = true;
     clearTimeout(trailing);
     stopQuiet();
@@ -1598,6 +1663,7 @@ export function installEntityContext({
     if (!port || cameraOff.length) return;
     cameraOff = [
       port.on('moveStart', () => {
+        cameraChanges++;
         moving = true;
         motionPending.value = true;
         stopQuiet();
