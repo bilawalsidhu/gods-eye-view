@@ -49,13 +49,14 @@ export function geodeticState(satrec, date) {
 /**
  * Satrecs as numbers for a worker: each satrec's number fields in one
  * Float64Array (`keys.length` per satrec), its other fields (the catalog
- * number, method and mode strings) in one array per key. A satrec whose
- * fields differ from the first one's travels whole in `whole`; a missing
- * satrec is a 0 in `present`. Float64 keeps every number exactly.
+ * number, method and mode strings) in one array per key, and every field's
+ * name in the satrec's own order in `names`. A satrec whose fields differ
+ * from the first one's travels whole in `whole`; a missing satrec is a 0 in
+ * `present`. Float64 keeps every number exactly.
  * @param {Array<?object>} satrecs
- * @returns {{count: number, keys: string[], numbers: Float64Array,
- *   otherKeys: string[], others: Array<Array<*>>, present: Uint8Array,
- *   whole: Array<[number, object]>}}
+ * @returns {{count: number, names: string[], keys: string[],
+ *   numbers: Float64Array, otherKeys: string[], others: Array<Array<*>>,
+ *   present: Uint8Array, whole: Array<[number, object]>}}
  */
 export function packSatrecs(satrecs) {
   const count = satrecs.length;
@@ -84,16 +85,37 @@ export function packSatrecs(satrecs) {
     if (fits) present[i] = 1;
     else whole.push([i, satrec]);
   }
-  return { count, keys, numbers, otherKeys, others, present, whole };
+  return { count, names, keys, numbers, otherKeys, others, present, whole };
 }
 
 /**
- * The satrecs packSatrecs packed, null where none was sent.
+ * One object with every satrec field, in the satrec's own order, for
+ * unpackSatrecs to copy. JSON.parse makes it with a fast shape (named
+ * properties), and a spread copy of it keeps that shape: a satrec built from
+ * `{}` with ~100 keyed stores falls to dictionary mode instead, some 2.9×
+ * the memory. Its number fields start as a double so each satrec's doubles
+ * go in without changing the shape.
+ * @param {string[]} names
+ * @param {Set<string>} numberKeys
+ * @returns {object}
+ */
+function satrecTemplate(names, numberKeys) {
+  const fields = names.map(
+    (name) =>
+      `${JSON.stringify(name)}:${numberKeys.has(name) ? '0.5' : 'null'}`,
+  );
+  return JSON.parse(`{${fields.join(',')}}`);
+}
+
+/**
+ * The satrecs packSatrecs packed, null where none was sent. Every unpacked
+ * satrec shares one shape, its fields in the original satrec's order.
  * @param {ReturnType<typeof packSatrecs>} packed
  * @returns {Array<?object>}
  */
 export function unpackSatrecs({
   count,
+  names,
   keys,
   numbers,
   otherKeys,
@@ -103,9 +125,10 @@ export function unpackSatrecs({
 }) {
   const satrecs = new Array(count).fill(null);
   const width = keys.length;
+  const template = satrecTemplate(names, new Set(keys));
   for (let i = 0; i < count; i++) {
     if (!present[i]) continue;
-    const satrec = {};
+    const satrec = { ...template };
     for (let k = 0; k < width; k++) satrec[keys[k]] = numbers[i * width + k];
     for (let k = 0; k < otherKeys.length; k++)
       satrec[otherKeys[k]] = others[k][i];
