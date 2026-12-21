@@ -1045,7 +1045,7 @@ ArrayBuffer or typed array, or a promise of one), `onChange` says when
 something changed, and `setNote(text)` sets one optional line for
 the Runs list. A note shows the Runs tab even when no run came back, so set
 one only when it has something to say. A snapshot holds the shapes the person drew, the files they
-imported, their area groups and their ended runs. Marks a workflow draws are
+imported (with the fields chosen to show under their areas' names), their area groups and their ended runs. Marks a workflow draws are
 not kept. Restoring beside live work gives restored items new ids where they
 would clash, and a failed item is skipped without stopping the rest. Once a
 host listens with `onChange` or puts groups back, Core stops saving groups in

@@ -54,6 +54,7 @@ const fakeLoad = async (f, opts) => {
     name: f.name,
     format: 'geojson',
     entityCount: 2,
+    fields: [[['KIND', 'port']]],
     removed: 0,
     revoke() {},
     mount: () => drawing.mount(),
@@ -816,4 +817,23 @@ test("onChange hears of a live run's readout changing after it succeeded, not of
     days: ['d1', 'd2'],
     shownDayId: 'd2',
   });
+});
+
+test('the lines chosen for a file are kept with it and heard of', async (t) => {
+  const a = page(t);
+  const given = { name: 'sites.geojson', size: 10 };
+  const [out] = await a.geoImport.importFiles([given]);
+  await tick();
+  let calls = 0;
+  a.keep.onChange(() => (calls += 1));
+  a.geoImport.setLines(out.id, ['KIND']);
+  await tick();
+  assert.equal(calls, 1, 'choosing lines is a change to keep');
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  assert.deepEqual(snap.files[0].lines, ['KIND']);
+
+  const b = page(t);
+  await b.keep.restore(snap, { fileBytes: () => given });
+  assert.deepEqual(b.geoImport.list()[0].lines, ['KIND']);
+  assert.deepEqual(b.geoImport.features(out.id)[0].fields, [['KIND', 'port']]);
 });

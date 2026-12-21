@@ -26,7 +26,7 @@ const TWO = {
   })),
 };
 
-function setup() {
+function setup({ fields = [] } = {}) {
   const button = { addEventListener() {}, removeEventListener() {} };
   const document = {
     body: null,
@@ -50,20 +50,32 @@ function setup() {
       name: f.name,
       format: 'geojson',
       entityCount: 2,
+      fields,
       removed: 0,
       revoke() {},
       mount: () => drawing.mount(),
     };
   };
   let published = null;
+  let actions = null;
   const tool = initGeoFileImport({
     viewer,
     load,
     document,
     flyToSource: (_v, d) => flights.push(d),
     publish: (view) => (published = view),
+    connect: (given) => {
+      actions = given;
+      return () => {};
+    },
   });
-  return { tool, flights, loads, published: () => published };
+  return {
+    tool,
+    flights,
+    loads,
+    published: () => published,
+    act: (name, ...args) => actions[name](...args),
+  };
 }
 const file = (name) => ({ name, size: 10 });
 
@@ -159,4 +171,48 @@ test('a Shapefile picked as parts keeps one file of bytes a reload can import', 
   assert.equal(kept.name, 'roads.shp');
   const head = new Uint8Array(await kept.slice(0, 4).arrayBuffer());
   assert.deepEqual([...head], [0x50, 0x4b, 0x03, 0x04], 'its parts zipped');
+});
+
+const FIELDS = [
+  [
+    ['CONTINENT', 'Africa'],
+    ['POP_EST', 58005463],
+  ],
+  undefined,
+];
+
+test("each area carries its feature's own fields from the file", async () => {
+  const t = setup({ fields: FIELDS });
+  const [out] = await t.tool.importFiles([file('a.zip')]);
+  const [first, second] = t.tool.features(out.id);
+  assert.deepEqual(first.fields, FIELDS[0]);
+  assert.equal(second.fields, null);
+  const shown = t.published().files[0];
+  assert.deepEqual(shown.features[0].fields, FIELDS[0]);
+  assert.deepEqual(shown.lines, []);
+});
+
+test('the lines chosen for a file are published with it, up to three', async () => {
+  const t = setup({ fields: FIELDS });
+  const [out] = await t.tool.importFiles([file('a.zip')]);
+  assert.equal(
+    t.act('setGeoImportLines', out.id, ['POP_EST', 'CONTINENT', 'POP_EST', 'A', 'B']),
+    true,
+  );
+  assert.deepEqual(t.published().files[0].lines, ['POP_EST', 'CONTINENT', 'A']);
+  assert.deepEqual(t.tool.list()[0].lines, ['POP_EST', 'CONTINENT', 'A']);
+  assert.equal(t.act('setGeoImportLines', 'import-99', ['A']), false);
+  t.act('setGeoImportLines', out.id, []);
+  assert.deepEqual(t.published().files[0].lines, []);
+});
+
+test('a restored file keeps the lines chosen for it', async () => {
+  const t = setup({ fields: FIELDS });
+  await t.tool.importFiles([file('a.zip')], {
+    restore: [
+      { id: 'import-4', color: '#123456', visible: true, lines: ['CONTINENT', 7] },
+    ],
+  });
+  assert.deepEqual(t.published().files[0].lines, ['CONTINENT']);
+  assert.deepEqual(t.tool.features('import-4')[0].fields, FIELDS[0]);
 });

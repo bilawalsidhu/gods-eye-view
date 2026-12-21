@@ -11,6 +11,7 @@ import {
   removeImportedDrawing,
   showImportedDrawing,
 } from '../data/geoImportPins.js';
+import { fileLines } from '../data/geoImportShared.js';
 import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
 import { flyToFootprint } from './flyToDataSource.js';
@@ -161,7 +162,8 @@ export function initGeoFileImport({
 
   /**
    * One file's features as areas: `import:<file>:<index>` ids, the file they
-   * came from, and their name as their only property. Kept per drawing.
+   * came from, their name as their only property, and their own fields from
+   * the file (`[name, value]` pairs, or null). Kept per drawing.
    */
   function featuresOf(item) {
     if (!item?.drawing?.features) return [];
@@ -175,6 +177,7 @@ export function initGeoFileImport({
           geometry: feature.geometry,
           source: { importId: item.id, name: item.name },
           properties: feature.name ? { name: feature.name } : {},
+          fields: item.fields?.[feature.index] ?? null,
         }),
       ),
     );
@@ -195,6 +198,8 @@ export function initGeoFileImport({
           visible: Boolean(item.visible),
           count: list.length,
           features: markRaw([...list]),
+          // The fields shown under each of its areas' names.
+          lines: [...item.lines],
         };
       }),
       rows: imports.map((item) => ({
@@ -247,6 +252,15 @@ export function initGeoFileImport({
     if (item.visible) scheduleGround();
     present();
     render();
+    return true;
+  }
+
+  /** Choose the fields shown under the names of one file's areas. */
+  function setLines(id, names) {
+    const item = find(id);
+    if (!item) return false;
+    item.lines = fileLines(names);
+    present();
     return true;
   }
 
@@ -314,10 +328,11 @@ export function initGeoFileImport({
    * Import files, one after another. Returns one outcome per file, counting
    * a Shapefile's parts chosen together as one.
    * @param {Iterable<File>} files
-   * @param {{restore?: Array<{id: string, color: string, visible: boolean}>}}
-   *   [options] `restore[i]` gives `files[i]` back the id, color and shown
-   *   state it had before a reload, without flying the camera. An id already
-   *   in use is ignored and the file takes a fresh one.
+   * @param {{restore?: Array<{id: string, color: string, visible: boolean,
+   *   lines?: string[]}>}} [options] `restore[i]` gives `files[i]` back the
+   *   id, color, shown state and chosen lines it had before a reload, without
+   *   flying the camera. An id already in use is ignored and the file takes
+   *   a fresh one.
    * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
    *   removed?: number, error?: string}>>}
    */
@@ -416,6 +431,8 @@ export function initGeoFileImport({
         format: loaded.format,
         ownStyles: loaded.format === 'kml' || loaded.format === 'kmz',
         entityCount: loaded.entityCount,
+        fields: Array.isArray(loaded.fields) ? loaded.fields : null,
+        lines: fileLines(saved?.lines),
         removed: loaded.removed || 0,
         color,
         visible: saved ? saved.visible !== false : true,
@@ -477,6 +494,7 @@ export function initGeoFileImport({
     removeGeoImport: remove,
     flyToGeoImportFeature: (id, index) => handle.flyToFeature(id, index),
     highlightGeoImportFeature: highlightFeature,
+    setGeoImportLines: setLines,
   });
 
   // ---- drop onto the globe ----------------------------------------------
@@ -527,15 +545,19 @@ export function initGeoFileImport({
     /** The `File` the person gave for an imported file, or null. */
     fileBytes: (id) => find(id)?.source ?? null,
     list: () =>
-      imports.map(({ id, name, format, entityCount, removed, visible }) => ({
-        id,
-        name,
-        format,
-        entityCount,
-        removed,
-        visible,
-      })),
+      imports.map(
+        ({ id, name, format, entityCount, removed, visible, lines }) => ({
+          id,
+          name,
+          format,
+          entityCount,
+          removed,
+          visible,
+          lines: [...lines],
+        }),
+      ),
     setVisible,
+    setLines,
     flyTo,
     remove,
     /** One file's features as areas (see `featuresOf`); empty when gone. */
