@@ -704,6 +704,20 @@ const atlasTextures = new WeakMap();
 // Primitives currently holding an atlas GPU texture across all contexts.
 const activeAtlasPrimitives = new Set();
 
+/**
+ * Let the atlas's backing canvas go once no primitive needs it: every one
+ * holding an atlas texture holds the atlas's current version (or none holds
+ * one). The pixels are on the GPU then; the canvas is drawn again, the same,
+ * only when the atlas changes or a context without the current version's
+ * texture needs one.
+ */
+function releaseUploadedAtlas() {
+  const version = iconAtlas.version;
+  for (const primitive of activeAtlasPrimitives)
+    if (primitive._atlasVersion !== version) return;
+  iconAtlas.releaseCanvas();
+}
+
 /** Destroy a Cesium GPU resource once, tolerating already-destroyed handles. */
 function destroyResource(resource) {
   if (resource && !resource.isDestroyed?.()) resource.destroy();
@@ -1319,13 +1333,16 @@ export class IconSetPrimitive {
         iconAtlas.version === this._atlasVersion)
     )
       return;
-    const canvas = iconAtlas.ensureCanvas();
-    if (!canvas) return;
+    // The current version's texture in this context, when a set has made it,
+    // needs no canvas; else the canvas is read (drawn) first, then `version`.
+    let entry = atlasTextures.get(context)?.get(iconAtlas.version);
+    const canvas = entry ? null : iconAtlas.ensureCanvas();
+    if (!entry && !canvas) return;
     this._releaseAtlas(false);
     let versions = atlasTextures.get(context);
     if (!versions) atlasTextures.set(context, (versions = new Map()));
     const version = iconAtlas.version;
-    let entry = versions.get(version);
+    entry = versions.get(version);
     if (!entry) {
       const texture = new Cesium.Texture({
         context,
@@ -1349,6 +1366,7 @@ export class IconSetPrimitive {
     this._texture = entry.texture;
     for (let slot = 0; slot < MAX_ICON_SLOTS; slot++)
       Cesium.Cartesian4.unpack(iconAtlas.rects, slot * 4, this._slots[slot]);
+    releaseUploadedAtlas();
   }
 
   _releaseAtlas(releaseBacking = true) {
@@ -1364,13 +1382,8 @@ export class IconSetPrimitive {
       this._atlasVersion = -1;
       this._texture = null;
     }
-    if (
-      activeAtlasPrimitives.delete(this) &&
-      releaseBacking &&
-      activeAtlasPrimitives.size === 0
-    ) {
-      iconAtlas.releaseCanvas();
-    }
+    if (activeAtlasPrimitives.delete(this) && releaseBacking)
+      releaseUploadedAtlas();
   }
 
   _releaseViewSheet(index) {
