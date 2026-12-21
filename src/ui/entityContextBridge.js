@@ -188,7 +188,8 @@ function cardHeightM(card) {
  *   `pickWorld` at several points of one drawn frame without waiting on the
  *   GPU, answered a frame or two later; null where it cannot, and Inspect's
  *   view is then read with `pickWorld`. The answer is null when the renderer
- *   is gone.
+ *   is gone; a failed read rejects, and the newest read then picks with
+ *   `pickWorld`.
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -1557,25 +1558,37 @@ export function installEntityContext({
       return;
     }
     const changes = cameraChanges;
+    // A later read publishes instead; a hidden Inspect is read again when it
+    // shows. Either way this answer, or its failure, is dropped.
+    const dropped = () => disposed || read !== viewRead || !inspectShown();
+    const publish = (hitAt) =>
+      publishView(
+        {
+          pose,
+          footprint,
+          manualInputCount,
+          inspect,
+          settled: settled && changes === cameraChanges,
+        },
+        hitAt,
+      );
     pending
-      .then((hits) => {
-        // Null: the renderer went away first. A later read publishes
-        // instead; a hidden Inspect is read again when it shows.
-        if (!hits || disposed || read !== viewRead || !inspectShown()) return;
-        const byPoint = new Map(
-          VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
-        );
-        publishView(
-          {
-            pose,
-            footprint,
-            manualInputCount,
-            inspect,
-            settled: settled && changes === cameraChanges,
-          },
-          (x, y) => byPoint.get(`${x},${y}`),
-        );
-      })
+      .then(
+        (hits) => {
+          // Null: the renderer went away first.
+          if (!hits || dropped()) return;
+          const byPoint = new Map(
+            VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
+          );
+          publish((x, y) => byPoint.get(`${x},${y}`));
+        },
+        () => {
+          // A failed read: the newest picks synchronously, point by point as
+          // the synchronous read does (side rows only for a missed top corner).
+          if (dropped()) return;
+          publish((x, y) => pickWorld?.(viewer, x, y));
+        },
+      )
       .catch(() => {});
   };
   /** Publish a view read: its camera, and the ground from `hitAt(x, y)`. */
