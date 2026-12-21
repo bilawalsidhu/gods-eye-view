@@ -5,6 +5,12 @@ import {
   readKmlFeatures,
   readKmlFields,
 } from './geoImportFeatures.js';
+import {
+  firstFittingFeatures,
+  roundedTolerance,
+  simplifyGeoJson,
+  simplifyToFit,
+} from './geoImportFit.js';
 import { settleImportedDrawing } from './geoImportPins.js';
 import {
   bundleShapefileFiles,
@@ -41,6 +47,11 @@ const MAX_KMZ_INFLATED_BYTES = 120 * 1024 * 1024;
 export const MAX_IMPORTED_FILES = 12;
 /** Most vertices (points of every line, ring and marker) in one file. */
 export const MAX_IMPORT_POSITIONS = 250_000;
+/**
+ * Most vertices read from a GeoJSON, GPX or Shapefile before it is refused
+ * outright. Up to here a file over the limits can still be fitted to them.
+ */
+const MAX_READ_POSITIONS = 8 * MAX_IMPORT_POSITIONS;
 /** Most normalized style definitions and local image links in one KML/KMZ. */
 const MAX_KML_LINKS = 2_000;
 /** What the file picker offers. */
@@ -363,6 +374,69 @@ function prepareGeoJson(geojson) {
       }
     }
   }
+}
+
+/** A fit a caller asked for, if it is one: `{simplify: metres}` or `{first: count}`. */
+function fitOf(fit) {
+  if (Number.isFinite(fit?.simplify) && fit.simplify > 0)
+    return { simplify: fit.simplify };
+  if (Number.isInteger(fit?.first) && fit.first > 0)
+    return { first: fit.first };
+  return null;
+}
+
+/**
+ * Bring a file over the shape or point limits under them as `fit` asks, or
+ * refuse it. The refusal of a file that can be fitted carries `overLimit`:
+ * its counts and the ways it fits, for the person to choose from.
+ * @returns {{simplify: number}|{first: number}} The fit made.
+ */
+function fitToLimits(geojson, size, fit, name) {
+  const shapesOver =
+    size.features > MAX_IMPORT_ENTITIES || size.entities > MAX_IMPORT_ENTITIES;
+  const refusal = () =>
+    overLimitError({
+      over:
+        size.features > MAX_IMPORT_ENTITIES
+          ? 'features'
+          : size.entities > MAX_IMPORT_ENTITIES
+            ? 'entities'
+            : 'positions',
+      features: size.features,
+    });
+  const limits = { maxPositions: MAX_IMPORT_POSITIONS };
+  if (fit?.first) {
+    const count = Math.min(fit.first, firstFittingFeatures(geojson, limits));
+    if (!count) throw refusal();
+    geojson.features.length = count;
+    return { first: count };
+  }
+  if (fit?.simplify && !shapesOver) {
+    simplifyGeoJson(geojson, fit.simplify);
+    if (countGeoJsonGeometry(geojson).over) throw refusal();
+    return { simplify: fit.simplify };
+  }
+  const first = firstFittingFeatures(geojson, limits);
+  const plan = shapesOver ? null : simplifyToFit(geojson, limits);
+  if (!first && !plan) throw refusal();
+  const error = refusal();
+  error.overLimit = {
+    name,
+    over: shapesOver ? 'shapes' : 'positions',
+    shapes:
+      shapesOver && size.features <= MAX_IMPORT_ENTITIES
+        ? size.entities
+        : size.features,
+    points: size.positions,
+    limit: shapesOver ? MAX_IMPORT_ENTITIES : MAX_IMPORT_POSITIONS,
+    first,
+    simplify: plan && {
+      tolerance: plan.tolerance,
+      distance: roundedTolerance(plan.tolerance),
+      positions: plan.positions,
+    },
+  };
+  throw error;
 }
 
 /** Inflate raw-deflate bytes with the platform's stream, stopping at `maxBytes`. */
@@ -1154,17 +1228,27 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
 /**
  * Load a ground footprint, retaining explicit KML altitude modes. Call mount
  * to draw it; revoke owns the drawing and blob cleanup.
+ *
+ * A GeoJSON, GPX or Shapefile over the shape or point limits is refused with
+ * `overLimit` on the error (see `fitToLimits`) unless `fit` says how to fit
+ * it: `{simplify: metres}` simplifies every line and ring at that detail
+ * step, `{first: count}` keeps the first shapes. A file within the limits
+ * ignores `fit`.
  * @param {File|Blob & {name?: string}} file
- * @param {{viewer: object, color?: string}} options `color` is a CSS color.
+ * @param {{viewer: object, color?: string, signal?: AbortSignal,
+ *   fit?: {simplify: number}|{first: number}}} options `color` is a CSS color.
  * @returns {Promise<{drawing: object, name: string,
  *   format: string, entityCount: number, fields: Array<Array|undefined>,
- *   removed: number, mount: Function, revoke: Function}>} `fields[i]`: the
- *   own fields of the file's feature `i` (`importFields`), when it has any.
+ *   removed: number, mount: Function, revoke: Function, fit: object|null,
+ *   simplified?: number}>} `fields[i]`: the own fields of the file's feature
+ *   `i` (`importFields`), when it has any; `fit`, the fit made;
+ *   `simplified`, its detail step as people read it, in metres.
  */
 export async function loadGeoFile(
   file,
-  { viewer, color = '#39d0ff', signal } = {},
+  { viewer, color = '#39d0ff', signal, fit = null } = {},
 ) {
+  fit = fitOf(fit);
   signal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(60_000)])
     : AbortSignal.timeout(60_000);
@@ -1198,6 +1282,7 @@ export async function loadGeoFile(
   let read;
   let fields = [];
   let removed = 0;
+  let fitted = null;
   try {
     let entries;
     let main;
@@ -1223,20 +1308,39 @@ export async function loadGeoFile(
       let geojson;
       if (format === 'shp') {
         const converted = shapefilesToGeoJson(shapefiles, {
-          maxPositions: MAX_IMPORT_POSITIONS,
+          maxPositions: MAX_READ_POSITIONS,
         });
         if (converted.over) throw overLimitError({ over: 'positions' });
         geojson = converted.geojson;
         shapefiles = null;
       } else if (format === 'gpx') {
-        geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'));
+        geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'), {
+          maxFeatures: MAX_READ_POSITIONS,
+          maxPositions: MAX_READ_POSITIONS,
+        });
       } else {
         geojson = parseGeoJsonText(new TextDecoder().decode(bytes));
       }
-      const size = countGeoJsonGeometry(geojson);
+      const size = countGeoJsonGeometry(geojson, {
+        maxFeatures: Infinity,
+        maxEntities: Infinity,
+        maxPositions: MAX_READ_POSITIONS,
+      });
       if (size.over) throw overLimitError(size);
       if (!size.positions)
         throw new GeoImportError(msg('That file has nothing to draw.'));
+      if (
+        size.features > MAX_IMPORT_ENTITIES ||
+        size.entities > MAX_IMPORT_ENTITIES ||
+        size.positions > MAX_IMPORT_POSITIONS
+      ) {
+        // Reading, fitting and drawing a large file each take a moment: let
+        // the page paint between them.
+        await new Promise((resolve) => setTimeout(resolve));
+        fitted = fitToLimits(geojson, size, fit, name);
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      // After any fit, so the fields stay with the features kept.
       fields = geoJsonFields(geojson);
       prepareGeoJson(geojson);
       bytes = null;
@@ -1294,6 +1398,10 @@ export async function loadGeoFile(
     revoke,
     mount: () => drawn.drawing.mount(),
     refreshGround: drawn.refreshGround,
+    fit: fitted,
+    ...(fitted?.simplify
+      ? { simplified: roundedTolerance(fitted.simplify) }
+      : {}),
   };
 }
 

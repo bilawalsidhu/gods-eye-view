@@ -828,11 +828,18 @@ test('GPX past the point limit is refused while reading, before anything is draw
 });
 
 test('a point-limit refusal words its feature count with its plural', async () => {
-  const line = (length) => ({
+  // Four-point rings: nothing to simplify, and the first shape alone is over
+  // the limit, so nothing can fit and the file is refused.
+  const cloud = (length) => ({
     type: 'Feature',
     geometry: {
-      type: 'LineString',
-      coordinates: Array.from({ length }, () => [0, 0]),
+      type: 'Polygon',
+      coordinates: Array.from({ length: Math.ceil(length / 4) }, () => [
+        [0, 0],
+        [0.001, 0],
+        [0, 0.001],
+        [0, 0],
+      ]),
     },
   });
   const refusal = async (features) => {
@@ -849,10 +856,9 @@ test('a point-limit refusal words its feature count with its plural', async () =
     }
     assert.fail('no refusal');
   };
-  const half = MAX_IMPORT_POSITIONS / 2 + 1;
   for (const [features, count, shown] of [
-    [[line(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
-    [[line(half), line(half)], 2, 'features'],
+    [[cloud(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
+    [[cloud(MAX_IMPORT_POSITIONS + 1), cloud(4)], 2, 'features'],
   ]) {
     const error = await refusal(features);
     assert.ok(error instanceof GeoImportError);
