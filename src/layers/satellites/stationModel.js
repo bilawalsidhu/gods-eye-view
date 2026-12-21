@@ -481,6 +481,7 @@ export function createStationModel(
   let companionRingFaded = null;
   const scratchPosition = vec();
   const scratchMountCentre = vec();
+  const scratchCompanion = vec();
   /**
    * The station's dot, read into copies of the model's own (`pointInto`):
    * for the frame's update, and for the companion scan it runs, which reads
@@ -836,12 +837,12 @@ export function createStationModel(
     suppress,
   ) {
     if (noradId === norad) return;
-    const point = layerState._points.get(noradId);
-    if (!point?.pos) return;
+    // The dot read into the scan's own vector, never the host's object.
+    if (!pointInto(parts.rendering, noradId, scratchCompanion)) return;
     const entry = layerState._catalog.get(noradId);
     if (entry?.group === 'dense') return;
     let docked = false;
-    if (distance(point.pos, stationPosition) <= spec.companionCoarseM) {
+    if (distance(scratchCompanion, stationPosition) <= spec.companionCoarseM) {
       const teme = _temeKm(entry?.satrec, date);
       docked =
         Boolean(teme) &&
