@@ -1702,6 +1702,94 @@ function _pushOrbitalRows(source, layerId, renderIdentities) {
 }
 
 /**
+ * Whether a row from `from` on needs the satellites' source collected
+ * whole: a packed object with no id, named by its row's index, which the
+ * satellites' rows left out would move to another (and so to another's
+ * box and label).
+ */
+function _rowsAfterOrbitalNeedWhole(from) {
+  for (let r = from; r < _rowCount; r++) {
+    const cols = _rowCols[r];
+    if (!cols.packed) continue;
+    const obj = cols.records[_rowSlot[r]];
+    if ((obj.sourceId ?? obj.id) == null) return true;
+  }
+  return false;
+}
+
+/** The rows after the satellites', kept while those are collected whole. */
+const _keptRowCols = [];
+const _keptRowLayer = [];
+const _keptRowMod = [];
+let _keptRowSlot = new Int32Array(64);
+let _keptRowGen = new Uint32Array(64);
+let _keptRowXYZ = new Float64Array(64 * 3);
+let _keptRowSeenAbove = new Float64Array(64);
+
+/**
+ * Collect the satellites' source whole (`_pushSourceRows`, by `query`) in
+ * place of its rows read by its slots (`start` to before `end`), the rows
+ * after them pushed again after it as they were: the rows a collection of
+ * every satellite has, in its order and at its indexes. Its satellites are
+ * then placed by the sweep, as every row is, none left for the aperture.
+ */
+function _collectOrbitalWhole(start, end, query) {
+  const source = _orbitalSlots.source;
+  const layerId = _orbitalSlots.layerId;
+  const mod = _orbitalSlots.mod;
+  _releaseOrbitalSlots();
+  const n = _rowCount;
+  const kept = n - end;
+  if (_keptRowSlot.length < kept) {
+    let cap = _keptRowSlot.length * 2;
+    while (cap < kept) cap *= 2;
+    _keptRowSlot = new Int32Array(cap);
+    _keptRowGen = new Uint32Array(cap);
+    _keptRowXYZ = new Float64Array(cap * 3);
+    _keptRowSeenAbove = new Float64Array(cap);
+  }
+  for (let k = 0; k < kept; k++) {
+    const r = end + k;
+    _keptRowCols[k] = _rowCols[r];
+    _keptRowLayer[k] = _rowLayer[r];
+    _keptRowMod[k] = _rowMod[r];
+    _keptRowSlot[k] = _rowSlot[r];
+    _keptRowGen[k] = _rowGen[r];
+    _keptRowXYZ[k * 3] = _rowXYZ[r * 3];
+    _keptRowXYZ[k * 3 + 1] = _rowXYZ[r * 3 + 1];
+    _keptRowXYZ[k * 3 + 2] = _rowXYZ[r * 3 + 2];
+    _keptRowSeenAbove[k] = _rowSeenAbove[r];
+  }
+  // Back to the rows before the satellites', and their runs.
+  _rowCount = start;
+  while (
+    _spanCount > 0 &&
+    (_spanCount === 1 ? 0 : _spanEnds[_spanCount - 2]) >= start
+  ) {
+    _spanCount--;
+    _spanIds[_spanCount] = undefined;
+    _spanMods[_spanCount] = undefined;
+  }
+  if (_spanCount > 0 && _spanEnds[_spanCount - 1] > start)
+    _spanEnds[_spanCount - 1] = start;
+  _collectingMod = mod;
+  _pushSourceRows(source, layerId, query);
+  for (let k = 0; k < kept; k++) {
+    _collectingMod = _keptRowMod[k];
+    const at = _rowCount;
+    _pushRow(_keptRowCols[k], _keptRowSlot[k], _keptRowLayer[k]);
+    _rowGen[at] = _keptRowGen[k];
+    _rowXYZ[at * 3] = _keptRowXYZ[k * 3];
+    _rowXYZ[at * 3 + 1] = _keptRowXYZ[k * 3 + 1];
+    _rowXYZ[at * 3 + 2] = _keptRowXYZ[k * 3 + 2];
+    _rowSeenAbove[at] = _keptRowSeenAbove[k];
+    _keptRowCols[k] = undefined;
+    _keptRowLayer[k] = undefined;
+    _keptRowMod[k] = undefined;
+  }
+}
+
+/**
  * Whether collecting every row of the satellites' source would have made
  * one (`_pushSourceRows`).
  */
@@ -3847,6 +3935,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
   _beginRows();
   _cappedQuery.mode = label;
   _uncappedQuery.mode = label;
+  // The rows of the satellites' source read by its slots, and its query.
+  let orbitalStart = 0;
+  let orbitalEnd = 0;
+  let orbitalQuery = null;
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
@@ -3876,9 +3968,12 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     }
     if (source !== null) {
       if (!byId) {
-        if (layerId === 'satellites' && _orbitalSlotsReadable(source, query))
+        if (layerId === 'satellites' && _orbitalSlotsReadable(source, query)) {
+          orbitalStart = _rowCount;
           _pushOrbitalRows(source, layerId, renderIdentities);
-        else _pushSourceRows(source, layerId, query);
+          orbitalEnd = _rowCount;
+          orbitalQuery = query;
+        } else _pushSourceRows(source, layerId, query);
         continue;
       }
       _beginSeenSlots(source);
@@ -3959,6 +4054,10 @@ function _collectNonSolveDetectableObjects(renderIdentities) {
     }
     packed.trim();
   }
+  // A row after the satellites' that their rows left out would move: every
+  // satellite is collected as before (`_collectOrbitalWhole`).
+  if (_orbitalSlots.source !== null && _rowsAfterOrbitalNeedWhole(orbitalEnd))
+    _collectOrbitalWhole(orbitalStart, orbitalEnd, orbitalQuery);
   _collectingMod = null;
   _orbitalRowsElided =
     _rowCount === 0 &&
