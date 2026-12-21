@@ -1791,7 +1791,9 @@ export function createGpuIcons({
     // What each row's segment and course easing were last drawn from, by
     // id, in objects of its own (`createMoved`): written on every segment
     // write, whatever wrote it, and read to write the row again when the
-    // set's epoch moves (`rewriteMoving`).
+    // set's epoch moves (`rewriteMoving`). A moved row's is its `moved` one
+    // too (`move`): an item written over it is first handed over, its move
+    // made inactive, so the two never differ while the move is active.
     const drawn = new Map();
     // A moved row's id, height and motion, as `writeGround` reads it.
     const groundView = { id: undefined, height: undefined, motion: undefined };
@@ -2635,8 +2637,11 @@ export function createGpuIcons({
           const move = at(k);
           const row = set.row(move.id);
           if (row < 0) continue;
-          let own = moved.get(move.id);
-          if (!own) moved.set(move.id, (own = createMoved(move.id)));
+          // Taken once, into what the row is drawn from (`drawn`), which
+          // is then its move too: `writeMoving` below copies nothing.
+          let own = drawn.get(move.id);
+          if (!own) drawn.set(move.id, (own = createMoved(move.id)));
+          if (moved.get(move.id) !== own) moved.set(move.id, own);
           takeMove(own, move);
           own.active = true;
           // Its next item write compares with nothing, so writes it.
