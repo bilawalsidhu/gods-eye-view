@@ -78,6 +78,8 @@ export function createSelection({
    * geometry stands, unless the kept one came from the site's own read
    * (`siteFootprint`): a view's tiles hold only the part in view, and never
    * replace it.
+   * A site selected ahead of the names pack (`markerPending`) takes its name
+   * and point from the record the pack settled, on the kept geometry.
    * The list stands as it is once the site is out of `box`.
    * @param {Array<object>} records The refresh's records.
    * @param {object} [box] The view box the refresh covers; none checks no view.
@@ -85,7 +87,7 @@ export function createSelection({
    */
   function retainSelected(records, box = null) {
     layerState.retained = null;
-    const kept = layerState.selectedGeometry;
+    let kept = layerState.selectedGeometry;
     const selectedId = layerState.selectedId;
     // A read that failed, or lost a tile, is tried again with each refresh:
     // for a site still a bare point too, which has nothing kept.
@@ -111,6 +113,32 @@ export function createSelection({
       if (!kept.siteFootprint && installationHasGeometry(record))
         return records;
       replaced.add(record);
+    }
+    if (kept.markerPending) {
+      const matches = [...replaced].filter((record) => !record.markerPending);
+      const settled =
+        matches.find((record) => record.id === kept.id) ?? matches[0];
+      if (settled) {
+        kept = {
+          ...settled,
+          id: kept.id,
+          pointOnly: kept.pointOnly,
+          footprint: kept.footprint,
+          footprints: kept.footprints,
+          outlineLines: kept.outlineLines,
+          tileZoom: kept.tileZoom,
+          siteFootprint: kept.siteFootprint,
+          wholeFootprint: kept.wholeFootprint,
+        };
+        layerState.selectedGeometry = kept;
+        // Its extent is known only now: a footprint read before stopped at
+        // the view's part of it.
+        if (lacksFootprint(kept)) {
+          if (layerState.footprintLookup?.id === kept.id)
+            layerState.footprintLookup.state = 'failed';
+          resolveFootprint(kept.id, kept);
+        }
+      }
     }
     // What the kept record stands in for, put back when it is deselected
     // (rendering.js `releaseRetained`).

@@ -151,6 +151,7 @@ function harness(t) {
   );
   const tileReads = [];
   let gate = null;
+  let namesGate = null;
   let failTiles = false;
   let loseTile = false;
   let loseTilesOf = null;
@@ -159,10 +160,13 @@ function harness(t) {
       new Response(JSON.stringify({ code: 'OVERPASS_NOT_CONFIGURED' }), {
         status: 503,
       }),
-    loadNames: async () => ({
-      records: names,
-      byId: new Map(names.map((record) => [record.osmKey, record])),
-    }),
+    loadNames: async () => {
+      await namesGate;
+      return {
+        records: names,
+        byId: new Map(names.map((record) => [record.osmKey, record])),
+      };
+    },
     mapTiles: fakeMapTiles(AREAS, tileReads, async () => {
       await gate;
       if (failTiles) throw new Error('tiles unavailable');
@@ -203,6 +207,16 @@ function harness(t) {
       return () => {
         gate = null;
         release();
+      };
+    },
+    /** Hold the names pack until the returned release is called and applied. */
+    holdNames() {
+      let release;
+      namesGate = new Promise((resolve) => (release = resolve));
+      return async () => {
+        namesGate = null;
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 20));
       };
     },
     failTiles(failing) {
@@ -377,6 +391,28 @@ test("the selected card's title and lines stay as selected while other parcels c
   assert.deepEqual(h.state.recordById.get(SELECTED).memberNames, [
     'Kaserne Nord',
   ]);
+});
+
+test('a site selected before the names pack loads takes its name once it has, on its whole footprint', async (t) => {
+  const h = harness(t);
+  const release = h.holdNames();
+  await h.load(INSIDE);
+  const id = [...h.state.recordById.values()].find((record) =>
+    record.id.includes(SELECTED.split(':').at(-1)),
+  ).id;
+  await h.select(id);
+  assert.equal(h.state.recordById.get(id).markerPending, true);
+  assert.notEqual(h.state.recordById.get(id).name, 'Truppenübungsplatz');
+  await release();
+  // Its extent came with the name: the footprint is read again, to its end.
+  await h.state.footprintLookup?.done;
+  assert.equal(h.card(id).title, 'Truppenübungsplatz');
+  assert.ok(!h.state.recordById.get(id).markerPending);
+  assertWhole(h, id);
+  // It holds with the next refresh, and goes with the selection.
+  await h.load(EAST_EDGE);
+  assert.equal(h.card(id).title, 'Truppenübungsplatz');
+  assertWhole(h, id);
 });
 
 test('selecting another site moves the kept geometry to it', async (t) => {
