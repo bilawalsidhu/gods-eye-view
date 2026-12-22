@@ -139,7 +139,15 @@ export const getRecentImagery = defineTool({
     return {
       summary: `Most recent image of ${area.label}: ${sensor}, ${candidate.day}, ${quality}${reason === 'overview' ? '' : `, ${cloud}`}.${line}`,
       data: {
-        view: suggestView(services, { area, layers: ['recent-imagery'] }),
+        view: suggestView(services, {
+          area,
+          layers: ['recent-imagery'],
+          // The link opens on the picture this answer shows.
+          recentImagery: {
+            ...box,
+            days: [`${candidate.product}:${candidate.day}`],
+          },
+        }),
         area: area.label,
         image: {
           product: candidate.product,
