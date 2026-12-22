@@ -97,6 +97,9 @@ function fakeAnnotations() {
           : 'voice';
         const mark = {
           id: `anno-${(seq += 1)}`,
+          type: spec.type,
+          manual: spec.manual === true,
+          owner: spec.owner || null,
           ring: spec.ring,
           // As the engine does: a drawn area's label carries its size after
           // the person's own name.
@@ -311,6 +314,93 @@ test('"the area I drew" is the newest hand-drawn outline, never a voice outline'
     areaId: 'area-99',
   });
   assert.equal(expired.code, 'AREA_UNKNOWN');
+});
+
+/** Shapes on the board, `annotations.selectedId` the one selected. */
+async function drawnBoard(specs, options = {}) {
+  const annotations = fakeAnnotations();
+  annotations.getSelectedId = () => annotations.selectedId ?? null;
+  const made = makeAreas({ annotations, ...options });
+  await annotations.annotate(specs);
+  const ask = () => made.areas.resolveAreaScope({ kind: 'drawn' });
+  return { ...made, ask };
+}
+const drawnArea = (label, at, extra = {}) => ({
+  type: 'area',
+  manual: true,
+  ring: square(at, at, at + 1, at + 1),
+  label,
+  ...extra,
+});
+const YARD = drawnArea('Yard', 0);
+const DEPOT = drawnArea('Depot', 2);
+const PIN = { type: 'pin', manual: true, label: 'Gate' };
+const LINE = { type: 'route', manual: true, label: 'Fence' };
+
+test('the drawn area is the selected shape, else the newest', async () => {
+  const { annotations, ask } = await drawnBoard([YARD, DEPOT]);
+  assert.equal((await ask()).area.name, 'Depot', 'nothing selected: newest');
+  annotations.selectedId = 'anno-1';
+  const older = await ask();
+  assert.equal(older.area.name, 'Yard', 'the older one, selected');
+  assert.equal(pointInPreparedArea(older.area.prepared, 0.5, 0.5), true);
+  assert.equal(pointInPreparedArea(older.area.prepared, 2.5, 2.5), false);
+});
+
+test('a drawn shape whose card is open is the drawn area; the one picked on the map wins', async () => {
+  let card = { identity: { id: 'drawn:anno-1' } };
+  const { annotations, ask } = await drawnBoard([YARD, DEPOT], {
+    openCard: () => card,
+  });
+  assert.equal((await ask()).area.name, 'Yard');
+  annotations.selectedId = 'anno-2';
+  assert.equal((await ask()).area.name, 'Depot');
+  annotations.selectedId = null;
+  card = { identity: { id: 'anno-1' } };
+  assert.equal((await ask()).area.name, 'Depot', 'another card selects none');
+});
+
+test('a hidden shape is never the drawn area, even with its card open', async () => {
+  const { annotations, ask } = await drawnBoard([YARD, DEPOT], {
+    openCard: () => ({ identity: { id: 'drawn:anno-2' } }),
+  });
+  annotations.marks[1].hidden = true;
+  assert.equal((await ask()).area.name, 'Yard');
+  annotations.marks[0].hidden = true;
+  const none = await ask();
+  assert.equal(none.code, 'NO_DRAWN_AREA');
+  assert.equal(none.error, 'Draw or select a shape first.');
+});
+
+test("a run's own outline on the map is not the drawn area", async () => {
+  const buffer = drawnArea('Buffer', 4, { owner: 'workflow' });
+  const { ask } = await drawnBoard([YARD, buffer]);
+  assert.equal((await ask()).area.name, 'Yard');
+  const alone = await drawnBoard([buffer]);
+  assert.equal((await alone.ask()).code, 'NO_DRAWN_AREA');
+});
+
+test('a pin or a line has no area to count in', async () => {
+  const pin = await drawnBoard([PIN]);
+  assert.equal((await pin.ask()).error, 'Draw or select a shape first.');
+  const { annotations, ask } = await drawnBoard([YARD, PIN, LINE]);
+  assert.equal((await ask()).area.name, 'Yard', 'not selected: passed over');
+  for (const id of ['anno-2', 'anno-3']) {
+    annotations.selectedId = id;
+    const refused = await ask();
+    assert.equal(refused.code, 'NO_DRAWN_AREA');
+    assert.equal(
+      refused.error,
+      'The selected shape has no area to count in. Select or draw an area.',
+    );
+  }
+});
+
+test('a selected outline that is not hand-drawn leaves the newest drawn area', async () => {
+  const { areas, annotations, ask } = await drawnBoard([YARD, DEPOT]);
+  await areas.resolveAreaAction({ query: 'Bagmati', draw: true });
+  annotations.selectedId = 'anno-3';
+  assert.equal((await ask()).area.name, 'Depot');
 });
 
 test('an ambiguous name returns candidates for the model to ask about', async () => {

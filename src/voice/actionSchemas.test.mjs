@@ -108,7 +108,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
     // run_workflow's where names drawn ("my area").
     // run_workflow adds satellite, for a workflow whose Setup takes one.
-    '9b89bd0c55c0c77a93d053f41684c628981e22554e81231fdd2eb341306e31ce',
+    // analyst_query's drawn scope names "my area" and the selected one.
+    '6efd8708841be7aae5c30dcc7070d5b990f1c141d60ffa5a5551b2a5c95f9cf6',
   );
 });
 
