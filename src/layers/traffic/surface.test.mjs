@@ -578,6 +578,55 @@ test('heights are measured only once the user stops moving the eye; a follow kee
   assert.ok(sampledWhileMoving.length >= 2, 'a follow keeps measuring');
 });
 
+test('an eye that never rests still has its heights measured, and known ones are placed at once', async () => {
+  const stations = [
+    [0.02, 0],
+    [0.0205, 0],
+    [0.021, 0],
+  ];
+  const tileset = { show: true, tilesLoaded: true };
+  const cam = {
+    positionCartographic: { longitude: 0, latitude: 0, height: 3000 },
+    direction: { x: 0, y: 0, z: -1 },
+    followed: null,
+  };
+  let samples = 0;
+  const scene = {
+    globe: { show: false },
+    primitives: { length: 1, get: () => tileset },
+    sampleHeightSupported: true,
+    sampleHeight: () => {
+      samples++;
+      return 40;
+    },
+    camera: cam,
+  };
+  const viewer = surfaceViewer(scene);
+  eyeMoved(findCamera(viewer));
+  // An orbit: the eye moves every 10 ms and never stops.
+  let step = 0;
+  const orbit = setInterval(() => {
+    cam.positionCartographic = {
+      ...cam.positionCartographic,
+      height: 3000 - ++step,
+    };
+  }, 10);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const first = await prepareRoadSurfaces([road(stations)], viewer, null);
+    assert.equal(first.ready.length, 1, 'measured though the eye never rests');
+    assert.ok(samples >= 2);
+    // The same road again while it moves: its heights are known, so it is
+    // placed without waiting for the eye or measuring.
+    const measured = samples;
+    const again = await prepareRoadSurfaces([road(stations)], viewer, null);
+    assert.equal(again.ready.length, 1);
+    assert.equal(samples, measured, 'nothing measured again');
+  } finally {
+    clearInterval(orbit);
+  }
+});
+
 test('an eye that drifts by a rounding error is still', () => {
   const pose = {
     position: { x: 1e6, y: 2e6, z: 3e6 },

@@ -1188,7 +1188,8 @@ export function installEntityContext({
    */
   const RING_STEP_PX = 0.5;
   // Per canvas row: read when the ring starts to follow, when the camera
-  // changes, and on the ring's four-second follow.
+  // changes, on the ring's four-second follow, and at least every
+  // `RING_LENS_MS` while it is left as drawn.
   let ringPixelsPerRadian = 0;
   function readRingPixels() {
     const pose = camera()?.pose?.();
@@ -1198,15 +1199,34 @@ export function installEntityContext({
     const corner = half * half * (1 + aspect * aspect);
     ringPixelsPerRadian = half > 0 ? (1 + corner) / (2 * half) : 0;
   }
+  // Pixels per radian are read again at most this often while the ring
+  // follows: a field of view or canvas shape changed moves no camera.
+  const RING_LENS_MS = 100;
+  let ringLensAt = -Infinity;
+  // Past this latitude the ring's far side moves much more than its centre.
+  const RING_STEP_MAX_LAT = 80;
   function ringMoveUnseen(at, onGround) {
     if (!ringDrawnValid || onGround !== ringDrawnOnGround) return false;
+    const now = performance.now();
+    if (now - ringLensAt >= RING_LENS_MS) {
+      ringLensAt = now;
+      readRingPixels();
+    }
     const rows = rendererOf(viewer)?.canvas?.height;
     if (!(ringPixelsPerRadian > 0) || !(rows > 0)) return false;
-    const movedM = Math.hypot(
-      at.x - ringDrawnPos.x,
-      at.y - ringDrawnPos.y,
-      at.z - ringDrawnPos.z,
-    );
+    const lat = Math.abs(ringCentre?.lat ?? 90);
+    if (!(lat < RING_STEP_MAX_LAT)) return false;
+    // A ring point on the poleward side moves by up to (1 + r/R·tan φ) times
+    // the centre's move (fixed bearings from a centre moved east).
+    const spread =
+      1 + ((ringRadiusKm * 1000) / 6_356_752) * Math.tan((lat * Math.PI) / 180);
+    const movedM =
+      spread *
+      Math.hypot(
+        at.x - ringDrawnPos.x,
+        at.y - ringDrawnPos.y,
+        at.z - ringDrawnPos.z,
+      );
     // The ring now and where it would be drawn are both no higher than this.
     const topM = Math.max(ringCentre?.altitudeM ?? 0, 0) + movedM;
     const nearestM = (camera()?.eyeHeight?.() ?? Number.NaN) - topM;

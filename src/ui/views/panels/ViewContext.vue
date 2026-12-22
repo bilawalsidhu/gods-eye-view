@@ -591,6 +591,7 @@ const workRows = ({ module, id, list, count, scope, center, globe, measure, reme
   composeViewRows(module, id, list, { count, scope, center, globe, measure, remembers });
 function workQueuedRows() {
   rowsFrame = null;
+  if (!rowsQueue.size) return;
   const start = performance.now();
   for (const [id, input] of rowsQueue) {
     rowsQueue.delete(id);
@@ -611,6 +612,10 @@ function rowsOf(input, again, moving) {
   // worked out since: no newer input waits behind them.
   if (!kept || !moving || !nextFrame) {
     rowsQueue.delete(input.id);
+    if (!rowsQueue.size && rowsFrame !== null) {
+      cancelFrame?.(rowsFrame);
+      rowsFrame = null;
+    }
     const rows = workRows(input);
     cardRows.set(input.id, rows);
     return rows;

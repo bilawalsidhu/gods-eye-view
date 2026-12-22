@@ -336,16 +336,21 @@ export function eyeMoved(camera) {
 
 /**
  * Wait until the eye has held still for `EYE_LOOK_MS` (or follows
- * something): a height read while it moves is a GPU read for a point the
- * next frames draw elsewhere, and roads already placed stay drawn where
- * they are meanwhile. A timer, not a frame, so a hidden tab still wakes it
- * and an aborted pass ends.
+ * something), or for at most `EYE_WAIT_MAX_MS`: a height read while it
+ * moves is a GPU read for a point the next frames draw elsewhere, and roads
+ * already placed stay drawn where they are meanwhile. An eye that never
+ * rests (an orbit, a route flown along the streets) has heights measured
+ * a look's worth (`EYE_LOOK_MS`) at a time between waits. A timer, not a
+ * frame, so a hidden tab still wakes it and an aborted pass ends.
  */
+export const EYE_WAIT_MAX_MS = 1000;
 async function eyeAtRest(camera, signal) {
+  const start = performance.now();
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, EYE_LOOK_MS));
     signal?.throwIfAborted();
     if (!eyeMoved(camera)) return;
+    if (performance.now() - start >= EYE_WAIT_MAX_MS) return;
   }
 }
 
@@ -419,22 +424,10 @@ export async function prepareRoadSurfaces(
     const stationHeights = new Array(road.coords.length);
     for (const i of indices) {
       signal?.throwIfAborted();
-      // Measured only with the eye at rest: while the user moves it, the
-      // pass waits (a follow does not count as a move).
-      if (performance.now() - lookedAt >= EYE_LOOK_MS) {
-        if (eyeMoved(camera)) {
-          await eyeAtRest(camera, signal);
-          readView();
-          readEye();
-          sliceStart = performance.now();
-          sliceSamples = 0;
-        }
-        lookedAt = performance.now();
-      }
       const [lon, lat] = road.coords[i];
       const key = `${lon.toFixed(6)},${lat.toFixed(6)}`;
       const cached = cache.heights.get(key);
-      const band = detailBand(cameraLon, cameraLat, cameraHeight, lon, lat);
+      let band = detailBand(cameraLon, cameraLat, cameraHeight, lon, lat);
       let height =
         cached &&
         (!revalidate || cached.refined) &&
@@ -448,6 +441,20 @@ export async function prepareRoadSurfaces(
         cache.heights.delete(key);
         cache.heights.set(key, cached);
       } else {
+        // Measured only with the eye at rest: while the user moves it, the
+        // pass waits (a follow does not count as a move); a height already
+        // known is placed meanwhile.
+        if (performance.now() - lookedAt >= EYE_LOOK_MS) {
+          if (eyeMoved(camera)) {
+            await eyeAtRest(camera, signal);
+            readView();
+            readEye();
+            band = detailBand(cameraLon, cameraLat, cameraHeight, lon, lat);
+            sliceStart = performance.now();
+            sliceSamples = 0;
+          }
+          lookedAt = performance.now();
+        }
         if (!settled) settledRoad = false;
         location.lon = lon;
         location.lat = lat;
