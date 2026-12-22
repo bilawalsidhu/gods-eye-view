@@ -19,7 +19,8 @@ const byteSize = (value) =>
     .length;
 const HISTORY_BYTES = 180000;
 const REQUEST_BYTES = 512 * 1024;
-// Results from earlier turns keep their outcome and say line, not their records.
+// Results from earlier turns keep their outcome and say line, not their records
+// (a list keeps its total and the few rows that fit).
 const COMPACT_RESULT_BYTES = 1500;
 // How a stopped reply answers its calls: the one under way may have taken
 // effect, the ones after it never started.
