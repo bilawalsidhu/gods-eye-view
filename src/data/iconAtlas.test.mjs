@@ -88,7 +88,7 @@ test('growing the atlas zeroes its replaced backing canvas, and releaseCanvas/en
     assert.equal(atlas.width, 2048);
     assert.equal(rebuilt.draws, 10, 'all 10 cached images redrawn');
     assert.equal(notified, 0, 'ensureCanvas does not re-trigger listeners');
-    assert.ok(atlas.version > versionBefore);
+    assert.equal(atlas.version, versionBefore, 'the same pixels, no version');
     assert.equal(
       atlas.ensureCanvas(),
       rebuilt,
@@ -103,9 +103,12 @@ test('growing the atlas zeroes its replaced backing canvas, and releaseCanvas/en
 /**
  * A canvas that records what is drawn where: `x,y` → `{ image, paint, size }`,
  * `paint` being the image's `paint` as it was when drawn (its pixels then).
+ * Another such canvas drawn into it is a copy of its pixels: of the cell
+ * drawn at `sx,sy` (nine arguments, `log.copies`), or of the one cell it
+ * holds, one to one (five).
  */
 function recordingCanvas(log) {
-  return class {
+  const Recording = class {
     constructor(width, height) {
       this.width = width;
       this.height = height;
@@ -118,9 +121,27 @@ function recordingCanvas(log) {
           log.clears += 1;
           this.contents.clear();
         },
-        drawImage: (image, x, y, w, h) => {
+        drawImage: (image, ...at) => {
+          if (at.length === 8) {
+            const [sx, sy, sw, sh, dx, dy, dw, dh] = at;
+            log.copies = (log.copies ?? 0) + 1;
+            const cell = image.contents.get(`${sx},${sy}`);
+            assert.ok(cell, 'copies a cell drawn there');
+            assert.deepEqual([sw, sh, dw, dh], Array(4).fill(cell.size));
+            this.contents.set(`${dx},${dy}`, { ...cell });
+            return;
+          }
+          const [x, y, w, h] = at;
           log.draws += 1;
           assert.equal(w, h);
+          if (image instanceof Recording) {
+            assert.equal(image.contents.size, 1);
+            const cell = image.contents.get('0,0');
+            assert.equal(cell.size, w, 'drawn one to one');
+            assert.equal(image.width, w);
+            this.contents.set(`${x},${y}`, { ...cell });
+            return;
+          }
           this.contents.set(`${x},${y}`, {
             image,
             paint: image.paint,
@@ -130,6 +151,7 @@ function recordingCanvas(log) {
       };
     }
   };
+  return Recording;
 }
 
 /** Images that load when the test says: `pending` holds them until then. */
@@ -223,6 +245,8 @@ function assertCellInside(rects, slot, size) {
  */
 function uploads(atlas, imageOfSlot) {
   const textures = new Map();
+  // Every version's image as first uploaded, kept past releases.
+  const versions = new Map();
   const made = { count: 0 };
   const contexts = new Map();
   function check(texture, rects) {
@@ -277,9 +301,13 @@ function uploads(atlas, imageOfSlot) {
         texture = { contents: new Map(canvas.contents), size: canvas.width };
         textures.set(key, texture);
         made.count += 1;
-        for (const [other, sameVersion] of textures)
-          if (other.endsWith(`|${version}`) && sameVersion !== texture)
-            assert.deepEqual(texture, sameVersion, 'a version is one image');
+        if (versions.has(version))
+          assert.deepEqual(
+            texture,
+            versions.get(version),
+            'a version is one image, drawn again after a release or not',
+          );
+        else versions.set(version, texture);
       }
       contexts.set(context, { version });
       check(texture, atlas.rects);
@@ -288,6 +316,10 @@ function uploads(atlas, imageOfSlot) {
     releaseAll() {
       contexts.clear();
       textures.clear();
+      atlas.releaseCanvas();
+    },
+    /** Every renderer holds the current version: the canvas goes. */
+    releaseCanvas() {
       atlas.releaseCanvas();
     },
   };
@@ -393,6 +425,83 @@ test('a source the caller gives is drawn as it is when given: painting over it a
   );
 });
 
+test('a released canvas is drawn again pixel for pixel, a painted-over source as given: no new version, one copy each kept, the same after a new layout', () => {
+  const log = { canvases: 0, clears: 0, draws: 0 };
+  const pending = [];
+  withGlobals(
+    {
+      OffscreenCanvas: recordingCanvas(log),
+      Image: deferredImages(pending),
+    },
+    () => {
+      const atlas = createAtlas();
+      const sources = [];
+      const gl = uploads(atlas, (slot) => sources[slot]);
+      // One scratch canvas painted, given and painted over for each key, and
+      // loaded images among them.
+      const scratch = { paint: '' };
+      for (let i = 0; i < 6; i++) {
+        if (i % 2 === 0) {
+          scratch.paint = `glyph-${i}`;
+          sources[atlas.slot(`keyed:${i}`, 40 + i, scratch)] = scratch;
+          scratch.paint = 'painted over';
+        } else {
+          atlas.slot(`loaded-${i}.png`, 40 + i);
+          const [image] = pending.splice(0);
+          sources[i] = image;
+          image.onload();
+        }
+      }
+      assert.equal(log.copies, 3, 'a copy of each given source, once');
+      const canvasesBefore = log.canvases;
+      gl.sync('a');
+      gl.sync('b');
+      const before = new Map(atlas.ensureCanvas().contents);
+      for (let i = 0; i < 6; i += 2) {
+        const o = i * 4;
+        const at = `${atlas.rects[o] * atlas.width},${atlas.rects[o + 1] * atlas.width}`;
+        assert.equal(before.get(at).paint, `glyph-${i}`, 'as given');
+      }
+      const version = atlas.version;
+      let told = 0;
+      atlas.onChange(() => told++);
+      const made = gl.made.count;
+      for (let round = 0; round < 3; round++) {
+        atlas.releaseCanvas();
+        assert.equal(atlas.canvas, null);
+        const again = atlas.ensureCanvas();
+        assert.deepEqual(again.contents, before, 'the same pixels');
+        assert.equal(atlas.version, version, 'no new version');
+        // A context new to the atlas uploads that version once, the same.
+        gl.sync(`new-${round}`);
+        gl.sync('a');
+        gl.sync('b');
+      }
+      assert.equal(gl.made.count, made + 3);
+      assert.equal(told, 0);
+      assert.equal(log.copies, 3, 'nothing copied again');
+      assert.equal(log.canvases, canvasesBefore + 3, 'one canvas a round');
+
+      // Laid out again (grown) while released: given sources as given.
+      atlas.releaseCanvas();
+      const big = { paint: 'big' };
+      sources[6] = big;
+      atlas.slot('keyed:big', 1000, big);
+      assert.equal(atlas.width, 2048);
+      assert.equal(atlas.version, version + 1, 'one version for the change');
+      for (let i = 0; i < 6; i += 2) {
+        const o = i * 4;
+        const drawnIn = atlas.ensureCanvas();
+        const at = `${atlas.rects[o] * drawnIn.width},${atlas.rects[o + 1] * drawnIn.width}`;
+        assert.equal(drawnIn.contents.get(at).paint, `glyph-${i}`);
+      }
+      gl.sync('a');
+      gl.sync('b');
+      assert.equal(gl.made.count, made + 5, 'each context uploads it once');
+    },
+  );
+});
+
 test('mixed sizes: placed after the last image while they fit, laid out again (and grown) when not, every upload matching its rectangles', () => {
   const log = { canvases: 0, clears: 0, draws: 0 };
   withGlobals({ OffscreenCanvas: recordingCanvas(log) }, () => {
@@ -459,12 +568,12 @@ test('a released canvas is drawn whole again when read, an image arriving meanwh
       gl.sync('a');
       assert.equal(log.draws - drawsBefore, 5, 'all five drawn again');
       assert.notEqual(atlas.canvas, first);
-      // Released with nothing arriving: drawn again on the next read, at a
-      // new version.
+      // Released with nothing arriving: drawn again on the next read, at the
+      // same version (the same pixels).
       gl.releaseAll();
       const version = atlas.version;
       gl.sync('b');
-      assert.ok(atlas.version > version);
+      assert.equal(atlas.version, version);
       assert.equal(log.draws - drawsBefore, 10);
     },
   );
@@ -528,8 +637,9 @@ test('random loads, failures, releases and two contexts: every upload matches it
               assert.equal(atlas.failed(slot), !fits);
             }
             assert.equal(told, before + 1);
-          } else if (r < 0.85) gl.sync('a');
-          else if (r < 0.97) gl.sync('b');
+          } else if (r < 0.8) gl.sync('a');
+          else if (r < 0.92) gl.sync('b');
+          else if (r < 0.97) gl.releaseCanvas();
           else gl.releaseAll();
         }
         gl.sync('a');

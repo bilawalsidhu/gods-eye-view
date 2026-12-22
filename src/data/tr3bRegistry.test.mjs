@@ -17,6 +17,7 @@ import {
   tr3bAircraftClass,
   tr3bIconKind,
   tr3bTypeLabel,
+  tr3bRegistryVersion,
 } from './tr3bRegistry.js';
 import { aircraftIcon, TRACKED_ICON_PX } from './aircraftIcons.js';
 import flightsLayer, {
@@ -36,7 +37,10 @@ const { _setTrackedFlightRefreshStateForTest } = flightsLayer.testing;
 /** Decode an `aircraftIcon()` data URI back to its SVG source. */
 function decodeIcon(uri) {
   const marker = 'base64,';
-  return Buffer.from(uri.slice(uri.indexOf(marker) + marker.length), 'base64').toString('utf8');
+  return Buffer.from(
+    uri.slice(uri.indexOf(marker) + marker.length),
+    'base64',
+  ).toString('utf8');
 }
 
 test('tr3b registry: toggle round-trips and normalizes the contact id', () => {
@@ -50,7 +54,11 @@ test('tr3b registry: toggle round-trips and normalizes the contact id', () => {
   assert.deepEqual(tr3bConvertedIds(), ['a1b2c3']);
   assert.equal(tr3bConvertedIds().length, 1);
 
-  assert.equal(toggleTr3b('a1b2c3'), false, 'a second toggle restores the contact');
+  assert.equal(
+    toggleTr3b('a1b2c3'),
+    false,
+    'a second toggle restores the contact',
+  );
   assert.equal(isTr3b('A1B2C3'), false);
   assert.equal(tr3bConvertedIds().length, 0);
 
@@ -69,7 +77,11 @@ test('tr3b registry: setTr3b is explicit and idempotent; unusable ids are inert'
     assert.equal(toggleTr3b(bad), false);
     assert.equal(isTr3b(bad), false);
   }
-  assert.equal(tr3bConvertedIds().length, 0, 'no unusable id ever entered the registry');
+  assert.equal(
+    tr3bConvertedIds().length,
+    0,
+    'no unusable id ever entered the registry',
+  );
   clearTr3bRegistry();
 });
 
@@ -78,14 +90,24 @@ test('tr3b sprite variant: unconverted passes the class through, converted picks
   // Identity for every ordinary contact — this is what lets the layers route
   // EVERY aircraftIcon() call through the resolver without behaviour change.
   assert.equal(tr3bIconKind('a1b2c3', 'airliner'), 'airliner');
-  assert.equal(tr3bIconKind('a1b2c3', 'helicopter', { hot: true }), 'helicopter');
+  assert.equal(
+    tr3bIconKind('a1b2c3', 'helicopter', { hot: true }),
+    'helicopter',
+  );
   assert.equal(tr3bIconKind('a1b2c3', undefined), undefined);
 
   setTr3b('a1b2c3', true);
-  assert.equal(tr3bIconKind('a1b2c3', 'airliner'), 'tr3b', 'normal styles get the cold triangle');
+  assert.equal(
+    tr3bIconKind('a1b2c3', 'airliner'),
+    'tr3b',
+    'normal styles get the cold triangle',
+  );
   assert.equal(tr3bIconKind('a1b2c3', 'airliner', { hot: false }), 'tr3b');
-  assert.equal(tr3bIconKind('a1b2c3', 'airliner', { hot: true }), 'tr3bHot',
-    'FLIR/NVG/surveillance (irBoost) get the thermal-reactive variant');
+  assert.equal(
+    tr3bIconKind('a1b2c3', 'airliner', { hot: true }),
+    'tr3bHot',
+    'FLIR/NVG/surveillance (irBoost) get the thermal-reactive variant',
+  );
   // Class no longer influences the glyph once converted.
   assert.equal(tr3bIconKind('a1b2c3', 'fastjet'), 'tr3b');
   clearTr3bRegistry();
@@ -95,7 +117,11 @@ test('tr3b sprites are real distinct glyphs, not the airliner fallback', () => {
   const cold = aircraftIcon('tr3b');
   const hot = aircraftIcon('tr3bHot');
   const airliner = aircraftIcon('airliner');
-  assert.notEqual(cold, airliner, 'tr3b is a registered kind, not the unknown-kind fallback');
+  assert.notEqual(
+    cold,
+    airliner,
+    'tr3b is a registered kind, not the unknown-kind fallback',
+  );
   assert.notEqual(hot, airliner);
   assert.notEqual(cold, hot, 'the thermal variant is a separate sprite');
   // Both rasters exist so the tracked billboard can use the crisp 192 px source.
@@ -119,21 +145,31 @@ test('tr3b sprites are real distinct glyphs, not the airliner fallback', () => {
   // Hot: cold hull, white emitter cores, and a baked glow halo for bloom/FLIR.
   assert.match(hotSvg, /fill="#0b0e12"/);
   assert.match(hotSvg, /radialGradient id="tr3bGlow"/);
-  assert.equal((hotSvg.match(/fill="url\(#tr3bGlow\)"/g) || []).length, 4,
-    'all four emitters carry a glow halo');
+  assert.equal(
+    (hotSvg.match(/fill="url\(#tr3bGlow\)"/g) || []).length,
+    4,
+    'all four emitters carry a glow halo',
+  );
   assert.match(hotSvg, /fill="#ffffff"/);
 });
 
 test('tr3b class label overrides the real type only for converted contacts', () => {
   clearTr3bRegistry();
   assert.equal(tr3bTypeLabel('a1b2c3', 'Boeing 737-800'), 'Boeing 737-800');
-  assert.equal(tr3bTypeLabel('a1b2c3'), null, 'default fallback is null, never a label');
+  assert.equal(
+    tr3bTypeLabel('a1b2c3'),
+    null,
+    'default fallback is null, never a label',
+  );
 
   setTr3b('a1b2c3', true);
   assert.equal(tr3bTypeLabel('a1b2c3', 'Boeing 737-800'), 'TR-3B');
   assert.equal(tr3bTypeLabel('A1B2C3', null), 'TR-3B');
-  assert.equal(tr3bTypeLabel('deadbe', 'Boeing 737-800'), 'Boeing 737-800',
-    'conversion is per-contact, never global');
+  assert.equal(
+    tr3bTypeLabel('deadbe', 'Boeing 737-800'),
+    'Boeing 737-800',
+    'conversion is per-contact, never global',
+  );
   clearTr3bRegistry();
 });
 
@@ -142,7 +178,10 @@ test('a conversion survives a poll refresh, in both the billboard and the tracke
   const icao24 = 'a1b2c3';
   setTr3b(icao24, true);
 
-  const entity = withEntityRecord({}, { labelModel: { title: 'OLD', details: [] } });
+  const entity = withEntityRecord(
+    {},
+    { labelModel: { title: 'OLD', details: [] } },
+  );
   const billboard = {
     position: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 9_000),
     color: Cesium.Color.WHITE,
@@ -191,25 +230,56 @@ test('a conversion survives a poll refresh, in both the billboard and the tracke
       headers: { get: () => null },
       json: async () => ({
         time: nowSec,
-        states: [[
-          icao24, 'DAL123 ', 'United States', nowSec, nowSec,
-          -97.6, 30.3, 10_668, false, 250, 95, 5, null, 10_700,
-          null, null, null, 5,
-        ]],
+        states: [
+          [
+            icao24,
+            'DAL123 ',
+            'United States',
+            nowSec,
+            nowSec,
+            -97.6,
+            30.3,
+            10_668,
+            false,
+            250,
+            95,
+            5,
+            null,
+            10_700,
+            null,
+            null,
+            null,
+            5,
+          ],
+        ],
       }),
     };
   };
 
   try {
     await flightsLayer.update(viewer);
-    assert.equal(billboard.image, aircraftIcon('tr3b'),
-      'the poll reconciler re-images through the TR-3B resolver, not the raw class');
-    // Live telemetry keeps flowing; only the class label is the operator's fiction.
-    assert.match(readEntityRecord(entity)?.labelModel.title, /^DAL123 · FL350 · 486 kts$/);
-    assert.deepEqual(readEntityRecord(entity)?.labelModel.details.slice(0, 1), ['TR-3B'],
-      'the tracked card class line reports TR-3B, replacing operator/type');
     assert.equal(
-      [readEntityRecord(entity)?.labelModel.title, ...readEntityRecord(entity)?.labelModel.details].join(' · ').includes('Southwest'),
+      billboard.image,
+      aircraftIcon('tr3b'),
+      'the poll reconciler re-images through the TR-3B resolver, not the raw class',
+    );
+    // Live telemetry keeps flowing; only the class label is the operator's fiction.
+    assert.match(
+      readEntityRecord(entity)?.labelModel.title,
+      /^DAL123 · FL350 · 486 kts$/,
+    );
+    assert.deepEqual(
+      readEntityRecord(entity)?.labelModel.details.slice(0, 1),
+      ['TR-3B'],
+      'the tracked card class line reports TR-3B, replacing operator/type',
+    );
+    assert.equal(
+      [
+        readEntityRecord(entity)?.labelModel.title,
+        ...readEntityRecord(entity)?.labelModel.details,
+      ]
+        .join(' · ')
+        .includes('Southwest'),
       false,
       'the real operator is not shown alongside the TR-3B classification',
     );
@@ -240,17 +310,36 @@ test('conversions are session-scoped and no lifecycle path clears them', async (
     iconLayer: { show: false, remove() {} },
     viewer,
     tracked: false,
-    meta: { callsign: 'OLD1', altitude: 9_000, klass: 'airliner', rawLat: 30.2, rawLon: -97.7 },
+    meta: {
+      callsign: 'OLD1',
+      altitude: 9_000,
+      klass: 'airliner',
+      rawLat: 30.2,
+      rawLon: -97.7,
+    },
   });
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => (String(url).startsWith('/api/flights')
-    ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ time: 0, states: [] }) }
-    : { ok: true, status: 200, json: async () => ({ ac: [] }) });
+  globalThis.fetch = async (url) =>
+    String(url).startsWith('/api/flights')
+      ? {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ time: 0, states: [] }),
+        }
+      : { ok: true, status: 200, json: async () => ({ ac: [] }) };
   try {
     await flightsLayer.update(viewer);
-    assert.equal(isTr3b(icao24), true, 'losing the contact does not drop its conversion');
-    assert.equal(tr3bIconKind(icao24, 'airliner'), 'tr3b',
-      're-acquiring the same contact renders it as a TR-3B again');
+    assert.equal(
+      isTr3b(icao24),
+      true,
+      'losing the contact does not drop its conversion',
+    );
+    assert.equal(
+      tr3bIconKind(icao24, 'airliner'),
+      'tr3b',
+      're-acquiring the same contact renders it as a TR-3B again',
+    );
   } finally {
     globalThis.fetch = realFetch;
     clearTr3bRegistry();
@@ -262,23 +351,48 @@ test('analyst records report the class the contact RENDERS as, in both layers', 
   // Style-independent on purpose: an analyst answer must not change with FLIR.
   assert.notEqual(TR3B_CLASS, 'tr3bHot');
 
-  const civil = { callsign: 'SWA696', klass: 'airliner', rawLat: 30.2, rawLon: -97.7 };
-  const mil = { callsign: 'RCH451', klass: 'fastjet', rawLat: 30.2, rawLon: -97.7 };
-  assert.equal(mapFlightAnalystRecord('a1b2c3', civil).aircraftClass, 'airliner');
-  assert.equal(mapMilitaryAnalystRecord('ae01ce', mil).aircraftClass, 'fastjet');
+  const civil = {
+    callsign: 'SWA696',
+    klass: 'airliner',
+    rawLat: 30.2,
+    rawLon: -97.7,
+  };
+  const mil = {
+    callsign: 'RCH451',
+    klass: 'fastjet',
+    rawLat: 30.2,
+    rawLon: -97.7,
+  };
+  assert.equal(
+    mapFlightAnalystRecord('a1b2c3', civil).aircraftClass,
+    'airliner',
+  );
+  assert.equal(
+    mapMilitaryAnalystRecord('ae01ce', mil).aircraftClass,
+    'fastjet',
+  );
 
   setTr3b('a1b2c3', true);
   setTr3b('ae01ce', true);
   assert.equal(mapFlightAnalystRecord('a1b2c3', civil).aircraftClass, 'tr3b');
   assert.equal(mapMilitaryAnalystRecord('ae01ce', mil).aircraftClass, 'tr3b');
   // Per-contact, never global.
-  assert.equal(mapFlightAnalystRecord('deadbe', civil).aircraftClass, 'airliner');
+  assert.equal(
+    mapFlightAnalystRecord('deadbe', civil).aircraftClass,
+    'airliner',
+  );
 
   setTr3b('a1b2c3', false);
   setTr3b('ae01ce', false);
-  assert.equal(mapFlightAnalystRecord('a1b2c3', civil).aircraftClass, 'airliner',
-    'unconverting restores the real class');
-  assert.equal(mapMilitaryAnalystRecord('ae01ce', mil).aircraftClass, 'fastjet');
+  assert.equal(
+    mapFlightAnalystRecord('a1b2c3', civil).aircraftClass,
+    'airliner',
+    'unconverting restores the real class',
+  );
+  assert.equal(
+    mapMilitaryAnalystRecord('ae01ce', mil).aircraftClass,
+    'fastjet',
+  );
 
   assert.equal(tr3bAircraftClass('a1b2c3', 'airliner'), 'airliner');
   assert.equal(tr3bAircraftClass('a1b2c3'), null, 'default fallback is null');
@@ -290,12 +404,20 @@ test('the analyst engine filters and aggregates a tr3b class without choking', a
   setTr3b('a1b2c3', true);
   const records = [
     mapFlightAnalystRecord('a1b2c3', {
-      callsign: 'SWA696', klass: 'airliner', rawLat: 30.20, rawLon: -97.70,
-      altitude: 10_000, velocity: 200,
+      callsign: 'SWA696',
+      klass: 'airliner',
+      rawLat: 30.2,
+      rawLon: -97.7,
+      altitude: 10_000,
+      velocity: 200,
     }),
     mapFlightAnalystRecord('deadbe', {
-      callsign: 'AAL100', klass: 'airliner', rawLat: 30.21, rawLon: -97.71,
-      altitude: 11_000, velocity: 240,
+      callsign: 'AAL100',
+      klass: 'airliner',
+      rawLat: 30.21,
+      rawLon: -97.71,
+      altitude: 11_000,
+      velocity: 240,
     }),
   ];
   const engine = createAnalystEngine({
@@ -308,24 +430,39 @@ test('the analyst engine filters and aggregates a tr3b class without choking', a
   assert.equal(ANALYST_LAYERS.flights.text.includes('aircraftClass'), true);
 
   const hits = await engine.query({
-    layers: ['flights'], scope: { kind: 'anywhere' },
-    filters: [{ field: 'aircraftClass', op: 'eq', value: 'tr3b' }], limit: 50,
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'aircraftClass', op: 'eq', value: 'tr3b' }],
+    limit: 50,
   });
   assert.equal(hits.ok, true);
-  assert.equal(hits.count, 1, 'filtering for TR-3B finds the converted contact');
+  assert.equal(
+    hits.count,
+    1,
+    'filtering for TR-3B finds the converted contact',
+  );
   assert.equal(hits.items[0].icao24, 'a1b2c3');
 
   // The ordinary contact is still reachable by its real class.
   const airliners = await engine.query({
-    layers: ['flights'], scope: { kind: 'anywhere' },
-    filters: [{ field: 'aircraftClass', op: 'eq', value: 'airliner' }], limit: 50,
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'aircraftClass', op: 'eq', value: 'airliner' }],
+    limit: 50,
   });
-  assert.equal(airliners.count, 1, 'the converted contact no longer answers to airliner');
+  assert.equal(
+    airliners.count,
+    1,
+    'the converted contact no longer answers to airliner',
+  );
 
   // A numeric sort/summary still runs over the mixed set — aircraftClass is
   // free text, so there is no enum lookup an unknown value could break.
   const fastest = await engine.query({
-    layers: ['flights'], scope: { kind: 'anywhere' }, sortBy: 'speedMps', limit: 5,
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    sortBy: 'speedMps',
+    limit: 5,
   });
   assert.equal(fastest.ok, true);
   assert.equal(fastest.count, 2);
@@ -340,7 +477,11 @@ test('cockpit class filter matches a converted contact end to end', async () => 
   // airframe class, so the filter never matched. Real normalizer + real
   // getNearby record builder + real filter matcher; only the styleManager glue
   // (covered by its own ui tests) is stubbed.
-  globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
   clearTr3bRegistry();
   const icao24 = 'abc123';
   const center = Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 200);
@@ -357,57 +498,96 @@ test('cockpit class filter matches a converted contact end to end', async () => 
     styleManager: {
       controlCockpit(action, options) {
         seen.push(options.aircraftClass);
-        return { ok: true, state: { active: true, navigation: { canNext: true, canPrevious: true, canFocus: true } } };
+        return {
+          ok: true,
+          state: {
+            active: true,
+            navigation: { canNext: true, canPrevious: true, canFocus: true },
+          },
+        };
       },
     },
     dataManager: { layers: new Map(), getAll: () => [] },
   });
   await runner('control_cockpit', { action: 'next', aircraftClass: 'TR-3B' });
-  await runner('control_cockpit', { action: 'next', aircraftClass: 'airliner' });
+  await runner('control_cockpit', {
+    action: 'next',
+    aircraftClass: 'airliner',
+  });
   const [spokenTr3b, spokenAirliner] = seen;
   assert.equal(spokenTr3b, TR3B_CLASS);
   assert.equal(spokenAirliner, 'airliner');
 
   // 2) Real getNearby record for a real (converted) contact in the layer.
-  const seed = () => _setTrackedFlightRefreshStateForTest({
-    icao24,
-    entity: null,
-    icon: {
-      position: Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668),
-      color: Cesium.Color.WHITE,
-      show: true,
-    },
-    iconLayer: { show: true, remove() {} },
-    viewer: { camera: { positionCartographic: null }, scene: {} },
-    tracked: false,
-    meta: { callsign: 'SWA696 ', altitude: 10_668, klass: 'airliner', onGround: false },
-  });
-  const recordFor = () => flightsLayer.getNearby(center, 250_000, 25)
-    .find((r) => r.icao24 === icao24);
+  const seed = () =>
+    _setTrackedFlightRefreshStateForTest({
+      icao24,
+      entity: null,
+      icon: {
+        position: Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668),
+        color: Cesium.Color.WHITE,
+        show: true,
+      },
+      iconLayer: { show: true, remove() {} },
+      viewer: { camera: { positionCartographic: null }, scene: {} },
+      tracked: false,
+      meta: {
+        callsign: 'SWA696 ',
+        altitude: 10_668,
+        klass: 'airliner',
+        onGround: false,
+      },
+    });
+  const recordFor = () =>
+    flightsLayer
+      .getNearby(center, 250_000, 25)
+      .find((r) => r.icao24 === icao24);
 
   // 3) Real filter matcher over that record, via the exported navigation helper.
-  const matches = (record, aircraftClass) => findCompatibleHistoryIndex(
-    [{ layerId: 'flights', id: icao24 }], -1, 1,
-    { aircraftClass, resolveItem: () => record },
-  ) === 0;
+  const matches = (record, aircraftClass) =>
+    findCompatibleHistoryIndex([{ layerId: 'flights', id: icao24 }], -1, 1, {
+      aircraftClass,
+      resolveItem: () => record,
+    }) === 0;
 
   setTr3b(icao24, true);
   seed();
   const converted = recordFor();
   assert.ok(converted, 'the converted contact is still returned by getNearby');
-  assert.equal(converted.aircraftClass, TR3B_CLASS,
-    'the record reports the class it renders as');
-  assert.equal(matches(converted, spokenTr3b), true,
-    'a spoken "TR-3B" cockpit filter selects the converted contact');
-  assert.equal(matches(converted, spokenAirliner), false,
-    'the converted contact no longer answers to its underlying class');
+  assert.equal(
+    converted.aircraftClass,
+    TR3B_CLASS,
+    'the record reports the class it renders as',
+  );
+  assert.equal(
+    matches(converted, spokenTr3b),
+    true,
+    'a spoken "TR-3B" cockpit filter selects the converted contact',
+  );
+  assert.equal(
+    matches(converted, spokenAirliner),
+    false,
+    'the converted contact no longer answers to its underlying class',
+  );
 
   setTr3b(icao24, false);
   seed();
   const restored = recordFor();
-  assert.equal(restored.aircraftClass, 'airliner', 'unconverting restores the real class');
-  assert.equal(matches(restored, spokenTr3b), false, 'no TR-3B match once restored');
-  assert.equal(matches(restored, spokenAirliner), true, 'the original class filter works again');
+  assert.equal(
+    restored.aircraftClass,
+    'airliner',
+    'unconverting restores the real class',
+  );
+  assert.equal(
+    matches(restored, spokenTr3b),
+    false,
+    'no TR-3B match once restored',
+  );
+  assert.equal(
+    matches(restored, spokenAirliner),
+    true,
+    'the original class filter works again',
+  );
   clearTr3bRegistry();
 });
 
@@ -415,38 +595,61 @@ test('military records and detection cards agree with the conversion', () => {
   clearTr3bRegistry();
   const icao24 = 'ae01ce';
   const center = Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 200);
-  const seed = () => _setTrackedMilitaryRefreshStateForTest({
-    icao24,
-    entity: null,
-    icon: {
-      position: Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668),
-      color: Cesium.Color.WHITE,
-      show: true,
-    },
-    iconLayer: { show: true, remove() {} },
-    viewer: { camera: { positionCartographic: null }, scene: {} },
-    tracked: false,
-    meta: { callsign: 'RCH451', altitudeFt: 35_000, klass: 'quadjet', type: 'C-17A', onGround: false },
-  });
+  const seed = () =>
+    _setTrackedMilitaryRefreshStateForTest({
+      icao24,
+      entity: null,
+      icon: {
+        position: Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668),
+        color: Cesium.Color.WHITE,
+        show: true,
+      },
+      iconLayer: { show: true, remove() {} },
+      viewer: { camera: { positionCartographic: null }, scene: {} },
+      tracked: false,
+      meta: {
+        callsign: 'RCH451',
+        altitudeFt: 35_000,
+        klass: 'quadjet',
+        type: 'C-17A',
+        onGround: false,
+      },
+    });
 
   seed();
-  const before = militaryFlightsLayer.getNearby(center, 250_000, 25).find((r) => r.icao24 === icao24);
+  const before = militaryFlightsLayer
+    .getNearby(center, 250_000, 25)
+    .find((r) => r.icao24 === icao24);
   assert.equal(before.aircraftClass, 'quadjet');
   assert.equal(before.type, 'C-17A');
-  const cardBefore = militaryFlightsLayer.getDetectableObjects({ maxCount: 50 })
+  const cardBefore = militaryFlightsLayer
+    .getDetectableObjects({ maxCount: 50 })
     .find((o) => o.sourceId === icao24);
   assert.equal(cardBefore.klass, 'C-17A', 'the card names the real airframe');
 
   setTr3b(icao24, true);
   seed();
-  const after = militaryFlightsLayer.getNearby(center, 250_000, 25).find((r) => r.icao24 === icao24);
-  assert.equal(after.aircraftClass, TR3B_CLASS, 'filter field follows the conversion');
-  assert.equal(after.type, TR3B_TYPE_LABEL,
-    'the display type cannot still name the airframe the triangle replaced');
-  const cardAfter = militaryFlightsLayer.getDetectableObjects({ maxCount: 50 })
+  const after = militaryFlightsLayer
+    .getNearby(center, 250_000, 25)
+    .find((r) => r.icao24 === icao24);
+  assert.equal(
+    after.aircraftClass,
+    TR3B_CLASS,
+    'filter field follows the conversion',
+  );
+  assert.equal(
+    after.type,
+    TR3B_TYPE_LABEL,
+    'the display type cannot still name the airframe the triangle replaced',
+  );
+  const cardAfter = militaryFlightsLayer
+    .getDetectableObjects({ maxCount: 50 })
     .find((o) => o.sourceId === icao24);
-  assert.equal(cardAfter.klass, TR3B_TYPE_LABEL,
-    'detectionDraw composes its card line from src.klass — it must read TR-3B');
+  assert.equal(
+    cardAfter.klass,
+    TR3B_TYPE_LABEL,
+    'detectionDraw composes its card line from src.klass — it must read TR-3B',
+  );
   clearTr3bRegistry();
 });
 
@@ -457,4 +660,28 @@ test('with none converted, an id that cannot be made a key still throws, as it a
   const id = { toString: () => (asked++, 'a1b2c3') };
   assert.equal(isTr3b(id), false);
   assert.equal(asked, 1, 'made a key once');
+});
+
+test('the version changes on each conversion or restore, and only then', () => {
+  clearTr3bRegistry();
+  const v0 = tr3bRegistryVersion();
+  setTr3b('abc123', false);
+  assert.equal(tr3bRegistryVersion(), v0, 'restoring an unconverted contact');
+  setTr3b('ABC123', true);
+  const v1 = tr3bRegistryVersion();
+  assert.notEqual(v1, v0);
+  setTr3b('abc123', true);
+  assert.equal(tr3bRegistryVersion(), v1, 'converting it again');
+  toggleTr3b('abc123');
+  const v2 = tr3bRegistryVersion();
+  assert.notEqual(v2, v1);
+  setTr3b('', true);
+  assert.equal(tr3bRegistryVersion(), v2, 'an unusable id');
+  setTr3b('def456', true);
+  const v3 = tr3bRegistryVersion();
+  clearTr3bRegistry();
+  assert.notEqual(tr3bRegistryVersion(), v3);
+  const v4 = tr3bRegistryVersion();
+  clearTr3bRegistry();
+  assert.equal(tr3bRegistryVersion(), v4, 'clearing an empty registry');
 });

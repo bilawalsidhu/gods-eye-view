@@ -2368,14 +2368,9 @@ export function createAnnotationResolver({
    */
   function pickWorldFromScreen(viewer, nx, ny) {
     const query = viewer ? findQuery(viewer) : null;
-    // The renderer's canvas; a viewer with no renderer bound, its own.
-    const canvas = canvasOf(viewer);
-    if (!query || !canvas) return null;
-    const w = canvas.clientWidth || canvas.width || 0;
-    const h = canvas.clientHeight || canvas.height || 0;
-    if (!w || !h) return null;
-    const px = Math.max(0, Math.min(1, nx)) * w;
-    const py = Math.max(0, Math.min(1, ny)) * h;
+    const at = screenPixel(viewer, nx, ny);
+    if (!query || !at) return null;
+    const { x: px, y: py } = at;
 
     // Each stage is validated before it is accepted: a depth pick over empty sky
     // can return a NaN or centre-of-the-earth position, and converting one of
@@ -2394,6 +2389,25 @@ export function createAnnotationResolver({
       cart = attempt(() => query.pickEllipsoid(px, py));
     if (!isPickedWorldPosition(cart))
       cart = attempt(() => query.pickGlobe(query.pickRay(px, py)));
+    return worldHit(cart);
+  }
+
+  /** The canvas pixel at a NORMALIZED screen point, or null without a sized canvas. */
+  function screenPixel(viewer, nx, ny) {
+    // The renderer's canvas; a viewer with no renderer bound, its own.
+    const canvas = canvasOf(viewer);
+    if (!canvas) return null;
+    const w = canvas.clientWidth || canvas.width || 0;
+    const h = canvas.clientHeight || canvas.height || 0;
+    if (!w || !h) return null;
+    return {
+      x: Math.max(0, Math.min(1, nx)) * w,
+      y: Math.max(0, Math.min(1, ny)) * h,
+    };
+  }
+
+  /** A picked position as `{lat, lon, height}`, or null for a missed pick. */
+  function worldHit(cart) {
     if (!isPickedWorldPosition(cart)) return null;
     const carto = toLonLatH(cart);
     if (!carto) return null;
@@ -2406,6 +2420,32 @@ export function createAnnotationResolver({
       // while the pointer is on a hill.
       height: Number.isFinite(carto.height) ? carto.height : 0,
     };
+  }
+
+  /**
+   * `pickWorldFromScreen` at several NORMALIZED points (`[[nx, ny], …]`)
+   * without waiting on the GPU: the same cascade over picks the renderer takes
+   * from one drawn frame (`QueryPort.pickPositionsAsync`), answered a frame or
+   * two later, each hit or null in the points' order. Null where the renderer
+   * cannot pick that way, the caller then picks synchronously. The answer is
+   * null when the renderer is disposed first; a read that fails rejects, and
+   * the caller decides whether to pick synchronously instead.
+   */
+  function pickWorldFromScreenAsync(viewer, points) {
+    const query = viewer ? findQuery(viewer) : null;
+    if (typeof query?.pickPositionsAsync !== 'function') return null;
+    const pixels = points.map(([nx, ny]) => screenPixel(viewer, nx, ny));
+    if (pixels.some((at) => !at)) return null;
+    const pending = query.pickPositionsAsync(pixels);
+    if (!pending) return null;
+    return pending.then(
+      (answers) =>
+        answers?.map(({ position, ellipsoid, globe }) => {
+          if (isPickedWorldPosition(position)) return worldHit(position);
+          if (isPickedWorldPosition(ellipsoid)) return worldHit(ellipsoid);
+          return worldHit(globe);
+        }) ?? null,
+    );
   }
 
   /**
@@ -2606,6 +2646,7 @@ export function createAnnotationResolver({
     // are exposed so there is ONE pick cascade in the app, not a second one
     // written beside it.
     pickWorldFromScreen,
+    pickWorldFromScreenAsync,
     sampleGroundHeight,
   };
 }
