@@ -1975,6 +1975,9 @@ export function normalizeSpotlightTextValues(rawVal) {
   return out.length > 0 ? out : null;
 }
 
+/** The clock each predicate from buildSpotlightPredicate reads ages against, when it reads one. */
+const predicateClocks = new WeakMap();
+
 /**
  * Compile a zero-allocation `(layerId, record) => boolean` predicate from a
  * spotlight spec so newly ingested live contacts match immediately (including
@@ -2170,6 +2173,7 @@ export function buildSpotlightPredicate(spec = {}) {
   }
 
   // 3) Analyst-style structured filters
+  let clock = null;
   if (Array.isArray(spec.filters)) {
     for (const f of spec.filters) {
       if (!f || typeof f !== 'object' || !f.field || !f.op) continue;
@@ -2195,6 +2199,8 @@ export function buildSpotlightPredicate(spec = {}) {
         const staticRefNow = Number.isFinite(spec.referenceTimeMs)
           ? spec.referenceTimeMs
           : null;
+        if (field === 'ageHours' && (refNowFn || staticRefNow === null))
+          clock = refNowFn ?? (() => Date.now());
         checks.push((layerId, record) => {
           const refNow = refNowFn ? refNowFn() : staticRefNow;
           const rawGot = readRecordField(record, field, layerId, refNow);
@@ -2577,7 +2583,7 @@ export function buildSpotlightPredicate(spec = {}) {
 
   if (checks.length === 0) return null;
 
-  return (layerId, record) => {
+  const predicate = (layerId, record) => {
     if (!record || typeof record !== 'object') return false;
     if (allowedLayers && layerId && !allowedLayers.has(layerId)) return false;
     for (let i = 0; i < checks.length; i += 1) {
@@ -2585,6 +2591,8 @@ export function buildSpotlightPredicate(spec = {}) {
     }
     return true;
   };
+  if (clock) predicateClocks.set(predicate, clock);
+  return predicate;
 }
 
 /* ---------------- singleton spotlight state ---------------- */
@@ -2967,6 +2975,18 @@ export function getSpotlightMode() {
 /** @returns {number} Monotonic counter bumped on every set, clear, or refresh. */
 export function getSpotlightRevision() {
   return _revision;
+}
+
+/**
+ * The clock the active Spotlight's predicate reads ages against
+ * (`ageHours`): what it matches changes as that clock moves. Null when
+ * it matches the same records whatever the time.
+ * @returns {(() => number) | null}
+ */
+export function getSpotlightClock() {
+  return _active && _predicate
+    ? (predicateClocks.get(_predicate) ?? null)
+    : null;
 }
 
 /** @returns {number} Current live (or seeded) matched entity count. */

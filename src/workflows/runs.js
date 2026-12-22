@@ -537,7 +537,18 @@ export function createRuns({
       });
     }
     if (controller.signal.aborted) return;
-    const tool = client?.get?.(def.tool);
+    const { params, scope: given } = records.get(runId).resolvedInput;
+    let toolName;
+    try {
+      toolName = def.toolFor?.(params) || def.tool;
+    } catch (error) {
+      // A host's tool pick that throws fails its run, not the runner.
+      return finish(runId, {
+        status: 'failed',
+        error: Object.freeze(failure(error)),
+      });
+    }
+    const tool = client?.get?.(toolName);
     if (!tool)
       return finish(runId, {
         status: 'failed',
@@ -547,7 +558,6 @@ export function createRuns({
         },
       });
     update(runId, { status: 'running', startedAt: now() });
-    const { params, scope: given } = records.get(runId).resolvedInput;
     const callStep = (status) => ({
       label: { text: def.title },
       status,
@@ -565,7 +575,7 @@ export function createRuns({
       // The buffer is the run's, applied to the scope: a tool never sees it.
       const { buffer_km: _buffer, ...toolParams } = params;
       const args = def.toArgs ? def.toArgs(params, scope) : toolParams;
-      const result = await client.call(def.tool, args, {
+      const result = await client.call(toolName, args, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;

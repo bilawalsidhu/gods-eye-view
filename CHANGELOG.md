@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- The Cockpit's Regional News lists the 24 hours before the world time its
+  brief was asked at, with headline ages counted from that time, so a brief
+  asked at a past time keeps its headlines; a seek clears them until the new
+  brief arrives. A News read refused with `noNews` (a time with no news)
+  clears the map, the list and Local's reports, and Local drops what it read
+  once the clock moves back before that read (Sameh Khamis, @samehkhamis).
 - Street Level's coverage lines no longer blank for a few frames on a zoom
   across bands: the lines drawn before stay until the new tile's draped lines
   are on screen (where the renderer says when a set is drawn), not only

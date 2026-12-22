@@ -236,6 +236,38 @@ export function rawTexture(texture) {
 }
 
 /**
+ * The WebGL binding point a Cesium Buffer was made for: `ARRAY_BUFFER` for a
+ * vertex buffer, `ELEMENT_ARRAY_BUFFER` for an index buffer,
+ * `PIXEL_PACK_BUFFER` for one `readPixels` writes. `bufferReadCopies.js`
+ * keeps copies of the first two only.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {number|undefined} A WebGL enum.
+ */
+export function bufferTarget(buffer) {
+  return buffer._bufferTarget;
+}
+
+/**
+ * The WebGL context a Cesium Buffer's methods call.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {WebGL2RenderingContext|WebGLRenderingContext|object|undefined}
+ */
+export function bufferGl(buffer) {
+  return buffer._gl;
+}
+
+/**
+ * Give a Cesium Buffer's methods another context to call, or its own back.
+ * `bufferReadCopies.js` answers `getBufferData`'s `getBufferSubData` from a
+ * copy this way, for the length of that call only.
+ * @param {object} buffer Cesium Buffer.
+ * @param {object} gl A WebGL context, or an object with the methods used.
+ */
+export function setBufferGl(buffer, gl) {
+  buffer._gl = gl;
+}
+
+/**
  * The entity Cesium's EntityView tracks: set once tracking has started and
  * framed its entity, which can be frames after `trackedEntity` is set.
  * @param {object} widget Viewer or CesiumWidget.

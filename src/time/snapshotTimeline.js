@@ -72,13 +72,18 @@ export function snapshotAnswer(snapshot) {
  * records carry fixes, the newest of them (`fixesReachMs`), and false (or
  * rejects) when it could not be; it must not apply anything once `signal` aborts. A
  * rejection named AbortError is a request the source dropped for a newer
- * one: it is not a failure, and nothing is cleared.
+ * one: it is not a failure, and nothing is cleared. `quiet` is true for a
+ * load of a time whose contacts are shown already (a move within the loaded
+ * fixes, a quiet reload): its failure leaves them as they are. A failure
+ * tells the clock's listeners (`coverageChanged`), so what waits on the
+ * layer's state at the time looks again.
  *
  * @param {{id: string, clock: ReturnType<typeof import('./worldClock.js').createWorldClock>,
  *   source: () => object|null,
- *   load: (atMs: number, options: {signal: AbortSignal, replace: boolean}) =>
+ *   load: (atMs: number, options: {signal: AbortSignal, replace: boolean, quiet: boolean}) =>
  *     Promise<boolean|{reachMs: number}>,
  *   clear: () => void, resumeLive: () => boolean|Promise<boolean>,
+ *   onModeChange?: () => void,
  *   now?: () => number, setTimeout?: typeof globalThis.setTimeout,
  *   clearTimeout?: typeof globalThis.clearTimeout}} options `source`
  *   returns the layer's current source; it is read when the layer starts.
@@ -90,6 +95,7 @@ export function createSnapshotTimeline({
   load,
   clear,
   resumeLive,
+  onModeChange,
   now = () => globalThis.performance.now(),
   setTimeout = globalThis.setTimeout,
   clearTimeout = globalThis.clearTimeout,
@@ -220,6 +226,9 @@ export function createSnapshotTimeline({
         retryTimer = null;
         resume();
       }, SNAPSHOT_RETRY_MS);
+      // What the layer reports of the time changed: whoever waits on the
+      // clock for it looks again.
+      clock.coverageChanged();
     };
     // The source dropped this request for a newer one of its own: nothing
     // failed, so nothing is cleared or held back; the time is asked for again
@@ -239,6 +248,7 @@ export function createSnapshotTimeline({
         load(atMs, {
           signal: controller.signal,
           replace,
+          quiet,
           // The rows are planned as they apply: what they tell is known by
           // then, not only once the load answers.
           applying: () => {
@@ -494,6 +504,7 @@ export function createSnapshotTimeline({
       lastTimeMs = null;
       if (!wasActive) return;
       wasActive = false;
+      onModeChange?.();
       cancel();
       setGate(null);
       lead = null;
@@ -513,6 +524,7 @@ export function createSnapshotTimeline({
       state.jumps !== lastJumps ||
       (lastTimeMs !== null && timeMs < lastTimeMs);
     wasActive = true;
+    if (!wasFollowing) onModeChange?.();
     lastJumps = state.jumps;
     lastTimeMs = timeMs;
     if (jumped && wasFollowing && heldAt(timeMs)) scrubTo(timeMs, state);
@@ -546,6 +558,16 @@ export function createSnapshotTimeline({
     return inflight?.done ?? Promise.resolve(true);
   }
 
+  function knowsAt(timeMs) {
+    return (
+      started &&
+      lead !== null &&
+      base !== null &&
+      timeMs >= base - (timeline.spanMs || 0) &&
+      timeMs <= lead + (timeline.spanMs || 0)
+    );
+  }
+
   return {
     /** The source's timeline while the layer follows the clock, else null. */
     get timeline() {
@@ -563,12 +585,31 @@ export function createSnapshotTimeline({
      * @param {number} timeMs
      * @returns {boolean}
      */
-    knowsAt: (timeMs) =>
-      started &&
-      lead !== null &&
-      base !== null &&
-      timeMs >= base - (timeline.spanMs || 0) &&
-      timeMs <= lead + (timeline.spanMs || 0),
+    knowsAt,
+    /**
+     * Whether the rows applied still place contacts at `timeMs` as play
+     * would: as `knowsAt`, but ending where the newest snapshot's fixes
+     * actually reach when that is short of its span (where play holds,
+     * `holdAt`). Past it, play has run beyond what is loaded.
+     * @param {number} timeMs
+     * @returns {boolean}
+     */
+    reachesAt(timeMs) {
+      if (!knowsAt(timeMs)) return false;
+      const carried = reaches.get(lead);
+      return !Number.isFinite(carried) || timeMs <= Math.max(lead, carried);
+    },
+    /**
+     * The time the source covers while the layer follows the clock,
+     * `{start, end}` in epoch ms; null when it does not follow the clock or
+     * the coverage is not known yet.
+     * @returns {{start: number, end: number}|null}
+     */
+    coverage: () => {
+      if (!started) return null;
+      const covered = span();
+      return covered ? { start: covered.start, end: covered.end } : null;
+    },
     /** The layer is on: follow the clock if its source declares a timeline. */
     start() {
       if (started) return;

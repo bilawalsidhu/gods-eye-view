@@ -10,6 +10,8 @@
  * id (its `getAnalystRecords`), as it does for a click or a Nearby row.
  */
 
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
+
 let connected = null;
 
 const selectionListeners = new Set();
@@ -172,6 +174,17 @@ export function addContextListSection(listId, component) {
     );
     listSectionsChanged(listId);
   };
+}
+
+/**
+ * Show a list in Context (`news`), as the list's layer does when it steps to
+ * a report; it shows once the layer is on.
+ * @param {string} listId
+ */
+export function showContextList(listId) {
+  globalThis.dispatchEvent?.(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { list: listId } }),
+  );
 }
 
 /** A list's host sections as `{key, component}`, in order (the list reads them). */

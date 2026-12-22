@@ -233,6 +233,9 @@ function fixture(
     draw,
     weatherClock,
     frame,
+    // The eye's height, vertical field of view and the canvas's rows, for a
+    // renderer that tells them.
+    eye = null,
     startOpen = true,
     finderControls = true,
     pinia = createPinia(),
@@ -317,8 +320,10 @@ function fixture(
     const unbind = bindRenderer(viewer, {
       draw,
       frame,
+      ...(eye && { canvas: { height: eye.rows } }),
       camera: {
-        pose: () => pose,
+        pose: () => (eye ? { ...pose, fovy: eye.fovy } : pose),
+        ...(eye && { eyeHeight: () => eye.heightM }),
         viewRectangle: () => WHOLE_GLOBE,
         on(event, listener) {
           listeners.set(event, listener);
@@ -386,6 +391,7 @@ function fixture(
     asked,
     close,
     notifyLayers,
+    notifyLayerActivity: shared.announceActivity,
     point,
     clickGround,
     open: () =>
@@ -7208,6 +7214,23 @@ test('the card uses a host ride label only for the matching provider item', asyn
   }
 });
 
+test('an open card words its entry button anew when the language changes', async (t) => {
+  applicationI18n();
+  t.after(() => setLocale('en'));
+  const { $, cards } = fixture(t, [
+    flightsOn([flight('ride01', HERE.lat, HERE.lon)]),
+  ]);
+  cards.canCockpit = () => true;
+  cards.select({ layerId: 'flights', id: 'ride01' }, { fly: false });
+  await nextTick();
+  const lead = $('[data-entity-cockpit-entry]');
+  assert.match(lead.textContent, /Enter Cockpit/);
+  await setLocale('sv');
+  await nextTick();
+  assert.equal($('[data-entity-cockpit-entry]'), lead);
+  assert.match(lead.textContent, /Öppna cockpit/);
+});
+
 test('a camera pinned while its video connects never saves another camera picked meanwhile', async (t) => {
   const first = { id: 'cam9', name: 'US 113 @ US 9', lat: 38.68, lon: -75.4 };
   const second = { id: 'cam10', name: 'US 13 @ SR 1', lat: 38.7, lon: -75.5 };
@@ -7908,6 +7931,145 @@ test('a Satellites layer that is on gets no worldwide summary tile', async (t) =
   notifyLayers();
   await settleInspectorIndex();
   assert.match(tile().textContent, /1,272/);
+});
+
+test('opening the Vessels tile shows the same capped poll total on the globe card', async (t) => {
+  const id = 'ais-live-vessels';
+  const now = Date.now();
+  const vessels = {
+    id,
+    name: 'Vessels',
+    enabled: true,
+    records: [{ id: 'boat01', mmsi: 'boat01', name: 'BOAT', ...HERE }],
+    stats: {},
+  };
+  const { $, cards, pinia, notifyLayers } = fixture(t, [vessels]);
+  const counts = useLayerCountsStore(pinia);
+  counts.publish({
+    ...counts.state,
+    counts: { [id]: { count: 11900, at: now - 1000 } },
+  });
+  cards.setView({ center: HERE, heightM: 20_000_000 });
+  await settleInspectorIndex({ fold: true });
+  vessels.stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 14500,
+    totalCountWorldwide: true,
+    lastUpdate: now,
+  };
+  notifyLayers();
+  await settleInspectorIndex({ fold: true });
+  const tile = $('[data-count-layer="ais-live-vessels"]');
+  assert.equal(tile.querySelector('strong').textContent, '14,500');
+  tile.click();
+  await nextTick();
+  const card = $('.layer-card[data-layer="ais-live-vessels"]');
+  assert.equal(
+    card.querySelector('[aria-expanded]').getAttribute('aria-expanded'),
+    'true',
+  );
+  assert.equal(card.querySelector('strong').textContent, '14,500');
+  assert.match(card.getAttribute('aria-label'), /Total.*14,500/);
+});
+
+test('a capped Vessels layer tile shows the worldwide total and how many are shown', async (t) => {
+  const now = Date.now();
+  const vessels = {
+    id: 'ais-live-vessels',
+    enabled: true,
+    name: 'Vessels',
+    stats: {
+      count: 12000,
+      lastUpdate: now,
+      capped: true,
+      totalCount: 215047,
+      totalCountWorldwide: true,
+    },
+  };
+  const worldwide = 200000;
+  const radio = { id: 'radio', name: 'Radio', enabled: false, stats: {} };
+  const { $, cards, notifyLayers, notifyLayerActivity } = fixture(
+    t,
+    [vessels, radio],
+    {
+      fetchImpl: async (url) =>
+        String(url).includes('/api/layer-counts')
+          ? Response.json({
+              now,
+              counts: [
+                { layerId: 'ais-live-vessels', count: worldwide, at: now },
+              ],
+            })
+          : new Response('', { status: 503 }),
+    },
+  );
+  cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  await turn();
+  await nextTick();
+  const tile = () =>
+    $('.view-context__tiles--counts [data-count-layer="ais-live-vessels"]');
+  assert.match(tile().querySelector('strong').textContent, /^215,047$/);
+  assert.match(
+    tile().querySelector('.view-context__tile-age').textContent,
+    /^Worldwide · 12K shown( · |$)/,
+  );
+  lastLoadedCounts.set('radio', { count: 750, at: now, seenAt: now });
+  notifyLayers();
+  await settleInspectorIndex();
+  await nextTick();
+  assert.match($('[data-count-layer="radio"]').textContent, /Loaded/);
+  assert.match(
+    tile().querySelector('.view-context__tile-age').textContent,
+    /Worldwide · 12K shown/,
+  );
+  // The first panel event after the filter refill window still updates Context.
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  notifyLayers({ type: 'params', layerId: vessels.id });
+  await settleInspectorIndex();
+  await nextTick();
+  clock += 11000;
+  vessels.stats = { ...vessels.stats, cappedShownCount: 9000 };
+  notifyLayerActivity({ type: 'panel', layerId: vessels.id });
+  await nextTick();
+  assert.match(tile().textContent, /9K shown/);
+
+  vessels.stats = {
+    ...vessels.stats,
+    cappedShownCount: 11995,
+    totalCount: 11998,
+  };
+  notifyLayerActivity({ type: 'panel', layerId: vessels.id });
+  await nextTick();
+  assert.equal(tile().querySelector('strong').textContent, '11,998');
+  assert.match(tile().textContent, /11,995 shown/);
+
+  vessels.stats = { ...vessels.stats, cappedShownCount: 0 };
+  notifyLayerActivity({ type: 'panel', layerId: vessels.id });
+  await nextTick();
+  assert.match(tile().textContent, /Worldwide · 0 shown/);
+
+  // A cut without its own total keeps the summary as a last-known total.
+  vessels.stats = {
+    count: 12000,
+    lastUpdate: now,
+    capped: true,
+    totalCountWorldwide: true,
+  };
+  notifyLayers();
+  await settleInspectorIndex();
+  await nextTick();
+  assert.match(tile().querySelector('strong').textContent, /^200,000$/);
+  assert.doesNotMatch(tile().textContent, /shown/);
+
+  vessels.stats = { count: 12000, lastUpdate: now };
+  notifyLayers();
+  await settleInspectorIndex();
+  await nextTick();
+  assert.match(tile().querySelector('strong').textContent, /^200,000$/);
+  assert.doesNotMatch(tile().textContent, /shown/);
 });
 
 test('count tiles keep the On/Off badge on its own line and name the layer in the title', async (t) => {
@@ -19499,6 +19661,91 @@ test('aircraft radius ring stays frame-locked on scrub with zero held writes', a
   await nextTick();
   assert.equal(listeners.size, 0, 'preRender listener cleaned up');
   assert.equal(draw.set('context-radius-ring'), undefined);
+});
+
+test('an aircraft ring is drawn again only once it would move half a pixel or more', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const plane = { ...flight('px01', 30, 10), altitudeM: 9000 };
+  // 0.25 degrees of latitude a minute: about 460 m a second.
+  const at = () => ({
+    lat: 30 + (worldClock.now() - baseMs) / 240_000,
+    lon: 10,
+  });
+  const layer = {
+    ...flightsOn([plane]),
+    module: {
+      getTrackedInfo: () => ({
+        icao24: 'px01',
+        latitude: at().lat,
+        longitude: 10,
+        altitudeM: 9000,
+      }),
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== undefined && drawn.drawnFor !== 'px01')
+          return null;
+        if (drawn) drawn.onGround = false;
+        return Object.assign(out ?? {}, fromDegrees(10, at().lat, 9000));
+      },
+    },
+  };
+  // From 2,009 km up, 1,000 rows over 60 degrees: about 2.3 km a pixel at
+  // the ring's height.
+  const eye = { heightM: 2_009_000, fovy: Math.PI / 3, rows: 1000 };
+  const { cards } = fixture(t, [layer], {
+    useInspector: true,
+    draw,
+    frame,
+    eye,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+  const centreLat = () => {
+    const ring = lines.items.get('radius').positions;
+    return (toLonLatH(ring[0]).lat + toLonLatH(ring[48]).lat) / 2;
+  };
+  // Ten seconds on, about two pixels: drawn where the plane is.
+  worldClock.seek(baseMs + 10_000);
+  tick();
+  const drawnLat = centreLat();
+  assert.ok(Math.abs(drawnLat - at().lat) < 1e-6, 'drawn where the plane is');
+  const writes = lines.writes;
+  // A second on, about a fifth of a pixel: left as drawn.
+  worldClock.seek(baseMs + 11_000);
+  tick();
+  assert.equal(lines.writes, writes, 'no write for a fifth of a pixel');
+  assert.equal(centreLat(), drawnLat);
+  // Ten seconds on: drawn again where the plane is.
+  worldClock.seek(baseMs + 20_000);
+  tick();
+  assert.equal(lines.writes, writes + 1, 'two pixels: drawn');
+  assert.ok(Math.abs(centreLat() - at().lat) < 1e-6);
+  // Seen from as low as the plane, every move is drawn.
+  eye.heightM = 9_000;
+  worldClock.seek(baseMs + 20_100);
+  tick();
+  assert.equal(lines.writes, writes + 2, 'seen from low: drawn');
+  cards.clear();
+  await nextTick();
 });
 
 test('military aircraft radius ring stays frame-locked on timeline scrub', async (t) => {
