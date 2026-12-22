@@ -456,6 +456,17 @@
 #gev-chat-attachments button {
   cursor: pointer;
 }
+#gev-chat-attachments button > .ui-icon {
+  margin-inline-end: 0.25rem;
+  font-size: 0.85rem;
+  vertical-align: -0.15em;
+}
+#gev-chat-attachments > .gev-chat-attachments-note {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
 /* The composer owns focus indication; avoid a second box around its textarea. */
 #gev-chat-panel #gev-chat-input:focus-visible {
   /* Override the global white focus ring; the composer shows focus instead. */
