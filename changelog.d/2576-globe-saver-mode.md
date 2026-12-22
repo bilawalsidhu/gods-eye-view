@@ -4,4 +4,4 @@
   Google 3D keeps it for the next start, and `?globe=lite` in the address
   turns it on without storing it (`?globe=3d` off). The Google 3D chip still
   loads 3D when chosen; a shared view link opened at the start stays on the
-  keyless globe (Kaj Obst, @Kajjan7610, #0000).
+  keyless globe (Kaj Obst, @Kajjan7610, #2576).
