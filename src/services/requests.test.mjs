@@ -19,6 +19,8 @@ test('independent compatible endpoints receive normalized requests without chang
   });
   await services.regional.getBrief(30, -97);
   assert.match(requests[0].url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000$/);
+  await services.regional.getBrief(30, -97, { language: 'zh-Hant' });
+  assert.match(requests.pop().url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000&lang=zh-Hant$/);
   assert.deepEqual(await services.terrain.getHeights([{ lat: 30, lon: -97 }]), [{ ellipsoid: 10 }]);
   const result = await services.summary.summarize({ place: 'fixture' });
   assert.equal(result.data.summary, 'fixture');

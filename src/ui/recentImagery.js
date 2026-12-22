@@ -9,7 +9,7 @@
 import { h, nextTick, render as renderVue, watch } from 'vue';
 
 export { localizeNotice } from './recentImagery/notices.js';
-import { formatNumber, msg, onLocaleChange, t } from '../i18n/index.js';
+import { formatNumber, msg, onLocaleChange, t, tn } from '../i18n/index.js';
 import { createImagerySplit, globeSplitTarget } from './imagerySplit.js';
 import RecentImageryReadout from './recentImagery/RecentImageryReadout.vue';
 import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
@@ -27,7 +27,11 @@ import {
   exportName,
   timeOf,
 } from '../layers/recentImagery/model.js';
-import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
+import {
+  daysShown,
+  displayDay,
+  displayMetres,
+} from '../layers/recentImagery/display.js';
 import { channelImage } from '../layers/recentImagery/channels.js';
 import {
   canShow,
@@ -320,7 +324,14 @@ function hintText(snapshot) {
   const hours = hoursOfKind(snapshot);
   if (snapshot.searching)
     return hours
-      ? t('Searching the last {n} hours', { n: formatNumber(hours) })
+      ? tn(
+          hours,
+          'Searching the last {n} hour',
+          'Searching the last {n} hours',
+          {
+            n: formatNumber(hours),
+          },
+        )
       : t('Searching the last 30 days');
   if (!snapshot.candidates.length)
     return snapshot.error
@@ -444,12 +455,7 @@ export function createRecentImageryPanel({
         onSetShow: (id) => layer.setShow(id),
         onSetFrame: (key, minute) => layer.setFrame(key, minute),
         onSetPlaying: (on) => layer.setPlaying(on),
-        onSetSatellite: (name) =>
-          layer.setParams({
-            satellite:
-              ARCHIVE_SATELLITE_IDS.find((id) => satelliteName(id) === name) ??
-              'any',
-          }),
+        onSetSatellites: (ids) => layer.setSatellites(ids),
       }),
       container,
     );
@@ -700,9 +706,9 @@ export function createRecentImageryPanel({
         ? t('Drag a box on the map (Esc cancels)')
         : // Max cloud first: its days are the chosen satellite's own.
           snapshot.cloudHiddenDays
-          ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenDays })}`
+          ? `${t('Max cloud')} · ${daysShown(0, snapshot.cloudHiddenDays)}`
           : snapshot.satelliteHiddenCount
-            ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+            ? `${pickedSatellites()} · ${daysShown(0, snapshot.satelliteHiddenCount)}`
             : snapshot.hiddenCount
               ? t('Every day is empty here')
               : optical &&
@@ -714,20 +720,46 @@ export function createRecentImageryPanel({
     };
   }
 
+  /** The ticked satellites by name ("Landsat 9", "Landsat 9 + Sentinel-2C"). */
+  function pickedSatellites() {
+    return (snapshot.satellitePicks ?? []).map(satelliteName).join(' + ');
+  }
+
   /**
-   * The satellite chips above the days, as the camera list's city chips:
-   * All and the satellites the days came from, by name; none while the days
-   * come from one satellite and none is chosen.
+   * The satellite dropdown above the days: the satellites the days came from
+   * and any ticked one, grouped by mission ("Sentinel-2 · 10 m", the finest
+   * resolution of its days); none while no day names a satellite.
    */
   function satelliteView() {
-    const chosen = snapshot.satellite ?? null;
-    const ids = snapshot.satellites ?? [];
-    if (!chosen && ids.length < 2) return null;
+    const picked = snapshot.satellitePicks ?? [];
+    const ids = ARCHIVE_SATELLITE_IDS.filter(
+      (id) => snapshot.satellites?.includes(id) || picked.includes(id),
+    );
+    if (!ids.length) return null;
+    const groups = [];
+    for (const id of ids) {
+      const mission = ARCHIVE_SATELLITES[id]?.mission ?? '';
+      let group = groups.find((g) => g.mission === mission);
+      if (!group) groups.push((group = { mission, metres: [], values: [] }));
+      group.values.push(id);
+      const metres = snapshot.satelliteMetres?.[id];
+      if (Number.isFinite(metres)) group.metres.push(metres);
+    }
+    // Satellites with no mission have no head: first, so they never read as
+    // part of the group above them.
+    groups.sort(
+      (a, b) => Number(Boolean(a.mission)) - Number(Boolean(b.mission)),
+    );
     return {
-      names: (chosen && !ids.includes(chosen) ? [...ids, chosen] : ids).map(
-        satelliteName,
-      ),
-      chosen: chosen ? satelliteName(chosen) : '',
+      options: ids.map((id) => ({ value: id, label: satelliteName(id) })),
+      groups: groups.map(({ mission, metres, values }) => ({
+        key: mission,
+        label: mission,
+        note:
+          mission && metres.length ? displayMetres(Math.min(...metres)) : '',
+        values,
+      })),
+      picked,
     };
   }
 
@@ -768,8 +800,12 @@ export function createRecentImageryPanel({
   }
 
   /** The SHOW preset as picked, or the kind's default. */
-  const pickedDisplay = () =>
-    displayFor(snapshot.show) ?? defaultDisplay(snapshot.kind ?? 'optical');
+  // A declaration, so the first paint (above) can reach it through slotsView.
+  function pickedDisplay() {
+    return (
+      displayFor(snapshot.show) ?? defaultDisplay(snapshot.kind ?? 'optical')
+    );
+  }
 
   /** The SHOW recipe a day of `product` draws with, or null for its own tile. */
   function drawnRecipe(product) {
@@ -842,19 +878,22 @@ export function createRecentImageryPanel({
   function hoursHeading(candidates) {
     const searched = hoursOfKind(snapshot);
     if (!searched) return {};
-    const idle = t('Last {n} hours', { n: formatNumber(searched) });
+    const idle = tn(searched, 'Last {n} hour', 'Last {n} hours', {
+      n: formatNumber(searched),
+    });
     const hourly = candidates.filter((c) => Number.isInteger(c.hour));
     if (!hourly.length) return { headingIdle: idle };
-    const n = formatNumber(
-      Math.max(...hourly.map((c) => PRODUCTS[c.product]?.frames?.hours ?? 0)),
+    const hours = Math.max(
+      ...hourly.map((c) => PRODUCTS[c.product]?.frames?.hours ?? 0),
     );
+    const n = formatNumber(hours);
     const days = [...new Set(hourly.map((candidate) => candidate.day))].sort();
     return {
       headingIdle: idle,
       heading:
         days.length === 1 && days[0] === snapshot.today
-          ? t('Last {n} hours · today', { n })
-          : t('Last {n} hours · {days}', {
+          ? tn(hours, 'Last {n} hour · today', 'Last {n} hours · today', { n })
+          : tn(hours, 'Last {n} hour · {days}', 'Last {n} hours · {days}', {
               n,
               days: days.map((day) => displayDay(day)).join(' – '),
             }),
@@ -1051,7 +1090,18 @@ export function createRecentImageryPanel({
       value: chosen?.id,
       chosen: chosen ? option(chosen) : null,
       notes: chosen && {
-        text: t(chosen.notes),
+        // The colour key, or the one text of a preset without one.
+        key: chosen.key
+          ? {
+              rows: chosen.key.rows.map(({ swatch, sees, means }) => ({
+                swatch: swatch ?? '',
+                sees: t(sees),
+                means: t(means),
+              })),
+              caveat: chosen.key.caveat ? t(chosen.key.caveat) : '',
+            }
+          : null,
+        text: chosen.key ? '' : t(chosen.notes),
         // Picked, but the day on the map cannot make it.
         fallback: can(chosen) ? '' : t(chosen.unavailable ?? ''),
         ramp:

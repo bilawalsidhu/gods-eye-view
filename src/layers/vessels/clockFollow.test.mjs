@@ -355,7 +355,13 @@ test('a move that settles while a live AIS request is in flight issues one follo
   // Complete the global request -> exactly one follow-up fires for Helsinki.
   resolvers.shift()({
     records: [
-      { id: 'v1', mmsi: '111', latitude: 60.17, longitude: 24.94, name: 'FERRY' },
+      {
+        id: 'v1',
+        mmsi: '111',
+        latitude: 60.17,
+        longitude: 24.94,
+        name: 'FERRY',
+      },
     ],
     freshness: 'fresh',
     complete: true,
@@ -364,12 +370,26 @@ test('a move that settles while a live AIS request is in flight issues one follo
   await first;
   await Promise.resolve();
   assert.equal(queries.length, 2);
-  assert.deepEqual(queries[1].area, { lat: 60.1699, lon: 24.9384, radiusKm: 10 });
-  assert.equal(probe.applied.length, 1, 'existing vessels remain visible during read');
+  assert.deepEqual(queries[1].area, {
+    lat: 60.1699,
+    lon: 24.9384,
+    radiusKm: 10,
+  });
+  assert.equal(
+    probe.applied.length,
+    1,
+    'existing vessels remain visible during read',
+  );
 
   resolvers.shift()({
     records: [
-      { id: 'v2', mmsi: '222', latitude: 60.16, longitude: 24.95, name: 'PILOT' },
+      {
+        id: 'v2',
+        mmsi: '222',
+        latitude: 60.16,
+        longitude: 24.95,
+        name: 'PILOT',
+      },
     ],
     freshness: 'fresh',
     complete: true,
@@ -406,7 +426,11 @@ test('disable, session replacement, or historical time cancels any queued AIS mo
     });
     await first;
     await Promise.resolve();
-    assert.equal(queries.length, 1, `${mode} must cancel pending harbor refresh`);
+    assert.equal(
+      queries.length,
+      1,
+      `${mode} must cancel pending harbor refresh`,
+    );
   }
 });
 
@@ -457,6 +481,71 @@ test('stale AIS session settlement does not clear a replacement session queued h
   });
   await sessionBReq;
   await Promise.resolve();
-  assert.equal(queries.length, 3, 'Session B must execute its queued harbor refresh');
+  assert.equal(
+    queries.length,
+    3,
+    'Session B must execute its queued harbor refresh',
+  );
   assert.equal(queries[2].area?.radiusKm, 10);
+});
+
+test('a failed read at the time is told in the stats: the time shown at once, one ahead once play runs past the positions applied', async () => {
+  const { observation, setupVesselLayer } =
+    await import('./vesselLayerFixture.mjs');
+  const { layer } = await setupVesselLayer([observation('244100001')]);
+  const vesselState = layer.testing.vesselState;
+  const { ingestion } = layer.testing.parts;
+  const source = vesselState._source;
+  const { getSnapshot } = source;
+  const { timeline } = vesselState;
+  let reaches = true;
+  // Following the clock away from live.
+  vesselState.timeline = {
+    ...timeline,
+    active: () => true,
+    reachesAt: () => reaches,
+  };
+  try {
+    const at = 1_000_000;
+    assert.notEqual(await ingestion.loadAt(at, { replace: true }), false);
+    assert.equal(layer.getStats().timedReadFailed, undefined);
+    source.getSnapshot = async () => {
+      throw new Error('No snapshot');
+    };
+    // A read ahead fails while the positions applied reach the time shown.
+    assert.equal(
+      await ingestion.loadAt(at + 60_000, { replace: false }),
+      false,
+    );
+    assert.equal(layer.getStats().timedReadFailed, undefined);
+    // Play ran past them: what the layer holds is not of the time shown.
+    reaches = false;
+    assert.equal(layer.getStats().timedReadFailed, true);
+    assert.equal(layer.getStats().status, 'unavailable');
+    // A read of the time shown starts afresh, and fails: told at once.
+    reaches = true;
+    assert.equal(
+      await ingestion.loadAt(at + 120_000, { replace: true }),
+      false,
+    );
+    assert.equal(layer.getStats().timedReadFailed, true);
+    // One that applies clears it.
+    source.getSnapshot = getSnapshot;
+    assert.notEqual(
+      await ingestion.loadAt(at + 180_000, { replace: true }),
+      false,
+    );
+    assert.equal(layer.getStats().timedReadFailed, undefined);
+    // Back at live, never.
+    reaches = false;
+    source.getSnapshot = async () => {
+      throw new Error('No snapshot');
+    };
+    await ingestion.loadAt(at + 240_000, { replace: true });
+    vesselState.timeline = { ...vesselState.timeline, active: () => false };
+    assert.equal(layer.getStats().timedReadFailed, undefined);
+  } finally {
+    source.getSnapshot = getSnapshot;
+    vesselState.timeline = timeline;
+  }
 });

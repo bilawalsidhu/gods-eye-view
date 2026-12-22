@@ -69,16 +69,16 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
  * `layerFactories`: a host's own constructors for the Flights, Military,
- * Vessels, Transit, Rail, Satellites and Bikeshare layers (`flights`,
- * `military`, `vessels`, `transit`, `rail`, `satellites`, `bikeshare`), each
- * called with the arguments this catalog's own constructor
+ * Vessels, Traffic, Transit, Rail, Satellites and Bikeshare layers (`flights`,
+ * `military`, `vessels`, `traffic`, `transit`, `rail`, `satellites`,
+ * `bikeshare`), each called with the arguments this catalog's own constructor
  * (`createApplicationFlights`, `createApplicationMilitary`,
- * `createApplicationVessels`, `createApplicationTransit`,
- * `createApplicationRail`, `createApplicationSatellites`,
- * `createApplicationBikeshare`) takes, and with `placementProvider`, the
- * provider the layer's guarded `placement` was made from (`placement` here),
- * for a host that guards it itself; each returns a layer of the same shape.
- * A layer without one is built by this catalog's own.
+ * `createApplicationVessels`, `createApplicationTraffic`,
+ * `createApplicationTransit`, `createApplicationRail`,
+ * `createApplicationSatellites`, `createApplicationBikeshare`) takes, and with
+ * `placementProvider`, the provider the layer's guarded `placement` was made
+ * from (`placement` here), for a host that guards it itself; each returns a
+ * layer of the same shape. A layer without one is built by this catalog's own.
  */
 export function createApplicationCatalog({
   surface,
@@ -215,6 +215,7 @@ export function createApplicationCatalog({
           now: worldClock.timeFor(NEWS_LAYER_ID),
           ...newsOptions,
           source: sources.news,
+          groundFloor: surface.groundFloor,
         }),
         createApplicationWildlifeSightings({
           source: sources['wildlife-sightings'],
@@ -236,7 +237,10 @@ export function createApplicationCatalog({
           satellites,
           groundFloor: surface.groundFloor,
         }),
-        createApplicationTraffic({ source: sources.traffic, surface }),
+        hostOr('traffic', createApplicationTraffic, {
+          source: sources.traffic,
+          surface,
+        }),
         createApplicationCctv({
           surface,
           source: sources.cctv,
@@ -256,7 +260,10 @@ export function createApplicationCatalog({
         }),
         createApplicationDirections({ source: sources.directions }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
-        createOsmPlacesLayer({ overlayHost }),
+        createOsmPlacesLayer({
+          overlayHost,
+          groundFloor: surface.groundFloor,
+        }),
         vessels,
         installations,
         createApplicationAwareness({
@@ -284,6 +291,7 @@ export function createApplicationCatalog({
         createCyclonesLayer({
           context: typeof window !== 'undefined' ? context : null,
           feed: sources.cyclones,
+          groundFloor: surface.groundFloor,
         }),
         ...createOsmOverlayLayers(),
         ...createInfrastructureLayers(
@@ -303,7 +311,9 @@ export function createApplicationCatalog({
           id: 'local-firms',
           name: 'FIRMS Active Fires',
           icon: '▲',
-          source: 'NASA FIRMS · LIVE',
+          // The provider alone: the row adds the feed's state (LIVE, an age,
+          // KEY REQUIRED), so a source naming LIVE reads it twice.
+          source: 'NASA FIRMS',
           feed: sources.firms,
         }),
       ],

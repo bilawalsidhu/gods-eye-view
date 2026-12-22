@@ -9,6 +9,7 @@ import { passesImageryFilter } from '../../filter.js';
 import { NEAREST_RADIUS_M } from '../../policy.js';
 import { approxDistanceM } from '../../../../data/approxDistance.js';
 import { decodeCoverageTile } from './decode.js';
+import { createTileCache } from '../../tileCache.js';
 import { createMapillaryViewer } from './viewer.js';
 import {
   COLORS,
@@ -21,7 +22,10 @@ import {
   MAPILLARY_NAME,
   MAPILLARY_PROVIDER_ID,
   MAPILLARY_SOURCE_METHODS,
+  PHOTO_PIXEL_SIZE,
   PICK_PREFIX,
+  photoFromPick,
+  photoPickId,
   RATE_LIMITED_MESSAGE,
 } from './policy.js';
 
@@ -60,8 +64,9 @@ function createProviderState(context) {
 }
 
 /**
- * The Mapillary provider: coverage lines from vector tiles, image cones from
- * the Graph API and the MapillaryJS viewer.
+ * The Mapillary provider: coverage lines from vector tiles, photo dots at
+ * street zoom, image cones from the Graph API and the MapillaryJS viewer. A
+ * click on a dot opens its photo; a click on the map opens the nearest photo.
  * @param {{source: object, photoViewer?: object}} options  `source` is
  *   source.js or a stand-in; `photoViewer` stands in for the viewer adapter.
  * @returns {import('../../registry.js').StreetLevelProvider}
@@ -89,27 +94,36 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
     }),
     colors: COLORS,
     credit: Object.freeze({ html: MAPILLARY_CREDIT_HTML }),
+    // A click on the map at street zoom opens the nearest photo (groundClick.js).
+    // Not `groundClick`, which means a provider with no coverage at all.
+    openOnGroundClick: true,
 
     create(context) {
       const state = createProviderState(context);
       const parts = {};
       // The cone display is thinned. Keep its one bounded Graph read for line picks.
       let selectedRecords = null;
-
-      parts.coverage = createLineCoverage({
-        state,
-        fetchTile: async (tile, { signal }) =>
+      // Decoded tiles, kept a while: panning back, or across a zoom band and
+      // back, neither fetches nor decodes them again.
+      const coverageTiles = createTileCache({
+        load: async (tile, { signal }) =>
           decodeCoverageTile(
             await source.getTile('coverage', tile.z, tile.x, tile.y, {
               signal,
             }),
             tile,
           ),
+      });
+
+      parts.coverage = createLineCoverage({
+        state,
+        fetchTile: (tile, options) => coverageTiles.get(tile, options),
         zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.sequence,
         renderKey: 'mapillary-coverage',
         tuning: COVERAGE_TUNING,
+        photos: { pickId: photoPickId, pixelSize: PHOTO_PIXEL_SIZE },
         messages: {
           keyRejected: KEY_REJECTED_MESSAGE,
           rateLimited: RATE_LIMITED_MESSAGE,
@@ -167,11 +181,14 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
           selectedRecords = null;
           parts.sequences.clearSelection();
           parts.sequences.setVisible(false);
+          // Off: decoded tiles go (a z14 tile with its photos is several MB decoded).
+          coverageTiles.clear();
         },
 
         destroy() {
           parts.coverage.detach();
           parts.coverage.clear();
+          coverageTiles.clear();
           selectedRecords = null;
           parts.sequences.destroy();
         },
@@ -191,9 +208,18 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
 
         /**
          * A line draws its sequence's cones and opens that sequence's image
-         * nearest the click; a cone opens its image.
+         * nearest the click; a cone opens its image; a photo dot draws its
+         * sequence's cones and opens its own image.
          */
         handlePick(pickId, { groundPoint, linePart } = {}) {
+          // A dot acts as a line click would (its sequence is selected), then
+          // opens its own photo.
+          const photo = photoFromPick(pickId);
+          if (photo) {
+            if (photo.sequenceId) parts.sequences.select(photo.sequenceId);
+            context.actions.openImage(photo.imageId, { frame: false });
+            return true;
+          }
           if (pickId.startsWith(PICK_PREFIX.image)) {
             context.actions.openImage(pickId.slice(PICK_PREFIX.image.length));
             return true;
@@ -227,6 +253,15 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
          * `signal` once a newer request overtakes it.
          */
         async nearestImage({ lat, lon }, { signal, sequenceId = null } = {}) {
+          // A click on the map: the nearest photo dot already drawn, with no
+          // lookup; the Graph search only where none is drawn within range.
+          if (!sequenceId) {
+            const drawn = parts.coverage.photoNear(
+              { lat, lon },
+              NEAREST_RADIUS_M,
+            );
+            if (drawn) return drawn.image.id;
+          }
           const selected =
             sequenceId === state.sequence.selectedId ? selectedRecords : null;
           const images = await source.nearestImages({ lat, lon }, { signal });
