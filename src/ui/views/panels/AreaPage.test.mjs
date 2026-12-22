@@ -583,6 +583,61 @@ test("a layer row opens in place: a switch, bars, then the picked bar's items, f
   assert.equal($('[data-area-inside-detail]'), null, 'closes again');
 });
 
+test("an application's action sits at the head of the listed items and gets them all", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const items = Array.from({ length: 7 }, (_, index) => ({
+    key: `flights:f${index}`,
+    title: `F${index}`,
+    detail: '',
+    value: '',
+    trend: null,
+    identity: { layerId: 'flights', id: `f${index}` },
+    record: { id: `f${index}` },
+  }));
+  const ran = [];
+  const given = { fields: [], action: { label: 'Export', icon: 'upload', run: (listed) => ran.push(listed) } };
+  useAreasStore(pinia).setLayerDetail(() => given);
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'flights', name: 'Live Flights', count: 7 }] });
+  cards.detailInside = (layerId, geometry, pick) => ({
+    fields: [{ key: 'height', title: 'Height' }],
+    field: 'height',
+    buckets: [{ key: 'low', label: 'Under 3 km', count: 7 }],
+    bucket: pick.bucket ?? null,
+    items: pick.bucket ? items : [],
+  });
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-area-inside-action]'), null, 'nothing listed yet');
+  $('[data-area-inside-bucket="low"]').click();
+  await settle();
+  const button = $('[data-area-inside-action]');
+  assert.match(button.textContent, /Export$/);
+  assert.equal(button.querySelector('.ui-icon').textContent.trim(), 'upload');
+  assert.equal($$('[data-area-inside-item]').length, 5);
+  button.click();
+  assert.equal(ran.length, 1);
+  const [{ items: listed, geometry, ...rest }] = ran;
+  assert.deepEqual(listed.map((item) => item.identity.id), items.map((item) => item.identity.id), 'also those behind Show more');
+  assert.deepEqual(geometry, SQUARE);
+  assert.deepEqual(rest, {
+    layerId: 'flights',
+    layerName: 'Live Flights',
+    area: { id: 'drawn:anno-2', source: 'drawn', title: 'Box' },
+    field: { key: 'height', title: 'Height' },
+    bucket: { key: 'low', label: 'Under 3 km', count: 7 },
+  });
+  // A throw stays with the application: the page goes on.
+  t.mock.method(console, 'warn', () => {});
+  given.action.run = () => {
+    throw new Error('no');
+  };
+  button.click();
+  assert.equal(console.warn.mock.callCount(), 1);
+});
+
 test("an application's own component draws an opened layer row, with the records inside", async (t) => {
   mount(t, 'drawn:anno-2');
   const pinia = getActivePinia();
