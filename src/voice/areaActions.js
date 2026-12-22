@@ -40,6 +40,11 @@ import {
 } from '../data/dataCredits.js';
 import { isUnavailableCapability } from '../sources/capability.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
+import {
+  cardMarkId,
+  drawnOption,
+  isShownDrawing,
+} from '../workflows/placeScope.js';
 
 /** A spoken resolve waits this long before answering "still looking". */
 const RESOLVE_BUDGET_MS = 8_000;
@@ -192,10 +197,13 @@ const cancelledResult = () => ({
  * @param {object|null} options.annotations Annotation engine.
  * @param {object} [options.placeSearch]
  * @param {object} [options.annotationResolver] The annotation outline ladder.
+ * @param {?() => ?object} [options.openCard] Context's open card: a drawn
+ *   shape's own card selects that shape.
  */
 export function createVoiceAreas({
   viewer,
   annotations = null,
+  openCard = null,
   placeSearch = unavailablePlaceSearch,
   annotationResolver = null,
   findRegion = findNaturalRegion,
@@ -546,16 +554,37 @@ export function createVoiceAreas({
     };
   }
 
+  const hasArea = (anno) => Array.isArray(anno?.ring) && anno.ring.length >= 3;
+
   /** Area-like annotations, newest first. */
   function areaAnnotations(predicate = () => true) {
     const list =
       typeof annotations?.list === 'function' ? annotations.list() : [];
     return list
-      .filter(
-        (anno) =>
-          Array.isArray(anno?.ring) && anno.ring.length >= 3 && predicate(anno),
-      )
+      .filter((anno) => hasArea(anno) && predicate(anno))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  /**
+   * The shape "the drawn area" means, by the rule workflows use
+   * (drawnOption): the selected one, else the newest with an area. A pin or a
+   * line has none, so it is the answer only when it is selected. Null when
+   * nothing fits.
+   */
+  function drawnMark() {
+    const selectedId =
+      annotations?.getSelectedId?.() ?? cardMarkId(openCard?.());
+    const options = (annotations?.list?.() ?? [])
+      .filter((anno) => isShownDrawing(anno) && anno.origin !== 'area')
+      .reverse()
+      .map((anno) => ({
+        key: 'drawn',
+        markId: anno.id,
+        selected: anno.id === selectedId,
+        anno,
+      }))
+      .filter((option) => option.selected || hasArea(option.anno));
+    return drawnOption(options)?.anno ?? null;
   }
 
   /**
@@ -641,15 +670,15 @@ export function createVoiceAreas({
       );
     }
     if (scope.kind === 'drawn') {
-      const anno = areaAnnotations((a) => a.origin === 'drawn')[0];
-      return (
-        found(anno && areaForAnnotation(anno)) || {
-          ok: false,
-          code: 'NO_DRAWN_AREA',
-          error:
-            'Nothing is drawn on the map — draw an area with the draw tool first.',
-        }
-      );
+      const anno = drawnMark();
+      if (hasArea(anno)) return found(areaForAnnotation(anno));
+      return {
+        ok: false,
+        code: 'NO_DRAWN_AREA',
+        error: anno
+          ? 'The selected shape has no area to count in. Select or draw an area.'
+          : 'Draw or select a shape first.',
+      };
     }
     const anno = scope.id
       ? areaAnnotations((a) => a.id === scope.id)[0]
