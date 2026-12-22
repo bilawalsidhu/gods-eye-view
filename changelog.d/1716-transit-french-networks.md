@@ -24,4 +24,8 @@
 - `get_transit_vehicles` finds a route by the line name riders see, takes an
   exact `route_id` and `feed_id` from an earlier answer, reads up to 12
   overlapping feeds instead of 3, and returns the licence link, source link and
-  data date that some licences ask a credit to carry (#1716).
+  data date that some licences ask a credit to carry. A route no
+  vehicle is on answers with the lines that are running (#1716).
+- A tool answer too long for the typed chat now loses its last rows, not all
+  of them, and a live count that could not read every feed in the area no
+  longer stands in for a layer that is still loading (#1716).

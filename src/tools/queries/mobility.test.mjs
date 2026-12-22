@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { toFunctionOutput } from '../functions.js';
 import { composeCatalog, coreTools } from '../index.js';
 import {
   getTransitFeed,
@@ -8,6 +9,7 @@ import {
 import {
   TEXT_TOOL_MAX_BYTES,
   boundedToolResult,
+  jsonBytes,
 } from '../../voice/textProtocol.js';
 import { GBFS_CITY_REGISTRY } from '../../layers/bikeshare/registry.js';
 
@@ -464,6 +466,43 @@ test('a feed_id that is unknown or elsewhere is not reported as missing coverage
   );
 });
 
+test('a route no vehicle is on answers with the lines that are running', async () => {
+  const center = getTransitFeed('lemet-metz').center;
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      transit: {
+        getFeeds: async () => [
+          { ...feed, id: 'lemet-metz', name: 'Metz', center },
+        ],
+        requestSnapshot: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            vehicles: ['1', '1', '12'].map((routeId, index) => ({
+              ...center,
+              id: `bus-${index}`,
+              routeId,
+            })),
+          }),
+        }),
+      },
+      clock,
+    },
+  });
+  const area = { ...center, radius_km: 2 };
+  const none = await catalog.call('get_transit_vehicles', { area, route: '1' });
+  assert.deepEqual(none.data.rows, []);
+  assert.deepEqual(none.data.routes_running, ['C12', 'L1']);
+  assert.match(none.summary, /routes running here: C12, L1/);
+  const found = await catalog.call('get_transit_vehicles', {
+    area,
+    route: 'L1',
+  });
+  assert.equal(found.data.total, 2);
+  assert.equal(found.data.routes_running, undefined);
+});
+
 test('a zero-padded raw route id finds the line it pads', async () => {
   const edmonton = { 'ets-edmonton': [['bus', '005']] };
   for (const route of ['5', '005'])
@@ -500,25 +539,35 @@ test('a wide transit answer keeps its rows and credits within a chat reply, and 
   });
   const area = { lat: 46.6, lon: 2.4, radius_km: 500 };
   const result = await catalog.call('get_transit_vehicles', { area });
-  const kept = boundedToolResult({ ok: true, ...result }, TEXT_TOOL_MAX_BYTES);
-  assert.ok(Array.isArray(kept.data.rows) && kept.data.rows.length > 0);
-  assert.equal(kept.data.returned, kept.data.rows.length);
-  assert.equal(kept.data.truncated, true);
-  assert.equal(kept.data.total, 12 * 30);
-  for (const row of kept.data.rows) {
-    const credit = kept.data.feeds.find((entry) => entry.id === row.feed_id);
-    assert.ok(credit.attribution && credit.license, row.feed_id);
+  for (const limit of [undefined, 26, 200]) {
+    const answer = await catalog.call('get_transit_vehicles', {
+      area,
+      ...(limit ? { limit } : {}),
+    });
+    assert.equal(answer.data.rows.length, limit ?? 25, 'other callers get all');
+    // As the typed chat sends it (textChat.js).
+    const kept = boundedToolResult({
+      ...boundedToolResult(toFunctionOutput('get_transit_vehicles', answer)),
+      responseGuidance: 'x'.repeat(500),
+    });
+    assert.ok(jsonBytes(kept) <= TEXT_TOOL_MAX_BYTES);
+    assert.ok(Array.isArray(kept.data.rows) && kept.data.rows.length > 5);
+    assert.equal(kept.data.returned, kept.data.rows.length);
+    assert.equal(kept.data.truncated, true);
+    assert.equal(kept.data.total, 12 * 30);
+    for (const row of kept.data.rows) {
+      const credit = kept.data.feeds.find((entry) => entry.id === row.feed_id);
+      assert.ok(credit.attribution && credit.license, row.feed_id);
+    }
   }
-  const [left] = kept.data.feeds_not_searched;
-  assert.ok(kept.data.feeds_not_searched_total > 50);
+  const [left] = result.data.feeds_not_searched;
+  assert.ok(result.data.feeds_not_searched_total > 50);
   assert.match(result.summary, /or give a feed_id/);
   const next = await catalog.call('get_transit_vehicles', {
     area,
     feed_id: left.id,
   });
   assert.equal(next.data.feeds[0].name, left.name);
-  const more = await catalog.call('get_transit_vehicles', { area, limit: 60 });
-  assert.equal(more.data.rows.length, 60, 'an explicit larger limit is kept');
 });
 
 test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {

@@ -75,16 +75,22 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
+  // More feeds cover the area than the tool reads: the count is a part.
+  const partial =
+    found.data.feeds_not_searched_total > 0 ||
+    found.data.systems_not_searched?.length > 0;
   const liveFeed = {
     layer: search.layerKey,
     count: total,
+    ...(partial ? { partial } : {}),
     countedOver: search.countedOver,
     source: `${search.tool}, the live feed`,
     summary: found.summary,
   };
   if (!loadingZero) return { ...rest, liveFeed };
-  // A feed count over a wider area than asked (a region's box) is no answer.
-  if (!search.sameScope) return unanswered(liveFeed);
+  // A feed count over a wider area than asked (a region's box), or over only
+  // some of the feeds there, is no answer.
+  if (!search.sameScope || partial) return unanswered(liveFeed);
   // The loaded 0 was provisional: the answer, its spoken line and its card
   // give the feed's count (the area it covered rides in liveFeed).
   const fed = { ...rest, count: total, loadedCount: rest.count, liveFeed };

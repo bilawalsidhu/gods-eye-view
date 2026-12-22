@@ -593,6 +593,29 @@ test('the live feed count rides beside the analyst answer, saying what it covere
   assert.deepEqual(superseded, view);
 });
 
+test('a live count that left feeds out never replaces a provisional zero', async () => {
+  const { runner } = await warmingVessels();
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km: 50 },
+  };
+  for (const left of [
+    { feeds_not_searched_total: 7 },
+    { systems_not_searched: ['Oslo'] },
+  ]) {
+    const partial = withToolCatalog(runner, async () => ({
+      get: () => true,
+      call: async () => ({ summary: '0 found.', data: { total: 0, ...left } }),
+    }));
+    const result = await partial('analyst_query', asked);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'NOT_READY');
+    assert.equal(result.count, undefined);
+    assert.equal(result.liveFeed.partial, true);
+  }
+  runner.dispose();
+});
+
 test('a live search that fails leaves the view answer and says why', async () => {
   const run = withToolCatalog(
     async () => ({

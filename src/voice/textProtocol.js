@@ -165,6 +165,28 @@ export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     value = { ok: false, value };
   if (jsonBytes(value) <= maxBytes) return value;
+  // A catalog tool's rows (capRows) go from the end: the first rows, the
+  // totals and the credits beside them outlast the rest.
+  const rows = value.data?.rows;
+  if (Array.isArray(rows) && rows.length > 1) {
+    const withRows = (count) => ({
+      ...value,
+      data: {
+        ...value.data,
+        returned: count,
+        truncated: true,
+        rows: rows.slice(0, count),
+      },
+    });
+    let fits = 0;
+    let over = rows.length;
+    while (over - fits > 1) {
+      const middle = (fits + over) >> 1;
+      if (jsonBytes(withRows(middle)) <= maxBytes) fits = middle;
+      else over = middle;
+    }
+    if (fits > 0) return withRows(fits);
+  }
   const essential = new Set([
     'ok',
     'action',
