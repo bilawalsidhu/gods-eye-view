@@ -6431,6 +6431,17 @@ CPU cores, with or without Google 3D (`capGeometryWorkers` in
 `createApplicationViewer` before its first viewer). The cap must come before
 the first geometry task: Cesium never stops a geometry worker it has started.
 
+Each vertex and index buffer Cesium reads back from the GPU is read once and
+kept (`keepBufferReadCopies`, `src/render/cesium/bufferReadCopies.js`,
+installed once per page by `createApplicationViewer`). A height read over 3D
+tiles picks the tiles under the point and reads their positions and indices
+back, waiting for the GPU each time; the tilesets keep no copies of their own
+(`enablePick` off). Later reads of a buffer fill the caller's array from its
+copy, byte for byte as the GPU read would; a write to the buffer
+(`copyFromArrayView`, `copyFromBuffer`) or `destroy` drops the copy. Only
+buffers read get one, each the buffer's size; pixel buffers, which the GPU
+writes, are always read from the GPU.
+
 ## Atlas marker presentation
 
 A host can draw CCTV, ALPR, infrastructure and installation markers in one
