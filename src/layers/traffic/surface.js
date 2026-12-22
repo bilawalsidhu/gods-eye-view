@@ -414,6 +414,7 @@ export async function prepareRoadSurfaces(
   // heights are measured.
   const camera = findCamera(viewer);
   let lookedAt = -Infinity;
+  let eyeRestless = false;
   const location = { lon: 0, lat: 0 };
   const ready = [],
     pending = [];
@@ -424,37 +425,51 @@ export async function prepareRoadSurfaces(
     const stationHeights = new Array(road.coords.length);
     for (const i of indices) {
       signal?.throwIfAborted();
+      // The eye is looked at every `EYE_LOOK_MS`: one that moved is read
+      // again, so a known height is taken only at the band it is seen at
+      // now.
+      if (performance.now() - lookedAt >= EYE_LOOK_MS) {
+        eyeRestless = eyeMoved(camera);
+        if (eyeRestless) {
+          readView();
+          readEye();
+        }
+        lookedAt = performance.now();
+      }
       const [lon, lat] = road.coords[i];
       const key = `${lon.toFixed(6)},${lat.toFixed(6)}`;
       const cached = cache.heights.get(key);
-      let band = detailBand(cameraLon, cameraLat, cameraHeight, lon, lat);
-      let height =
-        cached &&
-        (!revalidate || cached.refined) &&
-        (cached.settled || !settled) &&
-        band >= cached.band
+      const known = () => {
+        band = detailBand(cameraLon, cameraLat, cameraHeight, lon, lat);
+        return cached &&
+          (!revalidate || cached.refined) &&
+          (cached.settled || !settled) &&
+          band >= cached.band
           ? cached.height
           : undefined;
+      };
+      let band;
+      let height = known();
+      // Measured only with the eye at rest: while the user moves it, the
+      // pass waits (a follow does not count as a move); a height already
+      // known is placed meanwhile. After the wait, what is known is asked
+      // again from where the eye came to rest.
+      if (height === undefined && eyeRestless) {
+        await eyeAtRest(camera, signal);
+        readView();
+        readEye();
+        eyeRestless = false;
+        lookedAt = performance.now();
+        sliceStart = lookedAt;
+        sliceSamples = 0;
+        height = known();
+      }
       if (height !== undefined) {
         if (!cached.settled) settledRoad = false;
         metrics.cacheHits++;
         cache.heights.delete(key);
         cache.heights.set(key, cached);
       } else {
-        // Measured only with the eye at rest: while the user moves it, the
-        // pass waits (a follow does not count as a move); a height already
-        // known is placed meanwhile.
-        if (performance.now() - lookedAt >= EYE_LOOK_MS) {
-          if (eyeMoved(camera)) {
-            await eyeAtRest(camera, signal);
-            readView();
-            readEye();
-            band = detailBand(cameraLon, cameraLat, cameraHeight, lon, lat);
-            sliceStart = performance.now();
-            sliceSamples = 0;
-          }
-          lookedAt = performance.now();
-        }
         if (!settled) settledRoad = false;
         location.lon = lon;
         location.lat = lat;
