@@ -3,7 +3,7 @@ import { PbfWriter } from 'pbf';
 export const zigzag = (value) => (value << 1) ^ (value >> 31);
 
 /** Tile-local [x, y] (0..extent) of a lon/lat inside tile (x, y, z). */
-export function lonLatToTileLocal([lon, lat], { x, y, z }, extent = 4096) {
+function lonLatToTileLocal([lon, lat], { x, y, z }, extent = 4096) {
   const n = 2 ** z;
   const rad = (lat * Math.PI) / 180;
   const tx = ((lon + 180) / 360) * n;
@@ -52,7 +52,8 @@ export function layerWriter(name, extent) {
           4,
           (v, out) => {
             if (typeof v === 'boolean') out.writeBooleanField(7, v);
-            else if (typeof v === 'number') out.writeVarintField(5, v);
+            else if (Number.isInteger(v)) out.writeVarintField(5, v);
+            else if (typeof v === 'number') out.writeDoubleField(3, v);
             else out.writeStringField(1, String(v));
           },
           value,
@@ -86,11 +87,13 @@ export function lineGeometry(parts) {
  * Encode a `mly1_public`-shaped tile from lon/lat features, for tests and
  * the hermetic QA gate.
  * @param {{x: number, y: number, z: number}} tile
- * @param {{sequences?: Array<{id: string, capturedAt?: number, isPano?: boolean, parts: Array<Array<[number, number]>>}>, overview?: Array<{id: string, lon: number, lat: number, capturedAt?: number, isPano?: boolean}>, extent?: number}} [content]
+ * @param {{sequences?: Array<{id: string, capturedAt?: number, isPano?: boolean, parts: Array<Array<[number, number]>>}>,
+ *   images?: Array<{id: number, lon: number, lat: number, capturedAt?: number, isPano?: boolean, sequenceId?: string, compassAngle?: number}>,
+ *   extent?: number}} [content]  `images` make the z14 `image` layer.
  */
 export function encodeCoverageTile(
   tile,
-  { sequences = [], overview = [], extent = 4096 } = {},
+  { sequences = [], images = [], extent = 4096 } = {},
 ) {
   const pbf = new PbfWriter();
   if (sequences.length) {
@@ -111,14 +114,16 @@ export function encodeCoverageTile(
       );
     pbf.writeMessage(3, (_, out) => layer.write(out), null);
   }
-  if (overview.length) {
-    const layer = layerWriter('overview', extent);
-    for (const point of overview) {
-      const [px, py] = lonLatToTileLocal([point.lon, point.lat], tile, extent);
+  if (images.length) {
+    const layer = layerWriter('image', extent);
+    for (const image of images) {
+      const [px, py] = lonLatToTileLocal([image.lon, image.lat], tile, extent);
       layer.add(1, [9, zigzag(px), zigzag(py)], {
-        id: point.id,
-        captured_at: point.capturedAt ?? Date.now(),
-        is_pano: point.isPano === true,
+        id: image.id,
+        captured_at: image.capturedAt ?? Date.now(),
+        is_pano: image.isPano === true,
+        sequence_id: image.sequenceId,
+        compass_angle: image.compassAngle,
       });
     }
     pbf.writeMessage(3, (_, out) => layer.write(out), null);

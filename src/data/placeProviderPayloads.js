@@ -1,3 +1,15 @@
+// Routes and their turn-by-turn steps, as Core's own /api/route serves them
+// (steps=1), so a hosted route proxy projects the same Valhalla answer.
+// The OSRM step reader stays for hosts that still route through OSRM.
+export { normalizeOsrmSteps } from './routeSteps.js';
+export {
+  ROUTE_AVOID,
+  projectValhallaTrip,
+  valhallaRequest,
+  valhallaSteps,
+} from './valhallaRoute.js';
+import { approxDistanceKm } from './approxDistance.js';
+
 function placeContextPriority(types) {
   const typeSet = new Set(types);
   if (typeSet.has('historical_landmark') || typeSet.has('monument')) return 100;
@@ -8,14 +20,10 @@ function placeContextPriority(types) {
   return 40;
 }
 
-function approximateDistanceM(latA, lonA, latB, lonB) {
+function placeDistanceM(latA, lonA, latB, lonB) {
   if (![latA, lonA, latB, lonB].every(Number.isFinite))
     return Number.MAX_SAFE_INTEGER;
-  const latitudeScale = 111320;
-  const longitudeScale = latitudeScale * Math.cos((latA * Math.PI) / 180);
-  return Math.round(
-    Math.hypot((latB - latA) * latitudeScale, (lonB - lonA) * longitudeScale),
-  );
+  return Math.round(approxDistanceKm(latA, lonA, latB, lonB) * 1000);
 }
 
 export function projectNearbyPlaces(data, latitude, longitude) {
@@ -35,7 +43,7 @@ export function projectNearbyPlaces(data, latitude, longitude) {
               place.shortFormattedAddress || place.formattedAddress || null,
             latitude: placeLatitude,
             longitude: placeLongitude,
-            distanceM: approximateDistanceM(
+            distanceM: placeDistanceM(
               latitude,
               longitude,
               placeLatitude,
@@ -98,7 +106,7 @@ export function projectTextSearchPlaces(data, latitude, longitude) {
             address: place.formattedAddress || null,
             latitude: placeLatitude,
             longitude: placeLongitude,
-            distanceM: approximateDistanceM(
+            distanceM: placeDistanceM(
               latitude,
               longitude,
               placeLatitude,

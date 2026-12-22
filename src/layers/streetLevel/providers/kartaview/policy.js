@@ -1,5 +1,6 @@
 import { COLORS as SHARED_COLORS, PROVIDER_COLORS } from '../../policy.js';
 import { msg } from '../../../../i18n/index.js';
+import { initialBearingDeg } from '../../../../geoDistance.js';
 
 export { NEAREST_RADIUS_M } from '../../policy.js';
 
@@ -14,7 +15,10 @@ export const KARTAVIEW_LABEL = 'KARTAVIEW';
  */
 export const KARTAVIEW_API_HOST = 'https://api.kartaview.org';
 /** KartaView's image proxy: resizes a photo given its base64url address. */
-export const KARTAVIEW_CDN_HOST = 'https://cdn.kartaview.org';
+const KARTAVIEW_CDN_HOST = 'https://cdn.kartaview.org';
+
+/** A city probe looks this far (m) from the city centre: the photo API's largest search radius (it answers 400 above it, and ignores zoomLevel). */
+export const CITY_PROBE_RADIUS_M = 500;
 
 /** Stable id prefixes for picked primitives; every one starts with `kv:`. */
 export const PICK_PREFIX = Object.freeze({
@@ -33,20 +37,21 @@ export const COLORS = Object.freeze({
  * zooms take seconds per tile (z10 does not answer), so higher up the panel
  * asks the user to zoom in.
  */
-export const COVERAGE_STREET_ZOOM_BELOW_M = 2_500;
-export const COVERAGE_MAX_HEIGHT_M = 6_000;
+export const COVERAGE_ZOOMS = Object.freeze([
+  [2_500, 14],
+  [6_000, 13],
+]);
 export const COVERAGE_TUNING = Object.freeze({
   maxTiles: 9,
-  overviewMaxTiles: 0,
   // Chained ways are short: a dense downtown z13 tile holds ~1,500, so each
   // tile may draw 1,600 (a frame stays at 16.7 ms with 4,400 drawn).
   maxSequences: 14_400,
   lineWidthPx: 2.5,
-  overviewPointPx: 2.5,
   moveDebounceMs: 320,
   viewRangeMinM: 2_500,
   viewRangePerHeight: 10,
-  viewNearM: 1_000,
+  // Lines carry no date to sort by: keep KartaView's order.
+  keepOrder: true,
 });
 export const TOO_HIGH_HINT = msg('zoom in to see KartaView coverage');
 export const NO_COVERAGE_HINT = msg('no KartaView photos in view');
@@ -79,8 +84,10 @@ export const PAGE_TIMEOUT_MS = 30_000;
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** A photo download (tens of kilobytes to a few megabytes). */
 export const IMAGE_TIMEOUT_MS = 15_000;
-/** Whether a photo file is there (not archived): headers only. */
+/** Whether a photo file is there (not archived). */
 export const IMAGE_PROBE_TIMEOUT_MS = 8_000;
+/** The size a probe asks the image proxy for. */
+export const IMAGE_PROBE_SIZE = Object.freeze([16, 16]);
 /** Nearest photos probed (at once) before giving up on archived ones; ‹ › skip this many. */
 export const NEAREST_PROBES = 6;
 export const ARCHIVED_MESSAGE = msg(
@@ -141,8 +148,6 @@ export const MASK_SLOW_MESSAGE = msg(
 export const FILTERED_OUT_MESSAGE = msg(
   'None of KartaView’s photos here pass the imagery filter',
 );
-/** Under the SINCE slider while KartaView is lit. */
-export const SINCE_NOTE = 'KartaView: by upload date';
 
 /** The UTC calendar day of `ms`, as KartaView's startDate reads it. */
 function utcDay(ms) {
@@ -199,7 +204,6 @@ export function photoFilterParams(filter) {
 
 /** The cone and coverage noun: a line is a street with photos, not a sequence. */
 export const COVERAGE_NOUN = 'streets';
-export const LINE_CLICK_HINT = 'click a line for its nearest photo';
 
 /** Base64url of a string, as the image proxy reads addresses. */
 function base64Url(text) {
@@ -225,21 +229,33 @@ export function kartaViewTimeMs(value) {
       String(value ?? ''),
     );
   if (!match) return null;
-  const [, y, mo, d, h = '0', mi = '0', s = '0'] = match;
-  if (Number(y) < 1990) return null;
-  const ms = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hours = Number(match[4] ?? 0);
+  const minutes = Number(match[5] ?? 0);
+  const seconds = Number(match[6] ?? 0);
+  if (year < 1990) return null;
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    hours > 23 ||
+    minutes > 59 ||
+    seconds > 59
+  )
+    return null;
+  // Date.UTC rolls 31 February into March. A photo would then pass or fail
+  // the day filter on the wrong calendar day, so an impossible date is unknown.
+  const ms = Date.UTC(year, month - 1, day, hours, minutes, seconds);
+  const parsed = new Date(ms);
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  )
+    return null;
   return Number.isFinite(ms) ? ms : null;
-}
-
-/** Initial great-circle bearing from `a` to `b`, degrees clockwise from north. */
-export function bearingBetween(a, b) {
-  const rad = Math.PI / 180;
-  const dLon = (b.lon - a.lon) * rad;
-  const y = Math.sin(dLon) * Math.cos(b.lat * rad);
-  const x =
-    Math.cos(a.lat * rad) * Math.sin(b.lat * rad) -
-    Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLon);
-  return (Math.atan2(y, x) / rad + 360) % 360;
 }
 
 /** Photos closer than this say nothing about the direction of travel. */
@@ -261,7 +277,12 @@ export function assignCourses(photos, metres) {
     let course = null;
     for (let j = i + 1; j <= i + COURSE_SEARCH && j < photos.length; j++)
       if (metres(photo, photos[j]) >= COURSE_MIN_STEP_M) {
-        course = bearingBetween(photo, photos[j]);
+        course = initialBearingDeg(
+          photo.lat,
+          photo.lon,
+          photos[j].lat,
+          photos[j].lon,
+        );
         break;
       }
     for (
@@ -270,7 +291,12 @@ export function assignCourses(photos, metres) {
       k--
     )
       if (metres(photos[k], photo) >= COURSE_MIN_STEP_M)
-        course = bearingBetween(photos[k], photo);
+        course = initialBearingDeg(
+          photos[k].lat,
+          photos[k].lon,
+          photo.lat,
+          photo.lon,
+        );
     photo.course = course;
   });
   return photos;
@@ -360,6 +386,8 @@ export function normalizePhoto(record) {
   const full =
     fileUrl(record, 'filepathProc', 'fileurlProc') || sized(record, 'proc');
   const index = Number(record.sequenceIndex);
+  const shotAt = kartaViewTimeMs(record.shotDate);
+  const uploadedAt = kartaViewTimeMs(record.dateAdded);
   return {
     id: String(record.id),
     sequenceId: record.sequenceId != null ? String(record.sequenceId) : null,
@@ -368,10 +396,10 @@ export function normalizePhoto(record) {
     lat,
     heading: Number.isFinite(heading) ? heading : null,
     isPano,
-    capturedAt:
-      kartaViewTimeMs(record.shotDate) ?? kartaViewTimeMs(record.dateAdded),
+    capturedAt: shotAt ?? uploadedAt,
+    capturedAtSource: shotAt === null && uploadedAt !== null ? 'added' : null,
     // KartaView's SINCE goes by this (its server filters by upload date).
-    uploadedAt: kartaViewTimeMs(record.dateAdded),
+    uploadedAt,
     urls: {
       // A 1280 px rendition; for a 360° photo it is the front view only.
       view:

@@ -7,6 +7,8 @@
  * skylight (MIT) shared/src/celestial.ts nextISSPass.
  */
 import { propagate, gstime, eciToEcf, ecfToLookAngles } from 'satellite.js';
+import { lowPrecisionSun } from '../geo/lowPrecisionSun.js';
+import { hypot3 } from '../geo/vector.js';
 
 const R2D = 180 / Math.PI;
 const D2R = Math.PI / 180;
@@ -55,16 +57,12 @@ export function lookAnglesAt(satrec, dateMs, latDeg, lonDeg) {
  * @returns {{ x: number, y: number, z: number, raDeg: number, decDeg: number }}
  */
 export function solarPositionECI(dateMs) {
-  const JD = dateMs / 86400000 + 2440587.5;
-  const D = JD - 2451545.0; // days since J2000.0
-  const g = ((((357.529 + 0.98560028 * D) % 360) + 360) % 360) * D2R;
-  const q = (((280.459 + 0.98564736 * D) % 360) + 360) % 360;
-  const L =
-    ((((q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) % 360) + 360) % 360) *
-    D2R;
-  const e = (23.439 - 0.00000036 * D) * D2R;
+  const {
+    eclipticLongitudeRad: L,
+    obliquityRad: e,
+    declinationRad: dec,
+  } = lowPrecisionSun(dateMs);
   const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
-  const dec = Math.asin(Math.sin(e) * Math.sin(L));
   return {
     x: AU_KM * Math.cos(dec) * Math.cos(ra),
     y: AU_KM * Math.cos(dec) * Math.sin(ra),
@@ -84,7 +82,7 @@ export function solarPositionECI(dateMs) {
 export function isSatelliteSunlit(satECI, dateMs) {
   if (!satECI || typeof satECI === 'boolean') return false;
   const sun = solarPositionECI(dateMs);
-  const sunLen = Math.hypot(sun.x, sun.y, sun.z);
+  const sunLen = hypot3(sun.x, sun.y, sun.z);
   const sx = sun.x / sunLen;
   const sy = sun.y / sunLen;
   const sz = sun.z / sunLen;
@@ -93,7 +91,7 @@ export function isSatelliteSunlit(satECI, dateMs) {
   const dx = satECI.x - proj * sx;
   const dy = satECI.y - proj * sy;
   const dz = satECI.z - proj * sz;
-  return Math.hypot(dx, dy, dz) > EARTH_RADIUS_KM;
+  return hypot3(dx, dy, dz) > EARTH_RADIUS_KM;
 }
 
 /**
@@ -168,6 +166,10 @@ function _bisectBoundary(
   return isRising ? Math.ceil(high) : Math.floor(low);
 }
 
+// The longest search: 72 h ahead, plus up to 13 h back to the rise of a pass
+// already under way (the pass list follows one from its rise).
+const MAX_HORIZON_HOURS = 85;
+
 /**
  * Find the next pass of a satellite over an observer location.
  * Uses 20s coarse scanning, bisection for sub-second rise/set times,
@@ -179,7 +181,7 @@ function _bisectBoundary(
  * @param {number} options.lonDeg Observer longitude [-180, 180]
  * @param {number} options.fromMs UTC start time in milliseconds
  * @param {number} [options.minElevDeg=10] Elevation that defines rise and set (default 10°)
- * @param {number} [options.horizonHours=24] Maximum search horizon in hours (default 24h)
+ * @param {number} [options.horizonHours=24] Maximum search horizon in hours (default 24h, at most 85)
  * @param {number} [options.coarseStepSec=20] Coarse scan step in seconds (default 20s)
  * @param {number} [options.fineStepSec=5] Fine transit step in seconds (default 5s)
  * @param {boolean} [options.requireVisible=false] Skip passes that are not naked-eye visible
@@ -191,10 +193,20 @@ function _bisectBoundary(
  *   maxElevMs: number,
  *   riseAzDeg: number,
  *   visible: boolean,
+ *   visibleFromMs: number | null,
+ *   visibleToMs: number | null,
+ *   visibleFromAzDeg: number | null,
+ *   visibleToAzDeg: number | null,
+ *   visibleMaxElevDeg: number | null,
+ *   visibleAgain: boolean,
+ *   everDark: boolean,
  *   sunlit: boolean,
  *   observerDark: boolean
  * } | null} `visible` is true when any sampled part of the pass is sunlit under a
- *   dark sky; `sunlit` and `observerDark` describe the peak only.
+ *   dark sky; `visibleFromMs` to `visibleToMs` is its first unbroken visible
+ *   part (null when none is), and `visibleAgain` says it is seen again later;
+ *   `everDark` is whether the sky is dark at any point of the pass; `sunlit`
+ *   and `observerDark` describe the peak only.
  */
 export function findNextSatellitePass({
   satrec,
@@ -226,7 +238,7 @@ export function findNextSatellitePass({
     minElevDeg < 0 ||
     minElevDeg > 90 ||
     horizonHours <= 0 ||
-    horizonHours > 72 ||
+    horizonHours > MAX_HORIZON_HOURS ||
     coarseStepSec < 1 ||
     coarseStepSec > 120 ||
     fineStepSec < 0.1 ||
@@ -236,6 +248,13 @@ export function findNextSatellitePass({
   const horizonMs = fromMs + horizonHours * 3600_000;
   const coarseMs = coarseStepSec * 1000;
   const fineMs = Math.max(1000, (fineStepSec || 5) * 1000);
+  // A slow, near-circular orbit (navigation satellites and higher, under 6
+  // a day) crosses the sky for hours: its pass is walked at 30 s. Rise and
+  // set are still bisected; the peak's fit is as close at that step. An
+  // eccentric one (Molniya) dives low and fast at perigee: it keeps 5 s.
+  const revsPerDay = ((satrec.no ?? 0) * 1440) / (2 * Math.PI);
+  const slow = revsPerDay > 0 && revsPerDay < 6 && (satrec.ecco ?? 1) < 0.1;
+  const transitMs = slow ? Math.max(fineMs, 30_000) : fineMs;
 
   let searchCursor = fromMs;
 
@@ -289,7 +308,7 @@ export function findNextSatellitePass({
     let elevPrevSample = null;
     let peakLeftElev = null;
     let peakRightElev = null;
-    let peakStepMs = fineMs;
+    let peakStepMs = transitMs;
 
     // Visibility at an instant inside [riseMs, setMs], so no elevation gate
     const checkVisibility = (tMs) => {
@@ -306,18 +325,11 @@ export function findNextSatellitePass({
     // Check visibility at rise
     checkVisibility(riseMs);
 
-    // Transit forward in fine steps
+    // Transit forward in fine steps. Visibility is left to hasVisibleInterval
+    // below, which samples the pass once and resolves each crossing.
     while (tCurr <= horizonMs) {
       const look = lookAnglesAt(satrec, tCurr, latDeg, lonDeg);
       const elev = look ? look.elevDeg : -90;
-
-      if (look) {
-        const sunlit = isSatelliteSunlit(look.satECI, tCurr);
-        const dark = isObserverDark(latDeg, lonDeg, tCurr, maxSunElevDeg);
-        if (sunlit && dark && elev >= minElevDeg) {
-          hasVisibleSegment = true;
-        }
-      }
 
       if (elev < minElevDeg && tCurr > riseMs) {
         if (peakRightElev == null && tCurr > maxElevMs) {
@@ -349,7 +361,12 @@ export function findNextSatellitePass({
 
       elevPrevSample = elev;
       tStepPrev = tCurr;
-      tCurr += fineMs;
+      // The last step lands on the window end: a pass still climbing there
+      // peaks at the end, not up to a step before it.
+      tCurr =
+        tCurr < horizonMs
+          ? Math.min(horizonMs, tCurr + transitMs)
+          : tCurr + transitMs;
     }
 
     if (setMs == null) {
@@ -413,6 +430,24 @@ export function findNextSatellitePass({
       continue;
     }
 
+    // When and where it can first be seen, and how high it gets meanwhile.
+    const span = hasVisibleSegment
+      ? visibleSpan(riseMs, setMs, (time) => {
+          const look = lookAnglesAt(satrec, time, latDeg, lonDeg);
+          return [
+            Boolean(look && isSatelliteSunlit(look.satECI, time)),
+            isObserverDark(latDeg, lonDeg, time, maxSunElevDeg),
+          ];
+        })
+      : null;
+    const fromLook = span && lookAnglesAt(satrec, span.from, latDeg, lonDeg);
+    const toLook = span && lookAnglesAt(satrec, span.to, latDeg, lonDeg);
+    const spanMaxElevDeg = !span
+      ? null
+      : refinedPeakMs >= span.from && refinedPeakMs <= span.to
+        ? refinedPeakElevDeg
+        : Math.max(fromLook?.elevDeg ?? -90, toLook?.elevDeg ?? -90);
+
     const riseLook = lookAnglesAt(satrec, riseMs, latDeg, lonDeg);
     return {
       riseMs,
@@ -421,6 +456,16 @@ export function findNextSatellitePass({
       maxElevMs: refinedPeakMs,
       riseAzDeg: riseLook ? riseLook.azDeg : 0,
       visible: hasVisibleSegment,
+      visibleFromMs: span ? span.from : null,
+      visibleToMs: span ? span.to : null,
+      visibleFromAzDeg: fromLook ? fromLook.azDeg : null,
+      visibleToAzDeg: toLook ? toLook.azDeg : null,
+      visibleMaxElevDeg: spanMaxElevDeg,
+      visibleAgain: Boolean(span?.again),
+      everDark:
+        hasVisibleSegment ||
+        peakDark ||
+        darkSometime(latDeg, lonDeg, riseMs, setMs, maxSunElevDeg),
       sunlit: peakSunlit,
       observerDark: peakDark,
     };
@@ -429,14 +474,40 @@ export function findNextSatellitePass({
   return null;
 }
 
-/** Resolve shadow/twilight crossings to 20ms so short overlap is not lost between samples. */
-export function hasVisibleInterval(start, end, conditionsAt) {
+/**
+ * Whether the sky is dark at rise, at set, or at any 10-minute step between:
+ * twilight can come and go inside a long (geostationary) pass.
+ */
+function darkSometime(latDeg, lonDeg, start, end, maxSunElevDeg) {
+  for (let time = start; ; time = Math.min(end, time + 600_000)) {
+    if (isObserverDark(latDeg, lonDeg, time, maxSunElevDeg)) return true;
+    if (time >= end) return false;
+  }
+}
+
+/**
+ * The first unbroken part of [start, end] that is sunlit under a dark sky,
+ * crossings resolved to 20 ms, and whether it is visible again after that
+ * part (Earth's shadow or twilight can come in between); null when no part is.
+ * Samples as hasVisibleInterval does, but looks at the whole pass.
+ */
+export function visibleSpan(start, end, conditionsAt) {
   const visible = (states) => states[0] && states[1];
-  for (let left = start; left < end; left += 5000) {
-    const right = Math.min(end, left + 5000);
-    const a = conditionsAt(left);
+  let a = conditionsAt(start);
+  if (!(end > start))
+    return visible(a) ? { from: start, to: start, again: false } : null;
+  const step = Math.max(5000, Math.ceil((end - start) / 720));
+  let from = null;
+  let to = null;
+  let again = false;
+  const mark = (low, high) => {
+    if (from == null) from = low;
+    else if (low > to) again = true;
+    if (!again) to = high;
+  };
+  for (let left = start; left < end && !again; left += step) {
+    const right = Math.min(end, left + step);
     const b = conditionsAt(right);
-    if (visible(a) || visible(b)) return true;
     const cuts = [left, right];
     for (let condition = 0; condition < 2; condition++) {
       if (a[condition] === b[condition]) continue;
@@ -449,10 +520,55 @@ export function hasVisibleInterval(start, end, conditionsAt) {
       }
       cuts.push((low + high) / 2);
     }
-    cuts.sort((a, b) => a - b);
-    for (let i = 1; i < cuts.length; i++) {
-      if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2))) return true;
+    if (cuts.length === 2) {
+      if (visible(a)) mark(left, right);
+    } else {
+      cuts.sort((x, y) => x - y);
+      for (let i = 1; i < cuts.length; i++)
+        if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2)))
+          mark(cuts[i - 1], cuts[i]);
     }
+    a = b;
+  }
+  return from == null
+    ? null
+    : { from: Math.round(from), to: Math.round(to), again };
+}
+
+/**
+ * Resolve shadow/twilight crossings to 20ms so short overlap is not lost
+ * between samples. Samples every 5 s, or 720 times over a pass longer than an
+ * hour (each crossing is still resolved); each moment is looked at once.
+ */
+export function hasVisibleInterval(start, end, conditionsAt) {
+  const visible = (states) => states[0] && states[1];
+  const step = Math.max(5000, Math.ceil((end - start) / 720));
+  let a = conditionsAt(start);
+  if (visible(a)) return true;
+  for (let left = start; left < end; left += step) {
+    const right = Math.min(end, left + step);
+    const b = conditionsAt(right);
+    if (visible(b)) return true;
+    const cuts = [left, right];
+    for (let condition = 0; condition < 2; condition++) {
+      if (a[condition] === b[condition]) continue;
+      let low = left;
+      let high = right;
+      while (high - low > 20) {
+        const mid = (low + high) / 2;
+        if (conditionsAt(mid)[condition] === a[condition]) low = mid;
+        else high = mid;
+      }
+      cuts.push((low + high) / 2);
+    }
+    // Nothing crossed here: the ends already answered.
+    if (cuts.length > 2) {
+      cuts.sort((a, b) => a - b);
+      for (let i = 1; i < cuts.length; i++) {
+        if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2))) return true;
+      }
+    }
+    a = b;
   }
   return false;
 }

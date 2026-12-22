@@ -14,7 +14,7 @@ const idle = Object.freeze({
   webUsbSupported: true,
   connected: false,
   status: 'idle',
-  message: 'Connect an RTL-SDR to begin.',
+  message: 'Connect an SDR receiver to begin.',
   mode: 'fm',
   frequencyHz: 98_500_000,
   volume: 0.8,
@@ -36,7 +36,7 @@ const idle = Object.freeze({
 
 test('an idle card invites a connection and hides receiver stats', () => {
   const view = localSdrCardView(idle);
-  assert.equal(view.statusText, 'Connect an RTL-SDR to begin.');
+  assert.equal(view.statusText, 'Connect an SDR receiver to begin.');
   assert.equal(view.connectLabel, 'CONNECT');
   assert.equal(view.connectDisabled, false);
   assert.equal(view.connectionLabel, 'IDLE');
@@ -145,14 +145,20 @@ test('two feeds on one band are told apart by their ordinal labels', () => {
     { band: '1090', label: '1090 MHz', status: 'live' },
     { band: '978', label: '978 MHz UAT #1', status: 'live' },
     { band: '978', label: '978 MHz UAT #2', status: 'stale' },
+    {
+      band: '978',
+      label: '978 MHz UAT #3',
+      status: 'stale',
+      ageMs: 240_000,
+    },
   ];
   assert.equal(
     localSdrFeedLine({ configured: true, polling: true, feeds }),
-    'Decoder feeds: 1090 live · 978 MHz UAT #1 live · 978 MHz UAT #2 stale',
+    'Decoder feeds: 1090 live · 978 MHz UAT #1 live · 978 MHz UAT #2 not updating · 978 MHz UAT #3 updated 4 min ago',
   );
   assert.equal(
     localSdrFeedLine({ configured: true, polling: false, feeds }),
-    'Decoder feeds: 1090 · 978 MHz UAT #1 · 978 MHz UAT #2 · read while Local ADS-B is on',
+    'Decoder feeds: 1090 · 978 MHz UAT #1 · 978 MHz UAT #2 · 978 MHz UAT #3 · read while Local ADS-B is on',
   );
 });
 

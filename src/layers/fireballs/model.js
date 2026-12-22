@@ -1,4 +1,3 @@
-import * as Cesium from 'cesium';
 export const FIREBALL_OVERLAY_SOURCE_ID = 'fireballs';
 export const FIREBALL_OVERLAY_COHORT_LIMIT = 96;
 export const FIREBALL_OVERLAY_COLLISION_CAPACITY = 48;
@@ -6,6 +5,11 @@ export const FIREBALL_OVERLAY_COLLISION_CAPACITY = 48;
 // snapshot on the next poll — the feed itself is a rolling recent window,
 // this just keeps the displayed set from creeping past "recent".
 export const FIREBALL_MAX_AGE_MS = 365 * 24 * 3600_000;
+
+// Linear [r, g, b, a], the renderer contract's colour form.
+const ENERGY_RED = Object.freeze([1, 0, 0, 1]);
+const ENERGY_ORANGE = Object.freeze([1, 0.647, 0, 1]);
+const ENERGY_YELLOW = Object.freeze([1, 1, 0, 1]);
 
 /**
  * Color by approximate impact energy (kilotons of TNT-equivalent):
@@ -15,9 +19,17 @@ export const FIREBALL_MAX_AGE_MS = 365 * 24 * 3600_000;
  */
 export function energyColor(impactKt) {
   const kt = Number(impactKt) || 0;
-  if (kt >= 1) return Cesium.Color.RED;
-  if (kt >= 0.05) return Cesium.Color.ORANGE;
-  return Cesium.Color.YELLOW;
+  if (kt >= 1) return ENERGY_RED;
+  if (kt >= 0.05) return ENERGY_ORANGE;
+  return ENERGY_YELLOW;
+}
+
+/** The energy band's colour as CSS, for the marker and the label accent. */
+export function energyCss(impactKt) {
+  const kt = Number(impactKt) || 0;
+  if (kt >= 1) return '#ff0000';
+  if (kt >= 0.05) return '#ffa500';
+  return '#ffff00';
 }
 
 /** Format kt for display, switching to tonnes below 0.01 kt so it never reads as "0.0". */
@@ -32,7 +44,7 @@ export function formatImpactEnergy(impactKt) {
  * Build the source-owned presentation for one ambient fireball label.
  * @param {object} input
  * @param {string} input.id Stable deterministic id.
- * @param {Cesium.Cartesian3} input.position Ground anchor shared with the marker.
+ * @param {{x: number, y: number, z: number}} input.position Ground anchor shared with the marker.
  * @param {number|null} input.impactKt Approximate impact energy in kilotons.
  * @param {string} input.accent Source-owned energy-band color.
  */

@@ -10,7 +10,7 @@
  * and polygon outlines near Camp Mabry, Fort Cavazos marker deduplication,
  * and at least 150 street-view dots within -3/+25 m of the surface. Records the traffic road-source label
  * and rejects every browser request to an Overpass host or public Nominatim.
- * Server-side zero egress is separately pinned in src/overpassOffload.test.mjs.
+ * Server-side zero egress is separately pinned in server/providers/overpass/overpassOffload.test.mjs.
  * --tour measures Austin, London, Dubai, San Diego, Tokyo and São Paulo, then
  * revisits Austin, with all three layers enabled. CDP records requests, decoded
  * response-body bytes and transferred bytes (including headers), split by provider.
@@ -306,7 +306,16 @@ try {
   await observeNetwork(page);
   page.on('pageerror', (error) => result.errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error' && result.consoleErrors.length < 30)
+    if (message.type() !== 'error') return;
+    // A keyless server does not offer optional Google tokens. Keep every other
+    // HTTP or JavaScript error visible, including failures of this route other
+    // than its expected capability-miss 404.
+    const optionalTokenMiss =
+      message.location().url === new URL('/api/google/tiles-token', url).href &&
+      /^Failed to load resource: the server responded with a status of 404\b/.test(
+        message.text(),
+      );
+    if (!optionalTokenMiss && result.consoleErrors.length < 30)
       result.consoleErrors.push(message.text());
   });
   page.on('requestfailed', (request) => {
@@ -1268,8 +1277,9 @@ try {
         outlines = 0;
       for (let i = 0; i < viewer.dataSources.length; i++)
         for (const entity of viewer.dataSources.get(i).entities.values) {
-          if (!ids.has(entity.installationId || entity.id) || !entity.show)
-            continue;
+          // Outline entities are `<record id>:outline:<ring>`.
+          const recordId = String(entity.id).replace(/:outline:\d+$/, '');
+          if (!ids.has(recordId) || !entity.show) continue;
           if (entity.billboard || entity.point) markers++;
           if (entity.polyline) outlines++;
         }

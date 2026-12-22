@@ -1,10 +1,13 @@
-import * as Cesium from 'cesium';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { drawOf } from '../../render/rendererOf.js';
+import { microDotSvg } from '../../data/geojsonPins.js';
 import {
   FIREBALL_OVERLAY_SOURCE_ID,
   FIREBALL_OVERLAY_COHORT_LIMIT,
   FIREBALL_OVERLAY_COLLISION_CAPACITY,
   FIREBALL_MAX_AGE_MS,
   energyColor,
+  energyCss,
   createFireballOverlayEntry,
   selectFireballOverlayCohort,
   mapAnalystRecord,
@@ -21,8 +24,10 @@ const msg = (text) => text;
 // Chelyabinsk-class event read as dramatically larger.
 function markerRadiusMeters(impactKt) {
   const kt = Math.max(Number(impactKt) || 0, 0.001);
-  return Cesium.Math.clamp(18000 * Math.log10(kt * 1000 + 10), 12000, 260000);
+  return Math.min(Math.max(18000 * Math.log10(kt * 1000 + 10), 12000), 260000);
 }
+
+let instances = 0;
 
 /** Own one fireball display and its refresh lifecycle. */
 export function createFireballsLayer({ source, overlayHost } = {}) {
@@ -31,7 +36,9 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
   if (!overlayHost) throw new TypeError('Fireballs require an overlay host');
   let _viewer = null;
   let _request = null;
-  let _dataSource = null;
+  let _discs = null;
+  let _markers = null;
+  let _rows = [];
   let _count = 0;
   let _lastUpdate = null;
   let _lastError = null;
@@ -47,9 +54,16 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
     init(viewer) {
       if (_viewer) throw new Error('Fireballs layer is already initialized');
       _viewer = viewer;
-      _dataSource = new Cesium.CustomDataSource('fireballs');
-      _dataSource.show = false;
-      viewer.dataSources.add(_dataSource);
+      const draw = drawOf(viewer);
+      const idNum = ++instances;
+      _discs = draw.shapes({ id: `fireballs:${idNum}`, show: false });
+      _markers =
+        draw.icons?.({
+          id: `fireballs:${idNum}:markers`,
+          show: false,
+          horizonCull: true,
+        }) ?? null;
+      _rows = [];
       _count = 0;
       _lastUpdate = null;
       _lastError = null;
@@ -62,7 +76,8 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
       _enabled = true;
       // Static geometry, same as earthquakes — no per-frame animator to hold
       // the render loop open for.
-      if (_dataSource) _dataSource.show = true;
+      if (_discs) _discs.show = true;
+      if (_markers) _markers.show = true;
       overlayHost.setVisible(FIREBALL_OVERLAY_SOURCE_ID, true);
     },
 
@@ -70,13 +85,14 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
       _request?.abort();
       _request = null;
       _enabled = false;
-      if (_dataSource) _dataSource.show = false;
+      if (_discs) _discs.show = false;
+      if (_markers) _markers.show = false;
       overlayHost.clearSource(FIREBALL_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(FIREBALL_OVERLAY_SOURCE_ID, false);
     },
 
     async update(viewer) {
-      if (!_enabled || !_dataSource) return false;
+      if (!_enabled || !_discs) return false;
       _request?.abort();
       const request = new AbortController();
       _request = request;
@@ -86,77 +102,60 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
           return false;
 
         const cutoffMs = Date.now() - FIREBALL_MAX_AGE_MS;
-        const nextEntities = [];
-        let count = 0;
+        const discItems = [];
+        const markerItems = [];
+        const kept = [];
         const overlayEntries = [];
 
-        for (const {
-          stableId,
-          lat,
-          lon,
-          timeMs,
-          energyE10J,
-          impactEnergyKt,
-          altitudeKm,
-          velocityKmS,
-        } of rows) {
+        for (const row of rows) {
+          const { stableId, lat, lon, timeMs, impactEnergyKt } = row;
           if (timeMs != null && timeMs < cutoffMs) continue;
-          count++;
+          kept.push(row);
           const radius = markerRadiusMeters(impactEnergyKt);
           const color = energyColor(impactEnergyKt);
+          const accent = energyCss(impactEnergyKt);
           const isSignificant = (impactEnergyKt || 0) >= 1;
-          const fillAlpha = isSignificant ? 0.4 : 0.3;
-          const outlineAlpha = isSignificant ? 1.0 : 0.8;
-
-          const position = Cesium.Cartesian3.fromDegrees(lon, lat);
-          nextEntities.push(
-            new Cesium.Entity({
-              id: `fireball:${stableId}`,
-              position,
-              ellipse: {
-                // Static axes, matching the earthquake layer: a
-                // CallbackProperty here would re-tessellate every frame for
-                // geometry that never moves.
-                semiMajorAxis: radius,
-                semiMinorAxis: radius,
-                material: new Cesium.ColorMaterialProperty(
-                  color.withAlpha(fillAlpha),
-                ),
-                outline: true,
-                outlineColor: color.withAlpha(outlineAlpha),
-                outlineWidth: isSignificant ? 3 : 2,
-                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-              },
-              point: {
-                pixelSize: isSignificant ? 10 : 7,
-                color,
-                outlineColor: Cesium.Color.BLACK.withAlpha(0.6),
-                outlineWidth: 1,
-                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-              },
-              properties: {
-                // Analyst seam (additive).
-                impactEnergyKt,
-                energyE10J,
-                altitudeKm,
-                velocityKmS,
-                time: timeMs,
-              },
-            }),
-          );
+          const id = `fireball:${stableId}`;
+          const position = fromDegrees(lon, lat, 0);
+          discItems.push({
+            id,
+            geometry: {
+              kind: 'ellipse',
+              center: { lon, lat },
+              semiMajor: radius,
+              semiMinor: radius,
+            },
+            // Static axes, as the earthquake discs: geometry that never
+            // moves is not re-tessellated. Clamped to the ground, so no
+            // outline is drawn.
+            fill: [color[0], color[1], color[2], isSignificant ? 0.4 : 0.3],
+            height: 'clampGround',
+            clampTo: 'both',
+          });
+          markerItems.push({
+            id,
+            pos: position,
+            image: microDotSvg({ fill: accent }),
+            size: isSignificant ? [16, 16] : [12, 12],
+            scale: 1,
+            color: [1, 1, 1, 1],
+            anchor: 'center',
+            disableDepthTest: Number.POSITIVE_INFINITY,
+          });
           overlayEntries.push(
             createFireballOverlayEntry({
               id: String(stableId),
               position,
               impactKt: impactEnergyKt,
-              accent: color.toCssColorString(),
+              accent,
             }),
           );
         }
 
-        _dataSource.entities.removeAll();
-        for (const entity of nextEntities) _dataSource.entities.add(entity);
+        _discs.set(discItems);
+        _markers?.set(markerItems);
+        _rows = kept;
+        const count = kept.length;
         if (_enabled) {
           overlayHost.setEntries(
             FIREBALL_OVERLAY_SOURCE_ID,
@@ -192,10 +191,11 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
       _enabled = false;
       overlayHost.clearSource(FIREBALL_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(FIREBALL_OVERLAY_SOURCE_ID, false);
-      if (_dataSource) {
-        viewer.dataSources.remove(_dataSource, true);
-        _dataSource = null;
-      }
+      _discs?.dispose();
+      _discs = null;
+      _markers?.dispose();
+      _markers = null;
+      _rows = [];
       _count = 0;
       _lastUpdate = null;
       _lastError = null;
@@ -208,34 +208,24 @@ export function createFireballsLayer({ source, overlayHost } = {}) {
      * @param {number} [maxCount=2000]
      */
     getAnalystRecords(maxCount = 2000) {
-      if (!_dataSource || !_dataSource.show) return [];
-      const entities = _dataSource.entities.values;
-      if (!entities.length) return [];
+      if (!_enabled || !_rows.length) return [];
       const limit = Number.isFinite(maxCount)
         ? Math.max(1, Math.floor(maxCount))
         : 2000;
-      const now = Cesium.JulianDate.now();
       const result = [];
-      for (const entity of entities) {
+      for (const row of _rows) {
         if (result.length >= limit) break;
-        const cartesian = entity.position
-          ? entity.position.getValue(now)
-          : null;
-        const carto = cartesian
-          ? Cesium.Cartographic.fromCartesian(cartesian)
-          : null;
-        const p = entity.properties;
         result.push(
           mapAnalystRecord(
             {
-              id: entity.id,
-              impactKt: p?.impactEnergyKt?.getValue(now),
-              energyE10J: p?.energyE10J?.getValue(now),
-              altKm: p?.altitudeKm?.getValue(now),
-              velKmS: p?.velocityKmS?.getValue(now),
-              timeMs: p?.time?.getValue(now),
-              lat: carto ? Cesium.Math.toDegrees(carto.latitude) : null,
-              lon: carto ? Cesium.Math.toDegrees(carto.longitude) : null,
+              id: `fireball:${row.stableId}`,
+              impactKt: row.impactEnergyKt,
+              energyE10J: row.energyE10J,
+              altKm: row.altitudeKm,
+              velKmS: row.velocityKmS,
+              timeMs: row.timeMs,
+              lat: row.lat,
+              lon: row.lon,
             },
             result.length,
           ),
