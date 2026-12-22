@@ -100,7 +100,12 @@ export function photonResultTypes(properties) {
     const mapped = OSM_TAG_TO_GOOGLE[tag];
     return mapped ? [mapped] : [];
   }
-  if (AREA_OSM_KEYS.has(key)) return ['natural_feature'];
+  // `waterway` also marks the hit, so area callers do not size a circle from
+  // a river's extent, which spans whole regions.
+  if (AREA_OSM_KEYS.has(key))
+    return key === 'waterway'
+      ? ['natural_feature', 'waterway']
+      : ['natural_feature'];
   if (key === 'highway') return ['route'];
 
   const coarse = PHOTON_TYPE_TO_GOOGLE[String(properties?.type || '')];

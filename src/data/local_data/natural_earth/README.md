@@ -46,6 +46,10 @@ See DATA_SOURCES.md.
 Duplicate names exist upstream (two "Cordillera Oriental", a sliver + real
 "Canadian Shield", …); the lookup module resolves ties by largest area.
 
+Main straits the pack lacks (Drake Passage, Luzon Strait, the Strait of Hormuz,
+the Strait of Dover and a few more) are not polygons here: they resolve to
+approximate circles from `src/data/approximateStraits.js`.
+
 ## States and provinces (`states_provinces.json`)
 
 Worldwide first-level administrative units for area annotations ("outline

@@ -72,6 +72,34 @@ test('marine features resolve as kind "marine"', async () => {
     `Gulf of Mexico area sane (got ${Math.round(gom.areaKm2)} km²)`);
 });
 
+test('straits resolve to the pack polygon under the names people use', async () => {
+  for (const [query, name] of [
+    ['Bab-el-Mandeb', 'Bab el Mandeb'],
+    ['Bab al-Mandab', 'Bab el Mandeb'],
+    ['Strait of Bab-el-Mandeb', 'Bab el Mandeb'],
+    ['Strait of Taiwan', 'Taiwan Strait'],
+    ['Formosa Strait', 'Taiwan Strait'],
+    ['Singapore Strait', 'Strait of Singapore'],
+    ['Strait of Bosphorus', 'Bosporus'],
+    ['Bosphorus', 'Bosporus'],
+    ['Bosphorus Strait', 'Bosporus'],
+    ['Malacca Strait', 'Strait of Malacca'],
+    ['the Strait of Malacca', 'Strait of Malacca'],
+    ['Gibraltar Strait', 'Strait of Gibraltar'],
+    ['Florida Strait', 'Straits of Florida'],
+    ['Dardanelles Strait', 'Dardanelles'],
+    ['Strait of Korea', 'Korea Strait'],
+  ]) {
+    const region = await findNaturalRegion(query);
+    assert.equal(region?.name, name, `${query} → ${name}`);
+    assert.equal(region.kind, 'marine', query);
+    assert.ok(region.polygons.every((ring) => ring.length >= 8), query);
+  }
+  // A strait word never turns an island or a city into a strait.
+  assert.equal(await findNaturalRegion('Lombok Strait'), null);
+  assert.equal(await findNaturalRegion('Strait of Hormuz'), null);
+});
+
 test('nonsense / non-natural-region queries return null', async () => {
   assert.equal(await findNaturalRegion('Zilker Park'), null);
   assert.equal(await findNaturalRegion('Texas'), null);
