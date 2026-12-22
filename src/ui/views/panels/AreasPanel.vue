@@ -5,7 +5,8 @@
 // row's ⋮ moves it into one);
 // Draw's settings while Draw is on; how many there are, the sort and Remove
 // (tickboxes to remove one, several or all, as in Runs); then
-// the person's groups, one per imported file and one for the drawn shapes
+// the person's groups, one per imported file (its ⋮: Zoom to all, Choose
+// lines for this file, Remove file) and one for the drawn shapes
 // (or, with "Group: kind" in the sort menu, Areas / Lines / Points), each folded or
 // open (a group over 20 opens folded), ten rows to a page. A row opens the
 // area's page (areas.openId). The model is areaList.js.
@@ -13,7 +14,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
-import { areaById, areaGroups, areaSizeText, featureName, importedScopeOf } from '../../areaList.js';
+import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -24,6 +25,7 @@ import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import AreaPage from './AreaPage.vue';
 import DrawSettings from './DrawSettings.vue';
+import FileLinesPicker from './FileLinesPicker.vue';
 
 /** Rows on a page of a group. */
 const PAGE_SIZE = 10;
@@ -216,6 +218,15 @@ function removeGroup(group) {
   menuFor.value = null;
   areas.removeFolder(group.folderId);
 }
+// A file's ⋮ Choose lines for this file: its fields as ticks under its head,
+// up to three to show under every one of its areas' names. Offered only
+// when its areas have fields of their own.
+const linesFor = ref(null);
+const fieldNamesOf = (group) => fileFieldNames(fileOf(group.id));
+function chooseLines(group) {
+  menuFor.value = null;
+  linesFor.value = group.id;
+}
 
 // Remove, as in Runs: a tickbox on every drawn shape and on every file (a
 // file's features go with it), Select all or Deselect all, then the trash
@@ -375,7 +386,7 @@ function pick() {
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="new" :label="t('New area')" :disabled="!draw" @click="newArea"><UiIcon name="add" :size="null" /></UiButton>
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="import" :label="t('Import a file')" :disabled="!geoImport" @click="openPicker"><UiIcon name="upload" :size="null" /></UiButton>
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="group" :label="t('New group')" @click="newGroup"><UiIcon name="category" :size="null" /></UiButton>
-        <input ref="picker" type="file" data-areas-picker accept=".geojson,.json,.kml,.kmz,.gpx" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ or GPX files')" @change="pick">
+        <input ref="picker" type="file" data-areas-picker accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')" @change="pick">
       </div>
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>
@@ -412,19 +423,23 @@ function pick() {
               <UiIcon name="chevron_right" :size="null" />
               <UiIcon class="areas-group__mark" :name="group.icon" :size="null" />
               <span class="areas-group__title" :title="group.title">{{ group.title }}</span>
+              <span v-if="group.note" class="areas-group__note" data-area-group-note>{{ group.note }}</span>
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
             <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
-            <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
+            <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :aria-controls="linesFor === group.id ? `area-lines-${group.id}` : undefined" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
+          <p v-if="group.converted" class="areas-group__converted" data-area-group-converted>{{ group.converted }}</p>
           <div v-if="menuFor === group.id && group.type === 'folder'" class="areas-group__menu">
             <UiButton variant="action" data-area-menu="rename" @click="renameGroup(group)"><UiIcon name="edit" :size="null" />{{ t('Rename') }}</UiButton>
             <UiButton variant="action" data-area-menu="remove-group" @click="removeGroup(group)"><UiIcon name="close" :size="null" />{{ t('Remove group') }}</UiButton>
           </div>
           <div v-else-if="menuFor === group.id" class="areas-group__menu">
             <UiButton variant="action" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', group)"><UiIcon name="my_location" :size="null" />{{ t('Zoom to all') }}</UiButton>
+            <UiButton v-if="fieldNamesOf(group).length" variant="action" data-area-menu="lines" :aria-controls="`area-lines-${group.id}`" @click="chooseLines(group)"><UiIcon name="edit" :size="null" />{{ t('Choose lines for this file') }}</UiButton>
             <UiButton variant="action" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="close" :size="null" />{{ t('Remove file') }}</UiButton>
           </div>
+          <FileLinesPicker v-if="linesFor === group.id && group.type === 'file'" :id="`area-lines-${group.id}`" :names="fieldNamesOf(group)" :model-value="fileOf(group.id)?.lines ?? []" :label="t('Choose lines for this file')" @update:model-value="(names) => display.act('setGeoImportLines', group.id, names)" @close="linesFor = null" />
           <template v-if="isOpen(group)">
             <ul v-if="group.rows.length" class="areas-group__rows view-context__block-rows">
               <li v-for="row in pageRows(group)" :key="row.id" class="areas-rows__item" :class="{ 'areas-row--hidden': row.hidden }">

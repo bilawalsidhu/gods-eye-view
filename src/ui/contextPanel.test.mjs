@@ -233,6 +233,9 @@ function fixture(
     draw,
     weatherClock,
     frame,
+    // The eye's height, vertical field of view and the canvas's rows, for a
+    // renderer that tells them.
+    eye = null,
     startOpen = true,
     finderControls = true,
     pinia = createPinia(),
@@ -317,8 +320,10 @@ function fixture(
     const unbind = bindRenderer(viewer, {
       draw,
       frame,
+      ...(eye && { canvas: { height: eye.rows } }),
       camera: {
-        pose: () => pose,
+        pose: () => (eye ? { ...pose, fovy: eye.fovy } : pose),
+        ...(eye && { eyeHeight: () => eye.heightM }),
         viewRectangle: () => WHOLE_GLOBE,
         on(event, listener) {
           listeners.set(event, listener);
@@ -19516,6 +19521,91 @@ test('aircraft radius ring stays frame-locked on scrub with zero held writes', a
   await nextTick();
   assert.equal(listeners.size, 0, 'preRender listener cleaned up');
   assert.equal(draw.set('context-radius-ring'), undefined);
+});
+
+test('an aircraft ring is drawn again only once it would move half a pixel or more', async (t) => {
+  t.after(() => worldClock.goLive());
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const baseMs = 1_800_000_000_000;
+  worldClock.pause();
+  worldClock.seek(baseMs);
+  const plane = { ...flight('px01', 30, 10), altitudeM: 9000 };
+  // 0.25 degrees of latitude a minute: about 460 m a second.
+  const at = () => ({
+    lat: 30 + (worldClock.now() - baseMs) / 240_000,
+    lon: 10,
+  });
+  const layer = {
+    ...flightsOn([plane]),
+    module: {
+      getTrackedInfo: () => ({
+        icao24: 'px01',
+        latitude: at().lat,
+        longitude: 10,
+        altitudeM: 9000,
+      }),
+      getTrackedDrawnPosition(out, drawn) {
+        if (drawn?.drawnFor !== undefined && drawn.drawnFor !== 'px01')
+          return null;
+        if (drawn) drawn.onGround = false;
+        return Object.assign(out ?? {}, fromDegrees(10, at().lat, 9000));
+      },
+    },
+  };
+  // From 2,009 km up, 1,000 rows over 60 degrees: about 2.3 km a pixel at
+  // the ring's height.
+  const eye = { heightM: 2_009_000, fovy: Math.PI / 3, rows: 1000 };
+  const { cards } = fixture(t, [layer], {
+    useInspector: true,
+    draw,
+    frame,
+    eye,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+  const centreLat = () => {
+    const ring = lines.items.get('radius').positions;
+    return (toLonLatH(ring[0]).lat + toLonLatH(ring[48]).lat) / 2;
+  };
+  // Ten seconds on, about two pixels: drawn where the plane is.
+  worldClock.seek(baseMs + 10_000);
+  tick();
+  const drawnLat = centreLat();
+  assert.ok(Math.abs(drawnLat - at().lat) < 1e-6, 'drawn where the plane is');
+  const writes = lines.writes;
+  // A second on, about a fifth of a pixel: left as drawn.
+  worldClock.seek(baseMs + 11_000);
+  tick();
+  assert.equal(lines.writes, writes, 'no write for a fifth of a pixel');
+  assert.equal(centreLat(), drawnLat);
+  // Ten seconds on: drawn again where the plane is.
+  worldClock.seek(baseMs + 20_000);
+  tick();
+  assert.equal(lines.writes, writes + 1, 'two pixels: drawn');
+  assert.ok(Math.abs(centreLat() - at().lat) < 1e-6);
+  // Seen from as low as the plane, every move is drawn.
+  eye.heightM = 9_000;
+  worldClock.seek(baseMs + 20_100);
+  tick();
+  assert.equal(lines.writes, writes + 2, 'seen from low: drawn');
+  cards.clear();
+  await nextTick();
 });
 
 test('military aircraft radius ring stays frame-locked on timeline scrub', async (t) => {

@@ -18,8 +18,9 @@
  *   findAdminCandidates(query) → Array<AdminArea> (see data/adminBoundaries.js)
  *   findApproximateRegion(query) → {name, center, radiusKm, basis?}|null
  *   resolveNamedOutline(query, {level, levelHint, signal}) →
- *     {ok:true, name, polygons, source, rung, approximate?, country?}
+ *     {ok:true, name, polygons, source, rung, approximate?, country?, adminLevel?}
  *     |{ok:false, code, error}
+ *     (`adminLevel`, the level of the resolved unit, wins over the level asked for)
  *   viewCenter() → {lat, lon}|null
  *
  * @module data/areaResolver
@@ -506,12 +507,15 @@ export function createAreaResolver({
           ok: false,
           code: outline?.code || 'AREA_NOT_FOUND',
           error: outline?.error || `No boundary found for "${query}".`,
+          ...(typeof outline?.retryable === 'boolean'
+            ? { retryable: outline.retryable }
+            : {}),
         }
       );
     const record = store.put({
       geometry: outline.polygons,
       name: outline.name || query,
-      level: level || levelHint || outline.adminLevel || null,
+      level: outline.adminLevel || wanted || null,
       source: outline.approximate ? 'approximate' : outline.source,
       approximate: Boolean(outline.approximate),
       meta: {

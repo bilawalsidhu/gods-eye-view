@@ -1090,7 +1090,18 @@ export function createRecentImageryPanel({
       value: chosen?.id,
       chosen: chosen ? option(chosen) : null,
       notes: chosen && {
-        text: t(chosen.notes),
+        // The colour key, or the one text of a preset without one.
+        key: chosen.key
+          ? {
+              rows: chosen.key.rows.map(({ swatch, sees, means }) => ({
+                swatch: swatch ?? '',
+                sees: t(sees),
+                means: t(means),
+              })),
+              caveat: chosen.key.caveat ? t(chosen.key.caveat) : '',
+            }
+          : null,
+        text: chosen.key ? '' : t(chosen.notes),
         // Picked, but the day on the map cannot make it.
         fallback: can(chosen) ? '' : t(chosen.unavailable ?? ''),
         ramp:

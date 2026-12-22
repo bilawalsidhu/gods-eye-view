@@ -17,6 +17,8 @@
  * @module voice/areaActions
  */
 
+import { msg } from '../i18n/index.js';
+import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
@@ -42,6 +44,11 @@ import {
 } from '../data/dataCredits.js';
 import { isUnavailableCapability } from '../sources/capability.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
+import {
+  cardMarkId,
+  drawnOption,
+  isShownDrawing,
+} from '../workflows/placeScope.js';
 
 /** A spoken resolve waits this long before answering "still looking". */
 const RESOLVE_BUDGET_MS = 8_000;
@@ -54,6 +61,38 @@ const AROUND_OUTLINE_MS = 6_000;
 /** Buffer radius around a landmark with no enclosing polygon. */
 const AROUND_DEFAULT_RADIUS_M = 250;
 const AROUND_MAX_RADIUS_M = 20_000;
+/** Place-search types a city answers with, as Google's geocoder names them. */
+const CITY_TYPES = new Set(['locality', 'postal_town']);
+/** A city's radius when the place search gives no extent, and its bounds. */
+const CITY_RADIUS_KM = 10;
+const CITY_RADIUS_MIN_KM = 3;
+const CITY_RADIUS_MAX_KM = 40;
+
+/**
+ * A city's radius in whole km: half the diagonal of the extent the place
+ * search gave, within bounds, else CITY_RADIUS_KM.
+ */
+function cityRadiusKm(place) {
+  const box = place?.viewport;
+  const corners = [
+    box?.southwest?.lat ?? box?.low?.latitude,
+    box?.southwest?.lng ?? box?.low?.longitude,
+    box?.northeast?.lat ?? box?.high?.latitude,
+    box?.northeast?.lng ?? box?.high?.longitude,
+  ];
+  if (!corners.every(Number.isFinite)) return CITY_RADIUS_KM;
+  const [south, west, north, east] = corners;
+  const kmPerDegree = 111.32;
+  const dy = (north - south) * kmPerDegree;
+  const dx =
+    (east - west) *
+    kmPerDegree *
+    Math.cos((((north + south) / 2) * Math.PI) / 180);
+  const half = Math.hypot(dx, dy) / 2;
+  return Math.round(
+    Math.max(CITY_RADIUS_MIN_KM, Math.min(CITY_RADIUS_MAX_KM, half)),
+  );
+}
 
 /** What the annotation resolver should treat a named area as. */
 const ENTITY_KIND = Object.freeze({
@@ -64,7 +103,7 @@ const ENTITY_KIND = Object.freeze({
   site: 'compound',
 });
 
-/** How each area source is named on screen. */
+/** How each area source is named on screen. The card translates the phrases (resultDisplay). */
 const SOURCE_LABELS = Object.freeze({
   'natural-earth': 'Natural Earth',
   'us-census': 'US Census',
@@ -72,9 +111,9 @@ const SOURCE_LABELS = Object.freeze({
   datasf: 'DataSF',
   osm: 'OpenStreetMap',
   openfreemap: 'OpenStreetMap via OpenFreeMap',
-  drawn: 'drawn by hand',
-  annotation: 'map outline',
-  approximate: 'approximate outline',
+  drawn: msg('drawn by hand'),
+  annotation: msg('map outline'),
+  approximate: msg('approximate outline'),
 });
 
 const ADMIN_IDENTITY_LEVEL = Object.freeze({
@@ -162,10 +201,13 @@ const cancelledResult = () => ({
  * @param {object|null} options.annotations Annotation engine.
  * @param {object} [options.placeSearch]
  * @param {object} [options.annotationResolver] The annotation outline ladder.
+ * @param {?() => ?object} [options.openCard] Context's open card: a drawn
+ *   shape's own card selects that shape.
  */
 export function createVoiceAreas({
   viewer,
   annotations = null,
+  openCard = null,
   placeSearch = unavailablePlaceSearch,
   annotationResolver = null,
   findRegion = findNaturalRegion,
@@ -241,6 +283,7 @@ export function createVoiceAreas({
       return {
         ok: false,
         code: 'AREA_UNAVAILABLE',
+        retryable: false,
         error: 'Boundary lookup is unavailable here.',
       };
     let resolved;
@@ -257,7 +300,13 @@ export function createVoiceAreas({
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      resolved = null;
+      // A lookup that threw failed for now: it says nothing about the place.
+      return {
+        ok: false,
+        code: 'AREA_UNAVAILABLE',
+        retryable: true,
+        error: `The boundary for "${query}" is not available right now — try again shortly.`,
+      };
     }
     if (!resolved)
       return {
@@ -281,10 +330,12 @@ export function createVoiceAreas({
           code: 'AREA_NOT_FOUND',
           error: `No boundary found for "${query}".`,
         };
+      const permanent = isUnavailableCapability(outline);
       return {
         ok: false,
         code: 'AREA_UNAVAILABLE',
-        error: isUnavailableCapability(outline)
+        retryable: !permanent,
+        error: permanent
           ? `No outline source can trace "${query}" here — it stays a point.`
           : `The boundary for "${query}" is not available right now — try again shortly.`,
       };
@@ -545,16 +596,37 @@ export function createVoiceAreas({
     };
   }
 
+  const hasArea = (anno) => Array.isArray(anno?.ring) && anno.ring.length >= 3;
+
   /** Area-like annotations, newest first. */
   function areaAnnotations(predicate = () => true) {
     const list =
       typeof annotations?.list === 'function' ? annotations.list() : [];
     return list
-      .filter(
-        (anno) =>
-          Array.isArray(anno?.ring) && anno.ring.length >= 3 && predicate(anno),
-      )
+      .filter((anno) => hasArea(anno) && predicate(anno))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  /**
+   * The shape "the drawn area" means, by the rule workflows use
+   * (drawnOption): the selected one, else the newest with an area. A pin or a
+   * line has none, so it is the answer only when it is selected. Null when
+   * nothing fits.
+   */
+  function drawnMark() {
+    const selectedId =
+      annotations?.getSelectedId?.() ?? cardMarkId(openCard?.());
+    const options = (annotations?.list?.() ?? [])
+      .filter((anno) => isShownDrawing(anno) && anno.origin !== 'area')
+      .reverse()
+      .map((anno) => ({
+        key: 'drawn',
+        markId: anno.id,
+        selected: anno.id === selectedId,
+        anno,
+      }))
+      .filter((option) => option.selected || hasArea(option.anno));
+    return drawnOption(options)?.anno ?? null;
   }
 
   /**
@@ -586,8 +658,8 @@ export function createVoiceAreas({
         geometry,
         // A drawn area's label carries its size; its name is the person's own.
         name: drawn
-          ? anno.name || 'the drawn area'
-          : anno.label || 'the outlined area',
+          ? anno.name || UNNAMED_DRAWN_AREA
+          : anno.label || UNNAMED_OUTLINED_AREA,
         source: drawn ? 'drawn' : 'annotation',
         level: drawn ? 'drawn' : null,
         sourceId: `anno:${anno.id}`,
@@ -613,6 +685,7 @@ export function createVoiceAreas({
               area: {
                 areaId: record.areaId,
                 name: record.name,
+                level: record.level,
                 prepared: record.prepared,
                 geometry: record.geometry,
                 bbox: record.bbox,
@@ -639,15 +712,15 @@ export function createVoiceAreas({
       );
     }
     if (scope.kind === 'drawn') {
-      const anno = areaAnnotations((a) => a.origin === 'drawn')[0];
-      return (
-        found(anno && areaForAnnotation(anno)) || {
-          ok: false,
-          code: 'NO_DRAWN_AREA',
-          error:
-            'Nothing is drawn on the map — draw an area with the draw tool first.',
-        }
-      );
+      const anno = drawnMark();
+      if (hasArea(anno)) return found(areaForAnnotation(anno));
+      return {
+        ok: false,
+        code: 'NO_DRAWN_AREA',
+        error: anno
+          ? 'The selected shape has no area to count in. Select or draw an area.'
+          : 'Draw or select a shape first.',
+      };
     }
     const anno = scope.id
       ? areaAnnotations((a) => a.id === scope.id)[0]
@@ -668,18 +741,21 @@ export function createVoiceAreas({
    * 3 s budget, answers in the engine's region shape. When no exact natural or
    * administrative polygon matches, falls back to an optional source-aware
    * silent scope resolver (`resolveNamedScope`) without drawing annotations.
+   * A lookup that timed out or failed for now answers `region-timeout`; a
+   * city with no boundary found is a radius around its geocoded point.
    */
   async function resolveRegion(name, { signal } = {}) {
     const result = await resolver.resolve(
       { query: name },
       { signal, budgetMs: REGION_BUDGET_MS },
     );
-    const hosted = await hostOutranks(result, name, signal);
+    const outranked = await hostOutranks(result, name, signal);
     if (signal?.aborted) return null;
-    if (hosted) return hosted;
+    if (outranked) return outranked;
     if (result.ok)
       return {
         name: result.record.name,
+        level: result.record.level,
         prepared: result.record.prepared,
         geometry: result.record.geometry,
         bbox: result.record.bbox,
@@ -698,9 +774,19 @@ export function createVoiceAreas({
         approximate: result.record.approximate,
       };
     if (result.needsClarification) return result;
-    if (result.code === 'AREA_TIMEOUT')
-      return { name, ring: null, error: 'region-timeout' };
-    return (await namedScopeRegion(name, signal)) || null;
+    // A lookup that ran out of time or failed for now is asked again, not
+    // reported as a place with no boundary.
+    const askAgain = { name, ring: null, error: 'region-timeout' };
+    if (result.code === 'AREA_TIMEOUT') return askAgain;
+    const hosted = await namedScopeRegion(name, signal);
+    if (signal?.aborted) return null;
+    if (hosted) return hosted;
+    if (result.code === 'AREA_UNAVAILABLE' && result.retryable !== false)
+      return askAgain;
+    // A city with no boundary to be found: a radius around its point.
+    if (result.code === 'AREA_NOT_FOUND' || result.code === 'AREA_UNAVAILABLE')
+      return regionFromFallback(name, await cityRadiusScope(name, signal));
+    return null;
   }
 
   /**
@@ -761,6 +847,49 @@ export function createVoiceAreas({
       fallback = null;
     }
     if (signal?.aborted) return null;
+    return regionFromFallback(name, fallback);
+  }
+
+  /**
+   * A city the place search knows, as a centre and a radius sized to the
+   * place (`CITY_RADIUS_KM` when it gives no extent), or null for anything
+   * that is not a city, a partial match, or no answer.
+   */
+  async function cityRadiusScope(name, signal) {
+    let outcome = null;
+    try {
+      outcome = await placeSearch.geocode(String(name), { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return null;
+    }
+    const place = outcome?.place;
+    if (
+      signal?.aborted ||
+      !place ||
+      place.partial_match === true ||
+      !Number.isFinite(place.lat) ||
+      !Number.isFinite(place.lng) ||
+      !(place.types || []).some((type) => CITY_TYPES.has(type))
+    )
+      return null;
+    const radiusKm = cityRadiusKm(place);
+    return {
+      name: String(place.name || name).trim() || String(name),
+      center: { lat: place.lat, lon: place.lng },
+      radiusKm,
+      source: 'approximate',
+      approximate: true,
+      basis: `${radiusKm} km around the place`,
+    };
+  }
+
+  /**
+   * An analyst region from a fallback scope (`resolveNamedScope`, or a city
+   * radius): its geometry, outline, centre and radius, or bounding box;
+   * null when it has none of these.
+   */
+  function regionFromFallback(name, fallback) {
     if (fallback && typeof fallback === 'object') {
       const hasCenterRadius =
         fallback.center &&
@@ -811,6 +940,7 @@ export function createVoiceAreas({
         if (record) {
           return {
             name: record.name,
+            level: record.level,
             prepared: record.prepared,
             geometry: record.geometry,
             bbox:

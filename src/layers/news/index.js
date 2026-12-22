@@ -96,7 +96,7 @@ import {
 } from './model.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
-import { pinAnchor, pinHeight } from '../../data/floorPins.js';
+import { createFloorPins, pinAnchor, pinHeight } from '../../data/floorPins.js';
 
 const FEED_UNAVAILABLE = msg('News feed unavailable');
 // The providers a server without a news pipeline reads each section from,
@@ -225,16 +225,18 @@ function reportPlace(geo) {
  * hotspots stand as beacons), in rank order (`{ id, title, lat, lon,
  * height, publishedAt, severity, color, image, video, credit }`, at its
  * marker: `height` is the marker's floor in metres above the ellipsoid, 0
- * without `groundFloor`, where the marker clamps to the ground; `heightNow()`
+ * without `groundFloor` or where a read brought none, where the marker clamps
+ * to the ground; `heightNow()`
  * the height the marker is drawn at this frame, between its floor and the
  * drawn ground while it switches as the camera comes within 2 km or goes,
  * for a host that keeps its card at the marker), and the
  * selected report's id or null, whose own card the layer still draws at its
  * marker; it is called with no cards when the layer is turned off. With
  * `groundFloor`, close up, an event whose marker's floor is not read yet has
- * no card until it is; zoomed out, its card has height 0 until then. Its second argument
- * also says whether the layer shows its close-up view (`detail`: below
- * NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
+ * no card until its first read lands (at height 0 if that brought no floor);
+ * zoomed out, its card has height 0 until its floor is read. Its second
+ * argument also says whether the layer shows its close-up view (`detail`:
+ * below NEWS_DETAIL_MAX_HEIGHT_M, three times that with a hotspot chosen).
  *
  * `hostFarView: true`, with `pictureCards`, leaves the zoomed-out view to the
  * host: there the layer draws no beacons, report markers or country badges,
@@ -246,7 +248,8 @@ function reportPlace(geo) {
  * `groundFloor` (the application's ground floor: `cachedGroundFloor`,
  * `resolveGroundFloorCells`) places each report marker at its place's floor,
  * read from that cache and never from the drawn scene, drawn over
- * everything; without it markers clamp to the drawn ground.
+ * everything; without it, or where a read brought no floor, markers clamp to
+ * the drawn ground.
  */
 
 export function createNewsLayer({
@@ -400,51 +403,32 @@ export function createNewsLayer({
   // its cache only: no read of the drawn scene) and stands on it while the
   // eye is far from it, clamping up close (`Placed.floor`, the renderer's
   // to switch). A pin whose floor is not cached yet is left out, with its
-  // cards, until it is, never drawn at sea level under a city; its floor is
-  // asked for after the render (`warmFloors`). With no ground floor given,
-  // pins clamp to the ground as the scene draws it.
-  const floorOf = (lat, lon) => {
-    const floor = groundFloor?.cachedGroundFloor?.(lat, lon);
-    return Number.isFinite(floor) ? floor : null;
-  };
-  let coldFloors = [];
-  let floorsWarming = false;
+  // cards, until its first read lands, never drawn at sea level under a
+  // city; its floor is asked for after the render (`floors.warm`). A pin
+  // whose read brought no floor (the terrain service down) clamps to the
+  // ground at any distance until a later read brings one. With no ground
+  // floor given, pins clamp to the ground as the scene draws it.
+  const floors = createFloorPins({
+    groundFloor,
+    redraw: () => render(),
+    live: () => !destroyed && enabled,
+  });
 
   /**
    * Where a report's pin is drawn: its `lat`, `lon`, `height` (metres), the
-   * draw item's `pos`, `clamp` (its `height`) and `floor` (none without a
-   * ground floor); null while its floor is not cached (it is then asked
-   * for).
+   * draw item's `pos`, `clamp` (its `height`) and `floor` (`floors.place`);
+   * null while it is left out.
    */
   function pinPlacement(report, pin = 0) {
     const { lat, lon } = reportMarkerPosition(report, pin);
-    if (!groundFloor)
-      return {
-        lat,
-        lon,
-        height: 0,
-        pos: fromDegrees(lon, lat),
-        clamp: 'clampGround',
-      };
-    const floor = floorOf(lat, lon);
-    if (floor === null) {
-      coldFloors.push({ lat, lon });
-      return null;
-    }
-    return {
-      lat,
-      lon,
-      height: floor,
-      pos: fromDegrees(lon, lat, floor),
-      clamp: 'clampGround',
-      floor,
-    };
+    const at = floors.place(lat, lon);
+    return at && { lat, lon, ...at, pos: fromDegrees(lon, lat, at.height) };
   }
 
   /** Where a pin would stand seen from afar: on its floor if cached, else 0. */
   function farPlacement(report) {
     const { lat, lon } = reportMarkerPosition(report, 0);
-    return { lat, lon, height: floorOf(lat, lon) ?? 0 };
+    return { lat, lon, height: floors.peek(lat, lon)?.height ?? 0 };
   }
 
   // The pin's height as its set draws it (between its floor and the drawn
@@ -459,12 +443,13 @@ export function createNewsLayer({
 
   /**
    * Where a card or label stands at a report's pin: a position that follows
-   * the pin as drawn (`pinAnchor`); null while its floor is not cached.
+   * the pin as drawn (`pinAnchor`); null while the pin is left out.
    */
   function markerAnchor(report, pin = 0) {
     const at = pinPlacement(report, pin);
     if (!at) return null;
-    if (!groundFloor) return at.pos;
+    // Clamped at any distance: the pin has no floor to switch from.
+    if (at.floor === undefined) return at.pos;
     return pinAnchor(
       pinSetsOf,
       `${REPORT_PREFIX}${report.id}~${pin}`,
@@ -472,28 +457,6 @@ export function createNewsLayer({
       at.lat,
       at.height,
     );
-  }
-
-  // The floors of the pins the last render left out, asked for one read at
-  // a time. The pins are drawn again when the read brought one of them a
-  // floor; a read that brought none (the terrain service down) asks again
-  // only for a render made meanwhile, so it is not asked in a loop.
-  function warmFloors() {
-    const resolve = groundFloor?.resolveGroundFloorCells;
-    if (!coldFloors.length || floorsWarming || typeof resolve !== 'function')
-      return;
-    const points = coldFloors;
-    coldFloors = [];
-    floorsWarming = true;
-    Promise.resolve()
-      .then(() => resolve(points))
-      .catch(() => {})
-      .then(() => {
-        floorsWarming = false;
-        if (destroyed || !enabled) return;
-        if (points.some(({ lat, lon }) => floorOf(lat, lon) !== null)) render();
-        else warmFloors();
-      });
   }
 
   const cameraHeight = () =>
@@ -985,9 +948,10 @@ export function createNewsLayer({
         return true;
       })
       .flatMap((report) => {
-        // At its marker, on the marker's floor. Close up, none while that is
-        // not read; zoomed out, where the markers are not drawn and a height
-        // makes no difference, no floor is asked for.
+        // At its marker, on the marker's floor. Close up, none until its
+        // first read lands (at height 0 if that brought no floor); zoomed
+        // out, where the markers are not drawn and a height makes no
+        // difference, no floor is asked for.
         const at = detail ? pinPlacement(report, 0) : farPlacement(report);
         if (!at) return [];
         const picture = eventPicture(report);
@@ -1090,7 +1054,7 @@ export function createNewsLayer({
 
   function render() {
     if (!sets) return;
-    coldFloors = [];
+    floors.begin();
     const list = drawList();
     const labels = [];
     const detail = detailMode();
@@ -1152,7 +1116,7 @@ export function createNewsLayer({
     if (enabled)
       overlayHost.setEntries(NEWS_OVERLAY_SOURCE_ID, labels, { moving: false });
     requestRender();
-    warmFloors();
+    floors.warm();
   }
 
   function registerContext(report) {
@@ -1960,6 +1924,7 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
+      floors.reset();
       hotspotsRead = false;
       listOrder = null;
       listOrderFor = '';

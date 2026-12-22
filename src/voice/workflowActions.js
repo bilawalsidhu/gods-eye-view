@@ -54,6 +54,10 @@ function foundPlace(place, said) {
   };
 }
 
+/** Whether a workflow's Setup has a satellite field (Satellite pass, Imaging passes). */
+const takesSatellite = (def) =>
+  (def.controls ?? []).some((control) => control.param === 'satellite');
+
 /** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
 const AREA_VERTICES = 4000;
 
@@ -87,7 +91,7 @@ function resolvedArea(scope, record) {
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
- * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number}} args
+ * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number, satellite?: string}} args
  *   A place may be coordinates as said; the place search reads them. An
  *   `areaId` names an area on the map and wins over place and where.
  * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
@@ -113,6 +117,11 @@ export async function runWorkflowAction(
         workflows: defs.map((each) => each.workflowId),
       },
     );
+  // A satellite named for the run: only a workflow whose Setup asks for one
+  // takes it, before its place is looked up.
+  const satellite = String(args.satellite ?? '').trim();
+  if (satellite && !takesSatellite(def))
+    return refusal('NO_SATELLITE', `${def.title} does not take a satellite.`);
   let scope;
   const areaId = String(args.areaId ?? '').trim();
   const said = String(args.place ?? '').trim();
@@ -185,6 +194,8 @@ export async function runWorkflowAction(
       );
   }
   const params = defaultParams(def, args.workflow);
+  // Over the phrase's own satellite ("next ISS pass").
+  if (satellite) params.satellite = satellite;
   // A buffer only where it applies: an area, line or pin, on a workflow that
   // takes one; the run checks its limits.
   if (
