@@ -109,7 +109,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
     // track_entity's lookupOnly wording is shortened to fit the prompt budget.
     // run_workflow's where names drawn ("my area").
-    'd4d6dc8002f62f74b6449a1ad98e4f4747ed8682f8e4fb36c4d9ba745ff0e850',
+    // run_workflow adds satellite, for a workflow whose Setup takes one.
+    // analyst_query's drawn scope names "my area" and the selected one.
+    '5fc745c71e5f12867df41ab91e358a6a53981945d5d62b08c35bbe44311f7ea5',
   );
 });
 
@@ -514,6 +516,23 @@ test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, 
   ).parameters;
   assert.deepEqual(validateArgs(clear, {}), []);
   assert.ok(validateArgs(clear, { layer: 'flights' }).length > 0);
+});
+
+test('run_workflow accepts a satellite name', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'satellite_pass',
+      satellite: 'Landsat 9',
+    }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'satellite_pass', satellite: 9 }).length >
+      0,
+  );
 });
 
 test('run_workflow accepts areaId and buffer_km', () => {

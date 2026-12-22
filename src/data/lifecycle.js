@@ -2493,36 +2493,53 @@ export class LayerLifecycle {
 
   getAll() {
     const result = [];
-    for (const [id, entry] of this.layers) {
-      result.push({
-        id,
-        name: entry.module.name,
-        icon: entry.module.icon,
-        source: entry.module.source,
-        showInTogglePanel: entry.module.showInTogglePanel !== false,
-        // Whose row or readout text follows the scene's time: the panel reads
-        // it again when the time moves, and the layer pushes nothing for it.
-        followsTime: entry.module.panelFollowsTime === true,
-        // Registry id of the provider key this layer needs, if any (mirrors
-        // showInTogglePanel), or an array of ids when a layer reads several
-        // keyed networks (Air quality names those it lacks). The layer reports
-        // stats.keyRequired while a key is absent; the panel builds the
-        // guidance text from the pair.
-        requiresKeyId: entry.module.requiresKeyId || null,
-        // The colours of the layer's map marks, for the row's swatch; a
-        // layer that names none (a field, a raster) has no swatch.
-        mapSwatch: mapSwatchOf(id, entry.module),
-        // Data Library entry id; the panel groups these under Library.
-        libraryEntryId: this._libraryLayerIds.has(id)
-          ? libraryEntryIdOf(id)
-          : null,
-        enabled: entry.enabled,
-        lifecycleState: entry.lifecycleState,
-        lifecycleUncertain: entry.lifecycleUncertain,
-        stats: this._normalizedStats(entry),
-      });
-    }
+    for (const [id, entry] of this.layers)
+      result.push(this._layerRow(id, entry));
     return result;
+  }
+
+  /**
+   * One layer's row, as `getAll` gives it, or null for a layer not
+   * registered: for a reader that presents a few layers at a time (the
+   * layer panel repaints only the rows that changed), so the rest are not
+   * made for each paint.
+   * @param {string} layerId
+   * @returns {object|null}
+   */
+  getLayerRow(layerId) {
+    const entry = this.layers.get(layerId);
+    return entry ? this._layerRow(layerId, entry) : null;
+  }
+
+  /** A layer's row (`getAll`). */
+  _layerRow(id, entry) {
+    return {
+      id,
+      name: entry.module.name,
+      icon: entry.module.icon,
+      source: entry.module.source,
+      showInTogglePanel: entry.module.showInTogglePanel !== false,
+      // Whose row or readout text follows the scene's time: the panel reads
+      // it again when the time moves, and the layer pushes nothing for it.
+      followsTime: entry.module.panelFollowsTime === true,
+      // Registry id of the provider key this layer needs, if any (mirrors
+      // showInTogglePanel), or an array of ids when a layer reads several
+      // keyed networks (Air quality names those it lacks). The layer reports
+      // stats.keyRequired while a key is absent; the panel builds the
+      // guidance text from the pair.
+      requiresKeyId: entry.module.requiresKeyId || null,
+      // The colours of the layer's map marks, for the row's swatch; a
+      // layer that names none (a field, a raster) has no swatch.
+      mapSwatch: mapSwatchOf(id, entry.module),
+      // Data Library entry id; the panel groups these under Library.
+      libraryEntryId: this._libraryLayerIds.has(id)
+        ? libraryEntryIdOf(id)
+        : null,
+      enabled: entry.enabled,
+      lifecycleState: entry.lifecycleState,
+      lifecycleUncertain: entry.lifecycleUncertain,
+      stats: this._normalizedStats(entry),
+    };
   }
 
   subscribe(callback) {

@@ -283,6 +283,7 @@ export class StyleManager extends ShellFacade {
       getDataManager: () => this._dataManager,
       pinia,
       pickWorld: services.pickWorldFromScreen,
+      pickWorldAsync: services.pickWorldFromScreenAsync,
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
@@ -1592,6 +1593,24 @@ export class StyleManager extends ShellFacade {
    */
   setDetection(...args) {
     return this._visualSettings.setDetection(...args);
+  }
+
+  /**
+   * Suspends detection for `reason`: nothing of it is solved, painted or
+   * drawn until `resumeDetection(reason)`, whatever else resumes it: for a
+   * while the world overlay (detection's boxes and labels) is hidden.
+   * @param {string} reason
+   */
+  suspendDetection(reason) {
+    this.services.suspendDetection(reason);
+  }
+
+  /**
+   * Resumes detection after `suspendDetection(reason)`.
+   * @param {string} reason
+   */
+  resumeDetection(reason) {
+    this.services.resumeDetection(reason);
   }
 
   /**

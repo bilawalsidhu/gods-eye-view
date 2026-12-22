@@ -4,7 +4,9 @@
 // (a menu of the workflows that run on it) with Zoom and Copy as GeoJSON as
 // icons at the end of its row (under the name's Hide and Remove), then
 // What's inside now (AreaInside, for an outline), and the runs made
-// on it. A drawn shape's name row carries its colour and Open on Inspect,
+// on it. An imported feature with fields of its own shows the ones chosen
+// for its file under its name, with Choose lines for this file, and all of
+// them folded under Details from the file. A drawn shape's name row carries its colour and Open on Inspect,
 // Rename, Hide and Remove as small icons; an application's own actions on it
 // follow (DrawnShapeControls). An imported feature has Hide in the row, and hides
 // with its file.
@@ -13,7 +15,7 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { runName, runStatusText, runText } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
-import { areaById, areaGeoJson, areaRuns, areaSizeText, featureName, importedScopeOf } from '../../areaList.js';
+import { areaById, areaGeoJson, areaRuns, areaSizeText, featureLines, featureName, fieldValueText, fileFieldNames, importedScopeOf } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useAreasStore } from '../../stores/areas.js';
@@ -25,6 +27,7 @@ import { drawnPlaceIdentity } from '../../placeCard.js';
 import DrawnShapeControls from './DrawnShapeControls.vue';
 import AreaInside from './AreaInside.vue';
 import ColorBubble from './ColorBubble.vue';
+import FileLinesPicker from './FileLinesPicker.vue';
 import { drawMarkNaming } from '../../drawMarkNaming.js';
 
 const props = defineProps({ areaId: { type: String, required: true } });
@@ -80,6 +83,35 @@ const subtitle = computed(() => {
     .filter(Boolean)
     .join(' · ');
 });
+
+// An imported feature's own fields from its file: the lines chosen for the
+// file under its name, and all of them under Details from the file, closed
+// at first, the first dozen and then Show all. A file that kept only some of
+// an area's fields says how many of how many.
+const FIELDS_SHOWN = 12;
+const imported = computed(() => (area.value && !drawn.value ? area.value : null));
+const fields = computed(() => imported.value?.feature.fields ?? []);
+const fieldsHead = computed(() => {
+  const kept = fields.value.length;
+  const count = imported.value?.feature.fieldCount ?? kept;
+  return count > kept
+    ? t('Details from the file · first {kept} of {count}', { kept: formatNumber(kept), count: formatNumber(count) })
+    : t('Details from the file · {count}', { count: formatNumber(kept) });
+});
+const fieldsOpen = ref(false);
+const allFields = ref(false);
+const shownFields = computed(() =>
+  (allFields.value ? fields.value : fields.value.slice(0, FIELDS_SHOWN)).map(([name, value]) => ({
+    name,
+    text: fieldValueText(name, value),
+  })),
+);
+const lines = computed(() => (imported.value ? featureLines(imported.value.file, imported.value.feature) : []));
+const fieldNames = computed(() => (imported.value ? fileFieldNames(imported.value.file) : []));
+const choosingLines = ref(false);
+function chooseLines(names) {
+  if (imported.value) display.act('setGeoImportLines', imported.value.file.id, names);
+}
 
 // Run a workflow here: the workflows that fit this place, as a menu under
 // the lead button. A drawn shape's place is its mark, an imported
@@ -290,6 +322,13 @@ function openRun(run) {
       </template>
     </div>
     <p class="area-page__subtitle" data-area-subtitle><span v-if="color && !drawn" class="area-page__color" data-area-color :style="{ background: color }" aria-hidden="true"></span>{{ subtitle }}</p>
+    <div v-if="fieldNames.length" class="area-page__lines" data-area-lines>
+      <p v-for="line in lines" :key="line.name" class="area-page__subtitle area-page__line" data-area-line><span class="drawn-shape-workflows__head area-page__field-name" data-area-line-name>{{ line.name }}</span> {{ line.text }}</p>
+      <div class="area-page__lines-choose">
+        <UiButton class="area-inside__more" data-area-lines-choose :aria-expanded="String(choosingLines)" :aria-controls="`area-lines-${areaId}`" @click="choosingLines = !choosingLines"><span aria-hidden="true">✎</span>{{ t('Choose lines for this file') }}</UiButton>
+        <FileLinesPicker v-if="choosingLines" :id="`area-lines-${areaId}`" :names="fieldNames" :model-value="imported.file.lines ?? []" :label="t('Choose lines for this file')" @update:model-value="chooseLines" @close="choosingLines = false" />
+      </div>
+    </div>
     <div class="area-page__lead">
       <div class="area-page__run-row" data-area-run-row>
       <UiButton v-if="fitting.length" class="entity-card__action entity-card__action--primary area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
@@ -307,6 +346,18 @@ function openRun(run) {
       <p v-if="copied" class="area-page__note" data-area-copied role="status">{{ t('Copied') }}</p>
       <p v-else-if="copyNote" class="area-page__note" data-area-copy-note>{{ copyNote }}</p>
     </div>
+    <section v-if="fields.length" class="area-page__fields" data-area-fields :aria-label="t('Details from the file')">
+      <UiButton class="area-page__fields-toggle" data-area-fields-toggle :aria-expanded="String(fieldsOpen)" @click="fieldsOpen = !fieldsOpen">
+        <span class="drawn-shape-workflows__head">{{ fieldsHead }}</span>
+        <span class="drawn-shape-workflows__head area-page__fields-chevron" aria-hidden="true">›</span>
+      </UiButton>
+      <template v-if="fieldsOpen">
+        <dl class="mission-card__rows area-page__field-rows">
+          <div v-for="field in shownFields" :key="field.name" class="mission-card__row" data-area-field><dt class="area-page__field-name" :title="field.name">{{ field.name }}</dt><dd>{{ field.text }}</dd></div>
+        </dl>
+        <UiButton v-if="!allFields && fields.length > FIELDS_SHOWN" class="area-inside__more" data-area-fields-all @click="allFields = true">{{ t('Show all {count}', { count: formatNumber(fields.length) }) }} ›</UiButton>
+      </template>
+    </section>
     <div v-if="pageSection" ref="sectionHost" class="area-page__host-section" data-area-page-section></div>
     <DrawnShapeControls v-if="drawn && area.mark.actions?.length" :mark-id="area.mark.id" :hide-toggle="false" :name-row="false" :remove-button="false" />
     <AreaInside v-if="outline" :geometry="outline" :area="{ id: props.areaId, source: area?.source, title }" />

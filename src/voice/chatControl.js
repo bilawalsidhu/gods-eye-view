@@ -56,6 +56,10 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   const typing = new Set();
   const activeCallArgs = new Map();
   let pendingTurnResults = [];
+  let pendingToolResults = [];
+  // Call order within the turn: results may finish in any order.
+  const callSeq = new Map();
+  let turnSeq = 0;
   let latestReply;
   let typingFrame = 0;
   let lastTypingTime = 0;
@@ -178,18 +182,32 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     publishMessages();
     return entry;
   }
-  function attachTurnResult(card) {
+  const bySeq = (list, item) => [...list, item].sort((a, b) => a.seq - b.seq);
+  function resetTurnResults() {
+    pendingTurnResults = [];
+    pendingToolResults = [];
+    callSeq.clear();
+    turnSeq = 0;
+  }
+  // `card` is null for a tool that shows nothing; `toolResult` is frozen so
+  // Vue does not make the raw result reactive.
+  // A null `toolResult` is a late result: only its card (if any) is kept.
+  function attachTurnResult(card, toolResult) {
     if (latestReply?.entry) {
-      latestReply.entry.results = [
-        ...(Array.isArray(latestReply.entry.results)
-          ? latestReply.entry.results
-          : []),
-        card,
-      ];
+      const entry = latestReply.entry;
+      if (card) {
+        entry.results = [
+          ...(Array.isArray(entry.results) ? entry.results : []),
+          card,
+        ];
+      }
+      if (toolResult)
+        entry.toolResults = bySeq(entry.toolResults || [], toolResult);
       publishMessages();
       return;
     }
-    pendingTurnResults = [...pendingTurnResults, card];
+    if (card) pendingTurnResults = [...pendingTurnResults, card];
+    if (toolResult) pendingToolResults = bySeq(pendingToolResults, toolResult);
   }
   const preview = (text) => ui.update('chat', { miniReply: text });
   // The reveal writes only the message list each frame. The minimized bar's
@@ -251,13 +269,14 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       let reply = replies.get(id);
       if (!reply) {
         const results = pendingTurnResults.length ? pendingTurnResults : null;
+        const toolResults = pendingToolResults;
         pendingTurnResults = [];
+        pendingToolResults = [];
         reply = {
-          entry: message(
-            'assistant',
-            '',
-            results ? { results: [...results] } : null,
-          ),
+          entry: message('assistant', '', {
+            ...(results && { results: [...results] }),
+            toolResults: [...toolResults],
+          }),
           text: '',
         };
         replies.set(id, reply);
@@ -276,7 +295,9 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     }
     if (event.type === 'action-call') {
       if (typed && !stopping) {
-        activeCallArgs.set(event.callId || event.name, event.arguments || {});
+        const key = event.callId || event.name;
+        activeCallArgs.set(key, event.arguments || {});
+        callSeq.set(key, ++turnSeq);
       }
       if (busy) {
         setStatus(() => t('Working on the map…'));
@@ -301,9 +322,25 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         const key = event.callId || event.name;
         const callArgs = activeCallArgs.get(key) || {};
         activeCallArgs.delete(key);
+        const recorded = callSeq.has(key);
+        // A result with a call id this turn never made is a late one from a
+        // stopped turn.
+        const late = !recorded && Boolean(event.callId);
+        const seq = recorded ? callSeq.get(key) : late ? 0 : ++turnSeq;
+        callSeq.delete(key);
+        const toolResult = late
+          ? null
+          : Object.freeze({
+              seq,
+              tool: event.name,
+              callId: event.callId || null,
+              args: callArgs,
+              result: event.result,
+            });
         const shown = presentResult(event.name, event.result, callArgs);
         if (shown) {
           const card = {
+            seq,
             tool: event.name,
             callId: event.callId || null,
             ...formatResultCardView({
@@ -311,8 +348,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
               wholeLines: event.result?.ok === false,
             }),
           };
-          attachTurnResult(card);
-        }
+          attachTurnResult(card, toolResult);
+        } else attachTurnResult(null, toolResult);
       }
       if (busy) {
         setStatus(() => t('Thinking…'));
@@ -324,12 +361,13 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       const completed = event.status === 'completed';
       if (pendingTurnResults.length && !stopping) {
         const results = pendingTurnResults;
-        pendingTurnResults = [];
-        const entry = message('assistant', '', { results: [...results] });
+        const entry = message('assistant', '', {
+          results: [...results],
+          toolResults: [...pendingToolResults],
+        });
         latestReply = { entry, text: '' };
-      } else {
-        pendingTurnResults = [];
       }
+      resetTurnResults();
       activeCallArgs.clear();
       // A turn the person stopped keeps its "Reply stopped." status.
       if (stopping) stopping = false;
@@ -355,7 +393,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     ) {
       revision++;
       busy = false;
-      pendingTurnResults = [];
+      resetTurnResults();
       activeCallArgs.clear();
       restoreUnsentQuestion();
       const text =
@@ -431,7 +469,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     finishTyping();
     replies.clear();
     activeCallArgs.clear();
-    pendingTurnResults = [];
+    resetTurnResults();
     latestReply = undefined;
     sync();
     setStatus(() => t('Connecting…'));

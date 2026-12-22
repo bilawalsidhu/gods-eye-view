@@ -91,3 +91,102 @@ test('the left lists no files: after an import only the hint line shows', async 
     ['geo-import-button', 'geo-import-input', 'geo-import-hint'],
   );
 });
+
+const COUNTIES = {
+  name: 'cb_2023_us_county_500k.zip',
+  over: 'positions',
+  shapes: 3235,
+  points: 1_033_837,
+  limit: 250_000,
+  first: 522,
+  simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+};
+const card = () => document.querySelector('[data-geo-import-over]');
+const choices = () =>
+  [...card().querySelectorAll('[data-geo-import-fit]')].map((button) => [
+    button.dataset.geoImportFit,
+    button.textContent.trim(),
+  ]);
+
+test('a file over the limit shows its counts and three ways on', async (t) => {
+  const { store } = mount(t);
+  const calls = [];
+  store.connect({ fitGeoImport: (choice) => calls.push(choice) });
+  store.publishGeoImport({ rows: [], hint: '', overLimit: COUNTIES });
+  await nextTick();
+  assert.ok(card(), 'the card shows under Import');
+  assert.equal(
+    card().querySelector('[data-geo-import-over-title]').textContent.trim(),
+    'OVER THE LIMIT',
+  );
+  assert.equal(
+    card().querySelector('[data-geo-import-over-text]').textContent.trim(),
+    'cb_2023_us_county_500k.zip has 3,235 shapes with 1,033,837 points. Up to 250,000 points can be shown.',
+  );
+  assert.deepEqual(choices(), [
+    ['simplify', 'Simplify to fit · all 3,235 shapes, about 270 m less detail'],
+    ['first', 'Load the first 522 shapes'],
+    ['cancel', 'Cancel'],
+  ]);
+  assert.ok(
+    card()
+      .querySelector('[data-geo-import-fit="simplify"]')
+      .classList.contains('ui-button--primary'),
+    'Simplify is the main action',
+  );
+  for (const choice of ['simplify', 'first', 'cancel'])
+    card().querySelector(`[data-geo-import-fit="${choice}"]`).click();
+  assert.deepEqual(calls, ['simplify', 'first', 'cancel']);
+  store.publishGeoImport({ rows: [], hint: '', overLimit: null });
+  await nextTick();
+  assert.equal(card(), null);
+});
+
+test('over the shape limit, the card offers only the first shapes and Cancel', async (t) => {
+  const { store } = mount(t);
+  store.publishGeoImport({
+    rows: [],
+    hint: '',
+    overLimit: {
+      name: 'stops.geojson',
+      over: 'shapes',
+      shapes: 31_000,
+      points: 31_000,
+      limit: 20_000,
+      first: 20_000,
+      simplify: null,
+    },
+  });
+  await nextTick();
+  assert.equal(
+    card().querySelector('[data-geo-import-over-text]').textContent.trim(),
+    'stops.geojson has 31,000 shapes. Up to 20,000 shapes can be shown.',
+  );
+  assert.deepEqual(choices(), [
+    ['first', 'Load the first 20,000 shapes'],
+    ['cancel', 'Cancel'],
+  ]);
+});
+
+test('the card is announced, takes focus on its first choice, and gives focus back to Import', async (t) => {
+  const { store } = mount(t);
+  store.publishGeoImport({ rows: [], hint: 'Reading counties.zip…', overLimit: null });
+  await nextTick();
+  store.publishGeoImport({ rows: [], hint: '', overLimit: COUNTIES });
+  await nextTick();
+  const sentence =
+    'cb_2023_us_county_500k.zip has 3,235 shapes with 1,033,837 points. Up to 250,000 points can be shown.';
+  assert.equal($('geo-import-hint').getAttribute('aria-live'), 'polite');
+  assert.equal($('geo-import-hint').textContent.trim(), sentence, 'the live line says it');
+  assert.equal(card().getAttribute('aria-describedby'), 'geo-import-hint');
+  assert.equal(
+    document.activeElement,
+    card().querySelector('[data-geo-import-fit="simplify"]'),
+  );
+  // A choice takes the card away: focus goes back to Import.
+  document.activeElement.blur();
+  store.publishGeoImport({ rows: [], hint: '', overLimit: null });
+  await nextTick();
+  assert.equal(document.activeElement, $('geo-import-button'));
+  assert.equal($('geo-import-hint').textContent, '');
+});

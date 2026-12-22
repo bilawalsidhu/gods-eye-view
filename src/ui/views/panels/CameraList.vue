@@ -28,7 +28,7 @@ const chrome = usePanelChromeStore();
 const cctvView = useCctvStore();
 const layer = computed(() => {
   void store.layerRevision;
-  return store.liveLayers().find((row) => row.id === 'cctv');
+  return store.liveLayer('cctv');
 });
 const layerName = computed(() => layer.value?.name ?? '');
 const catalogLoading = computed(() => {

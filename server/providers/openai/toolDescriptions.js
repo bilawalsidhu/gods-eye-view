@@ -682,7 +682,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         scope: {
           description:
-            'Always set it (see WHERE). Explicit "in view" uses view; "nearby" uses view when Contacts is off. Around the active Contacts subject uses radius with the requested km and center omitted, never view: the five closest within 250 km use scope:{kind:"radius",km:250}, sortBy:"distance", limit:5. For another requested radius use its actual km, not 250. pointer = "around here/this" while pointing (radius at the cursor); region = named area with name ("over Texas", "in Washington DC", "Strait of Hormuz"); radius = explicit center {lat, lon} with km (from resolve_area/search_places for a named radius, or omitted center around the active Contacts subject; radius never geocodes by name); anywhere = no place ("biggest anywhere", "today"); area + areaId from resolve_area; drawn = "the area I drew"; annotation = "the area you outlined". Preserve explicit view, named place, pointer and explicit center even while Contacts is active; never invent coordinates.',
+            'Always set it (see WHERE). Explicit "in view" uses view; "nearby" uses view when Contacts is off. Around the active Contacts subject uses radius with the requested km and center omitted, never view: the five closest within 250 km use scope:{kind:"radius",km:250}, sortBy:"distance", limit:5. For another requested radius use its actual km, not 250. pointer = "around here/this" while pointing (radius at the cursor); region = named area with name ("over Texas", "in Washington DC", "Strait of Hormuz"); radius = explicit center {lat, lon} with km (from resolve_area/search_places for a named radius, or omitted center around the active Contacts subject; radius never geocodes by name); anywhere = no place ("biggest anywhere", "today"); area + areaId from resolve_area; drawn = "my/selected area or shape"; annotation = "the area you outlined". Preserve explicit view, named place, pointer and explicit center even while Contacts is active; never invent coordinates.',
           $position: 2,
           properties: {
             name: {
@@ -781,6 +781,10 @@ export const ACTION_DESCRIPTIONS = {
         },
         buffer_km: {
           description: 'Grow (+) or shrink (-) it, km.',
+          $position: 1,
+        },
+        satellite: {
+          description: 'Satellite or NORAD ID said.',
           $position: 1,
         },
       },
