@@ -359,7 +359,6 @@ export const FRANCE_ROUTE_NAMES = {
     58: 'Navette Noel',
     60: '7',
   },
-  'lebus-frejus': {},
   'lila-presquile-guerande': {
     144: '1',
     145: '10',
@@ -669,7 +668,6 @@ export const FRANCE_ROUTE_NAMES = {
     286: '4',
     287: '5',
   },
-  'a-citadina-porto-vecchio': {},
   'qub-quimper': {
     QCIT: 'QUB CITY',
   },

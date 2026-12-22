@@ -839,7 +839,6 @@ export const FRANCE_TRANSIT_FEED_ROWS = [
     record: 'reseau-transport-urbain-le-bus',
     vehicles: 31,
     attribution: 'Le Bus – Estérel Côte d’Azur Agglomération',
-    note: 'Where a route id is not the line name, the name comes from `routes.txt` in the same record’s GTFS.',
   },
   {
     id: 'agglo-en-bus-gap',
@@ -1464,7 +1463,6 @@ export const FRANCE_TRANSIT_FEED_ROWS = [
     record: 'reseau-a-citadina-porto-vecchio-horaires-theoriques-et-temps-reel',
     vehicles: 2,
     attribution: 'A Citadina – Communauté de communes du Sud Corse',
-    note: 'Where a route id is not the line name, the name comes from `routes.txt` in the same record’s GTFS.',
   },
   {
     id: 'qub-quimper',
