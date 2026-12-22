@@ -490,6 +490,22 @@ export function createSatelliteViewSprites({
     );
   }
 
+  const payloadReachM = () => {
+    const reach = layerState._params?.payloadSpriteReachM;
+    return Number.isFinite(reach) && reach > 0 ? reach : NEARBY_PAYLOAD_MAX_M;
+  };
+  function weightOf(of) {
+    if (
+      of.tracked ||
+      STATION_NORAD_SET.has(of.noradId) ||
+      of.satelliteClass === 'starlink' ||
+      of.satelliteClass === 'debris'
+    )
+      return satelliteSpriteDistanceWeight(of);
+    const held = active.get(of.noradId)?.dissolve?.direction === 'in';
+    return of.distanceM < payloadReachM() * (held ? 1 : 0.94) ? 1 : 0;
+  }
+
   function _unbindStyleEvents() {
     if (typeof window !== 'undefined') {
       for (const [name, listener] of styleListeners) {
@@ -835,7 +851,8 @@ export function createSatelliteViewSprites({
       sig.activeFocusCount !== lastSig.activeFocusCount ||
       sig.classSig !== lastSig.classSig ||
       sig.spotlightRev !== lastSig.spotlightRev ||
-      sig.glbMask !== lastSig.glbMask
+      sig.glbMask !== lastSig.glbMask ||
+      sig.payloadReachM !== lastSig.payloadReachM
     ) {
       return false;
     }
@@ -966,6 +983,7 @@ export function createSatelliteViewSprites({
       classSig: _classVisibilitySig(),
       spotlightRev: getSpotlightRevision(),
       glbMask,
+      payloadReachM: payloadReachM(),
     };
     if (_stationaryCheck(sig)) return;
 
@@ -1042,7 +1060,7 @@ export function createSatelliteViewSprites({
           if (distM >= NEARBY_STARLINK_MAX_M) return;
         } else if (sat.satelliteClass === 'debris') {
           if (distM >= NEARBY_DEBRIS_MAX_M) return;
-        } else if (distM >= NEARBY_PAYLOAD_MAX_M) {
+        } else if (distM >= payloadReachM()) {
           return;
         }
       }
@@ -1063,7 +1081,7 @@ export function createSatelliteViewSprites({
         if (isSpotlightHidden('satellites', noradId, satRecord)) return;
       }
 
-      const distWeight = satelliteSpriteDistanceWeight({
+      const distWeight = weightOf({
         noradId,
         satelliteClass: sat.satelliteClass,
         distanceM: distM,
@@ -1130,7 +1148,7 @@ export function createSatelliteViewSprites({
       );
       if (!sampled) continue;
       const actualDistM = distance(eye, sampled.pos);
-      const actualDistWeight = satelliteSpriteDistanceWeight({
+      const actualDistWeight = weightOf({
         noradId: c.noradId,
         satelliteClass: c.sat.satelliteClass,
         distanceM: actualDistM,
