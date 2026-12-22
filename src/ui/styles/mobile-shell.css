@@ -399,6 +399,17 @@ body.mobile-shell.mobile-keyboard-open #corner-actions {
   visibility: hidden;
 }
 
+/* A browser's keyboard covers the tab bar, but an app's WebView shrinks the
+   window for it (mobile-keyboard-resized, mobileShell.js), which leaves the
+   bar on top of the keyboard: the bar and the space kept for it step aside. */
+body.mobile-shell.mobile-keyboard-resized {
+  --mobile-tab-space: 0px;
+}
+
+body.mobile-shell.mobile-keyboard-resized #mobile-tab-bar {
+  display: none;
+}
+
 /* Full-screen modes hide the phone chrome like the desktop chrome. Scene
    playback keeps it: the Scenes panel (Layers tab) holds its STOP control. */
 body.mobile-shell.ui-clean-view #mobile-tab-bar,

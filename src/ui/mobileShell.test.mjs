@@ -118,6 +118,7 @@ function fixture({
   expanded = [],
   afterPublish,
   visualViewport = null,
+  windowRef,
   canStepBack,
   stepBack,
 } = {}) {
@@ -213,6 +214,7 @@ function fixture({
     publish,
     afterPublish,
     visualViewport,
+    windowRef,
     canStepBack,
     stepBack,
     matchMedia: () => media,
@@ -963,6 +965,11 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
       document.body.classList.contains('mobile-keyboard-open'),
       true,
     );
+    // The window kept its height: the keyboard covers the tab bar.
+    assert.equal(
+      document.body.classList.contains('mobile-keyboard-resized'),
+      false,
+    );
     // The page scrolled under the keyboard: the cover is what is below.
     viewport.offsetTop = 40;
     viewport.dispatchEvent(new Event('scroll'));
@@ -984,6 +991,77 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
   } finally {
     globalThis.innerHeight = innerHeight;
   }
+});
+
+// An app's WebView shrinks the window itself for the keyboard, and the visual
+// viewport with it, so nothing is left out below the visual viewport.
+test('a keyboard that shrinks the window puts the tab bar away', () => {
+  for (const withViewport of [true, false]) {
+    const windowRef = new EventTarget();
+    Object.assign(windowRef, { innerWidth: 390, innerHeight: 844 });
+    const viewport = withViewport ? new EventTarget() : null;
+    const setWindow = (width, height) => {
+      Object.assign(windowRef, { innerWidth: width, innerHeight: height });
+      if (viewport) Object.assign(viewport, { height, offsetTop: 0 });
+      windowRef.dispatchEvent(new Event('resize'));
+      viewport?.dispatchEvent(new Event('resize'));
+    };
+    if (viewport) Object.assign(viewport, { height: 844, offsetTop: 0 });
+    const { document, field, shell, runFrames } = fixture({
+      visualViewport: viewport,
+      windowRef,
+    });
+    const has = (name) => document.body.classList.contains(name);
+    const state = () => [
+      has('mobile-keyboard-open'),
+      has('mobile-keyboard-resized'),
+    ];
+    const inset = () =>
+      document.body.style.values.get('--mobile-keyboard-inset');
+    field.focus();
+    document.dispatchEvent(new Event('focusin'));
+    assert.deepEqual(state(), [false, false]);
+    setWindow(390, 500);
+    assert.deepEqual(state(), [true, true]);
+    // The window already ends at the keyboard: nothing to lift over.
+    assert.equal(inset(), '0px');
+    // The keyboard went away with the field still in focus.
+    setWindow(390, 844);
+    assert.deepEqual(state(), [false, false]);
+    // A browser toolbar's change in height is not a keyboard.
+    setWindow(390, 790);
+    assert.deepEqual(state(), [false, false]);
+    setWindow(390, 500);
+    assert.deepEqual(state(), [true, true]);
+    field.blur();
+    document.dispatchEvent(new Event('focusout'));
+    runFrames();
+    assert.deepEqual(state(), [false, false]);
+    // A rotation starts the tallest afresh at the new width.
+    field.focus();
+    document.dispatchEvent(new Event('focusin'));
+    setWindow(844, 390);
+    assert.deepEqual(state(), [false, false]);
+    setWindow(844, 200);
+    assert.deepEqual(state(), [true, true]);
+    shell.destroy();
+    assert.deepEqual(state(), [false, false]);
+  }
+});
+
+test('the tab bar and its space step aside while the keyboard shrinks the window', () => {
+  const css = readFileSync(
+    new URL('./styles/mobile-shell.css', import.meta.url),
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  assert.match(
+    css,
+    /body\.mobile-shell\.mobile-keyboard-resized \{ --mobile-tab-space: 0px; \}/,
+  );
+  assert.match(
+    css,
+    /body\.mobile-shell\.mobile-keyboard-resized #mobile-tab-bar \{ display: none; \}/,
+  );
 });
 
 // The phone's back gesture on the Context sheet: a swipe across it steps back
