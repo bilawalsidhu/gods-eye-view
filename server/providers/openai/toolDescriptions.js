@@ -783,6 +783,10 @@ export const ACTION_DESCRIPTIONS = {
           description: 'Grow (+) or shrink (-) it, km.',
           $position: 1,
         },
+        satellite: {
+          description: 'Satellite or NORAD ID said.',
+          $position: 1,
+        },
       },
     },
   },
