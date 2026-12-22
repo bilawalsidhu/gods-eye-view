@@ -4,6 +4,7 @@ import * as C from 'cesium';
 import { surfaceViewer } from '../../testSupport/fakeSceneSurface.mjs';
 import {
   detailBand,
+  eyeMoved,
   loadedSurfaceHeight,
   renderedRoadHeight,
   prepareRoadSurfaces,
@@ -482,4 +483,100 @@ test('prepareRoadSurfaces yields after each synchronous sampleHeight fallback to
   } finally {
     globalThis.setTimeout = origSetTimeout;
   }
+});
+
+test('a moving eye is told from a still one, and a follow never counts as moving', () => {
+  const pose = {
+    position: { x: 1, y: 2, z: 3 },
+    direction: { x: 0, y: 0, z: 1 },
+  };
+  const camera = { followed: null, pose: () => pose };
+  assert.equal(eyeMoved(camera), false, 'first look: nothing to compare');
+  assert.equal(eyeMoved(camera), false);
+  pose.position = { x: 1, y: 2, z: 4 };
+  assert.equal(eyeMoved(camera), true);
+  assert.equal(eyeMoved(camera), false);
+  pose.direction = { x: 0, y: 1, z: 0 };
+  assert.equal(eyeMoved(camera), true);
+  camera.followed = {};
+  pose.position = { x: 9, y: 9, z: 9 };
+  assert.equal(eyeMoved(camera), false, 'following');
+  assert.equal(eyeMoved(null), false);
+});
+
+test('heights are measured only once the user stops moving the eye; a follow keeps measuring', async () => {
+  const r = road([
+    [0, 0],
+    [0.001, 0],
+  ]);
+  const tileset = { show: true, tilesLoaded: true };
+  let samples = 0;
+  let frames = 0;
+  const cam = {
+    positionCartographic: { longitude: 0, latitude: 0, height: 3000 },
+    direction: { x: 0, y: 0, z: -1 },
+    followed: null,
+  };
+  const scene = {
+    globe: { show: false },
+    primitives: { length: 1, get: () => tileset },
+    sampleHeightSupported: true,
+    sampleHeight: () => {
+      samples++;
+      return 40;
+    },
+    camera: cam,
+  };
+  const viewer = surfaceViewer(scene);
+  // The eye moves for its first five frames (each a timer turn here), then stops.
+  const moveFrames = 5;
+  const motion = setInterval(() => {
+    frames++;
+    if (frames <= moveFrames)
+      cam.positionCartographic = {
+        ...cam.positionCartographic,
+        height: 3000 - frames,
+      };
+  }, 0);
+  const samplesWhileMoving = [];
+  const sampleHeight = scene.sampleHeight;
+  scene.sampleHeight = () => {
+    if (frames < moveFrames) samplesWhileMoving.push(frames);
+    return sampleHeight();
+  };
+  try {
+    // Moved before the pass looks: it waits.
+    cam.positionCartographic = { ...cam.positionCartographic, height: 3001 };
+    const done = prepareRoadSurfaces([r], viewer, null);
+    await done;
+  } finally {
+    clearInterval(motion);
+  }
+  assert.equal(samples, 2);
+  assert.deepEqual(
+    samplesWhileMoving.slice(1),
+    [],
+    'at most the first point before a move is seen',
+  );
+  // Following: measured though the eye moves every frame.
+  const followed = road([
+    [0.01, 0],
+    [0.011, 0],
+  ]);
+  cam.followed = {};
+  let turn = 0;
+  const follow = setInterval(() => {
+    turn++;
+    cam.positionCartographic = {
+      ...cam.positionCartographic,
+      height: 2000 + turn,
+    };
+  }, 0);
+  try {
+    const result = await prepareRoadSurfaces([followed], viewer, null);
+    assert.equal(result.ready.length, 1);
+  } finally {
+    clearInterval(follow);
+  }
+  assert.equal(samples, 4);
 });
