@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Window } from 'happy-dom';
 import { StyleManager } from './applicationShell.js';
 import {
   MOBILE_SHEET_PANELS,
@@ -1012,4 +1013,41 @@ test('a rightward swipe on the Context sheet steps back to the previous card', (
     assert.equal(shell.getSheet(), 'context', 'the sheet stays open');
     shell.destroy();
   }
+});
+
+test("the Layers sheet's open Tools and Authoring keep their height, so neither runs under the next", () => {
+  const read = (name) =>
+    readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
+  const page = new Window({ width: 360, height: 688 });
+  const doc = page.document;
+  const style = doc.createElement('style');
+  style.textContent = `${read('panel-surfaces.css')}
+${read('mobile-shell.css')}`;
+  doc.head.append(style);
+  doc.body.className = 'mobile-shell';
+  doc.body.dataset.mobileSheet = 'layers';
+  const stack = doc.createElement('div');
+  stack.id = 'left-panel-stack';
+  const panel = (id) => {
+    const el = doc.createElement('section');
+    el.id = id;
+    el.dataset.panelId = id;
+    const surface = doc.createElement('div');
+    surface.dataset.panelSurface = '';
+    el.append(surface);
+    stack.append(el);
+    return el;
+  };
+  const data = panel('data-panel');
+  const tools = panel('utilities-panel');
+  const authoring = panel('scene-panel');
+  doc.body.append(stack);
+  const shrink = (el) => page.getComputedStyle(el).flexShrink;
+  // Shrunk to fit the sheet, an open Tools list ran on under Authoring's header.
+  assert.equal(shrink(tools) === '0', true, `Tools shrinks: ${shrink(tools)}`);
+  assert.equal(shrink(authoring) === '0', true);
+  // Data Layers scrolls inside itself: it gives way, but keeps a few rows.
+  assert.equal(shrink(data) === '0', false);
+  assert.equal(page.getComputedStyle(data).minHeight === '240px', true);
+  page.close();
 });
