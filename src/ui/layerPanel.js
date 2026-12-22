@@ -35,6 +35,7 @@ import {
   msg,
   onLocaleChange,
   t,
+  tn,
 } from '../i18n/index.js';
 
 function weatherProductControls(controls) {
@@ -423,6 +424,7 @@ const RECENT_IMAGERY_ID = 'recent-imagery';
 export class LayerPanel {
   constructor({
     getLayers,
+    getLayer,
     isEnabled,
     setEnabled,
     setLayerParams,
@@ -438,6 +440,9 @@ export class LayerPanel {
     this.finder = this._ownFinder;
     this.weatherClock = weatherClock;
     this.getAll = getLayers;
+    // One layer's row (as `getLayers` gives it, null for none), when the
+    // owner can make one alone: a paint then makes only the rows it presents.
+    this._getLayer = typeof getLayer === 'function' ? getLayer : null;
     this.isEnabled = isEnabled;
     this.setEnabled = setEnabled;
     this.setLayerParams = setLayerParams;
@@ -813,7 +818,11 @@ export class LayerPanel {
       return;
     }
     this._stale = null;
-    const layers = new Map(this.getAll().map((layer) => [layer.id, layer]));
+    // The rows it presents, each made alone when the owner can; else all,
+    // made at once. A row not presented anew shows the view it has.
+    const layers = this._getLayer
+      ? null
+      : new Map(this.getAll().map((layer) => [layer.id, layer]));
     // Each list renders its own rows: Data Layers, and any group's own list.
     const lists = new Map([[null, []]]);
     for (const id of this._groupContainers.keys()) lists.set(id, []);
@@ -821,11 +830,14 @@ export class LayerPanel {
       let item;
       if (row.heading) item = { key: row.key, heading: t(row.heading) };
       else {
-        const layer = layers.get(row.id);
-        if (
-          layer &&
-          (!present || present.has(row.id) || !this._rowViews.has(row.id))
-        ) {
+        const fresh =
+          !present || present.has(row.id) || !this._rowViews.has(row.id);
+        const layer = !fresh
+          ? null
+          : layers
+            ? layers.get(row.id)
+            : this._getLayer(row.id);
+        if (layer) {
           const world = Number.isFinite(layer.stats?.atMs);
           const { result, showsAge, dueAt } = collectShownAges(
             () => this._presentRow(row, layer),
@@ -1247,10 +1259,12 @@ export class LayerPanel {
         Number.isInteger(rawRowCount) &&
         acceptedRowCount >= 0 &&
         rawRowCount > acceptedRowCount
-          ? t('{accepted} of {raw} records accepted', {
-              accepted: acceptedRowCount,
-              raw: rawRowCount,
-            })
+          ? tn(
+              acceptedRowCount,
+              '{accepted} of {raw} records accepted',
+              '{accepted} of {raw} records accepted',
+              { accepted: acceptedRowCount, raw: rawRowCount },
+            )
           : t('incomplete snapshot');
       return t('{state} · {source} · {detail} · {ago}', {
         state: stateLabel,

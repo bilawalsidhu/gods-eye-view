@@ -32,8 +32,10 @@ import { installFreeLookHeightLimit } from './freeLookLimit.js';
 import { trimStaleSceneCommands } from './sceneCommandRelease.js';
 import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
+import { useTerrainFloor } from './eyeGroundHeight.js';
 
 export { cesiumViewerOf };
 
@@ -107,6 +109,7 @@ export function createCesiumRendererPlugin({
       let input;
       let capabilities;
       let releaseFreeLook = () => {};
+      let releaseFailedBuilds = () => {};
       try {
         viewer = createViewer({
           container,
@@ -189,6 +192,7 @@ export function createCesiumRendererPlugin({
         destroy() {
           try {
             releaseFreeLook();
+            releaseFailedBuilds();
             input.dispose();
             ports.dispose();
             if (!viewer.isDestroyed()) viewer.destroy();
@@ -202,6 +206,8 @@ export function createCesiumRendererPlugin({
       });
       recordViewer(renderer, viewer);
       unbind = bindRenderer(viewer, renderer);
+      // Install only after binding succeeds; a failed create has no disposer.
+      releaseFailedBuilds = guardFailedBuilds(viewer.scene);
       return renderer;
     },
     /**
@@ -236,6 +242,9 @@ export function createCesiumRendererPlugin({
         // The Context card's previews, each in a small scene of its own
         // (cardPreviews.js).
         cardPreviews: cesiumCardPreviews,
+        // Where no ground can be over the camera, its 3D tiles are not read
+        // under it (eyeGroundHeight.js).
+        terrainFloor: (floor) => useTerrainFloor(viewer.scene, floor),
       };
     },
   });

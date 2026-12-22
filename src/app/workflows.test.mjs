@@ -1034,3 +1034,26 @@ test('an application opening Setup on the selected item ends a New area still be
   await drawing;
   assert.equal(store.setupScopeKey, 'selected', 'still on the item');
 });
+
+test('a shape picked on the map or in Areas is the selected one, before an open card', () => {
+  const view = { rect: { west: 0, south: 0, east: 2, north: 2 } };
+  const yard = area({ id: 'a1', name: 'Yard' });
+  const depot = area({ id: 'a2', name: 'Depot' });
+  const listed = (now) =>
+    runScopes({ marks: [yard, depot], view, ...now })
+      .filter((option) => option.markId)
+      .map(({ markId, selected }) => [markId, Boolean(selected)]);
+  assert.deepEqual(listed({ selectedMarkId: 'a1' }), [
+    ['a1', true],
+    ['a2', false],
+  ]);
+  const depotCard = { title: 'Depot', identity: { id: 'drawn:a2' } };
+  assert.deepEqual(listed({ card: depotCard }), [
+    ['a2', true],
+    ['a1', false],
+  ]);
+  assert.deepEqual(listed({ card: depotCard, selectedMarkId: 'a1' }), [
+    ['a1', true],
+    ['a2', false],
+  ]);
+});

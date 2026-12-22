@@ -275,9 +275,8 @@ test('a floor lookup that failed is asked again by a later poll, and taxi and ro
   assert.equal(redrawn, false, 'the lookup has not answered yet');
   assert.deepEqual(
     new Set(batch.warm.map(cellOf)),
-    new Set(
-      DEPARTURE_ROWS.slice(0, 5).map(([, lat, lon]) => cellOf({ lat, lon })),
-    ),
+    // Taxi and roll, and the climb low over the field.
+    new Set(DEPARTURE_ROWS.map(([, lat, lon]) => cellOf({ lat, lon }))),
   );
   assert.equal(batch.mesh.length, 0, 'a cold cell is not sampled');
   await settle();

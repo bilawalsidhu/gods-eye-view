@@ -48,6 +48,7 @@ import { COUNT_TILE_LAYERS, LAYER_COUNTS_REFETCH_MS, COUNT_TILE_PAGE, countLayer
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { useLayerCountsStore } from '../../stores/layerCounts.js';
 import { usePinnedStore } from '../../stores/pinned.js';
+import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS, keepItems, keepRecord, sameFields, sameValue } from '../../keepShown.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 
 // The Inspector refreshes after the camera settles and while it is visible.
@@ -338,31 +339,41 @@ const weatherRows = computed(() => {
   // the map.
   return [...withCounts, ...alone].map((row) => ({ ...row, scale: row.offLegend ? null : colorScale(row.id) }));
 });
-const weatherCard = computed(() => ({
-  pointWeather: pointWeather.value,
-  weatherRows: weatherRows.value,
-  weatherNow: weatherNow.value,
-  weatherFailed: weatherFailed.value,
-  weatherIcon: look.value.icon,
-}));
+// The same weather as before stays the object it was: the tick rebuilds the
+// rows and facts, and the weather card renders again only for a change.
+const weatherCard = computed((previous) => {
+  const next = {
+    pointWeather: pointWeather.value,
+    weatherRows: weatherRows.value,
+    weatherNow: weatherNow.value,
+    weatherFailed: weatherFailed.value,
+    weatherIcon: look.value.icon,
+  };
+  return sameValue(previous, next, 6) ? previous : next;
+});
 
 
 function colorScale(id) {
   const scale = layerColorScale(id, store.layerModule(id));
   return scale && { gradient: `linear-gradient(90deg, ${scale.colors.join(', ')})`, label: scale.label, range: scale.range };
 }
-const sideGroups = computed(() => sideTiles.value
+// Groups that show the same as before stay as they were across the tick.
+const sameSideGroup = (a, b) => sameValue(a, b, 5);
+const sideGroups = computed((previous) => keepItems(previous, sideTiles.value
   .map((group) => ({ ...group, tiles: group.tiles.filter((tile) => !isFolded(tile)) }))
-  .filter((group) => group.tiles.length));
+  .filter((group) => group.tiles.length), sameSideGroup, (group) => group.key));
 const countLine = (tile) => Number.isFinite(tile.count) ? formatNumber(tile.count) : '';
 // What a layer says of itself in Context (getContextSummary): its items by
 // legend band, the ones worth a look, and its coverage.
-const summaries = computed(() => {
-  if (!store.inspector.shown || contextNeedle.value) return {};
+// A layer's summary that holds the same as before stays the object it was,
+// and the record stays while every summary does.
+const sameSummary = (a, b) => sameValue(a, b, 4);
+const summaries = computed((previous) => {
+  if (!store.inspector.shown || contextNeedle.value) return keepRecord(previous, {}, sameSummary);
   void tick.value;
   void view.value;
   void store.layerRevision;
-  return Object.fromEntries(
+  return keepRecord(previous, Object.fromEntries(
     liveLayers.value.flatMap((layer) => {
       let summary = null;
       try {
@@ -381,7 +392,7 @@ const summaries = computed(() => {
       }
       return summary && typeof summary === 'object' ? [[layer.id, summary]] : [];
     }),
-  );
+  ), sameSummary);
 });
 // A summary row opens where it is: an item's own card, or the spot itself,
 // flying there as Nearby's rows do.
@@ -543,19 +554,99 @@ const globeTiles = computed(() => {
 // carries on past the range ("Beyond the view") so it never dead-ends; a
 // count read only for the view's window says the list stops there. A
 // layer whose reading leads (Air Quality) keeps its compact tile.
-const readingTiles = computed(() => localTiles.value.filter((tile) => tile.reading));
+// Each reading tile carries its lines, so a kept tile shows what it showed
+// (the flights feed's words read the clock); one that shows the same as
+// before stays as it was.
+const sameReadingTile = (a, b) => sameValue(a, b, 4);
+const readingTiles = computed((previous) => keepItems(previous, localTiles.value.filter((tile) => tile.reading).map((tile) => ({
+  ...tile,
+  scopeLine: tileScopeLabel(tile),
+  countLine: countLine(tile),
+  countState: countStatus(tile),
+  countText: countText(tile),
+})), sameReadingTile));
 // What the view itself holds, as Cameras tests it: none at globe view or with only sky in view.
 const measure = computed(() => viewMeasure(view.value, globeView.value));
-const layerCardsInOrder = computed(() => {
+// A card that shows the same as before (its rows by value, down to each
+// row's identity) stays the card it was, and the list stays while every card
+// does: the Inspector's tick then re-renders no card and runs nothing that
+// reads the list.
+const sameCard = (a, b) => sameFields(a, b, LAYER_CARD_FIELDS, 4);
+// Each card's rows (composeViewRows). While the camera moves (the view is
+// read about once a second) they are worked out a few cards a frame: a card
+// seen before keeps the rows it showed until its turn comes, so no frame
+// works out every card's rows at once; a read while it moves that only takes
+// in rows worked out since (`rowsWorked`) queues none. Settled, and for a
+// card shown for the first time, at once.
+const CARD_ROWS_BUDGET_MS = 4;
+const cardRows = new Map();
+const rowsQueue = new Map();
+const rowsWorked = ref(0);
+let rowsTaken = 0;
+// Without frames to spread them over, rows are worked out at once.
+const nextFrame = globalThis.requestAnimationFrame?.bind(globalThis) ?? null;
+const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) ?? null;
+let rowsFrame = null;
+const workRows = ({ module, id, list, count, scope, center, globe, measure, remembers }) =>
+  composeViewRows(module, id, list, { count, scope, center, globe, measure, remembers });
+function workQueuedRows() {
+  rowsFrame = null;
+  if (!rowsQueue.size) return;
+  const start = performance.now();
+  for (const [id, input] of rowsQueue) {
+    rowsQueue.delete(id);
+    cardRows.set(id, workRows(input));
+    if (performance.now() - start >= CARD_ROWS_BUDGET_MS) break;
+  }
+  rowsWorked.value++;
+  if (rowsQueue.size) rowsFrame = nextFrame(workQueuedRows);
+}
+/**
+ * A card's rows: worked out now, or while the camera moves, the rows it
+ * showed, its new ones queued when the cards are read `again` (not only to
+ * take in rows worked out since).
+ */
+function rowsOf(input, again, moving) {
+  const kept = cardRows.get(input.id);
+  // Settled, every read works rows out at once, also one that takes in rows
+  // worked out since: no newer input waits behind them.
+  if (!kept || !moving || !nextFrame) {
+    rowsQueue.delete(input.id);
+    if (!rowsQueue.size && rowsFrame !== null) {
+      cancelFrame?.(rowsFrame);
+      rowsFrame = null;
+    }
+    const rows = workRows(input);
+    cardRows.set(input.id, rows);
+    return rows;
+  }
+  if (again) {
+    rowsQueue.set(input.id, input);
+    rowsFrame ??= nextFrame(workQueuedRows);
+  }
+  return kept;
+}
+onBeforeUnmount(() => {
+  if (rowsFrame !== null) cancelFrame?.(rowsFrame);
+  rowsFrame = null;
+  rowsQueue.clear();
+});
+const layerCardsInOrder = computed((previous) => {
+  const worked = rowsWorked.value;
+  const again = worked === rowsTaken;
+  rowsTaken = worked;
+  const moving = store.viewMoving;
   const shown = globeView.value ? globeTiles.value : localTiles.value.filter((tile) => !tile.reading);
-  return shown.map((tile) => {
+  // A card no longer shown keeps no rows and waits for none.
+  for (const id of cardRows.keys()) if (!shown.some((tile) => tile.id === id)) cardRows.delete(id);
+  for (const id of rowsQueue.keys()) if (!cardRows.has(id)) rowsQueue.delete(id);
+  return keepItems(previous, shown.map((tile) => {
     const list = globeView.value ? globeGroups.value[tile.id] : tile.list;
-    const { rows, beyond, count, fallback, listed, cities, recalled } = composeViewRows(
-      store.layerModule(tile.id), tile.id, list, {
-        count: tile.count, scope: tile.scope, center: view.value?.center,
-        globe: globeView.value, measure: measure.value, remembers: !contextNeedle.value,
-      },
-    );
+    const { rows, beyond, count, fallback, listed, cities, recalled } = rowsOf({
+      module: store.layerModule(tile.id), id: tile.id, list,
+      count: tile.count, scope: tile.scope, center: view.value?.center,
+      globe: globeView.value, measure: measure.value, remembers: !contextNeedle.value,
+    }, again, moving);
     const card = { ...tile, count, scope: fallback ? 'none' : tile.scope };
     // A folded card counts its overhead aircraft too: alone under Overhead, or added to its own count under both labels.
     const fold = overheadFold({ count, overhead: list?.overhead, settled: !tile.loading && !tile.readFailed, additive: card.scope !== 'total' });
@@ -581,7 +672,7 @@ const layerCardsInOrder = computed(() => {
       end: !globeView.value && !cities && !recalled && store.isViewLoaded(tile.id) && rows.length + beyond.length ? t('Only what is loaded for this view is listed') : '',
       rowsLabel: globeView.value ? t('Nearest to the view centre') : '',
     };
-  });
+  }), sameCard);
 });
 // The layer last opened from its count tile leads the list.
 onBeforeUnmount(() => { store.leadLayer = ''; });
@@ -745,8 +836,11 @@ watch(() => props.inlineCamera ? weatherCard.value : null,
   (weather) => { store.inlineWeather = weather; }, { immediate: true, flush: 'post' });
 onBeforeUnmount(() => { store.inlineWeather = null; });
 // Shown in every no-selection state, at every zoom; never while a card is open.
-const countTiles = computed(() => {
-  if (store.card) return [];
+// Tiles that show the same as before stay as they were, so the Inspector's
+// tick re-renders nothing when no count or age changed.
+const sameCountTile = (a, b) => sameFields(a, b, COUNT_TILE_FIELDS);
+const countTiles = computed((previous) => {
+  if (store.card) return keepItems(previous, [], sameCountTile);
   const now = inspectorNow.value;
   const tiles = selectCountTiles(store.inspectorRows, {
     worldwide: counts.state.counts,
@@ -757,7 +851,7 @@ const countTiles = computed(() => {
     kindOf: layerKind,
     settled: counts.state.settled || {},
   });
-  return tiles.map(({ id, row, count, at, worldwide, on, pending }) => {
+  return keepItems(previous, tiles.map(({ id, row, count, at, worldwide, on, pending }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     if (count === null) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
     return {
@@ -772,7 +866,7 @@ const countTiles = computed(() => {
       worldwide,
       on,
     };
-  });
+  }), sameCountTile);
 });
 // A tile whose layer is on opens that layer's card below, moves it to the
 // top of the Layers list and folds every other card (the Radio and Cameras
@@ -825,9 +919,10 @@ function toggleCounts() {
 }
 const tilePages = computed(() => Math.ceil(countTiles.value.length / COUNT_TILE_PAGE));
 const currentTilePage = computed(() => Math.min(tilePage.value, Math.max(0, tilePages.value - 1)));
-const shownTiles = computed(() => {
+// The page's tiles as before while they are: the grid is not measured again.
+const shownTiles = computed((previous) => {
   const page = currentTilePage.value;
-  return countTiles.value.slice(page * COUNT_TILE_PAGE, (page + 1) * COUNT_TILE_PAGE);
+  return keepItems(previous, countTiles.value.slice(page * COUNT_TILE_PAGE, (page + 1) * COUNT_TILE_PAGE), Object.is);
 });
 // Turning pages keeps the grid at the tallest page seen, so the panel below
 // does not move; a change in how many pages there are or in the grid's width
@@ -837,11 +932,15 @@ const tileGridHeight = ref(0);
 watch(tilePages, () => {
   tileGridHeight.value = 0;
 });
+// One page keeps no height: its grid's height is not read (a forced layout).
 function measureTileGrid() {
+  if (tilePages.value <= 1) return;
   const height = tileGrid.value?.offsetHeight ?? 0;
-  if (tilePages.value > 1 && height > tileGridHeight.value) tileGridHeight.value = height;
+  if (height > tileGridHeight.value) tileGridHeight.value = height;
 }
-watch(shownTiles, measureTileGrid, { flush: 'post' });
+// A new page count measures too: page one keeps its tiles (and shownTiles its
+// array) when tiles are added past it. Neither moves on an unchanged tick.
+watch([shownTiles, tilePages], measureTileGrid, { flush: 'post' });
 // Dropping the height removes the min-height in the next render, so the
 // measure after it sees the new layout bare.
 function remeasureTileGrid() {
@@ -1167,7 +1266,7 @@ function openSuggested() {
       </div>
       <!-- Readings run full width, one row a layer, as the weather card's do. -->
       <div v-if="readingTiles.length" class="view-context__tiles view-context__tiles--rows">
-        <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tileScopeLabel(tile), countText(tile)].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
+        <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tile.scopeLine, tile.countText].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
           <span class="view-context__tile-name">
             <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>
             <UiIcon :name="tile.icon" :size="null" />
@@ -1176,10 +1275,10 @@ function openSuggested() {
           <FieldPill :text="tile.reading.short || tile.reading.value" :level="tile.reading.level || ''" :color="tile.reading.color || ''" />
           <small v-if="tile.reading.measure" class="view-context__tile-age">{{ tile.reading.measure }}</small>
           <small v-if="tile.reading.detail" class="view-context__tile-age">{{ tile.reading.detail }}</small>
-          <small v-if="countLine(tile)" class="view-context__tile-age view-context__tile-count">{{ countLine(tile) }}</small>
-          <small v-if="countStatus(tile)" class="view-context__tile-age" role="status">{{ countStatus(tile) }}</small>
+          <small v-if="tile.countLine" class="view-context__tile-age view-context__tile-count">{{ tile.countLine }}</small>
+          <small v-if="tile.countState" class="view-context__tile-age" role="status">{{ tile.countState }}</small>
           <small v-if="tile.reading.age" class="view-context__tile-age">{{ tile.reading.age }}</small>
-          <small v-if="tileScopeLabel(tile)" class="view-context__tile-age">{{ tileScopeLabel(tile) }}</small>
+          <small v-if="tile.scopeLine" class="view-context__tile-age">{{ tile.scopeLine }}</small>
           <div v-if="tile.group && (summaries[tile.id]?.items?.length || summaries[tile.id]?.caption)" class="view-context__summary" :data-layer="tile.id">
             <span v-if="summaries[tile.id].items?.length" class="view-context__block-name">{{ summaries[tile.id].itemsLabel || tile.name }}</span>
             <ContextSummary :center="view?.center || null" :layer-id="tile.id" :summary="summaries[tile.id]" :caption="summaries[tile.id].caption || ''" @pick="(item, event) => openSummaryItem(tile.id, item, event)" />

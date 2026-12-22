@@ -1,4 +1,11 @@
 import { declareDetectionFields } from '../../data/detectionFields.js';
+import {
+  DetectionSource,
+  FLAG_SKIP_LABEL,
+  FLAG_TRACKED,
+  NUM_FRP,
+  NUM_SALIENCE,
+} from '../../data/detectionSource.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { fireId } from './model.js';
@@ -18,6 +25,7 @@ import {
 } from '../../data/firmsIntensity.js';
 import { formatNumber, msg, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
+import { HOUR_MS, MINUTE_MS, noteShownAge } from '../../ui/ageTick.js';
 import {
   LOD_LEVELS,
   REFRESH_INTERVAL_MS,
@@ -70,6 +78,29 @@ class FireDetectable {
     // them: added as detection first wrote each, the pooled fires came to
     // differ in shape, and each number written into them was boxed.
     declareDetectionFields(this);
+  }
+}
+
+/**
+ * A fire as Context's lists measure it (`getSeenRecords`): its id and
+ * position, and its detection key formatted when first read. A class, so a
+ * shown set of tens of thousands of fires does not make a getter, a closure
+ * and its scope for each.
+ */
+class SeenFire {
+  #fire;
+  #key;
+
+  constructor(fire, id) {
+    this.#fire = fire;
+    this.id = id;
+    this.lat = fire.lat;
+    this.lon = fire.lon;
+    this.name = id;
+  }
+
+  get key() {
+    return (this.#key ??= fireDetectionKey(this.#fire));
   }
 }
 
@@ -158,19 +189,7 @@ export function createQueries({
   }
 
   /** A light record (id, position); its detection key is formatted when read. */
-  function seenRecord(fire) {
-    const id = fireId(fire);
-    let key;
-    return {
-      id,
-      get key() {
-        return (key ??= fireDetectionKey(fire));
-      },
-      lat: fire.lat,
-      lon: fire.lon,
-      name: id,
-    };
-  }
+  const seenRecord = (fire) => new SeenFire(fire, fireId(fire));
 
   // Context rereads these on every refresh: built once per shown set.
   const seenMemo = { of: null, records: [] };
@@ -185,6 +204,52 @@ export function createQueries({
       outMemo.key = '';
     }
     return outMemo.out;
+  }
+
+  /**
+   * The row's status words for `getStats`, and the age they give when they
+   * say 'LIVE · updated' (absent when they say anything else).
+   * @param {number} now
+   * @returns {{label: string, liveAge?: number}}
+   */
+  function statusLabel(now) {
+    if (layerState._loading)
+      return {
+        label: layerState._fires.length ? t('refreshing...') : t('loading...'),
+      };
+    if (layerState._keyRequired) return { label: t('KEY REQUIRED') };
+    // A refresh that failed says so, cached fires shown or not.
+    if (layerState._error) return { label: layerState._error };
+    // Cached fires: the row says how old they are (or Cached), once.
+    if (layerState._stale) return { label: '' };
+    if (Number.isFinite(layerState._at))
+      return { label: firmsWindowLabel(layerState._at) };
+    if (!layerState._lastUpdate) return { label: '' };
+    const age = now - layerState._lastUpdate;
+    return {
+      label: t('LIVE · updated {age}', {
+        age: components.model.formatAgoMinutes(age),
+      }),
+      liveAge: Math.max(0, age),
+    };
+  }
+
+  /**
+   * `getStats` words the live age outside `collectShownAges`; the panel
+   * collects ages while it builds this row's controls, so note the age here.
+   * The noted value is not the age: its ageTick step ends when
+   * `formatAgoMinutes` (model.js) re-words it (each minute; from 90 min,
+   * each half hour past the hour, where the rounded hour changes). Change
+   * both together.
+   */
+  function noteLiveAge() {
+    const age = statusLabel(Date.now()).liveAge;
+    if (age === undefined) return;
+    noteShownAge(
+      age < 90 * MINUTE_MS
+        ? MINUTE_MS + (age % MINUTE_MS)
+        : HOUR_MS + ((age - 30 * MINUTE_MS) % HOUR_MS),
+    );
   }
 
   const methods = {
@@ -377,6 +442,7 @@ export function createQueries({
      * "N of M shown" counter.
      */
     getRowControls() {
+      noteLiveAge();
       const { minFrp, confidence } = layerState._filter;
       const labels = confidenceLabels();
       const titles = confidenceTitles();
@@ -449,27 +515,7 @@ export function createQueries({
      * Xh ago', and no `error`.
      */
     getStats() {
-      const now = Date.now();
-      let loadingLabel = '';
-      if (layerState._loading) {
-        loadingLabel = layerState._fires.length
-          ? t('refreshing...')
-          : t('loading...');
-      } else if (layerState._keyRequired) {
-        loadingLabel = t('KEY REQUIRED');
-      } else if (layerState._error) {
-        // A refresh that failed says so, cached fires shown or not.
-        loadingLabel = layerState._error;
-      } else if (layerState._stale) {
-        // Cached fires: the row says how old they are (or Cached), once.
-        loadingLabel = '';
-      } else if (Number.isFinite(layerState._at)) {
-        loadingLabel = firmsWindowLabel(layerState._at);
-      } else if (layerState._lastUpdate) {
-        loadingLabel = t('LIVE · updated {age}', {
-          age: components.model.formatAgoMinutes(now - layerState._lastUpdate),
-        });
-      }
+      const { label: loadingLabel } = statusLabel(Date.now());
       return {
         // Shown (filtered) detections; `total` is the loaded payload.
         count: layerState._count,
@@ -479,10 +525,8 @@ export function createQueries({
         loading: layerState._loading,
         stale: layerState._stale,
         // The end of the 24 hours shown when the snapshot ends at a set time;
-        // null for the trailing 24 hours to now. Such a snapshot is not live,
-        // so the row names the provider without the catalog's "LIVE".
+        // null for the trailing 24 hours to now.
         at: Number.isFinite(layerState._at) ? layerState._at : null,
-        ...(Number.isFinite(layerState._at) ? { source: 'NASA FIRMS' } : {}),
         // The machine-readable half of the keyless state, ahead of the human
         // strings below: without it "no key configured" is indistinguishable
         // from a broken feed, and the row reads as a fault instead of a step
@@ -524,6 +568,65 @@ export function createQueries({
      * @param {{maxCount?: number}} [options]
      * @returns {Array<Object>}
      */
+    /**
+     * The FRP walk as a detection source: the same fires, in the same order
+     * (the selected fire first, then by power up to `maxCount`), each at its
+     * anchor, made again only when the fires or the selected fire change;
+     * a cap changed alone cuts the walk or lists on from where it stopped,
+     * as a walk made again would leave it (`recapWalk`); when only the
+     * anchor heights change (`fireAnchorRevision`) just its points are
+     * read again. The floor cells its
+     * fires read are pinned (`pinFireAnchor`) while they are listed, so they
+     * stay however long nothing reads them. Null (objects instead,
+     * `getDetectableObjects`) at orbital heights, where the walk is kept
+     * unpinned for the way back (`quietWalk`), and for `drawnOnly` asks;
+     * an ask with no query reads the last walk.
+     */
+    getDetectionSource(query) {
+      if (!query) return detect.used ? detect.source : null;
+      detect.used = false;
+      if (!layerState._enabled || !layerState._firesByFrp.length) {
+        forgetWalk();
+        return null;
+      }
+      // Objects instead (see above): the walk and its pins are let go, so
+      // none is kept while the source is not read.
+      if (query.drawnOnly) {
+        forgetWalk();
+        return null;
+      }
+      const camHeightM = components.viewport?.cameraHeight?.();
+      const wasQuiet = layerState._orbitalQuiet === true;
+      const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
+      if (orbitalQuiet !== wasQuiet) {
+        layerState._orbitalQuiet = orbitalQuiet;
+        components.cards?.rebuildAmbientLabels?.();
+      }
+      if (orbitalQuiet) {
+        quietWalk();
+        return null;
+      }
+      const maxCount = Number.isFinite(query.maxCount)
+        ? Math.max(1, Math.floor(query.maxCount))
+        : 400;
+      const fires = layerState._firesByFrp;
+      const selectedFire = layerState._selectedFire;
+      const revision = services.anchors?.fireAnchorRevision?.() ?? null;
+      if (detect.fires !== fires || detect.selected !== selectedFire)
+        walkInto(fires, selectedFire, maxCount);
+      else if (detect.maxCount !== maxCount) recapWalk(maxCount);
+      else if (
+        detect.quiet ||
+        revision === null ||
+        detect.revision !== revision
+      )
+        moveWalk(detect.count);
+      detect.quiet = false;
+      detect.revision = revision;
+      detect.used = true;
+      return detect.source;
+    },
+
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
       // Filled in place and cut to `count` however it ends
@@ -731,7 +834,337 @@ export function createQueries({
     },
   };
 
+  // The walk's source (`getDetectionSource`): what it was made from, and
+  // the fires it lists by detection key (a feed refresh makes new objects
+  // for the same fires, which keep their slots), each pinned by its
+  // anchor's point.
+  const detect = {
+    source: new DetectionSource(),
+    fires: null,
+    selected: undefined,
+    maxCount: 0,
+    revision: null,
+    used: false,
+    listed: new Map(),
+    next: new Map(),
+    // The listed fires' slots in order, `count` of them, and for each the
+    // fires walked when it was listed and its index in `fires` (-1 for the
+    // selected fire, walked first): a cap changed alone cuts the walk where
+    // that cap would have ended it, or goes on from where it stopped.
+    slots: [],
+    count: 0,
+    walkedAt: [],
+    firesAt: [],
+    // Whether the selected fire was walked first, and where the walk
+    // stopped: the next index in `fires`, and the fires walked by then.
+    emittedSelected: false,
+    at: 0,
+    walked: 0,
+    // Kept through orbital quiet (`quietWalk`): listed, its pins let go.
+    quiet: false,
+    // Each slot's fire, for the spotlight's tests (`describe`).
+    bySlot: [],
+  };
+  detect.source.describe = (slot) => detect.bySlot[slot] ?? null;
+
+  /** A listed fire's anchor point is pinned while it is listed. */
+  function pinListed(fire) {
+    const point = fire._anchorPoint;
+    if (point && services.anchors?.pinFireAnchor?.(point))
+      fire._pinnedPoint = point;
+  }
+
+  function unpinListed(fire) {
+    if (fire._pinnedPoint) {
+      services.anchors?.unpinFireAnchor?.(fire._pinnedPoint);
+      fire._pinnedPoint = undefined;
+    }
+  }
+
+  /**
+   * List one walked fire (the `walked`-th, at `at` in the fires) into
+   * `next`, in the walk's next place.
+   */
+  function listFire(fire, at, walked, selectedFire, next) {
+    const src = detect.source;
+    const key = (fire._detKey ??= fireDetectionKey(fire));
+    // Two records of one detection (the same rounded place, time and
+    // satellite) share a key: the first walked is listed, pinned and
+    // ordered, as detection keeps the first of an id's objects.
+    if (next.has(key)) return;
+    const slot = src.slotFor(key);
+    const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
+    const metric =
+      fire._detMetric !== undefined
+        ? fire._detMetric
+        : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
+    const isSelected = fire === selectedFire;
+    const cardEntryId = isSelected
+      ? (fire._detSelCardId ??= `selected-fire:${key}`)
+      : (fire._detCardId ??= `fire:${key}`);
+    // Its anchor, read here (and its point made) before it is pinned. A
+    // fire listed before under this key as another object (a refresh) is
+    // unpinned for it.
+    const position = components.model.firePosition(fire);
+    const before = detect.listed.get(key);
+    if (before !== undefined && before !== fire) unpinListed(before);
+    if (fire._pinnedPoint !== fire._anchorPoint) {
+      unpinListed(fire);
+      pinListed(fire);
+    } else if (before !== fire) pinListed(fire);
+    src.setPoint(slot, position);
+    src.setType(slot, 'FIRE');
+    src.setTier(slot, 'fire');
+    src.setLabel(slot, 'FIRE');
+    src.setMetric(slot, metric);
+    src.setCard(slot, FIRMS_OVERLAY_SOURCE_ID, cardEntryId);
+    src.setNumber(slot, NUM_FRP, frp);
+    src.setNumber(
+      slot,
+      NUM_SALIENCE,
+      frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0,
+    );
+    // The selected fire is protected (no label, and not `tracked:
+    // false`), as its object is.
+    src.setFlags(slot, isSelected ? FLAG_SKIP_LABEL | FLAG_TRACKED : 0);
+    src.setNoSize(slot);
+    detect.bySlot[slot] = fire;
+    const j = detect.count++;
+    detect.slots[j] = slot;
+    detect.walkedAt[j] = walked;
+    detect.firesAt[j] = at;
+    next.set(key, fire);
+  }
+
+  /**
+   * The walk on from `fires[at]`, `walked` fires walked, until `maxCount`
+   * are walked: the fires by power, past the selected fire if it was walked
+   * first.
+   */
+  function walkOn(fires, selectedFire, at, walked, maxCount, next) {
+    const skip = detect.emittedSelected ? selectedFire : undefined;
+    let i = at;
+    for (; i < fires.length && walked < maxCount; i++) {
+      const fire = fires[i];
+      if (fire === skip) continue;
+      listFire(fire, i, ++walked, selectedFire, next);
+    }
+    detect.at = i;
+    detect.walked = walked;
+  }
+
+  /**
+   * Room for the slots the walk on from `fires[at]` (as `walkOn`) may take
+   * (`fresh` more already counted), made before it, all columns grown once:
+   * a fire whose key is listed keeps its slot, a new key takes a freed slot
+   * before a new one. And room in its string table for theirs.
+   */
+  function reserveWalk(fires, selectedFire, at, walked, maxCount, fresh) {
+    const src = detect.source;
+    const freed = src.free.length;
+    // Room already for every fire it could walk: none counted.
+    const most = fresh + Math.min(fires.length - at, maxCount - walked);
+    if (src.high + most - freed <= src.capacity) return;
+    const listed = detect.listed;
+    // Few listed: at most those few more than it takes, not counted.
+    if (listed.size * 8 <= most) {
+      if (most > freed) src.reserve(src.high + most - freed);
+      src.reserveStrings(2 * most);
+      return;
+    }
+    const skip = detect.emittedSelected ? selectedFire : undefined;
+    for (let i = at; i < fires.length && walked < maxCount; i++) {
+      const fire = fires[i];
+      if (fire === skip) continue;
+      walked++;
+      if (!listed.has((fire._detKey ??= fireDetectionKey(fire)))) fresh++;
+    }
+    if (fresh > freed) src.reserve(src.high + fresh - freed);
+    // And its strings: each new fire's card, and its metric at most.
+    src.reserveStrings(2 * fresh);
+  }
+
+  /** The order detection reads: the listed slots. */
+  function orderWalk(maxCount) {
+    const count = detect.count;
+    detect.slots.length = count;
+    detect.walkedAt.length = count;
+    detect.firesAt.length = count;
+    detect.source.setOrder(detect.slots, count);
+    detect.maxCount = maxCount;
+  }
+
+  /** Make the walk's source again: `getDetectableObjects`'s FRP walk. */
+  function walkInto(fires, selectedFire, maxCount) {
+    const src = detect.source;
+    const next = detect.next;
+    next.clear();
+    detect.count = 0;
+    // Always reserve slot 0 for the selected visible fire so a low-FRP
+    // selection beyond maxCount is never truncated.
+    const emittedSelected = !!selectedFire && fires.includes(selectedFire);
+    detect.emittedSelected = emittedSelected;
+    let fresh = 0;
+    if (
+      emittedSelected &&
+      !detect.listed.has(
+        (selectedFire._detKey ??= fireDetectionKey(selectedFire)),
+      )
+    )
+      fresh++;
+    const walked = emittedSelected ? 1 : 0;
+    reserveWalk(fires, selectedFire, 0, walked, maxCount, fresh);
+    if (emittedSelected) listFire(selectedFire, -1, 1, selectedFire, next);
+    walkOn(fires, selectedFire, 0, walked, maxCount, next);
+    // Those no longer listed are let go, and their points unpinned.
+    for (const [key, fire] of detect.listed) {
+      if (next.has(key)) continue;
+      unpinListed(fire);
+      detect.bySlot[src.slotOf(key)] = undefined;
+      src.release(key);
+    }
+    detect.next = detect.listed;
+    detect.listed = next;
+    detect.fires = fires;
+    detect.selected = selectedFire;
+    orderWalk(maxCount);
+  }
+
+  /**
+   * The walk at another cap, the fires and the selection the same: what a
+   * walk made again at `maxCount` would leave. Its listed fires are read
+   * again (as `walkInto` reads them), then a bigger cap lists on from where
+   * the walk stopped; a smaller one ends it where that cap would have, the
+   * fires past it let go (unpinned, their slots freed) in the order
+   * `walkInto` lets them go.
+   */
+  function recapWalk(maxCount) {
+    const fires = detect.fires;
+    const selectedFire = detect.selected;
+    if (maxCount > detect.maxCount) {
+      moveWalk(detect.count);
+      reserveWalk(fires, selectedFire, detect.at, detect.walked, maxCount, 0);
+      walkOn(
+        fires,
+        selectedFire,
+        detect.at,
+        detect.walked,
+        maxCount,
+        detect.listed,
+      );
+    } else {
+      const src = detect.source;
+      const walkedAt = detect.walkedAt;
+      const count = detect.count;
+      // The first walked is always listed, and `maxCount` is at least one.
+      let kept = count;
+      while (kept > 1 && walkedAt[kept - 1] > maxCount) kept--;
+      moveWalk(kept);
+      // The listed map keeps the walk's order: the first `kept` stay, made
+      // into a new map when fewer than those let go (a map emptied one at a
+      // time is slower than one filled).
+      const listed = detect.listed;
+      const remake = kept < count - kept;
+      const next = detect.next;
+      if (remake) {
+        next.clear();
+        for (let j = 0; j < kept; j++) {
+          const key = src.ids[detect.slots[j]];
+          next.set(key, listed.get(key));
+        }
+      }
+      for (let j = kept; j < count; j++) {
+        const slot = detect.slots[j];
+        const key = src.ids[slot];
+        unpinListed(detect.bySlot[slot]);
+        detect.bySlot[slot] = undefined;
+        if (!remake) listed.delete(key);
+        src.release(key);
+      }
+      if (remake) {
+        listed.clear();
+        detect.next = listed;
+        detect.listed = next;
+      }
+      detect.count = kept;
+      // Stopped after the last listed (any walked past it were records of
+      // listed detections, walked again if the cap grows).
+      if (detect.walked > maxCount) {
+        detect.at = detect.firesAt[kept - 1] + 1;
+        detect.walked = walkedAt[kept - 1];
+      }
+    }
+    orderWalk(maxCount);
+  }
+
+  /**
+   * The first `count` listed fires' points read again (when only the
+   * anchors changed, the same fires, selection and cap: all of them): the
+   * same fires stay listed in the same slots and order, so only their
+   * points are read again (a point that did not move changes nothing in
+   * the source).
+   */
+  function moveWalk(count) {
+    const src = detect.source;
+    for (let i = 0; i < count; i++) {
+      const slot = detect.slots[i];
+      const fire = detect.bySlot[slot];
+      const position = components.model.firePosition(fire);
+      if (fire._pinnedPoint !== fire._anchorPoint) {
+        unpinListed(fire);
+        pinListed(fire);
+      }
+      src.setPoint(slot, position);
+    }
+  }
+
+  /**
+   * At orbital heights the walk is kept, not let go, so that coming back
+   * reads it again (`moveWalk`, or a walk on from it when the fires, the
+   * selected fire or the cap changed) rather than listing every fire anew:
+   * its fires' points are unpinned, as when it is let go, and detection's
+   * records of its slots dropped. Its listing, slots and columns stay.
+   */
+  function quietWalk() {
+    if (!detect.quiet) {
+      const src = detect.source;
+      for (let i = 0; i < detect.count; i++) {
+        const slot = detect.slots[i];
+        unpinListed(detect.bySlot[slot]);
+        src.records[slot] = undefined;
+      }
+      detect.quiet = true;
+    }
+    detect.used = false;
+  }
+
+  /** Let go of the walk: its fires, their pins and its source's slots. */
+  function forgetWalk() {
+    for (const [key, fire] of detect.listed) {
+      unpinListed(fire);
+      detect.source.release(key);
+    }
+    detect.listed.clear();
+    detect.next.clear();
+    detect.bySlot.length = 0;
+    detect.slots.length = 0;
+    detect.walkedAt.length = 0;
+    detect.firesAt.length = 0;
+    detect.count = 0;
+    detect.quiet = false;
+    detect.source.setOrder(detect.slots, 0);
+    detect.fires = null;
+    detect.selected = undefined;
+    detect.revision = null;
+    detect.used = false;
+  }
+
   function resetCaches() {
+    forgetWalk();
+    // The last objects handed detection (`getDetectableObjects`) and the
+    // pool they are made from (each holds its fire's position).
+    if (layerState._detectResult) layerState._detectResult.length = 0;
+    layerState._detectPool = undefined;
     seenMemo.of = null;
     seenMemo.records = [];
     outMemo.of = null;

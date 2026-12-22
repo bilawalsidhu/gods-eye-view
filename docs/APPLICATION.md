@@ -137,7 +137,8 @@ factories loaded (`gods-eye-view/render/cesium/unbound`), or `inputFor` throws.
 `onPointer(type, fn, { lease, modified })` subscribes to `down`, `move`, `up`,
 `click` or `dblclick`; with a lease it runs only while that lease is current.
 Only unmodified presses and moves arrive; a `move` subscriber with `modified`
-also hears moves made with Shift, Ctrl or Alt held. A tool
+also hears moves made with Shift, Ctrl or Alt held, and an `up` subscriber
+with it left-button releases made with one held. A tool
 takes its lease with `claimPointer(ownerId, { onLost })` from the same export
 (and gives it back with `releasePointer(lease)`), which also keeps every
 ambient subscriber off its clicks; `isPointerFree()` and `pointerOwner()`
@@ -446,6 +447,9 @@ or `requestServices.weather.getConditions` when supplied. If a host supplies onl
 Otherwise the composed shell uses the page-scoped point-weather service.
 The bare `ui/shell` takes the host's `services.fetchSpotWeather` and falls
 back to a supplied `services.fetchRegionalBrief`.
+The Cockpit calls `fetchRegionalBrief(latitude, longitude, { signal, language })`
+with the page's locale as `language`; `regional.getBrief` from
+`application/requests` sends it as `lang`, which `regionalBriefProxy` ignores.
 `application/requests` supplies the existing HTTP protocols with
 configurable endpoints and a scoped transport. Changing an endpoint works only
 for a compatible protocol; another protocol supplies a service adapter.
@@ -469,7 +473,11 @@ Provider Settings. A page places each Vue view in `src/ui/views` with a host,
 screen (`#loading-screen` with a `.loader-status` line) as static markup so it
 paints before any script runs. `createApplication()` renders the views before
 anything reads the page; `omitViews` names views the application leaves out,
-such as `provider-settings`, and their hosts are removed. Leaving out
+such as `provider-settings`, and their hosts are removed. `viewProps` gives a
+view its props by name when it first renders: `{'scene-chrome':
+{worldTimelineControls: false}}` is for a page that draws its own world-time
+controls over the world timeline's bar, which keeps its place and size while
+its own controls stop following the clock. Leaving out
 `layer-panels` also leaves out the scene sharing dialogs it draws. If the host
 supplies its own Data Layers markup, Context opens it without applying the
 stock Suggestions filter. Omitting `scene-chrome` removes the before/after

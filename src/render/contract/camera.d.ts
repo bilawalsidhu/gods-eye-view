@@ -281,6 +281,12 @@ export interface CameraPort {
   visiblePoints?(points: Ecef[], horizonMarginM: number): boolean | null;
   pose(): CameraPose;
   /**
+   * The eye's height above the ellipsoid, metres: `pose().height`, read
+   * without making a pose of the caller's own, so a check that runs on
+   * every frame allocates nothing while the camera stands.
+   */
+  eyeHeight?(): number;
+  /**
    * Place the eye. A position with a `{direction, up}` orientation is placed
    * exactly as given (`up` made square to `direction`), never rounded
    * through heading, pitch and roll: the application's step moves (pans, turns, the

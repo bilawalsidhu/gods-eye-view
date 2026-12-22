@@ -1100,9 +1100,17 @@ export function createQueries({
 
     /**
      * Return current layer health/status for the HUD status chip.
-     * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|null, retryInSec: number}}
+     * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|'unavailable'|null, timedReadFailed?: true, retryInSec: number}}
      */
     getStats() {
+      const timeCoverage = flightState.timeline?.coverage?.() ?? null;
+      // Its read of the time shown failed, or play ran past the rows
+      // applied after a read failed (timedReadFailures).
+      const timedFailed =
+        followsClock(flightState) &&
+        flightState.feed._timedReads?.failed(
+          () => flightState.timeline?.reachesAt?.(flightState.now()) === true,
+        ) === true;
       const retryInSec = flightState.feed._retryAt
         ? Math.max(
             0,
@@ -1116,12 +1124,20 @@ export function createQueries({
         // A snapshot of unknown time: its age is unknown.
         ...(flightState.feed._timeUnknown && { dataAt: null }),
         error: flightState.feed._lastError,
-        status: flightState.feed._lastStatus,
+        // Following the clock, a failed read of the time shown is said
+        // plainly: the layer is unavailable at that time, not loading, and
+        // what it still holds is not of that time (`timedReadFailed`).
+        ...(timedFailed
+          ? { status: 'unavailable', timedReadFailed: true }
+          : { status: flightState.feed._lastStatus }),
         retryInSec,
         source: flightState.feed._lastSource,
         fallback: false,
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(flightState) && { atMs: flightState.now() }),
+        // The time the source has data for, so an answer at a time outside
+        // it says where the data is instead of waiting for it.
+        ...(timeCoverage && { timeCoverage }),
       };
     },
   };

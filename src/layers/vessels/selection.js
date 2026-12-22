@@ -18,6 +18,7 @@ import { vec } from '../../geo/index.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
 import { vesselIdFromEntry } from './cards.js';
+import { isStationaryMarkKind, nonVesselKind } from '../../data/vesselTypes.js';
 
 /**
  * How far a follow camera starts from a ship, metres: a ship sits on the
@@ -190,7 +191,7 @@ export function createSelection({
     };
     const visual = components.rendering.getVisual?.(record);
     const setId = state.icons?.setId;
-    const target = {
+    return {
       key: `ais-live-vessels:${id}`,
       name: components.cards.displayVesselName(record),
       position: drawn,
@@ -202,24 +203,9 @@ export function createSelection({
         VESSEL_FOLLOW_RANGE_M * 0.55,
       ),
       minRange: FOLLOW_MIN_RANGE_M,
+      ...(setId &&
+        visual?.iconId && { item: { set: setId, id: String(visual.iconId) } }),
     };
-    if (setId && visual?.iconId) {
-      const item = { set: setId, id: String(visual.iconId) };
-      // Its drawn item, read each time: none while it is a station whose
-      // ground is not known, so the camera does not follow its hidden icon
-      // (where the renderer still holds a provisional position) but holds.
-      Object.defineProperty(target, 'item', {
-        enumerable: true,
-        get() {
-          const now = current();
-          return now &&
-            components.rendering.getVisual?.(now)?.groundUnknown === true
-            ? undefined
-            : item;
-        },
-      });
-    }
-    return target;
   }
 
   /** Whether the camera follows the selected ship now. */
@@ -242,13 +228,15 @@ export function createSelection({
 
   /**
    * Have the camera follow the selected ship (an explicit follow: the
-   * card's Follow, a spoken "track", a second click).
+   * card's Follow, a spoken "track", a second click). What never moves (an
+   * aid to navigation, station or platform) is not followed.
    * @returns {boolean} Whether the camera follows it.
    */
   function followSelected() {
     const record = state.selectedRecord;
     const camera = findCamera(viewerOf());
     if (!record?.id || !camera) return false;
+    if (isStationaryMarkKind(nonVesselKind(record))) return false;
     if (isSelectedFollowed()) return true;
     if (state.followTarget?.key !== `ais-live-vessels:${record.id}`)
       state.followTarget = vesselFollowTarget(record);

@@ -21,36 +21,41 @@ import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
 import { hypot3 } from '../../geo/vector.js';
 
-/** Street-level ambient bracket alpha multiplier (close zoom <= 350 m). */
+/** Street-level ambient frame/bracket alpha (close zoom <= 600 m AGL). */
 const BRACKET_ALPHA_NEAR = Object.freeze({
   veh_jam: 1.0,
   veh_slow: 0.96,
   veh_free: 0.92,
-  veh_nodata: 0.72,
+  veh_nodata: 0.78,
   vehicle: 0.88,
 });
-/** City-overview ambient bracket alpha floor (>= 1200 m) to prevent freeway hash. */
+/** Mid-street/city ambient floor (>= 2400 m AGL) so boxes appear immediately on zoom-in. */
 const BRACKET_ALPHA_FAR = Object.freeze({
-  veh_jam: 0.85,
-  veh_slow: 0.58,
-  veh_free: 0.36,
-  veh_nodata: 0.28,
-  vehicle: 0.38,
+  veh_jam: 0.88,
+  veh_slow: 0.72,
+  veh_free: 0.58,
+  veh_nodata: 0.48,
+  vehicle: 0.56,
 });
-const BRACKET_TAPER_NEAR_M = 350;
-const BRACKET_TAPER_FAR_M = 1200;
-const BRACKET_DAYLIGHT_CASING_MAX_M = 450;
+const BRACKET_TAPER_NEAR_M = 600;
+const BRACKET_TAPER_FAR_M = 2400;
 const DOT_BRACKET_HALF_W_PX = 8;
 const DOT_BRACKET_HALF_H_PX = 6;
-const VEHICLE_BRACKET_MIN_HALF_PX = 6;
-const VEHICLE_BRACKET_MAX_HALF_PX = 48;
+const VEHICLE_BRACKET_MIN_HALF_H_PX = 5;
+const VEHICLE_BRACKET_MIN_HALF_W_PX = 7;
+const VEHICLE_BRACKET_MAX_HALF_PX = 44;
+/** Consistent landscape rectangle proportion matching vehicle icons without heading wobble. */
+const VEHICLE_FRAME_ASPECT = 1.32;
+const VEHICLE_BRACKET_MAX_HALF_H_PX = Math.floor(
+  VEHICLE_BRACKET_MAX_HALF_PX / VEHICLE_FRAME_ASPECT,
+);
 
 /**
- * Smoothly taper vehicle bracket opacity with camera altitude so close-up
- * street reticles stay crisp while city-scale freeways stay calm (jammed
- * corridors stay prominent).
+ * Smoothly taper vehicle reticle opacity with camera altitude (AGL) while
+ * retaining a crisp visible floor across the full traffic activation band
+ * (0–8 km) so street bounding boxes appear immediately on zoom-in.
  * @param {string|undefined} tier
- * @param {number|undefined} camHeight Camera altitude (m).
+ * @param {number|undefined} camHeight Camera altitude above ground (m).
  * @returns {number}
  */
 export function trafficBracketAlphaForAltitude(tier, camHeight) {
@@ -201,7 +206,8 @@ export function createControls({ state: layerState, parts, source }) {
         layerState._showDots = params.dots;
         // Hidden dots are kept, so showing them again is instant.
         if (layerState._enabled && layerState._dotSet)
-          layerState._dotSet.show = params.dots;
+          layerState._dotSet.show =
+            params.dots && (layerState._detailOpacity ?? 1) > 0.02;
         parts.animation.syncRenderDemand();
         if (layerState._viewer)
           findFrame(layerState._viewer)?.requestRender?.('traffic');
@@ -390,7 +396,8 @@ export function createControls({ state: layerState, parts, source }) {
     getDetectableObjects(options = {}) {
       const result = (layerState._detectResult ??= []);
       result.length = 0;
-      if (!layerState._enabled) return result;
+      if (!layerState._enabled || (layerState._detailOpacity ?? 1) < 0.5)
+        return result;
       const liveMode = layerState._liveMode === true;
       const jamCallouts =
         liveMode && (layerState._showDots || layerState._showLines)
@@ -428,11 +435,6 @@ export function createControls({ state: layerState, parts, source }) {
             ? canvasOf(layerState._viewer)?.clientHeight || 0
             : 0;
         const camPos = camPose?.position || null;
-        const bracketCasing = Boolean(
-          layerState._stylePreset === 'normal' &&
-          Number.isFinite(camAgl) &&
-          camAgl < BRACKET_DAYLIGHT_CASING_MAX_M,
-        );
 
         for (let i = 0; i < total; i++) {
           const dot = layerState._dots[i];
@@ -467,15 +469,20 @@ export function createControls({ state: layerState, parts, source }) {
               trueSizeM > 0 ? cssMetersPerPixel(camPose, pos, viewportH) : 0;
             const drawnPx =
               mpp > 0 ? iconDrawnPx(symPx, trueSizeM, mpp) : symPx;
-            const half = Math.max(
-              VEHICLE_BRACKET_MIN_HALF_PX,
+            halfH = Math.max(
+              VEHICLE_BRACKET_MIN_HALF_H_PX,
               Math.min(
-                VEHICLE_BRACKET_MAX_HALF_PX,
-                Math.ceil(drawnPx * 0.4) + 3,
+                VEHICLE_BRACKET_MAX_HALF_H_PX,
+                Math.round(drawnPx * 0.38) + 2,
               ),
             );
-            halfW = half;
-            halfH = half;
+            halfW = Math.max(
+              VEHICLE_BRACKET_MIN_HALF_W_PX,
+              Math.min(
+                VEHICLE_BRACKET_MAX_HALF_PX,
+                Math.round(halfH * VEHICLE_FRAME_ASPECT),
+              ),
+            );
           }
 
           const slot = result.length;
@@ -493,6 +500,7 @@ export function createControls({ state: layerState, parts, source }) {
               bracketHalfWidth: halfW,
               bracketHalfHeight: halfH,
               bracketAlpha: 1,
+              bracketShape: undefined,
               bracketCasing: false,
             };
             pool[slot] = entry;
@@ -509,7 +517,8 @@ export function createControls({ state: layerState, parts, source }) {
           entry.bracketHalfWidth = halfW;
           entry.bracketHalfHeight = halfH;
           entry.bracketAlpha = bracketAlpha;
-          entry.bracketCasing = bracketCasing;
+          entry.bracketShape = isVehicles ? 'frame' : undefined;
+          entry.bracketCasing = false;
           result.push(entry);
           if (result.length >= dotMax) break;
         }

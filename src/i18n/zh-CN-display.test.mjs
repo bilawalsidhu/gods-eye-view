@@ -11,6 +11,24 @@ import { renderRadioState } from '../ui/radioPresentation.js';
 import { translateFeedError } from '../ui/statusText.js';
 import { updatedAgoText } from '../ui/dataAge.js';
 import { staleAgeMs } from '../ui/layerRowState.js';
+import { stepLabel } from '../ui/omnibarRows.js';
+
+test('Chinese layer plan steps name the target state', () => {
+  try {
+    setLocale('zh-CN');
+    const layer = { shown: 'CCTV' };
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: false, layer }),
+      'CCTV：关',
+    );
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: true, layer }),
+      'CCTV：开',
+    );
+  } finally {
+    setLocale('en');
+  }
+});
 
 test('Chinese HUD and cockpit units keep their case without spacing coordinates', () => {
   try {

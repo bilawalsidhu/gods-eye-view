@@ -8,7 +8,11 @@
  * itself; its catalog route says which. A static build with no server still
  * serves every browser-direct entry that is not operator opt-in.
  */
-import { loadLibraryDataset, boundLibraryFeatures } from './formats.js';
+import {
+  loadLibraryDataset,
+  boundLibraryFeatures,
+  checkLibraryGrid,
+} from './formats.js';
 import { readResponseTextCapped } from '../sources/httpBody.js';
 import { BBOX_TOKEN, libraryViewBox } from './manifest.js';
 
@@ -458,11 +462,11 @@ export function createLibrarySource({
   }
 
   /**
-   * Load a dataset entry's features.
+   * Load a dataset entry's features, or a grid entry's grid.
    * @param {object} entry
    * @param {{ signal?: AbortSignal, bbox?: number[]|null }} [options] `bbox`
    *   bounds a view-bounded ArcGIS entry to the camera's box.
-   * @returns {Promise<{ features: object[], truncated: boolean }>}
+   * @returns {Promise<{ features: object[], truncated: boolean } | import('./formats.js').LibraryGrid>}
    */
   async function loadDataset(entry, { signal, bbox = null } = {}) {
     if (requireCatalog && !offered.has(entry.id))
@@ -485,6 +489,8 @@ export function createLibrarySource({
           });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const body = await response.json();
+      // A grid, too, is checked against this page's manifest.
+      if (entry.source.format === 'grid') return checkLibraryGrid(body, entry);
       // The server already bounded the set; bound again so a page never
       // trusts more than its manifest allows.
       const bounded = boundLibraryFeatures(body?.features || [], {
@@ -536,6 +542,7 @@ export function createLibrarySource({
       },
       { bbox },
     );
+    if (entry.source.format === 'grid') return collection;
     return { features: collection.features, truncated: collection.truncated };
   }
 

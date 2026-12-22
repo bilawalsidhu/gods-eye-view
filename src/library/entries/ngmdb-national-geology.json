@@ -1,0 +1,44 @@
+{
+  "id": "ngmdb-national-geology",
+  "kind": "dataset",
+  "family": "environment",
+  "title": "US national geologic map units (USGS NGMDB)",
+  "provider": "USGS NGMDB",
+  "description": "USGS geologic map units for the United States (National Earth Surface): each unit's map symbol, whose letters give its age (K is Cretaceous), and how confidently it was identified. Loads below 15 km.",
+  "icon": "◭",
+  "maintainer": "github:aishotthesheriff",
+  "coverage": {
+    "countries": ["US"]
+  },
+  "source": {
+    "format": "arcgis",
+    "url": "https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/National_Earth_Surface_v2/FeatureServer/6",
+    "query": {
+      "outFields": "MapUnit,IdentityConfidence,Source_MapUnit"
+    },
+    "fetch": "browser-direct",
+    "view": {
+      "maxAltitudeM": 15000,
+      "sample": [-105.62, 39.86, -105.16, 40.2]
+    },
+    "cacheSeconds": 86400,
+    "maxBytes": 8388608,
+    "maxFeatures": 4000,
+    "maxPages": 2
+  },
+  "display": {
+    "color": "#c2a878",
+    "label": "MapUnit",
+    "fields": ["IdentityConfidence", "Source_MapUnit"]
+  },
+  "licence": {
+    "name": "USGS National Geologic Map Database: U.S. public domain",
+    "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+  },
+  "attribution": {
+    "text": "USGS National Geologic Map Database — National Cooperative Geologic Mapping Program",
+    "url": "https://ngmdb.usgs.gov/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-07"
+}

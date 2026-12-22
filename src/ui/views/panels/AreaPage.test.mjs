@@ -4,7 +4,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, defineComponent, h, nextTick } from 'vue';
 import { createPinia, getActivePinia } from 'pinia';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { usePinnedStore } from '../../stores/pinned.js';
@@ -15,6 +15,8 @@ import { importedScopeOf } from '../../areaList.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
+import { presentDrawMarks } from '../../../annotations/drawMarks.js';
+import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -87,7 +89,7 @@ const BOX_PLACE = {
   },
 };
 
-function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true, before = null } = {}) {
+function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true, before = null, files = [FILE] } = {}) {
   document.body.replaceChildren();
   const registry = createWorkflowRegistry();
   const things = defineTool({
@@ -131,7 +133,7 @@ function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = tr
     ),
   );
   display.publishDraw({ active: false, marks });
-  display.publishGeoImport({ rows: [], hint: '', files: [FILE] });
+  display.publishGeoImport({ rows: [], hint: '', files });
   const store = useRunsStore(pinia);
   // The drawn shape across the date line has no run place.
   // A host without workflows (no catalog) connects no runs at all.
@@ -152,7 +154,7 @@ function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = tr
     store.connect(null);
     unmount();
   });
-  return { store, areas, calls, unmount };
+  return { store, areas, calls, unmount, display };
 }
 
 test("an imported feature's Run a workflow here opens Setup on it", async (t) => {
@@ -487,6 +489,202 @@ test("an area's page counts what each layer has inside it now, in place of a but
   ]);
 });
 
+test("a layer row opens in place: a switch, bars, then the picked bar's items, five at a time", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const asked = [];
+  const items = Array.from({ length: 7 }, (_, index) => ({
+    key: `flights:f${index}`,
+    title: `F${index}`,
+    detail: index ? '' : 'Emirates',
+    value: `${index * 100} m`,
+    trend: index ? null : 'down',
+    trendLabel: index ? '' : 'Descending',
+    identity: { layerId: 'flights', id: `f${index}` },
+    record: { id: `f${index}` },
+    pin: 0,
+  }));
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'flights', name: 'Live Flights', count: 9 }] });
+  const given = { fields: [] };
+  useAreasStore(pinia).setLayerDetail((layerId) => (layerId === 'flights' ? given : null));
+  cards.detailInside = (layerId, geometry, pick, detail) => {
+    asked.push([layerId, pick]);
+    assert.equal(detail, given, "the application's detail for the layer");
+    const bucket = pick.bucket === 'low' ? 'low' : null;
+    return {
+      fields: [
+        { key: 'class', title: 'Class' },
+        { key: 'country', title: 'Country' },
+        { key: 'height', title: 'Height' },
+      ],
+      field: pick.field ?? 'height',
+      buckets: [
+        { key: 'low', label: 'Under 3 km', count: 7 },
+        { key: 'high', label: 'Over 9 km', count: 2 },
+      ],
+      bucket,
+      items: bucket ? items : [],
+    };
+  };
+  const selected = [];
+  const tabs = [];
+  cards.openInside = (identity, record, pin) => selected.push([identity.id, record?.id, pin]) > 0;
+  usePinnedStore(pinia).show = (tab) => tabs.push(tab);
+  await settle();
+  const toggle = $('[data-area-inside-layer="flights"] [data-area-inside-open]');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal($('[data-area-inside-detail]'), null, 'closed at first');
+  toggle.click();
+  await settle();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(
+    $$('[data-area-inside-field]').map((option) => option.textContent.trim()),
+    ['Class', 'Country', 'Height'],
+  );
+  assert.deepEqual(
+    $$('[data-area-inside-bucket]').map((bar) => [
+      bar.querySelector('.area-inside__name').textContent.trim(),
+      bar.querySelector('.area-inside__count').textContent.trim(),
+    ]),
+    [
+      ['Under 3 km', '7'],
+      ['Over 9 km', '2'],
+    ],
+  );
+  assert.equal($('[data-area-inside-item]'), null, 'no list before a bar is picked');
+  $('[data-area-inside-bucket="low"]').click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'height', bucket: 'low' }]);
+  assert.equal($('[data-area-inside-bucket="low"]').getAttribute('aria-pressed'), 'true');
+  assert.equal($('[data-area-inside-list-head]').textContent.trim(), 'Under 3 km · 7');
+  assert.equal($$('[data-area-inside-item]').length, 5);
+  const first = $('[data-area-inside-item="flights:f0"]');
+  assert.match(first.textContent, /F0\s*Emirates\s*0 m\s*↓/);
+  assert.equal(first.querySelector('.area-inside__trend').getAttribute('aria-label'), 'Descending');
+  assert.equal($('[data-area-inside-item="flights:f1"] .area-inside__trend'), null, 'no arrow without a trend');
+  assert.equal($('[data-area-inside-more]').textContent.trim(), 'Show 2 more');
+  $('[data-area-inside-more]').click();
+  await settle();
+  assert.equal($$('[data-area-inside-item]').length, 7);
+  assert.equal($('[data-area-inside-more]'), null);
+  first.click();
+  assert.deepEqual(selected, [['f0', 'f0', 0]], 'opened through the layer-aware open, at the pin inside');
+  assert.deepEqual(tabs, ['inspect']);
+  $$('[data-area-inside-field]')[2].click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'height', bucket: 'low' }], 'the way already picked keeps its bar');
+  assert.equal($$('[data-area-inside-item]').length, 7, 'and its pages');
+  $$('[data-area-inside-field]')[1].click();
+  await settle();
+  assert.deepEqual(asked.at(-1), ['flights', { field: 'country', bucket: null }], 'a new way drops the picked bar');
+  toggle.click();
+  await settle();
+  assert.equal($('[data-area-inside-detail]'), null, 'closes again');
+});
+
+test("an application's action sits at the head of the listed items and gets them all", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const items = Array.from({ length: 7 }, (_, index) => ({
+    key: `flights:f${index}`,
+    title: `F${index}`,
+    detail: '',
+    value: '',
+    trend: null,
+    identity: { layerId: 'flights', id: `f${index}` },
+    record: { id: `f${index}` },
+  }));
+  const ran = [];
+  const given = { fields: [], action: { label: 'Export', icon: 'upload', run: (listed) => ran.push(listed) } };
+  useAreasStore(pinia).setLayerDetail(() => given);
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'flights', name: 'Live Flights', count: 7 }] });
+  cards.detailInside = (layerId, geometry, pick) => ({
+    fields: [{ key: 'height', title: 'Height' }],
+    field: 'height',
+    buckets: [{ key: 'low', label: 'Under 3 km', count: 7 }],
+    bucket: pick.bucket ?? null,
+    items: pick.bucket ? items : [],
+  });
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-area-inside-action]'), null, 'nothing listed yet');
+  $('[data-area-inside-bucket="low"]').click();
+  await settle();
+  const button = $('[data-area-inside-action]');
+  assert.match(button.textContent, /Export$/);
+  assert.equal(button.querySelector('.ui-icon').textContent.trim(), 'upload');
+  assert.equal($$('[data-area-inside-item]').length, 5);
+  button.click();
+  assert.equal(ran.length, 1);
+  const [{ items: listed, geometry, ...rest }] = ran;
+  assert.deepEqual(listed.map((item) => item.identity.id), items.map((item) => item.identity.id), 'also those behind Show more');
+  assert.deepEqual(geometry, SQUARE);
+  assert.deepEqual(rest, {
+    layerId: 'flights',
+    layerName: 'Live Flights',
+    area: { id: 'drawn:anno-2', source: 'drawn', title: 'Box' },
+    field: { key: 'height', title: 'Height' },
+    bucket: { key: 'low', label: 'Under 3 km', count: 7 },
+  });
+  // A throw stays with the application: the page goes on.
+  t.mock.method(console, 'warn', () => {});
+  given.action.run = () => {
+    throw new Error('no');
+  };
+  button.click();
+  assert.equal(console.warn.mock.callCount(), 1);
+});
+
+test("an application's own component draws an opened layer row, with the records inside", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const seen = [];
+  const Own = defineComponent({
+    props: { records: Array, geometry: Object, area: Object, layerId: String },
+    setup(props) {
+      seen.push([props.layerId, props.records.length, props.geometry, props.area?.id, props.area?.title]);
+      return () => h('p', { 'data-own-detail': '' }, `${props.records.length} reports`);
+    },
+  });
+  useAreasStore(pinia).setLayerDetail(() => ({ component: Own }));
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'news', name: 'News', count: 2 }] });
+  cards.detailInside = () => ({ fields: [], field: null, buckets: [], bucket: null, items: [], records: [{}, {}], total: 2 });
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-own-detail]').textContent, '2 reports');
+  assert.deepEqual(seen.at(-1), ['news', 2, SQUARE, 'drawn:anno-2', 'Box']);
+  assert.equal($('[data-area-inside-bucket]'), null, 'no bars of its own');
+});
+
+test('with no application detail, an opened row lists the items, with no switch', async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'cameras', name: 'Cameras', count: 1 }] });
+  cards.detailInside = (layerId, geometry, pick, detail) => {
+    assert.equal(detail, null);
+    return {
+      fields: [],
+      field: null,
+      buckets: [],
+      bucket: null,
+      items: [{ key: 'cameras:c', title: 'Bridge', detail: '', value: '', trend: null, trendLabel: '', dot: '', identity: { layerId: 'cameras', id: 'c' } }],
+      records: [{}],
+      total: 1,
+    };
+  };
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-area-inside-field]'), null);
+  assert.equal($('[data-area-inside-list-head]'), null);
+  assert.equal($('[data-area-inside-item="cameras:c"] .area-inside__thing-title').textContent.trim(), 'Bridge');
+});
+
 test("What's inside now says why it lists nothing: no layers on, or nothing inside", async (t) => {
   mount(t, 'import:i1:0');
   const cards = useEntityCardStore(getActivePinia());
@@ -543,6 +741,25 @@ test('Copy gives a drawn shape as a GeoJSON Feature, with no run places at all',
     geometry: SQUARE,
   });
 });
+
+// Each kind of shape drawn in Colorado (lon -105) as the browser draws it;
+// a host with no run places at all.
+const COLORADO = [-105, 39.7];
+const WEST = {
+  pin: ['pin', [COLORADO]],
+  line: ['line', [COLORADO, [-104.9, 39.75], [-104.8, 39.68]]],
+  rectangle: ['rect', [COLORADO, [-104.9, 39.78]]],
+  polygon: ['area', [COLORADO, [-104.9, 39.7], [-104.88, 39.79], [-105.02, 39.77]]],
+  freehand: ['free', freehandStroke(COLORADO)],
+};
+for (const [kind, [shape, points]] of Object.entries(WEST))
+  test(`a ${kind} drawn west of Greenwich copies, with no date-line note`, async (t) => {
+    const [row] = presentDrawMarks([await drawMark(shape, points)]);
+    mount(t, `drawn:${row.id}`, { marks: [row], connect: false });
+    await settle();
+    assert.equal($('[data-area-action="copy"]').disabled, false);
+    assert.equal($('[data-area-copy-note]'), null);
+  });
 
 test('a run update while renaming keeps the typed name', async (t) => {
   const { store } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
@@ -712,4 +929,203 @@ test('without a host section the page has no place for one', async (t) => {
   mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   assert.equal($('[data-area-page-section]'), null);
+});
+
+// A country from a Shapefile: twenty fields of its own, numbers among them.
+const TANZANIA_FIELDS = [
+  ['NAME', 'Tanzania'],
+  ['FORMAL_EN', 'United Republic of Tanzania'],
+  ['TYPE', 'Sovereign country'],
+  ['CONTINENT', 'Africa'],
+  ['SUBREGION', 'Eastern Africa'],
+  ['POP_EST', 58005463],
+  ['POP_YEAR', 2019],
+  ['GDP_MD', 63177],
+  ['ECONOMY', '7. Least developed region'],
+  ['INCOME_GRP', '5. Low income'],
+  ['ISO_A3', 'TZA'],
+  ['WIKIDATAID', 'Q924'],
+  ['LABEL_X', 34.959183],
+  ...Array.from({ length: 7 }, (_, i) => [`EXTRA_${i}`, `x${i}`]),
+];
+const COUNTRIES_SOURCE = { importId: 'c1', name: 'ne_110m_admin_0_countries.zip' };
+const countries = (lines = []) => ({
+  id: 'c1',
+  name: 'ne_110m_admin_0_countries.zip',
+  color: '#39d0ff',
+  visible: true,
+  count: 2,
+  lines,
+  features: [
+    {
+      ...PORT,
+      id: 'import:c1:0',
+      source: COUNTRIES_SOURCE,
+      properties: { name: 'Fiji' },
+      fields: [
+        ['NAME', 'Fiji'],
+        ['ONLY_FIJI', 'yes'],
+      ],
+    },
+    {
+      ...PORT,
+      id: 'import:c1:1',
+      index: 1,
+      source: COUNTRIES_SOURCE,
+      properties: { name: 'Tanzania' },
+      fields: TANZANIA_FIELDS,
+    },
+  ],
+});
+const follows = (a, b) =>
+  Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+test('an imported area without fields of its own shows no file details and no lines', async (t) => {
+  mount(t, 'import:i1:0');
+  await settle();
+  assert.equal($('[data-area-fields]'), null);
+  assert.equal($('[data-area-lines]'), null);
+  assert.equal($('[data-area-lines-choose]'), null);
+});
+
+test("the file's own fields fold at the foot of the area's block: the first 12, then all", async (t) => {
+  mount(t, 'import:c1:1', { files: [countries()] });
+  await settle();
+  const section = $('[data-area-fields]');
+  const toggle = $('[data-area-fields-toggle]');
+  assert.equal(
+    toggle.querySelector('.drawn-shape-workflows__head').textContent,
+    'Details from the file · 20',
+  );
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'closed at first');
+  assert.equal($$('[data-area-field]').length, 0);
+  assert.ok(follows($('.area-page__lead'), section), 'under Run a workflow here');
+  assert.ok(follows(section, $('[data-area-inside]')), "above What's inside now");
+  toggle.click();
+  await settle();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  const rows = () =>
+    $$('[data-area-field]').map((row) => [
+      row.querySelector('dt').textContent,
+      row.querySelector('dd').textContent,
+    ]);
+  assert.equal(rows().length, 12);
+  assert.deepEqual(rows()[0], ['NAME', 'Tanzania']);
+  assert.deepEqual(rows()[5], ['POP_EST', '58,005,463'], 'numbers in local numerals');
+  assert.deepEqual(rows()[6], ['POP_YEAR', '2019'], 'a year is not grouped');
+  const all = $('[data-area-fields-all]');
+  assert.equal(all.textContent.replace('›', '').trim(), 'Show all 20');
+  all.click();
+  await settle();
+  assert.equal(rows().length, 20);
+  assert.deepEqual(rows()[12], ['LABEL_X', '34.959183'], 'decimals kept');
+  assert.equal($('[data-area-fields-all]'), null);
+});
+
+test("a file over the field budget says how many of the area's fields it kept", async (t) => {
+  const all = Array.from({ length: 168 }, (_, i) => [`F${i}`, `v${i}`]);
+  const file = countries();
+  file.features[1] = { ...file.features[1], fields: all.slice(0, 50), fieldCount: 168 };
+  mount(t, 'import:c1:1', { files: [file] });
+  await settle();
+  const toggle = $('[data-area-fields-toggle]');
+  assert.equal(
+    toggle.querySelector('.drawn-shape-workflows__head').textContent,
+    'Details from the file · first 50 of 168',
+  );
+  toggle.click();
+  await settle();
+  assert.equal(
+    $('[data-area-fields-all]').textContent.replace('›', '').trim(),
+    'Show all 50',
+    'all the kept ones',
+  );
+});
+
+test('the lines chosen for its file show under the title, value by value', async (t) => {
+  mount(t, 'import:c1:1', {
+    files: [countries(['CONTINENT', 'POP_EST', 'NOT_HERE'])],
+  });
+  await settle();
+  const lines = $$('[data-area-line]').map((line) => {
+    const name = line.querySelector('[data-area-line-name]').textContent;
+    return [name, line.textContent.replace(name, '').trim()];
+  });
+  assert.deepEqual(lines, [
+    ['CONTINENT', 'Africa'],
+    ['POP_EST', '58,005,463'],
+  ]);
+  const block = $('[data-area-lines]');
+  assert.ok(follows($('[data-area-subtitle]'), block), 'under the title');
+  assert.ok(follows(block, $('.area-page__lead')), 'above Run a workflow here');
+  assert.match(
+    $('[data-area-lines-choose]').textContent,
+    /Choose lines for this file/,
+  );
+});
+
+test('Choose lines for this file picks up to three of the file’s fields', async (t) => {
+  const { calls, display } = mount(t, 'import:c1:1', {
+    files: [countries(['CONTINENT', 'INCOME_GRP'])],
+  });
+  await settle();
+  assert.equal($('[data-lines-picker]'), null);
+  const choose = $('[data-area-lines-choose]');
+  choose.click();
+  await settle();
+  assert.equal(choose.getAttribute('aria-expanded'), 'true');
+  const boxes = () => $$('[data-line-field]');
+  // Every field any of the file's areas has, in the order first seen.
+  assert.deepEqual(
+    boxes()
+      .slice(0, 3)
+      .map((box) => box.dataset.lineField),
+    ['NAME', 'ONLY_FIJI', 'FORMAL_EN'],
+  );
+  assert.equal(boxes().length, 21);
+  assert.deepEqual(
+    boxes()
+      .filter((box) => box.checked)
+      .map((box) => box.dataset.lineField),
+    ['CONTINENT', 'INCOME_GRP'],
+  );
+  const pick = (name) => {
+    const box = $(`[data-line-field="${name}"]`);
+    box.checked = !box.checked;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  pick('POP_EST');
+  assert.deepEqual(calls.at(-1), [
+    'setGeoImportLines',
+    'c1',
+    ['CONTINENT', 'INCOME_GRP', 'POP_EST'],
+  ]);
+  pick('CONTINENT');
+  assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'c1', ['INCOME_GRP']]);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [countries(['CONTINENT', 'INCOME_GRP', 'POP_EST'])],
+  });
+  await settle();
+  assert.ok($('[data-lines-picker]'), 'it stays open while ticking');
+  const chosen = ['CONTINENT', 'INCOME_GRP', 'POP_EST'];
+  assert.deepEqual(
+    boxes()
+      .filter((box) => !box.disabled)
+      .map((box) => box.dataset.lineField)
+      .sort(),
+    chosen.sort(),
+    'three are the most: only the chosen ones can still change',
+  );
+  $('[data-lines-picker-done]').click();
+  await settle();
+  assert.equal($('[data-lines-picker]'), null);
+  choose.click();
+  await settle();
+  $('[data-lines-picker]').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+  await settle();
+  assert.equal($('[data-lines-picker]'), null, 'Escape closes it');
 });
