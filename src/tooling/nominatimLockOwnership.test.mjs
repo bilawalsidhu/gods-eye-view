@@ -82,6 +82,19 @@ function holderScript(lockFile) {
   `;
 }
 
+function throwingHolderScript(lockFile) {
+  return `
+    import { DatabaseSync } from 'node:sqlite';
+    const database = new DatabaseSync(${JSON.stringify(lockFile)});
+    database.exec('BEGIN IMMEDIATE');
+    process.stdout.write('LOCKED\\n');
+    process.stdin.once('data', () => {
+      throw new Error('holder failed while holding the lock');
+    });
+    process.stdin.resume();
+  `;
+}
+
 function contenderScript(stateFile, lockWaitMs) {
   return `
     const { createGateStateStore } = await import(${JSON.stringify(moduleUrl)});
@@ -501,5 +514,217 @@ test('a public pause stays authoritative while another process owns the lock', a
     fs.readdirSync(dir).some((name) => name.startsWith('state.json.pause.')),
     false,
     'the next successful transaction consolidates and removes the marker',
+  );
+});
+
+test('a holder that throws while it owns the lock releases the next waiter', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-throw-'));
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  // The holder begins a write transaction, then throws inside it without an
+  // explicit rollback or close, so only releasing the connection can free it.
+  const owner = startModule(throwingHolderScript(lockFile));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+
+  let sent = 0;
+  const startedAt = Date.now();
+  const waiting = createGateStateStore({ file: stateFile }).dispatch(
+    '2026-10-01',
+    { clock: () => 1000, dailyCap: 50, minSpacingMs: 1100 },
+    () => {
+      sent += 1;
+      return Promise.resolve();
+    },
+  );
+
+  // Let the dispatch settle into its lock wait before the owner throws.
+  const throwAt = setTimeout(() => owner.child.stdin.end('fail\n'), 250);
+  t.after(() => clearTimeout(throwAt));
+  const exited = await owner.exited;
+  const result = await waiting;
+  const waited = Date.now() - startedAt;
+
+  assert.notEqual(exited.code, 0, 'the holder ended on its thrown error');
+  assert.equal(
+    result.status,
+    'started',
+    'the next waiter takes the freed lock',
+  );
+  assert.equal(sent, 1, 'the next waiter starts exactly once');
+  assert.ok(
+    waited >= 200,
+    `the waiter waited while the holder threw (${waited}ms)`,
+  );
+  assert.equal(
+    createGateStateStore({ file: stateFile }).count('2026-10-01'),
+    1,
+    'the waiter spent exactly one public slot',
+  );
+});
+
+test('lock waiters acquire in the order they arrived', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gev-nominatim-order-'));
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const holdMs = 400;
+  const owner = startModule(holderScript(lockFile));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+  const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
+  t.after(() => clearTimeout(release));
+
+  const store = createGateStateStore({ file: stateFile, onError: () => {} });
+  const started = [];
+  const request = (name, clock) => {
+    let sent = 0;
+    const result = store.dispatch(
+      '2026-10-01',
+      { clock, dailyCap: 50, minSpacingMs: 1100 },
+      () => {
+        sent += 1;
+        started.push(name);
+        return Promise.resolve();
+      },
+    );
+    return { result, sent: () => sent };
+  };
+
+  // Each clock is past the previous one's spacing, so a waiter can only start
+  // when it acquires the lock in arrival order. An earlier arrival that gets
+  // the lock late would see a later clock and answer `wait` instead.
+  const first = request('first', () => 1000);
+  const second = request('second', () => 3000);
+  const third = request('third', () => 5000);
+  const results = await Promise.all([
+    first.result,
+    second.result,
+    third.result,
+  ]);
+  await owner.waitFor('RELEASED');
+  clearTimeout(release);
+  assert.equal((await owner.exited).code, 0);
+
+  assert.deepEqual(
+    results.map((item) => item.status),
+    ['started', 'started', 'started'],
+    'each waiter acquires the lock and starts',
+  );
+  assert.deepEqual(started, ['first', 'second', 'third']);
+  assert.deepEqual(
+    [first.sent(), second.sent(), third.sent()],
+    [1, 1, 1],
+    'each waiter started exactly once',
+  );
+  assert.equal(
+    store.count('2026-10-01'),
+    3,
+    'each waiter spent exactly one public slot',
+  );
+});
+
+test('an aborted lock waiter does not hold up the next waiter', async (t) => {
+  const dir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'gev-nominatim-abort-next-'),
+  );
+  const stateFile = path.join(dir, 'state.json');
+  const lockFile = `${stateFile}.lock.sqlite`;
+  const children = [];
+  t.after(() => {
+    for (const process of children) {
+      if (process.exitCode == null && process.signalCode == null)
+        process.kill();
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const holdMs = 1000;
+  const owner = startModule(holderScript(lockFile));
+  children.push(owner.child);
+  await owner.waitFor('LOCKED');
+  const release = setTimeout(() => owner.child.stdin.end('release\n'), holdMs);
+  t.after(() => clearTimeout(release));
+
+  const store = createGateStateStore({ file: stateFile, onError: () => {} });
+  const controller = new AbortController();
+  let abortedSent = 0;
+  let nextSent = 0;
+  const startedAt = Date.now();
+  const aborted = store.dispatch(
+    '2026-10-01',
+    {
+      clock: () => 1000,
+      dailyCap: 50,
+      minSpacingMs: 1100,
+      signal: controller.signal,
+    },
+    () => {
+      abortedSent += 1;
+      return Promise.resolve();
+    },
+  );
+  const next = store.dispatch(
+    '2026-10-01',
+    { clock: () => 3300, dailyCap: 50, minSpacingMs: 1100 },
+    () => {
+      nextSent += 1;
+      return Promise.resolve();
+    },
+  );
+
+  // Abort the first waiter while both wait and the owner still holds the lock.
+  const abortAt = setTimeout(() => controller.abort(), 200);
+  t.after(() => clearTimeout(abortAt));
+  const abortedResult = await aborted;
+  const abortedAfter = Date.now() - startedAt;
+  assert.equal(abortedResult.status, 'abandoned', 'the abort ends the wait');
+  assert.equal(abortedSent, 0, 'the aborted waiter never starts');
+  assert.ok(
+    abortedAfter >= 150,
+    `the abort landed during the wait (${abortedAfter}ms)`,
+  );
+  assert.ok(
+    abortedAfter < holdMs - 200,
+    `the aborted waiter left before the owner released (${abortedAfter}ms)`,
+  );
+
+  const nextResult = await next;
+  const nextAfter = Date.now() - startedAt;
+  await owner.waitFor('RELEASED');
+  clearTimeout(release);
+  assert.equal((await owner.exited).code, 0);
+
+  assert.equal(
+    nextResult.status,
+    'started',
+    'the next waiter still gets the lock and starts',
+  );
+  assert.equal(nextSent, 1, 'the next waiter starts exactly once');
+  assert.ok(
+    nextAfter >= holdMs - 200,
+    `the next waiter waited for the owner to release (${nextAfter}ms)`,
+  );
+  assert.equal(
+    store.count('2026-10-01'),
+    1,
+    'only the non-aborted waiter spent a public slot',
   );
 });
