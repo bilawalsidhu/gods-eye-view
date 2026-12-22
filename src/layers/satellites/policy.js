@@ -255,6 +255,10 @@ export const CATALOG_GROUPS = [
   { tag: 'planet', path: 'planet' },
   { tag: 'sar', path: 'sar' },
   { tag: 'science', path: 'science' },
+  // Everything catalogued in the last 30 days, so a new launch shows as soon
+  // as its first element set lands. Last among CelesTrak's groups: an object
+  // a mission group already carries keeps that group's tag.
+  { tag: 'last-30-days', path: 'last-30-days' },
   {
     tag: 'classified',
     path: 'classified',

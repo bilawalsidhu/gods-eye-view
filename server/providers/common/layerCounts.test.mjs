@@ -1050,11 +1050,12 @@ test('CelesTrak warm-up fetches the core groups into the feed cache once', async
   const { readLayerCount, warmLayerCount } = celestrakProxy().api;
   assert.equal(await readLayerCount(), null);
   await warmLayerCount();
-  assert.equal(fetched.length, 11);
+  assert.equal(fetched.length, 12);
+  assert.ok(fetched.includes('last-30-days'), 'new launches are warmed too');
   assert.ok(!fetched.includes('active') && !fetched.includes('starlink'));
   assert.equal((await readLayerCount()).count, 1);
   await warmLayerCount();
-  assert.equal(fetched.length, 11, 'a fresh cache is not fetched again');
+  assert.equal(fetched.length, 12, 'a fresh cache is not fetched again');
 });
 
 test('CCTV: the warm-up builds the catalog the count reads', async (t) => {

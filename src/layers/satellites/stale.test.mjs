@@ -36,6 +36,7 @@ const GROUPS = [
   'planet',
   'sar',
   'science',
+  'last-30-days',
   // Read from /api/satellites/classified, the last part of which names it.
   'classified',
 ];

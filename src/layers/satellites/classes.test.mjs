@@ -25,15 +25,7 @@ const classify = (subject) => classifySatellite({ nowYear: NOW, ...subject });
 test('the classes shown by default, each with a colour, label and blurb', () => {
   assert.deepEqual(
     SATELLITE_CLASS_IDS.filter((id) => DEFAULT_SATELLITE_CLASSES[id]),
-    [
-      'stations',
-      'imaging',
-      'nav',
-      'telecom',
-      'probes',
-      'debris',
-      'classified',
-    ],
+    ['stations', 'imaging', 'nav', 'telecom', 'probes', 'debris', 'classified'],
   );
   for (const id of SATELLITE_CLASS_IDS) {
     const display = SATELLITE_CLASS_DISPLAY[id];
@@ -547,6 +539,8 @@ test('every ingested group names the class its unnamed members fall back to', ()
     planet: 'imaging',
     sar: 'imaging',
     science: 'probes',
+    // A new launch says nothing of its mission until SATCAT or its name does.
+    'last-30-days': 'probes',
     classified: 'classified',
   };
   assert.deepEqual(

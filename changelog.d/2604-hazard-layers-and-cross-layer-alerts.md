@@ -65,3 +65,9 @@
   river cameras and operator-configured sources keep the default tints, and
   live video feeds keep their green. A selected camera still brightens toward
   yellow (eric, #2604).
+
+- The Satellites layer also loads CelesTrak's `last-30-days` group, so a new
+  launch (a Starship, a depot, a fresh batch of satellites) appears as soon as
+  its first element set is published, before any mission group carries it.
+  Each object is classed from its name and SATCAT record as usual; `satellites_overhead`
+  accepts the group by name (eric, #2604).

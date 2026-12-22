@@ -822,6 +822,7 @@ test('outage text names the source that failed, and the classified group alone i
     'planet',
     'sar',
     'science',
+    'last-30-days',
   ]);
   await update();
   assert.equal(state._lastError, 'CelesTrak unreachable');

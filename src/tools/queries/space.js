@@ -109,6 +109,7 @@ const GROUPS = [
   'planet',
   'sar',
   'science',
+  'last-30-days',
   'classified',
 ];
 // The Satellites layer's categories and the groups their members come in.
