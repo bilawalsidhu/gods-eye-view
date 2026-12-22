@@ -386,6 +386,27 @@ export const JAPAN_TRANSIT_FEED_ROWS = [
     },
   },
   {
+    id: 'toyama-maidohaya-bus',
+    name: 'Toyama Maidohaya Bus',
+    operator: 'Toyama Maidohaya Bus (富山市)',
+    region: 'Toyama Prefecture, Japan',
+    center: {
+      lat: 36.693,
+      lon: 137.217,
+    },
+    loadRadiusKm: 10,
+    url: 'https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-maidohaya/VehiclePositions.pb',
+    license: 'CC0 1.0',
+    licenseUrl:
+      'https://mobilitydatabase.org/feeds/gtfs_rt/jbda-toyamacity-maidohayabus-vp',
+    attribution: '富山市 (Toyama Maidohaya Bus)',
+    terms: {
+      quote: 'https://creativecommons.org/publicdomain/zero/1.0/deed.ja',
+      note: 'The Mobility Database record gives this licence for the feed; the quote is the licence it links. Vehicle positions were seen on 2026-12-22 at 09:21 Japan time (2 vehicles). The centre is the catalogue’s bounding-box centre for the network.',
+    },
+    refreshMs: 30_000,
+  },
+  {
     id: 'toyama-oyama-community-bus',
     name: 'Toyama Ōyama Community Bus',
     operator: 'Toyama Ōyama Community Bus (富山市)',
@@ -807,6 +828,26 @@ export const JAPAN_TRANSIT_FEED_ROWS = [
     terms: {
       quote: 'https://creativecommons.org/licenses/by/4.0/deed.ja',
       note: 'The Mobility Database record gives this licence for the feed; the quote is the licence it links. Vehicle positions were seen on 2026-12-22 at 07:52 Japan time (6 vehicles). The centre is the catalogue’s bounding-box centre for the network.',
+    },
+  },
+  {
+    id: 'asapi-go-owariasahi',
+    name: 'Owariasahi Asapī-gō',
+    operator: 'Owariasahi Asapī-gō (尾張旭市)',
+    region: 'Aichi Prefecture, Japan',
+    center: {
+      lat: 35.212,
+      lon: 137.035,
+    },
+    loadRadiusKm: 10,
+    url: 'https://gtfs-rt-files.buscatch.jp/owariasahi-city/asapygo/VehiclePositions.pb',
+    license: 'CC BY 4.0',
+    licenseUrl:
+      'https://mobilitydatabase.org/feeds/gtfs_rt/jbda-owariasahicity-communitybus-vp',
+    attribution: '尾張旭市 (Owariasahi Asapī-gō)',
+    terms: {
+      quote: 'https://creativecommons.org/licenses/by/4.0/deed.ja',
+      note: 'The Mobility Database record gives this licence for the feed; the quote is the licence it links. Vehicle positions were seen on 2026-12-22 at 09:21 Japan time (6 vehicles). The centre is the catalogue’s bounding-box centre for the network.',
     },
   },
   {
