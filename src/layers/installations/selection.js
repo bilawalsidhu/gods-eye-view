@@ -28,6 +28,21 @@ function siteKeys(record) {
   return keys;
 }
 
+/**
+ * The record of `matches` that is the selected site once the names pack has
+ * settled it: the one with its id, else the one named for its own element,
+ * else the only one there is. Null when several could be it.
+ */
+function settledRecord(kept, matches) {
+  const feature = /^ofm:installation:(.+)$/.exec(kept.id);
+  const own = feature ? militaryOsmKey(feature[1]) : rememberedKey(kept.id);
+  return (
+    matches.find((record) => record.id === kept.id) ??
+    matches.find((record) => rememberedKey(record.id) === own) ??
+    (matches.length === 1 ? matches[0] : null)
+  );
+}
+
 /** Whether a record's anchor or footprint is in a view box, across 180° too. */
 function inView(record, box) {
   if (box.east >= box.west) return installationWithinViewport(record, box);
@@ -115,10 +130,13 @@ export function createSelection({
       replaced.add(record);
     }
     if (kept.markerPending) {
-      const matches = [...replaced].filter((record) => !record.markerPending);
-      const settled =
-        matches.find((record) => record.id === kept.id) ?? matches[0];
+      const settled = settledRecord(
+        kept,
+        [...replaced].filter((record) => !record.markerPending),
+      );
       if (settled) {
+        // Members the name brought may lie outside what was read before.
+        const grown = [...siteKeys(settled)].some((key) => !keys.has(key));
         kept = {
           ...settled,
           id: kept.id,
@@ -128,11 +146,11 @@ export function createSelection({
           outlineLines: kept.outlineLines,
           tileZoom: kept.tileZoom,
           siteFootprint: kept.siteFootprint,
-          wholeFootprint: kept.wholeFootprint,
+          wholeFootprint: kept.wholeFootprint && !grown,
         };
         layerState.selectedGeometry = kept;
         // Its extent is known only now: a footprint read before stopped at
-        // the view's part of it.
+        // the view's part of it, or at the one element known then.
         if (lacksFootprint(kept)) {
           if (layerState.footprintLookup?.id === kept.id)
             layerState.footprintLookup.state = 'failed';

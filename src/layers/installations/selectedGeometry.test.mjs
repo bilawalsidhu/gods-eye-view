@@ -152,6 +152,7 @@ function harness(t) {
   const tileReads = [];
   let gate = null;
   let namesGate = null;
+  let failNames = false;
   let failTiles = false;
   let loseTile = false;
   let loseTilesOf = null;
@@ -162,6 +163,7 @@ function harness(t) {
       }),
     loadNames: async () => {
       await namesGate;
+      if (failNames) throw new Error('names unavailable');
       return {
         records: names,
         byId: new Map(names.map((record) => [record.osmKey, record])),
@@ -209,6 +211,9 @@ function harness(t) {
         release();
       };
     },
+    failNames(failing) {
+      failNames = failing;
+    },
     /** Hold the names pack until the returned release is called and applied. */
     holdNames() {
       let release;
@@ -216,7 +221,9 @@ function harness(t) {
       return async () => {
         namesGate = null;
         release();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        const waiting = () =>
+          [...state.recordById.values()].some((r) => r.markerPending);
+        while (waiting()) await new Promise((resolve) => setImmediate(resolve));
       };
     },
     failTiles(failing) {
@@ -413,6 +420,73 @@ test('a site selected before the names pack loads takes its name once it has, on
   await h.load(EAST_EDGE);
   assert.equal(h.card(id).title, 'Truppenübungsplatz');
   assertWhole(h, id);
+});
+
+test('a site selected before a names pack that fails keeps what it has', async (t) => {
+  const h = harness(t);
+  h.failNames(true);
+  const release = h.holdNames();
+  await h.load(INSIDE);
+  await h.select(SELECTED);
+  const { name } = h.state.recordById.get(SELECTED);
+  await release();
+  await h.state.footprintLookup?.done;
+  const record = h.state.recordById.get(SELECTED);
+  assert.equal(h.state.selectedId, SELECTED);
+  assert.equal(record.name, name);
+  assert.ok(record.footprints.length > 0);
+});
+
+test('an early selected site takes the name of its own element, and none when several could be it', (t) => {
+  const h = harness(t);
+  const source = (osmKey) => ({
+    name: 'OpenStreetMap',
+    id: featureKey(osmKey),
+  });
+  const ring = rectangle(11.95, 49.65, 12.15, 49.75);
+  const kept = {
+    id: `ofm:installation:${featureKey('w900')}`,
+    name: 'Mapped military area',
+    markerPending: true,
+    longitude: 12,
+    latitude: 49.7,
+    footprint: ring,
+    footprints: [[ring]],
+    outlineLines: [ring],
+    tileZoom: 12,
+    siteFootprint: true,
+    wholeFootprint: true,
+    sources: [source('w900'), source('w901')],
+  };
+  const named = (key, name, sources = [key]) => ({
+    ...kept,
+    id: `osm:military:${key}`,
+    osmKey: key,
+    name,
+    markerPending: undefined,
+    siteFootprint: undefined,
+    wholeFootprint: undefined,
+    sources: sources.map(source),
+  });
+  const settle = (...records) => {
+    h.state.selectedId = kept.id;
+    h.state.selectedGeometry = kept;
+    return h.parts.selection
+      .retainSelected(records)
+      .find((record) => record.id === kept.id);
+  };
+  const own = settle(named('w901', 'Other site'), named('w900', 'Own site'));
+  assert.equal(own.name, 'Own site');
+  // Nothing it did not hold before: the outline read is still the whole one.
+  assert.equal(own.wholeFootprint, true);
+  const unclear = settle(
+    named('w902', 'One site', ['w900']),
+    named('w903', 'Another site', ['w901']),
+  );
+  assert.equal(unclear.name, 'Mapped military area');
+  // A name that brings another member: the outline has to be read again.
+  const grown = settle(named('w900', 'Own site', ['w900', 'w904']));
+  assert.equal(grown.wholeFootprint, false);
 });
 
 test('selecting another site moves the kept geometry to it', async (t) => {
