@@ -43,6 +43,7 @@ test('a wildfire is placed at its card anchor, not its first ring', async (t) =>
   const fires = rows.filter(({ kind }) => kind === 'wildfire');
   assert.equal(fires.length, 1);
   assert.equal(fires[0].title, 'Fixture Fire');
+  assert.equal(fires[0].detail, '1,200 ac · 30% contained');
   assert.ok(fires[0].distanceKm < 5, `${fires[0].distanceKm} km`);
 });
 

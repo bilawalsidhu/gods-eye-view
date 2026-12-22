@@ -41,6 +41,8 @@ import {
 import { localizePlaceName } from '../ui/placeNames.js';
 import { CITY_POIS } from '../cityPois.js';
 import { formatQuantity } from '../ui/unitLabels.js';
+import { ageUnit } from '../time/ageUnit.js';
+import { staleProvenanceAgeSec, dataAgeText } from '../ui/dataAge.js';
 
 const LAYER_NOUNS = Object.freeze({
   flights: 'aircraft',
@@ -66,9 +68,18 @@ export function analystNounFor(layerKeys) {
 
 /** The count/scope headline shared by the analyst card and spoken answer. */
 export function analystHeadline(result) {
-  const keys = (result?.coverage?.layersQueried || []).map(
-    (layer) => layer.layerKey,
-  );
+  const layers = result?.coverage?.layersQueried || [];
+  const keys = layers.map((layer) => layer.layerKey);
+  // No count yet is never a zero: name the layers still loading.
+  if (result?.count === null || result?.count === undefined) {
+    const loading = layers
+      .filter((layer) => layer.status === 'loading')
+      .map((layer) => layer.layerKey);
+    return spokenLabel(
+      `Loading ${analystNounFor(loading.length ? loading : keys)} ${result?.scopeLabel || ''}`,
+      MAX_ANALYST_HEADLINE,
+    );
+  }
   const count = Number(result?.count) || 0;
   const floor = result?.complete === false ? 'At least ' : '';
   return spokenLabel(
@@ -79,10 +90,23 @@ export function analystHeadline(result) {
 
 /** Feed states that change what a spoken answer means. */
 const MATERIAL_FEED_TAGS = Object.freeze({
-  stale: 'stale',
   degraded: 'degraded',
   unavailable: 'feed unavailable',
 });
+
+const SPOKEN_AGE_UNITS = Object.freeze({
+  s: 'second',
+  m: 'minute',
+  h: 'hour',
+  d: 'day',
+});
+
+/** An age as said aloud: "3 minutes", "1 hour"; '' when not known. */
+function spokenAge(ageSec) {
+  const age = ageUnit(Number.isFinite(ageSec) ? ageSec * 1000 : Number.NaN);
+  if (!age) return '';
+  return `${age.count} ${SPOKEN_AGE_UNITS[age.unit]}${age.count === 1 ? '' : 's'}`;
+}
 
 const MAX_LABEL = 48;
 
@@ -95,7 +119,9 @@ export function boundedLabel(value, max) {
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
+  // Never keep half of a surrogate pair (an emoji).
+  const cut = text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '');
+  return `${cut.trimEnd()}…`;
 }
 
 /** Collapse whitespace and control characters, and bound a spoken label. */
@@ -226,38 +252,68 @@ function noneWithinView(target, radius) {
   }
 }
 
+/**
+ * select_nearest_aircraft with nothing found: on a named feed or not, after
+ * a refresh that failed or not, in the place's view or within a radius of it.
+ */
+function noAirborneAircraft([, layer, source, unrefreshed, place, km, near]) {
+  const vars = {
+    layer: shownLayerName(layer),
+    source: source && sourceLabel(source),
+    place: localizePlaceName(place ?? near),
+    radius: km && shownKm(km),
+  };
+  if (place === undefined) {
+    if (unrefreshed)
+      return source
+        ? t(
+            '{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet',
+            vars,
+          )
+        : t(
+            '{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet',
+            vars,
+          );
+    return source
+      ? t(
+          '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded within {radius} of {place} yet',
+          vars,
+        )
+      : t(
+          '{layer} is enabled, but no airborne aircraft is loaded within {radius} of {place} yet',
+          vars,
+        );
+  }
+  if (unrefreshed)
+    return source
+      ? t(
+          '{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet',
+          vars,
+        )
+      : t(
+          '{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet',
+          vars,
+        );
+  return source
+    ? t(
+        '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet',
+        vars,
+      )
+    : t(
+        '{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet',
+        vars,
+      );
+}
+
 const ERROR_PATTERNS = [
   [
-    /^(.+) is enabled on the (.+) feed, but no airborne aircraft is loaded in the (.+) view yet$/,
-    ([, layer, source, place]) =>
-      t(
-        '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet',
-        {
-          layer: shownLayerName(layer),
-          source: sourceLabel(source),
-          place: localizePlaceName(place),
-        },
-      ),
-  ],
-  [
-    /^(.+) is enabled, but no airborne aircraft is loaded in the (.+) view yet$/,
-    ([, layer, place]) =>
-      t(
-        '{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet',
-        { layer: shownLayerName(layer), place: localizePlaceName(place) },
-      ),
+    /^(.+?) is enabled(?: on the (.+) feed)?( \(its refresh did not complete\))?, but no airborne aircraft is loaded (?:in the (.+) view|within (\d+(?:\.\d+)?) km of (.+)) yet$/,
+    noAirborneAircraft,
   ],
   [
     /^(.+) is enabled, but its aircraft feed is unavailable$/,
     ([, layer]) =>
       t('{layer} is enabled, but its aircraft feed is unavailable', {
-        layer: shownLayerName(layer),
-      }),
-  ],
-  [
-    /^(.+) is enabled, but its destination refresh did not complete$/,
-    ([, layer]) =>
-      t('{layer} is enabled, but its destination refresh did not complete', {
         layer: shownLayerName(layer),
       }),
   ],
@@ -353,15 +409,18 @@ const ERROR_PATTERNS = [
 
 /** A tool error as the card shows it. */
 function shownError(error) {
-  if (typeof error !== 'string' || !error) return null;
-  const known = KNOWN_ERRORS.get(error);
+  if (typeof error !== 'string') return null;
+  // Strip external bidi controls (a geocoder's place name) before t() adds its own isolates.
+  const text = error.replace(/\p{Bidi_Control}/gu, '');
+  if (!text) return null;
+  const known = KNOWN_ERRORS.get(text);
   if (known) return t(known);
   for (const [pattern, show] of ERROR_PATTERNS) {
-    const match = pattern.exec(error);
+    const match = pattern.exec(text);
     const shown = match ? show(match) : null;
     if (shown) return shown;
   }
-  return translateKnown(error);
+  return translateKnown(text);
 }
 
 // The card wraps a failed result's lines rather than cutting them: a
@@ -376,7 +435,17 @@ function sentence(text) {
   return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function feedTag(state) {
+/**
+ * What a feed state adds to a spoken answer. Data that stopped updating
+ * says how old it is: "updated 3 minutes ago".
+ * @param {string|null|undefined} state Feed state.
+ * @param {number|null} [ageSec] How old stale data is.
+ */
+function feedTag(state, ageSec = null) {
+  if (state === 'stale') {
+    const age = spokenAge(ageSec);
+    return age ? `updated ${age} ago` : 'not updating';
+  }
   return MATERIAL_FEED_TAGS[state] || null;
 }
 
@@ -385,20 +454,29 @@ const FEED_STATE_LABELS = Object.freeze({
   nominal: msg('nominal'),
   loading: msg('loading'),
   degraded: msg('degraded'),
-  stale: msg('stale'),
   partial: msg('partial'),
   fallback: msg('fallback'),
   unavailable: msg('unavailable'),
 });
 
-function feedStateLabel(state) {
+/**
+ * A feed state as the card's chip shows it. Data that stopped updating
+ * shows its age ("3 min ago"), Cached when that is not known.
+ */
+function feedStateLabel(state, ageSec = null) {
+  if (state === 'stale')
+    return Number.isFinite(ageSec)
+      ? dataAgeText(Math.max(0, ageSec) * 1000)
+      : t('Cached');
   const key = FEED_STATE_LABELS[state];
   return key ? t(key) : state;
 }
 
 /** A feed chip only when the state is worth seeing; nominal is the default. */
-function feedChips(state) {
-  return state && state !== 'nominal' ? [{ label: feedStateLabel(state) }] : [];
+function feedChips(state, ageSec = null) {
+  return state && state !== 'nominal'
+    ? [{ label: feedStateLabel(state, ageSec) }]
+    : [];
 }
 
 /** '{label} on' / '{label} off' as the card shows it. */
@@ -520,7 +598,7 @@ function setLayerVisibility(result, args = {}) {
     };
   }
   const on = result.enabled !== false;
-  const tag = on ? feedTag(result.feedState) : null;
+  const tag = on ? feedTag(result.feedState, result.ageSec) : null;
   const say =
     tag === 'feed unavailable'
       ? `${label} on, but its feed is unavailable.`
@@ -529,7 +607,7 @@ function setLayerVisibility(result, args = {}) {
     say,
     display: {
       title: switchedTitle(shownLayerLabel(result), on),
-      chips: on ? feedChips(result.feedState) : [],
+      chips: on ? feedChips(result.feedState, result.ageSec) : [],
       sources: shownSources(result.source),
     },
   };
@@ -542,8 +620,16 @@ function flyToLocation(result) {
     t('there');
   if (result?.cancelled) return null;
   if (!result?.ok) {
+    // A miss and an outage are said apart; an outage never claims there is
+    // no such place.
+    const say =
+      result?.code === 'PLACE_SEARCH_UNAVAILABLE'
+        ? "Place search isn't answering right now; try again in a moment."
+        : result?.code === 'PLACE_NOT_FOUND'
+          ? `No place called ${label} was found.`
+          : sentence(`Couldn't find ${label}`);
     return {
-      say: sentence(`Couldn't find ${label}`),
+      say,
       display: { title, lines: errorLines(result) },
     };
   }
@@ -572,6 +658,10 @@ function frameOverhead(result) {
     const error = result?.error || '';
     let say;
     if (/not enabled/i.test(error)) say = `The ${noun} layer is off.`;
+    else if (result?.code === 'NOT_READY')
+      say = `The ${noun} layer is still loading.`;
+    else if (result?.code === 'OUTSIDE_COVERAGE' && result.coverageNote)
+      say = sentence(spokenLabel(result.coverageNote, 240));
     else if (result?.count === 0 && radius)
       say = `No ${noun} within ${radius}.`;
     else if (/unknown target/i.test(error)) say = "I can't frame that layer.";
@@ -638,7 +728,7 @@ function selectNearestAircraft(result) {
       display: {
         title: nearestTitle(result?.layerId),
         lines: errorLines(result),
-        chips: feedChips(feed.state),
+        chips: feedChips(feed.state, feed.ageSec),
         sources,
       },
     };
@@ -647,13 +737,16 @@ function selectNearestAircraft(result) {
   const name = spokenLabel(aircraft.callsign || result.label || aircraft.id);
   const distance = kilometers(aircraft.distanceKm);
   const altitude = feet(aircraft.altitudeM);
-  const tag = feedTag(feed.state);
+  const tag = feedTag(feed.state, feed.ageSec);
+  // A refresh that failed: the aircraft is from what was loaded before it.
+  const unrefreshed = feed.refreshed === false;
   const say = sentence(
     [
       `Selected ${name}`,
       distance ? `${distance} from ${location}` : null,
       altitude,
       tag,
+      unrefreshed ? 'refresh failed' : null,
     ]
       .filter(Boolean)
       .join(', '),
@@ -675,7 +768,10 @@ function selectNearestAircraft(result) {
             })
           : null,
       ].filter(Boolean),
-      chips: feedChips(feed.state),
+      chips: feedChips(feed.state, feed.ageSec),
+      ...(unrefreshed
+        ? { notes: [t('Refresh failed: from the last update')] }
+        : {}),
       sources,
     },
     referents: [
@@ -900,7 +996,7 @@ function getCurrentViewState(result) {
     .filter((layer) => feedTag(layer.feedState))
     .map(
       (layer) =>
-        `${spokenLabel(layer.name || layer.id, 24)} ${feedTag(layer.feedState)}`,
+        `${spokenLabel(layer.name || layer.id, 24)} ${feedTag(layer.feedState, layer.ageSec)}`,
     );
   const style = spokenLabel(result.style || 'normal', 20);
   const parts = [
@@ -920,7 +1016,7 @@ function getCurrentViewState(result) {
       title: t('View state'),
       lines: enabled.map(
         (layer) =>
-          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal')}`,
+          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
       ),
     },
     schedule: 'silent',
@@ -985,6 +1081,12 @@ function annotateMap(result) {
   };
 }
 
+/** How the spoken line names a filtered field a record has no value for. */
+const UNKNOWN_VALUE_WORDS = Object.freeze({
+  routeDestination: 'destination',
+  routeOrigin: 'origin',
+});
+
 function analystQuery(result) {
   if (!result?.ok || result.cancelled) return null;
   const headline = analystHeadline(result);
@@ -992,7 +1094,12 @@ function analystQuery(result) {
     result.feedState ||
     result.feedProvenance?.overall ||
     result.coverage?.feedProvenance?.overall;
-  const tag = feedTag(state);
+  const tag = feedTag(
+    state,
+    staleProvenanceAgeSec(
+      result.feedProvenance || result.coverage?.feedProvenance,
+    ),
+  );
   const scope = spokenLabel(result.scopeLabel || '', 96);
   const answer =
     tag === 'feed unavailable'
@@ -1016,8 +1123,33 @@ function analystQuery(result) {
     outsideCount > 0
       ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
       : '';
+  // Records with no value for a filtered field are not counted; say how many.
+  const unknownWords = [
+    ...new Set(
+      Object.keys(result.summary?.unknown || {}).map(
+        (field) => UNKNOWN_VALUE_WORDS[field] || 'value',
+      ),
+    ),
+  ];
+  const unknownRecords = result.summary?.unknownRecords;
+  const unknown = unknownRecords
+    ? ` ${unknownRecords.toLocaleString('en-US')} not counted: ${unknownWords.join(' or ')} unknown.`
+    : '';
+  // Layers whose read failed, said apart from those still loading.
+  const failedLayers = (
+    Array.isArray(result.layersUnavailable) ? result.layersUnavailable : []
+  )
+    .map((layer) => spokenLabel(layer, 24))
+    .filter(Boolean);
+  const failed = failedLayers.length
+    ? ` ${listPhrase(failedLayers)} unavailable.`
+    : '';
+  // Layers with no data at the time: where their data is.
+  const coverageNote = result.coverageNote
+    ? ` ${sentence(spokenLabel(result.coverageNote, 240))}`
+    : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${unknown}${outside}${filtered}${failed}${coverageNote}`,
   };
 }
 
@@ -1137,7 +1269,7 @@ const STEP_TITLES = Object.freeze({
   spotlight_entities: msg('Spotlight matching entities'),
   clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
-  next_satellite_pass: msg('Next pass of a satellite'),
+  next_satellite_pass: msg('Satellite overhead pass'),
   run_workflow: msg('Run a workflow'),
 });
 

@@ -21,6 +21,7 @@ import {
   scopePoint,
 } from '../workflows/coreWorkflows.js';
 import { createRunArtifacts } from '../workflows/artifacts.js';
+import { cardMarkId, isShownDrawing } from '../workflows/placeScope.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
 import { sharedLocation } from '../ui/panelContext.js';
@@ -134,7 +135,7 @@ function marksFor(pathMarks, artifact) {
  * rings apart), which `positions` flattens.
  */
 export function drawnScopeOf(mark) {
-  if (mark?.manual !== true || mark.hidden || mark.owner) return null;
+  if (!isShownDrawing(mark)) return null;
   const name = mark.name || drawMarkFallbackName(mark);
   const own = (scope) => ({
     ...scope,
@@ -198,26 +199,27 @@ export function drawnScope(marks = []) {
 
 /**
  * Where a run can start now, best first: the selected item with a
- * position, the drawn pins and shapes (newest first), the view. A moving item (an
+ * position, the drawn pins and shapes (newest first), the view, then the
+ * outlines resolve_area drew. A moving item (an
  * aircraft, a ship, a satellite) is marked `moving`; a view with no ground
  * in it is no place.
- * @param {{card?: object, view?: object, marks?: object[]}} now
+ * @param {{card?: object, view?: object, marks?: object[],
+ *   selectedMarkId?: string|null}} now `selectedMarkId`: the mark picked on
+ *   the map or in Areas, before a drawn shape's open card.
  * @returns {{key: string, label: string, detail?: string, markId?: string,
  *   selected?: boolean, scope: object}[]}
  */
-export function runScopes({ card, view, marks } = {}) {
+export function runScopes({ card, view, marks, selectedMarkId: picked } = {}) {
   const scopes = [];
   const identity = card?.identity;
   const lat = identity?.lat ?? card?.lat;
   const lon = identity?.lon ?? card?.lon;
-  // A drawn shape's own card (src/ui/placeCard.js drawnPlaceIdentity): the
-  // shape is the place, listed first below, not a point at its centre.
-  const selectedMarkId =
-    typeof identity?.id === 'string' && identity.id.startsWith('drawn:')
-      ? identity.id.slice('drawn:'.length)
-      : null;
+  // A drawn shape's own card: the shape is the place, listed first below, not
+  // a point at its centre.
+  const shapeOfCard = cardMarkId(card);
+  const selectedMarkId = picked ?? shapeOfCard;
   if (
-    !selectedMarkId &&
+    !shapeOfCard &&
     identity?.layerId &&
     identity.id != null &&
     Number.isFinite(lat) &&
@@ -247,8 +249,8 @@ export function runScopes({ card, view, marks } = {}) {
   // Every drawn shape, the newest under its own key `drawn`: the one whose
   // card is open first, marked `selected`, then newest first; each carries
   // its size, or a pin where it is, for Setup to show.
-  const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
-    key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
+  const option = ({ mark, scope }, key) => ({
+    key,
     label: t('Drawn: {name}', { name: scope.name }),
     detail:
       scope.geometry === 'point'
@@ -257,10 +259,22 @@ export function runScopes({ card, view, marks } = {}) {
     markId: mark.id,
     ...(mark.id === selectedMarkId ? { selected: true } : {}),
     scope,
-  }));
+  });
+  // An outline resolve_area drew (`origin: 'area'`) is not the person's
+  // shape: it never takes the `drawn` key or "here", and comes after the
+  // view, where run_workflow's areaId still finds it.
+  const found = drawnScopes(marks);
+  const drawn = found
+    .filter(({ mark }) => mark.origin !== 'area')
+    .map((each, index) =>
+      option(each, index === 0 ? 'drawn' : `drawn:${each.mark.id}`),
+    );
+  const resolved = found
+    .filter(({ mark }) => mark.origin === 'area')
+    .map((each) => option(each, `area:${each.mark.id}`));
   scopes.push(
-    ...drawn.filter((option) => option.selected),
-    ...drawn.filter((option) => !option.selected),
+    ...[...drawn, ...resolved].filter((each) => each.selected),
+    ...drawn.filter((each) => !each.selected),
   );
   const rect = view?.rect;
   if (
@@ -282,6 +296,7 @@ export function runScopes({ card, view, marks } = {}) {
         name: t('This view'),
       },
     });
+  scopes.push(...resolved.filter((each) => !each.selected));
   return scopes;
 }
 
@@ -443,6 +458,7 @@ export function installWorkflows({
       card: shareableCard(),
       view: currentView ? currentView() : cards.view,
       marks: annotations?.list?.() ?? [],
+      selectedMarkId: annotations?.getSelectedId?.() ?? null,
     });
   store.connect({
     runs,

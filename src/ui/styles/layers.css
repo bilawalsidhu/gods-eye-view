@@ -784,6 +784,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   margin-left: 34px;
   margin-right: 10px;
 }
+/* The over-limit card starts under Import's name and takes the row's width. */
+#utilities-panel .utilities-tools .geo-import-over {
+  margin-left: 34px;
+}
 
 /* TOOLS reads as Data Layers does: a heading per section. */
 .tools-section + .tools-section,
@@ -849,8 +853,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-weight: 600;
   letter-spacing: 0.02rem;
 }
-/* "Setup · Next pass of a satellite" does not fit the panel: it wraps
-   rather than losing the workflow's name. */
+/* A long workflow name in Setup's head wraps rather than being cut. */
 .run-setup .run-setup__head .view-context__block-name {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -884,6 +887,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+/* A heading over a group of fields (Directions' Avoid), a step above their
+   labels, as the agreed Setup draws it. */
+.run-setup__heading {
+  margin: 4px 0 -2px;
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
 }
 .run-setup__new-area-shapes {
@@ -972,6 +984,53 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-size: 9px;
   letter-spacing: 1.2px;
   text-transform: uppercase;
+}
+/* A place field (Directions' From and To): the text box and, beside it, the
+   pick-on-globe button; the place search's suggestions open under the box. */
+.run-setup__place-row {
+  position: relative;
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.run-setup .run-setup__place-pick {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 18px;
+}
+.run-setup__place-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 28px;
+  z-index: 5;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.run-setup__place-list > li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.run-setup__place-list > li:is(:hover, [aria-selected='true']) {
+  background: rgba(0, 212, 255, 0.12);
+}
+.run-setup__place-name {
+  color: var(--text-primary);
+}
+.run-setup__place-where {
+  font-size: 0.62rem;
+  color: var(--text-secondary);
 }
 /* Chips, segmented and slider options: the Data Layers rows' controls, set
    flush with the card's other fields. */
@@ -1064,6 +1123,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__picks-list .run-setup__pick {
   gap: 8px;
+  color: var(--text-primary);
   padding: 4px 8px;
   border-radius: 5px;
   white-space: nowrap;
@@ -1074,6 +1134,42 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__picks-list .ui-checkbox__input {
   accent-color: var(--accent);
+}
+/* A group's head (a mission): small capitals, its tick at the end. */
+.run-setup__picks-list .run-setup__picks-group {
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 8px 2px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-setup__picks-list .run-setup__picks-group:first-child {
+  margin-top: 0;
+}
+/* The head's note ("10 m") keeps its case: an upper-case M reads as megametres. */
+.run-setup__picks-list .run-setup__picks-note {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.run-setup__picks-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding: 4px 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.run-setup__picks-foot .run-setup__picks-clear,
+.run-setup__picks-foot .run-setup__picks-done {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
 }
 /* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
 .run-setup__veil {

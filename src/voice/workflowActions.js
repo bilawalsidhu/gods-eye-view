@@ -6,8 +6,14 @@
  * drew, or a drawn one) with a buffer. The run shows in Context ▸ Runs as
  * any other does; the camera stays where it is.
  */
+import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
-import { placeScope } from '../workflows/placeScope.js';
+import {
+  DRAWN_WORDS,
+  drawnOption,
+  namedAreaOption,
+  placeScope,
+} from '../workflows/placeScope.js';
 import {
   defaultParams,
   findWorkflow,
@@ -25,7 +31,7 @@ const refusal = (code, say, extra = {}) => ({
 });
 const NO_SCOPE = {
   selected: 'Nothing with a position is selected.',
-  drawn: 'No shape is drawn.',
+  drawn: 'Draw or select a shape first.',
 };
 
 /** Answers that are a spot, not an area: typed coordinates, a landmark. */
@@ -48,18 +54,54 @@ function foundPlace(place, said) {
   };
 }
 
+/** Whether a workflow's Setup has a satellite field (Satellite pass, Imaging passes). */
+const takesSatellite = (def) =>
+  (def.controls ?? []).some((control) => control.param === 'satellite');
+
+/** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
+const AREA_VERTICES = 4000;
+
+/**
+ * An area resolve_area drew, as a run's scope over every part it resolved,
+ * not over its drawing (at most 24 parts), simplified to AREA_VERTICES; the
+ * drawn scope when the area is no longer stored (the page reloaded since).
+ */
+function resolvedArea(scope, record) {
+  if (!scope.resolvedAreaId || !record?.geometry) return scope;
+  const { parts } = displayParts(record.geometry, {
+    maxVertices: AREA_VERTICES,
+    maxParts: Infinity,
+  });
+  if (!parts.length) return scope;
+  const polygons = parts.map(({ outer, holes }) => [outer, ...holes]);
+  return {
+    ...scope,
+    geometry: 'polygon',
+    // A ring repeats its first point at the end.
+    positions: parts.flatMap(({ outer }) =>
+      outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    ),
+    outline:
+      polygons.length === 1
+        ? { type: 'Polygon', coordinates: polygons[0] }
+        : { type: 'MultiPolygon', coordinates: polygons },
+  };
+}
+
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
- * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number}} args
+ * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number, satellite?: string}} args
  *   A place may be coordinates as said; the place search reads them. An
  *   `areaId` names an area on the map and wins over place and where.
- * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat'}} options
+ * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
+ *   areaOf?: (areaId: string) => ?{geometry: Array}}} options `areaOf` gives
+ *   the stored area resolve_area drew (src/data/areaStore.js).
  */
 export async function runWorkflowAction(
   workflows,
   args,
-  { placeSearch, signal, origin = 'voice' } = {},
+  { placeSearch, signal, origin = 'voice', areaOf = null } = {},
 ) {
   if (!workflows?.registry || typeof workflows.start !== 'function')
     return refusal('UNAVAILABLE', 'Workflows are unavailable in this host.', {
@@ -75,8 +117,16 @@ export async function runWorkflowAction(
         workflows: defs.map((each) => each.workflowId),
       },
     );
+  // A satellite named for the run: only a workflow whose Setup asks for one
+  // takes it, before its place is looked up.
+  const satellite = String(args.satellite ?? '').trim();
+  if (satellite && !takesSatellite(def))
+    return refusal('NO_SATELLITE', `${def.title} does not take a satellite.`);
   let scope;
   const areaId = String(args.areaId ?? '').trim();
+  const said = String(args.place ?? '').trim();
+  // "my area" or "the drawn area" sent as the place: the drawn shape.
+  const saysDrawn = DRAWN_WORDS.test(said);
   if (areaId) {
     scope = workflows
       .scopes()
@@ -90,34 +140,51 @@ export async function runWorkflowAction(
         'AREA_NOT_FOUND',
         'That area is not on the map: draw it first.',
       );
-  } else if (String(args.place ?? '').trim()) {
-    const said = String(args.place).trim();
-    let place = null;
-    try {
-      ({ place } = await placeSearch.geocode(said, { signal }));
-    } catch {
+    if (typeof areaOf === 'function')
+      scope = resolvedArea(scope, areaOf(scope.resolvedAreaId));
+  } else if (said && !saysDrawn) {
+    // An area the person named so comes before the map's place.
+    const yours = namedAreaOption(workflows.scopes(), said)?.scope;
+    if (yours) {
+      scope =
+        typeof areaOf === 'function' && yours.resolvedAreaId
+          ? resolvedArea(yours, areaOf(yours.resolvedAreaId))
+          : yours;
+    } else {
+      let place = null;
+      try {
+        ({ place } = await placeSearch.geocode(said, { signal }));
+      } catch {
+        if (signal?.aborted)
+          return refusal('CANCELLED', 'This request was superseded.', {
+            cancelled: true,
+          });
+      }
       if (signal?.aborted)
         return refusal('CANCELLED', 'This request was superseded.', {
           cancelled: true,
         });
+      scope = place ? placeScope(foundPlace(place, said)) : null;
+      if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
     }
-    if (signal?.aborted)
-      return refusal('CANCELLED', 'This request was superseded.', {
-        cancelled: true,
-      });
-    scope = place ? placeScope(foundPlace(place, said)) : null;
-    if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
   } else {
     const options = workflows.scopes();
-    const where = args.where && args.where !== 'here' ? args.where : null;
+    const where = saysDrawn
+      ? 'drawn'
+      : args.where && args.where !== 'here'
+        ? args.where
+        : null;
     // Here: the first place the workflow takes (a moving item is no
     // observer for a satellite pass).
+    // Drawn: the shape whose card is open, else the newest.
     scope = (
-      where
-        ? options.find(
-            (o) => o.key === where || (where === 'selected' && o.selected),
-          )
-        : options.find((o) => scopeFits(def, o.scope))
+      where === 'drawn'
+        ? drawnOption(options)
+        : where
+          ? options.find(
+              (o) => o.key === where || (where === 'selected' && o.selected),
+            )
+          : options.find((o) => scopeFits(def, o.scope))
     )?.scope;
     if (!scope)
       return refusal(
@@ -127,6 +194,8 @@ export async function runWorkflowAction(
       );
   }
   const params = defaultParams(def, args.workflow);
+  // Over the phrase's own satellite ("next ISS pass").
+  if (satellite) params.satellite = satellite;
   // A buffer only where it applies: an area, line or pin, on a workflow that
   // takes one; the run checks its limits.
   if (

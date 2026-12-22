@@ -854,6 +854,30 @@ test('a dashed outline becomes an approximate area with no size', async () => {
   assert.deepEqual(board.removed, ['m1']);
 });
 
+test('an outline resolve_area drew is listed after the view, never as the drawn shape or here', () => {
+  const view = { rect: { west: -98, south: 30, east: -97, north: 31 } };
+  const mine = area({ id: 'a1', name: 'Depot' });
+  const paris = area({
+    id: 'a2',
+    name: 'Paris',
+    origin: 'area',
+    areaId: 'osm:r7444',
+  });
+  const scopes = runScopes({ view, marks: [mine, paris] });
+  assert.deepEqual(
+    scopes.map((s) => s.key),
+    ['drawn', 'view', 'area:a2'],
+    'the hand-drawn shape stays `drawn`; the resolved outline comes last',
+  );
+  assert.equal(scopes[0].scope.name, 'Depot');
+  assert.equal(scopes[2].scope.resolvedAreaId, 'osm:r7444');
+  assert.deepEqual(
+    runScopes({ view, marks: [paris] }).map((s) => s.key),
+    ['view', 'area:a2'],
+    'alone, it still does not come before the view',
+  );
+});
+
 test('a resolved area’s scope keeps its board id', () => {
   const square = [
     [0, 0],
@@ -1009,4 +1033,27 @@ test('an application opening Setup on the selected item ends a New area still be
   finish(null);
   await drawing;
   assert.equal(store.setupScopeKey, 'selected', 'still on the item');
+});
+
+test('a shape picked on the map or in Areas is the selected one, before an open card', () => {
+  const view = { rect: { west: 0, south: 0, east: 2, north: 2 } };
+  const yard = area({ id: 'a1', name: 'Yard' });
+  const depot = area({ id: 'a2', name: 'Depot' });
+  const listed = (now) =>
+    runScopes({ marks: [yard, depot], view, ...now })
+      .filter((option) => option.markId)
+      .map(({ markId, selected }) => [markId, Boolean(selected)]);
+  assert.deepEqual(listed({ selectedMarkId: 'a1' }), [
+    ['a1', true],
+    ['a2', false],
+  ]);
+  const depotCard = { title: 'Depot', identity: { id: 'drawn:a2' } };
+  assert.deepEqual(listed({ card: depotCard }), [
+    ['a2', true],
+    ['a1', false],
+  ]);
+  assert.deepEqual(listed({ card: depotCard, selectedMarkId: 'a1' }), [
+    ['a1', true],
+    ['a2', false],
+  ]);
 });

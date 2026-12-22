@@ -9,6 +9,7 @@ import { seek, setRate, mergeHistory } from '../../data/contactPlayback.js';
 import { getRegisteredTransitFeed } from '../../data/transitFeeds.js';
 import { transitIconCacheSize } from '../../data/transitIcons.js';
 import { hypot3 } from '../../geo/vector.js';
+import { realClock } from '../../data/layerClock.js';
 
 /**
  * Test seams. Each one reaches into THIS instance's state, so a test that
@@ -17,6 +18,8 @@ import { hypot3 } from '../../geo/vector.js';
  * @returns {object}
  */
 export function createTesting({ state, parts }) {
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
   let stopProbe = null;
   /** Stop a running frame probe, resolving it with what it has. */
   function stopFrameProbe() {
@@ -140,11 +143,11 @@ export function createTesting({ state, parts }) {
       state._activeFeeds.clear();
       for (const key of state._vehicles.keys())
         parts.ingestion.removeVehicle(key);
-      clearTimeout(state._cameraDebounceTimer);
+      clock().clear(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
       const feed = getRegisteredTransitFeed('mbta');
-      const now = Date.now(),
-        mono = performance.now();
+      const now = clock().wall(),
+        mono = clock().mono();
       const cols = Math.ceil(Math.sqrt(count));
       const vehicles = Array.from({ length: count }, (_, i) => ({
         id: `qa-${i}`,
@@ -187,6 +190,9 @@ export function createTesting({ state, parts }) {
             },
           );
         }
+        // Fixes written here, not by a poll: a host that keeps copies of
+        // the feed's vehicles reads them again.
+        parts.ingestion.invalidateRecords?.(entry.feedId);
         mergeHistory(
           entry.track,
           Array.from({ length: 119 }, (_, i) => {
@@ -224,7 +230,7 @@ export function createTesting({ state, parts }) {
         parts.rendering.placeSample(entry);
       }
       parts.rendering.flushMarkers();
-      clearTimeout(state._floorTimer);
+      clock().clear(state._floorTimer);
       state._floorTimer = null;
       // Establish the fixture clock without the live re-entry reset.
       for (const entry of state._vehicles.values()) state._visible.add(entry);
@@ -238,8 +244,8 @@ export function createTesting({ state, parts }) {
       };
     },
     _resetTransitFixtureClockForTest() {
-      const now = Date.now(),
-        mono = performance.now();
+      const now = clock().wall(),
+        mono = clock().mono();
       for (const entry of state._vehicles.values()) {
         // A backwards QA seek revisits paths pruned during the timing run.
         // Rebuild the same explicitly flat fixture surface before allocation QA.
