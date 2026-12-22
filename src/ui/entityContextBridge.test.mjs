@@ -2765,6 +2765,221 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
   assert.equal(store.view.corners, null);
 });
 
+// Inspect's centre and corners can come from the GPU a frame or two after
+// they are asked for: nothing waits for them, they are published when they
+// arrive, and the view is the one the same hits picked synchronously give.
+function asyncViewFixture(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const { port, emit } = fakeCameraPort({
+    viewRectangle: { west: -1, east: 1, south: -1, north: 1 },
+  });
+  const unbind = bindRenderer(viewer, { camera: port });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let skyUntil = 0.25;
+  const ground = (_, x, y) =>
+    x === 1 && y < skyUntil ? null : { lat: 1 - 2 * y, lon: 2 * x - 1 };
+  const syncPicks = [];
+  const reads = [];
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: (...args) => {
+      syncPicks.push(args.slice(1));
+      return ground(...args);
+    },
+    pickWorldAsync: (_, points) => {
+      const { promise, resolve, reject } = Promise.withResolvers();
+      reads.push({
+        points,
+        // The GPU's answer: what the frame had at each point.
+        answer: () => resolve(points.map(([x, y]) => ground(_, x, y))),
+        // The renderer went away first.
+        drop: () => resolve(null),
+        fail: () => reject(new Error('depth read timed out')),
+      });
+      return promise;
+    },
+  });
+  const published = [];
+  const setView = store.setView;
+  store.setView = (view, options) => {
+    published.push(options.settled);
+    setView(view, options);
+  };
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  return {
+    store,
+    emit,
+    reads,
+    syncPicks,
+    published,
+    setSky: (y) => (skyUntil = y),
+  };
+}
+
+test("Inspect's view read without waiting on the GPU is published when it arrives, as a synchronous read gives it", async (t) => {
+  const { store, reads, syncPicks, published, emit, setSky } =
+    asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0].points, [
+    [0.5, 0.5],
+    [0, 0],
+    [0, 1],
+    [1, 1],
+    [1, 0],
+    [0, 0.25],
+    [0, 0.5],
+    [0, 0.75],
+    [1, 0.25],
+    [1, 0.5],
+    [1, 0.75],
+  ]);
+  assert.equal(store.view, null, 'nothing is published before the answer');
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(syncPicks, [], 'no synchronous pick');
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(store.view.center, { lat: 0, lon: 0 });
+  assert.deepEqual(store.view.corners, [
+    { lat: 1, lon: -1 },
+    { lat: -1, lon: -1 },
+    { lat: -1, lon: 1 },
+    { lat: 0.5, lon: 1, edge: true },
+  ]);
+  setSky(1);
+  emit('moveEnd');
+  reads[1].answer();
+  await setImmediate();
+  assert.equal(store.view.corners, null, 'a top corner with no side hit');
+  assert.deepEqual(syncPicks, []);
+});
+
+test('an answer from the GPU keeps the settle of its read, unless the camera moved since or a later read supersedes it', async (t) => {
+  const { reads, published, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  emit('moveStart');
+  assert.equal(reads.length, 2, 'a moving read');
+  reads[1].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, false]);
+  // A change reads at once, or when its second is up.
+  emit('changed');
+  if (reads.length === 2) t.mock.timers.tick(1000);
+  assert.equal(reads.length, 3);
+  reads[2].answer();
+  await setImmediate();
+  emit('moveEnd');
+  assert.equal(reads.length, 4, 'the settled read');
+  // The camera moves again before its answer; within the second, no read.
+  emit('changed');
+  assert.equal(reads.length, 4);
+  reads[3].answer();
+  await setImmediate();
+  assert.deepEqual(
+    published,
+    [true, false, false, false],
+    'the settled read is published unsettled',
+  );
+  // The moving read, then the quiet one: the earlier answer is superseded.
+  t.mock.timers.tick(1300);
+  assert.equal(reads.length, 6);
+  reads[4].answer();
+  await setImmediate();
+  assert.equal(published.length, 4);
+  reads[5].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, false, false, false, true]);
+});
+
+test('a failed read falls back to picking point by point only when it is the newest; a dropped one publishes nothing', async (t) => {
+  const { store, reads, syncPicks, published, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  emit('moveEnd');
+  assert.equal(reads.length, 2);
+  reads[0].fail();
+  await setImmediate();
+  assert.deepEqual(syncPicks, [], 'a superseded read does no picking');
+  assert.deepEqual(published, []);
+  reads[1].fail();
+  await setImmediate();
+  assert.deepEqual(
+    syncPicks,
+    [
+      [0.5, 0.5],
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+      [1, 0.25],
+    ],
+    'the centre, the corners, then the side down from the missed corner',
+  );
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(store.view.corners.at(-1), {
+    lat: 0.5,
+    lon: 1,
+    edge: true,
+  });
+  syncPicks.length = 0;
+  emit('moveEnd');
+  reads[2].drop();
+  await setImmediate();
+  assert.deepEqual(syncPicks, []);
+  assert.deepEqual(published, [true]);
+});
+
+test('a throw while publishing an answer is reported, not swallowed', async (t) => {
+  const { store, reads } = asyncViewFixture(t);
+  const reported = [];
+  const reportError = globalThis.reportError;
+  globalThis.reportError = (error) => reported.push(error);
+  t.after(() => (globalThis.reportError = reportError));
+  const broken = new Error('setView broke');
+  store.setView = () => {
+    throw broken;
+  };
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(reported, [broken]);
+});
+
+test('without asynchronous picks, or with Inspect hidden by the time they arrive, the view is read as before', async (t) => {
+  const { store, reads, published, syncPicks, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  document.body.classList.add('ui-clean-view');
+  t.after(() => document.body.classList.remove('ui-clean-view'));
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(published, [], 'hidden: dropped');
+  assert.equal(store.view, null);
+  document.body.classList.remove('ui-clean-view');
+  await setImmediate();
+  assert.equal(reads.length, 2, 'showing Inspect reads again');
+  reads[1].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(syncPicks, []);
+  reads.length = 0;
+  emit('moveEnd');
+  assert.equal(reads.length, 1);
+});
+
 test('no view reads while the opening plays; one when it ends', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
@@ -2814,6 +3029,76 @@ test('no view reads while the opening plays; one when it ends', (t) => {
   release();
   assert.ok(picks > 0, 'the view is read when the opening ends');
   assert.notEqual(store.view, null);
+});
+
+// The phone shell keeps Context's disclosure open while another sheet, or
+// none, covers it: the camera's moves read nothing from the GPU until the
+// Context sheet shows Inspect, which then reads the view at once.
+test('a hidden Inspect reads no view while the camera moves; showing it reads at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const { port, emit } = fakeCameraPort();
+  const unbind = bindRenderer(viewer, { camera: port });
+  const picks = [];
+  const body = document.body;
+  body.classList.add('mobile-shell');
+  body.setAttribute('data-mobile-sheet', 'layers');
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: (_, x, y) => {
+      picks.push([x, y]);
+      return { lon: x - 0.5, lat: y - 0.5 };
+    },
+  });
+  t.after(() => {
+    disconnect();
+    body.classList.remove('mobile-shell');
+    body.removeAttribute('data-mobile-sheet');
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  emit('changed');
+  t.mock.timers.tick(1300);
+  emit('changed');
+  t.mock.timers.tick(1300);
+  emit('moveEnd');
+  body.removeAttribute('data-mobile-sheet');
+  await setImmediate();
+  emit('changed');
+  t.mock.timers.tick(1300);
+  assert.deepEqual(
+    picks,
+    [],
+    'no pick while the flag says open and no sheet shows it',
+  );
+  assert.equal(store.view, null);
+  body.setAttribute('data-mobile-sheet', 'context');
+  await setImmediate();
+  await nextTick();
+  assert.equal(
+    picks.length,
+    5,
+    'the Context sheet reads the centre and corners at once',
+  );
+  assert.equal(store.view.corners.length, 4);
+  body.setAttribute('data-mobile-sheet', 'layers');
+  await setImmediate();
+  await nextTick();
+  picks.length = 0;
+  emit('changed');
+  t.mock.timers.tick(1300);
+  assert.deepEqual(picks, [], 'leaving the sheet stops the reads again');
 });
 
 test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnibar still reads its centre', async (t) => {

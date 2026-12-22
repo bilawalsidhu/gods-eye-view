@@ -50,7 +50,7 @@ function drawn() {
     out.rows = ['one', 'two', 'ground'].map((id) => gpu.row(id));
     return out;
   };
-  return { set, rows };
+  return { set, rows, gpu: () => part.sets.get('icons:moved').gpu.set };
 }
 
 /** The moves of step `step`: 'one' turns from a lerp to an arc and back,
@@ -181,4 +181,109 @@ test('a move refused owes no drawn', () => {
   );
   scene.render?.();
   assert.equal(drawnCount, 0);
+});
+
+test('moves, items, column writes and rebases in any order draw what the same writes as items draw', () => {
+  // A seeded random walk (mulberry32), so a failure names its seed.
+  const random = (seed) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const ids = ['one', 'two', 'ground', 'four'];
+  const julian = (ms) => Cesium.JulianDate.fromDate(new Date(ms));
+  let steps = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const rand = random(seed);
+    const a = drawn();
+    const b = drawn();
+    const looks = Object.fromEntries(
+      ids.map((id) => [
+        id,
+        { ...look, ...(id === 'ground' ? { height: 'clampGround' } : {}) },
+      ]),
+    );
+    const motionAt = (step, k) => {
+      const r = rand();
+      return r < 0.45
+        ? lerp(step, k + step * 0.01)
+        : r < 0.9
+          ? arc(step, k + step * 0.01)
+          : undefined;
+    };
+    const first = ids.map((id, k) => ({
+      ...looks[id],
+      id,
+      pos: at(-97 + k, 30),
+      motion: lerp(0, k),
+    }));
+    a.set.set(first.map((item) => structuredClone(item)));
+    b.set.set(first.map((item) => structuredClone(item)));
+    // One reused move, as a caller reading columns gives it.
+    const reused = {};
+    // Whether each id shows, as the last column write left it: a move
+    // keeps it, an item says it.
+    const shows = Object.fromEntries(ids.map((id) => [id, true]));
+    for (let step = 1; step <= 40; step++) {
+      const r = rand();
+      if (r < 0.5) {
+        const moves = [];
+        for (const [k, id] of ids.entries())
+          if (rand() < 0.6) {
+            const motion = motionAt(step, k);
+            moves.push({
+              id,
+              pos: at(-97 + k + step * 0.01, 30),
+              course: rand() < 0.5 ? step : undefined,
+              ...(motion ? { motion } : {}),
+              ...(rand() < 0.3
+                ? { courseGlide: { fromCourseDeg: step, t0: NOW, rateDps: 2 } }
+                : {}),
+            });
+          }
+        assert.equal(
+          a.set.moveIcons(moves.length, (k) => {
+            for (const key of Object.keys(reused)) delete reused[key];
+            return Object.assign(reused, structuredClone(moves[k]));
+          }),
+          true,
+        );
+        b.set.upsert(
+          moves.map((move) => ({
+            ...looks[move.id],
+            show: shows[move.id],
+            ...move,
+          })),
+        );
+      } else if (r < 0.65) {
+        // A new look as an item, moving as it was last moved or handed over.
+        const id = ids[Math.floor(rand() * ids.length)];
+        looks[id] = { ...looks[id], scale: 1 + Math.floor(rand() * 4) / 4 };
+        const k = ids.indexOf(id);
+        const item = {
+          ...looks[id],
+          show: shows[id],
+          id,
+          pos: at(-97 + k, 30.2),
+          motion: motionAt(step, k) ?? lerp(step, k),
+        };
+        a.set.upsert([structuredClone(item)]);
+        b.set.upsert([structuredClone(item)]);
+      } else if (r < 0.8) {
+        // A column write of visibility alone.
+        const shown = new Uint8Array(ids.map(() => (rand() < 0.8 ? 1 : 0)));
+        for (const [k, id] of ids.entries()) shows[id] = shown[k] === 1;
+        a.set.setColumns({ ids, shown });
+        b.set.setColumns({ ids, shown: shown.slice() });
+      } else {
+        // A frame far off moves the epoch; every moving row written again.
+        const ms = NOW + Math.floor(rand() * 10) * 86_400_000;
+        for (const d of [a, b]) d.gpu().rebase(julian(ms));
+      }
+      assert.deepEqual(a.rows(), b.rows(), `seed ${seed} step ${step}`);
+      steps++;
+    }
+  }
+  assert.equal(steps, 1200);
 });

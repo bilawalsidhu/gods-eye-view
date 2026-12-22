@@ -145,9 +145,13 @@ export function applicationViewerOptions(
     // The globe is 3D-only; skips 2D/Columbus polyline & geometry duplication.
     scene3DOnly: true,
     // Cesium renders into its own MSAA FBO (`msaaSamples`) and blits to the
-    // default canvas backbuffer, so canvas-level antialias is redundant.
+    // default canvas backbuffer, so canvas-level antialias is redundant. The
+    // drawing buffer is not kept: every reader of the globe's pixels draws a
+    // frame and reads it in the same task (`capture`, `readPixels` after
+    // `frame.renderNow()`), so keeping it would only copy the whole frame
+    // each time one is presented.
     contextOptions: {
-      webgl: { preserveDrawingBuffer: true, antialias: false },
+      webgl: { preserveDrawingBuffer: false, antialias: false },
     },
     showRenderLoopErrors,
   };

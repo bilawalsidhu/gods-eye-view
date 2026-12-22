@@ -686,6 +686,13 @@ export function createStubRenderer(options = {}) {
       },
       enumerable: true,
     });
+    // `backgroundLines`: the stub builds every write at once, a line set
+    // made with `build: 'background'` too, so every set is ready.
+    if (capabilities.has('backgroundLines'))
+      Object.defineProperty(handle, 'ready', {
+        get: () => true,
+        enumerable: true,
+      });
     // `setDrawn`: a shape or line set's latest write is drawn by the next
     // render while the set shows: 'drawn' then, once.
     if (
@@ -1696,6 +1703,20 @@ export function createStubRenderer(options = {}) {
       return rayEllipsoid(ray);
     },
   };
+  // Depth reads without waiting: the stub's depth is the ellipsoid, answered
+  // as the reads a renderer resolves later would be.
+  if (capabilities.has('pickPosition'))
+    query.pickPositionsAsync = (points) =>
+      Promise.resolve(
+        points.map(({ x, y }) => {
+          const ellipsoid = query.pickEllipsoid(x, y);
+          return {
+            position: query.pickPosition(x, y),
+            ellipsoid,
+            globe: ellipsoid ? null : query.pickGlobe(pickRay(x, y)),
+          };
+        }),
+      );
   // The stub's only surface is the ellipsoid: a point is hidden behind its
   // horizon, answered at once.
   if (capabilities.has('occlusionTest'))
