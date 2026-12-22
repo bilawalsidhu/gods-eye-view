@@ -1153,7 +1153,9 @@ passes no section, so the page and tab look as before.
 `areaLayerDetail(layerId)` shapes an opened row of What's inside now:
 `{ fields?, row? }` splits the layer's items into bars (starting on a field marked
 `start`, else the first) and says how an item
-reads (`src/data/areaLayerDetail.js`); `{ component }` draws the row itself
+reads (`src/data/areaLayerDetail.js`); `{ action: { label, icon?, run } }`
+adds a button at the head of the listed items, whose `run` gets all of them,
+those behind Show more too; `{ component }` draws the row itself
 with `{ records, geometry, area, layerId }`; null lists the items by name,
 five at a time. An item opens its card on Inspect, through its layer's own
 `openAreaRecord(record, pin)` where it has one (News), else as a Nearby row.
@@ -10290,7 +10292,13 @@ the same item is still selected at send time, Chat includes its available
 location at the permitted precision. For a selected earthquake it also uses
 the current public event title. Identically named attachments of the same kind
 and layer are numbered by their order in the message. It omits coordinates
-when the location is withheld or unavailable. The conversation and recent commands
+when the location is withheld or unavailable. An application's own item
+(`chat-item`) can add an `icon` to its chip and `readData()`, fields for the
+model that count towards the 10,000 characters: they are read when it is
+attached and again as the message is sent, and the first read is kept when the
+second gives nothing. `voice.answerHost.attachmentsNote`
+(`src/app/answerHost.js`) is a component drawn over the draft's attachments
+with their `count`. The conversation and recent commands
 stay in memory for the page.
 
 The chat routes answer a missing key with `503` and code `API_KEY_MISSING`.
