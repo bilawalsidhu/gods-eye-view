@@ -44,3 +44,11 @@ test('feed catalog failures are reported', async () => {
     (error) => error.name === 'AbortError',
   );
 });
+
+test('the catalog counts as the complete feed list only when the host says so', () => {
+  assert.equal(createTransitSource().catalogComplete, false);
+  assert.equal(
+    createTransitSource({ catalogComplete: true }).catalogComplete,
+    true,
+  );
+});

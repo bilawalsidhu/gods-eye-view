@@ -60,6 +60,9 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
   news: contract(['news'], ['getHotspots', 'getFeed', 'getOutline']),
   'wildlife-sightings': contract(['wildlife-sightings'], ['getSnapshot']),
   cables: contract(['telegeography-submarine-cables'], ['fetch']),
+  // Optional `getFeeds`: the server's feed catalog, and `catalogComplete: true`
+  // when that catalog is the whole list of feeds the server serves
+  // (src/layers/transit/source.js); without them the bundled feeds are used.
   transit: contract(['transit'], ['requestSnapshot', 'getHistory']),
   rail: contract(['rail'], ['requestSnapshot', 'getFeeds']),
 });

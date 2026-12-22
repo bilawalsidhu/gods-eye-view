@@ -93,7 +93,7 @@ export function createState({ services }) {
   /**
    * The feeds the camera may activate once the server's catalog has
    * answered (transitFeedsWithCatalog), else null and the enabled registry
-   * is used. Read once per layer instance (viewport.js).
+   * is used (none when the source calls its catalog complete). Read once per layer instance (viewport.js).
    * @type {ReadonlyArray<object>|null}
    */
   state._catalogFeeds = null;

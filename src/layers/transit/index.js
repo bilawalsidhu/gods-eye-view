@@ -42,6 +42,10 @@ export function createTransitLayer({
       'A transit source needs snapshot and history operations',
     );
   }
+  if (source.catalogComplete === true && typeof source.getFeeds !== 'function')
+    throw new TypeError(
+      'A complete feed catalog needs a getFeeds operation to read it',
+    );
   const state = createState({ services });
   const parts = {};
   const context = { state, services, parts, source };
