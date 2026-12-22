@@ -466,41 +466,51 @@ test('a feed_id that is unknown or elsewhere is not reported as missing coverage
   );
 });
 
-test('a route no vehicle is on answers with the lines that are running', async () => {
-  const center = getTransitFeed('lemet-metz').center;
-  const catalog = composeCatalog({
-    tools: coreTools,
-    services: {
-      transit: {
-        getFeeds: async () => [
-          { ...feed, id: 'lemet-metz', name: 'Metz', center },
-        ],
-        requestSnapshot: async () => ({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            vehicles: ['1', '1', '12'].map((routeId, index) => ({
-              ...center,
-              id: `bus-${index}`,
-              routeId,
-            })),
-          }),
-        }),
+test('a transit answer says when its count is not the whole area', async () => {
+  const at = Date.parse('2026-01-01T00:00:00Z');
+  const ask = (feeds, answers) =>
+    composeCatalog({
+      tools: coreTools,
+      services: {
+        clock: { now: () => at },
+        transit: {
+          getFeeds: async () => feeds,
+          requestSnapshot: async (id) => answers[id],
+        },
       },
-      clock,
-    },
+    }).call('get_transit_vehicles', {
+      area: { ...feed.center, radius_km: 5 },
+    });
+  const empty = (extra) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ vehicles: [], fetchedAt: at }),
+    ...extra,
   });
-  const area = { ...center, radius_km: 2 };
-  const none = await catalog.call('get_transit_vehicles', { area, route: '1' });
-  assert.deepEqual(none.data.rows, []);
-  assert.deepEqual(none.data.routes_running, ['C12', 'L1']);
-  assert.match(none.summary, /routes running here: C12, L1/);
-  const found = await catalog.call('get_transit_vehicles', {
-    area,
-    route: 'L1',
+  const two = [
+    { ...feed, id: 'a' },
+    { ...feed, id: 'b' },
+  ];
+  const down = { ok: false, status: 503 };
+  const old = empty({
+    headers: new Headers({ 'x-gev-cache': 'STALE-ERROR' }),
   });
-  assert.equal(found.data.total, 2);
-  assert.equal(found.data.routes_running, undefined);
+  for (const [feeds, b, complete] of [
+    [two, empty(), true],
+    [two, down, false],
+    [two, old, false],
+    [
+      Array.from({ length: 13 }, (_, n) => ({ ...feed, id: `f${n}` })),
+      0,
+      false,
+    ],
+    [[], 0, false],
+  ]) {
+    const answers = Object.fromEntries(feeds.map(({ id }) => [id, empty()]));
+    const result = await ask(feeds, b ? { ...answers, b } : answers);
+    assert.equal(result.data.total, 0);
+    assert.equal(result.data.complete, complete, result.summary);
+  }
 });
 
 test('a zero-padded raw route id finds the line it pads', async () => {

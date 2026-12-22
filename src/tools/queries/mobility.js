@@ -40,8 +40,6 @@ const MAX_SYSTEMS = 3;
 const MAX_TRANSIT_FEEDS = 12;
 /** Transit feeds left out that an answer names; it counts the rest. */
 const MAX_SKIPPED_NAMED = 8;
-/** Lines an answer that found none of the one asked for names. */
-const MAX_ROUTES_NAMED = 30;
 
 const round = (value, digits) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
@@ -244,7 +242,7 @@ export const getTransitVehicles = defineTool({
         summary: asked
           ? `${asked.name} does not cover ${area.label}.`
           : `No supported transit feed covers ${area.label}.`,
-        data: { ...capRows([], args.limit), feeds: [] },
+        data: { ...capRows([], args.limit), complete: false, feeds: [] },
       };
     const center = areaCenter(area);
     const now = services.clock?.now() ?? Date.now();
@@ -352,13 +350,6 @@ export const getTransitVehicles = defineTool({
           : {}),
       }))
       .sort((a, b) => a.distance_km - b.distance_km);
-    // "1" may be the line a network names "L1": say what runs, never guess.
-    const running =
-      wanted && !rows.length
-        ? [...new Set(inArea.map(({ route }) => route).filter(Boolean))]
-            .sort()
-            .slice(0, MAX_ROUTES_NAMED)
-        : [];
     const failed = results.filter(
       (result) => result.status === 'rejected',
     ).length;
@@ -374,7 +365,6 @@ export const getTransitVehicles = defineTool({
             `${countNoun(staleFeeds, 'feed')} stale; positions may be out of date`,
           ]
         : []),
-      ...(running.length ? [`routes running here: ${running.join(', ')}`] : []),
       ...(skipped.length
         ? [
             `${skipped.length} more not searched: ` +
@@ -398,7 +388,8 @@ export const getTransitVehicles = defineTool({
       data: {
         view: suggestView(services, { area, layers: ['transit'] }),
         ...capRows(rows, args.limit),
-        ...(running.length ? { routes_running: running } : {}),
+        // Every feed covering the area answered with current data.
+        complete: !failed && !staleFeeds && !skipped.length,
         stale: staleFeeds > 0,
         expired_positions_dropped: expired,
         feeds_not_searched_total: skipped.length,
