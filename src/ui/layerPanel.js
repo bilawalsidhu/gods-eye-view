@@ -6,7 +6,12 @@ import {
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
 import { layerFeedState } from '../data/feedState.js';
-import { FEED_STATE_LABEL_KEYS, staleAgeMs } from './layerRowState.js';
+import {
+  FEED_STATE_LABEL_KEYS,
+  cappedShown,
+  formatCappedCounts,
+  staleAgeMs,
+} from './layerRowState.js';
 import { ageChipText, updatedAgoText } from './dataAge.js';
 import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
 import { createWorldAgeWatch } from './worldAgeWatch.js';
@@ -311,30 +316,41 @@ export function controlsKeyColors(controls) {
   );
 }
 
-/** Qualify a loaded count when it does not mean items currently on screen. */
-function layerCountText(stats) {
-  if (typeof stats.countLabel === 'string' && stats.countLabel.trim())
-    return stats.countLabel;
-  return stats.count ? formatCount(stats.count) : '—';
+function cappedCountText(stats) {
+  // The old rows stay on screen while live and replay hand over.
+  if (Number.isFinite(stats.atMs) !== Number.isFinite(stats.appliedAtMs))
+    return '';
+  // Only the snapshot's own total describes the same poll as its rows.
+  const total = stats.totalCount;
+  const shown = cappedShown(stats, total);
+  if (shown === null) return '';
+  return t('{shown} of {total}', formatCappedCounts(shown, total));
 }
 
 /**
  * A row's count. Outside English a count phrase ("24 nearby · 2 on screen")
- * gets its own line (`countLine`), or it squeezes a longer translated name to
- * a word per line. "—" is marked `empty` so a wide status chip can replace it
- * (radio.css).
+ * gets its own line (`countLine`), or it squeezes a longer translated name to a
+ * word per line. "—" is marked `empty` so a wide status chip can replace it
+ * (radio.css). An enabled capped layer (`stats.capped`) counts what it shows of
+ * its own `totalCount` (`cap`), and its hint takes its own line in every
+ * locale; a status chip never hides that hint, which keeps its last value
+ * through a refresh.
  * @param {object} stats Layer stats.
- * @returns {{text: string, empty: boolean, countLine: boolean}}
+ * @param {{enabled?: boolean}} [options]
+ * @returns {{text: string, empty: boolean, countLine: boolean, cap: boolean}}
  */
-export function presentLayerCount(stats = {}) {
-  const text = layerCountText(stats);
+export function presentLayerCount(stats = {}, { enabled = true } = {}) {
+  const label =
+    typeof stats.countLabel === 'string' && stats.countLabel.trim()
+      ? stats.countLabel
+      : '';
+  const hint = !label && enabled ? cappedCountText(stats) : '';
+  const text = label || hint || (stats.count ? formatCount(stats.count) : '—');
   return {
     text,
     empty: text === '—',
-    countLine:
-      getLocale() !== 'en' &&
-      typeof stats.countLabel === 'string' &&
-      /\d/.test(stats.countLabel),
+    countLine: getLocale() !== 'en' && (Boolean(hint) || /\d/.test(label)),
+    cap: Boolean(hint),
   };
 }
 
@@ -998,7 +1014,9 @@ export class LayerPanel {
         ? null
         : presentMapSwatch(layer.mapSwatch),
       auto,
-      count: row.count ? presentLayerCount(layer.stats) : null,
+      count: row.count
+        ? presentLayerCount(layer.stats, { enabled: Boolean(layer.enabled) })
+        : null,
       toggle,
       meta: this._buildMetaText(layer),
       controls,
