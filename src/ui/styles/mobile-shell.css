@@ -186,6 +186,20 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   transform: none;
 }
 
+/* In the Layers sheet Tools and Authoring keep their own height and the sheet scrolls: shrunk
+   to fit it, an open panel's list ran on under the panel below it. Data Layers, whose list
+   scrolls inside it, still gives way to them, down to a few rows. */
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > :is(#utilities-panel, #scene-panel) {
+  flex-shrink: 0;
+}
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > #data-panel:not(.collapsed) {
+  min-height: 240px;
+}
+
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
    The desktop dock (omnibar-dock.css), spanning the width above the tab
    bar, with touch-sized targets. A keyboard on screen lifts it above the
