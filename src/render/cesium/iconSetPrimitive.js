@@ -51,6 +51,7 @@ import {
 } from '../../data/iconSet.js';
 import {
   addressableIconSlots,
+  ATLAS_MAX_LOD,
   iconAtlas,
   MAX_ICON_SLOTS,
   MIN_ICON_SLOTS,
@@ -589,8 +590,14 @@ in vec4 v_pickColor;
 in float v_proxy;
 in float v_overDepth;
 
+// Filter the atlas premultiplied, but gamma correction and the draw
+// commands' source-alpha blend both take straight colour.
+vec4 straightColor(vec4 pm) {
+  return vec4(pm.rgb / max(pm.a, 1.0e-5), pm.a);
+}
+
 void main() {
-  vec4 color = texture(u_atlas, v_uv);
+  vec4 color = straightColor(texture(u_atlas, v_uv));
   vec4 itemTint = czm_gammaCorrect(v_color);
   // Whether color already wears its tint (a view from a sheet in colour).
   bool tinted = false;
@@ -601,8 +608,10 @@ void main() {
   vec2 texels = v_uv * (sheetPx / max(second ? u_viewGrid[1].x : u_viewGrid[0].x, 1.0));
   float lod = log2(max(max(length(dFdx(texels)), length(dFdy(texels))), 1.0e-6));
   vec2 gUv = mix(v_glyphRect.xy, v_glyphRect.zw, clamp(v_glyphUv, 0.0, 1.0));
-  vec2 gDx = dFdx(gUv);
-  vec2 gDy = dFdy(gUv);
+  // Clamp the lookup, not its footprint, at a rotated glyph's edges.
+  vec2 gSpan = v_glyphRect.zw - v_glyphRect.xy;
+  vec2 gDx = dFdx(v_glyphUv) * gSpan;
+  vec2 gDy = dFdy(v_glyphUv) * gSpan;
   if (v_viewCell >= 0.0) {
     // A view from a sheet in colour keeps its own colours (a white tint);
     // the fallback glyph it fades with keeps the item's tint.
@@ -611,15 +620,13 @@ void main() {
     if (colourView) viewColor = czm_gammaCorrect(viewColor);
     if (v_viewWeight < 0.999) {
       vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
-      vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      vec4 pmG = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
       if (colourView) {
-        glyphColor = czm_gammaCorrect(glyphColor);
-        glyphColor.rgb *= itemTint.rgb;
+        vec4 glyphColor = czm_gammaCorrect(straightColor(pmG));
+        pmG.rgb = glyphColor.rgb * itemTint.rgb * pmG.a;
       }
-      vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
       vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
-      vec4 blended = mix(pmG, pmV, v_viewWeight);
-      color = blended.a > 1.0e-5 ? vec4(blended.rgb / blended.a, blended.a) : vec4(0.0);
+      color = straightColor(mix(pmG, pmV, v_viewWeight));
     } else {
       color = viewColor;
     }
@@ -694,6 +701,26 @@ const VIEW_SHEET_MAX_LOD = 1;
 const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
+
+const TRILINEAR_SAMPLER = new Cesium.Sampler({
+  wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
+  wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
+  minificationFilter: Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
+  magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
+});
+
+// Cap both generation and sampling before making any level that could
+// combine neighbouring cells.
+function setMipLevels(gl, texture, maxLevel) {
+  gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
+  try {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
+  } finally {
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+  if (maxLevel > 0) texture.generateMipmap();
+}
 
 /** Each context's ref-counted view sheet textures, by layout size, whole or half, URL and grey or colour. */
 const sheetTextures = new WeakMap();
@@ -868,25 +895,14 @@ function acquireViewSheet(context, sheet, user) {
           ? Cesium.PixelFormat.RGBA
           : Cesium.PixelFormat.LUMINANCE_ALPHA,
         flipY: false,
-        sampler: new Cesium.Sampler({
-          wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          minificationFilter:
-            Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
-          magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
-        }),
+        sampler: TRILINEAR_SAMPLER,
       });
       try {
         if (entry.released || context.isDestroyed?.()) {
           destroyResource(texture);
           return;
         }
-        const maxLevel = half ? 0 : VIEW_SHEET_MAX_LOD;
-        gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
-        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        if (maxLevel > 0) texture.generateMipmap();
+        setMipLevels(gl, texture, half ? 0 : VIEW_SHEET_MAX_LOD);
         entry.texture = texture;
       } catch (error) {
         destroyResource(texture);
@@ -1338,23 +1354,42 @@ export class IconSetPrimitive {
     let entry = atlasTextures.get(context)?.get(iconAtlas.version);
     const canvas = entry ? null : iconAtlas.ensureCanvas();
     if (!entry && !canvas) return;
+    const gl = webglContext({ context });
+    if (!gl || gl.isContextLost?.()) return;
     this._releaseAtlas(false);
     let versions = atlasTextures.get(context);
     if (!versions) atlasTextures.set(context, (versions = new Map()));
     const version = iconAtlas.version;
     entry = versions.get(version);
     if (!entry) {
+      // Without a level cap even a power-of-two atlas would bleed. Keep
+      // the default linear sampler when bounded mipmaps aren't available.
+      const mipmapped =
+        context.webgl2 &&
+        gl.TEXTURE_MAX_LEVEL !== undefined &&
+        gl.TEXTURE_MAX_LOD !== undefined &&
+        gl.texParameterf &&
+        gl.generateMipmap &&
+        gl.hint &&
+        canvas.width === canvas.height &&
+        Cesium.Math.isPowerOfTwo(canvas.width);
       const texture = new Cesium.Texture({
         context,
         source: canvas,
+        preMultiplyAlpha: true,
         flipY: false,
-        sampler: new Cesium.Sampler({
-          wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          minificationFilter: Cesium.TextureMinificationFilter.LINEAR,
-          magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
-        }),
+        sampler: mipmapped ? TRILINEAR_SAMPLER : undefined,
       });
+      if (!rawTexture(texture)) {
+        destroyResource(texture);
+        return;
+      }
+      try {
+        if (mipmapped) setMipLevels(gl, texture, ATLAS_MAX_LOD);
+      } catch (error) {
+        destroyResource(texture);
+        throw error;
+      }
       entry = { texture, users: new Set() };
       versions.set(version, entry);
     }
