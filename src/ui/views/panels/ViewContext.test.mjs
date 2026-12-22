@@ -447,3 +447,60 @@ test('every count tile field the template reads is compared', () => {
   assert.ok(read.size >= 8, 'the block was found');
   for (const field of read) assert.ok(COUNT_TILE_FIELDS.includes(field), `${field} is compared`);
 });
+
+/** Animation frames the test runs itself: `run()` runs those asked for so far. */
+function heldFrames(t) {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  const hadCancel = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+  let next = 1;
+  const asked = new Map();
+  globalThis.requestAnimationFrame = (run) => {
+    asked.set(next, run);
+    return next++;
+  };
+  globalThis.cancelAnimationFrame = (id) => asked.delete(id);
+  t.after(() => {
+    if (had) Object.defineProperty(globalThis, 'requestAnimationFrame', had);
+    else delete globalThis.requestAnimationFrame;
+    if (hadCancel) Object.defineProperty(globalThis, 'cancelAnimationFrame', hadCancel);
+    else delete globalThis.cancelAnimationFrame;
+  });
+  return {
+    get pending() {
+      return asked.size;
+    },
+    async run() {
+      const runs = [...asked.values()];
+      asked.clear();
+      for (const run of runs) run(0);
+      await settle();
+    },
+  };
+}
+
+test('while the camera moves, cards take their new rows on the next frames; once it settles, at once', async (t) => {
+  const frames = heldFrames(t);
+  const scene = fixture(t, () => withCities(layersOf(SIX)));
+  await settle();
+  const before = cardText(scene.view.host);
+  const quakes = (text) => text.find(([id]) => id === 'earthquakes')[1];
+  // A view read while the camera moves, then the layers' new counts.
+  scene.cards.setView({ center: HERE, heightM: 40_000 }, { settled: false });
+  const next = withCities(layersOf(SIX));
+  next[4] = itemsLayer('earthquakes', 2, 10 * MINUTE);
+  scene.publish(next);
+  await scene.tick();
+  assert.equal(quakes(cardText(scene.view.host)), quakes(before), 'the card shows its rows until its turn');
+  assert.ok(frames.pending > 0, 'its rows wait for a frame');
+  while (frames.pending) await frames.run();
+  assert.match(quakes(cardText(scene.view.host)), /· 2$/, 'two earthquakes now');
+  // Settled: a change shows on the read itself.
+  scene.cards.setView({ center: HERE, heightM: 40_000 });
+  const settledNext = withCities(layersOf(SIX));
+  settledNext[4] = itemsLayer('earthquakes', 3, 10 * MINUTE);
+  scene.publish(settledNext);
+  await scene.tick();
+  assert.match(quakes(cardText(scene.view.host)), /· 3$/);
+  assert.equal(frames.pending, 0);
+  assert.equal(scene.view.host.innerHTML, await scene.fresh());
+});

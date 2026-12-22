@@ -572,16 +572,71 @@ const measure = computed(() => viewMeasure(view.value, globeView.value));
 // does: the Inspector's tick then re-renders no card and runs nothing that
 // reads the list.
 const sameCard = (a, b) => sameFields(a, b, LAYER_CARD_FIELDS, 4);
+// Each card's rows (composeViewRows). While the camera moves (the view is
+// read about once a second) they are worked out a few cards a frame: a card
+// seen before keeps the rows it showed until its turn comes, so no frame
+// works out every card's rows at once. Otherwise, and for a card shown for
+// the first time, at once. A read that only takes in rows worked out since
+// (`rowsWorked`) works none out itself.
+const CARD_ROWS_BUDGET_MS = 4;
+const cardRows = new Map();
+const rowsQueue = new Map();
+const rowsWorked = ref(0);
+let rowsTaken = 0;
+// Without frames to spread them over, rows are worked out at once.
+const nextFrame = globalThis.requestAnimationFrame?.bind(globalThis) ?? null;
+const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) ?? null;
+let rowsFrame = null;
+const workRows = ({ module, id, list, count, scope, center, globe, measure, remembers }) =>
+  composeViewRows(module, id, list, { count, scope, center, globe, measure, remembers });
+function workQueuedRows() {
+  rowsFrame = null;
+  const start = performance.now();
+  for (const [id, input] of rowsQueue) {
+    rowsQueue.delete(id);
+    cardRows.set(id, workRows(input));
+    if (performance.now() - start >= CARD_ROWS_BUDGET_MS) break;
+  }
+  rowsWorked.value++;
+  if (rowsQueue.size) rowsFrame = nextFrame(workQueuedRows);
+}
+/**
+ * A card's rows when the cards are read `again`: worked out now, or while
+ * the camera moves the rows it showed, its new ones queued. Otherwise (only
+ * rows worked out since are taken in) the rows it has.
+ */
+function rowsOf(input, again, moving) {
+  const kept = cardRows.get(input.id);
+  if (!kept || (again && (!moving || !nextFrame))) {
+    rowsQueue.delete(input.id);
+    const rows = workRows(input);
+    cardRows.set(input.id, rows);
+    return rows;
+  }
+  if (again) {
+    rowsQueue.set(input.id, input);
+    rowsFrame ??= nextFrame(workQueuedRows);
+  }
+  return kept;
+}
+onBeforeUnmount(() => {
+  if (rowsFrame !== null) cancelFrame?.(rowsFrame);
+  rowsFrame = null;
+  rowsQueue.clear();
+});
 const layerCardsInOrder = computed((previous) => {
+  const worked = rowsWorked.value;
+  const again = worked === rowsTaken;
+  rowsTaken = worked;
+  const moving = store.viewMoving;
   const shown = globeView.value ? globeTiles.value : localTiles.value.filter((tile) => !tile.reading);
   return keepItems(previous, shown.map((tile) => {
     const list = globeView.value ? globeGroups.value[tile.id] : tile.list;
-    const { rows, beyond, count, fallback, listed, cities, recalled } = composeViewRows(
-      store.layerModule(tile.id), tile.id, list, {
-        count: tile.count, scope: tile.scope, center: view.value?.center,
-        globe: globeView.value, measure: measure.value, remembers: !contextNeedle.value,
-      },
-    );
+    const { rows, beyond, count, fallback, listed, cities, recalled } = rowsOf({
+      module: store.layerModule(tile.id), id: tile.id, list,
+      count: tile.count, scope: tile.scope, center: view.value?.center,
+      globe: globeView.value, measure: measure.value, remembers: !contextNeedle.value,
+    }, again, moving);
     const card = { ...tile, count, scope: fallback ? 'none' : tile.scope };
     // A folded card counts its overhead aircraft too: alone under Overhead, or added to its own count under both labels.
     const fold = overheadFold({ count, overhead: list?.overhead, settled: !tile.loading && !tile.readFailed, additive: card.scope !== 'total' });
