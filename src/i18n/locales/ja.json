@@ -5328,5 +5328,44 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "Click your antenna on the globe (Esc cancels).": "地球儀上のアンテナの位置をクリックしてください（Escでキャンセル）。",
+  "Needs your antenna position: LOCATE in the Radio card, a location in your decoder's receiver.json, or SET ANTENNA.": "アンテナの位置が必要です: ラジオカードの「測位」、デコーダーのreceiver.jsonの位置情報、または「アンテナを設定」を使ってください。",
+  "{count} positions waiting.": {
+    "other": "{count}件の位置が待機中です。"
+  },
+  "Antenna: {source}": "アンテナ: {source}",
+  "waiting for aircraft from Local ADS-B": "ローカルADS-Bからの航空機待ち",
+  "{positions} from {aircraft}": "{aircraft}から{positions}",
+  "{count} positions": {
+    "other": "位置{count}件"
+  },
+  "{count} aircraft": {
+    "other": "航空機{count}機"
+  },
+  "farthest {range} at {bearing}°, {altitude}": "最遠 {range}、方位{bearing}°、{altitude}",
+  "{count} positions beyond line of sight ignored": {
+    "other": "見通し線外の位置{count}件を無視"
+  },
+  "heights ×{scale} for display": "高さは表示のみ×{scale}",
+  "Waiting for aircraft heard by Local ADS-B": "ローカルADS-Bが受信する航空機待ち",
+  "Needs your antenna position": "アンテナの位置が必要です",
+  "SET ANTENNA": "アンテナを設定",
+  "Click your antenna on the globe (click again or Esc to cancel)": "地球儀上のアンテナの位置をクリック（もう一度クリックするかEscでキャンセル）",
+  "Then click the globe where your antenna is": "次に、地球儀上でアンテナのある場所をクリック",
+  "Use the decoder's receiver.json or the Radio card LOCATE again": "デコーダーのreceiver.jsonまたはラジオカードの「測位」に戻す",
+  "HEIGHT ×{scale}": "高さ ×{scale}",
+  "Draw heights at true scale again": "高さを実際の縮尺に戻す",
+  "Stretch heights ×{scale} so the shell's steps read in 3D (ranges are unchanged)": "高さを×{scale}に引き伸ばし、段差を3Dで見やすくする（距離は変わりません）",
+  "Forget every position heard so far": "これまでに受信した位置をすべて消去",
+  "{band}: heard in {percent}% of directions, out to {range}.": "{band}: 全方位の{percent}%で受信、最遠{range}。",
+  "{band}: nothing heard yet.": "{band}: まだ受信していません。",
+  "Reception Horizon": "受信ホライズン",
+  "Your receiver": "自分の受信機",
+  "this session": "このセッション",
+  "set on the map": "地図上で設定",
+  "decoder receiver.json": "デコーダーのreceiver.json",
+  "browser location (LOCATE)": "ブラウザーの位置情報（測位）",
+  "Below {altitude}": "{altitude}未満",
+  "{altitude} and above": "{altitude}以上"
 }

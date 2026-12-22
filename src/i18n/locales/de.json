@@ -5513,5 +5513,48 @@
     "other": "{count} Dateien hinzugefügt · {name} aus {system} umgerechnet."
   },
   "Converted from {system}": "Aus {system} umgerechnet",
-  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}"
+  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
+  "Click your antenna on the globe (Esc cancels).": "Eigene Antenne auf dem Globus anklicken (Esc bricht ab).",
+  "Needs your antenna position: LOCATE in the Radio card, a location in your decoder's receiver.json, or SET ANTENNA.": "Antennenposition fehlt: ORTEN in der Radio-Karte, ein Standort in der receiver.json des Decoders oder ANTENNE SETZEN.",
+  "{count} positions waiting.": {
+    "one": "{count} Position wartet.",
+    "other": "{count} Positionen warten."
+  },
+  "Antenna: {source}": "Antenne: {source}",
+  "waiting for aircraft from Local ADS-B": "wartet auf Luftfahrzeuge von Lokales ADS-B",
+  "{positions} from {aircraft}": "{positions} von {aircraft}",
+  "{count} positions": {
+    "one": "{count} Position",
+    "other": "{count} Positionen"
+  },
+  "{count} aircraft": {
+    "one": "{count} Luftfahrzeug",
+    "other": "{count} Luftfahrzeugen"
+  },
+  "farthest {range} at {bearing}°, {altitude}": "am weitesten {range} bei {bearing}°, {altitude}",
+  "{count} positions beyond line of sight ignored": {
+    "one": "{count} Position jenseits der Sichtlinie ignoriert",
+    "other": "{count} Positionen jenseits der Sichtlinie ignoriert"
+  },
+  "heights ×{scale} for display": "Höhen ×{scale} nur in der Darstellung",
+  "Waiting for aircraft heard by Local ADS-B": "Wartet auf Luftfahrzeuge, die Lokales ADS-B empfängt",
+  "Needs your antenna position": "Antennenposition fehlt",
+  "SET ANTENNA": "ANTENNE SETZEN",
+  "Click your antenna on the globe (click again or Esc to cancel)": "Eigene Antenne auf dem Globus anklicken (erneuter Klick oder Esc bricht ab)",
+  "Then click the globe where your antenna is": "Danach den Standort der Antenne auf dem Globus anklicken",
+  "Use the decoder's receiver.json or the Radio card LOCATE again": "Wieder die receiver.json des Decoders oder ORTEN in der Radio-Karte verwenden",
+  "HEIGHT ×{scale}": "HÖHE ×{scale}",
+  "Draw heights at true scale again": "Höhen wieder maßstabsgetreu zeichnen",
+  "Stretch heights ×{scale} so the shell's steps read in 3D (ranges are unchanged)": "Höhen ×{scale} strecken, damit die Stufen der Hülle in 3D erkennbar sind (Reichweiten bleiben gleich)",
+  "Forget every position heard so far": "Alle bisher empfangenen Positionen verwerfen",
+  "{band}: heard in {percent}% of directions, out to {range}.": "{band}: in {percent} % der Richtungen empfangen, bis {range}.",
+  "{band}: nothing heard yet.": "{band}: noch nichts empfangen.",
+  "Reception Horizon": "Empfangshorizont",
+  "Your receiver": "Eigener Empfänger",
+  "this session": "diese Sitzung",
+  "set on the map": "auf der Karte gesetzt",
+  "decoder receiver.json": "receiver.json des Decoders",
+  "browser location (LOCATE)": "Browserstandort (ORTEN)",
+  "Below {altitude}": "Unter {altitude}",
+  "{altitude} and above": "{altitude} und höher"
 }

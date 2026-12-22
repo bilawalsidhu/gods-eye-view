@@ -5698,5 +5698,52 @@
     "other": "{count} arquivos adicionados · {name} convertido de {system}."
   },
   "Converted from {system}": "Convertido de {system}",
-  "Details from the file · first {kept} of {count}": "Detalhes do arquivo · os primeiros {kept} de {count}"
+  "Details from the file · first {kept} of {count}": "Detalhes do arquivo · os primeiros {kept} de {count}",
+  "Click your antenna on the globe (Esc cancels).": "Clique na sua antena no globo (Esc cancela).",
+  "Needs your antenna position: LOCATE in the Radio card, a location in your decoder's receiver.json, or SET ANTENNA.": "Precisa da posição da sua antena: LOCALIZAR no cartão Rádio, uma localização no receiver.json do seu decodificador ou DEFINIR ANTENA.",
+  "{count} positions waiting.": {
+    "one": "{count} posição em espera.",
+    "many": "{count} de posições em espera.",
+    "other": "{count} posições em espera."
+  },
+  "Antenna: {source}": "Antena: {source}",
+  "waiting for aircraft from Local ADS-B": "aguardando aeronaves do ADS-B local",
+  "{positions} from {aircraft}": "{positions} de {aircraft}",
+  "{count} positions": {
+    "one": "{count} posição",
+    "many": "{count} de posições",
+    "other": "{count} posições"
+  },
+  "{count} aircraft": {
+    "one": "{count} aeronave",
+    "many": "{count} de aeronaves",
+    "other": "{count} aeronaves"
+  },
+  "farthest {range} at {bearing}°, {altitude}": "a mais distante a {range}, em {bearing}°, {altitude}",
+  "{count} positions beyond line of sight ignored": {
+    "one": "{count} posição além da linha de visada ignorada",
+    "many": "{count} de posições além da linha de visada ignoradas",
+    "other": "{count} posições além da linha de visada ignoradas"
+  },
+  "heights ×{scale} for display": "alturas ×{scale} apenas na exibição",
+  "Waiting for aircraft heard by Local ADS-B": "Aguardando aeronaves captadas pelo ADS-B local",
+  "Needs your antenna position": "Precisa da posição da sua antena",
+  "SET ANTENNA": "DEFINIR ANTENA",
+  "Click your antenna on the globe (click again or Esc to cancel)": "Clique na sua antena no globo (clique de novo ou pressione Esc para cancelar)",
+  "Then click the globe where your antenna is": "Depois clique no globo onde está a sua antena",
+  "Use the decoder's receiver.json or the Radio card LOCATE again": "Usar de novo o receiver.json do decodificador ou LOCALIZAR do cartão Rádio",
+  "HEIGHT ×{scale}": "ALTURA ×{scale}",
+  "Draw heights at true scale again": "Desenhar as alturas em escala real de novo",
+  "Stretch heights ×{scale} so the shell's steps read in 3D (ranges are unchanged)": "Esticar as alturas ×{scale} para que os degraus do envoltório apareçam em 3D (os alcances não mudam)",
+  "Forget every position heard so far": "Esquecer todas as posições captadas até agora",
+  "{band}: heard in {percent}% of directions, out to {range}.": "{band}: captado em {percent}% das direções, até {range}.",
+  "{band}: nothing heard yet.": "{band}: nada captado ainda.",
+  "Reception Horizon": "Horizonte de recepção",
+  "Your receiver": "Seu receptor",
+  "this session": "esta sessão",
+  "set on the map": "definida no mapa",
+  "decoder receiver.json": "receiver.json do decodificador",
+  "browser location (LOCATE)": "localização do navegador (LOCALIZAR)",
+  "Below {altitude}": "Abaixo de {altitude}",
+  "{altitude} and above": "{altitude} ou mais"
 }

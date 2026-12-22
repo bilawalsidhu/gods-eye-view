@@ -73,6 +73,7 @@ test('tool enums are generated from the manifest', () => {
     'rocket-launches',
     'bikeshare',
     'local-adsb',
+    'reception-horizon',
   ])
     assert.ok(toggle.includes(id), `${id} is voice-toggleable`);
   assert.ok(
@@ -193,6 +194,10 @@ test('spoken aliases resolve to real layers, keep every legacy phrase and never 
     'fire perimeters': 'fire-perimeters',
     'wildfire perimeters': 'fire-perimeters',
     'burn areas': 'fire-perimeters',
+    'reception horizon': 'reception-horizon',
+    'my coverage': 'reception-horizon',
+    'antenna coverage': 'reception-horizon',
+    'receiver range': 'reception-horizon',
   };
   for (const [phrase, id] of Object.entries(added))
     assert.equal(aliases.get(phrase), id, phrase);

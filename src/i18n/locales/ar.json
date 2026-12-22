@@ -6253,5 +6253,64 @@
     "other": "أُضيف {count} ملف · حُوِّل {name} من {system}."
   },
   "Converted from {system}": "حُوِّل من {system}",
-  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}"
+  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
+  "Click your antenna on the globe (Esc cancels).": "انقر على موقع هوائيك على الكرة الأرضية (Esc للإلغاء).",
+  "Needs your antenna position: LOCATE in the Radio card, a location in your decoder's receiver.json, or SET ANTENNA.": "يلزم موقع الهوائي: «تحديد الموقع» في بطاقة الراديو، أو موقع في ملف receiver.json الخاص بمفكّكك، أو «تعيين الهوائي».",
+  "{count} positions waiting.": {
+    "zero": "{count} موقع قيد الانتظار.",
+    "one": "موقع واحد ({count}) قيد الانتظار.",
+    "two": "موقعان ({count}) قيد الانتظار.",
+    "few": "{count} مواقع قيد الانتظار.",
+    "many": "{count} موقعًا قيد الانتظار.",
+    "other": "{count} موقع قيد الانتظار."
+  },
+  "Antenna: {source}": "الهوائي: {source}",
+  "waiting for aircraft from Local ADS-B": "في انتظار طائرات من ADS-B المحلي",
+  "{positions} from {aircraft}": "{positions} من {aircraft}",
+  "{count} positions": {
+    "zero": "{count} موقع",
+    "one": "موقع واحد ({count})",
+    "two": "موقعان ({count})",
+    "few": "{count} مواقع",
+    "many": "{count} موقعًا",
+    "other": "{count} موقع"
+  },
+  "{count} aircraft": {
+    "zero": "{count} طائرة",
+    "one": "طائرة واحدة ({count})",
+    "two": "طائرتين ({count})",
+    "few": "{count} طائرات",
+    "many": "{count} طائرة",
+    "other": "{count} طائرة"
+  },
+  "farthest {range} at {bearing}°, {altitude}": "الأبعد {range} عند الاتجاه {bearing}°، {altitude}",
+  "{count} positions beyond line of sight ignored": {
+    "zero": "تم تجاهل {count} موقع خارج خط الرؤية",
+    "one": "تم تجاهل موقع واحد ({count}) خارج خط الرؤية",
+    "two": "تم تجاهل موقعين ({count}) خارج خط الرؤية",
+    "few": "تم تجاهل {count} مواقع خارج خط الرؤية",
+    "many": "تم تجاهل {count} موقعًا خارج خط الرؤية",
+    "other": "تم تجاهل {count} موقع خارج خط الرؤية"
+  },
+  "heights ×{scale} for display": "الارتفاعات ×{scale} للعرض فقط",
+  "Waiting for aircraft heard by Local ADS-B": "في انتظار الطائرات الملتقطة عبر ADS-B المحلي",
+  "Needs your antenna position": "يلزم موقع الهوائي",
+  "SET ANTENNA": "تعيين الهوائي",
+  "Click your antenna on the globe (click again or Esc to cancel)": "انقر على موقع هوائيك على الكرة الأرضية (انقر مرة أخرى أو اضغط Esc للإلغاء)",
+  "Then click the globe where your antenna is": "ثم انقر على موقع الهوائي على الكرة الأرضية",
+  "Use the decoder's receiver.json or the Radio card LOCATE again": "العودة إلى ملف receiver.json الخاص بالمفكّك أو «تحديد الموقع» في بطاقة الراديو",
+  "HEIGHT ×{scale}": "الارتفاع ×{scale}",
+  "Draw heights at true scale again": "إعادة رسم الارتفاعات بمقياسها الحقيقي",
+  "Stretch heights ×{scale} so the shell's steps read in 3D (ranges are unchanged)": "تمديد الارتفاعات ×{scale} لتظهر درجات الغلاف بوضوح ثلاثي الأبعاد (المديات لا تتغير)",
+  "Forget every position heard so far": "مسح كل المواقع الملتقطة حتى الآن",
+  "{band}: heard in {percent}% of directions, out to {range}.": "{band}: استقبال في {percent}% من الاتجاهات، حتى {range}.",
+  "{band}: nothing heard yet.": "{band}: لم يُلتقط شيء بعد.",
+  "Reception Horizon": "أفق الاستقبال",
+  "Your receiver": "جهاز الاستقبال الخاص بك",
+  "this session": "هذه الجلسة",
+  "set on the map": "معيّن على الخريطة",
+  "decoder receiver.json": "ملف receiver.json الخاص بالمفكّك",
+  "browser location (LOCATE)": "موقع المتصفح («تحديد الموقع»)",
+  "Below {altitude}": "أقل من {altitude}",
+  "{altitude} and above": "{altitude} فأعلى"
 }

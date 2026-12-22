@@ -885,7 +885,8 @@
     "HUD",
     "Guide",
     "Style",
-    "{area} · {span}"
+    "{area} · {span}",
+    "{count} positions"
   ],
   "it": [
     "1 min/s",
@@ -1170,7 +1171,8 @@
     "REPLAY",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "Antenna: {source}"
   ],
   "ja": [
     "1090 MHz",
@@ -1794,7 +1796,8 @@
     "{name} − {km} km",
     "polygon",
     "{time} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "{count} positions"
   ],
   "uk": [
     "1900–1945",

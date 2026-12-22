@@ -27,6 +27,7 @@ import { createApplicationSatellites } from './layers/satellites.js';
 import { createApplicationLaunches } from './layers/rocketLaunches.js';
 import { createApplicationAlpr } from './layers/alprCameras.js';
 import { createApplicationLocalAdsb } from './layers/localAdsb.js';
+import { createApplicationReceptionHorizon } from './layers/receptionHorizon.js';
 import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
@@ -163,6 +164,12 @@ export function createApplicationCatalog({
       source: sources.satellites,
       ...(resolveAsset ? { resolveAsset } : {}),
     });
+    const localAdsb = createApplicationLocalAdsb({
+      surface,
+      enrichment: sources.flights,
+      displayParams: () => flights.getParams(),
+      ...(resolveAsset ? { resolveAsset } : {}),
+    });
     const catalog = createLayerCatalog(
       [
         createBhoteKoshiEventLayer(),
@@ -171,12 +178,8 @@ export function createApplicationCatalog({
         }),
         flights,
         military,
-        createApplicationLocalAdsb({
-          surface,
-          enrichment: sources.flights,
-          displayParams: () => flights.getParams(),
-          ...(resolveAsset ? { resolveAsset } : {}),
-        }),
+        localAdsb,
+        createApplicationReceptionHorizon({ localAdsb }),
         createApplicationEarthquakes({
           source: sources.earthquakes,
           ...(layerPresentation?.earthquakes || {}),
