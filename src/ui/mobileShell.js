@@ -394,10 +394,23 @@ export function initMobileShell({
     removers.push(() => media.removeEventListener('change', onChange));
   }
 
+  // Where the last press began. A tap on the map that opens a sheet (a camera
+  // picked on the globe) ends with the browser's click, which lands on the
+  // backdrop the sheet just put under the finger: only a press that began on
+  // the backdrop closes the sheet.
+  let pressedOn = null;
+  listen(
+    documentRef,
+    'pointerdown',
+    (event) => {
+      pressedOn = event.target;
+    },
+    { capture: true, passive: true },
+  );
   listen(documentRef, 'click', (event) => {
     const target = event.target;
     if (target?.id === 'mobile-sheet-backdrop') {
-      setSheet(null);
+      if (pressedOn === target) setSheet(null);
       return;
     }
     const button = target?.closest?.('[data-mobile-sheet]');

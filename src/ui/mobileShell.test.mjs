@@ -305,6 +305,32 @@ test('one sheet at a time, presented with aria-expanded and a backdrop', () => {
   assert.equal(document.getElementById('mobile-sheet-backdrop').hidden, true);
 });
 
+// A tap on the map that opens a sheet (a camera picked on the globe) ends with
+// the browser's click, which lands on the backdrop the sheet just put under
+// the finger. Only a press that began on the backdrop closes the sheet.
+test('the click ending the tap that opened a sheet does not close it', () => {
+  const { document, shell } = fixture();
+  const backdrop = document.getElementById('mobile-sheet-backdrop');
+  const canvas = element('canvas', document);
+  document.body.append(canvas);
+  const dispatch = (type, target) => {
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+  };
+  // The press starts on the map; the pick it makes opens Context.
+  dispatch('pointerdown', canvas);
+  shell.setSheet('context');
+  assert.equal(backdrop.hidden, false);
+  dispatch('click', backdrop);
+  assert.equal(shell.getSheet(), 'context');
+  // A tap of its own on the backdrop still closes the sheet.
+  dispatch('pointerdown', backdrop);
+  dispatch('click', backdrop);
+  assert.equal(shell.getSheet(), null);
+  canvas.remove();
+});
+
 test('sheets borrow panels and put them back exactly as they were', () => {
   // The user left Data Layers and Visual open on desktop.
   const kept = ['data-panel', 'pp-toggles'];
@@ -518,11 +544,14 @@ test('focus that moved before the tab bar renders stays where it went', () => {
 test('the backdrop closes the open sheet', () => {
   const { document, shell, press } = fixture();
   press('context');
-  const event = new Event('click');
-  Object.defineProperty(event, 'target', {
-    value: document.getElementById('mobile-sheet-backdrop'),
-  });
-  document.dispatchEvent(event);
+  // A tap on the backdrop: the press begins there and its click ends there.
+  for (const type of ['pointerdown', 'click']) {
+    const event = new Event(type);
+    Object.defineProperty(event, 'target', {
+      value: document.getElementById('mobile-sheet-backdrop'),
+    });
+    document.dispatchEvent(event);
+  }
   assert.equal(shell.getSheet(), null);
 });
 
