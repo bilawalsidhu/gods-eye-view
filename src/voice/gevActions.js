@@ -1004,7 +1004,7 @@ export function createGevActionRunner({
           countedOver: viewBox
             ? `the view (west, south, east, north: ${area.bbox.join(', ')})`
             : kind === 'region'
-              ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
+              ? `a box around "${scope.name}", not its outline`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
           // Only a radius is the area asked about: the view is counted as a
           // circle around its centre and a region as its outline, while the
