@@ -17,6 +17,7 @@ import {
   computeFlightInterestScore,
   countryCodeForMmsi,
   endSpotlightReconcile,
+  getSpotlightClock,
   getSpotlightLiveCount,
   getSpotlightMode,
   getSpotlightRevision,
@@ -42,7 +43,12 @@ import {
 } from './spotlight.js';
 import { createContactIcons } from './aircraftIconLayer.js';
 import { spotlightSpriteAlpha } from './focusDeemphasis.js';
-import { fromDegrees, toLonLatH, toLonLatInto } from '../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  LonLat,
+  toLonLatH,
+  toLonLatInto,
+} from '../geo/ellipsoid.js';
 import { createAnalystEngine } from './analystEngine.js';
 import { VOICE_LAYER_MANIFEST } from '../voice/layerManifest.js';
 import { mapAnalystRecord as mapFlightAnalystRecord } from './flights.js';
@@ -1112,7 +1118,7 @@ test('toLonLatInto matches toLonLatH across sea level, flight, LEO, and GEO alti
     { lon: 12.34, lat: 89.5, height: 800_000 }, // Near North Pole
     { lon: -45.0, lat: -89.5, height: 12_000 }, // Near South Pole
   ];
-  const out = {};
+  const out = new LonLat();
   for (const s of samples) {
     const ecef = fromDegrees(s.lon, s.lat, s.height);
     const ref = toLonLatH(ecef);
@@ -1856,6 +1862,32 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
       );
     }
   }
+});
+
+test('getSpotlightClock names the clock an ageHours predicate reads, and null for one that reads none', (t) => {
+  const age = {
+    layers: ['firms'],
+    filters: [{ field: 'ageHours', op: 'lt', value: 1 }],
+  };
+  const clockNow = () => 100;
+  applySpotlight({ ...age, clockNow });
+  assert.equal(getSpotlightClock(), clockNow);
+
+  applySpotlight(age);
+  t.mock.method(Date, 'now', () => 42);
+  assert.equal(getSpotlightClock()(), 42);
+
+  applySpotlight({ ...age, referenceTimeMs: 100 });
+  assert.equal(getSpotlightClock(), null);
+  applySpotlight({
+    layers: ['firms'],
+    filters: [{ field: 'frp', op: 'gt', value: 1 }],
+  });
+  assert.equal(getSpotlightClock(), null);
+
+  applySpotlight(age);
+  clearSpotlight();
+  assert.equal(getSpotlightClock(), null);
 });
 
 test('ageHours earthquake spotlight predicate derives age from event time and shared clock', () => {

@@ -1,5 +1,5 @@
 import { rangeForBoundingSphere } from './data/cameraFraming.js';
-import { wrapLongitude } from './geo/vector.js';
+import { hypot2, hypot3, wrapLongitude } from './geo/vector.js';
 import { isUnavailableCapability } from './sources/capability.js';
 import { createOverpassFeatureSource } from './sources/overpassFeatures.js';
 import { applicationServices } from './services/application.js';
@@ -322,10 +322,16 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     !signal?.aborted && (beforeFly === null || beforeFly() !== false);
   const center = options.beforeRecover ? recoveryCenter(viewer) : undefined;
   // An explicit bias (a named city the place belongs to) replaces the view's.
-  const outcome = await placeSearch.geocode(query, {
+  const geocoded = await placeSearch.geocode(query, {
     bias: options.bias || viewportBias(viewer),
     signal,
   });
+  // A caller may screen the answer (a voice fly-to refuses a partial match
+  // that names another place); recovery still asks the service itself.
+  const outcome =
+    typeof options.screenGeocode === 'function'
+      ? options.screenGeocode(geocoded) || geocoded
+      : geocoded;
   signal?.throwIfAborted();
   if (options.beforeRecover?.() === false) return CANCELLED_SEARCH;
   const result = outcome.place;
@@ -622,7 +628,7 @@ function viewportMetrics(viewport) {
     lonSpanDeg,
     latSpanKm,
     lonSpanKm,
-    spanKm: Math.hypot(latSpanKm, lonSpanKm),
+    spanKm: hypot2(latSpanKm, lonSpanKm),
     centerLat,
     centerLng,
   };
@@ -1017,7 +1023,7 @@ function buildingBoundingRadius(bounds) {
   const halfHeight = bounds.height / 2;
   const halfWidth = bounds.width / 2;
   const halfDepth = bounds.depth / 2;
-  return Math.hypot(halfHeight, halfWidth, halfDepth) * 1.18;
+  return hypot3(halfHeight, halfWidth, halfDepth) * 1.18;
 }
 
 function buildingPitch(bounds) {

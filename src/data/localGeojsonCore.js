@@ -63,6 +63,7 @@ import {
   createAtlasStemAnimator,
 } from './atlasMarkers.js';
 import { analystRecordLimit } from './analystRecordLimit.js';
+import { hypot3 } from '../geo/vector.js';
 
 const DEFAULT_LABEL_MAX = 900;
 const DEFAULT_LABEL_GRID_PX = 132;
@@ -894,6 +895,12 @@ export function createLocalGeoJsonLayer(
   let _preRenderRemover = null;
   let _cameraMoveEndRemover = null;
   let _stemRecords = [];
+  /**
+   * The records `getSeenRecords` gives, built once for the `_stemRecords` and
+   * `_drawn` they came from; dropped when those are replaced or released.
+   * @type {{stems: Array, drawn: object, records: ReadonlyArray<object>}|null}
+   */
+  let _seen = null;
   let _stemGeometryDirty = true;
   /**
    * `atlasTiers` (badge mode): stems and markers follow the shared Atlas eye
@@ -971,7 +978,8 @@ export function createLocalGeoJsonLayer(
   let _groundRetryExhausted = false;
   /**
    * The parsed bundled dataset, kept across disable/enable so a re-enable
-   * rebuilds its sets without refetching. The sets themselves are NOT kept:
+   * rebuilds its sets without refetching, until the layer has been off a
+   * while (`releaseMemory`). The sets themselves are NOT kept:
    * a hidden set still holds its primitives, and the ~11k features of the
    * three bundled layers hold hundreds of MB, so leaving them parked after a
    * toggle-off made the whole scene render ~2× slower for the rest of the
@@ -1114,6 +1122,7 @@ export function createLocalGeoJsonLayer(
     const drawn = _drawn;
     _drawn = null;
     _stemRecords = [];
+    _seen = null;
     _stemGeometryDirty = true;
     _lastVisibilityUpdate = Number.NEGATIVE_INFINITY;
     _selectedFeatureId = null;
@@ -1298,6 +1307,7 @@ export function createLocalGeoJsonLayer(
 
   const disableLayer = (viewer) => {
     _enabled = false;
+    _seen = null;
     _activeViewer = null;
     _loadSeq += 1;
     _parseController?.abort();
@@ -1895,7 +1905,7 @@ export function createLocalGeoJsonLayer(
       // drapes the ground, above or below its sphere at 0 m.
       const upDepth = record.part.raised
         ? 0
-        : dot(center, forward) / Math.hypot(center.x, center.y, center.z);
+        : dot(center, forward) / hypot3(center.x, center.y, center.z);
       const bigAt = (groundM) =>
         infraFootprintBigEnough(
           infraFootprintPx(
@@ -2143,6 +2153,30 @@ export function createLocalGeoJsonLayer(
       return result;
     },
 
+    /**
+     * Every record it holds, as `getAnalystRecords` lists them, for the
+     * Inspector's nearest rows beyond the view. Built once per load or
+     * replacement of the data, not on each camera move; the list is frozen
+     * and its records shared between calls, so callers only read them.
+     * Returns [] (and keeps nothing) while the layer is disabled or empty.
+     * @returns {ReadonlyArray<Object>}
+     */
+    getSeenRecords() {
+      if (!_enabled || (!_stemRecords.length && !_drawn)) {
+        _seen = null;
+        return [];
+      }
+      if (_seen?.stems !== _stemRecords || _seen.drawn !== _drawn)
+        _seen = {
+          stems: _stemRecords,
+          drawn: _drawn,
+          records: Object.freeze(
+            layer.getAnalystRecords(Number.MAX_SAFE_INTEGER),
+          ),
+        };
+      return _seen.records;
+    },
+
     getContextRecord(key, { fromDrawnPart = false, drawnPartId = key } = {}) {
       if (!fromDrawnPart) return undefined;
       const part = _drawn?.parts.get(drawnPartId);
@@ -2273,6 +2307,7 @@ export function createLocalGeoJsonLayer(
               }
               _count = built.count;
               _stemRecords = built.records;
+              _seen = null;
               // New records take the current Atlas tier at the next walk, and
               // their stems grow out of the ground from nothing.
               atlasTier.fresh = true;
@@ -2301,6 +2336,7 @@ export function createLocalGeoJsonLayer(
               removeEntityContextsForLayer(id);
               _count = 0;
               _stemRecords = [];
+              _seen = null;
               console.error(`Failed to load ${id}:`, e);
             }
 
@@ -2935,6 +2971,26 @@ export function createLocalGeoJsonLayer(
     },
 
     /**
+     * Let go of what the layer keeps while off: its parsed features (and any
+     * raw text), its pin images and anonymous groups. The layer manager calls
+     * this once it has been off a while (OFF_RELEASE_MS); the next enable()
+     * loads them again. Its drawn sets already went at disable().
+     * @returns {boolean} False while the layer is on, while a load runs, or
+     *   when it has no url or loader to load them again.
+     */
+    releaseMemory: () => {
+      // Kept: features only handed in (no url or loader could load them
+      // again), and a load still running (it would fill them back).
+      if (_enabled || _destroyed || _loadPromise || (!url && !loadFeatures))
+        return false;
+      _cachedFeatures = null;
+      _cachedText = null;
+      anonymousGroups = undefined;
+      pinMaker.clear();
+      return true;
+    },
+
+    /**
      * Draw a new feature set in place of the current one while the layer is
      * on (a live loader's refresh). The current features stay drawn until
      * the new ones are built; a selected feature stays selected when its
@@ -3031,6 +3087,7 @@ export function createLocalGeoJsonLayer(
       _drawn = built;
       anonymousGroups = built.anonymous.groups;
       _stemRecords = built.records;
+      _seen = null;
       // New records take the current Atlas tier, and the selection, at the
       // next walk.
       atlasTier.fresh = true;
@@ -3120,6 +3177,7 @@ export function createLocalGeoJsonLayer(
       anonymousGroups = undefined;
       pinMaker.clear();
       _stemRecords = [];
+      _seen = null;
       _count = 0;
       _lastUpdate = null;
       _error = null;

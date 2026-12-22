@@ -53,10 +53,7 @@ import { aircraftRecedeSpec } from './aircraftRecession.js';
 import { recedeFactors, recedeFrame } from '../render/recession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
-import {
-  forgetPlacedAircraft,
-  placeAircraftAt,
-} from '../layers/flights/placed.js';
+import * as ownPlaced from '../layers/flights/placed.js';
 import { fnv1a } from './fnv1a.js';
 import { isEmergency } from './aircraftEmergency.js';
 import {
@@ -264,6 +261,8 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     due: (t) => book.dueIterable(t, thinned),
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
+    /** `position` at a kept clock's time (`iconBook.positionAt`). */
+    positionAt: (id, clock, result) => book.positionAt(id, clock, result),
     course: (id, t) => book.course(id, t),
     shown: (id) =>
       book.item(id)?.show !== false &&
@@ -418,6 +417,11 @@ function raised(position, lift) {
   return fromRadians(carto.lon, carto.lat, carto.height + lift);
 }
 
+// Where a coast is read along its arc, then raised into a point of its own
+// (`raised`): written in place, never kept.
+const coastAt = vec();
+const coastNext = vec();
+
 /**
  * A coast arc kept above the ground, as the CPU dead reckoning keeps it
  * (`floorCoastedPosition`): past its fix an icon never draws lower than
@@ -454,7 +458,7 @@ export function floorCoastArc(arc, t, cachedGroundFloor) {
   const end = arc.t0 + arc.maxDtS * 1000;
   if (t >= end) {
     // The coast is over: it holds where it stopped.
-    const stopped = motionPosition(arc, null, end);
+    const stopped = motionPosition(arc, null, end, coastAt);
     const lift = floorLift(stopped, cachedGroundFloor);
     if (lift === null) return { expiresAt: t + COAST_FLOOR_LOOKAHEAD_MS };
     if (!(lift > 0)) return { expiresAt: Infinity };
@@ -471,7 +475,10 @@ export function floorCoastArc(arc, t, cachedGroundFloor) {
   let unknown = false;
   let belowAt = null;
   for (let at = start; ; at = Math.min(at + COAST_FLOOR_STEP_MS, horizon)) {
-    const lift = floorLift(motionPosition(arc, null, at), cachedGroundFloor);
+    const lift = floorLift(
+      motionPosition(arc, null, at, coastAt),
+      cachedGroundFloor,
+    );
     if (lift === null) unknown = true;
     else if (lift > 0) {
       belowAt = at;
@@ -491,8 +498,8 @@ export function floorCoastArc(arc, t, cachedGroundFloor) {
     return { expiresAt: belowAt - COAST_FLOOR_STEP_MS };
   // The ground lifts it within a step: a piece from here to a step on.
   const next = Math.min(t + COAST_FLOOR_STEP_MS, end);
-  const here = motionPosition(arc, null, t);
-  const there = motionPosition(arc, null, next);
+  const here = motionPosition(arc, null, t, coastAt);
+  const there = motionPosition(arc, null, next, coastNext);
   const from = raised(here, floorLift(here, cachedGroundFloor) ?? 0);
   const to = raised(there, floorLift(there, cachedGroundFloor) ?? 0);
   const seconds = (next - t) / 1000;
@@ -589,6 +596,9 @@ export function placedPlanSpread(id) {
  *   per-contact state when a contact goes.
  * @param {(url: string) => string} [options.resolveAsset] The layer's asset
  *   URL resolver, for the aircraft view sheet's image.
+ * @param {object} [options.placed] Where the layer's aircraft are placed: the
+ *   module whose functions this set calls (layers/flights/placed.js's, by
+ *   default), for a caller that keeps its own placement state.
  */
 export function createAircraftIcons({
   state,
@@ -608,7 +618,9 @@ export function createAircraftIcons({
   farScale = DEFAULT_FAR_SCALE,
   heightShrink = null,
   fleetAlpha = null,
+  placed = ownPlaced,
 }) {
+  const { forgetPlacedAircraft, placeAircraftAt } = placed;
   const { focusPassIsNeeded } = services.focus;
   const resolveFarScale = () => {
     const v = typeof farScale === 'function' ? farScale() : farScale;
@@ -638,6 +650,11 @@ export function createAircraftIcons({
     : null;
   /** The focus pass's scratch position. */
   const focusPosition = { x: 0, y: 0, z: 0 };
+  /** Where a row is drawn and where its new motion has it, to tell whether
+   *  it eases between them: copied where kept. */
+  const drawnScratch = vec();
+  const nextScratch = vec();
+  const easeScratch = vec();
   // The near-image switch the rows were last written with (CSS px).
   let switchPx = nearImageSwitchPx(1);
   /** Whether the renderer draws icons along their course from the aircraft
@@ -699,12 +716,25 @@ export function createAircraftIcons({
   /** The display time the rows were last checked against. */
   let replannedAt = -Infinity;
 
+  /**
+   * The time the icons move at, on the live clock: the render governor's
+   * last update frame, so they move on those only, as the fleet's own work
+   * does, while the map draws every frame.
+   */
+  const updateFrameTime = services.render?.updateFrameTime
+    ? () => services.render.updateFrameTime(layerId)
+    : null;
   /** The motion clock for whether the layer follows the world clock. */
   const motionClock = (scene) =>
     scene
       ? { kind: 'scene' }
       : // The layer's pace asks for the frames its moving rows need.
-        { kind: 'live', delayMs: displayDelay.currentMs, frames: 'owner' };
+        {
+          kind: 'live',
+          delayMs: displayDelay.currentMs,
+          frames: 'owner',
+          ...(updateFrameTime ? { at: updateFrameTime } : {}),
+        };
 
   /**
    * Once a frame: move the display delay on, and put the set's motion on
@@ -928,13 +958,16 @@ export function createAircraftIcons({
    * (`regime.unseen`) is not drawn until its warm-up begins.
    * @param {string} icao24
    * @param {{fromCourseDeg?: number|null, rewound?: boolean,
-   *   handover?: boolean}} [options]
+   *   handover?: boolean, shownAgain?: boolean}} [options]
    *   `fromCourseDeg`: nose to glide from when the row's own motion is not
    *   what was on screen (tracking handoff). `rewound`: the time drawn moved
    *   back before the row's motion; it is drawn where it was then, with no
    *   easing from where it is drawn now. `handover`: the clock came back to
    *   live and this is the contact's first live fix: it eases from where it
    *   is drawn onto its live path, however its last plan ran out.
+   *   `shownAgain`: thinning has just shown the row again, its plan run out
+   *   while it was hidden (the layer's own motion takes no notice; a host's
+   *   planner may start it where it is now).
    */
   function _planIcon(
     icao24,
@@ -1076,8 +1109,8 @@ export function createAircraftIcons({
       (handover || icons.expires(icao24) > t - RECOVER_STALE_PLAN_MS)
     ) {
       const prev = icons.item(icao24);
-      const drawn = motionPosition(prev.motion, prev.pos, t);
-      const next = motionPosition(motion, pos, t);
+      const drawn = motionPosition(prev.motion, prev.pos, t, drawnScratch);
+      const next = motionPosition(motion, pos, t, nextScratch);
       const errorM = distance(drawn, next);
       if (
         errorM > RECOVER_MIN_M &&
@@ -1092,7 +1125,7 @@ export function createAircraftIcons({
           vec(),
           parts.motion._displayTimeAt(end),
         );
-        motion = straightSegment(drawn, t, end, target ?? next);
+        motion = straightSegment(clone(drawn), t, end, target ?? clone(next));
         pos = clone(drawn);
         course = motionCourse(motion, undefined, t);
         expiresAt = end;
@@ -1203,7 +1236,8 @@ export function createAircraftIcons({
       state._icons.shown(icao24)
     ) {
       const prev = state._icons.item(icao24);
-      const drawn = prev && motionPosition(prev.motion, prev.pos, t);
+      const drawn =
+        prev && motionPosition(prev.motion, prev.pos, t, drawnScratch);
       if (drawn && distance(drawn, from) < RECOVER_SNAP_M)
         copyInto(drawn, from);
     }
@@ -1248,7 +1282,7 @@ export function createAircraftIcons({
     const icons = state._icons;
     if (!icons.shown(icao24)) return false;
     const prev = icons.item(icao24);
-    const drawn = motionPosition(prev.motion, prev.pos, t);
+    const drawn = motionPosition(prev.motion, prev.pos, t, easeScratch);
     const errorM = distance(drawn, placed);
     if (!(errorM > RECOVER_MIN_M && errorM < RECOVER_SNAP_M)) return false;
     const speed = start.speedMps ?? info?.velocity ?? 0;
@@ -1256,7 +1290,7 @@ export function createAircraftIcons({
     const target = vec();
     if (!placeAt(icao24, end + displayDelay.currentMs, info, history, target))
       return false;
-    const motion = straightSegment(drawn, t, end, target);
+    const motion = straightSegment(clone(drawn), t, end, target);
     const course = motionCourse(motion, undefined, t);
     icons.setUnseen(icao24, false);
     icons.update(

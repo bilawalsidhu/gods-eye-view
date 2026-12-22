@@ -2,8 +2,8 @@
  * Words for runs in the page language. A run keeps its text as data (a
  * camera's name, as given) or as English source text with values,
  * `{text, values}`, which is translated here, where it is shown. A count
- * with its plural is written in the page language when the run ends (see
- * coreWorkflows.js), since the catalog check reads plurals only from tn().
+ * with its plural is kept as `msgn()` data, `{text, one, count, values}`,
+ * and worded here with tn().
  */
 import {
   formatDate,
@@ -11,6 +11,7 @@ import {
   getLocale,
   msg,
   t,
+  tn,
   translateKnown,
 } from '../i18n/index.js';
 
@@ -22,10 +23,11 @@ const TIME = {
 };
 
 /**
- * @param {string|{text: string, values?: object}|null|undefined} value A
- *   string is shown as given; `{text, values}` is translated. A number value
- *   is formatted, a `{time}` value (ISO) is shown as a local time, and a
- *   `{text}` value is translated in its turn (a compass code, `NNE`).
+ * @param {string|{text: string, values?: object, one?: string, count?: number}|null|undefined} value A
+ *   string is shown as given; `{text, values}` is translated, and
+ *   `{text, one, count, values}` (msgn()) is worded for its count with tn().
+ *   A number value is formatted, a `{time}` value (ISO) is shown as a local
+ *   time, and a `{text}` value is worded in its turn (a compass code, `NNE`).
  */
 export function runText(value) {
   if (value == null) return '';
@@ -40,7 +42,12 @@ export function runText(value) {
           : typeof item?.text === 'string'
             ? runText(item)
             : item;
-  return t(value.text, values);
+  return typeof value.one === 'string'
+    ? tn(value.count, value.one, value.text, {
+        count: formatNumber(value.count),
+        ...values,
+      })
+    : t(value.text, values);
 }
 
 /** An ISO time as a short local date and time; '' when it is not a time. */
@@ -91,11 +98,21 @@ export function scopeLabel(scope) {
  */
 export function runName(run) {
   if (typeof run?.name === 'string' && run.name) return run.name;
-  const place = run?.placeName
+  const name = run?.placeName
     ? runText(run.placeName)
     : scopeLabel(run?.resolvedInput?.scope);
+  const place = name
+    ? buffered(name, run?.resolvedInput?.params?.buffer_km)
+    : name;
   const title = translateKnown(run?.title ?? '');
   return place ? `${place} · ${title}` : title;
+}
+
+/** A place's name with the buffer its run took: "Lake Tahoe + 2 km". */
+function buffered(name, km) {
+  if (!Number.isFinite(km) || km === 0) return name;
+  const values = { name, km: formatNumber(Math.abs(km)) };
+  return km > 0 ? t('{name} + {km} km', values) : t('{name} − {km} km', values);
 }
 
 /**
@@ -122,11 +139,14 @@ export function nextPassOf(run, now = Date.now()) {
 
 /**
  * A run's settings in a few words, in its controls' order: a choice by its
- * label, a number after its label, a toggle by its label when on, chips by
- * their labels. A control hidden by its `when` is left out.
+ * label, a number after its label, a toggle by its label when on, chips and
+ * picks by their labels. A control hidden by its `when`, or one for
+ * unbuffered runs only in a run with a buffer, is left out.
  */
 export function runSettingsText(def, params = {}) {
   const words = [];
+  const km = params.buffer_km;
+  const buffered = Number.isFinite(km) && km !== 0;
   const optionLabel = (control, value) => {
     const option = control.options?.find((entry) => entry.value === value);
     return option ? translateKnown(option.label ?? option.value) : '';
@@ -134,13 +154,14 @@ export function runSettingsText(def, params = {}) {
   for (const control of def?.controls ?? []) {
     if (control.when && params[control.when.param] !== control.when.value)
       continue;
+    if (control.unbuffered && buffered) continue;
     const value = params[control.param];
     const label = translateKnown(control.label ?? control.param);
     if (control.kind === 'toggle') {
       if (value === true) words.push(label);
     } else if (control.kind === 'number') {
       if (Number.isFinite(value)) words.push(`${label} ${formatNumber(value)}`);
-    } else if (control.kind === 'chips') {
+    } else if (control.kind === 'chips' || control.kind === 'picks') {
       const picked = new Set(Array.isArray(value) ? value : []);
       for (const option of control.options ?? [])
         if (picked.has(option.value))
@@ -150,6 +171,10 @@ export function runSettingsText(def, params = {}) {
       if (text) words.push(text);
     } else if (typeof value === 'string' && value) words.push(value);
   }
+  if (buffered)
+    words.push(
+      `${t('Buffer')} ${km > 0 ? '+' : '−'}${formatNumber(Math.abs(km))} ${t('km')}`,
+    );
   return words.join(', ');
 }
 
@@ -170,6 +195,16 @@ const FAILED = msg('Failed');
  * workflow's refusal comes in the page's language and shows as it is.
  */
 function failureText(error) {
+  // A refusal of the run's own, as English text with values (a buffer's km).
+  if (error?.code === 'refused' && error.text && error.values) {
+    const { km } = error.values;
+    return t(error.text, {
+      ...error.values,
+      ...(Number.isFinite(km)
+        ? { km: `${km < 0 ? '−' : '+'}${formatNumber(Math.abs(km))}` }
+        : {}),
+    });
+  }
   if (error?.code === 'refused' && error.message) return error.message;
   if (/^en\b/i.test(getLocale() || 'en') && error?.message)
     return error.message;
@@ -192,4 +227,38 @@ export function runStatusText(run) {
     default:
       return '';
   }
+}
+
+const RERUN_FAILED = msg('Run again failed · {reason}');
+
+/**
+ * Why a run's last Run again failed, while the run shows its earlier result
+ * (runs.js `rerunError`); empty when it did not, or while it runs.
+ */
+export function rerunFailureText(run) {
+  if (!run?.rerunError || run.status === 'queued' || run.status === 'running')
+    return '';
+  return t(RERUN_FAILED, { reason: failureText(run.rerunError) });
+}
+
+// What Run again finds, by workflow, as the kept line says it. Each reads as
+// one message so a language can order the sentence its own way.
+const KEPT_LINES = {
+  recent_imagery: msg('Kept from your last visit · Run again for new days'),
+  satellite_passes: msg('Kept from your last visit · Run again for new passes'),
+  satellite_pass: msg('Kept from your last visit · Run again for new passes'),
+  live_cameras: msg('Kept from your last visit · Run again for new cameras'),
+  directions: msg('Kept from your last visit · Run again for a new route'),
+};
+const KEPT_LINE_OTHER = msg(
+  'Kept from your last visit · Run again for a new result',
+);
+
+/** The line a run kept from an earlier visit shows, in the page language. */
+export function keptLineOf(run) {
+  return t(
+    Object.hasOwn(KEPT_LINES, run?.workflowId)
+      ? KEPT_LINES[run.workflowId]
+      : KEPT_LINE_OTHER,
+  );
 }

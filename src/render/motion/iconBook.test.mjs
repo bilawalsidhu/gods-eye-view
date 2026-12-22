@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { createIconBook } from './iconBook.js';
-import { iconCourse, iconPosition } from './iconMotion.js';
+import { MotionClock, iconCourse, iconPosition } from './iconMotion.js';
 
 const A = fromDegrees(4.1, 51.95, 10);
 const B = { x: A.x + 1000, y: A.y, z: A.z };
@@ -42,6 +42,12 @@ test('the book draws what it is given and reads it back as drawn', () => {
     book.position('a', T0 + 5000),
     iconPosition(item, T0 + 5000),
   );
+  // At a kept clock's time, the same point, written into the one given.
+  const clock = new MotionClock(T0 + 5000);
+  const into = { x: 0, y: 0, z: 0 };
+  assert.equal(book.positionAt('a', clock, into), into);
+  assert.deepEqual(into, iconPosition(item, T0 + 5000));
+  assert.equal(book.positionAt('nobody', clock, into), null);
   assert.equal(book.course('a', T0 + 3000), iconCourse(item, T0 + 3000));
   assert.equal(book.position('nobody', T0), null);
   assert.equal(book.course('nobody', T0), null);
@@ -83,6 +89,10 @@ test('without the renderer’s motion capabilities, icons read where they are dr
   const still = createIconBook(null, { capabilities: new Set() });
   still.put(mover({ course: 45 }));
   assert.deepEqual(still.position('a', T0 + 5000), A);
+  assert.deepEqual(
+    still.positionAt('a', new MotionClock(T0 + 5000), { x: 0, y: 0, z: 0 }),
+    A,
+  );
   assert.equal(still.course('a', T0 + 5000), 45);
   const noGlide = createIconBook(null, {
     capabilities: new Set(['motionSegments']),
@@ -268,4 +278,48 @@ test('putMany forwards optional draw write options to drawSet.upsert', () => {
   assert.equal(calls[1].length, 2);
   assert.deepEqual(calls[1][0], [b]);
   assert.deepEqual(calls[1][1], { requestRender: false });
+});
+
+test('a replaced item is read with its own motion, and a removed one not at all', () => {
+  const book = createIconBook(null);
+  const first = mover();
+  book.put(first);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(first, T0 + 5000),
+  );
+  const second = mover({ motion: { kind: 'hold', courseDeg: 0 }, pos: A });
+  book.put(second);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(second, T0 + 5000),
+  );
+  // The same item with a new position object.
+  const moved = { ...second, pos: { x: A.x + 10, y: A.y, z: A.z } };
+  book.put(moved);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(moved, T0 + 5000),
+  );
+  book.remove('a');
+  assert.equal(book.position('a', T0 + 5000), null);
+  book.put(first);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(first, T0 + 5000),
+  );
+});
+
+test('a standing icon is read where its position now is, written in place', () => {
+  for (const capabilities of [null, new Set()]) {
+    const book = createIconBook(null, { capabilities });
+    const pos = { x: A.x, y: A.y, z: A.z };
+    book.put(mover({ motion: { kind: 'hold', courseDeg: 0 }, pos }));
+    assert.equal(book.position('a', T0).x, A.x);
+    pos.x = A.x + 100;
+    assert.equal(book.position('a', T0).x, A.x + 100);
+    book.put({ ...book.item('a') });
+    pos.x = A.x + 200;
+    assert.equal(book.position('a', T0).x, A.x + 200);
+  }
 });

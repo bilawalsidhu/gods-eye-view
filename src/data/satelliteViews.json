@@ -1,5 +1,6 @@
 {
  "image": "satellite-views.webp",
+ "halfImage": "satellite-views-half.webp",
  "cellPx": 64,
  "columns": 64,
  "rows": 29,

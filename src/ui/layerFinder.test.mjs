@@ -496,3 +496,14 @@ test('a layer row is found in Data layers, in Tools, or in Tools’ imagery list
     assert.equal(findDataLayerRow(doc, id)?.dataset.layerId, id);
   assert.equal(findDataLayerRow(doc, 'nope'), null);
 });
+
+test('a layer whose row a TOOLS switch stands for is found at its switch', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="utilities-panel" data-panel-id="utilities">
+      <div class="utilities-tools"><button id="directions-toggle" data-tool-layer="directions"></button></div>
+      <div id="utilities-toggles"></div>
+    </div>`;
+  assert.equal(findDataLayerRow(doc, 'directions')?.id, 'directions-toggle');
+  assert.equal(findDataLayerRow(doc, 'flights'), null);
+});

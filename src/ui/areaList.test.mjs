@@ -8,6 +8,7 @@ import {
   areaGeoJson,
   areaGroups,
   areaRuns,
+  featureName,
   importedScopeOf,
 } from './areaList.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
@@ -88,13 +89,13 @@ test('no drawn shapes, no Drawn group', () => {
   );
 });
 
-test('a feature with no name reads Feature N; duplicate names stay separate', () => {
+test('a feature with no name reads as its layer and number; duplicate names stay separate', () => {
   const f = file('import-1', 3, (i) => [null, 'Port', 'Port'][i]);
-  // Sorted by name: Feature 1, Port, Port.
+  // The layer is the file's name without its extension. Sorted by name.
   const rows = areaGroups({ files: [f], sort: 'name' }).groups[0].rows;
   assert.deepEqual(
     rows.map((r) => r.name),
-    ['Feature 1', 'Port', 'Port'],
+    ['import-1 1', 'Port', 'Port'],
   );
   assert.equal(new Set(rows.map((r) => r.id)).size, 3);
   assert.deepEqual(rows[0], {
@@ -218,7 +219,29 @@ test('an imported feature becomes a run place like a drawn shape', () => {
   assert.deepEqual(scope.positions[0], { lat: 0, lon: 3 });
   assert.deepEqual(scope.outline, f.geometry);
   assert.equal('drawn' in scope, false);
-  assert.equal(importedScopeOf(feature('import-1', 0, null)).name, 'Feature 1');
+  assert.equal(
+    importedScopeOf(feature('import-1', 0, null)).name,
+    'import-1 1',
+  );
+  // Without a file name it falls back to Feature N.
+  assert.equal(
+    featureName({ index: 4, properties: {}, source: { name: '' } }),
+    'Feature 5',
+  );
+  // Only the last extension goes: roads.v2.geojson → roads.v2.
+  assert.equal(
+    featureName({
+      index: 0,
+      properties: {},
+      source: { name: 'roads.v2.geojson' },
+    }),
+    'roads.v2 1',
+  );
+  // A name with no extension is kept whole.
+  assert.equal(
+    featureName({ index: 1, properties: {}, source: { name: 'parks' } }),
+    'parks 2',
+  );
   const pin = importedScopeOf(
     feature('import-1', 1, 'P', { type: 'Point', coordinates: [5, 6] }),
   );
@@ -238,15 +261,16 @@ test('areas look up by id and copy as GeoJSON', () => {
   assert.equal(imported.fileName, 'import-1.geojson');
   assert.equal(areaById('import:import-9:0', { marks, files }), null);
   assert.equal(areaById('drawn:gone', { marks, files }), null);
-  // A drawn area's outline comes from its place among the run places.
+  // A drawn area copies its own outline (its Draw row's geometry), with or
+  // without workflows to offer it as a run place.
   const outline = square(7);
-  const scopes = [{ markId: 'anno-1', scope: { name: 'Field', outline } }];
-  assert.deepEqual(areaGeoJson(areaById('drawn:anno-1', { marks, scopes })), {
+  const shaped = [mark('anno-1', { title: 'Field', geometry: outline })];
+  assert.deepEqual(areaGeoJson(areaById('drawn:anno-1', { marks: shaped })), {
     type: 'Feature',
     properties: { name: 'Field' },
     geometry: outline,
   });
-  assert.equal(areaGeoJson(drawn), null, 'no place, nothing to copy');
+  assert.equal(areaGeoJson(drawn), null, 'no outline, nothing to copy');
   assert.deepEqual(areaGeoJson(imported), {
     type: 'Feature',
     properties: { name: 'F1' },
@@ -274,4 +298,136 @@ test('sorting by name compares with one collator, not one built per pair', (t) =
     ['Alpha', 'Bravo', 'charlie', 'delta'],
   );
   assert.equal(calls, 0);
+});
+
+test("'Group: kind' folds drawn shapes and features into Areas, Lines and Points", () => {
+  const pin = {
+    type: 'Point',
+    coordinates: [2, 1],
+  };
+  const files = [
+    {
+      ...file('import-1', 1),
+      features: [
+        feature('import-1', 0, 'Port'),
+        feature('import-1', 1, 'Pier', pin),
+      ],
+    },
+  ];
+  const model = areaGroups({
+    marks: [mark('anno-1'), mark('anno-2', { kind: 'point', title: 'Gate' })],
+    files,
+    sort: 'kind',
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.type, g.title, g.icon, g.count]),
+    [
+      ['kind:area', 'kind', 'Areas', 'pentagon', 2],
+      ['kind:point', 'kind', 'Points', 'location_on', 2],
+    ],
+  );
+  assert.deepEqual(model.groups[1].rows.map((r) => [r.name, r.source]).sort(), [
+    ['Gate', 'drawn'],
+    ['Pier', 'import'],
+  ]);
+  // Each group knows every member, so its eye can hide them all.
+  assert.deepEqual(model.groups[0].members.map((m) => m.source).sort(), [
+    'drawn',
+    'import',
+  ]);
+});
+
+test('your own groups come first, files next, the rest last as Not in a group', () => {
+  const model = areaGroups({
+    marks: [
+      mark('anno-1', { title: 'Downtown' }),
+      mark('anno-2', { title: 'Capitol' }),
+    ],
+    files: [file('import-1', 2)],
+    folders: [
+      { id: 'g1', name: 'Port survey' },
+      { id: 'g2', name: 'Empty' },
+    ],
+    members: {
+      'drawn:anno-1': 'g1',
+      'import:import-1:1': 'g1',
+      'drawn:gone': 'g1',
+    },
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.type, g.title, g.count]),
+    [
+      ['folder:g1', 'folder', 'Port survey', 2],
+      ['folder:g2', 'folder', 'Empty', 0],
+      ['import-1', 'file', 'import-1.geojson', 1],
+      ['drawn', 'drawn', 'Not in a group', 1],
+    ],
+  );
+  assert.deepEqual(
+    model.groups[0].rows.map((r) => [r.name, r.folderId]).sort(),
+    [
+      ['Downtown', 'g1'],
+      ['F1', 'g1'],
+    ],
+  );
+  assert.equal(model.folderCount, 2);
+  assert.equal(model.total, 4);
+});
+
+test('a member of a group that no longer exists stays where it was', () => {
+  const model = areaGroups({
+    marks: [mark('anno-1')],
+    members: { 'drawn:anno-1': 'gone' },
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.title]),
+    [['drawn', 'Drawn']],
+  );
+  assert.equal(model.groups[0].rows[0].folderId, null);
+});
+
+test('grouped by kind, a file with nothing to list keeps a group of its own', () => {
+  const overlay = { ...file('import-2', 0), name: 'overlay.kmz' };
+  const model = areaGroups({
+    marks: [mark('anno-1')],
+    files: [file('import-1', 1), overlay],
+    sort: 'kind',
+  });
+  assert.deepEqual(
+    model.groups.map((g) => [g.id, g.type, g.count]),
+    [
+      ['kind:area', 'kind', 2],
+      ['import-2', 'file', 0],
+    ],
+  );
+});
+
+test('a file simplified to fit says so on its group', () => {
+  const model = areaGroups({
+    files: [{ ...file('import-1', 2), simplified: 270 }, file('import-2', 1)],
+  });
+  assert.equal(model.groups[0].note, 'simplified ~270 m');
+  assert.equal(model.groups[1].note, null);
+  const far = areaGroups({
+    files: [{ ...file('import-1', 2), simplified: 1300 }],
+  });
+  assert.equal(far.groups[0].note, 'simplified ~1.3 km');
+});
+
+test('a file converted from a projected system says so under its group', () => {
+  const converted = {
+    ...file('import-1', 1),
+    convertedFrom: 'British National Grid',
+  };
+  const [group, plain] = areaGroups({
+    files: [converted, file('import-2', 1)],
+  }).groups;
+  assert.equal(group.converted, 'Converted from British National Grid');
+  assert.equal(plain.converted, null);
+  // Converted and simplified, it says both.
+  const [both] = areaGroups({
+    files: [{ ...converted, simplified: 270 }],
+  }).groups;
+  assert.equal(both.converted, 'Converted from British National Grid');
+  assert.equal(both.note, 'simplified ~270 m');
 });

@@ -142,6 +142,40 @@ function apiResponseHeadersPlugin() {
   };
 }
 
+/**
+ * Vite plugins that run the middleware every plugin adds in `configureServer`
+ * and `configurePreviewServer` ahead of Vite's own request middleware (its
+ * malformed-URL refusal, CORS and Host check). Vite installs those first, so
+ * without this an API route would answer with Vite's CORS headers (any
+ * `localhost` page could read it and pass its preflights), and a refused Host
+ * would get Vite's answer, without API_HEADERS. The first plugin notes where
+ * the plugins' middleware starts; the last moves it, in order, to the front.
+ */
+export function pluginMiddlewareFirstPlugins() {
+  const starts = new WeakMap();
+  const mark = (server) => {
+    starts.set(server.middlewares, server.middlewares.stack.length);
+  };
+  const raise = (server) => {
+    const { stack } = server.middlewares;
+    const start = starts.get(server.middlewares);
+    if (start === undefined) return;
+    stack.unshift(...stack.splice(start));
+  };
+  return [
+    {
+      name: 'plugin-middleware-first:start',
+      configureServer: { order: 'pre', handler: mark },
+      configurePreviewServer: { order: 'pre', handler: mark },
+    },
+    {
+      name: 'plugin-middleware-first',
+      configureServer: { order: 'post', handler: raise },
+      configurePreviewServer: { order: 'post', handler: raise },
+    },
+  ];
+}
+
 /** Build browser assets with explicit inputs; never load environment or providers. */
 export function createBrowserViteConfig({
   plugins = [],
@@ -160,6 +194,8 @@ export function createBrowserViteConfig({
   const tileJsonSetting = openFreeMapTileJsonSetting(openFreeMapTileJsonUrl);
   return {
     plugins: [
+      // Plugin middleware runs ahead of Vite's own, as the two below need.
+      pluginMiddlewareFirstPlugins(),
       // First, so every API response, including a Host refusal, carries them.
       apiResponseHeadersPlugin(),
       // Next, so no provider route answers a Host the server does not allow.
@@ -179,7 +215,7 @@ export function createBrowserViteConfig({
     ...(command === 'build' ? { cacheDir: 'node_modules/.vite-build' } : {}),
     // One file per bundled worker: the 'iife' worker format cannot split
     // code, and the COG worker's geotiff loads its decoders by import().
-    worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
+    worker: { rolldownOptions: { output: { codeSplitting: false } } },
     optimizeDeps: {
       // First reached through the SDR worker or a dynamic import. Pre-bundle
       // them at startup so first use cannot invalidate already-transformed
@@ -188,11 +224,12 @@ export function createBrowserViteConfig({
         '@jtarrio/signals/demod/demodulator.js',
         '@jtarrio/signals/demod/modes.js',
         '@jtarrio/webrtlsdr/rtlsdr.js',
-        'egm96-universal',
         // Reached first through the Recent Imagery COG worker.
         'geotiff',
         // Loaded on demand when the first street-level image opens.
         'mapillary-js',
+        // Loaded on demand when a projected Shapefile is imported.
+        'proj4',
       ],
     },
     server: {
@@ -254,6 +291,9 @@ export function createBrowserViteConfig({
       ),
     },
     build: {
+      // The browsers Core supported under Vite 6, whose default this was;
+      // Vite 8's default drops Safari 14 and 15 and Firefox before 114.
+      target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
       chunkSizeWarningLimit: 1500,
       // The places pack's tiles stay files, read only when a lookup touches
       // them; inlined, the small ones would all load with the first lookup.

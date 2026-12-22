@@ -187,6 +187,65 @@ test('"the selected" is a drawn shape whose card is open', async () => {
   assert.equal(calls[0].scope.name, 'Yard');
 });
 
+test('"drawn" is the drawn shape whose card is open, else the newest; with none drawn it says so', async () => {
+  const shape = (name) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 0, lon: 0 },
+      { lat: 1, lon: 0 },
+      { lat: 1, lon: 1 },
+    ],
+    name,
+  });
+  const view = {
+    kind: 'scene',
+    bounds: { west: 0, south: 0, east: 1, north: 1 },
+    name: 'This view',
+  };
+  // As runScopes lists them: the open card's shape first, then newest first.
+  const picked = setup({
+    scopes: [
+      { key: 'drawn:old', markId: 'old', selected: true, scope: shape('Yard') },
+      { key: 'drawn', markId: 'new', scope: shape('Depot') },
+      { key: 'view', scope: view },
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const options = { placeSearch: placeSearch(null) };
+  await runWorkflowAction(
+    picked.workflows,
+    { workflow: 'cameras', where: 'drawn' },
+    options,
+  );
+  assert.equal(picked.calls[0].scope.name, 'Yard', 'the open card wins');
+  const newest = setup({
+    scopes: [
+      { key: 'drawn', markId: 'new', scope: shape('Depot') },
+      { key: 'drawn:old', markId: 'old', scope: shape('Yard') },
+      { key: 'view', scope: view },
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  await runWorkflowAction(
+    newest.workflows,
+    { workflow: 'cameras', where: 'drawn' },
+    options,
+  );
+  assert.equal(newest.calls[0].scope.name, 'Depot', 'else the newest');
+  const none = setup({
+    scopes: [{ key: 'view', scope: view }],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const said = await runWorkflowAction(
+    none.workflows,
+    { workflow: 'cameras', where: 'drawn' },
+    options,
+  );
+  assert.equal(said.code, 'NO_PLACE');
+  assert.equal(said.say, 'Draw or select a shape first.');
+});
+
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
   const pending = setup();
   const unknown = await runWorkflowAction(
@@ -311,4 +370,284 @@ test('here, a workflow skips a place it does not take: a moving item is no obser
     { placeSearch: placeSearch(null) },
   );
   assert.equal(workflows.started[1].scope.id, '25544', 'cameras near it do');
+});
+
+const RESOLVED = {
+  key: 'drawn',
+  label: 'Lake Tahoe',
+  markId: 'm7',
+  scope: {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 39.0, lon: -120.1 },
+      { lat: 39.0, lon: -120.0 },
+      { lat: 39.1, lon: -120.0 },
+    ],
+    name: 'Lake Tahoe',
+    markId: 'm7',
+    areaId: 'drawn:m7',
+    resolvedAreaId: 'osm:r42',
+    drawn: true,
+  },
+};
+
+test('runs on the area resolve_area drew, with the buffer asked for', async () => {
+  const workflows = coreWorkflows([VIEW, RESOLVED]);
+  const result = await runWorkflowAction(
+    workflows,
+    {
+      workflow: 'live_cameras',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+      place: 'Reno',
+    },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(
+    workflows.started[0].scope,
+    RESOLVED.scope,
+    'the area drawn, not a place search',
+  );
+  assert.equal(workflows.started[0].params.buffer_km, 2);
+  const byMark = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    byMark,
+    { workflow: 'live_cameras', areaId: 'drawn:m7' },
+    {},
+  );
+  assert.equal(
+    byMark.started[0].scope,
+    RESOLVED.scope,
+    'a drawn area’s own id works too',
+  );
+  assert.equal('buffer_km' in byMark.started[0].params, false);
+});
+
+test('an area resolve_area drew runs over every part it resolved, not the drawing', async () => {
+  // 30 islands in a row, 0.1° apart: the drawing keeps the 24 largest.
+  const island = (i) => [
+    [
+      [120 + i * 0.2, 10],
+      [120.1 + i * 0.2, 10],
+      [120.1 + i * 0.2, 10.1 + i * 0.001],
+      [120 + i * 0.2, 10.1],
+      [120 + i * 0.2, 10],
+    ],
+  ];
+  const geometry = Array.from({ length: 30 }, (_, i) => island(i));
+  const drawn = {
+    ...RESOLVED,
+    scope: {
+      ...RESOLVED.scope,
+      outline: { type: 'MultiPolygon', coordinates: geometry.slice(6) },
+    },
+  };
+  const workflows = coreWorkflows([VIEW, drawn]);
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    { areaOf: (id) => (id === 'osm:r42' ? { geometry } : null) },
+  );
+  assert.equal(result.ok, true);
+  const { scope } = workflows.started[0];
+  assert.equal(scope.outline.type, 'MultiPolygon');
+  assert.equal(scope.outline.coordinates.length, 30, 'no island dropped');
+  const lons = scope.positions.map(({ lon }) => lon);
+  assert.ok(Math.min(...lons) <= 120.0001, 'the first island is in');
+  assert.ok(Math.max(...lons) > 125.89, 'the last island is in');
+  assert.equal(scope.resolvedAreaId, 'osm:r42');
+  assert.equal(scope.markId, 'm7', 'Areas still finds the run by its mark');
+  const gone = coreWorkflows([VIEW, drawn]);
+  await runWorkflowAction(
+    gone,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    { areaOf: () => null },
+  );
+  assert.equal(
+    gone.started[0].scope,
+    drawn.scope,
+    'with the area gone from the store (a reload), the drawing it left',
+  );
+});
+
+test('an unknown area is refused', async () => {
+  const workflows = coreWorkflows([VIEW, RESOLVED]);
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r1' },
+    {},
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'AREA_NOT_FOUND');
+  assert.equal(result.say, 'That area is not on the map: draw it first.');
+  assert.equal(workflows.started.length, 0);
+});
+
+test('buffer_km is dropped for a workflow without buffers, or the view', async () => {
+  const pass = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    pass,
+    { workflow: 'satellite_pass', areaId: 'osm:r42', buffer_km: 3 },
+    {},
+  );
+  assert.equal(pass.started[0].workflowId, 'satellite_pass');
+  assert.equal('buffer_km' in pass.started[0].params, false);
+  const view = coreWorkflows([VIEW]);
+  await runWorkflowAction(
+    view,
+    { workflow: 'live_cameras', where: 'view', buffer_km: 3 },
+    {},
+  );
+  assert.equal('buffer_km' in view.started[0].params, false);
+});
+
+test('typed chat runs say chat; voice runs say voice', async () => {
+  const chat = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    chat,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    { origin: 'chat' },
+  );
+  assert.equal(chat.started[0].origin, 'chat');
+  const voice = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    voice,
+    { workflow: 'live_cameras', areaId: 'osm:r42' },
+    {},
+  );
+  assert.equal(voice.started[0].origin, 'voice');
+});
+
+test('a buffer the run refuses says why, for the model to say', async () => {
+  const { workflows } = setup({ scopes: [VIEW, RESOLVED] });
+  const off = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r42', buffer_km: 0.3 },
+    {},
+  );
+  assert.equal(off.ok, false);
+  assert.equal(off.code, 'INVALID_BUFFER');
+  assert.match(off.say, /0\.5 km/);
+  const far = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', areaId: 'osm:r42', buffer_km: 80 },
+    {},
+  );
+  assert.equal(far.code, 'INVALID_BUFFER');
+  assert.match(far.say, /-5 to 50 km/);
+});
+
+test('an ISS phrase asks for the ISS; another name for the workflow keeps its Setup start', async () => {
+  const workflows = coreWorkflows([VIEW]);
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'next ISS pass' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[0].params.satellite, 'ISS');
+  assert.deepEqual(workflows.started[0].params.category, ['stations']);
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'satellite pass' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[1].params.satellite, '');
+  assert.deepEqual(workflows.started[1].params.category, ['imaging']);
+});
+
+test('a satellite said is the run’s satellite, over the phrase’s own, on a workflow that takes one', async () => {
+  const workflows = coreWorkflows([VIEW]);
+  for (const [workflow, satellite] of [
+    ['satellite_pass', 'Landsat 9'],
+    ['satellite_passes', 'Sentinel-2B'],
+    ['next ISS pass', 'Tiangong'],
+  ])
+    await runWorkflowAction(
+      workflows,
+      { workflow, satellite: ` ${satellite} ` },
+      { placeSearch: placeSearch(null) },
+    );
+  assert.deepEqual(
+    workflows.started.map((request) => [
+      request.workflowId,
+      request.params.satellite,
+    ]),
+    [
+      ['satellite_pass', 'Landsat 9'],
+      ['satellite_passes', 'Sentinel-2B'],
+      ['satellite_pass', 'Tiangong'],
+    ],
+  );
+  // An empty one keeps the workflow's own start.
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'satellite_pass', satellite: '  ' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[3].params.satellite, '');
+});
+
+test('a satellite said for a workflow that takes none is refused before the place is looked up', async () => {
+  const { workflows, calls } = setup();
+  const search = placeSearch(austin);
+  const answer = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', place: 'Austin', satellite: 'Landsat 9' },
+    { placeSearch: search },
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.code, 'NO_SATELLITE');
+  assert.match(answer.say, /does not take a satellite/);
+  assert.deepEqual(search.asked, []);
+  assert.deepEqual(calls, []);
+});
+
+test('a place named like one of your areas is that area: "London" or "London area" before the map', async () => {
+  const shape = (name) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 51, lon: 0 },
+      { lat: 52, lon: 0 },
+      { lat: 52, lon: 1 },
+    ],
+    name,
+  });
+  const yours = setup({
+    scopes: [
+      { key: 'drawn', markId: 'home', scope: shape('Docks') },
+      { key: 'drawn:ldn', markId: 'ldn', scope: shape('London') },
+      VIEW,
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const search = placeSearch(austin);
+  for (const place of ['London', 'london area', 'the London area']) {
+    await runWorkflowAction(
+      yours.workflows,
+      { workflow: 'cameras', place },
+      { placeSearch: search },
+    );
+    assert.equal(yours.calls.at(-1).scope.name, 'London', place);
+  }
+  assert.deepEqual(search.asked, [], 'never looked up on the map');
+  // Drawn-area words sent as the place are the drawn shape too.
+  for (const place of ['my area', 'the drawn area', 'this shape']) {
+    await runWorkflowAction(
+      yours.workflows,
+      { workflow: 'cameras', place },
+      { placeSearch: search },
+    );
+    assert.equal(yours.calls.at(-1).scope.name, 'Docks', place);
+  }
+  assert.deepEqual(search.asked, [], 'drawn words are never looked up');
+  // No area named Austin: looked up on the map.
+  await runWorkflowAction(
+    yours.workflows,
+    { workflow: 'cameras', place: 'Austin' },
+    { placeSearch: search },
+  );
+  assert.deepEqual(search.asked, ['Austin']);
 });

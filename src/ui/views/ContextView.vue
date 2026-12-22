@@ -300,26 +300,34 @@ const cameraSettingsShown = computed(() => cameraSettingsAvailable.value &&
   Boolean(settingsCameraId.value) && settingsCameraId.value === entityCard.value.identity.id &&
   settingsCameraId.value === cctvState.view?.activeCameraId);
 // Analysis runs (src/workflows/): their tab shows while the session has
-// runs or a workflow's Setup is open, and is the active one from a run
-// started, a Setup opened or a press on it until something else is shown.
+// runs, a workflow's Setup is open or the host has a note for them (one
+// saying no saved run came back has no run to show it with), and is the
+// active one from a run started, a Setup opened or a press on it until
+// something else is shown.
 const runsStore = useRunsStore();
-const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision, setupWorkflowId } = storeToRefs(runsStore);
-const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value));
+const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision, setupWorkflowId, hostNote: runsHostNote } = storeToRefs(runsStore);
+const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value) || Boolean(runsHostNote.value));
 const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
 const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
 // Areas: drawn shapes and imported files' features. The tab shows while
-// there is one, or while Draw is on (a new shape has a home); with neither,
-// it stays out of the way of people who never draw or import.
+// there is one, or an imported file (one with only a ground overlay is
+// hidden and removed there), or while Draw is on (a new shape has a home);
+// with none, it stays out of the way of people who never draw or import.
 const areasStore = useAreasStore();
-const { shown: areasWanted, revealRevision: areasRevealRevision } = storeToRefs(areasStore);
+const { shown: areasWanted, revealRevision: areasRevealRevision, attention: areasAttention } = storeToRefs(areasStore);
 const { draw: drawShown, geoImport: geoImportShown } = storeToRefs(useDisplayStore());
 const areaCount = computed(() =>
   (drawShown.value?.marks?.length ?? 0) +
   (geoImportShown.value?.files ?? []).reduce((n, file) => n + (file.count ?? 0), 0),
 );
-const areasTabAvailable = computed(() => areaCount.value > 0 || drawShown.value?.active === true);
+const areasTabAvailable = computed(
+  () => areaCount.value > 0 || (geoImportShown.value?.files?.length ?? 0) > 0 || drawShown.value?.active === true,
+);
 const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
 const areasTabLabel = computed(() => (areaCount.value ? t('Areas · {n}', { n: formatNumber(areaCount.value) }) : t('Areas')));
+// An application's "something new here" (areas.setAttention): a dot on the
+// tab, and said in its name for a screen reader.
+const areasTabName = computed(() => (areasAttention.value ? t('{name}, with something new', { name: areasTabLabel.value }) : undefined));
 const tab = computed(() =>
   runsShown.value ? 'runs' : areasShown.value ? 'areas' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
 );
@@ -1226,7 +1234,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
             <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
             <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
-            <UiButton v-if="areasTabAvailable" id="context-tab-areas" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('areas')">{{ areasTabLabel }}</UiButton>
+            <UiButton v-if="areasTabAvailable" id="context-tab-areas" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" :label="areasTabName" :native-title="false" @click="selectTab('areas')">{{ areasTabLabel }}<span v-if="areasAttention" class="context-tab__dot" aria-hidden="true"></span></UiButton>
             <UiButton v-if="runsTabAvailable" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
             <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}

@@ -153,8 +153,13 @@ export function createLifecycle({
 
     disable(viewer) {
       parts.catalog._abortActiveUpdates();
+      // Off, detection never asks for the satellites: the objects made for
+      // it (and the last list handed) go now, not with the layer.
+      layerState._detectionObjects?.clear();
+      if (layerState._detectionResult) layerState._detectionResult.length = 0;
       parts.tracking._cancelPendingTrackingRestore();
       layerState._enabled = false;
+      parts.positions?.close();
       parts.rendering._stopPace();
       parts.rendering._setPointsShown(false);
       parts.rendering._setOrbitPathsShown(false);
@@ -190,6 +195,7 @@ export function createLifecycle({
       uncover = null;
       parts.rendering._stopPace();
       layerState._enabled = false;
+      parts.positions?.close();
       parts.tracking._clearTracking();
       parts.tracking._cancelPendingTrackingRestore();
       layerState._clickSubscription?.();

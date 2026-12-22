@@ -90,6 +90,46 @@ export function detectionBracketAlpha(
   return Math.max(aircraftBracketAlphaFloor(outsideOpacity), alpha);
 }
 
+/**
+ * `detectionBracketAlpha` through a caller's kept slots: the keyhole alpha in
+ * `slots[2]`, the outside opacity in `slots[4]`, the paint alpha written to
+ * `slots[3]`. A per-contact caller hands numbers over this way: passed or
+ * returned they are boxed.
+ * @param {string} type
+ * @param {Float64Array} slots
+ * @param {boolean} [strictKeyholeFade]
+ */
+export function detectionBracketAlphaAt(
+  type,
+  slots,
+  strictKeyholeFade = false,
+) {
+  // Both inputs read before `type` is turned into a string, which could run
+  // code of its own.
+  const alpha = Math.max(0, Math.min(1, slots[2] || 0));
+  const outside = slots[4];
+  if (strictKeyholeFade) {
+    slots[3] = alpha;
+    return;
+  }
+  if (String(type || '').toUpperCase() !== 'AIR' || alpha <= 0) {
+    slots[3] = alpha;
+    return;
+  }
+  // The floor for the outside opacity, worked out again only when it changes
+  // (it is the same for every contact of a pass): a number passed to or
+  // returned from the call each contact would be boxed.
+  if (!Object.is(outside, _floorFor[0])) {
+    _floorFor[0] = outside;
+    _floorFor[1] = aircraftBracketAlphaFloor(outside);
+  }
+  slots[3] = Math.max(_floorFor[1], alpha);
+}
+
+// The outside opacity the floor was last worked out for, and the floor.
+const _floorFor = Float64Array.of(Number.NaN, 0);
+_floorFor[1] = aircraftBracketAlphaFloor(_floorFor[0]);
+
 /** Stable left/front/right bucket for bracket coverage diagnostics and QA. */
 export function detectionHorizontalSector(screenX, viewportWidth) {
   const width = Number(viewportWidth);
@@ -203,13 +243,13 @@ export const VIEW_SCALE_BUDGETS = Object.freeze({
 
 /** Monotonically non-increasing bounding-box budgets from district → globe. */
 export const VIEW_SCALE_BOX_BUDGETS = Object.freeze({
-  district: Object.freeze({ 0: 9, 25: 70, 50: 160, 75: 260, 100: 420 }),
-  city: Object.freeze({ 0: 8, 25: 66, 50: 150, 75: 245, 100: 330 }),
-  metro: Object.freeze({ 0: 7, 25: 62, 50: 140, 75: 230, 100: 240 }),
-  regional: Object.freeze({ 0: 7, 25: 60, 50: 135, 75: 215, 100: 215 }),
-  country: Object.freeze({ 0: 6, 25: 56, 50: 125, 75: 195, 100: 200 }),
-  continental: Object.freeze({ 0: 5, 25: 40, 50: 88, 75: 140, 100: 168 }),
-  globe: Object.freeze({ 0: 4, 25: 22, 50: 50, 75: 84, 100: 160 }),
+  district: Object.freeze({ 0: 9, 25: 70, 50: 320, 75: 520, 100: 760 }),
+  city: Object.freeze({ 0: 8, 25: 66, 50: 290, 75: 470, 100: 620 }),
+  metro: Object.freeze({ 0: 7, 25: 62, 50: 260, 75: 420, 100: 500 }),
+  regional: Object.freeze({ 0: 7, 25: 60, 50: 240, 75: 380, 100: 440 }),
+  country: Object.freeze({ 0: 6, 25: 56, 50: 220, 75: 350, 100: 400 }),
+  continental: Object.freeze({ 0: 5, 25: 40, 50: 185, 75: 295, 100: 340 }),
+  globe: Object.freeze({ 0: 4, 25: 22, 50: 145, 75: 235, 100: 300 }),
 });
 
 const REFERENCE_VIEWPORT_AREA = 1_440_000;

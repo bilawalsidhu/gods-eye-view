@@ -55,7 +55,8 @@ import {
  * it has no geocoder; none, the default, sends them nowhere else. `tileJsonUrl`
  * is an absolute OpenFreeMap TileJSON address for Street Traffic and Mapped
  * Installations; without one they use the page's setting, or the public one
- * outside a page.
+ * outside a page. `language()` is the page's language: `/api/geocode`
+ * (Nominatim) answers addresses in it; the keyless lookup ignores it.
  */
 export function createToolServices({
   fetchImpl,
@@ -64,6 +65,7 @@ export function createToolServices({
   viewBounds,
   keylessGeocoder = null,
   tileJsonUrl,
+  language,
 }) {
   if (typeof fetchImpl !== 'function')
     throw new TypeError('A fetch implementation is required');
@@ -118,6 +120,7 @@ export function createToolServices({
     places: createGeocodePlaceService({
       fetchImpl,
       keylessGeocoder,
+      language,
       ...(typeof viewBounds === 'function' ? { bounds: viewBounds } : {}),
     }),
   };

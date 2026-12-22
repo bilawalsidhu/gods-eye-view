@@ -4,7 +4,7 @@
  *
  * The row's chips arm a click ("SET A", then click the globe; "SET B", click
  * again). With both ends placed the layer asks the existing `/api/route`
- * proxy (OSRM on the FOSSGIS servers, © OpenStreetMap contributors) for the
+ * proxy (Valhalla on the FOSSGIS server, © OpenStreetMap contributors) for the
  * street-following route with turn-by-turn steps, drapes it on the terrain
  * and 3D tiles with the same flowing dashes the voice "route from A to B"
  * annotation uses, and drops one dot per maneuver. Click a dot for the
@@ -17,6 +17,7 @@
  */
 
 import { roadLabel } from '../../data/routeSteps.js';
+import { ROUTE_AVOID } from '../../data/valhallaRoute.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
@@ -93,7 +94,7 @@ const ROUTE_STYLE = Object.freeze({
 const ROUTE_WIDTH_PX = 9;
 const STEP_PIXEL_SIZE = 8;
 const STEP_SELECTED_PIXEL_SIZE = 13;
-/** Route request timeout (ms) — the proxy itself gives OSRM 12 s. */
+/** Route request timeout (ms) — the proxy itself gives the router 12 s. */
 const ROUTE_TIMEOUT_MS = 15_000;
 
 /** Pointer-ownership id while a globe click is placing an endpoint. */
@@ -398,11 +399,16 @@ export function directionsInstruction(step) {
 
 /**
  * Validate a params patch. Returns null when it contains an unknown mode.
+ * `avoid` keeps the known road kinds of ROUTE_AVOID, in its order.
  * @param {object} params
- * @returns {{mode?: string, arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
+ * @returns {{mode?: string, avoid?: string[], arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
  */
 export function normalizeDirectionsParams(params = {}) {
   const out = {};
+  if (params.avoid !== undefined) {
+    const asked = Array.isArray(params.avoid) ? params.avoid : [];
+    out.avoid = Object.keys(ROUTE_AVOID).filter((key) => asked.includes(key));
+  }
   if (params.mode !== undefined) {
     const mode = String(params.mode).toLowerCase();
     if (!DIRECTIONS_MODES[mode]) return null;
@@ -839,6 +845,8 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   let _viewer = null;
   let _enabled = false;
   let _mode = DEFAULT_DIRECTIONS_MODE;
+  /** Road kinds a drive avoids where it can (ROUTE_AVOID keys); CLEAR forgets them. */
+  let _avoid = [];
   /** @type {null|'a'|'b'} which endpoint the next globe click places */
   let _armed = null;
   /** Surface heights of clicked endpoints, by point. */
@@ -927,14 +935,19 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     };
   }
 
+  /** Who hears every change the row hears (`subscribe`): the Context card. */
+  const _listeners = new Set();
+
   function notifyRow() {
     _panel?.invalidate();
+    for (const listener of [..._listeners]) listener();
   }
 
   function syncRenderHold() {
     const shouldHold = _enabled && _routeDrawn;
     if (shouldHold && !_renderHeld) {
-      services.render.holdContinuousRender('directions', { maxFps: 30 });
+      // The dashes flow on every frame drawn, at the Display Frame rate.
+      services.render.holdContinuousRender('directions');
       _renderHeld = true;
     } else if (!shouldHold && _renderHeld) {
       services.render.releaseContinuousRender('directions');
@@ -1181,12 +1194,13 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     _routeSeq += 1;
     const seq = _routeSeq;
     const mode = _mode;
+    const avoid = _avoid;
     _status = 'routing';
     _error = null;
     notifyRow();
     try {
       const payload = await source.getRoute(
-        { mode, a: _a, b: _b },
+        { mode, avoid, a: _a, b: _b },
         {
           signal: controller.signal,
         },
@@ -1344,6 +1358,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     _routeSeq += 1;
     cancelOwnedFlight('directions-clear');
     disarm();
+    _avoid = [];
     _a = null;
     _b = null;
     _route = null;
@@ -1613,7 +1628,14 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
           show: false,
           drawOrder: services.sprites.spriteDrawOrder('directions'),
         }),
-        route: draw.lines({ id: `${prefix}:route` }),
+        // The dashes flow on update frames only, at the hold's rate, while
+        // the map draws every frame (renderGovernor.js updateFrameNow).
+        route: draw.lines({
+          id: `${prefix}:route`,
+          ...(services.render.updateFrameNow
+            ? { flowClock: () => services.render.updateFrameNow('directions') }
+            : {}),
+        }),
       };
       // Drawn from the start, empty, so the dots take their place in the
       // scene now, as their collection did; their place among the other
@@ -1649,6 +1671,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
           typeof pickedId === 'string' && pickedId.startsWith('directions:'),
       );
       syncRenderHold();
+      notifyRow();
     },
 
     /**
@@ -1664,6 +1687,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       services.picking.unregisterPickOwner('directions');
       if (_sets) _sets.steps.show = false;
       syncRenderHold();
+      notifyRow();
     },
 
     /** Nothing to poll: routes are requested on placement and mode change. */
@@ -1680,10 +1704,12 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       const patch = normalizeDirectionsParams(params);
       if (!patch) return false;
       if (patch.clear) clearAll();
-      if (patch.mode !== undefined && patch.mode !== _mode) {
-        _mode = patch.mode;
-        if (_a && _b && _enabled) void requestRoute();
-      }
+      const reroute =
+        (patch.mode !== undefined && patch.mode !== _mode) ||
+        (patch.avoid !== undefined && patch.avoid.join() !== _avoid.join());
+      if (patch.mode !== undefined) _mode = patch.mode;
+      if (patch.avoid !== undefined) _avoid = patch.avoid;
+      if (reroute && _a && _b && _enabled) void requestRoute();
       if (patch.arm !== undefined) setArmed(patch.arm);
       if (patch.swap && _a && _b) {
         [_a, _b] = [_b, _a];
@@ -1702,11 +1728,28 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     },
 
     getParams() {
-      return { mode: _mode };
+      return _avoid.length
+        ? { mode: _mode, avoid: [..._avoid] }
+        : { mode: _mode };
     },
 
     getRowControls() {
       return directionsRowControls(state());
+    },
+
+    /** The state the row and the Context card are drawn from. */
+    getSnapshot() {
+      return state();
+    },
+
+    /**
+     * Hear every change the row hears, switching on and off included.
+     * @param {() => void} listener
+     * @returns {() => void} Stops listening.
+     */
+    subscribe(listener) {
+      _listeners.add(listener);
+      return () => _listeners.delete(listener);
     },
 
     getStats() {

@@ -2,6 +2,7 @@ import { getKeyholeGeometry } from './celestialRing.js';
 import { SCOPE_FEATHER_RATIO_MAX } from './scopeMaskPolicy.js';
 import { findCamera, findFrame } from './render/rendererOf.js';
 import { isTouchOnly, watchTouchOnly } from './overlays/canvasPixelRatio.js';
+import { hypot2 } from './geo/vector.js';
 
 /**
  * Scope mask — the app's circular viewport treatment.
@@ -353,7 +354,7 @@ export function scopeMaskGeometry(width, height, featherRatio = _featherRatio) {
     centerY: keyhole.centerY,
     innerR: Math.max(0, keyhole.radius - half),
     outerR: keyhole.radius + half,
-    maxR: Math.hypot(
+    maxR: hypot2(
       Math.max(keyhole.centerX, width - keyhole.centerX),
       Math.max(keyhole.centerY, height - keyhole.centerY),
     ),

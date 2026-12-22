@@ -12,7 +12,7 @@ import {
 import { SDR_GAIN_STORAGE_KEY } from './gain.js';
 import { getLocale, setLocale, t as translate } from '../i18n/index.js';
 import { memoryStorage } from '../testSupport/memoryStorage.mjs';
-import { until } from '../testSupport/until.mjs';
+import { turns, until } from '../testSupport/until.mjs';
 
 function replaceGlobal(name, value) {
   const prior = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -432,15 +432,6 @@ test('WebUSB picker remains available when no authorized receiver matches', asyn
   assert.equal(pickerCalls, 1);
 });
 
-/** Resolve with the promise's value, or 'timed out' after `ms`. */
-function within(promise, ms = 1_000) {
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => resolve('timed out'), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 test('destroy() during a pending connect closes the late device instead of resuming the session', async (t) => {
   const events = [];
   const workers = [];
@@ -467,7 +458,7 @@ test('destroy() during a pending connect closes the late device instead of resum
   assert.equal(typeof deliver, 'function', 'device acquisition is pending');
   await controller.destroy();
   deliver(fakeDevice(events, 'late'));
-  assert.equal(await within(connecting), false);
+  assert.equal(await connecting, false);
   assert.ok(events.includes('late:close'), 'late device is closed');
   assert.ok(!events.includes('late:tune:1090000000'), 'never configured');
   assert.equal(controller.getState().connected, false);
@@ -583,12 +574,12 @@ test('a receiver whose initialization fails is closed and destroy() settles', as
   t.after(replaceGlobal('Worker', FakeWorker));
   const usb = failingInitUsb(events);
   const controller = failingInitController(usb);
-  assert.equal(await within(controller.connect('adsb')), false);
+  assert.equal(await controller.connect('adsb'), false);
   assert.deepEqual(events, ['open', 'claim', 'init-transfer', 'close']);
   assert.equal(usb.opened, false, 'the raw device is not left open');
   assert.equal(controller.getState().status, 'error');
   assert.equal(controller.getState().connected, false);
-  assert.notEqual(await within(controller.destroy()), 'timed out');
+  await controller.destroy();
   assert.equal(controller._acquisitions.size, 0);
 });
 
@@ -651,20 +642,47 @@ function fmSeekController(stations) {
   return { controller, events };
 }
 
+/**
+ * Settle `promise` under mocked timers, moving time on a millisecond at a
+ * time once the in-process work before each step has run.
+ */
+async function underMockedTime(promise) {
+  let settled = false;
+  const mark = () => {
+    settled = true;
+  };
+  promise.then(mark, mark);
+  while (!settled) {
+    await turns();
+    test.mock.timers.tick(1);
+  }
+  return promise;
+}
+
+/**
+ * Seek from `origin` with the receiver's spectra and the controller's
+ * spectrum wait both on mocked time, so a slow machine never turns a
+ * spectrum's arrival into a timeout.
+ */
 async function seekFrom(origin, direction, stations, prepare = () => {}) {
-  const { controller, events } = fmSeekController(stations);
-  await controller.tuneFm(origin);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  prepare(controller);
-  events.length = 0;
-  const scanned = new Set();
-  controller.subscribe(({ seekMessage }) => {
-    const match = /^Scanning ([\d.]+) MHz/.exec(seekMessage);
-    if (match) scanned.add(Number(match[1]));
-  });
-  const peak = await controller.seekFm(direction);
-  const tuned = events.filter((event) => event.startsWith('device:tune:'));
-  return { peak, state: controller.getState(), tuned, scanned };
+  test.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { controller, events } = fmSeekController(stations);
+    await underMockedTime(controller.tuneFm(origin));
+    await underMockedTime(new Promise((resolve) => setTimeout(resolve, 0)));
+    prepare(controller);
+    events.length = 0;
+    const scanned = new Set();
+    controller.subscribe(({ seekMessage }) => {
+      const match = /^Scanning ([\d.]+) MHz/.exec(seekMessage);
+      if (match) scanned.add(Number(match[1]));
+    });
+    const peak = await underMockedTime(controller.seekFm(direction));
+    const tuned = events.filter((event) => event.startsWith('device:tune:'));
+    return { peak, state: controller.getState(), tuned, scanned };
+  } finally {
+    test.mock.timers.reset();
+  }
 }
 
 test('FM seek wraps past either band edge and finds the next station', async () => {
@@ -825,9 +843,12 @@ test('cancelling an FM seek during the final tune suppresses its result', async 
 });
 
 test('a manual FM tune cancels an active seek and keeps the requested frequency', async (t) => {
+  // Spectra and the controller's spectrum wait on mocked time, as in seekFrom.
+  test.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => test.mock.timers.reset());
   const { controller, events } = fmSeekController([98_800_000]);
   t.after(() => controller.destroy());
-  await controller.tuneFm(98_500_000);
+  await underMockedTime(controller.tuneFm(98_500_000));
   const scanning = gate();
   const unsubscribe = controller.subscribe(({ seeking, seekMessage }) => {
     if (seeking && seekMessage.startsWith('Scanning')) scanning.open();
@@ -835,11 +856,11 @@ test('a manual FM tune cancels an active seek and keeps the requested frequency'
   t.after(unsubscribe);
 
   const seek = controller.seekFm(1);
-  await within(scanning.promise);
+  await underMockedTime(scanning.promise);
   assert.equal(await controller.tuneFm(Number.NaN), false);
   assert.equal(controller.getState().seeking, true);
-  assert.equal(await controller.tuneFm(106_100_000), true);
-  assert.equal(await within(seek), null);
+  assert.equal(await underMockedTime(controller.tuneFm(106_100_000)), true);
+  assert.equal(await underMockedTime(seek), null);
   const state = controller.getState();
   assert.equal(state.frequencyHz, 106_100_000);
   assert.equal(state.seeking, false);
@@ -962,26 +983,24 @@ test('HackRF applies saved and live gain settings through the controller', async
   assert.equal(await controller.setHackrfGain('lna', '24'), true);
   assert.equal(await controller.setHackrfGain('amp', true), true);
   assert.equal(await controller.setHackrfGain('lna', '25'), false);
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
   const state = controller.getState();
   assert.equal(state.deviceLabel, 'HackRF One');
   assert.equal(state.sampleRate, 2_000_000);
   assert.deepEqual(frequencyWrites, [1090]);
   assert.deepEqual(modes, [0, 1]);
   assert.equal(configurations[0].removeDc, true);
-  assert.equal(new Uint8Array(await within(received.promise))[0], 128);
+  assert.equal(new Uint8Array(await received.promise)[0], 128);
   assert.deepEqual(gainWrites, [
     ['amp', 1],
     ['lna', 24],
     ['vga', 16],
   ]);
 
-  await within(
-    Promise.all([
-      controller.setHackrfGain('vga', '30'),
-      controller.setHackrfGain('amp', false),
-    ]),
-  );
+  await Promise.all([
+    controller.setHackrfGain('vga', '30'),
+    controller.setHackrfGain('amp', false),
+  ]);
   assert.deepEqual(gainWrites.slice(3), [
     ['vga', 30],
     ['amp', 0],
@@ -1002,7 +1021,7 @@ test('HackRF applies saved and live gain settings through the controller', async
 
   controller.selectReceiver('rtl');
   assert.equal(controller.getState().receiverKind, 'hackrf');
-  await within(controller.stop());
+  await controller.stop();
   assert.deepEqual(modes, [0, 1, 0]);
   assert.equal(session.closes(), 1);
   assert.equal(session.device.opened, false);
@@ -1111,90 +1130,86 @@ function hackrfFailureSession(
   };
 }
 
-test(
-  'HackRF FM retune writes only frequency and drains stale IQ before resetting the worker',
-  { timeout: 3_000 },
-  async (t) => {
-    const { controller, device } = hackrfFailureSession(t);
-    const events = [];
-    const postMessage = FakeWorker.prototype.postMessage;
-    const firstBlock = gate();
-    const firstFreshBlock = gate();
-    const drainStarted = gate();
-    const releaseDrain = gate();
-    t.after(releaseDrain.open);
-    let retuned = false;
+test('HackRF FM retune writes only frequency and drains stale IQ before resetting the worker', async (t) => {
+  const { controller, device } = hackrfFailureSession(t);
+  const events = [];
+  const postMessage = FakeWorker.prototype.postMessage;
+  const firstBlock = gate();
+  const firstFreshBlock = gate();
+  const drainStarted = gate();
+  const releaseDrain = gate();
+  t.after(releaseDrain.open);
+  let retuned = false;
 
-    t.mock.method(FakeWorker.prototype, 'postMessage', function (message) {
-      postMessage.call(this, message);
-      if (message.type === 'reset') events.push(['reset']);
-      if (message.type !== 'samples') return;
-      const value = new Uint8Array(message.buffer)[0];
-      events.push(['samples', value]);
-      firstBlock.open();
-      if (value === 130) firstFreshBlock.open();
-    });
-    const write = device.controlTransferOut.bind(device);
-    t.mock.method(device, 'controlTransferOut', async (setup, data) => {
-      events.push(['out', setup.request]);
-      if (setup.request === 16 && data.getUint32(0, true) === 99) {
-        assert.equal(data.getUint32(4, true), 500_000);
-        retuned = true;
-      }
-      return write(setup, data);
-    });
-    const readGain = device.controlTransferIn.bind(device);
-    t.mock.method(device, 'controlTransferIn', (setup) => {
-      events.push(['in', setup.request]);
-      return readGain(setup);
-    });
-    t.mock.method(device, 'transferIn', async (endpoint, length) => {
-      assert.equal(endpoint, 1);
-      const discarding = length === 128 * 1024;
-      const data = new Uint8Array(length);
-      data[0] = discarding ? 1 : retuned ? 2 : 0;
-      if (discarding) {
-        events.push(['discard']);
-        drainStarted.open();
-        await releaseDrain.promise;
-      } else {
-        await pause(2);
-      }
-      return { status: 'ok', data: new DataView(data.buffer) };
-    });
+  t.mock.method(FakeWorker.prototype, 'postMessage', function (message) {
+    postMessage.call(this, message);
+    if (message.type === 'reset') events.push(['reset']);
+    if (message.type !== 'samples') return;
+    const value = new Uint8Array(message.buffer)[0];
+    events.push(['samples', value]);
+    firstBlock.open();
+    if (value === 130) firstFreshBlock.open();
+  });
+  const write = device.controlTransferOut.bind(device);
+  t.mock.method(device, 'controlTransferOut', async (setup, data) => {
+    events.push(['out', setup.request]);
+    if (setup.request === 16 && data.getUint32(0, true) === 99) {
+      assert.equal(data.getUint32(4, true), 500_000);
+      retuned = true;
+    }
+    return write(setup, data);
+  });
+  const readGain = device.controlTransferIn.bind(device);
+  t.mock.method(device, 'controlTransferIn', (setup) => {
+    events.push(['in', setup.request]);
+    return readGain(setup);
+  });
+  t.mock.method(device, 'transferIn', async (endpoint, length) => {
+    assert.equal(endpoint, 1);
+    const discarding = length === 128 * 1024;
+    const data = new Uint8Array(length);
+    data[0] = discarding ? 1 : retuned ? 2 : 0;
+    if (discarding) {
+      events.push(['discard']);
+      drainStarted.open();
+      await releaseDrain.promise;
+    } else {
+      await pause(2);
+    }
+    return { status: 'ok', data: new DataView(data.buffer) };
+  });
 
-    assert.equal(await controller.connect('fm'), true);
-    await firstBlock.promise;
-    const previousFrequency = controller.getState().frequencyHz;
-    events.length = 0;
-    const tuning = controller.tuneFm(99_500_000);
-    await drainStarted.promise;
-    const frequencyDuringDrain = controller.getState().frequencyHz;
-    const eventsDuringDrain = events.slice();
-    releaseDrain.open();
+  assert.equal(await controller.connect('fm'), true);
+  await firstBlock.promise;
+  const previousFrequency = controller.getState().frequencyHz;
+  events.length = 0;
+  const tuning = controller.tuneFm(99_500_000);
+  await drainStarted.promise;
+  const frequencyDuringDrain = controller.getState().frequencyHz;
+  const eventsDuringDrain = events.slice();
+  releaseDrain.open();
 
-    assert.equal(await tuning, true);
-    await firstFreshBlock.promise;
-    const frequencyWrite = events.findIndex(([type]) => type === 'out');
-    assert.equal(frequencyDuringDrain, previousFrequency);
-    assert.deepEqual(eventsDuringDrain.slice(frequencyWrite), [
-      ['out', 16],
-      ['discard'],
-    ]);
-    assert.deepEqual(events.slice(frequencyWrite, frequencyWrite + 4), [
-      ['out', 16],
-      ['discard'],
-      ['reset'],
-      ['samples', 130],
-    ]);
-    assert.deepEqual(
-      events.filter(([type]) => type === 'in' || type === 'out'),
-      [['out', 16]],
-    );
-    assert.equal(controller.getState().frequencyHz, 99_500_000);
-    assert.equal(controller.getState().sampleRate, 2_048_000);
-  },
-);
+  assert.equal(await tuning, true);
+  await firstFreshBlock.promise;
+  const frequencyWrite = events.findIndex(([type]) => type === 'out');
+  assert.equal(frequencyDuringDrain, previousFrequency);
+  assert.deepEqual(eventsDuringDrain.slice(frequencyWrite), [
+    ['out', 16],
+    ['discard'],
+  ]);
+  assert.deepEqual(events.slice(frequencyWrite, frequencyWrite + 4), [
+    ['out', 16],
+    ['discard'],
+    ['reset'],
+    ['samples', 130],
+  ]);
+  assert.deepEqual(
+    events.filter(([type]) => type === 'in' || type === 'out'),
+    [['out', 16]],
+  );
+  assert.equal(controller.getState().frequencyHz, 99_500_000);
+  assert.equal(controller.getState().sampleRate, 2_048_000);
+});
 
 test('a cancelled HackRF picker has its own message and locks receiver selection while pending', async (t) => {
   const picker = gate();
@@ -1208,12 +1223,12 @@ test('a cancelled HackRF picker has its own message and locks receiver selection
     },
   });
   const connecting = controller.connect('adsb');
-  await within(started.promise);
+  await started.promise;
   controller.selectReceiver('rtl');
   assert.equal(controller.getState().receiverKind, 'hackrf');
   assert.equal(controller.getState().status, 'connecting');
   picker.open();
-  assert.equal(await within(connecting), false);
+  assert.equal(await connecting, false);
   assert.equal(controller.getState().message, 'No HackRF One device selected');
   assert.equal(controller.getState().connected, false);
   assert.equal(closes(), 0);
@@ -1226,7 +1241,7 @@ test('a WebUSB enumeration failure is not reported as a cancelled HackRF picker'
     },
     requestDevice: async () => assert.fail('unexpected picker'),
   });
-  assert.equal(await within(controller.connect('adsb')), false);
+  assert.equal(await controller.connect('adsb'), false);
   assert.equal(controller.getState().status, 'error');
   assert.notEqual(
     controller.getState().errorText,
@@ -1241,7 +1256,7 @@ test('a HackRF unplug during initial configuration reports a disconnect and perm
     6,
     new DOMException('The device was disconnected.', 'NotFoundError'),
   );
-  assert.equal(await within(controller.connect('adsb')), false);
+  assert.equal(await controller.connect('adsb'), false);
   const state = controller.getState();
   assert.equal(state.status, 'error');
   assert.equal(state.errorText, 'HackRF One disconnected');
@@ -1249,14 +1264,14 @@ test('a HackRF unplug during initial configuration reports a disconnect and perm
   assert.equal(device.opened, false);
   assert.equal(closes(), 1);
   assert.equal(reads(), 0);
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
 });
 
 test('a HackRF switch to FM on suspended audio closes the receiver and asks for Connect', async (t) => {
   const { controller, device } = hackrfFailureSession(t);
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
   controller._ensureAudio = async () => false;
-  assert.equal(await within(controller.setMode('fm')), false);
+  assert.equal(await controller.setMode('fm'), false);
   let state = controller.getState();
   assert.equal(
     state.errorText,
@@ -1267,10 +1282,7 @@ test('a HackRF switch to FM on suspended audio closes the receiver and asks for 
 
   // CONNECT reconnects in the mode the card shows.
   controller._ensureAudio = async () => true;
-  assert.equal(
-    await within(controller.connect(controller.getState().mode)),
-    true,
-  );
+  assert.equal(await controller.connect(controller.getState().mode), true);
   state = controller.getState();
   assert.equal(state.mode, 'fm');
   assert.equal(state.status, 'streaming');
@@ -1311,18 +1323,18 @@ test('a mode switch moves an open HackRF to the one remembered for the new mode'
     },
     { storage },
   );
-  assert.equal(await within(controller.connect('fm')), true);
+  assert.equal(await controller.connect('fm'), true);
   assert.equal(a.opened, true);
   log.length = 0;
 
-  assert.equal(await within(controller.setMode('adsb')), true);
+  assert.equal(await controller.setMode('adsb'), true);
   assert.equal(a.opened, false);
   assert.equal(b.opened, true);
   assert.deepEqual(log, ['B:freq:1090']);
   assert.equal(controller.getState().mode, 'adsb');
   assert.equal(controller.getState().status, 'streaming');
 
-  assert.equal(await within(controller.setMode('fm')), true);
+  assert.equal(await controller.setMode('fm'), true);
   assert.equal(a.opened, true);
   assert.equal(b.opened, false);
 });
@@ -1339,8 +1351,8 @@ test('an invalid HackRF IQ transfer shows a localized message and logs the USB d
     });
   });
   fail('read', 1, { status: 'stall' });
-  assert.equal(await within(controller.connect('adsb')), true);
-  const state = await within(stopped);
+  assert.equal(await controller.connect('adsb'), true);
+  const state = await stopped;
   assert.equal(state.errorText, 'HackRF One sample stream stopped');
   assert.equal(state.message, translate('HackRF One sample stream stopped'));
   assert.notEqual(state.message, state.errorText);
@@ -1350,7 +1362,7 @@ test('an invalid HackRF IQ transfer shows a localized message and logs the USB d
         args[1]?.message === 'HackRF One IQ transfer failed',
     ),
   );
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
 });
 
 // Pipelined reads: control work drains in-flight reads first, and an ended session's blocks never reach the worker.

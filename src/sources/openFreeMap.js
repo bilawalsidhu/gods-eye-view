@@ -75,7 +75,11 @@ export function registerOpenFreeMapProjection(name, project) {
   TILE_PROJECTIONS.set(name, project);
 }
 
-/** Explicit test/runtime reset; individual consumers never evict each other. */
+/**
+ * Explicit test/runtime reset. A consumer's own `clear` never evicts these;
+ * only its memory release does (`releaseSharedDecoded`), and no reader loses
+ * a tile it has read.
+ */
 export function clearSharedOpenFreeMapTiles() {
   SHARED_DECODED_TILES.clear();
 }

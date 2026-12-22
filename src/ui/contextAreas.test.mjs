@@ -3,6 +3,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
@@ -178,14 +179,26 @@ test('the Areas tab shows while there are areas, or while Draw is on', async (t)
   f.store.start({ workflowId: 'live_cameras', scope: view });
   await settle();
   const runsOnly = ['context-tab-inspect', 'context-tab-runs'];
-  const withAreas = ['context-tab-inspect', 'context-tab-areas', 'context-tab-runs'];
+  const withAreas = [
+    'context-tab-inspect',
+    'context-tab-areas',
+    'context-tab-runs',
+  ];
   assert.deepEqual(f.tabs(), runsOnly);
   publishDraw(f, []);
   await settle();
-  assert.deepEqual(f.tabs(), runsOnly, 'Draw there but off, nothing drawn: no tab');
+  assert.deepEqual(
+    f.tabs(),
+    runsOnly,
+    'Draw there but off, nothing drawn: no tab',
+  );
   f.display.publishDraw({ active: true, marks: [] });
   await settle();
-  assert.deepEqual(f.tabs(), withAreas, 'Draw on: the tab is there for the new shape');
+  assert.deepEqual(
+    f.tabs(),
+    withAreas,
+    'Draw on: the tab is there for the new shape',
+  );
   f.display.publishDraw({ active: false, marks: [mark('anno-1')] });
   await settle();
   assert.deepEqual(f.tabs(), withAreas, 'a shape keeps it');
@@ -198,6 +211,27 @@ test('the Areas tab shows while there are areas, or while Draw is on', async (t)
   publishImport(f, []);
   await settle();
   assert.deepEqual(f.tabs(), runsOnly);
+});
+
+test('a file with nothing to list (a ground overlay only) keeps the tab, so it can be hidden or removed', async (t) => {
+  const f = fixture(t);
+  f.display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      {
+        id: 'import-1',
+        name: 'overlay.kmz',
+        color: '#39d0ff',
+        visible: true,
+        count: 0,
+        features: [],
+      },
+    ],
+  });
+  await settle();
+  assert.ok(f.tabs().includes('context-tab-areas'));
+  assert.equal(f.$('#context-tab-areas').textContent.trim(), 'Areas');
 });
 
 test('its label carries the count', async (t) => {
@@ -289,4 +323,35 @@ test('an area opened from the map brings Context forward on Areas, over Runs', a
   assert.equal(f.selected(), 'context-tab-areas');
   assert.equal(f.store.shown, false);
   assert.equal(f.reveals.length, before + 1, 'the phone sheet opens');
+});
+
+test("a host's attention shows as a dot on the Areas tab, said in its name", async (t) => {
+  const f = fixture(t);
+  publishDraw(f, [mark('anno-1')]);
+  await settle();
+  assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
+  f.areas.setAttention(true);
+  await settle();
+  const tab = f.$('#context-tab-areas');
+  assert.ok(tab.querySelector('.context-tab__dot'));
+  assert.equal(
+    tab.querySelector('.context-tab__dot').getAttribute('aria-hidden'),
+    'true',
+  );
+  assert.equal(tab.getAttribute('aria-label'), 'Areas · 1, with something new');
+  f.areas.setAttention(false);
+  await settle();
+  assert.equal(f.$('#context-tab-areas .context-tab__dot'), null);
+  assert.equal(f.$('#context-tab-areas').getAttribute('aria-label'), null);
+});
+
+test('the Areas dot stays visible in a forced-colours (contrast) theme', () => {
+  const css = readFileSync(
+    new URL('./styles/entity-card.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /@media \(forced-colors: active\)\s*\{[^}]*\.context-tab__dot\s*\{[^}]*background:\s*CanvasText/,
+  );
 });
