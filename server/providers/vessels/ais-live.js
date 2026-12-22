@@ -15,6 +15,7 @@ import {
   newestAisPositionAt,
   aisStreamVesselCount,
   pruneAisStreamCache,
+  clearAisStreamCache,
 } from './ais-store.js';
 // ---------------------------------------------------------------------------
 // AISStream live vessel cache state
@@ -391,6 +392,11 @@ function digitrafficFeed() {
   return _digitraffic;
 }
 
+/** Which feed, over which Open Waters boxes, the store's vessels came from. */
+function aisCoverageKey({ id, boundingBoxes }) {
+  return JSON.stringify([id, boundingBoxes]);
+}
+
 /**
  * Drive the selected provider once. Called on every /api/vessels request and
  * on the background interval, so recovery does not depend on browser traffic.
@@ -400,7 +406,11 @@ function digitrafficFeed() {
 function ensureAisFeed(provider) {
   // A different provider, or none that can run, retires whatever was running:
   // a key removed from .env must hang up its socket, not leave it open.
-  if (provider.id !== _aisProvider.id || provider.configError) retireAisFeeds();
+  // Vessels of another provider or box go with it: the new one's coverage note
+  // would be wrong about them.
+  const replaced = aisCoverageKey(provider) !== aisCoverageKey(_aisProvider);
+  if (replaced || provider.configError) retireAisFeeds();
+  if (replaced) clearAisStreamCache();
   _aisProvider = provider;
   if (provider.configError) return null;
   if (provider.id !== 'digitraffic') {

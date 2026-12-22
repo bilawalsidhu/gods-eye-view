@@ -197,9 +197,10 @@ test('a Digitraffic outage reads as an outage and keeps the vessels already held
   assert.ok(body.rows.some((row) => row.mmsi === '230777003'));
 });
 
-test('an existing AISStream key keeps AISStream, and asks nobody else', async (t) => {
+test('AIS_PROVIDER=aisstream reads AISStream, and asks nobody else', async (t) => {
   const aisstream = await upstream(t);
   environment(t, {
+    AIS_PROVIDER: 'aisstream',
     AISSTREAM_API_KEY: 'existing-key',
     AISSTREAM_URL: aisstream.url,
     AISSTREAM_SILENCE_TIMEOUT_MS: '0',
@@ -232,19 +233,25 @@ test('AIS_PROVIDER=digitraffic wins over an AISStream key', async (t) => {
   assert.equal(aisstream.seen.connections, 0);
 });
 
-test('switching away from AISStream hangs up its socket', async (t) => {
-  const aisstream = await upstream(t);
+test('switching away from AISStream hangs up its socket and drops its vessels', async (t) => {
+  const aisstream = await upstream(t, (socket) =>
+    socket.send(position(235999001, 51, 1)),
+  );
   environment(t, {
+    AIS_PROVIDER: 'aisstream',
     AISSTREAM_API_KEY: 'existing-key',
     AISSTREAM_URL: aisstream.url,
   });
   fakeDigitraffic(t, []);
   const { request } = start(t);
-  await request();
-  await until(() => aisstream.seen.connections === 1);
+  const shown = async () =>
+    (await request()).json().rows.map((row) => row.mmsi);
+  await until(async () => (await shown()).includes('235999001'));
 
-  delete process.env.AISSTREAM_API_KEY;
-  assert.equal((await request()).json().source, 'Digitraffic');
+  process.env.AIS_PROVIDER = 'digitraffic';
+  const body = (await request()).json();
+  assert.equal(body.source, 'Digitraffic');
+  assert.deepEqual(body.rows, [], 'none under the Finland and Baltic note');
   await until(() => aisstream.seen.closed === 1);
   assert.equal(aisstream.seen.connections, 1, 'and it does not reconnect');
 });
@@ -281,6 +288,26 @@ test('Open Waters subscribes with its token and box, and says who it is', async 
     ],
   ]);
   assert.match(openWaters.seen.headers[0]['user-agent'], /gods-eye-view/);
+});
+
+test('a new Open Waters box is subscribed at once, without the old box’s vessels', async (t) => {
+  const openWaters = await upstream(t, (socket, { BoundingBoxes }) =>
+    socket.send(
+      BoundingBoxes[0][0][0] === 59
+        ? position(230888002, 60, 11)
+        : position(230888003, 56, 11),
+    ),
+  );
+  environment(t, { ...OPEN_WATERS, OPENWATERS_URL: openWaters.url });
+  const { request } = start(t);
+  const shown = async () =>
+    (await request()).json().rows.map((row) => row.mmsi);
+  await until(async () => (await shown()).includes('230888002'));
+
+  process.env.OPENWATERS_BOUNDING_BOXES = '[[[55,10],[57,12]]]';
+  await until(async () => (await shown()).includes('230888003'));
+  assert.deepEqual(await shown(), ['230888003']);
+  assert.equal(openWaters.seen.connections, 2);
 });
 
 test('an Open Waters box over the cap is refused before any connection', async (t) => {
