@@ -645,6 +645,8 @@
   "{severity} only": "Solo {severity}",
   "Max cloud {max}%": "Nubes máx. {max} %",
   "{shown} of {total} shown": "Mostrando {shown} de {total}",
+  "{shown} of {total}": "{shown} de {total}",
+  "{n} shown": "{n} mostrados",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
   "{source} · {ago}": "{source} · {ago}",

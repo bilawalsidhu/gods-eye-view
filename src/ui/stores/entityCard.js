@@ -424,14 +424,10 @@ export function rememberedRows(
     if (!at || !Number.isFinite(km)) continue;
     // A cable's line can pass nearer than its samples: bound it by its paths.
     const lines = measure ? record[CONTEXT_LINES] : null;
-    const nearKm = lines
-      ? Math.min(
-          km,
-          ...lines.map(({ bounds }) =>
-            distanceToInspectorBounds(center, bounds),
-          ),
-        )
-      : km;
+    let nearKm = km;
+    if (lines)
+      for (const { bounds } of lines)
+        nearKm = Math.min(nearKm, distanceToInspectorBounds(center, bounds));
     if (nearKm > cutoff) continue;
     let inView = measure?.member(
       at.lineAnchor ? { lat: at.lat, lon: at.lon } : at,
@@ -1027,11 +1023,18 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
                 pulseInspector();
               });
             }
-          } else {
-            recentParamsChangeAt.delete(layerId);
+            return;
           }
-          return;
+          recentParamsChangeAt.delete(layerId);
         }
+        // Vessel cap counts can change on camera refills or selection,
+        // without a manager refresh. Only republish the displayed metadata.
+        if (
+          type === 'panel' &&
+          layerId === 'ais-live-vessels' &&
+          readViewContextShown()
+        )
+          layerRevision.value++;
         if (type !== 'registrations' || manager.layers.has(layerId)) return;
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.

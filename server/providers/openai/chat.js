@@ -126,7 +126,8 @@ export function createOpenAiChatHandler({
         return { errorStatus: 503 };
       if (
         !object(input) ||
-        !keys(input, ['messages']) ||
+        !keys(input, ['messages', 'final']) ||
+        (input.final !== undefined && input.final !== true) ||
         !validMessages(input.messages)
       )
         return null;
@@ -158,6 +159,8 @@ export function createOpenAiChatHandler({
               },
             }),
           ),
+          // A turn's last request, past its tool limit, answers with no tools.
+          ...(input.final ? { tool_choice: 'none' } : {}),
         },
       };
     },

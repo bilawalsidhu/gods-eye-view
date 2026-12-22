@@ -200,6 +200,32 @@ test('an enabled satellite subset tile uses the loaded count, as Inspect does', 
   );
 });
 
+test('the assistant receives the shown subset of a worldwide vessel count', async () => {
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 32000,
+    totalCountWorldwide: true,
+  };
+  const row = { id: 'ais-live-vessels', name: 'Vessels', enabled: true, stats };
+  const c = cards({
+    inspectorRows: [row],
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+  });
+  for (const shown of [11998, 0]) {
+    stats.cappedShownCount = shown;
+    const [tile] = (await readPanelContext(c, opts())).view.countTiles;
+    assert.equal(tile.scope, 'worldwide');
+    assert.equal(tile.count, 32000);
+    assert.equal(tile.shown, shown);
+  }
+  stats.totalCountWorldwide = false;
+  const [loaded] = (await readPanelContext(c, opts())).view.countTiles;
+  assert.equal(loaded.scope, 'loaded');
+  assert.equal(loaded.count, stats.count);
+  assert.equal(loaded.shown, undefined);
+});
+
 test('Inspect search hides unrelated worldwide count tiles', async () => {
   const now = Date.now();
   const flights = {

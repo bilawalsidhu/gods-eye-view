@@ -8,15 +8,18 @@ import { setAnswerSlots } from '../ui/answerSlots.js';
  * `cardBodies` maps a card's `kind` to a component drawn in place of the
  * card's title, chips, lines and notes, with `{ card, surface }`;
  * `replyFooter` is a component drawn under each reply, with `{ results,
- * surface }` (`surface` is 'chat' or 'voice'). `destroy` takes them all away.
+ * surface }` (`surface` is 'chat' or 'voice'); `attachmentsNote` is a
+ * component drawn over the chat draft's attachments, while there are any,
+ * with `{ count }`. `destroy` takes them all away.
  */
 export function installAnswerHost({
   presentResult = null,
   cardBodies = {},
   replyFooter = null,
+  attachmentsNote = null,
 } = {}) {
   setResultPresenter(presentResult);
-  setAnswerSlots({ cardBodies, replyFooter });
+  setAnswerSlots({ cardBodies, replyFooter, attachmentsNote });
   return {
     destroy() {
       setResultPresenter(null);

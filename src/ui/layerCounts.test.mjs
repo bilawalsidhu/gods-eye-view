@@ -628,6 +628,105 @@ test('first run with a layer on and no counts yet still fills the row to four', 
   );
 });
 
+test('a capped layer that is on shows the worldwide total and says how many it shows', () => {
+  const now = 2000;
+  const tile = (stats, worldwide) =>
+    selectCountTiles(
+      [
+        {
+          id: 'ais-live-vessels',
+          enabled: true,
+          stats: { lastUpdate: now, ...stats },
+        },
+      ],
+      {
+        worldwide: { 'ais-live-vessels': { count: worldwide, at: now } },
+        recent: () => null,
+        now,
+        toneOf: () => 'nominal',
+        kindOf: () => 'items',
+      },
+    ).find(({ id }) => id === 'ais-live-vessels');
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 215047,
+    totalCountWorldwide: true,
+  };
+  const capped = tile(stats, 200000);
+  assert.equal(capped.count, 215047);
+  assert.equal(capped.worldwide, true);
+  assert.equal(capped.shown, 12000);
+  const live = {
+    ...stats,
+    totalCount: 14500,
+    totalCountAt: now - 1000,
+    lastUpdate: now + 1,
+  };
+  const refill = tile(live, 11900);
+  assert.equal(refill.count, 14500);
+  assert.equal(refill.at, live.totalCountAt);
+  assert.equal(refill.shown, 12000);
+  const failed = tile({ ...live, error: 'timeout' }, 13000);
+  assert.equal(failed.count, 13000);
+  assert.equal(failed.shown, null);
+  assert.equal(
+    tile({ ...live, totalCountWorldwide: false }, 11900).count,
+    11900,
+  );
+  for (const clock of [{ atMs: 0 }, { appliedAtMs: 1 }]) {
+    const replay = tile({ ...live, ...clock, count: 10, totalCount: 20 }, 500);
+    assert.equal(replay.count, 500);
+    assert.equal(replay.shown, null);
+  }
+  assert.equal(tile({ ...stats, loading: true }, 200000).shown, 12000);
+  assert.equal(
+    tile({ ...stats, count: 100, totalCount: 300 }, 200000).shown,
+    100,
+  );
+  assert.equal(tile({ count: 12000 }, 215047).shown, null);
+  assert.equal(tile({ ...stats, totalCount: 12000 }, 200000).shown, null);
+});
+
+test('a capped snapshot without its own total keeps the summary unpaired', () => {
+  const now = Date.now();
+  const id = 'ais-live-vessels';
+  // A source confirms the shared feed, but the summary comes from another poll.
+  const stats = { count: 12000, capped: true, totalCountWorldwide: true };
+  const [tile] = selectCountTiles([{ id, enabled: true, stats }], {
+    worldwide: { [id]: { count: 17000, at: now - 360_000 } },
+    recent: () => null,
+    now,
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+  });
+  assert.equal(tile.count, 17000);
+  assert.equal(tile.at, now - 360_000);
+  assert.equal(tile.worldwide, true);
+  assert.equal(tile.shown, null);
+});
+
+test('a capped worldwide snapshot without totalCountAt falls back to lastUpdate', () => {
+  const now = 5_000;
+  const id = 'ais-live-vessels';
+  const tile = (stats) =>
+    selectCountTiles([{ id, enabled: true, stats }], {
+      worldwide: {},
+      recent: () => null,
+      now,
+      toneOf: () => 'nominal',
+      kindOf: () => 'items',
+    }).find((row) => row.id === id);
+  const base = {
+    count: 100,
+    capped: true,
+    totalCount: 500,
+    totalCountWorldwide: true,
+  };
+  assert.equal(tile({ ...base, lastUpdate: 4_200 }).at, 4_200);
+  assert.equal(tile(base).at, null);
+});
+
 test('pending tiles preserve the recency order of enabled nonpriority counts', () => {
   const tiles = selectCountTiles(
     [

@@ -21,6 +21,10 @@ import {
   findNaturalRegion,
 } from '../data/naturalEarthRegions.js';
 import {
+  circleFromExtent,
+  findApproximateStrait,
+} from '../data/approximateStraits.js';
+import {
   findAdminArea,
   findAdminAreaAt,
   polygonsContain as polygonsContainPoint,
@@ -96,6 +100,11 @@ const OSM_RELATION_AREA_BASE = 3_600_000_000;
  */
 const LANDMARK_NAME =
   /\b(?:park|gardens?|square|plaza|lake|river|bay|beach|pier|harbou?r|airport|station|stadium|arena|cemetery|zoo|university|college|campus|palace|castle|cathedral|church|temple|mosque|bridge|market|mall|cent(?:er|re)|tower|museum|reservoir|forest|woods?|heath|common|green)$/i;
+
+/** A natural feature an area caller may circle from its extent: not a river. */
+function isAreaFeature(types) {
+  return types.includes('natural_feature') && !types.includes('waterway');
+}
 
 /** The name part of an ask, before any comma qualifier. */
 function stripQualifiers(query) {
@@ -1015,6 +1024,12 @@ export function createAnnotationResolver({
       outlineUnavailable,
       ...(polygons ? { polygons } : {}),
       viewport: placeViewport,
+      // The geocoder typed it a lake, strait or mountain: with no outline, an
+      // area caller may still size an approximate circle from `viewport`.
+      // A river is left out: its extent spans whole regions.
+      ...(isAreaFeature(source === 'geocode' ? geocodeTypes : placeTypes)
+        ? { naturalFeature: true }
+        : {}),
       ...(footprint && deferFootprint ? { resolveOutline } : {}),
     };
   }
@@ -2481,7 +2496,9 @@ export function createAnnotationResolver({
    * without the annotation pipeline. Unique Natural Earth names resolve first
    * (offline); duplicate names require a geocoded containment anchor, then
    * geocode + admin boundary for states/countries/counties (Tier A disk-cached
-   * Overpass, so repeat asks are instant). Returns null when the name doesn't
+   * Overpass, so repeat asks are instant). A main strait the pack lacks, or a
+   * geocoded natural feature with an extent but no polygon, is an approximate
+   * circle marked `approximate: true`. Returns null when the name doesn't
    * resolve to a region-like boundary — the analyst engine reports that
    * honestly rather than silently scoping to nothing.
    *
@@ -2494,7 +2511,7 @@ export function createAnnotationResolver({
    * @param {AbortSignal} [signal]
    * @param {object} [placeSearch]
    * @param {{budgetMs?: number}} [options]  `Infinity` waits for the lookup.
-   * @returns {Promise<{name:string, ring:Array<[number,number]>, source:string}|{name:string, ring:null, error:'region-timeout'}|null>}
+   * @returns {Promise<{name:string, ring:Array<[number,number]>, source:string, approximate?:true}|{name:string, ring:null, error:'region-timeout'}|null>}
    */
   async function resolveRegionRingForQuery(
     name,
@@ -2529,6 +2546,9 @@ export function createAnnotationResolver({
         ring: [...admin.ring],
         source: 'bundled-admin',
       };
+    // A main strait the pack has no shape for: a curated approximate circle.
+    const strait = findApproximateStrait(q);
+    if (strait) return approximateRegion(strait.name, strait);
     const lookup = resolveAdminRegionRing(q, signal, placeSearch);
     if (!Number.isFinite(budgetMs)) return lookup;
     let timer;
@@ -2543,6 +2563,18 @@ export function createAnnotationResolver({
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** An approximate circular region in the analyst's region shape. */
+  function approximateRegion(name, { center, radiusKm }) {
+    return {
+      name,
+      ring: synthesizeBufferedArea(center.lat, center.lon, radiusKm * 1000)
+        .ring,
+      source: 'approximate',
+      sourceLabel: 'approximate outline',
+      approximate: true,
+    };
   }
 
   async function resolveAdminRegionRing(q, signal, placeSearch) {
@@ -2568,6 +2600,11 @@ export function createAnnotationResolver({
           ring: natural.ring,
           source: 'natural-earth',
         };
+    }
+    // Any other named natural feature: a circle around the geocoder's extent.
+    if (scope === 'compound' && geo.types?.includes('natural_feature')) {
+      const circle = circleFromExtent(geo.viewport);
+      return circle ? approximateRegion(geo.primaryName || q, circle) : null;
     }
     if (!['country', 'state', 'county', 'city'].includes(scope)) return null;
     if (scope === 'state' || scope === 'county' || scope === 'country') {
