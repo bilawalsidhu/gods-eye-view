@@ -1,5 +1,5 @@
-- Add 112 French networks to the Transit layer, from Nice, Dijon, Angers,
-  Brest, Le Mans, Metz, Amiens, Avignon and Valenciennes to small-town
+- Add 111 French networks to the Transit layer, from Nice, Dijon, Angers,
+  Brest, Le Mans, Amiens, Avignon and Valenciennes to small-town
   networks, the liO, Aléop and Rémi regional coaches, Réunion, Martinique and
   French Guiana. Each is the keyless vehicle feed of a transport.data.gouv.fr
   record under Licence Ouverte 2.0 or ODbL, recorded in the registry and
@@ -7,7 +7,7 @@
   km/h (Dijon, Le Mans, Bourg-en-Bresse, Blois, Montluçon) are converted to
   m/s, and internal route keys read as the line on the vehicle. Networks
   already in the layer are not added a second time (#1716).
-- Add 137 more keyless feeds to the Transit layer from the open GTFS-Realtime
+- Add 136 more keyless feeds to the Transit layer from the open GTFS-Realtime
   catalogues, most of them United States agencies (Sacramento, Spokane,
   Cleveland, St. Louis, Madison, Louisville, Fresno, Broward County and many
   smaller systems), plus Zagreb, Bilbao's metro, Parma and a few

@@ -964,24 +964,6 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
     },
   },
   {
-    id: 'shore-transit',
-    name: 'Shore Transit',
-    operator: 'Shore Transit',
-    region: 'Salisbury, MD',
-    center: {
-      lat: 38.347,
-      lon: -75.604,
-    },
-    loadRadiusKm: 20,
-    url: 'https://myride.shoretransit.org/gtfs/GTFS_VehiclePositions.pb',
-    license: 'Public realtime vehicle feed',
-    licenseUrl: 'https://mobilitydatabase.org/feeds/gtfs_rt/mdb-3443',
-    attribution: 'Shore Transit',
-    terms: {
-      note: 'Keyless feed on myride.shoretransit.org, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. 3 vehicles on 2026-11-13.',
-    },
-  },
-  {
     id: 'rogue-valley-transportation-district',
     name: 'Rogue Valley Transportation District',
     operator: 'Rogue Valley Transportation District',

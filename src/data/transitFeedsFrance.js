@@ -1203,23 +1203,6 @@ export const FRANCE_TRANSIT_FEED_ROWS = [
     note: 'Served by the national access point’s own proxy of the operator feed.',
   },
   {
-    id: 'lemet-metz',
-    name: 'Metz Le Met’',
-    operator: 'Metz Métropole (Le Met’)',
-    region: 'Metz, France',
-    center: {
-      lat: 49.111,
-      lon: 6.17,
-    },
-    loadRadiusKm: 15,
-    url: 'https://proxy.transport.data.gouv.fr/resource/lemet-metz-gtfs-rt-vehicle-position',
-    licence: 'lov2',
-    record: 'fichiers-gtfs-eurometropole-de-metz',
-    vehicles: 140,
-    attribution: 'Le Met’ – Metz Métropole',
-    note: 'Served by the national access point’s own proxy of the operator feed. Where a route id is not the line name, the name comes from `routes.txt` in the same record’s GTFS.',
-  },
-  {
     id: 'maelis-montlucon',
     name: 'Montluçon Maelis',
     operator: 'Communauté d’agglomération Montluçon Communauté (Maelis)',
