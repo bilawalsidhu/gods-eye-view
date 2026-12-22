@@ -419,13 +419,14 @@ export class LayerStateCoordinator {
     if (change.type === 'selection-cleared') {
       // Only layers a newer request turned back on survive Clear All. Any
       // other saved layer would reappear from the share link or a reload.
+      // Cleared-layer storage and stale request rollback entries were already
+      // updated synchronously on selection-clear-requested, so do not overwrite
+      // newer explicit requests made while Clear All was disabling layers.
       const stillEnabled = new Set(change.enabledLayerIds || []);
       const dropped = this._durableState.enabledLayerIds.filter(
         (id) => !stillEnabled.has(id),
       );
       if (dropped.length === 0) return;
-      for (const layerId of dropped) this._clearedRequests.delete(layerId);
-      this._writeClearedLayers({ off: dropped });
       for (const layerId of dropped) {
         this._restoreControllers
           .get(layerId)

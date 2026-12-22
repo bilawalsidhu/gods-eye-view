@@ -586,3 +586,62 @@ test('Clear All records every targeted and durable layer synchronously before in
   assert.deepEqual(next.on(), []);
   next.leave();
 });
+
+test('Clear All completion does not overwrite a newer failed explicit enable started mid-clear', async (t) => {
+  const storage = installStorage(t);
+  storage.setItem(SMART_LAYERS_STORAGE_KEY, '0');
+  let disableStarted;
+  const waitDisableStarted = new Promise((r) => (disableStarted = r));
+  let releaseDisable;
+  const waitDisable = new Promise((r) => (releaseDisable = r));
+  const manager = new DataLayerManager({});
+  for (const id of REGISTERED_LAYER_IDS)
+    manager.register({
+      id,
+      name: id,
+      icon: '',
+      source: 'test',
+      init: async () => true,
+      enable: async () => id !== 'flights',
+      update: async () => true,
+      disable: async () => {
+        if (id === 'satellites') {
+          disableStarted();
+          await waitDisable;
+        }
+        return true;
+      },
+    });
+  manager.finalizeRegistrations(LAYER_STATE_REGISTRY);
+  const restoration = new ShareRestoration({
+    syncModels3d() {},
+    startLayers: START,
+    keepClearedStartLayers: () => !readSmartLayersEnabled(storage),
+  });
+  restoration.connect(manager);
+  await restoration._layerStateRestorePromise;
+
+  // Start Clear All while flights is unavailable and satellites disables slowly.
+  const clearing = manager.clearSelectedLayers({ origin: 'user' });
+  await waitDisableStarted;
+  // User explicitly retries flights during Clear All; its feed is still down.
+  await manager.setEnabled('flights', true, { origin: 'user' });
+  assert.deepEqual(
+    JSON.parse(storage.getItem(CLEARED_LAYERS_STORAGE_KEY) || '[]').sort(),
+    ['military', 'satellites'],
+  );
+  // Clear All finishes disabling satellites; flights must stay out of the cleared record.
+  releaseDisable();
+  await clearing;
+  assert.deepEqual(
+    JSON.parse(storage.getItem(CLEARED_LAYERS_STORAGE_KEY) || '[]').sort(),
+    ['military', 'satellites'],
+  );
+  restoration._layerStateCoordinator.destroy();
+  manager.destroy?.();
+
+  // Next plain visit once flights recovers: flights turns on, military & satellites stay off.
+  const next = await load(storage);
+  assert.deepEqual(next.on(), ['flights']);
+  next.leave();
+});
