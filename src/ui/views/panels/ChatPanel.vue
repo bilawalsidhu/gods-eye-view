@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import { answerSlots } from '../../answerSlots.js';
@@ -29,6 +29,13 @@ const footersFor = (message) =>
   message.role === 'assistant' && answerSlots.replyFooter
     ? [answerSlots.replyFooter]
     : [];
+
+// What the draft carries: its attachments and a map item it refers to.
+const attachedCount = computed(
+  () =>
+    props.view.chat.attachments.length +
+    (props.view.chat.draftReferenceName ? 1 : 0),
+);
 
 // Keep the newest message in view as the conversation grows, while the
 // reader is at the bottom: one who scrolled up to read stays there until
@@ -106,8 +113,9 @@ function inlineRuns(value) {
     <!-- Stays under the status for the whole conversation. -->
     <p v-if="props.view.chat.authNote" id="gev-chat-auth-note">{{ props.view.chat.authNote }}</p>
     <div id="gev-chat-attachments" :aria-label="t('Attachments')" :hidden="!props.view.chat.attachments.length && !props.view.chat.draftReferenceName">
+      <component :is="answerSlots.attachmentsNote" v-if="answerSlots.attachmentsNote && attachedCount" class="gev-chat-attachments-note" :count="attachedCount" />
       <span v-if="props.view.chat.draftReferenceName" class="chat-map-reference">{{ props.view.chat.draftReferenceName }}</span>
-      <UiButton v-for="item in props.view.chat.attachments" :key="item.key" :disabled="props.view.chat.locked" :aria-label="`${t('Remove attachment')}: ${item.name}`" @click="emit('chat-attachment-remove', item.key)">{{ item.name }} ×</UiButton>
+      <UiButton v-for="item in props.view.chat.attachments" :key="item.key" :disabled="props.view.chat.locked" :aria-label="`${t('Remove attachment')}: ${item.name}`" @click="emit('chat-attachment-remove', item.key)"><UiIcon v-if="item.icon" :name="item.icon" :size="null" />{{ item.name }} ×</UiButton>
     </div>
     <div id="gev-chat-attach-menu" :hidden="!props.view.chat.attachMenuOpen" @keydown="emit('chat-attach-keydown', $event)">
       <label for="gev-chat-layer">{{ t('Attach a map layer') }}</label>

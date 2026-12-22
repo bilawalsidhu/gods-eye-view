@@ -557,6 +557,53 @@ test('an ISS phrase asks for the ISS; another name for the workflow keeps its Se
   assert.deepEqual(workflows.started[1].params.category, ['imaging']);
 });
 
+test('a satellite said is the run’s satellite, over the phrase’s own, on a workflow that takes one', async () => {
+  const workflows = coreWorkflows([VIEW]);
+  for (const [workflow, satellite] of [
+    ['satellite_pass', 'Landsat 9'],
+    ['satellite_passes', 'Sentinel-2B'],
+    ['next ISS pass', 'Tiangong'],
+  ])
+    await runWorkflowAction(
+      workflows,
+      { workflow, satellite: ` ${satellite} ` },
+      { placeSearch: placeSearch(null) },
+    );
+  assert.deepEqual(
+    workflows.started.map((request) => [
+      request.workflowId,
+      request.params.satellite,
+    ]),
+    [
+      ['satellite_pass', 'Landsat 9'],
+      ['satellite_passes', 'Sentinel-2B'],
+      ['satellite_pass', 'Tiangong'],
+    ],
+  );
+  // An empty one keeps the workflow's own start.
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'satellite_pass', satellite: '  ' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[3].params.satellite, '');
+});
+
+test('a satellite said for a workflow that takes none is refused before the place is looked up', async () => {
+  const { workflows, calls } = setup();
+  const search = placeSearch(austin);
+  const answer = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', place: 'Austin', satellite: 'Landsat 9' },
+    { placeSearch: search },
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.code, 'NO_SATELLITE');
+  assert.match(answer.say, /does not take a satellite/);
+  assert.deepEqual(search.asked, []);
+  assert.deepEqual(calls, []);
+});
+
 test('a place named like one of your areas is that area: "London" or "London area" before the map', async () => {
   const shape = (name) => ({
     kind: 'aoi',

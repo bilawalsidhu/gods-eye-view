@@ -12,6 +12,9 @@ import {
 } from './applicationViewer.js';
 import { headlessCamera } from './cameraGoldens.js';
 
+// Cesium's own, before any viewer here is made.
+const CESIUM_GET_BUFFER_DATA = Cesium.Buffer.prototype.getBufferData;
+
 // The share of the screen's height the globe spans from `altitude`.
 function globeShare(altitude, fovy) {
   const radius = Cesium.Ellipsoid.WGS84.maximumRadius;
@@ -212,4 +215,19 @@ test('the first viewer on a phone caps primitive geometry workers for the page; 
     Cesium.TaskProcessor.prototype.scheduleTask = cesiums;
     globalThis.matchMedia = hadMedia;
   }
+});
+
+test('the first viewer has Cesium keep the buffers it reads back, once for the page', () => {
+  const build = () => {
+    try {
+      createApplicationViewer({ container: {}, creditContainer: {} });
+    } catch {
+      // Expected without a document.
+    }
+  };
+  build();
+  const kept = Cesium.Buffer.prototype.getBufferData;
+  assert.notEqual(kept, CESIUM_GET_BUFFER_DATA);
+  build();
+  assert.equal(Cesium.Buffer.prototype.getBufferData, kept, 'once a page');
 });

@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import { applyModelAtmosphereWorkaround } from '../../app/atmosphereCompat.js';
 import { frameRateCap } from '../../renderGovernor.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
+import { keepBufferReadCopies } from './bufferReadCopies.js';
 import { capGeometryWorkers } from './internals.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { StarrySky } from './starrySky.js';
@@ -162,7 +163,9 @@ export function applicationViewerOptions(
  * `msaa` as `applicationViewerOptions` takes it. On a device short of memory
  * (`isConstrainedMemoryClass`) the first call caps Cesium's primitive geometry
  * at 2 workers for the whole Cesium instance, every viewer on it included,
- * for the rest of the page: destroying the viewer does not lift it.
+ * for the rest of the page: destroying the viewer does not lift it. The first
+ * call also has Cesium keep each vertex and index buffer it reads back
+ * (`keepBufferReadCopies`, `bufferReadCopies.js`), for the page as well.
  */
 export function createApplicationViewer({
   container,
@@ -175,6 +178,8 @@ export function createApplicationViewer({
   // Before the first primitive: Cesium never stops a geometry worker it
   // has started.
   capGeometryWorkersOnce();
+  // For the page: each vertex and index buffer read back is read once.
+  keepBufferReadCopies(Cesium);
   const viewer = new Cesium.Viewer(
     container,
     applicationViewerOptions(creditContainer, {

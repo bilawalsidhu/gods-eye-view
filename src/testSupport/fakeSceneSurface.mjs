@@ -12,6 +12,7 @@
  *   `surfaceVersion` as the Cesium port reads them, off the double's globe
  *   and its primitives that say whether their tiles have loaded.
  * - camera (`withCamera`): `pose().position` from `camera.positionCartographic`,
+ *   `pose().direction` from `camera.direction`, `followed` from `camera.followed`,
  *   `matrices()` from `camera.viewMatrix` and `frustum.projectionMatrix`
  *   (undefined without them).
  * - frame: `on('postRender')` on the scene's `postRender`, when it has one.
@@ -148,7 +149,11 @@ export function sceneSurfacePorts(viewer, { withCamera = false } = {}) {
                 ),
               )
             : null,
+          direction: ecef(scene().camera?.direction),
         };
+      },
+      get followed() {
+        return scene().camera?.followed ?? null;
       },
       matrices() {
         const camera = scene().camera;
