@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AISSTREAM_SHUTDOWN_MS,
   OPENWATERS_DEFAULT_MAX_AREA_SQ_DEG,
   OPENWATERS_URL,
   boundingBoxAreaSqDeg,
@@ -31,10 +32,35 @@ test('with no setting and no key, Live Vessels reads Digitraffic', () => {
 });
 
 test('an existing AISStream key keeps Live Vessels on AISStream until it shuts down', () => {
-  const provider = resolveAisProvider({ AISSTREAM_API_KEY: 'existing' });
+  const provider = resolveAisProvider(
+    { AISSTREAM_API_KEY: 'existing' },
+    AISSTREAM_SHUTDOWN_MS - 1,
+  );
   assert.equal(provider.id, 'aisstream');
   assert.equal(provider.label, 'AISStream');
   assert.equal(provider.regional, false);
+});
+
+test('once AISStream has shut down, a leftover key no longer picks it', () => {
+  assert.equal(AISSTREAM_SHUTDOWN_MS, Date.parse('2027-01-01T00:00:00Z'));
+  const key = { AISSTREAM_API_KEY: 'existing' };
+  for (const setting of [undefined, '', 'auto'])
+    assert.equal(
+      resolveAisProvider(
+        { ...key, AIS_PROVIDER: setting },
+        AISSTREAM_SHUTDOWN_MS,
+      ).id,
+      'digitraffic',
+      String(setting),
+    );
+  assert.equal(
+    resolveAisProvider(
+      { ...key, AIS_PROVIDER: 'aisstream' },
+      AISSTREAM_SHUTDOWN_MS,
+    ).id,
+    'aisstream',
+    'naming it still wins',
+  );
 });
 
 test('AIS_PROVIDER overrides the default, ignoring case and spaces', () => {
@@ -49,7 +75,10 @@ test('AIS_PROVIDER overrides the default, ignoring case and spaces', () => {
     'aisstream',
   );
   assert.equal(
-    resolveAisProvider({ AIS_PROVIDER: 'auto', ...key }).id,
+    resolveAisProvider(
+      { AIS_PROVIDER: 'auto', ...key },
+      AISSTREAM_SHUTDOWN_MS - 1,
+    ).id,
     'aisstream',
   );
   assert.equal(resolveAisProvider({ AIS_PROVIDER: '' }).id, 'digitraffic');

@@ -6,13 +6,16 @@
 //   digitraffic  Finland and the Baltic, keyless (the default)
 //   openwaters   a worldwide aggregate over an AISStream-compatible socket;
 //                needs a token and a bounding box inside the plan's area cap
-//   aisstream    kept until it shuts down; chosen by default while an
-//                AISSTREAM_API_KEY is present
+//   aisstream    kept until it shuts down; chosen by default until then while
+//                an AISSTREAM_API_KEY is present
 //
-// Pure: it reads the environment it is given and returns the decision, so a
+// Pure: it reads the environment and time it is given and returns the decision, so a
 // bad setting is reported as a configuration error rather than guessed at.
 
 export const OPENWATERS_URL = 'wss://ais.openwaters.io/v0/stream';
+
+/** AISStream's last day is 31 Dec 2026 UTC; from here a key no longer picks it. */
+export const AISSTREAM_SHUTDOWN_MS = Date.UTC(2027, 0, 1);
 
 /** Open Waters' personal token allows 400 sq degrees; a plan can raise it. */
 export const OPENWATERS_DEFAULT_MAX_AREA_SQ_DEG = 400;
@@ -112,18 +115,19 @@ function openWatersProvider(env) {
 /**
  * Decide the provider from the environment.
  * @param {Record<string, string|undefined>} [env]
+ * @param {number} [now] Wall time (ms).
  * @returns {{id: 'digitraffic'|'openwaters'|'aisstream'|null, label: string,
  *   regional: boolean, configError: string|null, url?: string, apiKey?: string,
  *   boundingBoxes?: number[][][]}} `id` is null only when AIS_PROVIDER names
  *   nothing known; `configError` then says why nothing connects.
  */
-export function resolveAisProvider(env = process.env) {
+export function resolveAisProvider(env = process.env, now = Date.now()) {
   const chosen = String(env.AIS_PROVIDER ?? '')
     .trim()
     .toLowerCase();
   const id =
     !chosen || chosen === 'auto'
-      ? env.AISSTREAM_API_KEY
+      ? env.AISSTREAM_API_KEY && now < AISSTREAM_SHUTDOWN_MS
         ? 'aisstream'
         : 'digitraffic'
       : chosen;
