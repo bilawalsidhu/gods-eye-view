@@ -235,3 +235,12 @@ test('a Licence Ouverte credit names the record and the date of the data', () =>
     assert.match(html, /transport\.data\.gouv\.fr\/datasets\//, id);
   }
 });
+
+test('a readable route id is not replaced by its cut-off short name', () => {
+  for (const [feedId, routeId] of [
+    ['lebus-frejus', 'Boulouris'],
+    ['lebus-frejus', 'Roquebrune'],
+    ['a-citadina-porto-vecchio', 'PRUNEDDU'],
+  ])
+    assert.equal(transitRouteLabel(getTransitFeed(feedId), routeId), routeId);
+});

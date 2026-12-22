@@ -418,6 +418,15 @@ test('a route may be asked with or without "Line"; leading zeros count', async (
   };
   for (const route of ['Red', 'red line'])
     assert.deepEqual(await askTransit(cleveland, { route }), ['train'], route);
+  // Haguenau's lines are 01 to 05 and nothing else is "5".
+  const haguenau = {
+    'ritmo-haguenau': [
+      ['bus-05', 'zenbus:Line:726780019:LOC'],
+      ['bus-01', 'zenbus:Line:737930001:LOC'],
+    ],
+  };
+  for (const route of ['5', '05'])
+    assert.deepEqual(await askTransit(haguenau, { route }), ['bus-05'], route);
   // Rio runs both a municipal bus 010 and a BRT line 10.
   const rio = {
     'smtr-rio-onibus': [['bus-010', 'O0010AAA0A']],
@@ -495,8 +504,19 @@ test('a transit answer says when its count is not the whole area', async () => {
   const old = empty({
     headers: new Headers({ 'x-gev-cache': 'STALE-ERROR' }),
   });
+  const holding = (vehicles, extra) =>
+    empty({
+      json: async () => ({ vehicles, fetchedAt: at, ...extra }),
+    });
+  const far = { id: 'v', lat: 0, lon: 0 };
+  const expired = { ...far, timestamp: at / 1000 - 3600 };
   for (const [feeds, b, complete] of [
     [two, empty(), true],
+    // Every position it still sends is too old to show.
+    [two, holding([expired]), false],
+    [two, holding([expired, { ...far, timestamp: at / 1000 }]), true],
+    // The decoder stopped at its entity ceiling.
+    [two, holding([], { truncated: true }), false],
     [two, down, false],
     [two, old, false],
     [

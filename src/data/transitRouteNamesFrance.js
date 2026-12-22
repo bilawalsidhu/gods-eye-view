@@ -5,7 +5,8 @@
  * line 2, `zenbus:Line:604130034:LOC` is Cap'Bus line 5). Each table is
  * copied from `routes.txt` (`route_id` to `route_short_name`) in the GTFS of
  * the feed's own transport.data.gouv.fr record, read 2026-11-13, under that
- * record's licence. An id missing here renders as its raw key.
+ * record's licence. An id missing here renders as its raw key,
+ * as do ids the short name only cuts off (`Boulouris`, not `Boulou`).
  *
  * The tables are data, not MIT code: each keeps its record's licence, Licence
  * Ouverte 2.0 or ODbL 1.0 (the feed's `license` in the registry), with the
@@ -358,12 +359,7 @@ export const FRANCE_ROUTE_NAMES = {
     58: 'Navette Noel',
     60: '7',
   },
-  'lebus-frejus': {
-    Boulouris: 'Boulou',
-    Capitou: 'Capito',
-    Esterel: 'Estere',
-    Roquebrune: 'Roqueb',
-  },
+  'lebus-frejus': {},
   'lila-presquile-guerande': {
     144: '1',
     145: '10',
@@ -746,11 +742,7 @@ export const FRANCE_ROUTE_NAMES = {
     286: '4',
     287: '5',
   },
-  'a-citadina-porto-vecchio': {
-    'MARINA D': 'MAR D',
-    PRUNEDDU: 'PRU',
-    'PRUNEDDU D': 'PRU D',
-  },
+  'a-citadina-porto-vecchio': {},
   'qub-quimper': {
     QCIT: 'QUB CITY',
   },

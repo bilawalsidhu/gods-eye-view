@@ -593,6 +593,39 @@ test('the live feed count rides beside the analyst answer, saying what it covere
   assert.deepEqual(superseded, view);
 });
 
+test('a live transit count carries the credits of the feeds it counted', async () => {
+  const credited = {
+    id: 'metro-bilbao',
+    name: 'Metro Bilbao',
+    status: 'current',
+    attribution: 'Consorcio de Transportes de Bizkaia (data.ctb.eus)',
+    license: 'CC BY 4.0',
+    data_date: '2026-12-22',
+  };
+  const run = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        { layerKey: 'transit', tool: 'get_transit_vehicles', args: {} },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => ({
+        summary: '15 transit vehicles in Bilbao.',
+        data: {
+          total: 15,
+          complete: true,
+          feeds: [credited, { id: 'b', name: 'B', status: 'current' }],
+        },
+      }),
+    }),
+  );
+  const { liveFeed } = await run('analyst_query', {});
+  assert.deepEqual(liveFeed.credits, [credited]);
+});
+
 test('an incomplete live count never replaces a provisional zero', async () => {
   const { runner } = await warmingVessels();
   const asked = {

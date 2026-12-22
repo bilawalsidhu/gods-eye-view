@@ -282,6 +282,10 @@ export const getTransitVehicles = defineTool({
             ? snapshot.feedTimestamp * 1000
             : fetchedAt,
           expired: vehicles.length - current.length,
+          // No position is usable, or the feed was cut at the decoder's limit.
+          partial:
+            snapshot.truncated === true ||
+            (vehicles.length > 0 && !current.length),
           vehicles: current.map((vehicle) => ({ feed, vehicle })),
         };
       }),
@@ -315,11 +319,15 @@ export const getTransitVehicles = defineTool({
     // `route_id` asks for one exactly.
     const rows = inArea
       .filter(
-        ({ vehicle, route }) =>
+        ({ feed, vehicle, route }) =>
           !wanted ||
           [
             route,
             vehicle.label,
+            // "5" for a line 05, where the network has no other line 5.
+            ...(getRegisteredTransitFeed(feed.id)?.zerosOptional
+              ? [route?.replace(/^0+(?=\d)/, '')]
+              : []),
             // The raw id too where the line is only that id without its zeros.
             ...(vehicle.routeId?.replace(/^0+/, '') === route
               ? [vehicle.routeId]
@@ -388,8 +396,12 @@ export const getTransitVehicles = defineTool({
       data: {
         view: suggestView(services, { area, layers: ['transit'] }),
         ...capRows(rows, args.limit),
-        // Every feed covering the area answered with current data.
-        complete: !failed && !staleFeeds && !skipped.length,
+        // Every feed covering the area answered, whole and with current data.
+        complete:
+          !failed &&
+          !staleFeeds &&
+          !skipped.length &&
+          !answered.some((feed) => feed.partial),
         stale: staleFeeds > 0,
         expired_positions_dropped: expired,
         feeds_not_searched_total: skipped.length,

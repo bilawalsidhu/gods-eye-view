@@ -77,6 +77,7 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   if (stale() || !Number.isFinite(total)) return unanswered();
   // A feed there failed, is stale or was not read: the count is a part.
   const partial = found.data.complete === false;
+  const credits = found.data.feeds?.filter?.((feed) => feed.attribution);
   const liveFeed = {
     layer: search.layerKey,
     count: total,
@@ -84,6 +85,8 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
     countedOver: search.countedOver,
     source: `${search.tool}, the live feed`,
     summary: found.summary,
+    // The map may never load these feeds, so their credits ride here.
+    ...(credits?.length ? { credits } : {}),
   };
   if (!loadingZero) return { ...rest, liveFeed };
   // A feed count over a wider area than asked (a region's box), or one that

@@ -989,9 +989,19 @@ function franceTransitFeed(row) {
       ? {
           routeLabel: (routeId) =>
             routeId && Object.hasOwn(names, routeId) ? names[routeId] : routeId,
+          zerosOptional: zerosAreOptional(Object.values(names)),
         }
       : {}),
   });
+}
+
+/** Whether lines are padded (`05`) and none is named by the bare number. */
+function zerosAreOptional(names) {
+  const padded = names.filter((name) => /^0+\d/.test(name));
+  return (
+    padded.length > 0 &&
+    !padded.some((name) => names.includes(name.replace(/^0+/, '')))
+  );
 }
 
 /**
@@ -1005,7 +1015,7 @@ function franceTransitFeed(row) {
  *   defaultMode: string, routeMode?: (routeId: string|null) => string,
  *   routeCorrections?: Readonly<Record<string, string>>,
  *   speedUnit?: 'km/h', refreshMs?: number, sourceUrl?: string,
- *   creditDated?: boolean,
+ *   creditDated?: boolean, zerosOptional?: boolean,
  *   keepVehicle?: (mode: string, routeId: string|null, tripId: string|null) => boolean,
  * }>>}
  * `speedUnit` marks a feed that publishes km/h where the spec requires m/s;
@@ -1013,6 +1023,8 @@ function franceTransitFeed(row) {
  * stretches the proxy's cache for an upstream that rate-limits below one
  * request per 15 s TTL. `sourceUrl` and `creditDated` add a link and a date
  * to the credit for licences that ask for them (`transitFeedCredit`).
+ * `zerosOptional` says a line `05` may be asked for as `5`: no other line of
+ * the feed has that name.
  * `routeCorrections` names the routes whose `route_type` the operator's own
  * routes.txt gets wrong, `route_id` to the mode they really are; a correction
  * outranks the route type, which would otherwise outrank the route hint.
