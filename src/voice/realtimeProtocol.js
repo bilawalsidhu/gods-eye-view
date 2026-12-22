@@ -201,7 +201,7 @@ export function responseInstructionForToolResult(result) {
       result.panel.view.countTiles.some(
         (tile) => typeof tile?.shown === 'number',
       )
-        ? 'On a worldwide count tile, count is the total and shown is how many of that total match the active filters (including 0).'
+        ? 'On a worldwide count tile, count is the total and shown is how many of that total are loaded within the row limit and pass the active filters (including 0), not how many match worldwide.'
         : null,
       typeof result.identityLine === 'string' && result.identityLine
         ? "identityLine is the selected aircraft's identity as the app words it (callsign, operator, type, route); selected.properties holds its other fields (altitude, speed, registration)."

@@ -222,7 +222,7 @@ test('get_entity_context names panel report text and photo credits as data', () 
 
 test('get_entity_context explains shown only when a view count tile carries numeric shown', async () => {
   const guidance =
-    /On a worldwide count tile, count is the total and shown is how many of that total match the active filters \(including 0\)\./;
+    /On a worldwide count tile, count is the total and shown is how many of that total are loaded within the row limit and pass the active filters \(including 0\), not how many match worldwide\./;
   for (const shown of [0, 12000]) {
     const instruction = responseInstructionForToolResult({
       ok: true,
