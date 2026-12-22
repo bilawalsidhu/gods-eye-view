@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from 'cesium';
 import { surfaceViewer } from '../../testSupport/fakeSceneSurface.mjs';
+import { findCamera } from '../../render/rendererOf.js';
 import {
   detailBand,
+  EYE_LOOK_MS,
   eyeMoved,
   loadedSurfaceHeight,
   renderedRoadHeight,
@@ -507,76 +509,85 @@ test('a moving eye is told from a still one, and a follow never counts as moving
 test('heights are measured only once the user stops moving the eye; a follow keeps measuring', async () => {
   const r = road([
     [0, 0],
+    [0.0005, 0],
     [0.001, 0],
+    [0.0015, 0],
   ]);
   const tileset = { show: true, tilesLoaded: true };
-  let samples = 0;
-  let frames = 0;
   const cam = {
     positionCartographic: { longitude: 0, latitude: 0, height: 3000 },
     direction: { x: 0, y: 0, z: -1 },
     followed: null,
   };
+  let moving = true;
+  const sampledWhileMoving = [];
+  let samples = 0;
   const scene = {
     globe: { show: false },
     primitives: { length: 1, get: () => tileset },
     sampleHeightSupported: true,
     sampleHeight: () => {
       samples++;
+      if (moving) sampledWhileMoving.push(samples);
       return 40;
     },
     camera: cam,
   };
   const viewer = surfaceViewer(scene);
-  // The eye moves for its first five frames (each a timer turn here), then stops.
-  const moveFrames = 5;
+  // An earlier pass looked at the eye as it stood.
+  eyeMoved(findCamera(viewer));
+  // The eye moves every 10 ms for four looks' worth, then stands still.
+  let step = 0;
   const motion = setInterval(() => {
-    frames++;
-    if (frames <= moveFrames)
-      cam.positionCartographic = {
-        ...cam.positionCartographic,
-        height: 3000 - frames,
-      };
-  }, 0);
-  const samplesWhileMoving = [];
-  const sampleHeight = scene.sampleHeight;
-  scene.sampleHeight = () => {
-    if (frames < moveFrames) samplesWhileMoving.push(frames);
-    return sampleHeight();
-  };
-  try {
-    // Moved before the pass looks: it waits.
-    cam.positionCartographic = { ...cam.positionCartographic, height: 3001 };
-    const done = prepareRoadSurfaces([r], viewer, null);
-    await done;
-  } finally {
+    cam.positionCartographic = {
+      ...cam.positionCartographic,
+      height: 3000 - ++step,
+    };
+  }, 10);
+  setTimeout(() => {
     clearInterval(motion);
-  }
-  assert.equal(samples, 2);
-  assert.deepEqual(
-    samplesWhileMoving.slice(1),
-    [],
-    'at most the first point before a move is seen',
-  );
-  // Following: measured though the eye moves every frame.
+    moving = false;
+  }, EYE_LOOK_MS * 4);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const result = await prepareRoadSurfaces([r], viewer, null);
+  clearInterval(motion);
+  assert.equal(result.ready.length, 1);
+  assert.ok(samples >= 2, 'every station measured in the end');
+  assert.deepEqual(sampledWhileMoving, [], 'nothing measured while it moves');
+  // Following: measured though the eye moves the whole time.
   const followed = road([
     [0.01, 0],
+    [0.0105, 0],
     [0.011, 0],
   ]);
   cam.followed = {};
-  let turn = 0;
+  moving = true;
+  sampledWhileMoving.length = 0;
   const follow = setInterval(() => {
-    turn++;
     cam.positionCartographic = {
       ...cam.positionCartographic,
-      height: 2000 + turn,
+      height: 2000 + ++step,
     };
-  }, 0);
+  }, 10);
   try {
-    const result = await prepareRoadSurfaces([followed], viewer, null);
-    assert.equal(result.ready.length, 1);
+    const kept = await prepareRoadSurfaces([followed], viewer, null);
+    assert.equal(kept.ready.length, 1);
   } finally {
     clearInterval(follow);
   }
-  assert.equal(samples, 4);
+  assert.ok(sampledWhileMoving.length >= 2, 'a follow keeps measuring');
+});
+
+test('an eye that drifts by a rounding error is still', () => {
+  const pose = {
+    position: { x: 1e6, y: 2e6, z: 3e6 },
+    direction: { x: 0, y: 0, z: 1 },
+  };
+  const camera = { followed: null, pose: () => pose };
+  eyeMoved(camera);
+  pose.position = { x: 1e6 + 1e-7, y: 2e6, z: 3e6 - 1e-7 };
+  pose.direction = { x: 1e-12, y: 0, z: 1 };
+  assert.equal(eyeMoved(camera), false);
+  pose.position = { x: 1e6 + 0.5, y: 2e6, z: 3e6 };
+  assert.equal(eyeMoved(camera), true);
 });

@@ -290,11 +290,18 @@ const nextSlice = () =>
 
 /** Each camera's eye as `eyeMoved` last saw it: position x, y, z, then direction x, y, z. */
 const lastEyes = new WeakMap();
+/** How often the eye is looked at while heights are measured or wait, ms. */
+export const EYE_LOOK_MS = 100;
+// What counts as the eye standing still. At some poses the camera drifts by
+// a rounding error every frame (see `watchCameraMotion` in
+// renderGovernor.js): within these it has not moved.
+const EYE_POSITION_TOLERANCE_M = 1e-3;
+const EYE_DIRECTION_TOLERANCE = 1e-9;
 
 /**
  * Whether the eye has moved since this was last asked, unless it follows
  * something: a follow moves the eye the whole time, and roads are placed
- * under it as they come. Allocates nothing once the camera is known.
+ * under it as they come. Reads the pose once.
  * @param {object|null|undefined} camera The renderer's camera port.
  * @returns {boolean}
  */
@@ -312,12 +319,12 @@ export function eyeMoved(camera) {
   }
   const moved =
     !first &&
-    (last[0] !== position.x ||
-      last[1] !== position.y ||
-      last[2] !== position.z ||
-      last[3] !== direction.x ||
-      last[4] !== direction.y ||
-      last[5] !== direction.z);
+    (Math.abs(last[0] - position.x) > EYE_POSITION_TOLERANCE_M ||
+      Math.abs(last[1] - position.y) > EYE_POSITION_TOLERANCE_M ||
+      Math.abs(last[2] - position.z) > EYE_POSITION_TOLERANCE_M ||
+      Math.abs(last[3] - direction.x) > EYE_DIRECTION_TOLERANCE ||
+      Math.abs(last[4] - direction.y) > EYE_DIRECTION_TOLERANCE ||
+      Math.abs(last[5] - direction.z) > EYE_DIRECTION_TOLERANCE);
   last[0] = position.x;
   last[1] = position.y;
   last[2] = position.z;
@@ -328,15 +335,15 @@ export function eyeMoved(camera) {
 }
 
 /**
- * Wait, a frame at a time, until the eye holds still for a frame (or
- * follows something): a height read while it moves is a GPU read every
- * frame for a point the next frames draw elsewhere, and roads already
- * placed stay drawn where they are meanwhile.
+ * Wait until the eye has held still for `EYE_LOOK_MS` (or follows
+ * something): a height read while it moves is a GPU read for a point the
+ * next frames draw elsewhere, and roads already placed stay drawn where
+ * they are meanwhile. A timer, not a frame, so a hidden tab still wakes it
+ * and an aborted pass ends.
  */
-async function eyeAtRest(viewer, signal) {
-  const camera = findCamera(viewer);
+async function eyeAtRest(camera, signal) {
   for (;;) {
-    await nextSlice();
+    await new Promise((resolve) => setTimeout(resolve, EYE_LOOK_MS));
     signal?.throwIfAborted();
     if (!eyeMoved(camera)) return;
   }
@@ -365,11 +372,17 @@ export async function prepareRoadSurfaces(
     cache = { surface, heights: new Map() };
     sceneCaches.set(viewer, cache);
   }
-  const eye = findCamera(viewer)?.pose()?.position;
-  const cameraAt = eye ? toLonLatH(eye) : null;
-  const cameraLon = cameraAt ? cameraAt.lon : 0;
-  const cameraLat = cameraAt ? cameraAt.lat : 0;
-  const cameraHeight = cameraAt ? cameraAt.height : NaN;
+  // Where the eye is, for each sample's detail band: read again after a
+  // wait for the eye to stand still (it stands elsewhere then).
+  let cameraLon, cameraLat, cameraHeight;
+  const readEye = () => {
+    const eye = findCamera(viewer)?.pose()?.position;
+    const cameraAt = eye ? toLonLatH(eye) : null;
+    cameraLon = cameraAt ? cameraAt.lon : 0;
+    cameraLat = cameraAt ? cameraAt.lat : 0;
+    cameraHeight = cameraAt ? cameraAt.height : NaN;
+  };
+  readEye();
   const heights = heightsOf(viewer);
   const start = performance.now();
   const metrics = {
@@ -392,10 +405,10 @@ export async function prepareRoadSurfaces(
     globe = globeShown(viewer);
   };
   readView();
-  // Whether the user moved the eye since it was last looked at: looked at
-  // only once a frame has drawn since (`yielded`), the one time it can have.
+  // Whether the user moves the eye: looked at every `EYE_LOOK_MS` while
+  // heights are measured.
   const camera = findCamera(viewer);
-  let yielded = true;
+  let lookedAt = -Infinity;
   const location = { lon: 0, lat: 0 };
   const ready = [],
     pending = [];
@@ -406,6 +419,18 @@ export async function prepareRoadSurfaces(
     const stationHeights = new Array(road.coords.length);
     for (const i of indices) {
       signal?.throwIfAborted();
+      // Measured only with the eye at rest: while the user moves it, the
+      // pass waits (a follow does not count as a move).
+      if (performance.now() - lookedAt >= EYE_LOOK_MS) {
+        if (eyeMoved(camera)) {
+          await eyeAtRest(camera, signal);
+          readView();
+          readEye();
+          sliceStart = performance.now();
+          sliceSamples = 0;
+        }
+        lookedAt = performance.now();
+      }
       const [lon, lat] = road.coords[i];
       const key = `${lon.toFixed(6)},${lat.toFixed(6)}`;
       const cached = cache.heights.get(key);
@@ -423,17 +448,6 @@ export async function prepareRoadSurfaces(
         cache.heights.delete(key);
         cache.heights.set(key, cached);
       } else {
-        // Measured only with the eye at rest: while the user moves it,
-        // the pass waits (a follow does not count as a move).
-        if (yielded) {
-          yielded = false;
-          if (eyeMoved(camera)) {
-            await eyeAtRest(viewer, signal);
-            readView();
-            sliceStart = performance.now();
-            sliceSamples = 0;
-          }
-        }
         if (!settled) settledRoad = false;
         location.lon = lon;
         location.lat = lat;
@@ -496,7 +510,6 @@ export async function prepareRoadSurfaces(
         // Before the first local mesh exists, give its tile/worker tasks the
         // normal queue priority instead of repeatedly probing an empty scene.
         await nextSlice();
-        yielded = true;
         readView();
         sliceStart = performance.now();
         sliceSamples = 0;
