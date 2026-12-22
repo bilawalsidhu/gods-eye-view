@@ -117,6 +117,11 @@ export interface SetSpec {
    * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
    * its anchor in CSS pixels. Omitted for surface sets. */
   positionBoundsPaddingPx?: number;
+  /** GPU icons distributed in an Earth-centred shell beyond the surface: bound the set
+   * in O(1) by an Earth-centred sphere reaching the farthest written row endpoint plus
+   * this CSS-pixel reach guard. Ignored when `positionBoundsPaddingPx` is set; sets
+   * whose rows exceed the Earth floor auto-expand with a default orbital guard. */
+  radialBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**
@@ -180,8 +185,43 @@ export interface SetSpec {
          * for one (the owner writes as a frame begins).
          */
         frames?: 'set' | 'owner';
+        /**
+         * The wall time (epoch ms) the set's motion is drawn at, before
+         * `delayMs`; when it is not a finite number (or not given), the
+         * renderer's wall time this frame. An owner that moves its marks on
+         * some frames only gives the time of the last, so its icons hold
+         * still between them as the rest of it does.
+         */
+        at?: () => number;
       }
-    | { kind: 'scene' };
+    | {
+        kind: 'scene';
+        /**
+         * The scene time (epoch ms) the set's motion is drawn at; when it is
+         * not a finite number (or not given), the frame's. An owner that
+         * moves its marks on some frames only gives the scene time of the
+         * last.
+         */
+        at?: () => number;
+      };
+  /**
+   * The clock (`performance.now()` ms) a line set's `flow` dashes run on;
+   * when it is not a finite number (or not given), the renderer's own each
+   * frame. An owner that updates on some frames only gives the time of the
+   * last, so its dashes hold still between them.
+   */
+  flowClock?: () => number;
+  /**
+   * `backgroundLines`: how a line set builds what it draws. `sync` (the
+   * default) builds each write's lines in the next frame drawn, all at
+   * once. `background` builds a write's lines off the frame, over the
+   * frames that follow, even while the set is hidden (`show: false` or
+   * `alpha: 0`); what the set drew before its latest write draws until the
+   * write is built, then the write draws, the same as a `sync` set draws it
+   * (`DrawSet.ready` says when). Set when the set is made; other kinds of
+   * set, and renderers without the capability, ignore it.
+   */
+  build?: 'sync' | 'background';
   show?: boolean;
   /**
    * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via
@@ -197,6 +237,16 @@ export interface Placed {
   id: string;
   pos: Position;
   height?: HeightMode;
+  /**
+   * Points and icons: the ground's height under a clamped item
+   * (`clampGround`, `relativeGround`), metres above the ellipsoid, as the
+   * application knows it without reading the drawn scene (its ground
+   * floor). A renderer may draw the item unclamped at it while the eye is
+   * far from the ground (`relativeGround`: `pos.height` above it), where
+   * clamping would read the scene under it, and clamp it as `height` says
+   * up close, keeping it drawn across the switch. Ignored otherwise.
+   */
+  floor?: number;
   meta?: Meta;
   show?: boolean;
   /** `false`: this item never takes part in picks. */
@@ -223,18 +273,35 @@ export interface Placed {
  * dead astern. The eye on its left side draws the right side's frame
  * mirrored. A frame's up is the subject's forward, turned by the smallest
  * rotation that takes its up onto the frame's direction.
- * The sheet is grey (equal red, green and blue). A renderer reads its red
- * channel as grey. Keep each cell's outer 2 px transparent for half-size mips.
+ * A sheet is grey (equal red, green and blue) unless it says `colour`: a
+ * renderer reads a grey sheet's red channel as grey, and the icon's colour
+ * tints it. Keep each cell's outer 2 px transparent for half-size mips.
  */
 export interface ViewSheet {
   /** The sheet's URL. */
   image: string;
+  /**
+   * The URL of the same sheet at half size, for a device short of memory:
+   * `cellPx / 2` px cells, each texel its 2 × 2 block of `image`, colour
+   * averaged by alpha and alpha averaged. A renderer drawing sheets at half
+   * size draws this image in place of `image`, as it is, and refuses one of
+   * another size; without it, it draws `image`. Needs an even `cellPx`.
+   * [absent: `image` everywhere]
+   */
+  halfImage?: string;
   cellPx: number;
   columns: number;
   rows: number;
   ringStepDeg: number;
   /** Frames in each ring; the first is 1. At most 18 rings. */
   rings: readonly number[];
+  /**
+   * The sheet is in colour: its views are drawn in their own colours, with
+   * a white tint whatever the icon's `color` (its alpha still applies). The
+   * view's fallback keeps the icon's `color`, fading with the view too.
+   * Every renderer with `viewSheets` honours it. [absent: grey]
+   */
+  colour?: boolean;
 }
 
 /** An image an icon draws: a URL, a slot in a shared atlas, or generated. */
@@ -250,6 +317,12 @@ export interface ViewRef {
   views: string;
   first: number;
   fallback?: ImageRef;
+  /**
+   * The fallback is drawn upright on screen, never turned along the
+   * course; the view itself still lies along it. Every renderer with
+   * `viewSheets` honours it. [absent: along the course]
+   */
+  upright?: boolean;
 }
 
 /**
@@ -304,8 +377,10 @@ export interface IconItem extends Placed {
   /**
    * A view (`{views, first}`) needs `rotationMode: 'course'` and takes no
    * `imageLod`. Register the sheet before drawing its icons. A set draws
-   * from one sheet. Until it loads, and if it fails, the icon draws its `fallback`
-   * (any image but a view) along its course, or nothing without one.
+   * from at most two sheets, the first two its views name; a view of a
+   * third is refused, the write changing nothing. Until its sheet
+   * loads, and if it fails, the icon draws its `fallback` (any image but a
+   * view) along its course (upright with `upright`), or nothing without one.
    */
   image: ImageRef | ViewRef;
   /** Drawn size in CSS pixels. */
@@ -661,6 +736,15 @@ export interface ModelItem extends Placed {
    */
   focus?: number;
   /**
+   * The name of one of the model's glTF animations, looped for as long as
+   * the item has it, timed by the wall clock (it plays on while the scene's
+   * clock is paused or moved). Required of every renderer, under no
+   * capability: a data layer shows its data with it. A renderer that cannot
+   * play glTF animations, or a model without that animation, draws the
+   * model still, as its file draws it. Can change live.
+   */
+  animation?: string;
+  /**
    * `modelParts`: how the model's moving parts are posed. Applies to a
    * model whose mesh carries a `_PART` vertex attribute (each vertex's part
    * index) and whose root node's glTF `extras.parts` is its part table;
@@ -818,7 +902,9 @@ export interface FieldHandle extends Handle {
    * `fields`: what the spec or the last `update` asked for is drawn now.
    * Once per such change; never while hidden. Changes made before one is
    * drawn (the spec and updates, or updates while hidden) are told once,
-   * when the latest is drawn.
+   * when the latest is drawn. A failed build withholds `drawn` until an
+   * update that rebuilds the field's content or geometry draws and the
+   * field is shown.
    */
   on(event: 'drawn', cb: () => void): Off;
 }
@@ -846,18 +932,72 @@ export interface Columns {
   dirty?: ReadonlyArray<{ start: number; end: number }>;
 }
 
+/**
+ * Where an icon is and how it moves (`moveIcons`): its item's `pos`, `course`,
+ * `motion` and `courseGlide`, one undefined as an item without it. Points are
+ * ECEF `{ x, y, z }` only, unlike an item's.
+ */
+export interface IconMove {
+  id: string;
+  pos?: Ecef;
+  course?: number;
+  motion?: MotionSegment;
+  courseGlide?: CourseGlide;
+}
+
+export interface DrawWriteOptions {
+  /**
+   * Ask the renderer for a frame after writing (default `true`). Pass `false`
+   * when writing inside `preRender` for the frame already being drawn so
+   * moving geometry does not schedule a redundant follow-up frame.
+   */
+  requestRender?: boolean;
+}
+
 export interface DrawSet<T> {
   readonly id: string;
   /** Replace every item. */
   set(items: T[]): void;
   /** Add or replace items by id. */
-  upsert(items: T[]): void;
+  upsert(items: T[], options?: DrawWriteOptions): void;
   remove(ids: string[]): void;
   clear(): void;
   /** `columns`. */
   setColumns?(columns: Columns): void;
+  /**
+   * `iconMoves`: move icons already in the set. Each `at(k)` for `k` below
+   * `count` is drawn as its id's item with that `pos`, `course`, `motion` and
+   * `courseGlide`, its look as last written; an id the set does not have is
+   * skipped. Each value is read during the call only (`at` may give the same
+   * object each time).
+   * False, writing nothing, when the set cannot move its icons now (a set of
+   * anything but icons never can): the caller then upserts their items.
+   */
+  moveIcons?(
+    count: number,
+    at: (k: number) => IconMove,
+    options?: DrawWriteOptions,
+  ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
+  /**
+   * Points and icons: the height, metres above the ellipsoid, a clamped
+   * item given a `floor` is drawn at now (its floor, its clamped ground, or
+   * between them while it switches), for what is drawn at it (a label)
+   * to follow; null for any other item. Optional: without it, what follows
+   * an item stands at its floor.
+   */
+  flooredHeight?(id: string): number | null;
+  /**
+   * `backgroundLines`: whether what the set's latest write draws is built.
+   * False while a line set made with `build: 'background'` builds its
+   * latest write (`set`, or any write that builds the set anew), true once
+   * every part of it is built (a failed build counts as built) and from
+   * the next frame drawn; at once for a write that draws nothing; always
+   * true for any other set. Reading it allocates nothing, so it can be
+   * polled each frame.
+   */
+  readonly ready?: boolean;
   /** Items in the set. */
   size(): number;
   show: boolean;
@@ -889,6 +1029,8 @@ export interface DrawnSet<T> extends DrawSet<T> {
    * one set to another can stay in the first until the second says so, with
    * no frame where neither draws them. Once per write; writes made before
    * one is drawn are told once, when the latest is; never while hidden.
+   * A shown item's failed build withholds `drawn` until a write hides that
+   * item or rebuilds it successfully.
    */
   on(event: 'drawn', cb: () => void): Off;
 }

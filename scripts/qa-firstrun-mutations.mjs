@@ -266,10 +266,10 @@ const MUTATIONS = [
     to: "layerIds: Object.freeze(['earthquakes']),",
   },
   {
-    defect: 'the tile stops promising the fires it actually turns on',
+    defect: 'the 1-screen welcome headline drops the unified brand tagline',
     file: 'html',
-    from: "  'Live earthquakes and active fires, from USGS and NASA',",
-    to: "  'Live earthquakes worldwide, straight from USGS',",
+    from: '<h2 id="first-run-title">{{ t(\'Your window to the world\') }}</h2>',
+    to: '<h2 id="first-run-title">Choose your mode</h2>',
   },
   {
     defect: 'the maintainer-authored first-run line is quietly rewritten',
@@ -352,16 +352,23 @@ const MUTATIONS = [
   // ── Accessibility and the transplant defects ──────────────────────────────
   {
     defect:
-      'disabling the focused tile drops the keyboard to <body> mid-flight',
+      'disabling the focused CTA drops the keyboard to <body> mid-flight',
     file: 'html',
-    from: ':aria-disabled="String(settling || launcher?.busy === \'true\')" @click="onPrimary"',
-    to: ':disabled="launcher?.busy === \'true\'" @click="onPrimary"',
+    from: ':aria-disabled="String(launcher?.busy === \'true\')"',
+    to: ':disabled="launcher?.busy === \'true\'"',
   },
   {
     defect: 'Tab escapes into an app the visitor has not seen yet',
     file: 'keyboard',
     from: "if (event.key !== 'Tab') return;",
     to: 'return;',
+  },
+  {
+    defect:
+      'Shift+Tab on the auto-focused dialog container escapes behind the card',
+    file: 'keyboard',
+    from: '} else if (event.shiftKey && (focused === first || focused === root)) {',
+    to: '} else if (event.shiftKey && focused === first) {',
   },
   {
     defect: 'ESC no longer dismisses the launcher',
@@ -404,8 +411,8 @@ const MUTATIONS = [
     defect:
       'the card loses its viewport cap and clips on a short landscape phone',
     file: 'css',
-    from: '  body.mobile-shell #first-run-launcher {\n    bottom: 5.8rem;\n    max-height: calc(100vh - 6.55rem);\n    max-height: calc(100dvh - 6.55rem);\n  }',
-    to: '  body.mobile-shell #first-run-launcher {\n    bottom: 5.8rem;\n    /* cap removed */\n  }',
+    from: '  body.mobile-shell #first-run-launcher {\n    bottom: calc(5.8rem + env(safe-area-inset-bottom, 0px));\n    max-height: calc(100vh - 6.55rem - env(safe-area-inset-bottom, 0px));\n    max-height: calc(100dvh - 6.55rem - env(safe-area-inset-bottom, 0px));\n  }',
+    to: '  body.mobile-shell #first-run-launcher {\n    bottom: calc(5.8rem + env(safe-area-inset-bottom, 0px));\n    /* cap removed */\n  }',
   },
   {
     defect:
@@ -420,22 +427,22 @@ const MUTATIONS = [
     // those instead and prove nothing about this feature.
     defect: "the launcher's reduced-motion opt-out is dropped",
     file: 'css',
-    from: '  #first-run-launcher,\n  .first-run-backdrop,\n  .first-run-back,\n  .first-run-missions button,\n  .first-run-link-card,\n  .first-run-link-button,\n  .first-run-enter {\n    transition: none;\n  }\n  /* Scrolling a tile into view must not animate either. */\n  .first-run-choices {\n    scroll-behavior: auto;\n  }',
+    from: '  #first-run-launcher,\n  .first-run-backdrop,\n  .first-run-suppress input,\n  .first-run-enter {\n    transition: none;\n  }\n\n  .first-run-choices {\n    scroll-behavior: auto;\n  }',
     to: '  .first-run-nothing {\n    transition: none;\n  }',
   },
 
   // ── Markup and startup ordering ───────────────────────────────────────────
   {
-    defect: 'a mission tile is dropped from the menu',
+    defect: 'the single-click ENTER KEYHOLE CTA loses its explore choice hook',
     file: 'html',
-    from: '          <UiButton data-first-run-start="space-missions"',
-    to: '      <UiButton data-first-run-start-disabled="space-missions"',
+    from: 'data-first-run-choice="explore"',
+    to: 'data-first-run-choice-removed="explore"',
   },
   {
-    defect: "the menu order stops matching the owner's",
+    defect: 'the dialog container loses tabindex="-1" for halo-free auto-focus',
     file: 'html',
-    from: '<UiButton data-first-run-start="environmental"',
-    to: '<UiButton data-first-run-start="zzz-environmental"',
+    from: 'tabindex="-1"',
+    to: 'data-no-tabindex="1"',
   },
   {
     defect: 'the "don\'t show again" checkbox loses its hook',

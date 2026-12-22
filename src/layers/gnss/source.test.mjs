@@ -27,7 +27,20 @@ test('the source asks the same-origin proxy for the view anchor', async () => {
     fetchedAt: 5,
     stale: false,
     classifier: 'gev-nic-nacp-v2',
+    anchor: null,
+    radiusNm: null,
   });
+});
+
+test("the source passes the proxy's sample anchor and radius", async () => {
+  const anchor = { lat: 50, lon: 20 };
+  const source = createAdsbGnssSource({
+    fetchImpl: async () =>
+      Response.json({ rows: [], ageMs: 0, anchor, radiusNm: 250 }),
+  });
+  const snapshot = await source.getSnapshot({ latitude: 50.1, longitude: 20 });
+  assert.deepEqual(snapshot.anchor, anchor);
+  assert.equal(snapshot.radiusNm, 250);
 });
 
 test('the source reports stale proxy data and rejects bad input or responses', async () => {

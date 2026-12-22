@@ -1,7 +1,10 @@
 import { nextTick } from 'vue';
 import { useOmnibarStore } from '../ui/stores/omnibar.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
-import { bindAssistantPanelLayout } from './panelLayout.js';
+import {
+  bindAssistantPanelLayout,
+  createAssistantPanelPlacement,
+} from './panelLayout.js';
 import { bindChatControl } from './chatControl.js';
 import { bindVoiceMiniPreview } from './voiceMiniPreview.js';
 import { createVoiceControl, voiceStatusLabel } from './control.js';
@@ -9,7 +12,8 @@ import { createVoiceSession, isStoppable } from './session.js';
 import { VoiceCardControls } from './voiceCard.js';
 import { PointerReticle } from './pointerReticle.js';
 import { VOICE_PROVIDERS } from './providerCapabilities.js';
-import { t, translateKnown } from '../i18n/index.js';
+import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { preloadPlaceNames } from '../ui/placeNames.js';
 
 /**
  * Actions whose success selects an entity on the map, and the identity each
@@ -103,6 +107,9 @@ export function createVoiceCommands({
   });
   const adapter = session.adapter;
   const capabilities = adapter.capabilities || {};
+  // Result cards name countries and seas in the UI language.
+  void preloadPlaceNames();
+  const offLocale = onLocaleChange(() => void preloadPlaceNames());
   const offProvider = onProviderChange
     ? ui.on('provider-change', (value) => onProviderChange(value))
     : null;
@@ -292,17 +299,33 @@ export function createVoiceCommands({
           ?.focus?.({ focusVisible: false }),
       );
   }
+  // Voice and chat share one spot: docked at the bottom-start corner, or
+  // where the person dragged either of them.
+  const placement = panelMount ? createAssistantPanelPlacement({ ui }) : null;
   const layouts = panelMount
     ? [
-        bindAssistantPanelLayout({ ui, name: 'chatPanel' }),
-        bindAssistantPanelLayout({ ui, name: 'voicePanel' }),
+        bindAssistantPanelLayout({
+          ui,
+          name: 'chatPanel',
+          placement,
+          handle:
+            '.gev-chat-header, #gev-chat-mini-reply > header, #gev-chat-panel[data-minimized="true"] #gev-chat-form',
+        }),
+        bindAssistantPanelLayout({
+          ui,
+          name: 'voicePanel',
+          placement,
+          handle: '.gev-voice-panel-header',
+        }),
+        () => placement.destroy(),
         ui.on('voice-minimize', () => {
           if (ui.state.voicePanel.minimized)
             ui.update('voicePanel', { minimized: false });
           else minimizeVoicePanel();
         }),
       ]
-    : [];
+    : // The card floating on the control docks at the same corner.
+      [bindAssistantPanelLayout({ ui, name: 'card' })];
   // The Context card generation each selection was asked at, by call, so a
   // slow selection never replaces a card picked since.
   const askedAt = new Map();
@@ -362,6 +385,7 @@ export function createVoiceCommands({
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    offLocale();
     offButton();
     offClose();
     offProvider?.();

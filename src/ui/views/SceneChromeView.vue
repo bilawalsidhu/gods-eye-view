@@ -23,6 +23,11 @@ import Omnibar from './panels/Omnibar.vue';
 import RenderFailure from './panels/RenderFailure.vue';
 import WorldTimeline from './panels/WorldTimeline.vue';
 
+defineProps({
+  // false: the page draws its own world-time controls over the world
+  // timeline's bar (see WorldTimeline's `controls`).
+  worldTimelineControls: { type: Boolean, default: true },
+});
 // The title's logo goes back to live at the start view, as the shell answers it.
 const globeActions = useGlobeActionsStore();
 // The ACTIVE STYLE corner shows the style VisualSettings publishes.
@@ -98,7 +103,7 @@ function onToastLeave(kind, event) {
   <div id="title-bar">
     <div class="title-glow"></div>
     <h1 aria-labelledby="title-wordmark"><UiButton class="title-logo brand-logo" data-logo-gaze data-logo-src="/logo.svg" :aria-label="t('Back to live at the starting view')" :title="t('Back to live at the starting view')" @click="globeActions.act('home')"><img src="/logo.svg" alt="" /></UiButton> <span id="title-wordmark" translate="no">GOD'S EYE <span class="title-accent">VIEW</span></span></h1>
-    <p class="subtitle scene-text-holdout">{{ t('NO PLACE LEFT BEHIND') }}</p>
+    <p class="subtitle scene-text-holdout">{{ t('YOUR WINDOW TO THE WORLD') }}</p>
     <div v-if="fps" class="frame-rate-readout scene-text-holdout" :hidden="!fps.visible" :title="t('Rendered globe frames per second · toggle with `')">{{ fps.text }}</div>
   </div>
 
@@ -112,7 +117,7 @@ function onToastLeave(kind, event) {
   <GlobeActions />
   <Omnibar />
   <div id="global-loading-status" role="status" aria-live="polite" aria-atomic="true" :hidden="loading ? loading.hidden : true" :data-state="loading?.state ?? undefined">
-    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :stopped="!!loading?.stopped" />
+    <SplitFlapText id="global-loading-label" :text="loading ? loading.label : t('LOADING LIVE DATA')" :immediate="true" :stopped="!!loading?.stopped" />
     <span id="global-loading-detail">{{ loading ? loading.detail : '' }}</span>
   </div>
   <div id="traffic-sync-chip" aria-live="polite" v-class-toggle="{ visible: !!traffic?.visible }">
@@ -144,5 +149,5 @@ function onToastLeave(kind, event) {
   <MissionReplayOverlay />
   <ScreenAnnotations />
   <AwarenessDirection />
-  <WorldTimeline />
+  <WorldTimeline :controls="worldTimelineControls" />
 </template>

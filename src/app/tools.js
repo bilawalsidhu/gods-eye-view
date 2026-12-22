@@ -14,7 +14,15 @@ import {
   storiesOpener,
 } from '../stories/boot.js';
 import { t } from '../i18n/index.js';
-import { imageryInInspect, lastLoadedCounts } from '../ui/contextLists.js';
+import {
+  imageryInInspect,
+  lastLoadedCounts,
+  showImageryInInspect,
+} from '../ui/contextLists.js';
+import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
+import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
+import { installDirectionsWorkflow } from './directionsWorkflow.js';
+import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -26,9 +34,16 @@ import {
 } from '../data/inputOwnership.js';
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
+import { useAreasStore } from '../ui/stores/areas.js';
+import { installAnswerHost } from './answerHost.js';
+import { installAreaHost } from './areaHost.js';
+import { installKeepHost } from './keepHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
+import { installWorkflows, viewOf } from './workflows.js';
 import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
+import { initGroundPickTool } from '../ui/groundPickTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
@@ -51,7 +66,6 @@ import { installLayerReleaseTrim } from '../sceneCommandRelease.js';
 import {
   getRenderGovernorDiagnostics,
   governorRequestRender,
-  FOLLOW_FRAME_RATE,
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
@@ -69,6 +83,17 @@ import { overlayHost } from './layers/overlayHost.js';
  * `library.requireCatalog` offers only what the server's library catalog
  * names, and nothing while it does not answer. `library: false` leaves the
  * Data Library out: no catalog is asked, and no Browse button is drawn.
+ * `areaPageSection({ element, area, signal })` draws an application's own
+ * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
+ * returned `areas.setAttention(on)` puts a dot on the Areas tab.
+ * `areaLayerDetail(layerId)` says how a layer's row in What's inside now
+ * opens: its splits, rows or own component (see `./areaHost.js`). The
+ * returned `keep` lets a host keep the person's shapes, files, groups and
+ * ended runs across a reload (see `./keepHost.js`).
+ * `voice.answerHost` (`{ presentResult, cardBodies, replyFooter }`) is an
+ * application's own look at the answers: how a tool result becomes a card,
+ * which component draws a card's body by its `kind`, and a line under each
+ * reply (see `./answerHost.js`).
  */
 export function createApplicationTools({
   scene,
@@ -76,13 +101,16 @@ export function createApplicationTools({
   data,
   loadingScreen,
   placeSearch,
-  voice = {},
+  voice: voiceOptions = {},
   startChrome,
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
+  areaPageSection = null,
+  areaLayerDetail = null,
   library = {},
   smartLayers = undefined,
+  workflowCatalog = null,
   signal,
   defer,
 }) {
@@ -241,6 +269,33 @@ export function createApplicationTools({
     if (window.__gevAnnotations === annotations) delete window.__gevAnnotations;
     annotations.destroy();
   });
+  // Analysis workflows, when the app supplies the catalog their tools run
+  // through: Core's own (src/workflows/coreWorkflows.js) and any a host
+  // registers on `workflows.registry`.
+  const workflows = workflowCatalog
+    ? installWorkflows({
+        pinia: applicationPinia(),
+        annotations,
+        catalog: () =>
+          workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
+        run: (name, args) => voiceCommands.runner(name, args, { signal }),
+        currentView: () => viewOf(viewBoundsOf(viewer)),
+        showImagery: async (place, pick, scope, params = {}) => {
+          // A run on the pass's own place, with its buffer, where Recent
+          // Imagery is a workflow.
+          const started = useRunsStore(applicationPinia()).startWith(
+            IMAGERY_WORKFLOW,
+            scope,
+            { ...params, pick },
+          );
+          if (started?.run) return { run: started.run };
+          const shown = await showPassImagery(place, pick, dataManager);
+          if (shown) void showImageryInInspect();
+          return shown;
+        },
+      })
+    : null;
+  if (workflows) defer(() => workflows.destroy());
   const displayStore = useDisplayStore(applicationPinia());
   // The Display panel's controls answer through the store; returns the
   // disconnect.
@@ -248,7 +303,7 @@ export function createApplicationTools({
     const token = displayStore.connect(actions);
     return () => displayStore.detach(token);
   };
-  // UTILITIES ▸ Draw: the same whiteboard, drawn by hand. It claims the pointer
+  // TOOLS ▸ Draw: the same whiteboard, drawn by hand. It claims the pointer
   // while a session is open, so its teardown belongs to the application
   // lifetime rather than to whoever last pressed the button. A row's fly-to
   // goes through the shell's navigation policy, as Import's does.
@@ -263,7 +318,41 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
-  // UTILITIES ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
+  // A Setup field's point picked on the globe (Directions' From and To).
+  const groundPick = initGroundPickTool({ viewer });
+  const disconnectGroundPick = connectDisplay({
+    pickGroundPoint: () => groundPick.pick(),
+    cancelGroundPick: () => groundPick.cancel(),
+  });
+  defer(() => {
+    disconnectGroundPick();
+    groundPick.destroy();
+  });
+  // TOOLS ▸ Workflows ▸ Directions: a run in Context ▸ Runs drives the
+  // Directions layer, whose switch row goes (src/app/directionsWorkflow.js).
+  const directionsWorkflow = installDirectionsWorkflow({
+    workflows,
+    dataManager,
+    presentation: data.presentation,
+    publish: (view) => displayStore.publishDirections(view),
+    connect: connectDisplay,
+    flyTo: ({ lat, lon, rangeM }) =>
+      void voiceCommands.runner(
+        'fly_to_location',
+        { latitude: lat, longitude: lon, viewMode: 'overview', rangeM },
+        { signal },
+      ),
+  });
+  defer(() => directionsWorkflow?.destroy());
+  const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
+    pageSection: areaPageSection,
+    layerDetail: areaLayerDetail,
+  });
+  defer(() => areaHost.destroy());
+  const { answerHost = null, ...voice } = voiceOptions ?? {};
+  const answers = answerHost ? installAnswerHost(answerHost) : null;
+  defer(() => answers?.destroy());
+  // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
   const geoFileImport = initGeoFileImport({
@@ -275,6 +364,21 @@ export function createApplicationTools({
     connect: connectDisplay,
   });
   defer(() => geoFileImport?.destroy());
+  // What a host keeps across a reload: shapes, files, groups, ended runs.
+  const keepHost = installKeepHost({
+    annotations,
+    geoImport: geoFileImport,
+    runs: workflows?.runs ?? null,
+    areas: useAreasStore(applicationPinia()),
+    display: displayStore,
+    runsStore: useRunsStore(applicationPinia()),
+  });
+  defer(() => keepHost.destroy());
+  // The host's keep API for the live gate and for hosts that find it late.
+  window.__gevKeep = keepHost.api;
+  defer(() => {
+    if (window.__gevKeep === keepHost.api) delete window.__gevKeep;
+  });
   if (library !== false) {
     // DATA ▸ Library: entries register their layers only when a viewer adds
     // them, after the core catalog is sealed. The browser dialog and the
@@ -360,11 +464,24 @@ export function createApplicationTools({
           viewer,
           layer: recentImagery,
           tool: imageryBoxTool,
+          // With workflows a run sets the area (recentImageryWorkflow.js).
+          placeControls: !workflows,
           onPresence: (state) => {
             imageryInInspect.value = Boolean(state);
           },
         })),
     );
+    // TOOLS ▸ Imagery: a run in Context ▸ Runs drives the layer, whose switch
+    // row goes (src/app/recentImageryWorkflow.js).
+    if (workflows) {
+      const removeImageryWorkflow = installRecentImageryWorkflow({
+        workflows,
+        dataManager,
+        layer: recentImagery,
+        presentation: data.presentation,
+      });
+      defer(removeImageryWorkflow);
+    }
     // The live gate's handle (scripts/qa-recent-imagery.mjs).
     const recentImageryHandle = { layer: recentImagery, tool: imageryBoxTool };
     window.__gevRecentImagery = recentImageryHandle;
@@ -399,10 +516,10 @@ export function createApplicationTools({
   defer(() => destroyScopeMask());
 
   // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation.
+  // every frame — tracking anything is a per-frame animation. It asks for no
+  // rate of its own: a followed scene draws at the Display panel's cap.
   const removeTrackingListener = onFollowChanged(viewer, (followed) => {
-    if (followed)
-      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
+    if (followed) holdContinuousRender('tracked-entity');
     else releaseContinuousRender('tracked-entity');
   });
 
@@ -481,6 +598,7 @@ export function createApplicationTools({
     dataManager,
     sceneDirector,
     annotations,
+    workflows,
     // A voice or chat selection opens its card in Context, as a click does.
     contextCard: createContextCardOpener(applicationPinia()),
   });
@@ -510,7 +628,10 @@ export function createApplicationTools({
     sceneDirector,
     annotations,
     voiceCommands,
+    workflows,
     smartLayers: smartLayersController,
+    areas: areaHost.api,
+    keep: keepHost.api,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

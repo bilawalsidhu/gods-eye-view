@@ -9,12 +9,14 @@
  */
 
 import { createAlprTileSource } from '../layers/alpr/source.js';
+import { createAirQualitySource } from '../layers/airQuality/source.js';
 import { GBFS_CITY_REGISTRY } from '../layers/bikeshare/registry.js';
 import { createBikeshareSource } from '../layers/bikeshare/source.js';
 import { createCctvSource } from '../layers/cctv/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { createAdsbGnssSource } from '../layers/gnss/source.js';
 import { createInstallationSource } from '../layers/installations/source.js';
 import { createLaunchSource } from '../layers/launches/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
@@ -50,7 +52,9 @@ import {
 /**
  * Construct every service Core's tools read. `keylessGeocoder` (e.g.
  * `createPhotonGeocoder`) looks place names up when the app's own route says
- * it has no geocoder; none, the default, sends them nowhere else.
+ * it has no geocoder; none, the default, sends them nowhere else. `language()`
+ * is the page's language: `/api/geocode` (Nominatim) answers addresses in it;
+ * the keyless lookup ignores it.
  */
 export function createToolServices({
   fetchImpl,
@@ -58,14 +62,17 @@ export function createToolServices({
   panelKey,
   viewBounds,
   keylessGeocoder = null,
+  language,
 }) {
   if (typeof fetchImpl !== 'function')
     throw new TypeError('A fetch implementation is required');
   const requests = createApplicationRequestServices({ fetchImpl });
   return {
     app: { baseUrl: appUrl, fetch: fetchImpl, panelKey },
+    airQuality: createAirQualitySource({ fetchImpl }),
     earthquakes: createUsgsEarthquakeSource({ fetchImpl }),
     fires: createFirmsSource({ fetchImpl }),
+    gnss: createAdsbGnssSource({ fetchImpl }),
     launches: createLaunchSource({ fetchImpl }),
     aircraft: createFlightSource({ fetchImpl }),
     military: createMilitarySource({ fetchImpl }),
@@ -105,6 +112,7 @@ export function createToolServices({
     places: createGeocodePlaceService({
       fetchImpl,
       keylessGeocoder,
+      language,
       ...(typeof viewBounds === 'function' ? { bounds: viewBounds } : {}),
     }),
   };

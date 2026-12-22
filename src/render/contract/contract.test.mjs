@@ -220,10 +220,34 @@ test('the shape check names what is missing and what a capability does not allow
   );
   assert.deepEqual(checkPortShape(set, 'drawSet', new Set()), [
     'drawSet.setColumns is present without columns',
+    'drawSet.moveIcons is present without iconMoves',
+    'drawSet.flooredHeight is present without flooredItems',
+    'drawSet.ready is present without backgroundLines',
   ]);
+  delete set.moveIcons;
   delete set.setColumns;
+  delete set.flooredHeight;
+  delete set.ready;
   assert.deepEqual(checkPortShape(set, 'drawSet', new Set(['columns'])), [
     'drawSet.setColumns is missing with columns',
   ]);
   assert.deepEqual(checkPortShape(set, 'drawSet', new Set()), []);
+});
+
+test('a sheet in colour, an upright fallback and a looping model animation are optional, as typed', () => {
+  const member = (owner, name) => {
+    const type = checker.getTypeAtLocation(declared(owner).name);
+    const symbol = type.getProperty(name);
+    assert.ok(symbol, `${owner}.${name} is declared`);
+    assert.ok(
+      symbol.flags & ts.SymbolFlags.Optional,
+      `${owner}.${name} is optional`,
+    );
+    return checker.typeToString(
+      checker.getNonNullableType(checker.getTypeOfSymbol(symbol)),
+    );
+  };
+  assert.equal(member('ViewSheet', 'colour'), 'boolean');
+  assert.equal(member('ViewRef', 'upright'), 'boolean');
+  assert.equal(member('ModelItem', 'animation'), 'string');
 });

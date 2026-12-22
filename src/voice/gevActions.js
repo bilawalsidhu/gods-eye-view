@@ -25,6 +25,7 @@ import {
   AIRCRAFT_CATEGORY_LABELS,
   AIRCRAFT_CLASS_LABELS,
 } from '../data/aircraftClass.js';
+import { t } from '../i18n/index.js';
 import { useProviderSettingsStore } from '../ui/stores/providerSettings.js';
 import {
   findDataLayerRow,
@@ -32,6 +33,8 @@ import {
 } from '../ui/layerFinderFilter.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { useContextStore } from '../ui/stores/context.js';
+import { useRunsStore } from '../ui/stores/runs.js';
+import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
@@ -117,21 +120,36 @@ import {
   STREET_LEVEL_LAYER_ID,
 } from '../layers/streetLevel/policy.js';
 import {
+  ANALYST_LAYERS,
   createAnalystEngine,
   normalizeAnalystSpec,
   selectAnalystRows,
+  validateAnalystSpec,
 } from '../data/analystEngine.js';
+import { worldClock } from '../time/worldClock.js';
 import {
   buildSpotlightPredicate,
   clearSpotlight,
+  getSpotlightClearEpoch,
   getSpotlightState,
   isSpotlightActive,
+  NON_TEXT_SPOTLIGHT_FIELDS,
+  normalizeSpotlightTextValues,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
   resolveAirlinePrefixes,
+  subscribeSpotlightClear,
 } from '../data/spotlight.js';
 import { voiceLayer, voiceLayerAliasMap } from './layerManifest.js';
 import { layerFeedState } from '../data/feedState.js';
+import {
+  coverageNoteOf,
+  coverageRangeText,
+  outsideCoverageEntry,
+  timedReadFailed,
+  timeOutsideCoverage,
+} from '../data/timeCoverage.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 import {
   initCameraVerbs,
   moveCamera,
@@ -168,6 +186,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { runWorkflowAction } from './workflowActions.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
   OSM_PLACES_CREDIT,
@@ -224,6 +243,11 @@ const PANEL_ALIASES = new Map([
   ['space missions panel', 'space-missions-panel'],
   ['missions panel', 'space-missions-panel'],
   ['mission panel', 'space-missions-panel'],
+  ['tools', 'utilities-panel'],
+  ['tools panel', 'utilities-panel'],
+  ['analysis', 'utilities-panel'],
+  ['analysis panel', 'utilities-panel'],
+  ['workflows', 'utilities-panel'],
   ['utilities', 'utilities-panel'],
   ['utilities panel', 'utilities-panel'],
   ['draw', 'utilities-panel'],
@@ -412,6 +436,49 @@ const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
 /**
+ * Whether a layer's coverage wait ended with it still loading: not ready, not
+ * failed, and not at a time outside its data.
+ */
+const stillLoading = (status) =>
+  status !== 'ready' &&
+  status !== 'unavailable' &&
+  status !== 'outside_coverage';
+/**
+ * A layer whose coverage wait did not end ready, as the analyst engine lists
+ * a queried layer (`coverage.layersQueried`): its own status (a failed read
+ * is `'error'`) and, outside its time coverage, where its data starts and
+ * ends. A bare id is a layer still loading.
+ * @param {string|{layerId: string, status?: string,
+ *   coverage?: {start: number, end: number|null}, atMs?: number}} entry
+ */
+function unansweredLayerEntry(entry) {
+  const { layerId, status, coverage, atMs } =
+    typeof entry === 'string' ? { layerId: entry } : entry;
+  const judgedAt = atMs ?? worldClock.now();
+  const outside =
+    status === 'outside_coverage' && coverage
+      ? outsideCoverageEntry(layerId, coverage, judgedAt)
+      : null;
+  return {
+    layerKey: layerId,
+    status: outside
+      ? 'outside_coverage'
+      : status === 'unavailable'
+        ? 'error'
+        : 'loading',
+    ...(outside
+      ? {
+          note: coverageRangeText(coverage, judgedAt),
+          dataFrom: outside.dataFrom,
+          dataTo: outside.dataTo,
+        }
+      : {}),
+    returned: 0,
+    total: null,
+    truncated: false,
+  };
+}
+/**
  * Resolves once `before` settles or any of `signals` aborts, whichever comes
  * first, and leaves no listener behind on a signal that did not abort.
  */
@@ -437,6 +504,13 @@ const callerHook = (hook) => {
 };
 const viewTargetCache = new WeakMap();
 
+/**
+ * On an analyst count of 0 from a layer still loading that asks the live
+ * feed too (`liveFeedSearches`): the answer to give instead when the feed
+ * brings no number (gevRealtime.js). A symbol, so it never reaches the model.
+ */
+export const LOADING_ZERO_REFUSAL = Symbol('loadingZeroRefusal');
+
 /** Create application actions over the supplied scene and services. */
 export function createGevActionRunner({
   viewer,
@@ -455,7 +529,11 @@ export function createGevActionRunner({
   osmSearch = null,
   areaOptions = null,
   contextCard = null,
+  workflows = null,
   callTurnMs = CALL_TURN_MS,
+  // The host's choice: a question about a layer that is off turns it on (as
+  // enableLayers:true does) unless the call says enableLayers:false.
+  autoEnableLayers = false,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
   // Speech builders turn results into say/display envelopes; callers extend
@@ -464,6 +542,10 @@ export function createGevActionRunner({
     ? { ...SPEECH_BUILDERS, ...speechBuilders }
     : SPEECH_BUILDERS;
   const _layerEnabledAt = new Map();
+  /** Whether a call turns the layers it needs on: asked, or the host's default. */
+  const enableLayersAsked = (args) =>
+    args.enableLayers === true ||
+    (autoEnableLayers === true && args.enableLayers == null);
   // The latest voice flight. A tilt, orbit, pan or rotate in the same reply
   // as "fly to X" waits for it to land: run at once, its navigation
   // cancelled the flight, or the flight (still geocoding) then replaced the
@@ -481,6 +563,21 @@ export function createGevActionRunner({
   let replyFlights = null;
   let cameraHandoffs = 0;
   let voiceFlightHandoffs = 0;
+  // Monotonic invalidation token for pending analyst_query writes (Spotlight,
+  // follow-up memory, card): bumped by clear_spotlight (even if inactive),
+  // newer analyst/spotlight requests, external navigation, and clock changes.
+  let analystEpoch = 0;
+  const analystInvalidateListeners = new Set();
+  const invalidateAnalystQueries = () => {
+    analystEpoch += 1;
+    for (const listener of [...analystInvalidateListeners]) {
+      try {
+        listener();
+      } catch {
+        /* Cancellation listeners never throw back to the caller. */
+      }
+    }
+  };
   const otherHandoffs = () => cameraHandoffs - voiceFlightHandoffs;
   const unsubscribeCameraHandoff =
     styleManager?.subscribeCameraHandoff?.(() => {
@@ -689,8 +786,8 @@ export function createGevActionRunner({
 
   /**
    * An analyst answer over Flights while its filter is set says so: the
-   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
-   * first in the card's caveat, since hidden flights are not counted.
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also the
+   * first note of the card's caveat, since hidden flights are not counted.
    * @param {object} result
    */
   function withFlightFilter(result, requestedLayers) {
@@ -717,7 +814,7 @@ export function createGevActionRunner({
       answer.display = {
         ...answer.display,
         caveat: answer.display.caveat
-          ? `${flights.note} ${answer.display.caveat}`
+          ? `${flights.note}; ${answer.display.caveat}`
           : flights.note,
       };
     return answer;
@@ -727,6 +824,45 @@ export function createGevActionRunner({
   const layerName = (layerId) =>
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
+
+  /**
+   * What layers whose coverage wait did not end ready report: those still
+   * loading, those whose read failed, and those whose time coverage does not
+   * reach the world clock, with where their data starts and ends.
+   * @param {Array<{layerId: string, status: string,
+   *   coverage?: {start: number, end: number|null}, atMs?: number}>} entries
+   *   `atMs`: the time the coverage was judged at.
+   */
+  const readinessFields = (entries) => {
+    const loading = entries
+      .filter(({ status }) => stillLoading(status))
+      .map(({ layerId }) => layerId);
+    const unavailable = entries
+      .filter(({ status }) => status === 'unavailable')
+      .map(({ layerId }) => layerId);
+    const outside = entries
+      .filter(
+        ({ status, coverage }) => status === 'outside_coverage' && coverage,
+      )
+      .map(({ layerId, coverage, atMs }) =>
+        outsideCoverageEntry(
+          layerId,
+          coverage,
+          atMs ?? worldClock.now(),
+          layerName(layerId),
+        ),
+      );
+    return {
+      ...(loading.length ? { layersStillLoading: loading } : {}),
+      ...(unavailable.length ? { layersUnavailable: unavailable } : {}),
+      ...(outside.length
+        ? {
+            layersOutsideCoverage: outside,
+            coverageNote: coverageNoteOf(outside),
+          }
+        : {}),
+    };
+  };
 
   /** Where an aircraft layer that is off says how it is turned on. */
   const layerOffNote = (layerId) =>
@@ -756,6 +892,47 @@ export function createGevActionRunner({
   });
 
   /**
+   * An analyst count of 0 while a queried layer is both warming (turned on
+   * by voice moments ago) and still loading is not a count: it is refused
+   * as NOT_READY, naming the call that reads the live feed when there is
+   * one. When the live feed is asked too, the answer stands and carries the
+   * refusal for gevRealtime.js to give if the feed brings no number.
+   * @param {object} answer The analyst answer, as enriched.
+   * @param {string[]} loadingIds Layers whose coverage wait has not ended.
+   */
+  const withLoadingZero = (answer, loadingIds = []) => {
+    if (answer?.ok !== true || answer.count !== 0) return answer;
+    const loading = (answer.coverage?.layersQueried || [])
+      .filter(
+        ({ layerKey, status, feedState }) =>
+          (status === 'ok' || status === 'empty') &&
+          layerIsWarming(_layerEnabledAt, layerKey) &&
+          (feedState === 'loading' || loadingIds.includes(layerKey)),
+      )
+      .map(({ layerKey }) => layerKey);
+    if (!loading.length) return answer;
+    const names = loading.map(layerName).join(', ');
+    const next =
+      answer.loadedAroundView ||
+      'The same analyst_query call again answers once it has loaded.';
+    const refusal = {
+      ok: false,
+      action: 'analyst_query',
+      code: 'NOT_READY',
+      layersStillLoading: loading,
+      error: `${names} ${loading.length > 1 ? 'are' : 'is'} still loading, so its count of 0 is not an answer yet.`,
+      next,
+      ...(answer.layersTurnedOn
+        ? { layersTurnedOn: answer.layersTurnedOn }
+        : {}),
+      ...(answer.coverage ? { coverage: answer.coverage } : {}),
+    };
+    return answer.liveFeedSearches
+      ? { ...answer, [LOADING_ZERO_REFUSAL]: refusal }
+      : refusal;
+  };
+
+  /**
    * A count beyond the view (anywhere, a region, a far point or a
    * destination) over a layer that loads only around the view, which found
    * nothing or is still loading, says so and names the call that reads the
@@ -769,6 +946,9 @@ export function createGevActionRunner({
     const searches = statuses.flatMap(({ layerKey, status }) => {
       const search = VIEW_LOADED_SEARCH[layerKey];
       if (!search || status === 'off') return [];
+      // A layer following the clock away from live shows a past time; the
+      // live feed counts the present, so it is not asked.
+      if (!worldClock.isLive() && worldClock.follows(layerKey)) return [];
       const destination = filters.find(
         (filter) =>
           search.destinationFields.includes(filter?.field) &&
@@ -776,15 +956,25 @@ export function createGevActionRunner({
           filter.value.trim(),
       )?.value;
       const kind = scope.kind || 'view';
-      if (!destination && (kind === 'view' || kind === 'pointer')) return [];
+      const plain = statuses.length === 1 && !filters.length && !asked.sortBy;
+      // A plain count of the view asks the feed over the view's box: right
+      // after a flight the layer has often loaded nothing there yet. A view
+      // box that spans the whole globe (the 3D view zoomed out, see
+      // viewRectangle.js) is not asked: that would count the whole world.
+      const box =
+        !destination && kind === 'view' && plain ? cameraViewBox(viewer) : null;
+      const viewBox = box && !spansWholeGlobe(box) ? box : null;
+      if (!destination && !viewBox && (kind === 'view' || kind === 'pointer'))
+        return [];
       const empty = answer.ok === true ? answer.count === 0 : true;
       const loading =
         status === 'loading' ||
         status === 'empty' ||
         (answer.layersStillLoading || []).includes(layerKey);
       if (!empty && !loading) return [];
-      const area =
-        kind === 'region' && scope.name
+      const area = viewBox
+        ? { bbox: viewBox.map((deg) => Math.round(deg * 1e4) / 1e4) }
+        : kind === 'region' && scope.name
           ? { place: scope.name }
           : kind === 'radius' && scope.center
             ? {
@@ -802,19 +992,24 @@ export function createGevActionRunner({
           layerKey,
           tool: search.tool,
           args,
-          // A plain count over a named area or a radius is the same question
-          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          // A plain count over the view, a named area or a radius is the same
+          // question the live feed answers, so the catalog runs it
+          // (gevRealtime.js).
           runnable:
-            statuses.length === 1 &&
-            !filters.length &&
-            !asked.sortBy &&
-            (kind === 'region' ||
+            plain &&
+            (Boolean(viewBox) ||
+              kind === 'region' ||
               (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
             !('place' in area && area.place === '<place>'),
-          countedOver:
-            kind === 'region'
+          countedOver: viewBox
+            ? `the view (west, south, east, north: ${area.bbox.join(', ')})`
+            : kind === 'region'
               ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
+          // Only a radius is the area asked about: the view is counted as a
+          // circle around its centre and a region as its outline, while the
+          // feed reads a box, so those counts only ride beside.
+          sameScope: !viewBox && kind === 'radius',
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
@@ -822,11 +1017,12 @@ export function createGevActionRunner({
     if (!searches.length) return answer;
     const runnable = searches
       .filter((search) => search.runnable)
-      .map(({ layerKey, tool, args, countedOver }) => ({
+      .map(({ layerKey, tool, args, countedOver, sameScope }) => ({
         layerKey,
         tool,
         args,
         countedOver,
+        sameScope,
       }));
     return {
       ...answer,
@@ -1008,6 +1204,7 @@ export function createGevActionRunner({
     // Navigation tools interrupt any continuous camera motion —
     // checked FIRST because each handler returns.
     if (name === 'zoom_to_globe') {
+      invalidateAnalystQueries();
       interruptCameraMotion(`nav:${name}`);
     }
     // Explicit navigation while TRACKING supersedes the follow camera —
@@ -1070,6 +1267,8 @@ export function createGevActionRunner({
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
       const enabled = Boolean(args.enabled);
+      // Only a layer switched on from off starts its warm-up.
+      const wasEnabled = dataManager.isEnabled?.(layerId) === true;
       if (enabled) {
         const pending = dataManager.getAll?.().find((l) => l.id === layerId);
         reportProgress('layer', pending?.name || layerId);
@@ -1161,7 +1360,8 @@ export function createGevActionRunner({
           ...lifecycleSummary,
         };
       }
-      if (enabled) _layerEnabledAt.set(layerId, Date.now());
+      if (!enabled) _layerEnabledAt.delete(layerId);
+      else if (!wasEnabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
       // The Radio layer is its stations on the map; sound is control_radio's.
@@ -1177,6 +1377,10 @@ export function createGevActionRunner({
         label: layer?.name || layerId,
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
+        // How old data that stopped updating is, so the answer can say so.
+        ...(snapshot?.feedState === 'stale' && Number.isFinite(snapshot.ageSec)
+          ? { ageSec: snapshot.ageSec }
+          : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
         ...(radioAudio
           ? {
@@ -1281,15 +1485,15 @@ export function createGevActionRunner({
       } catch {
         refreshed = false;
       }
-      if (!refreshed || !current()) {
+      // A refresh that failed leaves what was loaded before it: the nearest
+      // is still looked for there, and the answer says the refresh failed.
+      if (!current()) {
         return {
           ok: false,
           action: 'select_nearest_aircraft',
           stage: 'refresh',
-          cancelled: !current(),
-          error: !current()
-            ? 'Nearest-aircraft refresh was cancelled'
-            : `${layer.label || layerId} is enabled, but its destination refresh did not complete`,
+          cancelled: true,
+          error: 'Nearest-aircraft refresh was cancelled',
           location,
           layer,
         };
@@ -1297,29 +1501,51 @@ export function createGevActionRunner({
       const stats = layerModule?.getStats?.() || {};
       const source =
         String(stats.source || layerModule?.source || '').trim() || null;
+      const feedState = layerFeedState({ ...stats, source });
       const feed = {
-        state: layerFeedState({ ...stats, source }),
+        state: feedState,
         source,
         count: Number.isFinite(Number(stats.count))
           ? Number(stats.count)
           : null,
+        ...(refreshed ? {} : { refreshed: false }),
+        // How old data that stopped updating is, by the rule every surface
+        // ages it by, so the answer can say so.
+        ...(feedState === 'stale' && layerDataAgeMs(stats) !== null
+          ? { ageSec: Math.floor(layerDataAgeMs(stats) / 1000) }
+          : {}),
       };
 
       reportProgress('nearest', location.label);
-      const nearest = await createAnalystEngine(
+      const nearestEngine = createAnalystEngine(
         analystProviders(viewer, dataManager, {
           recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
           placeSearch,
           resolveRegionRing,
         }),
-      ).query({
-        layers: [layerId],
-        scope: { kind: 'view' },
-        filters: [{ field: 'onGround', op: 'eq', value: false }],
-        sortBy: 'distance',
-        sortDir: 'asc',
-        limit: 1,
-      });
+      );
+      const nearestIn = (scope) =>
+        nearestEngine.query({
+          layers: [layerId],
+          scope,
+          filters: [{ field: 'onGround', op: 'eq', value: false }],
+          sortBy: 'distance',
+          sortDir: 'asc',
+          limit: 1,
+        });
+      let nearest = await nearestIn({ kind: 'view' });
+      // A city view can hold no airborne aircraft while one is just beyond
+      // it: the nearest within reach of the place itself is taken then.
+      const placed =
+        Number.isFinite(location.latitude) &&
+        Number.isFinite(location.longitude);
+      const widened = !nearest?.items?.[0] && placed && current();
+      if (widened)
+        nearest = await nearestIn({
+          kind: 'radius',
+          center: { lat: location.latitude, lon: location.longitude },
+          km: NEAREST_AIRCRAFT_REACH_KM,
+        });
       const aircraft = nearest?.items?.[0] || null;
       if (!aircraft || !current()) {
         return {
@@ -1331,10 +1557,11 @@ export function createGevActionRunner({
             ? 'Nearest-aircraft selection was cancelled'
             : feed.state === 'unavailable'
               ? `${layer.label || layerId} is enabled, but ${feed.source || 'its aircraft feed'} is unavailable`
-              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}, but no airborne aircraft is loaded in the ${location.label || 'destination'} view yet`,
+              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}${refreshed ? '' : ' (its refresh did not complete)'}, but no airborne aircraft is loaded ${widened ? `within ${NEAREST_AIRCRAFT_REACH_KM} km of ${location.label || 'the destination'}` : `in the ${location.label || 'destination'} view`} yet`,
           location,
           layer,
           feed,
+          ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
           count: nearest?.count || 0,
         };
       }
@@ -1365,6 +1592,8 @@ export function createGevActionRunner({
         layerId,
         label: selection.label,
         feed,
+        // Beyond the view, within this many km of the place.
+        ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
         aircraft: {
           id: stableAircraftId,
           callsign: aircraft.callsign || null,
@@ -1423,6 +1652,15 @@ export function createGevActionRunner({
       if (eventName && typeof CustomEvent === 'function')
         globalThis.document?.dispatchEvent?.(new CustomEvent(eventName));
       return true;
+    }
+
+    /** The Recent Imagery run that holds the map, where it is a workflow. */
+    function liveImageryRun() {
+      return (
+        useRunsStore(applicationPinia()).runs.find(
+          (run) => run.workflowId === IMAGERY_WORKFLOW && run.liveOn,
+        ) ?? null
+      );
     }
 
     // A request refused while Context is covered opens (and saves) nothing.
@@ -1543,6 +1781,25 @@ export function createGevActionRunner({
               cancelled: true,
             };
         }
+      } else if (list === 'recent-imagery' && liveImageryRun()) {
+        // Recent Imagery as a workflow: its readout is its live run's.
+        if (styleManager?.getCockpitState?.()?.active)
+          return refuseInCockpit(true);
+        if (isContextRailCovered())
+          return refuse(
+            `Context is covered. Return to the main view to see ${listName}.`,
+          );
+        if (!openContext()) return refuse('There is no panel to open here.');
+        useRunsStore(applicationPinia()).reveal(liveImageryRun().runId);
+        return {
+          ok: true,
+          action: 'set_panel_open',
+          panelId: 'global-context-panel',
+          requestedPanelId: panelId,
+          list,
+          open,
+          say: `Context shows ${listName} in Runs.`,
+        };
       } else if (
         list === 'weather' ? !hasContextWeather() : !imageryInInspect.value
       ) {
@@ -2146,7 +2403,7 @@ export function createGevActionRunner({
           !dataManager.isEnabled?.(targetLayer)
             ? targetLayer
             : null;
-        if (layerOff && args.enableLayers !== true)
+        if (layerOff && !enableLayersAsked(args))
           return {
             ok: false,
             action: 'control_cockpit',
@@ -2362,7 +2619,7 @@ export function createGevActionRunner({
         layerId && dataManager.layers.has(layerId)
           ? findDataLayerRow(document, CSS.escape(layerId))
           : null;
-      // Open the panel that holds the row: Directions lives in Utilities.
+      // Open the panel that holds the row, Data Layers or Tools.
       const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
       setPanelOpen(styleManager, panelId, true);
       styleManager?.revealPanel?.(panelId);
@@ -2385,6 +2642,7 @@ export function createGevActionRunner({
     }
 
     if (name === 'fly_to_location') {
+      if (!runOptions.internalAutoFly) invalidateAnalystQueries();
       // A referenced contact moves: locate it now, not from the old list.
       if (args.entity?.layerId && args.entity?.id) {
         const located = locateLayerEntity(dataManager, args.entity);
@@ -2554,7 +2812,8 @@ export function createGevActionRunner({
         (args.query || args.locationId) &&
         !args.entity &&
         !(Number.isFinite(args.latitude) && Number.isFinite(args.longitude)) &&
-        args.waitForArrival !== true
+        args.waitForArrival !== true &&
+        args.announcePlacePick !== false
       ) {
         const pickCurrent = () =>
           !runOptions.signal?.aborted &&
@@ -2601,6 +2860,7 @@ export function createGevActionRunner({
     }
 
     if (name === 'zoom_to_globe') {
+      analystEpoch += 1;
       if (typeof styleManager?.resetToGlobeView === 'function') {
         return styleManager.resetToGlobeView();
       }
@@ -2687,182 +2947,943 @@ export function createGevActionRunner({
     }
 
     if (name === 'analyst_query') {
-      // A radius around a named place with no centre is placed by the place
-      // search, as fly_to_location places a name; a name it cannot place
-      // is left for the engine to refuse.
-      // enableLayers is this action's own; the engine reads the query.
-      const asked = { ...args };
-      delete asked.enableLayers;
-      let queryArgs = asked;
-      const scope = args.scope;
-      if (
-        scope?.kind === 'radius' &&
-        (scope.center === undefined || scope.center === null) &&
-        String(scope.name ?? '').trim()
-      ) {
-        let place = null;
-        try {
-          ({ place } = await placeSearch.geocode(String(scope.name).trim(), {
-            signal: runOptions.signal,
-          }));
-        } catch (error) {
-          if (error?.name === 'AbortError') throw error;
-        }
-        if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng))
-          queryArgs = {
-            ...asked,
-            scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
-          };
-      }
-      const ask = (engine, spec) =>
-        runAnalystQuery(
-          engine,
-          dataManager,
-          spec,
-          _layerEnabledAt,
-          current,
-          runOptions.signal,
-        );
-      // A view-scoped question that matched nothing in view also says how
-      // many loaded records outside the view match the same filters, and the
-      // nearest few, so a wider scope can be asked for.
-      const query = async () => {
-        const answer = await ask(ensureAnalystEngine(), queryArgs);
-        if (
-          answer?.ok !== true ||
-          answer.count !== 0 ||
-          queryArgs.followUp ||
-          (queryArgs.scope?.kind && queryArgs.scope.kind !== 'view') ||
-          !current()
-        )
-          return answer;
-        // A separate engine, so the in-view answer stays the last answer.
-        const outside = await ask(
-          createAnalystEngine(
-            analystProviders(viewer, dataManager, {
-              placeSearch,
-              resolveRegionRing,
-              resolveAreaScope: voiceAreas.resolveAreaScope,
-              isWarming: (layerKey) =>
-                layerIsWarming(_layerEnabledAt, layerKey),
-            }),
-          ),
-          {
-            ...queryArgs,
-            scope: { kind: 'anywhere' },
-            sortBy: 'distance',
-            sortDir: 'asc',
-            limit: OUTSIDE_VIEW_NEAREST,
-          },
-        );
-        if (outside?.ok !== true || !(outside.count > 0)) return answer;
-        return {
-          ...answer,
-          outsideView: {
-            count: outside.count,
-            ...(outside.complete === false ? { complete: false } : {}),
-            // Compact: where each is and the fields the question filtered.
-            nearest: (outside.items || []).map((item) => ({
-              id: item.id ?? null,
-              lat: item.lat ?? null,
-              lon: item.lon ?? null,
-              distanceKm: rounded(item.distanceKm),
-              ...Object.fromEntries(
-                (Array.isArray(queryArgs.filters) ? queryArgs.filters : [])
-                  .map((filter) => filter?.field)
-                  .filter((field) => field && field in item)
-                  .map((field) => [field, item[field]]),
-              ),
-            })),
-          },
-        };
-      };
-      const first = withViewLoadedSearch(
-        withFlightFilter(await query(), args.layers),
-        queryArgs,
-      );
-      // Queried layers that are off are reported with how to turn them on;
-      // enableLayers:true turns them on (through set_layer_visibility, with
-      // the request's origin) and asks again, so one call does both.
-      const off = layersOffIn(first);
-      if (!off.length) return first;
-      if (args.enableLayers !== true || !current())
-        return {
-          ...first,
-          ...layersOffContext(off),
-          // The error is what a reader sees first, so it names the call too.
-          ...(first.code === 'LAYER_OFF' ? { error: layersOffError(off) } : {}),
-        };
-      const startedAt = Date.now();
-      const { turnedOn, failed } = await turnLayersOn(off, runOptions);
-      // A layer is answerable once its first data has arrived, which can be
-      // later than the switch (vessels stream in): wait for it, bounded.
-      const firstData = await Promise.all(
-        off
-          .filter((layerId) => !failed.some((f) => f.layerId === layerId))
-          .map(async (layerId) => {
-            const remaining = Math.max(
-              0,
-              ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
-            );
-            let arrived = false;
-            await waitAtMost(
-              waitForLayerFirstData(dataManager, layerId, runOptions).then(
-                (value) => {
-                  arrived = value;
-                },
-              ),
-              remaining,
-              runOptions.signal,
-            );
-            return { layerId, arrived };
-          }),
-      );
-      const loading = firstData
-        .filter(({ arrived }) => !arrived)
-        .map(({ layerId }) => layerId);
-      const turned = {
-        layersTurnedOn: [
-          ...new Set([...turnedOn, ...firstData.map(({ layerId }) => layerId)]),
-        ].filter((layerId) => dataManager.isEnabled?.(layerId)),
-        ...(loading.length ? { layersStillLoading: loading } : {}),
-        ...(failed.length ? { layersNotTurnedOn: failed } : {}),
-      };
-      if (failed.length === off.length)
-        return {
-          ...first,
-          ...turned,
-          error: `${off.map(layerName).join(', ')} could not be turned on, so nothing was counted.`,
-        };
-      if (!current())
+      // 1) Normalize `show` & validate before any camera, layer, or Spotlight write.
+      const hasExplicitShow = args.show !== undefined && args.show !== null;
+      if (hasExplicitShow && !ANALYST_SHOW_MODES.includes(args.show)) {
         return {
           ok: false,
           action: 'analyst_query',
-          cancelled: true,
-          ...turned,
-          error: 'This request was superseded.',
+          code: 'BAD_VALUE',
+          field: 'show',
+          allowed: [...ANALYST_SHOW_MODES],
+          error: `Unknown show mode "${args.show}". Allowed: ${ANALYST_SHOW_MODES.join(', ')}.`,
         };
-      const answer = withViewLoadedSearch(
-        {
-          ...withFlightFilter(await query(), args.layers),
-          ...(loading.length ? { layersStillLoading: loading } : {}),
-        },
-        queryArgs,
+      }
+      const showMode = hasExplicitShow
+        ? args.show
+        : args.spotlight === true
+          ? 'highlight'
+          : 'list';
+      const spotlightMode = ANALYST_SHOW_TO_SPOTLIGHT_MODE[showMode] || null;
+      const visualRequest = spotlightMode !== null;
+      // Explicit show='highlight'|'only'|'hide' turns off layers on unless
+      // enableLayers:false; legacy spotlight:true preserves the opt-in policy.
+      const shouldEnableLayers =
+        hasExplicitShow && visualRequest
+          ? args.enableLayers !== false
+          : enableLayersAsked(args);
+
+      const hasFilters = Array.isArray(args.filters) && args.filters.length > 0;
+      const hasNarrowingScope = Boolean(
+        args.scope && args.scope.kind && args.scope.kind !== 'anywhere',
       );
-      if (answer?.ok !== true && loading.length)
+      if (
+        (showMode === 'only' || showMode === 'hide') &&
+        !args.followUp &&
+        !hasFilters &&
+        !hasNarrowingScope
+      ) {
         return {
-          ...answer,
-          ...turned,
-          error: `${loading.map(layerName).join(', ')} ${loading.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loading.length > 1 ? 'they have' : 'it has'} loaded.`,
+          ok: false,
+          action: 'analyst_query',
+          code: 'BROAD_VISIBILITY_CHANGE',
+          error:
+            'Use set_layer_visibility to show or hide an entire layer with no filter or area scope.',
         };
-      return { ...answer, ...turned };
+      }
+
+      // Bump invalidation epoch for any pending analyst_query; track our own
+      // epoch, external camera handoffs, manual camera input, and world clock.
+      invalidateAnalystQueries();
+      const myAnalystEpoch = analystEpoch;
+      const spotlightClearAtStart = getSpotlightClearEpoch();
+      const otherHandoffsAtStart = otherHandoffs();
+      const manualInputAtStart = manualCameraInputCount();
+      const clockStateAtStart = worldClock.getState();
+      const clockJumpsAtStart = clockStateAtStart.jumps;
+      const clockLiveAtStart = clockStateAtStart.live;
+      const queryAbort = new AbortController();
+      const onOuterAbort = () => queryAbort.abort(runOptions.signal?.reason);
+      if (runOptions.signal?.aborted)
+        queryAbort.abort(runOptions.signal.reason);
+      else
+        runOptions.signal?.addEventListener?.('abort', onOuterAbort, {
+          once: true,
+        });
+      const onInvalidate = () => queryAbort.abort();
+      analystInvalidateListeners.add(onInvalidate);
+      const offSpotlightClear = subscribeSpotlightClear(onInvalidate);
+      const queryStillCurrent = () =>
+        !queryAbort.signal.aborted &&
+        current() &&
+        analystEpoch === myAnalystEpoch &&
+        getSpotlightClearEpoch() === spotlightClearAtStart &&
+        otherHandoffs() === otherHandoffsAtStart &&
+        manualCameraInputCount() === manualInputAtStart &&
+        worldClock.getState().jumps === clockJumpsAtStart &&
+        worldClock.getState().live === clockLiveAtStart;
+      const cancelledAnswer = (extra = {}) => ({
+        ok: false,
+        action: 'analyst_query',
+        code: 'CANCELLED',
+        cancelled: true,
+        error: 'This request was superseded.',
+        ...extra,
+      });
+
+      try {
+        // Strip runner-only fields so the engine receives pure query args.
+        const asked = { ...args };
+        delete asked.enableLayers;
+        delete asked.show;
+        delete asked.spotlight;
+        let queryArgs = asked;
+        const scope = args.scope;
+        if (
+          scope?.kind === 'radius' &&
+          (scope.center === undefined || scope.center === null) &&
+          String(scope.name ?? '').trim()
+        ) {
+          let place = null;
+          try {
+            ({ place } = exactPlace(
+              await placeSearch.geocode(String(scope.name).trim(), {
+                signal: queryAbort.signal,
+              }),
+              String(scope.name).trim(),
+            ));
+          } catch (error) {
+            if (error?.name === 'AbortError' && !queryStillCurrent()) {
+              return cancelledAnswer();
+            }
+            if (error?.name === 'AbortError') throw error;
+          }
+          if (!queryStillCurrent()) return cancelledAnswer();
+          if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng))
+            queryArgs = {
+              ...asked,
+              scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
+            };
+        }
+
+        // Pre-validate layers and filters BEFORE flying or turning layers on.
+        const requestedLayers = !queryArgs.followUp
+          ? Array.isArray(queryArgs.layers) && queryArgs.layers.length
+            ? queryArgs.layers
+            : ['flights']
+          : null;
+        let preValidatedFilters = null;
+        if (requestedLayers) {
+          const unknown = requestedLayers.filter((k) => !ANALYST_LAYERS[k]);
+          if (unknown.length) {
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'UNSUPPORTED_LAYER',
+              allowed: Object.keys(ANALYST_LAYERS),
+              error: `I can't query ${unknown
+                .map((key) => {
+                  const why = voiceLayer(key)?.noQuery;
+                  return why ? `${key} (${why})` : key;
+                })
+                .join(
+                  ', ',
+                )} — queryable layers: ${Object.keys(ANALYST_LAYERS).join(', ')}.`,
+              coverage: { layersQueried: [], scope: 'unsupported-layer' },
+            };
+          }
+          if (visualRequest) {
+            const unsupportedVisual = requestedLayers.filter(
+              (k) => !SPOTLIGHT_CAPABLE_LAYERS.has(k),
+            );
+            if (unsupportedVisual.length) {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: 'UNSUPPORTED_SPOTLIGHT_LAYER',
+                allowed: [...SPOTLIGHT_CAPABLE_LAYERS],
+                error: `Visual spotlight (${showMode}) is only supported for ${[...SPOTLIGHT_CAPABLE_LAYERS].join(', ')}; use show="list" for ${unsupportedVisual.join(', ')}.`,
+                coverage: {
+                  layersQueried: [],
+                  scope: 'unsupported-spotlight-layer',
+                },
+              };
+            }
+          }
+          const getRecordFields = (layerKey) =>
+            dataManager.layers?.get?.(layerKey)?.module?.getAnalystFields?.() ??
+            null;
+          const validation = validateAnalystSpec(
+            queryArgs,
+            requestedLayers,
+            getRecordFields,
+          );
+          if (validation.refusal) {
+            const refusal = {
+              ok: false,
+              action: 'analyst_query',
+              code: validation.refusal.code || null,
+              error: validation.refusal.error,
+            };
+            for (const key of ANALYST_REFUSAL_FIELDS)
+              if (validation.refusal[key] !== undefined)
+                refusal[key] = validation.refusal[key];
+            if (validation.refusal.coverage)
+              refusal.coverage = validation.refusal.coverage;
+            return refusal;
+          }
+          if (Array.isArray(validation.spec?.filters)) {
+            preValidatedFilters = validation.spec.filters;
+          }
+        }
+
+        // Snapshot baseline applied generation for viewport-loaded layers BEFORE
+        // any auto-fly so we can distinguish an older viewport's completion from
+        // the destination snapshot.
+        const baselineGenerations = new Map();
+        for (const layerId of requestedLayers || []) {
+          const stats = dataManager.layers
+            ?.get?.(layerId)
+            ?.module?.getStats?.();
+          if (typeof stats?.appliedGeneration === 'number') {
+            baselineGenerations.set(layerId, stats.appliedGeneration);
+          }
+        }
+
+        // 2) For named visual requests whose target place is out of view, frame
+        //    there first via existing camera ownership (and refuse atomically
+        //    in Cockpit BEFORE touching layers or Spotlight).
+        let preResolvedRegion = null;
+        let preResolvedArea = null;
+        let didAutoFly = false;
+        let autoFlyTarget = null;
+        const effectiveScope = queryArgs.scope;
+        const hasTrackedViewportLayer =
+          Array.isArray(requestedLayers) &&
+          requestedLayers.some((id) => {
+            if (voiceLayer(id)?.query?.viewportLoaded !== true) return false;
+            if (!dataManager.isEnabled?.(id) && !shouldEnableLayers)
+              return false;
+            const stats = dataManager.layers?.get?.(id)?.module?.getStats?.();
+            return (
+              typeof stats?.appliedGeneration === 'number' ||
+              (stats !== null &&
+                typeof stats === 'object' &&
+                'appliedArea' in stats)
+            );
+          });
+        const isNamedVisualTarget =
+          visualRequest &&
+          !queryArgs.followUp &&
+          effectiveScope &&
+          (effectiveScope.kind === 'region' ||
+            effectiveScope.kind === 'area' ||
+            effectiveScope.kind === 'drawn' ||
+            effectiveScope.kind === 'annotation' ||
+            (effectiveScope.kind === 'radius' &&
+              effectiveScope.center &&
+              !effectiveScope.fromPointer &&
+              (Boolean(String(effectiveScope.name ?? '').trim()) ||
+                hasExplicitShow)));
+        const needsCoverageTargetOnly =
+          !isNamedVisualTarget &&
+          hasTrackedViewportLayer &&
+          !queryArgs.followUp &&
+          effectiveScope &&
+          (effectiveScope.kind === 'region' ||
+            effectiveScope.kind === 'area' ||
+            effectiveScope.kind === 'drawn' ||
+            effectiveScope.kind === 'annotation' ||
+            (effectiveScope.kind === 'radius' &&
+              effectiveScope.center &&
+              !effectiveScope.fromPointer));
+
+        if (isNamedVisualTarget || needsCoverageTargetOnly) {
+          if (effectiveScope.kind === 'region') {
+            let region = null;
+            try {
+              region = await resolveRegionRing(effectiveScope.name, {
+                signal: queryAbort.signal,
+              });
+            } catch (error) {
+              if (queryAbort.signal.aborted || !queryStillCurrent()) {
+                return cancelledAnswer();
+              }
+              throw error;
+            }
+            if (!queryStillCurrent()) return cancelledAnswer();
+            if (region?.error === 'region-timeout') {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: 'region-timeout',
+                error: `Looking up the boundary for "${effectiveScope.name}" is taking too long — ask again in a moment.`,
+                coverage: {
+                  layersQueried: [],
+                  scope: `region:${effectiveScope.name}:timeout`,
+                },
+              };
+            }
+            if (region?.needsClarification) {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: 'NEEDS_CLARIFICATION',
+                needsClarification: true,
+                query: effectiveScope.name,
+                candidates: region.candidates || [],
+                error:
+                  region.error ||
+                  `"${effectiveScope.name}" names more than one place — ask which one.`,
+                then: 'After the user picks, call resolve_area with that candidateId, then analyst_query with scope {kind:"area", areaId}.',
+                coverage: {
+                  layersQueried: [],
+                  scope: `region:${effectiveScope.name}:ambiguous`,
+                },
+              };
+            }
+            if (
+              !region ||
+              (!region.prepared && !region.geometry && !region.ring)
+            ) {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: 'REGION_UNRESOLVED',
+                error: `I couldn't resolve a boundary for "${effectiveScope.name}" — try a state, country, or a named natural region.`,
+                coverage: {
+                  layersQueried: [],
+                  scope: `region:${effectiveScope.name}:unresolved`,
+                },
+              };
+            }
+            preResolvedRegion = region;
+            autoFlyTarget = extractTargetFromRegion(region);
+          } else if (
+            effectiveScope.kind === 'area' ||
+            effectiveScope.kind === 'drawn' ||
+            effectiveScope.kind === 'annotation'
+          ) {
+            const found = await voiceAreas.resolveAreaScope(effectiveScope);
+            if (!queryStillCurrent()) return cancelledAnswer();
+            if (!found?.ok || !found.area?.prepared) {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: found?.code || 'AREA_UNKNOWN',
+                error: found?.error || 'That area is not available.',
+                coverage: {
+                  layersQueried: [],
+                  scope: `${effectiveScope.kind}:unresolved`,
+                },
+              };
+            }
+            preResolvedArea = found;
+            autoFlyTarget = extractTargetFromRegion(found.area);
+          } else if (
+            effectiveScope.kind === 'radius' &&
+            effectiveScope.center
+          ) {
+            autoFlyTarget = {
+              lat: Number(effectiveScope.center.lat),
+              lon: Number(effectiveScope.center.lon),
+              radiusKm: Number(effectiveScope.km) || 100,
+              label: effectiveScope.name || null,
+            };
+          }
+
+          if (
+            isNamedVisualTarget &&
+            autoFlyTarget &&
+            isTargetOutsideView(viewer, autoFlyTarget)
+          ) {
+            if (styleManager?.getCockpitState?.()?.active) {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: 'COCKPIT_CAMERA_LOCKED',
+                error:
+                  'Cannot move the camera to that location while Cockpit is active. Exit Cockpit first with control_cockpit{action:"exit"}.',
+              };
+            }
+            if (canAutoFlyViewer(viewer)) {
+              const rangeM = computeAutoFlyRangeM(autoFlyTarget);
+              const flyResult = await runGevAction(
+                'fly_to_location',
+                {
+                  latitude: autoFlyTarget.lat,
+                  longitude: autoFlyTarget.lon,
+                  ...(rangeM ? { rangeM } : {}),
+                  waitForArrival: true,
+                },
+                {
+                  ...runOptions,
+                  internalAutoFly: true,
+                  signal: queryAbort.signal,
+                  isCurrent: queryStillCurrent,
+                },
+              );
+              if (!queryStillCurrent() || flyResult?.cancelled) {
+                return cancelledAnswer();
+              }
+              if (flyResult?.ok !== true) {
+                return {
+                  ok: false,
+                  action: 'analyst_query',
+                  code: flyResult?.code || 'CAMERA_MOVE_FAILED',
+                  error:
+                    flyResult?.error ||
+                    `Could not frame ${autoFlyTarget.label || effectiveScope.name || 'that location'}.`,
+                };
+              }
+              didAutoFly = true;
+            }
+          }
+        }
+
+        // Reuse any pre-resolved region/area so we never double-fetch Nominatim.
+        const resolveRegionForRun = preResolvedRegion
+          ? async (regionName, opts) =>
+              regionName === effectiveScope?.name
+                ? preResolvedRegion
+                : resolveRegionRing(regionName, opts)
+          : resolveRegionRing;
+        const resolveAreaForRun = preResolvedArea
+          ? async (sc) =>
+              sc?.kind === effectiveScope?.kind &&
+              sc?.areaId === effectiveScope?.areaId &&
+              sc?.id === effectiveScope?.id
+                ? preResolvedArea
+                : voiceAreas.resolveAreaScope(sc)
+          : voiceAreas.resolveAreaScope;
+
+        const runEngineForCall = () =>
+          preResolvedRegion || preResolvedArea
+            ? createAnalystEngine(
+                analystProviders(viewer, dataManager, {
+                  placeSearch,
+                  resolveRegionRing: resolveRegionForRun,
+                  resolveAreaScope: resolveAreaForRun,
+                  isWarming: (layerKey) =>
+                    layerIsWarming(_layerEnabledAt, layerKey),
+                }),
+              )
+            : ensureAnalystEngine();
+
+        const ask = (engine, spec, opts = {}) =>
+          runAnalystQuery(
+            engine,
+            dataManager,
+            spec,
+            _layerEnabledAt,
+            queryStillCurrent,
+            queryAbort.signal,
+            opts,
+          );
+
+        // 3) Enable off layers if requested (or implied by explicit show!=list),
+        //    and wait for applied viewport coverage when layers were turned on
+        //    or when we auto-flew to a new destination for viewport-loaded data.
+        let turned = null;
+        let waitingLayers = [];
+        const offAtStart = requestedLayers
+          ? requestedLayers.filter(
+              (id) =>
+                dataManager?.layers?.has?.(id) && !dataManager.isEnabled?.(id),
+            )
+          : [];
+
+        if (offAtStart.length && shouldEnableLayers) {
+          const startedAt = Date.now();
+          const { turnedOn, failed } = await turnLayersOn(offAtStart, {
+            ...runOptions,
+            signal: queryAbort.signal,
+            isCurrent: queryStillCurrent,
+          });
+          if (!queryStillCurrent()) return cancelledAnswer();
+          const enabledIds = offAtStart.filter(
+            (layerId) => !failed.some((f) => f.layerId === layerId),
+          );
+          const expectedAtMs = worldClock.isLive() ? null : worldClock.now();
+          const readiness = await Promise.all(
+            enabledIds.map(async (layerId) => {
+              const remaining = Math.max(
+                0,
+                ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
+              );
+              const targetForLayer =
+                autoFlyTarget && voiceLayer(layerId)?.query?.viewportLoaded
+                  ? autoFlyTarget
+                  : null;
+              const outcome = await waitForLayerCoverageAtMost(
+                dataManager,
+                layerId,
+                {
+                  signal: queryAbort.signal,
+                  isCurrent: queryStillCurrent,
+                  target: targetForLayer,
+                  expectedAtMs,
+                  minGeneration: baselineGenerations.get(layerId) ?? 0,
+                  didMove: didAutoFly,
+                },
+                remaining,
+              );
+              return { layerId, ...outcome };
+            }),
+          );
+          waitingLayers = readiness.filter(({ status }) => status !== 'ready');
+          turned = {
+            layersTurnedOn: [
+              ...new Set([
+                ...turnedOn,
+                ...readiness.map(({ layerId }) => layerId),
+              ]),
+            ].filter((layerId) => dataManager.isEnabled?.(layerId)),
+            ...readinessFields(waitingLayers),
+            ...(failed.length ? { layersNotTurnedOn: failed } : {}),
+          };
+          if (failed.length === offAtStart.length) {
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'LAYER_OFF',
+              ...turned,
+              error: `${offAtStart.map(layerName).join(', ')} could not be turned on, so nothing was counted.`,
+            };
+          }
+          if (!queryStillCurrent()) return cancelledAnswer(turned);
+        }
+        if (requestedLayers && (autoFlyTarget || !worldClock.isLive())) {
+          // Already-enabled viewport-loaded layers (e.g. AIS vessels) must
+          // wait for an applied snapshot covering the target & clock even when
+          // the same request also turned on another layer or is non-visual!
+          const enabledInTurn = new Set(offAtStart);
+          const viewportLayers = requestedLayers.filter(
+            (id) =>
+              !enabledInTurn.has(id) &&
+              dataManager.isEnabled?.(id) &&
+              voiceLayer(id)?.query?.viewportLoaded === true,
+          );
+          if (viewportLayers.length) {
+            const startedAt = Date.now();
+            const expectedAtMs = worldClock.isLive() ? null : worldClock.now();
+            for (const layerId of viewportLayers) {
+              const mod = dataManager.layers?.get?.(layerId)?.module;
+              const stats = mod?.getStats?.();
+              if (stats && !stats.loading) {
+                const readyNow = evaluateLayerCoverage(stats, {
+                  target: autoFlyTarget,
+                  expectedAtMs,
+                  minGeneration: baselineGenerations.get(layerId) ?? 0,
+                  didMove: didAutoFly,
+                });
+                if (readyNow === 'waiting') {
+                  void Promise.resolve(
+                    mod.refreshIfMoved?.(viewer) ?? mod.update?.(viewer),
+                  ).catch(() => {});
+                }
+              }
+            }
+            const readiness = await Promise.all(
+              viewportLayers.map(async (layerId) => {
+                const remaining = Math.max(
+                  0,
+                  ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
+                );
+                const outcome = await waitForLayerCoverageAtMost(
+                  dataManager,
+                  layerId,
+                  {
+                    signal: queryAbort.signal,
+                    isCurrent: queryStillCurrent,
+                    target: autoFlyTarget,
+                    expectedAtMs,
+                    minGeneration: baselineGenerations.get(layerId) ?? 0,
+                    didMove: didAutoFly,
+                  },
+                  remaining,
+                );
+                return { layerId, ...outcome };
+              }),
+            );
+            if (!queryStillCurrent()) return cancelledAnswer(turned);
+            waitingLayers = [
+              ...waitingLayers,
+              ...readiness.filter(({ status }) => status !== 'ready'),
+            ];
+          }
+        }
+
+        // Handle unready destination / historical-timeline coverage honestly
+        // (never fake 0 or mix stale live viewport records into ready results!).
+        const unreadyForDestination =
+          (autoFlyTarget || !worldClock.isLive()) && waitingLayers.length > 0
+            ? waitingLayers.filter(
+                ({ layerId }) =>
+                  voiceLayer(layerId)?.query?.viewportLoaded === true,
+              )
+            : [];
+        if (
+          unreadyForDestination.length > 0 &&
+          requestedLayers &&
+          unreadyForDestination.length === requestedLayers.length
+        ) {
+          const allUnavailable = unreadyForDestination.every(
+            ({ status }) => status === 'unavailable',
+          );
+          const unready = readinessFields(unreadyForDestination);
+          if (!allUnavailable && !unready.layersStillLoading) {
+            // Nothing left loading: each layer either failed or has no data
+            // at the world clock's time. Say where the data is.
+            const failedIds = unready.layersUnavailable || [];
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'OUTSIDE_COVERAGE',
+              coverageStatus: 'outside_coverage',
+              complete: false,
+              count: null,
+              ...(turned || {}),
+              ...unready,
+              error: `${unready.coverageNote}${failedIds.length ? ` ${failedIds.map(layerName).join(', ')} ${failedIds.length > 1 ? 'are' : 'is'} unavailable right now.` : ''}`,
+            };
+          }
+          if (allUnavailable) {
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'FEED_UNAVAILABLE',
+              coverageStatus: 'unavailable',
+              complete: false,
+              count: null,
+              ...(turned || {}),
+              error: `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+            };
+          }
+          const loadingIds = unready.layersStillLoading;
+          if (visualRequest && queryStillCurrent()) {
+            const regionSpec = buildSpotlightRegionFromScope(
+              preResolvedRegion || preResolvedArea?.area || null,
+              effectiveScope,
+            );
+            const scopeName =
+              preResolvedRegion?.name ||
+              preResolvedArea?.area?.name ||
+              effectiveScope?.name ||
+              null;
+            const scopeLevel =
+              preResolvedRegion?.level || preResolvedArea?.area?.level || null;
+            const scopeLabel = scopeName
+              ? `over ${scopeName}`
+              : 'in the requested area';
+            const spotlight = applyAnalystSpotlight(
+              dataManager,
+              queryArgs,
+              {
+                items: [],
+                coverage: {
+                  layersQueried:
+                    unreadyForDestination.map(unansweredLayerEntry),
+                  scope: scopeName ? `region:${scopeName}` : 'loading',
+                },
+              },
+              {
+                spotlightMode,
+                resolvedScope:
+                  preResolvedRegion ||
+                  preResolvedArea?.area ||
+                  (autoFlyTarget
+                    ? {
+                        center: {
+                          lat: autoFlyTarget.lat,
+                          lon: autoFlyTarget.lon,
+                        },
+                        km: autoFlyTarget.radiusKm || 100,
+                        name: scopeName,
+                      }
+                    : null),
+                matched: [],
+                normalizedFilters: preValidatedFilters,
+                regionOverride: regionSpec,
+              },
+            );
+            return {
+              ok: true,
+              action: 'analyst_query',
+              show: showMode,
+              count: null,
+              complete: false,
+              coverageStatus: 'loading',
+              ...unready,
+              scopeLabel,
+              listed: 0,
+              items: [],
+              summary: { count: null },
+              display: {
+                scope: scopeLabel,
+                ...(scopeLevel ? { areaLevel: scopeLevel } : {}),
+                caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}${unready.layersUnavailable ? `; ${unready.layersUnavailable.map(layerName).join(', ')} unavailable` : ''}${unready.coverageNote ? `; ${unready.coverageNote}` : ''}`,
+              },
+              coverage: {
+                layersQueried: unreadyForDestination.map(unansweredLayerEntry),
+                records: { returned: 0, total: null, truncated: false },
+                scope: scopeName ? `region:${scopeName}` : 'loading',
+                followUp: false,
+              },
+              feedState: 'loading',
+              spotlight: summarizeSpotlightForModel(
+                spotlight,
+                preResolvedArea?.areaId || effectiveScope?.areaId || null,
+              ),
+              ...(didAutoFly ? { autoFlew: true } : {}),
+              ...(turned || {}),
+              layersStillLoading: loadingIds,
+            };
+          }
+          return {
+            ok: false,
+            action: 'analyst_query',
+            code: 'NOT_READY',
+            coverageStatus: 'loading',
+            complete: false,
+            count: null,
+            ...unready,
+            ...(turned || {}),
+            error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} still loading for the destination area; try again in a moment.${unready.coverageNote ? ` ${unready.coverageNote}` : ''}`,
+          };
+        }
+
+        // 4) Execute the query. For mixed-layer partial readiness, exclude
+        //    unready viewport-loaded layers so stale live/prior-viewport
+        //    records are never mixed into ready results (while keeping them
+        //    in `unanswered` and `layersStillLoading`). For view-scoped queries
+        //    that matched 0 in view, run the outsideView diagnostic read-only
+        //    (explicitly stripping show and spotlight so it NEVER writes
+        //    Spotlight or follow-up memory!).
+        const unreadyLayerSet = new Set(
+          unreadyForDestination.map(({ layerId }) => layerId),
+        );
+        const execQueryArgs =
+          unreadyLayerSet.size > 0 && Array.isArray(requestedLayers)
+            ? {
+                ...queryArgs,
+                layers: requestedLayers.filter(
+                  (id) => !unreadyLayerSet.has(id),
+                ),
+              }
+            : queryArgs;
+        // The layers left out, as they stand, for follow-up memory.
+        const extraUnanswered = unreadyForDestination;
+        const query = async () => {
+          const engine = runEngineForCall();
+          const answer = await ask(engine, execQueryArgs, {
+            spotlightMode,
+            showMode,
+            extraUnanswered,
+          });
+          // Sync follow-up memory onto the persistent engine when we used a
+          // pre-resolved temporary engine wrapper.
+          if (
+            answer?.ok === true &&
+            (preResolvedRegion || preResolvedArea) &&
+            queryStillCurrent() &&
+            engine !== analystEngine
+          ) {
+            analystEngine = engine;
+          }
+          if (
+            answer?.ok !== true ||
+            answer.count !== 0 ||
+            queryArgs.followUp ||
+            (queryArgs.scope?.kind && queryArgs.scope.kind !== 'view') ||
+            !queryStillCurrent()
+          )
+            return answer;
+          // Separate engine + explicit read-only show:'list' (no spotlight, no
+          // follow-up memory overwrite!).
+          const {
+            show: _stripShow,
+            spotlight: _stripSpotlight,
+            ...readOnlyArgs
+          } = execQueryArgs;
+          const outside = await ask(
+            createAnalystEngine(
+              analystProviders(viewer, dataManager, {
+                placeSearch,
+                resolveRegionRing,
+                resolveAreaScope: voiceAreas.resolveAreaScope,
+                isWarming: (layerKey) =>
+                  layerIsWarming(_layerEnabledAt, layerKey),
+              }),
+            ),
+            {
+              ...readOnlyArgs,
+              scope: { kind: 'anywhere' },
+              sortBy: 'distance',
+              sortDir: 'asc',
+              limit: OUTSIDE_VIEW_NEAREST,
+            },
+            { spotlightMode: null, showMode: 'list' },
+          );
+          if (outside?.ok !== true || !(outside.count > 0)) return answer;
+          return {
+            ...answer,
+            outsideView: {
+              count: outside.count,
+              ...(outside.complete === false ? { complete: false } : {}),
+              nearest: (outside.items || []).map((item) => ({
+                id: item.id ?? null,
+                lat: item.lat ?? null,
+                lon: item.lon ?? null,
+                distanceKm: rounded(item.distanceKm),
+                ...Object.fromEntries(
+                  (Array.isArray(queryArgs.filters) ? queryArgs.filters : [])
+                    .map((filter) => filter?.field)
+                    .filter((field) => field && field in item)
+                    .map((field) => [field, item[field]]),
+                ),
+              })),
+            },
+          };
+        };
+
+        const rawAnswer = await query();
+        if (!queryStillCurrent()) return cancelledAnswer(turned || {});
+        // The engine's read is the later one: a layer it read records from
+        // (play crossed into its data while the others loaded) is not
+        // also named as having none at the earlier time.
+        const engineRead = new Set(
+          (rawAnswer?.coverage?.layersQueried || [])
+            .filter(({ status }) => status === 'ok' || status === 'empty')
+            .map(({ layerKey }) => layerKey),
+        );
+        const {
+          layersOutsideCoverage: waitingOutside = [],
+          coverageNote: _waitingNote,
+          ...waiting
+        } = readinessFields(
+          waitingLayers.filter(
+            ({ layerId, status }) =>
+              status !== 'outside_coverage' || !engineRead.has(layerId),
+          ),
+        );
+        const loadingIds = waiting.layersStillLoading || [];
+        const outsideLayers = [
+          ...waitingOutside,
+          ...(rawAnswer?.layersOutsideCoverage || []).filter(
+            ({ layerKey }) =>
+              !waitingOutside.some((entry) => entry.layerKey === layerKey),
+          ),
+        ];
+        const partialUnready =
+          unreadyForDestination.length > 0 &&
+          requestedLayers &&
+          unreadyForDestination.length < requestedLayers.length;
+        const enriched = withViewLoadedSearch(
+          withFlightFilter(
+            {
+              ...rawAnswer,
+              ...(hasExplicitShow ? { show: showMode } : {}),
+              ...(didAutoFly ? { autoFlew: true } : {}),
+              ...waiting,
+              ...(outsideLayers.length
+                ? {
+                    layersOutsideCoverage: outsideLayers,
+                    coverageNote: coverageNoteOf(outsideLayers),
+                  }
+                : {}),
+              ...(partialUnready
+                ? {
+                    partial: true,
+                    complete: false,
+                    coverageStatus: 'partial',
+                    unanswered: [
+                      ...new Set([
+                        ...(rawAnswer.unanswered || []),
+                        ...unreadyForDestination.map(({ layerId }) => layerId),
+                      ]),
+                    ],
+                  }
+                : rawAnswer?.ok === true && rawAnswer.partial === true
+                  ? {
+                      complete: false,
+                      coverageStatus: 'partial',
+                    }
+                  : rawAnswer?.ok === true && !rawAnswer.coverageStatus
+                    ? {
+                        coverageStatus:
+                          rawAnswer.complete === false ? 'partial' : 'ready',
+                      }
+                    : {}),
+            },
+            args.layers,
+          ),
+          queryArgs,
+        );
+        // A refusal keeps the engine's code and words, with the words for
+        // every layer outside its time coverage, those this call left out
+        // of the engine's query too.
+        if (enriched?.ok !== true && enriched.coverageNote) {
+          const engineNote = rawAnswer?.coverageNote;
+          const error = String(enriched.error || '');
+          enriched.error =
+            engineNote && error.includes(engineNote)
+              ? error.replace(engineNote, enriched.coverageNote)
+              : `${error}${error ? ' ' : ''}${enriched.coverageNote}`;
+        }
+        if (turned) {
+          // Readiness as it stands after the engine's read (`waiting`).
+          const {
+            layersStillLoading: _turnedLoading,
+            layersUnavailable: _turnedUnavailable,
+            layersOutsideCoverage: _turnedOutside,
+            coverageNote: _turnedNote,
+            ...turnedRest
+          } = turned;
+          const answer = {
+            ...enriched,
+            ...turnedRest,
+            ...waiting,
+            ...(outsideLayers.length
+              ? {
+                  layersOutsideCoverage: outsideLayers,
+                  coverageNote: coverageNoteOf(outsideLayers),
+                }
+              : {}),
+          };
+          if (enriched?.ok !== true && loadingIds.length) {
+            return {
+              ...answer,
+              error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loadingIds.length > 1 ? 'they have' : 'it has'} loaded.${enriched.coverageNote ? ` ${enriched.coverageNote}` : ''}`,
+            };
+          }
+          return withLoadingZero(answer, loadingIds);
+        }
+        const off = layersOffIn(enriched);
+        if (!off.length) return withLoadingZero(enriched, loadingIds);
+        return {
+          ...enriched,
+          ...layersOffContext(off),
+          ...(enriched.code === 'LAYER_OFF'
+            ? { error: layersOffError(off) }
+            : {}),
+        };
+      } finally {
+        offSpotlightClear();
+        analystInvalidateListeners.delete(onInvalidate);
+        runOptions.signal?.removeEventListener?.('abort', onOuterAbort);
+      }
     }
 
     if (name === 'spotlight_entities') {
+      invalidateAnalystQueries();
       return runSpotlightEntities(dataManager, args);
     }
 
     if (name === 'clear_spotlight') {
+      // Invalidate any pending analyst_query writes even if Spotlight wasn't
+      // active yet!
+      invalidateAnalystQueries();
       return runClearSpotlight();
     }
 
@@ -3099,6 +4120,7 @@ export function createGevActionRunner({
     }
 
     if (name === 'control_time') {
+      if (args.action && args.action !== 'status') invalidateAnalystQueries();
       return controlTime(args, {
         store: useWorldTimeStore(applicationPinia()),
         // A playing scene sets the clock itself.
@@ -3134,6 +4156,14 @@ export function createGevActionRunner({
     if (name === 'control_scene') {
       return controlScene(sceneDirector, args);
     }
+
+    if (name === 'run_workflow')
+      return runWorkflowAction(workflows, args, {
+        placeSearch,
+        areaOf: (areaId) => voiceAreas.store.get(areaId),
+        signal: runOptions.signal,
+        origin: runOptions.textChat === true ? 'chat' : 'voice',
+      });
 
     if (name === 'control_cctv') {
       const action = String(args.action || '').toLowerCase();
@@ -3189,9 +4219,78 @@ export function createGevActionRunner({
         FRAME_TARGETS.get(targetRaw) ||
         normalizeLayerId(targetRaw) ||
         'flights';
-      return withLayersOn('frame_overhead', [layerId], runOptions, () =>
-        frameOverhead(viewer, dataManager, styleManager, args),
-      );
+      return withLayersOn('frame_overhead', [layerId], runOptions, async () => {
+        // It counts what the layer holds: a layer holding nothing yet is
+        // waited for (its data at the world clock's time, away from live),
+        // and still loading after that says so rather than "none within"
+        // the radius. A layer already holding records is framed at once; one
+        // whose read failed is framed as it stands, without the wait. Only a
+        // layer following the clock is waited for at the clock's time.
+        const stats = dataManager.isEnabled?.(layerId)
+          ? dataManager.layers?.get?.(layerId)?.module?.getStats?.()
+          : null;
+        if (
+          stats &&
+          typeof stats === 'object' &&
+          !(Number(stats.count) > 0) &&
+          // A failed read is framed as it stands, unless the clock is outside
+          // the layer's coverage: the wait then answers that at once.
+          (layerFeedState(stats) !== 'unavailable' ||
+            timeOutsideCoverage(
+              stats,
+              worldClock.isLive() ? null : worldClock.now(),
+            ))
+        ) {
+          const outcome = await waitForLayerCoverageAtMost(
+            dataManager,
+            layerId,
+            {
+              signal: runOptions.signal,
+              isCurrent: runOptions.isCurrent,
+              expectedAtMs:
+                worldClock.isLive() || !worldClock.follows(layerId)
+                  ? null
+                  : worldClock.now(),
+            },
+            LAYER_ON_WAIT_MS,
+          );
+          const { status } = outcome;
+          if (status === 'outside_coverage' && outcome.coverage) {
+            const entry = outsideCoverageEntry(
+              layerId,
+              outcome.coverage,
+              outcome.atMs ?? worldClock.now(),
+              layerName(layerId),
+            );
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              code: 'OUTSIDE_COVERAGE',
+              layerId,
+              layersOutsideCoverage: [entry],
+              coverageNote: entry.note,
+              error: `${entry.note} Nothing was framed.`,
+            };
+          }
+          if (status === 'cancelled' || !current())
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              cancelled: true,
+              error: 'This request was superseded.',
+            };
+          if (status === 'loading')
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              code: 'NOT_READY',
+              layerId,
+              layersStillLoading: [layerId],
+              error: `${layerName(layerId)} is on and still loading, so nothing was framed yet; frame_overhead again answers once it has loaded.`,
+            };
+        }
+        return frameOverhead(viewer, dataManager, styleManager, args);
+      });
     }
 
     if (name === 'annotate_map') {
@@ -3454,6 +4553,8 @@ function rounded(value) {
 const FAR_MATCHES_LISTED = 3;
 /** Nearest matches outside the view a view-scoped empty answer lists. */
 const OUTSIDE_VIEW_NEAREST = 3;
+/** How far from the place a nearest-aircraft search reaches when its view has none. */
+const NEAREST_AIRCRAFT_REACH_KM = 50;
 /**
  * Layers that load only around the view, with the catalog tool that reads the
  * same live feed in any area and the fields a destination filter names.
@@ -3520,7 +4621,7 @@ function selectedCockpitTarget(dataManager) {
 
 // Abuse guards: a single tool call may not request more than this many marks,
 // each route no more waypoints than this, and free-text fields are clamped so a
-// runaway model call can't drive unbounded geocode/Overpass/OSRM/DOM work. These
+// runaway model call can't drive unbounded geocode/Overpass/routing/DOM work. These
 // mirror the tool-schema caps (defense-in-depth: a direct or schema-ignoring call
 // is still bounded here).
 const MAX_ANNOTATIONS_PER_CALL = 24;
@@ -3858,7 +4959,8 @@ export async function controlCctv(
       .trim()
       .toLowerCase();
     if (!query) throw new Error('control_cctv select needs cameraQuery');
-    const cams = cctv.getUIState?.()?.cameras || [];
+    const cams =
+      cctv.getAnalystRecords?.() ?? cctv.getUIState?.()?.cameras ?? [];
     const match =
       cams.find((cam) => String(cam.id || '').toLowerCase() === query) ||
       cams.find((cam) => String(cam.name || '').toLowerCase() === query) ||
@@ -4622,6 +5724,618 @@ export function formatTrackedEntityLabel(found, query = '') {
   );
 }
 
+/** Valid `analyst_query.show` modes. */
+const ANALYST_SHOW_MODES = Object.freeze(['list', 'highlight', 'only', 'hide']);
+
+/** Map `analyst_query.show` to Spotlight's 3-state mode (null for `list`). */
+const ANALYST_SHOW_TO_SPOTLIGHT_MODE = Object.freeze({
+  list: null,
+  highlight: 'spotlight',
+  only: 'isolate',
+  hide: 'exclude',
+});
+
+function normalizeLongitudeDeg(lon) {
+  let x = lon;
+  while (x > 180) x -= 360;
+  while (x < -180) x += 360;
+  return x;
+}
+
+function bboxEnclosingRadiusKm(center, bbox) {
+  if (!center || !Array.isArray(bbox) || bbox.length !== 4) return null;
+  const [west, south, east, north] = bbox;
+  if (![west, south, east, north].every(Number.isFinite)) return null;
+  const corners = [
+    { lat: south, lon: west },
+    { lat: south, lon: east },
+    { lat: north, lon: west },
+    { lat: north, lon: east },
+  ];
+  let maxKm = 0;
+  for (const pt of corners) {
+    const d = greatCircleKm(center, pt);
+    if (Number.isFinite(d) && d > maxKm) maxKm = d;
+  }
+  return maxKm > 0 ? maxKm : null;
+}
+
+function bboxFromRegionCoords(region) {
+  const polys = [];
+  if (Array.isArray(region?.ring) && region.ring.length >= 3) {
+    polys.push([region.ring]);
+  } else if (region?.geometry?.type === 'Polygon') {
+    polys.push(region.geometry.coordinates);
+  } else if (region?.geometry?.type === 'MultiPolygon') {
+    polys.push(...region.geometry.coordinates);
+  } else if (Array.isArray(region?.polygons)) {
+    polys.push(...region.polygons);
+  }
+  const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  let prevLon = null;
+  for (const poly of polys) {
+    const outer = Array.isArray(poly?.[0]) ? poly[0] : [];
+    for (const pt of outer) {
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      let lon = Number(pt[0]);
+      const lat = Number(pt[1]);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+      if (prevLon !== null) {
+        while (lon - prevLon > 180) lon -= 360;
+        while (lon - prevLon < -180) lon += 360;
+      }
+      prevLon = lon;
+      if (lon < west) west = lon;
+      if (lon > east) east = lon;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+    }
+  }
+  if (![west, south, east, north].every(Number.isFinite)) return null;
+  if (east - west >= 360) return [-180, south, 180, north];
+  return [wrapLon(west), south, wrapLon(east), north];
+}
+
+function extractTargetFromRegion(region) {
+  if (!region || typeof region !== 'object') return null;
+  const coordsBbox = bboxFromRegionCoords(region);
+  const bbox =
+    coordsBbox ??
+    (Array.isArray(region.bbox) && region.bbox.length === 4
+      ? region.bbox.map(Number)
+      : Array.isArray(region.prepared?.bbox) &&
+          region.prepared.bbox.length === 4
+        ? region.prepared.bbox.map(Number)
+        : null);
+  const validBbox = bbox && bbox.every(Number.isFinite) ? bbox : null;
+  const explicitRadiusKm = Number(region.radiusKm ?? region.km);
+  if (
+    region.center &&
+    Number.isFinite(Number(region.center.lat)) &&
+    Number.isFinite(Number(region.center.lon))
+  ) {
+    const center = {
+      lat: Number(region.center.lat),
+      lon: Number(region.center.lon),
+    };
+    // Radial scopes (e.g. approximate waterways with center + radiusKm)
+    // query a circle of radiusKm, NOT the place's raw gazetteer bbox.
+    if (Number.isFinite(explicitRadiusKm) && explicitRadiusKm > 0) {
+      return {
+        lat: center.lat,
+        lon: center.lon,
+        radiusKm: explicitRadiusKm,
+        label: region.name || null,
+      };
+    }
+    const radiusKm = bboxEnclosingRadiusKm(center, validBbox);
+    return {
+      lat: center.lat,
+      lon: center.lon,
+      ...(Number.isFinite(radiusKm) && radiusKm > 0 ? { radiusKm } : {}),
+      ...(validBbox ? { bbox: validBbox } : {}),
+      label: region.name || null,
+    };
+  }
+  if (validBbox) {
+    const [west, south, east, north] = validBbox;
+    const lat = (south + north) / 2;
+    const lon =
+      west <= east
+        ? (west + east) / 2
+        : normalizeLongitudeDeg((west + east + 360) / 2);
+    const radiusKm =
+      Number.isFinite(explicitRadiusKm) && explicitRadiusKm > 0
+        ? explicitRadiusKm
+        : bboxEnclosingRadiusKm({ lat, lon }, validBbox);
+    return {
+      lat,
+      lon,
+      ...(Number.isFinite(radiusKm) && radiusKm > 0 ? { radiusKm } : {}),
+      bbox: validBbox,
+      label: region.name || null,
+    };
+  }
+  return null;
+}
+
+function isTargetOutsideView(viewer, target) {
+  if (
+    !viewer ||
+    !target ||
+    !Number.isFinite(target.lat) ||
+    !Number.isFinite(target.lon)
+  ) {
+    return false;
+  }
+  const viewBox = cameraViewBox(viewer);
+  if (
+    Array.isArray(viewBox) &&
+    viewBox.length === 4 &&
+    viewBox.every(Number.isFinite)
+  ) {
+    const [west, south, east, north] = viewBox;
+    const inLat = target.lat >= south && target.lat <= north;
+    const inLon =
+      west > east
+        ? target.lon >= west || target.lon <= east
+        : target.lon >= west && target.lon <= east;
+    if (!inLat || !inLon) return true;
+  }
+  try {
+    const pose = cameraOf(viewer).pose();
+    if (pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon)) {
+      const altKm = Number.isFinite(pose.height) ? pose.height / 1000 : 1000;
+      const viewRadiusKm = Math.max(25, Math.min(2500, altKm * 1.6));
+      const distKm = greatCircleKm(
+        { lat: pose.lat, lon: pose.lon },
+        { lat: target.lat, lon: target.lon },
+      );
+      if (distKm > viewRadiusKm) return true;
+    }
+  } catch {
+    /* Minimal test viewer without camera pose */
+  }
+  return false;
+}
+
+function canAutoFlyViewer(viewer) {
+  if (!viewer) return false;
+  const cam = findCamera(viewer);
+  return Boolean(
+    typeof cam?.flyTo === 'function' || typeof cam?.flyToBounds === 'function',
+  );
+}
+
+function computeAutoFlyRangeM(target) {
+  if (!target) return null;
+  if (Number.isFinite(target.radiusKm) && target.radiusKm > 0) {
+    return Math.max(
+      100_000,
+      Math.min(8_000_000, Math.round(target.radiusKm * 3_500)),
+    );
+  }
+  if (Array.isArray(target.bbox) && target.bbox.length === 4) {
+    const [west, south, east, north] = target.bbox;
+    const midLat = (south + north) / 2;
+    const latSpanKm = Math.abs(north - south) * 111.32;
+    const rawLon = Math.abs(east - west);
+    const lonSpanDeg = west > east ? 360 - rawLon : rawLon;
+    const lonSpanKm =
+      lonSpanDeg * 111.32 * Math.max(0.15, Math.cos((midLat * Math.PI) / 180));
+    const spanKm = Math.max(latSpanKm, lonSpanKm);
+    if (Number.isFinite(spanKm) && spanKm > 0) {
+      return Math.max(
+        100_000,
+        Math.min(12_000_000, Math.round(spanKm * 2_200)),
+      );
+    }
+  }
+  return null;
+}
+
+function buildSpotlightRegionFromScope(resolvedScope, rawScope = null) {
+  if (resolvedScope && typeof resolvedScope === 'object') {
+    const label =
+      typeof resolvedScope.name === 'string' && resolvedScope.name.trim()
+        ? resolvedScope.name.trim().slice(0, 80)
+        : typeof rawScope?.name === 'string' && rawScope.name.trim()
+          ? rawScope.name.trim().slice(0, 80)
+          : null;
+    if (
+      resolvedScope.center &&
+      Number.isFinite(Number(resolvedScope.center.lat)) &&
+      Number.isFinite(Number(resolvedScope.center.lon)) &&
+      Number.isFinite(Number(resolvedScope.radiusKm ?? resolvedScope.km)) &&
+      Number(resolvedScope.radiusKm ?? resolvedScope.km) > 0
+    ) {
+      return {
+        ...(label ? { label } : {}),
+        center: {
+          lat: Number(resolvedScope.center.lat),
+          lon: Number(resolvedScope.center.lon),
+        },
+        radiusKm: Number(resolvedScope.radiusKm ?? resolvedScope.km),
+      };
+    }
+    if (
+      Array.isArray(resolvedScope.geometry) &&
+      resolvedScope.geometry.length > 0
+    ) {
+      return {
+        ...(label ? { label } : {}),
+        polygons: resolvedScope.geometry,
+      };
+    }
+    if (Array.isArray(resolvedScope.ring) && resolvedScope.ring.length >= 3) {
+      return {
+        ...(label ? { label } : {}),
+        polygons: [[resolvedScope.ring]],
+      };
+    }
+    if (
+      Array.isArray(resolvedScope.bbox) &&
+      resolvedScope.bbox.length === 4 &&
+      resolvedScope.bbox.every((n) => Number.isFinite(Number(n)))
+    ) {
+      return {
+        ...(label ? { label } : {}),
+        bbox: resolvedScope.bbox.map(Number),
+      };
+    }
+  }
+  return null;
+}
+
+const SPOTLIGHT_CAPABLE_LAYERS = new Set([
+  'flights',
+  'military',
+  'ais-live-vessels',
+  'satellites',
+  'earthquakes',
+  'local-firms',
+]);
+
+function summarizeSpotlightForModel(state, areaId = null) {
+  if (!state || typeof state !== 'object') return null;
+  return {
+    active: Boolean(state.active),
+    mode: state.mode || 'spotlight',
+    label: state.label || null,
+    layerKey: state.layerKey || null,
+    layers: Array.isArray(state.layers) ? state.layers : [],
+    matchCount: Number.isFinite(state.matchCount) ? state.matchCount : 0,
+    ...(Number.isFinite(state.revision) ? { revision: state.revision } : {}),
+    ...(areaId ? { areaId } : {}),
+  };
+}
+
+function areaCoversTarget(area, target) {
+  if (!target) return true;
+  // `null` explicitly represents a global snapshot (every vessel).
+  if (area === null) return true;
+  if (!area || typeof area !== 'object') return false;
+  const targetBbox =
+    Array.isArray(target.bbox) &&
+    target.bbox.length === 4 &&
+    target.bbox.every(Number.isFinite)
+      ? target.bbox
+      : null;
+  // Production AIS `vesselViewArea()` returns `{ lat, lon, radiusKm }`.
+  const needRadiusKm =
+    Number.isFinite(Number(target.radiusKm)) && Number(target.radiusKm) > 0
+      ? Number(target.radiusKm)
+      : targetBbox
+        ? (bboxEnclosingRadiusKm(target, targetBbox) ?? 0)
+        : 0;
+  const lat = Number(area.lat);
+  const lon = Number(area.lon);
+  const radiusKm = Number(area.radiusKm);
+  if (
+    area.lat !== undefined &&
+    area.lon !== undefined &&
+    area.radiusKm !== undefined &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Number.isFinite(radiusKm) &&
+    radiusKm > 0
+  ) {
+    const areaCenter = { lat, lon };
+    if (targetBbox) {
+      const [tWest, tSouth, tEast, tNorth] = targetBbox;
+      const pts = [
+        target,
+        { lat: tSouth, lon: tWest },
+        { lat: tSouth, lon: tEast },
+        { lat: tNorth, lon: tWest },
+        { lat: tNorth, lon: tEast },
+      ];
+      return pts.every((pt) => greatCircleKm(areaCenter, pt) <= radiusKm);
+    }
+    return greatCircleKm(areaCenter, target) + needRadiusKm <= radiusKm;
+  }
+  const west = Number(area.west);
+  const south = Number(area.south);
+  const east = Number(area.east);
+  const north = Number(area.north);
+  if (
+    area.west !== undefined &&
+    area.south !== undefined &&
+    area.east !== undefined &&
+    area.north !== undefined &&
+    [west, south, east, north].every(Number.isFinite)
+  ) {
+    const span = west > east ? 360 - west + east : east - west;
+    const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+    const inLonRange = (x) =>
+      west > east ? x >= west || x <= east : x >= west && x <= east;
+    if (targetBbox) {
+      const [tWest, tSouth, tEast, tNorth] = targetBbox;
+      if (tSouth < south || tNorth > north) return false;
+      const tSpan = tWest > tEast ? 360 - tWest + tEast : tEast - tWest;
+      if (span < tSpan) return false;
+      return (
+        inLonRange(wrapLon(target.lon)) &&
+        inLonRange(wrapLon(tWest)) &&
+        inLonRange(wrapLon(tEast))
+      );
+    }
+    const padLat = needRadiusKm > 0 ? needRadiusKm / 111.32 : 0;
+    const padLon =
+      needRadiusKm > 0
+        ? needRadiusKm /
+          (111.32 * Math.max(0.1, Math.cos((target.lat * Math.PI) / 180)))
+        : 0;
+    if (target.lat - padLat < south || target.lat + padLat > north)
+      return false;
+    if (span < 2 * padLon) return false;
+    return (
+      inLonRange(wrapLon(target.lon)) &&
+      inLonRange(wrapLon(target.lon - padLon)) &&
+      inLonRange(wrapLon(target.lon + padLon))
+    );
+  }
+  // Unknown or incomplete footprint shapes must never masquerade as ready.
+  return false;
+}
+
+/**
+ * Evaluate whether a layer's stats show an applied snapshot covering `target`
+ * and `expectedAtMs`. Returns `'ready' | 'unavailable' | 'outside_coverage' |
+ * 'waiting'`: `'outside_coverage'` when the layer's time coverage is known
+ * (`timeCoverage`) and `expectedAtMs` is outside it, so waiting would never
+ * bring data; `'unavailable'` when its read failed (status `'unavailable'` or
+ * `'error'`).
+ */
+function evaluateLayerCoverage(
+  stats,
+  {
+    target = null,
+    expectedAtMs = null,
+    minGeneration = 0,
+    didMove = false,
+  } = {},
+) {
+  if (!stats || typeof stats !== 'object') return 'waiting';
+  if (stats.keyRequired === true) return 'unavailable';
+  if (timeOutsideCoverage(stats, expectedAtMs)) return 'outside_coverage';
+  if (stats.status === 'unavailable' || stats.status === 'error') {
+    return 'unavailable';
+  }
+  const tracksApplied =
+    typeof stats.appliedGeneration === 'number' || 'appliedArea' in stats;
+  if (tracksApplied) {
+    if ((stats.appliedGeneration || 0) === 0 && !('appliedArea' in stats)) {
+      return 'waiting';
+    }
+    // A healthy empty AIS snapshot legitimately has `lastUpdate: null` while
+    // `appliedGeneration > 0` proves a snapshot has been applied.
+    if ((stats.appliedGeneration || 0) === 0 && stats.lastUpdate == null) {
+      return 'waiting';
+    }
+    if (expectedAtMs !== null) {
+      if (typeof stats.timelineKnowsAt === 'function') {
+        if (stats.timelineKnowsAt(expectedAtMs) !== true) return 'waiting';
+      } else if ('appliedAtMs' in stats && stats.appliedAtMs !== expectedAtMs) {
+        return 'waiting';
+      }
+    } else if ('appliedAtMs' in stats && stats.appliedAtMs !== null) {
+      return 'waiting';
+    }
+    if (target) {
+      if (!areaCoversTarget(stats.appliedArea, target)) return 'waiting';
+    }
+    if (
+      didMove &&
+      (stats.appliedGeneration || 0) <= minGeneration &&
+      stats.loading === true
+    ) {
+      return 'waiting';
+    }
+  } else {
+    if (stats.lastUpdate == null) return 'waiting';
+    if (didMove && stats.loading === true) {
+      return 'waiting';
+    }
+  }
+  return 'ready';
+}
+
+/** Whether a coverage check has settled: waiting longer changes nothing. */
+const coverageSettled = (state) =>
+  state === 'ready' || state === 'unavailable' || state === 'outside_coverage';
+
+/**
+ * Where a layer stands for the target and the world clock's time now: its
+ * evaluateLayerCoverage state, with the layer's time coverage and the time
+ * it was judged at when that time is outside it.
+ * @returns {{status: 'ready'|'unavailable'|'outside_coverage'|'waiting',
+ *   coverage?: {start: number, end: number|null}, atMs?: number}}
+ */
+function layerCoverageNow(
+  dataManager,
+  layerId,
+  {
+    target = null,
+    expectedAtMs = null,
+    minGeneration = 0,
+    didMove = false,
+  } = {},
+) {
+  try {
+    const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+    const status = evaluateLayerCoverage(stats, {
+      target,
+      expectedAtMs,
+      minGeneration,
+      didMove,
+    });
+    const coverage =
+      status === 'outside_coverage'
+        ? timeOutsideCoverage(stats, expectedAtMs)
+        : null;
+    return coverage ? { status, coverage, atMs: expectedAtMs } : { status };
+  } catch {
+    return { status: 'waiting' };
+  }
+}
+
+/**
+ * Wait for a layer to hold an applied snapshot covering the target viewport
+ * and world clock (not a pre-fetch `lastArea` or stale prior viewport). A
+ * layer whose time coverage does not reach `expectedAtMs` answers with
+ * `'outside_coverage'`, that `coverage` and the time judged (`atMs`). Away
+ * from live, the world clock's notices (a layer's coverage becoming known,
+ * a read at the time failing) are checked as well as the manager's.
+ * @returns {Promise<{status: 'ready'|'loading'|'unavailable'|'outside_coverage'|'cancelled',
+ *   coverage?: {start: number, end: number|null}, atMs?: number}>}
+ */
+function waitForLayerCoverage(
+  dataManager,
+  layerId,
+  {
+    signal = null,
+    isCurrent = null,
+    target = null,
+    expectedAtMs = null,
+    minGeneration = 0,
+    didMove = false,
+  } = {},
+) {
+  // The last check: its outcome is the answer once it settles.
+  let last = { status: 'waiting' };
+  const check = () => {
+    last = layerCoverageNow(dataManager, layerId, {
+      target,
+      expectedAtMs,
+      minGeneration,
+      didMove,
+    });
+    return last.status;
+  };
+  const settles = coverageSettled;
+  const outcome = (status) => (status === last.status ? last : { status });
+  if (signal?.aborted || (typeof isCurrent === 'function' && !isCurrent())) {
+    return Promise.resolve({ status: 'cancelled' });
+  }
+  const initial = check();
+  if (settles(initial)) return Promise.resolve(outcome(initial));
+  if (typeof dataManager.subscribeActivity !== 'function') {
+    return Promise.resolve({ status: 'loading' });
+  }
+  return new Promise((resolve) => {
+    const offs = [];
+    let settled = false;
+    const done = (status) => {
+      if (settled) return;
+      settled = true;
+      for (const off of offs) off?.();
+      resolve(outcome(status));
+    };
+    const onAbort = () => done('cancelled');
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    offs.push(() => signal?.removeEventListener?.('abort', onAbort));
+    offs.push(
+      dataManager.subscribeActivity((change) => {
+        if (typeof isCurrent === 'function' && !isCurrent()) {
+          return done('cancelled');
+        }
+        if (!dataManager.isEnabled?.(layerId)) return done('unavailable');
+        const state = check();
+        if (settles(state)) return done(state);
+        if (
+          change?.type === 'data-updated' &&
+          change.layerId === layerId &&
+          !target &&
+          !didMove
+        ) {
+          const after = check();
+          if (settles(after)) done(after);
+        }
+      }),
+    );
+    offs.push(
+      dataManager.subscribe?.((change) => {
+        if (change?.layerId !== layerId) return;
+        if (change.type === 'refresh-failed' || change.enabled === false) {
+          done('unavailable');
+        }
+      }),
+    );
+    if (expectedAtMs !== null)
+      offs.push(
+        worldClock.subscribe(() => {
+          if (typeof isCurrent === 'function' && !isCurrent())
+            return done('cancelled');
+          const state = check();
+          if (settles(state)) done(state);
+        }),
+      );
+  });
+}
+
+/**
+ * waitForLayerCoverage for at most `ms`. At the deadline the layer is
+ * checked once more, so a layer whose coverage became known or whose read
+ * failed with nothing announcing it still answers as it stands; else it is
+ * `'loading'`.
+ */
+async function waitForLayerCoverageAtMost(dataManager, layerId, options, ms) {
+  let outcome = { status: 'loading' };
+  // The wait's own cancellation: the deadline winning ends it too, so
+  // nothing it listens to outlives the question.
+  const own = new AbortController();
+  const outer = options.signal;
+  const cancel = () => own.abort();
+  outer?.addEventListener?.('abort', cancel, { once: true });
+  let settled = false;
+  await waitAtMost(
+    waitForLayerCoverage(dataManager, layerId, {
+      ...options,
+      signal: own.signal,
+    }).then((res) => {
+      if (!settled) outcome = res;
+    }),
+    ms,
+    outer,
+  );
+  settled = true;
+  own.abort();
+  outer?.removeEventListener?.('abort', cancel);
+  if (
+    outcome.status !== 'loading' ||
+    options.signal?.aborted ||
+    (typeof options.isCurrent === 'function' && !options.isCurrent())
+  )
+    return outcome;
+  const now = layerCoverageNow(dataManager, layerId, options);
+  return coverageSettled(now.status) ? now : outcome;
+}
+
 /**
  * Wait for a layer just switched on to report its first data: its stats name
  * an update, or its next update lands. Bounded by that update, the layer
@@ -4633,49 +6347,9 @@ function waitForLayerFirstData(
   layerId,
   { signal = null, isCurrent = null } = {},
 ) {
-  const reported = () => {
-    try {
-      const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
-      return stats?.lastUpdate != null;
-    } catch {
-      return false;
-    }
-  };
-  if (reported()) return Promise.resolve(true);
-  if (typeof dataManager.subscribeActivity !== 'function' || signal?.aborted)
-    return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const offs = [];
-    let settled = false;
-    const done = (value) => {
-      if (settled) return;
-      settled = true;
-      for (const off of offs) off?.();
-      resolve(value);
-    };
-    const onAbort = () => done(false);
-    signal?.addEventListener?.('abort', onAbort, { once: true });
-    offs.push(() => signal?.removeEventListener?.('abort', onAbort));
-    offs.push(
-      dataManager.subscribeActivity((change) => {
-        if (
-          !dataManager.isEnabled?.(layerId) ||
-          (typeof isCurrent === 'function' && !isCurrent())
-        )
-          return done(false);
-        if (reported()) return done(true);
-        if (change?.type === 'data-updated' && change.layerId === layerId)
-          done(reported());
-      }),
-    );
-    offs.push(
-      dataManager.subscribe?.((change) => {
-        if (change?.layerId !== layerId) return;
-        if (change.type === 'refresh-failed' || change.enabled === false)
-          done(false);
-      }),
-    );
-  });
+  return waitForLayerCoverage(dataManager, layerId, { signal, isCurrent }).then(
+    ({ status }) => status === 'ready',
+  );
 }
 
 /** Finds and tracks/selects an entity by spoken query across layer families. */
@@ -6189,6 +7863,7 @@ async function requestStreetLevel(
       providerName,
       label,
       armed: true,
+      ...(snapshot.consentRequired === true ? { consentRequired: true } : {}),
       flew: location !== null,
       ...(location ? { location: location.label } : {}),
     };
@@ -6277,6 +7952,26 @@ async function requestStreetLevel(
         location,
         aim: 'sky',
       });
+    // The source waits for the viewer's permission
+    // (src/privacy/externalMedia.js): the request waits too, armed for the
+    // notice, and the host reads why.
+    if (after.consentRequired === true) {
+      if (!dockedReplacement)
+        layerModule.armNearest?.(point, {
+          providerIds: [provider],
+          ...(snapshot.groundClick === true
+            ? { radiusM: STREET_LEVEL_WIDE_RADIUS_M }
+            : {}),
+          waitsForConsent: true,
+        });
+      return fail(
+        'imagery',
+        street.error ||
+          after.error ||
+          `${providerName} imagery could not be opened`,
+        { location, imageryError: true, consentRequired: true },
+      );
+    }
     // The source or the viewer failed: an error, not missing coverage.
     if (street.nearestOutcome !== 'empty')
       return fail(
@@ -6642,24 +8337,59 @@ async function flyToRequestedLocation(
     if (generation === false) return cancelled(query);
     onProgress('search', query);
     const managedDeferred = typeof reassertDeferred === 'function';
-    const destination = await searchNavigation(viewer, query, {
-      placeSearch,
-      signal,
-      ...(searchBias ? { bias: searchBias } : {}),
-      ...(rangeM ? { range: rangeM } : {}),
-      forceClose: args.viewMode === 'close',
-      // 'overview' frames the geocode viewport even for precise-place results —
-      // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
-      viewMode: args.viewMode || null,
-      duration: 2.2,
-      ...arrivalHooks,
-      beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
-      onStart: () => {
-        onFlightStart?.();
-        if (!managedDeferred) onStart?.();
-      },
-    });
+    // What the place search answered, so a miss and an outage are told
+    // apart; a partial match that names something else is no match to fly
+    // to. The service itself goes on to the search, and to its nearby
+    // recovery, unchanged.
+    let lookup = null;
+    let destination;
+    try {
+      destination = await searchNavigation(viewer, query, {
+        placeSearch,
+        screenGeocode: (outcome) => {
+          lookup = exactPlace(outcome, query);
+          return lookup;
+        },
+        signal,
+        ...(searchBias ? { bias: searchBias } : {}),
+        ...(rangeM ? { range: rangeM } : {}),
+        forceClose: args.viewMode === 'close',
+        // 'overview' frames the geocode viewport even for precise-place results —
+        // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
+        viewMode: args.viewMode || null,
+        duration: 2.2,
+        ...arrivalHooks,
+        beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
+        onStart: () => {
+          onFlightStart?.();
+          if (!managedDeferred) onStart?.();
+        },
+      });
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+      lookup = { place: null, answered: false };
+      destination = null;
+    }
     if (destination?.cancelled) return cancelled(query);
+    if (!destination)
+      return lookup?.answered === false
+        ? {
+            ok: false,
+            action: 'fly_to_location',
+            code: 'PLACE_SEARCH_UNAVAILABLE',
+            query,
+            label: query,
+            error: PLACE_SEARCH_DOWN,
+          }
+        : {
+            ok: false,
+            action: 'fly_to_location',
+            code: 'PLACE_NOT_FOUND',
+            query,
+            label: query,
+            error: `No place called ${query} was found.`,
+            next: 'Try a nearby city or a street address.',
+          };
     const response = {
       ok: Boolean(destination),
       action: 'fly_to_location',
@@ -6671,6 +8401,12 @@ async function flyToRequestedLocation(
         : {}),
       navigationMode: destination?.navigationMode || null,
       rangeM: destination?.rangeM || rangeM || null,
+      // Flown to a place that matches the name only in part ("Tokio").
+      ...(lookup?.place?.partial_match === true &&
+      destination?.latitude === lookup.place.lat &&
+      destination?.longitude === lookup.place.lng
+        ? { approximate: true }
+        : {}),
     };
     return afterArrival(response, response.label);
   }
@@ -6678,6 +8414,73 @@ async function flyToRequestedLocation(
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
   );
+}
+
+/** What a fly-to says when the place search does not answer. */
+const PLACE_SEARCH_DOWN =
+  "Place search isn't answering right now; try again in a moment.";
+
+/** Words too common to tie a place found to the name asked. */
+const PLACE_STOPWORDS = new Set(['the', 'of', 'in', 'at', 'on', 'and']);
+
+/** A name's words, lowercased and without accents. */
+function placeWords(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= 2 && !PLACE_STOPWORDS.has(word));
+}
+
+/** Levenshtein distance, given up past `limit`. */
+function editDistance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        row[j] + 1,
+        next[j - 1] + 1,
+        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Whether a word of the name asked is a word of the place found, or nearly. */
+function wordNamed(asked, found) {
+  if (asked === found) return true;
+  if (asked.length < 4 || found.length < 4) return false;
+  if (found.startsWith(asked) || asked.startsWith(found)) return true;
+  const limit = asked.length >= 8 ? 2 : 1;
+  return editDistance(asked, found, limit) <= limit;
+}
+
+/**
+ * A geocode outcome whose place matches the name only in part
+ * (`partial_match`, Google's mark) and plainly names something else is a
+ * miss: no word of the name asked is in the place's name or label
+ * (accents, case and a letter or two aside), or a short Latin-letter code
+ * ("LHR") found something other than an airport carrying that code. Any other
+ * partial match ("Tokio" for Tokyo) stands.
+ */
+function exactPlace(outcome, query) {
+  const place = outcome?.place;
+  if (place?.partial_match !== true) return outcome;
+  const asked = placeWords(query);
+  const found = placeWords(`${place.name || ''} ${place.label || ''}`);
+  const said = String(query || '').trim();
+  const code =
+    asked.length === 1 &&
+    /^[A-Za-z]{2,4}$/.test(said) &&
+    (said === said.toUpperCase() || !/[aeiouy]/i.test(said));
+  const named = code
+    ? (place.types || []).includes('airport') && found.includes(asked[0])
+    : asked.some((word) => found.some((other) => wordNamed(word, other)));
+  return named ? outcome : { ...outcome, place: null, answered: true };
 }
 
 /** A city preset's bounds as a search bias ("south,west|north,east"). */
@@ -7047,9 +8850,11 @@ function describeTargetEntity(dataManager, target) {
             operator: found.airline || '',
             type: found.typeName || found.typeCode || '',
             route,
-            altitude: Number.isFinite(found.altitudeM)
-              ? `${Math.round(found.altitudeM * 3.28084)} ft`
-              : '',
+            altitude: found.onGround
+              ? 'on ground'
+              : Number.isFinite(found.altitudeM)
+                ? `${Math.round(found.altitudeM * 3.28084)} ft`
+                : t('Alt unknown'),
           }
         : { name, mmsi: found.mmsi || '', noradId: found.noradId || '' },
     ),
@@ -7320,6 +9125,25 @@ async function aircraftProximityWindowForQuery(
   const wanted = layers.filter(
     (layer) => layer === 'flights' || layer === 'military',
   );
+  // The panel's cohort is of the layers' records as they stand: a layer with
+  // no data at the world clock's time, or whose read failed, has none to
+  // give, so the general engine answers, saying why.
+  const withheld = (result?.coverage?.layersQueried || []).some(
+    ({ layerKey, status }) =>
+      wanted.includes(layerKey) &&
+      (status === 'outside_coverage' || status === 'error'),
+  );
+  if (
+    withheld ||
+    (!worldClock.isLive() &&
+      wanted.some((key) => {
+        const stats = dataManager.layers.get(key)?.module?.getStats?.();
+        return (
+          timeOutsideCoverage(stats, worldClock.now()) || timedReadFailed(stats)
+        );
+      }))
+  )
+    return null;
   // Provenance belongs to the Awareness evaluation, not the current layer
   // registry. The panel deliberately retains a cohort between render-cadence
   // refreshes, so a live registry read here could already describe a newer
@@ -8271,6 +10095,7 @@ function analystProviders(
   // Per-layer truncation seen by the last getRecords call.
   const truncatedBy = new Map();
   return {
+    now: () => worldClock.now(),
     getRecords(layerKey) {
       truncatedBy.delete(layerKey);
       const layer = dataManager.layers.get(layerKey);
@@ -8329,6 +10154,30 @@ function analystProviders(
       return Number.isFinite(at) ? at : null;
     },
     isWarming,
+    /**
+     * The layer's time coverage when the world clock is away from live and
+     * `atMs` (the time the query judges at; the clock's now by default) is
+     * outside it, else null (live, coverage not known, or the time inside).
+     * @returns {{start: number, end: number|null}|null}
+     */
+    getTimeOutsideCoverage(layerKey, atMs = worldClock.now()) {
+      if (worldClock.isLive() || !dataManager.isEnabled?.(layerKey))
+        return null;
+      const stats = dataManager.layers?.get?.(layerKey)?.module?.getStats?.();
+      return timeOutsideCoverage(stats, atMs);
+    },
+    /**
+     * Whether the layer's read at the world clock's time failed (away from
+     * live): what it still holds is from before, not of that time.
+     * @returns {boolean}
+     */
+    getTimeReadFailed(layerKey) {
+      if (worldClock.isLive() || !dataManager.isEnabled?.(layerKey))
+        return false;
+      return timedReadFailed(
+        dataManager.layers?.get?.(layerKey)?.module?.getStats?.(),
+      );
+    },
     /** The layer's own status text for an empty result, e.g. "Fly below 400 km". */
     getEmptyNote(layerKey) {
       const stats =
@@ -8362,7 +10211,8 @@ function analystProviders(
       };
     },
     getViewContext() {
-      const pose = cameraOf(viewer).pose();
+      const pose = findCamera(viewer)?.pose?.();
+      if (!pose) return null;
       const altKm = pose.height / 1000;
       // View radius scales with altitude: street-level asks stay local,
       // country-level asks sweep wide. Clamped so "in view" is never absurd.
@@ -8381,6 +10231,11 @@ function cameraViewBox(viewer) {
   const rect = findCamera(viewer)?.viewRectangle?.();
   if (!rect) return null;
   return [rect.west, rect.south, rect.east, rect.north];
+}
+
+/** Whether a [west, south, east, north] box covers every longitude and latitude. */
+function spansWholeGlobe([west, south, east, north]) {
+  return east - west >= 359.999 && north - south >= 179.999;
 }
 
 /** Identity fields every compact analyst item keeps when present. */
@@ -8403,6 +10258,7 @@ const ANALYST_IDENTITY_FIELDS = Object.freeze([
 const ANALYST_CANONICAL_FIELDS = new Set([
   'layerKey',
   'id',
+  'key',
   'icao24',
   'vesselId',
   'mmsi',
@@ -8431,6 +10287,7 @@ const ANALYST_CANONICAL_FIELDS = new Set([
 function compactAnalystItem(r) {
   const compact = { layerKey: r.layerKey, id: r.id };
   const present = (value) => value !== null && value !== undefined;
+  if (present(r.key)) compact.key = r.key;
   for (const key of ANALYST_IDENTITY_FIELDS)
     if (present(r[key])) compact[key] = r[key];
   if (Number.isFinite(r.lat) && Number.isFinite(r.lon)) {
@@ -8474,6 +10331,8 @@ const ANALYST_REFUSAL_FIELDS = Object.freeze([
   'needsClarification',
   'candidates',
   'query',
+  'layersOutsideCoverage',
+  'coverageNote',
 ]);
 
 const VIEWPORT_COVERAGE_NOTE = 'the flights layer loads by viewport';
@@ -8536,8 +10395,18 @@ async function runAnalystQuery(
   _layerEnabledAt,
   isCurrent = () => true,
   signal = null,
+  { spotlightMode = null, showMode = null, extraUnanswered = [] } = {},
 ) {
+  const effectiveSpotlightMode =
+    spotlightMode !== undefined && spotlightMode !== null
+      ? spotlightMode
+      : args.show && ANALYST_SHOW_TO_SPOTLIGHT_MODE[args.show]
+        ? ANALYST_SHOW_TO_SPOTLIGHT_MODE[args.show]
+        : args.spotlight === true && showMode !== 'list'
+          ? 'spotlight'
+          : null;
   let entityWindow = null;
+  let executionMeta = null;
   const result = await analystEngine.query(
     {
       layers: Array.isArray(args.layers) ? args.layers : undefined,
@@ -8551,7 +10420,8 @@ async function runAnalystQuery(
     {
       signal,
       isCurrent,
-      beforeCommit: async (candidate) => {
+      beforeCommit: async (candidate, details = null) => {
+        executionMeta = details;
         const projected = await aircraftProximityWindowForQuery(
           dataManager,
           args,
@@ -8571,6 +10441,44 @@ async function runAnalystQuery(
           projected.memory.coverage = coverage;
         }
         entityWindow = projected?.answer || null;
+        const extraEntries = (
+          Array.isArray(extraUnanswered) ? extraUnanswered.filter(Boolean) : []
+        ).map(unansweredLayerEntry);
+        const unansweredExtra = extraEntries.map(({ layerKey }) => layerKey);
+        if (unansweredExtra.length) {
+          const baseMemory = projected?.memory || {};
+          const mergedUnanswered = [
+            ...new Set([
+              ...(baseMemory.unanswered || candidate.unanswered || []),
+              ...unansweredExtra,
+            ]),
+          ];
+          const baseCoverage = baseMemory.coverage || candidate.coverage || {};
+          const existingLayers = Array.isArray(baseCoverage.layersQueried)
+            ? baseCoverage.layersQueried
+            : [];
+          const seen = new Set(existingLayers.map((l) => l.layerKey));
+          const unseenEntries = extraEntries.filter(
+            ({ layerKey }) => !seen.has(layerKey),
+          );
+          const mergedLayerKeys = [
+            ...new Set([
+              ...(baseMemory.layerKeys ||
+                details?.normalizedSpec?.layers ||
+                existingLayers.map((l) => l.layerKey)),
+              ...unansweredExtra,
+            ]),
+          ];
+          return {
+            ...baseMemory,
+            layerKeys: mergedLayerKeys,
+            unanswered: mergedUnanswered,
+            coverage: {
+              ...baseCoverage,
+              layersQueried: [...existingLayers, ...unseenEntries],
+            },
+          };
+        }
         return projected?.memory || null;
       },
     },
@@ -8593,8 +10501,14 @@ async function runAnalystQuery(
   // Warm-up honesty: a layer enabled seconds ago hasn't finished its first
   // poll (entity layers render one interval behind live BY DESIGN) — so a low
   // count is "still loading", not fact.
+  // A layer that failed or has no data at the time is not loading.
   const warming = (result.coverage?.layersQueried || [])
-    .filter((l) => layerIsWarming(_layerEnabledAt, l.layerKey))
+    .filter(
+      (l) =>
+        l.status !== 'error' &&
+        l.status !== 'outside_coverage' &&
+        layerIsWarming(_layerEnabledAt, l.layerKey),
+    )
     .map((l) => l.layerKey);
   if (warming.length) {
     const note = `${warming.join(', ')} just turned on — still loading, counts will rise`;
@@ -8641,25 +10555,39 @@ async function runAnalystQuery(
   // arbitrary points — only "how many aircraft around <this contact>" is
   // unified, because that is the question the panel is already answering.
   if (entityWindow) {
-    if (args.spotlight === true) {
-      const spotlight = applyAnalystSpotlight(dataManager, args, entityWindow);
+    if (effectiveSpotlightMode && isCurrent()) {
+      const spotlight = applyAnalystSpotlight(dataManager, args, entityWindow, {
+        spotlightMode: effectiveSpotlightMode,
+        resolvedScope: executionMeta?.resolvedScope || null,
+        matched: executionMeta?.matched || null,
+        normalizedFilters: executionMeta?.normalizedSpec?.filters || null,
+      });
       return { ...entityWindow, spotlight };
     }
     return entityWindow;
   }
 
-  const contactsWindow = activeContactsWindow(dataManager);
-  const aircraftQueried = (result.coverage?.layersQueried || []).some(
-    (l) => l.layerKey === 'flights' || l.layerKey === 'military',
+  // An aircraft layer with no data at the time, or whose read failed, has
+  // none in this answer: the Contacts window's retained count still holds
+  // its aircraft, so it is not offered as the answer then.
+  const aircraftLayer = (key) => key === 'flights' || key === 'military';
+  const aircraftWithheld = [
+    ...(result.coverage?.layersQueried || []),
+    ...(Array.isArray(extraUnanswered)
+      ? extraUnanswered.filter(Boolean)
+      : []
+    ).map(unansweredLayerEntry),
+  ].some(
+    ({ layerKey, status }) =>
+      aircraftLayer(layerKey) &&
+      (status === 'outside_coverage' || status === 'error'),
   );
-  // Both numbers, and which one answers the question. The window counts have
-  // ridden along in `contactsWindow` for a while, and the owner's trial showed
-  // that is not enough on its own: with Contacts active and a DATACENTER in
-  // the selection slot, the model centred a radius on the datacenter, answered
-  // 15, and then explained away the 111 sitting in the same payload ("that
-  // number is from the Contacts window, and I wasn't using Contacts as the
-  // source"). So the payload now states the relationship instead of leaving it
-  // to be inferred from two bare numbers.
+  const contactsWindow = aircraftWithheld
+    ? null
+    : activeContactsWindow(dataManager);
+  const aircraftQueried = (result.coverage?.layersQueried || []).some((l) =>
+    aircraftLayer(l.layerKey),
+  );
   const windowAircraft = Number.isFinite(contactsWindow?.aircraft)
     ? contactsWindow.aircraft
     : null;
@@ -8684,9 +10612,25 @@ async function runAnalystQuery(
     ...(result.partial
       ? { partial: true, unanswered: result.unanswered || [] }
       : {}),
+    // Layers with no data at the world clock's time, and where theirs is.
+    ...(result.layersOutsideCoverage
+      ? {
+          layersOutsideCoverage: result.layersOutsideCoverage,
+          coverageNote: result.coverageNote,
+        }
+      : {}),
     ...(result.areaId ? { areaId: result.areaId } : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
     ...(result.window ? { window: result.window } : {}),
+    // Records left out because a filtered field has no value on them (most
+    // live flights carry no route): the count excludes them, so it is not
+    // "none". Drop that filter, or say the value is unknown.
+    ...(result.unknownValues
+      ? {
+          unknownValues: result.unknownValues,
+          unknownValuesNote: `Not counted: ${result.unknownValues.map(({ field, records }) => `${records} with no ${field}`).join(', ')}. They match the rest of the query; do not report the count as all there are. Answer without that filter, or say the value is unknown for them.`,
+        }
+      : {}),
     // Every count names its scope in words; a bare number is what made two
     // honest answers look like a contradiction.
     scopeLabel: result.scopeLabel,
@@ -8699,10 +10643,6 @@ async function runAnalystQuery(
     coverage: result.coverage,
     feedProvenance: result.coverage?.feedProvenance || null,
     feedState: result.coverage?.feedProvenance?.overall || null,
-    // The panel's own numbers, carried so the answer can match what the
-    // operator is looking at regardless of how the model reads the note.
-    // Flattened alongside the object so the count and its subject cannot be
-    // missed inside a nested shape.
     ...(contactsWindow && aircraftQueried
       ? {
           contactsWindow,
@@ -8712,24 +10652,72 @@ async function runAnalystQuery(
       : {}),
     ...(countsReconciliation ? { countsReconciliation } : {}),
   };
-  if (args.spotlight === true) {
-    response.spotlight = applyAnalystSpotlight(dataManager, args, response);
+  // Nothing matched only because a filtered value is unknown (flights with
+  // no route): an "only" chip would read 0 in area and hide every flight,
+  // so nothing is painted and the model is told why.
+  const unknownOnly = result.count === 0 && Boolean(result.unknownValues);
+  if (effectiveSpotlightMode && unknownOnly) {
+    response.spotlightSkipped =
+      'Nothing was highlighted or hidden: no record matched, and the filtered value is unknown for the ones listed in unknownValues.';
+  }
+  if (effectiveSpotlightMode && !unknownOnly && isCurrent()) {
+    const appliedSpotlight = applyAnalystSpotlight(
+      dataManager,
+      args,
+      response,
+      {
+        spotlightMode: effectiveSpotlightMode,
+        resolvedScope: executionMeta?.resolvedScope || null,
+        matched: executionMeta?.matched || null,
+        normalizedFilters: executionMeta?.normalizedSpec?.filters || null,
+      },
+    );
+    response.spotlight = summarizeSpotlightForModel(
+      appliedSpotlight,
+      response.areaId || args?.scope?.areaId || null,
+    );
   }
   return response;
 }
 
 const SPOTLIGHT_CLASS_WORDS = Object.freeze([
+  ['business flights', 'bizjet'],
+  ['business flight', 'bizjet'],
+  ['business jets', 'bizjet'],
   ['business jet', 'bizjet'],
+  ['private jets', 'bizjet'],
+  ['private jet', 'bizjet'],
+  ['executive jets', 'bizjet'],
+  ['executive jet', 'bizjet'],
+  ['corporate jets', 'bizjet'],
+  ['corporate jet', 'bizjet'],
+  ['fighter jets', 'fastjet'],
+  ['fighter jet', 'fastjet'],
+  ['fast jets', 'fastjet'],
+  ['fast jet', 'fastjet'],
+  ['widebodies', 'widebody'],
   ['widebody', 'widebody'],
+  ['quadjets', 'quadjet'],
   ['quadjet', 'quadjet'],
+  ['helicopters', 'helicopter'],
   ['helicopter', 'helicopter'],
+  ['rotorcraft', 'helicopter'],
+  ['choppers', 'helicopter'],
+  ['chopper', 'helicopter'],
+  ['turboprops', 'turboprop'],
   ['turboprop', 'turboprop'],
   ['fastjet', 'fastjet'],
+  ['fighters', 'fastjet'],
   ['fighter', 'fastjet'],
+  ['bizjets', 'bizjet'],
   ['bizjet', 'bizjet'],
+  ['heavies', 'heavy'],
   ['heavy', 'heavy'],
+  ['gliders', 'glider'],
   ['glider', 'glider'],
+  ['drones', 'uav'],
   ['drone', 'uav'],
+  ['uavs', 'uav'],
   ['uav', 'uav'],
 ]);
 
@@ -8742,7 +10730,7 @@ function inferSpotlightLayerFromQuery(query) {
   if (/\b(?:earthquakes?|quakes?)\b/.test(lower)) return 'earthquakes';
   if (/\b(?:wildfires?|fires?)\b/.test(lower)) return 'local-firms';
   if (
-    /\b(?:flights?|planes?|aircraft|jets?|airliners?|widebod(?:y|ies)|helicopters?|bizjets?|turboprops?)\b/.test(
+    /\b(?:flights?|planes?|aircraft|jets?|airliners?|widebod(?:y|ies)|helicopters?|choppers?|rotorcraft|bizjets?|turboprops?|fighters?|drones?|uavs?)\b/.test(
       lower,
     ) ||
     resolveAirlinePrefixes(lower).length > 0
@@ -8807,13 +10795,32 @@ function spotlightClassWords(value) {
     case 'super':
       return { text: msg('Super-heavy aircraft') };
     case 'heli':
+    case 'helis':
     case 'chopper':
+    case 'choppers':
+    case 'rotorcraft':
       return { text: AIRCRAFT_CLASS_LABELS.helicopter };
     case 'fighter':
+    case 'fighters':
+    case 'fighter jet':
+    case 'fighter jets':
+    case 'fast jet':
+    case 'fast jets':
       return { text: AIRCRAFT_CLASS_LABELS.fastjet };
     case 'drone':
+    case 'drones':
+    case 'uavs':
       return { text: AIRCRAFT_CLASS_LABELS.uav };
     case 'business jet':
+    case 'business jets':
+    case 'business flight':
+    case 'business flights':
+    case 'private jet':
+    case 'private jets':
+    case 'executive jet':
+    case 'executive jets':
+    case 'corporate jet':
+    case 'corporate jets':
       return { text: AIRCRAFT_CLASS_LABELS.bizjet };
     default:
       return null;
@@ -8823,6 +10830,328 @@ function spotlightClassWords(value) {
 function capitalizeLeading(text) {
   const s = String(text || '').trim();
   return s ? s[0].toUpperCase() + s.slice(1) : '';
+}
+
+const vesselCategoryWords = (english) => ({
+  text: english,
+  context: 'vessel category',
+});
+
+const STANDALONE_VESSEL_CATEGORIES = Object.freeze({
+  tanker: { english: 'Tankers', words: vesselCategoryWords('Tankers') },
+  tankers: { english: 'Tankers', words: vesselCategoryWords('Tankers') },
+  'high-speed': {
+    english: 'High-speed craft',
+    words: { text: msg('High-speed craft') },
+  },
+  highspeed: {
+    english: 'High-speed craft',
+    words: { text: msg('High-speed craft') },
+  },
+  'high speed': {
+    english: 'High-speed craft',
+    words: { text: msg('High-speed craft') },
+  },
+});
+
+const MILITARY_VESSEL_CATEGORY = Object.freeze({
+  english: 'Military',
+  words: { text: msg('Military') },
+});
+
+const QUALIFIED_VESSEL_CATEGORIES = Object.freeze({
+  cargo: { english: 'Cargo', words: vesselCategoryWords('Cargo') },
+  fishing: { english: 'Fishing', words: vesselCategoryWords('Fishing') },
+  passenger: { english: 'Passenger', words: vesselCategoryWords('Passenger') },
+  military: MILITARY_VESSEL_CATEGORY,
+  naval: MILITARY_VESSEL_CATEGORY,
+  navy: MILITARY_VESSEL_CATEGORY,
+  warship: MILITARY_VESSEL_CATEGORY,
+  warships: MILITARY_VESSEL_CATEGORY,
+  patrol: MILITARY_VESSEL_CATEGORY,
+  'coast guard': MILITARY_VESSEL_CATEGORY,
+  pleasure: { english: 'Leisure', words: vesselCategoryWords('Leisure') },
+  leisure: { english: 'Leisure', words: vesselCategoryWords('Leisure') },
+  sailing: { english: 'Leisure', words: vesselCategoryWords('Leisure') },
+  service: { english: 'Service', words: vesselCategoryWords('Service') },
+  tug: { english: 'Service', words: vesselCategoryWords('Service') },
+  tugs: { english: 'Service', words: vesselCategoryWords('Service') },
+});
+
+function isNegatedOp(op) {
+  const norm = String(op || 'eq').toLowerCase();
+  return norm === 'neq' || norm.startsWith('not');
+}
+
+function formatCompactNumber(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value ?? '');
+  return String(n);
+}
+
+/**
+ * Collect numeric lower/upper/exact/excluded bounds for a field across an
+ * analyst filter array and any explicit named bounds.
+ */
+function extractNumericBounds(filters, field, explicit = {}) {
+  let min = explicit.min ?? null;
+  let minEx = Boolean(explicit.minExclusive);
+  let max = explicit.max ?? null;
+  let maxEx = Boolean(explicit.maxExclusive);
+  let eq = null;
+  const neqs = [];
+  for (const f of Array.isArray(filters) ? filters : []) {
+    if (!f || f.field !== field) continue;
+    const n = Number(f.value);
+    if (!Number.isFinite(n)) continue;
+    const op = String(f.op || 'eq').toLowerCase();
+    if (op === 'eq') {
+      eq = n;
+    } else if (op === 'neq') {
+      if (!neqs.includes(n)) neqs.push(n);
+    } else if (op === 'gt' || op === 'gte') {
+      if (min === null || n > min || (n === min && op === 'gt')) {
+        min = n;
+        minEx = op === 'gt';
+      }
+    } else if (op === 'lt' || op === 'lte') {
+      if (max === null || n < max || (n === max && op === 'lt')) {
+        max = n;
+        maxEx = op === 'lt';
+      }
+    }
+  }
+  return { min, minEx, max, maxEx, eq, neqs };
+}
+
+function formatMagnitudeBounds(bounds) {
+  const { min, minEx, max, maxEx, eq, neqs } = bounds;
+  const parts = [];
+  if (eq !== null) parts.push(`M${formatCompactNumber(eq)}`);
+  else if (min !== null && max !== null) {
+    const lo = `${minEx ? '>' : ''}M${formatCompactNumber(min)}`;
+    const hi = `${maxEx ? '<' : ''}M${formatCompactNumber(max)}`;
+    parts.push(`${lo}–${hi}`);
+  } else if (min !== null) {
+    parts.push(
+      minEx ? `>M${formatCompactNumber(min)}` : `M${formatCompactNumber(min)}+`,
+    );
+  } else if (max !== null) {
+    parts.push(`${maxEx ? '<' : '<='}M${formatCompactNumber(max)}`);
+  }
+  for (const excluded of neqs || []) {
+    parts.push(`!=M${formatCompactNumber(excluded)}`);
+  }
+  return parts.join(', ');
+}
+
+function formatFrpBounds(bounds) {
+  const { min, minEx, max, maxEx, eq, neqs } = bounds;
+  const parts = [];
+  if (eq !== null) parts.push(`${formatCompactNumber(eq)} MW`);
+  else if (min !== null && max !== null) {
+    const lo = `${minEx ? '>' : ''}${formatCompactNumber(min)}`;
+    const hi = `${maxEx ? '<' : ''}${formatCompactNumber(max)}`;
+    parts.push(`${lo}–${hi} MW`);
+  } else if (min !== null) {
+    parts.push(`${minEx ? '>' : '>='}${formatCompactNumber(min)} MW`);
+  } else if (max !== null) {
+    parts.push(`${maxEx ? '<' : '<='}${formatCompactNumber(max)} MW`);
+  }
+  for (const excluded of neqs || []) {
+    parts.push(`!=${formatCompactNumber(excluded)} MW`);
+  }
+  return parts.join(', ');
+}
+
+const NUMERIC_FILTER_UNITS = Object.freeze({
+  speedKts: 'kt',
+  speedMps: 'm/s',
+  altitudeM: 'm',
+  ageHours: 'h',
+  depthKm: 'km',
+});
+
+const FILTER_OP_SYMBOLS = Object.freeze({
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
+  neq: '!=',
+  not_in: '!=',
+  not_contains: '!=',
+});
+
+function formatGenericFilter(filter) {
+  if (!filter || filter.value === undefined || filter.value === null) return '';
+  const op = String(filter.op || 'eq').toLowerCase();
+  const sym = Object.hasOwn(FILTER_OP_SYMBOLS, op) ? FILTER_OP_SYMBOLS[op] : '';
+  const isNumericValue =
+    typeof filter.value !== 'boolean' &&
+    String(filter.value).trim() !== '' &&
+    Number.isFinite(Number(filter.value));
+  if (Object.hasOwn(NUMERIC_FILTER_UNITS, filter.field) && isNumericValue) {
+    const unit = NUMERIC_FILTER_UNITS[filter.field];
+    return `${sym}${formatCompactNumber(Number(filter.value))} ${unit}`;
+  }
+  if (isNumericValue) {
+    const field = String(filter.field || '').trim();
+    const num = formatCompactNumber(Number(filter.value));
+    const opSym = sym || '=';
+    return field ? `${field} ${opSym}${num}` : `${opSym}${num}`;
+  }
+  if (sym) {
+    const text = String(filter.value).trim();
+    return text ? `${sym} ${text}` : '';
+  }
+  return capitalizeLeading(String(filter.value));
+}
+
+function formatVesselCategoryLabel(rawCategory) {
+  const clean = String(rawCategory || '').trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  if (Object.hasOwn(STANDALONE_VESSEL_CATEGORIES, lower)) {
+    const entry = STANDALONE_VESSEL_CATEGORIES[lower];
+    return { label: entry.english, labelWords: entry.words };
+  }
+  if (Object.hasOwn(QUALIFIED_VESSEL_CATEGORIES, lower)) {
+    const entry = QUALIFIED_VESSEL_CATEGORIES[lower];
+    return generatedSpotlightLabel(
+      'ais-live-vessels',
+      entry.english,
+      entry.words,
+    );
+  }
+  if (/\b(?:vessels?|ships?|craft|tankers?|tugs?)\b/i.test(clean)) {
+    return { label: capitalizeLeading(clean) };
+  }
+  return generatedSpotlightLabel('ais-live-vessels', capitalizeLeading(clean));
+}
+
+/**
+ * Shared unit-aware Spotlight label formatter for both `analyst_query` and
+ * `spotlight_entities`: preserves explicit labels, renders full numeric bounds
+ * with operators and units (`Fires >100 MW`, `M4–M6 earthquakes`), preserves
+ * negated/comparison operators, localizes via `labelWords`, and avoids
+ * redundant vessel nouns (`Tankers`, never `tankers vessels`).
+ */
+function buildUnifiedSpotlightLabel({
+  explicitLabel = '',
+  layerKey = null,
+  filters = [],
+  operator = '',
+  callsignPrefix = '',
+  aircraftClass = '',
+  vesselCategory = '',
+  flag = '',
+  minMagnitude = null,
+  minMagnitudeExclusive = false,
+  maxMagnitude = null,
+  maxMagnitudeExclusive = false,
+  minFrpMw = null,
+  minFrpExclusive = false,
+  maxFrpMw = null,
+  maxFrpExclusive = false,
+  query = '',
+} = {}) {
+  if (explicitLabel) return { label: explicitLabel };
+
+  const filterList = Array.isArray(filters) ? filters : [];
+
+  const operatorFilter = filterList.find(
+    (f) =>
+      f &&
+      !isNegatedOp(f.op) &&
+      (f.field === 'operator' || f.field === 'airline'),
+  );
+  const resolvedOperator =
+    operator ||
+    (operatorFilter ? String(operatorFilter.value || '').trim() : '');
+  if (resolvedOperator) {
+    const display =
+      resolveAirlineName(resolvedOperator) ||
+      capitalizeLeading(resolvedOperator);
+    return generatedSpotlightLabel(layerKey || 'flights', display);
+  }
+
+  if (callsignPrefix) {
+    return generatedSpotlightLabel(layerKey || 'flights', callsignPrefix);
+  }
+
+  const classFilter = filterList.find(
+    (f) => f && !isNegatedOp(f.op) && f.field === 'aircraftClass',
+  );
+  const resolvedClass =
+    aircraftClass ||
+    (classFilter ? String(classFilter.value || '').trim() : '');
+  if (resolvedClass) {
+    return generatedSpotlightLabel(
+      layerKey || 'flights',
+      capitalizeLeading(resolvedClass),
+      spotlightClassWords(resolvedClass),
+    );
+  }
+
+  const vesselFilter = filterList.find(
+    (f) => f && !isNegatedOp(f.op) && f.field === 'vesselCategory',
+  );
+  const resolvedVessel =
+    vesselCategory ||
+    (vesselFilter ? String(vesselFilter.value || '').trim() : '');
+  if (resolvedVessel) {
+    const formatted = formatVesselCategoryLabel(resolvedVessel);
+    if (formatted) return formatted;
+  }
+
+  const magBounds = extractNumericBounds(filterList, 'magnitude', {
+    min: minMagnitude,
+    minExclusive: minMagnitudeExclusive,
+    max: maxMagnitude,
+    maxExclusive: maxMagnitudeExclusive,
+  });
+  const magTag = formatMagnitudeBounds(magBounds);
+  if (magTag) {
+    return generatedSpotlightLabel(layerKey || 'earthquakes', magTag);
+  }
+
+  const frpBounds = extractNumericBounds(filterList, 'frp', {
+    min: minFrpMw,
+    minExclusive: minFrpExclusive,
+    max: maxFrpMw,
+    maxExclusive: maxFrpExclusive,
+  });
+  const frpTag = formatFrpBounds(frpBounds);
+  if (frpTag) {
+    const template = msg('Fires {target}');
+    return {
+      label: englishText(template, { target: frpTag }),
+      labelWords: { text: template, values: { target: frpTag } },
+    };
+  }
+
+  const flagFilter = filterList.find(
+    (f) => f && !isNegatedOp(f.op) && f.field === 'flag',
+  );
+  const resolvedFlag =
+    flag || (flagFilter ? String(flagFilter.value || '').trim() : '');
+  if (resolvedFlag) {
+    return generatedSpotlightLabel(
+      layerKey || 'ais-live-vessels',
+      capitalizeLeading(resolvedFlag),
+    );
+  }
+
+  const firstFilter = filterList[0] || null;
+  if (firstFilter) {
+    const genericTag = formatGenericFilter(firstFilter);
+    if (genericTag) {
+      return generatedSpotlightLabel(layerKey, genericTag);
+    }
+  }
+
+  if (query) return { label: capitalizeLeading(query) };
+  return generatedSpotlightLabel(layerKey, null, null);
 }
 
 function collectLayerRecordsForSpotlight(dataManager, layerIds, predicate) {
@@ -8848,7 +11177,18 @@ function collectLayerRecordsForSpotlight(dataManager, layerIds, predicate) {
   return matched;
 }
 
-function applyAnalystSpotlight(dataManager, args, result) {
+function applyAnalystSpotlight(
+  dataManager,
+  args,
+  result,
+  {
+    spotlightMode = 'spotlight',
+    resolvedScope = null,
+    matched = null,
+    normalizedFilters = null,
+    regionOverride = null,
+  } = {},
+) {
   const queriedLayers = (result.coverage?.layersQueried || [])
     .map((layer) => layer.layerKey)
     .filter(Boolean);
@@ -8858,75 +11198,67 @@ function applyAnalystSpotlight(dataManager, args, result) {
       ? args.layers
       : ['flights'];
   const layerKey = layers.length === 1 ? layers[0] : null;
-  const filters = Array.isArray(args.filters) ? args.filters : [];
-  const firstFilter = filters[0] || null;
+  const rawFilters = Array.isArray(normalizedFilters)
+    ? normalizedFilters.map(({ field, op, value }) => ({ field, op, value }))
+    : Array.isArray(args.filters)
+      ? args.filters
+      : [];
+  const firstFilter = rawFilters[0] || null;
   const matchField = firstFilter?.field ? String(firstFilter.field) : null;
   const matchValue =
     firstFilter && firstFilter.value !== undefined && firstFilter.value !== null
       ? String(firstFilter.value)
       : null;
 
-  const operatorFilter = filters.find(
-    (f) => f && (f.field === 'operator' || f.field === 'airline'),
-  );
-  const operatorName = operatorFilter
-    ? resolveAirlineName(String(operatorFilter.value || '')) ||
-      String(operatorFilter.value || '').trim()
-    : null;
-  const label = generatedSpotlightLabel(
-    operatorName ? layerKey || 'flights' : layerKey,
-    operatorName || matchValue,
-    matchField === 'aircraftClass' && matchValue && !operatorName
-      ? spotlightClassWords(matchValue)
-      : null,
-  );
+  const label = buildUnifiedSpotlightLabel({
+    explicitLabel: spotlightText(args.label, 80),
+    layerKey,
+    filters: rawFilters,
+  });
 
-  // Geographic and follow-up queries have already selected their membership.
-  // Render those IDs until the next query; a field predicate alone loses scope.
-  const live =
-    !args.followUp &&
-    effectiveAnalystScopeKind(args, result.coverage) === 'anywhere';
+  // Follow-up queries narrow the remembered identity set directly. Every other
+  // query compiles a live predicate + resolved spatial region (when scoped) so
+  // ALL matches highlight/isolate/hide — never truncated to the top-N rows!
+  const region = !args.followUp
+    ? regionOverride || buildSpotlightRegionFromScope(resolvedScope, args.scope)
+    : null;
+  const idScopedOnly = Boolean(args.followUp);
+  // Keep wire spotlight spec clean: omit empty `filters: []` and keep
+  // coverage/provenance metadata out of `spec`.
   const spec = {
+    mode: spotlightMode,
     layers,
     ...(layerKey ? { layerKey } : {}),
-    filters,
-    ...(!live ? { idScopedOnly: true } : {}),
+    ...(rawFilters.length ? { filters: rawFilters } : {}),
+    ...(region ? { region } : {}),
+    ...(idScopedOnly ? { idScopedOnly: true } : {}),
+    label: label.label,
   };
-  const predicate = live ? buildSpotlightPredicate(spec) : null;
+  const predicate = idScopedOnly
+    ? null
+    : buildSpotlightPredicate({ ...spec, clockNow: () => worldClock.now() });
 
-  const items = Array.isArray(result.items) ? [...result.items] : [];
-  // When spotlighting flights by airline/operator, also fold in any live
-  // un-enriched ADS-B contacts whose callsign matches the airline's ICAO
-  // prefix so they highlight immediately without waiting for adsbdb.
-  const hasAircraftLayer = layers.some(
-    (id) => id === 'flights' || id === 'military',
-  );
-  if (operatorFilter && hasAircraftLayer && predicate) {
-    const seen = new Set();
-    for (const item of items) {
-      const key = `${item.layerKey || layerKey || ''}:${item.icao24 || item.id}`;
-      seen.add(key);
-    }
-    const liveMatches = collectLayerRecordsForSpotlight(
-      dataManager,
-      layers.filter((id) => id === 'flights' || id === 'military'),
-      predicate,
-    );
-    for (const row of liveMatches) {
-      const key = `${row.layerKey}:${row.icao24 || row.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        items.push(row);
-      }
-    }
-  }
+  // Seed initial spotlight membership & count from the FULL matched set
+  // (not the ranked top-N slice `result.items`) so count and map stay 1:1.
+  const fullItems = Array.isArray(matched)
+    ? matched.flatMap(({ key, rows }) =>
+        Array.isArray(rows)
+          ? rows.map((row) => ({ layerKey: key, ...row }))
+          : [],
+      )
+    : Array.isArray(result.items)
+      ? [...result.items]
+      : [];
 
-  return refreshSpotlightFromAnalystItems(items, {
+  return refreshSpotlightFromAnalystItems(fullItems, {
     ...label,
+    mode: spotlightMode,
     layerKey,
+    layers,
     matchField,
     matchValue,
     predicate,
+    ...(region ? { seedIds: false } : {}),
     spec,
   });
 }
@@ -8997,6 +11329,16 @@ function runSpotlightEntities(dataManager, args = {}) {
     : [];
   let operator = spotlightText(args.operator, 80);
   const explicitPrefix = spotlightText(args.callsignPrefix, 16).toUpperCase();
+  const explicitPrefixesArg = Array.isArray(args.callsignPrefixes)
+    ? [
+        ...new Set(
+          args.callsignPrefixes
+            .filter((p) => typeof p === 'string')
+            .map((p) => p.trim().toUpperCase())
+            .filter((p) => /^[A-Z0-9]{2,8}$/.test(p)),
+        ),
+      ].slice(0, 16)
+    : [];
   let aircraftClass = spotlightText(args.aircraftClass, 40);
   const vesselCategory = spotlightText(args.vesselCategory, 32);
   const flag = spotlightText(args.flag, 48);
@@ -9038,15 +11380,10 @@ function runSpotlightEntities(dataManager, args = {}) {
         'Region requires bbox, polygons, or center+radiusKm; call resolve_area first for a named place.',
     };
   }
-  const filters = (Array.isArray(args.filters) ? args.filters : [])
-    .filter(
-      (f) =>
-        f &&
-        typeof f === 'object' &&
-        typeof f.field === 'string' &&
-        SPOTLIGHT_FILTER_OPS.has(f.op),
-    )
-    .slice(0, 8);
+  const rawFilters = (Array.isArray(args.filters) ? args.filters : []).slice(
+    0,
+    8,
+  );
 
   const queryPrefixes = query ? resolveAirlinePrefixes(query) : [];
   const operatorPrefixes = operator ? resolveAirlinePrefixes(operator) : [];
@@ -9060,6 +11397,7 @@ function runSpotlightEntities(dataManager, args = {}) {
   const callsignPrefixes = [
     ...new Set([
       ...(explicitPrefix ? [explicitPrefix] : []),
+      ...explicitPrefixesArg,
       ...operatorPrefixes,
       ...queryPrefixes,
     ]),
@@ -9074,7 +11412,10 @@ function runSpotlightEntities(dataManager, args = {}) {
         ? 'earthquakes'
         : minFrpMw !== null || maxFrpMw !== null
           ? 'local-firms'
-          : operator || explicitPrefix || aircraftClass
+          : operator ||
+              explicitPrefix ||
+              explicitPrefixesArg.length > 0 ||
+              aircraftClass
             ? 'flights'
             : flag
               ? 'ais-live-vessels'
@@ -9086,6 +11427,47 @@ function runSpotlightEntities(dataManager, args = {}) {
       : inferredLayer
         ? [inferredLayer]
         : [];
+  const filters = [];
+  for (const f of rawFilters) {
+    if (
+      !f ||
+      typeof f !== 'object' ||
+      typeof f.field !== 'string' ||
+      !SPOTLIGHT_FILTER_OPS.has(f.op)
+    ) {
+      continue;
+    }
+    if (Array.isArray(f.value)) {
+      const normalized = normalizeSpotlightTextValues(f.value);
+      const nonTextOnTargetLayer =
+        NON_TEXT_SPOTLIGHT_FIELDS.has(f.field) ||
+        resolvedLayers.some((layerId) => {
+          const schema = ANALYST_LAYERS[layerId];
+          return Boolean(
+            schema &&
+            (schema.numeric.includes(f.field) ||
+              schema.flags.includes(f.field) ||
+              schema.time.includes(f.field)),
+          );
+        });
+      if (
+        !normalized ||
+        nonTextOnTargetLayer ||
+        !['eq', 'neq', 'contains'].includes(f.op)
+      ) {
+        return {
+          ok: false,
+          action: 'spotlight_entities',
+          error: nonTextOnTargetLayer
+            ? `Filter on ${f.field} does not accept array string values.`
+            : `Filter on ${f.field} requires 1-16 non-empty string values for ${f.op}.`,
+        };
+      }
+      filters.push({ field: f.field, op: f.op, value: normalized });
+    } else {
+      filters.push(f);
+    }
+  }
   const layerKey = resolvedLayers.length === 1 ? resolvedLayers[0] : null;
   const mode =
     (requestedMode === 'isolate' || requestedMode === 'exclude') &&
@@ -9147,20 +11529,26 @@ function runSpotlightEntities(dataManager, args = {}) {
   );
 
   const magnitudeTag =
-    minMagnitude !== null
-      ? `${minMagnitudeExclusive ? '>' : ''}M${minMagnitude}${minMagnitudeExclusive ? '' : '+'}`
-      : maxMagnitude !== null
-        ? `${maxMagnitudeExclusive ? '<' : '<='}M${maxMagnitude}`
-        : null;
+    formatMagnitudeBounds(
+      extractNumericBounds(filters, 'magnitude', {
+        min: minMagnitude,
+        minExclusive: minMagnitudeExclusive,
+        max: maxMagnitude,
+        maxExclusive: maxMagnitudeExclusive,
+      }),
+    ) || null;
   const frpTag =
-    minFrpMw !== null
-      ? `${minFrpExclusive ? '>' : '>='}${minFrpMw} MW`
-      : maxFrpMw !== null
-        ? `${maxFrpExclusive ? '<' : '<='}${maxFrpMw} MW`
-        : null;
+    formatFrpBounds(
+      extractNumericBounds(filters, 'frp', {
+        min: minFrpMw,
+        minExclusive: minFrpExclusive,
+        max: maxFrpMw,
+        maxExclusive: maxFrpExclusive,
+      }),
+    ) || null;
   const matchField = operator
     ? 'operator'
-    : explicitPrefix
+    : explicitPrefix || explicitPrefixesArg.length > 0
       ? 'callsign'
       : aircraftClass
         ? 'aircraftClass'
@@ -9181,52 +11569,44 @@ function runSpotlightEntities(dataManager, args = {}) {
     ? operator
     : explicitPrefix
       ? explicitPrefix
-      : aircraftClass
-        ? aircraftClass
-        : vesselCategory
-          ? vesselCategory
-          : flag
-            ? flag
-            : magnitudeTag
-              ? magnitudeTag
-              : frpTag
-                ? frpTag
-                : filters[0]?.value != null
-                  ? String(filters[0].value)
-                  : query || null;
+      : explicitPrefixesArg.length > 0
+        ? explicitPrefixesArg.join(', ')
+        : aircraftClass
+          ? aircraftClass
+          : vesselCategory
+            ? vesselCategory
+            : flag
+              ? flag
+              : magnitudeTag
+                ? magnitudeTag
+                : frpTag
+                  ? frpTag
+                  : Array.isArray(filters[0]?.value)
+                    ? filters[0].value.join(', ')
+                    : filters[0]?.value != null
+                      ? String(filters[0].value)
+                      : query || null;
 
   const explicitLabel = spotlightText(args.label, 80);
-  const operatorDisplay = operator
-    ? resolveAirlineName(operator) || capitalizeLeading(operator)
-    : '';
-  const target =
-    operatorDisplay ||
-    explicitPrefix ||
-    capitalizeLeading(aircraftClass) ||
-    capitalizeLeading(vesselCategory) ||
-    capitalizeLeading(flag) ||
-    magnitudeTag ||
-    frpTag ||
-    '';
-  const label = explicitLabel
-    ? { label: explicitLabel }
-    : target
-      ? generatedSpotlightLabel(
-          layerKey || 'flights',
-          target,
-          !operatorDisplay && !explicitPrefix && aircraftClass
-            ? spotlightClassWords(aircraftClass)
-            : null,
-        )
-      : query
-        ? { label: capitalizeLeading(query) }
-        : generatedSpotlightLabel(
-            layerKey,
-            matchValue,
-            matchField === 'aircraftClass' && matchValue
-              ? spotlightClassWords(matchValue)
-              : null,
-          );
+  const label = buildUnifiedSpotlightLabel({
+    explicitLabel,
+    layerKey,
+    filters,
+    operator,
+    callsignPrefix: explicitPrefix,
+    aircraftClass,
+    vesselCategory,
+    flag,
+    minMagnitude,
+    minMagnitudeExclusive,
+    maxMagnitude,
+    maxMagnitudeExclusive,
+    minFrpMw,
+    minFrpExclusive,
+    maxFrpMw,
+    maxFrpExclusive,
+    query,
+  });
 
   const state = refreshSpotlightFromAnalystItems(matchedItems, {
     ...label,

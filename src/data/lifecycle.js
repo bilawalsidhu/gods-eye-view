@@ -1,5 +1,6 @@
 import { cancelCameraArrival } from './cameraArrival.js';
 import { libraryEntryIdOf } from './libraryLayerIds.js';
+import { setStaticLayerEnabled } from './staticLayerPresence.js';
 
 function cloneLayerParams(value) {
   if (Array.isArray(value)) return value.map(cloneLayerParams);
@@ -15,6 +16,11 @@ function cloneLayerParams(value) {
 }
 
 const SUPERSEDED_VISIBILITY_INTENT = Symbol('superseded-visibility-intent');
+/**
+ * How long a layer stays off before its memory is freed (`releaseLayerMemory`),
+ * on every device: switching it back on sooner is instant, later it loads again.
+ */
+export const OFF_RELEASE_MS = 120_000;
 const VALID_LAYER_SERIALIZATION_DISPOSITIONS = new Set([
   'enabled-only',
   'enabled+options',
@@ -22,6 +28,24 @@ const VALID_LAYER_SERIALIZATION_DISPOSITIONS = new Set([
   // Registered but never serialized (for example hardware-local layers).
   'local-only',
 ]);
+
+/**
+ * The colours a layer's map marks are drawn in, from its optional
+ * `getMapSwatch()`: `[{ color, label? }]`, each a CSS colour and the kind of
+ * mark it stands for, in the UI language (or English as `labelKey`, with its
+ * `labelContext`, for the panel to translate). A layer names them from the
+ * constants it draws with.
+ */
+function mapSwatchOf(id, module) {
+  if (typeof module?.getMapSwatch !== 'function') return null;
+  try {
+    const swatch = module.getMapSwatch();
+    return Array.isArray(swatch) && swatch.length ? swatch : null;
+  } catch (error) {
+    console.warn(`[Data] ${id} getMapSwatch error:`, error);
+    return null;
+  }
+}
 
 function isAbortError(error) {
   return error?.name === 'AbortError';
@@ -175,6 +199,9 @@ export class LayerLifecycle {
       }),
       enabled: false,
       initialized: false,
+      // The timer that frees the layer's memory once it has been off
+      // OFF_RELEASE_MS (`_armOffRelease`).
+      offReleaseTimer: null,
       intervalId: null,
       // Periodic data refreshes are manager-owned work, independent from the
       // authoritative enable/disable lifecycle above. Every registered layer
@@ -680,6 +707,74 @@ export class LayerLifecycle {
     ).promise;
   }
 
+  /** Free the layer's memory once it has stayed off OFF_RELEASE_MS. */
+  _armOffRelease(entry, layerId) {
+    this._cancelOffRelease(entry);
+    if (
+      entry.destroying ||
+      !entry.initialized ||
+      (typeof entry.module.releaseMemory !== 'function' &&
+        entry.module.releasesMemoryOnDisable !== true)
+    )
+      return;
+    entry.offReleaseTimer = setTimeout(() => {
+      entry.offReleaseTimer = null;
+      void this.releaseLayerMemory(layerId);
+    }, OFF_RELEASE_MS);
+    // Never what keeps a Node process alive.
+    entry.offReleaseTimer.unref?.();
+  }
+
+  _cancelOffRelease(entry) {
+    if (entry.offReleaseTimer === null) return;
+    clearTimeout(entry.offReleaseTimer);
+    entry.offReleaseTimer = null;
+  }
+
+  /**
+   * Free a switched-off layer's memory: its module's `releaseMemory(viewer)`,
+   * in turn with its visibility changes, only while it is settled off: a
+   * switch-on queued behind it finds it released. A module whose release
+   * undoes its `init` (`releaseMemoryNeedsInit`) is initialized again by its
+   * next enable. Listeners hear `{type: 'memory-released', layerId}`.
+   * Resolves whether the memory was freed.
+   * @param {string} layerId
+   * @returns {Promise<boolean>}
+   */
+  releaseLayerMemory(layerId) {
+    const entry = this.layers.get(layerId);
+    if (!entry) return Promise.resolve(false);
+    this._cancelOffRelease(entry);
+    // Nothing to free: answered at once, behind no visibility change.
+    if (typeof entry.module.releaseMemory !== 'function')
+      return Promise.resolve(
+        entry.module.releasesMemoryOnDisable === true &&
+          !entry.enabled &&
+          entry.lifecycleState === 'disabled',
+      );
+    return this._enqueueToggle(entry, async () => {
+      if (
+        this.layers.get(layerId) !== entry ||
+        entry.destroying ||
+        entry.enabled ||
+        entry.lifecycleState !== 'disabled' ||
+        !entry.initialized
+      )
+        return false;
+      const { module } = entry;
+      try {
+        const released = (await module.releaseMemory(this.viewer)) !== false;
+        if (!released) return false;
+        if (module.releaseMemoryNeedsInit === true) entry.initialized = false;
+        this._notifyListeners({ type: 'memory-released', layerId });
+        return true;
+      } catch (error) {
+        console.warn(`[Data] ${layerId} release-memory error:`, error);
+        return false;
+      }
+    });
+  }
+
   _enqueueToggle(entry, operation) {
     const next = entry.toggleChain.catch(() => {}).then(operation);
     entry.toggleChain = next;
@@ -700,6 +795,10 @@ export class LayerLifecycle {
 
   _settleLifecycle(entry) {
     entry.lifecycleState = entry.enabled ? 'enabled' : 'disabled';
+    // Every settled OFF, however it was reached (a cancelled or failed
+    // enable too), starts the wait to free the layer's memory.
+    if (entry.enabled) this._cancelOffRelease(entry);
+    else this._armOffRelease(entry, entry.module.id);
     this._syncModuleLifecyclePresentation(entry);
   }
 
@@ -950,6 +1049,7 @@ export class LayerLifecycle {
         this._stopUpdateLoop(entry);
       }
       entry.enabled = false;
+      setStaticLayerEnabled(layerId, false);
       entry.lifecycleUncertain = false;
       if (!settleLifecycle() || signal?.aborted)
         return finishCancelledDisable('settle');
@@ -1138,6 +1238,7 @@ export class LayerLifecycle {
       entry.managerRefreshError = null;
 
       entry.enabled = true;
+      setStaticLayerEnabled(layerId, true);
       entry.lifecycleUncertain = false;
       this._setVisibilityIntentPhase(entry, intentEpoch, 'settle');
       if (!settleLifecycle() || signal?.aborted)
@@ -1483,6 +1584,9 @@ export class LayerLifecycle {
         ) {
           this._settleLifecycle(entry);
         }
+        // Already off: its wait to free memory runs on, or starts.
+        if (!entry.enabled && entry.offReleaseTimer === null)
+          this._armOffRelease(entry, layerId);
         this._publishActivity({ type: 'status' });
         this._notifyListeners({
           type: 'visibility',
@@ -2288,6 +2392,7 @@ export class LayerLifecycle {
     if (!entry || entry.destroying) return false;
     cancelCameraArrival(this.viewer);
     entry.destroying = true;
+    this._cancelOffRelease(entry);
     this._invalidateRefresh(layerId, entry, 'layer-destroyed');
     // Teardown becomes authoritative before the first await. Advancing the
     // intent epoch and aborting active work prevents a pending enable/update
@@ -2337,6 +2442,7 @@ export class LayerLifecycle {
         this._stopUpdateLoop(entry);
       }
       entry.enabled = false;
+      setStaticLayerEnabled(layerId, false);
     }
     if (typeof entry.module.destroy === 'function') {
       try {
@@ -2387,33 +2493,53 @@ export class LayerLifecycle {
 
   getAll() {
     const result = [];
-    for (const [id, entry] of this.layers) {
-      result.push({
-        id,
-        name: entry.module.name,
-        icon: entry.module.icon,
-        source: entry.module.source,
-        showInTogglePanel: entry.module.showInTogglePanel !== false,
-        // Whose row or readout text follows the scene's time: the panel reads
-        // it again when the time moves, and the layer pushes nothing for it.
-        followsTime: entry.module.panelFollowsTime === true,
-        // Registry id of the provider key this layer needs, if any (mirrors
-        // showInTogglePanel), or an array of ids when a layer reads several
-        // keyed networks (Air quality names those it lacks). The layer reports
-        // stats.keyRequired while a key is absent; the panel builds the
-        // guidance text from the pair.
-        requiresKeyId: entry.module.requiresKeyId || null,
-        // Data Library entry id; the panel groups these under Library.
-        libraryEntryId: this._libraryLayerIds.has(id)
-          ? libraryEntryIdOf(id)
-          : null,
-        enabled: entry.enabled,
-        lifecycleState: entry.lifecycleState,
-        lifecycleUncertain: entry.lifecycleUncertain,
-        stats: this._normalizedStats(entry),
-      });
-    }
+    for (const [id, entry] of this.layers)
+      result.push(this._layerRow(id, entry));
     return result;
+  }
+
+  /**
+   * One layer's row, as `getAll` gives it, or null for a layer not
+   * registered: for a reader that presents a few layers at a time (the
+   * layer panel repaints only the rows that changed), so the rest are not
+   * made for each paint.
+   * @param {string} layerId
+   * @returns {object|null}
+   */
+  getLayerRow(layerId) {
+    const entry = this.layers.get(layerId);
+    return entry ? this._layerRow(layerId, entry) : null;
+  }
+
+  /** A layer's row (`getAll`). */
+  _layerRow(id, entry) {
+    return {
+      id,
+      name: entry.module.name,
+      icon: entry.module.icon,
+      source: entry.module.source,
+      showInTogglePanel: entry.module.showInTogglePanel !== false,
+      // Whose row or readout text follows the scene's time: the panel reads
+      // it again when the time moves, and the layer pushes nothing for it.
+      followsTime: entry.module.panelFollowsTime === true,
+      // Registry id of the provider key this layer needs, if any (mirrors
+      // showInTogglePanel), or an array of ids when a layer reads several
+      // keyed networks (Air quality names those it lacks). The layer reports
+      // stats.keyRequired while a key is absent; the panel builds the
+      // guidance text from the pair.
+      requiresKeyId: entry.module.requiresKeyId || null,
+      // The colours of the layer's map marks, for the row's swatch; a
+      // layer that names none (a field, a raster) has no swatch.
+      mapSwatch: mapSwatchOf(id, entry.module),
+      // Data Library entry id; the panel groups these under Library.
+      libraryEntryId: this._libraryLayerIds.has(id)
+        ? libraryEntryIdOf(id)
+        : null,
+      enabled: entry.enabled,
+      lifecycleState: entry.lifecycleState,
+      lifecycleUncertain: entry.lifecycleUncertain,
+      stats: this._normalizedStats(entry),
+    };
   }
 
   subscribe(callback) {

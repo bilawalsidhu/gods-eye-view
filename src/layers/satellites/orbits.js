@@ -15,6 +15,8 @@ import {
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { ORBIT_PATH_STEPS, ISS_NORAD } from './policy.js';
 import { orbitChevrons } from './orbitChevrons.js';
+import { geodeticState } from './sgp4Geodetic.js';
+import { hypot2, hypot3 } from '../../geo/vector.js';
 
 /** The Earth's rotation rate, rad/s (WGS84). */
 const EARTH_ROTATION_RAD_S = 7.292115e-5;
@@ -68,9 +70,9 @@ export function groundTrackMotion(
     Math.sin(φ) * Math.sin(λ) * vy +
     Math.cos(φ) * vz;
   if (![east, north, rx, ry, rz].every(Number.isFinite)) return null;
-  const horizMps = Math.hypot(east, north);
+  const horizMps = hypot2(east, north);
   if (horizMps < GROUND_TRACK_MIN_SPEED_MPS) return null;
-  const radiusM = Math.hypot(rx, ry, rz) * 1000;
+  const radiusM = hypot3(rx, ry, rz) * 1000;
   const groundSpeedMps =
     horizMps * (EARTH_MEAN_RADIUS_M / Math.max(EARTH_MEAN_RADIUS_M, radiusM));
   return {
@@ -116,33 +118,21 @@ export function createOrbits({ state: layerState, services, parts, source }) {
 
   function propagatePosition(satrec, date) {
     try {
-      const posVel = propagate(satrec, date);
-      if (!posVel.position || typeof posVel.position === 'boolean') return null;
-
-      const gmst = gstime(date);
-      const geo = eciToGeodetic(posVel.position, gmst);
-      const velocity =
-        posVel.velocity && typeof posVel.velocity !== 'boolean'
-          ? posVel.velocity
-          : null;
-      const speedMps = velocity
-        ? Math.hypot(velocity.x, velocity.y, velocity.z) * 1000
-        : null;
-
-      const latitude = degreesLat(geo.latitude);
-      const longitude = degreesLong(geo.longitude);
+      const state = geodeticState(satrec, date);
+      if (!state) return null;
+      const { latitude, longitude } = state;
       const trackMotion = groundTrackMotion(
-        posVel.position,
-        velocity,
-        gmst,
+        state.position,
+        state.velocity,
+        state.gmst,
         latitude,
         longitude,
       );
       return {
         longitude,
         latitude,
-        altitude: geo.height * 1000, // km → meters
-        speedMps: Number.isFinite(speedMps) ? speedMps : null,
+        altitude: state.altitude,
+        speedMps: state.speedMps,
         groundTrackDeg: trackMotion?.bearingDeg ?? null,
         groundSpeedMps: trackMotion?.groundSpeedMps ?? null,
       };
@@ -379,23 +369,25 @@ export function createOrbits({ state: layerState, services, parts, source }) {
         : { status: 'not-found' };
     }
     const q = text.toLowerCase();
-    const rows = [...layerState._catalog].filter(([, sat]) => sat.satrec);
-    const exact = rows.filter(
-      ([, sat]) => String(sat.name).toLowerCase() === q,
-    );
+    // Each entry's name is read in its own step: an entry is valid only
+    // until the catalog's next step.
+    const rows = [];
+    for (const [noradId, sat] of layerState._catalog)
+      if (sat.satrec) rows.push([noradId, sat.name]);
+    const exact = rows.filter(([, name]) => String(name).toLowerCase() === q);
     const matches = exact.length
       ? exact
-      : rows.filter(([, sat]) => String(sat.name).toLowerCase().includes(q));
+      : rows.filter(([, name]) => String(name).toLowerCase().includes(q));
     if (!matches.length) return { status: 'not-found' };
     if (matches.length > 1)
       return {
         status: 'ambiguous',
         candidates: matches
           .slice(0, 8)
-          .map(([noradId, sat]) => ({ noradId, name: sat.name })),
+          .map(([noradId, name]) => ({ noradId, name })),
         totalMatches: matches.length,
       };
-    return { status: 'ok', noradId: matches[0][0], name: matches[0][1].name };
+    return { status: 'ok', noradId: matches[0][0], name: matches[0][1] };
   }
 
   /**
@@ -444,12 +436,22 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     return score;
   }
 
+  /**
+   * The parsed entries of a whole catalog, for matching mission payloads by
+   * name. Held weakly: a roster's lookups in one task share one parse, and
+   * the entries (every satellite in the catalog) are not kept after it.
+   */
   function lookupTleEntries(tleText) {
-    if (tleText !== layerState._lookupTleText) {
+    let entries =
+      tleText === layerState._lookupTleText
+        ? layerState._lookupTleEntries?.deref()
+        : undefined;
+    if (!entries) {
+      entries = parseTLE(tleText);
       layerState._lookupTleText = tleText;
-      layerState._lookupTleEntries = parseTLE(tleText);
+      layerState._lookupTleEntries = new WeakRef(entries);
     }
-    return layerState._lookupTleEntries;
+    return entries;
   }
 
   function orbitTrackFromRecord(name, satrec) {

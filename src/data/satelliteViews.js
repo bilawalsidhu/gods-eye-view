@@ -18,6 +18,7 @@ const ISS_NAME = /^ISS\b/i;
 const SUBJECT_NAMES = Object.keys(manifest.subjects);
 const SHEET = Object.freeze({
   image: `/sprites/${manifest.image}?v=${manifest.revision}`,
+  halfImage: `/sprites/${manifest.halfImage}?v=${manifest.revision}`,
   cellPx: manifest.cellPx,
   columns: manifest.columns,
   rows: manifest.rows,
@@ -93,8 +94,11 @@ export function satelliteViewSubject({
     if (ISS_NAME.test(label)) return 'iss';
     return 'probes';
   }
-  if (satelliteClass === 'imaging') return 'imaging';
-  if (satelliteClass === 'telecom') return 'telecom';
+  // Most classified satellites are reconnaissance: drawn as imaging ones.
+  if (satelliteClass === 'imaging' || satelliteClass === 'classified')
+    return 'imaging';
+  if (satelliteClass === 'telecom' || satelliteClass === 'nav')
+    return 'telecom';
   if (satelliteClass === 'starlink') return 'starlink';
   if (satelliteClass === 'debris') {
     if (satcat?.objectType === 'R/B' || ROCKET_BODY_NAME.test(label))
@@ -153,6 +157,7 @@ export function registerSatelliteViews(
     drawPort.views(SATELLITE_VIEWS.id, {
       ...sheet,
       image: resolveAsset(sheet.image),
+      halfImage: resolveAsset(sheet.halfImage),
     });
     registered.add(drawPort);
   }

@@ -17,7 +17,7 @@ const SHARE_PANEL_STATE_SPECS = Object.freeze([
   { id: 'param-slider-panel' },
 ]);
 /**
- * The left panels Cockpit keeps (Data Layers, and Utilities for Directions):
+ * The left panels Cockpit keeps (Data Layers, and Tools for Directions):
  * opening one there folds the Cockpit context rail away until it closes.
  */
 const COCKPIT_LEFT_PANEL_IDS = new Set(['data-panel', 'utilities-panel']);

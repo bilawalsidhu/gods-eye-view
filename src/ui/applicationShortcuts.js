@@ -28,6 +28,11 @@ export function bindApplicationShortcuts({ documentRef, actions }) {
     if (key === 'f') actions.toggleLayers();
     if (key === 'd') actions.cycleDetection();
     if (key === 'c') actions.toggleCctv();
+    // P copies the point under the mouse; a held P does not copy again.
+    if (key === 'p' && !event.repeat) actions.copyCursorPoint?.();
+    // Shift+N toggles north-lock (plain N remains one-shot north-up).
+    if (key === 'n' && event.shiftKey && !event.repeat)
+      actions.toggleNorthLock?.();
   };
   documentRef.addEventListener('keydown', onKeyDown);
   return {

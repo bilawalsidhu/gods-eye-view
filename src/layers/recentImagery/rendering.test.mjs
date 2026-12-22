@@ -4,6 +4,7 @@ import {
   TILE_RENDER_REASON,
   createImageryBoxPreview,
   createRecentImageryRenderer,
+  hatchTile,
   minDrapeLevel,
 } from './rendering.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
@@ -15,6 +16,11 @@ import {
   nonCrossingBoxes,
 } from './model.js';
 import { BOX, FIJI_BOX } from './testDoubles.mjs';
+import {
+  registerRecentImageryExtensions,
+  resetRecentImageryExtensionsForTests,
+} from './extensions.js';
+import { displayFor } from './displays.js';
 import { DATA_CREDITS, registerDataCredits } from '../../data/dataCredits.js';
 import { rendererOf } from '../../render/rendererOf.js';
 import { bindFakeCesiumCredits } from '../../testSupport/fakeCreditsPort.mjs';
@@ -741,4 +747,364 @@ test('export of an S2 day asks the worker at native size up to 4096 px', async (
   assert.equal(await renderer.exportImage(S30, BOX), null);
   assert.equal(await renderer.exportImage(VIIRS, BOX), null);
   assert.equal(calls.length, 2);
+});
+
+/** A 2D canvas stand-in: the image data the hatch is put into. */
+function fakeCanvas(size = 256) {
+  let put = null;
+  return {
+    width: size,
+    height: size,
+    getContext: () => ({
+      createImageData: (width, height) => ({
+        width,
+        height,
+        data: new Uint8ClampedArray(width * height * 4),
+      }),
+      putImageData: (image) => {
+        put = image;
+      },
+    }),
+    alphaAt: (x, y) => put?.data[(y * size + x) * 4 + 3] ?? 0,
+    painted: () =>
+      put ? put.data.some((v, i) => i % 4 === 3 && v > 0) : false,
+  };
+}
+
+const WEST_HALF = { west: -180, south: -90, east: 0, north: 90 };
+const LEFT_CLOUD = { cols: 2, rows: 1, cloud: Uint8Array.from([1, 0]) };
+
+test('a hatch tile fills only the cloud cells, in diagonal stripes', () => {
+  // Geographic level 0, tile 0 is exactly the box: its left half is cloud.
+  const canvas = fakeCanvas();
+  hatchTile(LEFT_CLOUD, WEST_HALF, { x: 0, y: 0, level: 0 }, canvas);
+  let left = 0;
+  let right = 0;
+  for (let y = 0; y < 256; y++)
+    for (let x = 0; x < 256; x++) {
+      if (!canvas.alphaAt(x, y)) continue;
+      if (x < 128) left += 1;
+      else right += 1;
+    }
+  assert.equal(right, 0, 'the clear cell stays empty');
+  assert.ok(left > 0 && left < 128 * 256, 'stripes, not a solid fill');
+});
+
+test('hatch stripes run on across neighbouring tiles without a break', () => {
+  // Level 1 tiles 0 and 1 split the western hemisphere; all of it is cloud.
+  const allCloud = { cols: 1, rows: 1, cloud: Uint8Array.from([1]) };
+  const left = fakeCanvas();
+  const right = fakeCanvas();
+  hatchTile(allCloud, WEST_HALF, { x: 0, y: 0, level: 1 }, left);
+  hatchTile(allCloud, WEST_HALF, { x: 1, y: 0, level: 1 }, right);
+  // Side by side the two tiles are one 512 px strip: a stripe that leaves
+  // the left tile's last column enters the right tile's first one.
+  for (let y = 0; y < 256; y++) {
+    const joined = (x) =>
+      x < 256 ? left.alphaAt(x, y) > 0 : right.alphaAt(x - 256, y) > 0;
+    for (let x = 250; x < 262; x++)
+      assert.equal(
+        joined(x),
+        joined(x + 7),
+        `stripe breaks at row ${y}, column ${x}`,
+      );
+  }
+});
+
+test('a hatch tile outside the box draws nothing', () => {
+  const canvas = fakeCanvas();
+  // Tile 1 at level 0 is the eastern hemisphere.
+  hatchTile(LEFT_CLOUD, WEST_HALF, { x: 1, y: 0, level: 0 }, canvas);
+  assert.equal(canvas.painted(), false);
+});
+
+test('clouds hatch above the slot’s picture with its split and go with it', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    splitDirection: 'left',
+    clouds: LEFT_CLOUD,
+  });
+  assert.equal(globe.layers.length, 2);
+  const [picture, hatch] = globe.layers;
+  assert.equal(picture.spec.kind, 'xyz');
+  assert.equal(hatch.spec.kind, 'canvas');
+  assert.equal(hatch.spec.tiling, 'geographic');
+  assert.deepEqual(hatch.spec.rectangle, BOX);
+  assert.equal(hatch.split, 'left');
+  // Opacity dims the picture, never the hatching.
+  renderer.setAlpha('a', 0.3);
+  assert.equal(picture.alpha, 0.3);
+  assert.equal(hatch.alpha, 1);
+  renderer.showSlot('a', S30, BOX, {
+    splitDirection: 'right',
+    clouds: LEFT_CLOUD,
+  });
+  assert.deepEqual(
+    globe.layers,
+    [picture, hatch],
+    'the same mask keeps its layer',
+  );
+  assert.equal(hatch.split, 'right');
+  renderer.showSlot('a', S30, BOX, { splitDirection: 'right', clouds: null });
+  assert.equal(hatch.removed, true);
+  assert.deepEqual(globe.layers, [picture]);
+  renderer.showSlot('a', S30, BOX, { clouds: LEFT_CLOUD });
+  renderer.hideSlot('a');
+  assert.deepEqual(globe.layers, []);
+});
+
+test('an S2 day’s hatching hides with its picture when zoomed out', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S2A, BOX, { clouds: LEFT_CLOUD });
+  const [picture, hatch] = globe.layers;
+  assert.equal(picture.spec.minLevel, 10);
+  // Geographic hatch tiles are twice a Web Mercator tile's size at a level,
+  // so one level up hides them at the same globe level as the picture.
+  assert.equal(hatch.spec.minLevel, 9);
+  assert.equal(hatch.spec.hiddenBelowMinLevel, true);
+  renderer.showSlot('b', S30, BOX, { clouds: LEFT_CLOUD });
+  const s30Hatch = globe.layers.at(-1);
+  assert.equal(s30Hatch.spec.kind, 'canvas');
+  assert.equal(s30Hatch.spec.hiddenBelowMinLevel, undefined);
+});
+
+test('a mask with no cloud cell adds no hatch layer', () => {
+  const { renderer, globe } = fixture();
+  const clear = { cols: 2, rows: 1, cloud: Uint8Array.from([0, 0]) };
+  renderer.showSlot('a', S30, BOX, { clouds: clear });
+  assert.equal(globe.layers.length, 1);
+});
+
+test('a dateline box hatches each side of ±180 above both picture halves', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, FIJI_BOX, { clouds: LEFT_CLOUD });
+  const kinds = globe.layers.map((layer) => layer.spec.kind);
+  assert.deepEqual(kinds, ['xyz', 'xyz', 'canvas', 'canvas']);
+  assert.deepEqual(
+    globe.layers.slice(2).map((layer) => layer.spec.rectangle),
+    nonCrossingBoxes(FIJI_BOX),
+  );
+});
+
+test('a rebuilt globe port gets the hatching back', () => {
+  const { renderer } = fixture();
+  renderer.showSlot('a', S30, BOX, { clouds: LEFT_CLOUD });
+  const next = fakeGlobePort();
+  renderer.rebind({ collection: {}, kind: 'globe', globe: next });
+  assert.deepEqual(
+    next.layers.map((layer) => layer.spec.kind),
+    ['xyz', 'canvas'],
+  );
+});
+
+// ---- display presets (recipes) ----------------------------------------------
+const preset = (recipe, products = ['S30', 'L30']) => ({
+  id: 'p',
+  label: 'Preset',
+  kinds: ['optical'],
+  products,
+  notes: 'Notes.',
+  recipe,
+});
+
+test('specFor with a layer recipe swaps the GIBS layer', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }),
+  });
+  const [layer] = globe.layers;
+  assert.match(layer.spec.url, /\/OTHER_LAYER\/default\/2026-09-18\//);
+  assert.equal(layer.spec.tileTransform, undefined);
+});
+
+test('a layer recipe with a layer per product draws the day its own', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({
+    type: 'layer',
+    gibsLayer: { S30: 'S30_OTHER', L30: 'L30_OTHER' },
+  });
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /\/S30_OTHER\/default\/2026-09-18\//);
+  assert.match(b.spec.url, /\/L30_OTHER\/default\/2026-09-16\//);
+});
+
+test('specFor with a channels recipe adds a tile transform', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'channels', expr: { grey: 'r' } }),
+  });
+  const [layer] = globe.layers;
+  assert.equal(layer.spec.url, gibsTemplate('S30', '2026-09-18'));
+  assert.equal(typeof layer.spec.tileTransform, 'function');
+});
+
+test('before/after: the side that cannot make the preset draws true colour', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }, ['S30']);
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /OTHER_LAYER/);
+  assert.equal(b.spec.url, gibsTemplate('L30', '2026-09-16'));
+});
+
+test('a new preset on the same day redraws the slot', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S30, BOX, {});
+  const first = globe.layers[0];
+  renderer.showSlot('a', S30, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }),
+  });
+  assert.equal(globe.layers.includes(first), false);
+  assert.match(globe.layers.at(-1).spec.url, /OTHER_LAYER/);
+});
+
+test('a bands preset sends its bands with each COG tile request', async () => {
+  const calls = [];
+  const cog = {
+    tile: async (req) => {
+      calls.push(req);
+      return { bytes: new ArrayBuffer(8), drawn: true };
+    },
+  };
+  const { renderer, globe } = fixture({ cog });
+  const ramp = [
+    [-1, '#000000'],
+    [1, '#00ff00'],
+  ];
+  renderer.showSlot('a', S2A, BOX, {
+    display: preset({ type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp }, [
+      'S2',
+    ]),
+  });
+  const { spec } = globe.layers[0];
+  await spec.fetchTile({ tile: tile(3), url: spec.url });
+  assert.deepEqual(calls[0].display, { bands: ['nir', 'red'], op: 'nd', ramp });
+  // A day the preset does not name draws as before: no display sent.
+  renderer.showSlot('b', S2B, BOX, {
+    display: preset({ type: 'layer', gibsLayer: 'OTHER_LAYER' }, ['S30']),
+  });
+  await globe.layers[1].spec.fetchTile({ tile: tile(3), url: spec.url });
+  assert.equal('display' in calls[1], false);
+});
+
+test('export of an S2 day sends the bands preset the map draws with', async () => {
+  const calls = [];
+  const cog = {
+    tile: async () => ({ bytes: null, drawn: false }),
+    exportImage: async (req) => {
+      calls.push(req);
+      return { bytes: new ArrayBuffer(8), drawn: true };
+    },
+  };
+  const { renderer } = fixture({ cog });
+  const ramp = [
+    [-1, '#000000'],
+    [1, '#00ff00'],
+  ];
+  const bands = { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp };
+  await renderer.exportImage(S2A, BOX, { display: preset(bands, ['S2']) });
+  assert.deepEqual(calls[0].display, { bands: ['nir', 'red'], op: 'nd', ramp });
+  // A preset the day cannot make, or none, exports its own picture.
+  await renderer.exportImage(S2A, BOX, { display: preset(bands, ['S30']) });
+  await renderer.exportImage(S2A, BOX);
+  assert.equal('display' in calls[1], false);
+  assert.equal('display' in calls[2], false);
+});
+
+test('a day that cannot make the pick draws the first registered preset it can', (t) => {
+  t.after(() => resetRecentImageryExtensionsForTests());
+  registerRecentImageryExtensions({
+    products: {},
+    displays: [
+      {
+        id: 'own',
+        label: 'Own',
+        kinds: ['optical'],
+        products: ['S30'],
+        notes: 'Notes.',
+        recipe: { type: 'layer', gibsLayer: 'S30_ALT' },
+      },
+      {
+        id: 'alt',
+        label: 'Alt',
+        kinds: ['optical'],
+        products: ['L30'],
+        notes: 'Notes.',
+        recipe: { type: 'layer', gibsLayer: 'L30_ALT' },
+      },
+    ],
+  });
+  const { renderer, globe } = fixture();
+  const display = displayFor('own');
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(a.spec.url, /S30_ALT/);
+  assert.match(b.spec.url, /L30_ALT/);
+});
+
+test('an hour of frames draws its open step and redraws when the step moves', () => {
+  registerRecentImageryExtensions({
+    products: {
+      GX: {
+        label: 'GX',
+        name: 'Weather test',
+        source: 'weather',
+        sensor: 'Test imager',
+        resolutionM: 1000,
+        gibsLayer: 'TEST_GEO_LAYER',
+        maxLevel: 7,
+        format: 'png',
+        cmrCollection: null,
+        overview: true,
+        kind: 'weather',
+        cloud: false,
+        linkLetter: 'W',
+        credit: 'Test credit',
+        frames: { stepMinutes: 10, hours: 6, latencyMinutes: 30 },
+      },
+    },
+  });
+  try {
+    const { renderer, globe } = fixture();
+    const hour = {
+      key: 'GX:2026-12-14T17',
+      product: 'GX',
+      day: '2026-12-14',
+      hour: 17,
+      granules: [],
+    };
+    renderer.showSlot('a', { ...hour, minute: 20 }, BOX, {});
+    const first = globe.layers[0];
+    assert.match(first.spec.url, /\/default\/2026-12-14T17:20:00Z\//);
+    renderer.showSlot('a', { ...hour, minute: 20 }, BOX, {});
+    assert.equal(globe.layers[0], first);
+    renderer.showSlot('a', { ...hour, minute: 30 }, BOX, {});
+    assert.equal(globe.layers.includes(first), false);
+    assert.match(globe.layers[0].spec.url, /\/default\/2026-12-14T17:30:00Z\//);
+  } finally {
+    resetRecentImageryExtensionsForTests();
+  }
+});
+
+test('a layer recipe with its own level draws that grid and stops there', () => {
+  const { renderer, globe } = fixture();
+  const display = preset({
+    type: 'layer',
+    gibsLayer: { S30: 'S30_COARSE', L30: 'L30_OTHER' },
+    maxLevel: { S30: 6 },
+  });
+  renderer.showSlot('a', S30, BOX, { display, splitDirection: 'left' });
+  renderer.showSlot('b', L30, BOX, { display, splitDirection: 'right' });
+  const [a, b] = globe.layers;
+  assert.match(
+    a.spec.url,
+    /\/S30_COARSE\/default\/2026-09-18\/GoogleMapsCompatible_Level6\//,
+  );
+  assert.equal(a.spec.maxLevel, 6);
+  // The product without a level of its own keeps the product's grid.
+  assert.match(b.spec.url, /GoogleMapsCompatible_Level12\//);
 });

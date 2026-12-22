@@ -16,7 +16,7 @@ import {
   fakeThumbnails,
   response,
 } from '../layers/recentImagery/testDoubles.mjs';
-import { validateBox } from '../layers/recentImagery/model.js';
+import { tenMetreAllowed, validateBox } from '../layers/recentImagery/model.js';
 
 // Austin at metro framing: about 40 km across.
 const AUSTIN = { west: -97.95, south: 30.1, east: -97.55, north: 30.45 };
@@ -66,7 +66,7 @@ function fixture({ honourAbort = true, rank = (answer) => answer } = {}) {
     moving: false,
     view: view(),
     tier: METRO,
-    windowDay: '2026-12-03',
+    clearWindow: '2026-12-03 s2+hls',
     ...changes,
   });
   const last = () => published.at(-1) ?? null;
@@ -107,6 +107,24 @@ test('the query box holds the view, stays inside the limit and is shared by a sm
     north: -17.6,
   });
   assert.ok(fiji.west > fiji.east && validateBox(fiji).ok);
+});
+
+test('a view within the 10 m limit is asked about with a box within it too', () => {
+  // About 190 km across: the 1/8° grid would snap it to about 208 km.
+  const near = { west: 0.06, south: 0.06, east: 1.768, north: 1.768 };
+  assert.ok(tenMetreAllowed(near));
+  const query = imageryQueryBox(near);
+  assert.ok(tenMetreAllowed(query), 'the query box stays within 10 m');
+  assert.ok(query.west <= near.west && query.east >= near.east);
+  assert.ok(query.south <= near.south && query.north >= near.north);
+  // A view past the 10 m limit keeps the coarse grid.
+  const wide = imageryQueryBox({
+    west: 0.06,
+    south: 0.06,
+    east: 2.9,
+    north: 2.9,
+  });
+  assert.equal(wide.east - wide.west, 3, 'snapped to the 1/4° grid');
 });
 
 test('a clear day for the view shows the row; none shows nothing', async () => {
@@ -350,7 +368,7 @@ test('the row ranks the exact view, not the padded query box', async () => {
     moving: false,
     view: { rect: AUSTIN, groundFootprint: true },
     tier: METRO,
-    windowDay: '2026-12-03',
+    clearWindow: '2026-12-03 s2+hls',
   });
   await turn();
   assert.deepEqual(calls.at(-1).box, [
@@ -417,10 +435,10 @@ test('a new catalog window retires the previous read and cached day', async () =
   f.searches[0].resolve(CLEAR);
   await turn();
   assert.deepEqual(f.last(), CLEAR);
-  f.imagery.update(f.input({ windowDay: '2026-06-15' }));
+  f.imagery.update(f.input({ clearWindow: '2026-06-15 s2+hls' }));
   assert.equal(f.searches.length, 2);
   assert.equal(f.last(), null);
-  f.imagery.update(f.input({ windowDay: '2026-06-16' }));
+  f.imagery.update(f.input({ clearWindow: '2026-06-16 s2+hls' }));
   assert.ok(f.searches[1].signal.aborted);
 });
 

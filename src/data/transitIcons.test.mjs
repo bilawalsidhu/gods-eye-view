@@ -304,3 +304,25 @@ test('a vehicle with a course shows its front; one without claims no direction',
   );
   assert.equal(transitIcon('bus', 48, { heading: true }), transitIcon('bus'));
 });
+
+test('neutral heading-unknown bus draws an iconic upright front-view bus silhouette without fabricating heading', () => {
+  const neutralBus = decode(
+    transitIcon('bus', 48, { heading: false, style: 'normal' }),
+  );
+  // Panoramic windshield + destination header + grille + twin tire cues + twin headlights.
+  assert.ok(
+    (neutralBus.match(/<rect /g) || []).length >= 4,
+    'windshield, header strip, grille and wheel cues present',
+  );
+  assert.equal(
+    (neutralBus.match(/<circle /g) || []).length,
+    2,
+    'twin headlights present',
+  );
+  // Sensor mono profile still reduces cleanly to outer halo + solid silhouette.
+  const monoBus = decode(
+    transitIcon('bus', 48, { heading: false, style: 'thermal' }),
+  );
+  assert.equal((monoBus.match(/<path /g) || []).length, 2);
+  assert.doesNotMatch(monoBus, /<rect /);
+});

@@ -1,9 +1,19 @@
+import { layerDetailInside } from '../../data/areaLayerDetail.js';
 import { insertRanked } from '../../data/insertRanked.js';
+import { addHeldCameraSource } from '../../data/heldCameras.js';
 import { sentenceCase, upperFirst } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
 import { useSpaceMissionsStore } from './spaceMissions.js';
 import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
-import { computed, markRaw, ref, shallowRef, triggerRef, watch } from 'vue';
+import {
+  computed,
+  markRaw,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  triggerRef,
+  watch,
+} from 'vue';
 import { layerFeedState } from '../../data/feedState.js';
 import {
   CONTEXT_LINES,
@@ -29,8 +39,14 @@ import {
   unlistedInScope,
 } from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
-import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
-import { showImageryHere } from '../imageryHere.js';
+import {
+  contextRadiusKm,
+  DEFAULT_CONTEXT_RADIUS_KM,
+  overheadRangeKm,
+} from '../contextRadius.js';
+import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
+import { openImagerySetup, showImageryHere } from '../imageryHere.js';
+import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
   alertsNear,
@@ -39,6 +55,7 @@ import {
   formatFact,
   inViewTest,
   layerBreakdown,
+  layerCountsInside,
   nearbyForLayer,
   layerRecordsNear,
   nearestRecordPoint,
@@ -57,6 +74,7 @@ import {
   PLACE_LAYER,
   placeIdentity,
   placeKey,
+  overheadAnchorAltitudeM,
 } from '../placeCard.js';
 
 const LOCAL_SCOPE_LAYERS = new Set([
@@ -76,6 +94,29 @@ const LOCAL_SCOPE_LAYERS = new Set([
   'osm-places',
 ]);
 export const supportsLocalScopes = (id) => LOCAL_SCOPE_LAYERS.has(id);
+/** Whether a layer's Nearby comes from Inspect's local-scope reader. */
+export const readsLocalScope = (id) =>
+  supportsLocalScopes(id) || isOverheadAircraftLayer(id);
+
+/**
+ * null when loaded data covers the radius; 'not-loaded' when opening the place
+ * would load it; else 'unavailable'. The layer's loadedCountArea decides: a
+ * circle must contain the radius, null is worldwide. Without one, Flights under
+ * its regional fallback is 'not-loaded' and other layers count only if in
+ * WORLDWIDE_COUNT_LAYERS.
+ */
+function nearbyCountCoverage(id, stats, center, radius, tone) {
+  const area = stats?.loadedCountArea;
+  if (area === null) return null;
+  if (area) {
+    if (!Number.isFinite(area.radiusKm) || radius > area.radiusKm)
+      return 'unavailable';
+    const distance = greatCircleKm(center, area);
+    return distance + radius <= area.radiusKm ? null : 'not-loaded';
+  }
+  if (id === 'flights' && tone === 'fallback') return 'not-loaded';
+  return WORLDWIDE_COUNT_LAYERS.has(id) ? null : 'unavailable';
+}
 
 /** How Nearby presents an empty layer when its feed is unavailable or loading. */
 export function emptyFeedState(stats) {
@@ -138,6 +179,11 @@ export const cardFactText = (card, field) =>
  */
 export function factLabel(fact) {
   if (fact?.label === 'Country') return t('Country', { context: 'place' });
+  // A drawn shape's size: plain "Area" and "Length" name other things too.
+  if (fact?.measure === true && fact.label === 'Area')
+    return t('Area', { context: 'measure' });
+  if (fact?.measure === true && fact.label === 'Length')
+    return t('Length', { context: 'measure' });
   return t(fact?.label || '', fact?.labelValues);
 }
 
@@ -378,14 +424,10 @@ export function rememberedRows(
     if (!at || !Number.isFinite(km)) continue;
     // A cable's line can pass nearer than its samples: bound it by its paths.
     const lines = measure ? record[CONTEXT_LINES] : null;
-    const nearKm = lines
-      ? Math.min(
-          km,
-          ...lines.map(({ bounds }) =>
-            distanceToInspectorBounds(center, bounds),
-          ),
-        )
-      : km;
+    let nearKm = km;
+    if (lines)
+      for (const { bounds } of lines)
+        nearKm = Math.min(nearKm, distanceToInspectorBounds(center, bounds));
     if (nearKm > cutoff) continue;
     let inView = measure?.member(
       at.lineAnchor ? { lat: at.lat, lon: at.lon } : at,
@@ -599,7 +641,12 @@ export function composeNearbyRows(
 }
 
 /** Layers whose map shows the card's item selected, with its own label. */
-const MAP_SELECTS = new Set(['bikeshare', 'alpr-cameras', 'drone-airspace']);
+const MAP_SELECTS = new Set([
+  'bikeshare',
+  'alpr-cameras',
+  'drone-airspace',
+  'military-installations',
+]);
 /** How many cards Back can step through. */
 const HISTORY_MAX = 5;
 
@@ -617,6 +664,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const shell = shallowRef(null);
   /** The card model from `describeEntity`, or null. */
   const card = shallowRef(null);
+  // A camera card open while Cameras is off (from search, a pin) stays in
+  // use: the layer keeps its record when it frees its memory.
+  onScopeDispose(
+    addHeldCameraSource(() =>
+      card.value?.layerId === 'cctv' && card.value.identity?.id
+        ? [card.value.identity.id]
+        : [],
+    ),
+  );
   /** True once a moving item has dropped out of its feed. */
   const lost = ref(false);
   // Saved receiver coordinates may drive external reads only while the source is enabled.
@@ -775,10 +831,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * The view becomes the box from the manager's viewer, which works before
-   * the layer's first init. Then the layer turns on as its Data Layers switch does.
+   * Recent Imagery's Setup on This view (Context ▸ Runs shows it). Without the
+   * workflow, the view becomes the box from the manager's viewer, which works
+   * before the layer's first init, and the layer turns on as its switch does.
    */
   async function openViewImagery() {
+    if (!viewImagery.value) return;
+    if (openImagerySetup(useRunsStore(), 'view') !== null) return 'setup';
     const dm = dataManager();
     const layer = dm?.layers?.get('recent-imagery')?.module;
     if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
@@ -810,29 +869,64 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    */
   const lastDirectOn = shallowRef(null);
 
+  const recentParamsChangeAt = new Map();
+  const pendingPanelRefreshes = new Set();
+  const PARAMS_REFILL_WINDOW_MS = 10_000;
+
+  function invalidateLayerCaches(layerId, { preserveScopedKey = false } = {}) {
+    if (!layerId) return;
+    inViewLayers.delete(layerId);
+    viewportLayers.delete(layerId);
+    inspectorLayers.delete(layerId);
+    scopeIndex.invalidate(layerId);
+    const previous = scopedAnswers.get(layerId);
+    if (preserveScopedKey && previous) {
+      previous.key = null;
+    } else {
+      scopedAnswers.delete(layerId);
+    }
+    inViewSearchLayers.delete(layerId);
+    for (const scope of nearbyScopes) scope.cache.delete(layerId);
+  }
+
+  /** Force an immediate breakdown/context recompute for a layer (e.g. after filter refill). */
+  function refreshLayer(layerId) {
+    if (!layerId) return;
+    recentParamsChangeAt.delete(layerId);
+    pendingPanelRefreshes.delete(layerId);
+    invalidateLayerCaches(layerId);
+    layerRevision.value++;
+    pulseInspector();
+  }
+
   function onLayerChange(change) {
+    const isMoving = Boolean(
+      change?.layerId && entityKind(change.layerId).moving,
+    );
+    const isParamsRefillRefresh =
+      change?.type === 'refresh' &&
+      isMoving &&
+      recentParamsChangeAt.has(change.layerId) &&
+      Date.now() - recentParamsChangeAt.get(change.layerId) <
+        PARAMS_REFILL_WINDOW_MS;
+    if (change?.type === 'params' && isMoving) {
+      recentParamsChangeAt.set(change.layerId, Date.now());
+    }
     if (
       change?.type === 'params' ||
       change?.type === 'registrations' ||
-      (change?.type === 'refresh' && !entityKind(change.layerId).moving) ||
+      (change?.type === 'refresh' && (!isMoving || isParamsRefillRefresh)) ||
       (change?.type === 'visibility' && change.enabled === false)
     ) {
-      inViewLayers.delete(change.layerId);
-      viewportLayers.delete(change.layerId);
-      inspectorLayers.delete(change.layerId);
-      scopeIndex.invalidate(change.layerId);
-      const previous = scopedAnswers.get(change.layerId);
-      if (change.type === 'refresh' && previous) {
-        previous.key = null;
-      } else {
-        scopedAnswers.delete(change.layerId);
-      }
-      inViewSearchLayers.delete(change.layerId);
-      for (const scope of nearbyScopes) scope.cache.delete(change.layerId);
+      if (isParamsRefillRefresh) recentParamsChangeAt.delete(change.layerId);
+      invalidateLayerCaches(change.layerId, {
+        preserveScopedKey: change?.type === 'refresh',
+      });
     }
     if (!change?.layerId || change.layerId === BASES_LAYER)
       baseCatalogRevision.value++;
     layerRevision.value++;
+    if (isParamsRefillRefresh) pulseInspector();
     if (
       change?.type === 'visibility' &&
       change.enabled &&
@@ -844,6 +938,25 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       lastDirectOn.value?.layerId === change.layerId
     )
       lastDirectOn.value = null;
+  }
+
+  /** Each layer's last seen `stats.nearbyRevision`. */
+  const nearbyRevisions = new Map();
+
+  /** Whether a layer's off-thread Nearby records moved since last seen. */
+  function nearbyAnswerArrived(manager, layerId) {
+    const module = manager?.layers?.get?.(layerId)?.module;
+    if (typeof module?.getNearbyRecords !== 'function') return false;
+    let revision;
+    try {
+      revision = module.getStats?.()?.nearbyRevision;
+    } catch {
+      return false;
+    }
+    if (revision === undefined || nearbyRevisions.get(layerId) === revision)
+      return false;
+    nearbyRevisions.set(layerId, revision);
+    return true;
   }
 
   function listen(manager) {
@@ -872,17 +985,50 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       scope.last = null;
     }
     inViewMemo.clear();
+    recentParamsChangeAt.clear();
+    pendingPanelRefreshes.clear();
+    nearbyRevisions.clear();
     try {
       next.off = manager?.subscribe?.((change) => {
         if (subscription === next) onLayerChange(change);
       });
       next.offActivity = manager?.subscribeActivity?.(({ type, layerId }) => {
+        if (subscription !== next) return;
+        // A layer's Nearby records computed off the main thread arrived
+        // (getNearbyRecords): the panels read that layer again.
+        if (type === 'panel' && nearbyAnswerArrived(manager, layerId))
+          layerRevision.value++;
+        // When a moving layer (e.g. Flights) widens/clears a filter and finishes
+        // its out-of-band refill, `panel.invalidate()` publishes `type: 'panel'`.
+        // Schedule a coalesced cache invalidation + Context recompute so the
+        // Flights breakdown bar updates immediately without waiting for the next
+        // periodic telemetry refresh (and never re-entering synchronous renders).
         if (
-          subscription !== next ||
-          type !== 'registrations' ||
-          manager.layers.has(layerId)
-        )
+          type === 'panel' &&
+          layerId &&
+          entityKind(layerId).moving &&
+          recentParamsChangeAt.has(layerId)
+        ) {
+          if (
+            Date.now() - recentParamsChangeAt.get(layerId) <
+            PARAMS_REFILL_WINDOW_MS
+          ) {
+            if (!pendingPanelRefreshes.has(layerId)) {
+              pendingPanelRefreshes.add(layerId);
+              queueMicrotask(() => {
+                pendingPanelRefreshes.delete(layerId);
+                if (subscription !== next) return;
+                invalidateLayerCaches(layerId);
+                layerRevision.value++;
+                pulseInspector();
+              });
+            }
+          } else {
+            recentParamsChangeAt.delete(layerId);
+          }
           return;
+        }
+        if (type !== 'registrations' || manager.layers.has(layerId)) return;
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.
         onLayerChange({ type, layerId });
@@ -928,10 +1074,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * An item's card model: a place's from the place card (it is no layer's
    * record), anything else's from its layer.
    */
-  const describeAny = (identity) =>
+  const describeAny = (identity, options) =>
     identity?.layerId === PLACE_LAYER
       ? describePlace(identity)
-      : describeEntity(dataManager(), identity);
+      : describeEntity(dataManager(), identity, options);
 
   /** A fresh description of an item, without making it the card (the dock). */
   function describe(identity) {
@@ -942,8 +1088,18 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
-  function read(identity) {
-    const next = describeAny(identity);
+  /**
+   * Read the card on show again from a changed identity (a drawn shape
+   * renamed), in place: not a new pick, so Context stays on its tab.
+   * @returns {boolean} Whether it was the card on show.
+   */
+  function reread(identity) {
+    if (!identity || card.value?.identity?.id !== identity.id) return false;
+    return read(identity);
+  }
+
+  function read(identity, options) {
+    const next = describeAny(identity, options);
     if (!next) return false;
     card.value = markRaw(next);
     lost.value = false;
@@ -1081,7 +1237,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         changed = true;
       }
     for (const row of rows) {
-      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}`;
+      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}:${row.stats?.nearbyRevision ?? ''}`;
       const kept = cache.get(row.id);
       const refreshByAge =
         entityKind(row.id).moving || row.id === 'wildlife-sightings';
@@ -1170,9 +1326,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       return null;
     const where = options.where ?? view.value;
     const tier = options.tier ?? scopeTier.value;
-    const row =
-      options.row ??
-      allLayers().find((layer) => layer.id === id && layer.enabled);
+    const row = options.row ?? liveLayer(id);
     if (!where?.center || !tier || !row) return null;
     const module = layerOf(id);
     const selected = options.anchor != null;
@@ -1667,6 +1821,30 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
+  /**
+   * The row `allLayers(dm).find((row) => row.id === id)` finds, made alone
+   * (`getLayerRow`) rather than with every other layer's.
+   */
+  function layerRowOf(id, dm) {
+    try {
+      const manager = dm ?? dataManager();
+      if (
+        typeof manager?.getAll === 'function' &&
+        typeof manager.getLayerRow === 'function'
+      )
+        return manager.getLayerRow(id) ?? undefined;
+      return (manager?.getAll?.() || []).find((row) => row.id === id);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The row `liveLayers(dm).find((row) => row.id === id)` finds. */
+  function liveLayer(id, dm) {
+    const row = layerRowOf(id, dm);
+    return row?.enabled ? row : undefined;
+  }
+
   /** What a layer's items are made of (see layerBreakdown). */
   function breakdown(layerId, options) {
     return layerBreakdown(shell.value?.dataManager?.(), layerId, options);
@@ -1741,7 +1919,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   // Each keeps one latest projection per layer, independent of the other reader.
   const nearbyCard = { cache: new Map(), last: null };
   const nearbyFiltered = { cache: new Map(), last: null };
-  const nearbyScopes = [nearbyCard, nearbyFiltered];
+  // countNear's reads, so a count and the satellite card keep their own.
+  const nearbyCounted = { cache: new Map(), last: null };
+  const nearbyScopes = [nearbyCard, nearbyFiltered, nearbyCounted];
   /**
    * What each layer that is on has within a radius (see nearbyForLayer),
    * remembered per layer as the in-view answer is (readLayers): the centre,
@@ -1751,7 +1931,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * @param {number} lon
    * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean, beyondLayers?: string[]|null, footprint?: object|null, cache?: boolean}} [options]
    *   `closestFlights` lists Flights' closest three when its radius is empty;
-   *   `cache: false` reads without replacing the remembered answer.
+   *   `cache: false` reads without replacing the remembered answer; `scope`
+   *   (internal) is the remembered answer to read and replace instead of
+   *   the card's or the filtered one.
    * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
    * @param {object|null} [options.footprint] The view (`corners`, `rect`,
    *   `heightM`) whose ground distance the radius is measured from, instead
@@ -1767,6 +1949,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       beyondLayers = null,
       footprint = null,
       cache = true,
+      scope: ownScope = null,
       ...asked
     } = options;
     // A hemisphere or whole-globe stand-in has no ground footprint: measure
@@ -1779,9 +1962,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const scope =
       cache === false
         ? { cache: new Map(), last: null }
-        : onlyLayers
-          ? nearbyFiltered
-          : nearbyCard;
+        : ownScope || (onlyLayers ? nearbyFiltered : nearbyCard);
     const rows = liveLayers(dm).filter(
       (row) =>
         (!onlyLayers || onlyLayers.includes(row.id)) &&
@@ -1824,6 +2005,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             shownLayerName,
             throwOnReadError: true,
             onSnapshotFallback,
+            // The panels read again when off-thread records arrive; an
+            // uncached read (the assistant's export) reads them here.
+            deferred: cache !== false,
           },
         ),
       NEARBY_MOVING_MAX_MS,
@@ -1841,6 +2025,209 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           .filter(Boolean),
       };
     return scope.last.lists;
+  }
+
+  /**
+   * Whether a layer's feed has a count to give, from its stats: `state` is
+   * 'unavailable', 'loading', or null when it counts; `tone` its feed state.
+   */
+  function feedCountState(stats) {
+    // A feed refreshing over loaded data still counts what it has.
+    const loaded =
+      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
+    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
+    if (
+      ['unavailable', 'degraded', 'stale'].includes(tone) ||
+      stats?.keyRequired ||
+      stats?.sourceUnavailable ||
+      (tone === 'fallback' &&
+        (stats?.stale || stats?.degraded || stats?.error)) ||
+      Number(stats?.status) >= 400
+    )
+      return { tone, state: 'unavailable' };
+    if (tone === 'loading' || !loaded) return { tone, state: 'loading' };
+    return { tone, state: null };
+  }
+
+  /**
+   * What each layer that is on has inside an outline now (layerCountsInside),
+   * read again as the layers change. For an area's page in Areas. `waiting`
+   * lists the layers with items that have no count yet, as countNear reads
+   * their feeds: `{layerId, name, state: 'loading'|'unavailable'}`.
+   * `inside` holds each counted layer's records inside, for detailInside.
+   */
+  function countInside(geometry) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    const dm = dataManager();
+    const counted = layerCountsInside(dm, geometry, {
+      shownLayerName,
+      withRecords: true,
+    });
+    const listed = new Set(counted.rows.map((row) => row.layerId));
+    const waiting = [];
+    for (const row of liveLayers(dm)) {
+      const module = layerModule(row.id);
+      const counts =
+        typeof module?.getAreaRecords === 'function' ||
+        (typeof module?.getAnalystRecords === 'function' &&
+          module.supportsAnalystRecords !== false);
+      if (listed.has(row.id) || !counts) continue;
+      const { state } = feedCountState(row.stats);
+      if (!state) continue;
+      const name = row.name || module.name || row.id;
+      waiting.push({
+        layerId: row.id,
+        name: shownLayerName ? shownLayerName(name, row.id) : name,
+        state,
+      });
+    }
+    return { ...counted, waiting };
+  }
+
+  /**
+   * One layer's items inside an outline (layerDetailInside), split as the
+   * application's `detail` says and picked by a bar, read again as the layers
+   * change. For an opened row of What's inside now; `found` is that layer's
+   * `inside` from countInside, so the outline is not tested twice.
+   */
+  function detailInside(layerId, geometry, pick, detail = null, found = null) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    return layerDetailInside(
+      dataManager(),
+      layerId,
+      geometry,
+      pick,
+      detail,
+      found,
+    );
+  }
+
+  /**
+   * Opens an item listed inside an area. A layer with its own
+   * `openAreaRecord(record, pin)` opens it as its own list does (News: the
+   * report selected on the map, its card as a click gives); any other opens
+   * as a Nearby row does. `pin` is which of the record's `positions` is
+   * inside. Returns whether a card opened.
+   */
+  function openInside(identity, record, pin = 0) {
+    const own = layerModule(identity?.layerId)?.openAreaRecord;
+    if (typeof own === 'function') {
+      try {
+        return own(record, pin) !== false;
+      } catch {
+        return false;
+      }
+    }
+    return Boolean(open(identity));
+  }
+
+  /**
+   * Count a layer's loaded items within Context's Nearby radius of the
+   * selected card, as Context's Nearby reads them. Returns {state:
+   * 'unavailable'|'loading'|'not-loaded'}, or {state: 'count', value,
+   * radius, label} ({…, items} for a strict FIRMS count). Never selects or
+   * moves the camera.
+   */
+  function countNear(layerId, { minFrpExclusive } = {}) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    const row = layerRowOf(layerId);
+    const module = layerModule(layerId);
+    const unavailable = { state: 'unavailable' };
+    const loading = { state: 'loading' };
+    if (
+      !row?.enabled ||
+      typeof module?.getAnalystRecords !== 'function' ||
+      module.supportsAnalystRecords === false
+    )
+      return unavailable;
+    const stats = row.stats;
+    const { tone, state: feed } = feedCountState(stats);
+    if (feed === 'unavailable') return unavailable;
+    if (feed === 'loading') return loading;
+    // A partial feed's count is no count of the radius.
+    if (stats?.partial === true) return unavailable;
+
+    const subject = card.value;
+    if (!subject || locationWithheld.value) return unavailable;
+    const center = {
+      lat: subject.lat ?? subject.latitude,
+      lon: subject.lon ?? subject.longitude,
+      altitudeM: overheadAnchorAltitudeM(subject),
+    };
+    if (!Number.isFinite(center.lat) || !Number.isFinite(center.lon))
+      return unavailable;
+    const radius = contextRadiusKm.value;
+    const coverage = nearbyCountCoverage(layerId, stats, center, radius, tone);
+    if (coverage) return { state: coverage };
+
+    const excludeKey = subject.key || '';
+    if (minFrpExclusive !== undefined) {
+      const filter = module.getParams?.();
+      if (filter?.confidence !== 'high' || filter?.minFrp !== minFrpExclusive)
+        return unavailable;
+      try {
+        const group = nearbyForLayer(dataManager(), row, center, {
+          radiusKm: radius,
+          limit: LIST_PAGE_SIZE,
+          minFrpExclusive,
+          excludeKey,
+          throwOnReadError: true,
+        });
+        if (!Number.isFinite(group?.count)) return unavailable;
+        return {
+          state: 'count',
+          value: group.count,
+          radius,
+          items: group.items,
+        };
+      } catch {
+        return unavailable;
+      }
+    }
+    const group =
+      view.value?.center &&
+      selectedScopeOwner.value?.() &&
+      readsLocalScope(layerId)
+        ? inspectorGroup(layerId, radius, {
+            row,
+            anchor: center,
+            excludeKey,
+            limit: LIST_ROWS,
+            beyond: LIST_BEYOND_ROWS,
+            overheadRadius: overheadRangeKm.value,
+            cache: false,
+          })
+        : nearbyLayers(center.lat, center.lon, {
+            onlyLayers: [layerId],
+            radiusKm: radius,
+            excludeKey,
+            limit: LIST_ROWS,
+            beyond: LIST_BEYOND_ROWS,
+            closestFlights: true,
+            scope: nearbyCounted,
+          })[0];
+    if (group?.loading) return loading;
+    if (!group || group.readFailed || !Number.isFinite(group.count))
+      return unavailable;
+    const { count } = composeNearbyRows(module, group, {
+      center,
+      radiusKm: radius,
+      pageSize: LIST_PAGE_SIZE,
+      remembers: true,
+      excludeKey,
+    });
+    return {
+      state: 'count',
+      value: count + (group.overhead?.nearbyCount ?? 0),
+      radius,
+      label: subject.title || subject.name || '',
+    };
   }
 
   function nearbySelected() {
@@ -2071,12 +2458,24 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       follow: autoFollow = false,
       explicit = false,
       reveal = true,
+      openPanel = true,
       fromPin: pinned = false,
       keepHistory = false,
       keepMissionView = false,
       keepFollow = false,
+      requireLive = false,
     } = {},
   ) {
+    if (requireLive && identity?.layerId === 'local-firms') {
+      const fireLayer = layerOf('local-firms');
+      if (
+        !fireLayer ||
+        typeof fireLayer.getContextRecord !== 'function' ||
+        !fireLayer.getContextRecord(String(identity.id ?? ''))
+      ) {
+        return false;
+      }
+    }
     // A city row flies in (as its dot does) instead of opening a card;
     // there, the layer's own list takes over.
     const cityLayer = layerOf(identity?.layerId);
@@ -2100,7 +2499,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       }
     }
     const previous = card.value;
-    if (!read(identity)) return false;
+    if (!read(identity, { throwOnReadError: requireLive })) return false;
     if (previous?.key !== card.value?.key) cancelMapPick(previous);
     // A cue left for an earlier card does not play on this one.
     cuePlayed = controlsCue.value;
@@ -2125,7 +2524,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     replaceContextRecordRelease(
       layerOf(identity.layerId)?.retainContextRecord?.(card.value.identity.id),
     );
-    shell.value?.openPanel?.({ reveal });
+    if (openPanel) shell.value?.openPanel?.({ reveal });
     // A station, camera or zone picked in Context shows on the map as a click on it would:
     // highlighted, with its card.
     // A map click selected it already (its layer's own handler); a second
@@ -2186,6 +2585,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const previous = card.value;
     if (!previous || previous.layerId !== identity?.layerId) return false;
     if (!read(identity)) return false;
+    requestLookups(identity);
     const entry = backTo.value;
     if (entry?.key === previous.key && card.value?.key !== previous.key)
       history.value = [
@@ -2365,8 +2765,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       keepHistory = false,
       keepMissionView = false,
       keepFollow = false,
+      requireLive = false,
     } = {},
   ) {
+    if (requireLive && identity?.layerId === 'local-firms') {
+      const fireLayer = layerOf('local-firms');
+      if (
+        !fireLayer ||
+        typeof fireLayer.getContextRecord !== 'function' ||
+        !fireLayer.getContextRecord(String(identity.id ?? ''))
+      ) {
+        return false;
+      }
+    }
     if (
       identity?.layerId === STREET_LEVEL_LAYER &&
       !layerOf(STREET_LEVEL_LAYER)?.isCity?.(identity.id)
@@ -2651,7 +3062,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     return shell.value.flyTo(target, { explicit: true });
   }
   /** Fly back to a pinned view: the camera as it was (see setView's pose). */
-  const flyToPose = (pose) => shell.value?.flyToPose?.(pose);
+  function flyToPose(pose) {
+    if (!shell.value?.flyToPose) return;
+    noteViewCommand();
+    return shell.value.flyToPose(pose);
+  }
   /** `owned`: whether an open Context view keeps the ring on the item. */
   const setRadiusRing = (centre, radiusKm, options) =>
     shell.value?.setRadiusRing?.(centre, radiusKm, options);
@@ -2703,10 +3118,32 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       ? shell.value.spotWeather(lat, lon, options)
       : readBrief(lat, lon, options);
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
-  /** Recent Imagery over the card's site (src/ui/imageryHere.js). */
-  const imageryHere = () => showImageryHere(card.value, dataManager());
+  /**
+   * Recent Imagery over the card's site (src/ui/imageryHere.js): a run on
+   * the selected site's Setup where the workflow is installed.
+   */
+  const imageryHere = async () =>
+    openImagerySetup(useRunsStore(), 'selected') ??
+    showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
+  /**
+   * The model an item brings of its own, by its key (`modelSubject.model`),
+   * as its layer draws it (`getContactModelSpec`); null for none, or a key
+   * its layer does not know.
+   */
+  const contactModel = (layerId, key) => {
+    if (!layerId || !key) return null;
+    try {
+      return (
+        dataManager()
+          ?.layers?.get?.(layerId)
+          ?.module?.getContactModelSpec?.(key) ?? null
+      );
+    } catch {
+      return null;
+    }
+  };
   /** Loaded items whose name or id matches typed text, for the omnibar. */
   const search = (query, options) =>
     shell.value
@@ -2739,6 +3176,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     connect,
     syncDataManager,
     select,
+    reread,
     advance,
     wasDismissed,
     selectionGeneration,
@@ -2779,6 +3217,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     readBrief,
     readWeather,
     previews,
+    contactModel,
     canFollow,
     isFollowing,
     following,
@@ -2792,8 +3231,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     isLocalOnly,
     setLayerParams,
     nearbySelected,
+    countNear,
+    countInside,
+    detailInside,
+    openInside,
     alertsAt,
     liveLayers,
+    liveLayer,
     allLayers,
     managerVersion,
     layerRevision,
@@ -2825,6 +3269,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     readViewContextShown,
     setSelectedScopeOwner,
     pulseInspector,
+    refreshLayer,
     publishInspectorRows,
     publishViewWeather,
     publishViewImagery,

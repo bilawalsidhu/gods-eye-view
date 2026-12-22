@@ -19,12 +19,37 @@ import {
   FAST_FETCH_ALTITUDE,
 } from './policy.js';
 
+/** Evict oldest cached road tile snapshots to fit entry and byte limits. */
+export function pruneRoadTileCache(
+  entries,
+  { maxEntries = TILE_CACHE_MAX_ENTRIES, maxBytes = 24 * 1024 * 1024 } = {},
+) {
+  let bytes = 0;
+  for (const value of entries.values()) bytes += value.cacheBytes || 0;
+  const entryCap =
+    Number.isFinite(maxEntries) && maxEntries > 0
+      ? Math.min(TILE_CACHE_MAX_ENTRIES, Math.floor(maxEntries))
+      : TILE_CACHE_MAX_ENTRIES;
+  const byteCap =
+    Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 24 * 1024 * 1024;
+  while (entries.size > entryCap || bytes > byteCap) {
+    const oldest = entries.keys().next().value;
+    if (oldest === undefined) break;
+    bytes -= entries.get(oldest)?.cacheBytes || 0;
+    entries.delete(oldest);
+  }
+}
+
 /** Retain complete parsed snapshots under both an LRU entry cap and a byte budget. */
 export function cacheRoadSnapshot(
   entries,
   key,
   entry,
-  { retain = true, maxBytes = 24 * 1024 * 1024 } = {},
+  {
+    retain = true,
+    maxEntries = TILE_CACHE_MAX_ENTRIES,
+    maxBytes = 24 * 1024 * 1024,
+  } = {},
 ) {
   entries.delete(key);
   if (!retain) return;
@@ -40,13 +65,7 @@ export function cacheRoadSnapshot(
   );
   if (entry.cacheBytes > maxBytes) return;
   entries.set(key, entry);
-  let bytes = 0;
-  for (const value of entries.values()) bytes += value.cacheBytes || 0;
-  while (entries.size > TILE_CACHE_MAX_ENTRIES || bytes > maxBytes) {
-    const oldest = entries.keys().next().value;
-    bytes -= entries.get(oldest).cacheBytes || 0;
-    entries.delete(oldest);
-  }
+  pruneRoadTileCache(entries, { maxEntries, maxBytes });
 }
 
 export function createIngestion({
@@ -508,6 +527,8 @@ export function createIngestion({
         phaseTiming('parse', parseStart, { roads: cache.major.length });
         cacheRoadSnapshot(layerState._tileCache, cacheKey, cache, {
           retain: retainSnapshot(majorData, cache.major),
+          maxEntries: layerState._volumeCap?.tileCacheMaxEntries,
+          maxBytes: layerState._volumeCap?.tileCacheMaxBytes,
         });
         renderedSomething =
           (await parts.flow.applyFlowThenRender(
@@ -564,6 +585,8 @@ export function createIngestion({
       phaseTiming('parse', parseStart, { roads: cache.full.length });
       cacheRoadSnapshot(layerState._tileCache, cacheKey, cache, {
         retain: retainSnapshot(fullData, cache.full),
+        maxEntries: layerState._volumeCap?.tileCacheMaxEntries,
+        maxBytes: layerState._volumeCap?.tileCacheMaxBytes,
       });
       if (
         !(await parts.flow.applyFlowThenRender(
@@ -655,6 +678,20 @@ export function createIngestion({
         } else {
           layerState._retryDelayMs = 1500;
           layerState._retryAttempts = 0;
+        }
+        if (layerState._volumeCapRefreshPending) {
+          layerState._volumeCapRefreshPending = false;
+          if (
+            renderedSomething &&
+            layerState._enabled &&
+            layerState._lastBounds &&
+            layerState._viewer
+          ) {
+            void layerState._loadRoadsForBounds(
+              layerState._lastBounds,
+              layerState._lastRenderAltitude,
+            );
+          }
         }
       }
       // Keep this generation's controller until superseded or disabled: flow

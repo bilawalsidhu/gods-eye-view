@@ -8,7 +8,9 @@ import {
   satelliteOwner,
   tleEpochMs,
 } from './classes.js';
+import { vec } from '../../geo/vector.js';
 import { ISS_COMPANION_COARSE_M, ISS_NORAD } from './policy.js';
+import { pointInto } from './pointInto.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
@@ -95,6 +97,7 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     // Localized at read time, as the vessel layer's type label is.
     classLabel: satelliteClassText(identity.satelliteClass, sat.group, {
       isIss,
+      constellation: sat.constellation ?? null,
     }),
     latitude,
     longitude,
@@ -114,7 +117,7 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
       : null,
     stale: false,
     // src/layers/satellites/classes.js: 'stations'|'imaging'|'telecom'|'starlink'|
-    // 'probes'|'debris'.
+    // 'probes'|'debris'|'classified'.
     satelliteClass: identity.satelliteClass,
     // Whether its class may be ridden in the orbital view (debris may not);
     // the Cockpit's entry gate reads it (entryAllowed).
@@ -147,6 +150,9 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
  * hold hid or dimmed.
  */
 export function createCockpitSubject({ state: layerState, parts }) {
+  /** The station's dot and another's, read for the companions (`pointInto`). */
+  const companionStationAt = vec();
+  const companionAt = vec();
   /** The subject is held only while it is the tracked satellite. */
   function _cockpitHeld() {
     return (
@@ -156,11 +162,12 @@ export function createCockpitSubject({ state: layerState, parts }) {
   }
 
   function _setPointShown(noradId, show) {
-    // Released points go back to their class's visibility.
-    parts.rendering._setPointShown(
-      noradId,
-      show && parts.controls._classVisible(noradId),
-    );
+    // Released points go back to their class + Spotlight visibility.
+    const visible =
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(noradId)
+        : parts.controls._classVisible(noradId);
+    parts.rendering._setPointShown(noradId, show && visible);
   }
 
   /**
@@ -256,7 +263,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
      *   noradId: number, name: string, classLabel: string,
      *   latitude: number, longitude: number, altitudeM: number,
      *   velocityMps: number|null, stale: false,
-     *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris',
+     *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris'|'classified',
      *   cosparId: string|null,
      *   tle: {line1: string|null, line2: string|null, epochMs: number}|null,
      *   owner: {countryCode: string|null, label: string|null}|null,
@@ -267,10 +274,13 @@ export function createCockpitSubject({ state: layerState, parts }) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
       const noradId = layerState._trackedNorad;
+      // The frame's sample first: it reads the catalog, which would end the
+      // entry read for the subject.
+      const fix = parts.tracking._getTrackedFramePosition();
       return satelliteCockpitInfo(
         noradId,
         layerState._catalog.get(noradId),
-        parts.tracking._getTrackedFramePosition(),
+        fix,
       );
     },
 
@@ -389,14 +399,16 @@ export function createCockpitSubject({ state: layerState, parts }) {
       const station = trackedStation(layerState, parts);
       if (!station) return [];
       const ids = new Set(layerState._dockedCompanions);
-      const at = parts.rendering._pointPosition(station.norad);
-      if (at) {
+      // Its own copies: the station's position is kept while every other
+      // dot is read.
+      const at = companionStationAt;
+      if (pointInto(parts.rendering, station.norad, at)) {
         ids.add(station.norad);
         const reachSq = ISS_COMPANION_COARSE_M ** 2;
+        const p = companionAt;
         for (const noradId of layerState._points.keys()) {
           if (noradId === station.norad) continue;
-          const p = parts.rendering._pointPosition(noradId);
-          if (!p) continue;
+          if (!pointInto(parts.rendering, noradId, p)) continue;
           const dx = p.x - at.x;
           const dy = p.y - at.y;
           const dz = p.z - at.z;

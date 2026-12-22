@@ -95,7 +95,14 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
   assert.equal(view.steps[0].detail, 'Outline traced');
   assert.equal(view.result.title, 'Marked 1 place');
   assert.deepEqual(view.result.referents, [
-    { n: 1, label: 'Texas State Capitol' },
+    {
+      n: 1,
+      label: 'Texas State Capitol',
+      layerId: null,
+      id: 'anno-1',
+      lat: null,
+      lon: null,
+    },
   ]);
   assert.deepEqual(view.result.notes, [
     'Tracing outlines',
@@ -646,4 +653,43 @@ test('a card without an idle deadline keeps its reply until the next turn', () =
   card.handle({ type: 'interruption' });
   assert.equal(card.snapshot().assistant.visible, false);
   card.destroy();
+});
+
+test('a typed command does not extend the card idle deadline', () => {
+  const ui = createTestVoiceUi();
+  let now = 0,
+    next = 0;
+  const timers = new Map();
+  const card = new VoiceCardControls({
+    ui,
+    setTimer(fn, ms) {
+      const id = ++next;
+      timers.set(id, { fn, due: now + ms });
+      return id;
+    },
+    clearTimer(id) {
+      timers.delete(id);
+    },
+  });
+  const advance = (to) => {
+    now = to;
+    for (const [id, timer] of [...timers])
+      if (timer.due <= now) {
+        timers.delete(id);
+        timer.fn();
+      }
+  };
+  card.handle({ type: 'interruption' });
+  card.handle({
+    type: 'transcript',
+    role: 'assistant',
+    text: 'An answer',
+    final: true,
+    responseId: 'r1',
+  });
+  advance(13000);
+  assert.equal(card.state.visible, true);
+  card.handle({ type: 'user-input', source: 'text' });
+  advance(14000);
+  assert.equal(card.state.visible, false, 'hides at the original deadline');
 });

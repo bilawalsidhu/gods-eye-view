@@ -64,6 +64,7 @@ const geoAt = (norad, ms) =>
           longitude: STARTS[norad] + ((ms - NOW) / 1000) * (7_600 / 111_000),
           latitude: 30.27,
           altitude: 400_000,
+          speedMps: 7_600,
         };
 
 function satellitesLayer(
@@ -595,4 +596,53 @@ test('two fast satellite clicks select and follow; a new double-click enters the
     1,
     'a fresh pair on the followed satellite enters once',
   );
+});
+
+test('releaseCameraOwnership stops satellite follow while keeping selection and orbit visuals intact', (t) => {
+  const app = satellitesLayer(t);
+  // Single pick: selected, not followed.
+  app.click(DOT(25544));
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(currentSelection()?.layerId, 'satellites');
+  assert.equal(currentSelection()?.id, '25544');
+
+  // Follow + pending tracking restore: camera releases while satellite
+  // selection and follow target stay intact and re-followable.
+  app.click(DOT(25544));
+  assert.equal(app.camera.followed, app.state._followTarget);
+  app.state._pendingTrackingRestore = {
+    id: 48274,
+    origin: 'share-restore',
+  };
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.state._pendingTrackingRestore, null);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.ok(app.state._followTarget);
+  assert.equal(currentSelection()?.id, '25544');
+
+  // Repeated camera release is idempotent and Follow can resume cleanly.
+  assert.equal(app.tracking._releaseCameraOwnership(), true);
+  assert.equal(app.tracking._followTracked(), true);
+  assert.equal(app.camera.followed, app.state._followTarget);
+});
+
+test('the selected satellite is a wheel-zoom anchor: where it is drawn, and its orbital speed', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  const anchor = currentSelection()?.zoomAnchor?.();
+  assert.ok(anchor, 'the selection carries an anchor');
+  const p = geoAt(25544, NOW);
+  assert.ok(
+    distance(
+      anchor.position,
+      fromDegrees(p.longitude, p.latitude, p.altitude),
+    ) < 1,
+    'its drawn position',
+  );
+  assert.equal(anchor.speedMps, 7_600);
+  assert.equal(anchor.clockId, 'satellites');
 });

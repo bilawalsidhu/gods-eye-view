@@ -163,6 +163,9 @@ export class RealtimeTurns {
       },
     };
     if (!this.sendRealtimeEvent(itemEvent, 'client.user_text')) return;
+    // The card stays as it is (no interruption), but the answer's tool
+    // results start here.
+    this.emitSessionEvent({ type: 'user-input', source: 'text' });
     this.globeRequest = { failed: false, pending: new Set() };
     this.turnToolResponses.clear();
     this.requestUserTextResponse();

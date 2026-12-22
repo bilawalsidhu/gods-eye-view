@@ -43,6 +43,7 @@ export class LayerPresentation {
       this._panel = new LayerPanel({
         weatherClock: this.weatherClock,
         getLayers: () => this.manager.getAll(),
+        getLayer: (id) => this.manager.getLayerRow(id),
         isEnabled: (id) => this.manager.isEnabled(id),
         setEnabled: (id, enabled, options) =>
           this.manager.setEnabled(id, enabled, options),
@@ -72,6 +73,12 @@ export class LayerPresentation {
   }
   mount(container) {
     this.panel.mount(container);
+  }
+  /** Leave a layer's switch row out of the panel, or put it back (LayerPanel). */
+  setRowHidden(layerId, hidden) {
+    // Putting a row back never builds a panel that teardown already released.
+    if (hidden) this.panel.setRowHidden(layerId, true);
+    else this._panel?.setRowHidden(layerId, false);
   }
   /** Hand the Recent Imagery readout factory to the panel (see LayerPanel). */
   attachRecentImagery(factory) {

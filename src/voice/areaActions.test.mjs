@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
 import { presentResult } from './resultDisplay.js';
+import { createAnalystEngine } from '../data/analystEngine.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
@@ -89,16 +90,23 @@ function fakeAnnotations() {
     async annotate(specs) {
       this.calls.push(specs);
       const results = specs.map((spec) => {
+        const origin = spec.manual
+          ? spec.origin === 'area'
+            ? 'area'
+            : 'drawn'
+          : 'voice';
         const mark = {
           id: `anno-${(seq += 1)}`,
           ring: spec.ring,
-          label: spec.label,
+          // As the engine does: a drawn area's label carries its size after
+          // the person's own name.
+          name: spec.manual ? spec.label || null : null,
+          label:
+            origin === 'drawn'
+              ? [spec.label, '1.2 ha'].filter(Boolean).join(' — ')
+              : spec.label,
           areaId: spec.areaId || null,
-          origin: spec.manual
-            ? spec.origin === 'area'
-              ? 'area'
-              : 'drawn'
-            : 'voice',
+          origin,
           synthesized: spec.approximate === true,
           createdAt: seq,
         };
@@ -293,6 +301,11 @@ test('"the area I drew" is the newest hand-drawn outline, never a voice outline'
     id: 'anno-99',
   });
   assert.equal(unknown.ok, false);
+  await annotations.annotate([
+    { type: 'area', manual: true, ring: square(2, 2, 3, 3), label: 'Depot' },
+  ]);
+  const named = await areas.resolveAreaScope({ kind: 'drawn' });
+  assert.equal(named.area.name, 'Depot', 'its name, not its size label');
   const expired = await areas.resolveAreaScope({
     kind: 'area',
     areaId: 'area-99',
@@ -611,6 +624,111 @@ test('a region scope reuses the ladder and asks on ambiguity', async () => {
   assert.equal(await areas.resolveRegion('Atlantis'), null);
 });
 
+test('a region whose boundary is only unavailable for now is a slow lookup, not an unknown place', async () => {
+  const { areas } = makeAreas({
+    // Neither a ring nor "none": the outline source failed this time.
+    annotationResolver: fakeLadder({ outline: { failed: true } }),
+  });
+  assert.deepEqual(await areas.resolveRegion('Bagmati'), {
+    name: 'Bagmati',
+    ring: null,
+    error: 'region-timeout',
+  });
+  // The count says to ask again, never to try a state or a country.
+  const counted = await createAnalystEngine({
+    getRecords: () => [],
+    resolveRegionRing: (name, options) => areas.resolveRegion(name, options),
+    getViewContext: () => ({ lat: 27.7, lon: 85.3, viewRadiusKm: 150 }),
+  }).query({ layers: ['flights'], scope: { kind: 'region', name: 'Bagmati' } });
+  assert.equal(counted.code, 'region-timeout');
+  assert.match(counted.error, /ask again in a moment/);
+  assert.doesNotMatch(counted.error, /try a state/);
+  // A place no outline source can ever trace is no slow lookup.
+  const off = makeAreas({
+    annotationResolver: fakeLadder({
+      outline: { unavailable: true, retryable: false },
+    }),
+  });
+  assert.equal(await off.areas.resolveRegion('Bagmati'), null);
+});
+
+test('a city with no boundary is counted over a radius around its geocoded point', async () => {
+  const asked = [];
+  const placeSearch = {
+    geocode: async (name) => {
+      asked.push(name);
+      return /springfield/i.test(name)
+        ? {
+            answered: true,
+            place: {
+              lat: 39.8,
+              lng: -89.65,
+              name: 'Springfield',
+              label: 'Springfield, IL, USA',
+              types: ['locality', 'political'],
+            },
+          }
+        : /gotham/i.test(name)
+          ? {
+              answered: true,
+              place: {
+                lat: 40.7,
+                lng: -74,
+                label: 'Gotham Street',
+                types: ['route'],
+              },
+            }
+          : { answered: true, place: null };
+    },
+  };
+  const { areas } = makeAreas({
+    placeSearch,
+    annotationResolver: fakeLadder({ outline: null }),
+  });
+  const city = await areas.resolveRegion('Springfield');
+  assert.deepEqual(city.center, { lat: 39.8, lon: -89.65 });
+  assert.ok(city.radiusKm > 0);
+  assert.equal(city.approximate, true);
+  assert.equal(pointInPreparedArea(city.prepared, 39.8, -89.65), true);
+  assert.equal(pointInPreparedArea(city.prepared, 41.9, -87.6), false);
+  // A street, or a name nothing matches, is no city to put a radius around.
+  assert.equal(await areas.resolveRegion('Gotham'), null);
+  assert.equal(await areas.resolveRegion('Atlantis'), null);
+  assert.deepEqual(asked, ['Springfield', 'Gotham', 'Atlantis']);
+});
+
+test('a boundary lookup that threw is asked again, never a radius around the city', async () => {
+  const hostAsked = [];
+  const { areas } = makeAreas({
+    placeSearch: {
+      geocode: async () => ({
+        answered: true,
+        place: {
+          lat: 39.8,
+          lng: -89.65,
+          name: 'Springfield',
+          types: ['locality', 'political'],
+        },
+      }),
+    },
+    annotationResolver: {
+      resolveAnnotationTarget: async () => {
+        throw new Error('503 Service Unavailable');
+      },
+    },
+    resolveNamedScope: async (name) => {
+      hostAsked.push(name);
+      return null;
+    },
+  });
+  assert.deepEqual(await areas.resolveRegion('Springfield'), {
+    name: 'Springfield',
+    ring: null,
+    error: 'region-timeout',
+  });
+  assert.deepEqual(hostAsked, ['Springfield'], 'the host resolver is asked');
+});
+
 test('an area around a landmark uses its enclosing outline, else a labelled buffer', async () => {
   const around = (outline, extra = {}) => ({
     resolveAnnotationTarget: async (request) => {
@@ -926,4 +1044,119 @@ test('a US city from its bundled Census place is the city a natural ask names', 
   });
   assert.equal(state.ok, false);
   assert.equal(state.code, 'AREA_IDENTITY_MISMATCH');
+});
+
+test('resolve_area honors explicit draw: false with around: true while keeping default draw for around', async () => {
+  for (const [extra, expectedDrawn, expectedCalls] of [
+    [{ draw: false }, undefined, 0],
+    [{}, true, 1],
+  ]) {
+    const h = makeAreas();
+    const res = await h.areas.resolveAreaAction({
+      query: 'Bagmati',
+      around: true,
+      ...extra,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.drawn, expectedDrawn);
+    assert.equal(h.annotations.calls.length, expectedCalls);
+  }
+});
+
+test('resolveNamedScope silently resolves strategic places without overriding Natural Earth polygons or ambiguity', async () => {
+  const strategicCalls = [];
+  const { areas, annotations } = makeAreas({
+    findAdminCandidates: async (name) => {
+      if (/^punjab$/i.test(name)) return PUNJABS;
+      if (/^texas$/i.test(name)) {
+        return [
+          {
+            kind: 'state',
+            name: 'Texas',
+            country: 'United States',
+            source: 'natural-earth',
+            polygons: [[square(-106, 26, -94, 36)]],
+          },
+        ];
+      }
+      return [];
+    },
+    resolveNamedScope: async (name) => {
+      strategicCalls.push(name);
+      return /hormuz/i.test(name)
+        ? {
+            name: 'Strait of Hormuz',
+            kind: 'strait',
+            center: { lat: 26.56, lon: 56.25 },
+            radiusKm: 130,
+            source: 'curated-places',
+            approximate: true,
+          }
+        : null;
+    },
+  });
+
+  const texas = await areas.resolveRegion('Texas');
+  assert.equal(texas?.name, 'Texas');
+  assert.equal(texas?.source, 'natural-earth');
+  assert.deepEqual(strategicCalls, []);
+
+  assert.equal((await areas.resolveRegion('Punjab')).needsClarification, true);
+  assert.deepEqual(strategicCalls, []);
+
+  const hormuz = await areas.resolveRegion('Strait of Hormuz');
+  assert.equal(hormuz?.name, 'Strait of Hormuz');
+  assert.deepEqual(hormuz?.center, { lat: 26.56, lon: 56.25 });
+  assert.equal(hormuz?.radiusKm, 130);
+  assert.equal(annotations.calls.length, 0);
+  assert.deepEqual(strategicCalls, ['Strait of Hormuz']);
+
+  const scope = await areas.resolveAreaScope({
+    kind: 'area',
+    areaId: hormuz.areaId,
+  });
+  assert.equal(scope.ok, true);
+  assert.deepEqual(scope.area.center, { lat: 26.56, lon: 56.25 });
+  assert.equal(scope.area.radiusKm, 130);
+  assert.ok(Array.isArray(scope.area.bbox));
+});
+
+test('resolveNamedScope supports bbox-only approximate scopes (polar & antimeridian-safe)', async () => {
+  const { pointInPreparedArea } = await import('../data/areaGeometry.js');
+  const { areas } = makeAreas({
+    findAdminCandidates: async () => [],
+    resolveNamedScope: async (name) => {
+      if (/^pacific ocean$/i.test(name)) {
+        return {
+          name: 'Pacific Ocean',
+          bbox: [120, -55, -70, 60],
+          source: 'approximate',
+          sourceLabel: 'Strategic gazetteer',
+          approximate: true,
+        };
+      }
+      if (/^arctic$/i.test(name)) {
+        return {
+          name: 'Arctic',
+          bbox: [-180, 66.5, 180, 90],
+          source: 'approximate',
+          sourceLabel: 'Strategic gazetteer',
+          approximate: true,
+        };
+      }
+      return null;
+    },
+  });
+
+  const pacific = await areas.resolveRegion('Pacific Ocean');
+  assert.equal(pacific?.name, 'Pacific Ocean');
+  assert.deepEqual(pacific?.bbox, [120, -55, -70, 60]);
+  assert.equal(pacific?.prepared?.bboxOnly, true);
+  assert.equal(pointInPreparedArea(pacific.prepared, 21, -157), true);
+  assert.equal(pointInPreparedArea(pacific.prepared, 48, 2), false);
+
+  const arctic = await areas.resolveRegion('Arctic');
+  assert.equal(arctic?.name, 'Arctic');
+  assert.equal(pointInPreparedArea(arctic.prepared, 80, 15), true);
+  assert.equal(pointInPreparedArea(arctic.prepared, 50, 15), false);
 });

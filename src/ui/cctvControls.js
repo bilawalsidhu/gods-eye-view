@@ -69,6 +69,8 @@ export class CctvControls {
     this._cctvFrameFetch = null;
     this._cctvFramePendingUrl = null;
     this._cctvFrameShownUrl = null;
+    this._cctvFramePendingKey = null;
+    this._cctvFrameShownKey = null;
     this._frame = EMPTY_CCTV_FRAME;
     this._calibrationEdit = null;
     this._initCctvPanel();

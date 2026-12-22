@@ -361,6 +361,29 @@ test('AIS reports limited received coverage and keeps connection state separate 
   );
 });
 
+test('vessel count coverage respects the returned subscription over the requested area', async () => {
+  const area = { lat: 30, lon: -97, radiusKm: 30 };
+  let countScope;
+  const source = createVesselSource({
+    fetchImpl: async () => response({ countScope, status: 'live', rows: [] }),
+  });
+  for (const unknown of [
+    undefined,
+    'configured-region',
+    'truncated',
+    'requested-area',
+    'unexpected',
+  ]) {
+    countScope = unknown;
+    assert.equal(
+      (await source.getSnapshot({ area })).loadedCountArea,
+      undefined,
+    );
+  }
+  countScope = 'worldwide';
+  assert.equal((await source.getSnapshot({ area })).loadedCountArea, null);
+});
+
 test('a malformed vessel row cannot prevent admission of valid positions', async () => {
   const source = createVesselSource({
     fetchImpl: async () =>

@@ -16,6 +16,7 @@ import { tiangongStationDescription } from './tiangongStation.js';
 import { createLifecycle } from './lifecycle.js';
 import { createIngestion } from './ingestion.js';
 import { createRecords } from './records.js';
+import { createPositionsClient } from './positionsClient.js';
 import { createState } from './state.js';
 
 /** Construct one layer with its own scene state and supplied application services. */
@@ -23,16 +24,29 @@ export function createSatellitesLayer({
   services,
   source,
   resolveAsset = (url) => url,
+  extraGroups = null,
 }) {
   if (typeof source?.readGroup !== 'function')
     throw new TypeError('A satellites source is required');
   const state = createState({ services });
   const parts = {};
-  const context = { state, services, parts, source };
+  const mergedExtraGroups = [
+    ...(Array.isArray(source?.extraGroups) ? source.extraGroups : []),
+    ...(Array.isArray(extraGroups) ? extraGroups : []),
+  ];
+  const context = {
+    state,
+    services,
+    parts,
+    source,
+    extraGroups: mergedExtraGroups,
+  };
   parts.controls = createControls(context);
   parts.catalog = createCatalog(context);
   parts.labels = createLabels(context);
   parts.orbits = createOrbits(context);
+  // Nearby's positions, propagated off the main thread (positionsWorker.js).
+  parts.positions = createPositionsClient(context);
   parts.records = createRecords(context);
   parts.rendering = createRendering(context);
   // The stations drawn as models up close; the other parts ask
@@ -69,6 +83,7 @@ export function createSatellitesLayer({
       getNextSatellitePass: parts.orbits.getNextSatellitePass,
       resolveSatelliteForPass: parts.orbits.resolveSatelliteForPass,
       getAnalystRecords: parts.records.getAnalystRecords,
+      getNearbyRecords: parts.records.getNearbyRecords,
       getViewRecords: parts.records.getViewRecords,
       describeSatellite: parts.records.describeSatellite,
       groundTrack: parts.records.describeGroundTrack,

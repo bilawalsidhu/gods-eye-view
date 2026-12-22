@@ -209,7 +209,11 @@ export function installPlacePick({
     if (detail.isCurrent?.() === false) return;
     if (store.selectionGeneration() !== selectionAtPick) return;
     if (found.identity.place?.airport) creditAirports?.();
-    store.select(found.identity, { fly: found.fly, follow: false });
+    store.select(found.identity, {
+      fly: found.fly,
+      follow: false,
+      explicit: found.identity.layerId === BASES_LAYER,
+    });
   };
   target?.addEventListener?.(PLACE_PICK_EVENT, onPick);
   return () => {

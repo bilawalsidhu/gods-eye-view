@@ -402,6 +402,16 @@ test('OpenAQ uses the existing free server-side credential registry', () => {
   assert.equal(entry.getUrl, 'https://explore.openaq.org/register');
 });
 
+test('AISStream offers no free key and no sign-up link, but an existing key can still be pasted', () => {
+  const entry = KEY_SETUP_KEYS.find((key) => key.id === 'aisstream');
+  assert.deepEqual(entry.envVars, ['AISSTREAM_API_KEY']);
+  assert.equal(entry.tier, 'closed');
+  assert.equal(entry.getUrl, undefined);
+  const row = keySetupStatus({}).keys.find((key) => key.id === 'aisstream');
+  assert.equal(row.tier, 'closed');
+  assert.equal(row.getUrl, undefined);
+});
+
 test('the air-quality key sits among the free optional keys, after NASA FIRMS', () => {
   const ids = KEY_SETUP_KEYS.map((key) => key.id);
   // Most magic per minute first: the 3D planet leads.
