@@ -3579,10 +3579,13 @@ export function createGevActionRunner({
               preResolvedArea?.area?.name ||
               effectiveScope?.name ||
               null;
+            const approximateScope = Boolean(
+              (preResolvedRegion || preResolvedArea?.area)?.approximate,
+            );
             const scopeLevel =
               preResolvedRegion?.level || preResolvedArea?.area?.level || null;
             const scopeLabel = scopeName
-              ? `over ${scopeName}`
+              ? `over ${scopeName}${approximateScope ? ' (approximate outline)' : ''}`
               : 'in the requested area';
             const spotlight = applyAnalystSpotlight(
               dataManager,

@@ -562,6 +562,8 @@
   "{severity} only": "Endast ”{severity}”",
   "Max cloud {max}%": "Max moln {max} %",
   "{shown} of {total} shown": "{shown} av {total} visas",
+  "{shown} of {total}": "{shown} av {total}",
+  "{n} shown": "{n} visas",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
   "{source} · {ago}": "{source} · {ago}",

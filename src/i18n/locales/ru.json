@@ -728,6 +728,8 @@
   "{severity} only": "Только: {severity}",
   "Max cloud {max}%": "Макс. облачность {max}%",
   "{shown} of {total} shown": "Показано {shown} из {total}",
+  "{shown} of {total}": "{shown} из {total}",
+  "{n} shown": "Показано: {n}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
   "{source} · {ago}": "{source} · {ago}",

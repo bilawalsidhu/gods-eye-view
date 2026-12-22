@@ -3,7 +3,8 @@
  * Overpass:
  *
  *   1. the area store (a query already resolved this session);
- *   2. bundled Natural Earth physical/marine regions;
+ *   2. bundled Natural Earth physical/marine regions, else a curated
+ *      approximate circle for a main strait the pack lacks;
  *   3. bundled countries and states/provinces by name — a name several
  *      prominent units share ("Georgia", "Punjab") asks which one, unless
  *      the view is inside exactly one of them;
@@ -15,6 +16,7 @@
  * Providers are injected, so the ladder runs under node:test:
  *   findNaturalRegion(query) → {name, polygons, kind}|null
  *   findAdminCandidates(query) → Array<AdminArea> (see data/adminBoundaries.js)
+ *   findApproximateRegion(query) → {name, center, radiusKm, basis?}|null
  *   resolveNamedOutline(query, {level, levelHint, signal}) →
  *     {ok:true, name, polygons, source, rung, approximate?, country?, adminLevel?}
  *     |{ok:false, code, error}
@@ -25,7 +27,11 @@
  */
 
 import { AREA_LEVELS } from './areaStore.js';
-import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
+import {
+  circleRing,
+  pointInPreparedArea,
+  prepareArea,
+} from './areaGeometry.js';
 import { adminQueryIdentity, normalizeAdminName } from './adminBoundaries.js';
 import {
   isAreaCandidateId,
@@ -276,6 +282,7 @@ export function createAreaResolver({
   store,
   findNaturalRegion = async () => null,
   findAdminCandidates = async () => [],
+  findApproximateRegion = async () => null,
   resolveNamedOutline = async () => ({
     ok: false,
     code: 'AREA_UNAVAILABLE',
@@ -396,6 +403,38 @@ export function createAreaResolver({
           onCredit('natural-earth');
           return { ok: true, record, confidence: 0.95, rung: 'bundled' };
         }
+      }
+      // A main strait the pack has no shape for: a curated circle, offline,
+      // stored as approximate so every label says so.
+      const approx = places.length
+        ? null
+        : await findApproximateRegion(query, { signal }).catch(() => null);
+      signal?.throwIfAborted?.();
+      if (approx) {
+        const record = store.put({
+          geometry: [
+            [
+              circleRing(
+                approx.center.lat,
+                approx.center.lon,
+                approx.radiusKm * 1000,
+              ),
+            ],
+          ],
+          name: approx.name,
+          level: 'natural',
+          source: 'approximate',
+          approximate: true,
+          sourceId: `approx:${normalizeAreaQuery(approx.name).replace(/ /g, '-')}`,
+          meta: {
+            center: approx.center,
+            radiusKm: approx.radiusKm,
+            rung: 'curated',
+            ...(approx.basis ? { basis: approx.basis } : {}),
+          },
+        });
+        if (record)
+          return { ok: true, record, confidence: 0.6, rung: 'curated' };
       }
     }
     signal?.throwIfAborted?.();
