@@ -1693,6 +1693,8 @@ temperature, feels-like, wind, cloud, visibility and precipitation, with an
 Open-Meteo credit and the age of older readings. A stalled read times out
 after 15 seconds. A failed reading can retry after one minute while visible.
 A successful reading renews after 11 minutes of visible Inspector time.
+A place's card shows “…” in its Weather tile until its first reading comes, and
+“No weather reading here.” when that reading fails.
 
 With nothing selected, the Inspector names what each item layer counts.
 At globe height it shows a worldwide server total when one is available
