@@ -99,7 +99,8 @@ function element(tag, document) {
         node.className.split(' ').includes('panel-collapse-btn')) ||
       (selector.startsWith('input, textarea') &&
         ['INPUT', 'TEXTAREA'].includes(node.tagName)),
-    focus() {
+    focus(options) {
+      node.focusOptions = options;
       document.activeElement = node;
     },
     blur() {
@@ -396,6 +397,9 @@ test('focus moves into the sheet and returns to the tab on close', () => {
   const dataPanel = document.getElementById('data-panel');
   // The first visible control that is not the panel's own collapse button.
   assert.equal(document.activeElement, dataPanel.children[2]);
+  // A short landscape sheet scrolls; focus must not scroll it to a control
+  // below the fold.
+  assert.deepEqual(dataPanel.children[2].focusOptions, { preventScroll: true });
   const escape = new Event('keydown', { cancelable: true });
   escape.key = 'Escape';
   document.dispatchEvent(escape);
@@ -672,7 +676,7 @@ test('the phone shell keeps the required attribution visible', () => {
   assert.match(idleCredit, /white-space: normal;/);
   assert.match(
     idleCredit,
-    /[^-]width: calc\(\(100vw - 20px\) \/ 0\.8\) !important;/,
+    /[^-]width: calc\(\(100vw - var\(--mobile-left-inset\) - var\(--mobile-right-inset\) - 20px\) \/ 0\.8\) !important;/,
   );
   assert.match(idleCredit, /max-width: none !important;/);
   assert.match(idleCredit, /scale: 0\.8;/);
