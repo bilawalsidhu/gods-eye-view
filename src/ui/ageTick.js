@@ -10,8 +10,8 @@
 // hidden.
 
 const SECOND_MS = 1000;
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
+export const MINUTE_MS = 60_000;
+export const HOUR_MS = 3_600_000;
 const DAYS_AFTER_MS = 48 * HOUR_MS;
 const DAY_MS = 86_400_000;
 /** The soonest the clock fires again, so it can never spin. */

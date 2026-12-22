@@ -498,7 +498,13 @@ test('a set’s two view sheets fill their own uniforms, and a colour sheet says
   primitive.destroy();
 });
 
-test('stale atlas textures, VAO buffers and extras textures are destroyed on repack, hide, clear and destroy, and recover on re-enable', async (t) => {
+/**
+ * Fake WebGL for real Cesium textures, buffers and vertex arrays: what is
+ * made and deleted, and each texture upload's source (`uploads`, by context,
+ * with what the source held then when it records `cells`). Programs and the
+ * canvas are stubbed until the test ends (`OffscreenCanvas`: `Canvas`).
+ */
+function fakeGpu(t, Canvas) {
   const createdTextures = [];
   const deletedTextures = new Set();
   const createdBuffers = [];
@@ -506,6 +512,7 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   const createdVaos = [];
   const deletedVaos = new Set();
   const createdPickIds = [];
+  const uploads = [];
 
   const OrigFromCache = Cesium.ShaderProgram.fromCache;
   const savedOffscreen = globalThis.OffscreenCanvas;
@@ -521,15 +528,7 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
       this.destroyed = true;
     },
   });
-  globalThis.OffscreenCanvas = class {
-    constructor(width, height) {
-      this.width = width;
-      this.height = height;
-    }
-    getContext() {
-      return { clearRect() {}, drawImage() {} };
-    }
-  };
+  globalThis.OffscreenCanvas = Canvas;
   t.after(() => {
     Cesium.ContextLimits._maximumTextureSize = prevMaxTex;
     Cesium.ShaderProgram.fromCache = OrigFromCache;
@@ -537,100 +536,110 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
     else globalThis.OffscreenCanvas = savedOffscreen;
   });
 
-  const gl = {
-    ARRAY_BUFFER: 0x8892,
-    ELEMENT_ARRAY_BUFFER: 0x8893,
-    STATIC_DRAW: 0x88e4,
-    DYNAMIC_DRAW: 0x88e8,
-    TEXTURE_2D: 0x0de1,
-    TEXTURE_MIN_FILTER: 0x2801,
-    TEXTURE_MAG_FILTER: 0x2800,
-    TEXTURE_WRAP_S: 0x2802,
-    TEXTURE_WRAP_T: 0x2803,
-    ACTIVE_TEXTURE: 0x84e0,
-    TEXTURE0: 0x84c0,
-    UNPACK_ALIGNMENT: 0x0cf5,
-    UNPACK_FLIP_Y_WEBGL: 0x9240,
-    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
-    UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243,
-    NONE: 0,
-    RGBA: 0x1908,
-    RGBA32F: 0x8814,
-    FLOAT: 0x1406,
-    UNSIGNED_BYTE: 0x1401,
-    createTexture() {
-      const h = { kind: 'texture', id: createdTextures.length + 1 };
-      createdTextures.push(h);
-      return h;
-    },
-    deleteTexture(h) {
-      deletedTextures.add(h);
-    },
-    createBuffer() {
-      const h = { kind: 'buffer', id: createdBuffers.length + 1 };
-      createdBuffers.push(h);
-      return h;
-    },
-    deleteBuffer(h) {
-      deletedBuffers.add(h);
-    },
-    activeTexture() {},
-    bindTexture() {},
-    pixelStorei() {},
-    texImage2D() {},
-    texSubImage2D() {},
-    texParameteri() {},
-    texParameterf() {},
-    bindBuffer() {},
-    bufferData() {},
-    bufferSubData() {},
-    enableVertexAttribArray() {},
-    vertexAttribPointer() {},
-    isContextLost: () => false,
-  };
-  const context = {
-    _gl: gl,
-    webgl2: true,
-    _webgl2: true,
-    floatingPointTexture: true,
-    halfFloatingPointTexture: true,
-    textureFloatLinear: false,
-    elementIndexUint: true,
-    instancedArrays: true,
-    vertexArrayObject: true,
-    depthTexture: false,
-    defaultTexture: { id: 'blank' },
-    drawingBufferWidth: 1000,
-    drawingBufferHeight: 1000,
-    _vertexAttribDivisors: new Array(16).fill(0),
-    _previousDrawInstanced: false,
-    glCreateVertexArray() {
-      const h = { kind: 'vao', id: createdVaos.length + 1 };
-      createdVaos.push(h);
-      return h;
-    },
-    glBindVertexArray() {},
-    glDeleteVertexArray(h) {
-      deletedVaos.add(h);
-    },
-    glVertexAttribDivisor() {},
-    isDestroyed: () => false,
-    createPickId() {
-      const pick = {
-        color: Cesium.Color.WHITE,
-        destroyed: false,
-        isDestroyed() {
-          return this.destroyed;
-        },
-        destroy() {
-          this.destroyed = true;
-        },
-      };
-      createdPickIds.push(pick);
-      return pick;
-    },
-  };
-  const makeFrameState = (commandList = []) => ({
+  function makeContext(name = 'gl') {
+    const gl = {
+      ARRAY_BUFFER: 0x8892,
+      ELEMENT_ARRAY_BUFFER: 0x8893,
+      STATIC_DRAW: 0x88e4,
+      DYNAMIC_DRAW: 0x88e8,
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      ACTIVE_TEXTURE: 0x84e0,
+      TEXTURE0: 0x84c0,
+      UNPACK_ALIGNMENT: 0x0cf5,
+      UNPACK_FLIP_Y_WEBGL: 0x9240,
+      UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
+      UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243,
+      NONE: 0,
+      RGBA: 0x1908,
+      RGBA32F: 0x8814,
+      FLOAT: 0x1406,
+      UNSIGNED_BYTE: 0x1401,
+      createTexture() {
+        const h = { kind: 'texture', id: createdTextures.length + 1 };
+        createdTextures.push(h);
+        return h;
+      },
+      deleteTexture(h) {
+        deletedTextures.add(h);
+      },
+      createBuffer() {
+        const h = { kind: 'buffer', id: createdBuffers.length + 1 };
+        createdBuffers.push(h);
+        return h;
+      },
+      deleteBuffer(h) {
+        deletedBuffers.add(h);
+      },
+      activeTexture() {},
+      bindTexture() {},
+      pixelStorei() {},
+      texImage2D(...args) {
+        const source = args[args.length - 1];
+        if (source instanceof Canvas)
+          uploads.push({
+            context: name,
+            source,
+            cells: source.cells ? new Map(source.cells) : undefined,
+          });
+      },
+      texSubImage2D() {},
+      texParameteri() {},
+      texParameterf() {},
+      bindBuffer() {},
+      bufferData() {},
+      bufferSubData() {},
+      enableVertexAttribArray() {},
+      vertexAttribPointer() {},
+      isContextLost: () => false,
+    };
+    return {
+      _gl: gl,
+      webgl2: true,
+      _webgl2: true,
+      floatingPointTexture: true,
+      halfFloatingPointTexture: true,
+      textureFloatLinear: false,
+      elementIndexUint: true,
+      instancedArrays: true,
+      vertexArrayObject: true,
+      depthTexture: false,
+      defaultTexture: { id: 'blank' },
+      drawingBufferWidth: 1000,
+      drawingBufferHeight: 1000,
+      _vertexAttribDivisors: new Array(16).fill(0),
+      _previousDrawInstanced: false,
+      glCreateVertexArray() {
+        const h = { kind: 'vao', id: createdVaos.length + 1 };
+        createdVaos.push(h);
+        return h;
+      },
+      glBindVertexArray() {},
+      glDeleteVertexArray(h) {
+        deletedVaos.add(h);
+      },
+      glVertexAttribDivisor() {},
+      isDestroyed: () => false,
+      createPickId() {
+        const pick = {
+          color: Cesium.Color.WHITE,
+          destroyed: false,
+          isDestroyed() {
+            return this.destroyed;
+          },
+          destroy() {
+            this.destroyed = true;
+          },
+        };
+        createdPickIds.push(pick);
+        return pick;
+      },
+    };
+  }
+  const makeFrameState = (commandList = [], context) => ({
     context,
     camera: {
       positionWC: new Cesium.Cartesian3(7_000_000, 0, 0),
@@ -643,6 +652,45 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
     useLogDepth: true,
     mode: Cesium.SceneMode.SCENE3D,
   });
+  return {
+    createdTextures,
+    deletedTextures,
+    createdBuffers,
+    deletedBuffers,
+    createdVaos,
+    deletedVaos,
+    createdPickIds,
+    uploads,
+    makeContext,
+    makeFrameState,
+  };
+}
+
+test('stale atlas textures, VAO buffers and extras textures are destroyed on repack, hide, clear and destroy, and recover on re-enable', async (t) => {
+  const {
+    createdTextures,
+    deletedTextures,
+    createdBuffers,
+    deletedBuffers,
+    createdVaos,
+    deletedVaos,
+    createdPickIds,
+    makeContext,
+    makeFrameState: frameIn,
+  } = fakeGpu(
+    t,
+    class {
+      constructor(width, height) {
+        this.width = width;
+        this.height = height;
+      }
+      getContext() {
+        return { clearRect() {}, drawImage() {} };
+      }
+    },
+  );
+  const context = makeContext();
+  const makeFrameState = (commandList = []) => frameIn(commandList, context);
 
   const { iconAtlas } = await import('../../data/iconAtlas.js');
   const slotA = iconAtlas.slot('hal1702-a.png', 32, {});
@@ -726,9 +774,10 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
     false,
     'same-tick offscreen height query keeps extras texture alive',
   );
-  assert.ok(
-    iconAtlas.canvas !== null,
-    'same-tick offscreen height query keeps backing canvas alive',
+  assert.equal(
+    iconAtlas.canvas,
+    null,
+    'the backing canvas went once the one set holding the atlas uploaded it',
   );
   primitive.show = true;
 
@@ -771,7 +820,11 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
   assert.ok(extrasTex2 && !extrasTex2.isDestroyed());
   assert.ok(vao2 && !vao2.isDestroyed());
   assert.equal(primitive._commands[0].vertexArray, vao2);
-  assert.ok(iconAtlas.canvas !== null, 'backing canvas restored on demand');
+  assert.equal(
+    iconAtlas.canvas,
+    null,
+    'backing canvas drawn again for the upload, and let go after it',
+  );
 
   // 6. Clearing the set (count -> 0) releases GPU resources on update and recovers on re-populate.
   set.clear();
@@ -839,6 +892,204 @@ test('stale atlas textures, VAO buffers and extras textures are destroyed on rep
     createdPickIds.every((p) => p.destroyed),
     'every pickId destroyed',
   );
+  assert.equal(iconAtlas.canvas, null);
+});
+
+test('the atlas canvas goes once every set holds the current version, drawn again (the same, at that version) only for a change or a new context: one upload a context and change', async (t) => {
+  // A canvas whose cells record what is drawn where; another one drawn into
+  // it copies its cells (one to one, or the one at `sx,sy`).
+  let backingsMade = 0;
+  class Canvas {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.cells = new Map();
+      if (width >= 1024) backingsMade += 1;
+    }
+    getContext() {
+      return {
+        clearRect: () => this.cells.clear(),
+        drawImage: (image, ...at) => {
+          if (at.length === 8) {
+            const cell = image.cells.get(`${at[0]},${at[1]}`);
+            assert.ok(cell, 'a drawn cell copied');
+            this.cells.set(`${at[4]},${at[5]}`, cell);
+            return;
+          }
+          const [x, y, w] = at;
+          this.cells.set(
+            `${x},${y}`,
+            image instanceof Canvas ? image.cells.get('0,0') : { image, w },
+          );
+        },
+      };
+    }
+  }
+  const gpu = fakeGpu(t, Canvas);
+  const pending = [];
+  const savedImage = globalThis.Image;
+  globalThis.Image = class {
+    set src(url) {
+      this.url = url;
+      pending.push(this);
+    }
+  };
+  t.after(() => {
+    if (savedImage === undefined) delete globalThis.Image;
+    else globalThis.Image = savedImage;
+  });
+  const { iconAtlas } = await import('../../data/iconAtlas.js');
+  const slot = iconAtlas.slot('release-a.png', 32, {});
+  const setOf = (id) => {
+    const set = createIconSet({ capacity: 2 });
+    const row = set.add(id);
+    set.setShown(row, true);
+    set.setImage(row, slot, slot);
+    writeHoldSegment(
+      set.segments,
+      row,
+      Cesium.Cartesian3.fromDegrees(0, 0, 1000),
+      0,
+    );
+    return set;
+  };
+  const renderTime = () => Cesium.JulianDate.now();
+  const contextA = gpu.makeContext('a');
+  const contextB = gpu.makeContext('b');
+  const primitives = [
+    [new IconSetPrimitive({ set: setOf('p1'), renderTime }), contextA],
+    [new IconSetPrimitive({ set: setOf('p2'), renderTime }), contextA],
+    [new IconSetPrimitive({ set: setOf('p3'), renderTime }), contextB],
+  ];
+  const frame = (list = primitives) => {
+    for (const [primitive, context] of list)
+      primitive.update(gpu.makeFrameState([], context));
+  };
+  const allAtCurrent = () =>
+    primitives.every(
+      ([primitive]) =>
+        primitive._atlasVersion === iconAtlas.version && primitive._texture,
+    );
+  /** Uploads and canvases a step makes, and the version it leaves. */
+  const step = (run) => {
+    const uploads = gpu.uploads.length;
+    const backings = backingsMade;
+    const version = iconAtlas.version;
+    run();
+    return {
+      uploads: gpu.uploads.slice(uploads),
+      backings: backingsMade - backings,
+      versions: iconAtlas.version - version,
+    };
+  };
+  const sameAcrossContexts = (uploads) => {
+    for (const upload of uploads)
+      assert.deepEqual(upload.cells, uploads[0].cells, 'one image a version');
+  };
+
+  // Three sets in two contexts: one upload a context, then the canvas goes.
+  let made = step(() => frame());
+  assert.deepEqual(
+    made.uploads.map((upload) => upload.context),
+    ['a', 'b'],
+  );
+  sameAcrossContexts(made.uploads);
+  assert.ok(allAtCurrent());
+  assert.equal(iconAtlas.canvas, null, 'let go once all have uploaded');
+
+  // Nothing changed: nothing drawn, nothing uploaded, no version.
+  made = step(() => {
+    frame();
+    frame();
+    frame();
+  });
+  assert.deepEqual(made, { uploads: [], backings: 0, versions: 0 });
+
+  // A source given while released: drawn then (one version), uploaded once
+  // a context, let go again.
+  let textures = primitives.map(([primitive]) => primitive._texture);
+  made = step(() => iconAtlas.slot('release-b.png', 32, {}));
+  assert.equal(made.versions, 1);
+  assert.equal(made.backings, 1);
+  made = step(() => frame());
+  assert.equal(made.uploads.length, 2);
+  assert.equal(made.backings, 0, 'the canvas it was drawn into');
+  assert.equal(made.versions, 0);
+  sameAcrossContexts(made.uploads);
+  assert.ok(allAtCurrent());
+  primitives.forEach(([primitive], i) => {
+    assert.notEqual(primitive._texture, textures[i]);
+    assert.equal(textures[i].isDestroyed(), true);
+  });
+  assert.equal(iconAtlas.canvas, null);
+
+  // An image loaded while released: its load is the version; the next frame
+  // draws the canvas whole once, uploads once a context and lets it go.
+  const loadedSlot = iconAtlas.slot('release-c.png', 32);
+  const [image] = pending.splice(0);
+  made = step(() => image.onload());
+  assert.deepEqual(made, { uploads: [], backings: 0, versions: 1 });
+  assert.equal(iconAtlas.ready(loadedSlot), true);
+  made = step(() => frame());
+  assert.equal(made.uploads.length, 2);
+  assert.equal(made.backings, 1, 'drawn whole again, once');
+  assert.equal(made.versions, 0);
+  sameAcrossContexts(made.uploads);
+  const current = made.uploads[0].cells;
+  assert.equal(current.size, iconAtlas.size, 'every image drawn');
+  assert.ok(allAtCurrent());
+  assert.equal(iconAtlas.canvas, null);
+  made = step(() => frame());
+  assert.deepEqual(made, { uploads: [], backings: 0, versions: 0 });
+
+  // A set joining a context that holds the version: its texture, no canvas.
+  const joining = [
+    new IconSetPrimitive({ set: setOf('p4'), renderTime }),
+    contextA,
+  ];
+  made = step(() => frame([joining]));
+  assert.deepEqual(made, { uploads: [], backings: 0, versions: 0 });
+  assert.equal(joining[0]._texture, primitives[0][0]._texture);
+  primitives.push(joining);
+
+  // A new context: the canvas drawn again for it, the same pixels at the
+  // same version, uploaded there alone; the others upload nothing.
+  textures = primitives.map(([primitive]) => primitive._texture);
+  const newContext = [
+    new IconSetPrimitive({ set: setOf('p5'), renderTime }),
+    gpu.makeContext('c'),
+  ];
+  made = step(() => frame([newContext]));
+  assert.equal(made.backings, 1);
+  assert.equal(made.versions, 0);
+  assert.deepEqual(
+    made.uploads.map((upload) => upload.context),
+    ['c'],
+  );
+  assert.deepEqual(made.uploads[0].cells, current, 'the same pixels');
+  primitives.push(newContext);
+  made = step(() => frame());
+  assert.deepEqual(made, { uploads: [], backings: 0, versions: 0 });
+  textures.forEach((texture, i) =>
+    assert.equal(primitives[i][0]._texture, texture),
+  );
+  assert.ok(allAtCurrent());
+  assert.equal(iconAtlas.canvas, null);
+
+  // A set behind the current version keeps the canvas until it uploads.
+  iconAtlas.slot('release-d.png', 32, {});
+  made = step(() => frame(primitives.slice(0, 2)));
+  assert.equal(made.uploads.length, 1);
+  assert.notEqual(iconAtlas.canvas, null, 'kept for the sets still behind');
+  made = step(() => frame());
+  assert.deepEqual(
+    made.uploads.map((upload) => upload.context),
+    ['b', 'c'],
+  );
+  assert.equal(made.backings, 0);
+  assert.equal(iconAtlas.canvas, null);
+
+  for (const [primitive] of primitives) primitive.destroy();
   assert.equal(iconAtlas.canvas, null);
 });
 

@@ -223,6 +223,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · 前 {count} 個轉向",
   "{distance} FLIGHT / VESSEL WINDOW": "{distance} 航班 / 船舶監視窗口",
   "{distance} from {location}": "距 {location} {distance}",
+  "Refresh failed: from the last update": "刷新失敗：數據來自上次更新",
   "{division}, {country}": "{country} {division}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {
@@ -263,8 +264,13 @@
   "{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet": "{layer} 已在 {source} 數據源上開啟，但 {place} 視野中尚未加載空中飛機",
   "{layer} is enabled, but {source} is unavailable": "{layer} 已開啟，但 {source} 不可用",
   "{layer} is enabled, but its aircraft feed is unavailable": "{layer} 已開啟，但其飛機數據源不可用",
-  "{layer} is enabled, but its destination refresh did not complete": "{layer} 已開啟，但目的地刷新未完成",
   "{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet": "{layer} 已開啟，但 {place} 視野中尚未加載空中飛機",
+  "{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已在 {source} 數據源上開啟（刷新未完成），但 {place} 周圍 {radius} 內尚未加載空中飛機",
+  "{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已開啟（刷新未完成），但 {place} 周圍 {radius} 內尚未加載空中飛機",
+  "{layer} is enabled on the {source} feed, but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已在 {source} 數據源上開啟，但 {place} 周圍 {radius} 內尚未加載空中飛機",
+  "{layer} is enabled, but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已開啟，但 {place} 周圍 {radius} 內尚未加載空中飛機",
+  "{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet": "{layer} 已在 {source} 數據源上開啟（刷新未完成），但 {place} 視野中尚未加載空中飛機",
+  "{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet": "{layer} 已開啟（刷新未完成），但 {place} 視野中尚未加載空中飛機",
   "{layer} is on. Want to fine-tune what it shows?": "{layer} 已啟用。要進一步調整顯示內容嗎？",
   "{layer} is unavailable. Showing the saved item.": "{layer}不可用，當前顯示已保存的項目。",
   "{layer} M{mag}+": "{layer}（震級 M{mag} 及以上）",
@@ -280,6 +286,10 @@
   "{layerId} could not {action} cleanly": "{layerId} 未能正常{action}",
   "{layers} +{count}": "{layers} +{count}",
   "{layers} just turned on — still loading, counts will rise": "{layers} 剛開啟——仍在加載，計數還會增加",
+  "{layers} still loading for the drawn area": "{layers} 在所繪區域內仍在加載",
+  "{layers} still loading for the outlined area": "{layers} 在輪廓所圍區域內仍在加載",
+  "{layers} still loading for this area": "{layers} 在此區域仍在加載",
+  "{layers} still loading for {area}": "{layers} 在{area}仍在加載",
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "音頻 {level} dBFS",
   "{local} local, {utc} UTC": "當地 {local}，UTC {utc}",
@@ -1068,7 +1078,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "請選擇 TXT、Markdown、CSV、JSON 或 GeoJSON 文件。",
   "Choose data-pack files": "選擇數據包文件",
   "Choose files": "選擇文件",
-  "Choose GeoJSON, KML, KMZ or GPX files": "選擇 GeoJSON、KML、KMZ 或 GPX 文件",
   "Choose Internet stations to play this pin.": "請將電臺來源切換為“網絡電臺”，以播放這個已固定的電臺。",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · 一個本地調諧器由 FM 與本地 ADS-B 圖層共享。",
   "CINEMATIC": "電影感",
@@ -2787,6 +2796,7 @@
   "Next mission": "下一個任務",
   "Next photo in this sequence (→)": "此序列中的下一張照片（→）",
   "Next report": "下一條報道",
+  "Satellite overhead pass": "衛星過頂",
   "Next pass of a satellite": "某顆衛星的下一次過境",
   "Next session: {pendingId} — this session stays on {modelId}": "下次會話：{pendingId}——本次會話仍使用 {modelId}",
   "Next station": "下一個電臺",
@@ -2998,9 +3008,8 @@
   "ON/OFF": "開/關",
   "Only {codes}": "僅 {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "僅列出有 10 m 影像的日期：Sentinel-2 L2A，每 2–5 天一次",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "只能導入 GeoJSON、KML、KMZ 和 GPX 文件。",
   "Only passes visible to the naked eye": "僅肉眼可見的過境",
-  "Only satellites named (optional)": "僅限名稱匹配的衛星（可選）",
+  "Satellite (optional)": "衛星（可選）",
   "Only the first {count} turns of this route are shown": "此路線僅顯示前 {count} 個轉向",
   "Only what is loaded for this view is listed": "僅列出為此視圖加載的內容",
   "Only what this instance serves": "僅顯示此實例提供的內容",
@@ -3114,6 +3123,9 @@
   "Outside the swath": "幅寬之外",
   "Over {area}": "覆蓋 {area}",
   "over {region}": "{region} 範圍內",
+  "inside {area}": "{area} 內部",
+  "inside the drawn area": "所繪區域內部",
+  "inside the outlined area": "輪廓所圍區域內部",
   "Over Africa": "非洲上空",
   "Over Florida": "佛羅里達上空",
   "Over Paris": "巴黎上空",
@@ -3927,7 +3939,6 @@
   "Show the two-line element set": "顯示兩行軌道根數",
   "Show this scene on the Stories page": "在故事頁面顯示此場景",
   "Show Voice Preview": "顯示語音預覽",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上顯示自己的 GeoJSON、KML、KMZ 或 GPX 文件（也可直接拖放到地球上）。文件內容僅保留在本設備上；疊加層可能出現在隨語音分享的地圖截圖中。",
   "Showing {shown} of {total}": {
     "other": "顯示 {shown} / {total}"
   },
@@ -4292,6 +4303,12 @@
   "The data source sent an answer that could not be read.": "數據源返回了無法讀取的響應。",
   "The flights layer is not enabled": "航班圖層未開啟",
   "the flights layer loads by viewport": "航班圖層按視口加載",
+  "the ships layer loads by viewport": "船舶圖層按視口加載",
+  "counted by the live feed": "由實時數據源計數",
+  "the map is still loading": "地圖仍在加載",
+  "approximate outline": "大致輪廓",
+  "drawn by hand": "手繪",
+  "map outline": "地圖輪廓",
   "The Gemini Live model configuration is invalid": "Gemini Live 模型配置無效",
   "The globe already flies keyless. Every key below switches on another real feed — paste one and it's saved into this app's local configuration, then the server restarts itself. Server-side keys stay on this machine; Google Maps and Cesium ion run in the browser and must be provider-restricted. Keys you configured elsewhere are shown but never touched.": "地球無需密鑰即可運行。下面的每個密鑰都會啟用一個新的真實數據源：粘貼後會保存到本應用的本地配置，隨後服務器自動重啟。服務端密鑰只保存在本機；Google Maps 和 Cesium ion 在瀏覽器中運行，必須設置服務商限制。你在其他位置配置的密鑰會顯示，但不會被改動。",
   "The globe stopped drawing": "地球已停止繪製",
@@ -5107,10 +5124,10 @@
   "Kept from your last visit · Run again for a new route": "保留自上次訪問 · 重新運行以獲取新的路線",
   "Kept from your last visit · Run again for a new result": "保留自上次訪問 · 重新運行以獲取新的結果",
   "Yes, low": "是，低空",
-  "From {time} · {direction}": "{time} 起 · {direction}",
-  "From {time} · {direction}, low": "{time} 起 · {direction}，低空",
-  "Until {time} · {direction}": "至 {time} · {direction}",
-  "Until {time} · {direction}, low": "至 {time} · {direction}，低空",
+  "From {time} · {direction}": "{time}起 · {direction}",
+  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
+  "Until {time} · {direction}": "至{time} · {direction}",
+  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
   "{from}–{to}, low": "{from}–{to}，低空",
   "{from} – {to} UTC": "UTC {from}–{to}",
   "No news matches these filters in this time range": "此時間段內沒有符合這些篩選條件的新聞",
@@ -5273,13 +5290,45 @@
   "value unknown for {count} matching records, not counted": {
     "other": "{count} 條匹配記錄的值未知，未計入"
   },
-  "From {time} · {direction}": "{time}起 · {direction}",
-  "From {time} · {direction}, low": "{time}起 · {direction}，低空",
-  "Until {time} · {direction}": "至{time} · {direction}",
-  "Until {time} · {direction}, low": "至{time} · {direction}，低空",
-  "{from}–{to}, low": "{from}–{to}，低空",
   "No values high enough to show": "沒有足夠高的值可顯示",
   "{count} cells": {
     "other": "{count} 個網格單元"
-  }
+  },
+  "news list|The area": "該區域",
+  "{area} · {span}": "{area} · {span}",
+  "Show news from everywhere": "顯示所有地區的新聞",
+  "Hotspot": "熱點",
+  "All hotspots": "所有熱點",
+  "Draw or select a shape first.": "請先繪製或選擇一個形狀。",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "該文件是 Shapefile 的一部分：請與對應的 .shp 文件一起導入，或將它們一起打包為 zip。",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "只能導入 GeoJSON、KML、KMZ、GPX 和 Shapefile 文件。",
+  "That zip holds no KML document or Shapefile.": "該 zip 中既沒有 KML 文檔，也沒有 Shapefile。",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上顯示自己的 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件（也可直接拖放到地球上）。文件內容僅保留在本設備上；疊加層可能出現在隨語音分享的地圖截圖中。",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "選擇 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件",
+  "Choose lines for this file": "選擇此文件顯示的行",
+  "Details from the file · {count}": "文件中的詳細信息 · {count}",
+  "Details from the file": "文件中的詳細信息",
+  "Show all {count}": "全部顯示（{count}）",
+  "Lines: up to {count}": "行：最多 {count} 個",
+  "OVER THE LIMIT": "超出上限",
+  "simplified ~{distance}": "已簡化 約{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "other": "{name} 有 {count} 個形狀。最多可顯示 {limit} 個形狀。"
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "other": "{name} 有 {count} 個形狀，共 {points} 個點。最多可顯示 {limit} 個點。"
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "other": "簡化以適配 · 全部 {count} 個形狀，細節減少約 {distance}"
+  },
+  "Load the first {count} shapes": {
+    "other": "加載前 {count} 個形狀"
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "該 Shapefile 使用投影座標，但沒有可用於轉換的 .prj 文件。請與對應的 .prj 文件一起導入，或將它們一起打包為 zip。",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "該 Shapefile 的座標系 {system} 無法轉換為經緯度。",
+  "Added {count} files · {name} converted from {system}.": {
+    "other": "已添加 {count} 個文件 · {name} 已從 {system} 轉換。"
+  },
+  "Converted from {system}": "已從 {system} 轉換",
+  "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項"
 }

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
 import { createCesiumDraw } from './draw.js';
-import { HALVE_STRIP_ROWS } from './halveSheet.js';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
 
@@ -30,6 +29,7 @@ function hostOn(id, viewSheetScale) {
   part.port.views(AIRCRAFT_VIEWS.id, {
     ...AIRCRAFT_VIEWS.sheet,
     image: '/sprites/view-sheet-subscribers.webp',
+    halfImage: '/sprites/view-sheet-subscribers-half.webp',
   });
   const set = part.port.icons({ id });
   set.set([viewIcon('a')]);
@@ -136,14 +136,6 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
 
-// Halving yields to a timer between strips: wait those out too.
-const settleHalving = async () => {
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 0));
-    await settle();
-  }
-};
-
 function useDecoder(t, decode) {
   const saved = globalThis.createImageBitmap;
   globalThis.createImageBitmap = decode;
@@ -155,11 +147,7 @@ function useDecoder(t, decode) {
 }
 
 function specDecoder(srcWidth, srcHeight) {
-  return async (source, options = {}) => ({
-    width: options.resizeWidth ?? source?.width ?? srcWidth,
-    height: options.resizeHeight ?? source?.height ?? srcHeight,
-    close() {},
-  });
+  return async () => ({ width: srcWidth, height: srcHeight, close() {} });
 }
 
 // A sheet whose body the test feeds; aborting the request errors it.
@@ -551,7 +539,8 @@ for (const scale of [1, 0.5]) {
     const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
     t.mock.method(console, 'warn', () => {});
     t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
-    useDecoder(t, specDecoder(columns * cellPx, (rows - 1) * cellPx));
+    const px = cellPx * scale;
+    useDecoder(t, specDecoder(columns * px, (rows - 1) * px));
     const { context, createdTextures } = fakeSheetGpuContext(t);
     const { host } = hostOn(`gpu:stale-${scale}`, scale);
     host._syncViews(context);
@@ -566,10 +555,10 @@ for (const scale of [1, 0.5]) {
   test(`two layouts of one image are each checked against it at scale ${scale}`, async (t) => {
     t.mock.method(console, 'warn', () => {});
     t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
-    useDecoder(t, specDecoder(128, 128));
-    // Halved, both grids ask for 64×64; only the 2×2 grid of 64 px fits.
+    useDecoder(t, specDecoder(128 * scale, 128 * scale));
+    // Only the 2×2 grid of 64 px fits, whole or half.
     const fits = { columns: 2, rows: 2, cellPx: 64 };
-    const stale = { columns: 1, rows: 1, cellPx: 127 };
+    const stale = { columns: 1, rows: 1, cellPx: 126 };
     const hostOf = (id, layout) => {
       const part = createCesiumDraw({
         scene: fakeDrawScene(),
@@ -578,6 +567,7 @@ for (const scale of [1, 0.5]) {
       });
       part.port.views('custom', {
         image: '/sprites/two-layouts.webp',
+        halfImage: '/sprites/two-layouts-half.webp',
         rings: [1],
         ringStepDeg: 30,
         ...layout,
@@ -613,186 +603,187 @@ for (const scale of [1, 0.5]) {
   });
 }
 
-// A 2D OffscreenCanvas whose pixels are all transparent, counting the strips
-// drawn from the sheet; `onDraw` runs after each one.
-function useStripCanvas(t, onDraw = () => {}) {
-  const saved = globalThis.OffscreenCanvas;
-  const strips = [];
-  globalThis.OffscreenCanvas = class {
-    constructor(width, height) {
-      this.width = width;
-      this.height = height;
-    }
-    getContext() {
-      return {
-        clearRect() {},
-        drawImage: (...args) => {
-          strips.push(args);
-          onDraw(strips.length);
-        },
-        getImageData: (x, y, w, h) => ({
-          data: new Uint8ClampedArray(w * h * 4),
-        }),
-      };
-    }
-  };
-  t.after(() => {
-    if (saved === undefined) delete globalThis.OffscreenCanvas;
-    else globalThis.OffscreenCanvas = saved;
-  });
-  return strips;
-}
-
-test('a halved view sheet uses level 0 and a whole sheet keeps its mipmap', async (t) => {
+test('at half scale the sheet’s half-size copy is uploaded as it is, level 0 only; a whole sheet keeps its mipmap', async (t) => {
   const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
   const width = columns * cellPx;
   const height = rows * cellPx;
   const warn = t.mock.method(console, 'warn', () => {});
-  t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
-  const natural = specDecoder(width, height);
+  const fetched = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('blob'),
+  );
+  let size = [width / 2, height / 2];
   const decode = useDecoder(
     t,
-    t.mock.fn(async (...args) => ({
-      ...(await natural(...args)),
+    t.mock.fn(async () => ({
+      width: size[0],
+      height: size[1],
       close: t.mock.fn(),
     })),
   );
-  const strips = useStripCanvas(t);
   const { context, createdTextures } = fakeSheetGpuContext(t);
   const gl = context._gl;
   const levels = t.mock.method(gl, 'texParameteri');
-  const lods = t.mock.method(gl, 'texParameterf');
   const mipmaps = t.mock.method(gl, 'generateMipmap');
   const uploads = t.mock.method(gl, 'texImage2D');
   const values = (setter, pname) =>
     setter.mock.calls
       .filter(({ arguments: args }) => args[1] === pname)
       .map(({ arguments: args }) => args[2]);
+  const lastUrl = () => String(fetched.mock.calls.at(-1).arguments[0]);
 
+  // A device short of memory: the half-size copy, decoded once.
   const { host } = hostOn('gpu:half', 0.5);
   host._syncViews(context);
-  await settleHalving();
+  await settle();
   assert.equal(host.viewsState(), 'ready');
-  assert.equal(createdTextures.length, 1);
-  const texture = host._viewEntry[0].texture;
-  assert.deepEqual([texture.width, texture.height], [width / 2, height / 2]);
-  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0]);
-  assert.deepEqual(values(lods, gl.TEXTURE_MAX_LOD), [0]);
-  assert.equal(mipmaps.mock.callCount(), 0);
-  // One decode at natural size; the halving reads it in strips.
+  assert.equal(lastUrl(), '/sprites/view-sheet-subscribers-half.webp');
   assert.equal(decode.mock.callCount(), 1);
   assert.deepEqual(decode.mock.calls[0].arguments[1], {
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
   });
-  assert.equal(strips.length, Math.ceil(height / 2 / HALVE_STRIP_ROWS));
+  const texture = host._viewEntry[0].texture;
+  assert.deepEqual([texture.width, texture.height], [width / 2, height / 2]);
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0]);
+  assert.equal(mipmaps.mock.callCount(), 0);
   const bitmap = await decode.mock.calls[0].result;
-  assert.equal(strips[0][0], bitmap);
+  assert.equal(uploads.mock.calls.at(-1).arguments.at(-1), bitmap);
   assert.equal(bitmap.close.mock.callCount(), 1);
-  // Uploaded from the half-size grey + alpha bytes, not the bitmap.
-  const pixels = uploads.mock.calls.at(-1).arguments.at(-1);
-  assert.ok(pixels instanceof Uint8Array);
-  assert.equal(pixels.length, (width / 2) * (height / 2) * 2);
-  assert.equal(warn.mock.callCount(), 0);
   host.destroy();
 
-  // A browser with no OffscreenCanvas resizes the sheet itself.
-  delete globalThis.OffscreenCanvas;
-  decode.mock.resetCalls();
-  const resized = hostOn('gpu:half-resized', 0.5).host;
-  resized._syncViews(context);
-  await settleHalving();
-  assert.equal(resized.viewsState(), 'ready');
-  const resizedTexture = resized._viewEntry[0].texture;
-  assert.deepEqual(
-    [resizedTexture.width, resizedTexture.height],
-    [width / 2, height / 2],
-  );
-  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 0]);
-  assert.equal(mipmaps.mock.callCount(), 0);
-  assert.equal(warn.mock.callCount(), 1);
-  assert.equal(decode.mock.callCount(), 2);
-  const [first, second] = decode.mock.calls;
-  const naturalBitmap = await first.result;
-  assert.equal(second.arguments[0], naturalBitmap);
-  assert.deepEqual(second.arguments[1], {
-    premultiplyAlpha: 'none',
-    colorSpaceConversion: 'none',
-    resizeWidth: width / 2,
-    resizeHeight: height / 2,
-  });
-  assert.equal(naturalBitmap.close.mock.callCount(), 1);
-  assert.equal((await second.result).close.mock.callCount(), 1);
-  resized.destroy();
-
-  // A resize that is ignored keeps the whole sheet with its mip levels.
-  decode.mock.mockImplementation(async (source) => ({
-    ...(await natural(source)),
-    close: t.mock.fn(),
-  }));
-  const whole = hostOn('gpu:half-whole', 0.5).host;
+  // Any other device: the whole sheet, with its mip levels.
+  size = [width, height];
+  const whole = hostOn('gpu:whole', 1).host;
   whole._syncViews(context);
-  await settleHalving();
+  await settle();
   assert.equal(whole.viewsState(), 'ready');
+  assert.equal(lastUrl(), '/sprites/view-sheet-subscribers.webp');
   const wholeTexture = whole._viewEntry[0].texture;
   assert.deepEqual([wholeTexture.width, wholeTexture.height], [width, height]);
-  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 0, 1]);
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 1]);
   assert.equal(mipmaps.mock.callCount(), 1);
   whole.destroy();
 
-  // A resize that fails keeps the whole sheet too.
-  let wholeBitmap;
-  decode.mock.mockImplementation(async (source, options) => {
-    if (options?.resizeWidth) throw new Error('out of memory');
-    wholeBitmap = { ...(await natural(source)), close: t.mock.fn() };
-    return wholeBitmap;
+  // A sheet with no half-size copy is drawn whole on either.
+  const part = createCesiumDraw({
+    scene: fakeDrawScene(),
+    report: (e) => assert.fail(e),
+    viewSheetScale: 0.5,
   });
-  const failed = hostOn('gpu:half-failed', 0.5).host;
-  failed._syncViews(context);
-  await settleHalving();
-  assert.equal(failed.viewsState(), 'ready');
-  const failedTexture = failed._viewEntry[0].texture;
-  assert.deepEqual(
-    [failedTexture.width, failedTexture.height],
-    [width, height],
-  );
-  assert.equal(mipmaps.mock.callCount(), 2);
-  assert.equal(wholeBitmap.close.mock.callCount(), 1);
-  failed.destroy();
+  const { halfImage, ...noHalf } = AIRCRAFT_VIEWS.sheet;
+  assert.ok(halfImage);
+  part.port.views(AIRCRAFT_VIEWS.id, { ...noHalf, image: '/sprites/x.webp' });
+  part.port.icons({ id: 'gpu:no-half' }).set([viewIcon('a')]);
+  const single = part.sets.get('gpu:no-half').host;
+  single._syncViews(context);
+  await settle();
+  assert.equal(single.viewsState(), 'ready');
+  assert.equal(lastUrl(), '/sprites/x.webp');
+  assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0, 1, 1]);
+  single.destroy();
 
-  decode.mock.mockImplementation(specDecoder(width / 4, height / 4));
-  decode.mock.resetCalls();
+  // A half-size copy of any other size is refused, never resized.
   const wrong = hostOn('gpu:half-wrong', 0.5).host;
   wrong._syncViews(context);
-  await settleHalving();
+  await settle();
   assert.equal(wrong.viewsState(), 'failed');
-  assert.equal(decode.mock.callCount(), 1);
-  assert.equal(createdTextures.length, 4);
+  assert.equal(createdTextures.length, 3);
+  assert.equal(decode.mock.callCount(), 4);
+  assert.ok(
+    decode.mock.calls.every(({ arguments: args }) => args.length === 2),
+  );
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(
+    String(warn.mock.calls[0].arguments[0]),
+    /view-sheet-subscribers-half\.webp .*expected 2048×1984/,
+  );
   wrong.destroy();
 });
 
-test('releasing a view sheet while it is halved stops the halving and uploads nothing', async (t) => {
-  const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
-  t.mock.method(console, 'warn', () => {});
+test('a half-size copy and a whole sheet at one URL and size keep their own textures and mip levels, in either order', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response('blob'));
-  const natural = specDecoder(columns * cellPx, rows * cellPx);
-  const decode = useDecoder(
-    t,
-    t.mock.fn(async (...args) => ({
-      ...(await natural(...args)),
-      close: t.mock.fn(),
-    })),
+  useDecoder(t, specDecoder(64, 64));
+  // A whole 2×2 sheet of 32 px cells, and the half-size copy of a 2×2 sheet
+  // of 64 px cells, both 64×64 px at one URL.
+  const shared = '/sprites/shared-size.webp';
+  const sheets = {
+    whole: { scale: 1, sheet: { image: shared, cellPx: 32 } },
+    half: {
+      scale: 0.5,
+      sheet: { image: '/sprites/other.webp', halfImage: shared, cellPx: 64 },
+    },
+  };
+  const hostOf = (id, { scale, sheet }) => {
+    const part = createCesiumDraw({
+      scene: fakeDrawScene(),
+      report: (e) => assert.fail(e),
+      viewSheetScale: scale,
+    });
+    part.port.views('custom', {
+      columns: 2,
+      rows: 2,
+      rings: [1],
+      ringStepDeg: 30,
+      ...sheet,
+    });
+    part.port.icons({ id }).set([
+      {
+        ...viewIcon('a'),
+        image: { views: 'custom', first: 0, fallback: 'glyph.png' },
+      },
+    ]);
+    return part.sets.get(id).host;
+  };
+  for (const order of [
+    ['whole', 'half'],
+    ['half', 'whole'],
+  ]) {
+    await t.test(`${order[0]} first`, async (t) => {
+      const { context, createdTextures } = fakeSheetGpuContext(t);
+      const levels = t.mock.method(context._gl, 'texParameteri');
+      const hosts = order.map((name) => hostOf(`gpu:${name}`, sheets[name]));
+      for (const host of hosts) {
+        host._syncViews(context);
+        await settle();
+      }
+      assert.deepEqual(
+        hosts.map((host) => host.viewsState()),
+        ['ready', 'ready'],
+      );
+      assert.equal(createdTextures.length, 2);
+      assert.notEqual(
+        hosts[0]._viewEntry[0].texture,
+        hosts[1]._viewEntry[0].texture,
+      );
+      assert.deepEqual(
+        levels.mock.calls
+          .filter(({ arguments: args }) => args[1] === 0x813d)
+          .map(({ arguments: args }) => args[2]),
+        order.map((name) => (name === 'half' ? 0 : 1)),
+      );
+      for (const host of hosts) host.destroy();
+    });
+  }
+});
+
+test('at any scale but half the sheet itself is drawn, as the other renderers draw it', async (t) => {
+  const { columns, rows, cellPx } = AIRCRAFT_VIEWS.sheet;
+  const fetched = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('blob'),
   );
-  let host;
-  const strips = useStripCanvas(t, (count) => {
-    if (count === 2) host.destroy();
-  });
-  const { context, createdTextures } = fakeSheetGpuContext(t);
-  host = hostOn('gpu:half-released', 0.5).host;
+  useDecoder(t, specDecoder(columns * cellPx, rows * cellPx));
+  const { context } = fakeSheetGpuContext(t);
+  const { host } = hostOn('gpu:quarter', 0.25);
   host._syncViews(context);
-  await settleHalving();
-  assert.equal(strips.length, 2);
-  assert.equal(createdTextures.length, 0);
-  const bitmap = await decode.mock.calls[0].result;
-  assert.equal(bitmap.close.mock.callCount(), 1);
+  await settle();
+  assert.equal(host.viewsState(), 'ready');
+  assert.equal(
+    String(fetched.mock.calls.at(-1).arguments[0]),
+    '/sprites/view-sheet-subscribers.webp',
+  );
+  host.destroy();
 });

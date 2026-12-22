@@ -1010,12 +1010,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
   // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
+  // run_workflow's where names drawn ("my area").
+  // run_workflow adds satellite, for a workflow whose Setup takes one.
+  // analyst_query's drawn scope names "my area" and the selected one.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'e70836e3d49ab54f6da16a96d66d59816c4d1f19a7f343a57bfdf4f25dc614f9',
+    '0077fae8daae5688a11eb874100bcdf75e0c0111af33499aa35b482caf9672db',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1160,10 +1163,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // analyst_query gains show (list|highlight|only|hide), AIS vesselCategory/flag,
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
-  assert.equal(block.length, 31974, 'serialized tool schema length drifted');
+  // analyst_query's drawn scope names "my area" and the selected one.
+  assert.equal(block.length, 31984, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'c144215c322ef93af190310ac18c5811772d75b94cc26749d501fb7fb0d76cca',
+    'fcf529884604259206171b5a69d3a18519661ad64199fdf99e687a682e89992f',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

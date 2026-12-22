@@ -59,7 +59,6 @@ import {
 import { recedeFrame, recedeParams } from '../recession.js';
 import { rawTexture, webglContext } from './internals.js';
 import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
-import { halveSheet } from './halveSheet.js';
 
 /** The parameters the uniforms hold while the set does not recede. */
 const NO_RECEDE = recedeParams({});
@@ -689,14 +688,14 @@ void main() {
 }
 `;
 
-/** The coarsest mip level a whole view sheet is sampled at (half-size cells); a halved sheet keeps level 0 only. */
+/** The coarsest mip level a whole view sheet is sampled at (half-size cells); a half-size copy keeps level 0 only. */
 const VIEW_SHEET_MAX_LOD = 1;
 /** How long a view sheet's download may go without a byte before it fails. */
 const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's ref-counted view sheet textures, by layout size, scale, URL and grey or colour. */
+/** Each context's ref-counted view sheet textures, by layout size, whole or half, URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
@@ -704,6 +703,20 @@ const atlasTextures = new WeakMap();
 
 // Primitives currently holding an atlas GPU texture across all contexts.
 const activeAtlasPrimitives = new Set();
+
+/**
+ * Let the atlas's backing canvas go once no primitive needs it: every one
+ * holding an atlas texture holds the atlas's current version (or none holds
+ * one). The pixels are on the GPU then; the canvas is drawn again, the same,
+ * only when the atlas changes or a context without the current version's
+ * texture needs one.
+ */
+function releaseUploadedAtlas() {
+  const version = iconAtlas.version;
+  for (const primitive of activeAtlasPrimitives)
+    if (primitive._atlasVersion !== version) return;
+  iconAtlas.releaseCanvas();
+}
 
 /** Destroy a Cesium GPU resource once, tolerating already-destroyed handles. */
 function destroyResource(resource) {
@@ -735,14 +748,11 @@ function releaseViewSheet(entry, user) {
  * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
  * only while at least one active primitive holds a reference. Releasing the
  * last holder aborts any in-flight load and destroys the GPU texture.
- * A sheet with `scale` 0.5 is checked against its layout at full size,
- * then halved by `halveSheet` (colour averaged by alpha, so edges keep their
- * brightness) and kept at mip level 0 only: that level is as detailed as a
- * whole sheet's level 1, and its own level 1 would blend neighbouring cells
- * across their border. A browser that cannot halve it (no 2D
- * `OffscreenCanvas`), or another scale, resizes it with `createImageBitmap`
- * instead; a resize that fails or is ignored keeps the whole sheet with its
- * mip levels. The shader reads the sheet's size from
+ * A sheet's half-size copy (`sheet.half`: its URL is the copy's) is checked
+ * against its layout at half size and kept at mip level 0 only: that level
+ * is as detailed as a whole sheet's level 1, and its own level 1 would blend
+ * neighbouring cells across their border. An image of any other size than
+ * its layout says fails. The shader reads the sheet's size from
  * `textureSize`, not `cellPx`, so either size draws.
  */
 function acquireViewSheet(context, sheet, user) {
@@ -753,10 +763,12 @@ function acquireViewSheet(context, sheet, user) {
   const { columns, rows, cellPx } = sheet.layout;
   const fullWidth = columns * cellPx;
   const fullHeight = rows * cellPx;
-  const scale = sheet.scale > 0 && sheet.scale < 1 ? sheet.scale : 1;
-  const width = Math.round(fullWidth * scale);
-  const height = Math.round(fullHeight * scale);
-  const key = `${fullWidth}×${fullHeight}×${scale} ${colour ? 'colour ' : ''}${url}`;
+  const half = sheet.half === true;
+  const width = half ? fullWidth / 2 : fullWidth;
+  const height = half ? fullHeight / 2 : fullHeight;
+  // A half-size copy keeps mip level 0 only, so it is its own texture even
+  // where a whole sheet of the same URL and size is drawn.
+  const key = `${width}×${height} ${half ? 'half ' : ''}${colour ? 'colour ' : ''}${url}`;
   const cached = byUrl.get(key);
   if (cached && !cached.released) {
     cached.users.add(user);
@@ -832,68 +844,26 @@ function acquireViewSheet(context, sheet, user) {
       if (entry.controller === controller) entry.controller = null;
     }
     if (entry.released || context.isDestroyed?.()) return;
-    let bitmap = await createImageBitmap(blob, {
+    const bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
     try {
       if (entry.released || context.isDestroyed?.()) return;
-      if (bitmap.width !== fullWidth || bitmap.height !== fullHeight)
+      if (bitmap.width !== width || bitmap.height !== height)
         throw new Error(
-          `Image is ${bitmap.width}×${bitmap.height} px, expected ${fullWidth}×${fullHeight}`,
+          `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
         );
-      // The half-size pixels, or null to upload `bitmap` as it is.
-      let half = null;
-      if (scale < 1) {
-        if (width * 2 === fullWidth && height * 2 === fullHeight) {
-          try {
-            half = await halveSheet(bitmap, {
-              channels: colour ? 4 : 2,
-              cancelled: () => entry.released || !!context.isDestroyed?.(),
-            });
-          } catch (error) {
-            console.warn(
-              `[iconSetPrimitive] View sheet resized by the browser (${error.message})`,
-            );
-          }
-          if (entry.released || context.isDestroyed?.()) return;
-        }
-        if (half) {
-          bitmap.close();
-          bitmap = null;
-        } else {
-          // Another scale, or no canvas to halve it on: the browser's resize
-          // averages colour plainly (edges a little darker), still smaller.
-          const whole = bitmap;
-          try {
-            bitmap = await createImageBitmap(whole, {
-              premultiplyAlpha: 'none',
-              colorSpaceConversion: 'none',
-              resizeWidth: width,
-              resizeHeight: height,
-            });
-          } catch (error) {
-            console.warn(
-              `[iconSetPrimitive] View sheet kept at full size (${error.message})`,
-            );
-            bitmap = null;
-          }
-          if (bitmap) whole.close();
-          else bitmap = whole;
-          if (entry.released || context.isDestroyed?.()) return;
-        }
-      }
-      const source = half ?? bitmap;
       const gl = webglContext({ context });
       if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if (Math.max(source.width, source.height) > limit)
+      if (Math.max(width, height) > limit)
         throw new Error(
           `View sheet is larger than this context's textures (${limit} px)`,
         );
       const texture = new Cesium.Texture({
         context,
-        source,
+        source: bitmap,
         pixelFormat: colour
           ? Cesium.PixelFormat.RGBA
           : Cesium.PixelFormat.LUMINANCE_ALPHA,
@@ -911,8 +881,7 @@ function acquireViewSheet(context, sheet, user) {
           destroyResource(texture);
           return;
         }
-        const maxLevel =
-          (half ?? bitmap).width < fullWidth ? 0 : VIEW_SHEET_MAX_LOD;
+        const maxLevel = half ? 0 : VIEW_SHEET_MAX_LOD;
         gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
         gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
@@ -924,7 +893,7 @@ function acquireViewSheet(context, sheet, user) {
         throw error;
       }
     } finally {
-      bitmap?.close();
+      bitmap.close();
     }
     settle('ready');
   }
@@ -1364,13 +1333,16 @@ export class IconSetPrimitive {
         iconAtlas.version === this._atlasVersion)
     )
       return;
-    const canvas = iconAtlas.ensureCanvas();
-    if (!canvas) return;
+    // The current version's texture in this context, when a set has made it,
+    // needs no canvas; else the canvas is read (drawn) first, then `version`.
+    let entry = atlasTextures.get(context)?.get(iconAtlas.version);
+    const canvas = entry ? null : iconAtlas.ensureCanvas();
+    if (!entry && !canvas) return;
     this._releaseAtlas(false);
     let versions = atlasTextures.get(context);
     if (!versions) atlasTextures.set(context, (versions = new Map()));
     const version = iconAtlas.version;
-    let entry = versions.get(version);
+    entry = versions.get(version);
     if (!entry) {
       const texture = new Cesium.Texture({
         context,
@@ -1394,6 +1366,7 @@ export class IconSetPrimitive {
     this._texture = entry.texture;
     for (let slot = 0; slot < MAX_ICON_SLOTS; slot++)
       Cesium.Cartesian4.unpack(iconAtlas.rects, slot * 4, this._slots[slot]);
+    releaseUploadedAtlas();
   }
 
   _releaseAtlas(releaseBacking = true) {
@@ -1409,13 +1382,8 @@ export class IconSetPrimitive {
       this._atlasVersion = -1;
       this._texture = null;
     }
-    if (
-      activeAtlasPrimitives.delete(this) &&
-      releaseBacking &&
-      activeAtlasPrimitives.size === 0
-    ) {
-      iconAtlas.releaseCanvas();
-    }
+    if (activeAtlasPrimitives.delete(this) && releaseBacking)
+      releaseUploadedAtlas();
   }
 
   _releaseViewSheet(index) {

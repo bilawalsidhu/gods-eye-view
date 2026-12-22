@@ -90,6 +90,17 @@ test('a malformed or out-of-range extent yields no bounds rather than a bad box'
   assert.equal(photonExtentToBounds([-200, 10, 10, 0]), null, 'longitude past the antimeridian');
 });
 
+test('a waterway keeps its area type and is marked a waterway', () => {
+  // Rivers have extents far larger than the water itself, so area callers
+  // must be able to tell them from lakes.
+  const river = photonResultTypes({ type: 'other', osm_key: 'waterway', osm_value: 'river' });
+  assert.ok(river.includes('natural_feature'));
+  assert.ok(river.includes('waterway'));
+  assert.equal(geocodeNavigationMode(river), 'area-overview');
+  const lake = photonResultTypes({ type: 'other', osm_key: 'water', osm_value: 'lake' });
+  assert.equal(lake.includes('waterway'), false);
+});
+
 test('area features keep an area type so the camera frames them, not a rooftop', () => {
   // Every row is a real Photon answer, captured from the live service. The
   // lake rows are why: Photon tags water as `water=lake`, not `natural=water`,
