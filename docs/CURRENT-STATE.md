@@ -2080,6 +2080,28 @@ world clock to another time keeps the provider count. The browser keeps
 eligible layers’ last loaded counts for seven days in `gevLastLoadedCounts`.
 An off layer can show its last count marked Loaded. A newer, completed empty
 read clears that count. City-marker totals and local-only layers are excluded.
+A layer whose stats say a row limit left records out (`capped: true`, with an
+optional `totalCount` of the uncut set) compares its shown count only with its
+own worldwide `totalCount`, never with a separately fetched summary; when that
+total is larger, its tile says `Worldwide · 12K shown`. When a live
+vessel snapshot supplies a worldwide total, the tile and globe card use that
+total and the time of the newest ship position. The Data Layers row reads
+`12K of 215K` against its own `totalCount`. A cut without its own total keeps
+its plain count, and Context shows the worldwide summary on its own as a
+last-known total, because that summary may come from another poll or another
+provider.
+Replay, regional and mixed snapshots never pair a shown count with a live
+worldwide summary. The same applies while a feed warms up. Equal rounded
+values use exact counts. A refresh keeps the hint until an error or a
+replacement snapshot. In Data Layers the hint takes its own line under the name,
+so it stays visible beside the toggle, AUTO chip, and status badge.
+Switching between live and replay hides the hint until
+the applied snapshot matches the clock mode. Without a cap or a larger total,
+the row keeps its plain count. Vessel hints count ships in the applied snapshot
+at the time shown after category and Spotlight filters. A retained ship missing
+from that snapshot stays out of the ratio. When no ships match, the hint shows
+zero. The plain count still includes other AIS contacts. Voice and chat receive
+the tile's shown count alongside its worldwide total.
 The counts heading (Layer counts, or Worldwide, last known) folds the tiles.
 The browser keeps that choice in `gevLayerCountsFolded`.
 
@@ -10080,7 +10102,14 @@ layer selection could not be restored` once the restore settles and the
 
 - AISStream takes no new keys and shuts down on 31 Dec 2026 UTC; only an existing `AISSTREAM_API_KEY` connects until then.
 - Server-side `ws` websocket to `wss://stream.aisstream.io/v0/stream` maintained by Vite middleware; `AISSTREAM_API_KEY` never reaches the browser (AISStream has no browser CORS). The `ws` package is used rather than Node's built-in WebSocket because only it can hard-abort a wedged socket.
-- Browser polls same-origin `/api/vessels` cache every 60s.
+- Browser polls same-origin `/api/vessels` cache every 60s. The response sets
+  `truncated` when the row limit cuts records, independently of `countScope`.
+  A cut worldwide feed includes the fresh ship count before the cut as
+  `totalCount`, even during warm-up. During warm-up only the Data Layers row
+  uses that total. Its `totalCountAt` dates the newest ship
+  position before the cut. Feed status still uses the newest returned contact.
+  The total is null for uncut, regional or mixed feeds. Older responses use
+  `countScope: 'truncated'` for the cap and omit the total.
 - The server cache (`server/providers/vessels/ais-store.js`) holds at most
   50,000 vessels and evicts the least recently updated first. After 30 minutes
   without a position, a vessel expires with its static data and trail. The

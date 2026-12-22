@@ -562,6 +562,8 @@
   "{severity} only": "Nur {severity}",
   "Max cloud {max}%": "Max. Bewölkung {max} %",
   "{shown} of {total} shown": "{shown} von {total} angezeigt",
+  "{shown} of {total}": "{shown} von {total}",
+  "{n} shown": "{n} angezeigt",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
   "{source} · {ago}": "{source} · {ago}",
