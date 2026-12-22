@@ -1400,7 +1400,9 @@
       "src/geo/vector.js",
       "src/ui/ageTick.js",
       "src/time/worldClock.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": ["vue"]
   },
@@ -2253,7 +2255,9 @@
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2296,7 +2300,8 @@
       "src/ui/styles/voice-card.css",
       "src/ui/styles/voice-cost.css",
       "src/ui/styles/weather.css",
-      "style.css"
+      "style.css",
+      "src/ui/styles/gravity.css"
     ],
     "external": []
   },
@@ -7079,7 +7084,13 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8103,7 +8114,12 @@
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -10416,7 +10432,8 @@
       "src/tools/catalog.js",
       "src/tools/places.js",
       "src/tools/schema.js",
-      "src/tools/services.js"
+      "src/tools/services.js",
+      "src/layers/gravity/source.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
