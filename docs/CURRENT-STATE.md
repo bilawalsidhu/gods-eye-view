@@ -2205,8 +2205,8 @@ does not apply in the cockpit.
 ## God's Eye View in conversations
 
 Tool answers that can be shown in God's Eye View include a view: camera, layers,
-style, map, marks and an aircraft or satellite to follow, written in the
-share-link format (`gods-eye-view/view`). `show_in_gods_eye_view` shows a view as live
+style, map, marks, a Recent Imagery area with its days, and an aircraft or
+satellite to follow, written in the share-link format (`gods-eye-view/view`). `show_in_gods_eye_view` shows a view as live
 God's Eye View inside clients that display MCP Apps, and as a link everywhere.
 The panel runs the app's panel build (`npm run build:panel`, served at
 `/panel/`) and loads it, with its data, through the MCP server, so it works
