@@ -1160,7 +1160,6 @@ export function installEntityContext({
   function followRing() {
     if ((!ringPositions && !ringVolume) || !ringCentre || !ringFollowsCard())
       return;
-    // A resized canvas changes no camera.
     readRingPixels();
     setRadiusRing({ ...ringCentre, key: ringKey }, ringRadiusKm);
   }
@@ -1179,24 +1178,30 @@ export function installEntityContext({
   }
   /**
    * Whether the ring, drawn around the subject where it was, would move by
-   * less than half a pixel on screen around where it is now: its points move
+   * less than half a pixel on screen around where it is now. Its points move
    * by no more than the subject did, and are no nearer the eye than the
-   * eye's height above them. The ring is then left as drawn. Pixels per
-   * radian (the canvas's rows over the view's height) are read when the ring
-   * starts to follow and when the camera changes (`readRingPixels`); the
-   * eye's height, allocation-free, each frame.
+   * eye's height above them, so they turn by at most that move over that
+   * height, seen from the eye; a turn at the frustum's corner moves a point
+   * on screen the most, by the focal length over the corner's cos² per
+   * radian (`ringPixelsPerRadian`, times the canvas's rows, read each
+   * frame). The ring is then left as drawn.
    */
   const RING_STEP_PX = 0.5;
+  // Per canvas row: read when the ring starts to follow, when the camera
+  // changes, and on the ring's four-second follow.
   let ringPixelsPerRadian = 0;
   function readRingPixels() {
-    const fovy = camera()?.pose?.()?.fovy;
-    const rows = rendererOf(viewer)?.canvas?.height;
-    ringPixelsPerRadian =
-      rows > 0 && fovy > 0 ? rows / (2 * Math.tan(fovy / 2)) : 0;
+    const pose = camera()?.pose?.();
+    const half = Math.tan((pose?.fovy ?? 0) / 2);
+    const aspect = pose?.aspectRatio > 0 ? pose.aspectRatio : 1;
+    // The corner's tan², and 1/cos² = 1 + tan².
+    const corner = half * half * (1 + aspect * aspect);
+    ringPixelsPerRadian = half > 0 ? (1 + corner) / (2 * half) : 0;
   }
   function ringMoveUnseen(at, onGround) {
     if (!ringDrawnValid || onGround !== ringDrawnOnGround) return false;
-    if (!(ringPixelsPerRadian > 0)) return false;
+    const rows = rendererOf(viewer)?.canvas?.height;
+    if (!(ringPixelsPerRadian > 0) || !(rows > 0)) return false;
     const movedM = Math.hypot(
       at.x - ringDrawnPos.x,
       at.y - ringDrawnPos.y,
@@ -1206,7 +1211,7 @@ export function installEntityContext({
     const topM = Math.max(ringCentre?.altitudeM ?? 0, 0) + movedM;
     const nearestM = (camera()?.eyeHeight?.() ?? Number.NaN) - topM;
     if (!(nearestM > 0)) return false;
-    return (movedM / nearestM) * ringPixelsPerRadian < RING_STEP_PX;
+    return (movedM / nearestM) * ringPixelsPerRadian * rows < RING_STEP_PX;
   }
   function followRingFrame() {
     if (ringCovered || !ringFollowsCard()) return;
@@ -1271,10 +1276,12 @@ export function installEntityContext({
     if (perFrame && !ringFrameFollowOff) {
       ringFrameFollowOff =
         findFrame(viewer)?.on?.('preRender', followRingFrame) ?? null;
-      readRingPixels();
-      ringCameraOff = camera()?.on?.('changed', readRingPixels) ?? null;
-    } else if (!perFrame && ringFrameFollowOff) {
-      ringFrameFollowOff();
+      if (ringFrameFollowOff && !ringCameraOff) {
+        readRingPixels();
+        ringCameraOff = camera()?.on?.('changed', readRingPixels) ?? null;
+      }
+    } else if (!perFrame) {
+      ringFrameFollowOff?.();
       ringFrameFollowOff = null;
       ringCameraOff?.();
       ringCameraOff = null;

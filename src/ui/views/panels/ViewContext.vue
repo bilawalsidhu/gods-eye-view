@@ -575,9 +575,9 @@ const sameCard = (a, b) => sameFields(a, b, LAYER_CARD_FIELDS, 4);
 // Each card's rows (composeViewRows). While the camera moves (the view is
 // read about once a second) they are worked out a few cards a frame: a card
 // seen before keeps the rows it showed until its turn comes, so no frame
-// works out every card's rows at once. Otherwise, and for a card shown for
-// the first time, at once. A read that only takes in rows worked out since
-// (`rowsWorked`) works none out itself.
+// works out every card's rows at once; a read while it moves that only takes
+// in rows worked out since (`rowsWorked`) queues none. Settled, and for a
+// card shown for the first time, at once.
 const CARD_ROWS_BUDGET_MS = 4;
 const cardRows = new Map();
 const rowsQueue = new Map();
@@ -601,13 +601,15 @@ function workQueuedRows() {
   if (rowsQueue.size) rowsFrame = nextFrame(workQueuedRows);
 }
 /**
- * A card's rows when the cards are read `again`: worked out now, or while
- * the camera moves the rows it showed, its new ones queued. Otherwise (only
- * rows worked out since are taken in) the rows it has.
+ * A card's rows: worked out now, or while the camera moves, the rows it
+ * showed, its new ones queued when the cards are read `again` (not only to
+ * take in rows worked out since).
  */
 function rowsOf(input, again, moving) {
   const kept = cardRows.get(input.id);
-  if (!kept || (again && (!moving || !nextFrame))) {
+  // Settled, every read works rows out at once, also one that takes in rows
+  // worked out since: no newer input waits behind them.
+  if (!kept || !moving || !nextFrame) {
     rowsQueue.delete(input.id);
     const rows = workRows(input);
     cardRows.set(input.id, rows);
@@ -630,6 +632,9 @@ const layerCardsInOrder = computed((previous) => {
   rowsTaken = worked;
   const moving = store.viewMoving;
   const shown = globeView.value ? globeTiles.value : localTiles.value.filter((tile) => !tile.reading);
+  // A card no longer shown keeps no rows and waits for none.
+  for (const id of cardRows.keys()) if (!shown.some((tile) => tile.id === id)) cardRows.delete(id);
+  for (const id of rowsQueue.keys()) if (!cardRows.has(id)) rowsQueue.delete(id);
   return keepItems(previous, shown.map((tile) => {
     const list = globeView.value ? globeGroups.value[tile.id] : tile.list;
     const { rows, beyond, count, fallback, listed, cities, recalled } = rowsOf({
