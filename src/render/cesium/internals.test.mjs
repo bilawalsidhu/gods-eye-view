@@ -8,6 +8,8 @@ import * as Cesium from 'cesium';
 import {
   atEndOfTick,
   billboardLoadError,
+  bufferGl,
+  bufferTarget,
   cameraFlightActive,
   capGeometryWorkers,
   commandExtents,
@@ -26,6 +28,7 @@ import {
   orderedGroundLayers,
   pickOffscreenView,
   renderPending,
+  setBufferGl,
   stopCameraCoasts,
   surfaceHeight,
   trimGlobeTiles,
@@ -67,6 +70,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_environmentState'],
     [ENGINE, 'Renderer/Framebuffer.js', '_framebuffer'],
     [ENGINE, 'Renderer/Texture.js', '_texture'],
+    [ENGINE, 'Renderer/Buffer.js', '_gl'],
+    [ENGINE, 'Renderer/Buffer.js', '_bufferTarget'],
     [ENGINE, 'Scene/Camera.js', '_currentFlight'],
     [ENGINE, 'Widget/CesiumWidget.js', '_entityView'],
     [ENGINE, 'Scene/Scene.js', '_renderRequested'],
@@ -283,6 +288,13 @@ test('every private field the app reaches is still declared by the installed Ces
 });
 
 test('the helpers read and write exactly those fields', () => {
+  const bufferContext = {};
+  const buffer = { _gl: bufferContext, _bufferTarget: 0x8892 };
+  assert.equal(bufferGl(buffer), bufferContext);
+  assert.equal(bufferTarget(buffer), 0x8892);
+  const other = {};
+  setBufferGl(buffer, other);
+  assert.equal(buffer._gl, other);
   const view = { _commandExtents: [{ command: {} }] };
   assert.equal(defaultView({ _defaultView: view }), view);
   assert.equal(
