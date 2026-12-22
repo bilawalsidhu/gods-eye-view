@@ -3,6 +3,6 @@
   on the app's own origin) is read like `PHOTON_URL` and reaches Street Traffic,
   Mapped Installations, voice outlines, the close-up card maps and the bridge
   chart's water, and the MCP server's Street Traffic and Mapped Installations
-  tools. Unset keeps the public address, and an invalid value stops the dev
-  server, the build and the MCP server with an error naming the variable (daika,
-  #1671).
+  tools. The MCP globe panel's security policy allows the chosen server. Unset
+  keeps the public address, and an invalid value stops the dev server, the build
+  and the MCP server with an error naming the variable (daikaginza, #1671).

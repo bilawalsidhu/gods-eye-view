@@ -2,9 +2,21 @@
 // OpenFreeMap tiles: the operator's OPENFREEMAP_TILEJSON_URL, as the page does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createLocalMcpServer } from '../../server/mcp/server.js';
 import { createLocalToolServices } from '../../server/mcp/services.js';
 
 const PUBLIC_TILEJSON = 'https://tiles.openfreemap.org/planet';
+
+/** Where the server's globe panel page may connect. */
+async function panelConnectDomains(options) {
+  const page = await createLocalMcpServer(options).handle({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'resources/read',
+    params: { uri: 'ui://gods-eye-view/globe' },
+  });
+  return page.result.contents[0]._meta.ui.csp.connectDomains;
+}
 
 /** The TileJSON address each source asks for first, with the app server's own routes answered. */
 async function tileJsonsAsked(options) {
@@ -61,6 +73,15 @@ test('MCP traffic and installations read the tile server the operator chose', as
   assert.deepEqual(
     await tileJsonsAsked({}),
     expected('https://env.example.test/planet'),
+  );
+  // The globe panel's page bundle asks the same server, so its policy names it.
+  assert.ok((await panelConnectDomains()).includes('https://env.example.test'));
+  assert.ok(
+    (
+      await panelConnectDomains({
+        openFreeMapTileJsonUrl: ' https://tiles.example.test/planet ',
+      })
+    ).includes('https://tiles.example.test'),
   );
 });
 

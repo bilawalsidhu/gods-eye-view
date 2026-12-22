@@ -9938,7 +9938,9 @@ The MCP server (`npm run mcp`) runs in plain Node, where the page's setting does
 not exist, so it reads the variable itself, from the shell or the env files, with
 the same validator, for its Street Traffic and Mapped Installations tools. A path
 resolves against the app address it reads (`--api-base`), and an invalid value
-stops it with the same error.
+stops it with the same error. The globe panel's page bundle carries the setting
+too, so the server adds the origin of an absolute address to the panel's `csp`;
+a path loads through `panel_request`.
 The origin check is unchanged: the `tiles[0]` template the TileJSON returns must
 be on the same origin as the TileJSON, so a mirror has to serve its own
 TileJSON, not upstream's verbatim. The page's `connect-src` allows `https:` but
