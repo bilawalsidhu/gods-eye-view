@@ -71,10 +71,9 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** This module's path, where the child's named tests are registered. */
 const HELPER = fileURLToPath(import.meta.url);
 
-// The child's reporter: one JSON line for each top-level result.
-const REPORTER = fileURLToPath(
-  new URL('./predictableV8Reporter.mjs', import.meta.url),
-);
+// The child's reporter: one JSON line for each top-level result. A URL, not
+// a path: Node imports it, and a Windows path (`C:\…`) is no import.
+const REPORTER = new URL('./predictableV8Reporter.mjs', import.meta.url).href;
 
 /** The top-level results the child's reporter wrote to its file. */
 function topLevelResults(text) {
