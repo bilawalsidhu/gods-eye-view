@@ -35,7 +35,14 @@ function fakeGl() {
     reads: 0,
     error: 0,
     lost: false,
+    /** Reads that fail as a GPU under pressure fails one: an error, no bytes. */
+    failReads: 0,
     isContextLost: () => gl.lost,
+    getError() {
+      const error = gl.error;
+      gl.error = 0;
+      return error;
+    },
     createBuffer: () => ({ bytes: new Uint8Array(0) }),
     deleteBuffer() {},
     bindBuffer(target, buffer) {
@@ -68,6 +75,11 @@ function fakeGl() {
     getBufferSubData(target, srcByteOffset, dst, dstOffset = 0, length = 0) {
       gl.reads++;
       if (gl.lost) return;
+      if (gl.failReads > 0) {
+        gl.failReads--;
+        gl.error = WebGLConstants.OUT_OF_MEMORY;
+        return;
+      }
       const bytes = bound.get(target).bytes;
       const isDataView = dst instanceof DataView;
       const size = isDataView ? 1 : dst.BYTES_PER_ELEMENT;
@@ -267,6 +279,27 @@ test('a read WebGL refuses goes to the GPU as before and fills nothing', () => {
   assert.equal(bufferGl(buffer).reads, 2);
   assert.equal(bufferGl(buffer).error, WebGLConstants.INVALID_VALUE);
   assert.deepEqual(got, new Float32Array(4).fill(5));
+});
+
+test('a first read the GPU fails keeps no copy: the caller’s array is left as it was, and the next read is the GPU’s', () => {
+  const bytes = noise(64);
+  const buffer = vertexBuffer(bytes);
+  const gl = bufferGl(buffer);
+  // The copy's read and the read as before both fail, as the same read would.
+  gl.failReads = 2;
+  const got = new Uint8Array(64).fill(3);
+  buffer.getBufferData(got);
+  assert.deepEqual(got, new Uint8Array(64).fill(3));
+  assert.equal(gl.error, WebGLConstants.OUT_OF_MEMORY);
+  assert.equal(bufferReadCopyBytes(buffer), 0);
+  gl.error = 0;
+  // Read again, it is read from the GPU, and kept from then on.
+  buffer.getBufferData(got);
+  assert.deepEqual(got, bytes);
+  assert.equal(bufferReadCopyBytes(buffer), 64);
+  const reads = gl.reads;
+  buffer.getBufferData(got);
+  assert.equal(gl.reads, reads);
 });
 
 test('a read Cesium refuses throws as before, and the buffer keeps its own context', () => {

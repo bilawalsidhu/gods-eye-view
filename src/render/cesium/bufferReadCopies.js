@@ -109,6 +109,12 @@ function answerFromCopy(target, srcByteOffset, dstBuffer, dstOffset, length) {
   if (copy === undefined) {
     const bytes = new Uint8Array(size);
     readingGl.getBufferSubData(target, 0, bytes);
+    // A read WebGL failed (it says so only by its error flag) filled nothing:
+    // no copy is kept, and the caller's read goes to the GPU as before, so it
+    // fails as it would have and a later read is tried again. (The flag read
+    // here is one Cesium reads only when validating.)
+    if (typeof readingGl.getError === 'function' && readingGl.getError() !== 0)
+      return false;
     copy = { bytes, view: null, viewOffset: 0 };
     copies.set(reading, copy);
   }
