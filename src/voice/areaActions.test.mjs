@@ -1416,6 +1416,34 @@ test('a natural feature the geocoder finds without a polygon is a circle sized f
   }
 });
 
+test('a natural feature whose outline lookup failed for now is asked again, not kept as a circle', async () => {
+  const viewport = {
+    low: { latitude: 40.85, longitude: 20.6 },
+    high: { latitude: 41.2, longitude: 20.9 },
+  };
+  let outline; // undefined: the lookup failed for now
+  const ladder = naturalFeatureLadder({ viewport });
+  const { areas } = makeAreas({
+    annotationResolver: {
+      async resolveAnnotationTarget(request) {
+        const anchor = await ladder.resolveAnnotationTarget(request);
+        return anchor && { ...anchor, resolveOutline: async () => outline };
+      },
+    },
+  });
+  const first = await areas.resolveRegion('Lake Ohrid');
+  assert.equal(first?.error, 'region-timeout');
+  const shown = await areas.resolveAreaAction({ query: 'Lake Ohrid' });
+  assert.equal(shown.ok, false);
+  assert.equal(shown.code, 'AREA_UNAVAILABLE');
+
+  // The source is back and has the real outline: the next ask gets it.
+  outline = { ring: square(20.62, 40.9, 20.85, 41.17), outlineSource: 'osm' };
+  const again = await areas.resolveRegion('Lake Ohrid');
+  assert.equal(again?.name, 'Lake Ohrid');
+  assert.equal(again.approximate, false);
+});
+
 test('a natural feature with no extent still refuses cleanly', async () => {
   const empty = makeAreas({ annotationResolver: naturalFeatureLadder() });
   const none = await empty.areas.resolveAreaAction({ query: 'Lake Ohrid' });

@@ -322,7 +322,12 @@ export function createVoiceAreas({
     const outline = await awaitOutline(resolved, Infinity, signal);
     signal?.throwIfAborted?.();
     if (!outline?.ring || outline.ring.length < 3) {
-      const circle = naturalFeatureCircle(resolved, query, level || levelHint);
+      // A lookup that failed for now is asked again; a circle kept in its
+      // place would answer every later ask, too.
+      const permanent = isUnavailableCapability(outline);
+      const circle =
+        (outline === null || permanent) &&
+        naturalFeatureCircle(resolved, query, level || levelHint);
       if (circle) return circle;
       if (outline === null)
         return {
@@ -330,7 +335,6 @@ export function createVoiceAreas({
           code: 'AREA_NOT_FOUND',
           error: `No boundary found for "${query}".`,
         };
-      const permanent = isUnavailableCapability(outline);
       return {
         ok: false,
         code: 'AREA_UNAVAILABLE',
