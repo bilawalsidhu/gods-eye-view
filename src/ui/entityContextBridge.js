@@ -1153,12 +1153,15 @@ export function installEntityContext({
   const RING_FOLLOW_MS = 4000;
   let ringFollowTimer = null;
   let ringFrameFollowOff = null;
+  let ringCameraOff = null;
   function ringFollowsCard() {
     return Boolean(store.card?.moving) && ringKey === store.card.key;
   }
   function followRing() {
     if ((!ringPositions && !ringVolume) || !ringCentre || !ringFollowsCard())
       return;
+    // A resized canvas changes no camera.
+    readRingPixels();
     setRadiusRing({ ...ringCentre, key: ringKey }, ringRadiusKm);
   }
   function sameApex(at) {
@@ -1173,6 +1176,37 @@ export function installEntityContext({
       at.z === ringDrawnPos.z &&
       onGround === ringDrawnOnGround
     );
+  }
+  /**
+   * Whether the ring, drawn around the subject where it was, would move by
+   * less than half a pixel on screen around where it is now: its points move
+   * by no more than the subject did, and are no nearer the eye than the
+   * eye's height above them. The ring is then left as drawn. Pixels per
+   * radian (the canvas's rows over the view's height) are read when the ring
+   * starts to follow and when the camera changes (`readRingPixels`); the
+   * eye's height, allocation-free, each frame.
+   */
+  const RING_STEP_PX = 0.5;
+  let ringPixelsPerRadian = 0;
+  function readRingPixels() {
+    const fovy = camera()?.pose?.()?.fovy;
+    const rows = rendererOf(viewer)?.canvas?.height;
+    ringPixelsPerRadian =
+      rows > 0 && fovy > 0 ? rows / (2 * Math.tan(fovy / 2)) : 0;
+  }
+  function ringMoveUnseen(at, onGround) {
+    if (!ringDrawnValid || onGround !== ringDrawnOnGround) return false;
+    if (!(ringPixelsPerRadian > 0)) return false;
+    const movedM = Math.hypot(
+      at.x - ringDrawnPos.x,
+      at.y - ringDrawnPos.y,
+      at.z - ringDrawnPos.z,
+    );
+    // The ring now and where it would be drawn are both no higher than this.
+    const topM = Math.max(ringCentre?.altitudeM ?? 0, 0) + movedM;
+    const nearestM = (camera()?.eyeHeight?.() ?? Number.NaN) - topM;
+    if (!(nearestM > 0)) return false;
+    return (movedM / nearestM) * ringPixelsPerRadian < RING_STEP_PX;
   }
   function followRingFrame() {
     if (ringCovered || !ringFollowsCard()) return;
@@ -1198,6 +1232,7 @@ export function installEntityContext({
         ? drawnSubject.onGround
         : ringCentre?.onGround === true;
     if (sameDrawnPos(drawnAt, onGround)) return;
+    if (ringMoveUnseen(drawnAt, onGround)) return;
     const ground = toLonLatH(drawnAt);
     if (!ground) return;
     const aircraft = isAircraftCard(store.card);
@@ -1233,12 +1268,16 @@ export function installEntityContext({
       ringFollowTimer = null;
     }
     const perFrame = wanted && (Boolean(ringVolume) || hasDrawnSubjectReader());
-    if (perFrame && !ringFrameFollowOff)
+    if (perFrame && !ringFrameFollowOff) {
       ringFrameFollowOff =
         findFrame(viewer)?.on?.('preRender', followRingFrame) ?? null;
-    else if (!perFrame && ringFrameFollowOff) {
+      readRingPixels();
+      ringCameraOff = camera()?.on?.('changed', readRingPixels) ?? null;
+    } else if (!perFrame && ringFrameFollowOff) {
       ringFrameFollowOff();
       ringFrameFollowOff = null;
+      ringCameraOff?.();
+      ringCameraOff = null;
     }
   }
   const stopRingFollow = watch(
