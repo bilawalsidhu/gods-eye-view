@@ -1069,12 +1069,13 @@ function countTiles(cards, counts, lastLoaded, now) {
     toneOf: (row) => presentLayerRow(row).tone,
     kindOf: (id) => layerKindOf(cards.layerModule(id)),
     settled: counts?.state?.settled || {},
-  }).map(({ id, row, count, at, worldwide, on, pending }) => {
+  }).map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     return {
       layerId: id,
       layerName: text(row.name),
       count,
+      ...(shown != null && { shown }),
       scope: worldwide ? 'worldwide' : 'loaded',
       // A worldwide count over a time window (fire detections: last 24 h).
       ...(worldwide &&

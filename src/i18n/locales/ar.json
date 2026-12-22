@@ -894,6 +894,8 @@
   "{severity} only": "{severity} فقط",
   "Max cloud {max}%": "أقصى نسبة غيوم {max}%",
   "{shown} of {total} shown": "المعروضة: {shown} من {total}",
+  "{shown} of {total}": "{shown} من {total}",
+  "{n} shown": "{n} معروضة",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "مصادر {side}",
   "{source} · {ago}": "{source} · {ago}",

@@ -127,6 +127,59 @@ test('vessel ingestion converts source units once and retains warm records on a 
   assert.equal(probe.feed.loadedCountArea, undefined);
 });
 
+test('a capped snapshot keeps its cap and total until a snapshot replaces it', async () => {
+  const record = {
+    id: '111',
+    reference: '111',
+    latitude: 51.93,
+    longitude: 4.05,
+    observedAtMs: 1700000000000,
+  };
+  let snapshot = {
+    records: [record],
+    source: 'Fixture',
+    observedAtMs: null,
+    freshness: 'unknown',
+    complete: true,
+    transportStatus: 'live',
+    capped: true,
+    totalCount: 215047,
+  };
+  let shouldFail = false;
+  const probe = setup(
+    {
+      getSnapshot: async () => {
+        if (shouldFail) throw new Error('network down');
+        return snapshot;
+      },
+    },
+    () => null,
+  );
+  await probe.methods.update();
+  assert.deepEqual(probe.feed.countCap, { totalCount: 215047 });
+  // An unconfirmed empty snapshot clears the stale cap instead of retaining it.
+  snapshot = { ...snapshot, records: [] };
+  await probe.methods.update();
+  assert.equal(probe.feed.countCap, null);
+  // Restore capped snapshot, then verify a failed refresh clears the stale cap too.
+  snapshot = {
+    ...snapshot,
+    records: [record],
+    capped: true,
+    totalCount: 215047,
+  };
+  await probe.methods.update();
+  assert.deepEqual(probe.feed.countCap, { totalCount: 215047 });
+  shouldFail = true;
+  await probe.methods.update();
+  assert.equal(probe.feed.countCap, null);
+  shouldFail = false;
+  snapshot = { ...snapshot, records: [record], capped: false };
+  delete snapshot.totalCount;
+  await probe.methods.update();
+  assert.equal(probe.feed.countCap, null);
+});
+
 test('vessels are asked for by the area in view, and again only when the view moves away', async () => {
   const asked = [];
   let area = { lat: 37.8, lon: -122.4, radiusKm: 40 };
