@@ -11585,6 +11585,14 @@ promises:
   A host may name the layers a bare URL starts with (`startLayers` on
   `createApplicationControls`, e.g. `['flights', 'satellites']`); they are
   restored passively, never written to storage, and a link's own layers win.
+  While Smart Layers is switched off (`gev:smart-layers:v1` is `'0'`) or the
+  host leaves it out (`smartLayers: false` on `createApplicationControls`), the
+  start layers the person switched off by hand stay off. `LayerStateCoordinator` keeps
+  those ids in `gev:cleared-layers:v1`; an id leaves it when the person switches
+  the layer on or follows something on it. While Smart Layers is on, it also
+  leaves when the layer next comes on from the start layers, a link or Smart
+  Layers. With the switch off, a link, a scene, a mode or a tour turning the
+  layer on does not count.
 - **Detection mode/density and scope feather have NO storage key at all.** Their
   only durable carrier is the URL hash (`dm`/`dd`, `scf`), written on a 500 ms
   debounce. A same-URL reload therefore keeps them only if that debounce already
