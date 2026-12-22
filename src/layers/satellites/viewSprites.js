@@ -52,6 +52,8 @@ const STATION_RING_FADE_FAR_M = 2_000_000;
 /** Nearby payload (`imaging`, `telecom`, `probes`) sprite distance band (metres). */
 export const NEARBY_PAYLOAD_MAX_M = 2_500_000;
 export const NEARBY_PAYLOAD_FULL_M = 2_000_000;
+/** Share of its reach a payload comes inside before its sprite is drawn. */
+const PAYLOAD_ENTER_RATIO = 0.94;
 /** Nearby Starlink sprite distance band (metres): visible as crisp silhouettes below 1,000 km. */
 export const NEARBY_STARLINK_MAX_M = 1_000_000;
 export const NEARBY_STARLINK_FULL_M = 800_000;
@@ -663,6 +665,7 @@ class ViewSignature {
     this.classMask = -1;
     this.spotlightRev = 0;
     this.glbMask = 0;
+    this.payloadReachM = NEARBY_PAYLOAD_MAX_M;
   }
 }
 
@@ -846,6 +849,29 @@ export function createSatelliteViewSprites({
       ['gev:style-change', onStyle],
       ['gev:vision-change', onVision],
     );
+  }
+
+  /** How far a payload's sprite is drawn: a caller may ask for a custom reach. */
+  function _payloadReachM() {
+    const reach = layerState._params?.payloadSpriteReachM;
+    return Number.isFinite(reach) && reach > 0 ? reach : NEARBY_PAYLOAD_MAX_M;
+  }
+
+  /**
+   * `spriteDistanceWeight`, but a payload is drawn whole or not at all and
+   * the wall-clock dissolve fades between the two: faded by distance, one
+   * staying in the band stayed half a dot, half a sprite.
+   */
+  function _weightOf(noradId, satelliteClass, distM, isTracked) {
+    if (
+      isTracked ||
+      STATION_NORAD_SET.has(noradId) ||
+      satelliteClass === 'starlink' ||
+      satelliteClass === 'debris'
+    )
+      return spriteDistanceWeight(noradId, satelliteClass, distM, isTracked);
+    const held = active.get(noradId)?.dissolve.direction === 'in';
+    return distM < _payloadReachM() * (held ? 1 : PAYLOAD_ENTER_RATIO) ? 1 : 0;
   }
 
   function _unbindStyleEvents() {
@@ -1273,7 +1299,8 @@ export function createSatelliteViewSprites({
       sig.classMode !== last.classMode ||
       sig.classMask !== last.classMask ||
       sig.spotlightRev !== last.spotlightRev ||
-      sig.glbMask !== last.glbMask
+      sig.glbMask !== last.glbMask ||
+      sig.payloadReachM !== last.payloadReachM
     ) {
       return false;
     }
@@ -1521,7 +1548,7 @@ export function createSatelliteViewSprites({
         if (distM >= NEARBY_STARLINK_MAX_M) return;
       } else if (satelliteClass === 'debris') {
         if (distM >= NEARBY_DEBRIS_MAX_M) return;
-      } else if (distM >= NEARBY_PAYLOAD_MAX_M) {
+      } else if (distM >= _payloadReachM()) {
         return;
       }
     }
@@ -1542,12 +1569,7 @@ export function createSatelliteViewSprites({
       if (isSpotlightHidden('satellites', noradId, satRecord)) return;
     }
 
-    const distWeight = spriteDistanceWeight(
-      noradId,
-      satelliteClass,
-      distM,
-      isTracked,
-    );
+    const distWeight = _weightOf(noradId, satelliteClass, distM, isTracked);
     if (distWeight <= 0.001) return;
 
     const wasActiveIn = active.get(noradId)?.dissolve?.direction === 'in';
@@ -1667,6 +1689,7 @@ export function createSatelliteViewSprites({
     _classSignatureInto(sig);
     sig.spotlightRev = getSpotlightRevision();
     sig.glbMask = glbMask;
+    sig.payloadReachM = _payloadReachM();
     if (_stationaryCheck(sig)) return;
 
     const query = findQuery(viewer);
@@ -1771,7 +1794,7 @@ export function createSatelliteViewSprites({
       )
         continue;
       const actualDistM = distance(eye, c.pos);
-      const actualDistWeight = spriteDistanceWeight(
+      const actualDistWeight = _weightOf(
         c.noradId,
         sat.satelliteClass,
         actualDistM,
