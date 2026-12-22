@@ -1,36 +1,278 @@
-import * as Cesium from 'cesium';
-import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
-import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
+import { heldCameraIds } from '../../data/heldCameras.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { distance, dot } from '../../geo/vector.js';
+import { greatCircleKm } from '../../geoDistance.js';
+import {
+  canvasOf,
+  findCamera,
+  findFrame,
+  findGlobe,
+} from '../../render/rendererOf.js';
+import {
+  CCTV_AMBIENT_CARD_FADE_END_M,
+  CCTV_OVERLAY_SOURCE_ID,
+} from '../../data/cctvCards.js';
 import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
+import { ownsCctvPick } from './pickIds.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { ATLAS_TIER_CHANGED_THRESHOLD } from '../../data/atlasMarkers.js';
 import {
   GROUND_PRIOR_INIT_WAIT_MS,
-  CAMERA_ICON,
-  IDLE_CAMERA_COLOR,
   CALIBRATION_RANGE_FLOOR_M,
+  VIEW_MOTION_REFRESH_MS,
+  VIEW_MOTION_MIN_MOVE_FRACTION,
+  VIEW_MOTION_MIN_TURN_DEG,
+  VIEW_MOTION_COST_FACTOR,
 } from './policy.js';
+
+const MIN_TURN_COS = Math.cos((VIEW_MOTION_MIN_TURN_DEG * Math.PI) / 180);
 
 export function createLifecycle({
   state: layerState,
   services,
   parts,
   source,
+  presentation = null,
 }) {
-  const { registerSpriteCollection, restoreSpriteOrder } = services.sprites;
+  const ambientFadeEndM = Number.isFinite(presentation?.ambientCardFadeEndM)
+    ? presentation.ambientCardFadeEndM
+    : CCTV_AMBIENT_CARD_FADE_END_M;
   const { activateCctvCameraFromWorldClick } = services.activation;
-  const { resolvePickId, registerPickOwner, unregisterPickOwner } =
-    services.picking;
+  const {
+    resolvePickId,
+    registerPickOwner,
+    unregisterPickOwner,
+    clickCard,
+    registerClickClaim,
+    unregisterClickClaim,
+  } = services.picking;
   const { onFocusTargetAppear } = services.focus;
   const { releaseContinuousRender } = services.render;
+
+  /**
+   * The settled-view pass: thin the icons, queue the newly visible geometry,
+   * reselect cards, and tell subscribers when the shown
+   * set changed since they were last told, including by motion passes.
+   */
+  function settleView() {
+    const changed = parts.rendering.refreshHorizonCulling();
+    noteViewPose();
+    parts.geometryQueue.enqueueViewGeometry();
+    parts.cards.refreshAmbientCards();
+    parts.projection?.startProjectionLoop?.();
+    if (changed || layerState._viewUnpublished) {
+      layerState._viewUnpublished = false;
+      parts.presentation.notifyListeners();
+    }
+  }
+
+  /** Records the camera pose the last view pass ran at. */
+  function noteViewPose() {
+    const pose = findCamera(layerState._viewer)?.pose();
+    if (!pose) return;
+    layerState._viewPose = {
+      position: pose.position,
+      direction: pose.direction,
+    };
+  }
+
+  /**
+   * Whether the camera moved or turned enough since the last view pass to
+   * change what is on screen. A camera that tracks or flies without settling
+   * would otherwise rerun the full pass on every tick.
+   */
+  function viewPoseChanged() {
+    const now = findCamera(layerState._viewer)?.pose();
+    const pose = layerState._viewPose;
+    if (!pose || !now) return true;
+    // An eye with no geographic position (the earth's centre) has no height.
+    const height = Math.max(1, Number.isFinite(now.height) ? now.height : 0);
+    const moved = distance(now.position, pose.position);
+    if (moved > height * VIEW_MOTION_MIN_MOVE_FRACTION) return true;
+    return dot(now.direction, pose.direction) < MIN_TURN_COS;
+  }
+
+  function viewMotionTick() {
+    if (!layerState._enabled) return;
+    const now = performance.now();
+    const pass = layerState._viewMotionPass;
+    if (pass && now - pass.at < pass.ms * VIEW_MOTION_COST_FACTOR) return;
+    if (!viewPoseChanged()) return;
+    if (parts.rendering.refreshHorizonCulling())
+      layerState._viewUnpublished = true;
+    noteViewPose();
+    if (layerState._cardIds.size > 0) {
+      const height = findCamera(layerState._viewer)?.pose()?.height;
+      if (Number.isFinite(height) && height > ambientFadeEndM) {
+        parts.cards.refreshAmbientCards();
+      }
+    }
+    parts.geometryQueue.enqueueViewGeometry();
+    layerState._viewMotionPass = { at: now, ms: performance.now() - now };
+  }
+
+  /**
+   * The Atlas stems follow the view: each frame, and on the camera's
+   * `changed` event, ease them one step toward the view's stem and run the
+   * view pass now when they reached their next baked length or the street
+   * tier changed, instead of at the next motion tick or settle. Between
+   * those it reads the pose and returns. While the stems are still easing it
+   * asks for the next frame; once they have arrived it asks for nothing.
+   */
+  function atlasTierTick() {
+    if (!layerState._enabled) return;
+    const pose = findCamera(layerState._viewer)?.pose();
+    if (!pose) return;
+    if (parts.rendering.atlasTierChanged(pose)) {
+      if (parts.rendering.refreshHorizonCulling())
+        layerState._viewUnpublished = true;
+      noteViewPose();
+      parts.geometryQueue.enqueueViewGeometry();
+    }
+    if (parts.rendering.atlasSelectionAnimating?.())
+      services.render.governorRequestRender?.('atlas-select');
+    else if (parts.rendering.atlasStemsAnimating())
+      services.render.governorRequestRender?.('cctv-stems');
+  }
+
+  function startViewMotionTimer() {
+    if (layerState._viewMotionTimer) return;
+    layerState._viewMotionTimer = setInterval(
+      viewMotionTick,
+      VIEW_MOTION_REFRESH_MS,
+    );
+  }
+
+  function stopViewMotionTimer() {
+    clearInterval(layerState._viewMotionTimer);
+    layerState._viewMotionTimer = 0;
+  }
+
+  /**
+   * Listen for the camera's moves on the viewer's camera port: hover picking
+   * pauses while it moves, and the view pass reruns on an interval until the
+   * move ends, then once more. A re-init against a new viewer moves the
+   * listeners to its camera; one against the same viewer keeps them.
+   */
+  function attachViewListeners() {
+    const globe = findGlobe(layerState._viewer);
+    if (layerState._surfaceListenerGlobe !== globe) {
+      layerState._surfaceListener?.();
+      layerState._surfaceListener = null;
+      layerState._surfaceListenerGlobe = globe;
+    }
+    if (!layerState._surfaceListener && globe?.on) {
+      // Refresh drawn heights when terrain finishes loading or the surface changes.
+      let version = globe.surfaceVersion?.();
+      let terrainPending = globe.isSettled?.('terrain') === false ? 1 : 0;
+      layerState._surfaceListener = globe.on('progress', (progress) => {
+        const next = globe.surfaceVersion?.();
+        const loaded = progress?.terrainPending === 0 && terrainPending !== 0;
+        const swapped = next !== version;
+        version = next;
+        terrainPending = progress?.terrainPending ?? terrainPending;
+        if (
+          (loaded || swapped) &&
+          layerState._enabled &&
+          !layerState._cameraMoving
+        )
+          settleView();
+      });
+    }
+    const viewCamera = findCamera(layerState._viewer);
+    if (
+      layerState._viewListenerCamera &&
+      layerState._viewListenerCamera !== viewCamera
+    ) {
+      layerState._horizonCullListener?.();
+      layerState._moveStartListener?.();
+      layerState._atlasTierListener?.();
+      layerState._atlasFrameListener?.();
+      layerState._horizonCullListener = null;
+      layerState._moveStartListener = null;
+      layerState._atlasTierListener = null;
+      layerState._atlasFrameListener = null;
+      layerState._cameraMoving = false;
+    }
+    layerState._viewListenerCamera = viewCamera;
+    if (!layerState._horizonCullListener && viewCamera) {
+      // Ambient cards piggyback the same settle event: moveEnd-driven
+      // reselection only, never per frame (refreshAmbientCards no-ops while
+      // the layer is disabled).
+      layerState._horizonCullListener = viewCamera.on('moveEnd', () => {
+        layerState._cameraMoving = false;
+        stopViewMotionTimer();
+        parts.navigation.reopenNearestCamera();
+        settleView();
+      });
+    }
+    if (presentation?.atlas && !layerState._atlasTierListener && viewCamera) {
+      layerState._atlasTierListener = viewCamera.on('changed', atlasTierTick, {
+        threshold: ATLAS_TIER_CHANGED_THRESHOLD,
+      });
+      layerState._atlasFrameListener =
+        findFrame(layerState._viewer)?.on('preRender', atlasTierTick) ?? null;
+    }
+    if (!layerState._moveStartListener && viewCamera) {
+      // Item B: hover picking pauses while the camera is in motion. A long
+      // move (cockpit flight, a drag) never settles, so the view pass also
+      // reruns on an interval until it does.
+      layerState._moveStartListener = viewCamera.on('moveStart', () => {
+        layerState._cameraMoving = true;
+        // Release any hover-pinned camera card as soon as the camera moves so
+        // it never rides across the map or up into high-altitude views.
+        if (layerState._hoverCardId) {
+          parts.hover?.clearHoverCard?.();
+          parts.cards?.pushAmbientCardEntries?.();
+        }
+        // enable() starts it for a move already under way.
+        if (layerState._enabled) startViewMotionTimer();
+      });
+    }
+  }
+
+  /** Drop the move listeners; nothing reports the end of a move after it. */
+  function detachViewListeners() {
+    layerState._surfaceListener?.();
+    layerState._surfaceListener = null;
+    layerState._surfaceListenerGlobe = null;
+    layerState._horizonCullListener?.();
+    layerState._horizonCullListener = null;
+    layerState._moveStartListener?.();
+    layerState._moveStartListener = null;
+    layerState._atlasTierListener?.();
+    layerState._atlasTierListener = null;
+    layerState._atlasFrameListener?.();
+    layerState._atlasFrameListener = null;
+    layerState._cameraMoving = false;
+    layerState._viewListenerCamera = null;
+    stopViewMotionTimer();
+  }
 
   /** Resets all module-scoped runtime state to initial values. */
 
   function clearRuntimeState() {
     parts.geometryQueue.stopGeometryLoadQueue();
+    stopViewMotionTimer();
     // Idempotent — also covers a re-init without a prior destroy().
     parts.cards.teardownAmbientCards();
     parts.projection.clearProjectionOverlay();
+    // An activation probe still to answer lands on none of these records.
+    for (const record of layerState._records || [])
+      if (record) record.probeToken = (record.probeToken || 0) + 1;
     layerState._records = [];
+    layerState._catalogLoaded = false;
     layerState._recordById = new Map();
+    layerState._cameraWalk = null;
+    layerState._viewRecords = [];
+    layerState._coverageVisibleIds = new Set();
+    layerState._coverageVisibleCache = null;
+    layerState._cameraPositionRevision = 0;
+    layerState._neighborCountCache = null;
+    layerState._coverageCohort = null;
+    layerState._viewUnpublished = false;
+    layerState._viewPose = null;
+    layerState._viewMotionPass = null;
     layerState._healthById = new Map();
     layerState._count = 0;
     layerState._lastUpdate = null;
@@ -38,41 +280,60 @@ export function createLifecycle({
     layerState._lastError = null;
     layerState._lastFocusStyleAt = 0;
     layerState._activeFocusStyleCount = 0;
-    // FIX ①/③: the discovered tileset handle is scene-scoped — drop it so a fresh
-    // init re-discovers against the current scene primitives.
-    layerState._activeTileset = null;
-    // Task 5: the applied-regime tracker is record-set-scoped — a fresh init
+    // The applied-regime tracker is record-set-scoped — a fresh init
     // recomputes it against the then-current scene.
     layerState._lastAppliedRegime = null;
+    layerState._glowBand = -1;
+    layerState._glowCellLevel = -1;
+    layerState._glowBucketCache = null;
+    layerState._glowClusters = new Map();
+    layerState._feedTallyCache = null;
+  }
+  /**
+   * The page hidden or shown: the cards follow, and the active still's
+   * timer stops while nothing is drawn and resumes when the page shows.
+   */
+  function handleVisibilityChange() {
+    parts.cards.handleVisibilityChange();
+    if (typeof document !== 'undefined' && document.hidden) {
+      parts.projection.clearStillTimer();
+    } else if (layerState._enabled) {
+      parts.projection.startProjectionLoop();
+    }
   }
   const methods = {
     /**
      * Initializes the CCTV layer: loads camera sources, builds the catalog,
-     * restores calibration from localStorage, creates billboards, sets up click
+     * restores calibration from localStorage, creates camera icons, sets up click
      * handling, and performs initial health sync. Coverage entities stay lazy.
-     * @param {Cesium.Viewer} viewer - The Cesium viewer instance.
+     * @param {object} viewer - The viewer.
      */
-    async init(viewer) {
+    async init(viewer, { panel = null } = {}) {
+      layerState._panel = panel;
       layerState._sourceAbort?.abort();
       const sourceAbort = new AbortController();
       layerState._sourceAbort = sourceAbort;
       if (typeof document !== 'undefined')
-        document.addEventListener(
-          'visibilitychange',
-          parts.cards.handleVisibilityChange,
-        );
+        document.addEventListener('visibilitychange', handleVisibilityChange);
       layerState._viewer = viewer;
+      // Cameras in use (a docked one playing) keep their records until the
+      // new catalog's replace them.
+      const inUse = heldCameraIds();
+      const held = [...(layerState._recordById?.values() ?? [])].filter(
+        (record) => inUse.has(record.camera.id),
+      );
       clearRuntimeState();
+      for (const record of held)
+        layerState._recordById.set(record.camera.id, record);
       layerState._enabled = false;
       layerState._activeCameraId = null;
       layerState._autoHopSuspended = false;
+      layerState._openingCameraProvisional = false;
       layerState._lastHopAt = 0;
       layerState._lastViewContext = '';
       layerState._calibrationById = parts.calibration.loadCalibrationStore();
 
-      layerState._billboards = new Cesium.BillboardCollection();
-      layerState._viewer.scene.primitives.add(layerState._billboards);
-      registerSpriteCollection('cctv', layerState._billboards);
+      parts.rendering.createCameraIcons(layerState._viewer);
 
       const sources = await parts.catalog.loadCameraSources();
       const catalogFromSources = parts.catalog.buildCatalogFromSources(sources);
@@ -80,9 +341,9 @@ export function createLifecycle({
         ? catalogFromSources
         : parts.catalog.seedCatalog();
 
-      // Viewshed color identity (design §3a): golden-angle hue over the
-      // id-SORTED catalog index — deterministic across sessions for a stable
-      // catalog, maximally separated for neighboring cameras.
+      // Viewshed color identity: golden-angle hue over the id-SORTED catalog
+      // index — deterministic across sessions for a stable catalog, maximally
+      // separated for neighboring cameras.
       const hueIndexById = new Map(
         catalog
           .map((camera) => camera.id)
@@ -110,13 +371,15 @@ export function createLifecycle({
         parts.model.ensureCameraPose(camera);
       }
 
-      // Task 5 (height-datum fix): batch ALL camera coords through the Re:Earth
-      // ellipsoidal ground-prior resolver (network-cached — NOT a scene query;
-      // the catalog's orthometric groundElevationM feeds the geoid fallback
-      // chain). Bounded wait: a warm proxy cache resolves in milliseconds, so
-      // records are normally built WITH their prior (correct first paint in
-      // every regime); a cold/slow upstream loses the race and the batch
-      // applies post-hoc via applyLateGroundPriors instead of hanging init.
+      // Batch the cameras without a shipped ground height through the Re:Earth
+      // ellipsoidal ground-prior resolver (asking for a whole catalog of tens of
+      // thousands passes its rate limit, and every other layer's ground lookups
+      // then fail with it; network-cached — NOT a scene query; the catalog's orthometric
+      // groundElevationM feeds the geoid fallback chain). Bounded wait: a warm
+      // proxy cache resolves in milliseconds, so records are normally built
+      // WITH their prior (correct first paint in every regime); a cold/slow
+      // upstream loses the race and the batch applies post-hoc via
+      // applyLateGroundPriors instead of hanging init.
       const priorsPromise = parts.ground.resolveGroundPriors(catalog);
       const priors = await Promise.race([
         priorsPromise,
@@ -128,10 +391,11 @@ export function createLifecycle({
 
       for (let i = 0; i < catalog.length; i++) {
         const camera = catalog[i];
-        // Ellipsoidal ground prior (or null while the batch is still in
-        // flight). Geometry falls back to the catalog value only until the
-        // batch lands.
-        const groundPrior = priors?.[i] || null;
+        // Ellipsoidal ground prior: the shipped height, else the batch's (null
+        // while it is still in flight). Geometry falls back to the catalog
+        // value only until the batch lands.
+        const groundPrior =
+          parts.ground.shippedGroundPrior(camera) || priors?.[i] || null;
         // Cheap first-pass altitude from the ellipsoidal prior (catalog value
         // only as the pre-prior fallback) — the staggered geometry queue
         // refines with sampled tile heights after enable so the init path
@@ -140,38 +404,20 @@ export function createLifecycle({
           ? groundPrior.ellipsoid
           : Number(camera.groundElevationM) || 0;
         camera.absoluteHeightM = priorGround + camera.mountHeightM;
-        const position = Cesium.Cartesian3.fromDegrees(
+        const position = fromDegrees(
           camera.lon,
           camera.lat,
           camera.absoluteHeightM,
         );
-        const billboard = layerState._billboards.add({
-          id: camera.id,
-          image: CAMERA_ICON,
-          position,
-          color: IDLE_CAMERA_COLOR,
-          width: 24,
-          height: 24,
-          // Field-test fix (2026-07-06): always-on-top. The old finite value
-          // (1800 m) re-engaged the depth test at far zoom, where the COARSE
-          // far-LOD Google-3D mesh sits above the true ground and swallowed
-          // ground-anchored icons ("submerged" pills over SF). Far-side-of-globe
-          // icons are handled by refreshHorizonCulling() (the flights-layer
-          // EllipsoidalOccluder pattern), not by the depth test.
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-          scaleByDistance: new Cesium.NearFarScalar(350, 1.25, 4_000_000, 0.42),
-        });
-
         const record = {
           camera,
           position,
-          billboard,
           coverageEntities: [],
           projection: null,
-          // Task 5 (height-datum fix): regime-aware ground resolution state.
-          //   groundPrior     — { ellipsoid, source } from the Re:Earth batch
-          //     (null until a late batch lands). The prior applies in EVERY
-          //     regime and is the terrain-globe resolution outright.
+          // Regime-aware ground resolution state.
+          //   groundPrior — { ellipsoid, source } from the Re:Earth batch,
+          //     shipped (precomputed) until a globe stack asks for it, or
+          //     drawn-terrain with its read conditions for an unanswered camera.
           //   groundResolved  — PER-REGIME one-shot latch (regime key →
           //     boolean): true once this record's resolution completed for that
           //     regime; such records are excluded from the completion pass so
@@ -181,7 +427,7 @@ export function createLifecycle({
           //   groundSamples   — PER-REGIME resolved ground (regime key →
           //     metres): the accepted one-shot scene sample in google-3d, the
           //     mirrored prior in terrain-globe. Kept across re-arms as the
-          //     "has ever resolved" memory for the B9c mid-stream guard.
+          //     "has ever resolved" memory for the mid-stream guard.
           //   frustumPositions — cached Cartesians for pure recomputes (so
           //     plane placement never re-derives geometry it already has).
           groundPrior,
@@ -189,31 +435,36 @@ export function createLifecycle({
           groundSamples: {},
           frustumGeometry: null,
           frustumPositions: null,
-          // §9.1 activation obstruction probe result: effective-range clamp so
+          // Activation obstruction probe result: effective-range clamp so
           // the far-cap plane never clips into the tiles. Null = unclamped.
           // Reset + re-probed on every activation; cleared when the user takes
           // the range slider (slider overrides the clamp).
           probeClampRangeM: null,
-          // Viewshed (design §3a/§3b): per-camera color identity + the volume
-          // primitive handle (exists only in viewshed mode for the visible set).
-          viewshedColors: viewshedColors(
-            cameraHue(hueIndexById.get(camera.id) ?? 0),
-          ),
-          viewshedPrimitive: null,
+          // Viewshed: per-camera color identity + the volume primitive handle
+          // (exists only in viewshed mode for the visible set). The colours
+          // are made from the hue when first drawn (`recordViewshedColors`):
+          // a few cameras show a viewshed, and every camera's made at load
+          // were megabytes for a large catalog.
+          viewshedHueIndex: hueIndexById.get(camera.id) ?? 0,
+          viewshedColors: null,
+          viewshedVolume: null,
           viewshedActiveTint: false,
         };
         layerState._records.push(record);
         layerState._recordById.set(camera.id, record);
+        parts.rendering.addCameraIcon(record);
       }
 
       layerState._count = layerState._records.length;
-      if (layerState._records.length > 0) {
-        // Projection runtime + first frame fetch are deferred to enable() so
-        // initializing the catalog stays render-cheap.
-        layerState._activeCameraId = layerState._records[0].camera.id;
-      }
+      layerState._catalogLoaded = true;
+      layerState._releasedPositions = null;
+      layerState._glowBucketCache = null;
+      layerState._feedTallyCache = null;
+      layerState._panel?.invalidate();
+      // No camera is picked here: enable() opens on the one nearest the
+      // viewer, unless restored params selected one first.
 
-      // Task 5: if the prior batch lost init's bounded race, apply it post-hoc
+      // If the prior batch lost init's bounded race, apply it post-hoc
       // when it lands (pure recomputes — applyLateGroundPriors guards against
       // a torn-down/re-inited catalog).
       if (!priors) {
@@ -225,11 +476,9 @@ export function createLifecycle({
           .catch(() => {});
       }
 
-      // Task 5: track the surface regime the initial geometry was computed for
-      // and listen for map-stack changes (main.js re-dispatches
-      // MapStackController.onChange as this CustomEvent). The handler compares
-      // regimes itself, so 'switching'/'error' emissions and same-regime stack
-      // swaps (bing→osm) no-op.
+      // Track the surface regime used for initial geometry. src/app/scene.js
+      // dispatches this CustomEvent when the map stack changes. The handler
+      // ignores switching, error and same-regime emissions.
       layerState._lastAppliedRegime = parts.ground.currentSurfaceRegime();
       if (!layerState._mapStackListener && typeof window !== 'undefined') {
         layerState._mapStackListener = () =>
@@ -240,72 +489,84 @@ export function createLifecycle({
         );
       }
 
-      // Field-test fix (2026-07-06): horizon-cull on camera settle (pairs with
-      // the billboards' always-on-top depth setting) + one initial pass so the
-      // first paint is already culled.
-      if (!layerState._horizonCullListener) {
-        // Ambient cards piggyback the same settle event: moveEnd-driven
-        // reselection only, never per frame (refreshAmbientCards no-ops while
-        // the layer is disabled).
-        layerState._horizonCullListener = () => {
-          layerState._cameraMoving = false;
-          parts.rendering.refreshHorizonCulling();
-          parts.cards.refreshAmbientCards();
-        };
-        layerState._viewer.camera.moveEnd.addEventListener(
-          layerState._horizonCullListener,
-        );
+      // Horizon-cull on camera settle (pairs with the icons' always-on-top
+      // drawing) + one initial pass so the first paint is already culled.
+      attachViewListeners();
+      // A resize or rotation changes what is on screen without moving the
+      // camera.
+      const canvas = canvasOf(layerState._viewer);
+      if (layerState._viewResizeCanvas !== canvas) {
+        // A re-init against a new viewer observes its canvas instead.
+        layerState._viewResizeObserver?.disconnect();
+        layerState._viewResizeObserver = null;
+        layerState._viewResizeCanvas = null;
       }
-      if (!layerState._moveStartListener) {
-        // Item B: hover picking pauses while the camera is in motion.
-        layerState._moveStartListener = () => {
-          layerState._cameraMoving = true;
-        };
-        layerState._viewer.camera.moveStart.addEventListener(
-          layerState._moveStartListener,
-        );
+      if (
+        !layerState._viewResizeObserver &&
+        typeof ResizeObserver === 'function' &&
+        canvas
+      ) {
+        let frame = 0;
+        layerState._viewResizeObserver = new ResizeObserver(() => {
+          if (frame || !layerState._enabled) return;
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            if (layerState._enabled) settleView();
+          });
+        });
+        layerState._viewResizeObserver.observe(canvas);
+        layerState._viewResizeCanvas = canvas;
       }
       parts.rendering.refreshHorizonCulling();
 
-      layerState._clickHandler = new Cesium.ScreenSpaceEventHandler(
-        layerState._viewer.scene.canvas,
-      );
-      parts.selection.bindCctvWorldClickGesture(
-        layerState._clickHandler,
-        (click) => {
+      const input = inputFor(layerState._viewer);
+      layerState._clickSubscription?.();
+      const unsubscribeClick = parts.selection.bindCctvWorldClickGesture(
+        input,
+        (event) => {
           if (!layerState._enabled) return;
-          const picked = layerState._viewer.scene.pick(click.position);
-          const cameraId = parts.selection.extractPickedCameraId(picked);
+          const picked = event.topHit;
+          // The card or label painted on top takes the click, read once per
+          // click so every layer agrees: a live card of ours acts whatever
+          // is drawn under it; another layer's is that layer's click.
+          const top = clickCard?.(event) ?? null;
+          if (top && top.sourceId !== CCTV_OVERLAY_SOURCE_ID) return;
+          if (top) {
+            if (presentation?.markerMode === 'glow') {
+              const cluster = layerState._glowClusters?.get(top.entryId);
+              if (cluster && cluster.count > 1 && cluster.cell) {
+                parts.navigation.zoomToCell(cluster.cell);
+                return;
+              }
+            }
+            // A card of ours that is going away is still not the scene.
+            if (layerState._recordById.has(top.entryId))
+              activateCctvCameraFromWorldClick(
+                top.entryId,
+                parts.selection.setActiveCamera,
+              );
+            return;
+          }
+          const cameraId = parts.selection.extractPickedCameraId(event.hit);
           if (cameraId) {
+            if (presentation?.markerMode === 'glow') {
+              const cluster = layerState._glowClusters?.get(cameraId);
+              if (cluster && cluster.count > 1 && cluster.cell) {
+                parts.navigation.zoomToCell(cluster.cell);
+                return;
+              }
+            }
             activateCctvCameraFromWorldClick(
               cameraId,
               parts.selection.setActiveCamera,
             );
             return;
           }
-          // Any identified scene object owns this click even if its layer does not
-          // register a shared pick predicate. This keeps selectable siblings ahead
-          // of an overlapping CCTV card while ID-less globe/terrain/tile surfaces
-          // remain eligible for true empty-space deselection.
-          const pickedId = resolvePickId(picked);
-          if (pickedId !== null) return;
-          // Item A (owner round 2): the scene pick found no camera — try the
-          // painted ambient cards. The cards canvas is pointer-events:none (this
-          // handler owns the events), so a click landing on a card's rect selects
-          // its camera exactly like a click on the icon. Cesium click positions
-          // and the recorded rects are both CSS px — direct comparison.
-          const cardId = layerState._cctvOverlayHost.hitTest(
-            click.position.x,
-            click.position.y,
-            { sourceId: CCTV_OVERLAY_SOURCE_ID },
-          )?.entryId;
-          if (cardId && layerState._recordById.has(cardId)) {
-            activateCctvCameraFromWorldClick(
-              cardId,
-              parts.selection.setActiveCamera,
-            );
-            return;
-          }
+          // Any identified scene object owns this click even if its layer
+          // does not register a shared pick predicate. This keeps selectable
+          // siblings ahead of the CCTV selection while ID-less globe, terrain
+          // and tile surfaces remain eligible for empty-space deselection.
+          if (resolvePickId(picked) !== null) return;
           if (
             parts.selection.cctvEmptyClickDeselects(picked, {
               activeCameraId: layerState._activeCameraId,
@@ -315,19 +576,25 @@ export function createLifecycle({
             parts.selection.deactivateActiveCamera();
           }
         },
-        {
-          // Item B: hover summons a card on a cardless camera icon. The gesture
-          // classifier owns MOUSE_MOVE too, so chain hover work through its seam
-          // instead of replacing the travel accumulator's handler.
-          onMouseMove: (movement) =>
-            parts.hover.handleHoverMove(movement?.endPosition),
-        },
       );
+      // Item B: hover summons a card on a cardless camera icon.
+      const unsubscribeHover = input.onPointer('move', (movement) =>
+        parts.hover.handleHoverMove(movement?.endPosition),
+      );
+      layerState._clickSubscription = () => {
+        unsubscribeClick();
+        unsubscribeHover();
+      };
 
       await parts.health.syncHealthState(true);
+      // Health ranks crowded cells: thin again now that it has arrived (a
+      // no-op unless enable() ran while health was loading).
+      if (parts.rendering.refreshHorizonCulling()) {
+        parts.geometryQueue.enqueueViewGeometry();
+        parts.cards.refreshAmbientCards();
+      }
       parts.rendering.refreshCoverageStyles();
       parts.presentation.notifyListeners();
-      restoreSpriteOrder(layerState._viewer);
       console.log('[Data:CCTV] Initialized with', layerState._count, 'cameras');
     },
 
@@ -339,37 +606,32 @@ export function createLifecycle({
      */
     enable() {
       layerState._enabled = true;
-      if (
-        layerState._records.some(
-          (record) => record.camera.cityId === 'warendorf',
-        )
-      )
-        services.credits?.showOsmCredit?.(layerState._viewer, 'cctv');
       layerState._lastUpdate = Date.now();
-      // Pick-ownership (H2): camera billboards use the camera id directly;
+      // Pick-ownership: camera icons use the camera id directly;
       // coverage polyline entities use `cctv-<cameraId>-<role>` entity ids.
-      registerPickOwner('cctv', (pickedId) => {
-        if (layerState._recordById.has(pickedId)) return true;
-        if (
-          typeof pickedId === 'string' &&
-          pickedId.startsWith(GIZMO_ID_PREFIX)
-        )
-          return true;
-        const coverage =
-          /^cctv-(.+)-(?:ray-tl|ray-tr|ray-br|ray-bl|cap|plane|plane-label)$/.exec(
-            pickedId,
-          );
-        return Boolean(coverage && layerState._recordById.has(coverage[1]));
-      });
+      registerPickOwner('cctv', (pickedId) =>
+        ownsCctvPick(pickedId, layerState._recordById, GIZMO_ID_PREFIX),
+      );
+      registerClickClaim?.('cctv', parts.selection.countClickCard);
       if (!layerState._activeCameraId && layerState._records.length) {
-        layerState._activeCameraId = layerState._records[0].camera.id;
+        layerState._activeCameraId = parts.navigation.openingCameraId();
         layerState._autoHopSuspended = false;
+        layerState._openingCameraProvisional = true;
       }
       const activeRecord = parts.selection.getActiveRecord();
-      if (activeRecord) {
+      const allowProjectionNow =
+        Boolean(activeRecord) &&
+        (parts.model.isExplicitActiveCamera?.(activeRecord.camera.id) ||
+          parts.model.isPrefetchAltitudeAllowed?.() !== false);
+      if (allowProjectionNow) {
         parts.projection.ensureProjectionRuntime(activeRecord);
         parts.frames.refreshProjectionImage(activeRecord, true);
       }
+      // Switched on: Atlas stems grow out of the ground from nothing.
+      parts.rendering.resetAtlasStems?.();
+      parts.rendering.refreshHorizonCulling();
+      // Re-enabled mid-flight: moveStart has already fired.
+      if (layerState._cameraMoving) startViewMotionTimer();
       parts.geometryQueue.startGeometryLoadQueue();
       parts.rendering.refreshCoverageStyles();
       parts.projection.startProjectionLoop();
@@ -380,20 +642,19 @@ export function createLifecycle({
       layerState._removeFocusAppearListener = onFocusTargetAppear(() =>
         parts.projection.startProjectionLoop(),
       );
-      // Ambient card tier: shared host source + policy-gated frame pacer + the
-      // initial selection pass (moveEnd drives every later reselection).
+      // Ambient card tier: shared host source + initial selection pass (which
+      // arms the frame pacer only when street-zoom ambient cards or an active
+      // card actually exist; moveEnd drives every later reselection).
       layerState._cctvOverlayHost.setVisible(CCTV_OVERLAY_SOURCE_ID, true);
-      parts.cards.startCardFrameLoop();
       parts.cards.refreshAmbientCards();
       parts.presentation.notifyListeners();
-      restoreSpriteOrder(layerState._viewer);
     },
 
     /** Disables the layer: hides entities, stops the projection loop and load queue. */
     disable() {
-      services.credits?.hideOsmCredit?.(layerState._viewer, 'cctv');
       layerState._enabled = false;
       unregisterPickOwner('cctv');
+      unregisterClickClaim?.('cctv');
       // ADJUST mode does not survive a layer toggle — predictable re-entry.
       layerState._calibrationMode = false;
       releaseContinuousRender('cctv-adjust');
@@ -402,27 +663,96 @@ export function createLifecycle({
       layerState._removeFocusAppearListener = null;
       parts.projection.stopProjectionLoop();
       parts.geometryQueue.stopGeometryLoadQueue();
-      // Ambient cards tear down COMPLETELY on disable (owner design point 6):
+      stopViewMotionTimer();
+      // Ambient cards tear down COMPLETELY on disable:
       // source entries, pacer timer, in-flight handlers, and caches.
       parts.cards.teardownAmbientCards();
+      parts.rendering.resetAtlasSelection?.();
       parts.rendering.hideCctvVisuals();
+      parts.rendering.hideViewIcons();
+      // Nothing is in view while the layer is off.
+      layerState._viewRecords = [];
       parts.presentation.notifyListeners();
     },
 
     /**
-     * Tears down the layer: destroys click handler, projection loop, coverage
-     * entities, billboards, and clears all runtime state and subscribers.
-     * @param {Cesium.Viewer} [viewer] - Viewer instance (falls back to stored ref).
+     * Frees what `init` made while the layer is off: the catalog and its
+     * records, icons, coverage and draw sets, click and view listeners. Its
+     * subscribers and panel stay; the layer manager runs `init` again before
+     * the next enable (`releaseMemoryNeedsInit`).
+     * @returns {boolean} False while the layer is on.
      */
-    destroy(viewer) {
-      services.credits?.hideOsmCredit?.(layerState._viewer, 'cctv');
+    releaseMemory() {
+      if (layerState._enabled) return false;
+      layerState._sourceAbort?.abort();
+      layerState._sourceAbort = null;
+      layerState._clickSubscription?.();
+      layerState._clickSubscription = null;
+      detachViewListeners();
+      layerState._viewResizeObserver?.disconnect();
+      layerState._viewResizeObserver = null;
+      layerState._viewResizeCanvas = null;
+      if (layerState._gizmo) {
+        layerState._gizmo.destroy();
+        layerState._gizmo = null;
+      }
+      parts.projection.stopProjectionLoop();
+      parts.cards.teardownAmbientCards();
+      parts.geometry.destroyCoverageEntities();
+      parts.rendering.resetAtlasSelection?.();
+      parts.rendering.destroyCameraIcons();
+      parts.drawSets.dispose();
+      // Where the cameras are, as [lat, lon] pairs: whether a place has
+      // cameras is still answered (`hasCamerasNear`), so Smart Layers does
+      // not load the catalog again to ask.
+      const records = layerState._records;
+      const positions = new Float64Array(records.length * 2);
+      let count = 0;
+      for (const record of records) {
+        const cam = record?.camera;
+        if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon))
+          continue;
+        positions[count * 2] = cam.lat;
+        positions[count * 2 + 1] = cam.lon;
+        count++;
+      }
+      const catalogKnown = layerState._catalogLoaded;
+      // A docked camera plays with the layer off: its record stays.
+      const held = [];
+      for (const id of heldCameraIds()) {
+        const record = layerState._recordById.get(id);
+        if (record) held.push(record);
+      }
+      clearRuntimeState();
+      // Released again before a new catalog: the positions known stay.
+      if (catalogKnown)
+        layerState._releasedPositions = positions.subarray(0, count * 2);
+      for (const record of held)
+        layerState._recordById.set(record.camera.id, record);
+      layerState._activeCameraId = null;
+      layerState._autoHopSuspended = false;
+      layerState._openingCameraProvisional = false;
+      parts.presentation.notifyListeners();
+      return true;
+    },
+
+    releaseMemoryNeedsInit: true,
+
+    /**
+     * Tears down the layer: destroys click handler, projection loop, coverage
+     * entities, icons, and clears all runtime state and subscribers. It
+     * releases what init attached, whichever viewer it is handed.
+     */
+    destroy() {
+      layerState._panel = null;
       layerState._sourceAbort?.abort();
       if (typeof document !== 'undefined')
         document.removeEventListener(
           'visibilitychange',
-          parts.cards.handleVisibilityChange,
+          handleVisibilityChange,
         );
       unregisterPickOwner('cctv');
+      unregisterClickClaim?.('cctv');
       if (layerState._mapStackListener && typeof window !== 'undefined') {
         window.removeEventListener(
           'gev:map-stack-changed',
@@ -430,50 +760,88 @@ export function createLifecycle({
         );
         layerState._mapStackListener = null;
       }
-      const teardownViewer = viewer || layerState._viewer;
-      if (layerState._horizonCullListener && teardownViewer?.camera?.moveEnd) {
-        teardownViewer.camera.moveEnd.removeEventListener(
-          layerState._horizonCullListener,
-        );
-        layerState._horizonCullListener = null;
-      }
-      if (layerState._moveStartListener && teardownViewer?.camera?.moveStart) {
-        teardownViewer.camera.moveStart.removeEventListener(
-          layerState._moveStartListener,
-        );
-        layerState._moveStartListener = null;
-      }
+      detachViewListeners();
+      layerState._viewResizeObserver?.disconnect();
+      layerState._viewResizeObserver = null;
+      layerState._viewResizeCanvas = null;
       if (layerState._gizmo) {
         layerState._gizmo.destroy();
         layerState._gizmo = null;
       }
       layerState._calibrationMode = false;
       releaseContinuousRender('cctv-adjust');
-      if (layerState._clickHandler) {
-        layerState._clickHandler.destroy();
-        layerState._clickHandler = null;
-      }
-      if (teardownViewer?.scene?.screenSpaceCameraController) {
-        teardownViewer.scene.screenSpaceCameraController.enableInputs = true;
-      }
+      layerState._clickSubscription?.();
+      layerState._clickSubscription = null;
       parts.projection.stopProjectionLoop();
       parts.geometryQueue.stopGeometryLoadQueue();
       parts.cards.teardownAmbientCards();
       parts.geometry.destroyCoverageEntities();
-      if (layerState._billboards && teardownViewer) {
-        teardownViewer.scene.primitives.remove(layerState._billboards);
-        layerState._billboards = null;
-      }
+      parts.rendering.resetAtlasSelection?.();
+      parts.rendering.destroyCameraIcons();
+      parts.drawSets.dispose();
       clearRuntimeState();
+      layerState._releasedPositions = null;
       layerState._viewer = null;
       layerState._enabled = false;
       layerState._activeCameraId = null;
       layerState._autoHopSuspended = false;
+      layerState._openingCameraProvisional = false;
       // Clear existing subscribers rather than replacing the Set —
       // replacing would silently orphan any unsubscribe() closures
       layerState._listeners.clear();
     },
   };
 
-  return { clearRuntimeState, methods };
+  /**
+   * Whether the loaded camera catalog has any camera within `radiusKm` of
+   * `(lat, lon)`. Returns `null` while the catalog has not loaded yet.
+   *
+   * @param {number} lat
+   * @param {number} lon
+   * @param {number} [radiusKm=25]
+   * @returns {boolean|null}
+   */
+  function hasCamerasNear(lat, lon, radiusKm = 25) {
+    const released = layerState._catalogLoaded
+      ? null
+      : layerState._releasedPositions;
+    if (!layerState._catalogLoaded && !released) return null;
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      !Number.isFinite(radiusKm) ||
+      radiusKm < 0
+    )
+      return false;
+    const latMargin = radiusKm / 111 + 0.1;
+    const point = { lat, lon };
+    if (released) {
+      for (let i = 0; i < released.length; i += 2) {
+        const camLat = released[i];
+        if (Math.abs(camLat - lat) > latMargin) continue;
+        if (
+          greatCircleKm(point, { lat: camLat, lon: released[i + 1] }) <=
+          radiusKm
+        )
+          return true;
+      }
+      return false;
+    }
+    for (const record of layerState._records) {
+      const cam = record?.camera;
+      if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon))
+        continue;
+      if (Math.abs(cam.lat - lat) > latMargin) continue;
+      if (greatCircleKm(point, { lat: cam.lat, lon: cam.lon }) <= radiusKm)
+        return true;
+    }
+    return false;
+  }
+
+  return {
+    attachViewListeners,
+    detachViewListeners,
+    hasCamerasNear,
+    methods,
+  };
 }

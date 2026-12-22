@@ -1,10 +1,13 @@
 import { toFunctionOutput } from '../tools/functions.js';
 import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
-import { createGevActionRunner } from './gevActions.js';
+import { LOADING_ZERO_REFUSAL, createGevActionRunner } from './gevActions.js';
+import { analystHeadline } from './speech.js';
 import { createVoiceCommands } from './commands.js';
 import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
 import { createPointerPicker } from './pointerPick.js';
 import { createReferentRegistry } from './referents.js';
+import { canvasOf } from '../render/rendererOf.js';
+import { viewBounds as viewBoundsOf } from './viewBounds.js';
 export * from './realtimeController.js';
 
 const ACTION_NAMES = new Set(GEV_ACTION_SCHEMAS.map((schema) => schema.name));
@@ -13,11 +16,16 @@ const ACTION_NAMES = new Set(GEV_ACTION_SCHEMAS.map((schema) => schema.name));
  * Run app actions through `runner` and every other tool the catalog has
  * through the catalog. `loadCatalog` resolves the catalog when first needed.
  */
-export function withToolCatalog(runner, loadCatalog) {
+export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
   if (typeof loadCatalog !== 'function') return runner;
   const runGevTool = async function runGevTool(name, args, options = {}) {
-    if (ACTION_NAMES.has(name)) return runner(name, args, options);
-    const catalog = await loadCatalog();
+    if (ACTION_NAMES.has(name))
+      return withLiveFeedCounts(
+        await runner(name, args, options),
+        () => loadCatalog({ viewBounds }),
+        options,
+      );
+    const catalog = await loadCatalog({ viewBounds });
     if (!catalog?.get(name)) return runner(name, args, options);
     const result = await catalog.call(name, args ?? {}, {
       signal: options.signal,
@@ -30,9 +38,70 @@ export function withToolCatalog(runner, loadCatalog) {
   return runGevTool;
 }
 
+/**
+ * A plain analyst count over the view's box, a named area or a radius, on a
+ * layer that loads only around the view, that found nothing or is still
+ * loading (`liveFeedSearches`): the catalog tool that reads the same live
+ * feed in that area is asked too, and its count rides beside the analyst
+ * answer (`liveFeed`), saying what area it covered. The analyst answer itself
+ * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
+ * with no number from the feed, or one over a wider area than asked
+ * (`sameScope` false), its refusal is the answer.
+ */
+async function withLiveFeedCounts(result, loadCatalog, options) {
+  const searches = result?.liveFeedSearches;
+  if (!Array.isArray(searches)) return result;
+  const {
+    liveFeedSearches: _searches,
+    [LOADING_ZERO_REFUSAL]: loadingZero,
+    ...rest
+  } = result;
+  const unanswered = (liveFeed) =>
+    loadingZero ? { ...loadingZero, ...(liveFeed ? { liveFeed } : {}) } : rest;
+  const [search] = searches;
+  const catalog = search ? await loadCatalog().catch(() => null) : null;
+  if (!catalog?.get?.(search.tool)) return unanswered();
+  const stale = () =>
+    options.signal?.aborted || options.isCurrent?.() === false;
+  let found;
+  try {
+    found = await catalog.call(search.tool, search.args, {
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (stale()) return unanswered();
+    const liveFeed = { tool: search.tool, error: error.message };
+    return loadingZero ? unanswered(liveFeed) : { ...rest, liveFeed };
+  }
+  const total = found?.data?.total;
+  if (stale() || !Number.isFinite(total)) return unanswered();
+  const liveFeed = {
+    layer: search.layerKey,
+    count: total,
+    countedOver: search.countedOver,
+    source: `${search.tool}, the live feed`,
+    summary: found.summary,
+  };
+  if (!loadingZero) return { ...rest, liveFeed };
+  // A feed count over a wider area than asked (a region's box) is no answer.
+  if (!search.sameScope) return unanswered(liveFeed);
+  // The loaded 0 was provisional: the answer, its spoken line and its card
+  // give the feed's count (the area it covered rides in liveFeed).
+  const fed = { ...rest, count: total, loadedCount: rest.count, liveFeed };
+  if (fed.summary && typeof fed.summary === 'object')
+    fed.summary = { ...fed.summary, count: total };
+  const note = 'counted by the live feed; the map is still loading';
+  fed.say = `${analystHeadline(fed)}, ${note}.`;
+  fed.display = {
+    ...fed.display,
+    caveat: fed.display?.caveat ? `${note}; ${fed.display.caveat}` : note,
+  };
+  return fed;
+}
+
 /** Compose the standalone action runner with the voice controls. */
 export function initGevVoiceCommands(options) {
-  const canvas = options.viewer?.scene?.canvas || null;
+  const canvas = canvasOf(options.viewer);
   const cameraKey = () => cameraPoseKey(options.viewer);
   // Point-and-ask: the tracker and referents are shared by the runner (which
   // resolves 'pointer' and referent:n) and the controls (which snapshot the
@@ -50,13 +119,21 @@ export function initGevVoiceCommands(options) {
   const referents = createReferentRegistry();
   // The controller exists only after the runner, so its hooks bind late.
   const deixis = { pointer, referents, cameraKey };
-  const commands = createVoiceCommands({
+  let commands;
+  commands = createVoiceCommands({
     ...options,
     pointer,
     referents,
     runner: withToolCatalog(
-      createGevActionRunner({ ...options, deixis }),
+      createGevActionRunner({
+        ...options,
+        deixis,
+        readVoicePanelOperation: () => commands?.captureVoicePanelOperation?.(),
+      }),
       options.toolCatalog,
+      // Place names in query tools (plan_route, search areas) are looked up
+      // near the view at the moment of each lookup.
+      { viewBounds: () => viewBoundsOf(options.viewer) },
     ),
   });
   deixis.imageFrame = () => commands.retainedImageFrame?.() || null;

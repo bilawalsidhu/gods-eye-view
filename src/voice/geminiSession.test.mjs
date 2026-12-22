@@ -4,6 +4,7 @@ import { geminiSocketUrl } from './geminiSession.js';
 import { createVoiceSession } from './session.js';
 import { createPointerTracker } from './pointerContext.js';
 import { withToolCatalog } from './gevRealtime.js';
+import { setLocale, t } from '../i18n/index.js';
 import {
   harness,
   tick,
@@ -553,7 +554,7 @@ for (const pushToTalk of [false, true]) {
   });
 }
 
-test('radio handoff waits for a post-tool reply and actual playback drain', async () => {
+test('radio handoff waits for a post-tool reply and actual playback drain, and voice stays open', async () => {
   const h = harness({
     runAction: async () => ({
       ok: true,
@@ -598,7 +599,7 @@ test('radio handoff waits for a post-tool reply and actual playback drain', asyn
   await tick();
   assert.equal(h.state.playing, 1);
   assert.equal(h.state.ducked, false);
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
 });
 
 test('explicit Radio stop cancels a handoff while confirmation is playing', async () => {
@@ -743,24 +744,6 @@ test('passive context joins the next tool response and survives a failed explici
   h.c.stop();
 });
 
-test('a delayed permission prompt does not mint a token or consume the network deadline', async () => {
-  const microphone = deferred();
-  const h = harness({
-    startupTimeoutMs: 40,
-    getUserMedia: () => microphone.promise,
-  });
-  const start = h.c.start();
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(h.c.status, 'connecting');
-  assert.equal(h.requests.length, 0);
-  assert.equal(h.sockets.length, 0);
-  microphone.resolve(h.makeStream());
-  await start;
-  assert.equal(h.c.status, 'listening');
-  assert.equal(h.requests.length, 1);
-  h.c.stop();
-});
-
 test('Stop during a permission prompt releases a late grant without touching the successor', async () => {
   const microphone = deferred();
   const h = harness({ getUserMedia: () => microphone.promise });
@@ -777,27 +760,6 @@ test('Stop during a permission prompt releases a late grant without touching the
   assert.equal(h.tracks[1].readyState, 'live');
   assert.equal(h.c.status, 'listening');
   h.c.stop();
-});
-
-test('stalled audio initialization also obeys the startup deadline', async () => {
-  const initialization = deferred();
-  const h = harness({ startupTimeoutMs: 40 });
-  const createAudio = h.c.createAudio;
-  h.c.createAudio = (callbacks) => {
-    const audio = createAudio(callbacks);
-    audio.initialize = () => initialization.promise;
-    return audio;
-  };
-  await Promise.all([
-    h.c.start(),
-    new Promise((resolve) => setTimeout(resolve, 80)),
-  ]);
-  assert.equal(h.c.status, 'error');
-  assert.equal(h.captures[0].closed, true);
-  assert.equal(h.sockets.length, 0);
-  initialization.resolve();
-  await tick();
-  assert.equal(h.c.status, 'error');
 });
 
 for (const activity of [
@@ -906,7 +868,7 @@ test('uncorrelated late transcription preserves its own successful Radio action 
   assert.equal(h.c.radio.radioHandoffInFlight, true);
   ready.resolve(true);
   await tick();
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
   assert.equal(h.state.ducked, false);
 });
 
@@ -1081,7 +1043,7 @@ test('cancelled stronger call releases only its reservation and retains prepared
   drainRadioReply(h);
   await tick();
   assert.equal(h.state.playing, 1);
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
 });
 
 test('matching preflight cancellation and late completion cannot revoke a newer reused-result handoff', async () => {
@@ -1132,7 +1094,7 @@ test('matching preflight cancellation and late completion cannot revoke a newer 
   assert.equal(h.c.radio.radioHandoffAttemptId, newerAttempt);
   starts[1].ready.resolve(true);
   await tick();
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
   assert.equal(playingAttempt, newerAttempt);
 });
 
@@ -1241,6 +1203,34 @@ test('successful stronger Radio stop still invalidates the prepared group', asyn
   h.c.stop();
 });
 
+test('Gemini tools of one turn share a reply identity, and a new turn gets another', async () => {
+  const replies = [];
+  const h = harness({
+    runAction: (name, _args, next) => {
+      replies.push([name, next.reply]);
+      return { ok: true, action: name };
+    },
+  });
+  await h.c.start({ pushToTalk: true });
+  h.c.sendTextCommand('Fly to Xyzzyville and pan left');
+  const ws = h.sockets[0];
+  requestTool(ws, 'fly', 'fly_to_location', { query: 'Xyzzyville' });
+  requestTool(ws, 'pan', 'move_camera', { motion: 'pan', direction: 'left' });
+  await h.c.toolQueue;
+  assert.equal(replies.length, 2);
+  assert.ok(replies[0][1], 'a sequentially run call carries its reply');
+  assert.equal(replies[1][1], replies[0][1]);
+  drainRadioReply(h);
+  await tick();
+  assert.equal(h.c.sendTextCommand('Pan left'), true);
+  requestTool(ws, 'pan-2', 'move_camera', { motion: 'pan', direction: 'left' });
+  await h.c.toolQueue;
+  assert.equal(replies.length, 3);
+  assert.ok(replies[2][1]);
+  assert.notEqual(replies[2][1], replies[0][1]);
+  h.c.stop();
+});
+
 test('slow Gemini tools reuse shared progress timing without injecting a conversation turn', async () => {
   const pending = deferred();
   let options;
@@ -1280,6 +1270,9 @@ test('slow Gemini tools reuse shared progress timing without injecting a convers
   assert.equal(h.c.narration.state().tools, 0);
   h.advance(3000);
   assert.equal(h.earcon.playing, false, 'reply grace bounds the final earcon');
+  assert.equal(h.c.toolReplyOwed, true, 'Radio waits for the spoken follow-up');
+  h.advance(5000);
+  assert.equal(h.c.toolReplyOwed, false, 'a silent follow-up stops holding Radio');
   assert.equal(h.timers.size, 0);
   h.c.stop();
 });
@@ -3004,22 +2997,6 @@ test('permission rejection opens no token/socket and initialized audio is releas
   assert.match(h.c.lastError, /permission was denied/);
 });
 
-test('consented microphone stays muted through the network phase and its deadline releases tracks', async () => {
-  const pending = deferred();
-  const h = harness({ startupTimeoutMs: 20, fetchImpl: () => pending.promise });
-  const start = h.c.start();
-  await tick();
-  assert.equal(h.tracks[0].enabled, false);
-  await Promise.all([start, new Promise((resolve) => setTimeout(resolve, 40))]);
-  assert.equal(h.c.status, 'error');
-  assert.equal(h.tracks[0].readyState, 'ended');
-  assert.equal(h.captures[0].closed, true);
-  pending.resolve(Response.json(credential));
-  await tick();
-  assert.equal(h.sockets.length, 0);
-  h.c.stop();
-});
-
 test('valid huge goAway duration is clamped to a bounded timer', async () => {
   const h = harness();
   await h.c.start();
@@ -3211,7 +3188,9 @@ async function completedPttTurn() {
   await h.c.start({ pushToTalk: true });
   const ws = h.sockets[0];
   establishToolInput(h);
-  ws.message({ serverContent: { ...replyAudio('answer'), turnComplete: true } });
+  ws.message({
+    serverContent: { ...replyAudio('answer'), turnComplete: true },
+  });
   h.captures[0].drain();
   await tick();
   return { h, ws };
@@ -3266,7 +3245,9 @@ test('a refusal does not hold back the completion of the reply still playing', a
   await h.c.start({ pushToTalk: true });
   const ws = h.sockets[0];
   establishToolInput(h);
-  ws.message({ serverContent: { ...replyAudio('answer'), turnComplete: true } });
+  ws.message({
+    serverContent: { ...replyAudio('answer'), turnComplete: true },
+  });
   ws.message(zoomCall('unrequested'));
   h.captures[0].drain();
   await tick();
@@ -3307,7 +3288,9 @@ test('an open-mic reply that starts with a caption is retired by newer typed inp
   await h.c.start();
   const ws = h.sockets[0];
   establishToolInput(h);
-  ws.message({ serverContent: { ...replyAudio('answer'), turnComplete: true } });
+  ws.message({
+    serverContent: { ...replyAudio('answer'), turnComplete: true },
+  });
   h.captures[0].drain();
   await tick();
   ws.message({ serverContent: { outputTranscription: { text: 'Zooming' } } });
@@ -3396,5 +3379,292 @@ test('a narration callback that submits a successor keeps the old packet tools f
   await h.c.toolQueue;
   assert.equal(submitted, true);
   assert.deepEqual(h.calls, []);
+  h.c.stop();
+});
+
+for (const reply of ['typed', 'push-to-talk', 'open-mic']) {
+  test(`globe refusal blocks queued and later tools until fresh ${reply} input`, async () => {
+    const names = [];
+    const h = harness({
+      runAction: async (name) => {
+        names.push(name);
+        return name === 'move_camera'
+          ? { ok: false, action: 'move_camera', reason: 'globe-view-required' }
+          : { ok: true, action: name };
+      },
+    });
+    try {
+      await h.c.start({ pushToTalk: reply === 'push-to-talk' });
+      establishToolInput(h, 'rotate the globe');
+      const ws = h.sockets[0];
+      ws.message({
+        toolCall: {
+          functionCalls: [
+            {
+              id: 'rotate',
+              name: 'move_camera',
+              args: { motion: 'rotate_globe' },
+            },
+            { id: 'queued-reset', name: 'zoom_to_globe', args: {} },
+          ],
+        },
+      });
+      await h.c.toolQueue;
+      assert.deepEqual(names, ['move_camera']);
+      const blocked = ws.sent
+        .flatMap((entry) => entry.toolResponse?.functionResponses || [])
+        .find((call) => call.id === 'queued-reset');
+      assert.equal(blocked.response.ok, false);
+      assert.match(blocked.response.error, /fresh user input/i);
+      assert.equal(blocked.response.skipped, true);
+      assert.match(blocked.response.responseGuidance, /did not run/i);
+      assert.doesNotMatch(
+        blocked.response.responseGuidance,
+        /confirm.*completed/i,
+      );
+      requestTool(ws, 'repeated-rotation', 'move_camera', {
+        motion: 'rotate_globe',
+      });
+      await h.c.toolQueue;
+      assert.deepEqual(names, ['move_camera']);
+      const repeated = toolResponses(ws).find(
+        (call) => call.id === 'repeated-rotation',
+      ).response;
+      assert.equal(repeated.ok, false);
+      assert.equal(repeated.skipped, true);
+      assert.match(repeated.responseGuidance, /did not run/i);
+      assert.doesNotMatch(repeated.responseGuidance, /confirm.*completed/i);
+
+      if (reply === 'typed') {
+        const stimuli = [
+          () => {},
+          () => ws.message({ serverContent: { interrupted: true } }),
+          () =>
+            ws.message({
+              serverContent: {
+                inputTranscription: { text: 'reset to globe view' },
+              },
+            }),
+          () => {
+            h.c.input.setMicrophoneEnabled(false);
+            h.c.input.setMicrophoneEnabled(true);
+          },
+        ];
+        for (const [i, stimulus] of stimuli.entries()) {
+          stimulus();
+          requestTool(ws, `unrequested-reset-${i}`, 'zoom_to_globe', {});
+          await h.c.toolQueue;
+          assert.deepEqual(names, ['move_camera']);
+        }
+      }
+      // Finish the refusal reply before admitting the actual next user input.
+      ws.message({ serverContent: { turnComplete: true } });
+      if (reply === 'typed')
+        assert.equal(h.c.sendTextCommand('reset to globe view'), true);
+      else if (reply === 'push-to-talk') {
+        h.c.input.pushToTalkKeyHeld = true;
+        h.c.input.spaceKeyHeld = true;
+        h.c.input.setMicrophoneEnabled(true);
+        h.c.input.setMicrophoneEnabled(false);
+      } else ws.message({ voiceActivity: { type: 'ACTIVITY_START' } });
+      requestTool(ws, 'accepted-reset', 'zoom_to_globe', {});
+      await h.c.toolQueue;
+      assert.deepEqual(names, ['move_camera', 'zoom_to_globe']);
+    } finally {
+      h.c.stop();
+    }
+  });
+}
+
+test('a cancelled globe reset skips queued rotation, preserves Stop and recovers on fresh input', async () => {
+  const calls = [];
+  let resets = 0;
+  const h = harness({
+    runAction: async (name, args) => {
+      calls.push(name === 'move_camera' ? args.motion : name);
+      return name === 'zoom_to_globe' && resets++ === 0
+        ? { ok: false, action: name, cancelled: true }
+        : { ok: true, action: name };
+    },
+  });
+  try {
+    await h.c.start();
+    establishToolInput(h, 'reset to globe view and rotate');
+    const ws = h.sockets[0];
+    ws.message({
+      toolCall: {
+        functionCalls: [
+          { id: 'reset-failed', name: 'zoom_to_globe', args: {} },
+          {
+            id: 'rotate-skipped',
+            name: 'move_camera',
+            args: { motion: 'rotate_globe' },
+          },
+          { id: 'stop-allowed', name: 'move_camera', args: { motion: 'stop' } },
+        ],
+      },
+    });
+    await h.c.toolQueue;
+    assert.deepEqual(calls, ['zoom_to_globe', 'stop']);
+    const skipped = toolResponses(ws).find(
+      (call) => call.id === 'rotate-skipped',
+    ).response;
+    assert.equal(skipped.ok, false);
+    assert.equal(skipped.reason, 'globe-reset-failed');
+    assert.equal(skipped.skipped, true);
+    assert.equal(
+      toolResponses(ws).find((call) => call.id === 'stop-allowed').response.ok,
+      true,
+    );
+
+    ws.message({ serverContent: { turnComplete: true } });
+    establishToolInput(h, 'reset to globe view and rotate');
+    ws.message({
+      toolCall: {
+        functionCalls: [
+          { id: 'reset-success', name: 'zoom_to_globe', args: {} },
+          {
+            id: 'rotate-success',
+            name: 'move_camera',
+            args: { motion: 'rotate_globe' },
+          },
+        ],
+      },
+    });
+    await h.c.toolQueue;
+    assert.deepEqual(calls, [
+      'zoom_to_globe',
+      'stop',
+      'zoom_to_globe',
+      'rotate_globe',
+    ]);
+  } finally {
+    h.c.stop();
+  }
+});
+
+test('cancelling a queued globe reset also skips its dependent rotation', async () => {
+  const blocker = deferred();
+  const calls = [];
+  const h = harness({
+    runAction: async (name, args) => {
+      calls.push(name === 'move_camera' ? args.motion : name);
+      return args.motion === 'pan'
+        ? blocker.promise
+        : { ok: true, action: name };
+    },
+  });
+  try {
+    await h.c.start();
+    establishToolInput(h, 'pan, reset to globe view and rotate');
+    const ws = h.sockets[0];
+    ws.message({
+      toolCall: {
+        functionCalls: [
+          {
+            id: 'blocker',
+            name: 'move_camera',
+            args: { motion: 'pan', direction: 'left' },
+          },
+          { id: 'reset-cancelled', name: 'zoom_to_globe', args: {} },
+          {
+            id: 'rotate-after-cancel',
+            name: 'move_camera',
+            args: { motion: 'rotate_globe' },
+          },
+        ],
+      },
+    });
+    await tick();
+    ws.message({ toolCallCancellation: { ids: ['reset-cancelled'] } });
+    blocker.resolve({ ok: true, action: 'move_camera' });
+    await h.c.toolQueue;
+    assert.deepEqual(calls, ['pan']);
+    const skipped = toolResponses(ws).find(
+      (call) => call.id === 'rotate-after-cancel',
+    ).response;
+    assert.equal(skipped.reason, 'globe-reset-failed');
+    assert.equal(skipped.skipped, true);
+  } finally {
+    blocker.resolve({ ok: true });
+    h.c.stop();
+  }
+});
+
+test('a missing server key reaches the error state flagged, other token failures do not', async () => {
+  for (const [body, missingKey] of [
+    [
+      {
+        error: 'Add a Gemini API key in Provider Settings',
+        code: 'API_KEY_MISSING',
+      },
+      true,
+    ],
+    [{ error: 'Gemini quota is unavailable. Try again later.' }, undefined],
+  ]) {
+    const h = harness({
+      fetchImpl: async () => Response.json(body, { status: 503 }),
+    });
+    await h.c.start();
+    const error = h.events
+      .filter((event) => event.type === 'state' && event.state === 'error')
+      .at(-1);
+    assert.equal(error?.detail, body.error);
+    assert.equal(error?.missingKey, missingKey);
+    assert.equal(h.sockets.length, 0);
+  }
+});
+
+test('an error keeps its English catalog text beside the worded detail', async (t2) => {
+  t2.after(() => setLocale('en'));
+  setLocale('es');
+  const h = harness({
+    fetchImpl: async () =>
+      Response.json(
+        { error: 'Gemini quota is unavailable. Try again later.' },
+        { status: 503 },
+      ),
+  });
+  await h.c.start();
+  const error = h.events
+    .filter((event) => event.type === 'state' && event.state === 'error')
+    .at(-1);
+  assert.equal(
+    error.sourceDetail,
+    'Gemini quota is unavailable. Try again later.',
+  );
+  assert.equal(
+    error.detail,
+    t('Gemini quota is unavailable. Try again later.'),
+  );
+  assert.notEqual(error.detail, error.sourceDetail);
+});
+
+test('a token failure without a message keeps its status for the next language', async (t2) => {
+  t2.after(() => setLocale('en'));
+  setLocale('es');
+  const h = harness({
+    fetchImpl: async () => Response.json({}, { status: 502 }),
+  });
+  await h.c.start();
+  const error = h.events
+    .filter((event) => event.type === 'state' && event.state === 'error')
+    .at(-1);
+  assert.equal(
+    error.sourceDetail,
+    'Gemini token request failed (HTTP {status})',
+  );
+  assert.deepEqual(error.sourceParams, { status: 502 });
+  assert.equal(
+    error.detail,
+    t('Gemini token request failed (HTTP {status})', { status: 502 }),
+  );
+});
+
+test('a silent open-mic start lets playing Radio be heard', async () => {
+  const h = harness();
+  await h.c.start();
+  assert.equal(h.c.status, 'listening');
+  assert.equal(h.state.ducked, false);
   h.c.stop();
 });

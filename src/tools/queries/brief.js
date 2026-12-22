@@ -1,7 +1,6 @@
 /** Composite queries that combine other tools' answers for one area. */
 
 import { suggestView } from '../views.js';
-import { feedProvenanceEnvelope } from '../../data/layerSnapshot.js';
 import { defineTool, ToolError } from '../catalog.js';
 import {
   AREA_SCHEMA,
@@ -19,7 +18,6 @@ const AWARENESS_RADIUS_KM = 250;
 const SECTIONS = [
   {
     key: 'weather',
-    label: 'Weather',
     tool: 'get_weather',
     args: (area, center) => ({
       location: area.argument.place
@@ -30,35 +28,30 @@ const SECTIONS = [
   {
     key: 'earthquakes',
     layer: 'earthquakes',
-    label: 'Earthquakes',
     tool: 'get_earthquakes',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'fires',
     layer: 'local-firms',
-    label: 'Active fires',
     tool: 'get_active_fires',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'aircraft',
     layer: 'flights',
-    label: 'Aircraft',
     tool: 'aircraft_in_area',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'vessels',
     layer: 'ais-live-vessels',
-    label: 'Ships',
     tool: 'vessels_in_area',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'cyclones',
     layer: 'weather-cyclones',
-    label: 'Tropical cyclones',
     tool: 'get_cyclones',
     args: (area) => ({ area: area.argument }),
   },
@@ -91,17 +84,6 @@ const AWARENESS_SECTIONS = [
     args: (area) => ({ area: area.argument, limit: AWARENESS_LIMIT }),
   },
 ];
-
-/** A section's feed state for the caption, from what its result reported. */
-function sectionFeedState(section) {
-  if (section.unavailable) return 'unavailable';
-  const data = section.data || {};
-  if (data.freshness === 'stale' || data.stale === true) return 'stale';
-  // Answered, but some of the feeds or satellites behind it did not.
-  if (data.missing_sources?.length || data.unavailable_feeds?.length)
-    return 'degraded';
-  return 'nominal';
-}
 
 /**
  * The resolved area, plus the argument sections receive. A named place is
@@ -159,7 +141,7 @@ async function runSections(all, area, { tools, signal }) {
       };
     }
   });
-  return { center, answers, lines };
+  return { answers, lines };
 }
 
 async function buildBrief(args, { services, signal, tools }) {
@@ -168,11 +150,11 @@ async function buildBrief(args, { services, signal, tools }) {
     await resolveArea(args.area, { services, signal }),
     args.area,
   );
-  const { center, answers, lines } = await runSections(SECTIONS, area, {
+  const { answers, lines } = await runSections(SECTIONS, area, {
     tools,
     signal,
   });
-  return { area, center, brief: answers, lines };
+  return { area, brief: answers, lines };
 }
 
 export const situationBrief = defineTool({
@@ -203,57 +185,6 @@ export const situationBrief = defineTool({
         area: area.label,
         sections: brief,
       },
-    };
-  },
-});
-
-export const getHudCaption = defineTool({
-  name: 'get_hud_caption',
-  title: 'Heads-up display caption',
-  description:
-    "The short heads-up display caption God's Eye View would show for an " +
-    'area, written by the app from the same overview situation_brief gives.',
-  inputSchema: {
-    type: 'object',
-    properties: { area: AREA_SCHEMA },
-    required: ['area'],
-    additionalProperties: false,
-  },
-  requires: ['weather', 'summary'],
-  async run(args, context) {
-    const { area, center, brief, lines } = await buildBrief(args, context);
-    // The app's caption context: place labels and each section as a layer
-    // with the feed state its result reported, failures included.
-    const layers = SECTIONS.filter(({ key }) => brief[key]).map(
-      ({ key, label }) => ({
-        id: key,
-        name: label,
-        enabled: true,
-        feedState: sectionFeedState(brief[key]),
-      }),
-    );
-    const response = await context.services.summary.summarize(
-      {
-        placeLabels: [area.label],
-        location: area.label,
-        center,
-        observations: lines,
-        enabledLayerLabels: layers.map((layer) => layer.name),
-        enabledLayers: layers.map(({ id, name, feedState }) => ({
-          id,
-          name,
-          feedState,
-        })),
-        feedProvenance: feedProvenanceEnvelope(layers),
-      },
-      { signal: context.signal },
-    );
-    const caption = response?.data?.summary;
-    if (!response?.ok || typeof caption !== 'string' || !caption)
-      throw new ToolError('unavailable', 'The caption service did not answer');
-    return {
-      summary: caption,
-      data: { area: area.label, caption },
     };
   },
 });

@@ -1,5 +1,7 @@
-import * as Cesium from 'cesium';
-import { formatNumber, msg, t, tn } from '../../i18n/index.js';
+import { toLonLatH } from '../../geo/ellipsoid.js';
+import { formatNumber, isolate, msg, t, tn } from '../../i18n/index.js';
+import { inputFor } from '../../input/dispatcher.js';
+import { formatQuantity, unitLabel } from '../../ui/unitLabels.js';
 import { resolveAntenna } from './antenna.js';
 import { createHorizonModel, validAntennaPosition } from './model.js';
 import {
@@ -16,29 +18,42 @@ export { LAYER_ID as RECEPTION_HORIZON_LAYER_ID } from './policy.js';
 export { createHorizonModel, horizonArcs } from './model.js';
 export { createReceiverPositionSource, resolveAntenna } from './antenna.js';
 
-const POINTER_OWNER = 'reception-horizon';
 const KM_PER_NM = 1.852;
-
-const NBSP = ' ';
 
 /** A count for `{count}` placeholders, in the active language's digits. */
 function countValue(n) {
   return { count: formatNumber(n) };
 }
 
-/** Units (km, NM, ft, FL) are symbols and stay as they are; numbers localize. */
 function formatKm(km) {
-  return `${formatNumber(Math.round(km))}${NBSP}km`;
+  return formatQuantity(Math.round(km), 'km');
 }
 
 function formatRange(km) {
-  return `${formatKm(km)} (${formatNumber(Math.round(km / KM_PER_NM))}${NBSP}NM)`;
+  return `${formatKm(km)} (${formatQuantity(Math.round(km / KM_PER_NM), 'NM')})`;
 }
 
 function formatAltitude(feet) {
   return feet >= 18_000
     ? `FL${String(Math.round(feet / 100)).padStart(3, '0')}`
-    : `${formatNumber(Math.round(feet))}${NBSP}ft`;
+    : formatQuantity(Math.round(feet), 'ft', { useGrouping: true });
+}
+
+/** A band's altitudes in words: "Below 5,000 ft", "5,000–15,000 ft". */
+function bandName({ minFt, maxFt }) {
+  const feet = (value) => formatQuantity(value, 'ft', { useGrouping: true });
+  if (minFt === -Infinity)
+    return t('Below {altitude}', { altitude: feet(maxFt) });
+  if (maxFt === Infinity)
+    return t('{altitude} and above', { altitude: feet(minFt) });
+  return isolate(`${formatNumber(minFt)}–${feet(maxFt)}`);
+}
+
+/** A band's legend name: "<5k ft", "5–15k". */
+function bandLabel({ shortLabel, shortUnit }) {
+  return isolate(
+    shortUnit ? `${shortLabel}\u00a0${unitLabel(shortUnit)}` : shortLabel,
+  );
 }
 
 function antennaLabel(antenna) {
@@ -53,17 +68,15 @@ function antennaLabel(antenna) {
  * The row's one-line readout, in the active language. Pure, for tests.
  * @param {object} snapshot Horizon snapshot.
  * @param {object|null} antenna Resolved antenna.
- * @param {object} [state] `{ armed, pointerBlocked, verticalScale }`.
+ * @param {object} [state] `{ armed, verticalScale }`.
  * @returns {string}
  */
 export function receptionHorizonInfo(
   snapshot,
   antenna,
-  { armed = false, pointerBlocked = false, verticalScale = 1 } = {},
+  { armed = false, verticalScale = 1 } = {},
 ) {
   if (armed) return t('Click your antenna on the globe (Esc cancels).');
-  if (pointerBlocked)
-    return t('Another tool is using map clicks. Finish it, then SET ANTENNA.');
   if (!antenna) {
     const ask = t(
       "Needs your antenna position: LOCATE in the Radio card, a location in your decoder's receiver.json, or SET ANTENNA.",
@@ -137,11 +150,10 @@ export function receptionHorizonInfo(
  *   (`subscribeHeardFixes`, optional `receiver` session).
  * @param {object} [options.positions] Receiver position source
  *   (`createReceiverPositionSource`).
- * @param {object} options.services `render` (`governorRequestRender`),
- *   `input` (pointer ownership) and `scenePick` (`isPickedWorldPosition`).
+ * @param {object} options.services `render` (`governorRequestRender`) and
+ *   `input` (pointer ownership, `src/data/inputOwnership.js`).
  * @param {object} [options.model] Horizon model, injectable for tests.
- * @param {Function} [options.createRenderer] Renderer factory.
- * @param {(canvas: HTMLCanvasElement) => object} [options.createInputHandler]
+ * @param {(viewer: object) => object} [options.createRenderer]
  * @param {Document|null} [options.document] For the Escape key.
  * @returns {object} Data-layer module.
  */
@@ -151,7 +163,6 @@ export function createReceptionHorizonLayer({
   services,
   model = createHorizonModel(),
   createRenderer = createHorizonRenderer,
-  createInputHandler = (canvas) => new Cesium.ScreenSpaceEventHandler(canvas),
   document: doc = typeof document === 'undefined' ? null : document,
 }) {
   if (typeof localAdsb?.subscribeHeardFixes !== 'function')
@@ -166,17 +177,19 @@ export function createReceptionHorizonLayer({
   let antenna = null;
   let verticalScale = 1;
   let armed = false;
-  let pointerBlocked = false;
+  /** What `claimPointer` handed back for the claim held, or null. */
   let lease = null;
-  let clickHandler = null;
+  let releaseTimer = null;
+  let offClick = null;
   let redrawTimer = null;
-  let rowListener = null;
+  /** @type {{invalidate: () => void}|null} The panel's handle, from init. */
+  let panel = null;
   let unsubscribeFixes = null;
   let unsubscribePositions = null;
   let unsubscribeReceiver = null;
 
   function notifyRow() {
-    rowListener?.();
+    panel?.invalidate();
   }
 
   function redraw() {
@@ -217,75 +230,52 @@ export function createReceptionHorizonLayer({
 
   // ── Antenna placement ───────────────────────────────────────────────────
 
-  function pickGround(screenPosition) {
-    const scene = viewer?.scene;
-    let cartesian = null;
-    if (
-      scene?.pickPositionSupported &&
-      typeof scene.pickPosition === 'function'
-    ) {
-      try {
-        cartesian = scene.pickPosition(screenPosition);
-      } catch {
-        cartesian = null;
-      }
-    }
-    if (
-      !services.scenePick.isPickedWorldPosition(cartesian) &&
-      typeof viewer?.camera?.pickEllipsoid === 'function'
-    ) {
-      try {
-        cartesian = viewer.camera.pickEllipsoid(
-          screenPosition,
-          Cesium.Ellipsoid.WGS84,
-        );
-      } catch {
-        cartesian = null;
-      }
-    }
-    if (!services.scenePick.isPickedWorldPosition(cartesian)) return null;
-    const carto = Cesium.Cartographic.fromCartesian(cartesian);
-    if (!carto) return null;
-    return {
-      lat: Cesium.Math.toDegrees(carto.latitude),
-      lon: Cesium.Math.toDegrees(carto.longitude),
-    };
-  }
-
   function onKeyDown(event) {
     if (event.key === 'Escape' && armed) disarm();
   }
 
-  function installClickHandler() {
-    if (clickHandler || !viewer?.scene?.canvas) return;
-    clickHandler = createInputHandler(viewer.scene.canvas);
-    clickHandler.setInputAction((click) => {
-      if (!enabled || !armed || !input.isLeaseCurrent(lease)) return;
-      const point = pickGround(click.position);
-      if (!point) return;
-      placeAntenna(point);
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  function installPlacement() {
+    if (offClick || !viewer) return;
+    // Acts only while this layer holds the pointer: the lease, not a flag,
+    // says whose click it is.
+    offClick = inputFor(viewer).onPointer(
+      'click',
+      (event) => {
+        if (!enabled || !armed) return;
+        const ground = event.ground?.();
+        const point = ground ? toLonLatH(ground) : null;
+        if (point) placeAntenna({ lat: point.lat, lon: point.lon });
+      },
+      { lease: () => lease },
+    );
     doc?.addEventListener?.('keydown', onKeyDown);
   }
 
-  function removeClickHandler() {
-    clickHandler?.destroy?.();
-    clickHandler = null;
+  function removePlacement() {
+    offClick?.();
+    offClick = null;
     doc?.removeEventListener?.('keydown', onKeyDown);
+  }
+
+  function releaseClaim() {
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+    if (lease) input.releasePointer(lease);
+    lease = null;
   }
 
   function disarm() {
     const wasArmed = armed;
     armed = false;
-    if (lease) input.releasePointer(lease);
-    lease = null;
+    releaseClaim();
     if (wasArmed) notifyRow();
   }
 
   /**
-   * Arm a globe click that places the antenna. Placement is a tool: it takes
-   * the pointer so no layer also selects what is under the click, and it
-   * refuses (saying why) when another tool holds it.
+   * Arm (or cancel) a globe click that places the antenna. Placement is a
+   * tool: it takes the pointer so no layer also selects what is under the
+   * click. The newest claim takes over, so a tool holding the pointer turns
+   * itself off, and a newer one disarms this layer as Escape would.
    * @returns {boolean} Whether a click is now armed.
    */
   function arm() {
@@ -294,13 +284,16 @@ export function createReceptionHorizonLayer({
       disarm();
       return false;
     }
-    const claimed = input.claimPointer(POINTER_OWNER);
-    if (!claimed) {
-      pointerBlocked = true;
-      notifyRow();
-      return false;
-    }
-    pointerBlocked = false;
+    // A claim still held for the last placement's click is given back first.
+    releaseClaim();
+    const claimed = input.claimPointer(LAYER_ID, {
+      onLost: () => {
+        if (lease !== claimed) return;
+        lease = null;
+        disarm();
+      },
+    });
+    if (!claimed) return false;
     lease = claimed;
     armed = true;
     notifyRow();
@@ -309,12 +302,12 @@ export function createReceptionHorizonLayer({
 
   function placeAntenna(point) {
     manual = point;
-    // Release after this click has finished dispatching, so no ambient
-    // selection handler on the same canvas treats it as its own.
-    const placed = lease;
-    lease = null;
     armed = false;
-    setTimeout(() => input.releasePointer(placed), 0);
+    // Hold the pointer until this click has finished dispatching: DOM click
+    // listeners on the canvas ask `isPointerFree()` later in the same event
+    // and must not take it as theirs (as Directions does).
+    clearTimeout(releaseTimer);
+    releaseTimer = lease ? setTimeout(releaseClaim, 0) : null;
     refreshAntenna();
     notifyRow();
   }
@@ -346,10 +339,10 @@ export function createReceptionHorizonLayer({
     updateInterval: 0,
     statsRefreshInterval: HORIZON_REDRAW_MS,
 
-    init(nextViewer) {
+    init(nextViewer, { panel: handle = null } = {}) {
       viewer = nextViewer;
-      if (viewer?.scene?.primitives)
-        renderer = createRenderer({ primitives: viewer.scene.primitives });
+      panel = handle;
+      renderer = createRenderer(viewer);
       // The horizon covers the whole page session, not only the time it is
       // shown: positions are buffered from the start.
       unsubscribeFixes = localAdsb.subscribeHeardFixes(onFix);
@@ -362,7 +355,7 @@ export function createReceptionHorizonLayer({
       unsubscribePositions = positions?.subscribe?.(refreshAntenna) || null;
       unsubscribeReceiver =
         localAdsb.receiver?.subscribe?.(refreshAntenna) || null;
-      installClickHandler();
+      installPlacement();
       refreshAntenna();
       renderer?.setVisible(true);
       redraw();
@@ -372,8 +365,7 @@ export function createReceptionHorizonLayer({
     async disable() {
       enabled = false;
       disarm();
-      pointerBlocked = false;
-      removeClickHandler();
+      removePlacement();
       positions?.stop?.();
       unsubscribePositions?.();
       unsubscribePositions = null;
@@ -393,7 +385,7 @@ export function createReceptionHorizonLayer({
     destroy() {
       enabled = false;
       disarm();
-      removeClickHandler();
+      removePlacement();
       clearTimeout(redrawTimer);
       redrawTimer = null;
       unsubscribeFixes?.();
@@ -406,7 +398,7 @@ export function createReceptionHorizonLayer({
       renderer?.destroy();
       renderer = null;
       viewer = null;
-      rowListener = null;
+      panel = null;
     },
 
     getStats() {
@@ -482,27 +474,22 @@ export function createReceptionHorizonLayer({
         chips,
         legend: snapshot.bands.map((band) => ({
           label: band.maxRangeKm
-            ? `${band.shortLabel} ${formatKm(band.maxRangeKm)}`
-            : band.shortLabel,
+            ? `${bandLabel(band)} ${formatKm(band.maxRangeKm)}`
+            : bandLabel(band),
           color: band.color,
           blurb: band.directions
             ? t('{band}: heard in {percent}% of directions, out to {range}.', {
-                band: t(band.label),
+                band: bandName(band),
                 percent: formatNumber(Math.round(band.coverage * 100)),
                 range: formatRange(band.maxRangeKm),
               })
-            : t('{band}: nothing heard yet.', { band: t(band.label) }),
+            : t('{band}: nothing heard yet.', { band: bandName(band) }),
         })),
         info: receptionHorizonInfo(snapshot, antenna, {
           armed,
-          pointerBlocked,
           verticalScale,
         }),
       };
-    },
-
-    setRowControlsListener(listener) {
-      rowListener = typeof listener === 'function' ? listener : null;
     },
 
     /** Arm the next globe click to place the antenna (the SET ANTENNA chip). */

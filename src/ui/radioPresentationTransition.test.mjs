@@ -22,18 +22,18 @@ for (const lifecycleState of ['enabling', 'disabling']) {
     const prior = globalThis.document;
     globalThis.document = { getElementById: () => null };
     try {
-      const enable = el();
+      let shown = null;
       const ctx = {
         destroyed: false,
         _radioPanel: el(),
-        _radioEnableBtn: enable,
-        _syncContextRadioLauncherState() {},
+        store: { publish: (view) => (shown = view), publishTuner() {} },
         actions: {
           getLifecycle: () => ({
             lifecycleState,
             enabled: lifecycleState === 'disabling',
             uncertain: false,
           }),
+          scheduleLayout() {},
         },
       };
       const state = {
@@ -43,21 +43,9 @@ for (const lifecycleState of ['enabling', 'disabling']) {
         stationCount: 0,
         audioState: 'idle',
       };
-      try {
-        renderRadioState.call(ctx, state);
-      } catch (error) {
-        // Anything thrown after the transitional label is a different
-        // missing fixture field, not the bug under test.
-        assert.ok(
-          !(
-            error instanceof ReferenceError &&
-            /lifecycleLabel/.test(error.message)
-          ),
-          `render threw: ${error.message}`,
-        );
-      }
-      assert.equal(enable.attrs.get('aria-busy'), 'true');
-      assert.equal(enable.textContent, lifecycleState.toUpperCase());
+      renderRadioState.call(ctx, state);
+      assert.equal(shown.cockpit.enable.busy, true);
+      assert.equal(shown.cockpit.enable.text, lifecycleState.toUpperCase());
     } finally {
       globalThis.document = prior;
     }

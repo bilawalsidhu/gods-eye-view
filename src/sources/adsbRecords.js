@@ -3,7 +3,7 @@
  *
  * Every local receiver path produces the same plain record, so the Local ADS-B
  * renderer does not care whether the frames were demodulated in this browser
- * from a WebUSB RTL-SDR or decoded by a dump1090/readsb/dump978 process whose
+ * from a WebUSB RTL-SDR or HackRF One or decoded by a dump1090/readsb/dump978 process whose
  * `aircraft.json` the server reads as a decoder feed:
  *
  * {
@@ -19,6 +19,8 @@
  *                                 // ('A1' light, 'A3' large, 'A7' rotorcraft…)
  *   onGround: boolean,            // the receiver reported the aircraft on the
  *                                 // surface (dump1090 `alt_baro: "ground"`)
+ *   transmitter?: true,           // a decoder feed's ground transmitter
+ *                                 // (isReadsbGroundTransmitter)
  *   lastPositionAt: number|null,  // epoch ms of the newest decoded position
  *   lastMessageAt: number,        // epoch ms of the newest CRC-valid message
  *   messageCount: number,
@@ -29,6 +31,12 @@
  *
  * This module is portable: no Cesium, DOM, network or storage access.
  */
+
+import {
+  isReadsbGroundTransmitter,
+  readAdsbVerticalRateFpm,
+} from './adsbFields.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 
 /** A marker is dropped once its newest position is this old. */
 export const LOCAL_ADSB_POSITION_STALE_MS = 60_000;
@@ -41,12 +49,12 @@ const CATEGORY_PATTERN = /^[A-D][0-7]$/;
 /** A previous accepted fix older than this is no reference for a new one. */
 export const LOCAL_ADSB_REFERENCE_MAX_AGE_MS = 10 * 60_000;
 /** Speed limit (kt) for an aircraft that has not reported a ground speed. */
-export const LOCAL_ADSB_UNKNOWN_SPEED_LIMIT_KT = 1_000;
+const LOCAL_ADSB_UNKNOWN_SPEED_LIMIT_KT = 1_000;
 /** Tighter limit (kt) for light aircraft and rotorcraft without a speed. */
-export const LOCAL_ADSB_SLOW_CATEGORY_LIMIT_KT = 350;
+const LOCAL_ADSB_SLOW_CATEGORY_LIMIT_KT = 350;
 /** Reported ground speed is multiplied by this, plus the margin below. */
-export const LOCAL_ADSB_SPEED_FACTOR = 1.5;
-export const LOCAL_ADSB_SPEED_MARGIN_KT = 50;
+const LOCAL_ADSB_SPEED_FACTOR = 1.5;
+const LOCAL_ADSB_SPEED_MARGIN_KT = 50;
 /** Distance always allowed between two fixes (CPR and reception error). */
 export const LOCAL_ADSB_POSITION_MARGIN_M = 500;
 /**
@@ -56,7 +64,6 @@ export const LOCAL_ADSB_POSITION_MARGIN_M = 500;
 export const LOCAL_ADSB_REANCHOR_AFTER = 3;
 const SLOW_CATEGORIES = new Set(['A1', 'A7', 'B1', 'B4']);
 const KT_TO_MPS = 1852 / 3600;
-const EARTH_RADIUS_M = 6_371_008.8;
 
 function finiteOrNull(value) {
   const number = typeof value === 'string' ? Number.NaN : Number(value);
@@ -246,8 +253,9 @@ export function normalizeDump1090Aircraft(json, nowMs, { band = '1090' } = {}) {
       lon: hasPosition ? position.lon : null,
       altitudeFt: altitude,
       groundSpeedKt: finiteOrNull(entry.gs),
-      trackDeg: normalizeTrack(entry.track),
-      verticalRateFpm: finiteOrNull(entry.baro_rate),
+      // No track (parked, slow): the true heading, where the nose points.
+      trackDeg: normalizeTrack(entry.track ?? entry.true_heading),
+      verticalRateFpm: readAdsbVerticalRateFpm(entry),
       lastPositionAt: hasPosition
         ? receivedAt - Math.max(0, seenPosS) * 1000
         : null,
@@ -256,6 +264,8 @@ export function normalizeDump1090Aircraft(json, nowMs, { band = '1090' } = {}) {
       rssiDbfs: finiteOrNull(entry.rssi),
       band: recordBand,
       source: 'feed',
+      // A ground transmitter (`isReadsbGroundTransmitter`) says so.
+      ...(isReadsbGroundTransmitter(entry) && { transmitter: true }),
     });
   }
   return records;

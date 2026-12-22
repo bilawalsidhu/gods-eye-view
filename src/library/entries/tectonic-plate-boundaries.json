@@ -1,0 +1,36 @@
+{
+  "id": "tectonic-plate-boundaries",
+  "kind": "dataset",
+  "family": "environment",
+  "title": "Tectonic plate boundaries (PB2002)",
+  "provider": "Bird / Nordpil",
+  "description": "The boundaries between the Earth's 52 tectonic plates from Peter Bird's PB2002 model (2003), as 241 line segments with the source of each.",
+  "icon": "≋",
+  "maintainer": "github:daikaginza",
+  "coverage": {
+    "global": true
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://raw.githubusercontent.com/fraxen/tectonicplates/master/GeoJSON/PB2002_boundaries.json",
+    "fetch": "browser-direct",
+    "cacheSeconds": 86400,
+    "maxBytes": 1048576,
+    "maxFeatures": 300
+  },
+  "display": {
+    "color": "#ff7a45",
+    "label": "Name",
+    "fields": ["Type", "Source"]
+  },
+  "licence": {
+    "name": "ODC-By 1.0",
+    "url": "https://opendatacommons.org/licenses/by/1.0/"
+  },
+  "attribution": {
+    "text": "Peter Bird (2003), PB2002; GeoJSON by Hugo Ahlenius, Nordpil",
+    "url": "https://github.com/fraxen/tectonicplates"
+  },
+  "status": "community",
+  "reviewed": "2026-12-13"
+}

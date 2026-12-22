@@ -1,6 +1,5 @@
 import { bearingBetweenCoordinates } from '../../cockpitMath.js';
-import { projectPoint } from '../../data/cctvFootprint.js';
-import { greatCircleKm } from '../../geoDistance.js';
+import { destinationPoint, greatCircleKm } from '../../geoDistance.js';
 import {
   HORIZON_ANTENNA_EPSILON_M,
   HORIZON_BANDS,
@@ -142,7 +141,7 @@ export function horizonOutline(
     for (let step = 1; step < steps; step += 1) {
       const t = step / steps;
       path.push(
-        projectPoint(
+        destinationPoint(
           antenna.lat,
           antenna.lon,
           point.bearingDeg + sweep * t,
@@ -318,8 +317,10 @@ export function createHorizonModel({
           const heard = bins[index].filter(Boolean);
           return Object.freeze({
             id: band.id,
-            label: band.label,
+            minFt: band.minFt,
+            maxFt: band.maxFt,
             shortLabel: band.shortLabel,
+            shortUnit: band.shortUnit ?? null,
             color: band.color,
             drawFloorFt: band.drawFloorFt,
             drawCeilingFt: band.drawCeilingFt,

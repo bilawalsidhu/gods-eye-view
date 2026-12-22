@@ -5,20 +5,23 @@ export const DEFAULT_AUSTIN_ROWS_URL =
 /** Default cap on Austin cameras after distance-based prioritization. */
 export const DEFAULT_AUSTIN_MAX_SOURCES = 250;
 /**
- * Catalog-wide safety ceiling on served cameras. Each pack already caps
- * itself (nearest-to-anchor first); this bound only matters when the packs
- * together exceed it, and it is then filled round-robin across packs (see
- * cap.js) so no region is silently dropped. The default per-pack caps
- * together can exceed it, so a default install may be thinned evenly here.
+ * Slots every pack shares round-robin before any reservation applies. A
+ * reserved pack (Québec, World) only takes capacity above this floor, so a
+ * cap at or below it thins every region evenly (see cap.js).
  */
-export const DEFAULT_CCTV_MAX_SOURCES = 4000;
+export const CCTV_SHARED_SOURCE_SLOTS = 4000;
+/**
+ * Catalog-wide default: the 4,000 shared slots plus room reserved for the
+ * 1,120 Québec and 2,230 World image locations.
+ */
+export const DEFAULT_CCTV_MAX_SOURCES = 7350;
 /** Hard upper bound for CCTV_MAX_SOURCES; also sizes the health map. */
-export const CCTV_MAX_SOURCES_CEILING = 5000;
+export const CCTV_MAX_SOURCES_CEILING = 8000;
 /** Reference point for Austin camera prioritization (Congress & 6th). */
 export const AUSTIN_DOWNTOWN = { lat: 30.2672, lon: -97.7431 };
 /** Caltrans CCTV: one JSON feed per district, identical schema statewide. */
 /** TxDOT ITS: one keyless JSON catalog per district (25 districts statewide). */
-export const TXDOT_ORIGIN = 'https://its.txdot.gov';
+const TXDOT_ORIGIN = 'https://its.txdot.gov';
 export const TXDOT_CCTV_STATUS_URL = (district) =>
   `${TXDOT_ORIGIN}/its/DistrictIts/GetCctvStatusListByDistrict?districtCode=${encodeURIComponent(district)}`;
 /** Per-camera frame. Returns JSON `{snippet:<base64 jpeg>}`, not an image body;
@@ -197,6 +200,39 @@ export const DRIVEBC_ANCHORS = [
   { lat: 49.2827, lon: -123.1207 }, // Vancouver
   { lat: 48.4284, lon: -123.3656 }, // Victoria
 ];
+/** City of Ottawa traffic cameras: documented JSON list (keyless). */
+export const OTTAWA_CAMERAS_URL =
+  'https://traffic.ottawa.ca/map/service/camera';
+/**
+ * Keyless canonical frame URL for one camera number. The city's Traffic Camera
+ * Images API needs a certificate (OTTAWA_CAMERA_CERTIFICATE), which the frame
+ * proxy adds at request time so it never appears in a catalog response.
+ */
+export const OTTAWA_IMAGE_URL = (cameraNumber) =>
+  `https://traffic.ottawa.ca/opendata/camera?c=${encodeURIComponent(cameraNumber)}`;
+/** Pinned frame directory, for redirect containment in the media proxy. */
+export const OTTAWA_IMAGE_ORIGIN = 'https://traffic.ottawa.ca/opendata/';
+/** The API lets one certificate and user id fetch a camera once a minute. */
+export const OTTAWA_FRAME_REFRESH_MS = 60 * 1000;
+/** Alphanumeric user id this server sends with its certificate. */
+export const OTTAWA_API_USER_ID = 'gev';
+export const DEFAULT_OTTAWA_MAX_SOURCES = 250;
+/** Prioritization anchor: downtown Ottawa (Parliament Hill). */
+export const OTTAWA_ANCHORS = [{ lat: 45.4215, lon: -75.6972 }];
+/**
+ * Taiwan Highway Bureau MJPEG servers. Each camera is one root path segment,
+ * so the pin is the host root: a redirect must stay on the same server.
+ */
+export const TAIWAN_HIGHWAY_IMAGE_ORIGINS = Object.freeze(
+  [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `https://cctv-ss0${n}.thb.gov.tw/`),
+);
+/** Direct still-image directories from the World cams add-on's eligible packs. */
+export const TRIPCHECK_IMAGE_ORIGIN =
+  'https://www.tripcheck.com/roadcams/cams/';
+export const MLIT_RIVER_IMAGE_ORIGIN = 'https://cam.river.go.jp/cam/now/';
+export const DEFAULT_WORLD_CCTV_SOURCE_FILE =
+  'config/cctv_sources.world-image-cameras.json';
+export const WORLD_CCTV_SOURCE_COUNT = 2230;
 /** Tallinn intersection cameras: curated catalog + public stills on ristmikud.tallinn.ee. */
 export const DEFAULT_TALLINN_SOURCE_FILE = 'config/cctv_sources.tallinn.json';
 export const DEFAULT_TALLINN_MAX_SOURCES = 255;
@@ -260,6 +296,31 @@ export const CALGARY_DOWNTOWN = { lat: 51.0461, lon: -114.0626 };
 export const CALGARY_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
 
 /**
+ * Singapore traffic cameras from the Land Transport Authority, through
+ * data.gov.sg. One keyless JSON list gives every camera's coordinates and its
+ * current frame link. It listed 90 cameras on 2026-06-15 and 8 cameras from
+ * 2026-07-01 (checked again on 2026-11-11).
+ */
+export const SINGAPORE_TRAFFIC_IMAGES_URL =
+  'https://api.data.gov.sg/v1/transport/traffic-images';
+/** The only directory Singapore frames may come from. */
+export const SINGAPORE_IMAGE_ORIGIN =
+  'https://images.data.gov.sg/api/traffic-images/';
+/** Room for the full 90-camera list the feed carried before July 2026. */
+export const DEFAULT_SINGAPORE_MAX_SOURCES = 100;
+/** Hard ceiling on the list body. One camera is about 330 bytes (2.6 KB for 8
+ * cameras on 2026-11-11), so this cap only stops an unbounded body. */
+export const SINGAPORE_MAX_CATALOG_BYTES = 1024 * 1024;
+/** A frame link changes with every snapshot, about every 1 to 2 minutes. The
+ * frame proxy looks up the current links at most once in this window. */
+export const SINGAPORE_FRAME_LINK_REFRESH_MS = 60 * 1000;
+/** Deadline for the frame-time link lookup. The frame fetch then gets what is
+ * left of the normal frame deadline. */
+export const SINGAPORE_FRAME_LINK_TIMEOUT_MS = 3 * 1000;
+/** Prioritization anchor: City Hall, in the city centre. */
+export const SINGAPORE_ANCHORS = [{ lat: 1.2932, lon: 103.852 }];
+
+/**
  * Catalonia traffic cameras (Servei Català de Trànsit): one keyless WFS/GML
  * XML list (verified 2026-09-15, hourly catalog refresh), fetched over https
  * (verified 2026-09-27: same 200 body, no redirect). The feed carries a
@@ -287,7 +348,7 @@ export const CATALONIA_IMAGE_HOSTS = Object.freeze(
 /** SCT `sctidcam` values: a bare image filename, which also keys the camera
  * id (the feed's `fid` embeds an upstream server-start stamp). */
 export const CATALONIA_SCT_CAMERA_FILE_RE = /^[a-z0-9]+\.(gif|jpe?g)$/i;
-/** Per-`font` partner credit, shown beside the provider in the CCTV panel
+/** Per-`font` partner credit, shown beside the provider on the camera card
  * (same pattern as DriveBC's partner-supplied cameras). SCT is the feed's
  * own publisher and carries no separate credit. */
 export const CATALONIA_FONT_CREDIT = Object.freeze({
@@ -307,6 +368,66 @@ export const DEFAULT_CATALONIA_MAX_SOURCES = 150;
 export const CATALONIA_ANCHORS = [
   { lat: 41.3874, lon: 2.1686 }, // Barcelona
   { lat: 41.5636, lon: 2.0111 }, // Terrassa
+];
+
+/**
+ * Icelandic Road and Coastal Administration (Vegagerðin, IRCA) road cameras:
+ * one keyless JSON list, one row per camera view (about 500 views at roughly
+ * 170 stations, verified 2026-11-06). Frames are stills on the IRCA host, each
+ * rewritten by the publisher every few minutes. Camera images are published
+ * under CC BY 4.0 (IRCA terms of use, "Open data" section).
+ */
+export const ICELAND_CAMERAS_URL =
+  'https://gagnaveita.vegagerdin.is/api/vefmyndavelar2014_1';
+/** The only directory Iceland camera frames may come from. */
+export const ICELAND_IMAGE_ORIGIN =
+  'https://www.vegagerdin.is/vgdata/vefmyndavelar/';
+/** Byte ceiling for the Iceland catalog read (~150 KB observed 2026-11-06). */
+export const ICELAND_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+/** Ground-elevation prior in metres: the feed carries none, and the country
+ * runs from sea level to highland passes. The client's ground snap corrects
+ * this on 3D-tile stacks. */
+export const ICELAND_GROUND_ELEVATION_M = 60;
+/** The feed lists about 500 views; the default keeps half so the shared
+ * catalog cap still leaves room for denser regions. */
+export const DEFAULT_ICELAND_MAX_SOURCES = 250;
+/** Prioritization anchors: Reykjavík and the regional centres, so a cap keeps
+ * every region's nearest cameras instead of only the capital's. */
+export const ICELAND_ANCHORS = [
+  { lat: 64.1466, lon: -21.9426 }, // Reykjavík
+  { lat: 65.6885, lon: -18.1262 }, // Akureyri
+  { lat: 65.2639, lon: -14.3948 }, // Egilsstaðir
+  { lat: 66.0749, lon: -23.1351 }, // Ísafjörður
+  { lat: 63.9331, lon: -20.9971 }, // Selfoss
+];
+
+/**
+ * Luxembourg motorway cameras from CITA, the traffic information centre of the
+ * Administration des ponts et chaussées: one keyless KML list of camera points
+ * (94 cameras on A1, A3, A4, A6, A7 and A13, verified 2026-12-13). Frames are
+ * JPEG stills on the same host, rewritten about once a minute. The camera list
+ * is published on data.public.lu under CC0, and CITA's FAQ says its webcam
+ * information "is available without restrictions and can be easily integrated
+ * on intranet or internet sites".
+ */
+export const LUXEMBOURG_CAMERAS_URL = 'https://www.cita.lu/kml/cameras.kml';
+/** The only directory Luxembourg camera frames may come from. */
+export const LUXEMBOURG_IMAGE_ORIGIN =
+  'https://www.cita.lu/info_trafic/cameras/images/';
+/** Byte ceiling for the Luxembourg catalog read (~67 KB observed 2026-12-13). */
+export const LUXEMBOURG_MAX_CATALOG_BYTES = 1024 * 1024;
+/** Ground-elevation prior in metres: the list carries none, and the
+ * motorways run on the plateau at roughly 250 to 400 m. The client's ground
+ * snap corrects this on 3D-tile stacks. */
+export const LUXEMBOURG_GROUND_ELEVATION_M = 300;
+/** Above the ~94 cameras listed, so a default install keeps them all. */
+export const DEFAULT_LUXEMBOURG_MAX_SOURCES = 150;
+/** Prioritization anchors for a lowered cap: the capital and the two other
+ * motorway hubs. */
+export const LUXEMBOURG_ANCHORS = [
+  { lat: 49.6116, lon: 6.1319 }, // Luxembourg City
+  { lat: 49.4958, lon: 5.9806 }, // Esch-sur-Alzette
+  { lat: 49.8472, lon: 6.1042 }, // Ettelbruck
 ];
 
 /** Hong Kong Transport Department traffic snapshot cameras: keyless English
@@ -443,6 +564,96 @@ export const NYC_ANCHORS = [
   { lat: 40.5795, lon: -74.1502 }, // Staten Island
 ];
 
+/** Houston TranStar cameras: one keyless JSON list for the metro (~1,000
+ * cameras with a numeric id). Frames are stills synthesized from that id on
+ * the city's snapshot host — never taken from the payload. The catalog is
+ * served as `application/javascript`; asking for `application/json` gets HTTP
+ * 406, so the loader accepts any media type. */
+export const HOUSTON_CAMERAS_URL =
+  'https://traffic.houstontranstar.org/data/layers/cctvSnapshots_json.js';
+/** The only origin Houston camera frames may come from. The catalog's `url`
+ * is a `showWin(...)` viewer helper and is ignored; the registered path is
+ * always this origin plus `/snapshots/cctv/<id>.jpg`. */
+export const HOUSTON_IMAGE_ORIGIN = 'https://www.houstontranstar.org/';
+export const HOUSTON_IMAGE_URL = (id) =>
+  `${HOUSTON_IMAGE_ORIGIN}snapshots/cctv/${id}.jpg`;
+/** Numeric TranStar snapshot ids: 3–5 digits, no leading zero. Id `0` is a
+ * different (non-snapshot) camera class in the same list. */
+export const HOUSTON_CAMERA_ID_RE = /^[1-9]\d{2,4}$/;
+export const DEFAULT_HOUSTON_MAX_SOURCES = 250;
+export const HOUSTON_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
+/** Ground-elevation prior in metres. The TranStar payload carries none, and
+ * Houston sits a few metres above sea level. */
+export const HOUSTON_GROUND_ELEVATION_M = 15;
+export const HOUSTON_ANCHORS = [
+  { lat: 29.7604, lon: -95.3698 }, // Downtown
+  { lat: 29.739, lon: -95.461 }, // Uptown / Galleria
+  { lat: 29.71, lon: -95.398 }, // Texas Medical Center
+  { lat: 29.9902, lon: -95.3368 }, // IAH
+  { lat: 29.3013, lon: -94.7977 }, // Galveston
+];
+
+/**
+ * Illinois cameras from IDOT's Gateway Traveler Information System (Travel
+ * Midwest): one keyless ArcGIS layer published by IDOT under CC BY-SA 2.0,
+ * whose `SnapShot` field is, in IDOT's words, the "public URL of camera's
+ * image file that is suitable for placement in a <img src> tag". 3,878 views
+ * on 2026-12-13; the 2,288 on IDOT's own snapshot host are kept (IDOT
+ * districts, the Illinois Tollway, DuPage and Kane counties). The views on
+ * other agencies' hosts are left out.
+ */
+export const ILLINOIS_CAMERAS_URL =
+  'https://services2.arcgis.com/aIrBD8yn1TDTEXoz/arcgis/rest/services/TrafficCamerasTM_Public/FeatureServer/0/query';
+/** The only directory Illinois camera frames may come from. */
+export const ILLINOIS_IMAGE_ORIGIN =
+  'https://cctv.travelmidwest.com/snapshots/';
+/** Byte cap per catalog page (1,000 rows, about 330 KiB measured). */
+export const ILLINOIS_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+/** Catalog page ceiling: the layer serves 1,000 rows a page, 4 pages today. */
+export const ILLINOIS_MAX_CATALOG_PAGES = 10;
+/** Ground-elevation prior in metres: the layer carries none, and the state
+ * lies at roughly 100 to 300 m. The client's ground snap corrects this on
+ * 3D-tile stacks. */
+export const ILLINOIS_GROUND_ELEVATION_M = 200;
+export const DEFAULT_ILLINOIS_MAX_SOURCES = 500;
+/** Prioritization anchor for the cap: Chicago only. With the downstate
+ * metros as anchors too, the dense downtown Peoria views took most of the
+ * shared catalog slots. */
+export const ILLINOIS_ANCHORS = [{ lat: 41.8781, lon: -87.6298 }]; // Chicago
+
+/** Autostrada del Brennero (A22, Brenner–Modena) webcams: the keyless Open
+ * Data Hub (NOI Techpark, South Tyrol) tourism API republishes Autobrennero's
+ * own camera list with coordinates, one request for the whole motorway
+ * (13 cameras). Frames are stills on the operator's host, refreshed about
+ * once a minute. */
+export const DEFAULT_A22_CCTV_URL =
+  'https://tourism.api.opendatahub.com/v1/WebcamInfo?source=a22&pagesize=200&removenullvalues=true';
+/** The only origin A22 camera frames may come from: `km<N>.jpg` per camera. */
+export const A22_IMAGE_ORIGIN = 'https://www.autobrennero.it/WebCamImg/';
+/** Hard ceiling on the catalog body. The whole motorway is ~45 KB. */
+export const A22_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
+/** Orthometric ground elevation (m) at each camera, keyed by its motorway
+ * kilometre, from the Copernicus GLO-90 DEM via Open-Meteo's elevation API.
+ * The feed's coordinates are 2D and the road climbs from the Po valley (~20 m)
+ * to the Brenner Pass (~1,370 m), so one flat prior would bury the Alpine
+ * cameras. A camera not listed here uses A22_DEFAULT_GROUND_ELEVATION_M. */
+export const A22_GROUND_ELEVATION_BY_KM = Object.freeze({
+  1: 1365,
+  68: 375,
+  77: 301,
+  100: 219,
+  129: 206,
+  138: 204,
+  159: 175,
+  205: 188,
+  228: 72,
+  240: 38,
+  272: 16,
+  285: 19,
+  313: 40,
+});
+export const A22_DEFAULT_GROUND_ELEVATION_M = 200;
+
 /** DelDOT CCTV: one keyless statewide JSON catalog; live video via RTMP-over-HTTP (rtmpt:80). */
 export const DELDOT_CCTV_URL = 'https://tmc.deldot.gov/json/videocamera.json';
 export const DEFAULT_DELDOT_MAX_SOURCES = 300;
@@ -556,3 +767,25 @@ export const CCTV_MEDIA_FETCH_TIMEOUT_MS = 15 * 1000;
 export const CCTV_MEDIA_IDLE_TIMEOUT_MS = 30 * 1000;
 /** Declared size ceiling for fixed media responses. */
 export const CCTV_MEDIA_MAX_BODY_BYTES = 64 * 1024 * 1024;
+
+/**
+ * USGS stream and river cameras (HIVIS): the keyless camera list of the USGS
+ * National Imagery Management System, the same list the HIVIS viewer reads.
+ * An API key only raises the rate limit, and the pack sends none. 1,461
+ * cameras on 2026-12-13, 1,188 of them shown in HIVIS and 923 of those with
+ * an image in the last day. USGS imagery is in the U.S. public domain.
+ */
+export const USGS_HIVIS_CAMERAS_URL =
+  'https://api.waterdata.usgs.gov/nims/v0/cameras';
+/** The only directory USGS camera frames may come from: the 720 px stills. */
+export const USGS_HIVIS_IMAGE_ORIGIN =
+  'https://usgs-nims-images.s3.amazonaws.com/720/';
+/** Byte cap for the camera list (1.45 MB measured). */
+export const USGS_HIVIS_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
+/** A camera with no image this recent is offline. A day keeps the cameras
+ * that shoot in daylight only. */
+export const USGS_HIVIS_MAX_IMAGE_AGE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_USGS_HIVIS_MAX_SOURCES = 500;
+
+/** The only directory Spain DGT camera frames may come from. */
+export const SPAIN_IMAGE_ORIGIN = 'https://etraffic.dgt.es/camarasEtraffic/';

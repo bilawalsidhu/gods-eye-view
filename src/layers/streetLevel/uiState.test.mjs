@@ -4,13 +4,26 @@ import { composeUIState, summarizeCoverage } from './uiState.js';
 import { providerSnapshot } from '../../testSupport/streetLevelFakes.mjs';
 
 const provider = (overrides = {}) =>
-  providerSnapshot({ count: 10, ...overrides });
+  providerSnapshot({ count: 10, filters: ['pano', 'since'], ...overrides });
 const base = {
   enabled: true,
   filter: { pano: 'all', sinceDays: 0 },
   street: { open: false },
   sequence: { selectedId: null, images: 0, loading: false },
 };
+
+test('city mode only when every lit line source is above its zoom ceiling', async () => {
+  const { coverageTooHigh } = await import('./uiState.js');
+  const high = { on: true, tooHigh: true, count: 0 };
+  assert.equal(coverageTooHigh([high, { on: false }]), true);
+  assert.equal(
+    coverageTooHigh([high, { on: true, count: 0, hint: 'no photos in view' }]),
+    false,
+  );
+  assert.equal(coverageTooHigh([{ ...high, loading: true }]), false);
+  assert.equal(coverageTooHigh([{ on: true, groundClick: true }]), false);
+  assert.equal(coverageTooHigh([]), false);
+});
 
 test('counts add up across active providers only', () => {
   const ui = composeUIState({
@@ -67,7 +80,7 @@ test('the filter controls show only for a lit provider that honours them', () =>
   );
 });
 
-test('a lit provider that dates by upload puts a note under SINCE', () => {
+test('a lit provider that dates by upload notes it beside the SINCE value', () => {
   const kartaView = provider({
     id: 'kartaview',
     name: 'KartaView',
@@ -75,7 +88,7 @@ test('a lit provider that dates by upload puts a note under SINCE', () => {
   });
   const note = (providers) => composeUIState({ ...base, providers }).sinceNote;
   assert.equal(note([provider()]), null, 'Mapillary: capture date');
-  assert.equal(note([kartaView]), 'KartaView: by upload date');
+  assert.equal(note([kartaView]), '(by upload date)');
   assert.equal(note([{ ...kartaView, on: false }]), null, 'only while lit');
 });
 
@@ -103,6 +116,7 @@ test('summarizeCoverage is what getStats reports, without building a snapshot', 
     {
       count: 10,
       loading: true,
+      loadedAt: null,
       hint: 'Look down',
       error: 'boom',
       label: null,

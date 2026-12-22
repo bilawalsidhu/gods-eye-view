@@ -1,17 +1,19 @@
 /**
  * @module routeSteps
- * @description Turn-by-turn steps from an OSRM route, in plain English.
+ * @description Turn-by-turn steps in OSRM's vocabulary, in plain English.
  *
- * OSRM (the FOSSGIS servers behind `/api/route`) returns each step as a
- * maneuver `type` + `modifier` (+ roundabout `exit`) and the road name; it
- * does not phrase instructions. This module does, with the same vocabulary
- * OSRM's own text-instructions package uses so a reader of either feels at
- * home. Pure: used by the Vite proxy and node:test.
+ * A step is a maneuver `type` + `modifier` (+ roundabout `exit`) and the road
+ * name. OSRM gives steps in this shape, and valhallaRoute.js reads Valhalla's
+ * maneuvers (the FOSSGIS server behind `/api/route`) into it; neither words
+ * them. This module does, with the vocabulary OSRM's own text-instructions
+ * package uses, so a reader of either feels at home. Pure: used by the Vite proxy and node:test.
  *
  * OSRM maneuver types handled: depart, arrive, turn, new name, continue,
  * end of road, fork, merge, on ramp, off ramp, roundabout, rotary,
  * roundabout turn, exit roundabout, exit rotary, notification, use lane.
  */
+
+import { formatDistanceText } from './distanceFormat.js';
 
 /** Cap on steps returned for one route — a 2,500 km drive rarely needs more. */
 export const ROUTE_STEPS_MAX = 200;
@@ -52,6 +54,21 @@ function ontoRoad(step) {
 function direction(modifier) {
   const key = cleanText(modifier).toLowerCase();
   return DIRECTION_WORDS[key] || key;
+}
+
+/**
+ * "on the left" only fits a bare side. "slight left" is the adverb
+ * "slightly left", and "on the slightly left" is not an instruction.
+ * @param {string} prefix "Take the ramp" or "Take the exit".
+ * @param {string} modifier OSRM maneuver modifier.
+ * @param {string} onto " onto …", or "".
+ */
+function directedWay(prefix, modifier, onto) {
+  const dir = direction(modifier);
+  if (dir === 'left' || dir === 'right')
+    return `${prefix} on the ${dir}${onto}`;
+  if (dir && dir !== 'straight') return `${prefix} ${dir}${onto}`;
+  return `${prefix}${onto}`;
 }
 
 function ordinal(n) {
@@ -103,13 +120,9 @@ export function instructionFor(step) {
     case 'merge':
       return dir ? `Merge ${dir}${onto}` : `Merge${onto}`;
     case 'on ramp':
-      return dir
-        ? `Take the ramp on the ${dir}${onto}`
-        : `Take the ramp${onto}`;
+      return directedWay('Take the ramp', modifier, onto);
     case 'off ramp':
-      return dir
-        ? `Take the exit on the ${dir}${onto}`
-        : `Take the exit${onto}`;
+      return directedWay('Take the exit', modifier, onto);
     case 'roundabout':
     case 'rotary': {
       const exit = ordinal(step?.exit);
@@ -124,8 +137,14 @@ export function instructionFor(step) {
     case 'exit roundabout':
     case 'exit rotary':
       return `Exit the roundabout${onto}`;
-    case 'use lane':
-      return dir ? `Use the ${dir} lane${onto}` : `Continue${onto}`;
+    case 'use lane': {
+      const lane = modifier.includes('left')
+        ? 'left'
+        : modifier.includes('right')
+          ? 'right'
+          : '';
+      return lane ? `Use the ${lane} lane${onto}` : `Continue${onto}`;
+    }
     case 'notification':
     default:
       return `Continue${onto}`;
@@ -199,11 +218,7 @@ export function normalizeOsrmSteps(route) {
  * @returns {string}
  */
 export function formatRouteDistance(meters) {
-  if (!Number.isFinite(meters) || meters < 0) return '';
-  if (meters < 100) return `${Math.round(meters)} m`;
-  if (meters < 1000) return `${Math.round(meters / 10) * 10} m`;
-  const km = meters / 1000;
-  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+  return formatDistanceText(meters, { metreStep: 10, exactBelowM: 100 }) ?? '';
 }
 
 /**

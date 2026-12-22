@@ -1,0 +1,37 @@
+{
+  "id": "melbourne-pedestrian-counters",
+  "kind": "dataset",
+  "family": "infrastructure",
+  "title": "Melbourne pedestrian counters",
+  "provider": "City of Melbourne",
+  "description": "Where the City of Melbourne's 134 pedestrian counting sensors stand, with the two directions each one counts. Locations only: the library shows no counts. The sensors record movements, not images.",
+  "icon": "↔",
+  "maintainer": "github:daikaginza",
+  "coverage": {
+    "countries": ["AU"],
+    "bbox": [144.92, -37.83, 144.99, -37.78]
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://data.melbourne.vic.gov.au/api/explore/v2.1/catalog/datasets/pedestrian-counting-system-sensor-locations/exports/geojson",
+    "fetch": "browser-direct",
+    "cacheSeconds": 86400,
+    "maxBytes": 524288,
+    "maxFeatures": 300
+  },
+  "display": {
+    "color": "#2ec4b6",
+    "label": "sensor_description",
+    "fields": ["direction_1", "direction_2", "location_type", "installation_date"]
+  },
+  "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/legalcode"
+  },
+  "attribution": {
+    "text": "City of Melbourne, Pedestrian Counting System - Sensor Locations",
+    "url": "https://data.melbourne.vic.gov.au/explore/dataset/pedestrian-counting-system-sensor-locations/information/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-13"
+}

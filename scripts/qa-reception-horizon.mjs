@@ -221,11 +221,9 @@ const horizon = (page) =>
 
 /** Open DATA LAYERS and turn both layers on with their row toggles, as a user does. */
 async function enableLayers(page) {
-  const expanded = await page.$eval(
-    '#data-panel .panel-collapse-btn',
-    (button) => button.getAttribute('aria-expanded'),
+  await page.evaluate(() =>
+    window.__godsEyeView.styleManager.setPanelCollapsed('data-panel', false),
   );
-  if (expanded !== 'true') await page.click('#data-panel .panel-collapse-btn');
   await new Promise((resolve) => setTimeout(resolve, 500));
   for (const id of ['local-adsb', 'reception-horizon']) {
     const selector = `[data-layer-id="${id}"] .data-toggle-btn`;
@@ -286,18 +284,18 @@ async function setCamera(
   settleMs = 1_500,
 ) {
   await page.evaluate(
-    async (view) => {
-      const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
+    (view) => {
       const { viewer } = window.__godsEyeView;
+      const radians = Math.PI / 180;
       viewer.camera.setView({
-        destination: Cesium.Cartesian3.fromDegrees(
-          view.lon,
-          view.lat,
-          view.height,
-        ),
+        destination: viewer.scene.globe.ellipsoid.cartographicToCartesian({
+          longitude: view.lon * radians,
+          latitude: view.lat * radians,
+          height: view.height,
+        }),
         orientation: {
-          heading: Cesium.Math.toRadians(view.heading),
-          pitch: Cesium.Math.toRadians(view.pitch),
+          heading: view.heading * radians,
+          pitch: view.pitch * radians,
           roll: 0,
         },
       });
@@ -418,7 +416,7 @@ async function main() {
     const rowText = await row?.evaluate((node) => node.innerText);
     check(
       /SET ANTENNA/.test(rowText || '') &&
-        /35k\+ ft \d+\u00a0km/.test(rowText || ''),
+        /35k\+\u00a0ft \d+\u00a0km/.test(rowText || ''),
       'Data Layers row shows the chips and the per-band ranges',
       rowText,
     );

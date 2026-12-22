@@ -6,15 +6,7 @@
 export class ShellFacade {
   /** Observe camera ownership transfers through the navigation owner. */
   subscribeCameraHandoff(listener) {
-    return this._navigation.subscribeCameraHandoff(listener);
-  }
-
-  get _models3dModeBtns() {
-    return this._aircraftDisplay._models3dModeBtns;
-  }
-
-  set _models3dModeBtns(value) {
-    this._aircraftDisplay._models3dModeBtns = value;
+    return this._navigation?.subscribeCameraHandoff(listener);
   }
 
   get _models3dEnabled() {
@@ -41,78 +33,6 @@ export class ShellFacade {
     this._layerBindings._dataManager = value;
   }
 
-  get _directionsShellModule() {
-    return this._layerBindings?._directionsShellModule;
-  }
-
-  set _directionsShellModule(value) {
-    this._layerBindings._directionsShellModule = value;
-  }
-
-  get _cctvRequestFocusHandler() {
-    return this._layerBindings?._cctvRequestFocusHandler;
-  }
-
-  set _cctvRequestFocusHandler(value) {
-    this._layerBindings._cctvRequestFocusHandler = value;
-  }
-
-  get _removeCctvRequestFocusListener() {
-    return this._layerBindings?._removeCctvRequestFocusListener;
-  }
-
-  set _removeCctvRequestFocusListener(value) {
-    this._layerBindings._removeCctvRequestFocusListener = value;
-  }
-
-  get _worldRequestFocusHandler() {
-    return this._layerBindings?._worldRequestFocusHandler;
-  }
-
-  set _worldRequestFocusHandler(value) {
-    this._layerBindings._worldRequestFocusHandler = value;
-  }
-
-  get _removeWorldRequestFocusListener() {
-    return this._layerBindings?._removeWorldRequestFocusListener;
-  }
-
-  set _removeWorldRequestFocusListener(value) {
-    this._layerBindings._removeWorldRequestFocusListener = value;
-  }
-
-  get _removeNavigationAuthorityListener() {
-    return this._layerBindings?._removeNavigationAuthorityListener;
-  }
-
-  set _removeNavigationAuthorityListener(value) {
-    this._layerBindings._removeNavigationAuthorityListener = value;
-  }
-
-  get _navigationOwnerChangedRemover() {
-    return this._layerBindings?._navigationOwnerChangedRemover;
-  }
-
-  set _navigationOwnerChangedRemover(value) {
-    this._layerBindings._navigationOwnerChangedRemover = value;
-  }
-
-  get _awarenessSelectedHandler() {
-    return this._layerBindings?._awarenessSelectedHandler;
-  }
-
-  set _awarenessSelectedHandler(value) {
-    this._layerBindings._awarenessSelectedHandler = value;
-  }
-
-  get _awarenessClearedHandler() {
-    return this._layerBindings?._awarenessClearedHandler;
-  }
-
-  set _awarenessClearedHandler(value) {
-    this._layerBindings._awarenessClearedHandler = value;
-  }
-
   get _dataManagerUnsubscribe() {
     return this._layerBindings?._dataManagerUnsubscribe;
   }
@@ -129,92 +49,12 @@ export class ShellFacade {
     this._displayBindings._applicationShortcuts = value;
   }
 
-  get _frameRateMonitor() {
-    return this._displayBindings?._frameRateMonitor;
-  }
-
-  set _frameRateMonitor(value) {
-    this._displayBindings._frameRateMonitor = value;
-  }
-
-  get _displayControls() {
-    return this._displayBindings?._displayControls;
-  }
-
-  set _displayControls(value) {
-    this._displayBindings._displayControls = value;
-  }
-
-  get _activeLocationId() {
-    return this._locationNavigation._activeLocationId;
-  }
-
-  set _activeLocationId(value) {
-    this._locationNavigation._activeLocationId = value;
-  }
-
-  get _expandedCityId() {
-    return this._locationNavigation._expandedCityId;
-  }
-
-  set _expandedCityId(value) {
-    this._locationNavigation._expandedCityId = value;
-  }
-
-  get _activePoiIndex() {
-    return this._locationNavigation._activePoiIndex;
-  }
-
-  set _activePoiIndex(value) {
-    this._locationNavigation._activePoiIndex = value;
-  }
-
-  get _currentTarget() {
-    return this._locationNavigation._currentTarget;
-  }
-
-  set _currentTarget(value) {
-    this._locationNavigation._currentTarget = value;
-  }
-
-  get _currentPoi() {
-    return this._locationNavigation._currentPoi;
-  }
-
-  set _currentPoi(value) {
-    this._locationNavigation._currentPoi = value;
-  }
-
-  get _searchedLocationLabel() {
-    return this._locationNavigation._searchedLocationLabel;
-  }
-
-  set _searchedLocationLabel(value) {
-    this._locationNavigation._searchedLocationLabel = value;
-  }
-
-  get _trafficTransitionTimer() {
-    return this._locationNavigation._trafficTransitionTimer;
-  }
-
-  set _trafficTransitionTimer(value) {
-    this._locationNavigation._trafficTransitionTimer = value;
-  }
-
   get _locationLookup() {
     return this._locationNavigation._locationLookup;
   }
 
   set _locationLookup(value) {
     this._locationNavigation._locationLookup = value;
-  }
-
-  get _locationLookupUnsubscribe() {
-    return this._locationNavigation._locationLookupUnsubscribe;
-  }
-
-  set _locationLookupUnsubscribe(value) {
-    this._locationNavigation._locationLookupUnsubscribe = value;
   }
 
   get _locationControls() {
@@ -225,36 +65,12 @@ export class ShellFacade {
     this._locationNavigation._locationControls = value;
   }
 
-  get _locationState() {
-    return this._locationNavigation._locationState;
-  }
-
-  set _locationState(value) {
-    this._locationNavigation._locationState = value;
-  }
-
-  get _globeResetPromise() {
-    return this._locationNavigation._globeResetPromise;
-  }
-
-  set _globeResetPromise(value) {
-    this._locationNavigation._globeResetPromise = value;
-  }
-
   get orbitController() {
     return this._locationNavigation.orbitController;
   }
 
   set orbitController(value) {
     this._locationNavigation.orbitController = value;
-  }
-
-  get _orbitIndicator() {
-    return this._locationNavigation._orbitIndicator;
-  }
-
-  set _orbitIndicator(value) {
-    this._locationNavigation._orbitIndicator = value;
   }
 
   get cockpitView() {
@@ -285,60 +101,12 @@ export class ShellFacade {
     this._navigation._activeLocationSearchGeneration = value;
   }
 
-  get _shareTrackingAcquiringKey() {
-    return this._shareRestoration._shareTrackingAcquiringKey;
-  }
-
-  set _shareTrackingAcquiringKey(value) {
-    this._shareRestoration._shareTrackingAcquiringKey = value;
-  }
-
-  get _shareTrackingNoticeGeneration() {
-    return this._shareRestoration._shareTrackingNoticeGeneration;
-  }
-
-  set _shareTrackingNoticeGeneration(value) {
-    this._shareRestoration._shareTrackingNoticeGeneration = value;
-  }
-
   get _initialShareState() {
     return this._shareRestoration._initialShareState;
   }
 
   set _initialShareState(value) {
     this._shareRestoration._initialShareState = value;
-  }
-
-  get _initialShareNavigationGeneration() {
-    return this._shareRestoration._initialShareNavigationGeneration;
-  }
-
-  set _initialShareNavigationGeneration(value) {
-    this._shareRestoration._initialShareNavigationGeneration = value;
-  }
-
-  get _initialShareRestoreTimeout() {
-    return this._shareRestoration._initialShareRestoreTimeout;
-  }
-
-  set _initialShareRestoreTimeout(value) {
-    this._shareRestoration._initialShareRestoreTimeout = value;
-  }
-
-  get _layerStateCoordinator() {
-    return this._shareRestoration._layerStateCoordinator;
-  }
-
-  set _layerStateCoordinator(value) {
-    this._shareRestoration._layerStateCoordinator = value;
-  }
-
-  get _layerStateRestorePromise() {
-    return this._shareRestoration._layerStateRestorePromise;
-  }
-
-  set _layerStateRestorePromise(value) {
-    this._shareRestoration._layerStateRestorePromise = value;
   }
 
   get _initialShareRestorePromise() {
@@ -349,36 +117,12 @@ export class ShellFacade {
     this._shareRestoration._initialShareRestorePromise = value;
   }
 
-  get _resolveInitialShareRestore() {
-    return this._shareRestoration._resolveInitialShareRestore;
-  }
-
-  set _resolveInitialShareRestore(value) {
-    this._shareRestoration._resolveInitialShareRestore = value;
-  }
-
   get _hasShareState() {
     return this._shareRestoration._hasShareState;
   }
 
   set _hasShareState(value) {
     this._shareRestoration._hasShareState = value;
-  }
-
-  get _initialShareSelectionSuperseded() {
-    return this._shareRestoration._initialShareSelectionSuperseded;
-  }
-
-  set _initialShareSelectionSuperseded(value) {
-    this._shareRestoration._initialShareSelectionSuperseded = value;
-  }
-
-  get _initialShareGestureHandler() {
-    return this._shareRestoration._initialShareGestureHandler;
-  }
-
-  set _initialShareGestureHandler(value) {
-    this._shareRestoration._initialShareGestureHandler = value;
   }
 
   get _visualEffects() {
@@ -405,116 +149,12 @@ export class ShellFacade {
     this._visualSettings._detectionUserOverridden = value;
   }
 
-  get _cockpitVisionMode() {
-    return this._visualSettings._cockpitVisionMode;
-  }
-
-  set _cockpitVisionMode(value) {
-    this._visualSettings._cockpitVisionMode = value;
-  }
-
-  get _cockpitVisionRestore() {
-    return this._visualSettings._cockpitVisionRestore;
-  }
-
-  set _cockpitVisionRestore(value) {
-    this._visualSettings._cockpitVisionRestore = value;
-  }
-
-  get _contactsDetectionRestore() {
-    return this._visualSettings._contactsDetectionRestore;
-  }
-
-  set _contactsDetectionRestore(value) {
-    this._visualSettings._contactsDetectionRestore = value;
-  }
-
-  get _detectionAllocationBtns() {
-    return this._visualSettings._detectionAllocationBtns;
-  }
-
-  set _detectionAllocationBtns(value) {
-    this._visualSettings._detectionAllocationBtns = value;
-  }
-
   get _detectionAllocationPreference() {
     return this._visualSettings._detectionAllocationPreference;
   }
 
   set _detectionAllocationPreference(value) {
     this._visualSettings._detectionAllocationPreference = value;
-  }
-
-  get _styleParameters() {
-    return this._visualSettings._styleParameters;
-  }
-
-  set _styleParameters(value) {
-    this._visualSettings._styleParameters = value;
-  }
-
-  get _irBoostActive() {
-    return this._visualSettings._irBoostActive;
-  }
-
-  set _irBoostActive(value) {
-    this._visualSettings._irBoostActive = value;
-  }
-
-  get _irFogWasEnabled() {
-    return this._visualSettings._irFogWasEnabled;
-  }
-
-  set _irFogWasEnabled(value) {
-    this._visualSettings._irFogWasEnabled = value;
-  }
-
-  get _panelDisclosureControls() {
-    return this._panelChrome._panelDisclosureControls;
-  }
-
-  set _panelDisclosureControls(value) {
-    this._panelChrome._panelDisclosureControls = value;
-  }
-
-  get _hoverPanelControls() {
-    return this._panelChrome._hoverPanelControls;
-  }
-
-  set _hoverPanelControls(value) {
-    this._panelChrome._hoverPanelControls = value;
-  }
-
-  get _cancelMapSourceFocus() {
-    return this._panelChrome._cancelMapSourceFocus;
-  }
-
-  set _cancelMapSourceFocus(value) {
-    this._panelChrome._cancelMapSourceFocus = value;
-  }
-
-  get _cockpitContextCollapsedForDataPanel() {
-    return this._panelChrome._cockpitContextCollapsedForDataPanel;
-  }
-
-  set _cockpitContextCollapsedForDataPanel(value) {
-    this._panelChrome._cockpitContextCollapsedForDataPanel = value;
-  }
-
-  get _cockpitPanelRestore() {
-    return this._panelChrome._cockpitPanelRestore;
-  }
-
-  set _cockpitPanelRestore(value) {
-    this._panelChrome._cockpitPanelRestore = value;
-  }
-
-  get _panelPosition() {
-    return this._panelChrome._panelPosition;
-  }
-
-  set _panelPosition(value) {
-    this._panelChrome._panelPosition = value;
   }
 
   get _panelLayout() {
@@ -541,16 +181,8 @@ export class ShellFacade {
     return this._visualSettings.sharpenEnabled;
   }
 
-  get _bloomStage() {
-    return this._visualEffects.bloomStage;
-  }
-
-  get _sharpenStage() {
-    return this._visualEffects.sharpenStage;
-  }
-
   /** Settle only the search generation that still owns the shared input UI. */
-  _settleLocationSearchUi(generation) {
+  _settleLocationSearchUi(generation, options) {
     return this._navigation._settleLocationSearchUi(...arguments);
   }
 
@@ -565,18 +197,6 @@ export class ShellFacade {
   }
 
   /**
-   * Hand the Directions layer the camera seams its FLY chip needs: the same
-   * immediate-navigation facade voice route flights go through, so there is
-   * one camera owner rather than a second one inside a data layer, the shared
-   * ground-floor read/warm the route dolly flies over, and the app's own toast
-   * so the layer can speak where the rest of the UI speaks.
-   * @returns {void}
-   */
-  _connectDirectionsCamera(...args) {
-    return this._layerBindings._connectDirectionsCamera(...args);
-  }
-
-  /**
    * Creates one CesiumJS PostProcessStage per visual style and registers
    * it with the scene. Each stage starts with intensity 0 (invisible)
    * so crossfade transitions can animate it in later.
@@ -587,43 +207,8 @@ export class ShellFacade {
   }
 
   /**
-   * Single write path for style-stage intensity: keeps `enabled` in
-   * lockstep so zero-intensity stages cost nothing (safe now that the
-   * scope is explicit — see _initStages). The stage enables on the same
-   * frame the first non-zero intensity lands, so crossfades never pop.
-   * @param {Cesium.PostProcessStage} stage - Style post-process stage.
-   * @param {number} value - Intensity in [0, 1].
-   * @returns {void}
-   */
-  _setStageIntensity(stage, value) {
-    return this._visualSettings._setStageIntensity(...arguments);
-  }
-
-  /**
-   * Re-sync every stage's `enabled` flag from its CURRENT intensity.
-   *
-   * The cockpit-vision policy helpers (src/cockpitVisionPolicy.js) are pure
-   * intensity math — they write `uniforms.intensity` directly and know
-   * nothing about the enabled/intensity lockstep _setStageIntensity owns.
-   * Without this sweep a stage the policy raised to 1 would stay DISABLED
-   * and cockpit NVG/FLIR/CRT would render nothing at all. (Inert while the
-   * chain is permanently enabled; load-bearing again once the explicit
-   * scope frees the zero-intensity stages — see _initStages.)
-   * @returns {void}
-   */
-  _syncStagesEnabledFromIntensity() {
-    return this._visualSettings._syncStagesEnabledFromIntensity(...arguments);
-  }
-
-  /**
-   * Contacts-scoped detection (owner playtest 2026-08-18: "when you click on
-   * Contacts, detections should just turn on, and they should stay on in
-   * Cockpit or in third-person tracking inside Contacts").
-   *
-   * The scope is the CONTACTS SESSION, not Cockpit. Cockpit enter/exit and
-   * third-person tracking are moves WITHIN that session and deliberately do not
-   * touch detection — an earlier build hooked this to cockpit enter/exit, which
-   * is exactly what turned detections off when the owner left the cockpit.
+   * Entering Contacts turns detection on. Cockpit entry, exit and third-person tracking
+   * are moves within the Contacts session and leave detection on.
    *
    * Called from `_syncContextModeButtons`, the single funnel every
    * `_contextMode` mutation routes through, and gated on the transaction having
@@ -633,21 +218,6 @@ export class ShellFacade {
    */
   _syncContactsDetection() {
     return this._visualSettings._syncContactsDetection(...arguments);
-  }
-
-  /** IR hot-target boost (owner playtest 2026-08-16): under the luminance-
-   *  mapped NVG/FLIR looks the 3D fleets flip to flat white so contacts read
-   *  HOT instead of vanishing mid-gray; restored when the look exits. The
-   *  EFFECTIVE look is Cockpit's vision override while Cockpit is active
-   *  ('nvg'/'thermal', which can differ from the map preset in BOTH
-   *  directions), otherwise the map preset ('surveillance'/'thermal'). */
-  _syncIrBoost() {
-    return this._visualSettings._syncIrBoost(...arguments);
-  }
-
-  /** Keep Cockpit's exit restore target aligned with the active map preset. */
-  _syncCockpitInheritedStyle() {
-    return this._visualSettings._syncCockpitInheritedStyle(...arguments);
   }
 
   /**
@@ -660,34 +230,6 @@ export class ShellFacade {
   }
 
   /**
-   * Reads the current bloom intensity percentage from the effects controller.
-   * @returns {number} Clamped bloom intensity (0-200).
-   */
-  _getBloomIntensity() {
-    return this._visualSettings._getBloomIntensity(...arguments);
-  }
-
-  /**
-   * Enables or disables the Cesium bloom stage based on both the user toggle
-   * and whether the computed strength exceeds the perceptual threshold (0.06).
-   * @returns {void}
-   */
-  _syncBloomStageEnabled() {
-    return this._visualSettings._syncBloomStageEnabled(...arguments);
-  }
-
-  /**
-   * Maps a bloom intensity percentage to Cesium bloom stage uniforms.
-   * Uses smoothstep easing (Hermite interpolation: 3t^2 - 2t^3) to
-   * produce a perceptually linear glow ramp from zero to full strength.
-   * @param {number} intensity - Bloom intensity percentage (0-200).
-   * @returns {void}
-   */
-  _applyBloomIntensity(intensity) {
-    return this._visualSettings._applyBloomIntensity(...arguments);
-  }
-
-  /**
    * Toggles bloom on/off, syncs button state, and reveals/hides the intensity slider row.
    * @param {boolean} enabled - Whether bloom should be active.
    * @returns {void}
@@ -697,13 +239,13 @@ export class ShellFacade {
   }
 
   /**
-   * Maps a normalized sharpen value (0-1) to the unsharp-mask `amount` uniform.
-   * Range: 0.1 (subtle) to 2.1 (aggressive edge enhancement).
-   * @param {number} val - Normalized sharpen intensity (0.0 to 1.0).
+   * Sets the sharpen amount the Display slider shows and applies it.
+   * @param {number} pct - Sharpen intensity, 0 to 100.
+   * @param {{syncShare?: boolean}} [options]
    * @returns {void}
    */
-  _applySharpenIntensity(val) {
-    return this._visualSettings._applySharpenIntensity(...arguments);
+  _setSharpenIntensity(pct, { syncShare = true } = {}) {
+    return this._visualSettings._setSharpenIntensity(...arguments);
   }
 
   /**
@@ -716,17 +258,24 @@ export class ShellFacade {
   }
 
   /**
-   * Reads and canonicalizes the five-stop density control. The engine derives
-   * Sparse/Balanced/Dense from the same stop.
+   * Sets the five-stop density control, canonicalized; the engine derives
+   * Sparse/Balanced/Dense from the same stop. Without a value it reapplies
+   * the current stop.
+   * @param {number} [pct]
    * @returns {void}
    */
-  _applyDetectionDensityFromUi() {
-    return this._visualSettings._applyDetectionDensityFromUi(...arguments);
+  _setDetectionDensity(pct) {
+    return this._visualSettings._setDetectionDensity(...arguments);
   }
 
-  /** Apply responsive keyhole fade controls from normalized UI percentages. */
-  _applyDetectionFadeFromUi() {
-    return this._visualSettings._applyDetectionFadeFromUi(...arguments);
+  /**
+   * Sets the keyhole fade distance and outside opacity, in percent; either
+   * one left out keeps its current value.
+   * @param {{fadePct?: number, outsideOpacityPct?: number}} [tuning]
+   * @returns {void}
+   */
+  _setDetectionFade(tuning) {
+    return this._visualSettings._setDetectionFade(...arguments);
   }
 
   _syncDetectionUiFromEngine() {
@@ -751,6 +300,9 @@ export class ShellFacade {
   _setHudVariant(variantName) {
     return this._visualSettings._setHudVariant(...arguments);
   }
+  _setHudStyle(styleName) {
+    return this._visualSettings._setHudStyle(...arguments);
+  }
 
   _setCyberSonarEnabled(enabled) {
     return this._visualSettings._setCyberSonarEnabled(...arguments);
@@ -772,31 +324,6 @@ export class ShellFacade {
   }
 
   /**
-   * Applies preset defaults (bloom, sharpen, shader uniforms, HUD variant)
-   * when a military-class style (CRT, NVG, FLIR) is selected. Does nothing
-   * for styles without entries in STYLE_PRESET_DEFAULTS.
-   * @param {string} styleName - The style whose defaults to apply.
-   * @returns {void}
-   */
-  _applyStylePresetDefaults(styleName) {
-    return this._visualSettings._applyStylePresetDefaults(...arguments);
-  }
-
-  /**
-   * Apply a detection preset's density and mode through the real UI path.
-   *
-   * Deliberately does NOT consult `_detectionUserOverridden` — the CALLER owns
-   * that decision. The style path checks it (an explicit Sparse/Off must
-   * survive a style switch); Cockpit entry does not (owner: detection is on in
-   * the cockpit "regardless").
-   * @param {{mode?: string, densityPct?: number}} det Preset detection config.
-   * @returns {void}
-   */
-  _applyDetectionPreset(det) {
-    return this._visualSettings._applyDetectionPreset(...arguments);
-  }
-
-  /**
    * Applies the global post-processing baseline (GLOBAL_POST_DEFAULTS) at
    * startup before any share-link restore runs. Sets bloom, sharpen, HUD,
    * and detection to their factory defaults.
@@ -804,23 +331,6 @@ export class ShellFacade {
    */
   _applyGlobalPostDefaults() {
     return this._visualSettings._applyGlobalPostDefaults(...arguments);
-  }
-
-  /**
-   * Detection as a DURABLE preference, for serialization into a share link.
-   *
-   * While Contacts is active it OWNS detection and forces Dense @ 75%. That is
-   * a session-scoped override, not something the operator chose: it is undone
-   * verbatim on deactivation. Serializing the forced values shipped a link that
-   * pinned Dense @ 75% on the recipient — as a durable preference, with no
-   * Contacts mode present to explain or undo it — even though the author's own
-   * setting was (say) OFF @ 50%. Publish what deactivation would restore.
-   *
-   * `_contactsDetectionRestore` is exactly that snapshot and is null whenever
-   * Contacts does not own detection, so the live values are used normally.
-   */
-  _shareableDetectionState() {
-    return this._visualSettings._shareableDetectionState(...arguments);
   }
 
   /** Current shareable visual preferences; subscriptions include an initial snapshot. */
@@ -844,52 +354,10 @@ export class ShellFacade {
 
   /**
    * Initializes panel collapse buttons and restores persisted collapsed state.
-   * Also sets up hover-expand behavior for the style presets and location bar panels.
    * @returns {void}
    */
   _initPanelChrome() {
     return this._panelChrome._initPanelChrome(...arguments);
-  }
-
-  /**
-   * Collapses the nearest expanded panel that owns keyboard focus on Escape.
-   * Nested panels consume the event first, so one key closes one level and
-   * returns focus to that level's disclosure. If Escape was pressed on the
-   * disclosure itself, remove focus after closing so the collapsed button does
-   * not keep a stale keyboard ring.
-   * @param {KeyboardEvent} event - Candidate Escape key event.
-   * @param {string} panelId - Collapsible panel containing the listener.
-   * @returns {boolean} Whether this panel handled the key.
-   */
-  _collapsePanelOnEscape(event, panelId) {
-    return this._panelChrome._collapsePanelOnEscape(...arguments);
-  }
-
-  /**
-   * Allows either command-dock tray to remain open until explicitly unpinned.
-   * Both trays may be pinned; transient and error trays stack above them.
-   * @returns {void}
-   */
-  _initCommandDockPins() {
-    return this._panelChrome._initCommandDockPins(...arguments);
-  }
-
-  /**
-   * Tracks the live pinned-tray height so a hovered sibling can stack above it
-   * without hardcoded content dimensions.
-   * @returns {void}
-   */
-  _initCommandDockTrayMetrics() {
-    return this._panelChrome._initCommandDockTrayMetrics(...arguments);
-  }
-
-  /**
-   * Writes each pinned tray height and their combined stack height as CSS
-   * variables. The most recently pinned tray forms the upper level.
-   * @returns {void}
-   */
-  _updateCommandDockTrayStack() {
-    return this._panelChrome._updateCommandDockTrayStack(...arguments);
   }
 
   /**
@@ -899,10 +367,6 @@ export class ShellFacade {
    */
   _maybeNotifyLayoutReset() {
     return this._panelChrome._maybeNotifyLayoutReset(...arguments);
-  }
-
-  _persistAwarenessSelection(...args) {
-    return this._layerBindings._persistAwarenessSelection(...args);
   }
 
   /**
@@ -915,22 +379,12 @@ export class ShellFacade {
     return this._layerBindings.attachDataManager(...args);
   }
 
-  _handleShareTrackingRestoreStatus(result) {
-    return this._shareRestoration._handleShareTrackingRestoreStatus(
-      ...arguments,
-    );
-  }
-
   get _contextMode() {
     return this._contextControls?._contextMode ?? null;
   }
 
   get _contextModeChanging() {
     return this._contextControls?._contextModeChanging ?? false;
-  }
-
-  get _preservePanelStateDuringLayerClear() {
-    return this._contextControls?._preservePanelStateDuringLayerClear ?? false;
   }
 
   _runUserFacingContextAction(...args) {
@@ -949,25 +403,12 @@ export class ShellFacade {
     return this._radioControls?._setCockpitDisclosure?.(...args);
   }
 
-  _setRadioDisclosure(...args) {
-    return this._radioControls?._setRadioDisclosure?.(...args);
-  }
-
-  _syncContextRadioLauncherState(...args) {
-    return this._radioControls?._syncContextRadioLauncherState?.(...args);
+  _cockpitDisclosureOpen(kind) {
+    return Boolean(this._radioControls?._cockpitDisclosureOpen?.(kind));
   }
 
   _renderRadioState(...args) {
     return this._radioControls?._renderRadioState?.(...args);
-  }
-
-  /**
-   * Returns the versioned localStorage key for a panel's collapsed state.
-   * @param {string} panelId - DOM id of the panel.
-   * @returns {string} localStorage key.
-   */
-  _panelCollapseStorageKey(panelId) {
-    return this._panelPosition._panelCollapseStorageKey(panelId);
   }
 
   /**
@@ -988,6 +429,15 @@ export class ShellFacade {
    */
   _savePanelCollapsedState(panelId, collapsed) {
     return this._panelChrome._savePanelCollapsedState(...arguments);
+  }
+
+  /**
+   * Hold panel collapsed-state persistence while a guided flow (such as the
+   * Hosted tour) opens panels on the user's behalf. Returns the release.
+   * @returns {() => void}
+   */
+  suspendPanelPersistence() {
+    return this._panelChrome.suspendPanelPersistence();
   }
 
   /**
@@ -1046,13 +496,14 @@ export class ShellFacade {
   }
 
   /**
-   * Updates collapse button glyphs based on panel state. Right-rail panels
-   * use directional arrows; left-stack panels use +/- symbols.
-   * @param {HTMLElement} panelEl - The panel DOM element.
+   * Presents a panel's state, merged over what it shows now; its root and
+   * buttons draw it from the panel chrome store.
+   * @param {HTMLElement|string} panelOrId - The panel or its id.
+   * @param {object} [patch] - The state that changes.
    * @returns {void}
    */
-  _syncPanelCollapseButton(panelEl) {
-    return this._panelChrome._syncPanelCollapseButton(...arguments);
+  _presentPanel(panelOrId, patch) {
+    return this._panelChrome._presentPanel(...arguments);
   }
 
   _buildSharePanelState() {
@@ -1081,21 +532,18 @@ export class ShellFacade {
     return this._visualSettings.celestialRingEnabled;
   }
 
-  setOrbit(...args) {
-    return this._locationNavigation.setOrbit(...args);
-  }
-
   /**
    * Reads global context mode state for voice/state-sync consumers.
-   * @returns {{mode: 'flights'|'space-missions'|null, active: boolean, changing: boolean, entering: 'flights'|'space-missions'|null, snapshotCaptured: boolean}}
+   * @returns {{mode: 'flights'|null, active: boolean, changing: boolean, entering: 'flights'|null, snapshotCaptured: boolean}}
    */
   getContextModeState(...args) {
     return this._contextControls?.getContextModeState(...args);
   }
 
   /**
-   * Sets global context mode (Contacts / Space Missions / off) for voice.
-   * @param {'contacts'|'space-missions'|'off'|null} mode - Requested context target.
+   * Sets global context mode (Contacts / off) for voice. Space Missions is
+   * an ordinary layer, not a Context mode.
+   * @param {'contacts'|'off'|null} mode - Requested context target.
    * @param {object} [options]
    * @param {string|Symbol|null} [options.notificationToken]
    * @param {AbortSignal|null} [options.signal]
@@ -1105,7 +553,7 @@ export class ShellFacade {
    *   lane. Cockpit choreography calls this facade INTERNALLY for its own
    *   enter/rollback steps; those transitions are not a Context request by the
    *   operator and must stay inert, so they pass `false`.
-   * @returns {Promise<{ok:boolean, mode:'flights'|'space-missions'|null, active:boolean, action:string, error?:string}>}
+   * @returns {Promise<{ok:boolean, mode:'flights'|null, active:boolean, action:string, error?:string}>}
    */
   setContextMode(...args) {
     return this._contextControls?.setContextMode(...args);
@@ -1117,24 +565,6 @@ export class ShellFacade {
    */
   getCockpitState(...args) {
     return this._cockpitCoordinator.getCockpitState(...args);
-  }
-
-  /**
-   * Point Cockpit entry at a requested contact layer before it enters.
-   *
-   * Reuses the filtered Context navigation NEXT already uses, so "cockpit in
-   * that military helicopter" lands on the same contact "next military
-   * helicopter" would. Cockpit flies aircraft only; vessel and installation
-   * layers are refused by name rather than silently ignored.
-   * @param {object} options Retarget request.
-   * @param {string} options.targetLayer Requested contact layer.
-   * @param {string|null} options.aircraftClass Optional class filter.
-   * @param {{layerId: string}|null} options.currentTarget Current tracker.
-   * @param {{layerId: string}|null} options.selectedTarget Pending selection.
-   * @returns {{ok: boolean, retargeted?: boolean, error?: string}} Outcome.
-   */
-  _retargetCockpitEntryLayer(...args) {
-    return this._cockpitCoordinator._retargetCockpitEntryLayer(...args);
   }
 
   /**
@@ -1185,23 +615,6 @@ export class ShellFacade {
     return this._recording.setRecordingMode(enabled, options);
   }
 
-  /** Reveal the map-only parameter surface in the standard Display scroll owner. */
-  _revealStyleParameters() {
-    return this._visualSettings._revealStyleParameters(...arguments);
-  }
-
-  /**
-   * Enqueues a smooth intensity transition for a shader stage. The animation
-   * loop interpolates from `fromValue` to `toValue` over TRANSITION_DURATION_MS.
-   * @param {string} styleName - Name of the shader stage to transition.
-   * @param {number} fromValue - Starting intensity (typically current value).
-   * @param {number} toValue - Target intensity (0.0 to fade out, 1.0 to fade in).
-   * @returns {void}
-   */
-  _startTransition(styleName, fromValue, toValue) {
-    return this._visualSettings._startTransition(...arguments);
-  }
-
   /**
    * Sample the manager's layer set and paint the global loading chip.
    * Driven by manager events AND by a ticker, because the underlying state
@@ -1220,101 +633,30 @@ export class ShellFacade {
   }
 
   /**
-   * 500 ms DOM ticker for the traffic sync chip (was per-frame). It also
-   * polls the loading chip as a safety net: a camera-driven layer can flip
-   * its own `stats.loading` without emitting a manager event, and that is
-   * the one loading start the event path cannot see.
+   * DOM ticker, every 100 ms: the traffic sync chip on each tick while busy,
+   * otherwise every 500 ms; the loading chip every 500 ms as a safety net,
+   * since a camera-driven layer can flip its own `stats.loading` without a
+   * manager event.
    */
   _startTrafficChipTicker() {
     return this._feedback._startTrafficChipTicker();
-  }
-
-  /**
-   * Self-stopping 60 ms ticker for the global loading chip.
-   *
-   * The chip used to ride the style rAF loop, which perf wave 2 made
-   * self-stopping — leaving the chip frozen mid-state whenever no crossfade
-   * or animated shader was running (it would never reveal, never cross the
-   * long-load threshold, and never dwell out). Its reducer
-   * (src/loadingFeedback.js) is time-driven, so it needs real ticks; it is
-   * also pure DOM, so it takes NO governor hold and requests no render.
-   * Armed by _updateGlobalLoadingFeedback whenever loading leaves idle or a
-   * universal notice begins, and stops once both have settled.
-   * (rebase 2026-08-16: main's loading chip vs wave 2's stopped loop)
-   * @returns {void}
-   */
-  _armLoadingFeedbackTicker() {
-    return this._feedback._armLoadingFeedbackTicker();
-  }
-
-  /** Stop the loading-chip ticker if it is running. Idempotent. */
-  _stopLoadingFeedbackTicker() {
-    return this._feedback._stopLoadingFeedbackTicker();
   }
 
   subscribeLocationSearch(...args) {
     return this._locationNavigation.subscribeLocationSearch(...args);
   }
 
-  _handleLocationSearchState(...args) {
-    return this._locationNavigation._handleLocationSearchState(...args);
-  }
-
-  _initLocationBar(...args) {
-    return this._locationNavigation._initLocationBar(...args);
-  }
-
-  _beginWorldJumpTransition(...args) {
-    return this._locationNavigation._beginWorldJumpTransition(...args);
-  }
-
-  _endWorldJumpTransition(...args) {
-    return this._locationNavigation._endWorldJumpTransition(...args);
-  }
-
-  _flyWithTransition(...args) {
-    return this._locationNavigation._flyWithTransition(...args);
-  }
-
-  _onCityPillClick(...args) {
-    return this._locationNavigation._onCityPillClick(...args);
-  }
-
-  _onPoiClick(...args) {
-    return this._locationNavigation._onPoiClick(...args);
-  }
-
-  _expandPOIRow(...args) {
-    return this._locationNavigation._expandPOIRow(...args);
-  }
-
-  _collapsePOIRow(...args) {
-    return this._locationNavigation._collapsePOIRow(...args);
-  }
-
-  _updatePoiHighlight(...args) {
-    return this._locationNavigation._updatePoiHighlight(...args);
-  }
-
-  clearSearchedLocation(...args) {
-    return this._locationNavigation.clearSearchedLocation(...args);
-  }
-
-  _setActiveLocation(...args) {
-    return this._locationNavigation._setActiveLocation(...args);
-  }
-
-  _updateLocationMiniStatus(...args) {
-    return this._locationNavigation._updateLocationMiniStatus(...args);
+  _initLocationControls(...args) {
+    return this._locationNavigation._initLocationControls(...args);
   }
 
   /**
-   * Updates the collapsed mini-status readout with the active style label.
+   * Publishes the active style, which the scene chrome and Visual show.
    * @param {string} [styleName=this.activeStyle] - Style name to display.
    * @returns {void}
    */
-  _updateStyleMiniStatus(styleName = this.activeStyle) {
-    return this._visualSettings._updateStyleMiniStatus(...arguments);
+  _publishActiveStyle(styleName = this.activeStyle) {
+    return this._visualSettings._publishActiveStyle(...arguments);
   }
 
   _initOrbit(...args) {
@@ -1343,6 +685,11 @@ export class ShellFacade {
     return this._locationNavigation.resetToGlobeView(...args);
   }
 
+  /** Back to live, at the view the app started from (the title's logo). */
+  returnToStart() {
+    return this._locationNavigation.returnToStart();
+  }
+
   /**
    * Displays a temporary toast notification for 2 seconds.
    * @param {string} message - Text to show in the toast.
@@ -1350,11 +697,6 @@ export class ShellFacade {
    */
   _showToast(message) {
     return this._feedback._showToast(message);
-  }
-
-  /** One 3D toggle drives BOTH aircraft layers (commercial + military) so all planes flip together. */
-  _setModels3dParams(...args) {
-    return this._aircraftDisplay._setModels3dParams(...args);
   }
 
   _syncModels3dFromLayerState(...args) {
@@ -1375,10 +717,6 @@ export class ShellFacade {
 
   _setModels3dMode(...args) {
     return this._aircraftDisplay._setModels3dMode(...args);
-  }
-
-  _syncModels3dButtonState(...args) {
-    return this._aircraftDisplay._syncModels3dButtonState(...args);
   }
 
   /**
@@ -1446,9 +784,5 @@ export class ShellFacade {
   /** Whether a share link was used to load the page */
   get hasShareState() {
     return !!this._hasShareState;
-  }
-
-  _settleInitialShareRestore(result) {
-    return this._shareRestoration._settleInitialShareRestore(...arguments);
   }
 }

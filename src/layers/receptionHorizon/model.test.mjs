@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { destinationPointDeg } from '../alpr/model.js';
+import { destinationPoint } from '../../geoDistance.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import {
   createHorizonModel,
@@ -16,7 +16,7 @@ const ANTENNA = Object.freeze({ lat: 30.2672, lon: -97.7431 });
 
 /** A fix `rangeKm` from the antenna on `bearingDeg`. */
 function fixAt(bearingDeg, rangeKm, altitudeFt = 30_000, extra = {}) {
-  const { latitude, longitude } = destinationPointDeg(
+  const { lat, lon } = destinationPoint(
     ANTENNA.lat,
     ANTENNA.lon,
     bearingDeg,
@@ -24,8 +24,8 @@ function fixAt(bearingDeg, rangeKm, altitudeFt = 30_000, extra = {}) {
   );
   return {
     icao: 'abc123',
-    lat: latitude,
-    lon: longitude,
+    lat,
+    lon,
     altitudeFt,
     onGround: false,
     at: 1_000,
@@ -239,11 +239,8 @@ test('moving the antenna rebuilds the horizon around the new centre', () => {
   );
 
   // 100 km east of the old antenna: the same fix is now ~100 km away.
-  const moved = destinationPointDeg(ANTENNA.lat, ANTENNA.lon, 90, 100_000);
-  assert.equal(
-    model.setAntenna({ lat: moved.latitude, lon: moved.longitude }),
-    true,
-  );
+  const moved = destinationPoint(ANTENNA.lat, ANTENNA.lon, 90, 100_000);
+  assert.equal(model.setAntenna({ lat: moved.lat, lon: moved.lon }), true);
   const rebuilt = model.snapshot();
   assert.ok(Math.abs(rebuilt.farthest.rangeKm - 100) < 1);
   assert.equal(rebuilt.counted, 1);
