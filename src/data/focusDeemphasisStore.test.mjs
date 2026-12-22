@@ -1,5 +1,5 @@
 /**
- * A host's own focus state store, keyed by integers and kept in arrays of
+ * A focus state store passed in, keyed by integers and kept in arrays of
  * its own behind one reused view, drives the same focus as the default
  * WeakMap keyed by sprite objects: every result bit for bit, frame by frame.
  */
@@ -145,7 +145,7 @@ function writeBackStore(capacity) {
   };
 }
 
-/** A Map keyed by integers, with no `begin`: Core's own objects kept. */
+/** A Map keyed by integers, with no `begin`: the focus objects kept as given. */
 function mapStore(capacity) {
   const map = new Map();
   const counts = { begins: 0, sets: 0, deletes: 0 };

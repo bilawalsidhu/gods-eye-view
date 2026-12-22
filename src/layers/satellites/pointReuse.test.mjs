@@ -1,5 +1,5 @@
 /**
- * A host with no object per dot hands out ONE reused point
+ * A rendering with no object per dot hands out ONE reused point
  * (testSupport/reusedPoint.mjs): `_pointPosition`'s view is re-aimed on
  * every call and NaN after any other. The view sprites and the station
  * model, run over their scenes against such a rendering, hand out exactly

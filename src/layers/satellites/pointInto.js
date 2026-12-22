@@ -1,7 +1,7 @@
 /**
  * A satellite dot's position read into the caller's own vector, for code that
  * keeps it while it asks for other dots, steps the catalog or waits a frame.
- * A host may answer `_pointPosition` with one view it re-aims on every call,
+ * A rendering may answer `_pointPosition` with one view it re-aims on every call,
  * so its object is never kept.
  */
 

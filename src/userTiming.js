@@ -1,6 +1,6 @@
 /**
  * @module userTiming
- * @description The switch for the User Timing measures Core takes of its own
+ * @description The switch for the User Timing measures the globe takes of its own
  * work: the detection overlay's phases (`detection:*`,
  * data/detectionPhases.js) and the wildlife layer's camera work
  * (`wildlife-sightings:*`, layers/wildlifeSightings/performance.js). They are
@@ -15,7 +15,7 @@ import { useWildlifeTimeline } from './layers/wildlifeSightings/performance.js';
 export { useDetectionPhaseTimeline, useWildlifeTimeline };
 
 /**
- * Take Core's measures into `next` (a page's or worker's `performance`), or
+ * Take these measures into `next` (a page's or worker's `performance`), or
  * none (null, the default), until `until` on `next.now()`: past it they stop
  * and are cleared by themselves. The same timeline again only moves the end.
  * @param {Performance|null} next

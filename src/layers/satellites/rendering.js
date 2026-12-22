@@ -893,9 +893,9 @@ export function createRendering({
   /**
    * Where a dot is drawn (ECEF), copied into the caller's `out` (x, y, z, in
    * that order): true, or false with `out` untouched when it has none (where
-   * `_pointPosition` answers null). The form a host that keeps no object per
-   * dot implements: what a caller keeps is its own. Such a host may answer
-   * `_pointPosition` with one view it re-aims on every call, so Core code
+   * `_pointPosition` answers null). The form a rendering that keeps no object per
+   * dot implements: what a caller keeps is its own. Such a rendering may answer
+   * `_pointPosition` with one view it re-aims on every call, so code
    * that keeps a position past another read reads it here (`pointInto`).
    * @param {number} noradId
    * @param {{x: number, y: number, z: number}} out

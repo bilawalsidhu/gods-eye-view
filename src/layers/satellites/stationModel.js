@@ -837,7 +837,7 @@ export function createStationModel(
     suppress,
   ) {
     if (noradId === norad) return;
-    // The dot read into the scan's own vector, never the host's object.
+    // The dot read into the scan's own vector, never the rendering's object.
     if (!pointInto(parts.rendering, noradId, scratchCompanion)) return;
     const entry = layerState._catalog.get(noradId);
     if (entry?.group === 'dense') return;

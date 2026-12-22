@@ -1,6 +1,6 @@
 /**
  * A catalog entry is valid until the catalog's next read or step (state.js):
- * a host may answer `get` with one reused view. The layer's own tests run
+ * a catalog may answer `get` with one reused view. The layer's own tests run
  * here again with every catalog the layer reads lending its entries
  * (src/testSupport/leasedCatalog.mjs): poisoned once stale, and then as one
  * re-aimed object. A reader that keeps an entry past its turn fails them.

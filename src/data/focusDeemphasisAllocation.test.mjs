@@ -1,7 +1,7 @@
 /**
  * Advancing every sprite's focus each pass, a target on screen, allocates
  * nothing once settled: sampled in a predictable V8 of the file's own
- * (testSupport/predictableV8.mjs). The same with a host's own state store,
+ * (testSupport/predictableV8.mjs). The same with a state store of its own,
  * keyed by integers and kept in arrays behind one reused view.
  */
 import assert from 'node:assert/strict';
@@ -96,7 +96,7 @@ allocationTest(
 allocationTest(
   'advancing thousands of sprites kept in a store of integer keys allocates nothing once settled',
   async () => {
-    // The host's store: each key's fields in arrays, through one view of
+    // The store: each key's fields in arrays, through one view of
     // plain fields, loaded on get and written back on the next get or begin.
     const factor = new Float64Array(N);
     const desired = new Float64Array(N);

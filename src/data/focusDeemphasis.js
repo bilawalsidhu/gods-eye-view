@@ -40,29 +40,29 @@ const _spriteStates = new WeakMap();
 
 /**
  * Where per-sprite focus state is kept. By default a module WeakMap keyed by
- * the sprite object; a host may pass its own store, keyed by any value it
+ * the sprite object; a caller may pass its own store, keyed by any value it
  * chooses (an integer, say), to `advanceSpriteFocus` (`input.focusStates`),
  * `spriteFocusAtRest` and `forgetSpriteFocus`. The same key and store must be
  * given to all three for one sprite.
  *
  * - `get(key)` returns the key's state, or `undefined` when it has none. The
  *   state is an object whose five fields (`factor`, `desired`,
- *   `transitionFrom`, `transitionStartMs`, `wasFarther`) Core reads and
+ *   `transitionFrom`, `transitionStartMs`, `wasFarther`) the focus code reads and
  *   writes in place. It may be one view reused across keys, valid until the
  *   next `get` or `begin` (a store may write a view's fields back to its own
  *   storage then).
  * - `begin(key)`, optional, starts a state for a key that has none and
- *   returns its writable object (it may be the same reused view). Core then
+ *   returns its writable object (it may be the same reused view). The focus code then
  *   writes the five initial fields, in the order above, and does not call
  *   `set`. A store whose states are views needs `begin`.
  * - `set(key, state)` is called, only when the store has no `begin`, with a
- *   new state object whose fields Core has already filled. Core goes on
+ *   new state object whose fields are already filled. The focus code goes on
  *   writing that same object during the call, so such a store keeps the
  *   object itself (as a `Map` does) and returns it from `get`.
- * - `delete(key)` drops the key's state; Core may call it after writing the
+ * - `delete(key)` drops the key's state; it may be called after writing the
  *   state in the same call.
  *
- * Core never keeps a state object past the call that got it.
+ * No state object is kept past the call that got it.
  * @typedef {object} FocusStateStore
  * @property {(key: any) => object|undefined} get
  * @property {(key: any, state: object) => unknown} set

@@ -9,7 +9,7 @@ function* oneStage() {
   return 0;
 }
 
-test("one switch turns Core's measures on and off, clearing them as it stops", (t) => {
+test('one switch turns the measures on and off, clearing them as it stops', (t) => {
   const measured = [];
   const cleared = [];
   const timeline = {
