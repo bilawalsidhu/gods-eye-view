@@ -14,7 +14,13 @@ import {
   distanceKm,
   resolveArea,
 } from '../area.js';
-import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
+import {
+  DEFAULT_LIMIT,
+  LIMIT_SCHEMA,
+  capRows,
+  countNoun,
+  isoTime,
+} from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import {
   getRegisteredTransitFeed,
@@ -32,6 +38,13 @@ const MAX_SYSTEMS = 3;
  * (ten cover central Toyama), so a smaller area cannot separate them.
  */
 const MAX_TRANSIT_FEEDS = 12;
+/** Transit feeds left out that an answer names; it counts the rest. */
+const MAX_SKIPPED_NAMED = 8;
+/**
+ * JSON size an answer of the default length is kept under, by returning fewer
+ * rows: a chat drops a tool's whole answer past 12,000 bytes.
+ */
+const TRANSIT_ANSWER_BYTES = 11_000;
 
 const round = (value, digits) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
@@ -162,6 +175,19 @@ const lineKey = (name) =>
     .trim()
     .toLowerCase()
     .replace(/\s+line$/, '');
+
+/** What a transit feed's licence asks an answer to say with its vehicles. */
+const credit = (feed, { dataMs }) => ({
+  operator: feed.operator ?? null,
+  attribution: feed.attribution ?? null,
+  license: feed.license ?? null,
+  ...(feed.licenseUrl ? { license_url: feed.licenseUrl } : {}),
+  // The link and date some licences ask a credit to carry.
+  ...(feed.sourceUrl ? { source_url: feed.sourceUrl } : {}),
+  ...(feed.creditDated === true
+    ? { data_date: isoTime(dataMs)?.slice(0, 10) }
+    : {}),
+});
 
 export const getTransitVehicles = defineTool({
   name: 'get_transit_vehicles',
@@ -296,7 +322,14 @@ export const getTransitVehicles = defineTool({
       .filter(
         ({ vehicle, route }) =>
           !wanted ||
-          [route, vehicle.label].some((name) => lineKey(name) === wanted),
+          [
+            route,
+            vehicle.label,
+            // The raw id too where the line is only that id without its zeros.
+            ...(vehicle.routeId?.replace(/^0+/, '') === route
+              ? [vehicle.routeId]
+              : []),
+          ].some((name) => lineKey(name) === wanted),
       )
       .map(({ feed, vehicle, route }) => ({
         feed: feed.name,
@@ -337,40 +370,63 @@ export const getTransitVehicles = defineTool({
             `${countNoun(staleFeeds, 'feed')} stale; positions may be out of date`,
           ]
         : []),
-      ...skippedNote(skipped, (feed) => feed.name),
+      ...(skipped.length
+        ? [
+            `${skipped.length} more not searched: ` +
+              skipped
+                .slice(0, MAX_SKIPPED_NAMED)
+                .map((feed) => feed.name)
+                .join(', ') +
+              (skipped.length > MAX_SKIPPED_NAMED ? ' and others' : '') +
+              '; use a smaller area or give a feed_id',
+          ]
+        : []),
     ];
     const line = args.route ?? args.route_id;
     const what = line ? ` on route ${line}` : '';
-    return {
-      summary:
-        `${countNoun(rows.length, 'transit vehicle')}${what} in ${area.label}` +
-        (notes.length ? ` (${notes.join('; ')}).` : '.'),
-      data: {
-        view: suggestView(services, { area, layers: ['transit'] }),
-        ...capRows(rows, args.limit),
-        stale: staleFeeds > 0,
-        expired_positions_dropped: expired,
-        feeds_not_searched: skipped.map((feed) => feed.name),
-        feeds: feeds.map((feed, index) => ({
-          name: feed.name,
-          status:
-            results[index].status === 'rejected'
-              ? 'unavailable'
-              : results[index].value.stale
-                ? 'stale'
-                : 'current',
-          operator: feed.operator ?? null,
-          attribution: feed.attribution ?? null,
-          license: feed.license ?? null,
-          ...(feed.licenseUrl ? { license_url: feed.licenseUrl } : {}),
-          // The link and date some licences ask a credit to carry.
-          ...(feed.sourceUrl ? { source_url: feed.sourceUrl } : {}),
-          ...(feed.creditDated === true && results[index].value
-            ? { data_date: isoTime(results[index].value.dataMs)?.slice(0, 10) }
-            : {}),
-        })),
-      },
+    const summary =
+      `${countNoun(rows.length, 'transit vehicle')}${what} in ${area.label}` +
+      (notes.length ? ` (${notes.join('; ')}).` : '.');
+    const view = suggestView(services, { area, layers: ['transit'] });
+    const matched = new Set(rows.map((row) => row.feed_id));
+    const answer = (limit) => {
+      const capped = capRows(rows, limit);
+      return {
+        summary,
+        data: {
+          view,
+          ...capped,
+          stale: staleFeeds > 0,
+          expired_positions_dropped: expired,
+          feeds_not_searched_total: skipped.length,
+          feeds_not_searched: skipped
+            .slice(0, MAX_SKIPPED_NAMED)
+            .map(({ id, name }) => ({ id, name })),
+          feeds: feeds.map((feed, index) => ({
+            id: feed.id,
+            name: feed.name,
+            status:
+              results[index].status === 'rejected'
+                ? 'unavailable'
+                : results[index].value.stale
+                  ? 'stale'
+                  : 'current',
+            // A feed none of whose vehicles are counted needs no credit.
+            ...(matched.has(feed.id) ? credit(feed, results[index].value) : {}),
+          })),
+        },
+      };
     };
+    let limit = Math.min(args.limit ?? DEFAULT_LIMIT, rows.length);
+    let result = answer(limit);
+    while (
+      limit > 1 &&
+      limit <= DEFAULT_LIMIT &&
+      new TextEncoder().encode(JSON.stringify(result)).length >
+        TRANSIT_ANSWER_BYTES
+    )
+      result = answer((limit -= 1));
+    return result;
   },
 });
 

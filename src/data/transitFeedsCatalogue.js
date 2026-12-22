@@ -591,7 +591,7 @@ export const CATALOGUE_TRANSIT_FEED_ROWS = [
       156: '15',
     },
     terms: {
-      note: 'Keyless feed on chisinau-rt-feed.gtfs.ro, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. Trolleybus lines and line numbers are those the operator’s routes.txt gives each route id (read 2026-12-21). 409 vehicles on 2026-11-13.',
+      note: 'Keyless feed on chisinau-rt-feed.gtfs.ro, listed in the Mobility Database as this operator’s vehicle positions. Shipped on the same basis as Metro Transit and OVapi, and credited as a courtesy; switch it off if the operator objects. Trolleybus lines and line numbers are those the operator’s routes.txt gives each route id (read 2026-12-21). The feed was empty at night when checked, so its live ids are not yet compared with that file. 409 vehicles on 2026-11-13.',
     },
   },
   {

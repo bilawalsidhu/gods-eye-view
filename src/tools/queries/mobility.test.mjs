@@ -5,6 +5,10 @@ import {
   getTransitFeed,
   publicTransitCatalog,
 } from '../../data/transitFeeds.js';
+import {
+  TEXT_TOOL_MAX_BYTES,
+  boundedToolResult,
+} from '../../voice/textProtocol.js';
 import { GBFS_CITY_REGISTRY } from '../../layers/bikeshare/registry.js';
 
 const system = (id, city, centerLat, centerLon) => ({
@@ -298,6 +302,7 @@ test('transit vehicles come from nearby feeds and can be limited to a route', as
   });
   assert.deepEqual(all.data.feeds, [
     {
+      id: 'capmetro',
       name: 'CapMetro',
       status: 'current',
       operator: 'Capital Metro',
@@ -459,12 +464,74 @@ test('a feed_id that is unknown or elsewhere is not reported as missing coverage
   );
 });
 
-test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {
-  const source = transit({
-    ok: true,
-    status: 200,
-    json: async () => ({ vehicles: [], feedTimestamp: 1767225600 }),
+test('a zero-padded raw route id finds the line it pads', async () => {
+  const edmonton = { 'ets-edmonton': [['bus', '005']] };
+  for (const route of ['5', '005'])
+    assert.deepEqual(await askTransit(edmonton, { route }), ['bus'], route);
+});
+
+test('a wide transit answer keeps its rows and credits within a chat reply, and names feeds left out by id', async () => {
+  const all = publicTransitCatalog();
+  const source = {
+    getFeeds: async () => all,
+    requestSnapshot: async (id) => {
+      const { center } = getTransitFeed(id);
+      const vehicles = Array.from({ length: 30 }, (_, index) => ({
+        id: `${id}-vehicle-${index}`,
+        lat: center.lat,
+        lon: center.lon,
+        routeId: `internal-route-key-${index}`,
+        tripId: `trip-${'x'.repeat(60)}-${index}`,
+        label: `Vehicle label ${index}`,
+        status: 'IN_TRANSIT_TO',
+        occupancy: 'FEW_SEATS_AVAILABLE',
+        timestamp: 1767225600,
+      }));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ vehicles, feedTimestamp: 1767225600 }),
+      };
+    },
+  };
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: source, clock },
   });
+  const area = { lat: 46.6, lon: 2.4, radius_km: 500 };
+  const result = await catalog.call('get_transit_vehicles', { area });
+  const kept = boundedToolResult({ ok: true, ...result }, TEXT_TOOL_MAX_BYTES);
+  assert.ok(Array.isArray(kept.data.rows) && kept.data.rows.length > 0);
+  assert.equal(kept.data.returned, kept.data.rows.length);
+  assert.equal(kept.data.truncated, true);
+  assert.equal(kept.data.total, 12 * 30);
+  for (const row of kept.data.rows) {
+    const credit = kept.data.feeds.find((entry) => entry.id === row.feed_id);
+    assert.ok(credit.attribution && credit.license, row.feed_id);
+  }
+  const [left] = kept.data.feeds_not_searched;
+  assert.ok(kept.data.feeds_not_searched_total > 50);
+  assert.match(result.summary, /or give a feed_id/);
+  const next = await catalog.call('get_transit_vehicles', {
+    area,
+    feed_id: left.id,
+  });
+  assert.equal(next.data.feeds[0].name, left.name);
+  const more = await catalog.call('get_transit_vehicles', { area, limit: 60 });
+  assert.equal(more.data.rows.length, 60, 'an explicit larger limit is kept');
+});
+
+test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {
+  const source = transit();
+  source.requestSnapshot = async (id) => {
+    source.requested.push(id);
+    const vehicles = [{ id: 'v', ...getTransitFeed(id).center }];
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ vehicles, feedTimestamp: 1767225600 }),
+    };
+  };
   source.getFeeds = async () => publicTransitCatalog();
   const catalog = composeCatalog({
     tools: coreTools,

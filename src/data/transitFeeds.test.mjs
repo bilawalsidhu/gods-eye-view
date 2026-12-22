@@ -20,8 +20,11 @@ import {
 } from './transitFeeds.js';
 import { RIO_ROUTE_NAMES } from './rioRouteNames.js';
 
-/** Feeds whose URL holds a fixed value the publisher prints for everyone. */
-const PUBLISHED_KEY_FEEDS = ['tbm-bordeaux', 'azalys-blois'];
+/** The one key-like URL parameter a publisher prints for everyone, by feed. */
+const PUBLISHED_KEYS = {
+  'tbm-bordeaux': ['apiKey=opendata-bordeaux-metropole-flux-gtfs-rt'],
+  'azalys-blois': ['apiKey=7a0d1031460836674e76041e7a78011813347f04'],
+};
 
 test('every registered feed is keyless, https, licensed, and uniquely identified', () => {
   const ids = new Set();
@@ -35,11 +38,11 @@ test('every registered feed is keyless, https, licensed, and uniquely identified
     ids.add(feed.id);
     const url = new URL(feed.url);
     assert.equal(url.protocol, 'https:', `${feed.id} fetches over https`);
-    assert.equal(
-      [...url.searchParams.keys()].some((name) =>
-        /key|token|secret|auth/i.test(name),
-      ),
-      PUBLISHED_KEY_FEEDS.includes(feed.id),
+    assert.deepEqual(
+      [...url.searchParams]
+        .filter(([name]) => /key|token|secret|auth|pass/i.test(name))
+        .map((pair) => pair.join('=')),
+      PUBLISHED_KEYS[feed.id] ?? [],
       `${feed.id} carries no key in its URL unless its publisher prints it for everyone`,
     );
     assert.ok(
