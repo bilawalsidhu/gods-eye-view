@@ -42,7 +42,7 @@ import FieldPill from './FieldPill.vue';
 import NearbyMissions from './NearbyMissions.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
 import SuggestedLayers from './SuggestedLayers.vue';
-import { MISSIONS_LAYER, flightsFeedStatus, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, layerKindOf, presentLayerRow, showsPointWeather, splitBar, shownApart } from '../../layerRowState.js';
+import { MISSIONS_LAYER, flightsFeedStatus, formatCappedCounts, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, layerKindOf, presentLayerRow, showsPointWeather, splitBar, shownApart } from '../../layerRowState.js';
 import { inspectorScopeLabel, inspectorViewScale } from '../../inspectorSpatialIndex.js';
 import { COUNT_TILE_LAYERS, LAYER_COUNTS_REFETCH_MS, COUNT_TILE_PAGE, countLayerRank, selectCountTiles, worldwideCountOf } from '../../layerCounts.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -851,7 +851,7 @@ const countTiles = computed((previous) => {
     kindOf: layerKind,
     settled: counts.state.settled || {},
   });
-  return keepItems(previous, tiles.map(({ id, row, count, at, worldwide, on, pending }) => {
+  return keepItems(previous, tiles.map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     if (count === null) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
     return {
@@ -861,6 +861,8 @@ const countTiles = computed((previous) => {
       hint: worldwide && metadata?.hint ? t(metadata.hint) : '',
       count: formatNumber(count),
       countNoun: typeof row.stats?.countNoun === 'string' ? row.stats.countNoun : '',
+      // A capped layer says how much of the worldwide count it shows.
+      shownText: shown != null ? t('{n} shown', { n: formatCappedCounts(shown, count).shown }) : '',
       at,
       age: at === null ? '' : contextAgeShort(Math.max(0, now - at)),
       worldwide,
@@ -1147,7 +1149,7 @@ function openSuggested() {
           </span>
           <span class="view-context__tile-on" :data-on="String(Boolean(tile.on))">{{ tile.on ? t('On') : t('Off') }}</span>
           <strong>{{ tile.count }}</strong>
-          <small v-if="hasLoadedCounts || tile.age" class="view-context__tile-age">{{ [tile.countNoun, hasLoadedCounts && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.age].filter(Boolean).join(' · ') }}</small>
+          <small v-if="hasLoadedCounts || tile.age || tile.shownText" class="view-context__tile-age">{{ [tile.countNoun, (hasLoadedCounts || tile.shownText) && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.shownText, tile.age].filter(Boolean).join(' · ') }}</small>
         </component>
         <!-- A short last page keeps the grid's height: blanks take the empty places. -->
         <div v-for="n in (tilePages > 1 ? COUNT_TILE_PAGE - shownTiles.length : 0)" :key="`blank-${n}`" class="view-context__tile view-context__tile--blank" aria-hidden="true"></div>
