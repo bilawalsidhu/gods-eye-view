@@ -8,7 +8,8 @@ import { translateFeedError } from '../ui/statusText.js';
 import aisLiveVesselsLayer from './aisLiveVessels.js';
 import { createVesselSource } from '../sources/live/standalone.js';
 
-const { parts, _setAisRuntimeForTest } = aisLiveVesselsLayer.testing;
+const { parts, _setAisRuntimeForTest, _setVesselStateForTest } =
+  aisLiveVesselsLayer.testing;
 const { deriveAisFeedError } = parts.queries;
 
 const REGIONAL_NOTE =
@@ -66,6 +67,26 @@ test('a regional feed says on its row that it covers one region; a worldwide one
     undefined,
     'the note leaves with the feed that needed it',
   );
+});
+
+test('a poll brings the regional note to the row', async (t) => {
+  t.after(() => _setVesselStateForTest({ enabled: false }));
+  _setVesselStateForTest({ viewer: {}, records: [], enabled: true });
+  let countScope = 'regional';
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      source: 'Digitraffic',
+      countScope,
+      status: 'live',
+      rows: [],
+    }),
+  );
+  await parts.ingestion.loadLivePositions({});
+  assert.equal(aisLiveVesselsLayer.getRowControls().info, REGIONAL_NOTE);
+
+  countScope = 'worldwide';
+  await parts.ingestion.loadLivePositions({});
+  assert.equal(aisLiveVesselsLayer.getRowControls().info, undefined);
 });
 
 test('the source carries the provider the server names and how far its feed reaches', async () => {
