@@ -29,6 +29,10 @@ import {
 } from '../data/areaGeometry.js';
 import { findNaturalRegion } from '../data/naturalEarthRegions.js';
 import {
+  circleFromExtent,
+  findApproximateStrait,
+} from '../data/approximateStraits.js';
+import {
   adminQueryIdentity,
   findAdminCandidates as findBundledAdminCandidates,
 } from '../data/adminBoundaries.js';
@@ -40,6 +44,11 @@ import {
 } from '../data/dataCredits.js';
 import { isUnavailableCapability } from '../sources/capability.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
+import {
+  cardMarkId,
+  drawnOption,
+  isShownDrawing,
+} from '../workflows/placeScope.js';
 
 /** A spoken resolve waits this long before answering "still looking". */
 const RESOLVE_BUDGET_MS = 8_000;
@@ -192,14 +201,18 @@ const cancelledResult = () => ({
  * @param {object|null} options.annotations Annotation engine.
  * @param {object} [options.placeSearch]
  * @param {object} [options.annotationResolver] The annotation outline ladder.
+ * @param {?() => ?object} [options.openCard] Context's open card: a drawn
+ *   shape's own card selects that shape.
  */
 export function createVoiceAreas({
   viewer,
   annotations = null,
+  openCard = null,
   placeSearch = unavailablePlaceSearch,
   annotationResolver = null,
   findRegion = findNaturalRegion,
   findAdminCandidates = findBundledAdminCandidates,
+  findApproximateRegion = async (query) => findApproximateStrait(query),
   resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
 } = {}) {
@@ -309,13 +322,19 @@ export function createVoiceAreas({
     const outline = await awaitOutline(resolved, Infinity, signal);
     signal?.throwIfAborted?.();
     if (!outline?.ring || outline.ring.length < 3) {
+      // A lookup that failed for now is asked again; a circle kept in its
+      // place would answer every later ask, too.
+      const permanent = isUnavailableCapability(outline);
+      const circle =
+        (outline === null || permanent) &&
+        naturalFeatureCircle(resolved, query, level || levelHint);
+      if (circle) return circle;
       if (outline === null)
         return {
           ok: false,
           code: 'AREA_NOT_FOUND',
           error: `No boundary found for "${query}".`,
         };
-      const permanent = isUnavailableCapability(outline);
       return {
         ok: false,
         code: 'AREA_UNAVAILABLE',
@@ -460,10 +479,45 @@ export function createVoiceAreas({
     };
   }
 
+  /**
+   * A named natural feature the geocoder placed but no source can outline (a
+   * lake, a strait, a mountain): an approximate circle that holds the
+   * geocoder's extent. Never for an administrative ask, and nothing without
+   * an extent to size it from.
+   */
+  function naturalFeatureCircle(resolved, query, requestedLevel) {
+    if (!resolved?.naturalFeature) return null;
+    if (requestedLevel && requestedLevel !== 'natural') return null;
+    const circle = circleFromExtent(resolved.viewport);
+    if (!circle) return null;
+    const name =
+      String(resolved.label || query)
+        .split(',')[0]
+        .trim() || query;
+    return {
+      ok: true,
+      name,
+      polygons: [
+        [
+          circleRing(
+            circle.center.lat,
+            circle.center.lon,
+            circle.radiusKm * 1000,
+          ),
+        ],
+      ],
+      source: 'approximate',
+      rung: 'extent',
+      approximate: true,
+      basis: 'buffer sized to the place',
+    };
+  }
+
   const resolver = createAreaResolver({
     store,
     findNaturalRegion: findRegion,
     findAdminCandidates,
+    findApproximateRegion,
     resolveNamedOutline,
     viewCenter,
     onCredit: (source) => {
@@ -546,16 +600,37 @@ export function createVoiceAreas({
     };
   }
 
+  const hasArea = (anno) => Array.isArray(anno?.ring) && anno.ring.length >= 3;
+
   /** Area-like annotations, newest first. */
   function areaAnnotations(predicate = () => true) {
     const list =
       typeof annotations?.list === 'function' ? annotations.list() : [];
     return list
-      .filter(
-        (anno) =>
-          Array.isArray(anno?.ring) && anno.ring.length >= 3 && predicate(anno),
-      )
+      .filter((anno) => hasArea(anno) && predicate(anno))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  /**
+   * The shape "the drawn area" means, by the rule workflows use
+   * (drawnOption): the selected one, else the newest with an area. A pin or a
+   * line has none, so it is the answer only when it is selected. Null when
+   * nothing fits.
+   */
+  function drawnMark() {
+    const selectedId =
+      annotations?.getSelectedId?.() ?? cardMarkId(openCard?.());
+    const options = (annotations?.list?.() ?? [])
+      .filter((anno) => isShownDrawing(anno) && anno.origin !== 'area')
+      .reverse()
+      .map((anno) => ({
+        key: 'drawn',
+        markId: anno.id,
+        selected: anno.id === selectedId,
+        anno,
+      }))
+      .filter((option) => option.selected || hasArea(option.anno));
+    return drawnOption(options)?.anno ?? null;
   }
 
   /**
@@ -641,15 +716,15 @@ export function createVoiceAreas({
       );
     }
     if (scope.kind === 'drawn') {
-      const anno = areaAnnotations((a) => a.origin === 'drawn')[0];
-      return (
-        found(anno && areaForAnnotation(anno)) || {
-          ok: false,
-          code: 'NO_DRAWN_AREA',
-          error:
-            'Nothing is drawn on the map — draw an area with the draw tool first.',
-        }
-      );
+      const anno = drawnMark();
+      if (hasArea(anno)) return found(areaForAnnotation(anno));
+      return {
+        ok: false,
+        code: 'NO_DRAWN_AREA',
+        error: anno
+          ? 'The selected shape has no area to count in. Select or draw an area.'
+          : 'Draw or select a shape first.',
+      };
     }
     const anno = scope.id
       ? areaAnnotations((a) => a.id === scope.id)[0]
@@ -678,6 +753,9 @@ export function createVoiceAreas({
       { query: name },
       { signal, budgetMs: REGION_BUDGET_MS },
     );
+    const outranked = await hostOutranks(result, name, signal);
+    if (signal?.aborted) return null;
+    if (outranked) return outranked;
     if (result.ok)
       return {
         name: result.record.name,
@@ -685,6 +763,14 @@ export function createVoiceAreas({
         prepared: result.record.prepared,
         geometry: result.record.geometry,
         bbox: result.record.bbox,
+        // A circle keeps its centre and radius, as a named-scope circle does.
+        ...(result.record.meta?.center &&
+        Number.isFinite(result.record.meta?.radiusKm)
+          ? {
+              center: result.record.meta.center,
+              radiusKm: result.record.meta.radiusKm,
+            }
+          : {}),
         source: result.record.source,
         sourceLabel:
           SOURCE_LABELS[result.record.source] || result.record.source,
@@ -696,24 +782,76 @@ export function createVoiceAreas({
     // reported as a place with no boundary.
     const askAgain = { name, ring: null, error: 'region-timeout' };
     if (result.code === 'AREA_TIMEOUT') return askAgain;
-    if (typeof resolveNamedScope === 'function') {
-      let fallback = null;
-      try {
-        fallback = await resolveNamedScope(name, { signal });
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        fallback = null;
-      }
-      if (signal?.aborted) return null;
-      const region = regionFromFallback(name, fallback);
-      if (region) return region;
-    }
+    const hosted = await namedScopeRegion(name, signal);
+    if (signal?.aborted) return null;
+    if (hosted) return hosted;
     if (result.code === 'AREA_UNAVAILABLE' && result.retryable !== false)
       return askAgain;
     // A city with no boundary to be found: a radius around its point.
     if (result.code === 'AREA_NOT_FOUND' || result.code === 'AREA_UNAVAILABLE')
       return regionFromFallback(name, await cityRadiusScope(name, signal));
     return null;
+  }
+
+  /**
+   * A host gazetteer beats Core's own approximate circles (the built-in
+   * strait table and the geocoder-extent circle): when the ladder answered
+   * with one, the host is asked and its shape, when it has one, wins. Natural
+   * Earth and admin polygons are never replaced. resolve_area and the
+   * analyst's region scope share this order, so one name is one area.
+   */
+  async function hostOutranks(result, name, signal) {
+    if (typeof resolveNamedScope !== 'function' || !result?.ok) return null;
+    if (!['curated', 'extent'].includes(result.record.meta?.rung)) return null;
+    return namedScopeRegion(name, signal);
+  }
+
+  /**
+   * A host answer that is only an extent, stored as its rectangle so
+   * resolve_area hands out the same box the analyst's region scope counts
+   * over. A box across 180° (or half the globe wide) has no honest planar
+   * ring, so it stays unstored and the ladder's answer stands.
+   */
+  function hostBoxRecord(hosted) {
+    const [west, south, east, north] = hosted?.prepared?.bboxOnly
+      ? hosted.bbox
+      : [];
+    if (!(west < east && east - west < 180 && south < north)) return null;
+    return store.put({
+      geometry: [
+        [
+          [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+        ],
+      ],
+      name: hosted.name,
+      source: hosted.source,
+      level: 'natural',
+      approximate: hosted.approximate !== false,
+      meta: hosted.basis ? { basis: hosted.basis } : {},
+    });
+  }
+
+  /**
+   * The host's silent scope resolver (`resolveNamedScope`), in the engine's
+   * region shape, or null when there is none or it has nothing.
+   */
+  async function namedScopeRegion(name, signal) {
+    if (typeof resolveNamedScope !== 'function') return null;
+    let fallback = null;
+    try {
+      fallback = await resolveNamedScope(name, { signal });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      fallback = null;
+    }
+    if (signal?.aborted) return null;
+    return regionFromFallback(name, fallback);
   }
 
   /**
@@ -968,7 +1106,7 @@ export function createVoiceAreas({
     // The board as it was when the user asked: a clear while the lookup runs
     // means the outline (and its camera move) is no longer wanted.
     const boardAtStart = boardGeneration();
-    const result = args.around
+    let result = args.around
       ? await resolveAround(args, { signal: runOptions.signal })
       : await resolver.resolve(
           {
@@ -979,6 +1117,21 @@ export function createVoiceAreas({
           },
           { signal: runOptions.signal, budgetMs: RESOLVE_BUDGET_MS },
         );
+    // The same host-first order the analyst's region scope uses.
+    const hosted = args.around
+      ? null
+      : await hostOutranks(result, String(args.query || ''), runOptions.signal);
+    const hostRecord = hosted?.areaId
+      ? store.get(hosted.areaId)
+      : hostBoxRecord(hosted);
+    if (hostRecord)
+      result = {
+        ok: true,
+        record: hostRecord,
+        confidence: hostRecord.approximate ? 0.5 : 0.8,
+        rung: 'host',
+        sourceLabel: hosted.sourceLabel,
+      };
     if (!current())
       return {
         ok: false,
@@ -1059,7 +1212,8 @@ export function createVoiceAreas({
         ? `${baseSay}. I resolved the area, but couldn't draw the outline: ${notDrawn}.`
         : baseSay,
       display: {
-        source: SOURCE_LABELS[record.source] || record.source,
+        source:
+          result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(basis ? { basis } : {}),
         ...(record.parts > 1 ? { parts: `${record.parts} parts` } : {}),
         ...(drawing?.totalParts
