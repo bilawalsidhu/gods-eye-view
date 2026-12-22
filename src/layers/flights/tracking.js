@@ -92,6 +92,7 @@ import {
 } from '../../data/layerTracking.js';
 import { isStationClass } from '../../data/aircraftClass.js';
 import { isSimulated } from './recordPolicy.js';
+import { steadyTrackAltitudes, trackHeightOffsetM } from './trailAltitude.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -773,14 +774,29 @@ export function createTracking({
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
     const simulated = _trackedSimulated(icao24);
+    // /tracks floors altitude to 1000 ft steps that flip on level flight,
+    // and is barometric while the aircraft is drawn at its GPS height:
+    // steady the steps and lift the history onto the aircraft
+    // (trailAltitude.js).
+    const steadyAlts = steadyTrackAltitudes(parsed.map((p) => p.baroAlt));
+    const newest = parsed[parsed.length - 1];
+    const offsetM = newest
+      ? trackHeightOffsetM(
+          flightState.records.data.get(icao24),
+          geoidHeight(newest.lat, newest.lon),
+        )
+      : 0;
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs, track }) => ({
+      points: parsed.map(({ lat, lon, onGround, timeMs, track }, i) => ({
         lat,
         lon,
         onGround,
         timeMs,
         track,
-        heightM: baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null,
+        heightM:
+          steadyAlts[i] > 0
+            ? steadyAlts[i] + geoidHeight(lat, lon) + offsetM
+            : null,
         simulated,
       })),
       groundFloor: services.groundFloor,
