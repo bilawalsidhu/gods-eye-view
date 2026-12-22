@@ -119,9 +119,6 @@ test('a catalogue feed that mixes buses with rail or trolleybuses tells them apa
     ['zet-zagreb', '35', 'tram'],
     ['zet-zagreb', '115', 'bus'],
     ['zet-zagreb', null, 'bus'],
-    ['rtec-chisinau', '3', 'trolleybus'],
-    ['rtec-chisinau', '37', 'trolleybus'],
-    ['rtec-chisinau', '23', 'bus'],
     ['gcrta-cleveland', '66', 'subway'],
     ['gcrta-cleveland', '68', 'tram'],
     ['gcrta-cleveland', '6', 'bus'],
@@ -138,10 +135,6 @@ test('a catalogue feed that mixes buses with rail or trolleybuses tells them apa
 
 test('a catalogue feed that sends internal route ids shows the line a rider would say', () => {
   const cases = [
-    ['rtec-chisinau', '3', '5'],
-    ['rtec-chisinau', '5', '12'],
-    ['rtec-chisinau', '60', '9A'],
-    ['rtec-chisinau', 'not-listed', 'not-listed'],
     ['sacramento-regional-transit', '051', '51'],
     ['sacramento-regional-transit', '001', '1'],
     ['sacramento-regional-transit', '106', '106'],
