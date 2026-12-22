@@ -1156,10 +1156,16 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
     view.value = next ? markRaw(next) : null;
   }
-  /** Ask a flight's layer for its route and photo, so the card can show them. */
+  /** Ask a flight's layer for its route, type and photo, so the card can show them. */
   function requestLookups(identity) {
     if (!identity?.id || !['flights'].includes(identity.layerId)) return;
     const layer = shell.value?.dataManager?.()?.layers?.get?.(identity.layerId);
+    // The last asked is looked up first.
+    try {
+      layer?.module?.requestType?.(identity.id);
+    } catch {
+      // No type name then; the card shows its class.
+    }
     try {
       layer?.module?.requestRoute?.(identity.id);
     } catch {

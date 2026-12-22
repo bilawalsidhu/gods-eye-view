@@ -557,6 +557,24 @@ body.mobile-shell
   height: 6.5rem;
 }
 
+/* An aircraft's route or a vessel's destination shows above the buttons, so
+   its preview gives up the room for it to read without scrolling. */
+body.mobile-shell
+  #entity-card:is([data-kind='aircraft'], [data-kind='vessel'])
+  > .entity-hero:has(> .entity-card__preview-switch) {
+  height: 5.5rem;
+}
+
+body.mobile-shell :is(.entity-card__route, .entity-card__destination) {
+  margin-top: 0.25rem;
+}
+
+/* As tall as a route with its cities, so the buttons under it stay put when
+   the lookup answers. */
+body.mobile-shell .entity-card__route--unknown {
+  min-height: 2.1rem;
+}
+
 body.mobile-shell
   #entity-card:has(> .entity-hero > .entity-card__preview-switch)
   > .entity-card__head {

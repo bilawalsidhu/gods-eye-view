@@ -13,6 +13,7 @@ function setup() {
       { id: 'DAL1', icao24: 'aa0001', callsign: 'DAL1', lat: 34, lon: -118 },
     ],
     requestRoute: (id) => asked.push(['route', id]),
+    requestType: (id) => asked.push(['type', id]),
     requestPhoto: (id) => {
       asked.push(['photo', id]);
       status = 'pending';
@@ -44,11 +45,12 @@ function setup() {
   };
 }
 
-test('an aircraft card asks for its route and photo when it opens, and shows where the photo stands', (t) => {
+test('an aircraft card asks for its route, type and photo when it opens, and shows where the photo stands', (t) => {
   const { store, asked, answer } = setup();
   t.after(() => store.clear());
   assert.equal(store.select({ layerId: 'flights', id: 'aa0001' }), true);
   assert.deepEqual(asked, [
+    ['type', 'aa0001'],
     ['route', 'aa0001'],
     ['photo', 'aa0001'],
   ]);

@@ -2106,6 +2106,19 @@ test('a vessel card leads with Type, Speed and Course and lists Destination, MMS
   assert.equal(shown.mmsi, '240490800');
   assert.equal(shown.size, '144 × 23 m');
   assert.equal(shown.positionTime, '17:41:48Z');
+  assert.equal(shown.imo, undefined);
+  // The flag its MMSI names, and how old its position is.
+  assert.equal(card.countryCode, 'GR');
+  const fixAtMs = Date.UTC(2026, 0, 1, 17, 41, 48);
+  assert.equal(card.observedAtMs, fixAtMs);
+  assert.equal(
+    describeEntity(
+      ships,
+      { layerId: 'ais-live-vessels', id: 'ECODIAMOND' },
+      { nowMs: fixAtMs + 240_000 },
+    ).observedAgeMs,
+    240_000,
+  );
   assert.equal(shown.shipType, undefined);
 });
 

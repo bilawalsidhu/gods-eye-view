@@ -1544,6 +1544,26 @@ TR-3B swap appears in the preview toolbar when a followed aircraft’s 3D model 
 rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
+The line under an aircraft's name is its airline and its type as the lookup
+names it (`typeName`, "easyJet · Airbus A320"; opening a card asks the layer's
+`requestType`), else its class; the class then goes under More details.
+Above the buttons one line (`RouteLine.vue`) draws the route, with the plane
+at the share flown (the distance from the origin over that plus the distance
+left) only when both airports' positions and the aircraft's own are known and
+not in doubt. A scheduled route that does not fit is marked unverified there
+and carries no plane; with no route the line reads "Route unknown", except on
+an airport vehicle, a ground station and a simulated contact. A wide card
+hides the line when the route and altitude view is in the card; on a phone
+the line shows and that view leaves out its airports.
+A vessel's line under the name is its flag state and IMO number. The flag is
+the record's own (`flag`, `countryCode`) or its MMSI's country digits
+(`countryCodeForMmsi` in `src/data/spotlight.js`), never shown for an aid to
+navigation, a station, a beacon or a SAR aircraft; an IMO number shows only
+when its check digit fits. The source line gives the age of the position
+(`positionEpochSec`), and the reported destination has its own line above the
+buttons. A record that gives both ports of a voyage shows them as a route
+instead; no departure port is ever worked out from other data. MMSI, size and
+position time stay under More details.
 Once an aircraft reports being on the ground the trace reads "On the ground",
 drawn at 0, and the altitude tape of the card's cockpit preview
 (`FlightCockpitView.vue`) reads 0 ft, as the Cockpit does
