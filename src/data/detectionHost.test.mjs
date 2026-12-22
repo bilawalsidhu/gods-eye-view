@@ -613,7 +613,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     env.postRender.raise();
     assert.equal(bannerCount(), beforeSuspend);
     assert.equal(env.postRender.listeners.size, 1);
-    resumeDetection();
+    resumeDetection('intercity');
     env.postRender.raise();
     assert.equal(surface.style.opacity, '1');
     assert.ok(bannerCount() > beforeSuspend);

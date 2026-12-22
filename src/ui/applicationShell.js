@@ -1597,8 +1597,8 @@ export class StyleManager extends ShellFacade {
 
   /**
    * Suspends detection for `reason`: nothing of it is solved, painted or
-   * drawn until `resumeDetection(reason)`, whatever else resumes it. For a host
-   * that hides the world overlay a while (detection's boxes and labels).
+   * drawn until `resumeDetection(reason)`, whatever else resumes it: for a
+   * while the world overlay (detection's boxes and labels) is hidden.
    * @param {string} reason
    */
   suspendDetection(reason) {
