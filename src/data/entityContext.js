@@ -1296,6 +1296,17 @@ function readLayerPoints(dataManager, layerId, module, options, summarize) {
           points: module.getViewRecords(ALL_RECORDS, options.viewArea) || [],
         });
       }
+      // A layer that computes its records off the main thread hands its
+      // latest answer as a lazy snapshot (light points with a position, and
+      // the source that builds a point's record), or says it has none yet;
+      // null reads them here.
+      const later = options.deferred
+        ? module?.getNearbyRecords?.(ALL_RECORDS)
+        : null;
+      if (later?.pending)
+        return { layerId, loading: true, count: null, items: [] };
+      if (later?.points)
+        return summarize({ source: later.source, points: later.points });
     } catch (error) {
       if (!options.onSnapshotFallback) throw error;
       options.onSnapshotFallback();
@@ -2201,17 +2212,64 @@ function cutoffKm(best, limit) {
   return best.length ? -best[best.length - 1].score : 0;
 }
 
-/** Keep the highest scores first and keep source order when scores tie. */
-function keepBest(best, limit, score, point, at, order) {
+/**
+ * A point's position rewritten from point to point as a read goes (the
+ * Inspector index's `positionAt(id, out)`): a shape of its own, so writing
+ * its numbers allocates nothing (see `Vec3`).
+ */
+class ReadPosition {
+  constructor() {
+    this.lat = 0;
+    this.lon = 0;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
+    this.point = null;
+  }
+}
+
+/**
+ * Whether `keepBest` keeps a row of `score`: asked first where most rows
+ * are not kept, so those cost no call.
+ */
+const keeps = (best, limit, score) =>
+  limit > 0 && (best.length < limit || score > best[best.length - 1].score);
+
+/**
+ * Keep the highest scores first and keep source order when scores tie, at
+ * most `limit`. `at` may be a reader's reused position (`reused`): a kept
+ * row gets a copy of it. When full, the row that leaves gives the new one
+ * its entry and its copy, so a read allocates for at most `limit` rows.
+ */
+function keepBest(best, limit, score, point, at, order, reused) {
   if (
     !(limit > 0) ||
     (best.length >= limit && !(score > best[best.length - 1].score))
   )
     return;
+  const entry =
+    best.length >= limit
+      ? best.pop()
+      : { point: null, at: null, score: 0, order: undefined, copy: null };
+  let kept = at;
+  if (at !== undefined && at === reused) {
+    kept = entry.copy ?? (entry.copy = new ReadPosition());
+    kept.lat = at.lat;
+    kept.lon = at.lon;
+    kept.x = at.x;
+    kept.y = at.y;
+    kept.z = at.z;
+    kept.point = at.point;
+  }
+  entry.point = point;
+  entry.at = kept;
+  entry.score = score;
+  entry.order = order;
   let index = best.length;
   while (index > 0 && best[index - 1].score < score) index--;
-  best.splice(index, 0, { point, at, score, order });
-  if (best.length > limit) best.pop();
+  best.push(entry);
+  for (let i = best.length - 1; i > index; i--) best[i] = best[i - 1];
+  best[index] = entry;
 }
 
 function spatialRow(layerId, name, record, at, distanceKm) {
@@ -2515,6 +2573,7 @@ const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
  * @param {number} [options.minFrpExclusive] FIRMS only: count points whose raw FRP is above this and whose raw confidence is high.
+ * @param {boolean} [options.deferred] Take the layer's records computed off the main thread (`getNearbyRecords`) when it offers them: a panel that reads again when they arrive. `{loading: true}` until the first answer.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
  */
 export function nearbyForLayer(
@@ -2535,6 +2594,7 @@ export function nearbyForLayer(
     throwOnReadError = false,
     onSnapshotFallback,
     minFrpExclusive,
+    deferred = false,
   } = {},
 ) {
   if (
@@ -2654,7 +2714,7 @@ export function nearbyForLayer(
     dataManager,
     layerId,
     module,
-    { throwOnReadError, onSnapshotFallback },
+    { throwOnReadError, onSnapshotFallback, deferred },
     summarize,
   );
 }
@@ -3117,7 +3177,7 @@ export function inViewTest(
  * @property {boolean} [collectPopulation] Retain native points in the chosen scope for layer summaries.
  * @property {number} [closestLimit] Maximum distance in kilometres for the closest fallback.
  * @property {?((point: object) => number)} [closest] Measure closest distance in kilometres.
- * @property {?Iterable<{cell: Iterable<object>, minKm: number}>} [closestCells] Candidate cells ordered by their distance lower bound.
+ * @property {?Iterable<{minKm: number, index: object, ids: Int32Array, start: number, end: number}>} [closestCells] Candidate cells ordered by their distance lower bound (`index.cellsByDistance`): points `ids[start]` to `ids[end - 1]` of `index`.
  * @property {number} [beyond] Also keep this many of the nearest items past the view (or past the radius around a selected item), as `beyond` rows, within `closestLimit`.
  */
 
@@ -3260,20 +3320,30 @@ export function viewSummaryForLayer(
     if (fastRadius) {
       const { x, y, z } = radiusVector;
       let cutoff = keep > 0 ? -Infinity : Infinity;
-      for (const cell of inspector.index.positionCells(inspector.bounds)) {
-        for (const at of cell) {
-          const score = x * at.x + y * at.y + z * at.z;
+      const { index } = inspector;
+      // Scored from the index's columns: a position is made only for a kept row.
+      const { ids, starts, cells, count } = index.cellRuns(inspector.bounds);
+      for (let c = 0; c < count; c++) {
+        const end = starts[cells[c] + 1];
+        for (let i = starts[cells[c]]; i < end; i++) {
+          const score = index.unitDot(ids[i], x, y, z);
           if (score < radiusScore) continue;
           nearbyCount++;
           if (score <= cutoff) continue;
+          const at = index.positionAt(ids[i]);
           keepBest(nearbyBest, keep, score, at.point, at);
           if (nearbyBest.length === keep) cutoff = nearbyBest.at(-1).score;
         }
       }
     }
     const remainingPoints = fastRadius ? [] : points;
+    const index = inspector?.index;
+    // An indexed point's position, rewritten for each point: a kept row
+    // copies it (keepBest).
+    const reused = index ? new ReadPosition() : null;
     for (const point of remainingPoints) {
-      const indexed = inspector?.index?.positionOf(point);
+      const id = index ? index.idOf(point) : -1;
+      const indexed = id < 0 ? undefined : index.positionAt(id, reused);
       const position = indexed ?? recordPosition(point);
       let at = position;
       if (
@@ -3317,6 +3387,8 @@ export function viewSummaryForLayer(
               -(overhead.rowDistance?.(at) ?? km),
               point,
               at,
+              undefined,
+              reused,
             );
             continue;
           }
@@ -3350,7 +3422,8 @@ export function viewSummaryForLayer(
         // A selected item's Nearby never counts the view beside it.
         if (!fastRadius && score >= radiusScore) {
           nearbyCount++;
-          keepBest(nearbyBest, keep, score, point, at);
+          if (keeps(nearbyBest, keep, score))
+            keepBest(nearbyBest, keep, score, point, at, undefined, reused);
           nearbyClassified?.push(
             hasPointReader ? source.recordForPoint(point, false) : point,
           );
@@ -3433,11 +3506,12 @@ export function viewSummaryForLayer(
         groups.set(provider, (groups.get(provider) || 0) + 1);
       }
       if (
-        !page ||
-        score < page.score ||
-        (score === page.score && order > page.order)
+        (!page ||
+          score < page.score ||
+          (score === page.score && order > page.order)) &&
+        keeps(best, keep, score)
       )
-        keepBest(best, keep, score, point, at, order);
+        keepBest(best, keep, score, point, at, order, reused);
     }
     // Past the range: the nearest items outside the view, or outside the
     // radius around a selected item. Without `beyond`, only when nothing is
@@ -3447,14 +3521,23 @@ export function viewSummaryForLayer(
       inspector?.closestCells &&
       (inspector.beyond > 0 || (!count && !nearbyCount));
     if (wantBeyond) {
-      for (const { cell, minKm } of inspector.closestCells) {
+      // Each point read by id into one position: a kept row copies it.
+      const reusedOutside = new ReadPosition();
+      for (const {
+        minKm,
+        index: owner,
+        ids,
+        start,
+        end,
+      } of inspector.closestCells) {
         if (minKm > inspector.closestLimit) break;
         if (
           outside.length === beyondKeep &&
           minKm > -outside[beyondKeep - 1].score
         )
           break;
-        for (const at of cell) {
+        for (let i = start; i < end; i++) {
+          const at = owner.positionAt(ids[i], reusedOutside);
           const point = at.point;
           if (!inspector.isPoint(point)) continue;
           if (
@@ -3494,8 +3577,16 @@ export function viewSummaryForLayer(
           )
             continue;
           const km = inspector.closest(at);
-          if (km <= inspector.closestLimit)
-            keepBest(outside, beyondKeep, -km, point, at);
+          if (km <= inspector.closestLimit && keeps(outside, beyondKeep, -km))
+            keepBest(
+              outside,
+              beyondKeep,
+              -km,
+              point,
+              at,
+              undefined,
+              reusedOutside,
+            );
         }
       }
     }

@@ -81,6 +81,7 @@ export const CESIUM_CHECKS = new Set([
   'draw.lines.segmentStyles',
   'draw.sets.blend',
   'draw.sets.drawn',
+  'draw.lines.background',
   'draw.sets.recede',
   'draw.sets.recede.models',
   'draw.afterDispose',

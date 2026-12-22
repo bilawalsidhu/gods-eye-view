@@ -569,6 +569,7 @@
   "src/layers/satellites/source.test.mjs",
   "src/layers/satellites/stale.test.mjs",
   "src/layers/satellites/motion.test.mjs",
+  "src/layers/satellites/positionsWorker.test.mjs",
   "src/layers/satellites/reckon.test.mjs",
   "src/layers/launches/source.test.mjs",
   "src/layers/launches/ingestion.test.mjs",
@@ -1921,6 +1922,7 @@
   "src/ui/retainedQuakeFacts.test.mjs",
   "src/ui/same_pad_pins.test.mjs",
   "src/ui/stores/entityCardOpenPaths.test.mjs",
+  "src/ui/stores/entityCardNearbyLater.test.mjs",
   "src/data/missionShareOwnership.test.mjs",
   "src/layers/launches/worldTime.test.mjs",
   "src/layers/launches/suppliedTrajectoryGround.test.mjs",
@@ -1973,5 +1975,6 @@
   "src/data/detectionSolve.test.mjs",
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
-  "src/data/detectionAllocation.test.mjs"
+  "src/data/detectionAllocation.test.mjs",
+  "src/data/detectionRowsReleased.test.mjs"
 ]

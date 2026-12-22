@@ -69,7 +69,6 @@
     "@meri-imperiumi/eccodes-wasm": "^2.48.2",
     "cesium": "^1.124.0",
     "clipper2-ts": "3.0.0",
-    "egm96-universal": "^1.1.1",
     "fzstd": "0.1.1",
     "geotiff": "2.1.3",
     "h3-js": "^4.4.0",
@@ -89,6 +88,7 @@
     "@happy-dom/global-registrator": "^20.14.6",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.5.1",
+    "egm96-universal": "^1.1.1",
     "flag-icons": "7.5.0",
     "happy-dom": "^20.14.6",
     "opencc-js": "1.4.2",
@@ -107,6 +107,7 @@
     "./application": "./src/app/application.js",
     "./application/viewer": "./src/render/cesium/applicationViewer.js",
     "./time": "./src/time/worldClock.js",
+    "./user-timing": "./src/userTiming.js",
     "./i18n": "./src/i18n/page.js",
     "./build/vite": {
       "node": "./build/vite.js"
@@ -543,6 +544,7 @@
     "./layers/satellites/controls": "./src/layers/satellites/controls.js",
     "./layers/satellites/ingestion": "./src/layers/satellites/ingestion.js",
     "./layers/satellites/interaction": "./src/layers/satellites/interaction.js",
+    "./layers/satellites/positions-client": "./src/layers/satellites/positionsClient.js",
     "./layers/satellites/iss-articulation": "./src/layers/satellites/issArticulation.js",
     "./layers/satellites/iss-command": "./src/layers/satellites/issCommand.js",
     "./layers/satellites/iss-model": "./src/layers/satellites/issModel.js",

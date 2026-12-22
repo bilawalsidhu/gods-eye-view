@@ -11,6 +11,9 @@
  * returns. Run as usual, the file adds one test that runs it again in a
  * predictable V8 of its own, running only those tests, so no other test's
  * values reach their code first. In that V8 they run as plain tests.
+ *
+ * A file may give that V8 flags of its own (`v8Flags`): `--no-turbofan`
+ * runs its code in Maglev at most, as most code runs on a phone.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -91,11 +94,14 @@ function topLevelResults(text) {
  * Returns the function a file names its allocation tests with, as `test`.
  * @param {string} url The file's `import.meta.url`.
  * @param {string} [title] The name of the test that runs them.
+ * @param {{v8Flags?: string[]}} [options] `v8Flags`: flags the predictable
+ *   V8 starts with besides `--predictable` (`--no-turbofan`, say).
  * @returns {(name: string, fn: Function) => void}
  */
 export function predictableTests(
   url,
   title = 'the allocation tests pass in a predictable V8',
+  { v8Flags = [] } = {},
 ) {
   const names = [];
   if (!PREDICTABLE)
@@ -109,6 +115,7 @@ export function predictableTests(
         process.execPath,
         [
           '--predictable',
+          ...v8Flags,
           ...loadingFlags(),
           '--test',
           // The file in a process of its own, so a test's output reaches
