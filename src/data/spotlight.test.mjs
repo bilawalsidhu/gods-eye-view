@@ -551,6 +551,19 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
   assert.equal(countryCodeForMmsi(273456789), 'RU');
   assert.equal(countryCodeForMmsi('211123456'), 'DE');
   assert.equal(countryCodeForMmsi('12345'), null);
+  // 234 is the United Kingdom's, not the Isle of Man's alone.
+  assert.equal(countryCodeForMmsi('234567890'), 'GB');
+  for (const [mmsi, iso] of [
+    ['353136000', 'PA'],
+    ['375123000', 'VC'],
+    ['533123000', 'MY'],
+    ['548123000', 'PH'],
+    ['620123000', 'KM'],
+    ['770123000', 'UY'],
+    ['306123000', null],
+    ['200123000', null],
+  ])
+    assert.equal(countryCodeForMmsi(mmsi), iso, mmsi);
 
   applySpotlight({
     mode: 'isolate',
