@@ -225,6 +225,8 @@ export function createBrowserViteConfig({
         'geotiff',
         // Loaded on demand when the first street-level image opens.
         'mapillary-js',
+        // Loaded on demand when a projected Shapefile is imported.
+        'proj4',
       ],
     },
     server: {

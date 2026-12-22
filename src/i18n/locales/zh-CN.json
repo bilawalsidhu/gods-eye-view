@@ -223,6 +223,7 @@
   "{distance} · {duration} · {mode} · first {count} turns": "{distance} · {duration} · {mode} · 前 {count} 个转向",
   "{distance} FLIGHT / VESSEL WINDOW": "{distance} 航班 / 船舶监视窗口",
   "{distance} from {location}": "距 {location} {distance}",
+  "Refresh failed: from the last update": "刷新失败：数据来自上次更新",
   "{division}, {country}": "{country} {division}",
   "{domain} · {age}": "{domain} · {age}",
   "{drawn} of {total} parts drawn": {
@@ -263,8 +264,13 @@
   "{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet": "{layer} 已在 {source} 数据源上开启，但 {place} 视野中尚未加载空中飞机",
   "{layer} is enabled, but {source} is unavailable": "{layer} 已开启，但 {source} 不可用",
   "{layer} is enabled, but its aircraft feed is unavailable": "{layer} 已开启，但其飞机数据源不可用",
-  "{layer} is enabled, but its destination refresh did not complete": "{layer} 已开启，但目的地刷新未完成",
   "{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet": "{layer} 已开启，但 {place} 视野中尚未加载空中飞机",
+  "{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已在 {source} 数据源上开启（刷新未完成），但 {place} 周围 {radius} 内尚未加载空中飞机",
+  "{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已开启（刷新未完成），但 {place} 周围 {radius} 内尚未加载空中飞机",
+  "{layer} is enabled on the {source} feed, but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已在 {source} 数据源上开启，但 {place} 周围 {radius} 内尚未加载空中飞机",
+  "{layer} is enabled, but no airborne aircraft is loaded within {radius} of {place} yet": "{layer} 已开启，但 {place} 周围 {radius} 内尚未加载空中飞机",
+  "{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet": "{layer} 已在 {source} 数据源上开启（刷新未完成），但 {place} 视野中尚未加载空中飞机",
+  "{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet": "{layer} 已开启（刷新未完成），但 {place} 视野中尚未加载空中飞机",
   "{layer} is on. Want to fine-tune what it shows?": "{layer} 已启用。要进一步调整显示内容吗？",
   "{layer} is unavailable. Showing the saved item.": "{layer}不可用，当前显示已保存的项目。",
   "{layer} M{mag}+": "{layer}（震级 M{mag} 及以上）",
@@ -1072,7 +1078,6 @@
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "请选择 TXT、Markdown、CSV、JSON 或 GeoJSON 文件。",
   "Choose data-pack files": "选择数据包文件",
   "Choose files": "选择文件",
-  "Choose GeoJSON, KML, KMZ or GPX files": "选择 GeoJSON、KML、KMZ 或 GPX 文件",
   "Choose Internet stations to play this pin.": "请将电台来源切换为“网络电台”，以播放这个已固定的电台。",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · 一个本地调谐器由 FM 与本地 ADS-B 图层共享。",
   "CINEMATIC": "电影感",
@@ -3001,7 +3006,6 @@
   "ON/OFF": "开/关",
   "Only {codes}": "仅 {codes}",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "仅列出有 10 m 影像的日期：Sentinel-2 L2A，每 2–5 天一次",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "只能导入 GeoJSON、KML、KMZ 和 GPX 文件。",
   "Only passes visible to the naked eye": "仅肉眼可见的过境",
   "Satellite (optional)": "卫星（可选）",
   "Only the first {count} turns of this route are shown": "此路线仅显示前 {count} 个转向",
@@ -3933,7 +3937,6 @@
   "Show the two-line element set": "显示两行轨道根数",
   "Show this scene on the Stories page": "在故事页面显示此场景",
   "Show Voice Preview": "显示语音预览",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上显示自己的 GeoJSON、KML、KMZ 或 GPX 文件（也可直接拖放到地球上）。文件内容仅保留在本设备上；叠加层可能出现在随语音分享的地图截图中。",
   "Showing {shown} of {total}": {
     "other": "显示 {shown} / {total}"
   },
@@ -4299,6 +4302,8 @@
   "The flights layer is not enabled": "航班图层未开启",
   "the flights layer loads by viewport": "航班图层按视口加载",
   "the ships layer loads by viewport": "船舶图层按视口加载",
+  "counted by the live feed": "由实时数据源计数",
+  "the map is still loading": "地图仍在加载",
   "approximate outline": "大致轮廓",
   "drawn by hand": "手绘",
   "map outline": "地图轮廓",
@@ -5292,5 +5297,36 @@
   "Show news from everywhere": "显示所有地区的新闻",
   "Hotspot": "热点",
   "All hotspots": "所有热点",
-  "Draw or select a shape first.": "请先绘制或选择一个形状。"
+  "Draw or select a shape first.": "请先绘制或选择一个形状。",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "该文件是 Shapefile 的一部分：请与对应的 .shp 文件一起导入，或将它们一起打包为 zip。",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "只能导入 GeoJSON、KML、KMZ、GPX 和 Shapefile 文件。",
+  "That zip holds no KML document or Shapefile.": "该 zip 中既没有 KML 文档，也没有 Shapefile。",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上显示自己的 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件（也可直接拖放到地球上）。文件内容仅保留在本设备上；叠加层可能出现在随语音分享的地图截图中。",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "选择 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件",
+  "Choose lines for this file": "选择此文件显示的行",
+  "Details from the file · {count}": "文件中的详细信息 · {count}",
+  "Details from the file": "文件中的详细信息",
+  "Show all {count}": "全部显示（{count}）",
+  "Lines: up to {count}": "行：最多 {count} 个",
+  "OVER THE LIMIT": "超出上限",
+  "simplified ~{distance}": "已简化 约{distance}",
+  "{name} has {count} shapes. Up to {limit} shapes can be shown.": {
+    "other": "{name} 有 {count} 个形状。最多可显示 {limit} 个形状。"
+  },
+  "{name} has {count} shapes with {points} points. Up to {limit} points can be shown.": {
+    "other": "{name} 有 {count} 个形状，共 {points} 个点。最多可显示 {limit} 个点。"
+  },
+  "Simplify to fit · all {count} shapes, about {distance} less detail": {
+    "other": "简化以适配 · 全部 {count} 个形状，细节减少约 {distance}"
+  },
+  "Load the first {count} shapes": {
+    "other": "加载前 {count} 个形状"
+  },
+  "That Shapefile uses projected coordinates but has no .prj file to convert them from. Import it with its .prj file, or zip them together.": "该 Shapefile 使用投影坐标，但没有可用于转换的 .prj 文件。请与对应的 .prj 文件一起导入，或将它们一起打包为 zip。",
+  "That Shapefile’s coordinate system, {system}, cannot be converted to longitude and latitude.": "该 Shapefile 的坐标系 {system} 无法转换为经纬度。",
+  "Added {count} files · {name} converted from {system}.": {
+    "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
+  },
+  "Converted from {system}": "已从 {system} 转换",
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
 }

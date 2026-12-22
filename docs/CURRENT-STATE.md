@@ -1068,7 +1068,7 @@ ArrayBuffer or typed array, or a promise of one), `onChange` says when
 something changed, and `setNote(text)` sets one optional line for
 the Runs list. A note shows the Runs tab even when no run came back, so set
 one only when it has something to say. A snapshot holds the shapes the person drew, the files they
-imported, their area groups and their ended runs. Marks a workflow draws are
+imported (with the fields chosen to show under their areas' names), their area groups and their ended runs. Marks a workflow draws are
 not kept. Restoring beside live work gives restored items new ids where they
 would clash, and a failed item is skipped without stopping the rest. Once a
 host listens with `onChange` or puts groups back, Core stops saving groups in
@@ -2265,7 +2265,12 @@ as well: the flights and vessels layers load only around the view, so an
 `analyst_query` beyond the view (anywhere, a region, a far point or a
 destination filter) that finds nothing or is still loading adds
 `loadedAroundView`, which says so and names the exact `aircraft_in_area` or
-`vessels_in_area` call for that area. Voice offers the same queries next to its app
+`vessels_in_area` call for that area. A plain count in the view that finds
+nothing does the same over the view's box. A view box that spans the whole
+globe is not asked, and neither is the feed for a layer that follows the
+world clock away from live: the feed counts the present. For a plain count in
+the view, a region or a radius, voice also runs that call and adds its count
+beside the answer, with the area it covered. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
 catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
 MCP only for now because voice's Realtime prompt is at its size budget.
@@ -6893,9 +6898,11 @@ High, and an "N of M shown" counter. The default is 0 MW and
 All, because many of the strongest detections are rated low confidence. The
 filter runs once in `ingestion.applyFilter()` before rendering, so markers,
 cards, the heatmap, the shared context store, the top-fires query and the
-analyst records all see one filtered set. A selected fire stays drawn until
-released. Opening a detection from "Outside the filter" draws that fire while
-keeping the filter in place. The layer state keeps both options under the `w` (`local-firms`)
+analyst records all see one filtered set. A selected fire stays drawn past
+the filter until released, and opening a detection from "Outside the filter"
+draws that fire while keeping the filter in place. Spotlight Isolate and
+Exclude still hide either fire's marker; the selected fire's card stays.
+The layer state keeps both options under the `w` (`local-firms`)
 share token as `f` (whole megawatts, 0–10,000) and `c` (`a`, `n`, `h`),
 including the short share codec; a link without them restores the defaults.
 
@@ -6909,6 +6916,16 @@ terrain-anchor batching. The standalone entry supplies the FIRMS source
 and scene services. Disable and teardown cancel pending refreshes; malformed
 snapshots preserve the last good display. Refresh restoration keeps selection
 identity without announcing a new user selection.
+An instance tells an application what it holds and shows: `ingestedSnapshot()`
+returns the snapshot it last ingested (null before the first and after
+`releaseMemory()`), `getShownFires()` the fires it shows after the filter, held
+fires and Spotlight Isolate or Exclude (a frozen array, the same one until that
+set changes, empty while the layer is off), and `subscribeFires(listener)` calls
+the listener after either changes or the key-required state does. While a
+Spotlight hides fires by their age, the shown set follows the clock that
+Spotlight reads. With a listener and the layer on, the layer checks the set
+each minute and when the world clock jumps, and redraws the markers when the
+set changes.
 The layer draws its fire glows through the renderer's draw port and does not
 reach Cesium; a caller handing it a Cesium viewer, with no
 renderer bound, loads the `./render/cesium/unbound` export once first.
@@ -10026,6 +10043,11 @@ layer selection could not be restored` once the restore settles and the
   airborne lookup → aircraft selection path, excludes on-ground records, and
   never enters Contacts or Cockpit unless either mode is named explicitly. The
   destination refresh also runs when the requested layer was already enabled.
+  A failed refresh does not stop the action: the lookup runs on what was
+  loaded before, and the result, spoken and on the card, notes that the
+  refresh failed. When
+  the destination view holds no airborne aircraft, the lookup widens to 50 km
+  around the place, and the result says how far it looked.
   The lookup inspects the full loaded fleet and tracks by stable ICAO identity.
   That complete route is one atomic voice action, so Realtime sibling calls
   cannot race the nearest-aircraft query ahead of layer enablement. A healthy fallback feed is
@@ -10202,7 +10224,7 @@ Realtime token and SDP requests live in a configurable backend, with independent
 transports and cancellation through response parsing. Stop and application
 teardown abort pending connections; reconnect requests a new client secret.
 
-Voice controls bind to a protocol-independent session factory. The default WebRTC adapter carries the Realtime connection, push-to-talk, cost controls and radio handoff. Session subscriptions expose state, transcript, action call/progress/result, interruption, completion and turn-metrics events; stopping or replacing a session cancels pending actions. An active session's normal Stop publishes one idle transition, including adapters that emit their own terminal state; a restart triggered by that transition keeps ownership of its new startup state. Alternate adapters can use the same controls and action runner.
+Voice controls bind to a protocol-independent session factory. The default WebRTC adapter carries the Realtime connection, push-to-talk, cost controls and radio handoff. Session subscriptions expose state, transcript, action call/progress/result, interruption, user-input, completion and turn-metrics events; stopping or replacing a session cancels pending actions. An active session's normal Stop publishes one idle transition, including adapters that emit their own terminal state; a restart triggered by that transition keeps ownership of its new startup state. Alternate adapters can use the same controls and action runner.
 
 The standalone app offers OpenAI and Gemini Live through the **AI Provider** setting, shared by voice and typed chat. Gemini keeps its permanent API key on the local server and mints a short-lived, single-use credential with server-owned instructions and the standalone action catalog. With no Gemini key the token route answers `503` with code `API_KEY_MISSING`, and the voice control says `Add a Gemini API key in Provider Settings` without the microphone-permission hint. Voice status and error messages keep the message as given on the session's `state` event (`sourceDetail`, English catalog text when it is the app's own, with `sourceParams` for its placeholders), beside the worded `detail`, so the voice control words them again after a language change. Typed-chat errors and the chat panel are worded once. Its native WebSocket adapter supports open microphone and push-to-talk input, streaming audio, captions and the action runner. In push-to-talk, a tool call that arrives with no input, reply or tool result outstanding is answered with a failure and never runs, and neither does any other call in the reply it starts; open-microphone turns start on Gemini's server-side activity detection, which reports no boundary to check. Switching providers ends the old conversation and releases its microphone and connection; only the input mode carries over. Gemini uses bounded shutdown draining and explicit manual restart, without automatic reconnection or a promise of uninterrupted session duration. Hosts that do not opt into the provider facade keep their default or custom adapter.
 
@@ -11034,7 +11056,7 @@ request viewbox and continues searching without that geographic preference.
 
 ### Import Your Own Files
 
-- TOOLS ▸ **Import** reads GeoJSON (`.geojson`/`.json`), KML, KMZ and GPX from the picker or a file drop anywhere in the app. Each file gets show/hide, Fly-to and Remove controls. GeoJSON and GPX use the row's color; KML/KMZ retain their styles and show a hatched swatch. The file bytes remain on the device for the page session. Rendered overlays can appear in map screenshots sent through voice or other existing screenshot tools.
+- TOOLS ▸ **Import** reads GeoJSON (`.geojson`/`.json`), KML, KMZ, GPX and ESRI Shapefiles from the picker or a file drop anywhere in the app. A Shapefile arrives as a `.zip` of its parts, as a `.shp` picked or dropped together with its `.dbf`, `.prj` and `.cpg` (they count as one file), or as a lone `.shp` (geometry only). Points, lines and polygons (and their Z and M variants) are read without a dependency; holes join the ring around them, the feature name comes from the `.dbf`'s `NAME` field or the first text field with NAME in it, and text is decoded as the `.cpg` says, else UTF-8, else Windows-1252. A `.prj` naming a projected system, also inside a COMPD_CS or BOUNDCRS wrapper, is read by proj4, loaded only then, and the coordinates are converted to longitude and latitude on WGS84; datums whose `.prj` carries no shift and proj4 does not know by name (DHDN, NTF, NAD27, Tokyo) get one from a small table in `src/data/geoImportProjection.js`. The Import line reads "… converted from British National Grid." and the file's group in Context ▸ Areas says "Converted from …". A `.prj` proj4 cannot read, or one naming neither a projected nor a geographic system (LOCAL_CS), is refused naming its system; coordinates outside ±180/±90 with no `.prj` are refused, asking for the `.prj`. A `.dbf`, `.shx`, `.prj` or `.cpg` chosen without its `.shp` is refused with a message saying to add the `.shp` or zip them together. Each file gets show/hide, Fly-to and Remove controls. GeoJSON and GPX use the row's color; KML/KMZ retain their styles and show a hatched swatch. The file bytes remain on the device for the page session. Rendered overlays can appear in map screenshots sent through voice or other existing screenshot tools.
 - **Ground and height.** GeoJSON XYZ coordinates become ground footprints. KML ground lines/rings are tessellated; static recorded tracks preserve their original vertices, segment gaps and explicit altitude modes. KML with absolute/relative altitude keeps that meaning. Ground pins resolve in batches of 256 through the height service: the loaded terrain's height (0 on the bare ellipsoid, whose coarse tiles can sag far below it) and, in the nearby camera footprint on photoreal maps, the mesh height (`clampBatch`). They then draw as static icons in the file's own draw sets (pins, lines and shapes), with no per-frame clamping callbacks. GeoJSON lines and polygon edges follow rhumb lines, split into steps of at most half a degree. Each file's sets mount only after admission, follow its show/hide, and are removed with it. Settled camera/map-source changes and completed terrain loads refresh visible files through the same serial queue; distant points retain their latest available height. No detailed worldwide terrain sweep is started. Nearby mesh sampling can add requests/time; configured photoreal providers require separate validation. The depth test is disabled for ground pins, matching Draw's marker visibility policy.
 - **Navigation.** Row Fly-to uses `runImmediateNavigation('file', …)`; Cockpit can refuse it and existing follow/track ownership is released first. Automatic Fly-to is stamped when a batch is submitted and reasserted before flying. Pointer/wheel gestures and newer navigation supersede it, including time spent in the queue. Framing uses every finite visible point/path/polygon-hole/wall vertex plus rotated overlay bounds, with viewport-aware range and a nadir view. The target uses available terrain/cached ground height and the ground guard on arrival. Empty footprints never fall back to deferred `viewer.flyTo`.
 - **Clock.** Imports keep no clock and no time ranges: everything in a file draws at all times. KML times/view metadata are removed before loading; recorded tracks become static lines. GPX segments remain separate and GPX times are ignored. The shared clock stays unchanged.

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
 import { presentResult } from './resultDisplay.js';
+import { createAnalystEngine } from '../data/analystEngine.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
@@ -621,6 +622,111 @@ test('a region scope reuses the ladder and asks on ambiguity', async () => {
   const asked = await areas.resolveRegion('Punjab');
   assert.equal(asked.needsClarification, true);
   assert.equal(await areas.resolveRegion('Atlantis'), null);
+});
+
+test('a region whose boundary is only unavailable for now is a slow lookup, not an unknown place', async () => {
+  const { areas } = makeAreas({
+    // Neither a ring nor "none": the outline source failed this time.
+    annotationResolver: fakeLadder({ outline: { failed: true } }),
+  });
+  assert.deepEqual(await areas.resolveRegion('Bagmati'), {
+    name: 'Bagmati',
+    ring: null,
+    error: 'region-timeout',
+  });
+  // The count says to ask again, never to try a state or a country.
+  const counted = await createAnalystEngine({
+    getRecords: () => [],
+    resolveRegionRing: (name, options) => areas.resolveRegion(name, options),
+    getViewContext: () => ({ lat: 27.7, lon: 85.3, viewRadiusKm: 150 }),
+  }).query({ layers: ['flights'], scope: { kind: 'region', name: 'Bagmati' } });
+  assert.equal(counted.code, 'region-timeout');
+  assert.match(counted.error, /ask again in a moment/);
+  assert.doesNotMatch(counted.error, /try a state/);
+  // A place no outline source can ever trace is no slow lookup.
+  const off = makeAreas({
+    annotationResolver: fakeLadder({
+      outline: { unavailable: true, retryable: false },
+    }),
+  });
+  assert.equal(await off.areas.resolveRegion('Bagmati'), null);
+});
+
+test('a city with no boundary is counted over a radius around its geocoded point', async () => {
+  const asked = [];
+  const placeSearch = {
+    geocode: async (name) => {
+      asked.push(name);
+      return /springfield/i.test(name)
+        ? {
+            answered: true,
+            place: {
+              lat: 39.8,
+              lng: -89.65,
+              name: 'Springfield',
+              label: 'Springfield, IL, USA',
+              types: ['locality', 'political'],
+            },
+          }
+        : /gotham/i.test(name)
+          ? {
+              answered: true,
+              place: {
+                lat: 40.7,
+                lng: -74,
+                label: 'Gotham Street',
+                types: ['route'],
+              },
+            }
+          : { answered: true, place: null };
+    },
+  };
+  const { areas } = makeAreas({
+    placeSearch,
+    annotationResolver: fakeLadder({ outline: null }),
+  });
+  const city = await areas.resolveRegion('Springfield');
+  assert.deepEqual(city.center, { lat: 39.8, lon: -89.65 });
+  assert.ok(city.radiusKm > 0);
+  assert.equal(city.approximate, true);
+  assert.equal(pointInPreparedArea(city.prepared, 39.8, -89.65), true);
+  assert.equal(pointInPreparedArea(city.prepared, 41.9, -87.6), false);
+  // A street, or a name nothing matches, is no city to put a radius around.
+  assert.equal(await areas.resolveRegion('Gotham'), null);
+  assert.equal(await areas.resolveRegion('Atlantis'), null);
+  assert.deepEqual(asked, ['Springfield', 'Gotham', 'Atlantis']);
+});
+
+test('a boundary lookup that threw is asked again, never a radius around the city', async () => {
+  const hostAsked = [];
+  const { areas } = makeAreas({
+    placeSearch: {
+      geocode: async () => ({
+        answered: true,
+        place: {
+          lat: 39.8,
+          lng: -89.65,
+          name: 'Springfield',
+          types: ['locality', 'political'],
+        },
+      }),
+    },
+    annotationResolver: {
+      resolveAnnotationTarget: async () => {
+        throw new Error('503 Service Unavailable');
+      },
+    },
+    resolveNamedScope: async (name) => {
+      hostAsked.push(name);
+      return null;
+    },
+  });
+  assert.deepEqual(await areas.resolveRegion('Springfield'), {
+    name: 'Springfield',
+    ring: null,
+    error: 'region-timeout',
+  });
+  assert.deepEqual(hostAsked, ['Springfield'], 'the host resolver is asked');
 });
 
 test('an area around a landmark uses its enclosing outline, else a labelled buffer', async () => {

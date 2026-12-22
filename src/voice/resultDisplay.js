@@ -13,6 +13,9 @@
  * What the model receives stays English (`analystHeadline` feeds the spoken
  * answer); the card shows the same answer in the active language.
  *
+ * An application may install a presenter (`setResultPresenter`) to replace
+ * the card for any result; with none installed Core's cards are unchanged.
+ *
  * Pure: no DOM, no Cesium.
  * @module voice/resultDisplay
  */
@@ -372,6 +375,9 @@ const FIXED_NOTES = new Map(
     msg('the flights layer loads by viewport'),
     msg('the ships layer loads by viewport'),
     msg('distance is ground distance, not overhead'),
+    // A loading zero the live feed counted (gevRealtime.js).
+    msg('counted by the live feed'),
+    msg('the map is still loading'),
     msg(
       'the count is a lower bound because at least one layer reached its retained limit.',
     ),
@@ -805,6 +811,19 @@ const ADAPTERS = Object.freeze({
 export function presentResult(name, result, args = {}) {
   if (!result || typeof result !== 'object' || result.cancelled) return null;
   if (result.schedule === 'silent') return null;
+  const card = coreCard(name, result, args);
+  if (!presenter) return card;
+  try {
+    const value = presenter(name, result, args || {}, card);
+    if (value?.display?.title) return value;
+  } catch {
+    /* A presenter never breaks a result. */
+  }
+  return card;
+}
+
+/** The card Core itself builds for a result, or null. */
+function coreCard(name, result, args) {
   const adapter = ADAPTERS[name];
   if (adapter) {
     try {
@@ -820,4 +839,23 @@ export function presentResult(name, result, args = {}) {
     display: result.display,
     referents: Array.isArray(result.referents) ? result.referents : [],
   };
+}
+
+let presenter = null;
+
+/**
+ * Let an application look at each tool result before its card is shown. The
+ * presenter receives `(name, result, args, card)` where `card` is what Core
+ * would show (or null) and returns a replacement card, or null/undefined to
+ * keep Core's. A card may carry `kind` (a string) and `extra` (an object);
+ * both are passed through to the card view untouched. A presenter that
+ * throws, or returns a card without a title, is ignored. Cancelled and silent
+ * results never reach it. Pass null to remove it. The presented card is also
+ * what the numbered references read (`referents.js` calls `presentResult`), so
+ * a card that drops `referents` leaves nothing to number. The presenter must
+ * be pure and must not depend on `args`, which only some callers pass.
+ * @param {((name: string, result: object, args: object, card: object|null) => object|null|undefined)|null} fn
+ */
+export function setResultPresenter(fn) {
+  presenter = typeof fn === 'function' ? fn : null;
 }

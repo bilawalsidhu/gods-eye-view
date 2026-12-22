@@ -468,6 +468,9 @@ export function createAreaResolver({
           ok: false,
           code: outline?.code || 'AREA_NOT_FOUND',
           error: outline?.error || `No boundary found for "${query}".`,
+          ...(typeof outline?.retryable === 'boolean'
+            ? { retryable: outline.retryable }
+            : {}),
         }
       );
     const record = store.put({

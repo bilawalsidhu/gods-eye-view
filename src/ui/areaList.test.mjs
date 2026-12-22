@@ -8,6 +8,7 @@ import {
   areaGeoJson,
   areaGroups,
   areaRuns,
+  featureName,
   importedScopeOf,
 } from './areaList.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
@@ -88,13 +89,13 @@ test('no drawn shapes, no Drawn group', () => {
   );
 });
 
-test('a feature with no name reads Feature N; duplicate names stay separate', () => {
+test('a feature with no name reads as its layer and number; duplicate names stay separate', () => {
   const f = file('import-1', 3, (i) => [null, 'Port', 'Port'][i]);
-  // Sorted by name: Feature 1, Port, Port.
+  // The layer is the file's name without its extension. Sorted by name.
   const rows = areaGroups({ files: [f], sort: 'name' }).groups[0].rows;
   assert.deepEqual(
     rows.map((r) => r.name),
-    ['Feature 1', 'Port', 'Port'],
+    ['import-1 1', 'Port', 'Port'],
   );
   assert.equal(new Set(rows.map((r) => r.id)).size, 3);
   assert.deepEqual(rows[0], {
@@ -218,7 +219,29 @@ test('an imported feature becomes a run place like a drawn shape', () => {
   assert.deepEqual(scope.positions[0], { lat: 0, lon: 3 });
   assert.deepEqual(scope.outline, f.geometry);
   assert.equal('drawn' in scope, false);
-  assert.equal(importedScopeOf(feature('import-1', 0, null)).name, 'Feature 1');
+  assert.equal(
+    importedScopeOf(feature('import-1', 0, null)).name,
+    'import-1 1',
+  );
+  // Without a file name it falls back to Feature N.
+  assert.equal(
+    featureName({ index: 4, properties: {}, source: { name: '' } }),
+    'Feature 5',
+  );
+  // Only the last extension goes: roads.v2.geojson → roads.v2.
+  assert.equal(
+    featureName({
+      index: 0,
+      properties: {},
+      source: { name: 'roads.v2.geojson' },
+    }),
+    'roads.v2 1',
+  );
+  // A name with no extension is kept whole.
+  assert.equal(
+    featureName({ index: 1, properties: {}, source: { name: 'parks' } }),
+    'parks 2',
+  );
   const pin = importedScopeOf(
     feature('import-1', 1, 'P', { type: 'Point', coordinates: [5, 6] }),
   );
@@ -377,4 +400,34 @@ test('grouped by kind, a file with nothing to list keeps a group of its own', ()
       ['import-2', 'file', 0],
     ],
   );
+});
+
+test('a file simplified to fit says so on its group', () => {
+  const model = areaGroups({
+    files: [{ ...file('import-1', 2), simplified: 270 }, file('import-2', 1)],
+  });
+  assert.equal(model.groups[0].note, 'simplified ~270 m');
+  assert.equal(model.groups[1].note, null);
+  const far = areaGroups({
+    files: [{ ...file('import-1', 2), simplified: 1300 }],
+  });
+  assert.equal(far.groups[0].note, 'simplified ~1.3 km');
+});
+
+test('a file converted from a projected system says so under its group', () => {
+  const converted = {
+    ...file('import-1', 1),
+    convertedFrom: 'British National Grid',
+  };
+  const [group, plain] = areaGroups({
+    files: [converted, file('import-2', 1)],
+  }).groups;
+  assert.equal(group.converted, 'Converted from British National Grid');
+  assert.equal(plain.converted, null);
+  // Converted and simplified, it says both.
+  const [both] = areaGroups({
+    files: [{ ...converted, simplified: 270 }],
+  }).groups;
+  assert.equal(both.converted, 'Converted from British National Grid');
+  assert.equal(both.note, 'simplified ~270 m');
 });

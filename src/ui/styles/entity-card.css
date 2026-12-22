@@ -1857,12 +1857,44 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A file simplified to fit the import's limits: a line of its own under
+   the file's name, which keeps the head's width, in the amber of the card
+   that offered it (GeoImport.vue). */
+.areas-group__fold:has(.areas-group__note) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.areas-group__fold:has(.areas-group__note) .areas-group__title {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: start;
+}
+.areas-group__note {
+  order: 1;
+  flex-basis: 100%;
+  padding-inline-start: calc(1.05rem + 0.9rem + 12px);
+  color: rgba(255, 207, 138, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
 .areas-group__count {
   margin-left: auto;
   color: rgba(225, 236, 242, 0.72);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   font-weight: 400;
+}
+/* A line under a file's head, as "Converted from British National Grid",
+   starting under its title: past the head's arrow and mark (1.05rem glyphs,
+   each followed by the fold's 6px gap). */
+.areas-group__converted {
+  margin: 0;
+  padding-left: calc(2 * 1.05rem + 12px);
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
 }
 .areas-group--hidden .areas-group__rows {
   opacity: 0.5;
@@ -2108,6 +2140,122 @@ body.mobile-shell .areas-tick {
   width: 100%;
   height: 30px;
   padding-inline: 10px;
+}
+/* An imported area's own fields. The lines chosen for its file sit under
+   its name, each field's name in the section label's face, its own case,
+   before the value; Choose lines for this file follows them, its ticks
+   floating under it. Field names keep the file's case everywhere. */
+.area-page__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.area-page__line {
+  color: var(--text-primary);
+}
+.area-page .area-page__field-name {
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.area-page__lines-choose,
+.area-lines-picker {
+  position: relative;
+}
+.area-page__lines-choose {
+  margin-top: 4px;
+}
+.area-page__lines-choose .area-inside__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.area-lines-picker__list.run-setup__picks-list {
+  right: auto;
+  left: 0;
+  max-width: 100%;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+/* A long field name is cut short; its tick's tip has it whole. */
+.area-lines-picker__list .run-setup__pick > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.area-lines-picker__head.drawn-shape-workflows__head {
+  padding: 2px 8px;
+}
+/* Clear and Done stay in view while the ticks scroll. */
+.area-lines-picker__list .run-setup__picks-foot {
+  position: sticky;
+  bottom: -6px;
+  padding-bottom: 6px;
+  background: #151a1f;
+}
+/* Details from the file: a head like What's inside now's, folded, with a
+   chevron at its end that turns down while open; then field | value rows
+   as a card's fact rows, values from the column's start. */
+.area-page__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: 0.75rem 4px;
+}
+.area-page__fields-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.area-page__fields-toggle:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.area-page__fields-toggle > .drawn-shape-workflows__head {
+  margin: 0;
+}
+.area-page__fields-toggle > .area-page__fields-chevron {
+  letter-spacing: 0;
+  transition: transform 0.15s ease;
+}
+.area-page__fields-toggle[aria-expanded='true'] .area-page__fields-chevron {
+  transform: rotate(90deg);
+}
+.area-page__field-rows.mission-card__rows {
+  margin: 0;
+}
+/* Compact, on the page's own scale: names in the section label's face,
+   values at the size of the line under the title. */
+.area-page__field-rows .mission-card__row {
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.7rem;
+}
+.area-page__field-rows .mission-card__row dt {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__field-rows .mission-card__row dd {
+  color: var(--text-primary);
+  text-align: start;
 }
 /* What's inside now: a head with how many layers are on, then a row per
    layer: its name, a bar against the largest count, and the count. */
@@ -6738,7 +6886,9 @@ body.recording-mode .context-corner {
 }
 
 /* Switching views: the one that was showing stays under the new one until
-   it has drawn, then the new one fades in over it. Never a black tile. */
+   it has drawn, then the new one fades in over it. Never a black tile. A
+   see-through view (3D, Route) drops it as it shows instead, or it would show
+   through (EntityPreview.vue SEE_THROUGH). */
 .entity-hero .entity-hero__layer.is-behind {
   z-index: 0;
 }

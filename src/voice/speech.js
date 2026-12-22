@@ -252,38 +252,68 @@ function noneWithinView(target, radius) {
   }
 }
 
+/**
+ * select_nearest_aircraft with nothing found: on a named feed or not, after
+ * a refresh that failed or not, in the place's view or within a radius of it.
+ */
+function noAirborneAircraft([, layer, source, unrefreshed, place, km, near]) {
+  const vars = {
+    layer: shownLayerName(layer),
+    source: source && sourceLabel(source),
+    place: localizePlaceName(place ?? near),
+    radius: km && shownKm(km),
+  };
+  if (place === undefined) {
+    if (unrefreshed)
+      return source
+        ? t(
+            '{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet',
+            vars,
+          )
+        : t(
+            '{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded within {radius} of {place} yet',
+            vars,
+          );
+    return source
+      ? t(
+          '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded within {radius} of {place} yet',
+          vars,
+        )
+      : t(
+          '{layer} is enabled, but no airborne aircraft is loaded within {radius} of {place} yet',
+          vars,
+        );
+  }
+  if (unrefreshed)
+    return source
+      ? t(
+          '{layer} is enabled on the {source} feed (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet',
+          vars,
+        )
+      : t(
+          '{layer} is enabled (its refresh did not complete), but no airborne aircraft is loaded in the {place} view yet',
+          vars,
+        );
+  return source
+    ? t(
+        '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet',
+        vars,
+      )
+    : t(
+        '{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet',
+        vars,
+      );
+}
+
 const ERROR_PATTERNS = [
   [
-    /^(.+) is enabled on the (.+) feed, but no airborne aircraft is loaded in the (.+) view yet$/,
-    ([, layer, source, place]) =>
-      t(
-        '{layer} is enabled on the {source} feed, but no airborne aircraft is loaded in the {place} view yet',
-        {
-          layer: shownLayerName(layer),
-          source: sourceLabel(source),
-          place: localizePlaceName(place),
-        },
-      ),
-  ],
-  [
-    /^(.+) is enabled, but no airborne aircraft is loaded in the (.+) view yet$/,
-    ([, layer, place]) =>
-      t(
-        '{layer} is enabled, but no airborne aircraft is loaded in the {place} view yet',
-        { layer: shownLayerName(layer), place: localizePlaceName(place) },
-      ),
+    /^(.+?) is enabled(?: on the (.+) feed)?( \(its refresh did not complete\))?, but no airborne aircraft is loaded (?:in the (.+) view|within (\d+(?:\.\d+)?) km of (.+)) yet$/,
+    noAirborneAircraft,
   ],
   [
     /^(.+) is enabled, but its aircraft feed is unavailable$/,
     ([, layer]) =>
       t('{layer} is enabled, but its aircraft feed is unavailable', {
-        layer: shownLayerName(layer),
-      }),
-  ],
-  [
-    /^(.+) is enabled, but its destination refresh did not complete$/,
-    ([, layer]) =>
-      t('{layer} is enabled, but its destination refresh did not complete', {
         layer: shownLayerName(layer),
       }),
   ],
@@ -590,8 +620,16 @@ function flyToLocation(result) {
     t('there');
   if (result?.cancelled) return null;
   if (!result?.ok) {
+    // A miss and an outage are said apart; an outage never claims there is
+    // no such place.
+    const say =
+      result?.code === 'PLACE_SEARCH_UNAVAILABLE'
+        ? "Place search isn't answering right now; try again in a moment."
+        : result?.code === 'PLACE_NOT_FOUND'
+          ? `No place called ${label} was found.`
+          : sentence(`Couldn't find ${label}`);
     return {
-      say: sentence(`Couldn't find ${label}`),
+      say,
       display: { title, lines: errorLines(result) },
     };
   }
@@ -620,6 +658,10 @@ function frameOverhead(result) {
     const error = result?.error || '';
     let say;
     if (/not enabled/i.test(error)) say = `The ${noun} layer is off.`;
+    else if (result?.code === 'NOT_READY')
+      say = `The ${noun} layer is still loading.`;
+    else if (result?.code === 'OUTSIDE_COVERAGE' && result.coverageNote)
+      say = sentence(spokenLabel(result.coverageNote, 240));
     else if (result?.count === 0 && radius)
       say = `No ${noun} within ${radius}.`;
     else if (/unknown target/i.test(error)) say = "I can't frame that layer.";
@@ -696,12 +738,15 @@ function selectNearestAircraft(result) {
   const distance = kilometers(aircraft.distanceKm);
   const altitude = feet(aircraft.altitudeM);
   const tag = feedTag(feed.state, feed.ageSec);
+  // A refresh that failed: the aircraft is from what was loaded before it.
+  const unrefreshed = feed.refreshed === false;
   const say = sentence(
     [
       `Selected ${name}`,
       distance ? `${distance} from ${location}` : null,
       altitude,
       tag,
+      unrefreshed ? 'refresh failed' : null,
     ]
       .filter(Boolean)
       .join(', '),
@@ -724,6 +769,9 @@ function selectNearestAircraft(result) {
           : null,
       ].filter(Boolean),
       chips: feedChips(feed.state, feed.ageSec),
+      ...(unrefreshed
+        ? { notes: [t('Refresh failed: from the last update')] }
+        : {}),
       sources,
     },
     referents: [
