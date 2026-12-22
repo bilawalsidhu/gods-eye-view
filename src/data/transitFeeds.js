@@ -34,6 +34,12 @@ import { FRANCE_ROUTE_NAMES } from './transitRouteNamesFrance.js';
  * in one line. `terms` records the passage that decision rests on, so the next
  * reader does not have to take the licence string on faith.
  *
+ * The exception is a keyless feed with no licence found, such as Metro Transit,
+ * Bucharest and the "Public realtime vehicle feed" rows of
+ * `transitFeedsCatalogue.js`: it ships on by the project owner's decision (the
+ * catalogue rows on 2026-12-22), its entry says so, and it is switched off if
+ * the operator objects.
+ *
  * Pure data + pure helpers: imported by the browser layer, the Vite proxy, and
  * node:test. No Cesium, no Node built-ins.
  */

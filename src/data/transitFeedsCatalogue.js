@@ -9,7 +9,10 @@
  *    quotes the grant and links the page it was read on.
  *  - "Public realtime vehicle feed": a keyless feed the catalogue lists as
  *    the operator's own, linked to its catalogue record. These ship on the
- *    same basis as Metro Transit and OVapi, and each note says so.
+ *    same basis as Metro Transit and OVapi, and each note says so. No licence
+ *    was found for them; the project owner chose on 2026-12-22 to ship them on.
+ *    A mode or line-name table on such a row lists ids and line numbers read
+ *    from the operator's routes.txt, on the same basis.
  * Feeds whose terms forbid this use, need a key or registration, or could
  * not be read are not here; DATA_SOURCES.md names them.
  *
