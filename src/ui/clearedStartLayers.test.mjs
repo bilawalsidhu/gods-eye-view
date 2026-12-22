@@ -345,3 +345,244 @@ test('a switch overtaken by a scene still counts as the person asked', async (t)
   assert.deepEqual(second.on(), ['military', 'satellites']);
   second.leave();
 });
+
+test('Clear All on a constrained device cancels queued start layers before they enable and keeps them off next visit', async (t) => {
+  const storage = installStorage(t);
+  storage.setItem(SMART_LAYERS_STORAGE_KEY, '0');
+  let militaryStarted;
+  const waitMilitaryStarted = new Promise((r) => (militaryStarted = r));
+  let releaseMilitary;
+  const waitMilitary = new Promise((r) => (releaseMilitary = r));
+  const manager = new DataLayerManager({});
+  for (const id of REGISTERED_LAYER_IDS)
+    manager.register({
+      id,
+      name: id,
+      icon: '',
+      source: 'test',
+      init: async () => true,
+      enable: async () => true,
+      update: async () => {
+        if (id === 'military') {
+          militaryStarted();
+          await waitMilitary;
+        }
+        return true;
+      },
+      disable: async () => true,
+    });
+  manager.finalizeRegistrations(LAYER_STATE_REGISTRY);
+  const { LayerStateCoordinator } =
+    await import('../data/layerStateCoordinator.js');
+  const coordinator = new LayerStateCoordinator(manager, null, {
+    storage,
+    profile: () => 'constrained',
+    keepClearedStartLayers: () => !readSmartLayersEnabled(storage),
+  });
+  const restoring = coordinator.start({
+    allowLocalState: false,
+    startLayerIds: START,
+  });
+  await waitMilitaryStarted;
+  // Flights is enabled, Military is updating, Satellites is still queued in serialized restore.
+  const clearing = manager.clearSelectedLayers({ origin: 'user' });
+  releaseMilitary();
+  await Promise.all([clearing, restoring]);
+  assert.deepEqual([...manager.getEnabledLayerIds()].sort(), []);
+  coordinator.destroy();
+  manager.destroy?.();
+
+  const next = await load(storage);
+  assert.deepEqual(next.on(), []);
+  next.leave();
+});
+
+test('corrupt non-string entries in gev:cleared-layers:v1 never crash start-up restore', async (t) => {
+  const storage = installStorage(t);
+  storage.setItem(
+    CLEARED_LAYERS_STORAGE_KEY,
+    '["flights",{"toString":0},{"toString":1}]',
+  );
+  // With Smart Layers on, start-up writes cleared layers back on and must not throw.
+  const onVisit = await load(storage);
+  assert.deepEqual(onVisit.on(), START);
+  onVisit.leave();
+
+  // With Smart Layers off, valid string ids still stay cleared while corrupt entries are ignored.
+  storage.setItem(SMART_LAYERS_STORAGE_KEY, '0');
+  storage.setItem(
+    CLEARED_LAYERS_STORAGE_KEY,
+    '["flights",{"toString":0},123,null,"not-a-layer"]',
+  );
+  const offVisit = await load(storage);
+  assert.deepEqual(offVisit.on(), ['military', 'satellites']);
+  offVisit.leave();
+});
+
+test('a single cancelled voice request never undoes a Clear All that ran before it cancelled', async (t) => {
+  const storage = installStorage(t);
+  let disableStarted;
+  const waitDisableStarted = new Promise((r) => (disableStarted = r));
+  let releaseDisable;
+  const waitDisable = new Promise((r) => (releaseDisable = r));
+  const manager = new DataLayerManager({});
+  for (const id of REGISTERED_LAYER_IDS)
+    manager.register({
+      id,
+      name: id,
+      icon: '',
+      source: 'test',
+      init: async () => true,
+      enable: async () => true,
+      update: async () => true,
+      disable: async () => {
+        if (id === 'flights') {
+          disableStarted();
+          await waitDisable;
+        }
+        return true;
+      },
+    });
+  manager.finalizeRegistrations(LAYER_STATE_REGISTRY);
+  const restoration = new ShareRestoration({
+    syncModels3d() {},
+    startLayers: START,
+    keepClearedStartLayers: () => !readSmartLayersEnabled(storage),
+  });
+  restoration.connect(manager);
+  const smart = createSmartLayersController({
+    manager,
+    storage,
+    startLayerIds: START,
+    hasShareState: () => false,
+  });
+  await restoration._layerStateRestorePromise;
+  smart.setEnabled(false);
+
+  // Start a slow voice OFF request for flights, complete Clear All, then cancel the older voice request.
+  const stop = new AbortController();
+  const voiceOff = manager.setEnabled('flights', false, {
+    origin: 'voice',
+    signal: stop.signal,
+  });
+  await waitDisableStarted;
+  const clearing = manager.clearSelectedLayers({ origin: 'user' });
+  stop.abort();
+  releaseDisable();
+  await Promise.all([voiceOff, clearing]);
+  smart.destroy();
+  restoration._layerStateCoordinator.destroy();
+  manager.destroy?.();
+
+  const next = await load(storage);
+  assert.deepEqual(next.on(), []);
+  next.leave();
+});
+
+test('Clear All during a link navigation does not abort an in-flight passive disable or resurrect that layer', async (t) => {
+  const storage = installStorage(t);
+  let flightsDisableStarted;
+  const waitFlightsDisableStarted = new Promise(
+    (r) => (flightsDisableStarted = r),
+  );
+  let releaseFlightsDisable;
+  const waitFlightsDisable = new Promise((r) => (releaseFlightsDisable = r));
+  const manager = new DataLayerManager({});
+  for (const id of REGISTERED_LAYER_IDS)
+    manager.register({
+      id,
+      name: id,
+      icon: '',
+      source: 'test',
+      init: async () => true,
+      enable: async () => true,
+      update: async () => true,
+      disable: async () => {
+        if (id === 'flights') {
+          flightsDisableStarted();
+          await waitFlightsDisable;
+        }
+        return true;
+      },
+    });
+  manager.finalizeRegistrations(LAYER_STATE_REGISTRY);
+  const { LayerStateCoordinator } =
+    await import('../data/layerStateCoordinator.js');
+  const coordinator = new LayerStateCoordinator(manager, null, {
+    storage,
+    keepClearedStartLayers: () => !readSmartLayersEnabled(storage),
+  });
+  await coordinator.start({
+    allowLocalState: false,
+    startLayerIds: ['flights', 'satellites'],
+  });
+  assert.deepEqual([...manager.getEnabledLayerIds()].sort(), [
+    'flights',
+    'satellites',
+  ]);
+  // Navigate to a share naming only earthquakes: flights & satellites begin passive disable.
+  const nav = coordinator.applyShareLayerState({
+    shareLayerState: {
+      ...createDefaultLayerState(),
+      enabledLayerIds: ['earthquakes'],
+    },
+  });
+  await waitFlightsDisableStarted;
+  // User hits Clear All while flights is mid-disable: flights must stay OFF, not resurrect.
+  const clearing = manager.clearSelectedLayers({ origin: 'user' });
+  releaseFlightsDisable();
+  await Promise.all([nav, clearing]);
+  assert.deepEqual([...manager.getEnabledLayerIds()].sort(), []);
+  coordinator.destroy();
+  manager.destroy?.();
+});
+
+test('Clear All records every targeted and durable layer synchronously before individual disables settle', async (t) => {
+  const storage = installStorage(t);
+  storage.setItem(SMART_LAYERS_STORAGE_KEY, '0');
+  let disableStarted;
+  const waitDisableStarted = new Promise((r) => (disableStarted = r));
+  let releaseDisable;
+  const waitDisable = new Promise((r) => (releaseDisable = r));
+  const manager = new DataLayerManager({});
+  for (const id of REGISTERED_LAYER_IDS)
+    manager.register({
+      id,
+      name: id,
+      icon: '',
+      source: 'test',
+      init: async () => true,
+      enable: async () => true,
+      update: async () => true,
+      disable: async () => {
+        if (id === 'satellites') {
+          disableStarted();
+          await waitDisable;
+        }
+        return true;
+      },
+    });
+  manager.finalizeRegistrations(LAYER_STATE_REGISTRY);
+  const restoration = new ShareRestoration({
+    syncModels3d() {},
+    startLayers: START,
+    keepClearedStartLayers: () => !readSmartLayersEnabled(storage),
+  });
+  restoration.connect(manager);
+  await restoration._layerStateRestorePromise;
+  // Start Clear All, wait for the first disable to stall, then verify all start layers are already recorded cleared.
+  const clearing = manager.clearSelectedLayers({ origin: 'user' });
+  await waitDisableStarted;
+  const clearedBeforeFinish = JSON.parse(
+    storage.getItem(CLEARED_LAYERS_STORAGE_KEY) || '[]',
+  ).sort();
+  assert.deepEqual(clearedBeforeFinish, START);
+  releaseDisable();
+  await clearing;
+  restoration._layerStateCoordinator.destroy();
+  manager.destroy?.();
+
+  const next = await load(storage);
+  assert.deepEqual(next.on(), []);
+  next.leave();
+});

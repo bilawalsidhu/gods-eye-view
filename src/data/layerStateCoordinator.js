@@ -265,20 +265,27 @@ export class LayerStateCoordinator {
       const saved = JSON.parse(
         this.storage?.getItem?.(CLEARED_LAYERS_STORAGE_KEY) || '[]',
       );
-      return new Set(Array.isArray(saved) ? saved : []);
+      if (!Array.isArray(saved)) return new Set();
+      return new Set(
+        saved.filter((id) => typeof id === 'string' && REGISTRY_BY_ID.has(id)),
+      );
     } catch {
       return new Set();
     }
   }
 
   _writeClearedLayers({ off = [], on = [] }) {
-    const cleared = this._readClearedLayers();
-    const before = JSON.stringify([...cleared].sort());
-    for (const id of off) cleared.add(id);
-    for (const id of on) cleared.delete(id);
-    const after = JSON.stringify([...cleared].sort());
-    if (after === before) return;
     try {
+      const cleared = this._readClearedLayers();
+      const before = JSON.stringify([...cleared].sort());
+      for (const id of off) {
+        if (typeof id === 'string' && REGISTRY_BY_ID.has(id)) cleared.add(id);
+      }
+      for (const id of on) {
+        if (typeof id === 'string') cleared.delete(id);
+      }
+      const after = JSON.stringify([...cleared].sort());
+      if (after === before) return;
       this.storage?.setItem?.(CLEARED_LAYERS_STORAGE_KEY, after);
     } catch {
       /* storage can be unavailable or quota-limited */
@@ -372,19 +379,41 @@ export class LayerStateCoordinator {
       change.type === 'visibility' &&
       change.enabled &&
       this._endsCleared(change)
-    )
+    ) {
+      this._clearedRequests.delete(change.layerId);
       this._writeClearedLayers({ on: [change.layerId] });
+    }
     if (!isExplicitLayerStateOrigin(change.origin)) return;
+    if (change.type === 'selection-clear-requested') {
+      // Clear All supersedes every queued passive enable and any earlier
+      // in-flight explicit toggle before the first awaited disable settles.
+      // Passive disables stay intact so aborting them cannot resurrect layers.
+      this._clearedRequests.clear();
+      const toClear = new Set([
+        ...this._durableState.enabledLayerIds,
+        ...(Array.isArray(change.targetIds) ? change.targetIds : []),
+      ]);
+      if (toClear.size > 0) this._writeClearedLayers({ off: [...toClear] });
+      for (const id of this._durableState.enabledLayerIds) {
+        this._restoreControllers
+          .get(id)
+          ?.abort('superseded-by-explicit-visibility');
+      }
+      this._revokePendingTrackingWatch('superseded-by-explicit-visibility');
+      return;
+    }
     if (
       change.type === 'visibility-cancelled' &&
       change.cancellationReason === 'caller-abort'
     ) {
       // Whoever asked took the request back, so the choice before it stands.
       const asked = this._clearedRequests.get(change.layerId);
-      if (asked?.intentEpoch === change.intentEpoch)
+      if (asked?.intentEpoch === change.intentEpoch) {
+        this._clearedRequests.delete(change.layerId);
         this._writeClearedLayers({
           [asked.wasCleared ? 'off' : 'on']: [change.layerId],
         });
+      }
       return;
     }
     if (change.type === 'selection-cleared') {
@@ -395,6 +424,7 @@ export class LayerStateCoordinator {
         (id) => !stillEnabled.has(id),
       );
       if (dropped.length === 0) return;
+      for (const layerId of dropped) this._clearedRequests.delete(layerId);
       this._writeClearedLayers({ off: dropped });
       for (const layerId of dropped) {
         this._restoreControllers
@@ -511,8 +541,11 @@ export class LayerStateCoordinator {
 
   async _restoreSelectedState(origin) {
     // With Smart Layers on, a clear lasts until the layer is next on.
-    if (!this.keepClearedStartLayers())
+    if (!this.keepClearedStartLayers()) {
+      for (const id of this._durableState.enabledLayerIds)
+        this._clearedRequests.delete(id);
       this._writeClearedLayers({ on: this._durableState.enabledLayerIds });
+    }
     // One controller set per run: a superseded run must not clear the newer
     // run's controllers when it settles.
     const controllers = new Map();

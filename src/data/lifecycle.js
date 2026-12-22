@@ -1799,6 +1799,14 @@ export class LayerLifecycle {
         entry.clearVisibilityReservation = { clearBatchId, intentEpoch };
     }
     const targetIds = targets.map(({ layerId }) => layerId);
+    // Notify listeners synchronously before the first awaited disable so
+    // pending passive restores (such as serialized constrained start-up) can
+    // cancel queued layers before they start enabling mid-clear.
+    this._notifyListeners({
+      type: 'selection-clear-requested',
+      origin,
+      targetIds: [...targetIds],
+    });
     const attempts = new Map();
     try {
       for (const { layerId, intentEpoch } of targets) {
