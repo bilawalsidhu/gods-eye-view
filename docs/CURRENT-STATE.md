@@ -1359,7 +1359,11 @@ typed chat use `run_workflow` (`src/voice/workflowActions.js`): a workflow by
 id or name on a named place (a city or region as its area, a landmark or
 coordinates as a point), a spot, here, or the drawn shape (the one whose
 card is open, else the newest), answered with the run's summary once
-it ends; it does not move the camera.
+it ends; it does not move the camera. A `satellite` said ("Landsat 9", a
+NORAD ID) is the run's satellite on a workflow whose Setup has a satellite
+field (Satellite pass, Imaging passes), over a phrase's own ("next ISS
+pass"); any other workflow refuses it (`NO_SATELLITE`) before looking up the
+place.
 
 ## The Visual panel
 

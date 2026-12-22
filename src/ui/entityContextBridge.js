@@ -1153,12 +1153,14 @@ export function installEntityContext({
   const RING_FOLLOW_MS = 4000;
   let ringFollowTimer = null;
   let ringFrameFollowOff = null;
+  let ringCameraOff = null;
   function ringFollowsCard() {
     return Boolean(store.card?.moving) && ringKey === store.card.key;
   }
   function followRing() {
     if ((!ringPositions && !ringVolume) || !ringCentre || !ringFollowsCard())
       return;
+    readRingPixels();
     setRadiusRing({ ...ringCentre, key: ringKey }, ringRadiusKm);
   }
   function sameApex(at) {
@@ -1173,6 +1175,63 @@ export function installEntityContext({
       at.z === ringDrawnPos.z &&
       onGround === ringDrawnOnGround
     );
+  }
+  /**
+   * Whether the ring, drawn around the subject where it was, would move by
+   * less than half a pixel on screen around where it is now. Its points move
+   * by no more than the subject did, and are no nearer the eye than the
+   * eye's height above them, so they turn by at most that move over that
+   * height, seen from the eye; a turn at the frustum's corner moves a point
+   * on screen the most, by the focal length over the corner's cos² per
+   * radian (`ringPixelsPerRadian`, times the canvas's rows, read each
+   * frame). The ring is then left as drawn.
+   */
+  const RING_STEP_PX = 0.5;
+  // Per canvas row: read when the ring starts to follow, when the camera
+  // changes, on the ring's four-second follow, and at least every
+  // `RING_LENS_MS` while it is left as drawn.
+  let ringPixelsPerRadian = 0;
+  function readRingPixels() {
+    const pose = camera()?.pose?.();
+    const half = Math.tan((pose?.fovy ?? 0) / 2);
+    const aspect = pose?.aspectRatio > 0 ? pose.aspectRatio : 1;
+    // The corner's tan², and 1/cos² = 1 + tan².
+    const corner = half * half * (1 + aspect * aspect);
+    ringPixelsPerRadian = half > 0 ? (1 + corner) / (2 * half) : 0;
+  }
+  // Pixels per radian are read again at most this often while the ring
+  // follows: a field of view or canvas shape changed moves no camera.
+  const RING_LENS_MS = 100;
+  let ringLensAt = -Infinity;
+  // Past this latitude the ring's far side moves much more than its centre.
+  const RING_STEP_MAX_LAT = 80;
+  function ringMoveUnseen(at, onGround) {
+    if (!ringDrawnValid || onGround !== ringDrawnOnGround) return false;
+    const now = performance.now();
+    if (now - ringLensAt >= RING_LENS_MS) {
+      ringLensAt = now;
+      readRingPixels();
+    }
+    const rows = rendererOf(viewer)?.canvas?.height;
+    if (!(ringPixelsPerRadian > 0) || !(rows > 0)) return false;
+    const lat = Math.abs(ringCentre?.lat ?? 90);
+    if (!(lat < RING_STEP_MAX_LAT)) return false;
+    // A ring point on the poleward side moves by up to (1 + r/R·tan φ) times
+    // the centre's move (fixed bearings from a centre moved east).
+    const spread =
+      1 + ((ringRadiusKm * 1000) / 6_356_752) * Math.tan((lat * Math.PI) / 180);
+    const movedM =
+      spread *
+      Math.hypot(
+        at.x - ringDrawnPos.x,
+        at.y - ringDrawnPos.y,
+        at.z - ringDrawnPos.z,
+      );
+    // The ring now and where it would be drawn are both no higher than this.
+    const topM = Math.max(ringCentre?.altitudeM ?? 0, 0) + movedM;
+    const nearestM = (camera()?.eyeHeight?.() ?? Number.NaN) - topM;
+    if (!(nearestM > 0)) return false;
+    return (movedM / nearestM) * ringPixelsPerRadian * rows < RING_STEP_PX;
   }
   function followRingFrame() {
     if (ringCovered || !ringFollowsCard()) return;
@@ -1198,6 +1257,7 @@ export function installEntityContext({
         ? drawnSubject.onGround
         : ringCentre?.onGround === true;
     if (sameDrawnPos(drawnAt, onGround)) return;
+    if (ringMoveUnseen(drawnAt, onGround)) return;
     const ground = toLonLatH(drawnAt);
     if (!ground) return;
     const aircraft = isAircraftCard(store.card);
@@ -1233,12 +1293,18 @@ export function installEntityContext({
       ringFollowTimer = null;
     }
     const perFrame = wanted && (Boolean(ringVolume) || hasDrawnSubjectReader());
-    if (perFrame && !ringFrameFollowOff)
+    if (perFrame && !ringFrameFollowOff) {
       ringFrameFollowOff =
         findFrame(viewer)?.on?.('preRender', followRingFrame) ?? null;
-    else if (!perFrame && ringFrameFollowOff) {
-      ringFrameFollowOff();
+      if (ringFrameFollowOff && !ringCameraOff) {
+        readRingPixels();
+        ringCameraOff = camera()?.on?.('changed', readRingPixels) ?? null;
+      }
+    } else if (!perFrame) {
+      ringFrameFollowOff?.();
       ringFrameFollowOff = null;
+      ringCameraOff?.();
+      ringCameraOff = null;
     }
   }
   const stopRingFollow = watch(
