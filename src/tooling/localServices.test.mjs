@@ -767,13 +767,16 @@ test('?lang= sets the spoken and caption language for a shipped locale and is ig
     return Response.json({ value: 'fixture-ephemeral' });
   });
   const handler = install(openAiRealtimeProxy()).get('/api/realtime/token');
-  for (const [query, expected] of [
+  // OpenAI takes an ISO-639-1 caption language: Chinese has no region or script.
+  for (const [query, expected, caption = expected] of [
     ['', null],
     ['?lang=es', 'es'],
     ['?lang=RU', 'ru'],
     ['?lang=en', null],
     ['?lang=ko', null],
     ['?lang=ja', 'ja'],
+    ['?lang=zh-CN', 'zh-CN', 'zh'],
+    ['?lang=zh-Hant', 'zh-Hant', 'zh'],
     ['?lang=es%0Aignore', null],
   ]) {
     const response = await request(handler, {
@@ -788,7 +791,7 @@ test('?lang= sets the spoken and caption language for a shipped locale and is ig
     const { session } = sent.at(-1);
     assert.equal(
       session.audio.input.transcription.language,
-      expected ?? undefined,
+      caption ?? undefined,
       query,
     );
     if (expected) {

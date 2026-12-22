@@ -312,7 +312,8 @@ function createRealtimeTokenHandler({
         : {
             transcription: {
               model: transcribeModel,
-              ...(language ? { language } : {}),
+              // An ISO-639-1 code: `zh` for zh-CN and zh-Hant.
+              ...(language ? { language: language.split('-')[0] } : {}),
             },
           };
     const overpass = overpassConfigured();
