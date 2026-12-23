@@ -71,7 +71,6 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_environmentState'],
     [ENGINE, 'Renderer/Framebuffer.js', '_framebuffer'],
     [ENGINE, 'Renderer/Texture.js', '_texture'],
-    [ENGINE, 'Renderer/CubeMap.js', '_texture'],
     [ENGINE, 'Renderer/Buffer.js', '_gl'],
     [ENGINE, 'Renderer/Buffer.js', '_bufferTarget'],
     [ENGINE, 'Scene/Camera.js', '_currentFlight'],

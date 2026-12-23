@@ -236,15 +236,6 @@ export function rawTexture(texture) {
 }
 
 /**
- * A Cesium CubeMap's own WebGL texture.
- * @param {object} cubeMap Cesium CubeMap.
- * @returns {WebGLTexture|undefined}
- */
-export function rawCubeMap(cubeMap) {
-  return cubeMap?._texture;
-}
-
-/**
  * The WebGL binding point a Cesium Buffer was made for: `ARRAY_BUFFER` for a
  * vertex buffer, `ELEMENT_ARRAY_BUFFER` for an index buffer,
  * `PIXEL_PACK_BUFFER` for one `readPixels` writes. `bufferReadCopies.js`
