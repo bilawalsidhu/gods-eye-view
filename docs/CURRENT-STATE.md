@@ -1758,7 +1758,7 @@ core groups can cover a different population. A layer's card shows its
 count and scope, then a breakdown and rows where available. Vessels split by
 category, with the vessels row's chip names, then by ship type; a hidden
 category's vessels are left out. Globe rows are a sample of loaded items. With three
-or more layer cards, their rows start folded. The existing count
+or more item layers switched on by hand, cards start folded. The existing count
 request also runs when the open Inspector enters globe view with a
 covered layer on, subject to its cooldown. Globe and city-scale changes
 settle with hysteresis.
@@ -2208,31 +2208,36 @@ row.
 | --- | --- | --- |
 | Back to live | during replay with no Timeline coverage | the same |
 | Count tiles | yes, at every zoom | yes, at every zoom |
-| Recent Imagery row | from Regional band down, when the view fits the layer's 1,000 km limit and a clear day is found | the same, while Recent Imagery is off |
-| Weather | below globe: a Weather tile (`…` while it loads), hidden while the reading cannot be read | from Regional band down: the weather card, hidden the same way; at any zoom, one row per weather layer that is on, with two exceptions below |
-| Daylight | below globe | below globe, only during replay; it stands above Weather |
+| Weather | below globe: a Weather tile (`…` while it loads), hidden while the reading cannot be read | no, see Weather card |
+| Daylight | below globe | below globe, only during replay |
 | Elevation | below globe, when the ground height is known | no |
 | Camera height | yes | no |
-| Overhead range | no | from Regional band down, with Satellites on, or Flights or Local ADS-B on over a ground footprint smaller than a hemisphere; not during a search |
+| Overhead range | no | from Regional band down, with Satellites on, or Flights or Local ADS-B on over a ground footprint smaller than a hemisphere. At other scales or without the required footprint, the range stays dimmed and cannot be used while one of these layers is on. A search removes it |
 | Layers | no | Radio's stations, the Space Missions roster, the Cameras list, then one card per layer |
+| Weather card | no | from Regional band down, local conditions, hidden if the reading fails. At any zoom, one row per weather layer that is on, with two exceptions below |
 | Readings | no | below globe: values at the centre of the view, overlay tiles, a field's areas |
 | Feed problems | no | one line per layer that is neither live nor loading |
 | Hint to click the globe | no | at globe |
+| Recent Imagery row | from Regional band down, when the view fits the layer's 1,000 km limit and a clear day is found | the same, while Recent Imagery is off |
 | Link to Data Layers, while that panel is closed | **Turn on layers to see the world now** at globe, **Turn on layers to see what is around** below it | only during a search |
 
 Cyclone advisories always has a card under Layers, never a weather row. Air
 Quality with stations to list has a card there too; at globe it has only that
 card.
 
-Layer cards are ordered by what they hold: cards with items in scope, then
-cards with only closest rows, then empty cards. Within each group Flights,
-Satellites and Cameras lead, then Data Layers order. A Flights card whose
-aircraft are all overhead sorts with the empty cards. The order therefore
-changes as the view or the data changes. A layer opened from its count tile
-leads until the view leaves the panel: an item's card or a mission opens,
-another tab is picked, or Context is folded. A camera opened in the list keeps
-the view, so the layer still leads. With three or more cards, they start folded,
-except a card with only closest rows.
+Flights, Satellites and Cameras lead the layer cards, followed by the other
+layers in Data Layers order. What a card holds never moves it. The order
+changes only when a layer is switched or a count tile is clicked. Layers
+held on by Smart Layers (marked AUTO) follow the layers switched on by
+hand, in the order they arrived, including the Cameras list. Switching one
+by hand puts it back in layer order.
+
+A layer has its card as soon as it is switched on. A card opened from its
+count tile leads for the session until another tile is clicked. With three
+or more item layers switched on by hand, cards start folded. A folded card
+keeps one height and opens only from its toggle or its tile. A list keeps
+its page while the view moves. A search or a new Overhead range starts it
+at page one.
 
 **A selected item.**
 
@@ -2299,7 +2304,7 @@ be read.
 | Fold Context or switch tab | The selection and its ring stay. |
 | Clean View, recording | The selection stays; the ring is hidden. |
 | Cockpit | Context is hidden and reads nothing; the ring goes; a pick opens no card. |
-| After any deselect | The view reads **Globe view** at globe and **In view · Nothing selected** below it, and the count tiles return. Layer cards go back to their default order, except after a camera in the list; their folds are kept for the session. The scroll position is not reset. |
+| After any deselect | The view reads **Globe view** at globe and **In view · Nothing selected** below it, and the count tiles return. Layer cards keep their order, folds and pages for the session. The panel returns to the scroll position it had before the pick. |
 
 ### Worldwide count tiles
 
