@@ -6085,6 +6085,20 @@ test('a drawn depth-fail line that moves is moved in place, drawing as one built
     assert.deepEqual(drawnBy(first), drawnBy(built));
     assert.notDeepEqual(drawnBy(first), before, 'it moved');
 
+    // Making no line (its contact at its last point): hidden in place, and
+    // moved and shown once it makes one again, drawing as one built anew.
+    set.upsert([
+      head(300, {
+        positions: [head(300).positions[1], head(300).positions[1]],
+      }),
+    ]);
+    assert.equal(deep().length, 1);
+    assert.ok(deep().get(0) === first, 'hidden in place');
+    assert.equal(first.show, false);
+    set.upsert([head(300)]);
+    assert.ok(deep().get(0) === first, 'shown again in place');
+    assert.equal(first.show, true);
+    assert.deepEqual(drawnBy(first), drawnBy(built));
     // Hidden as it moves: still in place.
     set.upsert([head(350, { show: false })]);
     assert.ok(deep().get(0) === first, 'still in place');
