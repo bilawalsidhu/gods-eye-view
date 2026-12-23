@@ -96,6 +96,7 @@ import {
   viewMeasure,
   sayWords,
 } from './stores/entityCard.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 
 /**
  * What the Context panel shows now, as data for voice and chat: the open
@@ -1068,12 +1069,13 @@ function countTiles(cards, counts, lastLoaded, now) {
     toneOf: (row) => presentLayerRow(row).tone,
     kindOf: (id) => layerKindOf(cards.layerModule(id)),
     settled: counts?.state?.settled || {},
-  }).map(({ id, row, count, at, worldwide, on, pending }) => {
+  }).map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     return {
       layerId: id,
       layerName: text(row.name),
       count,
+      ...(shown != null && { shown }),
       scope: worldwide ? 'worldwide' : 'loaded',
       // A worldwide count over a time window (fire detections: last 24 h).
       ...(worldwide &&
@@ -1118,7 +1120,7 @@ function layerStates(cards, fields, missionsOn, now) {
     )
     .map((row) => {
       const module = cards.layerModule(row.id);
-      const { tone, updatedAt, atMs } = presentLayerRow(row);
+      const { tone, updatedAt } = presentLayerRow(row);
       // Inspect says No imagery for an observed overlay with no frame now.
       const noFrame =
         tone === 'nominal' &&
@@ -1136,11 +1138,14 @@ function layerStates(cards, fields, missionsOn, now) {
       return {
         layerId: row.id,
         layerName: text(row.name),
-        status: noFrame ? 'stale' : tone === 'nominal' ? 'ok' : tone,
+        // No frame at the chosen time asks for attention, as Inspect's dot
+        // does; it is no data that stopped updating.
+        status: noFrame ? 'attention' : tone === 'nominal' ? 'ok' : tone,
         ...(text(detail) && { detail: text(detail) }),
-        // At a past time the age counts from that time, as Inspect's tile does.
+        // How old the data is by the rule every surface ages it by: at a
+        // past time it counts from that time, as Inspect's tile does.
         updatedAgeMs:
-          updatedAt === null ? null : Math.max(0, (atMs ?? now) - updatedAt),
+          updatedAt === null ? null : layerDataAgeMs(row.stats, now),
         ...(scale && {
           scale: { label: text(scale.label), range: text(scale.range) },
         }),

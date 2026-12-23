@@ -190,7 +190,10 @@ function defineControl(id, control) {
  *   would mean nothing, and the run card then leaves that action out;
  *   `badge` (optional boolean, default true) is false where the run's
  *   result is a moment, not a feed (a count), and its card and row then
- *   never read LIVE.
+ *   never read LIVE; `keep(run)` (optional) returns plain data, the
+ *   readout the run keeps once it lets go of the map and across a reload
+ *   (runs.js `keptView`), or null; `artifacts(keptView)` (optional) returns
+ *   the map overlays Show draws for a kept run (src/workflows/artifacts.js).
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
  * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
@@ -222,9 +225,18 @@ function defineControl(id, control) {
  *   workflow uses only its centre); true by default. `buffers` on the
  *   definition says whether Setup offers one: only where an area may run.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
+ * - `toolFor(params)`: the tool a run with these params calls, when it is
+ *   not `tool` (a name typed into a control asks for another search);
+ *   nothing returned means `tool`.
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
+ * - `setupPanel: {component, params}`: a panel of the workflow's own that
+ *   Setup shows under its controls (a list of satellite passes to pick
+ *   from), given `place` (the scope Runs on shows, or null), `params` (the
+ *   values so far) and `setParam(name, value)`; it may set only the
+ *   `params` it names, none of them a control's, and Run passes them on as
+ *   they are.
  * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
  *   (translated when asked) that Setup shows before it runs, with Cancel and Run
  *   anyway; null otherwise. An optional `exact(signal)` on it resolves to a
@@ -244,8 +256,10 @@ export function defineWorkflow({
   appliesTo,
   controls = [],
   toArgs,
+  toolFor,
   collect,
   warning,
+  setupPanel,
   live,
   frame,
   section,
@@ -268,10 +282,17 @@ export function defineWorkflow({
       fail(id, 'live.mapToggle must be true or false');
     if (live.badge !== undefined && typeof live.badge !== 'boolean')
       fail(id, 'live.badge must be true or false');
+    if (live.keep !== undefined && typeof live.keep !== 'function')
+      fail(id, 'live.keep must be a function');
+    if (live.artifacts !== undefined && typeof live.artifacts !== 'function')
+      fail(id, 'live.artifacts must be a function');
     if (toArgs !== undefined || collect !== undefined)
       fail(id, 'live workflows take no toArgs or collect');
+    if (toolFor !== undefined) fail(id, 'live workflows take no toolFor');
   } else if (typeof tool !== 'string' || !tool)
     fail(id, 'needs a tool name or live');
+  if (toolFor !== undefined && typeof toolFor !== 'function')
+    fail(id, 'toolFor must be a function');
   if (frame !== undefined && !WORKFLOW_FRAMES.includes(frame))
     fail(id, `frame must be one of ${WORKFLOW_FRAMES.join(', ')}`);
   if (section !== undefined && !WORKFLOW_SECTIONS.includes(section))
@@ -328,6 +349,25 @@ export function defineWorkflow({
   for (const { param, when } of frozenControls)
     if (when && !params.has(when.param))
       fail(id, `control ${param} when names no control ${when.param}`);
+  if (setupPanel !== undefined) {
+    const component = setupPanel?.component;
+    if (
+      !component ||
+      (typeof component !== 'object' && typeof component !== 'function')
+    )
+      fail(id, 'setupPanel needs a component');
+    if (
+      !Array.isArray(setupPanel.params) ||
+      !setupPanel.params.length ||
+      setupPanel.params.some((p) => typeof p !== 'string' || !p)
+    )
+      fail(id, 'setupPanel must name its params');
+    for (const param of setupPanel.params)
+      if (params.has(param))
+        fail(id, `${param} is both a control and a setupPanel param`);
+      else if (param === 'buffer_km')
+        fail(id, "buffer_km is Setup's own Buffer, not a setupPanel param");
+  }
   for (const [key, fn] of Object.entries({ toArgs, collect, warning }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
@@ -341,6 +381,8 @@ export function defineWorkflow({
             panel: live.panel,
             mapToggle: live.mapToggle ?? true,
             badge: live.badge ?? true,
+            ...(live.keep ? { keep: live.keep } : {}),
+            ...(live.artifacts ? { artifacts: live.artifacts } : {}),
           }),
         }
       : { tool }),
@@ -366,13 +408,24 @@ export function defineWorkflow({
     controls: Object.freeze(frozenControls),
     // Setup offers a buffer round an area (src/workflows/bufferRules.js).
     buffers: buffer && scopes.includes('aoi'),
+    // Kept, so a definition spread into a replacement keeps its buffer off.
+    ...(buffer ? {} : { buffer: false }),
     placedByFields,
     runWhenSet,
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
+    ...(toolFor ? { toolFor } : {}),
     ...(collect ? { collect } : {}),
     ...(warning ? { warning } : {}),
+    ...(setupPanel
+      ? {
+          setupPanel: Object.freeze({
+            component: setupPanel.component,
+            params: Object.freeze([...new Set(setupPanel.params)]),
+          }),
+        }
+      : {}),
   });
   DEFINED.add(def);
   return def;
@@ -516,10 +569,12 @@ export function workflowApplies(def, { scope, geometry, layer, layers } = {}) {
 
 /**
  * The workflows an application offers, in registration order.
- * @returns {{register: (def: object) => () => void, get: (id: string) =>
- *   (object|undefined), list: () => object[], subscribe: (fn: (list:
- *   object[]) => void) => () => void}} `register` takes a definition or the
- *   fields for one and returns its removal.
+ * @returns {{register: (def: object) => () => void, replace: (def: object)
+ *   => () => void, get: (id: string) => (object|undefined), list: () =>
+ *   object[], subscribe: (fn: (list: object[]) => void) => () => void}}
+ *   `register` takes a definition or the fields for one and returns its
+ *   removal. `replace` puts one in the place of the registered workflow
+ *   with its id (a host's own version of it) and returns the undo.
  */
 export function createWorkflowRegistry() {
   const byId = new Map();
@@ -539,6 +594,19 @@ export function createWorkflowRegistry() {
       return () => {
         if (byId.get(def.workflowId) !== def) return;
         byId.delete(def.workflowId);
+        notify();
+      };
+    },
+    replace(fields) {
+      const def = DEFINED.has(fields) ? fields : defineWorkflow(fields);
+      const before = byId.get(def.workflowId);
+      if (!before)
+        throw new TypeError(`Workflow ${def.workflowId} is not registered`);
+      byId.set(def.workflowId, def);
+      notify();
+      return () => {
+        if (byId.get(def.workflowId) !== def) return;
+        byId.set(def.workflowId, before);
         notify();
       };
     },

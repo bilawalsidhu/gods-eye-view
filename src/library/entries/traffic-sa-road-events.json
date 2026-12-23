@@ -1,0 +1,58 @@
+{
+  "id": "traffic-sa-road-events",
+  "kind": "dataset",
+  "family": "movement",
+  "title": "South Australia road incidents (Traffic SA)",
+  "provider": "Traffic SA",
+  "description": "Live road incidents, collisions, hazards and emergency works across South Australia from the Department for Infrastructure and Transport's Traffic SA Open Data service.",
+  "icon": "⚠",
+  "maintainer": "github:bennypixel",
+  "coverage": {
+    "countries": ["AU"],
+    "bbox": [129.0, -38.1, 141.0, -26.0]
+  },
+  "source": {
+    "format": "arcgis",
+    "url": "https://dit-cms-prod.geohub.sa.gov.au/arcgis/rest/services/TrafficSATime_OpenData/TrafficSATime_OpenData/MapServer/0",
+    "query": {
+      "where": "1=1",
+      "outFields": "rec_type,description,local_road,suburb"
+    },
+    "fetch": "browser-direct",
+    "cacheSeconds": 300,
+    "maxFeatures": 1000,
+    "maxPages": 2
+  },
+  "display": {
+    "color": "#f6ad55",
+    "label": "local_road",
+    "fields": ["rec_type", "description"],
+    "colorBy": {
+      "field": "rec_type",
+      "colors": {
+        "COLLISION": "#e53e3e",
+        "INCIDENT": "#f6ad55",
+        "ROADWORKS": "#ecc94b",
+        "EMERGENCY WATERWORKS": "#4299e1",
+        "EVENT": "#9f7aea"
+      },
+      "labels": {
+        "COLLISION": "Collision",
+        "INCIDENT": "Incident",
+        "ROADWORKS": "Roadworks",
+        "EMERGENCY WATERWORKS": "Emergency waterworks",
+        "EVENT": "Event"
+      }
+    }
+  },
+  "licence": {
+    "name": "CC BY 4.0 (Government of South Australia)",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "attribution": {
+    "text": "Government of South Australia, Department for Infrastructure and Transport — Traffic SA (entry contributed by @bennypixel)",
+    "url": "https://data.sa.gov.au/data/dataset/roadworks-and-incidents-real-time-information"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

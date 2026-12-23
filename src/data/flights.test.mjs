@@ -93,6 +93,7 @@ const FULL_INFO = {
   verticalRate: -4.5,
   onGround: false,
   klass: 'airliner',
+  typeName: 'Boeing 737-800',
   typeCode: 'B738',
   category: 'A3',
   originCountry: 'United States',
@@ -121,6 +122,7 @@ test('flights analyst record: full record maps every contract field', () => {
     onGround: false,
     military: false,
     aircraftClass: 'airliner',
+    typeName: 'Boeing 737-800',
     typeCode: 'B738',
     category: 'A3',
     transmitter: false,
@@ -360,7 +362,7 @@ test('a newly seen aircraft appears at its delayed position, not ahead of it', a
   }
 });
 
-test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STALE', async () => {
+test('flights poll refreshes tracked callsign/FL/kts and shows the report age after a missed poll', async () => {
   const icao24 = 'a1b2c3';
   const entity = withEntityRecord(
     {},
@@ -447,7 +449,12 @@ test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STA
     );
 
     await flightsLayer.update(viewer);
+    // The status chip says how old the newest report is.
     assert.match(
+      readEntityRecord(entity)?.labelModel.status,
+      /^\d+[SMHD] AGO$/,
+    );
+    assert.doesNotMatch(
       [
         readEntityRecord(entity)?.labelModel.title,
         ...readEntityRecord(entity)?.labelModel.details,

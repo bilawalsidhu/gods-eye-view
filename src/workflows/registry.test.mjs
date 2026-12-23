@@ -40,6 +40,46 @@ test('a definition is validated and frozen, with its lists copied', () => {
   });
 });
 
+test('a workflow may add its own panel to Setup, with the params it sets', () => {
+  const panel = { name: 'PassPicker' };
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: panel, params: ['pass_id'] } }),
+  );
+  assert.equal(def.setupPanel.component, panel);
+  assert.deepEqual(def.setupPanel.params, ['pass_id']);
+  assert.ok(
+    Object.isFrozen(def.setupPanel) && Object.isFrozen(def.setupPanel.params),
+  );
+  assert.equal(defineWorkflow(cctv()).setupPanel, undefined);
+  assert.throws(
+    () => defineWorkflow(cctv({ setupPanel: { params: ['pass_id'] } })),
+    /setupPanel needs a component/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(cctv({ setupPanel: { component: panel, params: [] } })),
+    /setupPanel must name its params/,
+  );
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({
+          controls: [{ param: 'pass_id', kind: 'text' }],
+          setupPanel: { component: panel, params: ['pass_id'] },
+        }),
+      ),
+    /pass_id is both a control and a setupPanel param/,
+  );
+  // Setup's own Buffer sends buffer_km; a panel never sets it.
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: panel, params: ['buffer_km'] } }),
+      ),
+    /buffer_km is Setup's own/,
+  );
+});
+
 test('a number default must be one the browser submits: in range and on the step grid from min', () => {
   const number = (control) =>
     defineWorkflow(
@@ -216,6 +256,41 @@ test('the registry refuses a second workflow with the same id until the first is
   assert.equal(registry.get('traffic_cctv'), undefined);
   registry.register(cctv({ title: 'Again' }));
   assert.equal(registry.get('traffic_cctv').title, 'Again');
+});
+
+test('a host can replace a registered workflow in place; its removal brings the first back', () => {
+  const registry = createWorkflowRegistry();
+  registry.register(cctv());
+  registry.register(cctv({ workflowId: 'later', tool: 'later' }));
+  const seen = [];
+  registry.subscribe((list) => seen.push(list.map((def) => def.title)));
+  const restore = registry.replace(cctv({ title: 'Host cameras' }));
+  assert.equal(registry.get('traffic_cctv').title, 'Host cameras');
+  assert.deepEqual(
+    registry.list().map((def) => def.workflowId),
+    ['traffic_cctv', 'later'],
+    'it keeps its place in the list',
+  );
+  restore();
+  assert.equal(registry.get('traffic_cctv').title, 'Traffic → live cameras');
+  assert.deepEqual(seen, [
+    ['Host cameras', 'Traffic → live cameras'],
+    ['Traffic → live cameras', 'Traffic → live cameras'],
+  ]);
+  assert.throws(
+    () => registry.replace(cctv({ workflowId: 'missing', tool: 'x' })),
+    /not registered/,
+  );
+});
+
+test('a workflow may pick its tool per run; it must be a function', () => {
+  const pick = (params) => (params.satellite ? 'named' : 'every');
+  assert.equal(defineWorkflow(cctv({ toolFor: pick })).toolFor, pick);
+  assert.equal('toolFor' in defineWorkflow(cctv()), false);
+  assert.throws(
+    () => defineWorkflow(cctv({ toolFor: 'named' })),
+    /toolFor must be a function/,
+  );
 });
 
 test('the list keeps registration order and tells listeners of each change', () => {
@@ -586,4 +661,42 @@ test('a control label may name the context it is translated in', () => {
       ),
     /labelContext/,
   );
+});
+
+test('a live workflow may name `artifacts`, the overlays Show draws for a kept run', () => {
+  const live = { start() {}, stop() {}, panel: { name: 'P' } };
+  const artifacts = () => [];
+  const def = defineWorkflow({
+    workflowId: 'live_one',
+    title: 'Live one',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'] },
+    live: { ...live, artifacts },
+  });
+  assert.equal(def.live.artifacts, artifacts);
+  assert.throws(
+    () =>
+      defineWorkflow({
+        workflowId: 'live_two',
+        title: 'Live two',
+        group: 'monitor',
+        appliesTo: { scopes: ['aoi'] },
+        live: { ...live, artifacts: 'no' },
+      }),
+    /live\.artifacts must be a function/,
+  );
+});
+
+test('a replacement spread from the registered workflow keeps its buffer off', () => {
+  const registry = createWorkflowRegistry();
+  const passes = CORE_WORKFLOWS.find(
+    (def) => def.workflowId === 'satellite_pass',
+  );
+  assert.equal(passes.buffers, false);
+  registry.register(passes);
+  registry.replace({
+    ...registry.get('satellite_pass'),
+    toolFor: () => undefined,
+  });
+  assert.equal(registry.get('satellite_pass').buffers, false);
 });

@@ -9,10 +9,10 @@ import {
   listenerList,
   viewSheetScale,
 } from './ports.js';
-import { updateCameraChanged } from './internals.js';
+import { dropFailedBuildError, updateCameraChanged } from './internals.js';
 import { createNativeClick } from './nativeClick.js';
 
-test('view sheets are halved on a device short of memory, whole elsewhere', () => {
+test('view sheets are drawn at half scale on a device short of memory, whole elsewhere', () => {
   assert.equal(viewSheetScale(), 1);
   assert.equal(viewSheetScale({ touchOnly: false, deviceMemory: 8 }), 1);
   assert.equal(viewSheetScale({ deviceMemory: NaN }), 1);
@@ -22,10 +22,10 @@ test('view sheets are halved on a device short of memory, whole elsewhere', () =
   assert.equal(viewSheetScale({ deviceMemory: 2 }), 0.5);
 });
 
-test('createCesiumPorts registers view sheets at the scale of the device', (t) => {
-  for (const [deviceMemory, scale] of [
-    [undefined, 1],
-    [4, 0.5],
+test('createCesiumPorts draws a sheet’s half-size copy on a device short of memory, else the sheet', (t) => {
+  for (const [deviceMemory, half] of [
+    [undefined, false],
+    [4, true],
   ]) {
     if (deviceMemory !== undefined) {
       Object.defineProperty(navigator, 'deviceMemory', {
@@ -62,7 +62,12 @@ test('createCesiumPorts registers view sheets at the scale of the device', (t) =
       },
     ]);
     const primitive = scene.added.find((p) => typeof p._views === 'function');
-    assert.equal(primitive._views(0).scale, scale);
+    const sheet = primitive._views(0);
+    assert.equal(sheet.half, half);
+    assert.equal(
+      sheet.image,
+      half ? AIRCRAFT_VIEWS.sheet.halfImage : AIRCRAFT_VIEWS.sheet.image,
+    );
     ports.dispose();
   }
 });
@@ -71,6 +76,7 @@ test('capabilities follow what the scene supports', () => {
   const effects = [
     'followFrame',
     'pointVisibility',
+    'eyeHeight',
     'followAutodetect',
     'cameraChangeThreshold',
     'holdChanges',
@@ -106,6 +112,8 @@ test('capabilities follow what the scene supports', () => {
     'fields',
     'lineBreaks',
     'setDrawn',
+    'backgroundLines',
+    'flooredItems',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);
   // A scene with a globe reads its visibility back.
@@ -269,7 +277,11 @@ const point = (id) => ({
 });
 
 test('height queries see through very large sets, built once per change', () => {
-  const { widget, calls } = fakeWidget();
+  // Over 3D tiles drawn in place of the globe: the scene is sampled (over
+  // the globe alone, the globe answers).
+  const { widget, calls } = fakeWidget({
+    globe: { show: false, getHeight: () => 0 },
+  });
   const ports = createCesiumPorts(widget, { capabilities: all });
   const big = ports.draw.points({ id: 'big' });
   big.set(Array.from({ length: 150_000 }, (_, i) => point(String(i))));
@@ -1076,6 +1088,51 @@ test('setTime moves scene time and draws it, leaving the clock running or not', 
   ports.dispose();
 });
 
+test('a capture under request-render mode with nothing asked for draws the frame it reads', async (t) => {
+  const { widget, scene } = tickingWidget();
+  const log = [];
+  // A context that keeps no drawing buffer: the frame is drawn to be read.
+  scene.context = {
+    _gl: { getContextAttributes: () => ({ preserveDrawingBuffer: false }) },
+  };
+  scene.canvas = {
+    width: 200,
+    height: 100,
+    clientWidth: 200,
+    clientHeight: 100,
+  };
+  scene._renderRequested = false;
+  // As Cesium's Scene#render: under request-render mode, only an asked-for frame draws.
+  scene.render = () => {
+    if (scene.requestRenderMode && !scene._renderRequested) return;
+    scene._renderRequested = false;
+    log.push('drew');
+  };
+  const saved = globalThis.document;
+  globalThis.document = {
+    createElement: () => {
+      const canvas = {
+        width: 0,
+        height: 0,
+        toBlob: (done, type) => done(new Blob(['x'], { type })),
+      };
+      canvas.getContext = () => ({
+        canvas,
+        drawImage: () => log.push('read'),
+      });
+      return canvas;
+    },
+  };
+  t.after(() => {
+    globalThis.document = saved;
+  });
+  const ports = createCesiumPorts(widget, { capabilities: all });
+  const blob = await ports.capture({ type: 'jpeg' });
+  assert.equal(blob.type, 'image/jpeg');
+  assert.deepEqual(log, ['drew', 'read'], 'a frame drawn, then read');
+  ports.dispose();
+});
+
 test('whenSettled under way fails as destroyed once the ports are disposed', async () => {
   const { widget, scene, raise } = tickingWidget();
   scene.primitives = listedPrimitives([]);
@@ -1106,6 +1163,50 @@ test('whenSettled settles once shown tiles have loaded under a hidden globe', as
     });
   } finally {
     clearInterval(ticker);
+    ports.dispose();
+  }
+});
+
+test("whenSettled names a field's build as 'draw': a timeout while it rebuilds, a failure once it fails, nothing once hidden", async () => {
+  const { widget, scene, raise } = tickingWidget();
+  const list = [];
+  // A raster shell's surface asks its collection whether it holds it.
+  scene.primitives = Object.assign(listedPrimitives(list), {
+    contains: (p) => list.includes(p),
+  });
+  scene.globe = { show: false, tilesLoaded: true };
+  scene.requestRender = () => setTimeout(() => raise('postRender'), 1);
+  const ports = createCesiumPorts(widget, {
+    capabilities: new Set(['fields']),
+  });
+  const image = () => ({ canvas: { width: 64, height: 32 }, key: 'k' });
+  // The newest surface's worker build fails, and the next frame sees it.
+  const failStage = () => {
+    dropFailedBuildError(list.at(-1));
+    raise('postRender');
+  };
+  try {
+    const field = ports.draw.field({
+      kind: 'rasterShell',
+      id: 'shell',
+      image: image(),
+      rectangle: { west: -100, south: 20, east: -60, north: 40 },
+      heightM: 6_000,
+    });
+    failStage();
+    field.update({ image: image() });
+    const rebuilding = await ports.whenSettled({ timeoutMs: 100 });
+    assert.equal(rebuilding.state, 'timeout');
+    assert.ok(rebuilding.blockers.includes('draw'), 'still building');
+    failStage();
+    assert.deepEqual(await ports.whenSettled({ timeoutMs: 100 }), {
+      state: 'failed',
+      blockers: ['draw'],
+    });
+    field.show = false;
+    const hidden = await ports.whenSettled({ timeoutMs: 100 });
+    assert.ok(!hidden.blockers.includes('draw'), 'nothing shown has failed');
+  } finally {
     ports.dispose();
   }
 });

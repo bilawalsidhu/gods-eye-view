@@ -4,23 +4,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import * as Cesium from 'cesium';
 import {
   atEndOfTick,
   billboardLoadError,
+  bufferGl,
+  bufferTarget,
   cameraFlightActive,
   capGeometryWorkers,
   commandExtents,
   creditDisplayContents,
   customShaderTexture,
   defaultView,
+  dropFailedBuildError,
+  environmentMapSettled,
+  failedBuildIn,
   forgetWheelMovements,
   globeTilesDrawn,
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
   onEngineWorkCompleted,
+  orderedGroundLayers,
   pickOffscreenView,
   renderPending,
+  rewriteLoadedGeometry,
+  setBufferGl,
   stopCameraCoasts,
   surfaceHeight,
   trimGlobeTiles,
@@ -62,6 +71,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_environmentState'],
     [ENGINE, 'Renderer/Framebuffer.js', '_framebuffer'],
     [ENGINE, 'Renderer/Texture.js', '_texture'],
+    [ENGINE, 'Renderer/Buffer.js', '_gl'],
+    [ENGINE, 'Renderer/Buffer.js', '_bufferTarget'],
     [ENGINE, 'Scene/Camera.js', '_currentFlight'],
     [ENGINE, 'Widget/CesiumWidget.js', '_entityView'],
     [ENGINE, 'Scene/Scene.js', '_renderRequested'],
@@ -79,6 +90,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/CreditDisplay.js', '_currentCesiumCredit'],
     [ENGINE, 'Scene/Scene.js', '_globeHeight'],
     [ENGINE, 'Scene/Scene.js', '_globeHeightDirty'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_addHeightCallbacks'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTiles'],
     [ENGINE, 'Scene/Material.js', '_textures'],
     [ENGINE, 'Scene/Cesium3DTile.js', '_contentState'],
     [ENGINE, 'Scene/Cesium3DTile.js', '_touchedFrame'],
@@ -90,6 +103,23 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTilesToStyle'],
     [ENGINE, 'Scene/Cesium3DTileset.js', '_emptyTiles'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
+    [ENGINE, 'Scene/Primitive.js', '_state'],
+    [ENGINE, 'Scene/Primitive.js', '_error'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheres'],
+    [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheresCV'],
+    [ENGINE, 'Scene/Primitive.js', '_va'],
+    [ENGINE, 'Scene/Primitive.js', '_attributeLocations'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSpheres'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphereWC'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphereCV'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphere2D'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphereMorph'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheresKeys'],
+    [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheres'],
+    [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],
+    [ENGINE, 'Scene/OrderedGroundPrimitiveCollection.js', '_collectionsArray'],
     [ENGINE, 'Core/TaskProcessor.js', '_workerPath'],
     [ENGINE, 'Scene/ScreenSpaceCameraController.js', '_aggregator'],
     [
@@ -114,6 +144,49 @@ test('every private field the app reaches is still declared by the installed Ces
     ],
     [ENGINE, 'Scene/CameraEventAggregator.js', '_lastMovement'],
     [ENGINE, 'Scene/CameraEventAggregator.js', '_update'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_shouldReset'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_radianceMapDirty'],
+    [ENGINE, 'Scene/DynamicEnvironmentMapManager.js', '_radianceCommandsDirty'],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_convolutionsCommandsDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceCommandDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceTextureDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_sphericalHarmonicCoefficientsDirty',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_shouldRegenerateShaders',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_radianceMapComputeCommands',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_convolutionComputeCommands',
+    ],
+    [
+      ENGINE,
+      'Scene/DynamicEnvironmentMapManager.js',
+      '_irradianceComputeCommand',
+    ],
   ];
   const missing = fields.filter(
     ([root, file, field]) =>
@@ -170,6 +243,21 @@ test('every private field the app reaches is still declared by the installed Ces
     /new TaskProcessor\("createGeometry"\)/,
   );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
+  // A failed worker task raises its error, a done one nothing
+  // (`onEngineTask`).
+  assert.match(
+    read('Core/TaskProcessor.js'),
+    /taskCompletedEvent\.raiseEvent\(error\);\s*reject\(error\);\s*\} else \{\s*taskCompletedEvent\.raiseEvent\(\);/,
+    'TaskProcessor raises the error of a failed task',
+  );
+  // A failed build's error is thrown before the FAILED state returns early,
+  // so dropping the error leaves a FAILED Primitive drawing nothing
+  // (`failedBuildIn`, `dropFailedBuildError`).
+  assert.match(
+    read('Scene/Primitive.js'),
+    /if \(defined\(this\._error\)\) \{\s*throw this\._error;\s*\}[\s\S]{0,300}?if \(this\._state === PrimitiveState\.FAILED\) \{\s*return;\s*\}/,
+    'Primitive#update throws a failed build error, then returns for FAILED',
+  );
   assert.match(
     read('Scene/Cesium3DTileContentState.js'),
     /UNLOADED: 0,[^\n]*\n\s*LOADING: 1,[^\n]*\n\s*PROCESSING: 2,[^\n]*\n\s*READY: 3,[^\n]*\n\s*EXPIRED: 4,[^\n]*\n\s*FAILED: 5,/,
@@ -208,6 +296,13 @@ test('every private field the app reaches is still declared by the installed Ces
 });
 
 test('the helpers read and write exactly those fields', () => {
+  const bufferContext = {};
+  const buffer = { _gl: bufferContext, _bufferTarget: 0x8892 };
+  assert.equal(bufferGl(buffer), bufferContext);
+  assert.equal(bufferTarget(buffer), 0x8892);
+  const other = {};
+  setBufferGl(buffer, other);
+  assert.equal(buffer._gl, other);
   const view = { _commandExtents: [{ command: {} }] };
   assert.equal(defaultView({ _defaultView: view }), view);
   assert.equal(
@@ -220,6 +315,53 @@ test('the helpers read and write exactly those fields', () => {
   assert.equal(renderPending({ _renderRequested: true }), true);
   assert.equal(renderPending({ _hdrDirty: true }), true);
   assert.equal(renderPending({ _logDepthBufferDirty: true }), true);
+  const lighting = (fields = {}) => ({
+    enabled: true,
+    shouldUpdate: true,
+    _radianceMapComputeCommands: new Array(6),
+    _convolutionComputeCommands: new Array(36),
+    ...fields,
+  });
+  assert.equal(environmentMapSettled(lighting()), true);
+  for (const field of [
+    '_shouldReset',
+    '_radianceMapDirty',
+    '_radianceCommandsDirty',
+    '_convolutionsCommandsDirty',
+    '_irradianceCommandDirty',
+    '_irradianceTextureDirty',
+    '_sphericalHarmonicCoefficientsDirty',
+    '_shouldRegenerateShaders',
+  ])
+    assert.equal(
+      environmentMapSettled(lighting({ [field]: true })),
+      false,
+      field,
+    );
+  const queued = lighting();
+  queued._convolutionComputeCommands[7] = {};
+  assert.equal(environmentMapSettled(queued), false);
+  assert.equal(
+    environmentMapSettled(
+      lighting({ _radianceMapComputeCommands: [undefined, {}] }),
+    ),
+    false,
+  );
+  assert.equal(
+    environmentMapSettled(lighting({ _irradianceComputeCommand: {} })),
+    false,
+  );
+  // One that cannot update never changes the lighting again.
+  assert.equal(
+    environmentMapSettled(lighting({ enabled: false, _shouldReset: true })),
+    true,
+  );
+  assert.equal(
+    environmentMapSettled(
+      lighting({ shouldUpdate: false, _shouldReset: true }),
+    ),
+    true,
+  );
   const time = {};
   assert.equal(lastRenderTime({ _lastRenderTime: time }), time);
   const clone = {};
@@ -400,6 +542,88 @@ test('private Cesium fields are reached only through internals.js', () => {
   assert.deepEqual([...new Set(offenders)], []);
 });
 
+test('rewriteLoadedGeometry writes geometry that fits over a loaded primitive, and nothing that does not', () => {
+  const buffer = (bytes) => ({
+    sizeInBytes: bytes,
+    written: null,
+    copyFromArrayView(view, offset) {
+      assert.equal(offset, 0);
+      this.written = Array.from(view);
+    },
+  });
+  const position = buffer(24);
+  const indexBuffer = buffer(6);
+  const attributes = [{ index: 0, vertexBuffer: position }];
+  const primitive = {
+    _va: [
+      {
+        numberOfAttributes: 1,
+        getAttribute: (k) => attributes[k],
+        indexBuffer,
+      },
+    ],
+    _attributeLocations: { position: 0 },
+    _boundingSpheres: [new Cesium.BoundingSphere()],
+    _boundingSphereWC: [new Cesium.BoundingSphere()],
+    modelMatrix: Cesium.Matrix4.IDENTITY,
+  };
+  const combined = (values, indices) => ({
+    geometries: [
+      {
+        attributes: { position: { values } },
+        indices,
+        boundingSphere: new Cesium.BoundingSphere(
+          new Cesium.Cartesian3(1, 2, 3),
+          4,
+        ),
+      },
+    ],
+    attributeLocations: { position: 0 },
+    boundingSpheres: ['instance'],
+    boundingSpheresCV: ['instanceCV'],
+  });
+  // More vertices than its buffer holds: nothing written.
+  assert.equal(
+    rewriteLoadedGeometry(
+      primitive,
+      combined(new Float32Array(9), new Uint16Array(3)),
+      true,
+      Cesium,
+    ),
+    false,
+  );
+  assert.equal(position.written, null);
+  assert.equal(indexBuffer.written, null);
+  assert.equal(primitive._instanceBoundingSpheres, undefined);
+  // A fit: written, with its bounds.
+  assert.equal(
+    rewriteLoadedGeometry(
+      primitive,
+      combined(
+        new Float32Array([1, 2, 3, 4, 5, 6]),
+        new Uint16Array([0, 1, 1]),
+      ),
+      true,
+      Cesium,
+    ),
+    true,
+  );
+  assert.deepEqual(position.written, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(indexBuffer.written, [0, 1, 1]);
+  assert.deepEqual(primitive._instanceBoundingSpheres, ['instance']);
+  assert.deepEqual(primitive._instanceBoundingSpheresCV, ['instanceCV']);
+  const wc = primitive._boundingSphereWC[0];
+  assert.deepEqual(
+    [wc.center.x, wc.center.y, wc.center.z, wc.radius],
+    [1, 2, 3, 4],
+  );
+  // Not loaded: false.
+  assert.equal(
+    rewriteLoadedGeometry({}, combined(new Float32Array(6)), true, Cesium),
+    false,
+  );
+});
+
 test('customShaderTexture reads the texture a custom shader made for a uniform', () => {
   const texture = {};
   const shader = {
@@ -540,6 +764,39 @@ test('Cesium keeps nested tilesets for good, and reloads a tile put back as befo
     tileset,
     /Cesium3DTileset\.prototype\.prePassesUpdate = function \(frameState\)/,
   );
+});
+
+test('failedBuildIn finds a failed build holding an error, inner ones too, and dropFailedBuildError clears it', () => {
+  const error = { statusCode: undefined };
+  const { FAILED, CREATING } = Cesium.PrimitiveState;
+  const failed = new Cesium.Primitive();
+  failed._state = FAILED;
+  failed._error = error;
+  assert.equal(failedBuildIn(failed, Cesium), failed);
+  assert.equal(failedBuildIn({ _primitive: failed }, Cesium), failed);
+  assert.equal(
+    failedBuildIn({ _primitive: { _primitive: failed } }, Cesium),
+    failed,
+  );
+  assert.equal(
+    failedBuildIn({ _state: FAILED, _error: undefined }, Cesium),
+    null,
+  );
+  assert.equal(
+    failedBuildIn({ _state: CREATING, _error: error }, Cesium),
+    null,
+  );
+  assert.equal(failedBuildIn(undefined, Cesium), null);
+  assert.equal(dropFailedBuildError(failed), error);
+  assert.equal(failed._error, undefined);
+  assert.equal(failed._state, FAILED);
+});
+
+test('orderedGroundLayers lists the collections of an ordered ground collection', () => {
+  const layers = [{}, {}];
+  assert.equal(orderedGroundLayers({ _collectionsArray: layers }), layers);
+  assert.deepEqual(orderedGroundLayers({}), []);
+  assert.deepEqual(orderedGroundLayers(undefined), []);
 });
 
 test('camera coasts stop, and wheel movements are forgotten for every modifier', () => {

@@ -1,7 +1,7 @@
 import { distance } from '../../geo/vector.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { t, msg } from '../../i18n/index.js';
-import { vesselCockpitInfo } from './cockpitSubject.js';
+import { vesselCockpitInfo, vesselRecordFixAgeSec } from './cockpitSubject.js';
 import { finiteNumber } from './records.js';
 import {
   NON_VESSEL_STYLES,
@@ -9,10 +9,12 @@ import {
   vesselTypeCss,
 } from '../../data/vesselLabels.js';
 import {
+  isStationaryMarkKind,
   nonVesselKind,
   normalizeMmsi,
   vesselCategory,
 } from '../../data/vesselTypes.js';
+import { recordMarkKind } from './rendering.js';
 import {
   resolveRecordFlagIso,
   resolveVesselCategoryForRecord,
@@ -132,6 +134,7 @@ export function createQueries({
 
   /** A record as a radar row; a ship with no id still needs a key of its own. */
   function radarContact(record, index) {
+    const stale = (record.missedRefreshes || 0) > 0;
     return {
       id: record.id ? String(record.id) : `unkeyed:${index}`,
       name: radarName(record),
@@ -141,7 +144,11 @@ export function createQueries({
       heading: finiteNumber(record.heading),
       type: String(record.type || ''),
       color: radarColor(record),
-      stale: (record.missedRefreshes || 0) > 0,
+      stale,
+      // How old the fix of a vessel missing from recent refreshes is.
+      ...(stale
+        ? { fixAgeSec: vesselRecordFixAgeSec(record, vesselState.recordsNow()) }
+        : {}),
     };
   }
 
@@ -171,8 +178,11 @@ export function createQueries({
     return null;
   }
 
-  /** Each vessel's detection object, reused while its record is. */
-  const detectionObjects = new WeakMap();
+  /**
+   * Each vessel's detection object, reused while its record is (made anew
+   * when the layer is switched off, `forgetDetection`).
+   */
+  let detectionObjects = new WeakMap();
 
   /** Camera pose and viewport height for true-size bracket sizing, read once per sweep. */
   const view = { pose: null, viewportHeight: 0 };
@@ -498,7 +508,7 @@ export function createQueries({
    * cannot be derived client-side.
    * @param {Object|null|undefined} record - `state.records.byId`/`state.records.all` entry.
    * @returns {{id: string|null, vesselId: string|null, mmsi: string|null,
-   *   name: string|null,
+   *   imo?: string, name: string|null,
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
    *   length: number|null, beam: number|null, destination: string|null,
@@ -515,12 +525,14 @@ export function createQueries({
     const vesselId = text(record?.id);
     const mmsi = text(record?.mmsi);
     const name = text(record?.name);
+    const imo = text(record?.imo);
     return {
       // A display label, as every layer's analyst `id` is; `vesselId` is the
       // key and `mmsi` the vessel's MMSI when known.
       id: name || mmsi || vesselId,
       vesselId,
       mmsi,
+      ...(imo && { imo }),
       name,
       lat: num(record?.lat),
       lon: num(record?.lon),
@@ -925,17 +937,14 @@ export function createQueries({
      * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
      *   link's vessel, followed even when its category is hidden.
      * @returns {boolean} True if the camera follows the vessel; false for a
-     *   vessel of a hidden category otherwise, and for a station whose
-     *   ground is not known yet.
+     *   vessel of a hidden category otherwise, and for what never moves (an
+     *   aid to navigation, station or platform), which is left unselected.
      */
     trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
       if (!record) return false;
-      if (groundPending(record)) {
-        components.rendering.warmStationGround?.([record]);
-        return false;
-      }
+      if (isStationaryMarkKind(nonVesselKind(record))) return false;
       if (!shown(record) && origin !== 'share-restore') return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
@@ -1024,8 +1033,16 @@ export function createQueries({
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
       const record = state.selectedRecord;
-      const info = vesselCockpitInfo(record);
+      // What it is, from the layer's cached classification: this runs on
+      // every bridge frame.
+      const info = vesselCockpitInfo(
+        record,
+        record ? recordMarkKind(record) : null,
+      );
       if (!info || groundPending(record)) return null;
+      // The time its fix's age counts to: the world's while following the
+      // clock.
+      info.fixAgeNowMs = vesselState.recordsNow();
       // The surface under it and its mark's height as the layer draws it: a
       // station's ground, a SAR aircraft's reported altitude, else the water
       // (read without moving the level the drawing keeps for the ship).
@@ -1190,12 +1207,29 @@ export function createQueries({
       : {}),
 
     getStats() {
+      const timeCoverage = vesselState.timeline?.coverage?.() ?? null;
+      // Its read of the time shown failed, or play ran past the positions
+      // applied after a read failed (timedReadFailures): what it holds is
+      // not of that time.
+      const timedFailed =
+        followsClock(vesselState) &&
+        state.feed.timedReads?.failed(
+          () =>
+            vesselState.timeline?.reachesAt?.(vesselState.worldNow()) === true,
+        ) === true;
       const waitingForFirstPosition =
         state.feed.firstConnectPhase === 'loading';
       return {
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
         loadedCountArea: state.feed.loadedCountArea,
+        capped: Boolean(state.feed.countCap),
+        ...(state.feed.countCap
+          ? {
+              cappedShownCount: vesselState.shownShipCount,
+              ...state.feed.countCap,
+            }
+          : { totalCount: null }),
         loading: state.feed.loading || waitingForFirstPosition,
         loadingLabel: waitingForFirstPosition
           ? t('awaiting first AIS position…')
@@ -1204,9 +1238,10 @@ export function createQueries({
         stale: state.feed.stale,
         partial: state.feed.partial,
         status:
-          state.feed.firstConnectPhase === 'unavailable'
+          timedFailed || state.feed.firstConnectPhase === 'unavailable'
             ? 'unavailable'
             : undefined,
+        ...(timedFailed && { timedReadFailed: true }),
         transportStatus: state.feed.transportStatus,
         keyRequired: state.feed.transportStatus === 'missing-key',
         lastMessageAt: state.feed.lastMessageAt,
@@ -1229,11 +1264,25 @@ export function createQueries({
         }),
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(vesselState) && { atMs: vesselState.worldNow() }),
+        // The time the source has data for, so an answer at a time outside
+        // it says where the data is instead of waiting for it.
+        ...(timeCoverage && { timeCoverage }),
       };
     },
   };
 
+  /**
+   * Let go of what is kept for detection (the vessels' objects and the last
+   * list handed it): off, the layer is never asked, and the next ask once it
+   * is on makes them again.
+   */
+  function forgetDetection() {
+    detectionObjects = new WeakMap();
+    if (state._detectionResult) state._detectionResult.length = 0;
+  }
+
   return {
+    forgetDetection,
     deriveAisFeedError,
     classifyAisFeedSnapshot,
     mapAnalystRecord,

@@ -6,13 +6,21 @@
  */
 import { prefersReducedMotion } from './reducedMotion.js';
 import { clamp } from './geo/vector.js';
+import {
+  CYBER_SONAR_PERIOD_MS,
+  CyberSonarSample,
+  cyberSonarAngleDeg,
+  cyberSonarAt,
+  cyberSonarLabel,
+  cyberSonarPhaseMs,
+  cyberSonarSampleInto,
+} from './cyberSonarSample.js';
 
-export const CYBER_SONAR_PERIOD_MS = 5_200;
+export { CYBER_SONAR_PERIOD_MS, cyberSonarAngleDeg };
 // Parked-scene wake-ups and shared overlays use the fleet cadence. Native
 // contacts still compose after layer updates on each actual draw so owner
 // color writes cannot flash through during camera/fleet animation.
 export const CYBER_SONAR_RENDER_INTERVAL_MS = 80;
-const CYBER_SONAR_FEATHER_DEG = 10;
 const CYBER_SONAR_DEFAULTS = Object.freeze({
   rings: 8,
   range: 100,
@@ -56,38 +64,21 @@ export function createCyberSonarSampler(
   root = globalThis.document?.documentElement,
 ) {
   if (now === undefined) now = globalThis.performance?.now?.() ?? 0;
-  const settings = readCyberSonarSettings(root);
-  const floor = settings.opacity / 100;
-  const radius = (Math.min(width * 0.4, height * 0.52) * settings.range) / 100;
-  const radiusSquared = radius * radius;
-  const angle = cyberSonarAngleDeg(now);
-  const feather = Math.min(CYBER_SONAR_FEATHER_DEG, settings.sector * 0.42);
+  const sample = cyberSonarSampleInto(
+    new CyberSonarSample(),
+    readCyberSonarSettings(root),
+    width,
+    height,
+    now,
+  );
+  const floor = sample.floor;
   return {
     floor,
-    neutral: floor + (1 - floor) * 0.46,
+    neutral: sample.neutral,
     at(x, y) {
-      if (
-        !Number.isFinite(x) ||
-        !Number.isFinite(y) ||
-        width <= 0 ||
-        height <= 0
-      )
-        return 1;
-      const dx = x - width / 2,
-        dy = y - height / 2;
-      const distanceSquared = dx * dx + dy * dy;
-      if (distanceSquared > radiusSquared) return floor;
-      if (distanceSquared < radiusSquared * 0.000625) return 1;
-      const delta =
-        ((((Math.atan2(dx, -dy) * 180) / Math.PI - angle) % 360) + 360) % 360;
-      if (delta > settings.sector) return floor;
-      return (
-        floor + (1 - floor) * Math.min(1, (settings.sector - delta) / feather)
-      );
+      return cyberSonarAt(sample, x, y);
     },
-    label(factor) {
-      return (1 + factor) * 0.5;
-    },
+    label: cyberSonarLabel,
     tint(base, factor, out) {
       const coverage =
         floor >= 0.9999 ? 1 : clamp01((factor - floor) / (1 - floor));
@@ -301,22 +292,9 @@ export function applyCyberSonarSettings(
   return next;
 }
 
-const normalizedPhaseMs = (nowMs) => {
-  if (!Number.isFinite(nowMs)) return 0;
-  return (
-    ((nowMs % CYBER_SONAR_PERIOD_MS) + CYBER_SONAR_PERIOD_MS) %
-    CYBER_SONAR_PERIOD_MS
-  );
-};
-
-/** Clockwise sweep heading, where 0 degrees is the top of the keyhole. */
-export function cyberSonarAngleDeg(nowMs) {
-  return (normalizedPhaseMs(nowMs) / CYBER_SONAR_PERIOD_MS) * 360;
-}
-
 /** Negative CSS animation delay that synchronizes the sector to the shared clock. */
 export function cyberSonarAnimationDelay(nowMs) {
-  return `${-normalizedPhaseMs(nowMs)}ms`;
+  return `${-cyberSonarPhaseMs(nowMs)}ms`;
 }
 
 /**

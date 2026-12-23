@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { MMSI_COUNTRY_CODES } from '../data/spotlight.js';
 import { OWNER_COUNTRY_CODES } from '../layers/satellites/classes.js';
 import { OWNER_FLAG_SHEET } from './ownerFlagSheet.js';
 import {
@@ -61,8 +62,14 @@ test('a region name comes from Intl, never the bare code', () => {
   assert.equal(countryName('XX', 'en', null), null);
 });
 
-test('the sheet holds every owner country a satellite can be marked with', () => {
-  assert.deepEqual([...OWNER_FLAG_SHEET.codes], [...OWNER_COUNTRY_CODES]);
+test('the sheet holds every owner country of a satellite and flag state of a vessel', () => {
+  assert.deepEqual(
+    [...OWNER_FLAG_SHEET.codes],
+    [...new Set([...OWNER_COUNTRY_CODES, ...MMSI_COUNTRY_CODES])].sort(),
+  );
+  // Most of the world's tonnage sails under these.
+  for (const code of ['PA', 'LR', 'MH', 'HK', 'MT', 'BS', 'CY'])
+    assert.ok(ownerFlagStyle(code), code);
   assert.equal(
     OWNER_FLAG_SHEET.rows,
     Math.ceil(OWNER_FLAG_SHEET.codes.length / OWNER_FLAG_SHEET.columns),

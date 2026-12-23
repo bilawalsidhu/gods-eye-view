@@ -302,21 +302,44 @@
 
 /* The aircraft's model, turning at the top of its card on a soft spotlight. */
 
-/* Origin to destination, as one line with the craft on it. */
+/* Origin to destination, as one line with the craft at its share of the way
+   (RouteLine.vue), drawn left to right in every language. */
 .entity-card__route {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin: 0.15rem 0 0.55rem;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
   font-family: var(--font-mono);
   font-size: 0.85rem;
+  direction: ltr;
+}
+
+/* A long city is cut before the line between the ends gets too short to read. */
+.entity-card__route-end {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  max-width: 32%;
+}
+
+.entity-card__route-end:last-child {
+  text-align: right;
+}
+
+.entity-card__route-end small {
+  display: block;
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-sans);
+  font-size: 0.62rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .entity-card__route-line {
   position: relative;
-  display: grid;
   flex: 1;
-  place-items: center;
+  min-width: 3rem;
   height: 1rem;
   background: linear-gradient(
       90deg,
@@ -326,12 +349,83 @@
     center / 7px 1px repeat-x;
 }
 
-.entity-card__route-line .material-symbols-outlined {
-  padding: 0 0.25rem;
+.entity-card__route-done {
+  position: absolute;
+  top: calc(50% - 0.5px);
+  left: 0;
+  width: calc(var(--route-share) * 100%);
+  height: 1px;
+  background: #36dcff;
+}
+
+/* Kept whole on the line at either end. */
+.entity-card__route-craft {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--route-share) * (100% - 0.95rem));
   color: #36dcff;
   font-size: 0.95rem;
-  background: rgba(40, 44, 52, 1);
-  transform: rotate(90deg);
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.entity-card__route-craft--turned {
+  transform: translateY(-50%) rotate(90deg);
+}
+
+.entity-card__route--pending,
+.entity-card__route--missing {
+  color: rgba(199, 214, 222, 0.6);
+  font-family: inherit;
+  font-size: 0.7rem;
+  direction: inherit;
+}
+
+/* A wide card shows the route's chart in full view just below; a phone's
+   shows this line first, and the chart then leaves the airports to it. */
+body:not(.mobile-shell) .entity-card__route--charted {
+  display: none;
+}
+
+body.mobile-shell .route-profile__ends,
+body.mobile-shell .entity-card__route .airport-link__flag {
+  display: none;
+}
+
+/* Where a vessel reports it is bound, and what the line is: under it when
+   both do not fit in one row. */
+.entity-card__destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  margin: 0.5rem 0 0;
+}
+
+.entity-card__destination strong {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.entity-card__destination small {
+  line-height: 1.25;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+}
+
+.entity-card__destination-arrow {
+  flex: none;
+  color: #36dcff;
+  font-size: 0.95rem;
+}
+
+:root[dir='rtl'] .entity-card__destination-arrow {
+  transform: scaleX(-1);
 }
 
 /* A reading on its layer's banded scale (ReadingHero.vue): the value in its
@@ -520,6 +614,13 @@
   letter-spacing: -0.01em;
 }
 
+/* Words in place of a figure ("No weather reading here."): small, and whole. */
+#entity-card .entity-card__tile strong.entity-card__tile-status {
+  font-size: 0.68rem;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
 #entity-card .entity-card__tile small {
   margin-inline-start: 0.2rem;
   color: rgba(199, 214, 222, 0.6);
@@ -584,6 +685,17 @@
    (a card a pass's Open showed) the two share a row. */
 #entity-card .entity-card__lead-slot {
   display: contents;
+}
+
+/* A long translated entry label and "Back to the run" take a row each
+   rather than run past the card. */
+#entity-card .entity-card__action-row--lead {
+  flex-wrap: wrap;
+}
+
+#entity-card .entity-card__action-row--lead > .entity-card__action {
+  flex: 1 1 auto;
+  width: auto;
 }
 
 :is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
@@ -784,17 +896,11 @@
   );
 }
 
-.entity-card__route--unverified
-  .entity-card__route-line
-  .material-symbols-outlined {
-  color: #ffb86b;
-}
-
 .entity-card__route-note {
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  margin: -0.3rem 0 0.55rem;
+  margin: 0.15rem 0 0;
   color: rgba(255, 184, 107, 0.85);
   font-size: 0.6rem;
 }
@@ -1161,7 +1267,10 @@
   background: #36dcff;
 }
 
-.view-context__dot--stale,
+/* Data that only stopped updating ('stale') keeps the usual colour: its
+   words say its age. Attention marks what needs a look, such as a failed
+   run or a layer with no frame at the chosen time. */
+.view-context__dot--attention,
 .view-context__dot--fallback,
 .view-context__dot--degraded,
 .view-context__dot--partial {
@@ -1178,6 +1287,11 @@
   background: #ff5c6c;
 }
 
+/* Paused: a list held to a span in the past, not the live feed. */
+.view-context__dot--paused {
+  background: rgba(199, 214, 222, 0.45);
+}
+
 .view-context__problem,
 .view-context__hint {
   margin: 0.5rem 0 0;
@@ -1188,6 +1302,11 @@
 
 .view-context__problem {
   color: #ffcf8a;
+}
+
+/* Data that only stopped updating: what it holds, in the usual colour. */
+.view-context__problem--quiet {
+  color: rgba(199, 214, 222, 0.85);
 }
 
 /* Globe view: each layer once, with what its count is made of. */
@@ -1833,12 +1952,44 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A file simplified to fit the import's limits: a line of its own under
+   the file's name, which keeps the head's width, in the amber of the card
+   that offered it (GeoImport.vue). */
+.areas-group__fold:has(.areas-group__note) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.areas-group__fold:has(.areas-group__note) .areas-group__title {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: start;
+}
+.areas-group__note {
+  order: 1;
+  flex-basis: 100%;
+  padding-inline-start: calc(1.05rem + 0.9rem + 12px);
+  color: rgba(255, 207, 138, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
 .areas-group__count {
   margin-left: auto;
   color: rgba(225, 236, 242, 0.72);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   font-weight: 400;
+}
+/* A line under a file's head, as "Converted from British National Grid",
+   starting under its title: past the head's arrow and mark (1.05rem glyphs,
+   each followed by the fold's 6px gap). */
+.areas-group__converted {
+  margin: 0;
+  padding-left: calc(2 * 1.05rem + 12px);
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
 }
 .areas-group--hidden .areas-group__rows {
   opacity: 0.5;
@@ -2085,6 +2236,122 @@ body.mobile-shell .areas-tick {
   height: 30px;
   padding-inline: 10px;
 }
+/* An imported area's own fields. The lines chosen for its file sit under
+   its name, each field's name in the section label's face, its own case,
+   before the value; Choose lines for this file follows them, its ticks
+   floating under it. Field names keep the file's case everywhere. */
+.area-page__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.area-page__line {
+  color: var(--text-primary);
+}
+.area-page .area-page__field-name {
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.area-page__lines-choose,
+.area-lines-picker {
+  position: relative;
+}
+.area-page__lines-choose {
+  margin-top: 4px;
+}
+.area-page__lines-choose .area-inside__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.area-lines-picker__list.run-setup__picks-list {
+  right: auto;
+  left: 0;
+  max-width: 100%;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+/* A long field name is cut short; its tick's tip has it whole. */
+.area-lines-picker__list .run-setup__pick > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.area-lines-picker__head.drawn-shape-workflows__head {
+  padding: 2px 8px;
+}
+/* Clear and Done stay in view while the ticks scroll. */
+.area-lines-picker__list .run-setup__picks-foot {
+  position: sticky;
+  bottom: -6px;
+  padding-bottom: 6px;
+  background: #151a1f;
+}
+/* Details from the file: a head like What's inside now's, folded, with a
+   chevron at its end that turns down while open; then field | value rows
+   as a card's fact rows, values from the column's start. */
+.area-page__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: 0.75rem 4px;
+}
+.area-page__fields-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.area-page__fields-toggle:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.area-page__fields-toggle > .drawn-shape-workflows__head {
+  margin: 0;
+}
+.area-page__fields-toggle > .area-page__fields-chevron {
+  letter-spacing: 0;
+  transition: transform 0.15s ease;
+}
+.area-page__fields-toggle[aria-expanded='true'] .area-page__fields-chevron {
+  transform: rotate(90deg);
+}
+.area-page__field-rows.mission-card__rows {
+  margin: 0;
+}
+/* Compact, on the page's own scale: names in the section label's face,
+   values at the size of the line under the title. */
+.area-page__field-rows .mission-card__row {
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.7rem;
+}
+.area-page__field-rows .mission-card__row dt {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__field-rows .mission-card__row dd {
+  color: var(--text-primary);
+  text-align: start;
+}
 /* What's inside now: a head with how many layers are on, then a row per
    layer: its name, a bar against the largest count, and the count. */
 .area-inside {
@@ -2142,6 +2409,156 @@ body.mobile-shell .areas-tick {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+.area-inside__item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.area-inside__toggle,
+.area-inside__bucket,
+.area-inside__thing,
+.area-inside__action,
+.area-inside__more {
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.area-inside__toggle,
+.area-inside__bucket {
+  font-size: 0.74rem;
+}
+.area-inside__toggle:focus-visible,
+.area-inside__bucket:focus-visible,
+.area-inside__thing:focus-visible,
+.area-inside__action:focus-visible,
+.area-inside__more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.area-inside__toggle,
+.area-inside__waiting {
+  grid-template-columns: 1rem minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 6px;
+}
+.area-inside__chevron {
+  color: var(--accent);
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+.area-inside__toggle[aria-expanded='true'] .area-inside__chevron {
+  transform: rotate(90deg);
+}
+.area-inside__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block: 2px 4px;
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
+}
+.area-inside__buckets,
+.area-inside__items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-inside__buckets {
+  gap: 2px;
+}
+.area-inside__bucket {
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.area-inside__bucket:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.area-inside__bucket.is-picked {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.area-inside__list-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 4px;
+}
+.area-inside__list-head {
+  margin: 0;
+}
+.area-inside__thing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 0.72rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.area-inside__thing:hover .area-inside__thing-title {
+  color: var(--accent);
+}
+.area-inside__thing-title {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-inside__thing-detail {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-inside__thing-value {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.area-inside__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  border-radius: 50%;
+}
+.area-inside__trend {
+  margin-inline-start: 6px;
+}
+.area-inside__action,
+.area-inside__more {
+  width: auto;
+  align-self: flex-start;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.area-inside__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.area-inside__action > .ui-icon {
+  letter-spacing: 0;
+  font-size: 0.8rem;
 }
 .area-page__run-list {
   display: flex;
@@ -2434,6 +2851,15 @@ body.mobile-shell .areas-tick {
   opacity: 0.4;
   cursor: default;
 }
+/* A run kept from an earlier visit says what Run again would find. */
+.run-detail__kept {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
 /* Its drawn area changed since it ran: a faint amber band across the card
    that runs it again on the area as it is now. */
 .run-detail__modified {
@@ -2642,6 +3068,33 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
+.workflow-runs__note {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+/* The host's action reads as a link inside its sentence. */
+.workflow-runs__note-action {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #36dcff;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline;
+  text-transform: inherit;
+  cursor: pointer;
+}
+/* Kept from the last visit and still hidden: dimmed until opened or shown. */
+.workflow-runs__row--kept {
+  opacity: 0.6;
+}
 .workflow-runs__summary > [data-runs-summary] {
   flex: 1 1 auto;
   min-width: 0;
@@ -2838,6 +3291,18 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: rgba(236, 244, 248, 0.9);
   font-family: var(--font-mono);
   font-size: 0.72rem;
+}
+
+/* Visible keeps to one line ("From 12:58 AM · NE, low"): its label takes
+   no more room than "Visible" and a longer translation wraps under it. */
+.run-passes__facts .mission-card__row[data-fact='visible'] {
+  grid-template-columns: fit-content(3rem) minmax(0, 1fr);
+}
+
+.run-passes__facts .mission-card__row[data-fact='visible'] dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .run-passes__actions {
@@ -3328,6 +3793,34 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   margin: 0;
   font-weight: inherit;
 }
+/* A plain card (News): no block around it, its head a section label with
+   the count at its end. */
+.context-list-card.context-list-card--plain {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.context-list-card--plain .context-list-card__head {
+  color: rgba(232, 234, 237, 0.5);
+  font: 400 9px var(--font-mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+/* A plain head wraps: a long area name keeps its time span in view. */
+.context-list-card--plain .context-list-card__head .view-context__block-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.context-list-card--plain .context-list-card__head strong {
+  color: rgba(232, 234, 237, 0.72);
+  font: inherit;
+}
+
 /* An open run is a page, as Inspect's: no list card around it. */
 .workflow-runs.context-list-card--detail {
   padding-inline: 0;
@@ -6509,7 +7002,9 @@ body.recording-mode .context-corner {
 }
 
 /* Switching views: the one that was showing stays under the new one until
-   it has drawn, then the new one fades in over it. Never a black tile. */
+   it has drawn, then the new one fades in over it. Never a black tile. A
+   see-through view (3D, Route) drops it as it shows instead, or it would show
+   through (EntityPreview.vue SEE_THROUGH). */
 .entity-hero .entity-hero__layer.is-behind {
   z-index: 0;
 }
