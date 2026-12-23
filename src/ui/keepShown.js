@@ -144,7 +144,6 @@ export const LAYER_CARD_FIELDS = Object.freeze([
   'divider',
   'end',
   'rowsLabel',
-  'beyondOnly',
   // The Radio, Missions and Cameras entries' marks, read from every entry.
   'radio',
   'missions',
