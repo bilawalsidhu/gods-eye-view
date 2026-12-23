@@ -14,6 +14,7 @@ import { readPanelContext } from './panelContext.js';
 import { createGevActionRunner, showStreetLevel } from '../voice/gevActions.js';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
 import { fakeLayerManager } from '../testSupport/fakeLayerManager.mjs';
+import { satelliteTle } from '../testSupport/satelliteTle.mjs';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import assert from 'node:assert/strict';
 import { useCctvStore } from './stores/cctv.js';
@@ -84,6 +85,8 @@ import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { worldClock } from '../time/worldClock.js';
 import { greatCircleKm } from '../geoDistance.js';
+import { createApplicationSatellites } from '../app/layers/satellites.js';
+import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
 import { indexImagingSensors } from '../layers/satellites/sensors.js';
 import imagingSensorsPack from '../data/local_data/imaging_sensors/imaging_sensors.json' with { type: 'json' };
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -236,6 +239,7 @@ function fixture(
     getCounts = getConfiguredLayerCounts,
     openPanel = null,
     useInspector = Boolean(fetchImpl || brief),
+    viewer = { scene: {} },
     draw,
     weatherClock,
     frame,
@@ -320,7 +324,6 @@ function fixture(
   let point;
   let clickGround;
   if (useInspector) {
-    const viewer = { scene: {} };
     const input = fakeInput(viewer);
     clickGround = input.click;
     const listeners = new Map();
@@ -7922,11 +7925,8 @@ test('with nothing on, display-only tiles show what free layers would show, worl
   satellites.enabled = false;
   notifyLayers();
   await settleInspectorIndex();
-  assert.match(
-    tiles()[0].textContent,
-    /1,272/,
-    'turning the layer off restores the server count',
-  );
+  // Its kept load stays, marked Loaded, as in Data Layers.
+  assert.match(tiles()[0].textContent, /1,300 Loaded/);
   assert.equal(
     asked.filter((url) => url.includes('/api/layer-counts')).length,
     1,
@@ -8149,6 +8149,229 @@ test('a capped Vessels layer tile shows the worldwide total and how many are sho
   assert.doesNotMatch(tile().textContent, /shown/);
 });
 
+function isolateLoadedCounts(t) {
+  const key = 'gevLastLoadedCounts';
+  for (const name of [key, `${key}.v2`]) {
+    const saved = localStorage.getItem(name);
+    localStorage.removeItem(name);
+    t.after(() => {
+      if (saved === null) localStorage.removeItem(name);
+      else localStorage.setItem(name, saved);
+    });
+  }
+  return key;
+}
+
+test('an open Satellites tile follows another tab’s load and confirmed zero', async (t) => {
+  const key = isolateLoadedCounts(t);
+  const id = 'satellites';
+  const now = Date.now();
+  const { $, cards, pinia } = fixture(t, [
+    { id, name: 'Satellites', enabled: false },
+  ]);
+  const core = {
+    count: 1300,
+    at: now - 6 * 60_000,
+    seenAt: now - 6 * 60_000,
+    complete: true,
+  };
+  lastLoadedCounts.set(id, core);
+  const counts = useLayerCountsStore(pinia);
+  counts.publish({
+    ...counts.state,
+    counts: { [id]: { count: 1272, at: now } },
+  });
+  cards.setView(localView());
+  await nextTick();
+  const tile = () => $('[data-count-layer="satellites"]').textContent;
+  assert.match(tile(), /1,300 Loaded/);
+
+  // Only the receiving tab listens for these writes.
+  const listen = t.mock.method(globalThis, 'addEventListener', () => {});
+  const { lastLoadedCounts: other } = await import('./contextLists.js?writer');
+  listen.mock.restore();
+  const receive = async (newValue) => {
+    dispatchEvent(new StorageEvent('storage', { key, newValue }));
+    await nextTick();
+  };
+  const dense = { ...core, count: 3200, seenAt: now - 5 * 60_000 - 1200 };
+  other.set(id, dense);
+  const load = localStorage.getItem(key);
+  await receive(load);
+  assert.match(tile(), /3,200 Loaded/);
+  assert.deepEqual(lastLoadedCounts.recent(id), dense);
+  // Older tabs saved degraded positive reads without a completeness flag.
+  const legacy = JSON.stringify({
+    [id]: { count: 610, at: now - 1200, seenAt: now - 1200 },
+  });
+  localStorage.setItem(key, legacy);
+  await receive(legacy);
+  assert.match(tile(), /3,200 Loaded/);
+  assert.deepEqual(JSON.parse(localStorage.getItem(key))[id], dense);
+  const zero = JSON.stringify({
+    [id]: { count: 0, at: now - 1000, seenAt: now },
+  });
+  localStorage.setItem(key, zero);
+  await receive(zero);
+  assert.match(tile(), /1,272/);
+  assert.doesNotMatch(tile(), /Loaded/);
+  await receive(load);
+  assert.equal(lastLoadedCounts.recent(id), null);
+});
+
+test('an unusable core group keeps the last complete Satellites count after Starlink loads', async (t) => {
+  isolateLoadedCounts(t);
+  const viewer = { scene: {} };
+  const manager = new LayerLifecycle(viewer);
+  const ids = new Map();
+  let invalid = false;
+  const layer = createApplicationSatellites({
+    source: {
+      async readGroup(group) {
+        if (!ids.has(group)) ids.set(group, 25545 + ids.size);
+        const bad = invalid && group === 'visual';
+        return {
+          ok: true,
+          stale: false,
+          text: satelliteTle(ids.get(group), bad),
+        };
+      },
+    },
+  });
+  manager.register(layer);
+  t.after(() => manager.destroyAll());
+  const { $, cards, replaceManager } = fixture(t, [], {
+    useInspector: true,
+    viewer,
+    draw: fakeDrawPort(),
+    frame: fakeSceneFrame(viewer),
+  });
+  replaceManager(manager);
+  cards.setView(localView());
+  await manager.setEnabled('satellites', true);
+  manager.setLayerParams('satellites', { catalog: 'dense' });
+  await t.waitFor(() =>
+    assert.equal(lastLoadedCounts.recent('satellites')?.count, 13),
+  );
+  invalid = true;
+  await manager.refreshLayer('satellites');
+  await t.waitFor(() => assert.equal(layer.getStats().count, 12));
+  assert.equal(layer.getStats().status, 'nominal');
+  await manager.setEnabled('satellites', false, { origin: 'user' });
+  await settleInspectorIndex();
+  assert.match($('[data-count-layer="satellites"]').textContent, /13 Loaded/);
+});
+
+test('Satellites turned off after loading while Inspect is hidden keep their load over a newer summary', async (t) => {
+  const key = isolateLoadedCounts(t);
+  const now = Date.now();
+  const coreAt = now - 40 * 60_000;
+  const viewer = { scene: {} };
+  const manager = new LayerLifecycle(viewer);
+  const layer = createApplicationSatellites({
+    source: {
+      async readGroup(group) {
+        // All core groups share one satellite. Starlink adds a second.
+        const id = group === 'starlink' ? 25546 : 25545;
+        return { ok: true, text: satelliteTle(id) };
+      },
+    },
+  });
+  manager.register(layer);
+  t.after(() => manager.destroyAll());
+  const fetchImpl = async (url) =>
+    String(url).includes('/api/layer-counts')
+      ? Response.json({
+          now,
+          counts: [
+            { layerId: 'satellites', count: 1303, at: now - 15 * 60_000 },
+          ],
+        })
+      : new Response('', { status: 503 });
+  const { $, cards, pinia, replaceManager } = fixture(t, [], {
+    fetchImpl,
+    viewer,
+    draw: fakeDrawPort(),
+    frame: fakeSceneFrame(viewer),
+  });
+  replaceManager(manager);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const pinned = usePinnedStore(pinia);
+  const pin = placePin(placeIdentity(HERE), 'Austin');
+  pinned.pin(pin);
+  t.after(() => pinned.unpin(pin.key));
+  pinned.show('pinned');
+  await nextTick();
+  assert.equal($('#context-tab-pinned').getAttribute('aria-selected'), 'true');
+
+  const clock = t.mock.method(Date, 'now', () => coreAt);
+  assert.equal(await manager.setEnabled('satellites', true), true);
+  assert.equal(lastLoadedCounts.recent('satellites')?.count, 1);
+  // Another tab finishes its core poll before this tab loads Starlink.
+  const oldValue = localStorage.getItem(key);
+  const otherAt = coreAt + 60_000;
+  clock.mock.mockImplementation(() => otherAt);
+  const listen = t.mock.method(globalThis, 'addEventListener', () => {});
+  const other = await import('./contextLists.js?otherCore');
+  listen.mock.restore();
+  other.recordLoadedCounts(
+    [
+      {
+        id: 'satellites',
+        enabled: true,
+        stats: { count: 1, lastUpdate: otherAt },
+      },
+    ],
+    () => true,
+  );
+  const newValue = localStorage.getItem(key);
+  dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue }));
+  assert.equal(lastLoadedCounts.recent('satellites').at, otherAt);
+  assert.equal(
+    manager.setLayerParams('satellites', { catalog: 'dense' }),
+    true,
+  );
+  // Finish outside the filter refill window, while Inspect is still hidden.
+  clock.mock.restore();
+  await t.waitFor(() => assert.equal(layer.getStats().count, 2));
+  assert.equal(lastLoadedCounts.recent('satellites')?.count, 2);
+  assert.equal(JSON.parse(localStorage.getItem(key)).satellites.count, 2);
+  assert.equal(
+    await manager.setEnabled('satellites', false, { origin: 'user' }),
+    true,
+  );
+  pinned.show('inspect');
+  await settleInspectorIndex();
+  await turn();
+  await nextTick();
+  assert.equal(
+    manager.getAll().find(({ id }) => id === 'satellites').enabled,
+    false,
+  );
+  const tile = $(
+    '.view-context__tiles--counts [data-count-layer="satellites"]',
+  );
+  assert.equal(
+    tile.querySelector('.view-context__tile-on').textContent.trim(),
+    'Off',
+  );
+  assert.equal(useLayerCountsStore(pinia).state.counts.satellites?.count, 1303);
+  assert.match(tile.textContent, /2 Loaded/);
+  assert.match(tile.textContent, /40 min/);
+  const panel = await readPanelContext(cards, {
+    ...panelReadOptions(),
+    counts: useLayerCountsStore(pinia),
+    lastLoaded: lastLoadedCounts,
+  });
+  const exported = panel.view?.countTiles?.find(
+    (entry) => entry.layerId === 'satellites',
+  );
+  assert.equal(exported?.count, 2);
+  assert.equal(exported?.scope, 'loaded');
+  assert.ok(Math.abs(exported.ageMs - 40 * 60_000) < 60_000);
+});
+
 test('count tiles keep the On/Off badge on its own line and name the layer in the title', async (t) => {
   const { cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
   t.after(() => setLocale('en'));
@@ -8188,7 +8411,7 @@ test('empty Context puts Flights, Satellites and Cameras first, then the newest 
     cached('cctv', 'Cameras', 7350, 60_000),
     cached('lib-newer', 'Newer source', 7, 3_000),
     cached('flights', 'Live Flights', 900, 60_000),
-    cached('satellites', 'Satellites', 1200, 60_000),
+    cached('satellites', 'Satellites', 3200, 24 * 60 * 60_000),
     cached('local-firms', 'Active Fires', 0),
     {
       ...cached('lib-hidden', 'Hidden source', 99),
@@ -8202,7 +8425,7 @@ test('empty Context puts Flights, Satellites and Cameras first, then the newest 
             now,
             counts: [
               { layerId: 'flights', count: 8000, at: now },
-              { layerId: 'satellites', count: 1200, at: now },
+              { layerId: 'satellites', count: 1303, at: now },
               { layerId: 'cctv', count: 7350, at: now },
             ],
           })
@@ -8263,6 +8486,12 @@ test('empty Context puts Flights, Satellites and Cameras first, then the newest 
         '[data-count-layer="flights"]',
     ).textContent,
     /8,000.*Worldwide/,
+  );
+  // Yesterday's Satellites count predates the complete flag.
+  assert.match(
+    $('.view-context__tiles--counts [data-count-layer="satellites"]')
+      .textContent,
+    /1,303.*Worldwide/,
   );
   assert.match(
     $(selector.replace('[data-count-layer]', '') + '[data-count-layer="radio"]')
