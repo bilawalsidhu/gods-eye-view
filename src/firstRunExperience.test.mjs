@@ -1018,7 +1018,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd31e76c4890fc4d2481a57c5da43ff4c0cc68731beb8f38a31cd41ef058fbe07',
+    'a29a7c49652ed7d83292ede5547d6c5b9b5c45c6d3064cbe8698fb5ee2a56a20',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1164,10 +1164,10 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
   // analyst_query's drawn scope names "my area" and the selected one.
-  assert.equal(block.length, 31841, 'serialized tool schema length drifted');
+  assert.equal(block.length, 31917, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '509171a25a01860b24d68fff9141bb4ae9cad9858c25c631fb6d9985360d0f6b',
+    '2169baade240996225d022575fcdb93be735ef59a53dcf11ea73001a9c638db5',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

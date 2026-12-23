@@ -5705,5 +5705,15 @@
     "other": "Aggiunti {count} file · {name} convertito da {system}."
   },
   "Converted from {system}": "Convertito da {system}",
-  "Details from the file · first {kept} of {count}": "Dettagli dal file · i primi {kept} di {count}"
+  "Details from the file · first {kept} of {count}": "Dettagli dal file · i primi {kept} di {count}",
+  "FIRE ESTIMATE · {name}": "STIMA INCENDIO · {name}",
+  "Estimated area unknown": "Area stimata sconosciuta",
+  "{source}: unavailable": "{source}: non disponibile",
+  "INFONA · grouped thermal detections": "INFONA · rilevamenti termici raggruppati",
+  "{source}: stale": "{source}: non aggiornato",
+  "{area} ha estimated": "{area} ha stimati",
+  "Report date: {date}": "Data del rapporto: {date}",
+  "{source}: truncated": "{source}: troncato",
+  "Report date unavailable": "Data del rapporto non disponibile",
+  "Estimated fire area (INFONA)": "Area incendiata stimata (INFONA)"
 }

@@ -12,6 +12,8 @@
 
 import { msg } from '../../i18n/marker.js';
 
+export const INFONA_ESTIMATE_COLOR = '#b388ff';
+
 /** A fire's time as known at `at`, or as given when the snapshot has no time. */
 export const knownAt = (time, at) =>
   Number.isFinite(at) && time > at ? null : time;
@@ -82,6 +84,7 @@ export function normalizeFirePerimeterSnapshot(geojson) {
     ids.add(stableId);
     rows.push({
       stableId,
+      source: 'WFIGS',
       name:
         typeof properties.poly_IncidentName === 'string'
           ? properties.poly_IncidentName
@@ -106,6 +109,61 @@ export function normalizeFirePerimeterSnapshot(geojson) {
       costToDate: finiteOrNull(properties.attr_EstimatedCostToDate),
       complexity: textOrNull(properties.attr_IncidentComplexityLevel),
       complexName: textOrNull(properties.attr_CpxName),
+      polygons,
+    });
+  }
+  return rows;
+}
+
+/** Normalize INFONA's daily estimated fire areas; absent incident facts stay unknown. */
+export function normalizeInfonaPerimeterSnapshot(geojson) {
+  if (!Array.isArray(geojson?.features)) return null;
+  const rows = [];
+  const ids = new Set();
+  for (const feature of geojson.features) {
+    const p = feature?.properties;
+    const polygons = normalizePolygons(feature?.geometry);
+    if (!p || !polygons?.length) continue;
+    const id = (textOrNull(p.id)?.trim() || p.objectid) ?? feature.id;
+    if (
+      !['string', 'number'].includes(typeof id) ||
+      id === '' ||
+      !String(id).isWellFormed()
+    )
+      continue;
+    const reportTime =
+      Number.isFinite(p.date) && p.date > 0 && p.date <= 8.64e15
+        ? p.date
+        : null;
+    // Source cluster identifiers can be reused on subsequent reporting days.
+    const stableId = `infona-${reportTime ?? 'undated'}-${encodeURIComponent(String(id))}`;
+    if (ids.has(stableId)) continue;
+    ids.add(stableId);
+    const hectares =
+      Number.isFinite(p.sup_ha) && p.sup_ha >= 0 ? p.sup_ha : null;
+    rows.push({
+      stableId,
+      source: 'INFONA',
+      geometryKind: 'estimated-active-fire-area',
+      countryCode: 'PY',
+      name: textOrNull(p.dist_desc) || textOrNull(p.dpto_desc),
+      department: textOrNull(p.dpto_desc),
+      district: textOrNull(p.dist_desc),
+      hectares,
+      acres: hectares === null ? null : hectares * 2.4710538147,
+      reportTime,
+      containedPct: null,
+      state: null,
+      county: null,
+      category: 'estimated-active-fire-area',
+      discoveredTime: null,
+      updatedTime: null,
+      cause: null,
+      behavior: null,
+      personnel: null,
+      costToDate: null,
+      complexity: null,
+      complexName: null,
       polygons,
     });
   }
@@ -196,7 +254,7 @@ const CLOCK_SKEW_MS = 10 * 60 * 1000;
  */
 export function firePerimeterSnapshot(
   rows,
-  { fetchedAt = null, stale = false, now = Date.now() } = {},
+  { fetchedAt = null, stale = false, sources = null, now = Date.now() } = {},
 ) {
   const fires = [];
   const pieces = [];
@@ -207,7 +265,8 @@ export function firePerimeterSnapshot(
       Number.isFinite(time) && time <= now + CLOCK_SKEW_MS
         ? Math.min(time, now)
         : null;
-    const grown = known(polygonTime ?? facts.updatedTime);
+    const estimate = facts.geometryKind === 'estimated-active-fire-area';
+    const grown = estimate ? null : known(polygonTime ?? facts.updatedTime);
     fires.push({
       ...facts,
       id: stableId,
@@ -230,6 +289,7 @@ export function firePerimeterSnapshot(
         born: grown,
         polygons: [rings],
         outline: rings,
+        ...(estimate && { estimated: true }),
       }),
     );
     versions.push(`${stableId}@${version}`);
@@ -238,6 +298,7 @@ export function firePerimeterSnapshot(
     at: null,
     fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : null,
     stale: stale === true,
+    ...(sources && { sources }),
     revision: versions.sort().join('|'),
     note: msg(
       "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",

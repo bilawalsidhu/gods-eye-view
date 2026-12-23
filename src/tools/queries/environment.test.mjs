@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { normalizeInfonaPerimeterSnapshot } from '../../layers/perimeters/records.js';
 import {
   catalogForSurface,
   composeCatalog,
@@ -264,6 +265,20 @@ test('fire perimeters are placed by their outline and sorted by size', async () 
   assert.deepEqual(result.data.rows[1], {
     id: 'small',
     name: 'Small Fire',
+    source: 'WFIGS',
+    geometry_kind: 'incident-perimeter',
+    country_code: 'US',
+    hectares: null,
+    department: null,
+    district: null,
+    report_date: null,
+    source: 'WFIGS',
+    geometry_kind: 'incident-perimeter',
+    country_code: 'US',
+    hectares: null,
+    department: null,
+    district: null,
+    report_date: null,
     acres: 120,
     contained_pct: 80,
     state: 'US-CA',
@@ -278,6 +293,101 @@ test('fire perimeters are placed by their outline and sorted by size', async () 
     lat: 35.25,
     lon: -118.45,
   });
+});
+
+test('mixed fire perimeter results distinguish incident perimeters and estimates', async () => {
+  const polygons = [
+    [
+      [
+        [-57.5, -25],
+        [-57.4, -25],
+        [-57.4, -24.9],
+        [-57.5, -25],
+      ],
+    ],
+  ];
+  const perimeters = {
+    getSnapshot: async () =>
+      firePerimeterSnapshot([
+        {
+          stableId: 'wfigs',
+          name: 'Incident',
+          acres: 120,
+          polygons,
+        },
+        {
+          stableId: 'infona',
+          name: 'Estimate',
+          source: 'INFONA',
+          geometryKind: 'estimated-active-fire-area',
+          acres: 10,
+          polygons,
+        },
+      ]),
+  };
+  const result = await catalogWith({ perimeters }).call('get_fire_perimeters', {
+    area: { bbox: [-58, -26, -57, -24] },
+    limit: 1,
+  });
+  assert.equal(
+    result.summary,
+    '1 mapped wildfire perimeter and 1 estimated fire area in the requested box.',
+  );
+  assert.equal(result.data.rows.length, 1);
+});
+
+test('INFONA analyst results preserve estimate provenance and incomplete coverage', async () => {
+  const rows = normalizeInfonaPerimeterSnapshot({
+    features: [
+      {
+        properties: {
+          id: 'qa-infona',
+          date: Date.UTC(2026, 9, 15),
+          sup_ha: 7.36,
+          dist_desc: 'QA DISTRICT',
+          dpto_desc: 'QA DEPARTMENT',
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-57.5, -25],
+              [-57.4, -25],
+              [-57.4, -24.9],
+              [-57.5, -25],
+            ],
+          ],
+        },
+      },
+    ],
+  });
+  const sources = {
+    infona: { status: 'ok' },
+    wfigs: { status: 'unavailable' },
+  };
+  const result = await catalogWith({
+    perimeters: {
+      getSnapshot: async () => firePerimeterSnapshot(rows, { sources }),
+    },
+  }).call('get_fire_perimeters', { area: { bbox: [-58, -26, -57, -24] } });
+  assert.equal(result.summary, '1 mapped fire area in the requested box.');
+  assert.deepEqual(result.data.sources, sources);
+  const [estimate] = result.data.rows;
+  assert.equal(estimate.source, 'INFONA');
+  assert.equal(estimate.geometry_kind, 'estimated-active-fire-area');
+  assert.equal(estimate.country_code, 'PY');
+  assert.equal(estimate.hectares, 7.36);
+  assert.equal(estimate.department, 'QA DEPARTMENT');
+  assert.equal(estimate.district, 'QA DISTRICT');
+  assert.equal(estimate.report_date, '2026-10-15T00:00:00.000Z');
+  for (const key of [
+    'contained_pct',
+    'discovered',
+    'updated',
+    'cause',
+    'personnel',
+  ])
+    assert.equal(estimate[key], null);
 });
 
 test('fire perimeter queries include dateline interiors and exclude the opposite meridian', async () => {

@@ -5335,5 +5335,15 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "FIRE ESTIMATE · {name}": "火災の推定 · {name}",
+  "Estimated area unknown": "推定面積は不明",
+  "{source}: unavailable": "{source}：利用不可",
+  "INFONA · grouped thermal detections": "INFONA · グループ化された熱検出",
+  "{source}: stale": "{source}：古いデータ",
+  "{area} ha estimated": "推定 {area} ha",
+  "Report date: {date}": "報告日：{date}",
+  "{source}: truncated": "{source}：一部省略",
+  "Report date unavailable": "報告日は不明",
+  "Estimated fire area (INFONA)": "推定火災面積（INFONA）"
 }

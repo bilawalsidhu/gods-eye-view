@@ -5520,5 +5520,15 @@
     "other": "Lade till {count} filer · {name} konverterad från {system}."
   },
   "Converted from {system}": "Konverterad från {system}",
-  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}"
+  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}",
+  "FIRE ESTIMATE · {name}": "UPPSKATTAD BRAND · {name}",
+  "{area} ha estimated": "uppskattningsvis {area} ha",
+  "Estimated area unknown": "Uppskattad yta okänd",
+  "{source}: unavailable": "{source}: inte tillgänglig",
+  "INFONA · grouped thermal detections": "INFONA · grupperade värmedetektioner",
+  "{source}: stale": "{source}: inaktuella data",
+  "Report date: {date}": "Rapportdatum: {date}",
+  "{source}: truncated": "{source}: ofullständiga data",
+  "Report date unavailable": "Rapportdatum saknas",
+  "Estimated fire area (INFONA)": "Uppskattat brandområde (INFONA)"
 }

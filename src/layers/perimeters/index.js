@@ -27,7 +27,7 @@ import {
 import { msg, onLocaleChange, t } from '../../i18n/index.js';
 import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
-import { knownAt } from './records.js';
+import { INFONA_ESTIMATE_COLOR, knownAt } from './records.js';
 export {
   normalizeFirePerimeterSnapshot,
   perimeterAnchorDegrees,
@@ -167,6 +167,7 @@ export function createFirePerimetersLayer({
   let _lastUpdate = null;
   // The moment the snapshot shows (null: now), and the source's legend note.
   let _at = null;
+  let _sourceHasInfona = false;
   let _note = null;
   // The proxy's last snapshot, served while WFIGS is unreachable.
   let _stale = false;
@@ -360,18 +361,20 @@ export function createFirePerimetersLayer({
     // checks each own-name page, since the newest may postdate it, and the
     // complex's pages only when none of those is current.
     const groups =
-      _at === null
-        ? [findInciwebLinks(_inciwebIndex, row).slice(0, 1)]
-        : [
-            findInciwebLinks(_inciwebIndex, {
-              name: row.name,
-              state: row.state,
-            }),
-            findInciwebLinks(_inciwebIndex, {
-              name: row.complexName,
-              state: row.state,
-            }),
-          ];
+      row.geometryKind === 'estimated-active-fire-area'
+        ? []
+        : _at === null
+          ? [findInciwebLinks(_inciwebIndex, row).slice(0, 1)]
+          : [
+              findInciwebLinks(_inciwebIndex, {
+                name: row.name,
+                state: row.state,
+              }),
+              findInciwebLinks(_inciwebIndex, {
+                name: row.complexName,
+                state: row.state,
+              }),
+            ];
     _selectedLink = null;
     for (const links of groups) {
       const unverified = links.find(
@@ -494,7 +497,7 @@ export function createFirePerimetersLayer({
     id: 'fire-perimeters',
     name: 'Fire Perimeters',
     icon: '🔥',
-    source: 'NIFC WFIGS',
+    source: 'NIFC WFIGS / INFONA',
     updateInterval: 300000,
 
     init(viewer) {
@@ -568,6 +571,7 @@ export function createFirePerimetersLayer({
       _byPieceId = null;
       _drawnKey = null;
       _at = null;
+      _sourceHasInfona = false;
       _note = null;
       _inciwebIndex = [];
       _indexFetchedAt = 0;
@@ -597,6 +601,7 @@ export function createFirePerimetersLayer({
           _stale && Number.isFinite(snapshot.fetchedAt)
             ? snapshot.fetchedAt
             : Date.now();
+        _sourceHasInfona = Boolean(snapshot.sources?.infona);
         _at = Number.isFinite(snapshot.at) ? snapshot.at : null;
         _note = typeof snapshot.note === 'string' ? snapshot.note : null;
         // A fire needs an id and the anchor its card stands on; a piece
@@ -671,7 +676,14 @@ export function createFirePerimetersLayer({
           publishSelectedCard();
         } else publishLabels();
         _lastUpdate = updatedAt;
-        _lastError = null;
+        _lastError =
+          Object.entries(snapshot.sources || {})
+            .filter(([, status]) => status.status !== 'ok' || status.truncated)
+            .map(
+              ([id, status]) =>
+                `${id.toUpperCase()}: ${status.status === 'ok' ? 'truncated' : status.status}`,
+            )
+            .join(' · ') || null;
         return true;
       } catch (e) {
         if (request.signal.aborted || _request !== request || !_enabled)
@@ -767,14 +779,28 @@ export function createFirePerimetersLayer({
     },
 
     getRowControls() {
+      let estimatedCount = 0;
+      for (const fire of _fireById.values()) {
+        if (fire.geometryKind === 'estimated-active-fire-area')
+          estimatedCount++;
+      }
       return {
         chips: [],
         legend: [
           {
             label: t(PERIMETER_LEGEND.label),
             color: PERIMETER_LEGEND.color,
-            count: _fireById.size,
+            count: _fireById.size - estimatedCount,
           },
+          ...(estimatedCount || _sourceHasInfona
+            ? [
+                {
+                  label: t('Estimated fire area (INFONA)'),
+                  color: INFONA_ESTIMATE_COLOR,
+                  count: estimatedCount,
+                },
+              ]
+            : []),
         ],
         ...(_note ? { info: t(_note) } : {}),
       };

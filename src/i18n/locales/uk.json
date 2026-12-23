@@ -5890,5 +5890,15 @@
     "other": "Додано {count} файлу · {name} перетворено з {system}."
   },
   "Converted from {system}": "Перетворено з {system}",
-  "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}"
+  "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}",
+  "FIRE ESTIMATE · {name}": "ОЦІНКА ПОЖЕЖІ · {name}",
+  "Estimated area unknown": "Оцінена площа невідома",
+  "{source}: unavailable": "{source}: недоступно",
+  "INFONA · grouped thermal detections": "INFONA · згруповані теплові виявлення",
+  "{source}: stale": "{source}: застаріло",
+  "{area} ha estimated": "оцінено {area} га",
+  "Report date: {date}": "Дата звіту: {date}",
+  "{source}: truncated": "{source}: обрізано",
+  "Report date unavailable": "Дата звіту недоступна",
+  "Estimated fire area (INFONA)": "Оцінена площа пожежі (INFONA)"
 }

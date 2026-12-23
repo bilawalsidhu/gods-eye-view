@@ -5335,5 +5335,15 @@
     "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
   },
   "Converted from {system}": "已从 {system} 转换",
-  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
+  "FIRE ESTIMATE · {name}": "火区估算 · {name}",
+  "{area} ha estimated": "估算面积 {area} ha",
+  "Estimated area unknown": "估算面积未知",
+  "INFONA · grouped thermal detections": "INFONA · 聚合热异常探测",
+  "Report date: {date}": "报告日期：{date}",
+  "Report date unavailable": "报告日期不可用",
+  "Estimated fire area (INFONA)": "估算火区（INFONA）",
+  "{source}: stale": "{source}：过期",
+  "{source}: truncated": "{source}：数据不完整",
+  "{source}: unavailable": "{source}：不可用"
 }

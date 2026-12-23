@@ -6260,5 +6260,15 @@
     "other": "أُضيف {count} ملف · حُوِّل {name} من {system}."
   },
   "Converted from {system}": "حُوِّل من {system}",
-  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}"
+  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
+  "FIRE ESTIMATE · {name}": "تقدير حريق · {name}",
+  "Estimated area unknown": "المساحة المقدّرة غير معروفة",
+  "{source}: unavailable": "{source}: غير متاح",
+  "INFONA · grouped thermal detections": "INFONA · أرصاد حرارية مجمّعة",
+  "{source}: stale": "{source}: قديم",
+  "{area} ha estimated": "مساحة مقدّرة {area} هكتار",
+  "Report date: {date}": "تاريخ التقرير: {date}",
+  "{source}: truncated": "{source}: بيانات مبتورة",
+  "Report date unavailable": "تاريخ التقرير غير متاح",
+  "Estimated fire area (INFONA)": "مساحة حريق مقدّرة (INFONA)"
 }
