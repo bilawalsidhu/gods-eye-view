@@ -53,7 +53,8 @@ import {
 } from '../render/rendererOf.js';
 import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
-import { heightsOf } from '../queries/heights.js';
+import { viewFrameOf } from '../geo/viewFrame.js';
+import { heightsOf, viewGroundHeight } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
 import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { useContextStore } from './stores/context.js';
@@ -204,6 +205,7 @@ function reportUncaught(error) {
  *   view is then read with `pickWorld`. The answer is null when the renderer
  *   is gone; a failed read rejects, and the newest read then picks with
  *   `pickWorld`.
+ * @param {{cachedGroundFloor: Function, warmGroundFloor: Function}} [options.groundFloors]
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -225,6 +227,7 @@ export function installEntityContext({
   pinia,
   pickWorld,
   pickWorldAsync,
+  groundFloors,
   regionalBrief,
   spotWeather,
   manualCameraInputCount,
@@ -1592,34 +1595,6 @@ export function installEntityContext({
     }
     return corners.every(Boolean) ? corners : null;
   }
-  const vector = (v) =>
-    [v?.x, v?.y, v?.z].every(Number.isFinite)
-      ? { x: v.x, y: v.y, z: v.z }
-      : null;
-  function viewFrustum(pose) {
-    if (
-      pose.frameIsIdentity === false ||
-      !Number.isFinite(pose.fovy) ||
-      !Number.isFinite(pose.aspectRatio)
-    )
-      return null;
-    const [position, direction, right, up] = [
-      pose.position,
-      pose.direction,
-      pose.right,
-      pose.up,
-    ].map(vector);
-    if (!position || !direction || !right || !up) return null;
-    const tanY = Math.tan(pose.fovy / 2);
-    return {
-      position,
-      direction,
-      right,
-      up,
-      tanY,
-      tanX: tanY * pose.aspectRatio,
-    };
-  }
   // Each read is numbered; an answer from the GPU publishes only if no read
   // came after it. A camera change after a settled read's request leaves its
   // answer unsettled: the camera is moving again.
@@ -1722,8 +1697,11 @@ export function installEntityContext({
         groundM: readGround(settled),
         // Horizon tests use the camera position even when the view is tilted.
         eye: { lat: pose.lat, lon: pose.lon },
-        // The camera's frame, for aircraft in a view with only sky in it.
-        frustum: inspect ? viewFrustum(pose) : null,
+        frustum: inspect
+          ? viewFrameOf(pose, (at) =>
+              viewGroundHeight(viewer, at, groundFloors),
+            )
+          : null,
         manualInputCount,
         // Keep the camera's orientation so the view can be pinned.
         pose: {

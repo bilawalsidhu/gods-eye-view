@@ -21,6 +21,11 @@ import {
   linePointNearestFootprint,
 } from '../../data/contextGeometry.js';
 import { EARTH_RADIUS_KM, greatCircleKm } from '../../geoDistance.js';
+import {
+  isViewFrame,
+  seenHeightM,
+  viewFrameReachKm,
+} from '../../geo/viewFrame.js';
 import { isAircraftLayer } from '../../data/aircraftLayerIds.js';
 import {
   createInspectorIndexCache,
@@ -255,8 +260,10 @@ export function viewMeasure(where, globe = false) {
   const { hemisphere, noGround } = inspectorScope(where);
   if (noGround) return null;
   const { center, rect, corners, heightM, eye } = where;
+  const frame = isViewFrame(where.frustum) ? where.frustum : null;
   const member = inViewTest(rect, center, {
-    hemisphere,
+    frame,
+    hemisphere: !frame && hemisphere,
     clipViewport: true,
     heightM,
     eye,
@@ -290,6 +297,7 @@ export function viewMeasure(where, globe = false) {
   }
   return {
     member,
+    frame,
     edgeKm,
     reachKm,
     rect,
@@ -436,6 +444,7 @@ export function rememberedRows(
     if (nearKm > cutoff) continue;
     let inView = measure?.member(
       at.lineAnchor ? { lat: at.lat, lon: at.lon } : at,
+      measure.frame && !at.lineAnchor ? seenHeightM(record) : undefined,
     );
     // The part nearest the centre can be outside while another part crosses the view.
     if (
@@ -1233,14 +1242,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             `${exactNumber(lat)},${exactNumber(lon)}${edge ? 'e' : ''}`,
         )
         .join('|') ?? '';
-    // A sky-only view counts aircraft in the camera's frame, so turning
-    // the camera reads again.
-    const frame =
-      where.groundFootprint === false && where.frustum
-        ? [where.frustum.direction, where.frustum.up]
-            .map((v) => [v?.x, v?.y, v?.z].map(exactNumber).join(','))
-            .join('|')
-        : '';
+    const frame = where.frustum ? JSON.stringify(where.frustum) : '';
     return `${exactNumber(where.center.lat)},${exactNumber(where.center.lon)},${exactNumber(where.heightM)}|${rect}|${eye}|${footprint}|${frame}`;
   }
   /** How long a moving layer's rows are kept, from what its last read cost. */
@@ -1390,6 +1392,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     if (empty) return { layerId: id, ...empty, count: null, items: [] };
     const anchor = options.anchor ?? where.center;
     const sky = !globe && where.groundFootprint === false;
+    const frame =
+      !globe && !selected && isViewFrame(where.frustum) ? where.frustum : null;
     const center = sky ? (where.eye ?? where.center) : where.center;
     const scale = inspectorViewScale(where);
     const rect = where.rect ?? worldBounds;
@@ -1495,12 +1499,17 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
 
     try {
-      // A selected item's Nearby is read around the item only. A sky-only
-      // view has no ground in view, only aircraft in the camera's frame.
+      // Without a frame retain the footprint and sky-only fallbacks.
       const skyAircraft =
-        sky && !selected && aircraft && where.frustum ? where.frustum : null;
+        !frame && sky && !selected && aircraft ? where.frustum : null;
       const eye = where.eye ?? where.center;
-      const bounds = sky || dual ? [] : [rect];
+      const frameRect = frame
+        ? inspectorPointBounds(
+            eye,
+            viewFrameReachKm(frame, source?.index.ceilingM),
+          )
+        : null;
+      const bounds = frameRect ? [frameRect] : sky || dual ? [] : [rect];
       if (dual) bounds.push(inspectorPointBounds(anchor, radius));
       if (overhead) {
         bounds.push(
@@ -1519,6 +1528,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       // An airborne aircraft on screen can lie over the ground between the
       // eye and the footprint.
       if (
+        !frame &&
         aircraft &&
         !sky &&
         !globe &&
@@ -1600,22 +1610,22 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             points: source.index.points(bounds),
           },
         }),
-        // An area reader has no index to empty: a sky-only view has no
-        // ground items in view.
         ...(!source &&
+          !frame &&
           sky &&
           !selected && { snapshot: { source: null, points: [] } }),
       };
       const perLayer = options.limit ?? 3;
       const summarize = (optionsForScope) =>
-        viewSummaryForLayer(dataManager(), row, rect, center, {
+        viewSummaryForLayer(dataManager(), row, frameRect ?? rect, center, {
           perLayer,
           query: options.query,
           shownLayerName,
           breakdown: !globe,
           includeEmpty: true,
           includeDrawnCoverage: true,
-          hemisphere: globe || inspectorScope(where).hemisphere,
+          frame,
+          hemisphere: !frame && (globe || inspectorScope(where).hemisphere),
           clipViewport: !globe,
           heightM: where.heightM,
           eye: where.eye,
@@ -1744,10 +1754,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     if (!dm || !where?.center) return [];
     const inspectorViewport = options.viewport && options.breakdown;
     const scope = inspectorViewport ? inspectorScope(where) : null;
+    const globe = isGlobeView(where);
+    const frame =
+      options.viewport && !globe && isViewFrame(where.frustum)
+        ? where.frustum
+        : null;
     const rows = liveLayers(dm).filter(
       (row) => !options.excludeLayers?.has(row.id),
     );
-    if (scope?.noGround) {
+    if (scope?.noGround && !frame) {
       if (options.query) return [];
       return rows.map(({ id }) => ({
         layerId: id,
@@ -1756,10 +1771,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         readFailed: true,
       }));
     }
-    const globe = isGlobeView(where);
     const hemisphere = inspectorViewport
-      ? scope.hemisphere
+      ? !frame && scope.hemisphere
       : globe && !options.viewport;
+    const rect = frame
+      ? inspectorPointBounds(where.eye ?? where.center, viewFrameReachKm(frame))
+      : where.rect;
     const query = options.query || '';
     const limit = query
       ? (options.perLayer ?? IN_VIEW_PER_LAYER)
@@ -1787,13 +1804,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         getLocale(),
       ]),
       (row, onSnapshotFallback) =>
-        viewSummaryForLayer(dm, row, where.rect, where.center, {
+        viewSummaryForLayer(dm, row, rect, where.center, {
           perLayer: limit,
           breakdown: options.breakdown,
           includeEmpty: options.includeEmpty,
           includeDrawnCoverage: options.includeDrawnCoverage,
           query,
           shownLayerName,
+          frame,
           hemisphere,
           clipViewport: !!options.viewport,
           heightM: where.heightM,

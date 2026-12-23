@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { inViewTest, recordMatches } from '../../../data/entityContext.js';
+import { isViewFrame } from '../../../geo/viewFrame.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { distanceText } from '../../distanceText.js';
 import { inspectorGroundDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
@@ -124,10 +125,12 @@ const scoped = computed(() => {
   if (!where) return { scope: 'loaded', items };
   if (searching.value) return { scope: 'search', items: rankedCatalog.value };
   const scope = inspectorScope(where);
-  const member = scope.noGround
+  const frame = isViewFrame(where.frustum) ? where.frustum : null;
+  const member = scope.noGround && !frame
     ? () => false
     : inViewTest(where.rect, where.center, {
-        hemisphere: scope.hemisphere,
+        frame,
+        hemisphere: !frame && scope.hemisphere,
         clipViewport: true,
         heightM: where.heightM,
         eye: where.eye,

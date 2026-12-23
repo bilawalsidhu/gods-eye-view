@@ -41,7 +41,7 @@ import {
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
-import { viewFrameTest } from '../geo/viewFrame.js';
+import { seenHeightM, viewFrameTest } from '../geo/viewFrame.js';
 import { KNOT_MPS } from './units.js';
 import { compassName } from './compass.js';
 
@@ -3147,8 +3147,12 @@ function cameraGroundPoint(eye, center) {
 export function inViewTest(
   rect,
   center,
-  { hemisphere, clipViewport, heightM, eye, corners, skyFrustum } = {},
+  { hemisphere, clipViewport, heightM, eye, corners, frame, skyFrustum } = {},
 ) {
+  if (frame && clipViewport && !hemisphere) {
+    const framed = viewFrameTest(frame);
+    if (framed) return framed;
+  }
   if (skyFrustum) {
     const test = viewFrameTest(skyFrustum);
     return (at, altitudeM) =>
@@ -3253,6 +3257,7 @@ export function inViewTest(
  * @param {InspectorSummaryOptions} [options.inspector] Enable the Inspector's scoped result.
  * @param {number} [options.heightM] Camera height, for the globe view's cap.
  * @param {{lat: number, lon: number}} [options.eye] The ground under the camera.
+ * @param {?object} [options.frame] Camera frame for viewport membership.
  * @param {?object} [options.skyFrustum] A view with only sky in it: the camera's frame (see `inViewTest`).
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
@@ -3274,6 +3279,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame = null,
     skyFrustum = null,
     shownLayerName,
     throwOnReadError = false,
@@ -3301,6 +3307,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame,
     skyFrustum,
   });
   const lineVisible =
@@ -3320,10 +3327,12 @@ export function viewSummaryForLayer(
     return cx * x + cy * y + cz * z;
   };
   // Airborne contacts with no reported altitude are visible at their drawn height.
-  const seenHeightM = (point) =>
-    isSatelliteLayer || (aircraft && point?.onGround === false)
-      ? (point?.altitudeM ?? point?.renderAltitudeM)
-      : null;
+  const seenHeight = frame
+    ? seenHeightM
+    : (point) =>
+        isSatelliteLayer || (aircraft && point?.onGround === false)
+          ? (point?.altitudeM ?? point?.renderAltitudeM)
+          : null;
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3481,7 +3490,7 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      score = scoreInView(at, seenHeightM(point));
+      score = scoreInView(at, seenHeight(point));
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3604,7 +3613,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(at, seenHeightM(point)) !== -Infinity
+              : scoreInView(at, seenHeight(point)) !== -Infinity
           )
             continue;
           if (
@@ -3768,6 +3777,7 @@ export function viewSummaryForLayer(
                     corners,
                     eye,
                     heightM,
+                    frame,
                   ])
                 : '',
             }

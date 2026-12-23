@@ -1,5 +1,6 @@
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
 import { hypot2, unitVector } from '../geo/vector.js';
+import { seenHeightM } from '../geo/viewFrame.js';
 import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
@@ -423,6 +424,7 @@ export function createInspectorSpatialIndex() {
   const boxes = new WeakMap();
   const unit = { x: 0, y: 0, z: 0 };
   let count = 0;
+  let ceilingM = 0;
 
   function pack() {
     const n = records.length;
@@ -533,7 +535,11 @@ export function createInspectorSpatialIndex() {
     get count() {
       return count;
     },
+    get ceilingM() {
+      return ceilingM;
+    },
     add(point) {
+      ceilingM = Math.max(ceilingM, seenHeightM(point));
       const at = recordPosition(point);
       // A static record with known bounds has geometry: not read again.
       if (

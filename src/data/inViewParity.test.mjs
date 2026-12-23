@@ -1,57 +1,76 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scenes, viewOf } from '../testSupport/cameraPoses.mjs';
+import { createPinia } from 'pinia';
+import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { poseAt, scenes, viewOf } from '../testSupport/cameraPoses.mjs';
 import { createAnalystEngine } from './analystEngine.js';
-import { viewSummaryForLayer } from './entityContext.js';
+import { buildSpotlightPredicate } from './spotlight.js';
 import { AWARENESS_RADIUS_M } from './militaryAwarenessEngine.js';
 
-function panelSummary(id, records, where) {
-  const layer = {
-    id,
-    name: id,
-    enabled: true,
-    module: { getAnalystRecords: () => records },
-  };
-  const manager = {
-    layers: new Map([[id, layer]]),
-    isEnabled: (key) => key === id,
-    getAll: () => [layer],
-  };
-  const { rect, center, heightM, eye, corners } = where;
-  const globe = heightM >= 7_000_000;
-  const wholeWorld =
-    rect.west === -180 &&
-    rect.east === 180 &&
-    rect.south === -90 &&
-    rect.north === 90;
-  return viewSummaryForLayer(manager, layer, rect, center, {
-    perLayer: 50,
-    includeEmpty: true,
-    hemisphere: globe || wholeWorld,
-    clipViewport: !globe,
-    heightM,
-    eye,
-    corners,
-  });
-}
-
-for (const [name, scene] of Object.entries(scenes)) {
-  test(`panel and voice agree on the records in view: ${name}`, async () => {
-    const where = viewOf(scene.pose);
-    const engine = createAnalystEngine(scene);
-    for (const [layer, ids] of Object.entries(scene.expected)) {
-      const panel = panelSummary(layer, scene.records[layer], where);
+function parity(name, { pose, records, expected }) {
+  test(name, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const where = viewOf(pose);
+    const layers = new Map(
+      Object.entries(records).map(([id, rows]) => [
+        id,
+        {
+          id,
+          name: id,
+          enabled: true,
+          stats: { count: rows.length },
+          module: { getAnalystRecords: () => rows },
+        },
+      ]),
+    );
+    const manager = {
+      layers,
+      isEnabled: (id) => layers.has(id),
+      getAll: () => [...layers.values()],
+    };
+    const store = useEntityCardStore(createPinia());
+    store.connect({ dataManager: () => manager });
+    store.setViewContextShown(true, 1);
+    t.after(() => store.setViewContextShown(false, null));
+    store.setView(where);
+    const frame = where.frustum;
+    const engine = createAnalystEngine({
+      getRecords: (id) => records[id],
+      getViewContext: () => ({ ...where.eye, viewRadiusKm: 25, frame }),
+    });
+    for (const [layer, ids] of Object.entries(expected)) {
+      const read = () =>
+        store.inspectorGroup(layer, undefined, { limit: 50, beyond: 3 });
+      let panel = read();
+      if (panel.loading) {
+        t.mock.timers.tick(0);
+        panel = read();
+      }
       const voice = await engine.query({
         layers: [layer],
         scope: { kind: 'view' },
         limit: 50,
       });
+      const matches = buildSpotlightPredicate({
+        layers: [layer],
+        region: { frame },
+      });
+      const highlighted = records[layer].filter((row) => matches(layer, row));
       assert.equal(panel.count, ids.length, layer);
       assert.equal(voice.count, ids.length, layer);
       assert.deepEqual(panel.items.map((item) => item.identity.id).sort(), ids);
       assert.deepEqual(voice.items.map((item) => item.id).sort(), ids);
+      assert.deepEqual(highlighted.map((row) => row.id).sort(), ids);
     }
   });
+}
+
+for (const [name, scene] of Object.entries(scenes)) {
+  if (name !== 'globe')
+    parity(
+      `panel, voice and highlight agree on the records in view: ${name}`,
+      scene,
+    );
 }
 
 test('the Cockpit window names a radius around the subject', async () => {
@@ -82,10 +101,41 @@ test('the Cockpit window names a radius around the subject', async () => {
   ]);
 });
 
-test.todo(
-  'panel should include ground (59.43, 11.13) in poseAt(60, 10, 50000, 135, -35)',
-);
-test.todo(
-  'panel should exclude air (0, -158, 10000) in poseAt(0, 179.5, 800000, 90, -60)',
-);
-test.todo('panel should exclude ground (45, 0) in poseAt(0, 0, 5e6)');
+parity('the panel includes ground outside the tilted rectangle', {
+  pose: poseAt(60, 10, 50000, 135, -35),
+  records: { earthquakes: [{ id: 'south', lat: 59.43, lon: 11.13 }] },
+  expected: { earthquakes: ['south'] },
+});
+
+parity('the panel excludes an aircraft beyond the date line frame', {
+  pose: poseAt(0, 179.5, 800000, 90, -60),
+  records: {
+    flights: [
+      { id: 'far-air', lat: 0, lon: -158, altitudeM: 10000, onGround: false },
+    ],
+    earthquakes: [
+      { id: 'inside', lat: -9, lon: -172 },
+      { id: 'outside', lat: 0, lon: -160 },
+    ],
+  },
+  expected: { flights: [], earthquakes: ['inside'] },
+});
+
+parity('the panel excludes ground outside the frame below globe height', {
+  pose: poseAt(0, 0, 5e6),
+  records: { earthquakes: [{ id: 'north', lat: 45, lon: 0 }] },
+  expected: { earthquakes: [] },
+});
+
+parity('drawn altitude takes precedence even without a ground flag', {
+  pose: scenes.flight.pose,
+  records: {
+    flights: [
+      { id: 'drawn', altitudeM: 100, renderAltitudeM: 11000 },
+      { id: 'reported', altitudeM: 11000 },
+      { id: 'low', altitudeM: 11000, renderAltitudeM: 100, onGround: false },
+      { id: 'parked', renderAltitudeM: 11000, onGround: true },
+    ].map((row) => ({ ...row, lat: 45, lon: 16.35 })),
+  },
+  expected: { flights: ['drawn', 'reported'] },
+});

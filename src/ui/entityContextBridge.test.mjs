@@ -39,6 +39,8 @@ import {
 } from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { drawMarkAt } from '../annotations/drawMarks.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
+import { viewFrameOf } from '../geo/viewFrame.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
@@ -2769,14 +2771,15 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
 // Inspect's centre and corners can come from the GPU a frame or two after
 // they are asked for: nothing waits for them, they are published when they
 // arrive, and the view is the one the same hits picked synchronously give.
-function asyncViewFixture(t) {
+function asyncViewFixture(t, pose, { renderer, groundFloors } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
   const { port, emit } = fakeCameraPort({
+    pose,
     viewRectangle: { west: -1, east: 1, south: -1, north: 1 },
   });
-  const unbind = bindRenderer(viewer, { camera: port });
+  const unbind = bindRenderer(viewer, { camera: port, ...renderer });
   const pinia = createPinia();
   const store = useEntityCardStore(pinia);
   const chrome = usePanelChromeStore(pinia);
@@ -2790,6 +2793,7 @@ function asyncViewFixture(t) {
   const disconnect = installEntityContext({
     viewer,
     pinia,
+    groundFloors,
     getDataManager: () => null,
     pickWorld: (...args) => {
       syncPicks.push(args.slice(1));
@@ -2829,6 +2833,39 @@ function asyncViewFixture(t) {
     setSky: (y) => (skyUntil = y),
   };
 }
+
+test('following keeps the world-space camera frame', async (t) => {
+  const pose = { ...poseAt(45, 10, 11000, 90, 0), frameIsIdentity: false };
+  const { store, reads } = asyncViewFixture(t, pose);
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(pose));
+});
+
+test('Inspect uses the shared ground floor under Google 3D on the next view read after a cell loads', async (t) => {
+  let floor = null;
+  const { store, reads, emit } = asyncViewFixture(t, poseAt(0, 0, 1000), {
+    renderer: {
+      globe: { isGlobeVisible: () => false },
+      capabilities: new Set(['sampleHeight']),
+      query: { sampleHeightNow: () => 302 },
+    },
+    groundFloors: {
+      cachedGroundFloor: () => floor,
+      warmGroundFloor() {},
+    },
+  });
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.equal(store.view.frustum.groundM, 302);
+  floor = -18;
+  emit('moveEnd');
+  reads[1].answer();
+  await setImmediate();
+  assert.equal(store.view.frustum.groundM, -18);
+});
 
 test("Inspect's view read without waiting on the GPU is published when it arrives, as a synchronous read gives it", async (t) => {
   const { store, reads, syncPicks, published, emit, setSky } =
@@ -3112,7 +3149,7 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort();
+  const { port, emit } = fakeCameraPort({ pose: poseAt(0, 0, 1000) });
   let lon = 0;
   const picks = [];
   const sampleHeightNow = t.mock.fn(() => 250);
@@ -3148,6 +3185,8 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   t.mock.timers.tick(0);
   assert.equal(picks.length, 5);
   assert.equal(store.view.groundM, 250);
+  assert.equal(store.view.frustum.groundM, 250);
+  const inspectReads = sampleHeightNow.mock.callCount();
   picks.length = 0;
   for (const tab of ['lists', 'pinned']) {
     tabs.setInspectorTab(tab);
@@ -3157,12 +3196,13 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
     progress({ terrainPending: 1 });
     progress({ terrainPending: 0 });
     assert.deepEqual(picks, []);
-    assert.equal(sampleHeightNow.mock.callCount(), 1);
+    assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   }
   search.focus();
   assert.deepEqual(picks, [[0.5, 0.5]]);
   assert.equal(store.view.center.lon, 2);
-  assert.equal(sampleHeightNow.mock.callCount(), 1);
+  assert.equal(store.view.frustum, null);
+  assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   search.blur();
   picks.length = 0;
   lon++;

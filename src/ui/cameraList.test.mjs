@@ -19,6 +19,7 @@ import {
   contextSearchText,
 } from './contextSearch.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
+import { poseAt, viewOf } from '../testSupport/cameraPoses.mjs';
 import { greatCircleKm } from '../geoDistance.js';
 import { readPanelContext } from './panelContext.js';
 import { CCTV_ACTIVATION_RESULT } from '../cctvFocusRequest.js';
@@ -220,6 +221,14 @@ async function indexReady() {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
 }
+
+test('the Cameras count includes a camera outside the tilted rectangle', async (t) => {
+  const { store } = fixture(t, [{ ...step(1), lat: 59.43, lon: 11.13 }]);
+  store.setView(viewOf(poseAt(60, 10, 50000, 135, -35)));
+  await indexReady();
+  const count = document.querySelector('[data-list-card="cctv"] h4 strong');
+  assert.equal(count.textContent.trim(), '1');
+});
 
 test('at globe height the Cameras list pages the loaded catalog in source order', async (t) => {
   const { store, names, layer, changeLayers } = fixture(t);
