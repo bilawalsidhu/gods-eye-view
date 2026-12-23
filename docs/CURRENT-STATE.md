@@ -2369,7 +2369,8 @@ beside the answer, with the area it covered: the outline when the tool counted
 inside one, marked as the area asked about when it is the outline the analyst
 counted in and the feed, when it is the regional fallback, reaches over all of
 it. A zero from a layer still loading is replaced by the feed's count
-over a radius, or inside an outline so marked. Voice offers the same queries next to its app
+over a radius, unless the feed is regional and does not reach over all of it,
+or inside an outline so marked. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
 catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
 MCP only for now because voice's Realtime prompt is at its size budget.
