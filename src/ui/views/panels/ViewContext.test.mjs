@@ -606,3 +606,33 @@ test('a layer has its card while enabling and keeps it when ready', async (t) =>
   await settle();
   assert.equal(card(), first);
 });
+
+test('a folded card stays folded when only the closest rows are available', async (t) => {
+  const { cards, view } = fixture(t, () => {
+    const rows = layersOf(SIX.slice(0, 5));
+    for (const quake of rows[4].module.getAnalystRecords()) quake.lat += 3;
+    return rows;
+  });
+  cards.setView({
+    center: HERE,
+    heightM: 40_000,
+    rect: { west: HERE.lon - 1, east: HERE.lon + 1, south: HERE.lat - 1, north: HERE.lat + 1 },
+  });
+  await settle();
+  assert.equal(cardOrder(view.host).length, 5);
+  const card = view.host.querySelector('.layer-card[data-layer="earthquakes"]');
+  assert.match(card.textContent, /None in view/);
+  assert.equal(card.querySelector('.layer-card__toggle').getAttribute('aria-expanded'), 'false');
+});
+
+test('a small zoom keeps the second page of a layer card', async (t) => {
+  const { cards, view } = fixture(t, () => [itemsLayer('earthquakes', 12, MINUTE)], { heightM: 200_000 });
+  await settle();
+  const range = () => view.host.querySelector('.layer-card [data-list-range]').textContent;
+  view.host.querySelector('.layer-card [data-list-next]').click();
+  await nextTick();
+  assert.equal(range(), '6–10 of 12');
+  cards.setView({ center: HERE, heightM: 198_000 });
+  await settle();
+  assert.equal(range(), '6–10 of 12');
+});

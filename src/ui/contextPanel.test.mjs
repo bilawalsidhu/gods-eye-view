@@ -16788,7 +16788,7 @@ test('a layer card pages its items five at a time, in view first, then past the 
   );
   assert.equal(next.getAttribute('aria-disabled'), 'true');
   assert.equal(card().querySelector('.nearby-lists__badge'), null);
-  // A view that settles somewhere new starts its list at page one.
+  // Panning keeps the list on its third page.
   cards.setView({
     ...localView({ lat: HERE.lat + 0.3, lon: HERE.lon }),
     heightM: 300_000,
@@ -16796,7 +16796,7 @@ test('a layer card pages its items five at a time, in view first, then past the 
   await settleInspectorIndex();
   assert.equal(
     card().querySelector('[data-list-range]').textContent,
-    '1–5 of 15',
+    '11–15 of 15',
   );
 });
 

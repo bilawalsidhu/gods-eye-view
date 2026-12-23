@@ -733,7 +733,7 @@ const layerCardsInOrder = computed((previous) => {
     // under its name; the headline keeps the count.
     const sentence = layerKind(tile.id) === 'items' && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countState(fold.both ? { ...card, count: fold.count } : card)?.sentence);
     // Nothing in view but the nearest past it listed: the head counts those
-    // rows (not 0), says none is in view, and the card opens on them.
+    // rows and says none is in view.
     const beyondOnly = beyondOnlyHead({ globe: globeView.value, settled: !tile.loading && !tile.readFailed, count, rows: rows.length, beyond: beyond.length, fold, headline: summaries.value[tile.id]?.headline });
     return {
       ...tile,
@@ -774,12 +774,8 @@ const fieldSummaries = computed(() => {
     return !carded.has(id) && (summary?.items?.length || summary?.bands?.some((band) => band.count > 0));
   });
 });
-// A list moves to page one when the view it is measured from settles
-// somewhere new, or the overhead range changes.
-const listPageKey = computed(() => {
-  const at = view.value?.center;
-  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(view.value.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
-});
+// Only a new search or Overhead range resets the page.
+const listPageKey = computed(() => `${overheadRangeKm.value},${contextNeedle.value}`);
 const collapseCards = computed(() =>
   liveLayers.value.filter(({ id }) => layerKind(id) === 'items' && !smart.autoRank(id)).length >= 3,
 );
@@ -1318,7 +1314,7 @@ function openSuggested() {
           :end="card.end"
           :rows-label="card.rowsLabel"
           :nearest-badge="!globeView"
-          :collapsed="collapseCards && !card.beyondOnly"
+          :collapsed="collapseCards"
           :page-key="listPageKey"
           :expanded="Boolean(contextNeedle)"
           :select-item="selectRow"
