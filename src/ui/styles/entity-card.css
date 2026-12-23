@@ -520,6 +520,13 @@
   letter-spacing: -0.01em;
 }
 
+/* Words in place of a figure ("No weather reading here."): small, and whole. */
+#entity-card .entity-card__tile strong.entity-card__tile-status {
+  font-size: 0.68rem;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
 #entity-card .entity-card__tile small {
   margin-inline-start: 0.2rem;
   color: rgba(199, 214, 222, 0.6);

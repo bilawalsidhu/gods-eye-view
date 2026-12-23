@@ -291,12 +291,17 @@ export function initMobileShell({
     );
   };
 
+  // A press is down or its click has yet to come, and a sheet opened meanwhile.
+  let pressing = false;
+  let openedByPress = false;
+
   const setSheet = (requested) => {
     swipe = null;
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
     const sheet = sheetBlocked(body) ? null : requested;
     const previous = currentSheetOf(body);
     if (previous === sheet) return;
+    if (sheet && pressing) openedByPress = true;
     if (!previous) {
       focusReturns += 1;
       borrowed = { before: panelStates(), applied: panelStates() };
@@ -394,10 +399,26 @@ export function initMobileShell({
     removers.push(() => media.removeEventListener('change', onChange));
   }
 
+  // A tap on the map that opens a sheet (a camera picked on the globe) ends with
+  // the browser's click, which lands on the backdrop the sheet just put under
+  // the finger: that click is the tap's, not a press on the backdrop. A click a
+  // script makes has no press of its own and closes the sheet as before.
+  listen(
+    documentRef,
+    'pointerdown',
+    () => {
+      pressing = true;
+      openedByPress = false;
+    },
+    { capture: true, passive: true },
+  );
   listen(documentRef, 'click', (event) => {
     const target = event.target;
+    const endsOpeningPress = openedByPress;
+    pressing = false;
+    openedByPress = false;
     if (target?.id === 'mobile-sheet-backdrop') {
-      setSheet(null);
+      if (!endsOpeningPress) setSheet(null);
       return;
     }
     const button = target?.closest?.('[data-mobile-sheet]');
