@@ -10387,8 +10387,9 @@ const AREA_SCOPE_KINDS = new Set(['region', 'area', 'drawn', 'annotation']);
  * Whether what Flights loaded reaches over a whole outline, wherever the
  * view is: its snapshot is worldwide, as the live feed's is, or the circle
  * its regional fallback loaded (`loadedCountArea`) holds the whole outline.
- * False when the snapshot's coverage is not known, or the outline is not
- * known (a follow-up that keeps its area has none: `rememberedFlightsLoad`).
+ * False when the snapshot's coverage is not known, or when it is regional and
+ * the outline is not known (a follow-up that keeps its area has none:
+ * `rememberedFlightsLoad`).
  * @param {object|undefined} stats The layer's getStats, as the count was made.
  * @param {object|null} outline The scope the engine resolved.
  * @returns {boolean}
