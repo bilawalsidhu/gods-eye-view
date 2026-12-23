@@ -1010,7 +1010,9 @@ export function createGevActionRunner({
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
           // Only a radius is the area asked about: the view is counted as a
           // circle around its centre and a region as its outline, while the
-          // feed reads a box, so those counts only ride beside.
+          // feed reads a box, so those counts only ride beside. A tool that
+          // has the region's outline counts inside it and says so; its count
+          // is then named and weighed by what it says (gevRealtime.js).
           sameScope: !viewBox && kind === 'radius',
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
         },
