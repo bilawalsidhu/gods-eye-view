@@ -2214,8 +2214,8 @@ row.
 | Camera height | yes | no |
 | Overhead range | no | from Regional band down, with Satellites on, or Flights or Local ADS-B on over a ground footprint smaller than a hemisphere. At other scales or without the required footprint, the range stays dimmed and cannot be used while one of these layers is on. A search removes it |
 | Layers | no | Radio's stations, the Space Missions roster, the Cameras list, then one card per layer |
-| Weather card | no | from Regional band down, local conditions, hidden if the reading fails. At any zoom, one row per weather layer that is on, with two exceptions below |
 | Readings | no | below globe: values at the centre of the view, overlay tiles, a field's areas |
+| Weather card | no | from Regional band down, local conditions, hidden if the reading fails. At any zoom, one row per weather layer that is on, with two exceptions below |
 | Feed problems | no | one line per layer that is neither live nor loading |
 | Hint to click the globe | no | at globe |
 | Recent Imagery row | from Regional band down, when the view fits the layer's 1,000 km limit and a clear day is found | the same, while Recent Imagery is off |

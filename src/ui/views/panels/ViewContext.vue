@@ -1354,11 +1354,6 @@ function openSuggested() {
         </LayerCard>
         </template>
       </div>
-      <!-- The weather where the view looks, from the reading that also gives
-           the local time. -->
-      <!-- A camera opened in the view takes the weather above its details. -->
-      <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
-
       <!-- Readings run full width, one row a layer, as the weather card's do. -->
       <div v-if="readingTiles.length" class="view-context__tiles view-context__tiles--rows">
         <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tile.scopeLine, tile.countText].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
@@ -1420,6 +1415,10 @@ function openSuggested() {
           <ContextSummary :center="view?.center || null" :layer-id="layer.id" :summary="summaries[layer.id]" :caption="summaries[layer.id].caption || ''" @pick="(item, event) => openSummaryItem(layer.id, item, event)" />
         </div>
       </template>
+      <!-- The weather where the view looks, from the reading that also gives
+           the local time. -->
+      <!-- A camera opened in the view takes the weather above its details. -->
+      <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
       <p v-for="layer in problems" :key="layer.id" class="view-context__problem" :class="{ 'view-context__problem--quiet': layer.problemQuiet }">{{ layer.name }} · {{ layer.problem }}</p>
 
       <p v-if="globeView" class="view-context__hint">{{ t('Click anything on the globe to see its card.') }}</p>
