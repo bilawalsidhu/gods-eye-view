@@ -455,12 +455,27 @@ test('an area count on a layer loaded around the view also asks its live feed, f
   runner.dispose();
 });
 
+/** A flights layer's stats on its regional fallback feed, loaded around a point. */
+const regionalStats = (lat, lon) => () => ({
+  count: 3,
+  lastUpdate: Date.now(),
+  coverage: '250nm regional fallback',
+  loadedCountArea: { lat, lon, radiusKm: 463 },
+});
+
 /**
  * A runner over Fixture Land's outline and a layer holding what loaded around
- * the view: two records inside the outline, one outside it.
+ * the view: two records inside the outline, one outside it. By default its
+ * load reaches only the west of Fixture Land.
  */
-async function loadedInFixtureLand(id, name) {
+async function loadedInFixtureLand(
+  id,
+  name,
+  getStats = regionalStats(37.75, -127.5),
+  onResolve = () => {},
+) {
   const layer = fakeLayer(id, name, {
+    getStats,
     getAnalystRecords: () => [
       { id: 'in-1', lat: 37.8, lon: -122.3 },
       { id: 'in-2', lat: 37.75, lon: -122.2 },
@@ -477,7 +492,10 @@ async function loadedInFixtureLand(id, name) {
   const { runner, dataManager } = await runnerWith([layer], {
     areaOptions: {
       annotationResolver: { resolveAnnotationTarget: async () => null },
-      resolveNamedScope: async () => ({ ring, approximate: true }),
+      resolveNamedScope: async () => {
+        onResolve();
+        return { ring, approximate: true };
+      },
     },
   });
   await dataManager.setEnabled(id, true, { origin: 'test' });
@@ -562,7 +580,8 @@ test('a flights count inside an outline that found aircraft says it holds only w
 
 test('a flights count over a country carries the live feed count inside the same outline', async () => {
   // The feed has four aircraft over Sweden and three more inside a box
-  // around it; the flights layer has loaded two of the four, around the view.
+  // around it; the flights layer, last loaded from its regional fallback, has
+  // two of the four.
   const feed = [
     ['stockholm', 59.33, 18.07],
     ['visby', 57.63, 18.29],
@@ -573,9 +592,10 @@ test('a flights count over a country carries the live feed count inside the same
     ['turku', 60.45, 22.27],
   ].map(([id, latitude, longitude]) => ({ id, latitude, longitude }));
   const flights = fakeLayer('flights', 'Flights', {
+    getStats: regionalStats(58.25, 20.5),
     getAnalystRecords: () =>
       feed
-        .filter(({ id }) => ['stockholm', 'visby', 'copenhagen'].includes(id))
+        .filter(({ id }) => ['stockholm', 'visby', 'turku'].includes(id))
         .map(({ id, latitude, longitude }) => ({
           id,
           lat: latitude,
@@ -628,6 +648,56 @@ test('a flights count over a country carries the live feed count inside the same
     source: 'aircraft_in_area, the live feed',
     summary: '4 aircraft in the Natural Earth outline of Sweden.',
   });
+  runner.dispose();
+});
+
+test('a flights count inside an outline its load covers is whole: no note, no feed asked', async () => {
+  const loaded = { count: 3, lastUpdate: Date.now() };
+  for (const [load, getStats] of [
+    [
+      'the live feed, worldwide',
+      () => ({ ...loaded, coverage: 'worldwide upstream snapshot' }),
+    ],
+    [
+      'a source that says worldwide',
+      () => ({ ...loaded, loadedCountArea: null }),
+    ],
+    ['a regional load around Fixture Land', regionalStats(37.75, -122.25)],
+  ]) {
+    const runner = await loadedInFixtureLand('flights', 'Flights', getStats);
+    const found = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'region', name: 'Fixture Land' },
+    });
+    assert.equal(found.count, 2, found.error);
+    assert.equal(found.coverage.note, undefined, load);
+    assert.equal(found.loadedAroundView, undefined, load);
+    assert.equal(found.liveFeedSearches, undefined, load);
+    runner.dispose();
+  }
+});
+
+test('a flights count is judged by the load it counted, not one that lands while its outline is found', async () => {
+  let stats = regionalStats(37.75, -127.5);
+  const runner = await loadedInFixtureLand(
+    'flights',
+    'Flights',
+    () => stats(),
+    () => {
+      stats = () => ({
+        count: 3,
+        lastUpdate: Date.now(),
+        loadedCountArea: null,
+      });
+    },
+  );
+  const found = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Fixture Land' },
+  });
+  assert.equal(found.count, 2, found.error);
+  assert.equal(found.coverage.note, 'the flights layer loads by viewport');
+  assert.match(found.loadedAroundView, /may be only part of the area's/);
   runner.dispose();
 });
 
