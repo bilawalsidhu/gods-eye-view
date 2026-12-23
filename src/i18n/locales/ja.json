@@ -3586,7 +3586,7 @@
   "Reset to north": "北向きにリセット",
   "Reset view": "ビューをリセット",
   "Reset view reloads the app without the view restored from the address bar.": "［ビューをリセット］は、アドレスバーから復元したビューを使わずにアプリを再読み込みします。",
-  "Reset Visual to its defaults: Normal look, HUD, scope, labels and effects": "ビジュアルを既定に戻す：標準の見た目、HUD、スコープ、ラベル、エフェクト",
+  "Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "ビジュアルを既定に戻す：標準の見た目、HUD、ソナー、画質、フレームレート、空、スコープ、ラベル、エフェクト",
   "Resetting cockpit to full globe view": "コックピットを地球全体ビューに戻しています",
   "Resetting to full globe view": "地球全体ビューに戻しています",
   "Resize context panel": "コンテキストパネルのサイズを変更",
