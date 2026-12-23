@@ -16,6 +16,7 @@ import {
   MOBILE_SHELL_MEDIA_QUERY,
   sheetForPanelId,
 } from './mobileShell.js';
+import { createFollowAboveSheet } from './followAboveSheet.js';
 import { VisualSettings } from './visualSettings.js';
 import { NavigationController } from './navigationController.js';
 import { ShareRestoration } from './shareRestoration.js';
@@ -1033,7 +1034,9 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   _initMobileShell() {
+    const followAboveSheet = createFollowAboveSheet(this.viewer);
     this._mobileShell = initMobileShell({
+      onSheetCover: followAboveSheet.setCover,
       setPanelCollapsed: (panelId, collapsed, options) =>
         this._panelChrome.setPanelCollapsed(panelId, collapsed, options),
       readPanel: (panel) => this._panelChrome._shownPanel(panel),

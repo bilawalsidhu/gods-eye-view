@@ -627,6 +627,7 @@ test('at half scale the sheet’s half-size copy is uploaded as it is, level 0 o
   const levels = t.mock.method(gl, 'texParameteri');
   const mipmaps = t.mock.method(gl, 'generateMipmap');
   const uploads = t.mock.method(gl, 'texImage2D');
+  const bands = t.mock.method(gl, 'texSubImage2D');
   const values = (setter, pname) =>
     setter.mock.calls
       .filter(({ arguments: args }) => args[1] === pname)
@@ -649,7 +650,16 @@ test('at half scale the sheet’s half-size copy is uploaded as it is, level 0 o
   assert.deepEqual(values(levels, gl.TEXTURE_MAX_LEVEL), [0]);
   assert.equal(mipmaps.mock.callCount(), 0);
   const bitmap = await decode.mock.calls[0].result;
-  assert.equal(uploads.mock.calls.at(-1).arguments.at(-1), bitmap);
+  // Level 0 is made blank, then the copy itself is sent in bands of rows.
+  assert.equal(uploads.mock.calls.at(-1).arguments.at(-1), null);
+  assert.ok(bands.mock.calls.length > 1);
+  assert.ok(
+    bands.mock.calls.every(({ arguments: args }) => args.at(-1) === bitmap),
+  );
+  assert.equal(
+    bands.mock.calls.reduce((rows, { arguments: args }) => rows + args[5], 0),
+    height / 2,
+  );
   assert.equal(bitmap.close.mock.callCount(), 1);
   host.destroy();
 
