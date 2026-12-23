@@ -23,6 +23,7 @@ import {
 export const AREA_SOURCES = Object.freeze([
   'natural-earth',
   'us-census',
+  'ign-argentina',
   'wof',
   'datasf',
   'osm',

@@ -30,15 +30,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PARAMS as ADMIN_PARAMS,
-  encodeUnit,
   fetchPinned,
   readDbf,
   readShp,
   shpPolygons,
-  simplifyPolygons,
-  unitTolerance,
   unzip,
 } from './build-admin-packs.mjs';
+import {
+  encodeUnit,
+  simplifyPolygons,
+  unitTolerance,
+} from './lib/admin-pack-geometry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'src/data/local_data/us_census_places');
