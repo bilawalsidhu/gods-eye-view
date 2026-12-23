@@ -1252,7 +1252,7 @@ test('a zero from a layer still loading over an outline is replaced by the feed 
     other.liveFeed.countedOver,
     'the Natural Earth outline of Sweden',
   );
-  // The regional fallback feed covers only part of the outline.
+  // A regional feed that reports no view or outline box is not taken as whole.
   const regional = await inOutline(
     'ne:country:sweden-sweden',
     '250nm regional fallback',
