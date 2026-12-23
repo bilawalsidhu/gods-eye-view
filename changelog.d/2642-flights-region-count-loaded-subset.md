@@ -1,6 +1,7 @@
-- A flights count in a region or area that found aircraft says what it counted:
-  its card notes that the flights layer loads by viewport, and a plain count
-  tells the assistant it may be only part of the area's and carries the live
-  feed's count for the same place, inside the same outline when the area has
-  one. A count of zero, or from a layer still loading, already did
+- While the flights layer is on its regional fallback feed, a flights count in a
+  region or area that reaches beyond what it loaded says so: its card notes
+  that the flights layer loads by viewport, and a plain count tells the
+  assistant it may be only part of the area's. For a named region it also
+  carries the live feed's count, unless that feed is regional too. A count
+  from a worldwide snapshot is whole and says nothing more
   (German, @gekh, #2642).
