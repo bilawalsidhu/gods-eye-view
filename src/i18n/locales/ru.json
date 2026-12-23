@@ -824,7 +824,6 @@
   "≥ {value} MW": "≥ {value} МВт",
   "⌖ LOWER GORGE": "⌖ НИЖНЕЕ УЩЕЛЬЕ",
   "■ RELEASE CAMERA": "■ ОСВОБОДИТЬ КАМЕРУ",
-  "▲ {frp} MW": "▲ {frp} МВт",
   "▶ PLAY": "▶ ПУСК",
   "▶ PLAY SCENE": "▶ ПУСК СЦЕНЫ",
   "▶ PLAY SHOT": "▶ ПУСК КАДРА",
@@ -2088,7 +2087,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "Завершите вход в ChatGPT в браузере. Ожидание завершения…",
   "fire": "пожар",
   "FIRE": "ПОЖАР",
-  "FIRE · {frp} MW": "ПОЖАР · {frp} МВт",
   "FIRE · {name}": "ПОЖАР · {name}",
   "Fire · FRP {frp} MW": "Пожар · FRP {frp} МВт",
   "fire behavior|Active": "высокая активность",
@@ -5890,5 +5888,23 @@
     "other": "Добавлено {count} файла · {name} преобразован из {system}."
   },
   "Converted from {system}": "Преобразовано из {system}",
-  "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}"
+  "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}",
+  "THERMAL DETECTION · {frp}": "ТЕПЛОВАЯ АНОМАЛИЯ · {frp}",
+  "{value} MW": "{value} МВт",
+  "confidence n/a": "достоверность н/д",
+  "▲ {frp}": "▲ {frp}",
+  "Thermal detection · {frp}": "Тепловая аномалия · {frp}",
+  "PARTIAL · {sources} unavailable": "ЧАСТИЧНО · {sources} недоступен",
+  "FIRE · {frp}": "ПОЖАР · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · тепловая аномалия, лесной пожар не подтверждён",
+  "FRP {value}": "FRP {value}",
+  "{count} DETECTIONS": {
+    "one": "{count} ОБНАРУЖЕНИЕ",
+    "few": "{count} ОБНАРУЖЕНИЯ",
+    "many": "{count} ОБНАРУЖЕНИЙ",
+    "other": "{count} ОБНАРУЖЕНИЯ"
+  },
+  "confidence not published": "достоверность не опубликована",
+  "THERMAL DETECTION": "ТЕПЛОВАЯ АНОМАЛИЯ",
+  "FRP n/a": "FRP н/д"
 }

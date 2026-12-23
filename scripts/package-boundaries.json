@@ -846,7 +846,9 @@
       "server/providers/firms.js",
       "src/data/firmsCsv.js",
       "src/i18n/marker.js",
-      "src/sources/httpBody.js"
+      "src/sources/httpBody.js",
+      "server/providers/conae-goes.js",
+      "server/providers/conae-goes/parse.js"
     ],
     "external": []
   },

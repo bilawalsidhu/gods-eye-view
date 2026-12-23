@@ -572,7 +572,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ 下游峡谷",
   "■ RELEASE CAMERA": "■ 释放相机",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ 播放",
   "▶ PLAY SCENE": "▶ 播放场景",
   "▶ PLAY SHOT": "▶ 播放镜头",
@@ -1809,7 +1808,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "请在浏览器中完成 ChatGPT 登录，正在等待其完成…",
   "fire": "火点",
   "FIRE": "火点",
-  "FIRE · {frp} MW": "火点 · {frp} MW",
   "FIRE · {name}": "火场 · {name}",
   "Fire · FRP {frp} MW": "火点 · FRP {frp} MW",
   "fire behavior|Active": "活跃",
@@ -5335,5 +5333,20 @@
     "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
   },
   "Converted from {system}": "已从 {system} 转换",
-  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
+  "confidence not published": "置信度未公布",
+  "THERMAL DETECTION · {frp}": "热异常探测 · {frp}",
+  "FIRE · {frp}": "火点 · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · 热异常，非已确认的野火",
+  "confidence n/a": "置信度不可用",
+  "▲ {frp}": "▲ {frp}",
+  "{count} DETECTIONS": {
+    "other": "{count} 次探测"
+  },
+  "FRP n/a": "FRP 不可用",
+  "{value} MW": "{value} MW",
+  "FRP {value}": "FRP {value}",
+  "Thermal detection · {frp}": "热异常探测 · {frp}",
+  "THERMAL DETECTION": "热异常探测",
+  "PARTIAL · {sources} unavailable": "部分可用 · {sources} 不可用"
 }

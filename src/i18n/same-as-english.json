@@ -70,7 +70,10 @@
     "▲ {frp} MW",
     "{n} MW",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "de": [
     "1 min/s",
@@ -352,7 +355,10 @@
     "{h} h {m} min",
     "{n} min",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "es": [
     "1 min/s",
@@ -579,7 +585,9 @@
     "Visible",
     "Visual",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW"
   ],
   "fr": [
     "1 min/s",
@@ -889,7 +897,10 @@
     "HUD",
     "Guide",
     "Style",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "it": [
     "1 min/s",
@@ -1175,7 +1186,10 @@
     "REPLAY",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "ja": [
     "1090 MHz",
@@ -1285,7 +1299,10 @@
     "Wikidata",
     "Wikipedia",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "pt": [
     "1 min/s",
@@ -1519,7 +1536,10 @@
     "Status",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "ru": [
     "1900–1945",
@@ -1579,7 +1599,8 @@
     "{time} UTC",
     "{utc} UTC",
     "KEYHOLE",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}"
   ],
   "sv": [
     "1 min/s",
@@ -1803,7 +1824,9 @@
     "{name} − {km} km",
     "polygon",
     "{time} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "{value} MW",
+    "FRP {value}"
   ],
   "uk": [
     "1900–1945",
@@ -1856,7 +1879,10 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1961,7 +1987,9 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2066,7 +2094,10 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "he": [
     "1090 MHz",

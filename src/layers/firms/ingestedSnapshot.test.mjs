@@ -6,10 +6,17 @@ import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import { collectShownAges, MINUTE_MS } from '../../ui/ageTick.js';
 import { worldClock } from '../../time/worldClock.js';
+import { fireDetectionKey } from '../../data/firmsLabels.js';
 import { setLocale } from '../../i18n/index.js';
 
 // Selection and Spotlight dispatch window events: stub `window` under Node.
 globalThis.window ??= new EventTarget();
+globalThis.CustomEvent ??= class extends Event {
+  constructor(type, options) {
+    super(type);
+    this.detail = options?.detail;
+  }
+};
 
 // The memory tests run gc() to check the layer lets go of old fires.
 v8.setFlagsFromString('--expose-gc');
@@ -505,3 +512,156 @@ for (const unsubscribe of [false, true]) {
     assert.equal(old.deref(), undefined);
   });
 }
+
+test('queued mixed-source reads preserve partial status, attribution and unknowns', async (t) => {
+  const goes = {
+    ...fire(-27, null),
+    provider: 'conae-goes',
+    confidence: null,
+    brightness: null,
+    instrument: 'GOES',
+    satellite: 'GOES-19',
+    acqMs: Date.UTC(2026, 11, 18),
+  };
+  const nasa = fire(-28, 75);
+  const partial = snapshot([goes], {
+    sourceLabel: 'CONAE GOES',
+    sources: [
+      { source: 'NASA FIRMS', ok: false, count: 0 },
+      { source: 'CONAE GOES', ok: true, count: 1 },
+    ],
+  });
+  const recovered = snapshot([goes, nasa], {
+    sourceLabel: 'NASA FIRMS + CONAE GOES',
+    sources: [
+      { source: 'NASA FIRMS', ok: true, count: 1 },
+      { source: 'CONAE GOES', ok: true, count: 1 },
+    ],
+  });
+  const reads = [];
+  const { layer, heard } = layerOn(t, {
+    getSnapshot: () => new Promise((resolve) => reads.push(resolve)),
+  });
+  const enabling = layer.enable(null);
+  await flush();
+  const update = layer.update();
+  const coalesced = layer.update();
+  assert.equal(reads.length, 1);
+  reads.shift()(partial);
+  await enabling;
+  await flush();
+  assert.equal(heard.count, 1);
+  assert.equal(layer.ingestedSnapshot(), partial);
+  assert.equal(layer.source, 'CONAE GOES');
+  assert.deepEqual(layer.getStats().sources, partial.sources);
+  assert.match(layer.getStats().error, /PARTIAL.*NASA FIRMS/);
+  assert.equal(layer.getStats().keyRequired, false);
+  assert.equal(layer.getShownFires()[0].provider, 'conae-goes');
+  assert.equal(layer.getShownFires()[0].frp, null);
+  assert.equal(layer.getShownFires()[0].confidence, null);
+  layer.setParams({ minFrp: 20, confidence: 'high' });
+  assert.deepEqual(layer.getShownFires(), []);
+  const before = heard.count;
+  assert.equal(reads.length, 1);
+  reads.shift()(recovered);
+  await Promise.all([update, coalesced]);
+  assert.equal(heard.count, before + 1);
+  assert.equal(layer.ingestedSnapshot(), recovered);
+  assert.equal(layer.source, 'NASA FIRMS + CONAE GOES');
+  assert.deepEqual(layer.getStats().sources, recovered.sources);
+  assert.equal(layer.getStats().error, null);
+  assert.deepEqual(frps(layer.getShownFires()), [75]);
+  layer.setParams({ minFrp: 0, confidence: 'all' });
+  assert.deepEqual(frps(layer.getShownFires()), [null, 75]);
+  assert.deepEqual(
+    layer.getShownFires().map((record) => record.provider),
+    ['conae-goes', 'firms'],
+  );
+});
+
+test('a CONAE selection survives a filtered refresh and has a stable Context key', async (t) => {
+  const goes = {
+    ...fire(-27, null),
+    provider: 'conae-goes',
+    confidence: null,
+    instrument: 'GOES',
+    satellite: 'GOES-19',
+    acqMs: Date.UTC(2026, 11, 18),
+  };
+  const { layer } = layerOn(t, {
+    getSnapshot: async () => snapshot([goes, fire(-27, 75)]),
+  });
+  await layer.enable(null);
+  const key = fireDetectionKey(layer.getShownFires()[0]);
+  assert.ok(layer.pickById(key));
+  const record = layer.getContextRecord(key);
+  assert.equal(record.source, 'CONAE GOES');
+  assert.equal(record.confidence, null);
+  assert.equal(record.frp, null);
+  layer.setParams({ minFrp: 20, confidence: 'high' });
+  const seen = [];
+  const off = layer.subscribeFires(() => seen.push(layer.getSelectedInfo()));
+  await layer.update();
+  off();
+  assert.deepEqual(
+    seen.map((record) => record?.id),
+    [key],
+  );
+  assert.equal(seen[0].source, 'CONAE GOES');
+  assert.deepEqual(frps(layer.getShownFires()), [null, 75]);
+  layer.clearSelection(key);
+  assert.deepEqual(frps(layer.getShownFires()), [75]);
+});
+
+test('a broken subscriber cannot turn a partial feed into a failed read', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let answer = snapshot([fire(30, 75)], {
+    sourceLabel: 'NASA FIRMS',
+    sources: [
+      { source: 'NASA FIRMS', ok: true, count: 1 },
+      { source: 'CONAE GOES', ok: false, count: 0 },
+    ],
+  });
+  const { layer } = layerOn(t, {
+    getSnapshot: async () => {
+      if (!answer) throw new Error('offline');
+      return answer;
+    },
+  });
+  const seen = [];
+  const broken = layer.subscribeFires(() => {
+    throw new Error('listener');
+  });
+  const off = layer.subscribeFires(() => seen.push(layer.getStats()));
+  await layer.enable(null);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].loading, false);
+  assert.match(seen[0].error, /PARTIAL.*CONAE GOES/);
+  assert.equal(layer.getStats().error, seen[0].error);
+  assert.equal(layer.source, 'NASA FIRMS');
+  answer = null;
+  await layer.update();
+  assert.equal(seen.length, 1);
+  answer = { keyRequired: true };
+  await layer.update();
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1].loading, false);
+  assert.equal(seen[1].keyRequired, true);
+  broken();
+  off();
+});
+
+test('shown lists are read-only and unchanged filter results are silent', async (t) => {
+  const { layer, heard } = layerOn(t, {
+    getSnapshot: async () => snapshot([fire(30, 75)]),
+  });
+  await layer.enable(null);
+  const shown = layer.getShownFires();
+  assert.ok(Object.isFrozen(shown));
+  layer.setParams({ minFrp: 20 });
+  assert.equal(layer.getShownFires(), shown);
+  assert.equal(heard.count, 1);
+  layer.disable();
+  assert.ok(Object.isFrozen(layer.getShownFires()));
+  assert.equal(layer.getShownFires(), layer.getShownFires());
+});

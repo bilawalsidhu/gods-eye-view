@@ -562,9 +562,22 @@ FIRMS active fires are **fetched live at runtime** (CC0 / U.S. public domain dat
 `/api/firms` server-side proxy merges the two VIIRS NRT sources (NOAA-20, NOAA-21)
 and MODIS NRT (Terra + Aqua), clamped to the trailing 24 h, cached 30 min to respect the shared MAP_KEY
 transaction quota. Requires a free `FIRMS_MAP_KEY`
-(https://firms.modaps.eosdis.nasa.gov/api/map_key/); the layer is empty without it.
+(https://firms.modaps.eosdis.nasa.gov/api/map_key/); only NASA observations require that key.
 The former bundled 2026-05-25 snapshot was removed 2026-07-16. Suomi NPP (`VIIRS_SNPP_NRT`)
 is not requested: NASA stopped delivering it on 2026-11-02.
+
+### CONAE GOES
+
+The optional `FocosDeCalor:FocosGOES_24hs` WFS feed from
+`geoservicios.conae.gov.ar` adds CONAE's thermal detections to Active Fires.
+Enable it with `CONAE_GOES_ENABLED=1`; observations are fetched at runtime,
+cover the last 24 hours, and use a separate 10-minute cache. Thermal anomalies
+are not confirmed wildfires. No product-specific redistribution license was
+established; observations are not bundled, and the code's MIT license does not
+cover this data. Review the provider's terms for your deployment. Attribution:
+“Thermal detections: CONAE GOES” with a link to the
+[CONAE public OGC catalog](https://catalogos.conae.gov.ar/catalogo/catalogoGeoServiciosOGC.html).
+
 
 ### UCS Satellite Database (`ucs_satellites/`)
 

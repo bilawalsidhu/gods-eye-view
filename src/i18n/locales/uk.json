@@ -824,7 +824,6 @@
   "≥ {value} MW": "≥ {value} МВт",
   "⌖ LOWER GORGE": "⌖ НИЖНЯ УЩЕЛИНА",
   "■ RELEASE CAMERA": "■ ЗВІЛЬНИТИ КАМЕРУ",
-  "▲ {frp} MW": "▲ {frp} МВт",
   "▶ PLAY": "▶ ПУСК",
   "▶ PLAY SCENE": "▶ ПУСК СЦЕНИ",
   "▶ PLAY SHOT": "▶ ПУСК КАДРУ",
@@ -2088,7 +2087,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "Завершіть вхід у ChatGPT у браузері. Очікування завершення…",
   "fire": "пожежа",
   "FIRE": "ПОЖЕЖА",
-  "FIRE · {frp} MW": "ПОЖЕЖА · {frp} МВт",
   "FIRE · {name}": "ПОЖЕЖА · {name}",
   "Fire · FRP {frp} MW": "Пожежа · FRP {frp} МВт",
   "fire behavior|Active": "висока активність",
@@ -5890,5 +5888,23 @@
     "other": "Додано {count} файлу · {name} перетворено з {system}."
   },
   "Converted from {system}": "Перетворено з {system}",
-  "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}"
+  "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}",
+  "THERMAL DETECTION · {frp}": "ТЕПЛОВЕ ВИЯВЛЕННЯ · {frp}",
+  "confidence n/a": "достовірність невідома",
+  "Thermal detection · {frp}": "Теплове виявлення · {frp}",
+  "PARTIAL · {sources} unavailable": "ЧАСТКОВО · {sources} недоступно",
+  "FIRE · {frp}": "ПОЖЕЖА · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · теплова аномалія, а не підтверджена лісова пожежа",
+  "confidence not published": "достовірність не опублікована",
+  "THERMAL DETECTION": "ТЕПЛОВЕ ВИЯВЛЕННЯ",
+  "FRP n/a": "FRP невідомо",
+  "{count} DETECTIONS": {
+    "one": "{count} ВИЯВЛЕННЯ",
+    "few": "{count} ВИЯВЛЕННЯ",
+    "many": "{count} ВИЯВЛЕНЬ",
+    "other": "{count} ВИЯВЛЕННЯ"
+  },
+  "{value} MW": "{value} MW",
+  "▲ {frp}": "▲ {frp}",
+  "FRP {value}": "FRP {value}"
 }

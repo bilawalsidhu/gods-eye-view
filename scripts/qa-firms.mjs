@@ -185,15 +185,16 @@ async function firmsActionSnapshot(page) {
   });
 }
 
-/** Wait until the accessible mirror reflects the requested FIRMS action count. */
+/** Wait for the accessible mirror, including selection after camera motion. */
 async function waitForFirmsActionCount(
   page,
   expected,
-  { timeoutMs = 12000 } = {},
+  { timeoutMs = 12000, selected = false } = {},
 ) {
   const deadline = Date.now() + timeoutMs;
   let snapshot = await firmsActionSnapshot(page);
-  while (Date.now() < deadline && snapshot.count !== expected) {
+  const count = () => (selected ? snapshot.selectedCount : snapshot.count);
+  while (Date.now() < deadline && count() !== expected) {
     await page.evaluate(() =>
       window.__godsEyeView?.viewer?.scene?.requestRender?.(),
     );
@@ -301,8 +302,33 @@ function freshFixturePayload() {
     ...template,
     fetchedAt: Date.now(),
     stale: false,
+    sources: [{ source: 'VIIRS_NOAA20_NRT', ok: true, count: fires.length }],
     count: fires.length,
     fires,
+  };
+}
+
+function conaeFixturePayload() {
+  return {
+    fetchedAt: Date.now(),
+    sourceLabel: 'CONAE GOES',
+    stale: false,
+    count: 1,
+    sources: [{ source: 'CONAE GOES', ok: true, count: 1 }],
+    fires: [
+      {
+        provider: 'conae-goes',
+        lat: -30,
+        lon: -60,
+        frp: 48,
+        acqMs: Date.now() - 600_000,
+        confidence: null,
+        brightness: null,
+        instrument: 'GOES',
+        satellite: 'GOES-19',
+        daynight: '',
+      },
+    ],
   };
 }
 
@@ -365,6 +391,7 @@ async function main() {
     await page.setRequestInterception(true);
     let interceptMode = FIXTURES ? 'fixture' : 'live';
     const stableStalePayload = stalePayload();
+    const stableConaePayload = conaeFixturePayload();
     page.on('request', (req) => {
       const url = req.url();
       if (interceptMode === 'live') {
@@ -376,7 +403,7 @@ async function main() {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify(
-            interceptMode === 'keyless'
+            interceptMode === 'keyless' || interceptMode === 'conae'
               ? { hasKey: false }
               : {
                   hasKey: true,
@@ -402,9 +429,11 @@ async function main() {
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify(
-              interceptMode === 'fixture'
-                ? freshFixturePayload()
-                : stableStalePayload,
+              interceptMode === 'conae'
+                ? stableConaePayload
+                : interceptMode === 'fixture'
+                  ? freshFixturePayload()
+                  : stableStalePayload,
             ),
           });
         }
@@ -626,7 +655,9 @@ async function main() {
           if (settled) break;
           await sleep(100);
         }
-        await sleep(250);
+        // The selected action can disappear during the focus flight. Wait for
+        // its rendered mirror instead of sampling an arbitrary 250 ms frame.
+        await waitForFirmsActionCount(page, 1, { selected: true });
 
         const proof = await page.evaluate(() => {
           const gev = window.__godsEyeView;
@@ -721,6 +752,47 @@ async function main() {
         });
       }
     }
+    console.log('\n(vi) CONAE — keyless GOES source and unknown confidence...');
+    interceptMode = 'conae';
+    const conaeStats = await bootAndEnable(page, { timeoutS: 20 });
+    await setView(page, -60, -30, 60000);
+    const conaeInk = await waitForCardCanvasInk(page);
+    const conaeProof = await page.evaluate(() => {
+      const mod =
+        window.__godsEyeView.dataManager.layers.get('local-firms').module;
+      const button = [
+        ...document.querySelectorAll(
+          '#world-overlay-action-list button[data-overlay-action-key]',
+        ),
+      ].find((b) =>
+        String(b.dataset.overlayActionKey || '').startsWith('firms\u0000'),
+      );
+      button?.click();
+      return {
+        clicked: Boolean(button),
+        source: mod.source,
+        selected: mod.getSelectedInfo(),
+        analyst: mod.getAnalystRecords(1)[0],
+      };
+    });
+    const conaeOk =
+      conaeStats.count === 1 &&
+      !conaeStats.keyRequired &&
+      !conaeStats.error &&
+      conaeInk.painted > 0 &&
+      conaeProof.clicked &&
+      conaeProof.source === 'CONAE GOES' &&
+      conaeProof.selected?.source === 'CONAE GOES' &&
+      conaeProof.selected?.confidencePct === null &&
+      conaeProof.analyst?.source === 'CONAE GOES' &&
+      conaeProof.analyst?.confidence === null;
+    record(
+      'CONAE: renders and selects with source attribution and absent confidence',
+      conaeOk,
+      JSON.stringify({ stats: conaeStats, proof: conaeProof }),
+    );
+    if (!conaeOk) exitCode = 1;
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'firms-conae.png') });
   } catch (e) {
     console.error('\x1b[31mHarness error:\x1b[0m', e);
     exitCode = 3;

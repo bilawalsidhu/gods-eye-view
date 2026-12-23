@@ -94,11 +94,11 @@ export const getActiveFires = defineTool({
   name: 'get_active_fires',
   title: 'Active fires',
   description:
-    'Satellite fire detections from NASA FIRMS in the last 24 hours (or the 24 ' +
+    'Satellite thermal detections from configured NASA FIRMS and CONAE GOES sources in the last 24 hours (or the 24 ' +
     'hours to window_end, when the source names one) within an ' +
     'area, most intense (fire radiative power) first. Optionally limited to a ' +
     'minimum fire radiative power in megawatts and a confidence level — the ' +
-    "same filter as the Active Fires layer's intensity controls.",
+    "same filter as the Active Fires layer's intensity controls. Observations are not confirmed wildfire incidents.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -130,7 +130,7 @@ export const getActiveFires = defineTool({
     if (snapshot.keyRequired)
       throw new ToolError(
         'unavailable',
-        'Fire detections need a NASA FIRMS key configured for this server',
+        'Fire detections need a NASA FIRMS key or CONAE GOES enabled on this server',
       );
     const filter = normalizeFireFilter({
       minFrp: args.min_frp_mw,
@@ -193,9 +193,13 @@ export const getActiveFires = defineTool({
           lon: fire.lon,
           frp_mw: fire.frp ?? null,
           confidence: fire.confidence ?? null,
-          acquired: isoTime(acquiredMsUtc(fire.acqDate, fire.acqTime)),
+          acquired:
+            fire.provider === 'conae-goes'
+              ? isoTime(fire.acqMs)
+              : isoTime(acquiredMsUtc(fire.acqDate, fire.acqTime)),
+          source: fire.provider === 'conae-goes' ? 'CONAE GOES' : 'NASA FIRMS',
           satellite: fire.satellite ?? null,
-          day_night: fire.daynight ?? null,
+          day_night: fire.daynight || null,
         })),
       },
     };
