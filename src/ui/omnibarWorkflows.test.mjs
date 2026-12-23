@@ -5,7 +5,7 @@ import test from 'node:test';
 import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
 import { placeScope, typedCoordinates } from '../workflows/placeScope.js';
 import { createOmnibar } from './omnibarRows.js';
-import { setLocale } from '../i18n/index.js';
+import { setLocale, translateKnown } from '../i18n/index.js';
 import {
   workflowAsk,
   workflowRefusal,
@@ -141,6 +141,35 @@ test('a found place is an area when it has an extent, else a point; typed coordi
   assert.equal(typedCoordinates('Austin'), null);
 });
 
+test('"drawn area", "selected area" and "this shape" are the drawn shape, never a place to look up', () => {
+  const where = (line) => {
+    const found = workflowAsk(line, CORE_WORKFLOWS);
+    return found && [found.def.workflowId, found.place, found.where];
+  };
+  for (const line of [
+    'get live cameras from drawn area',
+    'live cameras in the drawn area',
+    'live cameras in my drawn shape',
+    'run live cameras on the selected area',
+    'live cameras in this shape',
+    'live cameras in the area I drew',
+    'live cameras in the selection',
+    'live cameras in my area',
+  ])
+    assert.deepEqual(where(line), ['live_cameras', null, 'drawn'], line);
+  // A real place that only starts like one stays a place.
+  assert.deepEqual(where('live cameras in Drawn Lake'), [
+    'live_cameras',
+    'Drawn Lake',
+    'here',
+  ]);
+  assert.equal(
+    workflowRow(workflowAsk('live cameras in the drawn area', CORE_WORKFLOWS))
+      .hint,
+    'Drawn area',
+  );
+});
+
 test('"me" is here, "in this view" is the view, and a time or a subject is no place', () => {
   const where = (line) => {
     const found = workflowAsk(line, CORE_WORKFLOWS);
@@ -199,4 +228,44 @@ test('the row keeps the phrase the line used, so an ISS phrase runs for the ISS'
     workflowAsk('satellite pass here', CORE_WORKFLOWS).phrase,
     'satellite pass',
   );
+});
+
+test('"on" leads only the drawn shape or the view, so "on the map" or "on Monday" is no place', () => {
+  for (const line of [
+    'next satellite pass on Monday',
+    'next satellite pass on January 12',
+    'satellite pass on the ISS',
+    'show live cameras on the map',
+    'live cameras on the globe',
+    'live cameras on screen',
+    'live cameras on and flights on',
+  ])
+    assert.equal(ask(line), null, line);
+  assert.equal(
+    workflowAsk('run live cameras on the selected area', CORE_WORKFLOWS)?.where,
+    'drawn',
+  );
+  assert.equal(
+    workflowAsk('live cameras on this view', CORE_WORKFLOWS)?.where,
+    'view',
+  );
+});
+
+test('in German, the title of Satellite overhead pass alone offers it, and with a place Enter runs it', async (t) => {
+  t.after(() => setLocale('en'));
+  await setLocale('de');
+  const passes = CORE_WORKFLOWS.find(
+    (def) => def.workflowId === 'satellite_pass',
+  );
+  const title = translateKnown(passes.title);
+  const ask = (line) => {
+    const found = workflowAsk(line, CORE_WORKFLOWS);
+    return found && [found.def.workflowId, found.place, found.asked];
+  };
+  assert.deepEqual(ask(title), ['satellite_pass', null, false], title);
+  assert.deepEqual(ask(`${title} in Berlin`), [
+    'satellite_pass',
+    'Berlin',
+    true,
+  ]);
 });

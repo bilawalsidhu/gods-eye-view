@@ -80,12 +80,24 @@ function appUrl(services) {
  */
 export function suggestView(
   services,
-  { area, point, layers = [], follow = null, altitudeM = POINT_ALTITUDE_M },
+  {
+    area,
+    point,
+    layers = [],
+    follow = null,
+    recentImagery = null,
+    altitudeM = POINT_ALTITUDE_M,
+  },
 ) {
   const camera = area
     ? cameraForArea(area)
     : { lat: point.lat, lon: point.lon, altitude_m: altitudeM };
-  const view = createView({ camera, layers, follow });
+  const view = createView({
+    camera,
+    layers,
+    follow,
+    recent_imagery: recentImagery,
+  });
   const base = appUrl(services);
   return { ...view, url: base ? viewUrl(base, view) : null };
 }

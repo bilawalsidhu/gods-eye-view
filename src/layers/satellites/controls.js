@@ -28,6 +28,8 @@ import {
   classPointStyle,
 } from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
+import { pointInto } from './pointInto.js';
+import { vec } from '../../geo/vector.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
@@ -115,6 +117,8 @@ export function createControls({ state: layerState, services, parts, source }) {
   }
 
   const _spotlightGeo = new LonLat();
+  /** The nearest list's dot, read into a copy of its own (`pointInto`). */
+  const nearAt = vec();
 
   /**
    * Return the catalog record for spotlight evaluation, attaching propagated
@@ -399,7 +403,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
-        const cat = layerState._catalog.get(noradId);
+        let cat = layerState._catalog.get(noradId);
         if (layerState._denseIds.length > 0 && cat?.group === 'dense') continue;
         const isTracked = noradId === layerState._trackedNorad;
         if (activeConstellation && !isTracked) {
@@ -438,6 +442,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         // The Cockpit camera rides a held subject; a bracket on it would sit
         // on the lens.
         if (isTracked && parts.cockpit._cockpitHeld()) continue;
+        // Read again: the checks above read other entries.
+        cat = layerState._catalog.get(noradId);
         let object = layerState._detectionObjects.get(noradId);
         if (!object) {
           object = new DetectionMark(noradId, cat?.name || `SAT-${noradId}`);
@@ -600,7 +606,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       const classes = new Set(excludeClasses);
       const dense = layerState._denseIds.length > 0;
       for (const noradId of layerState._points.keys()) {
-        const p = parts.rendering._pointPosition(noradId);
+        const p = pointInto(parts.rendering, noradId, nearAt) ? nearAt : null;
         if (!p || excluded.has(String(noradId))) continue;
         if (!_classVisible(noradId)) continue;
         const sat = layerState._catalog.get(noradId);
@@ -615,13 +621,20 @@ export function createControls({ state: layerState, services, parts, source }) {
         // Insertion into a short sorted list: no copy or sort of the rest.
         let at = nearest.length;
         while (at > 0 && nearest[at - 1].distanceSq > distanceSq) at -= 1;
-        nearest.splice(at, 0, { noradId, p, sat, distanceSq });
+        // Its own copy: the next dot is read into `nearAt`.
+        nearest.splice(at, 0, {
+          noradId,
+          p: vec(p.x, p.y, p.z),
+          distanceSq,
+        });
         if (nearest.length > cap) nearest.pop();
       }
       const result = [];
-      for (const { noradId, p, sat, distanceSq } of nearest) {
+      for (const { noradId, p, distanceSq } of nearest) {
         const geo = toLonLatH(p);
         if (!geo) continue;
+        // Its entry read again: one kept from the pass would be stale.
+        const sat = layerState._catalog.get(noradId);
         result.push({
           id: noradId,
           label: sat ? sat.name.trim() : String(noradId),
@@ -814,10 +827,12 @@ export function createControls({ state: layerState, services, parts, source }) {
         !layerState._catalog.has(layerState._trackedNorad)
       )
         return null;
-      const sat = layerState._catalog.get(layerState._trackedNorad);
+      const trackedNorad = layerState._trackedNorad;
       // Per-frame cache (WS-D2) — same epoch as the dot/label/camera this frame.
       const pos = parts.tracking._getTrackedFramePosition();
       if (!pos) return null;
+      // Read after the frame's sample, which reads the catalog itself.
+      const sat = layerState._catalog.get(trackedNorad);
       return {
         noradId: layerState._trackedNorad,
         name: sat.name.trim(),
@@ -1025,6 +1040,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         // SATCAT refines the classes; when it is stale or unavailable the
         // classes rest on UCS, names and groups alone.
         classEvidence: layerState._satcatState,
+        // Nearby's records come later from the positions worker; this moves
+        // when they arrive (records.js getNearbyRecords).
+        nearbyRevision: layerState._nearbyRevision,
       };
     },
   };

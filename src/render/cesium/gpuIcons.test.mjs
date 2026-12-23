@@ -27,6 +27,7 @@ import {
   motionPosition,
 } from '../motion/iconMotion.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
+import { Vec3 } from '../../geo/vector.js';
 
 function drawOver(options = {}) {
   const scene = fakeDrawScene();
@@ -347,6 +348,110 @@ test('a segment’s points changed in place by its caller draw as they did after
   // The frame's rebase a half hour on writes it again from what it drew.
   assert.equal(rowsOf.rebase(julian(now + 1900000)), true);
   same('after a rebase');
+});
+
+test('a GPU row given a CSS colour draws it, and an array colour after it', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:css', motionClock: { kind: 'scene' } });
+  const motion = { kind: 'hold', courseDeg: 10 };
+  set.set([icon('c', { color: '#ff8800', motion })]);
+  const { set: gpu } = rows(part, 'gpu:css');
+  const channels = () => {
+    const { red, green, blue, alpha } = gpu.color(gpu.row('c'));
+    return [red, green, blue, alpha].map((c) => Math.round(c * 255));
+  };
+  assert.deepEqual(channels(), [255, 136, 0, 255]);
+  set.upsert([icon('c', { color: 'rgba(0, 0, 255, 0.5)', motion })]);
+  assert.deepEqual(channels(), [0, 0, 255, 128]);
+  set.upsert([icon('c', { color: [0, 1, 0], motion })]);
+  assert.deepEqual(channels(), [0, 255, 0, 255]);
+});
+
+/**
+ * Moves a row, refreshes its atlas, hands the move over again in the
+ * caller's own objects (`shape` gives its ends and fields), changes its end
+ * in place and hands it over again, then rebases. Returns, at each of those
+ * three, whether the row draws the motion as changed (`true`) or as it was
+ * when last copied (`false`).
+ */
+function reatlasInPlace(shape) {
+  const { part, draw } = drawOver();
+  const set = draw.icons({
+    id: 'gpu:reatlas-inplace',
+    motionClock: { kind: 'scene' },
+  });
+  const now = Date.now();
+  const image = { atlas: 'ships', slot: 'x' };
+  const fix = ecef(AT);
+  const lerp = (to) => ({
+    kind: 'lerp',
+    from: fix,
+    to,
+    t0: now,
+    t1: now + 3600000,
+  });
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 2));
+  set.set([icon('m', { image, motion: { kind: 'hold' } })]);
+  assert.equal(
+    set.moveIcons(1, () => ({ id: 'm', pos: fix, motion: lerp(to) })),
+    true,
+  );
+  // The atlas registered: the moved row is written again from its move.
+  draw.atlas('ships', { x: 'ship-x.png' });
+  const { set: rowsOf, position } = rows(part, 'gpu:reatlas-inplace');
+  // Handed over with the same values, in objects of the caller's own.
+  const motion = shape(lerp(to));
+  const before = { ...motion, to: { ...motion.to } };
+  const item = icon('m', { image, pos: fix, motion });
+  set.upsert([item]);
+  const times = [0.6, 0.75, 0.9].map((f) => now + f * 3600000);
+  const draws = (want) =>
+    times.every(
+      (ms) => distance(position('m', ms), motionPosition(want, fix, ms)) < 0.05,
+    );
+  // Whether it draws the motion as changed (true), as it was (false), or
+  // neither (null).
+  const drawn = () =>
+    draws(motion) && !draws(before) ? true : draws(before) ? false : null;
+  const seen = [];
+  assert.ok(draws(before), 'handed over as it moves');
+  motion.to.x += 200;
+  set.upsert([item]);
+  seen.push(drawn());
+  assert.equal(rowsOf.rebase(julian(now + 1900000)), true);
+  seen.push(drawn());
+  return seen;
+}
+
+test('after an atlas refresh, a segment handed over again as it moves still sees its points changed in place, and after a rebase', () => {
+  // Plain ends: the copy kept is the move's, which the changed end differs from.
+  assert.deepEqual(
+    reatlasInPlace((m) => ({ ...m, from: { ...m.from }, to: { ...m.to } })),
+    [true, true],
+  );
+});
+
+test('after an atlas refresh, a segment with a field left undefined, or with class ends, is copied as handed over', () => {
+  // Neither compares equal to the move's copy as a copy of the item would
+  // be made (a spread keeps the undefined field and the class ends), so the
+  // row takes the item's copy, which shares the caller's ends: their change
+  // in place is not seen, nor after a rebase.
+  const vec = (p) => Object.assign(new Vec3(), p);
+  assert.deepEqual(
+    reatlasInPlace((m) => ({
+      ...m,
+      from: { ...m.from },
+      to: { ...m.to },
+      courseSlopeDeg: undefined,
+    })),
+    [false, false],
+    'a field left undefined',
+  );
+  assert.deepEqual(
+    reatlasInPlace((m) => ({ ...m, from: vec(m.from), to: vec(m.to) })),
+    [false, false],
+    'class ends',
+  );
 });
 
 test('a set’s motion clock is the frame’s scene time, or wall time less its delay', (t) => {

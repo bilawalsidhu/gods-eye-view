@@ -8,7 +8,9 @@
  * changing image never blanks while the new one decodes.
  *
  * The renderer uploads {@link iconAtlas}.canvas whenever `version` changes and reads
- * each slot's texture rectangle from `rects`.
+ * each slot's texture rectangle from `rects`. Once every renderer holds the
+ * current version it lets the canvas go (`releaseCanvas`); read again, the
+ * canvas is drawn whole again, the same pixels, at the same version.
  */
 
 /**
@@ -62,9 +64,18 @@ export function addressableIconSlots(maxVertexUniformVectors) {
   );
 }
 
-const PADDING_PX = 2;
+/** A 64 px fleet glyph filters down to 8 px. Never sample a coarser level. */
+export const ATLAS_MAX_LOD = 3;
+const GUTTER_PX = 2 ** ATLAS_MAX_LOD;
 const START_SIZE_PX = 1024;
 const MAX_SIZE_PX = 4096;
+
+// Start each image on a coarsest-texel boundary. Adjacent images share one
+// whole clear texel for bilinear taps at either edge, even for odd sizes.
+// The stride includes the leading gutter. Reserve the last one at the rim.
+function cellStride(sizePx) {
+  return (Math.ceil(sizePx / GUTTER_PX) + 1) * GUTTER_PX;
+}
 
 /**
  * Create an icon atlas instance. Exported for isolated unit tests alongside
@@ -101,6 +112,15 @@ export function createAtlas() {
   const canDraw = () =>
     typeof document !== 'undefined' || typeof OffscreenCanvas !== 'undefined';
 
+  function newCanvas(size) {
+    return typeof document !== 'undefined'
+      ? Object.assign(document.createElement('canvas'), {
+          width: size,
+          height: size,
+        })
+      : new OffscreenCanvas(size, size);
+  }
+
   function writeRect(entry, size) {
     const o = entry.slot * 4;
     atlas.rects[o] = entry.x / size;
@@ -128,13 +148,7 @@ export function createAtlas() {
     if (!canDraw() || packedSize === 0) return null;
     if (!backing || backingSize !== packedSize) {
       dropBacking();
-      backing =
-        typeof document !== 'undefined'
-          ? Object.assign(document.createElement('canvas'), {
-              width: packedSize,
-              height: packedSize,
-            })
-          : new OffscreenCanvas(packedSize, packedSize);
+      backing = newCanvas(packedSize);
       backingSize = packedSize;
       redraw = true;
     }
@@ -215,9 +229,10 @@ export function createAtlas() {
     },
 
     /**
-     * Release the CPU backing canvas when no GPU icon primitive is active,
-     * keeping all slot assignments, rects and cached images intact so static
-     * glyphs never thrash and can be repacked immediately via `ensureCanvas()`.
+     * Release the CPU backing canvas once no GPU icon primitive needs it: none
+     * is active, or every active one has uploaded the current version. Slot
+     * assignments, rects, cached images and `version` stay as they are, so
+     * `ensureCanvas()` draws the same canvas again, without a new version.
      */
     releaseCanvas() {
       if (!backing) return;
@@ -230,18 +245,20 @@ export function createAtlas() {
     /**
      * Return the backing canvas, drawing what is not drawn yet, or every
      * cached loaded image into a fresh canvas if `releaseCanvas()` previously
-     * freed it. Returns `null` when no images are loaded or no canvas API is
-     * available.
+     * freed it: the canvas it freed, pixel for pixel, plus what was placed
+     * since (which bumped `version` when placed). Drawing a freed canvas
+     * again does not bump `version`. Returns `null` when no images are loaded
+     * or no canvas API is available.
      */
     ensureCanvas() {
       if (!canDraw()) return null;
       if (!entries.some((entry) => entry.image)) return null;
-      if (packedSize === 0 && !layoutAll()) return null;
-      if (released || !backing) {
-        released = false;
-        redraw = true;
+      if (packedSize === 0) {
+        // Loaded with nothing to draw into: laid out now, new rectangles.
+        if (!layoutAll()) return null;
         changed();
       }
+      released = false;
       return drawn();
     },
 
@@ -268,18 +285,19 @@ export function createAtlas() {
    */
   function append(entry) {
     if (packedSize === 0 || packedSize >= MAX_SIZE_PX) return false;
-    const cell = entry.sizePx + PADDING_PX * 2;
+    const cell = cellStride(entry.sizePx);
+    const limit = packedSize - GUTTER_PX;
     let x = cursorX;
     let y = cursorY;
     let shelf = shelfH;
-    if (x + cell > packedSize) {
+    if (x + cell > limit) {
       x = 0;
       y += shelf;
       shelf = 0;
     }
-    if (x + cell > packedSize || y + cell > packedSize) return false;
-    entry.x = x + PADDING_PX;
-    entry.y = y + PADDING_PX;
+    if (x + cell > limit || y + cell > limit) return false;
+    entry.x = x + GUTTER_PX;
+    entry.y = y + GUTTER_PX;
     cursorX = x + cell;
     cursorY = y;
     shelfH = Math.max(shelf, cell);
@@ -326,7 +344,7 @@ export function createAtlas() {
     if (append(entry) || layoutAll()) {
       released = false;
       changed();
-      if (capture) drawn();
+      if (capture) keepAsDrawn(entry);
     } else {
       entry.image = null; // does not fit: leave its slot empty, keep the rest
       entry.failed = true;
@@ -335,6 +353,23 @@ export function createAtlas() {
       );
     }
     for (const listener of listeners) listener();
+  }
+
+  /**
+   * Draw a caller's source into the canvas now, and keep the cell it was drawn
+   * into as the entry's image: every later draw of it (the canvas drawn whole
+   * again after a release, or laid out again) copies those pixels one to one,
+   * whatever the caller paints over its source after. Its own canvas, the
+   * image's size square, is all a caller's source keeps of the atlas.
+   */
+  function keepAsDrawn(entry) {
+    const canvas = drawn();
+    const size = entry.sizePx;
+    const kept = newCanvas(size);
+    kept
+      .getContext('2d')
+      .drawImage(canvas, entry.x, entry.y, size, size, 0, 0, size, size);
+    entry.image = kept;
   }
 
   function load(entry) {
@@ -363,20 +398,21 @@ export function createAtlas() {
   // Where shelves at `size` put `loaded`, in order (written into the entries
   // when `write`); null when they do not fit, else where the next would go.
   function place(loaded, size, write) {
+    const limit = size - GUTTER_PX;
     let x = 0;
     let y = 0;
     let shelf = 0;
     for (const entry of loaded) {
-      const cell = entry.sizePx + PADDING_PX * 2;
-      if (x + cell > size) {
+      const cell = cellStride(entry.sizePx);
+      if (x + cell > limit) {
         x = 0;
         y += shelf;
         shelf = 0;
       }
-      if (y + cell > size) return null;
+      if (y + cell > limit) return null;
       if (write) {
-        entry.x = x + PADDING_PX;
-        entry.y = y + PADDING_PX;
+        entry.x = x + GUTTER_PX;
+        entry.y = y + GUTTER_PX;
       }
       x += cell;
       shelf = Math.max(shelf, cell);

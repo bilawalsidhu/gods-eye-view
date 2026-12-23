@@ -510,6 +510,114 @@ test('Panoramax photos travel in a link and light Panoramax alone, on any map', 
   );
 });
 
+const TEXAS_BOX = { west: -97.9, south: 30.1, east: -97.5, north: 30.5 };
+const imageryView = (recentImagery, layers = ['recent-imagery']) =>
+  createView({
+    camera: { lat: 30.3, lon: -97.7 },
+    layers,
+    recent_imagery: recentImagery,
+  });
+const imageryOptions = async (params) => {
+  const { decodeLayerStateParams } = await import('../data/layerState.js');
+  return decodeLayerStateParams(params).options['recent-imagery'];
+};
+
+test('a Recent Imagery area and its picked days travel in the link', async () => {
+  const one = imageryView({ ...TEXAS_BOX, days: ['S30:2026-09-28'] });
+  assert.deepEqual(one.recent_imagery, {
+    ...TEXAS_BOX,
+    days: ['S30:2026-09-28'],
+  });
+  const params = viewToParams(one);
+  assert.deepEqual(viewFromParams(params), one);
+  const options = await imageryOptions(params);
+  assert.deepEqual(
+    [options.west, options.south, options.east, options.north],
+    [-9790000, 3010000, -9750000, 3050000],
+  );
+  assert.deepEqual(
+    [options.a, options.b, options.mode],
+    [one.recent_imagery.days[0], null, 0],
+  );
+  // Two days open side by side; an area alone lets the app pick the day.
+  const two = imageryView({
+    ...TEXAS_BOX,
+    days: ['S2:2026-09-08', 'L30:2026-09-30'],
+  });
+  const compared = viewToParams(two);
+  assert.deepEqual(viewFromParams(compared), two);
+  assert.equal((await imageryOptions(compared)).mode, 2);
+  const area = imageryView(TEXAS_BOX);
+  assert.deepEqual(area.recent_imagery, { ...TEXAS_BOX, days: [] });
+  assert.deepEqual(viewFromParams(viewToParams(area)), area);
+});
+
+test('a link to a daily overview opens the layer with its overview days on', async () => {
+  const { createRecentImageryLayer } =
+    await import('../layers/recentImagery/index.js');
+  const { fakeCatalog, fakeRenderer, fakeThumbnails } =
+    await import('../layers/recentImagery/testDoubles.mjs');
+  const layer = createRecentImageryLayer({
+    catalog: fakeCatalog(),
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+  });
+  layer.setParams(
+    await imageryOptions(
+      viewToParams(imageryView({ ...TEXAS_BOX, days: ['VIIRS:2026-10-01'] })),
+    ),
+  );
+  assert.equal(layer.getParams().a, 'VIIRS:2026-10-01');
+  assert.equal(layer.getSnapshot().sources.viirs, true);
+  assert.equal(layer.getSnapshot().pins.a.sourceOff, false);
+});
+
+test('a view keeps only an area and days the app can show', () => {
+  for (const bad of [
+    'S30:2026-09-28',
+    {},
+    { ...TEXAS_BOX, north: undefined },
+    { ...TEXAS_BOX, west: '-97.9' },
+    { ...TEXAS_BOX, east: 181 },
+    { ...TEXAS_BOX, north: 86 },
+    { ...TEXAS_BOX, north: 30.1 },
+    { ...TEXAS_BOX, east: -97.9 },
+    { ...TEXAS_BOX, west: NaN },
+  ])
+    assert.equal(imageryView(bad).recent_imagery, null, JSON.stringify(bad));
+  assert.deepEqual(
+    imageryView({
+      ...TEXAS_BOX,
+      days: [
+        'S30:2026-02-30',
+        'X9:2026-09-01',
+        'toString:2026-09-01',
+        7,
+        null,
+        'S30:2026-09-01T10',
+        'S30:2026-09-28',
+        'S30:2026-09-28',
+        'L30:2026-09-20',
+        'L30:2026-09-21',
+      ],
+    }).recent_imagery.days,
+    ['S30:2026-09-28', 'L30:2026-09-20'],
+  );
+  assert.deepEqual(
+    imageryView({ ...TEXAS_BOX, days: 'S30:2026-09-28' }).recent_imagery.days,
+    [],
+  );
+  // Only with the layer on, and never from a link's broken area.
+  assert.equal(imageryView(TEXAS_BOX, ['flights']).recent_imagery, null);
+  const params = viewToParams(imageryView(TEXAS_BOX));
+  params.set('lo', params.get('lo').replace(/3050000/, '3010000'));
+  assert.equal(viewFromParams(params).recent_imagery, null);
+  assert.equal(
+    viewFromParams(new URLSearchParams('v=2&lat=1&lon=2')).recent_imagery,
+    null,
+  );
+});
+
 test('a view naming the retired Snow style opens on Normal', () => {
   const camera = { lat: 1, lon: 2 };
   assert.equal(createView({ camera, style: 'snow' }).style, 'normal');
