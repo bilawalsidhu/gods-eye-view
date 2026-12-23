@@ -49,7 +49,7 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
  * (`sameScope` false), its refusal is the answer. A tool that counted a named
  * place inside its outline says so (`counted_over`): the feed count names
  * that outline, and inside the outline the analyst counted in it is the
- * area asked about.
+ * area asked about, unless the feed is regional and covers only part of it.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
@@ -80,8 +80,10 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   if (stale() || !Number.isFinite(total)) return unanswered();
   const over = found.data.counted_over;
   const outline = over?.kind === 'place_outline' ? over : null;
+  // A regional fallback feed covers only part of a large outline.
+  const regional = /regional/i.test(found.data.coverage || '');
   const sameOutline =
-    outline?.area_id != null && outline.area_id === rest.areaId;
+    !regional && outline?.area_id != null && outline.area_id === rest.areaId;
   const liveFeed = {
     layer: search.layerKey,
     count: total,
