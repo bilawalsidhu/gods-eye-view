@@ -2196,6 +2196,8 @@ settled, with the ladder's 12 % hysteresis.
 
 **The view, by layers.** "Layers on" means Space Missions or any layer except
 Directions; Radio and Cameras count. Parts show in this order, top to bottom.
+While an item is selected, the view has no count tiles and no Recent Imagery
+row.
 
 | Part | No layers on | Layers on |
 | --- | --- | --- |
@@ -2211,7 +2213,7 @@ Directions; Radio and Cameras count. Parts show in this order, top to bottom.
 | Readings | no | below globe: values at the centre of the view, overlay tiles, a field's areas |
 | Feed problems | no | one line per layer that is neither live nor loading |
 | Hint to click the globe | no | at globe |
-| Link to Data Layers | **Turn on layers to see the world now** at globe, **Turn on layers to see what is around** below it | only during a search |
+| Link to Data Layers, while that panel is closed | **Turn on layers to see the world now** at globe, **Turn on layers to see what is around** below it | only during a search |
 
 Cyclone advisories always has a card under Layers, never a weather row. Air
 Quality with stations to list has a card there too; at globe it has only that
