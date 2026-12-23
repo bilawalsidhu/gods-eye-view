@@ -170,6 +170,34 @@ test('real loader refuses empty files and malformed nested geometry before alloc
     );
 });
 
+test('GeoJSON positions with a time after the height draw their line', async () => {
+  // The trip format kepler.gl reads and writes: lon, lat, height, time.
+  const trip = {
+    type: 'Feature',
+    properties: { vendor: 'A' },
+    geometry: {
+      type: 'LineString',
+      coordinates: [
+        [-74.20986, 40.81773, 0, 1564184363],
+        [-74.20987, 40.81765, 0, 1564184396],
+      ],
+    },
+  };
+  const { drawing } = await loadGeoFile(
+    new File([JSON.stringify(trip)], 'trip.geojson'),
+    { viewer: {} },
+  );
+  const [line] = drawing.features();
+  assert.equal(line.kind, 'line');
+  assert.deepEqual(
+    line.geometry.coordinates.map(([lon, lat]) => [lon, lat]),
+    [
+      [-74.20986, 40.81773],
+      [-74.20987, 40.81765],
+    ],
+  );
+});
+
 test('the import QA gate matches the refusal the loader gives a file that is not geodata', async () => {
   const script = readFileSync(
     new URL('../../scripts/qa-geo-import.mjs', import.meta.url),
