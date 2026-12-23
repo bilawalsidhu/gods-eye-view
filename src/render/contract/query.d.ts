@@ -79,6 +79,20 @@ export interface QueryPort {
   ): Hit[];
   /** `pickPosition`: depth under the pointer, against tiles and terrain. */
   pickPosition(x: number, y: number): Ecef | null;
+  /**
+   * `pickPosition` at several points without waiting on the GPU: each
+   * point's depth pick (`position`), ellipsoid pick and globe pick along its
+   * pick ray, all of one drawn frame and as the synchronous picks would
+   * answer them in it; the globe pick only where the ellipsoid misses. Answers
+   * a frame or two after the call. Null where the renderer cannot read depth
+   * this way (the synchronous picks then answer). Resolves null when the
+   * renderer is disposed first; rejects when the read fails.
+   */
+  pickPositionsAsync?(points: ScreenXY[]): Promise<Array<{
+    position: Ecef | null;
+    ellipsoid: Ecef | null;
+    globe: Ecef | null;
+  }> | null> | null;
   pickEllipsoid(x: number, y: number): Ecef | null;
   /** Where a ray meets the globe surface (not tiles). */
   pickGlobe(ray: Ray): Ecef | null;

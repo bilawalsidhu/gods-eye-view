@@ -1341,8 +1341,32 @@ registerMids('KM', [616]);
 registerMids('CK', [518]);
 registerMids('BM', [310]);
 registerMids('KY', [319]);
-registerMids('IM', [234]);
 registerMids('GI', [236]);
+// The other countries' digits, as `<ISO><MID>`. 306 is shared by Bonaire,
+// Curaçao and Sint Maarten, so it names none.
+for (const entry of `
+AL201 AD202 AT203 PT204 BY206 BG207 VA208 GE213 MD214 AM216 FO231 HR238
+MA242 HU243 IS251 LI252 LU253 MC254 ME262 RO264 SK267 SM268 CZ270 MK274
+SI278 RS279 AI301 AW307 BB314 CR321 CU323 DM325 DO327 GP329 GD330 GL331
+GT332 HN334 HT336 JM339 KN341 LC343 MQ347 MS348 NI350 PR358 SV359 PM361
+TT362 TC364 VC375 VC376 VC377 VG378 VI379 AF401 BD405 BT410 LK417 AZ423
+IQ425 TM434 KZ436 UZ437 JO438 PS443 LB450 KG451 MO453 MV455 MN457 NP459
+PK463 TJ472 BA478 MM506 BN508 FM510 NZ512 KH514 KH515 CX516 FJ520 CC523
+KI529 LA531 MY533 MP536 NC540 NU542 NR544 PF546 PH548 TL550 PG553 PN555
+SB557 AS559 WS561 TH567 TO570 TV572 VU576 VU577 WF578 ZA601 AO603 DZ605
+SH608 BI609 BJ610 BW611 CF612 CG615 CV617 CI619 KM620 DJ621 ET624 ER625
+GH627 GM629 GW630 GQ631 GN632 BF633 KE634 SS638 LY642 LS644 MU645 MG647
+ML649 MZ650 MR654 MW655 NE656 NG657 NA659 RE660 RW661 SD662 SN663 SC664
+SH665 SO666 SL667 ST668 SZ669 TD670 TG671 TN672 UG675 CD676 ZM678 ZW679
+AR701 BO720 CL725 CO730 EC735 FK740 GF745 GY750 PY755 PE760 SR765 UY770
+TF501 TF607 TF618 TF635
+`
+  .trim()
+  .split(/\s+/))
+  registerMids(entry.slice(0, 2), [Number(entry.slice(2))]);
+
+/** Every country an MMSI can name (ISO 3166-1 alpha-2), sorted. */
+export const MMSI_COUNTRY_CODES = Object.freeze(MID_CODE_LIST.slice(1).sort());
 
 /**
  * Resolve a country name, demonym (e.g. "Russian"), or 2-letter ISO code into
@@ -1975,6 +1999,9 @@ export function normalizeSpotlightTextValues(rawVal) {
   return out.length > 0 ? out : null;
 }
 
+/** The clock each predicate from buildSpotlightPredicate reads ages against, when it reads one. */
+const predicateClocks = new WeakMap();
+
 /**
  * Compile a zero-allocation `(layerId, record) => boolean` predicate from a
  * spotlight spec so newly ingested live contacts match immediately (including
@@ -2170,6 +2197,7 @@ export function buildSpotlightPredicate(spec = {}) {
   }
 
   // 3) Analyst-style structured filters
+  let clock = null;
   if (Array.isArray(spec.filters)) {
     for (const f of spec.filters) {
       if (!f || typeof f !== 'object' || !f.field || !f.op) continue;
@@ -2195,6 +2223,8 @@ export function buildSpotlightPredicate(spec = {}) {
         const staticRefNow = Number.isFinite(spec.referenceTimeMs)
           ? spec.referenceTimeMs
           : null;
+        if (field === 'ageHours' && (refNowFn || staticRefNow === null))
+          clock = refNowFn ?? (() => Date.now());
         checks.push((layerId, record) => {
           const refNow = refNowFn ? refNowFn() : staticRefNow;
           const rawGot = readRecordField(record, field, layerId, refNow);
@@ -2577,7 +2607,7 @@ export function buildSpotlightPredicate(spec = {}) {
 
   if (checks.length === 0) return null;
 
-  return (layerId, record) => {
+  const predicate = (layerId, record) => {
     if (!record || typeof record !== 'object') return false;
     if (allowedLayers && layerId && !allowedLayers.has(layerId)) return false;
     for (let i = 0; i < checks.length; i += 1) {
@@ -2585,6 +2615,8 @@ export function buildSpotlightPredicate(spec = {}) {
     }
     return true;
   };
+  if (clock) predicateClocks.set(predicate, clock);
+  return predicate;
 }
 
 /* ---------------- singleton spotlight state ---------------- */
@@ -2967,6 +2999,18 @@ export function getSpotlightMode() {
 /** @returns {number} Monotonic counter bumped on every set, clear, or refresh. */
 export function getSpotlightRevision() {
   return _revision;
+}
+
+/**
+ * The clock the active Spotlight's predicate reads ages against
+ * (`ageHours`): what it matches changes as that clock moves. Null when
+ * it matches the same records whatever the time.
+ * @returns {(() => number) | null}
+ */
+export function getSpotlightClock() {
+  return _active && _predicate
+    ? (predicateClocks.get(_predicate) ?? null)
+    : null;
 }
 
 /** @returns {number} Current live (or seeded) matched entity count. */

@@ -29,8 +29,9 @@ let instances = 0;
  * `resolveGroundFloorCells`) each point is given its place's floor, read
  * from that cache, and stands on it while the eye is far from the ground,
  * clamping up close (`PointItem.floor`); it is drawn over everything, and
- * waits off the map until that floor is read. Without it points clamp to
- * the drawn ground.
+ * waits off the map for its first read; where that brings no floor it
+ * clamps to the drawn ground at any distance until a later read brings one.
+ * Without it points clamp to the drawn ground.
  * @param {{overlayHost: object, overpassConfigured?: () => Promise<boolean|null>, groundFloor?: object|null}} options
  */
 export function createOsmPlacesLayer({
@@ -73,11 +74,12 @@ export function createOsmPlacesLayer({
           color: COLOR,
           outlineColor: OUTLINE,
           outlineWidth: 2,
-          // With a floor, over everything, on it from afar and clamped up
-          // close (the set's horizon cull hides the far side). With none,
-          // clamped, on top only up close (as bikeshare stations): beyond
-          // that the depth test keeps far-side points from showing through
-          // the globe.
+          // With a ground floor, over everything (the set's horizon cull hides
+          // the far side): on its floor from afar and clamped up close, or
+          // clamped at any distance where a read brought no floor. Without a
+          // ground floor, clamped, on top only up close (as bikeshare
+          // stations): beyond that the depth test keeps far-side points from
+          // showing through the globe.
           disableDepthTest: floors.grounded ? Number.POSITIVE_INFINITY : 2500,
         });
       // A name stands at its point, and waits with it for its floor.
