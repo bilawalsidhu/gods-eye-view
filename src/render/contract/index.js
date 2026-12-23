@@ -64,6 +64,7 @@ export const CAPABILITIES = Object.freeze([
   'keepEarthFramed',
   'northLock',
   'zoomAnchor',
+  'followLift',
   'holdChanges',
 ]);
 
@@ -213,6 +214,7 @@ export const PORTS = deepFreeze({
       'matrices',
     ),
     ['followFrame', 'followFrame'],
+    ['followLift', 'followLift'],
     ['visiblePoints', 'pointVisibility'],
     ['eyeHeight', 'eyeHeight'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],

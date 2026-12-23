@@ -5907,6 +5907,19 @@ that aircraft's card (a click on the aircraft opens the card whether or not the
 panel is open). It never switches Contacts or any other Context mode on, and
 changes no layer or detection.
 
+While a sheet is open, what the camera follows (an aircraft, satellite, vessel
+or vehicle) sits in the middle of the map left above the sheet, not behind it.
+It glides there as the sheet opens, changes height or closes, or the phone
+turns; with reduced motion asked for it goes at once. The shell reports how
+much of the screen the sheet covers and `src/ui/followAboveSheet.js` eases the
+camera's `followLift` to half of what that covers of the map (none, where a host
+ends the map at the sheet). The view turns down and the eye stays, so
+the distance, the side the thing is seen from, the gestures and a share link are
+as without a sheet. A sheet over more than three quarters of the screen leaves
+the thing in the middle of the screen. Looking straight down from more than
+about 900 km away, it rises only part of the way: past that the view's heading
+would read the opposite way.
+
 Sheets borrow panels. Opening one expands its panels without persisting them or
 claiming a user choice, and share links keep reporting each borrowed panel's
 state from before the sheet; closing puts back what opening changed, while a
