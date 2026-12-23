@@ -1718,7 +1718,21 @@ Open-Meteo credit and the age of older readings. A stalled read times out
 after 15 seconds. A failed reading can retry after one minute while visible.
 A successful reading renews after 11 minutes of visible Inspector time.
 A place's card shows “…” in its Weather tile until its first reading comes, and
-“No weather reading here.” when that reading fails.
+“No weather reading here.” when that reading fails; selected place cards keep
+live time and weather without a `Live` mark.
+
+For nothing-selected Context during Timeline replay, the Inspector clock and
+Daylight follow the replay time. With layers on, replay adds a Daylight tile;
+at globe view with no layers on, the header keeps the replay UTC clock before
+“No layers on”. While a point's weather reading is pending the clock still
+notes “local time loading…”, and once it settles without a recognized time zone
+name the clock shows UTC alone and daylight uses the date at the view's
+longitude. Weather (on its own wrapping note line) and worldwide counts (in
+their tile caption or card scope) keep their live sources and say Live, while
+older readings and counts keep their age labels. Whenever replay has no layer
+with Timeline coverage, Back to live appears below the Inspector clock and
+returns focus to Context when it disappears. The Inspector skips replay clock
+samples while hidden and catches up when it reopens.
 
 With nothing selected, the Inspector names what each item layer counts.
 At globe height it shows a worldwide server total when one is available
@@ -2777,10 +2791,12 @@ Weather combines the GFS/ECMWF surface forecast with three observation layers:
 NOAA Rain radar (CONUS), Satellite clouds (regional GOES or slower global infrared),
 and lightning density. One transient observed
 clock moves all enabled observation rows with the world clock; the world
-timeline is the only time control. Each product's advertised times span time on
-that timeline but are not marks on it: the timeline marks only events (launches,
-and earthquakes of magnitude 6 and up while that layer is on), so its arrow keys
-step to those, or along the track where there are none. A mark may carry a
+timeline is the playback control while coverage exists, and nothing-selected
+Context offers Back to live whenever replay has no covered layer. Each
+product's advertised times span time on that timeline but are not marks on it:
+the timeline marks only events (launches, and earthquakes of magnitude 6 and up
+while that layer is on), so its arrow keys step to those, or along the track
+where there are none. A mark may carry a
 label (a launch's mission name, cut to 27 characters in capitals as the mission
 index shows names; an earthquake's magnitude and place). Marks merge on their
 whole label; one longer than 60 characters (graphemes, so an emoji is never
