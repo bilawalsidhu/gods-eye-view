@@ -27,14 +27,16 @@ const outside = ({ x, y, z }, { oneOverRadii: o }) =>
 
 // The limb lies at the height ground points are tested at, or a point past it
 // would show above it. An eye below that ground (looking up at a mountain) is
-// inside that surface, and WGS84 stands in. Null with the eye inside both.
+// inside that surface, and WGS84 stands in. Null with the eye inside both:
+// `viewFrameOf` refuses such a frame, and `viewFrameTest` hides only what lies
+// below the eye's horizontal plane.
 function limbOf(position, groundM) {
   const ground = offsetEllipsoid(groundM);
   if (outside(position, ground)) return ground;
   return outside(position, WGS84) ? WGS84 : null;
 }
 
-export function isViewFrame(frame) {
+function hasFrameShape(frame) {
   const {
     position,
     direction,
@@ -47,7 +49,13 @@ export function isViewFrame(frame) {
   if (![position, direction, right, up].every(finiteVector)) return false;
   if (![tanX, tanY].every((t) => Number.isFinite(t) && t > 0 && t <= 1000))
     return false;
-  return usableGround(groundM) && limbOf(position, groundM) !== null;
+  return usableGround(groundM);
+}
+
+export function isViewFrame(frame) {
+  return (
+    hasFrameShape(frame) && limbOf(frame.position, frame.groundM ?? 0) !== null
+  );
 }
 
 /** Round the world-space pose once so a shared link tests the same frame. */
@@ -70,26 +78,32 @@ export function viewFrameOf(pose, groundAt = null) {
     groundM: 0,
   };
   if (groundAt) {
-    // Refine the centre hit once at terrain height. From inside the
-    // reference surface the ray would hit the far side, so start below the eye.
+    const heightUnder = (point) => {
+      const at = point && toLonLatH(point);
+      const height = at ? groundAt({ lat: at.lat, lon: at.lon }) : null;
+      return usableGround(height) ? rounded(height, 1) : null;
+    };
     const ray = { origin: frame.position, direction: frame.direction };
-    for (let pass = 0; pass < 2; pass++) {
-      const hit =
-        pose.height < frame.groundM
-          ? null
-          : rayEllipsoid(ray, offsetEllipsoid(frame.groundM));
-      const at = toLonLatH(hit ?? frame.position);
-      const height = at && groundAt({ lat: at.lat, lon: at.lon });
-      if (!usableGround(height)) break;
-      frame.groundM = rounded(height, 1);
+    // Refine the centre hit once at ground height.
+    let groundM = null;
+    for (let pass = 0; pass < 2 && pose.height >= (groundM ?? 0); pass++) {
+      const hit = rayEllipsoid(ray, offsetEllipsoid(groundM ?? 0));
+      const height = heightUnder(hit);
+      if (height === null) break;
+      groundM = height;
     }
+    // Nothing loaded ahead, or a roof or slope above the eye: use the ground
+    // under the eye.
+    if (groundM === null || pose.height < groundM)
+      groundM = heightUnder(frame.position) ?? groundM;
+    frame.groundM = groundM ?? 0;
   }
   return isViewFrame(frame) ? frame : null;
 }
 
 /** Test the four screen edges and the limb, using one ground height for the frame. */
 export function viewFrameTest(frame) {
-  if (!isViewFrame(frame)) return null;
+  if (!hasFrameShape(frame)) return null;
   const { position, direction, right, up, tanX, tanY, groundM = 0 } = frame;
   const horizon = horizonFrom(position, limbOf(position, groundM));
   const point = { x: 0, y: 0, z: 0 };

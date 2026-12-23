@@ -108,3 +108,15 @@ test('seenHeightM agrees on live records and analyst rows', () => {
   assert.equal(seenHeightM({ lat: 1 }), 0);
   assert.equal(seenHeightM({ altitudeM: 3000 }), 3000);
 });
+
+test('a roof ahead of a low eye does not stand in for the ground it is over', () => {
+  const pose = poseAt(40.75, -73.98, -31, 0, -5);
+  const surface = ({ lat }) => (Math.abs(lat - 40.75) < 1e-4 ? -33 : 60);
+  assert.equal(viewFrameOf(pose, surface)?.groundM, -33);
+});
+
+test('a frame with nothing loaded ahead uses the ground under the eye', () => {
+  const pose = poseAt(39.74, -104.99, 1602, 0, -5);
+  const surface = ({ lat }) => (Math.abs(lat - 39.74) < 0.05 ? 1600 : null);
+  assert.equal(viewFrameOf(pose, surface)?.groundM, 1600);
+});

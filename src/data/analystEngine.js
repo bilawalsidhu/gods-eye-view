@@ -1434,9 +1434,10 @@ export function createAnalystEngine(providers) {
       scopeDetail = scopeLabel;
     } else if (scope.kind === 'view') {
       const view = providers.getViewContext();
-      inFrame = viewFrameTest(view?.frame);
+      const frame = view?.frame;
+      inFrame = viewFrameTest(frame);
       if (inFrame) {
-        resolvedScope = { frame: view.frame };
+        resolvedScope = { frame };
         scopeNote = 'view:frame';
         scopeLabel = 'in view';
       } else {

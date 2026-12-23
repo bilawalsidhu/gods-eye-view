@@ -26,7 +26,7 @@
  */
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { toDegrees } from '../geo/vector.js';
-import { findQuery, rendererOf } from '../render/rendererOf.js';
+import { findGlobe, findQuery, rendererOf } from '../render/rendererOf.js';
 
 /** @typedef {'surface'|'terrain'|'tiles'} HeightSurface */
 /**
@@ -120,6 +120,25 @@ export function heightsOf(host) {
     services.set(host, service);
   }
   return service;
+}
+
+/**
+ * The loaded height of the ground drawn at `point`: terrain while the globe is
+ * shown, otherwise what is drawn (Google 3D hides the globe, and its terrain
+ * answers nothing). Null or undefined when it cannot say. Without the globe
+ * each call is a synchronous scene sample, too costly for every frame.
+ * @param {object|undefined} host
+ * @param {HeightPoint} point
+ * @returns {number|null|undefined}
+ */
+export function loadedSurfaceHeight(host, point) {
+  if (!host) return undefined;
+  const heights = heightsOf(host);
+  return findGlobe(host)?.isGlobeVisible?.() === true
+    ? heights.now(point, { against: 'terrain' })
+    : heights.supported().surface
+      ? heights.now(point)
+      : undefined;
 }
 
 function createHeights(host) {

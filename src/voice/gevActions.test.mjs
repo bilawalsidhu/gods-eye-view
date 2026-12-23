@@ -12248,13 +12248,17 @@ test('a globe rotation in the same reply as a fly-to waits for the flight to lan
   assert.equal(rotationDone(), true);
 });
 
-function viewRunner(pose, layer, rows) {
+function viewRunner(pose, layer, rows, ports = {}) {
   const canvas = { addEventListener() {}, removeEventListener() {} };
   const viewer = {
     clock: { onTick: { addEventListener: () => () => {} } },
     scene: { canvas },
   };
-  bindRenderer(viewer, { camera: fakeCameraPort({ pose }).port, canvas });
+  bindRenderer(viewer, {
+    camera: fakeCameraPort({ pose }).port,
+    canvas,
+    ...ports,
+  });
   return createGevActionRunner({
     viewer,
     styleManager: {},
@@ -12317,6 +12321,43 @@ test('highlighting an in-view answer keeps a live, shareable frame predicate', a
     ['far-airliner'],
   );
 });
+
+for (const globeShown of [false, true]) {
+  test(`in-view ground records are tested at the height drawn, globe ${globeShown ? 'shown' : 'hidden'}`, async (t) => {
+    clearSpotlight();
+    t.after(() => clearSpotlight());
+    const north = (m) => ({
+      id: `n${m}`,
+      lat: 39.74 + m / 111195,
+      lon: -104.99,
+    });
+    const run = viewRunner(
+      poseAt(39.74, -104.99, 2600, 0, -45),
+      'earthquakes',
+      [200, 300, 650, 3600, 3900, 9000].map(north),
+      {
+        globe: { isGlobeVisible: () => globeShown },
+        query: {
+          sampleHeightNow: (_, { against } = {}) =>
+            (against === 'terrain') === globeShown ? 1600 : null,
+        },
+      },
+    );
+    t.after(() => run.dispose());
+    const result = await run('analyst_query', {
+      layers: ['earthquakes'],
+      scope: { kind: 'view' },
+      show: 'highlight',
+    });
+    assert.equal(result.scopeLabel, 'in view');
+    assert.deepEqual(result.items.map((row) => row.id).sort(), [
+      'n300',
+      'n3600',
+      'n650',
+    ]);
+    assert.equal(getSpotlightState().spec.region.frame.groundM, 1600);
+  });
+}
 
 test('the in-view count and highlight agree on 500 aircraft', () => {
   let seed = 42;

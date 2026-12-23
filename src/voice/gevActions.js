@@ -88,7 +88,7 @@ import {
 import { sphereFromPoints } from '../geo/sphere.js';
 import { eyeZoomed } from '../geo/eyeMoves.js';
 import { isViewFrame, viewFrameOf } from '../geo/viewFrame.js';
-import { heightsOf } from '../queries/heights.js';
+import { loadedSurfaceHeight } from '../queries/heights.js';
 import {
   cameraOf,
   canvasOf,
@@ -10329,9 +10329,9 @@ function analystProviders(
         lat: pose.lat,
         lon: pose.lon,
         viewRadiusKm,
-        frame: viewFrameOf(pose, (at) =>
-          heightsOf(viewer).now(at, { against: 'terrain' }),
-        ),
+        get frame() {
+          return viewFrameOf(pose, (at) => loadedSurfaceHeight(viewer, at));
+        },
       };
     },
   };
