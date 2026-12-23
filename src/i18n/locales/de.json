@@ -656,7 +656,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ UNTERE SCHLUCHT",
   "■ RELEASE CAMERA": "■ KAMERA FREIGEBEN",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ ABSPIELEN",
   "▶ PLAY SCENE": "▶ SZENE ABSPIELEN",
   "▶ PLAY SHOT": "▶ AUFNAHME ABSPIELEN",
@@ -1902,7 +1901,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "ChatGPT-Anmeldung im Browser abschließen. Warten auf Abschluss…",
   "fire": "Brand",
   "FIRE": "BRAND",
-  "FIRE · {frp} MW": "BRAND · {frp} MW",
   "FIRE · {name}": "BRAND · {name}",
   "Fire · FRP {frp} MW": "Brand · FRP {frp} MW",
   "fire behavior|Active": "Aktiv",
@@ -5520,5 +5518,21 @@
     "other": "{count} Dateien hinzugefügt · {name} aus {system} umgerechnet."
   },
   "Converted from {system}": "Aus {system} umgerechnet",
-  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}"
+  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
+  "THERMAL DETECTION · {frp}": "THERMISCHE ERKENNUNG · {frp}",
+  "confidence n/a": "Konfidenz k. A.",
+  "Thermal detection · {frp}": "Thermische Erkennung · {frp}",
+  "PARTIAL · {sources} unavailable": "TEILWEISE · {sources} nicht verfügbar",
+  "FIRE · {frp}": "FEUER · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · thermische Anomalie, kein bestätigter Waldbrand",
+  "confidence not published": "Konfidenz nicht veröffentlicht",
+  "THERMAL DETECTION": "THERMISCHE ERKENNUNG",
+  "FRP n/a": "FRP k. A.",
+  "{count} DETECTIONS": {
+    "one": "{count} ERKENNUNG",
+    "other": "{count} ERKENNUNGEN"
+  },
+  "{value} MW": "{value} MW",
+  "▲ {frp}": "▲ {frp}",
+  "FRP {value}": "FRP {value}"
 }

@@ -10,6 +10,13 @@ import { FRP_RAMP, hexToRgb } from './firmsIntensity.js';
 export const FIRMS_AMBIENT_COHORT_LIMIT = 18;
 export const FIRMS_OVERLAY_SOURCE_ID = 'firms';
 
+export function isFireDetectionKey(key) {
+  return (
+    typeof key === 'string' &&
+    (key.startsWith('firms:') || key.startsWith('conae-goes:'))
+  );
+}
+
 /** Refetch-stable identity for one FIRMS detection, including its source feed. */
 export function fireDetectionKey(fire) {
   const lat = Number.isFinite(fire?.lat) ? fire.lat.toFixed(4) : 'x';
@@ -22,7 +29,8 @@ export function fireDetectionKey(fire) {
       .trim()
       .toUpperCase() ||
     'x';
-  return `firms:${lat}:${lon}:${acq}:${source}`;
+  const provider = fire?.provider === 'conae-goes' ? 'conae-goes' : 'firms';
+  return `${provider}:${lat}:${lon}:${acq}:${source}`;
 }
 
 /**
@@ -82,5 +90,6 @@ function shortName(satellite) {
   if (s === 'N20' || s === 'NOAA-20') return 'N20';
   if (s === 'N21' || s === 'NOAA-21') return 'N21';
   if (s === 'N' || s === 'NPP' || s === 'SUOMI NPP') return 'SNPP';
+  if (/^GOES[- ]?\d{2}$/.test(s)) return s.replace(/^GOES[- ]?/, 'GOES-');
   return s ? s.slice(0, 6) : '';
 }

@@ -572,7 +572,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ 下流峡谷",
   "■ RELEASE CAMERA": "■ カメラを解放",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ 再生",
   "▶ PLAY SCENE": "▶ シーン再生",
   "▶ PLAY SHOT": "▶ ショット再生",
@@ -1809,7 +1808,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "ブラウザーでChatGPTのサインインを完了してください。完了を待っています…",
   "fire": "火災",
   "FIRE": "火災",
-  "FIRE · {frp} MW": "火災 · {frp} MW",
   "FIRE · {name}": "火災 · {name}",
   "Fire · FRP {frp} MW": "火災 · FRP {frp} MW",
   "fire behavior|Active": "活発",
@@ -5335,5 +5333,20 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "THERMAL DETECTION · {frp}": "熱検出 · {frp}",
+  "confidence n/a": "信頼度は不明",
+  "Thermal detection · {frp}": "熱検出 · {frp}",
+  "PARTIAL · {sources} unavailable": "一部のみ · {sources}は利用不可",
+  "FIRE · {frp}": "火災 · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · 熱異常であり、確認済みの森林火災ではありません",
+  "confidence not published": "信頼度は非公開",
+  "THERMAL DETECTION": "熱検出",
+  "FRP n/a": "FRPは不明",
+  "{count} DETECTIONS": {
+    "other": "検出 {count}件"
+  },
+  "{value} MW": "{value} MW",
+  "▲ {frp}": "▲ {frp}",
+  "FRP {value}": "FRP {value}"
 }

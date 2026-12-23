@@ -740,7 +740,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ הקניון התחתון",
   "■ RELEASE CAMERA": "■ שחרר מצלמה",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ נגן",
   "▶ PLAY SCENE": "▶ נגן סצנה",
   "▶ PLAY SHOT": "▶ נגן שוט",
@@ -1995,7 +1994,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "השלם את התחברות ChatGPT בדפדפן. ממתין להשלמתה…",
   "fire": "שריפה",
   "FIRE": "שריפה",
-  "FIRE · {frp} MW": "שריפה · {frp} MW",
   "FIRE · {name}": "שריפה · {name}",
   "Fire · FRP {frp} MW": "שריפה · FRP {frp} MW",
   "fire behavior|Active": "פעיל",
@@ -5705,5 +5703,22 @@
     "other": "נוספו {count} קבצים · {name} הומר מ-{system}."
   },
   "Converted from {system}": "הומר מ-{system}",
-  "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}"
+  "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}",
+  "confidence not published": "רמת הביטחון לא פורסמה",
+  "THERMAL DETECTION · {frp}": "זיהוי תרמי · {frp}",
+  "FIRE · {frp}": "שריפה · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · חריגה תרמית, לא שריפת יער מאומתת",
+  "confidence n/a": "רמת ביטחון לא זמינה",
+  "▲ {frp}": "▲ {frp}",
+  "{count} DETECTIONS": {
+    "one": "{count} זיהוי",
+    "two": "{count} זיהויים",
+    "other": "{count} זיהויים"
+  },
+  "FRP n/a": "עוצמת קרינה לא זמינה",
+  "{value} MW": "{value} מגה־ואט",
+  "FRP {value}": "עוצמת קרינה {value}",
+  "Thermal detection · {frp}": "זיהוי תרמי · {frp}",
+  "THERMAL DETECTION": "זיהוי תרמי",
+  "PARTIAL · {sources} unavailable": "כיסוי חלקי · {sources} אינם זמינים"
 }
