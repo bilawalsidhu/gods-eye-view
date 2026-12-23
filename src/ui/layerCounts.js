@@ -1,6 +1,11 @@
 import { msg } from '../i18n/index.js';
 import { keepsFullLoad } from './contextNearby.js';
-import { canPairWorldwide, cappedShown, rowOn } from './layerRowState.js';
+import {
+  canPairWorldwide,
+  cappedShown,
+  feedTroubled,
+  rowOn,
+} from './layerRowState.js';
 
 /** The layers that get a count tile, in this order: feeds not billed per request. */
 export const COUNT_TILE_LAYERS = Object.freeze([
@@ -98,7 +103,7 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const count = known?.count ?? remembered?.count ?? live?.count;
   if (
     !Number.isFinite(count) ||
-    count <= 0 ||
+    (count <= 0 && (!row.enabled || feedTroubled(tone))) ||
     (!known && on && kind !== 'items')
   ) {
     const core = TILE_IDS.has(id);

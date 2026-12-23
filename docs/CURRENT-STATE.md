@@ -2308,10 +2308,11 @@ be read.
 
 ### Worldwide count tiles
 
-With nothing selected, Context shows positive layer counts four to a page,
-with page dots for up to three pages. Enabled layers lead. Within each group,
-Flights, Satellites and Cameras have priority, followed by the most recent
-counts. A tile uses a provider-wide count when available. A layer that is on
+With nothing selected, Context shows positive layer counts, and 0 for a layer
+that is on and has none, four to a page, with page dots for up to three pages.
+Enabled layers lead. Within each group, Flights, Satellites and Cameras have
+priority, followed by the most recent counts. A tile uses a provider-wide count
+when available. A layer that is on
 and whose snapshot says it covers the whole world (`loadedCountArea` null, the
 live source contract's worldwide coverage) shows that snapshot's count (every
 record, before category chips or another layer hide any) and time instead, so its

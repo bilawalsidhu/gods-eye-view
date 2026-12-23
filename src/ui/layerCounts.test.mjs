@@ -938,3 +938,20 @@ test('an enabling layer uses its live count or worldwide summary as an On tile',
     ],
   );
 });
+
+test('a layer that is on keeps its tile at zero, unless its feed is in trouble', () => {
+  const tilesAt = (tone) =>
+    selectCountTiles(
+      [{ id: 'bikeshare', enabled: true, stats: { count: 0 } }],
+      {
+        worldwide: {},
+        recent: () => null,
+        now: 2000,
+        toneOf: () => tone,
+        kindOf: () => 'items',
+      },
+    ).map(({ id, count }) => [id, count]);
+  assert.deepEqual(tilesAt('nominal'), [['bikeshare', 0]]);
+  assert.deepEqual(tilesAt('loading'), [['bikeshare', 0]]);
+  assert.deepEqual(tilesAt('unavailable'), []);
+});
