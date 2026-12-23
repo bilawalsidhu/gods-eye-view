@@ -279,6 +279,7 @@ export function createStubRenderer(options = {}) {
   camera.setViewRectangle(viewRectangle);
   if (capabilities.has('followFrame'))
     camera.port.followFrame = camera.eyeFrame;
+  if (!capabilities.has('followLift')) delete camera.port.followLift;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
   if (capabilities.has('eyeHeight'))

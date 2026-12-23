@@ -121,6 +121,7 @@ function fixture({
   windowRef,
   canStepBack,
   stepBack,
+  onSheetCover,
 } = {}) {
   const document = new EventTarget();
   document.ids = new Map();
@@ -217,6 +218,7 @@ function fixture({
     windowRef,
     canStepBack,
     stepBack,
+    onSheetCover,
     matchMedia: () => media,
     MutationObserverImpl: FakeMutationObserver,
     ResizeObserverImpl: null,
@@ -769,7 +771,8 @@ test("a place card's line, figures and lists take the full width of the phone ca
     new URL('./styles/mobile-shell.css', import.meta.url),
     'utf8',
   ).replace(/\s+/g, ' ');
-  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const selector =
+    'body.mobile-shell #entity-card > .place-details--ordered > * {';
   const start = css.indexOf(selector);
   assert.notEqual(start, -1, 'missing rule for the place card wrappers');
   const block = css.slice(start, css.indexOf('}', start));
@@ -1040,6 +1043,61 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
     assert.equal(inset(), undefined);
   } finally {
     globalThis.innerHeight = innerHeight;
+  }
+});
+
+test('the shell says how much of the screen the open sheet covers', () => {
+  const { innerHeight, getComputedStyle } = globalThis;
+  const windowRef = new EventTarget();
+  const covers = [];
+  let top = 380;
+  try {
+    globalThis.innerHeight = 800;
+    // The stylesheet's part: a rail shows only while its sheet is open.
+    let body = null;
+    globalThis.getComputedStyle = (node) => ({
+      display:
+        (node.id === 'right-context-rail' &&
+          body?.getAttribute('data-mobile-sheet') === 'context') ||
+        (node.id === 'left-panel-stack' &&
+          body?.getAttribute('data-mobile-sheet') === 'layers')
+          ? 'flex'
+          : 'none',
+    });
+    const { document, shell, resize } = fixture({
+      windowRef,
+      onSheetCover: (share) => covers.push(share),
+    });
+    body = document.body;
+    document.getElementById('right-context-rail').getBoundingClientRect =
+      () => ({ top, height: 742 - top });
+    document.getElementById('left-panel-stack').getBoundingClientRect = () => ({
+      top,
+      height: 742 - top,
+    });
+    assert.deepEqual(covers, [], 'none open, nothing to say');
+    shell.setSheet('context');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    // Another sheet as tall is said again: a host may lay the map out for it.
+    shell.setSheet('layers');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    shell.setSheet('context');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    // The window changed height under a sheet that kept its own.
+    globalThis.innerHeight = 600;
+    top = 180;
+    windowRef.dispatchEvent(new Event('resize'));
+    assert.deepEqual(covers.splice(0), [0.7]);
+    shell.setSheet(null);
+    assert.deepEqual(covers.splice(0), [0]);
+    shell.setSheet('context');
+    covers.length = 0;
+    resize(false);
+    assert.equal(covers.at(-1), 0, 'none on a desktop width');
+    shell.destroy();
+  } finally {
+    globalThis.innerHeight = innerHeight;
+    globalThis.getComputedStyle = getComputedStyle;
   }
 });
 
