@@ -3316,6 +3316,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refreshLayer,
     publishInspectorRows,
     publishViewWeather,
+    refreshViewWeather: () => shell.value?.refreshViewWeather?.(),
     publishViewImagery,
     openViewImagery,
     flyToPose,

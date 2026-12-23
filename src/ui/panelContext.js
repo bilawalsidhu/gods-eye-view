@@ -1760,6 +1760,7 @@ async function buildPanelContext(cards, options) {
   );
   const hideWeather =
     query ||
+    published?.failed ||
     !cards.scopeTier ||
     cards.scopeTier.globe ||
     (anyOn && !showsPointWeather(cards.scopeTier));

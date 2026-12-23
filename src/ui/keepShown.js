@@ -131,7 +131,6 @@ export const LAYER_CARD_FIELDS = Object.freeze([
   'tone',
   'toneText',
   'headline',
-  'stateWord',
   'scopeText',
   'scope',
   'count',
