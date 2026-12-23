@@ -1,3 +1,4 @@
+import { attachStarship } from '../starship/live.js';
 import { createApplicationOperations } from './operations.js';
 import { registerDataCredits } from '../data/dataCredits.js';
 import { selectionZoomAnchor } from '../data/selectionZoomAnchor.js';
@@ -163,6 +164,9 @@ export async function createApplicationScene({
   // Deferred after the renderer, so it is released before the renderer goes.
   const input = inputFor(viewer);
   defer(() => input.destroy());
+  // A live Starship flight, while the server relays one (off unless the
+  // operator sets STARSHIP_FEED_URL; see src/starship/live.js).
+  defer(attachStarship(viewer));
   // Ctrl+wheel and trackpad pinches zoom the globe, not the page.
   const { controls } = renderer.camera;
   if (!controls.zoomInputs.includes('ctrlWheel'))

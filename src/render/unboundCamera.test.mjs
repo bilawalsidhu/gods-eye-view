@@ -235,6 +235,9 @@ const DRAW_FROM_CALLER = new Set([
   './layers/rail/route-display',
   './layers/rail/selection',
   './layers/rail/viewport',
+  // The scene binds the renderer it creates before it attaches the live
+  // Starship layer (`src/starship/live.js`), which draws through `drawOf`.
+  './application/scene',
 ]);
 
 /**

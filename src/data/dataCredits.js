@@ -122,6 +122,19 @@ export const DATA_CREDITS = [
       '(CC BY 4.0) and eoPortal',
   },
   {
+    key: 'stardash-starship',
+    html:
+      'Starship flights (where switched on): ' +
+      '<a href="https://stardash.live/" target="_blank" rel="noopener">stardash.live</a>',
+  },
+  {
+    key: 'starship-block3-model',
+    html:
+      'Starship models: ' +
+      '<a href="https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2" target="_blank" rel="noopener">SpaceX Starship Block 3</a> ' +
+      'by Clarence365 (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), reduced',
+  },
+  {
     key: 'nasa-iss-telemetry',
     html: 'ISS joint telemetry (where switched on): NASA ISSLive, via Lightstreamer',
   },

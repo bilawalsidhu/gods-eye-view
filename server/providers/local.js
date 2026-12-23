@@ -7,6 +7,8 @@ import {
   rocketLaunchesProxy,
 } from './space.js';
 import { issTelemetryProxy } from './space/issTelemetry.js';
+// Live Starship relay (off unless STARSHIP_FEED_URL is set).
+import { starshipProxy } from './space/starship.js';
 import { tomtomProxy } from './traffic.js';
 import { firmsProxy } from './firms.js';
 import { terrainHeightsProxy } from './terrain.js';
@@ -70,6 +72,7 @@ function localProviderPlugins({
     withCount('satellites', celestrakProxy()),
     amateurSatellitesProxy(),
     issTelemetryProxy(),
+    starshipProxy(),
     tomtomProxy(),
     withCount('local-firms', firmsProxy()),
     rocketLaunchesProxy(),
