@@ -723,6 +723,70 @@ test('a regional feed whose circle holds the whole country gives its count besid
   runner.dispose();
 });
 
+test('a follow-up is judged by the load its records came from, not the one on the map since', async () => {
+  const region = { kind: 'region', name: 'Fixture Land' };
+  const note = 'the flights layer loads by viewport';
+  const worldwide = () => ({
+    count: 3,
+    lastUpdate: Date.now(),
+    loadedCountArea: null,
+  });
+  const covering = regionalStats(37.75, -122.25);
+  const partial = regionalStats(37.75, -127.5);
+  for (const [name, first, then, scope, followScope, expected] of [
+    ['a covering circle', covering, covering, region, undefined, undefined],
+    [
+      'worldwide, then regional',
+      worldwide,
+      partial,
+      region,
+      undefined,
+      undefined,
+    ],
+    [
+      'worldwide, then regional, narrowed',
+      worldwide,
+      partial,
+      { kind: 'anywhere' },
+      region,
+      undefined,
+    ],
+    [
+      'part of the area, then worldwide',
+      partial,
+      worldwide,
+      region,
+      undefined,
+      note,
+    ],
+    [
+      'anywhere in a regional load, then worldwide',
+      partial,
+      worldwide,
+      { kind: 'anywhere' },
+      region,
+      note,
+    ],
+  ]) {
+    let stats = first;
+    const runner = await loadedInFixtureLand('flights', 'Flights', () =>
+      stats(),
+    );
+    const asked = await runner('analyst_query', { layers: ['flights'], scope });
+    assert.equal(asked.ok, true, asked.error);
+    stats = then;
+    for (const turn of ['first', 'second']) {
+      const followed = await runner('analyst_query', {
+        followUp: true,
+        ...(followScope && turn === 'first' ? { scope: followScope } : {}),
+      });
+      assert.equal(followed.count, 2, followed.error);
+      assert.equal(followed.coverage.note, expected, `${name}, ${turn}`);
+    }
+    runner.dispose();
+  }
+});
+
 test('a flights count inside an outline its load covers is whole: no note, no feed asked', async () => {
   const loaded = { count: 3, lastUpdate: Date.now() };
   for (const [load, getStats] of [

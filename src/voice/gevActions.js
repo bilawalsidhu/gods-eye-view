@@ -10387,8 +10387,8 @@ const AREA_SCOPE_KINDS = new Set(['region', 'area', 'drawn', 'annotation']);
  * Whether what Flights loaded reaches over a whole outline, wherever the
  * view is: its snapshot is worldwide, as the live feed's is, or the circle
  * its regional fallback loaded (`loadedCountArea`) holds the whole outline.
- * False when the snapshot's coverage or the outline (a follow-up's) is not
- * known.
+ * False when the snapshot's coverage is not known, or the outline is not
+ * known (a follow-up that keeps its area has none: `rememberedFlightsLoad`).
  * @param {object|undefined} stats The layer's getStats, as the count was made.
  * @param {object|null} outline The scope the engine resolved.
  * @returns {boolean}
@@ -10439,6 +10439,13 @@ function isViewportScopedAnalystResult(args, coverage, flightsCover) {
   );
 }
 
+/**
+ * What the answer each engine remembers counted from Flights: the layer's
+ * stats then, and whether that load covered the scope. A follow-up counts
+ * those records, not what has loaded since.
+ */
+const rememberedFlightsLoad = new WeakMap();
+
 async function runAnalystQuery(
   analystEngine,
   dataManager,
@@ -10459,10 +10466,14 @@ async function runAnalystQuery(
   let entityWindow = null;
   let executionMeta = null;
   // Read with the records: resolving the outline takes time, and a poll that
-  // lands meanwhile may cover another area.
-  const flightsStats = dataManager.layers
-    ?.get?.('flights')
-    ?.module?.getStats?.();
+  // lands meanwhile may cover another area. A follow-up's records came with
+  // the load remembered for them.
+  const remembered = args.followUp
+    ? rememberedFlightsLoad.get(analystEngine)
+    : null;
+  const flightsStats = remembered
+    ? remembered.stats
+    : dataManager.layers?.get?.('flights')?.module?.getStats?.();
   const result = await analystEngine.query(
     {
       layers: Array.isArray(args.layers) ? args.layers : undefined,
@@ -10597,10 +10608,14 @@ async function runAnalystQuery(
   // say the same of their region and area counts, and Flights does when its
   // load does not cover the area.
   const scopeKind = effectiveAnalystScopeKind(args, result.coverage);
-  const flightsCover = flightsCoverOutline(
-    flightsStats,
-    executionMeta?.resolvedScope,
-  );
+  // Narrowing a set that was whole leaves it whole.
+  const flightsCover =
+    remembered?.covered === true ||
+    flightsCoverOutline(flightsStats, executionMeta?.resolvedScope);
+  rememberedFlightsLoad.set(analystEngine, {
+    stats: flightsStats,
+    covered: flightsCover,
+  });
   const viewportScoped = isViewportScopedAnalystResult(
     args,
     result.coverage,
