@@ -177,11 +177,14 @@ test('an image wider than a band goes a row at a time', () => {
 
 test('rows skipped are reset when an upload throws', () => {
   const { gl, state, named } = recordingGl();
+  let sent = 0;
   const thrower = new Proxy(gl, {
     get(target, key) {
       if (key === 'texSubImage2D')
-        return () => {
-          throw new Error('lost');
+        return (...args) => {
+          // The second band: rows are being skipped by then.
+          if (++sent === 2) throw new Error('lost');
+          return target.texSubImage2D(...args);
         };
       return target[key];
     },
@@ -197,6 +200,7 @@ test('rows skipped are reset when an upload throws', () => {
       ),
     /lost/,
   );
+  assert.equal(sent, 2);
   assert.equal(state.get(named.UNPACK_SKIP_ROWS), 0);
 });
 
@@ -257,8 +261,10 @@ test('on WebGL 2 each cube face goes in bands into its own face', (t) => {
     names.map((name) => [name, image(2048, 2048)]),
   );
   const cubeMap = imageCubeMap(fakeContext(gl), faces);
+  const made = calls.filter((c) => c[0] === 'texImage2D');
+  assert.equal(made.length, 6, 'each face is made once');
   assert.ok(
-    calls.filter((c) => c[0] === 'texImage2D').every((c) => c.at(-1) === null),
+    made.every((c) => c.at(-1) === null),
     'every face is made with no pixels',
   );
   const perFace = bandRows(2048);
