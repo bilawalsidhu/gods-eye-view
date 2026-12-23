@@ -4,6 +4,7 @@ import { composeCatalog, coreTools } from '../index.js';
 import { airlineDesignator } from './aviation.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
 import { createMcpServer } from '../mcp/index.js';
+import { createBundledOutlineService } from '../outlines.js';
 import { createToolServices } from '../services.js';
 
 const record = (id, latitude, longitude, extra = {}) => ({
@@ -455,6 +456,210 @@ test('a count for a place name says it is over a box around the place', async ()
   });
 });
 
+test('a count for a country is kept by its outline, and says so', async () => {
+  const result = await composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: feed(overSwedenAndCopenhagen),
+      places: sweden,
+      outlines: createBundledOutlineService(),
+    },
+  }).call('aircraft_in_area', {
+    area: { place: 'Sweden' },
+    group_by: 'type_code',
+  });
+  assert.equal(
+    result.summary,
+    '1 aircraft in the Natural Earth outline of Sweden; no type reported.',
+  );
+  assert.deepEqual(
+    result.data.rows.map((row) => row.id),
+    ['swe001'],
+  );
+  const { bbox, ...countedOver } = result.data.counted_over;
+  assert.deepEqual(countedOver, {
+    kind: 'place_outline',
+    place: 'Sweden',
+    source: 'Natural Earth',
+    area_id: 'ne:country:sweden-sweden',
+    level: 'country',
+  });
+  // The outline's own box, not the geocoder's.
+  assert.equal(bbox.length, 4);
+  assert.notDeepEqual(bbox, [10.6, 55.1, 24.2, 69.1]);
+});
+
+/** A place service that puts every name at one point with one box. */
+const placedAt = (name, point, bounds, types) => ({
+  resolve: async () => ({ name, bounds, point, ...(types ? { types } : {}) }),
+});
+const idsIn = async (place, places, records) => {
+  const result = await composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: feed(records),
+      places,
+      outlines: createBundledOutlineService(),
+    },
+  }).call('aircraft_in_area', { area: { place } });
+  return {
+    ids: result.data.rows.map((row) => row.id).sort(),
+    kind: result.data.counted_over.kind,
+  };
+};
+
+test('an outline keeps exclaves and far parts the box leaves out, across the antimeridian', async () => {
+  // The geocoder's box is the mainland; the outline has every part.
+  const russia = placedAt(
+    'Russia',
+    { lat: 61.5, lon: 105.3 },
+    { west: 27, south: 41, east: 170, north: 78 },
+  );
+  assert.deepEqual(
+    await idsIn('Russia', russia, [
+      record('moscow', 55.75, 37.62),
+      // The Kaliningrad exclave, west of the box.
+      record('kaliningrad', 54.71, 20.51),
+      // Chukotka, east of 180°.
+      record('chukotka', 65.58, -171.0),
+      // Alaska, across the strait.
+      record('nome', 64.5, -165.4),
+      // Kazakhstan, inside the box.
+      record('astana', 51.13, 71.43),
+    ]),
+    { ids: ['chukotka', 'kaliningrad', 'moscow'], kind: 'place_outline' },
+  );
+});
+
+test('an outline leaves out a country it encloses', async () => {
+  const southAfrica = placedAt(
+    'South Africa',
+    { lat: -30.6, lon: 22.9 },
+    { west: 16.3, south: -34.9, east: 32.9, north: -22.1 },
+  );
+  assert.deepEqual(
+    await idsIn('South Africa', southAfrica, [
+      record('johannesburg', -26.2, 28.05),
+      // Lesotho is a hole in South Africa's outline.
+      record('maseru', -29.31, 27.48),
+    ]),
+    { ids: ['johannesburg'], kind: 'place_outline' },
+  );
+});
+
+test('a place with no bundled outline, or one the geocoder put elsewhere, keeps the box', async () => {
+  const outlines = createBundledOutlineService();
+  const count = async (place, places) =>
+    (
+      await composeCatalog({
+        tools: coreTools,
+        services: { aircraft: feed(overSwedenAndCopenhagen), places, outlines },
+      }).call('aircraft_in_area', { area: { place } })
+    ).data.counted_over;
+  // A city: the packs have countries, states and named natural regions.
+  const copenhagen = placedAt(
+    'Copenhagen',
+    { lat: 55.68, lon: 12.57 },
+    { west: 12.4, south: 55.5, east: 12.8, north: 55.8 },
+  );
+  assert.deepEqual(await count('Copenhagen', copenhagen), {
+    kind: 'place_box',
+    place: 'Copenhagen',
+    bbox: [12.4, 55.5, 12.8, 55.8],
+  });
+  // The geocoder's "Sweden" is a place far from the country of that name.
+  const elsewhere = placedAt(
+    'Sweden, Maine',
+    { lat: 44.13, lon: -70.82 },
+    { west: -70.9, south: 44.05, east: -70.75, north: 44.2 },
+  );
+  assert.equal((await count('Sweden', elsewhere)).kind, 'place_box');
+  // A name two countries or states share is the one the geocoder chose.
+  const georgiaState = placedAt(
+    'Georgia, USA',
+    { lat: 32.17, lon: -82.9 },
+    { west: -85.6, south: 30.36, east: -80.84, north: 35.0 },
+  );
+  const { bbox, ...chosen } = await count('Georgia', georgiaState);
+  assert.deepEqual(chosen, {
+    kind: 'place_outline',
+    place: 'Georgia',
+    country: 'United States of America',
+    source: 'Natural Earth',
+    area_id: 'ne:state:united-states-of-america-georgia-ga',
+    level: 'admin1',
+  });
+  assert.equal(bbox.length, 4);
+});
+
+test('a state or province is named with its country', async () => {
+  const texas = placedAt(
+    'Texas, USA',
+    { lat: 31.97, lon: -99.9 },
+    { west: -106.65, south: 25.84, east: -93.51, north: 36.5 },
+  );
+  const result = await composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: feed([record('austin', 30.27, -97.74)]),
+      places: texas,
+      outlines: createBundledOutlineService(),
+    },
+  }).call('aircraft_in_area', { area: { place: 'Texas' } });
+  assert.equal(
+    result.summary,
+    '1 aircraft in the Natural Earth outline of Texas, United States of America.',
+  );
+});
+
+test('a city that shares a name with its state keeps the box, as the geocoder types it', async () => {
+  const outlines = createBundledOutlineService();
+  const point = { lat: 40.71, lon: -74.01 };
+  const city = { west: -74.26, south: 40.48, east: -73.7, north: 40.92 };
+  const state = { west: -79.76, south: 40.48, east: -71.78, north: 45.02 };
+  const overNewYork = [
+    record('manhattan', 40.78, -73.97),
+    record('buffalo', 42.89, -78.88),
+  ];
+  const ask = async (places) => {
+    const result = await composeCatalog({
+      tools: coreTools,
+      services: { aircraft: feed(overNewYork), places, outlines },
+    }).call('aircraft_in_area', { area: { place: 'New York' } });
+    return {
+      summary: result.summary,
+      ids: result.data.rows.map((row) => row.id).sort(),
+    };
+  };
+  assert.deepEqual(
+    await ask(
+      placedAt('New York, NY, USA', point, city, ['locality', 'political']),
+    ),
+    {
+      summary: '1 aircraft in a box around New York, NY, USA, not its outline.',
+      ids: ['manhattan'],
+    },
+  );
+  assert.deepEqual(
+    await ask(
+      placedAt('New York, USA', point, state, [
+        'administrative_area_level_1',
+        'political',
+      ]),
+    ),
+    {
+      summary:
+        '2 aircraft in the Natural Earth outline of New York, United States of America.',
+      ids: ['buffalo', 'manhattan'],
+    },
+  );
+  // A geocoder that does not type its places: the name and the point decide.
+  assert.deepEqual((await ask(placedAt('New York', point, state))).ids, [
+    'buffalo',
+    'manhattan',
+  ]);
+});
+
 test('a count for a box or a radius names that area as given', async () => {
   const catalog = composeCatalog({
     tools: coreTools,
@@ -480,13 +685,13 @@ test('a count for a box or a radius names that area as given', async () => {
   });
 });
 
-test('the tool tells its caller that a place name is counted over a box', () => {
+test('the tool tells its caller when a place name is counted inside its outline and when over a box', () => {
   const { description } = coreTools.find(
     (tool) => tool.name === 'aircraft_in_area',
   );
   assert.match(
     description,
-    /place name is counted over a box around it, not its outline; say so in the answer/,
+    /A country, a state or province, or a named sea or natural region is counted inside its outline; any other place name over a box around it, not its outline\. counted_over and the summary say which; say so in the answer\./,
   );
 });
 
