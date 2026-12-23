@@ -100,7 +100,12 @@ test('keyless CONAE ingestion exposes partial provider failures and correct sele
   };
   const components = {
     model,
-    rendering: { renderCurrentLod() {} },
+    rendering: {
+      renderCurrentLod() {},
+      resetShownMemo() {},
+      holdFireNews() {},
+      releaseFireNews() {},
+    },
     selection: {},
   };
   const config = {

@@ -64,13 +64,6 @@ function packCellKey(col, row) {
   return (clampCell(col) << 15) | clampCell(row);
 }
 
-/** Mix a 30-bit cell key using integer multiplication (zero HeapNumber alloc). */
-function mixCellKey(key) {
-  let h = Math.imul(key ^ 0x9e3779b1, 0x85ebca6b);
-  h ^= h >>> 13;
-  return h;
-}
-
 /**
  * Reusable zero-allocation screen-space overlap thinner for hot flight ticks.
  *
@@ -176,7 +169,12 @@ export function createAircraftOverlapThinner() {
   }
 
   function findSlot(key) {
-    let slot = mixCellKey(key) & tableMask;
+    // The cell key mixed by integer multiplication, then masked here: the
+    // mix is a full 32-bit integer, which a 31-bit Smi V8 (Chrome's) would
+    // box as a heap number had a call returned it.
+    let mixed = Math.imul(key ^ 0x9e3779b1, 0x85ebca6b);
+    mixed ^= mixed >>> 13;
+    let slot = mixed & tableMask;
     while (cellGen[slot] === gen && cellKeys[slot] !== key) {
       slot = (slot + 1) & tableMask;
     }

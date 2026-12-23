@@ -24,6 +24,23 @@ import { unboundDrawPart } from './draw.js';
 import { drawHitOf } from './drawHit.js';
 import { rememberPick } from './pickMemo.js';
 import { createSceneOcclusionTest } from './sceneOcclusionProbe.js';
+import {
+  createDepthReadback,
+  depthReadbackSupported,
+} from './depthReadback.js';
+
+/** Each query port's own teardown (`disposeCesiumQuery`). */
+const teardowns = new WeakMap();
+
+/**
+ * Stop a query port made by `createCesiumQuery`: its pending
+ * `pickPositionsAsync` reads resolve null and free what they hold on the GPU,
+ * and later calls answer null.
+ * @param {import('../contract/query').QueryPort} query
+ */
+export function disposeCesiumQuery(query) {
+  teardowns.get(query)?.();
+}
 
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
 const DRILL_DEPTH = 16;
@@ -245,6 +262,9 @@ export function createCesiumQuery({
 
   const heights = () => heightsFor(scene);
   const can = (capability) => capabilities.has(capability);
+  /** `pickPositionsAsync`'s reads, made on first use. */
+  let depthReadback = null;
+  let disposed = false;
   const globeShown = () => Boolean(scene.globe?.show);
 
   /**
@@ -719,9 +739,50 @@ export function createCesiumQuery({
         : null;
     },
   };
+  // Present exactly with the capability, as the contract types it.
+  if (can('pickPosition')) {
+    const pickPositionsAsync = (points) => {
+      if (disposed || !can('pickPosition') || !depthReadbackSupported(scene))
+        return null;
+      depthReadback ??= createDepthReadback(scene);
+      const attempt = (pick) => {
+        try {
+          return pick();
+        } catch {
+          return null;
+        }
+      };
+      // The ellipsoid and globe picks a caller falls back to, taken with the
+      // camera of the frame the depth comes from. A finite ellipsoid hit is
+      // on the surface, so the globe is asked only where the ellipsoid misses.
+      const surfaces = (x, y) => {
+        const ellipsoid = attempt(() => query.pickEllipsoid(x, y));
+        return {
+          ellipsoid,
+          globe: finite(ellipsoid)
+            ? null
+            : attempt(() => query.pickGlobe(query.pickRay(x, y))),
+        };
+      };
+      return depthReadback.read(points, surfaces).then(
+        (answers) =>
+          answers?.map(({ position, ellipsoid, globe }) => ({
+            position: ecef(position),
+            ellipsoid,
+            globe,
+          })) ?? null,
+      );
+    };
+    query.pickPositionsAsync = pickPositionsAsync;
+  }
   // Only where the scene keeps the depth it tests against.
   if (can('occlusionTest'))
     query.occlusionTest = () => createSceneOcclusionTest(scene);
+  teardowns.set(query, () => {
+    disposed = true;
+    depthReadback?.destroy();
+    depthReadback = null;
+  });
   return query;
 }
 
@@ -754,5 +815,5 @@ provideUnboundQuery((viewer) => {
     },
     capabilities: new Set(queryCapabilities(scene)),
   });
-  return { port, dispose() {} };
+  return { port, dispose: () => disposeCesiumQuery(port) };
 });

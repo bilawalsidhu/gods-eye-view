@@ -6,8 +6,9 @@
  * to another area or goes. `api.setAttention(on)` shows a dot on the Areas
  * tab ("something new here") until the application clears it.
  * `layerDetail(layerId)` gives how a layer's row in What's inside now opens:
- * `{ fields?, row?, component? }` (see src/data/areaLayerDetail.js), or null
- * for Core's plain list of the items. `component` is drawn in the opened row
+ * `{ fields?, row?, action?, component? }` (see src/data/areaLayerDetail.js),
+ * or null for Core's plain list of the items. `action` is a button at the
+ * list's head that gets the items listed. `component` is drawn in the opened row
  * in place of bars and list, with `{ records, geometry, area, layerId }`
  * (`area` is `{ id, source, title }`). `destroy`
  * takes them all away.

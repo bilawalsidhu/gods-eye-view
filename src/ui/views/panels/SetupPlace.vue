@@ -95,6 +95,11 @@ function onKeydown(event) {
 }
 
 const pickLabel = computed(() => t('Pick {name} on the globe', { name: props.label }));
+// A touch screen has no clicks: there the waiting pick says what the pick button says.
+const touchOnly = globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches === true;
+const pickingHint = computed(() =>
+  touchOnly ? pickLabel.value : t('Click the globe to place {name}.', { name: props.label }),
+);
 </script>
 
 <template>
@@ -138,7 +143,7 @@ const pickLabel = computed(() => t('Pick {name} on the globe', { name: props.lab
     </div>
   </div>
   <p v-if="picking" class="run-setup__drawing" role="status" data-place-picking>
-    {{ t('Click the globe to place {name}.', { name: label }) }}
+    {{ pickingHint }}
     <UiButton class="run-setup__cancel-drawing" data-setup-action="cancel-pick" @click="emit('cancel-pick')">{{ t('Cancel') }}</UiButton>
   </p>
 </template>

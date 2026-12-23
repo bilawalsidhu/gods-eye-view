@@ -43,7 +43,12 @@ function fixture() {
     layerState: state,
     services: { context: { clearSelectedEntityContextForLayer() {} } },
     components: {
-      rendering: { renderCurrentLod() {} },
+      rendering: {
+        renderCurrentLod() {},
+        resetShownMemo() {},
+        holdFireNews() {},
+        releaseFireNews() {},
+      },
       selection: {},
     },
     config: { id: 'firms', source: 'NASA FIRMS' },
