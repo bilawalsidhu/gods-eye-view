@@ -106,11 +106,9 @@ function feedFor(services, military) {
   return services.military;
 }
 
-/** The area a count covered: a box around a place, a box or a circle. */
-function countedOver(given, area) {
+function countedOver(area, isPlace) {
   const bbox = [area.west, area.south, area.east, area.north];
-  if (given.place != null)
-    return { kind: 'place_box', place: area.label, bbox };
+  if (isPlace) return { kind: 'place_box', place: area.label, bbox };
   if (area.center)
     return {
       kind: 'radius',
@@ -182,12 +180,11 @@ export const aircraftInArea = defineTool({
       .map((record) => aircraftRow(record, center))
       .sort((a, b) => a.distance_km - b.distance_km);
     const kind = args.military ? 'military aircraft' : 'aircraft';
-    // A place uses the geocoder's viewport or a small box around its point.
-    // Name the box so the count isn't read as a count inside the outline.
-    const where =
-      args.area.place != null
-        ? `a box around ${area.label}, not its outline`
-        : area.label;
+    const isPlace = args.area.place != null;
+    // Name the box, so the count isn't taken for a count inside the outline.
+    const where = isPlace
+      ? `a box around ${area.label}, not its outline`
+      : area.label;
     // A regional fallback feed covers only part of the world around the
     // area's center; say so rather than imply a worldwide answer.
     const regional = /regional/i.test(snapshot.coverage || '');
@@ -209,7 +206,7 @@ export const aircraftInArea = defineTool({
           area,
           layers: [args.military ? 'military' : 'flights'],
         }),
-        counted_over: countedOver(args.area, area),
+        counted_over: countedOver(area, isPlace),
         ...capRows(rows, args.limit),
         ...(groups ? { breakdown: groups } : {}),
         ...(args.stats

@@ -1188,6 +1188,7 @@ const schemas = [
         where: { type: 'string', enum: ['here', 'selected', 'drawn', 'view'] },
         areaId: { type: 'string' },
         buffer_km: { type: 'number', minimum: -5, maximum: 50 },
+        satellite: { type: 'string', maxLength: 80 },
       },
     },
   },

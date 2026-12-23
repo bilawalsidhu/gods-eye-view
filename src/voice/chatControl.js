@@ -392,7 +392,13 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       ['idle', 'error'].includes(event.state)
     ) {
       revision++;
+      // A sent turn that fails says so in the conversation and keeps the
+      // cards of what it did; a failed connection only sets the status.
+      const failedTurn =
+        typed && event.state === 'error' && busy && !connecting && !stopping;
       busy = false;
+      const results = pendingTurnResults;
+      const toolResults = pendingToolResults;
       resetTurnResults();
       activeCallArgs.clear();
       restoreUnsentQuestion();
@@ -402,6 +408,14 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
           : t('Session ended. Send a message to start a new conversation.');
       setStatus(text);
       finishTyping();
+      if (failedTurn)
+        message(
+          'assistant',
+          text,
+          results.length
+            ? { results: [...results], toolResults: [...toolResults] }
+            : null,
+        );
       if (event.state === 'error' || !replies.size) preview(text);
       sync();
     }

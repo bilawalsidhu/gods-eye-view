@@ -522,3 +522,50 @@ test('a feed that stopped updating reads as its age, within the 44-character lin
     assert.match(line, / AGO$/, line);
   }
 });
+
+test('fusion shows LISTENING before the first local ADS-B message', () => {
+  const radio = { id: 'radio', enabled: true, stats: { lastUpdate: null } };
+  const layers = [
+    {
+      id: 'local-adsb',
+      enabled: true,
+      stats: { receiverListening: true, count: 0, lastUpdate: null },
+    },
+    radio,
+  ];
+  assert.equal(
+    formatHudFusionBusLine(layers),
+    '▸ FUSION: RTL-RX · SDR · LISTENING',
+  );
+  const busy = formatHudFusionBusLine([
+    ...layers,
+    ...['military', 'ais-live-vessels', 'satellites', 'cctv'].map((id) => ({
+      id,
+      enabled: true,
+    })),
+  ]);
+  assert.ok(busy.length <= HUD_MAX_LINE_CHARS, busy);
+  assert.match(busy, /LISTENING$/);
+
+  radio.stats = { error: 'down' };
+  assert.match(formatHudFusionBusLine(layers), /SDR OFFLINE$/);
+
+  radio.stats = { lastUpdate: NOW - 2_000 };
+  assert.match(formatHudFusionBusLine(layers, { now: NOW }), /Δ 02S$/);
+
+  assert.match(
+    formatHudFusionBusLine([
+      {
+        id: 'local-adsb',
+        enabled: false,
+        stats: { receiverListening: true, count: 0, lastUpdate: null },
+      },
+      {
+        id: 'military-installations',
+        enabled: true,
+        stats: { count: 4, lastUpdate: null },
+      },
+    ]),
+    /STATIC$/,
+  );
+});

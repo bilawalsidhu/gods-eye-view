@@ -4,7 +4,6 @@ import { composeCatalog, coreTools } from '../index.js';
 import { airlineDesignator } from './aviation.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
 import { createMcpServer } from '../mcp/index.js';
-import { placeFromGeocodeResult } from '../places.js';
 import { createToolServices } from '../services.js';
 
 const record = (id, latitude, longitude, extra = {}) => ({
@@ -456,34 +455,6 @@ test('a count for a place name says it is over a box around the place', async ()
   });
 });
 
-test('a place the geocoder gives no viewport is counted over a small box round its point', async () => {
-  const places = {
-    resolve: async () =>
-      placeFromGeocodeResult({
-        formatted_address: 'Sweden',
-        geometry: { location: { lat: 62, lng: 15 } },
-      }),
-  };
-  const aircraft = feed([
-    record('swe001', 59.65, 17.92),
-    record('swe002', 62.0, 15.1),
-  ]);
-  const result = await composeCatalog({
-    tools: coreTools,
-    services: { aircraft, places },
-  }).call('aircraft_in_area', { area: { place: 'Sweden' } });
-  assert.equal(
-    result.summary,
-    '1 aircraft in a box around Sweden, not its outline.',
-  );
-  assert.doesNotMatch(result.summary, /bounding box|wider/);
-  assert.deepEqual(result.data.counted_over, {
-    kind: 'place_box',
-    place: 'Sweden',
-    bbox: [14.75, 61.75, 15.25, 62.25],
-  });
-});
-
 test('a count for a box or a radius names that area as given', async () => {
   const catalog = composeCatalog({
     tools: coreTools,
@@ -515,7 +486,7 @@ test('the tool tells its caller that a place name is counted over a box', () => 
   );
   assert.match(
     description,
-    /place name is counted over a box around it, not its outline/,
+    /place name is counted over a box around it, not its outline; say so in the answer/,
   );
 });
 

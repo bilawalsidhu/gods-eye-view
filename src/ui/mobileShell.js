@@ -38,6 +38,13 @@ export {
 export const MOBILE_SHELL_MEDIA_QUERY = '(max-width: 720px)';
 /** On the page root while a phone keyboard covers part of the screen. */
 const KEYBOARD_OPEN_CLASS = 'mobile-keyboard-open';
+/**
+ * With it, while the keyboard has shrunk the window itself (an app's WebView)
+ * rather than only the visual viewport: the tab bar would sit on the keyboard.
+ */
+const KEYBOARD_RESIZED_CLASS = 'mobile-keyboard-resized';
+/** A window this much shorter than its tallest at the same width has a keyboard. */
+const KEYBOARD_MIN_SHRINK = 150;
 export const MOBILE_TABS = Object.freeze([
   Object.freeze({ sheet: 'layers', label: msg('Layers'), icon: 'layers' }),
   // Cameras and street-level photos have no tab of their own: their cards
@@ -104,8 +111,13 @@ function currentSheetOf(body) {
  *   tabs; null once the shell is destroyed.
  * @param {(callback: () => void) => void} [input.afterPublish] Runs a callback
  *   once the sheet and tab bar have rendered, before choosing a focus target.
+ * @param {(share: number) => void} [input.onSheetCover] Hears how much of the
+ *   window's height the open sheet covers, 0 to 1, whenever that or the sheet
+ *   changes; 0 with none open.
  * @param {VisualViewport} [input.visualViewport] What the page shows of the
  *   layout viewport; the part a keyboard covers is the rest.
+ * @param {Window} [input.windowRef] The window whose size a keyboard may
+ *   shrink.
  * @param {() => boolean} [input.canStepBack] Whether the Context sheet's card
  *   has a card to step back to.
  * @param {() => void} [input.stepBack] Steps back to it (a rightward swipe
@@ -121,9 +133,11 @@ export function initMobileShell({
   ResizeObserverImpl = globalThis.ResizeObserver,
   requestFrame = globalThis.requestAnimationFrame?.bind(globalThis),
   onSheetsClosed = () => {},
+  onSheetCover = () => {},
   publish = () => {},
   afterPublish = (callback) => callback(),
   visualViewport = globalThis.visualViewport,
+  windowRef = globalThis,
   canStepBack = () => false,
   stepBack = () => {},
 } = {}) {
@@ -160,6 +174,17 @@ export function initMobileShell({
     body.style.setProperty(name, value);
   };
 
+  let coveredBy = null;
+  let coveredShare = 0;
+  const reportCover = (share) => {
+    // Another sheet as tall may cover another share of the map.
+    const sheet = share > 0 ? currentSheetOf(body) : null;
+    if (share === coveredShare && sheet === coveredBy) return;
+    coveredShare = share;
+    coveredBy = sheet;
+    onSheetCover(share);
+  };
+
   // The required map attribution sits above everything the sheet covers.
   const measureSheet = () => {
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
@@ -178,6 +203,7 @@ export function initMobileShell({
         .map((node) => viewportHeight - node.getBoundingClientRect().top),
     );
     writeVar('--mobile-sheet-cover', `${Math.round(cover)}px`);
+    reportCover(viewportHeight > 0 ? Math.min(1, cover / viewportHeight) : 0);
   };
 
   // A phone keyboard covers the bottom of the layout viewport, where the dock
@@ -187,29 +213,50 @@ export function initMobileShell({
     documentRef.activeElement?.matches?.(
       'input, textarea, [contenteditable]:not([contenteditable="false"])',
     ) ?? false;
+  // An app's WebView shrinks the window itself for the keyboard, so the visual
+  // viewport leaves nothing out: there, a window well short of the tallest
+  // seen at its width is the keyboard's doing. A new width (a rotation) starts
+  // the tallest afresh.
+  let tallest = { width: NaN, height: 0 };
+  const windowShrunk = () => {
+    const width = windowRef.innerWidth || 0;
+    const height = windowRef.innerHeight || 0;
+    if (width !== tallest.width) tallest = { width, height };
+    else tallest.height = Math.max(tallest.height, height);
+    return tallest.height - height > KEYBOARD_MIN_SHRINK;
+  };
   const measureKeyboard = () => {
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
+    const resized = windowShrunk() && editing();
     const covered =
       visualViewport && editing()
-        ? (globalThis.innerHeight || 0) -
+        ? (windowRef.innerHeight || 0) -
           visualViewport.height -
           visualViewport.offsetTop
         : 0;
     const inset = Math.max(0, Math.round(covered));
     writeVar('--mobile-keyboard-inset', `${inset}px`);
     // With a keyboard up the dock and its results take the screen above it;
-    // the top corner buttons step aside (mobile-shell.css).
-    if (inset > 0) body.classList.add(KEYBOARD_OPEN_CLASS);
+    // the top corner buttons step aside, and the tab bar too when it would sit
+    // on the keyboard (mobile-shell.css).
+    if (inset > 0 || resized) body.classList.add(KEYBOARD_OPEN_CLASS);
     else body.classList.remove(KEYBOARD_OPEN_CLASS);
+    if (resized) body.classList.add(KEYBOARD_RESIZED_CLASS);
+    else body.classList.remove(KEYBOARD_RESIZED_CLASS);
   };
   const clearKeyboard = () => {
     written.delete('--mobile-keyboard-inset');
     body.style.removeProperty('--mobile-keyboard-inset');
-    body.classList.remove(KEYBOARD_OPEN_CLASS);
+    body.classList.remove(KEYBOARD_OPEN_CLASS, KEYBOARD_RESIZED_CLASS);
   };
   if (visualViewport) {
     listen(visualViewport, 'resize', measureKeyboard);
     listen(visualViewport, 'scroll', measureKeyboard);
+  }
+  if (typeof windowRef.addEventListener === 'function') {
+    listen(windowRef, 'resize', measureKeyboard);
+    // The sheet can keep its height while the window's changes.
+    listen(windowRef, 'resize', measureSheet);
   }
   listen(documentRef, 'focusin', measureKeyboard);
   listen(documentRef, 'focusout', () => requestFrame?.(measureKeyboard));
@@ -291,12 +338,17 @@ export function initMobileShell({
     );
   };
 
+  // A press is down or its click has yet to come, and a sheet opened meanwhile.
+  let pressing = false;
+  let openedByPress = false;
+
   const setSheet = (requested) => {
     swipe = null;
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
     const sheet = sheetBlocked(body) ? null : requested;
     const previous = currentSheetOf(body);
     if (previous === sheet) return;
+    if (sheet && pressing) openedByPress = true;
     if (!previous) {
       focusReturns += 1;
       borrowed = { before: panelStates(), applied: panelStates() };
@@ -376,6 +428,7 @@ export function initMobileShell({
       setSheet(null);
       body.classList.remove(MOBILE_SHELL_CLASS);
       present(null);
+      reportCover(0);
       resize?.disconnect();
       clearKeyboard();
       if (viewport && viewportContent !== null)
@@ -394,10 +447,26 @@ export function initMobileShell({
     removers.push(() => media.removeEventListener('change', onChange));
   }
 
+  // A tap on the map that opens a sheet (a camera picked on the globe) ends with
+  // the browser's click, which lands on the backdrop the sheet just put under
+  // the finger: that click is the tap's, not a press on the backdrop. A click a
+  // script makes has no press of its own and closes the sheet as before.
+  listen(
+    documentRef,
+    'pointerdown',
+    () => {
+      pressing = true;
+      openedByPress = false;
+    },
+    { capture: true, passive: true },
+  );
   listen(documentRef, 'click', (event) => {
     const target = event.target;
+    const endsOpeningPress = openedByPress;
+    pressing = false;
+    openedByPress = false;
     if (target?.id === 'mobile-sheet-backdrop') {
-      setSheet(null);
+      if (!endsOpeningPress) setSheet(null);
       return;
     }
     const button = target?.closest?.('[data-mobile-sheet]');
@@ -582,6 +651,7 @@ export function initMobileShell({
       body.removeAttribute(MOBILE_SHEET_ATTR);
       body.style.removeProperty('--mobile-sheet-height');
       body.style.removeProperty('--mobile-sheet-cover');
+      reportCover(0);
       clearKeyboard();
       if (viewport && viewportContent !== null)
         viewport.setAttribute('content', viewportContent);

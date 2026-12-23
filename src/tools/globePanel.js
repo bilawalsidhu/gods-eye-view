@@ -16,8 +16,8 @@ export const PANEL_WORKER_PRELUDE_PATH = 'cesium/worker-prelude.js';
  * Sites the app's browser code loads from directly: map imagery, 3D tiles,
  * terrain, fonts, and Street Level's Mapillary Graph API and image CDN (its
  * coverage tiles come through the app's server), Google Street View,
- * KartaView and Panoramax. Everything from the app's own server comes
- * through the MCP server.
+ * KartaView and Panoramax, and Recent Imagery's NASA and Sentinel-2 sources.
+ * Everything from the app's own server comes through the MCP server.
  */
 const PROVIDER_ORIGINS = Object.freeze([
   'https://tile.googleapis.com',
@@ -35,6 +35,15 @@ const PROVIDER_ORIGINS = Object.freeze([
   'https://tile.openstreetmap.org',
   'https://tiles.openfreemap.org',
   'https://gibs.earthdata.nasa.gov',
+  // Recent Imagery: NASA GIBS tiles, the granule catalog and the day
+  // pictures, then the Sentinel-2 catalog and its image files.
+  'https://gibs-a.earthdata.nasa.gov',
+  'https://gibs-b.earthdata.nasa.gov',
+  'https://gibs-c.earthdata.nasa.gov',
+  'https://cmr.earthdata.nasa.gov',
+  'https://wvs.earthdata.nasa.gov',
+  'https://earth-search.aws.element84.com',
+  'https://sentinel-cogs.s3.us-west-2.amazonaws.com',
   'https://fonts.googleapis.com',
   'https://fonts.gstatic.com',
   'https://graph.mapillary.com',

@@ -14,6 +14,7 @@ import { VESSEL_KINDS } from './vesselTypes.js';
 
 const SHEET = Object.freeze({
   image: `/sprites/${manifest.image}`,
+  halfImage: `/sprites/${manifest.halfImage}`,
   cellPx: manifest.cellPx,
   columns: manifest.columns,
   rows: manifest.rows,
@@ -128,6 +129,7 @@ export function registerVesselViews(
     drawPort.views(VESSEL_VIEWS.id, {
       ...sheet,
       image: resolveAsset(sheet.image),
+      halfImage: resolveAsset(sheet.halfImage),
     });
     registered.add(drawPort);
   }

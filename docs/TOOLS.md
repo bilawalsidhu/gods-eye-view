@@ -237,12 +237,25 @@ minutes (an older one, such as a host remounting the panel, only arms);
 KartaView and Panoramax, which do not bill per image, open at once. A link
 that follows an entity ignores `sl`.
 
+A view with the `recent-imagery` layer on can name its area and up to two
+picked days: `recent_imagery` is `{ west, south, east, north, days }` in
+degrees, with days as the layer names them (`S30:2026-09-28`; products `S2`,
+`S30`, `L30` and `VIIRS`). One day shows alone, two open side by side (A / B),
+and none lets the layer pick. `get_recent_imagery` answers with the area it
+searched and the day it shows. Links carry it in the layer's own options
+(`w`, `s`, `e`, `n`, `a`, `b`, `m`), so there is no new parameter. `createView`
+leaves out an area a link cannot carry and days that do not exist, and the
+layer still refuses an area over 1,000 km. A view posted into the embedded app
+sets them before the layer turns on (`recentImageryOptions`), without saving
+them as the visitor's choice.
+
 Tools take a view as `VIEW_ARGUMENTS`: an `area` to frame from above, or a
 `camera`, plus `layers`, `style`, `map`, `follow`, `annotations` and
 `street_level`. A tilted camera over an area looks at its center from behind;
 camera fields given with an area override its framing. A passed-through
 view's `street_level` point moves with a new `area` or camera position (a
-turned camera keeps it). `resolveViewArguments` turns them into a view. The
+turned camera keeps it); its `recent_imagery` is left out then, and when
+`layers` leaves the layer out. `resolveViewArguments` turns them into a view. The
 app's own links (the address bar, Copy Link, `/share/<code>`) do not carry
 `sl`; see `docs/SHARE-LINK-FORMAT.md`.
 
@@ -272,7 +285,9 @@ MCP server requests the path from the app's server and returns the response,
 compressed and in parts when large.
 The same path works in every host. Only
 map imagery, tiles and fonts load directly, from the providers the
-resource's `csp` lists. `panel_request` refuses Provider Settings
+resource's `csp` lists, Recent Imagery's catalogs and pictures among them
+(NASA CMR, GIBS and Worldview Snapshots, Earth Search and its Sentinel-2
+files, each host by name). `panel_request` refuses Provider Settings
 (`/api/setup`), credential and model endpoints (`/api/realtime`,
 `/api/openai`), `/mcp` and the development server's internal routes, in any
 letter case, encoding or dot suffix.
@@ -405,7 +420,7 @@ and the development server's internal routes. See SECURITY.md.
 | `get_earthquakes`             | `earthquakes`    | USGS M2.5+ events in the last 24 hours, strongest first                                                                                                                                                                                                                                                                                                                                                                       |
 | `get_active_fires`            | `fires`          | NASA FIRMS detections in an area, highest radiative power first                                                                                                                                                                                                                                                                                                                                                               |
 | `get_recent_launches`         | `launches`       | Launch Library 2 launches in the last 30 days, newest first                                                                                                                                                                                                                                                                                                                                                                   |
-| `aircraft_in_area`            | `aircraft`       | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match; a place name is counted over a box around it, not its outline, which the summary and `counted_over` say                                                                                                                                                                               |
+| `aircraft_in_area`            | `aircraft`       | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match; a place name is counted over a box around it, not its outline, as the summary and `counted_over` say                                                                                                                                                                                  |
 | `find_aircraft`               | `aircraft`       | Aircraft anywhere by callsign, ICAO address or registration                                                                                                                                                                                                                                                                                                                                                                   |
 | `get_aircraft_track`          | `aircraft`       | Recent positions of one aircraft, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                                       |
 | `get_aircraft_info`           | `aircraft`       | Aircraft type and registration, and flight route, from adsbdb                                                                                                                                                                                                                                                                                                                                                                 |
