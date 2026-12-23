@@ -5521,5 +5521,6 @@
   },
   "Converted from {system}": "Aus {system} umgerechnet",
   "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
-  "Hidden in windows 640px tall or less": "In Fenstern bis 640px Höhe ausgeblendet"
+  "Hidden in windows 640px tall or less": "In Fenstern bis 640px Höhe ausgeblendet",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Dieser Lauf dauerte länger als {minutes} Minuten und wurde gestoppt. Versuche es erneut oder starte ihn für ein kleineres Gebiet."
 }

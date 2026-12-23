@@ -194,7 +194,7 @@ async function readCatalog(services, group, signal) {
   if (!result.ok)
     throw new ToolError(
       'unavailable',
-      `The ${group} satellite catalog is unavailable (HTTP ${result.status})`,
+      `The satellite list (${group}) could not be read. Try again in a moment.`,
     );
   const entries = parseOrbitalElements(result.text).flatMap((entry) => {
     try {

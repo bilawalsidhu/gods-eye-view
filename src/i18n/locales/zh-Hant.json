@@ -5336,5 +5336,6 @@
   },
   "Converted from {system}": "已從 {system} 轉換",
   "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項",
-  "Hidden in windows 640px tall or less": "在高度不超過 640px 的窗口中隱藏"
+  "Hidden in windows 640px tall or less": "在高度不超過 640px 的窗口中隱藏",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次運行超過 {minutes} 分鐘，已停止。請重試，或在更小的區域上運行。"
 }

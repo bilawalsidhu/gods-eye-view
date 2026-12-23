@@ -409,7 +409,8 @@ test('a pass that never comes is a normal answer, and catalog failures are unava
   });
   await assert.rejects(
     down.call('next_satellite_pass', { location: { lat: 0, lon: 0 } }),
-    (error) => error.code === 'unavailable' && /HTTP 503/.test(error.message),
+    (error) =>
+      error.code === 'unavailable' && /could not be read/.test(error.message),
   );
 });
 
@@ -947,7 +948,7 @@ test('a classified satellite from the amateur observers is found by name and in 
       location: { lat: 0, lon: 0 },
       category: 'classified',
     }),
-    /classified satellite catalog is unavailable/,
+    /satellite list \(classified\) could not be read/,
   );
 });
 
