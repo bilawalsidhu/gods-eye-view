@@ -191,15 +191,40 @@ function resolveImage(image) {
  *  segment's points too when `deep` (a move's, written in place later). */
 function motionOf(item, deep = false) {
   return {
-    pos: item.pos ? { ...item.pos } : undefined,
+    // How it was copied: a deep copy's points are its own, written in place.
+    deep,
+    pos: item.pos ? ownCopy(item.pos) : undefined,
     course: item.course,
     motion: item.motion
       ? deep
-        ? segmentCopy(item.motion)
-        : { ...item.motion }
+        ? ownSegmentCopy(item.motion)
+        : ownCopy(item.motion)
       : undefined,
-    courseGlide: item.courseGlide ? { ...item.courseGlide } : undefined,
+    courseGlide: item.courseGlide ? ownCopy(item.courseGlide) : undefined,
   };
+}
+
+/**
+ * `{ ...value }` in an object of this module's own: an `OwnPoint` for a
+ * point, else an `OwnCopy`. Written in place later, its numbers stay
+ * unboxed whatever other code writes into objects shaped as the one copied.
+ */
+function ownCopy(value) {
+  if (value !== null && typeof value === 'object' && onlyXyz(value))
+    return new OwnPoint(value.x, value.y, value.z);
+  return Object.assign(new OwnCopy(), value);
+}
+
+/** `segmentCopy(motion)` in objects of this module's own (`ownCopy`). */
+function ownSegmentCopy(motion) {
+  const out = new OwnSegment();
+  for (const key in motion) {
+    if (undefinedField(motion, key)) continue;
+    const value = objectField(motion, key);
+    if (value !== null) out[key] = ownCopy(value);
+    else copyField(out, motion, key);
+  }
+  return out;
 }
 
 /**
@@ -214,6 +239,14 @@ function copyFlat(own, value) {
     own.x = value.x;
     own.y = value.y;
     own.z = value.z;
+    return own;
+  }
+  // A place copied into a place: its numbers by name too.
+  const fields = lonLatFields(value);
+  if (own && fields !== 0 && lonLatFields(own) === fields) {
+    own.lon = value.lon;
+    own.lat = value.lat;
+    if (fields === LON_LAT_HEIGHT) own.height = value.height;
     return own;
   }
   if (own) {
@@ -234,11 +267,27 @@ function copyFlat(own, value) {
       }
     }
   }
-  return { ...value };
+  return ownCopy(value);
 }
 
-/** Whether a field's value is copied as it is (not an object of its own). */
-const plainValue = (value) => value === null || typeof value !== 'object';
+/** A point a row keeps of its own (`copyFlat`): x, y and z, nothing else. */
+class OwnPoint {
+  constructor(x, y, z) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+  }
+}
+
+/**
+ * A segment a row keeps of its own (`takeMove`, `ownSegmentCopy`), its
+ * fields copied in (`copyInto`): a class, so its fields are kept apart from
+ * every other object's that starts empty.
+ */
+class OwnSegment {}
+
+/** Any other copy of this module's own (`ownCopy`), fields as copied. */
+class OwnCopy {}
 
 /** `copyFlat` for a course glide: its numbers by name when it has just them. */
 function copyGlide(own, value) {
@@ -263,6 +312,27 @@ function onlyGlide(value) {
   return n === 3;
 }
 
+/** `lonLatFields`: lon and lat, and those with height. */
+const LON_LAT = 2;
+const LON_LAT_HEIGHT = 3;
+
+/**
+ * Whether `value`'s own enumerable fields are lon and lat (`LON_LAT`), or
+ * those and height (`LON_LAT_HEIGHT`), and no others; else 0.
+ */
+function lonLatFields(value) {
+  let n = 0;
+  let height = false;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key === 'height') height = true;
+    else if (key !== 'lon' && key !== 'lat') return 0;
+    n++;
+  }
+  if (height) return n === 3 ? LON_LAT_HEIGHT : 0;
+  return n === 2 ? LON_LAT : 0;
+}
+
 /** Whether `value`'s own enumerable fields are x, y and z, and no others. */
 function onlyXyz(value) {
   let n = 0;
@@ -283,69 +353,98 @@ function onlyXyz(value) {
 function copyInto(to, from, points) {
   for (const key in to) if (!(key in from)) to[key] = undefined;
   for (const key in from) {
-    // A segment's numbers copied by name: read by computed key, a number is
+    // A segment's numbers copied by name, and judged where they are read
+    // (handed to a call, a number is boxed): read by computed key, a number is
     // boxed into a new one (see copyFlat). An object there is copied below.
     switch (key) {
-      case 't0':
-        if (plainValue(from.t0)) {
-          to.t0 = from.t0;
+      case 't0': {
+        const v = from.t0;
+        if (v === null || typeof v !== 'object') {
+          to.t0 = v;
           continue;
         }
         break;
-      case 't1':
-        if (plainValue(from.t1)) {
-          to.t1 = from.t1;
+      }
+      case 't1': {
+        const v = from.t1;
+        if (v === null || typeof v !== 'object') {
+          to.t1 = v;
           continue;
         }
         break;
-      case 'course0Deg':
-        if (plainValue(from.course0Deg)) {
-          to.course0Deg = from.course0Deg;
+      }
+      case 'course0Deg': {
+        const v = from.course0Deg;
+        if (v === null || typeof v !== 'object') {
+          to.course0Deg = v;
           continue;
         }
         break;
-      case 'courseSlopeDeg':
-        if (plainValue(from.courseSlopeDeg)) {
-          to.courseSlopeDeg = from.courseSlopeDeg;
+      }
+      case 'courseSlopeDeg': {
+        const v = from.courseSlopeDeg;
+        if (v === null || typeof v !== 'object') {
+          to.courseSlopeDeg = v;
           continue;
         }
         break;
-      case 'minDtS':
-        if (plainValue(from.minDtS)) {
-          to.minDtS = from.minDtS;
+      }
+      case 'minDtS': {
+        const v = from.minDtS;
+        if (v === null || typeof v !== 'object') {
+          to.minDtS = v;
           continue;
         }
         break;
-      case 'maxDtS':
-        if (plainValue(from.maxDtS)) {
-          to.maxDtS = from.maxDtS;
+      }
+      case 'maxDtS': {
+        const v = from.maxDtS;
+        if (v === null || typeof v !== 'object') {
+          to.maxDtS = v;
           continue;
         }
         break;
-      case 'speedMps':
-        if (plainValue(from.speedMps)) {
-          to.speedMps = from.speedMps;
+      }
+      case 'speedMps': {
+        const v = from.speedMps;
+        if (v === null || typeof v !== 'object') {
+          to.speedMps = v;
           continue;
         }
         break;
-      case 'trackDeg':
-        if (plainValue(from.trackDeg)) {
-          to.trackDeg = from.trackDeg;
+      }
+      case 'trackDeg': {
+        const v = from.trackDeg;
+        if (v === null || typeof v !== 'object') {
+          to.trackDeg = v;
           continue;
         }
         break;
-      case 'turnRateDps':
-        if (plainValue(from.turnRateDps)) {
-          to.turnRateDps = from.turnRateDps;
+      }
+      case 'turnRateDps': {
+        const v = from.turnRateDps;
+        if (v === null || typeof v !== 'object') {
+          to.turnRateDps = v;
           continue;
         }
         break;
-      case 'climbMps':
-        if (plainValue(from.climbMps)) {
-          to.climbMps = from.climbMps;
+      }
+      case 'climbMps': {
+        const v = from.climbMps;
+        if (v === null || typeof v !== 'object') {
+          to.climbMps = v;
           continue;
         }
         break;
+      }
+      case 'courseDeg': {
+        const v = from.courseDeg;
+        if (v === null || typeof v !== 'object') {
+          to.courseDeg = v;
+          continue;
+        }
+        break;
+      }
     }
     const value = from[key];
     if (value !== null && typeof value === 'object') {
@@ -395,6 +494,8 @@ function writeGroundKey(key, mode, from, to) {
 
 /** A UTC day, in ms. */
 const DAY_MS = 86_400_000;
+/** A day, in seconds (Cesium's `TimeConstants.SECONDS_PER_DAY`). */
+const SECONDS_PER_DAY = 86_400;
 /** The furthest time from 1970 a Date holds, in ms. */
 const MAX_DATE_MS = 8_640_000_000_000_000;
 
@@ -441,7 +542,7 @@ function takeMove(moved, move) {
   let segment = moved.segments.get(motion.kind);
   let points = moved.points.get(motion.kind);
   if (!segment) {
-    moved.segments.set(motion.kind, (segment = {}));
+    moved.segments.set(motion.kind, (segment = new OwnSegment()));
     moved.points.set(motion.kind, (points = {}));
   }
   copyInto(segment, motion, points);
@@ -460,8 +561,438 @@ function segmentCopy(motion) {
   return out;
 }
 
-/** Whether two `motionOf`s write the same segment. */
-const sameMotion = (a, b) => Boolean(a) && sameValue(a, b);
+// The fields points, segments and glides keep numbers in are read and
+// written by name below: by computed key, a number is boxed into a new one
+// each time it is read or written.
+
+/** Whether `a` and `b` read the same at `key` (as `sameValue` judges). */
+function sameField(a, b, key) {
+  switch (key) {
+    case 'x': {
+      const p = a.x;
+      const q = b.x;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'y': {
+      const p = a.y;
+      const q = b.y;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'z': {
+      const p = a.z;
+      const q = b.z;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'lon': {
+      const p = a.lon;
+      const q = b.lon;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'lat': {
+      const p = a.lat;
+      const q = b.lat;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'height': {
+      const p = a.height;
+      const q = b.height;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 't0': {
+      const p = a.t0;
+      const q = b.t0;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 't1': {
+      const p = a.t1;
+      const q = b.t1;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'course0Deg': {
+      const p = a.course0Deg;
+      const q = b.course0Deg;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'courseSlopeDeg': {
+      const p = a.courseSlopeDeg;
+      const q = b.courseSlopeDeg;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'minDtS': {
+      const p = a.minDtS;
+      const q = b.minDtS;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'maxDtS': {
+      const p = a.maxDtS;
+      const q = b.maxDtS;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'speedMps': {
+      const p = a.speedMps;
+      const q = b.speedMps;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'trackDeg': {
+      const p = a.trackDeg;
+      const q = b.trackDeg;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'turnRateDps': {
+      const p = a.turnRateDps;
+      const q = b.turnRateDps;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'climbMps': {
+      const p = a.climbMps;
+      const q = b.climbMps;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'courseDeg': {
+      const p = a.courseDeg;
+      const q = b.courseDeg;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'fromCourseDeg': {
+      const p = a.fromCourseDeg;
+      const q = b.fromCourseDeg;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    case 'rateDps': {
+      const p = a.rateDps;
+      const q = b.rateDps;
+      return p === q || (typeof p === 'object' && bothObjects(p, q));
+    }
+    default:
+      return same(a[key], b[key]);
+  }
+}
+
+/** `from`'s `key` written into `to`. */
+function copyField(to, from, key) {
+  switch (key) {
+    case 'x':
+      to.x = from.x;
+      return;
+    case 'y':
+      to.y = from.y;
+      return;
+    case 'z':
+      to.z = from.z;
+      return;
+    case 'lon':
+      to.lon = from.lon;
+      return;
+    case 'lat':
+      to.lat = from.lat;
+      return;
+    case 'height':
+      to.height = from.height;
+      return;
+    case 't0':
+      to.t0 = from.t0;
+      return;
+    case 't1':
+      to.t1 = from.t1;
+      return;
+    case 'course0Deg':
+      to.course0Deg = from.course0Deg;
+      return;
+    case 'courseSlopeDeg':
+      to.courseSlopeDeg = from.courseSlopeDeg;
+      return;
+    case 'minDtS':
+      to.minDtS = from.minDtS;
+      return;
+    case 'maxDtS':
+      to.maxDtS = from.maxDtS;
+      return;
+    case 'speedMps':
+      to.speedMps = from.speedMps;
+      return;
+    case 'trackDeg':
+      to.trackDeg = from.trackDeg;
+      return;
+    case 'turnRateDps':
+      to.turnRateDps = from.turnRateDps;
+      return;
+    case 'climbMps':
+      to.climbMps = from.climbMps;
+      return;
+    case 'courseDeg':
+      to.courseDeg = from.courseDeg;
+      return;
+    case 'fromCourseDeg':
+      to.fromCourseDeg = from.fromCourseDeg;
+      return;
+    case 'rateDps':
+      to.rateDps = from.rateDps;
+      return;
+    default:
+      to[key] = from[key];
+  }
+}
+
+/** Whether `value` reads undefined at `key`. */
+function undefinedField(value, key) {
+  switch (key) {
+    case 'x':
+      return value.x === undefined;
+    case 'y':
+      return value.y === undefined;
+    case 'z':
+      return value.z === undefined;
+    case 'lon':
+      return value.lon === undefined;
+    case 'lat':
+      return value.lat === undefined;
+    case 'height':
+      return value.height === undefined;
+    case 't0':
+      return value.t0 === undefined;
+    case 't1':
+      return value.t1 === undefined;
+    case 'course0Deg':
+      return value.course0Deg === undefined;
+    case 'courseSlopeDeg':
+      return value.courseSlopeDeg === undefined;
+    case 'minDtS':
+      return value.minDtS === undefined;
+    case 'maxDtS':
+      return value.maxDtS === undefined;
+    case 'speedMps':
+      return value.speedMps === undefined;
+    case 'trackDeg':
+      return value.trackDeg === undefined;
+    case 'turnRateDps':
+      return value.turnRateDps === undefined;
+    case 'climbMps':
+      return value.climbMps === undefined;
+    case 'courseDeg':
+      return value.courseDeg === undefined;
+    case 'fromCourseDeg':
+      return value.fromCourseDeg === undefined;
+    case 'rateDps':
+      return value.rateDps === undefined;
+    default:
+      return value[key] === undefined;
+  }
+}
+
+/** `value`'s `key` when it holds an object (not null), else null. */
+function objectField(value, key) {
+  switch (key) {
+    case 'x':
+      return objectOrNull(value.x);
+    case 'y':
+      return objectOrNull(value.y);
+    case 'z':
+      return objectOrNull(value.z);
+    case 'lon':
+      return objectOrNull(value.lon);
+    case 'lat':
+      return objectOrNull(value.lat);
+    case 'height':
+      return objectOrNull(value.height);
+    case 't0':
+      return objectOrNull(value.t0);
+    case 't1':
+      return objectOrNull(value.t1);
+    case 'course0Deg':
+      return objectOrNull(value.course0Deg);
+    case 'courseSlopeDeg':
+      return objectOrNull(value.courseSlopeDeg);
+    case 'minDtS':
+      return objectOrNull(value.minDtS);
+    case 'maxDtS':
+      return objectOrNull(value.maxDtS);
+    case 'speedMps':
+      return objectOrNull(value.speedMps);
+    case 'trackDeg':
+      return objectOrNull(value.trackDeg);
+    case 'turnRateDps':
+      return objectOrNull(value.turnRateDps);
+    case 'climbMps':
+      return objectOrNull(value.climbMps);
+    case 'courseDeg':
+      return objectOrNull(value.courseDeg);
+    case 'fromCourseDeg':
+      return objectOrNull(value.fromCourseDeg);
+    case 'rateDps':
+      return objectOrNull(value.rateDps);
+    default:
+      return objectOrNull(value[key]);
+  }
+}
+
+/** A value when it is an object (not null), else null. */
+const objectOrNull = (value) =>
+  value !== null && typeof value === 'object' ? value : null;
+
+/**
+ * Whether two values that are not one are the same objects by value
+ * (`sameValue`): written out, so two numbers are compared where they are
+ * read and never handed to a call.
+ */
+function bothObjects(p, q) {
+  return (
+    p !== null &&
+    q !== null &&
+    typeof p === 'object' &&
+    typeof q === 'object' &&
+    sameValue(p, q)
+  );
+}
+
+/** Whether two values are the same (`sameValue`), numbers compared here. */
+const same = (a, b) => a === b || (nestedObjects(a, b) && sameValue(a, b));
+
+/** Whether `key` is a field of `value`'s own that a spread copies. */
+const ownEnumerable = (value, key) =>
+  Object.prototype.propertyIsEnumerable.call(value, key);
+
+/** Whether a value is one of this module's copies (`ownCopy`): an object. */
+const ownCopyLike = (value) => value !== null && typeof value === 'object';
+
+/**
+ * Whether `copy` is what `value ? { ...value } : undefined` makes now, as
+ * `sameValue` compares them, with nothing made to compare.
+ */
+function sameSpread(copy, value) {
+  if (!value) return copy === undefined;
+  // Not an object (no layer's): compared with its copy itself.
+  if (typeof value !== 'object') return sameValue(copy, { ...value });
+  if (!ownCopyLike(copy)) return false;
+  let keys = 0;
+  for (const key in copy) {
+    if (!ownEnumerable(value, key) || !sameField(copy, value, key))
+      return false;
+    keys++;
+  }
+  for (const key in value) if (Object.hasOwn(value, key)) keys--;
+  return keys === 0;
+}
+
+/**
+ * `{ ...value }` (`value` an object) written into `own`, a copy made so
+ * before, when it has the same fields; else a new copy.
+ */
+function spreadInto(own, value) {
+  if (own === null || typeof own !== 'object') return ownCopy(value);
+  let keys = 0;
+  for (const key in own) {
+    if (!ownEnumerable(value, key)) return ownCopy(value);
+    keys++;
+  }
+  for (const key in value) if (Object.hasOwn(value, key)) keys--;
+  if (keys !== 0) return ownCopy(value);
+  for (const key in own) copyField(own, value, key);
+  return own;
+}
+
+/**
+ * Whether `copy` is what `segmentCopy(motion)` makes now (`motion` a
+ * segment of a row's own, `createMoved`'s), with nothing made to compare.
+ */
+function sameSegmentCopy(copy, motion) {
+  if (!motion) return copy === undefined;
+  if (!ownCopyLike(copy)) return false;
+  let keys = 0;
+  for (const key in copy) {
+    if (!(key in motion) || undefinedField(motion, key)) return false;
+    const value = objectField(motion, key);
+    if (
+      value !== null
+        ? !sameSpread(copy[key], value)
+        : !sameField(copy, motion, key)
+    )
+      return false;
+    keys++;
+  }
+  for (const key in motion) if (!undefinedField(motion, key)) keys--;
+  return keys === 0;
+}
+
+/**
+ * `segmentCopy(motion)` written into `own`, a copy made so before, when it
+ * has the same fields; else a new copy.
+ */
+function segmentCopyInto(own, motion) {
+  if (own === null || typeof own !== 'object') return ownSegmentCopy(motion);
+  let keys = 0;
+  for (const key in own) {
+    if (!(key in motion) || undefinedField(motion, key))
+      return ownSegmentCopy(motion);
+    keys++;
+  }
+  for (const key in motion) if (!undefinedField(motion, key)) keys--;
+  if (keys !== 0) return ownSegmentCopy(motion);
+  for (const key in own) {
+    const value = objectField(motion, key);
+    if (value !== null) own[key] = spreadInto(own[key], value);
+    else copyField(own, motion, key);
+  }
+  return own;
+}
+
+/**
+ * Whether `copy` (a `motionOf`) holds the values `motionOf(item, deep)`
+ * would, compared as such a copy would be, with nothing made to compare:
+ * what `deep` says the new copy would be decides, not how `copy` was made.
+ * Equal, `copy` is kept as it is (a deep copy still sees a point the caller
+ * changes in place later).
+ */
+function sameMotionOf(copy, item, deep) {
+  if (!copy) return false;
+  // Each kind of copy compared by a function of its own: one reading both
+  // would box the numbers it reads.
+  return deep ? sameDeepMotion(copy, item) : sameShallowMotion(copy, item);
+}
+
+/** `sameMotionOf` against a copy that would be made deep. */
+function sameDeepMotion(copy, item) {
+  return (
+    sameSpread(copy.pos, item.pos) &&
+    // Numbers compared here: handed to a call, each is boxed.
+    (copy.course === item.course || same(copy.course, item.course)) &&
+    sameSegmentCopy(copy.motion, item.motion) &&
+    sameSpread(copy.courseGlide, item.courseGlide)
+  );
+}
+
+/** `sameMotionOf` against a copy that would be made shallow. */
+function sameShallowMotion(copy, item) {
+  return (
+    sameSpread(copy.pos, item.pos) &&
+    (copy.course === item.course || same(copy.course, item.course)) &&
+    sameSpread(copy.motion, item.motion) &&
+    sameSpread(copy.courseGlide, item.courseGlide)
+  );
+}
+
+/**
+ * `motionOf(item, deep)` written into `copy` (a `motionOf` made as deep),
+ * reusing its copies where they have the fields; else a new one.
+ */
+function motionInto(copy, item, deep) {
+  if (!copy || copy.deep !== deep) return motionOf(item, deep);
+  const pos = item.pos;
+  copy.pos = pos ? spreadOrCopy(copy.pos, pos) : undefined;
+  copy.course = item.course;
+  const motion = item.motion;
+  copy.motion = motion
+    ? deep
+      ? segmentCopyInto(copy.motion, motion)
+      : spreadOrCopy(copy.motion, motion)
+    : undefined;
+  const glide = item.courseGlide;
+  copy.courseGlide = glide ? spreadOrCopy(copy.courseGlide, glide) : undefined;
+  return copy;
+}
+
+/** `{ ...value }` (`value` truthy) into `own` where it can be (`spreadInto`). */
+const spreadOrCopy = (own, value) =>
+  typeof value === 'object' ? spreadInto(own, value) : ownCopy(value);
 
 /** Whether a value is an array or a typed array, read by value. */
 const listLike = (value) =>
@@ -472,6 +1003,18 @@ const listLike = (value) =>
 function plainObject(value) {
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
+}
+
+/** `plainObject`, or one of this module's own copies (`ownCopy`), compared as one. */
+function plainOrOwn(value) {
+  const proto = Object.getPrototypeOf(value);
+  return (
+    proto === Object.prototype ||
+    proto === null ||
+    proto === OwnPoint.prototype ||
+    proto === OwnCopy.prototype ||
+    proto === OwnSegment.prototype
+  );
 }
 
 /**
@@ -489,18 +1032,28 @@ function sameValue(a, b) {
     return false;
   if (listLike(a)) {
     if (!listLike(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    for (let i = 0; i < a.length; i++) {
+      // Compared here when equal or not both objects: a number handed to a
+      // call is boxed into a new one.
+      const x = a[i];
+      const y = b[i];
+      if (x !== y && !(nestedObjects(x, y) && sameValue(x, y))) return false;
+    }
     return true;
   }
-  if (listLike(b) || !plainObject(a) || !plainObject(b)) return false;
+  if (listLike(b) || !plainOrOwn(a) || !plainOrOwn(b)) return false;
   let keys = 0;
   for (const key in a) {
-    if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
+    if (!Object.hasOwn(b, key) || !sameField(a, b, key)) return false;
     keys++;
   }
   for (const key in b) if (Object.hasOwn(b, key)) keys--;
   return keys === 0;
 }
+
+/** Whether two values are both objects (which `sameValue` reads into). */
+const nestedObjects = (a, b) =>
+  a !== null && b !== null && typeof a === 'object' && typeof b === 'object';
 
 /**
  * A value as it is now: arrays and plain objects copied (kept as they are
@@ -530,37 +1083,152 @@ function frozenThrough(value) {
   return true;
 }
 
+/** No axis: an item turning about none stands upright. */
+const NO_AXIS = Object.freeze({});
+
+/** What `rowColorOf` writes: a colour as `toColor`'s, for `setColor`. */
+const rowColor = { red: 1, green: 1, blue: 1, alpha: 1 };
+
+/**
+ * `toColor(color)`'s channels, for `setColor`, of an array colour (or none),
+ * written into one kept. A CSS string is read by `toColor`, its caller's.
+ */
+function rowColorOf(color) {
+  if (color === undefined || color === null) {
+    rowColor.red = 1;
+    rowColor.green = 1;
+    rowColor.blue = 1;
+    rowColor.alpha = 1;
+    return rowColor;
+  }
+  // As Cesium's Color takes them: a channel left out is 1.
+  rowColor.red = color[0] ?? 1;
+  rowColor.green = color[1] ?? 1;
+  rowColor.blue = color[2] ?? 1;
+  // `toColor` multiplies its alpha by 1: as a number.
+  rowColor.alpha = (color[3] ?? 1) * 1;
+  return rowColor;
+}
+
+/**
+ * The arrays `copyValue` made a look of numbers and such: theirs, so a look
+ * written again copies into them (`copyValueInto`).
+ */
+const lookArrays = new WeakSet();
+
+/** Whether `value` is an array holding no objects. */
+function flatArray(value) {
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) {
+    const v = value[i];
+    if (v !== null && typeof v === 'object') return false;
+  }
+  return true;
+}
+
+/**
+ * `copyValue(value)`, written into `was` where `was` is a copy it made of
+ * the same kind and length (a look's own): what a look written again would
+ * otherwise copy anew.
+ */
+function copyValueInto(was, value) {
+  if (
+    was !== value &&
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    lookArrays.has(was) &&
+    was.constructor === value.constructor &&
+    /** @type {Float64Array} */ (was).length ===
+      /** @type {Float64Array} */ (value).length
+  ) {
+    was.set(value);
+    return was;
+  }
+  if (
+    was !== value &&
+    Array.isArray(was) &&
+    lookArrays.has(was) &&
+    flatArray(value) &&
+    was.length === value.length &&
+    !Object.isFrozen(value)
+  ) {
+    for (let i = 0; i < value.length; i++) was[i] = value[i];
+    return was;
+  }
+  const copy = copyValue(value);
+  if (
+    copy !== value &&
+    ((ArrayBuffer.isView(copy) && !(copy instanceof DataView)) ||
+      flatArray(copy))
+  )
+    lookArrays.add(copy);
+  return copy;
+}
+
 /**
  * What a row's look is written from: every field of an item a write reads
  * but where it is and how it moves (`pos`, `course`, `motion`,
  * `courseGlide`), whether it shows (`show`) and its focus, which every write
- * writes. Copies, so an item changed in place is seen as changed.
+ * writes. Copies, so an item changed in place is seen as changed; written
+ * into `look` (one `lookOf` made) where given, its arrays copied into.
  */
-function lookOf(item) {
-  return {
-    image: copyValue(item.image),
-    imageLod: copyValue(item.imageLod),
-    size: copyValue(item.size),
-    scale: item.scale,
-    alpha: item.alpha,
-    color: copyValue(item.color),
-    scaleByDistance: copyValue(item.scaleByDistance),
-    rotationMode: item.rotationMode,
-    rotation: item.rotation,
-    alignedAxis: copyValue(item.alignedAxis),
-    pickProxy: copyValue(item.pickProxy),
-    disableDepthTest: item.disableDepthTest,
-    trueSizeM: item.trueSizeM,
-    dissolve: copyValue(item.dissolve),
-    tintToModel: item.tintToModel,
-    alignGroundPlane: item.alignGroundPlane,
-    pixelOffset: copyValue(item.pixelOffset),
-    offsetScalesByDistance: item.offsetScalesByDistance,
-    anchor: item.anchor,
-    fadeByDistance: copyValue(item.fadeByDistance),
-    displayRange: copyValue(item.displayRange),
-    height: item.height,
-  };
+function lookOf(item, look = undefined) {
+  if (look === undefined)
+    look = {
+      image: undefined,
+      imageLod: undefined,
+      size: undefined,
+      scale: undefined,
+      alpha: undefined,
+      color: undefined,
+      scaleByDistance: undefined,
+      rotationMode: undefined,
+      rotation: undefined,
+      alignedAxis: undefined,
+      pickProxy: undefined,
+      disableDepthTest: undefined,
+      trueSizeM: undefined,
+      dissolve: undefined,
+      tintToModel: undefined,
+      alignGroundPlane: undefined,
+      pixelOffset: undefined,
+      offsetScalesByDistance: undefined,
+      anchor: undefined,
+      fadeByDistance: undefined,
+      displayRange: undefined,
+      height: undefined,
+      // The item `check` last found drawing this look, and its stamp.
+      confirmedItem: null,
+      confirmedAt: 0,
+    };
+  look.image = copyValueInto(look.image, item.image);
+  look.imageLod = copyValueInto(look.imageLod, item.imageLod);
+  look.size = copyValueInto(look.size, item.size);
+  look.scale = item.scale;
+  look.alpha = item.alpha;
+  look.color = copyValueInto(look.color, item.color);
+  look.scaleByDistance = copyValueInto(
+    look.scaleByDistance,
+    item.scaleByDistance,
+  );
+  look.rotationMode = item.rotationMode;
+  look.rotation = item.rotation;
+  look.alignedAxis = copyValueInto(look.alignedAxis, item.alignedAxis);
+  look.pickProxy = copyValueInto(look.pickProxy, item.pickProxy);
+  look.disableDepthTest = item.disableDepthTest;
+  look.trueSizeM = item.trueSizeM;
+  look.dissolve = copyValueInto(look.dissolve, item.dissolve);
+  look.tintToModel = item.tintToModel;
+  look.alignGroundPlane = item.alignGroundPlane;
+  look.pixelOffset = copyValueInto(look.pixelOffset, item.pixelOffset);
+  look.offsetScalesByDistance = item.offsetScalesByDistance;
+  look.anchor = item.anchor;
+  look.fadeByDistance = copyValueInto(look.fadeByDistance, item.fadeByDistance);
+  look.displayRange = copyValueInto(look.displayRange, item.displayRange);
+  look.height = item.height;
+  look.confirmedItem = null;
+  look.confirmedAt = 0;
+  return look;
 }
 
 /** Whether an item would write the look a row was written with (`lookOf`). */
@@ -719,10 +1387,49 @@ function resolveSvg(image) {
   return resolved;
 }
 
+/**
+ * `toCartesianInto(pos, result)`: an `{x, y, z}` point's numbers copied by
+ * name here, where `Cartesian3.fromElements` would be handed them (each
+ * number handed to a call is boxed into a new one).
+ */
+function pointInto(pos, result) {
+  if ('x' in pos) {
+    result.x = pos.x;
+    result.y = pos.y;
+    result.z = pos.z;
+    return result;
+  }
+  return toCartesianInto(pos, result);
+}
+
+/**
+ * Whether writing `next` over `value` changes it (as `Object.is` tells them
+ * apart, so -0 over 0 is written): small, so it is inlined where numbers are
+ * compared.
+ */
+const differs = (value, next) =>
+  value !== next || (next === 0 && 1 / value !== 1 / next);
+
+/** Refuse an item a GPU icon set cannot draw. */
+function refuse(what) {
+  throw new Error(`the Cesium renderer's GPU icons have no ${what}`);
+}
+
+/** Atlas slots a `check` would take anew, by `px|url`: emptied after each. */
+const checkFresh = new Set();
+
+/** The sheets a record's set draws views from now, or null with none. */
+function sheetsOf(record) {
+  return record?.sheets ? record.sheets.filter(Boolean) : null;
+}
+
 /** The square raster size an image of own size `own` takes for an item. */
 function rasterPxOf(own, item) {
   if (own !== null) return own;
-  const [width = 0, height = 0] = item.size ?? [];
+  // By index, not destructured: no iterator made.
+  const size = item.size;
+  const width = size?.[0] ?? 0;
+  const height = size?.[1] ?? 0;
   return Math.max(1, Math.round(Math.max(width, height)));
 }
 
@@ -789,83 +1496,94 @@ export function createGpuIcons({
   }
 
   /** Refuse what a GPU icon set cannot draw, before anything changes. */
-  function check(items, spec = {}, record = null) {
-    // Atlas slots these items would take anew: they must all fit.
-    const fresh = new Set();
-    // The sheets the set currently draws views from: its active record slots,
-    // then these items' in turn, at most MAX_SET_SHEETS.
-    let sheets = record?.sheets ? record.sheets.filter(Boolean) : null;
-    for (const item of items) {
-      // A row's look as written was checked when it was written.
-      if (record?.gpu?.drawsLook(item)) continue;
-      const refuse = (what) => {
-        throw new Error(`the Cesium renderer's GPU icons have no ${what}`);
-      };
-      if (isViewRef(item.imageLod?.near)) refuse('views as near images');
-      if (isViewRef(item.image?.fallback)) refuse('views as fallbacks');
-      if (isViewRef(item.image)) {
-        if (!can('viewSheets')) refuse('view sheets');
-        if (!Number.isInteger(item.image.first) || item.image.first < 0)
-          throw new TypeError("a view's first cell is a whole number from 0");
-        const registered = viewsOf(item.image.views);
-        if (!registered)
-          throw new Error(
-            `no view sheet '${item.image.views}' is registered: call views() first`,
-          );
-        if (!blockFits(item.image.first, registered.layout))
-          throw new RangeError("a view's frames run past its sheet");
-        if (item.rotationMode !== 'course')
-          refuse("views but along a course (rotationMode: 'course')");
-        if (item.imageLod) refuse('imageLod for a view');
-        if (!sheets?.includes(item.image.views)) {
-          if ((sheets?.length ?? 0) >= MAX_SET_SHEETS)
-            refuse(
-              `views from more than ${MAX_SET_SHEETS} sheets in a set (${[...sheets, item.image.views].join(', ')})`,
+  function check(items, spec = undefined, record = null) {
+    // Atlas slots these items would take anew: they must all fit. Kept
+    // between calls, emptied after each.
+    const fresh = checkFresh;
+    // The sheets the set currently draws views from: its active record
+    // slots, then these items' in turn, at most MAX_SET_SHEETS. Read when
+    // the first view is met.
+    let sheets = null;
+    try {
+      const list = Array.isArray(items) ? items : Array.from(items);
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        // A row's look as written was checked when it was written.
+        if (record?.gpu?.drawsLook(item)) continue;
+        if (isViewRef(item.imageLod?.near)) refuse('views as near images');
+        if (isViewRef(item.image?.fallback)) refuse('views as fallbacks');
+        if (isViewRef(item.image)) {
+          if (!can('viewSheets')) refuse('view sheets');
+          if (!Number.isInteger(item.image.first) || item.image.first < 0)
+            throw new TypeError("a view's first cell is a whole number from 0");
+          const registered = viewsOf(item.image.views);
+          if (!registered)
+            throw new Error(
+              `no view sheet '${item.image.views}' is registered: call views() first`,
             );
-          sheets = [...(sheets ?? []), item.image.views];
+          if (!blockFits(item.image.first, registered.layout))
+            throw new RangeError("a view's frames run past its sheet");
+          if (item.rotationMode !== 'course')
+            refuse("views but along a course (rotationMode: 'course')");
+          if (item.imageLod) refuse('imageLod for a view');
+          if (sheets === null) sheets = sheetsOf(record);
+          if (!sheets?.includes(item.image.views)) {
+            if ((sheets?.length ?? 0) >= MAX_SET_SHEETS)
+              refuse(
+                `views from more than ${MAX_SET_SHEETS} sheets in a set (${[...sheets, item.image.views].join(', ')})`,
+              );
+            sheets = [...(sheets ?? []), item.image.views];
+          }
         }
-      }
-      if (item.offsetScalesByDistance && nonZero(item.pixelOffset))
-        refuse('pixel offsets scaled by distance');
-      // What a row reads from its extras texture, which WebGL 1 has not.
-      if (scene.context?.webgl2 === false) {
-        if (item.height !== undefined && item.height !== 'absolute')
-          refuse('clamped heights on WebGL 1');
-        if (item.fadeByDistance) refuse('fadeByDistance on WebGL 1');
-        if (item.displayRange) refuse('displayRange on WebGL 1');
-        if (nonZero(item.pixelOffset)) refuse('pixelOffset on WebGL 1');
-        if (item.anchor !== undefined && item.anchor !== 'center')
-          refuse('anchors but the centre on WebGL 1');
-        if (item.rotationMode === 'axis') refuse('axis rotation on WebGL 1');
-        if (item.rotationMode === 'screen' && (item.rotation ?? 0) !== 0)
-          refuse('screen rotation on WebGL 1');
-      }
-      for (const given of [
+        if (item.offsetScalesByDistance && nonZero(item.pixelOffset))
+          refuse('pixel offsets scaled by distance');
+        // What a row reads from its extras texture, which WebGL 1 has not.
+        if (scene.context?.webgl2 === false) {
+          if (item.height !== undefined && item.height !== 'absolute')
+            refuse('clamped heights on WebGL 1');
+          if (item.fadeByDistance) refuse('fadeByDistance on WebGL 1');
+          if (item.displayRange) refuse('displayRange on WebGL 1');
+          if (nonZero(item.pixelOffset)) refuse('pixelOffset on WebGL 1');
+          if (item.anchor !== undefined && item.anchor !== 'center')
+            refuse('anchors but the centre on WebGL 1');
+          if (item.rotationMode === 'axis') refuse('axis rotation on WebGL 1');
+          if (item.rotationMode === 'screen' && (item.rotation ?? 0) !== 0)
+            refuse('screen rotation on WebGL 1');
+        }
         // A view is not in the atlas; the image it falls back to is.
-        isViewRef(item.image) ? item.image.fallback : item.image,
-        item.imageLod?.near,
-      ]) {
-        if (given === undefined) continue;
-        // An atlas slot as what it holds now (none yet draws once it does).
-        const image =
-          typeof given?.atlas === 'string' ? peekImage(given) : given;
-        if (image === undefined) continue;
-        const resolved = resolveImage(image);
-        if (resolved === null)
-          throw new TypeError(
-            'an image is a URL, SVG, blob, keyed canvas or atlas slot',
-          );
-        const url = resolved.url;
-        const px = rasterPxOf(resolved.px, item);
-        if (!iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
+        checkImage(
+          isViewRef(item.image) ? item.image.fallback : item.image,
+          item,
+          fresh,
+        );
+        checkImage(item.imageLod?.near, item, fresh);
       }
+      // As many as this scene's context addresses (all of them on WebGL 2).
+      const room = Math.min(MAX_ICON_SLOTS, contextIconSlots(scene.context));
+      if (iconAtlas.size + fresh.size > room)
+        throw new Error(
+          `the Cesium renderer's GPU icons have no room for ${fresh.size} more images (at most ${room} in all)`,
+        );
+    } finally {
+      // Cleared only when it holds any: clearing makes a new table.
+      if (fresh.size > 0) fresh.clear();
     }
-    // As many as this scene's context addresses (all of them on WebGL 2).
-    const room = Math.min(MAX_ICON_SLOTS, contextIconSlots(scene.context));
-    if (iconAtlas.size + fresh.size > room)
-      throw new Error(
-        `the Cesium renderer's GPU icons have no room for ${fresh.size} more images (at most ${room} in all)`,
+  }
+
+  /** Note `given` in `fresh` when it would take an atlas slot anew. */
+  function checkImage(given, item, fresh) {
+    if (given === undefined) return;
+    // An atlas slot as what it holds now (none yet draws once it does).
+    const image = typeof given?.atlas === 'string' ? peekImage(given) : given;
+    if (image === undefined) return;
+    const resolved = resolveImage(image);
+    if (resolved === null)
+      throw new TypeError(
+        'an image is a URL, SVG, blob, keyed canvas or atlas slot',
       );
+    const url = resolved.url;
+    const px = rasterPxOf(resolved.px, item);
+    if (!iconAtlas.has(url, px)) fresh.add(`${px}|${url}`);
   }
 
   /**
@@ -949,22 +1667,42 @@ export function createGpuIcons({
     // day's start), the rest of the day added to it.
     let dayStartMs = Number.NaN;
     const dayStart = new Cesium.JulianDate();
+    // A time no Date holds goes the way it always went.
+    const farTauOf = (time) => {
+      dateScratch.setTime(time);
+      return set.seconds(Cesium.JulianDate.fromDate(dateScratch, msScratch));
+    };
+    // The UTC day starting at `day` (ms), converted once.
+    const startDay = (day) => {
+      dateScratch.setTime(day);
+      Cesium.JulianDate.fromDate(dateScratch, dayStart);
+      dayStartMs = day;
+    };
+    // Small, so it is inlined where it is called: a number it returned from
+    // a call would be boxed into a new one.
     const tauOf = (time) => {
-      // A time no Date holds goes the way it always went.
-      if (!(Math.abs(time) <= MAX_DATE_MS)) {
-        dateScratch.setTime(time);
-        return set.seconds(Cesium.JulianDate.fromDate(dateScratch, msScratch));
-      }
+      if (!(Math.abs(time) <= MAX_DATE_MS)) return farTauOf(time);
       // Whole ms, as a Date keeps them.
       const ms = Math.trunc(time);
       const day = Math.floor(ms / DAY_MS) * DAY_MS;
-      if (day !== dayStartMs) {
-        dateScratch.setTime(day);
-        Cesium.JulianDate.fromDate(dateScratch, dayStart);
-        dayStartMs = day;
+      if (day !== dayStartMs) startDay(day);
+      // `set.seconds(Cesium.JulianDate.addSeconds(dayStart, (ms - day) /
+      // 1000))`, step for step, so the same bits: worked out here, nothing
+      // is handed to a call (a number handed over is boxed into a new one).
+      let days = dayStart.dayNumber;
+      let secondsOfDay = dayStart.secondsOfDay + (ms - day) / 1000;
+      const extraDays = (secondsOfDay / SECONDS_PER_DAY) | 0;
+      days += extraDays;
+      secondsOfDay -= SECONDS_PER_DAY * extraDays;
+      if (secondsOfDay < 0) {
+        days--;
+        secondsOfDay += SECONDS_PER_DAY;
       }
-      Cesium.JulianDate.addSeconds(dayStart, (ms - day) / 1000, msScratch);
-      return set.seconds(msScratch);
+      const epoch = set.epoch;
+      return (
+        (days - epoch.dayNumber) * SECONDS_PER_DAY +
+        (secondsOfDay - epoch.secondsOfDay)
+      );
     };
     // Farthest squared ECEF radius written into the set (conservative across
     // partial updates/removals, reset on empty/clear/dispose/full rewrite).
@@ -1053,7 +1791,9 @@ export function createGpuIcons({
     // What each row's segment and course easing were last drawn from, by
     // id, in objects of its own (`createMoved`): written on every segment
     // write, whatever wrote it, and read to write the row again when the
-    // set's epoch moves (`rewriteMoving`).
+    // set's epoch moves (`rewriteMoving`). A moved row's is its `moved` one
+    // too (`move`): an item written over it is first handed over, its move
+    // made inactive, so the two never differ while the move is active.
     const drawn = new Map();
     // A moved row's id, height and motion, as `writeGround` reads it.
     const groundView = { id: undefined, height: undefined, motion: undefined };
@@ -1076,11 +1816,24 @@ export function createGpuIcons({
     }
     // What each row's look was last written from, by id.
     const looks = new Map();
-    // The items `check` just found drawing their row's look, by id, until the
-    // write that follows it: that write need not compare them again.
-    const confirmed = new Map();
+    // The items `check` just found drawing their row's look, until the write
+    // that follows it: that write need not compare them again. Each look
+    // notes the item it was found drawing and when (`confirmedItem`,
+    // `confirmedAt`); a new stamp lets every note go at once, where clearing
+    // a map would make it a new table each time.
+    let confirmStamp = 1;
+    const confirmedClear = () => {
+      confirmStamp++;
+    };
     // The ids of the last columns, while no other write came after them.
     let columnIds = null;
+    // The items, positions and colours columns made: theirs to write again
+    // in place. And the one run of every row, kept.
+    const columnItems = new WeakSet();
+    const columnPoints = new WeakSet();
+    const columnColors = new WeakSet();
+    const wholeRun = { start: 0, end: -1 };
+    const wholeRuns = [wholeRun];
     // Written in full on the first write.
     let fresh = true;
     // Rows still drawing the image they drew while a newer one loads, by id:
@@ -1100,26 +1853,36 @@ export function createGpuIcons({
     /**
      * How an item's image is turned: along its course, or by its rotation
      * about the screen or its axis (its up along the axis, as a billboard's;
-     * one of zero length stands upright).
+     * one of zero length stands upright). Written into `turn`.
      */
-    function turnOf(item) {
-      const {
-        x = 0,
-        y = 0,
-        z = 0,
-      } = (item.rotationMode === 'axis' && item.alignedAxis) || {};
+    function turnOf(item, turn) {
+      const axis =
+        (item.rotationMode === 'axis' && item.alignedAxis) || NO_AXIS;
+      const x = axis.x ?? 0;
+      const y = axis.y ?? 0;
+      const z = axis.z ?? 0;
       const length = hypot3(x, y, z);
-      return {
-        course: item.rotationMode === 'course',
-        rotation:
-          item.rotationMode === 'screen' || item.rotationMode === 'axis'
-            ? (item.rotation ?? 0)
-            : 0,
-        x: length > 0 ? x / length : 0,
-        y: length > 0 ? y / length : 0,
-        z: length > 0 ? z / length : 0,
-      };
+      turn.course = item.rotationMode === 'course';
+      turn.rotation =
+        item.rotationMode === 'screen' || item.rotationMode === 'axis'
+          ? (item.rotation ?? 0)
+          : 0;
+      turn.x = length > 0 ? x / length : 0;
+      turn.y = length > 0 ? y / length : 0;
+      turn.z = length > 0 ? z / length : 0;
+      return turn;
     }
+
+    // What a write's image and turn are written into, for each row in turn.
+    const rowTurn = { course: false, rotation: 0, x: 0, y: 0, z: 0 };
+    const rowImage = {
+      far: 0,
+      near: 0,
+      switchPx: 0,
+      width: 0,
+      height: 0,
+      turn: { course: false, rotation: 0, x: 0, y: 0, z: 0 },
+    };
 
     /** Turn `row`'s image as `turn` says (`turnOf`). */
     function writeTurn(row, turn) {
@@ -1151,6 +1914,8 @@ export function createGpuIcons({
       ) {
         let looksHeld = held.get(id);
         if (!looksHeld) held.set(id, (looksHeld = []));
+        // Kept: a copy of its own (a write's look is written again).
+        look = { ...look, turn: { ...look.turn } };
         const last = looksHeld[looksHeld.length - 1];
         if (last?.far === look.far && last.near === look.near)
           looksHeld[looksHeld.length - 1] = look;
@@ -1257,19 +2022,21 @@ export function createGpuIcons({
           const t0 = tauOf(motion.t0);
           // Not after t0: a step 1 ms after it.
           const t1 = Math.max(tauOf(motion.t1), t0 + LERP_STEP_MS / 1000);
-          toCartesianInto(motion.from, lerpArgs.from);
-          toCartesianInto(motion.to, lerpArgs.to);
+          pointInto(motion.from, lerpArgs.from);
+          pointInto(motion.to, lerpArgs.to);
           trackRadius(lerpArgs.from);
           trackRadius(lerpArgs.to);
           lerpArgs.t0 = t0;
           lerpArgs.t1 = t1;
-          lerpArgs.course0Deg = courseOf(item);
+          // `courseOf(item)` for a lerp, written out: a number it returned
+          // from a call would be boxed into a new one.
+          lerpArgs.course0Deg = motion.course0Deg ?? item.course ?? 0;
           lerpArgs.courseSlopeDeg = motion.courseSlopeDeg ?? 0;
           writeLerpSegment(seg, row, lerpArgs);
           return;
         }
         case 'arc': {
-          toCartesianInto(motion.fix, arcArgs.fix);
+          pointInto(motion.fix, arcArgs.fix);
           trackRadius(arcArgs.fix);
           const spanT = Math.max(
             Math.abs(motion.minDtS || 0),
@@ -1295,10 +2062,20 @@ export function createGpuIcons({
           return;
         }
         default:
-          toCartesianInto(item.pos, holdAt);
+          pointInto(item.pos, holdAt);
           trackRadius(holdAt);
           writeHoldSegment(seg, row, holdAt, courseOf(item));
       }
+    }
+
+    /** Whether `check` found `item` drawing its row's look since the stamp. */
+    function confirmedNow(item) {
+      const look = looks.get(item.id);
+      return (
+        look !== undefined &&
+        look.confirmedAt === confirmStamp &&
+        look.confirmedItem === item
+      );
     }
 
     /**
@@ -1306,7 +2083,7 @@ export function createGpuIcons({
      * (a column change of neither position nor course) its segment and
      * course easing are kept as they are.
      */
-    function writeRow(item, { motion = true, look = false } = {}) {
+    function writeRow(item, motion = true, look = false) {
       let row = set.row(item.id);
       const added = row < 0;
       // A row whose look is as written (a seek replanning every vessel, a
@@ -1315,7 +2092,7 @@ export function createGpuIcons({
       const same =
         !added &&
         !look &&
-        (confirmed.get(item.id) === item || sameLook(looks.get(item.id), item));
+        (confirmedNow(item) || sameLook(looks.get(item.id), item));
       const moving = movingOf(item);
       if (same) {
         set.setFocus(row, item.focus ?? 1);
@@ -1324,9 +2101,13 @@ export function createGpuIcons({
         writeGround(row, groundOf(item, moving));
         return;
       }
-      looks.set(item.id, lookOf(item));
+      const kept = looks.get(item.id);
+      if (kept === undefined) looks.set(item.id, lookOf(item));
+      else lookOf(item, kept);
       if (added) row = set.add(item.id);
-      const [width = 0, height = 0] = item.size ?? [];
+      const size = item.size;
+      const width = size?.[0] ?? 0;
+      const height = size?.[1] ?? 0;
       const view = isViewRef(item.image);
       let second = false;
       if (view) {
@@ -1352,27 +2133,23 @@ export function createGpuIcons({
         set.setImage(row, item.image.first, fallback);
         set.setImageSwitch(row, 0);
         set.setSize(row, width, height);
-        writeTurn(row, turnOf(item));
+        writeTurn(row, turnOf(item, rowTurn));
       } else {
         setRowSheet(item.id, -1);
         const far = slotOf(item.image, item);
         const near = item.imageLod ? slotOf(item.imageLod.near, item) : far;
-        writeImageOrHold(
-          row,
-          item.id,
-          {
-            far,
-            near,
-            // A switch at 0 px or less is near at any size.
-            switchPx: item.imageLod
-              ? Math.max(item.imageLod.switchPx, 1e-3)
-              : 0,
-            width,
-            height,
-            turn: turnOf(item),
-          },
-          added,
-        );
+        // Written into the row's look kept for writes, copied if held.
+        const look = rowImage;
+        look.far = far;
+        look.near = near;
+        // A switch at 0 px or less is near at any size.
+        look.switchPx = item.imageLod
+          ? Math.max(item.imageLod.switchPx, 1e-3)
+          : 0;
+        look.width = width;
+        look.height = height;
+        turnOf(item, look.turn);
+        writeImageOrHold(row, item.id, look, added);
       }
       set.setFlag(row, ICON_VIEWS, view);
       set.setFlag(row, ICON_VIEWS_SECOND, second);
@@ -1383,7 +2160,11 @@ export function createGpuIcons({
       );
       set.setScale(row, item.scale ?? 1);
       set.setAlpha(row, item.alpha ?? 1);
-      set.setColor(row, toColor(item.color));
+      const color = item.color;
+      set.setColor(
+        row,
+        typeof color === 'string' ? toColor(color) : rowColorOf(color),
+      );
       set.setFocus(row, item.focus ?? 1);
       set.setScaleByDistance(
         row,
@@ -1451,9 +2232,13 @@ export function createGpuIcons({
       if (!motion && !added) return;
       // A write moving it as it already moves (a restyle, a focus change)
       // keeps its segment and course easing as they are.
-      const from = motionOf(item, moved.get(item.id) === item);
-      if (!added && sameMotion(written.get(item.id), from)) return;
-      written.set(item.id, from);
+      // Compared with what it was last written from in place, and written
+      // into that where it has the fields: nothing made for a row as it was.
+      const deep = moved.get(item.id) === item;
+      const was = written.get(item.id);
+      if (!added && sameMotionOf(was, item, deep)) return;
+      const from = motionInto(was, item, deep);
+      if (from !== was) written.set(item.id, from);
       writeMoving(row, from);
     }
 
@@ -1497,6 +2282,14 @@ export function createGpuIcons({
       // later change nothing a rewrite draws.
       const id = set.idAt(row);
       let moving = drawn.get(id);
+      if (from !== moving && moved.get(id) === from) {
+        // A move's own objects (`move`): only a move writes them, and each
+        // move is drawn at once, so the row is drawn from them as they are,
+        // not from a second copy. A write from its item later writes into
+        // them (the move is over by then, or wrote the same).
+        drawn.set(id, from);
+        moving = from;
+      }
       if (!moving) drawn.set(id, (moving = createMoved(id)));
       if (from !== moving) takeMove(moving, from);
       writeMotion(row, moving);
@@ -1741,7 +2534,7 @@ export function createGpuIcons({
     /** Bring the rows in line with every item. */
     function sync() {
       fresh = false;
-      confirmed.clear();
+      confirmedClear();
       columnIds = null;
       // Every row is written anew.
       movingUntil = -Infinity;
@@ -1758,6 +2551,17 @@ export function createGpuIcons({
       }
       for (const item of record.items.values()) writeRow(item);
       releaseSheetResources();
+    }
+
+    /** Show or hide the row of `id` as its item and the clusters `ids` say. */
+    function showClustered(id, ids) {
+      const row = set.row(id);
+      const item = record.items.get(id);
+      if (row < 0 || !item) return;
+      set.setShown(
+        row,
+        item.show !== false && displayable(item.displayRange) && !ids.has(id),
+      );
     }
 
     const api = {
@@ -1779,7 +2583,7 @@ export function createGpuIcons({
         drawn.clear();
         releaseRowViews();
         looks.clear();
-        confirmed.clear();
+        confirmedClear();
         grounded.clear();
         groundQueue.clear();
         unsampled.clear();
@@ -1789,11 +2593,13 @@ export function createGpuIcons({
       },
       /** Whether an item would write the look its row was written with. */
       drawsLook(item) {
-        if (sameLook(looks.get(item.id), item)) {
-          confirmed.set(item.id, item);
+        const look = looks.get(item.id);
+        if (sameLook(look, item)) {
+          look.confirmedItem = item;
+          look.confirmedAt = confirmStamp;
           return true;
         }
-        confirmed.delete(item.id);
+        if (look !== undefined) look.confirmedItem = null;
         return false;
       },
       /** Rows for these items, already in the record's. */
@@ -1801,7 +2607,9 @@ export function createGpuIcons({
         try {
           if (fresh) return sync();
           columnIds = null;
-          for (const item of items) {
+          // By index: an iterator per item is a frame's garbage.
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
             // Handed over again: it moves as its item says.
             const own = moved.get(item.id);
             if (own) own.active = false;
@@ -1809,7 +2617,7 @@ export function createGpuIcons({
           }
           releaseSheetResources();
         } finally {
-          confirmed.clear();
+          confirmedClear();
         }
       },
       /** Every row's item was replaced (`set`): none moves by a move given. */
@@ -1829,8 +2637,11 @@ export function createGpuIcons({
           const move = at(k);
           const row = set.row(move.id);
           if (row < 0) continue;
-          let own = moved.get(move.id);
-          if (!own) moved.set(move.id, (own = createMoved(move.id)));
+          // Taken once, into what the row is drawn from (`drawn`), which
+          // is then its move too: `writeMoving` below copies nothing.
+          let own = drawn.get(move.id);
+          if (!own) drawn.set(move.id, (own = createMoved(move.id)));
+          if (moved.get(move.id) !== own) moved.set(move.id, own);
           takeMove(own, move);
           own.active = true;
           // Its next item write compares with nothing, so writes it.
@@ -1863,14 +2674,16 @@ export function createGpuIcons({
        * not in `ids` removed.
        */
       columns(columns) {
-        confirmed.clear();
+        confirmedClear();
         if (fresh) sync();
-        const ids = columns.ids.map(String);
-        const n = ids.length;
-        const same =
-          columnIds !== null &&
-          columnIds.length === n &&
-          ids.every((id, i) => columnIds[i] === id);
+        // The ids as strings, compared with the last columns' where they
+        // are read: made anew only when they differ.
+        const given = columns.ids;
+        const n = given.length;
+        let same = columnIds !== null && columnIds.length === n;
+        for (let i = 0; same && i < n; i++)
+          if (String(given[i]) !== columnIds[i]) same = false;
+        const ids = same ? columnIds : given.map(String);
         if (!same) {
           const keep = new Set(ids);
           for (const id of [...record.items.keys()])
@@ -1883,8 +2696,14 @@ export function createGpuIcons({
             stopHeld = null;
           }
         }
-        const runs =
-          same && columns.dirty ? columns.dirty : [{ start: 0, end: n - 1 }];
+        let runs;
+        if (same && columns.dirty) runs = columns.dirty;
+        else {
+          // One run of them all, kept: read at once by the caller.
+          wholeRun.start = 0;
+          wholeRun.end = n - 1;
+          runs = wholeRuns;
+        }
         const {
           positions: p,
           courses,
@@ -1896,38 +2715,85 @@ export function createGpuIcons({
         } = columns;
         // Neither moved nor turned: segments and course easing stay.
         const motion = Boolean(p || courses);
-        for (const run of runs)
+        for (let r = 0; r < runs.length; r++) {
+          const run = runs[r];
           for (
             let i = Math.max(0, run.start);
             i <= Math.min(n - 1, run.end);
             i++
           ) {
             const id = ids[i];
-            const item = { ...(record.items.get(id) ?? { id }) };
+            const was = record.items.get(id);
             // Moved since its item: it moves as it was moved.
             const own = moved.get(id);
-            if (own?.active) {
-              delete item.pos;
-              delete item.course;
-              delete item.motion;
-              delete item.courseGlide;
-              if (own.pos) item.pos = { ...own.pos };
-              if (own.course !== undefined) item.course = own.course;
-              if (own.motion) item.motion = segmentCopy(own.motion);
-              if (own.courseGlide) item.courseGlide = { ...own.courseGlide };
-              own.active = false;
+            let item;
+            if (was !== undefined && columnItems.has(was) && !own?.active)
+              // An item these columns made before: written again in place
+              // (no one else holds it to change), where a copy of it would
+              // be a row's garbage on every write.
+              item = was;
+            else {
+              item = { ...(was ?? { id }) };
+              columnItems.add(item);
+              if (own?.active) {
+                delete item.pos;
+                delete item.course;
+                delete item.motion;
+                delete item.courseGlide;
+                if (own.pos) item.pos = { ...own.pos };
+                if (own.course !== undefined) item.course = own.course;
+                if (own.motion) item.motion = segmentCopy(own.motion);
+                if (own.courseGlide) item.courseGlide = { ...own.courseGlide };
+                own.active = false;
+              }
             }
-            if (p) item.pos = { x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2] };
-            if (courses) item.course = courses[i];
+            if (p) {
+              const pos = item.pos;
+              if (pos !== undefined && columnPoints.has(pos)) {
+                // Each number written only when it changed: written, it is
+                // boxed into a new one.
+                const x = p[i * 3];
+                const y = p[i * 3 + 1];
+                const z = p[i * 3 + 2];
+                if (differs(pos.x, x)) pos.x = x;
+                if (differs(pos.y, y)) pos.y = y;
+                if (differs(pos.z, z)) pos.z = z;
+              } else {
+                const made = { x: p[i * 3], y: p[i * 3 + 1], z: p[i * 3 + 2] };
+                columnPoints.add(made);
+                item.pos = made;
+              }
+            }
+            if (courses) {
+              const course = courses[i];
+              if (item !== was || differs(item.course, course))
+                item.course = course;
+            }
             if (shown) item.show = shown[i] !== 0;
-            if (scales) item.scale = scales[i];
-            if (alphas) item.alpha = alphas[i];
-            if (colors)
-              item.color = [0, 1, 2, 3].map((k) => colors[i * 4 + k] / 255);
+            if (scales) {
+              const scale = scales[i];
+              if (item !== was || differs(item.scale, scale))
+                item.scale = scale;
+            }
+            if (alphas) {
+              const alpha = alphas[i];
+              if (item !== was || differs(item.alpha, alpha))
+                item.alpha = alpha;
+            }
+            if (colors) {
+              let color = item.color;
+              if (color === undefined || !columnColors.has(color)) {
+                color = [0, 0, 0, 0];
+                columnColors.add(color);
+                item.color = color;
+              }
+              for (let k = 0; k < 4; k++) color[k] = colors[i * 4 + k] / 255;
+            }
             if (meta) item.meta = meta[i];
-            record.items.set(id, item);
-            writeRow(item, { motion });
+            if (item !== was) record.items.set(id, item);
+            writeRow(item, motion);
           }
+        }
         columnIds = ids;
         if (set.count === 0) maxRadiusSquared = 0;
         releaseSheetResources();
@@ -1955,7 +2821,7 @@ export function createGpuIcons({
           )
             drawing.push(item);
         if (fresh) return sync();
-        for (const item of drawing) writeRow(item, { look: true });
+        for (const item of drawing) writeRow(item, true, true);
       },
       /**
        * After a frame: sample the ground under clamped rows' segment ends,
@@ -2035,18 +2901,10 @@ export function createGpuIcons({
       setClustered(ids) {
         const before = clustered;
         clustered = ids;
-        for (const id of new Set([...before, ...ids])) {
-          if (before.has(id) === ids.has(id)) continue;
-          const row = set.row(id);
-          const item = record.items.get(id);
-          if (row < 0 || !item) continue;
-          set.setShown(
-            row,
-            item.show !== false &&
-              displayable(item.displayRange) &&
-              !ids.has(id),
-          );
-        }
+        // The rows in one of the two only: those leaving a cluster, then
+        // those joining one (no union made).
+        for (const id of before) if (!ids.has(id)) showClustered(id, ids);
+        for (const id of ids) if (!before.has(id)) showClustered(id, ids);
       },
       /** Whether rows still move at the motion clock's time in `frameState`. */
       moving(frameState) {

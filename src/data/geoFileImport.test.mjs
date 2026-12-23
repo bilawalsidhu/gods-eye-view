@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import {
   GeoImportError,
   repairKmlRootNamespaces,
@@ -167,6 +168,25 @@ test('real loader refuses empty files and malformed nested geometry before alloc
       }),
       GeoImportError,
     );
+});
+
+test('the import QA gate matches the refusal the loader gives a file that is not geodata', async () => {
+  const script = readFileSync(
+    new URL('../../scripts/qa-geo-import.mjs', import.meta.url),
+    'utf8',
+  );
+  const source =
+    /\/(notes\\\.txt: [^/]+)\/\.test\(\s*refused\.hint,?\s*\)/.exec(
+      script,
+    )?.[1];
+  assert.ok(source, 'the QA gate checks the refusal of notes.txt');
+  const refusal = await loadGeoFile(
+    new File(['just some notes'], 'notes.txt'),
+    { viewer: {} },
+  ).catch((error) => error);
+  assert.ok(refusal instanceof GeoImportError);
+  assert.match(`notes.txt: ${refusal.message}`, new RegExp(source));
+  assert.match(script, /refused\.files\.length === 5 &&\s+\/notes/);
 });
 
 test('KML tracks retain their explicit altitude and ground lines are tessellated', () => {
@@ -828,11 +848,18 @@ test('GPX past the point limit is refused while reading, before anything is draw
 });
 
 test('a point-limit refusal words its feature count with its plural', async () => {
-  const line = (length) => ({
+  // Four-point rings: nothing to simplify, and the first shape alone is over
+  // the limit, so nothing can fit and the file is refused.
+  const cloud = (length) => ({
     type: 'Feature',
     geometry: {
-      type: 'LineString',
-      coordinates: Array.from({ length }, () => [0, 0]),
+      type: 'Polygon',
+      coordinates: Array.from({ length: Math.ceil(length / 4) }, () => [
+        [0, 0],
+        [0.001, 0],
+        [0, 0.001],
+        [0, 0],
+      ]),
     },
   });
   const refusal = async (features) => {
@@ -849,10 +876,9 @@ test('a point-limit refusal words its feature count with its plural', async () =
     }
     assert.fail('no refusal');
   };
-  const half = MAX_IMPORT_POSITIONS / 2 + 1;
   for (const [features, count, shown] of [
-    [[line(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
-    [[line(half), line(half)], 2, 'features'],
+    [[cloud(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
+    [[cloud(MAX_IMPORT_POSITIONS + 1), cloud(4)], 2, 'features'],
   ]) {
     const error = await refusal(features);
     assert.ok(error instanceof GeoImportError);

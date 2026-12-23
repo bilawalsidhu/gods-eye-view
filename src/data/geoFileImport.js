@@ -1,17 +1,48 @@
 /** Session-local geodata loading with bounded geometry and local-only file references. */
 import { createImportImageBudget } from './geoImportImages.js';
-import { readGeoJsonFeatures, readKmlFeatures } from './geoImportFeatures.js';
+import {
+  readGeoJsonFeatures,
+  readKmlFeatures,
+  readKmlFields,
+} from './geoImportFeatures.js';
+import {
+  firstFittingFeatures,
+  roundedTolerance,
+  simplifyGeoJson,
+  simplifyToFit,
+} from './geoImportFit.js';
 import { settleImportedDrawing } from './geoImportPins.js';
 import {
+  bundleShapefileFiles,
+  convertProjectedShapefiles,
+  lonePartError,
+  shapefilePart,
+  shapefilePartsFile,
+  shapefilesInZip,
+  shapefilesToGeoJson,
+} from './geoImportShapefile.js';
+import {
+  BUDGET_IMPORT_FIELDS,
   GeoImportError,
+  IMPORT_FIELDS,
+  MAX_FILE_FIELD_VALUES,
   MAX_IMPORT_ENTITIES,
+  MAX_IMPORT_FIELDS,
   boundedImport,
   importFeatureName,
+  fitFieldBudget,
+  importFields,
 } from './geoImportShared.js';
 import { msg } from '../i18n/marker.js';
 import { tn } from '../i18n/index.js';
 
-export { GeoImportError, MAX_IMPORT_ENTITIES, importFeatureName };
+export {
+  GeoImportError,
+  MAX_IMPORT_ENTITIES,
+  bundleShapefileFiles,
+  importFeatureName,
+  shapefilePartsFile,
+};
 
 /** Largest file accepted, in bytes. */
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -21,10 +52,16 @@ const MAX_KMZ_INFLATED_BYTES = 120 * 1024 * 1024;
 export const MAX_IMPORTED_FILES = 12;
 /** Most vertices (points of every line, ring and marker) in one file. */
 export const MAX_IMPORT_POSITIONS = 250_000;
+/**
+ * Most vertices read from a GeoJSON, GPX or Shapefile before it is refused
+ * outright. Up to here a file over the limits can still be fitted to them.
+ */
+const MAX_READ_POSITIONS = 8 * MAX_IMPORT_POSITIONS;
 /** Most normalized style definitions and local image links in one KML/KMZ. */
 const MAX_KML_LINKS = 2_000;
 /** What the file picker offers. */
-export const GEO_FILE_ACCEPT = '.geojson,.json,.kml,.kmz,.gpx';
+export const GEO_FILE_ACCEPT =
+  '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg';
 
 const GEOJSON_TYPES = new Set([
   'FeatureCollection',
@@ -68,15 +105,17 @@ const KML_REMOVED_ELEMENTS = new Set([
 ]);
 
 /**
- * The format of a file, from its name first and its first bytes second.
+ * The format of a file, from its name first and its first bytes second. A
+ * `.zip` may hold a KML document or Shapefiles; the loader looks inside.
  * @param {string} name File name.
  * @param {Uint8Array} [head] The first bytes of the file.
- * @returns {'geojson'|'kml'|'kmz'|'gpx'|null}
+ * @returns {'geojson'|'kml'|'kmz'|'gpx'|'zip'|'shp'|null}
  */
 export function detectGeoFileFormat(name, head) {
   const ext = /\.([a-z0-9]+)$/i.exec(String(name || ''))?.[1]?.toLowerCase();
   if (ext === 'geojson') return 'geojson';
   if (ext === 'kml' || ext === 'kmz' || ext === 'gpx') return ext;
+  if (ext === 'zip' || ext === 'shp') return ext;
   if (!head?.length) return ext === 'json' ? 'geojson' : null;
   if (
     head[0] === 0x50 &&
@@ -85,6 +124,9 @@ export function detectGeoFileFormat(name, head) {
     head[3] === 0x04
   )
     return 'kmz';
+  // A Shapefile's main file starts with the big-endian file code 9994.
+  if (head[0] === 0 && head[1] === 0 && head[2] === 0x27 && head[3] === 0x0a)
+    return 'shp';
   const text = new TextDecoder()
     .decode(head.subarray(0, 1024))
     .replace(/^﻿/, '')
@@ -286,8 +328,47 @@ function overLimitError({ over, features }) {
   );
 }
 
-// The import uses WGS84 ground footprints and a short name only. Remove
-// everything else before the features are read.
+/**
+ * Each feature's own fields (`importFields`) by its place in the file: a
+ * converted feature's as it carries them (or reads them, see
+ * `IMPORT_FIELDS`), else its properties. Within the file's budget
+ * (`fitFieldBudget`), kept to as they are read: once the values pass it,
+ * each feature keeps `BUDGET_IMPORT_FIELDS`.
+ */
+function geoJsonFields(geojson) {
+  const list =
+    geojson.type === 'FeatureCollection'
+      ? geojson.features
+      : geojson.type === 'Feature'
+        ? [geojson]
+        : [];
+  let fields = [];
+  let values = 0;
+  let max = MAX_IMPORT_FIELDS;
+  list.forEach((feature, i) => {
+    const { properties } = feature;
+    const given = feature[IMPORT_FIELDS];
+    const own =
+      typeof given === 'function'
+        ? given(max)
+        : given !== undefined
+          ? given
+          : properties && typeof properties === 'object'
+            ? importFields(Object.entries(properties), max)
+            : null;
+    if (!own) return;
+    fields[i] = own;
+    values += own.length;
+    if (max === MAX_IMPORT_FIELDS && values > MAX_FILE_FIELD_VALUES) {
+      fields = fitFieldBudget(fields);
+      max = BUDGET_IMPORT_FIELDS;
+    }
+  });
+  return fields;
+}
+
+// The import uses WGS84 ground footprints and a short name only (the
+// fields are read first). Remove everything else before the features are read.
 function prepareGeoJson(geojson) {
   const stack = [geojson];
   while (stack.length) {
@@ -312,6 +393,72 @@ function prepareGeoJson(geojson) {
       }
     }
   }
+}
+
+/**
+ * A fit a caller asked for, if it is one: `{simplify: metres}` (0 drops only
+ * the points lying on their neighbours' line) or `{first: count}`.
+ */
+function fitOf(fit) {
+  if (Number.isFinite(fit?.simplify) && fit.simplify >= 0)
+    return { simplify: fit.simplify };
+  if (Number.isInteger(fit?.first) && fit.first > 0)
+    return { first: fit.first };
+  return null;
+}
+
+/**
+ * Bring a file over the shape or point limits under them as `fit` asks, or
+ * refuse it. The refusal of a file that can be fitted carries `overLimit`:
+ * its counts and the ways it fits, for the person to choose from.
+ * @returns {{simplify: number}|{first: number}} The fit made.
+ */
+function fitToLimits(geojson, size, fit, name) {
+  const shapesOver =
+    size.features > MAX_IMPORT_ENTITIES || size.entities > MAX_IMPORT_ENTITIES;
+  const refusal = () =>
+    overLimitError({
+      over:
+        size.features > MAX_IMPORT_ENTITIES
+          ? 'features'
+          : size.entities > MAX_IMPORT_ENTITIES
+            ? 'entities'
+            : 'positions',
+      features: size.features,
+    });
+  const limits = { maxPositions: MAX_IMPORT_POSITIONS };
+  if (fit?.first) {
+    const count = Math.min(fit.first, firstFittingFeatures(geojson, limits));
+    if (!count) throw refusal();
+    geojson.features.length = count;
+    return { first: count };
+  }
+  if (fit && 'simplify' in fit && !shapesOver) {
+    simplifyGeoJson(geojson, fit.simplify);
+    if (countGeoJsonGeometry(geojson).over) throw refusal();
+    return { simplify: fit.simplify };
+  }
+  const first = firstFittingFeatures(geojson, limits);
+  const plan = shapesOver ? null : simplifyToFit(geojson, limits);
+  if (!first && !plan) throw refusal();
+  const error = refusal();
+  error.overLimit = {
+    name,
+    over: shapesOver ? 'shapes' : 'positions',
+    shapes:
+      shapesOver && size.features <= MAX_IMPORT_ENTITIES
+        ? size.entities
+        : size.features,
+    points: size.positions,
+    limit: shapesOver ? MAX_IMPORT_ENTITIES : MAX_IMPORT_POSITIONS,
+    first,
+    simplify: plan && {
+      tolerance: plan.tolerance,
+      distance: roundedTolerance(plan.tolerance),
+      positions: plan.positions,
+    },
+  };
+  throw error;
 }
 
 /** Inflate raw-deflate bytes with the platform's stream, stopping at `maxBytes`. */
@@ -859,8 +1006,8 @@ function checkKmlPosition(tuple) {
 /**
  * Read a parsed GPX document into GeoJSON: waypoints become points, each
  * route a line and each track one MultiLineString with a line per `<trkseg>`
- * (segment breaks are gaps in the recording and stay gaps). Only names are
- * kept, and no times, so a dated track draws without a clock. Throws
+ * (segment breaks are gaps in the recording and stay gaps). Only names and
+ * descriptions are kept, and no times, so a dated track draws without a clock. Throws
  * `GeoImportError` past the size limits.
  * @param {Document} doc
  * @returns {object} A FeatureCollection.
@@ -900,22 +1047,24 @@ export function gpxToGeoJson(
       });
     return [lon, lat];
   };
-  const add = (name, geometry) => {
+  const add = (el, geometry) => {
     if (features.length >= maxFeatures)
       throw overLimitError({
         over: 'features',
         features: features.length + 1,
         positions,
       });
+    const name = childText(el, 'name');
     features.push({
       type: 'Feature',
       properties: name ? { name } : {},
       geometry,
+      [IMPORT_FIELDS]: importFields([['desc', childText(el, 'desc')]]),
     });
   };
   for (const wpt of childrenNamed(root, 'wpt')) {
     const at = point(wpt);
-    if (at) add(childText(wpt, 'name'), { type: 'Point', coordinates: at });
+    if (at) add(wpt, { type: 'Point', coordinates: at });
   }
   for (const rte of childrenNamed(root, 'rte')) {
     const line = [];
@@ -923,8 +1072,7 @@ export function gpxToGeoJson(
       const at = point(pt);
       if (at) line.push(at);
     }
-    if (line.length >= 2)
-      add(childText(rte, 'name'), { type: 'LineString', coordinates: line });
+    if (line.length >= 2) add(rte, { type: 'LineString', coordinates: line });
   }
   for (const trk of childrenNamed(root, 'trk')) {
     const lines = [];
@@ -937,7 +1085,7 @@ export function gpxToGeoJson(
       if (line.length >= 2) lines.push(line);
     }
     if (lines.length)
-      add(childText(trk, 'name'), {
+      add(trk, {
         type: 'MultiLineString',
         coordinates: lines,
       });
@@ -1102,15 +1250,28 @@ function checkLocalImages(doc, entries = new Map(), main = '') {
 /**
  * Load a ground footprint, retaining explicit KML altitude modes. Call mount
  * to draw it; revoke owns the drawing and blob cleanup.
+ *
+ * A GeoJSON, GPX or Shapefile over the shape or point limits is refused with
+ * `overLimit` on the error (see `fitToLimits`) unless `fit` says how to fit
+ * it: `{simplify: metres}` simplifies every line and ring at that detail
+ * step, `{first: count}` keeps the first shapes. A file within the limits
+ * ignores `fit`.
  * @param {File|Blob & {name?: string}} file
- * @param {{viewer: object, color?: string}} options `color` is a CSS color.
+ * @param {{viewer: object, color?: string, signal?: AbortSignal,
+ *   fit?: {simplify: number}|{first: number}}} options `color` is a CSS color.
  * @returns {Promise<{drawing: object, name: string,
- *   format: string, entityCount: number, removed: number, mount: Function, revoke: Function}>}
+ *   format: string, convertedFrom: string|null, entityCount: number,
+ *   fields: Array<Array|undefined>, removed: number, mount: Function,
+ *   revoke: Function, fit: object|null, simplified?: number}>}
+ *   `fields[i]`: the own fields of the file's feature `i` (`importFields`),
+ *   when it has any; `fit`, the fit made; `simplified`, its detail step as
+ *   people read it, in metres, when above 0.
  */
 export async function loadGeoFile(
   file,
-  { viewer, color = '#39d0ff', signal } = {},
+  { viewer, color = '#39d0ff', signal, fit = null } = {},
 ) {
+  fit = fitOf(fit);
   signal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(60_000)])
     : AbortSignal.timeout(60_000);
@@ -1123,11 +1284,17 @@ export async function loadGeoFile(
       msg('That file is larger than {size} MiB.'),
       { size: MAX_IMPORT_BYTES / 1024 / 1024 },
     );
+  const part = shapefilePart(file.name);
+  if (part && part !== 'shp') throw lonePartError();
   let bytes = new Uint8Array(await boundedImport(file.arrayBuffer(), signal));
-  const format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  let format = detectGeoFileFormat(file.name, bytes.subarray(0, 1024));
+  // Parts picked together arrive zipped under the .shp's name.
+  if (format === 'shp' && isZip(bytes)) format = 'zip';
+  let shapefiles = null;
+  let convertedFrom = null;
   if (!format)
     throw new GeoImportError(
-      msg('Only GeoJSON, KML, KMZ and GPX files can be imported.'),
+      msg('Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.'),
     );
   const urls = [];
   let drawn;
@@ -1137,32 +1304,78 @@ export async function loadGeoFile(
   };
   const name = importDisplayName(file.name);
   let read;
+  let fields = [];
   let removed = 0;
+  let fitted = null;
   try {
-    if (format === 'geojson' || format === 'gpx') {
+    let entries;
+    let main;
+    if (format === 'kmz' || format === 'zip') {
+      entries = await readZipEntries(bytes);
+      main = kmzMainDocument(entries);
+      if (main) format = 'kmz';
+      else {
+        shapefiles = shapefilesInZip(entries);
+        if (!shapefiles.length)
+          throw new GeoImportError(
+            format === 'kmz'
+              ? msg('That KMZ holds no KML document.')
+              : msg('That zip holds no KML document or Shapefile.'),
+          );
+        entries.clear();
+        format = 'shp';
+      }
+    } else if (format === 'shp') {
+      shapefiles ??= [{ name: file.name.replace(/\.shp$/i, ''), shp: bytes }];
+    }
+    if (format === 'geojson' || format === 'gpx' || format === 'shp') {
       let geojson;
-      if (format === 'gpx') {
-        geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'));
+      if (format === 'shp') {
+        const projected = await convertProjectedShapefiles(shapefiles);
+        shapefiles = projected.shapefiles;
+        convertedFrom = projected.systems.join(', ') || null;
+        const converted = shapefilesToGeoJson(shapefiles, {
+          maxPositions: MAX_READ_POSITIONS,
+        });
+        if (converted.over) throw overLimitError({ over: 'positions' });
+        geojson = converted.geojson;
+        shapefiles = null;
+      } else if (format === 'gpx') {
+        geojson = gpxToGeoJson(parseXml(decodeXml(bytes), 'GPX'), {
+          maxFeatures: MAX_READ_POSITIONS,
+          maxPositions: MAX_READ_POSITIONS,
+        });
       } else {
         geojson = parseGeoJsonText(new TextDecoder().decode(bytes));
       }
-      const size = countGeoJsonGeometry(geojson);
+      const size = countGeoJsonGeometry(geojson, {
+        maxFeatures: Infinity,
+        maxEntities: Infinity,
+        maxPositions: MAX_READ_POSITIONS,
+      });
       if (size.over) throw overLimitError(size);
       if (!size.positions)
         throw new GeoImportError(msg('That file has nothing to draw.'));
+      if (
+        size.features > MAX_IMPORT_ENTITIES ||
+        size.entities > MAX_IMPORT_ENTITIES ||
+        size.positions > MAX_IMPORT_POSITIONS
+      ) {
+        // Reading, fitting and drawing a large file each take a moment: let
+        // the page paint between them.
+        await new Promise((resolve) => setTimeout(resolve));
+        fitted = fitToLimits(geojson, size, fit, name);
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      // After any fit, so only the features kept have their fields read.
+      fields = geoJsonFields(geojson);
       prepareGeoJson(geojson);
       bytes = null;
       read = readGeoJsonFeatures(geojson, color);
     } else {
       let text;
-      let entries;
-      let main;
       let resolveLocal = () => null;
       if (format === 'kmz') {
-        entries = await readZipEntries(bytes);
-        main = kmzMainDocument(entries);
-        if (!main)
-          throw new GeoImportError(msg('That KMZ holds no KML document.'));
         text = decodeXml(entries.get(main));
         resolveLocal = kmzImageResolver(entries, main, (url) => urls.push(url));
       } else {
@@ -1176,12 +1389,14 @@ export async function loadGeoFile(
       const size = countKmlGeometry(doc, { maxLinks: Infinity });
       if (size.over) throw overLimitError(size);
       checkLocalImages(doc, entries, main);
+      const kmlFields = readKmlFields(doc);
       removed = sanitizeKmlDocument(doc, resolveLocal).removed;
       entries?.clear();
       deduplicateKmlStyles(doc);
       const normalizedSize = countKmlGeometry(doc);
       if (normalizedSize.over) throw overLimitError(normalizedSize);
-      read = readKmlFeatures(doc);
+      read = readKmlFeatures(doc, { fields: kmlFields });
+      fields = fitFieldBudget(read.fields);
     }
   } catch (error) {
     revoke();
@@ -1199,15 +1414,33 @@ export async function loadGeoFile(
     throw error;
   }
   // The display name travels beside the drawing (the file name, not
-  // anything the document says about itself).
+  // anything the document says about itself). `convertedFrom` names the
+  // projected systems a Shapefile was converted from.
   return {
     drawing: drawn.drawing,
     name,
     format,
+    convertedFrom,
     entityCount: drawn.entityCount,
+    fields,
     removed,
     revoke,
     mount: () => drawn.drawing.mount(),
     refreshGround: drawn.refreshGround,
+    fit: fitted,
+    // A 0 m step changes no shape: the file does not say it was simplified.
+    ...(fitted?.simplify > 0
+      ? { simplified: roundedTolerance(fitted.simplify) }
+      : {}),
   };
+}
+
+/** The bytes of a picked Shapefile's parts, read within the import's deadline. */
+function isZip(bytes) {
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04
+  );
 }
