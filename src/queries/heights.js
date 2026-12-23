@@ -25,7 +25,7 @@
  * through already.
  */
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
-import { toDegrees } from '../geo/vector.js';
+import { distance, dot, toDegrees } from '../geo/vector.js';
 import { findGlobe, findQuery, rendererOf } from '../render/rendererOf.js';
 
 /** @typedef {'surface'|'terrain'|'tiles'} HeightSurface */
@@ -167,12 +167,23 @@ export function viewGroundHeight(host, at, floors, waitedM = null) {
 }
 
 /**
+ * Whether the camera kept its view while a floor loaded: moved less than 2 km,
+ * more than a followed aircraft covers in one wait, and turned less than about
+ * 25 degrees. Compared at the eye: over high ground the points a slanted view
+ * asks for lie kilometres apart.
+ */
+const sameView = (a, b) =>
+  Boolean(a && b) &&
+  distance(a.position, b.position) < 2000 &&
+  dot(a.direction, b.direction) > 0.9;
+
+/**
  * Load the ground floor cells `viewGroundHeight` reads for one view, for a
  * caller that can wait. At most two bounded waits: the height at the first
  * centre can move it into another cell. Returns at once with the globe shown
  * or every cell loaded, and stops at the first deadline or when `signal`
- * aborts. Answers the last floor it waited for, or null: a camera that moves
- * on meanwhile can look at a cell not loaded yet.
+ * aborts. Answers the last floor it waited for, for a camera that moves on
+ * meanwhile to a cell not loaded yet, or null when it has left that view.
  * @param {object|undefined} host
  * @param {(groundAt: Function) => unknown} frameOn Builds the frame of the
  *   view as it is now, asking `groundAt` for each height (`viewFrameOf`).
@@ -185,7 +196,7 @@ export async function loadViewGround(host, frameOn, floors, signal = null) {
   let waitedM = null;
   for (let pass = 0; pass < 2; pass++) {
     const cold = [];
-    frameOn((at) => {
+    const asked = frameOn((at) => {
       const floor = floors.cachedGroundFloor(at.lat, at.lon);
       if (!Number.isFinite(floor)) cold.push(at);
       return floor;
@@ -194,8 +205,11 @@ export async function loadViewGround(host, frameOn, floors, signal = null) {
     const { late } = await floors.resolveGroundFloorCellsBounded(cold, {
       signal,
     });
+    const now = frameOn(() => null);
     // The centre of the view is asked for first.
-    waitedM = floors.cachedGroundFloor(cold[0].lat, cold[0].lon) ?? waitedM;
+    waitedM = sameView(asked, now)
+      ? (floors.cachedGroundFloor(cold[0].lat, cold[0].lon) ?? waitedM)
+      : null;
     if (late || signal?.aborted) break;
   }
   return waitedM;

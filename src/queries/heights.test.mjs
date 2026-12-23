@@ -350,6 +350,30 @@ test('the wait for the ground of a view is bounded', async () => {
   await loadViewGround({}, frameOn, undefined);
 });
 
+test('a floor waited for stands in for the same view, not for another place', async () => {
+  /** The view takes the next pose during each wait; the last wait runs late. */
+  const waitedOver = async (...poses) => {
+    const { viewer, floors } = coldGround();
+    const load = floors.resolveGroundFloorCellsBounded;
+    let at = 0;
+    floors.resolveGroundFloorCellsBounded = async (...args) => {
+      await load(...args);
+      return { late: ++at === poses.length - 1 ? Promise.resolve() : null };
+    };
+    const frameOn = (groundAt) => viewFrameOf(poses[at], groundAt);
+    return loadViewGround(viewer, frameOn, floors);
+  };
+  const eye = (lat, heading = 0) => poseAt(lat, -104.99, 2400, heading, -30);
+  const street = (lat) => poseAt(lat, -73.98, -31, 0, -5);
+  // Followed for 300 m, over high ground and at an eye under the ellipsoid.
+  assert.equal(await waitedOver(eye(39.74), eye(39.7427)), 1600);
+  assert.equal(await waitedOver(street(40.75), street(40.7527)), 1600);
+  // Flown 20 km away, in the first wait or the second, and turned round.
+  assert.equal(await waitedOver(eye(39.74), eye(39.92)), null);
+  assert.equal(await waitedOver(eye(39.74), eye(39.7427), eye(39.92)), null);
+  assert.equal(await waitedOver(eye(39.74), eye(39.74, 90)), null);
+});
+
 test('height queries go through the service', () => {
   // The app asks the query port through src/queries/heights.js; a site that
   // asks the port's height members itself, or Cesium directly, bypasses it.
