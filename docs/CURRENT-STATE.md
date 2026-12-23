@@ -2304,7 +2304,7 @@ be read.
 | Fold Context or switch tab | The selection and its ring stay. |
 | Clean View, recording | The selection stays; the ring is hidden. |
 | Cockpit | Context is hidden and reads nothing; the ring goes; a pick opens no card. |
-| After any deselect | The view reads **Globe view** at globe and **In view · Nothing selected** below it, and the count tiles return. Layer cards keep their order, folds and pages for the session. The panel returns to where the view was scrolled to with nothing picked, however many picks came between. Only an overview over the pick that was scrolled since stays where it is. |
+| After any deselect | The view reads **Globe view** at globe and **In view · Nothing selected** below it, and the count tiles return. Layer cards keep their order, folds and pages for the session. The panel returns to where the view was scrolled to with nothing picked, however many picks came between. Only an overview over the pick that is not at its top stays where it is. |
 
 ### Worldwide count tiles
 

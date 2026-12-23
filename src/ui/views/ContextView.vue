@@ -874,8 +874,8 @@ watch([unselectedView, overviewShown], async ([present], [was, wasOverview]) => 
   } else if (present && !was && viewScrollTop !== null) {
     const top = viewScrollTop;
     viewScrollTop = null;
-    // An overview over the pick, scrolled since, stays where it is. A camera's
-    // card does not: the panel's height changes as the card goes.
+    // An overview over the pick that is not at its top stays where it is. A
+    // camera's card does not: the panel's height changes as the card goes.
     if (wasOverview && panelScroller()?.scrollTop > 0) return;
     await nextTick();
     panelScroller()?.scrollTo({ top, behavior: 'instant' });
