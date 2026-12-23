@@ -2326,7 +2326,10 @@ nothing does the same over the view's box. A view box that spans the whole
 globe is not asked, and neither is the feed for a layer that follows the
 world clock away from live: the feed counts the present. For a plain count in
 the view, a region or a radius, voice also runs that call and adds its count
-beside the answer, with the area it covered. Voice offers the same queries next to its app
+beside the answer, with the area it covered: the outline when the tool counted
+inside one, marked as the area asked about when it is the outline the analyst
+counted in. A zero from a layer still loading is replaced by the feed's count
+over a radius, or inside that same outline. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
 catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
 MCP only for now because voice's Realtime prompt is at its size budget.
@@ -2334,9 +2337,21 @@ See [tools and the MCP server](TOOLS.md).
 Aircraft altitude-band queries require a reported barometric or geometric altitude
 for each match, so a grounded contact that reports none is left out of a band too.
 Queries without an altitude band retain unknown-altitude contacts.
-`aircraft_in_area` counts a place name over a box around it, not its outline;
-the summary says so ("in a box around Sweden, not its outline") and
-`counted_over` gives the area counted.
+`aircraft_in_area` counts a country, a state or province, or a named sea or
+natural region inside its outline, from the bundled Natural Earth packs (the
+`outlines` service; the feed is read as before and its rows are kept by the
+outline, with its islands, exclaves and holes, across the antimeridian). The
+summary says so ("in the Natural Earth outline of Sweden"; a state or province
+with its country) and `counted_over` is `place_outline` with the outline's
+name, source, level, box and `area_id`, the id `analyst_query` gives the same
+area, so for the same aircraft at the same positions the two counts agree. The
+outline answers only the place the geocoder found: one that holds the
+geocoder's point, and for a country or a state one the geocoder types as such,
+so a city that shares a name with its state ("New York") keeps its box. Any
+other place name, and a name the packs do not carry (they match English
+names), is counted over a box around it, and the summary says so ("in a box
+around Copenhagen, not its outline") with `counted_over` `place_box`.
+`vessels_in_area` counts every place name over its box.
 `find_submarine_cables` lists and counts each cable once: TeleGeography splits
 a few cables (2Africa, Echo) into several features under one id, and such a
 cable matches when any of its parts crosses the area.
