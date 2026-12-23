@@ -507,13 +507,16 @@ function stateText(layer) {
   return layer.toneText;
 }
 
-// Refresh the enabled layers' nearest rows on the Inspector tick. The
-// store's readLayers owns the per-layer cache and expiry.
 // The slider starts at Regional for Satellites and aircraft. Aircraft also
 // need a ground footprint smaller than a hemisphere. Search hides the slider.
 const showRange = computed(() => !contextNeedle.value && !globeView.value && placeScale.value && !props.inlineSpatialCard &&
   liveLayers.value.some(({ id }) => isOverheadLayer(id) &&
     (id === 'satellites' || aircraftOverheadView(view.value))));
+// Keep the cards below in place as zoom changes the slider's availability.
+const rangeSlot = computed(() => !contextNeedle.value && !props.inlineSpatialCard &&
+  liveLayers.value.some(({ id }) => isOverheadLayer(id)));
+// Refresh the enabled layers' nearest rows on the Inspector tick. The
+// store's readLayers owns the per-layer cache and expiry.
 function readGroups(query) {
   if (!store.inspector.shown) return [];
   void store.layerRevision;
@@ -1254,12 +1257,6 @@ function openSuggested() {
       </div>
     </template>
 
-    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
-      <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
-      <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
-      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
-    </UiButton>
-
     <p v-if="!anyOn && contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
     <div v-if="!anyOn || placeFacts.length" class="view-context__tiles view-context__tiles--facts">
       <div v-for="fact in placeFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
@@ -1280,12 +1277,7 @@ function openSuggested() {
     </template>
 
     <template v-else>
-      <!-- The weather where the view looks, from the reading that also gives
-           the local time. -->
-      <!-- A camera opened in the view takes the weather above its details. -->
-      <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
-
-      <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
+      <ContextRadius v-if="rangeSlot" :class="{ 'view-context__radius--idle': !showRange }" :inert="!showRange || undefined" :aria-hidden="!showRange || undefined" :label="t('Overhead range')" overhead />
 
       <!-- The shapes the person drew, before the layers' lists. -->
 
@@ -1357,6 +1349,11 @@ function openSuggested() {
         </LayerCard>
         </template>
       </div>
+      <!-- The weather where the view looks, from the reading that also gives
+           the local time. -->
+      <!-- A camera opened in the view takes the weather above its details. -->
+      <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
+
       <!-- Readings run full width, one row a layer, as the weather card's do. -->
       <div v-if="readingTiles.length" class="view-context__tiles view-context__tiles--rows">
         <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tile.scopeLine, tile.countText].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
@@ -1422,6 +1419,12 @@ function openSuggested() {
 
       <p v-if="globeView" class="view-context__hint">{{ t('Click anything on the globe to see its card.') }}</p>
     </template>
+    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
+      <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
+      <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
+      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
+    </UiButton>
+
     <SuggestedLayers v-if="hasDataLayers" :layers="suggestions" @open="openSuggested" />
     <UiButton v-if="hasDataLayers && !dataLayersOpen && (contextNeedle || (!anyOn && !suggestions.length))" class="view-context__pointer" @click="openDataLayers">
       <UiIcon name="layers" :size="null" />

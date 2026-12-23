@@ -633,3 +633,16 @@ test('a layer card reserves the folded height while loading or empty', (t) => {
   assert.equal(card.getPropertyValue('min-block-size'), '5.1375rem');
   assert.equal(card.boxSizing, 'border-box');
 });
+
+test('the idle Overhead range is dimmed and point weather reserves its loaded height', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card'],
+    '<div class="view-context__radius--idle"></div><div class="view-context__weather-point"></div>',
+  );
+  const range = css('.view-context__radius--idle');
+  assert.equal(range.opacity, '0.4');
+  assert.notEqual(range.visibility, 'hidden');
+  const point = css('.view-context__weather-point');
+  assert.equal(point.getPropertyValue('min-block-size'), '4.33125rem');
+});

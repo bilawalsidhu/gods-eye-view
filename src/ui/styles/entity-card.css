@@ -1003,7 +1003,6 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   margin-bottom: 0.4rem;
 }
 
-/* Reserve a minimum height for the Inspector weather card as its spot changes. */
 .spot-conditions__weather.view-context__weather {
   box-sizing: border-box;
   block-size: auto;
@@ -1011,7 +1010,15 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 0.5rem;
   margin-top: 0.6rem;
   padding: 0.6rem 0.65rem;
-  min-block-size: 6.6rem;
+}
+
+/* Reserve the temperature and facts while reading. A note adds its own line. */
+.view-context__weather-point {
+  --weather-point-block: 4.33125rem;
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-block-size: var(--weather-point-block);
 }
 
 .view-context__temperature {
@@ -1120,6 +1127,10 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   margin-top: 0.7rem;
   padding-top: 0.6rem;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.view-context__radius--idle {
+  opacity: 0.4;
 }
 
 .view-context__radius-head {

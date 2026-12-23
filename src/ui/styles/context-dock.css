@@ -625,11 +625,6 @@ body.context-docked
   font-size: inherit;
 }
 
-/* The weather card keeps a gap above what follows it (a camera, the layers). */
-.view-context__weather + .view-context__blocks {
-  margin-top: 0.75rem;
-}
-
 /* A layer's reading as a full-width row: its name at the left, the value
    at the right, its notes and any list of its own under both. */
 .view-context__tiles--rows {

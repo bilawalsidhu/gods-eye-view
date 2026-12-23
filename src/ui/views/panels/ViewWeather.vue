@@ -14,7 +14,8 @@ defineProps({
 <template>
       <div v-if="pointWeather || weatherRows.length" class="spot-conditions__weather view-context__weather" data-context-section="weather" :class="{ 'view-context__weather--globe': !pointWeather }" :aria-busy="String(pointWeather && !weatherNow)">
         <h4 v-if="!pointWeather" class="view-context__label view-context__weather-title">{{ t('Weather') }}</h4>
-        <template v-if="pointWeather && weatherNow">
+        <div v-if="pointWeather" class="view-context__weather-point">
+        <template v-if="weatherNow">
           <div class="spot-conditions__weather-now">
             <div class="view-context__temperature">
               <UiIcon class="spot-conditions__weather-icon" :name="weatherIcon" :size="null" />
@@ -31,7 +32,8 @@ defineProps({
             </div>
           </dl>
         </template>
-        <p v-else-if="pointWeather" class="spot-conditions__loading spot-conditions__weather-wait">{{ t('Reading conditions here…') }}</p>
+        <p v-else class="spot-conditions__loading spot-conditions__weather-wait">{{ t('Reading conditions here…') }}</p>
+        </div>
         <ul v-if="weatherRows.length" class="view-context__weather-layers" :aria-label="t('At the centre of the view')">
           <li v-for="tile in weatherRows" :key="tile.id" :data-layer="tile.id" :title="tile.detail || undefined">
             <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>

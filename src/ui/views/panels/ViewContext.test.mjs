@@ -10,10 +10,12 @@ import { createPinia, disposePinia } from 'pinia';
 import { readFileSync } from 'node:fs';
 import { INSPECTOR_PULSE_MS, useEntityCardStore } from '../../stores/entityCard.js';
 import { useSmartLayersStore } from '../../stores/smartLayers.js';
+import { loadCities } from '../../../data/wikidataCities.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { resetListCardMemory } from '../../kit/ContextListCard.vue';
 import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS } from '../../keepShown.js';
 import ViewContext from './ViewContext.vue';
+import ViewWeather from './ViewWeather.vue';
 
 const HERE = { lat: 30.27, lon: -97.74 };
 const MINUTE = 60_000;
@@ -642,4 +644,72 @@ test('a small zoom keeps the second page of a layer card', async (t) => {
   cards.setView({ center: HERE, heightM: 198_000 });
   await settle();
   assert.equal(range(), '6–10 of 12');
+});
+
+test('weather and recent imagery follow the layer cards', async (t) => {
+  const { cards, view } = fixture(t, () => layersOf(THREE));
+  cards.publishViewImagery({ day: '2026-12-03', resolutionM: 30 });
+  await settle();
+  const layers = view.host.querySelector('.view-context__cards');
+  for (const selector of ['.view-context__weather', '[data-imagery-row]']) {
+    const row = view.host.querySelector(selector);
+    assert.ok(row, selector);
+    assert.ok(layers.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING, selector);
+  }
+});
+
+test('an idle Overhead range keeps an inert slot at country scale', async (t) => {
+  const { view } = fixture(t, () => layersOf(['satellites']), { heightM: 3_000_000 });
+  await settle();
+  const range = view.host.querySelector('.view-context__radius--idle');
+  assert.ok(range);
+  assert.ok(range.hasAttribute('inert'));
+  assert.equal(range.getAttribute('aria-hidden'), 'true');
+});
+
+test('point weather keeps one block while reading and when loaded', async (t) => {
+  const host = document.createElement('div');
+  const app = createApp({
+    data: () => ({ weatherNow: null }),
+    render() {
+      return h(ViewWeather, { pointWeather: true, weatherNow: this.weatherNow });
+    },
+  });
+  const weather = app.mount(host);
+  t.after(() => app.unmount());
+  const point = host.querySelector('.view-context__weather-point');
+  assert.ok(point);
+  assert.ok(point.querySelector('.spot-conditions__weather-wait'));
+  weather.weatherNow = { temperature: '18 °C', conditions: 'Clear', facts: [] };
+  await nextTick();
+  assert.ok(point.querySelector('.spot-conditions__weather-now'));
+  assert.equal(host.querySelector('.view-context__weather-point'), point);
+});
+
+test('the first render after remount already shows the last place name', async (t) => {
+  const center = { lat: 37.77, lon: -122.42 };
+  await loadCities(async () => Response.json({
+    rows: [['San Francisco', center.lat, center.lon, 800000, 'US', 'Q62']],
+  }));
+  const { view, cards, remount } = fixture(t, () => []);
+  cards.setView({ center, heightM: 40_000 });
+  await settle();
+  const title = () => view.host.querySelector('.view-context__title--place span').textContent;
+  assert.equal(title(), 'Near San Francisco, United States');
+  remount();
+  assert.equal(title(), 'Near San Francisco, United States');
+});
+
+test('an enabling item layer without a worldwide summary has an On tile', async (t) => {
+  const { view } = fixture(t, () => [{
+    ...itemsLayer('earthquakes', 0, 0),
+    enabled: false,
+    lifecycleState: 'enabling',
+    stats: { loading: true },
+  }]);
+  await settle();
+  const tile = view.host.querySelector('[data-count-layer="earthquakes"]');
+  assert.ok(tile);
+  assert.match(tile.querySelector('.view-context__tile-label').textContent, /Earthquakes/);
+  assert.equal(tile.querySelector('.view-context__tile-on').textContent, 'On');
 });

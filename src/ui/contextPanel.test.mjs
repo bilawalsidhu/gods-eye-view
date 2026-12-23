@@ -11646,9 +11646,8 @@ test('with a layer on, zoomed in, the weather block shows the reading the local 
     /local/,
     'the same reading gives the local time',
   );
-  // The weather reading precedes the visible layer counts.
   assert.ok(
-    block.compareDocumentPosition($('.view-context__blocks')) &
+    $('.view-context__cards').compareDocumentPosition(block) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   );
   assert.equal(reads.length, 1, 'one weather read for the time and the block');
@@ -15796,7 +15795,7 @@ test('the shared overhead range measures the actual footprint and globe ignores 
   await settleInspectorIndex();
   setContextRadiusKm(250);
   await nextTick();
-  assert.equal(radius(), null);
+  assert.ok(radius().closest('.view-context__radius--idle[inert]'));
   assert.equal(rows().length, 2);
   // The rows' heading says what they are, not the count's scope again.
   assert.equal(
@@ -17088,9 +17087,9 @@ test('a sky-only view keeps satellites around the centre and shows the overhead 
   notifyLayers();
   await settleInspectorIndex();
   assert.equal(
-    $('.view-context__radius-label'),
-    null,
-    'no query reads the overhead range for Flights in a sky-only view',
+    $('.view-context__radius').getAttribute('aria-hidden'),
+    'true',
+    'Flights keeps the range inactive in a sky-only view',
   );
 });
 
@@ -17388,7 +17387,8 @@ test('Satellites show the Overhead range slider only from Regional down', async 
   setOverheadRangeKm(250);
   cards.setView({ ...localView(), heightM: 1_500_000 });
   await settleInspectorIndex();
-  assert.ok(!$('.view-context__radius input'));
+  const range = $('.view-context__radius');
+  assert.ok(range.hasAttribute('inert'));
   assert.match(
     $('.layer-card[data-layer="satellites"]').getAttribute('aria-label'),
     /Overhead within 250 km/,
@@ -17396,7 +17396,9 @@ test('Satellites show the Overhead range slider only from Regional down', async 
 
   cards.setView({ ...localView(), heightM: 500_000 });
   await settleInspectorIndex();
-  assert.ok($('.view-context__radius input'));
+  assertSameNode($('.view-context__radius'), range);
+  assert.ok(!range.hasAttribute('inert'));
+  assert.ok(range.querySelector('input'));
 });
 
 test('a folded Flights card in the view counts aircraft that moved to Overhead', async (t) => {
