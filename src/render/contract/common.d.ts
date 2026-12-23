@@ -193,6 +193,8 @@ export type Capability =
   | 'northLock'
   /** Wheel zooms anchored on the selected subject (`controls.zoomAnchor`). */
   | 'zoomAnchor'
+  /** A followed target shown above the canvas's middle (`camera.followLift`). */
+  | 'followLift'
   /** Height sampling against tiles and terrain. */
   | 'sampleHeight'
   /** Ray casts against tiles and terrain. */

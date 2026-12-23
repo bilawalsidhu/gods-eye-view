@@ -10,6 +10,7 @@ import { createApplicationSatellites } from './layers/satellites.js';
 import { createApplicationMilitary } from './layers/militaryFlights.js';
 import { createApplicationBikeshare } from './layers/bikeshare.js';
 import { createApplicationTraffic } from './layers/traffic.js';
+import { createApplicationCctv } from './layers/cctv.js';
 import { createStandaloneLayerSources } from '../standalone/layerSources.js';
 import { catalogControlServices } from './catalog.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -511,6 +512,31 @@ test('a host builds the Traffic layer itself with the arguments the catalog woul
   assert.ok(seen.surface);
   assert.ok(Object.hasOwn(seen, 'placementProvider'));
   assert.equal(catalog.get('traffic')?.id, 'traffic');
+});
+
+test('a host builds the CCTV layer itself with the arguments the catalog would use', (t) => {
+  const signal = new AbortController();
+  t.after(() => signal.abort());
+  let seen = null;
+  const presentation = { markerMode: 'glow' };
+  const sources = fixtureSources([], []);
+  const catalog = createApplicationCatalog({
+    sources,
+    signal: signal.signal,
+    surface: fixtureSurface(signal.signal),
+    layerPresentation: { cctv: presentation },
+    layerFactories: {
+      cctv: (args) => {
+        seen = args;
+        return createApplicationCctv(args);
+      },
+    },
+  });
+  assert.equal(seen.source, sources.cctv);
+  assert.ok(seen.surface);
+  assert.equal(seen.presentation, presentation);
+  assert.ok(Object.hasOwn(seen, 'placementProvider'));
+  assert.equal(catalog.get('cctv')?.id, 'cctv');
 });
 
 test('a layer declares its provider as its source, never a feed state its row adds', async (t) => {
