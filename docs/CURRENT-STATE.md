@@ -5856,7 +5856,8 @@ when every scroll container under the finger starts at the top. Ordinary
 vertical scrolling, horizontal gestures, controls and multitouch stay native;
 a cancelled gesture or a sheet/viewport change cannot dismiss another sheet. Panels
 are not moved in the DOM: `styles/mobile-shell.css` presents the rails as the
-sheet.
+sheet. In the Layers sheet, Tools and Authoring keep their own height and the
+sheet scrolls; Data Layers gives way to them, down to 240px.
 
 Search is the desktop dock, `[mic] [Omnibar] [chat]`, at the bottom directly
 above the World Timeline and the tab bar (`styles/omnibar-dock.css` for both,
@@ -5865,7 +5866,10 @@ open upward and voice mode shows the waveform in the field. Every tap target
 is at least 44×44 px and the field's text is 16px, so focusing it does not
 zoom the page. While the on-screen keyboard is up, the shell writes its
 height to `--mobile-keyboard-inset` (from `visualViewport`) and the dock rises
-above it. An open sheet hides the dock.
+above it. An app's WebView may shrink the window for the keyboard instead: with a
+field in focus, a window more than 150px shorter than the tallest seen at its
+width counts as a keyboard too, and the tab bar steps aside. An open sheet hides
+the dock.
 
 The phone logo is 58px wide (about 39px high), aligned with the top controls.
 The shared contact picker preserves exact picks. For a coarse primary pointer
