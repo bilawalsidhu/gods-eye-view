@@ -3924,7 +3924,8 @@ export function createCesiumDraw({
    * through Cesium's own pipeline, with the primitive's options) and written
    * over its buffers, with its bounds, so it draws as one built anew there
    * would: a trail's head moves every frame, and built anew it made a
-   * primitive, vertex array, batch table and commands each frame. False,
+   * primitive, vertex array, batch table and commands each frame (one that
+   * makes no line now is hidden, and moved and shown once it does). False,
    * changing nothing, where it cannot be: not drawn yet, a line that fades,
    * reveals or is drawn over the surface, or new vertices that do not fit
    * its buffers (more of them, or split differently). Only a solid or
@@ -3958,7 +3959,14 @@ export function createCesiumDraw({
     )
       return false;
     const positions = linePositions(item);
-    if (!drawable(positions)) return false;
+    // Making no line now, it draws nothing until it does again: hidden where
+    // it is, as taken away (and built anew once it makes one) it drew
+    // nothing. A track's head makes none each time its contact is drawn at
+    // its last point.
+    if (!drawable(positions)) {
+      primitive.show = false;
+      return true;
+    }
     const geometry = Cesium.PolylineGeometry.createGeometry(
       depthFailGeometry(item, positions),
     );
@@ -3977,7 +3985,10 @@ export function createCesiumDraw({
       modelMatrix: primitive.modelMatrix,
       createPickOffsets: false,
     });
-    return rewriteLoadedGeometry(primitive, combined, scene3DOnly, Cesium);
+    if (!rewriteLoadedGeometry(primitive, combined, scene3DOnly, Cesium))
+      return false;
+    primitive.show = item.show !== false;
+    return true;
   }
 
   /**
@@ -5306,10 +5317,7 @@ export function createCesiumDraw({
         if (overlayRecoloured(record, was, item)) continue;
         // One that only moved is moved in place (a trail's head, every
         // frame).
-        if (sameLook && moveDepthFailLine(record, was, item)) {
-          was.deep.show = item.show !== false;
-          continue;
-        }
+        if (sameLook && moveDepthFailLine(record, was, item)) continue;
         // Built anew where it now runs, under the same pick id.
         const deep = record.deepLines;
         const old = was.deep;
