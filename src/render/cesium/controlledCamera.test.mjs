@@ -421,6 +421,32 @@ test('what the controller throws in a frame step is reported, not thrown into Ce
   part.dispose();
 });
 
+test('the canvas size is read once a frame while one is drawn, and as asked between frames', async () => {
+  const { part, scene, native } = make([]);
+  let reads = 0;
+  let width = 800;
+  Object.defineProperty(scene.canvas, 'clientWidth', {
+    get: () => {
+      reads += 1;
+      return width;
+    },
+  });
+  assert.deepEqual(native.viewport(), { width: 800, height: 400 });
+  assert.equal(reads, 1, 'read as asked between frames');
+  part.before({ now: 1, time: 1 });
+  for (let i = 0; i < 50; i++) native.pose();
+  for (let i = 0; i < 50; i++) native.viewport();
+  assert.equal(reads, 2, 'once in the frame, however often it is asked');
+  // A size changed within the frame is the next frame's (Cesium's drawing
+  // buffer took the frame-start size too).
+  width = 1000;
+  assert.equal(native.viewport().width, 800);
+  part.after({ now: 1, time: 1 });
+  await Promise.resolve();
+  assert.equal(native.viewport().width, 1000, 'once the frame is over');
+  assert.equal(reads, 3);
+});
+
 test('a canvas resized keeps the vertical field of view last written', () => {
   const { part, native, camera } = make([]);
   native.setPose({ ...native.pose(), right: { x: 1, y: 0, z: 0 }, fovy: 0.8 });

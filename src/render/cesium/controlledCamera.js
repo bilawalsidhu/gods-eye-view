@@ -99,6 +99,20 @@ export function createControlledCamera({
 }) {
   const camera = scene.camera;
   const canvas = scene.canvas;
+  // The canvas's CSS size. Read once a frame, at its first step, and kept
+  // until the frame's task ends: the eye's aspect is asked for with every
+  // pose, many times a frame, and each read of clientWidth has the browser
+  // check its layout. Cesium sized its drawing buffer from the same read at
+  // the frame's start. Between frames it is read as asked.
+  const readSize = () =>
+    Object.freeze({
+      width: canvas.clientWidth || canvas.width,
+      height: canvas.clientHeight || canvas.height,
+    });
+  let frameSize = null;
+  const forgetFrameSize = () => {
+    frameSize = null;
+  };
   /** The eye last written, while Cesium's camera still stands there. */
   let written = null;
   /** The vertical field of view last written, and the aspect it was for. */
@@ -202,10 +216,7 @@ export function createControlledCamera({
         up: plain(eye.up),
       };
     },
-    viewport: () => ({
-      width: canvas.clientWidth || canvas.width,
-      height: canvas.clientHeight || canvas.height,
-    }),
+    viewport: () => frameSize ?? readSize(),
     requestRender,
     ...(query.pickPosition
       ? { pickPosition: (x, y) => query.pickPosition(x, y) }
@@ -249,6 +260,8 @@ export function createControlledCamera({
     port,
     before(tick) {
       if (disposed) return;
+      if (frameSize === null) queueMicrotask(forgetFrameSize);
+      frameSize = readSize();
       try {
         // A canvas resized since: the same vertical field of view on it.
         const frustum = camera.frustum;
