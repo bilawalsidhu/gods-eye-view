@@ -44,6 +44,7 @@ import {
   zeroToTwoPi,
 } from './math.js';
 import { createCameraEvents } from '../camera/events.js';
+import { followLiftEye } from '../camera/followLift.js';
 import {
   followTransitionEye,
   followTransitionFraction,
@@ -124,6 +125,7 @@ export function createStubCamera({
   let followFramed = false;
   /** A follow's transition under way: where the eye began, and when. */
   let transition = null;
+  let followLift = 0;
 
   let coast = Object.freeze({ drag: 0.4, zoom: 0.2 });
   const controls = {
@@ -185,16 +187,28 @@ export function createStubCamera({
     return aspect <= 1 ? fov : 2 * Math.atan(Math.tan(fov * 0.5) / aspect);
   }
 
-  const positionWC = () => framePoint(frame, position);
-  const directionWC = () => normalize(frameVector(frame, direction));
-  const upWC = () => normalize(frameVector(frame, up));
-  const rightWC = () => normalize(frameVector(frame, right));
+  /** The eye on screen, in its frame: the user's own, lifted in a follow. */
+  function shownEye() {
+    const own = { position, direction, up, right };
+    const share = followFramed ? 1 : (transition?.s ?? 0);
+    if (!followed || !(followLift * share > 0)) return own;
+    return followLiftEye(own, {
+      lift: followLift * share,
+      fovy: verticalFov(),
+      earthCentre: inverseFramePoint(frame, vec(0, 0, 0)),
+    });
+  }
+
+  const positionWC = () => framePoint(frame, shownEye().position);
+  const directionWC = () => normalize(frameVector(frame, shownEye().direction));
+  const upWC = () => normalize(frameVector(frame, shownEye().up));
+  const rightWC = () => normalize(frameVector(frame, shownEye().right));
 
   /** Move into a new frame, keeping the world pose. */
   function setFrame(next) {
-    const p = positionWC();
-    const d = directionWC();
-    const u = upWC();
+    const p = framePoint(frame, position);
+    const d = normalize(frameVector(frame, direction));
+    const u = normalize(frameVector(frame, up));
     frame = next;
     position = inverseFramePoint(frame, p);
     direction = inverseFrameVector(frame, d);
@@ -684,6 +698,8 @@ export function createStubCamera({
 
   function follow(target) {
     command('follow');
+    // From the eye on screen.
+    ({ position, direction, up, right } = shownEye());
     const changed = followed !== target;
     followed = target;
     followFramed = false;
@@ -723,6 +739,7 @@ export function createStubCamera({
           followed.transitionS * 1000,
         );
         if (s < 1) {
+          transition.s = s;
           const eye = followTransitionEye(transition.eye, offset, s);
           position = eye.position;
           direction = eye.direction;
@@ -835,6 +852,15 @@ export function createStubCamera({
       return followFramed;
     },
     followOffset,
+    get followLift() {
+      return followLift;
+    },
+    set followLift(lift) {
+      if (!(lift >= 0 && lift < 0.5))
+        throw new RangeError(`no follow lift of ${lift}`);
+      followLift = lift;
+      requestRender('follow');
+    },
     controls,
     on,
     onCommand,
