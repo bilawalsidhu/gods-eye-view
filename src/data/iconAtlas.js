@@ -64,9 +64,18 @@ export function addressableIconSlots(maxVertexUniformVectors) {
   );
 }
 
-const PADDING_PX = 2;
+/** A 64 px fleet glyph filters down to 8 px. Never sample a coarser level. */
+export const ATLAS_MAX_LOD = 3;
+const GUTTER_PX = 2 ** ATLAS_MAX_LOD;
 const START_SIZE_PX = 1024;
 const MAX_SIZE_PX = 4096;
+
+// Start each image on a coarsest-texel boundary. Adjacent images share one
+// whole clear texel for bilinear taps at either edge, even for odd sizes.
+// The stride includes the leading gutter. Reserve the last one at the rim.
+function cellStride(sizePx) {
+  return (Math.ceil(sizePx / GUTTER_PX) + 1) * GUTTER_PX;
+}
 
 /**
  * Create an icon atlas instance. Exported for isolated unit tests alongside
@@ -276,18 +285,19 @@ export function createAtlas() {
    */
   function append(entry) {
     if (packedSize === 0 || packedSize >= MAX_SIZE_PX) return false;
-    const cell = entry.sizePx + PADDING_PX * 2;
+    const cell = cellStride(entry.sizePx);
+    const limit = packedSize - GUTTER_PX;
     let x = cursorX;
     let y = cursorY;
     let shelf = shelfH;
-    if (x + cell > packedSize) {
+    if (x + cell > limit) {
       x = 0;
       y += shelf;
       shelf = 0;
     }
-    if (x + cell > packedSize || y + cell > packedSize) return false;
-    entry.x = x + PADDING_PX;
-    entry.y = y + PADDING_PX;
+    if (x + cell > limit || y + cell > limit) return false;
+    entry.x = x + GUTTER_PX;
+    entry.y = y + GUTTER_PX;
     cursorX = x + cell;
     cursorY = y;
     shelfH = Math.max(shelf, cell);
@@ -388,20 +398,21 @@ export function createAtlas() {
   // Where shelves at `size` put `loaded`, in order (written into the entries
   // when `write`); null when they do not fit, else where the next would go.
   function place(loaded, size, write) {
+    const limit = size - GUTTER_PX;
     let x = 0;
     let y = 0;
     let shelf = 0;
     for (const entry of loaded) {
-      const cell = entry.sizePx + PADDING_PX * 2;
-      if (x + cell > size) {
+      const cell = cellStride(entry.sizePx);
+      if (x + cell > limit) {
         x = 0;
         y += shelf;
         shelf = 0;
       }
-      if (y + cell > size) return null;
+      if (y + cell > limit) return null;
       if (write) {
-        entry.x = x + PADDING_PX;
-        entry.y = y + PADDING_PX;
+        entry.x = x + GUTTER_PX;
+        entry.y = y + GUTTER_PX;
       }
       x += cell;
       shelf = Math.max(shelf, cell);

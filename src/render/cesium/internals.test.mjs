@@ -28,6 +28,7 @@ import {
   orderedGroundLayers,
   pickOffscreenView,
   renderPending,
+  rewriteLoadedGeometry,
   setBufferGl,
   stopCameraCoasts,
   surfaceHeight,
@@ -70,6 +71,7 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_environmentState'],
     [ENGINE, 'Renderer/Framebuffer.js', '_framebuffer'],
     [ENGINE, 'Renderer/Texture.js', '_texture'],
+    [ENGINE, 'Renderer/CubeMap.js', '_texture'],
     [ENGINE, 'Renderer/Buffer.js', '_gl'],
     [ENGINE, 'Renderer/Buffer.js', '_bufferTarget'],
     [ENGINE, 'Scene/Camera.js', '_currentFlight'],
@@ -106,6 +108,13 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Primitive.js', '_error'],
     [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheres'],
     [ENGINE, 'Scene/Primitive.js', '_instanceBoundingSpheresCV'],
+    [ENGINE, 'Scene/Primitive.js', '_va'],
+    [ENGINE, 'Scene/Primitive.js', '_attributeLocations'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSpheres'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphereWC'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphereCV'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphere2D'],
+    [ENGINE, 'Scene/Primitive.js', '_boundingSphereMorph'],
     [ENGINE, 'Scene/GroundPrimitive.js', '_primitive'],
     [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheresKeys'],
     [ENGINE, 'Scene/GroundPrimitive.js', '_boundingSpheres'],
@@ -532,6 +541,88 @@ test('private Cesium fields are reached only through internals.js', () => {
         if (cesiumPrivate.has(name)) offenders.push(`${file} ._${name}`);
   }
   assert.deepEqual([...new Set(offenders)], []);
+});
+
+test('rewriteLoadedGeometry writes geometry that fits over a loaded primitive, and nothing that does not', () => {
+  const buffer = (bytes) => ({
+    sizeInBytes: bytes,
+    written: null,
+    copyFromArrayView(view, offset) {
+      assert.equal(offset, 0);
+      this.written = Array.from(view);
+    },
+  });
+  const position = buffer(24);
+  const indexBuffer = buffer(6);
+  const attributes = [{ index: 0, vertexBuffer: position }];
+  const primitive = {
+    _va: [
+      {
+        numberOfAttributes: 1,
+        getAttribute: (k) => attributes[k],
+        indexBuffer,
+      },
+    ],
+    _attributeLocations: { position: 0 },
+    _boundingSpheres: [new Cesium.BoundingSphere()],
+    _boundingSphereWC: [new Cesium.BoundingSphere()],
+    modelMatrix: Cesium.Matrix4.IDENTITY,
+  };
+  const combined = (values, indices) => ({
+    geometries: [
+      {
+        attributes: { position: { values } },
+        indices,
+        boundingSphere: new Cesium.BoundingSphere(
+          new Cesium.Cartesian3(1, 2, 3),
+          4,
+        ),
+      },
+    ],
+    attributeLocations: { position: 0 },
+    boundingSpheres: ['instance'],
+    boundingSpheresCV: ['instanceCV'],
+  });
+  // More vertices than its buffer holds: nothing written.
+  assert.equal(
+    rewriteLoadedGeometry(
+      primitive,
+      combined(new Float32Array(9), new Uint16Array(3)),
+      true,
+      Cesium,
+    ),
+    false,
+  );
+  assert.equal(position.written, null);
+  assert.equal(indexBuffer.written, null);
+  assert.equal(primitive._instanceBoundingSpheres, undefined);
+  // A fit: written, with its bounds.
+  assert.equal(
+    rewriteLoadedGeometry(
+      primitive,
+      combined(
+        new Float32Array([1, 2, 3, 4, 5, 6]),
+        new Uint16Array([0, 1, 1]),
+      ),
+      true,
+      Cesium,
+    ),
+    true,
+  );
+  assert.deepEqual(position.written, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(indexBuffer.written, [0, 1, 1]);
+  assert.deepEqual(primitive._instanceBoundingSpheres, ['instance']);
+  assert.deepEqual(primitive._instanceBoundingSpheresCV, ['instanceCV']);
+  const wc = primitive._boundingSphereWC[0];
+  assert.deepEqual(
+    [wc.center.x, wc.center.y, wc.center.z, wc.radius],
+    [1, 2, 3, 4],
+  );
+  // Not loaded: false.
+  assert.equal(
+    rewriteLoadedGeometry({}, combined(new Float32Array(6)), true, Cesium),
+    false,
+  );
 });
 
 test('customShaderTexture reads the texture a custom shader made for a uniform', () => {

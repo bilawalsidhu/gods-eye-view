@@ -89,6 +89,21 @@ const DRAW_FROM_CALLER = new Set([
   // Its icons, wireframes, volumes, plane and gizmo draw through `drawOf`;
   // it picks, projects and reads the eye and the globe through the ports.
   './layers/cctv',
+  // Its parts, which a host may build the layer from, and the application's
+  // constructor, which builds it: the same draws and ports.
+  './layers/cctv/calibration',
+  './layers/cctv/cards',
+  './layers/cctv/controls',
+  './layers/cctv/draw-sets',
+  './layers/cctv/frames',
+  './layers/cctv/geometry-queue',
+  './layers/cctv/ground',
+  './layers/cctv/lifecycle',
+  './layers/cctv/model',
+  './layers/cctv/navigation',
+  './layers/cctv/projection',
+  './layers/cctv/rendering',
+  './app/layers/cctv',
   // Its heat cells and fire glows draw through `drawOf`; its cards and LOD
   // watcher read the eye, projection and frames through the ports.
   './layers/firms',

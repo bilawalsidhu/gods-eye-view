@@ -49,7 +49,11 @@ function fixture({ isMilitaryIcao = () => false, isTr3b = () => false } = {}) {
   };
   let formats = 0;
   const services = {
-    aircraftPresentation: { isTr3b, tr3bAircraftClass: (_, kind) => kind },
+    aircraftPresentation: {
+      isTr3b,
+      tr3bAircraftClass: (_, kind) => kind,
+      tr3bTypeLabel: (id, name) => (isTr3b(id) ? 'TR-3B' : name),
+    },
     militaryRegistry: { isMilitaryIcao },
     camera: {},
     focus: {},
@@ -100,6 +104,18 @@ test('analyst records carry the reported height, null while it is invented', () 
   assert.equal(record().measuredHeightM, 300);
   f.info.renderAltitudeInvented = true;
   assert.equal(record().measuredHeightM, null);
+});
+
+test('an analyst record names the looked-up type, or what a converted contact renders as', () => {
+  let converted = false;
+  const f = fixture({ isTr3b: () => converted });
+  const record = () => f.queries.mapAnalystRecord('abc123', f.info);
+  f.info.typeName = null;
+  assert.equal(record().typeName, null);
+  f.info.typeName = 'Airbus A320';
+  assert.equal(record().typeName, 'Airbus A320');
+  converted = true;
+  assert.equal(record().typeName, 'TR-3B');
 });
 
 test('Cockpit airline query admits known passenger callsigns without route enrichment', () => {
