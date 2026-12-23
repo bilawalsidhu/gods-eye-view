@@ -1,6 +1,5 @@
 import * as Cesium from 'cesium';
 import { loadBundledJson } from '../../data/bundledJson.js';
-import { imageCubeMap } from './bandedUpload.js';
 import { governorRequestRender } from '../../renderGovernor.js';
 import { buildStarVertices, STAR_VERTEX_FLOATS } from '../../sky/stars.js';
 import { provideIcrfToFixed } from '../../sky/icrf.js';
@@ -317,7 +316,11 @@ export class StarrySky {
   }
 
   _createMilkyWayCommand(context) {
-    const cubeMap = imageCubeMap(context, this._faceImages);
+    const cubeMap = new Cesium.CubeMap({
+      context,
+      source: this._faceImages,
+      flipY: false,
+    });
     // On the GPU now: no decoded face is kept.
     closeFaces(this._faceImages);
     this._faceImages = undefined;
