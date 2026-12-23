@@ -795,7 +795,7 @@ watch(
 
 
 <template>
-  <Transition name="entity-card">
+  <Transition name="entity-card" @leave="(el, done) => done()">
     <section v-if="card" ref="cardRoot" id="entity-card" class="entity-card" :aria-label="t('Selected on the map')" :data-layer="card.layerId" :data-kind="card.kind">
       <!-- The hero leads: what the item looks like, then what it does. -->
       <EntityPreview :card="card" :title="shownTitle" :swath-km="swathKm" :position-withheld="locationWithheld">

@@ -222,27 +222,23 @@
   outline-offset: 2px;
 }
 
-.entity-card-enter-active,
-.entity-card-leave-active {
+.entity-card-enter-active {
   transition:
     opacity 200ms ease,
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.entity-card-enter-from,
-.entity-card-leave-to {
+.entity-card-enter-from {
   opacity: 0;
   transform: translateY(-6px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entity-card-enter-active,
-  .entity-card-leave-active {
+  .entity-card-enter-active {
     transition: opacity 120ms ease;
   }
 
-  .entity-card-enter-from,
-  .entity-card-leave-to {
+  .entity-card-enter-from {
     transform: none;
   }
 }

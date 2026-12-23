@@ -1,10 +1,18 @@
+<script>
+import { shallowRef } from 'vue';
+
+// Keep the heading at its measured height when the view returns after a pick.
+const place = shallowRef(null);
+let placeRequest = null;
+</script>
+
 <script setup>
 import { useAgeTick } from '../../useAgeTick.js';
 import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { createWorldAgeWatch } from '../../worldAgeWatch.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
-import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
@@ -110,8 +118,6 @@ const pointWeather = computed(() => showsPointWeather(store.scopeTier, props.inl
 
 // The city at (or nearest to) the middle of the view, from the bundled cities
 // pack: no place service is asked.
-const place = shallowRef(null);
-let placeRequest = null;
 const placeKey = (center) => `${center.lat.toFixed(2)},${center.lon.toFixed(2)}`;
 watch(
   view,
@@ -122,7 +128,9 @@ watch(
     const request = { key };
     placeRequest = request;
     const city = await nearestCity(current.center.lat, current.center.lon).catch(() => null);
-    if (placeRequest === request) place.value = { key, city };
+    if (placeRequest !== request) return;
+    place.value = { key, city };
+    if (!city) placeRequest = null;
   },
   { immediate: true },
 );

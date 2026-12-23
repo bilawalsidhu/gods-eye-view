@@ -661,6 +661,12 @@ function onEscape(event) {
   if (leaving || !event.target.isConnected) contextScroller.value?.focus({ preventScroll: true });
 }
 
+const panelScroller = () => {
+  const el = contextScroller.value;
+  return el?.closest('body.mobile-shell #right-context-rail') ?? el?.closest('.global-context-panel-inner') ?? null;
+};
+let viewScrollTop = null;
+
 // A new pick starts at the top of the panel, not wherever the last one was
 // scrolled to, and shows on Inspect.
 watch(
@@ -859,6 +865,17 @@ const miniPlayerTo = stickyTeleportTarget(
 );
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
+const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
+watch(unselectedView, async (present, was) => {
+  if (was && !viewContextPresent.value && showInspect.value) {
+    viewScrollTop = panelScroller()?.scrollTop ?? null;
+  } else if (present && !was && viewScrollTop !== null) {
+    const top = viewScrollTop;
+    viewScrollTop = null;
+    await nextTick();
+    panelScroller()?.scrollTo({ top, behavior: 'instant' });
+  }
+});
 const contextSurfaceShown = computed(() =>
   contextOpen.value &&
   pageVisible.value &&

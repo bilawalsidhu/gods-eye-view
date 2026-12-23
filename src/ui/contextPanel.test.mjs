@@ -2462,7 +2462,7 @@ test('keyboard selection of a summary row returns focus to that row', async (t) 
 });
 
 for (const phone of [false, true]) {
-  test(`a new pick resets the ${phone ? 'phone' : 'desktop'} scroll owner without moving it on refresh or close`, async (t) => {
+  test(`a pick scrolls the ${phone ? 'phone' : 'desktop'} panel to the top, refresh keeps it and close restores the view`, async (t) => {
     const { $, cards } = fixture(t, [
       flightsOn([flight('test01', 30.3, -97.7), flight('test02', 30.4, -97.7)]),
     ]);
@@ -2485,7 +2485,7 @@ for (const phone of [false, true]) {
       owner.scrollTop = top;
     });
     const bodyReset = t.mock.method(body, 'scrollTo');
-    owner.scrollTop = 170;
+    owner.scrollTop = 300;
     const pick = $('.nearby-lists button[data-row-key]');
     assert.ok(pick, 'a real Nearby row');
     pick.click();
@@ -2506,9 +2506,11 @@ for (const phone of [false, true]) {
 
     $('.entity-card__close').click();
     await nextTick();
+    assert.ok(!$('#entity-card'));
     await turn();
     assert.equal(cards.card, null);
-    assert.equal(reset.mock.callCount(), 1);
+    assert.equal(owner.scrollTop, 300);
+    assert.equal(reset.mock.callCount(), 2);
   });
 }
 
@@ -2845,6 +2847,36 @@ test('More details starts folded for every new pick', async (t) => {
   cards.select({ layerId: 'flights', id: 'test02' }, { follow: false });
   await nextTick();
   assert.equal($('.entity-card__more').open, false);
+});
+
+test('a Weather overview keeps its section and only clearing the pick restores the view', async (t) => {
+  const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const panel = $('.global-context-panel-inner');
+  const scroll = t.mock.method(panel, 'scrollTo', ({ top }) => {
+    panel.scrollTop = top;
+  });
+  panel.scrollTop = 300;
+  cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
+  await nextTick();
+  await turn();
+  assert.equal(panel.scrollTop, 0);
+
+  const detail = { inspect: true, overview: true, section: 'weather' };
+  globalThis.dispatchEvent(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail }),
+  );
+  assert.equal(await detail.sectionShown, true);
+  assert.equal(scroll.mock.callCount(), 1);
+
+  panel.scrollTop = 120;
+  $('[data-missions-back]').click();
+  await nextTick();
+  $('.entity-card__close').click();
+  await nextTick();
+  await turn();
+  assert.equal(panel.scrollTop, 300);
 });
 
 test('a request for Inspect shows its overview over the open card, and Back returns to the card', async (t) => {
