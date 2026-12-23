@@ -598,16 +598,16 @@ test('in Remove mode a drawn shape in your group ticks itself, a feature its fil
 test('a row’s ⋮ is 44px wide for a finger, over the list’s narrow width', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-row__more {');
+  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-group__action {');
   assert.ok(narrow >= 0, 'the list’s narrow rule (specificity 0,3,0)');
   // Coarse pointers: the same selector, later in the file, so it wins.
   const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{ ((?:[^{}]*\{[^}]*\} )*)\}/g)]
     .filter((m) => m.index > narrow)
     .map((m) => m[1])
     .join(' ');
-  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-group__action \{[^}]*width: 44px;/);
   // The mobile shell: higher specificity still.
-  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-group__action \{[^}]*width: 44px;/);
 });
 
 test('a shape that is gone leaves your group', async (t) => {
