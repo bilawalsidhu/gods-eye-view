@@ -1173,7 +1173,7 @@ function statusSentence(row) {
  * The view's layer lists, as Inspect's layer cards hold them, and how many
  * lists the layer cap left out.
  */
-function viewLists(cards, missionsOn, query, counts, now) {
+function viewLists(cards, missionsOn, query, counts, smart, now) {
   const where = cards.view ?? null;
   const center = where?.center;
   if (!center) return { lists: [], omitted: 0 };
@@ -1209,6 +1209,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
     groups = safe(() => cards.inView({ excludeLayers: excluded }), []);
   }
   const rank = (id) => countLayerRank(id, live);
+  const autoRank = (id) => smart?.autoRank(id) ?? 0;
   const lists = groups
     .map((group) => {
       const listed = layerList(cards, group, center, {
@@ -1284,7 +1285,11 @@ function viewLists(cards, missionsOn, query, counts, now) {
         ...(sentence && { detail: sentence }),
       };
     })
-    .sort((a, b) => rank(a.layerId) - rank(b.layerId));
+    .sort(
+      (a, b) =>
+        autoRank(a.layerId) - autoRank(b.layerId) ||
+        rank(a.layerId) - rank(b.layerId),
+    );
   if (cards.leadLayer) {
     const lead = lists.findIndex((list) => list.layerId === cards.leadLayer);
     if (lead > 0) lists.unshift(...lists.splice(lead, 1));
@@ -1616,6 +1621,7 @@ async function buildPanelContext(cards, options) {
   const {
     missions = null,
     counts = null,
+    smart = null,
     lastLoaded = lastLoadedCounts,
     radiusKm = contextRadiusKm.value,
     query = contextNeedle.value,
@@ -1780,6 +1786,7 @@ async function buildPanelContext(cards, options) {
     Boolean(missions?.enabled),
     query,
     counts,
+    smart,
     now,
   );
   const missionsRow = (cards.inspectorRows || []).find(

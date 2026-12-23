@@ -1006,6 +1006,28 @@ test('the layer opened from its count tile leads the view export past the layer 
   assert.ok(!view.layers.some((layer) => layer.layerId === 'layer-7'));
 });
 
+test('the view export lists layers held by Smart Layers after the ones switched on by hand', async () => {
+  const layers = ['flights', 'earthquakes', 'volcanoes'].map((id) => ({ id }));
+  const c = cards({
+    readViewContextShown: () => true,
+    liveLayers: () => layers,
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+    inspectorGroups: () =>
+      layers.map(({ id }) => ({
+        layerId: id,
+        scope: 'view',
+        count: 1,
+        items: [{ title: id, identity: { layerId: id, id } }],
+      })),
+  });
+  const smart = { autoRank: (id) => (id === 'flights' ? 1 : 0) };
+  const { view } = await readPanelContext(c, opts({ smart }));
+  assert.deepEqual(
+    view.layers.map(({ layerId }) => layerId),
+    ['earthquakes', 'volcanoes', 'flights'],
+  );
+});
+
 test('a search exports the Cameras and Radio matches Inspect lists', async () => {
   const c = cards({
     scopeTier: { globe: false },
