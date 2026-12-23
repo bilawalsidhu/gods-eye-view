@@ -784,6 +784,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   margin-left: 34px;
   margin-right: 10px;
 }
+/* The over-limit card starts under Import's name and takes the row's width. */
+#utilities-panel .utilities-tools .geo-import-over {
+  margin-left: 34px;
+}
 
 /* TOOLS reads as Data Layers does: a heading per section. */
 .tools-section + .tools-section,
@@ -849,8 +853,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   font-weight: 600;
   letter-spacing: 0.02rem;
 }
-/* "Setup · Next pass of a satellite" does not fit the panel: it wraps
-   rather than losing the workflow's name. */
+/* A long workflow name in Setup's head wraps rather than being cut. */
 .run-setup .run-setup__head .view-context__block-name {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1454,6 +1457,43 @@ body.mobile-shell #smart-layers-row {
       .feed-unavailable
     )
   )
-  .data-count {
+  .data-count:not(.data-count-cap) {
   display: none;
+}
+
+/* A cap hint ("12K of 18K") stays through a refresh, so it takes its own
+   line under the name and leaves the toggle, AUTO chip, and status badge
+   their room. layerPanel.js marks it data-count-cap. */
+.data-toggle-row:has(.data-count-cap) .data-toggle-top {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.data-toggle-row:has(.data-count-cap) .data-toggle-left {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.data-toggle-right:has(.data-count-cap) {
+  display: contents;
+}
+
+.data-toggle-right:has(.data-count-cap) .data-toggle-btn {
+  flex: none;
+}
+
+.data-toggle-right .data-count-cap {
+  order: 1;
+  flex: 1 0 100%;
+  padding-inline-start: 26px;
+  font-size: 10px;
+  text-align: start;
+}
+
+/* radio.css gives translated count lines a physical left indent; in RTL a cap
+   hint clears that left padding so it aligns under the layer name. */
+html[dir='rtl'] .data-toggle-row--count-line .data-count.data-count-cap {
+  padding-left: 0;
+  padding-inline-start: 26px;
+  text-align: start;
 }

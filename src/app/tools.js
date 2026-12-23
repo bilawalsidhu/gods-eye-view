@@ -35,6 +35,7 @@ import {
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { useAreasStore } from '../ui/stores/areas.js';
+import { installAnswerHost } from './answerHost.js';
 import { installAreaHost } from './areaHost.js';
 import { installKeepHost } from './keepHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
@@ -88,9 +89,14 @@ import { overlayHost } from './layers/overlayHost.js';
  * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
  * returned `areas.setAttention(on)` puts a dot on the Areas tab.
  * `areaLayerDetail(layerId)` says how a layer's row in What's inside now
- * opens: its splits, rows or own component (see `./areaHost.js`). The
+ * opens: its splits, rows, list action or own component (see `./areaHost.js`). The
  * returned `keep` lets a host keep the person's shapes, files, groups and
  * ended runs across a reload (see `./keepHost.js`).
+ * `voice.answerHost` (`{ presentResult, cardBodies, replyFooter,
+ * attachmentsNote }`) is an application's own look at the answers: how a tool
+ * result becomes a card, which component draws a card's body by its `kind`, a
+ * line under each reply and one over the draft's attachments (see
+ * `./answerHost.js`).
  */
 export function createApplicationTools({
   scene,
@@ -98,7 +104,7 @@ export function createApplicationTools({
   data,
   loadingScreen,
   placeSearch,
-  voice = {},
+  voice: voiceOptions = {},
   startChrome,
   onSceneDirector,
   sceneDataPacks,
@@ -346,6 +352,9 @@ export function createApplicationTools({
     layerDetail: areaLayerDetail,
   });
   defer(() => areaHost.destroy());
+  const { answerHost = null, ...voice } = voiceOptions ?? {};
+  const answers = answerHost ? installAnswerHost(answerHost) : null;
+  defer(() => answers?.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.

@@ -1021,3 +1021,52 @@ test('truncated local thinking is diagnosed without displaying the unfinished dr
   assert.equal(res.json.message.content, '');
   assert.doesNotMatch(res.body, /private draft/);
 });
+
+test('the final route sends no tools to the same API provider and refuses a malformed flag', async () => {
+  const fetchImpl = stubFetch([
+    {
+      body: {
+        choices: [
+          {
+            message: { role: 'assistant', content: 'Done.' },
+            finish_reason: 'stop',
+          },
+        ],
+      },
+    },
+  ]);
+  const handler = createAgentCommandHandler({
+    env: KEYED,
+    fetchImpl,
+    limiter: admitAll,
+  });
+  const input = {
+    provider: 'openai',
+    messages: [{ role: 'user', content: 'finish' }],
+  };
+  const res = response();
+  await handler(
+    request({
+      method: 'POST',
+      body: JSON.stringify({ ...input, final: true }),
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(fetchImpl.calls.length, 1);
+  assert.equal(fetchImpl.calls[0].body.tools, undefined);
+  assert.match(
+    fetchImpl.calls[0].body.messages[0].content,
+    /No tools are available/,
+  );
+  const bad = response();
+  await handler(
+    request({
+      method: 'POST',
+      body: JSON.stringify({ ...input, final: false }),
+    }),
+    bad,
+  );
+  assert.equal(bad.statusCode, 400);
+  assert.equal(fetchImpl.calls.length, 1);
+});

@@ -373,6 +373,10 @@ function createAgentCommandHandler({
         return;
       }
 
+      if (payload.final !== undefined && payload.final !== true) {
+        sendJson(res, 400, { error: 'Invalid final flag' });
+        return;
+      }
       const resolved = resolveRequestProvider(
         payload.provider,
         res,
@@ -410,6 +414,9 @@ function createAgentCommandHandler({
         }),
         messages: payload.messages,
       });
+      if (payload.final)
+        messages[0].content +=
+          '\nThe tool rounds are spent. No tools are available. Answer only from results already obtained, state any remaining steps honestly, and do not claim an action that was not performed.';
 
       // Correction loop: a rejected tool call is answered with its own error so
       // the model can restate it, without that exchange reaching the browser.
@@ -427,7 +434,8 @@ function createAgentCommandHandler({
           ...resolved,
           model,
           messages: [...messages, ...corrections],
-          tools: chatTools(toolOptions(env)),
+          tools: payload.final ? [] : chatTools(toolOptions(env)),
+          final: payload.final === true,
           fetchImpl,
         });
 
@@ -448,6 +456,10 @@ function createAgentCommandHandler({
         }
 
         const prepared = prepareCalls(completion.message, toolOptions(env));
+        if (payload.final && prepared.length) {
+          sendJson(res, 502, { error: 'Final response attempted a tool call' });
+          return;
+        }
         const invalid = prepared.filter((entry) => !entry.result.ok);
 
         // Heuristic health checks on the FIRST turn only: a correction turn

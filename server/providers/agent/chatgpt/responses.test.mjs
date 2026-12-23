@@ -494,3 +494,15 @@ test('legacy chat completions never receive opaque Responses state and honor can
   controller.abort();
   assert.equal((await result).ok, false);
 });
+
+test('a final Responses request sends no tools and keeps conversation input', () => {
+  const body = responsesBody({
+    model: 'test',
+    messages: [{ role: 'user', content: 'finish' }],
+    tools: [],
+    final: true,
+  });
+  assert.deepEqual(body.tools, []);
+  assert.deepEqual(body.input, [{ role: 'user', content: 'finish' }]);
+  assert.equal(body.store, false);
+});

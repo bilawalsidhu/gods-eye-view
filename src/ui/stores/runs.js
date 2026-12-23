@@ -180,6 +180,8 @@ ${place?.label ?? ''}`;
   const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
+    // The place's own name, untranslated, for a host matching typed names.
+    name: scope?.name ?? null,
     detail: detail || '',
     markId: markId ?? null,
     geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
@@ -230,9 +232,15 @@ ${place?.label ?? ''}`;
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
-        ['key', 'label', 'detail', 'markId', 'geometry', 'bufferKm'].every(
-          (field) => option[field] === scopeOptions.value[i][field],
-        ),
+        [
+          'key',
+          'label',
+          'name',
+          'detail',
+          'markId',
+          'geometry',
+          'bufferKm',
+        ].every((field) => option[field] === scopeOptions.value[i][field]),
       );
     if (!same) scopeOptions.value = next;
   }

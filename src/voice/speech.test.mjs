@@ -12,6 +12,7 @@ import {
 import { presentResult } from './resultDisplay.js';
 import { countWords, findHedges } from './speechLint.js';
 import { setLocale, t } from '../i18n/index.js';
+import { selectAnalystRows } from '../data/analystEngine.js';
 
 function envelope(name, result, args) {
   return attachVoiceResult(name, result, args);
@@ -274,6 +275,31 @@ test('nearest-aircraft results leave out an altitude the feed did not report', (
   ]);
 });
 
+test('a nearest aircraft picked after a failed refresh says the refresh failed', () => {
+  const picked = envelope('select_nearest_aircraft', {
+    ok: true,
+    location: 'Austin',
+    layerId: 'flights',
+    feed: { state: 'nominal', refreshed: false },
+    aircraft: { callsign: 'NEAR1', distanceKm: 1.2 },
+  });
+  assert.equal(picked.say, 'Selected NEAR1, 1.2 km from Austin, refresh failed.');
+  assertSpeakable(picked.say);
+  assert.deepEqual(picked.display.notes, [
+    'Refresh failed: from the last update',
+  ]);
+  // A refresh that went through adds nothing.
+  const fresh = envelope('select_nearest_aircraft', {
+    ok: true,
+    location: 'Austin',
+    layerId: 'flights',
+    feed: { state: 'nominal' },
+    aircraft: { callsign: 'NEAR1', distanceKm: 1.2 },
+  });
+  assert.equal(fresh.say, 'Selected NEAR1, 1.2 km from Austin.');
+  assert.equal(fresh.display.notes, undefined);
+});
+
 test('frame_overhead keeps the essential scope audible and lists referents', () => {
   const framed = envelope('frame_overhead', {
     ok: true,
@@ -478,6 +504,72 @@ test('analyst speech counts matches outside an empty view', () => {
   assert.match(result.say, / 2 outside the view\.$/);
 });
 
+test('analyst speech says how many records an unknown value left out of the count', () => {
+  const raw = {
+    ok: true,
+    action: 'analyst_query',
+    count: 0,
+    complete: true,
+    scopeLabel: 'in view',
+    coverage: { layersQueried: [{ layerKey: 'flights' }] },
+    items: [],
+  };
+  assert.equal(
+    attachVoiceResult('analyst_query', {
+      ...raw,
+      summary: {
+        count: 0,
+        unknown: { routeDestination: 2 },
+        unknownRecords: 2,
+      },
+    }).say,
+    '0 aircraft in view. 2 not counted: destination unknown.',
+  );
+  // One sentence for every field, counting each record once.
+  const both = attachVoiceResult('analyst_query', {
+    ...raw,
+    summary: {
+      count: 0,
+      unknown: { routeOrigin: 1, verticalRateMps: 1200 },
+      unknownRecords: 1200,
+    },
+  }).say;
+  assert.equal(
+    both,
+    '0 aircraft in view. 1,200 not counted: origin or value unknown.',
+  );
+  assertSpeakable(both);
+  assert.equal(attachVoiceResult('analyst_query', raw).say, '0 aircraft in view.');
+});
+
+test('a Contacts-window answer names the unknown field it left records out for', async () => {
+  const rows = [
+    { id: 'a', icao24: 'a', lat: 30, lon: -97, routeDestination: null },
+    { id: 'b', icao24: 'b', lat: 30.1, lon: -97, routeDestination: null },
+  ];
+  const selection = await selectAnalystRows([{ key: 'flights', rows }], {
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+    layerKeys: ['flights'],
+  });
+  assert.equal(selection.summary.unknownRecords, 2);
+  // The Contacts-window answer carries summary but no unknownValues
+  // (aircraftProximityWindowForQuery in gevActions.js).
+  const { say } = attachVoiceResult('analyst_query', {
+    ok: true,
+    action: 'analyst_query',
+    count: selection.count,
+    complete: true,
+    scopeLabel: 'within 250 km of AAL1',
+    listed: 0,
+    items: [],
+    summary: selection.summary,
+    coverage: { layersQueried: [{ layerKey: 'flights' }] },
+    display: { scope: 'within 250 km of AAL1 (Contacts window)' },
+  });
+  assert.doesNotMatch(say, /:\s+unknown/, say);
+  assert.match(say, /2 not counted: destination unknown\./, say);
+});
+
 test('analyst speech preserves exact counts, lower bounds and partial status', () => {
   const raw = {
     ok: true,
@@ -600,6 +692,7 @@ test('labels are bounded and cleaned before they are spoken', () => {
     'Texas State Capitol',
   );
   assert.equal(spokenLabel('x'.repeat(80)).length, 48);
+  assert.ok(spokenLabel('a'.repeat(46) + '\u{1F600}xyz').isWellFormed());
   assert.equal(
     planStepLabel('annotate_map', {
       annotations: [
@@ -718,6 +811,25 @@ test('street-level failure cards are in the interface language; speech stays Eng
       /with the 360° and SINCE filters on/,
       'speech stays English',
     );
+  } finally {
+    setLocale('en');
+  }
+});
+
+test("ar: a tool error drops a place name's own bidi controls and keeps the translation's isolates", () => {
+  setLocale('ar');
+  try {
+    const [line] = envelope('show_street_level', {
+      ok: false,
+      action: 'show_street_level',
+      providerName: 'Mapillary',
+      label: 'Alexanderplatz',
+      stage: 'imagery',
+      noImagery: true,
+      error: 'No Mapillary imagery near \u202EAlexanderplatz\u202C',
+    }).display.lines;
+    assert.doesNotMatch(line, /[\u202A-\u202E]/);
+    assert.ok(line.includes('\u2068Alexanderplatz\u2069'), JSON.stringify(line));
   } finally {
     setLocale('en');
   }

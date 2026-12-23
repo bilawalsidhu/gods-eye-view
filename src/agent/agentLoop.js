@@ -27,6 +27,7 @@ const AGENT_COMMAND_ENDPOINT = '/api/agent/command';
  * and never answers.
  */
 const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_CALLS = 16;
 
 /**
  * Transcript budget for one request.
@@ -169,6 +170,7 @@ function createAgentSession({
   fetchImpl = globalThis.fetch?.bind(globalThis),
   endpoint = AGENT_COMMAND_ENDPOINT,
   maxToolRounds = MAX_TOOL_ROUNDS,
+  maxToolCalls = MAX_TOOL_CALLS,
   maxRequestBytes = MAX_REQUEST_HISTORY_BYTES,
 }) {
   if (typeof runAction !== 'function') {
@@ -180,7 +182,14 @@ function createAgentSession({
   let inFlight = null;
 
   /** POST one turn, trimming the transcript to fit the request body first. */
-  async function postTurn({ provider, model, binding, signal, onEvent }) {
+  async function postTurn({
+    provider,
+    model,
+    binding,
+    signal,
+    onEvent,
+    final = false,
+  }) {
     const fitted = fitHistoryToBytes(messages, { maxBytes: maxRequestBytes });
     if (fitted.dropped) {
       // The console keeps showing the whole exchange; only what the model is
@@ -202,6 +211,7 @@ function createAgentSession({
         model,
         messages,
         ...(binding ? { binding } : {}),
+        ...(final ? { final: true } : {}),
       }),
       signal,
     });
@@ -282,9 +292,12 @@ function createAgentSession({
       let menuResult = null;
       let menuOnly = true;
       let hudOnly = true;
+      let callsRun = 0;
+      let roundsRun = 0;
       try {
         for (let round = 0; round < maxToolRounds; round += 1) {
           controller.signal.throwIfAborted();
+          roundsRun = round + 1;
           onEvent({ type: AGENT_EVENTS.REQUEST, round });
 
           const data = await postTurn({
@@ -375,6 +388,19 @@ function createAgentSession({
             });
           }
 
+          if (callsRun + toolCalls.length > maxToolCalls) {
+            for (const call of toolCalls)
+              messages.push(
+                toolResultMessage(call.id, {
+                  ok: false,
+                  action: call.name,
+                  skipped: true,
+                  error: 'Not run: the command reached its tool call limit.',
+                }),
+              );
+            break;
+          }
+          callsRun += toolCalls.length;
           let refusalReply = null;
           for (const [index, call] of toolCalls.entries()) {
             // Checked at the top of every iteration, so this covers both the
@@ -470,11 +496,41 @@ function createAgentSession({
             onEvent({ type: AGENT_EVENTS.DONE, rounds: round + 1 });
             return { ok: false, content: refusalReply, rounds: round + 1 };
           }
+          if (callsRun >= maxToolCalls) break;
         }
 
-        const error = `Stopped after ${maxToolRounds} tool rounds without a final answer.`;
+        // Same provider/model/binding; the server supplies the final-only
+        // instruction and disables tools. Never execute a call from this reply.
+        try {
+          controller.signal.throwIfAborted();
+          const data = await postTurn({
+            provider,
+            model,
+            binding,
+            signal: controller.signal,
+            onEvent,
+            final: true,
+          });
+          controller.signal.throwIfAborted();
+          usage = addUsage(usage, data.usage);
+          const content = data.message?.content?.trim();
+          if (
+            content &&
+            !data.toolCalls?.length &&
+            !data.message?.tool_calls?.length
+          ) {
+            const message = { ...data.message, content };
+            messages.push(message);
+            onEvent({ type: AGENT_EVENTS.MESSAGE, message });
+            onEvent({ type: AGENT_EVENTS.DONE, rounds: roundsRun });
+            return { ok: true, content, rounds: roundsRun };
+          }
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
+        }
+        const error = `Stopped after ${maxToolRounds} tool rounds without a final answer. Changes already made to the map stay in place.`;
         onEvent({ type: AGENT_EVENTS.ERROR, error });
-        return { ok: false, content: '', rounds: maxToolRounds, error };
+        return { ok: false, content: '', rounds: roundsRun, error };
       } catch (error) {
         const message =
           error?.name === 'AbortError'
@@ -494,6 +550,7 @@ export {
   AGENT_EVENTS,
   MAX_REQUEST_HISTORY_BYTES,
   MAX_TOOL_ROUNDS,
+  MAX_TOOL_CALLS,
   createAgentSession,
   emptyUsage,
 };

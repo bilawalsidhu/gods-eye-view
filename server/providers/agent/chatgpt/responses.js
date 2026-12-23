@@ -5,7 +5,7 @@ import { ChatGptError, RESOURCE, chatGptJson, planError } from './http.js';
 const MAX_STREAM_BYTES = 8 * 1024 * 1024;
 
 /** Convert the existing, server-owned manual/tool contract to Responses. */
-export function responsesBody({ model, messages, tools }) {
+export function responsesBody({ model, messages, tools, final = false }) {
   const input = [];
   for (const message of messages) {
     if (message.role === 'system') continue;
@@ -40,18 +40,20 @@ export function responsesBody({ model, messages, tools }) {
       .join('\n\n'),
     input,
     include: ['reasoning.encrypted_content'],
-    tools: [
-      {
-        type: 'namespace',
-        name: 'gev',
-        description: "God's Eye View map and data actions.",
-        tools: tools.map(({ function: definition }) => ({
-          type: 'function',
-          ...definition,
-          strict: false,
-        })),
-      },
-    ],
+    tools: final
+      ? []
+      : [
+          {
+            type: 'namespace',
+            name: 'gev',
+            description: "God's Eye View map and data actions.",
+            tools: tools.map(({ function: definition }) => ({
+              type: 'function',
+              ...definition,
+              strict: false,
+            })),
+          },
+        ],
   };
 }
 
@@ -231,6 +233,7 @@ export async function requestChatGptCompletion({
   model,
   messages,
   tools,
+  final = false,
   fetchImpl = fetch,
   signal,
   timeoutMs = 120_000,
@@ -251,7 +254,7 @@ export async function requestChatGptCompletion({
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
       },
-      body: JSON.stringify(responsesBody({ model, messages, tools })),
+      body: JSON.stringify(responsesBody({ model, messages, tools, final })),
     });
     if (!response.ok) {
       const body = await readResponseTextCapped(response, 64 * 1024, combined);

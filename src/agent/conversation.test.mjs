@@ -539,3 +539,30 @@ test('a small temporal result passes through unchanged', () => {
   };
   assert.equal(boundedResultJson(result), JSON.stringify(result));
 });
+
+test('catalog results retain ordered rows, totals and coverage on truncation', () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    id: `plane-${i}`,
+    details: 'x'.repeat(320),
+  }));
+  const full = {
+    ok: true,
+    data: {
+      rows,
+      total: 40,
+      returned: 40,
+      feedState: 'ready',
+      coverage: 'global',
+    },
+  };
+  const encoded = boundedResultJson(full);
+  const result = JSON.parse(encoded);
+  assert.ok(encoded.length <= 6000);
+  assert.ok(result.data.rows.length > 0 && result.data.rows.length < 40);
+  assert.deepEqual(result.data.rows, rows.slice(0, result.data.rows.length));
+  assert.equal(result.data.total, 40);
+  assert.equal(result.data.returned, result.data.rows.length);
+  assert.equal(result.data.feedState, 'ready');
+  assert.equal(result.data.coverage, 'global');
+  assert.equal(result.truncated, true);
+});

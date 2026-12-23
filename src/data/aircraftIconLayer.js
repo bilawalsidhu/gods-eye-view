@@ -417,6 +417,11 @@ function raised(position, lift) {
   return fromRadians(carto.lon, carto.lat, carto.height + lift);
 }
 
+// Where a coast is read along its arc, then raised into a point of its own
+// (`raised`): written in place, never kept.
+const coastAt = vec();
+const coastNext = vec();
+
 /**
  * A coast arc kept above the ground, as the CPU dead reckoning keeps it
  * (`floorCoastedPosition`): past its fix an icon never draws lower than
@@ -453,7 +458,7 @@ export function floorCoastArc(arc, t, cachedGroundFloor) {
   const end = arc.t0 + arc.maxDtS * 1000;
   if (t >= end) {
     // The coast is over: it holds where it stopped.
-    const stopped = motionPosition(arc, null, end);
+    const stopped = motionPosition(arc, null, end, coastAt);
     const lift = floorLift(stopped, cachedGroundFloor);
     if (lift === null) return { expiresAt: t + COAST_FLOOR_LOOKAHEAD_MS };
     if (!(lift > 0)) return { expiresAt: Infinity };
@@ -470,7 +475,10 @@ export function floorCoastArc(arc, t, cachedGroundFloor) {
   let unknown = false;
   let belowAt = null;
   for (let at = start; ; at = Math.min(at + COAST_FLOOR_STEP_MS, horizon)) {
-    const lift = floorLift(motionPosition(arc, null, at), cachedGroundFloor);
+    const lift = floorLift(
+      motionPosition(arc, null, at, coastAt),
+      cachedGroundFloor,
+    );
     if (lift === null) unknown = true;
     else if (lift > 0) {
       belowAt = at;
@@ -490,8 +498,8 @@ export function floorCoastArc(arc, t, cachedGroundFloor) {
     return { expiresAt: belowAt - COAST_FLOOR_STEP_MS };
   // The ground lifts it within a step: a piece from here to a step on.
   const next = Math.min(t + COAST_FLOOR_STEP_MS, end);
-  const here = motionPosition(arc, null, t);
-  const there = motionPosition(arc, null, next);
+  const here = motionPosition(arc, null, t, coastAt);
+  const there = motionPosition(arc, null, next, coastNext);
   const from = raised(here, floorLift(here, cachedGroundFloor) ?? 0);
   const to = raised(there, floorLift(there, cachedGroundFloor) ?? 0);
   const seconds = (next - t) / 1000;
@@ -642,6 +650,11 @@ export function createAircraftIcons({
     : null;
   /** The focus pass's scratch position. */
   const focusPosition = { x: 0, y: 0, z: 0 };
+  /** Where a row is drawn and where its new motion has it, to tell whether
+   *  it eases between them: copied where kept. */
+  const drawnScratch = vec();
+  const nextScratch = vec();
+  const easeScratch = vec();
   // The near-image switch the rows were last written with (CSS px).
   let switchPx = nearImageSwitchPx(1);
   /** Whether the renderer draws icons along their course from the aircraft
@@ -1096,8 +1109,8 @@ export function createAircraftIcons({
       (handover || icons.expires(icao24) > t - RECOVER_STALE_PLAN_MS)
     ) {
       const prev = icons.item(icao24);
-      const drawn = motionPosition(prev.motion, prev.pos, t);
-      const next = motionPosition(motion, pos, t);
+      const drawn = motionPosition(prev.motion, prev.pos, t, drawnScratch);
+      const next = motionPosition(motion, pos, t, nextScratch);
       const errorM = distance(drawn, next);
       if (
         errorM > RECOVER_MIN_M &&
@@ -1112,7 +1125,7 @@ export function createAircraftIcons({
           vec(),
           parts.motion._displayTimeAt(end),
         );
-        motion = straightSegment(drawn, t, end, target ?? next);
+        motion = straightSegment(clone(drawn), t, end, target ?? clone(next));
         pos = clone(drawn);
         course = motionCourse(motion, undefined, t);
         expiresAt = end;
@@ -1223,7 +1236,8 @@ export function createAircraftIcons({
       state._icons.shown(icao24)
     ) {
       const prev = state._icons.item(icao24);
-      const drawn = prev && motionPosition(prev.motion, prev.pos, t);
+      const drawn =
+        prev && motionPosition(prev.motion, prev.pos, t, drawnScratch);
       if (drawn && distance(drawn, from) < RECOVER_SNAP_M)
         copyInto(drawn, from);
     }
@@ -1268,7 +1282,7 @@ export function createAircraftIcons({
     const icons = state._icons;
     if (!icons.shown(icao24)) return false;
     const prev = icons.item(icao24);
-    const drawn = motionPosition(prev.motion, prev.pos, t);
+    const drawn = motionPosition(prev.motion, prev.pos, t, easeScratch);
     const errorM = distance(drawn, placed);
     if (!(errorM > RECOVER_MIN_M && errorM < RECOVER_SNAP_M)) return false;
     const speed = start.speedMps ?? info?.velocity ?? 0;
@@ -1276,7 +1290,7 @@ export function createAircraftIcons({
     const target = vec();
     if (!placeAt(icao24, end + displayDelay.currentMs, info, history, target))
       return false;
-    const motion = straightSegment(drawn, t, end, target);
+    const motion = straightSegment(clone(drawn), t, end, target);
     const course = motionCourse(motion, undefined, t);
     icons.setUnseen(icao24, false);
     icons.update(

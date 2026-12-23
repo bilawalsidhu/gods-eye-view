@@ -38,6 +38,7 @@ function loadComposed({ viewBounds } = {}) {
           summaryPresentation: { getLocale, localizeLabel: t },
           appUrl: new URL(globalThis.document.baseURI).origin,
           viewBounds,
+          language: getLocale,
           // The search box's own keyless lookup; null is the operator's
           // "no Photon".
           keylessGeocoder:

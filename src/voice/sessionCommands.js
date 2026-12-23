@@ -12,7 +12,8 @@ import { createVoiceSession, isStoppable } from './session.js';
 import { VoiceCardControls } from './voiceCard.js';
 import { PointerReticle } from './pointerReticle.js';
 import { VOICE_PROVIDERS } from './providerCapabilities.js';
-import { t, translateKnown } from '../i18n/index.js';
+import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { preloadPlaceNames } from '../ui/placeNames.js';
 
 /**
  * Actions whose success selects an entity on the map, and the identity each
@@ -132,6 +133,9 @@ export function createVoiceCommands({
   });
   const adapter = session.adapter;
   const capabilities = adapter.capabilities || {};
+  // Result cards name countries and seas in the UI language.
+  void preloadPlaceNames();
+  const offLocale = onLocaleChange(() => void preloadPlaceNames());
   const offProvider = onProviderChange
     ? ui.on('provider-change', (value) => onProviderChange(value))
     : null;
@@ -407,6 +411,7 @@ export function createVoiceCommands({
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    offLocale();
     offButton();
     offClose();
     offProvider?.();

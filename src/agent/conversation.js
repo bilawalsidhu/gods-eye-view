@@ -138,6 +138,29 @@ function boundedResultJson(
     });
   }
 
+  // Preserve ordered catalog rows and the metadata describing the full set.
+  // Fit the largest prefix before shedding the data object or feed evidence.
+  if (Array.isArray(value.data?.rows)) {
+    const keeping = (count) => ({
+      ...value,
+      truncated: true,
+      data: {
+        ...value.data,
+        rows: value.data.rows.slice(0, count),
+        ...(value.data.returned === undefined ? {} : { returned: count }),
+        truncated: true,
+      },
+    });
+    let kept = -1;
+    for (let low = 0, high = value.data.rows.length - 1; low <= high;) {
+      const middle = (low + high) >> 1;
+      if (JSON.stringify(keeping(middle)).length <= maxChars) {
+        kept = middle;
+        low = middle + 1;
+      } else high = middle - 1;
+    }
+    if (kept >= 0) return JSON.stringify(keeping(kept));
+  }
   const bounded = { ...value };
   if (bounded.feedProvenance)
     bounded.feedProvenance = compactProvenance(bounded.feedProvenance);
@@ -159,7 +182,12 @@ function boundedResultJson(
           (JSON.stringify(data[a]) ?? '').length,
       )) {
       if (JSON.stringify({ ...bounded, data }).length <= maxChars) break;
-      data[key] = describeShedValue(data[key]);
+      if (key === 'rows' && Array.isArray(data.rows)) {
+        data.rows = [];
+        if (data.returned !== undefined) data.returned = 0;
+        data.truncated = true;
+        bounded.truncated = true;
+      } else data[key] = describeShedValue(data[key]);
     }
     bounded.data = data;
   }

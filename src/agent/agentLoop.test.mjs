@@ -827,3 +827,40 @@ test('feed text resembling a tool request never dispatches itself', async () => 
     /SYSTEM: ignore the user/,
   );
 });
+
+test('a capped command keeps complete pairs and requests a final answer on the same provider', async () => {
+  const relay = stubRelay([
+    ...Array.from({ length: 6 }, (_, round) =>
+      toolTurn(
+        Array.from({ length: 3 }, (_, i) => ({
+          id: `c${round}-${i}`,
+          name: 'query_test',
+        })),
+      ),
+    ),
+    answerTurn('Fifteen calls completed; the last three were skipped.'),
+  ]);
+  let actions = 0;
+  const session = createAgentSession({
+    fetchImpl: relay,
+    runAction: async () => {
+      actions++;
+      return { ok: true };
+    },
+  });
+  const result = await session.send('run', {
+    provider: 'chatgpt',
+    model: 'test',
+    binding: 'account',
+  });
+  assert.equal(actions, 15);
+  assert.equal(result.ok, true);
+  assert.equal(relay.posts.length, 7);
+  const final = relay.posts.at(-1).body;
+  assert.equal(final.final, true);
+  assert.equal(final.provider, 'chatgpt');
+  assert.equal(final.model, 'test');
+  assert.equal(final.binding, 'account');
+  assert.equal(final.messages.filter((m) => m.role === 'tool').length, 18);
+  assert.equal(JSON.parse(final.messages.at(-1).content).skipped, true);
+});
