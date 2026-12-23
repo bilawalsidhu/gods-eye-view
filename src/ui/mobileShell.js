@@ -111,6 +111,9 @@ function currentSheetOf(body) {
  *   tabs; null once the shell is destroyed.
  * @param {(callback: () => void) => void} [input.afterPublish] Runs a callback
  *   once the sheet and tab bar have rendered, before choosing a focus target.
+ * @param {(share: number) => void} [input.onSheetCover] Hears how much of the
+ *   window's height the open sheet covers, 0 to 1, whenever that or the sheet
+ *   changes; 0 with none open.
  * @param {VisualViewport} [input.visualViewport] What the page shows of the
  *   layout viewport; the part a keyboard covers is the rest.
  * @param {Window} [input.windowRef] The window whose size a keyboard may
@@ -130,6 +133,7 @@ export function initMobileShell({
   ResizeObserverImpl = globalThis.ResizeObserver,
   requestFrame = globalThis.requestAnimationFrame?.bind(globalThis),
   onSheetsClosed = () => {},
+  onSheetCover = () => {},
   publish = () => {},
   afterPublish = (callback) => callback(),
   visualViewport = globalThis.visualViewport,
@@ -170,6 +174,17 @@ export function initMobileShell({
     body.style.setProperty(name, value);
   };
 
+  let coveredBy = null;
+  let coveredShare = 0;
+  const reportCover = (share) => {
+    // Another sheet as tall may cover another share of the map.
+    const sheet = share > 0 ? currentSheetOf(body) : null;
+    if (share === coveredShare && sheet === coveredBy) return;
+    coveredShare = share;
+    coveredBy = sheet;
+    onSheetCover(share);
+  };
+
   // The required map attribution sits above everything the sheet covers.
   const measureSheet = () => {
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
@@ -188,6 +203,7 @@ export function initMobileShell({
         .map((node) => viewportHeight - node.getBoundingClientRect().top),
     );
     writeVar('--mobile-sheet-cover', `${Math.round(cover)}px`);
+    reportCover(viewportHeight > 0 ? Math.min(1, cover / viewportHeight) : 0);
   };
 
   // A phone keyboard covers the bottom of the layout viewport, where the dock
@@ -237,8 +253,11 @@ export function initMobileShell({
     listen(visualViewport, 'resize', measureKeyboard);
     listen(visualViewport, 'scroll', measureKeyboard);
   }
-  if (typeof windowRef.addEventListener === 'function')
+  if (typeof windowRef.addEventListener === 'function') {
     listen(windowRef, 'resize', measureKeyboard);
+    // The sheet can keep its height while the window's changes.
+    listen(windowRef, 'resize', measureSheet);
+  }
   listen(documentRef, 'focusin', measureKeyboard);
   listen(documentRef, 'focusout', () => requestFrame?.(measureKeyboard));
 
@@ -409,6 +428,7 @@ export function initMobileShell({
       setSheet(null);
       body.classList.remove(MOBILE_SHELL_CLASS);
       present(null);
+      reportCover(0);
       resize?.disconnect();
       clearKeyboard();
       if (viewport && viewportContent !== null)
@@ -631,6 +651,7 @@ export function initMobileShell({
       body.removeAttribute(MOBILE_SHEET_ATTR);
       body.style.removeProperty('--mobile-sheet-height');
       body.style.removeProperty('--mobile-sheet-cover');
+      reportCover(0);
       clearKeyboard();
       if (viewport && viewportContent !== null)
         viewport.setAttribute('content', viewportContent);
