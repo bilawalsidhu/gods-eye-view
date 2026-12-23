@@ -422,8 +422,7 @@ test('an area count on a layer loaded around the view also asks its live feed, f
       layerKey: 'ais-live-vessels',
       tool: 'vessels_in_area',
       args: { area: { place: 'Oakland' } },
-      countedOver:
-        'the bounding box of "Oakland" (vessels_in_area looks a place up as its box, not its outline)',
+      countedOver: 'a box around "Oakland", not its outline',
       sameScope: false,
     },
   ]);
@@ -544,8 +543,7 @@ test('the live feed count rides beside the analyst answer, saying what it covere
       };
     },
   };
-  const countedOver =
-    'the bounding box of "Boston" (get_transit_vehicles looks a place up as its box, not its outline)';
+  const countedOver = 'a box around "Boston", not its outline';
   const view = {
     ok: false,
     action: 'analyst_query',
@@ -768,7 +766,10 @@ test('a zero from a layer still loading over an outline is not replaced by the f
   assert.equal(answer.count, undefined);
   assert.equal(answer.say, undefined);
   assert.equal(answer.liveFeed.count, 4);
-  assert.match(answer.liveFeed.countedOver, /bounding box of "Fixture City"/);
+  assert.equal(
+    answer.liveFeed.countedOver,
+    'a box around "Fixture City", not its outline',
+  );
   runner.dispose();
 });
 
