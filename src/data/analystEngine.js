@@ -41,7 +41,7 @@ import {
   coverageRangeText,
   outsideCoverageEntry,
 } from './timeCoverage.js';
-import { seenHeightM, viewFrameTest } from '../geo/viewFrame.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { greatCircleKm } from '../geoDistance.js';
 import {
   pointInPreparedArea,
@@ -993,7 +993,7 @@ export async function selectAnalystRows(
         if (!isCurrent()) return null;
         sliceStart = clockMs();
       }
-      if (inScope && !inScope(row)) continue;
+      if (inScope && !inScope(row, key)) continue;
       if (!passes(key, row)) {
         if (anyCheckable) countUnknown(key, row);
         continue;
@@ -1437,7 +1437,7 @@ export function createAnalystEngine(providers) {
       const view = providers.getViewContext({ signal });
       const frame = await view?.frame;
       if (signal?.aborted || !isCurrent()) return cancelled();
-      inFrame = viewFrameTest(frame);
+      inFrame = recordFrameTest(frame);
       if (inFrame) {
         resolvedScope = { frame };
         scopeNote = 'view:frame';
@@ -1483,7 +1483,7 @@ export function createAnalystEngine(providers) {
             );
           }
         : inFrame
-          ? (row) => inFrame(row, seenHeightM(row))
+          ? (row, key) => inFrame(key, row)
           : null;
 
     // Around a given place, distance is to the point the radius measured;

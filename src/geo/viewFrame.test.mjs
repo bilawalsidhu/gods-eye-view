@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
-import { seenHeightM, viewFrameOf, viewFrameTest } from './viewFrame.js';
+import { fromDegrees } from './ellipsoid.js';
+import {
+  recordFrameTest,
+  seenHeightM,
+  setDrawnPoint,
+  viewFrameOf,
+  viewFrameTest,
+} from './viewFrame.js';
 
 for (const [name, { pose, records, expected }] of Object.entries(scenes)) {
   test(`viewFrameTest: ${name}`, () => {
@@ -135,3 +142,29 @@ for (const [name, lat, lon, eye, ground, groundM] of [
     assert.equal(visible(north(9000)), false);
   });
 }
+
+test('a record is tested where its layer draws it, else at its own position', (t) => {
+  const { pose } = scenes.nadir;
+  const inView = recordFrameTest(viewFrameOf(pose, () => 200));
+  const inside = { id: 'a', lat: pose.lat, lon: pose.lon };
+  const outside = { id: 'b', lat: 40, lon: pose.lon };
+  assert.equal(inView('test-layer', inside), true);
+  assert.equal(inView('test-layer', outside), false);
+  assert.equal(inView('test-layer', outside, null, inside), true);
+  t.after(() => setDrawnPoint('test-layer', () => false));
+  let drawn;
+  setDrawnPoint('test-layer', (record, id, out) => {
+    if ((id ?? record.id) !== 'b') return false;
+    Object.assign(out, drawn);
+    return true;
+  });
+  // Under the frame's one ground height, still in front of the limb.
+  drawn = fromDegrees(pose.lon, pose.lat, 5);
+  assert.equal(inView('test-layer', outside), true);
+  assert.equal(inView('test-layer', outside, 'b'), true);
+  assert.equal(inView('other-layer', outside), false);
+  drawn = fromDegrees(pose.lon, 40, 5);
+  assert.equal(inView('test-layer', { ...inside, id: 'b' }), false);
+  assert.equal(inView('test-layer', inside), true);
+  assert.equal(recordFrameTest(null), null);
+});

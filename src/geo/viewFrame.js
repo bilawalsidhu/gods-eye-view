@@ -9,7 +9,7 @@ import {
   rayEllipsoid,
   toLonLatH,
 } from './ellipsoid.js';
-import { horizonFrom } from './horizon.js';
+import { horizonFrom, liftedForHorizonInto } from './horizon.js';
 
 const finiteVector = (v) =>
   Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
@@ -107,31 +107,72 @@ export function viewFrameOf(pose, groundAt = null) {
   return isViewFrame(frame) ? frame : null;
 }
 
-/** Test the four screen edges and the limb, using one ground height for the frame. */
-export function viewFrameTest(frame) {
+/** The frame's edges and limb, for a place (degrees and height) and for a drawn point (ECEF). */
+function frameTests(frame) {
   if (!hasFrameShape(frame)) return null;
   const { position, direction, right, up, tanX, tanY, groundM = 0 } = frame;
   const horizon = horizonFrom(position, limbOf(position, groundM));
   const point = { x: 0, y: 0, z: 0 };
-  return (at, heightM) => {
-    if (!Number.isFinite(at?.lat) || !Number.isFinite(at?.lon)) return false;
-    fromDegreesInto(
-      at.lon,
-      at.lat,
-      heightM > 0 && heightM > groundM ? heightM : groundM,
-      point,
-    );
-    const x = point.x - position.x;
-    const y = point.y - position.y;
-    const z = point.z - position.z;
+  const insideEdges = (p) => {
+    const x = p.x - position.x;
+    const y = p.y - position.y;
+    const z = p.z - position.z;
     const d = x * direction.x + y * direction.y + z * direction.z;
     return (
       d > 0 &&
       Math.abs(x * right.x + y * right.y + z * right.z) <= tanX * d &&
-      Math.abs(x * up.x + y * up.y + z * up.z) <= tanY * d &&
-      horizon.isPointVisible(point)
+      Math.abs(x * up.x + y * up.y + z * up.z) <= tanY * d
     );
   };
+  return {
+    place(at, heightM) {
+      if (!Number.isFinite(at?.lat) || !Number.isFinite(at?.lon)) return false;
+      fromDegreesInto(
+        at.lon,
+        at.lat,
+        heightM > 0 && heightM > groundM ? heightM : groundM,
+        point,
+      );
+      return insideEdges(point) && horizon.isPointVisible(point);
+    },
+    drawn: (p) =>
+      insideEdges(p) &&
+      horizon.isPointVisible(liftedForHorizonInto(p, point, groundM)),
+  };
+}
+
+/** Test the four screen edges and the limb, using one ground height for the frame. */
+export function viewFrameTest(frame) {
+  return frameTests(frame)?.place ?? null;
+}
+
+// Layer id -> where it draws a record now, for a layer that moves its
+// records on from the position they carry.
+const drawnPoints = new Map();
+
+/**
+ * Say where a layer draws its records. `read(record, id, out)` writes the
+ * drawn point (ECEF) into `out` and answers true, or false for a record it
+ * is not drawing. `record` is the layer's own or an analyst row; `id`, when
+ * given, is the layer's own key.
+ */
+export function setDrawnPoint(layerId, read) {
+  drawnPoints.set(layerId, read);
+}
+
+/**
+ * Whether a layer's record is in the frame: tested where the layer draws it,
+ * else at `at` (the record's own position by default) and its seen height.
+ * One test for the voice count, the highlight and the panel.
+ */
+export function recordFrameTest(frame) {
+  const tests = frameTests(frame);
+  if (!tests) return null;
+  const drawn = { x: 0, y: 0, z: 0 };
+  return (layerId, record, id = null, at = record) =>
+    drawnPoints.get(layerId)?.(record, id, drawn)
+      ? tests.drawn(drawn)
+      : tests.place(at, seenHeightM(record));
 }
 
 /** Live aircraft and analyst rows share the drawn height. Zero means ground. */

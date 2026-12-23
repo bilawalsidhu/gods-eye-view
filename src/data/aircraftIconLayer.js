@@ -21,8 +21,13 @@ import {
 } from '../geo/vector.js';
 import { fromRadians, toCartographicRadians } from '../geo/ellipsoid.js';
 import { horizonFrom, liftedForHorizonInto } from '../geo/horizon.js';
+import { setDrawnPoint } from '../geo/viewFrame.js';
 import { createIconBook } from '../render/motion/iconBook.js';
-import { motionCourse, motionPosition } from '../render/motion/iconMotion.js';
+import {
+  MotionClock,
+  motionCourse,
+  motionPosition,
+} from '../render/motion/iconMotion.js';
 import {
   drawOf,
   findCamera,
@@ -679,6 +684,17 @@ export function createAircraftIcons({
   /** The delayed instant (epoch ms) every untracked contact is drawn at. */
   const _displayMs = () =>
     followsClock() ? state.now() : Date.now() - displayDelay.currentMs;
+  const drawnClock = new MotionClock();
+  // An icon is drawn behind real time and moves on from its last report.
+  setDrawnPoint(layerId, (record, id, out) => {
+    const icons = state._icons;
+    const icao24 = record?.icao24 ?? id;
+    // A row not planned yet stands at the origin.
+    if (!icons?.has(icao24) || icons.expires(icao24) === -Infinity)
+      return false;
+    drawnClock.t = _displayMs();
+    return icons.positionAt(icao24, drawnClock, out) !== null;
+  });
   /** The live draw set, whether its motion clock is the scene's, and the
    *  delay its live clock was last given. */
   let liveSet = null;

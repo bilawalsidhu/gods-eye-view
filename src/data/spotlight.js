@@ -12,7 +12,7 @@ import {
   AIRCRAFT_CLASS_LABELS,
   classifyAircraft,
 } from './aircraftClass.js';
-import { seenHeightM, viewFrameTest } from '../geo/viewFrame.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
 import { vesselCategory, vesselKind } from './vesselTypes.js';
@@ -1857,12 +1857,12 @@ function compileSpotlightRegion(region) {
     };
   }
 
-  const inFrame = viewFrameTest(region.frame);
+  const inFrame = recordFrameTest(region.frame);
   if ('frame' in region && !inFrame) return () => false;
   if (compiledPolys.length === 0 && !bbox && !circle && !inFrame) return null;
   const framePoint = inFrame ? { lat: 0, lon: 0 } : null;
 
-  return (record) => {
+  return (record, layerId, entityId) => {
     const lat =
       typeof record.lat === 'number'
         ? record.lat
@@ -1886,7 +1886,7 @@ function compileSpotlightRegion(region) {
     if (inFrame) {
       framePoint.lat = lat;
       framePoint.lon = lon;
-      if (!inFrame(framePoint, seenHeightM(record))) return false;
+      if (!inFrame(layerId, record, entityId, framePoint)) return false;
     }
     if (circle) {
       if (Math.abs(lat - circle.lat) > circle.latSpan) return false;
@@ -2044,7 +2044,9 @@ export function buildSpotlightPredicate(spec = {}) {
   // 0) Spatial region scoping (compiled polygon/bbox/radius)
   const regionCheck = compileSpotlightRegion(spec.region);
   if (regionCheck) {
-    checks.push((_layerId, record) => regionCheck(record));
+    checks.push((layerId, record, entityId) =>
+      regionCheck(record, layerId, entityId),
+    );
   }
 
   // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries;
@@ -2616,11 +2618,11 @@ export function buildSpotlightPredicate(spec = {}) {
 
   if (checks.length === 0) return null;
 
-  const predicate = (layerId, record) => {
+  const predicate = (layerId, record, entityId) => {
     if (!record || typeof record !== 'object') return false;
     if (allowedLayers && layerId && !allowedLayers.has(layerId)) return false;
     for (let i = 0; i < checks.length; i += 1) {
-      if (!checks[i](layerId, record)) return false;
+      if (!checks[i](layerId, record, entityId)) return false;
     }
     return true;
   };
@@ -3064,7 +3066,7 @@ export function hasLayerSpotlight(layerId) {
 function matchesRawSpotlight(layerId, entityId, record) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
   if (_predicate && record) {
-    return Boolean(_predicate(layerId, record));
+    return Boolean(_predicate(layerId, record, entityId));
   }
   if (entityId !== null && entityId !== undefined) {
     const key = typeof entityId === 'string' ? entityId : String(entityId);
