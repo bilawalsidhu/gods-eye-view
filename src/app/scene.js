@@ -215,10 +215,17 @@ export async function createApplicationScene({
   // The map stacks, and the photoreal base among them, switch through the
   // scene's map engine: the renderer's own, or its globe port.
   const engine = mapOptions.engine ?? mapEngineFor(viewer);
-  const photoreal = (await engine.loadPhotoreal?.(viewer, {
+  const loading = engine.loadPhotoreal?.(viewer, {
     googleApiKey,
     googleTokens,
     cesiumToken,
+  });
+  // A stop while the tiles load ends the start at once, so the application's
+  // destroy, which waits for it, frees the renderer without waiting for the
+  // tiles' requests; a provider that finishes after that releases its result.
+  const photoreal = (await raceAbort(loading, signal, (late) => {
+    const tileset = late?.tileset;
+    if (tileset && !engine.isDestroyed(tileset)) engine.release(tileset);
   })) ?? { tileset: null, route: 'none', errors: [] };
   const tileset = photoreal.tileset;
   // A provider can finish after cancellation; retain ownership of its result.
@@ -310,4 +317,39 @@ export async function createApplicationScene({
       subscribeAnnotationCalloutRects,
     }),
   };
+}
+
+/**
+ * `promise`, or the signal's abort if that comes first: then it rejects with
+ * the signal's reason, and `promise` is handed to `late` once it resolves (its
+ * rejection kept from going unhandled). A promise that settles first is
+ * returned as it settled, and `late` is never called.
+ * @template T
+ * @param {Promise<T>|T} promise
+ * @param {AbortSignal|undefined} signal
+ * @param {(value: T) => void} late
+ * @returns {Promise<T>}
+ */
+export function raceAbort(promise, signal, late) {
+  const settled = Promise.resolve(promise);
+  if (!signal) return settled;
+  const ABORTED = {};
+  let onAbort = null;
+  const aborted = new Promise((resolve) => {
+    onAbort = () => resolve(ABORTED);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  return Promise.race([settled, aborted]).then(
+    (value) => {
+      signal.removeEventListener('abort', onAbort);
+      if (value !== ABORTED) return value;
+      settled.then(late, () => {});
+      throw signal.reason;
+    },
+    (error) => {
+      signal.removeEventListener('abort', onAbort);
+      throw error;
+    },
+  );
 }
