@@ -1817,7 +1817,17 @@ daylight. Layer suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
 `src/ui/layerSuggestions.js`); with no layers on, a link opens Data Layers,
 and on a phone it opens Layers. The header search filters
 item rows. Expanded desktop Context forms a scrollable column at the trailing
-edge, leaves room for map credits and ends at the visible Tactical HUD readout.
+edge and leaves room for map credits. It starts below overlapping globe
+actions and the ACTIVE STYLE readout when there is room for one control
+(`src/ui/contextDockTop.js`). In shorter windows, where starting below the
+globe actions would leave less than 38px, the globe actions move beside the
+column instead. At 160px tall or less, the column scrolls its header, search
+and radio controls with the cards. It ends above the highest of the corner
+chips (key setup and language), the visible Tactical HUD readout, the World
+Timeline while it shows and, below 1120px wide, the Omnibar dock (from 1120px
+the dock passes beside the column), each counted once. If that leaves less
+than 38px, the column overlaps the bottom controls enough to keep one header
+button reachable (`src/ui/styles/context-dock.css`).
 
 Inspector weather and count work pauses on another Context tab or phone sheet,
 when the page is hidden, and while Cockpit, Clean View, Stories, embed mode,
@@ -2381,6 +2391,16 @@ keep its enum code so links that name it still parse, and a link, scene or
 saved state that names Operator restores the default Tactical layout. No
 layout shows a top banner bar on the HUD.
 
+In a desktop window 640px tall or less the HUD is not displayed, whatever its
+layout (`src/ui/styles/overlays.css`): its corners would leave an open left
+panel a row or two between them, and without them Data Layers shows about
+four rows at 575px. The HUD setting is left as it is and applies again in a
+taller window, and IntelHUD rests while the HUD is not displayed. Display > HUD
+shows a short note while the setting is on in those windows, and `set_hud`
+reports `hud.displayed: false`. Expanded Context then no longer stops at the
+hidden Tactical readout. The phone shell, Cockpit, Scene playback, clean view
+and recording keep their own HUD layout.
+
 The bottom-left corner holds the camera's MGRS and lat/lon lines and, over
 them, the cursor line: `CURSOR lat, lon` for the ground point under the mouse
 (five decimals, padded to one width). `src/hudCursor.js` picks the point at
@@ -2415,9 +2435,10 @@ Choosing Reset Visual keeps the HUD layout and the Sonar setting.
 Sonar has one contact-highlighting method. Native Cesium points, billboards and
 labels are treated in GPU draw commands without replacing their positions,
 identities or pick commands. Model and canvas/DOM overlays retain their own
-rendering paths. Sonar runs only while it is on, the HUD is visible and Cockpit
-is closed. Reduced motion disables the animated sweep. The sweep's repaint
-timer re-arms only after a drawn frame (postRender) that still shows contacts.
+rendering paths. Sonar runs only while it is on, the HUD is displayed (not in
+a desktop window 640px tall or less) and Cockpit is closed. Reduced motion
+disables the animated sweep. The sweep's repaint timer re-arms only after a
+drawn frame (postRender) that still shows contacts.
 If the native shader is not supported, native contacts remain available and
 Display reports the limitation. No CSS scene-dimming fallback or effect
 selector is exposed.
@@ -5894,6 +5915,15 @@ above it. An app's WebView may shrink the window for the keyboard instead: with 
 field in focus, a window more than 150px shorter than the tallest seen at its
 width counts as a keyboard too, and the tab bar steps aside. An open sheet hides
 the dock.
+
+On a touch screen wider than a phone, the listed compact desktop controls
+(panel header icons, Data Layers Finder buttons and chips, layer and Sonar
+switches, Display sliders, category ticks and credits controls) have press
+areas of at least 24px. Text fields use at least 16px on any coarse-pointer
+touch screen (phones included), so focusing one does not zoom the page
+(`src/ui/styles/touch-targets.css`). The viewport meta tag sets no
+`maximum-scale`, so people can pinch-zoom (`index.html`), and pinch zoom alone
+no longer counts as an open mobile keyboard (`src/ui/mobileShell.js`).
 
 The phone logo is 58px wide (about 39px high), aligned with the top controls.
 The shared contact picker preserves exact picks. For a coarse primary pointer
@@ -10397,7 +10427,13 @@ stack opens its drawers, above the command dock's top edge and the HUD's
 bottom readouts, and beside a drawer open on that side, so the centre of the
 globe and the right column (Context, docked CCTV, Radio, the bottom-right HUD)
 stay clear; a docked panel takes only the height above what it sits on
-(`src/voice/panelLayout.js`). Dragging either panel's header more than 6 px
+(`src/voice/panelLayout.js`). With Context expanded, the docked panel narrows
+to fit beside it and can cover part of an open start-side drawer when there is
+too little room between them; when the globe actions shift beside the column,
+it also reserves room beside Reset. A docked panel stays below the globe
+actions if that leaves it at least 240px tall and rises to the top edge
+otherwise, with messages scrolling in tight spaces while the header, status
+and composer keep their height. Dragging either panel's header more than 6 px
 tears it off to float where it is dropped, kept 8 px inside the viewport and
 put back inside when the window shrinks; Escape during the drag returns it to
 where the drag started without closing it. The header's Undock button tears a
@@ -11776,13 +11812,21 @@ renderer's own objects: the allow-list of files that may,
   stub, the application shows what the credits port lists in its own line
   at the bottom left (`#gev-credits`, `src/ui/creditsView.js`): the inline
   credits on the line, the rest (the layers' data credits among them) in
-  the "Data attribution" list it opens, a keyboard button with Escape to
-  close.
+  the "Data attribution" list it opens from a keyboard button. The open
+  list is a native modal dialog that blocks interaction with embedded
+  players. Tab and Shift+Tab stay inside it. Escape closes it and restores
+  focus to the previous control, the Data attribution button or the credits
+  line, in that order. While the list is open, page shortcuts, including
+  push-to-talk, do not fire. The list listens on the window so Stories'
+  keyboard guard cannot stop its keys. Stories leaves Escape and `/` to an
+  outside modal (`src/stories/keyboard.js`).
 
 `npm run qa:stub-boot` boots the whole application on the stub with only
 the contract's required members (`dev/stub-app/main.js`, served in place of
 `src/main.js` on the application's own page), headless. It fails if
-the credits line is not shown or its list is empty, if Cesium's code is
+the credits line is hidden, its list is empty or its modal fails to shield
+an embedded frame, if the 800×320 short-window hit test fails on Reset or
+Chat controls, if Cesium's code is
 requested (the one stylesheet `vite-plugin-cesium` links
 into every page is reported), on any page or console error, or if a data
 layer (flights, military aircraft, transit, traffic, CCTV, AIS vessels,

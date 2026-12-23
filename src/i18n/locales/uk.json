@@ -5890,5 +5890,6 @@
     "other": "Додано {count} файлу · {name} перетворено з {system}."
   },
   "Converted from {system}": "Перетворено з {system}",
-  "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}"
+  "Details from the file · first {kept} of {count}": "Відомості з файлу · перші {kept} з {count}",
+  "Hidden in windows 640px tall or less": "Приховано у вікнах заввишки 640px і менше"
 }

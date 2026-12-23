@@ -3245,6 +3245,11 @@ test('Esc on the Lists or the Pinned tab leaves the pick; on Inspect it clears i
   $('#context-tab-inspect').click();
   await nextTick();
   assert.equal($('.context-search__input').value, 'training');
+  const dialog = document.body.appendChild(document.createElement('div'));
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.hidden = true;
+  t.after(() => dialog.remove());
   assert.equal(escKey($('#context-tab-inspect')), true);
   assert.equal(cards.card, null, 'on Inspect the pick clears');
 });

@@ -1977,5 +1977,8 @@
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
   "src/data/detectionAllocation.test.mjs",
-  "src/data/detectionRowsReleased.test.mjs"
+  "src/data/detectionRowsReleased.test.mjs",
+  "src/ui/contextDockTop.test.mjs",
+  "src/ui/touchTargets.test.mjs",
+  "src/viewportZoom.test.mjs"
 ]

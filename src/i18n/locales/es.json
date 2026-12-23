@@ -5705,5 +5705,6 @@
     "other": "Se añadieron {count} archivos · {name} convertido desde {system}."
   },
   "Converted from {system}": "Convertido desde {system}",
-  "Details from the file · first {kept} of {count}": "Detalles del archivo · los primeros {kept} de {count}"
+  "Details from the file · first {kept} of {count}": "Detalles del archivo · los primeros {kept} de {count}",
+  "Hidden in windows 640px tall or less": "Oculto en ventanas de 640px de alto o menos"
 }

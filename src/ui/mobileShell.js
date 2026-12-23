@@ -45,6 +45,12 @@ const KEYBOARD_OPEN_CLASS = 'mobile-keyboard-open';
 const KEYBOARD_RESIZED_CLASS = 'mobile-keyboard-resized';
 /** A window this much shorter than its tallest at the same width has a keyboard. */
 const KEYBOARD_MIN_SHRINK = 150;
+/**
+ * Layout-pixel reduction of the visual viewport (after undoing pinch zoom)
+ * that counts as a keyboard or iOS accessory bar, avoiding zoom rounding and
+ * small browser chrome changes.
+ */
+const KEYBOARD_MIN_VISUAL_COVER = 40;
 export const MOBILE_TABS = Object.freeze([
   Object.freeze({ sheet: 'layers', label: msg('Layers'), icon: 'layers' }),
   // Cameras and street-level photos have no tab of their own: their cards
@@ -207,8 +213,7 @@ export function initMobileShell({
   };
 
   // A phone keyboard covers the bottom of the layout viewport, where the dock
-  // is: while a field has focus, the part the visual viewport leaves out
-  // below it is the keyboard's.
+  // is. Pinch zoom also shrinks the visual viewport, even with a field focused.
   const editing = () =>
     documentRef.activeElement?.matches?.(
       'input, textarea, [contenteditable]:not([contenteditable="false"])',
@@ -228,11 +233,16 @@ export function initMobileShell({
   const measureKeyboard = () => {
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
     const resized = windowShrunk() && editing();
+    // Undo pinch zoom only to detect a keyboard. Position the dock at the
+    // actual visual bottom in layout pixels, including any pan.
+    const height = windowRef.innerHeight || 0;
+    const scale = visualViewport?.scale ?? 1;
     const covered =
-      visualViewport && editing()
-        ? (windowRef.innerHeight || 0) -
-          visualViewport.height -
-          visualViewport.offsetTop
+      visualViewport &&
+      editing() &&
+      height - visualViewport.height * scale >
+        Math.max(KEYBOARD_MIN_VISUAL_COVER, scale * 4)
+        ? height - visualViewport.height - visualViewport.offsetTop
         : 0;
     const inset = Math.max(0, Math.round(covered));
     writeVar('--mobile-keyboard-inset', `${inset}px`);

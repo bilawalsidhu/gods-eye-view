@@ -5520,5 +5520,6 @@
     "other": "Lade till {count} filer · {name} konverterad från {system}."
   },
   "Converted from {system}": "Konverterad från {system}",
-  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}"
+  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}",
+  "Hidden in windows 640px tall or less": "Dold i fönster som är 640px höga eller lägre"
 }
