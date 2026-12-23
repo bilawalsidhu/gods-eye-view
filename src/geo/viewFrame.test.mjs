@@ -1,0 +1,110 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
+import { seenHeightM, viewFrameOf, viewFrameTest } from './viewFrame.js';
+
+for (const [name, { pose, records, expected }] of Object.entries(scenes)) {
+  test(`viewFrameTest: ${name}`, () => {
+    const visible = viewFrameTest(viewFrameOf(pose));
+    for (const [layer, rows] of Object.entries(records)) {
+      const ids = rows
+        .filter((row) => visible(row, row.altitudeM))
+        .map((row) => row.id);
+      assert.equal(ids.length, expected[layer].length);
+      assert.deepEqual(ids.sort(), expected[layer]);
+    }
+    assert.equal(visible({}), false);
+  });
+}
+
+test('viewFrameOf rounds once and is stable across JSON', () => {
+  const pose = poseAt(60, 10, 50000, 135, -35);
+  const frame = viewFrameOf(pose);
+  assert.ok(Object.values(frame.position).every(Number.isInteger));
+  assert.equal(frame.groundM, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(frame)), frame);
+  assert.ok(new TextEncoder().encode(JSON.stringify({ frame })).length <= 300);
+  pose.direction.x = 42;
+  assert.notEqual(frame.direction.x, 42);
+});
+
+test('viewFrameOf refuses an incomplete pose or an eye inside the globe', () => {
+  const pose = poseAt(0, 0, 1000);
+  for (const override of [
+    { fovy: undefined },
+    { fovy: 0 },
+    { fovy: Math.PI },
+    { aspectRatio: 0 },
+    { direction: { x: NaN, y: 0, z: 0 } },
+    { position: { x: 0, y: 0, z: 0 } },
+  ])
+    assert.equal(viewFrameOf({ ...pose, ...override }), null);
+  assert.equal(viewFrameTest(null), null);
+});
+
+test('ground points use the terrain height at the centre of the frame', () => {
+  const pose = poseAt(39.74, -104.99, 2600, 0, -45);
+  const north = (m) => ({ lat: 39.74 + m / 111195, lon: -104.99 });
+  const frame = viewFrameOf(pose, () => 1600);
+  assert.equal(frame.groundM, 1600);
+  const visible = viewFrameTest(frame);
+  for (const m of [300, 650, 3600]) assert.equal(visible(north(m)), true);
+  for (const m of [200, 3900, 9000]) assert.equal(visible(north(m)), false);
+  const flat = viewFrameTest(viewFrameOf(pose));
+  for (const m of [750, 9000]) assert.equal(flat(north(m)), true);
+  for (const m of [650, 10000]) assert.equal(flat(north(m)), false);
+});
+
+test('high ground does not show past its own horizon', () => {
+  const pose = poseAt(30.27, -97.74, 5000, 0, -20);
+  const visible = viewFrameTest(viewFrameOf(pose, () => 180));
+  const north = (km) => ({ lat: 30.27 + km / 111, lon: -97.74 });
+  // The limb of ground at 180 m is 248 km away from 5 km up.
+  assert.equal(visible(north(230)), true);
+  assert.equal(visible(north(265)), false);
+  assert.equal(visible(north(290)), false);
+  assert.equal(visible(north(290), 11000), true);
+});
+
+test('an eye below the mountain it looks at still has a frame', () => {
+  const pose = poseAt(46, 8, 1200, 0, 0);
+  const height = ({ lat }) => (lat > 46.01 ? 3000 : 600);
+  const frame = viewFrameOf({ ...pose, height: 1200 }, height);
+  assert.ok(viewFrameTest({ ...frame, groundM: 3000 }));
+});
+
+test('an eye below the ellipsoid still sees the sea under it', () => {
+  const pose = poseAt(8, 77, -50, 0, -10);
+  assert.equal(viewFrameOf(pose), null);
+  const frame = viewFrameOf(pose, () => -100);
+  const localSea = ({ lat }) => (Math.abs(lat - 8) < 0.1 ? -100 : 0);
+  assert.deepEqual(viewFrameOf(pose, localSea), frame);
+  const visible = viewFrameTest(frame);
+  for (const m of [300, 5000])
+    assert.equal(visible({ lat: 8 + m / 111195, lon: 77 }), true);
+  for (const lat of [8.54, 7.99])
+    assert.equal(visible({ lat, lon: 77 }), false);
+});
+
+test('seenHeightM agrees on live records and analyst rows', () => {
+  assert.equal(
+    seenHeightM({
+      rawLat: 1,
+      altitude: 10000,
+      renderAltitudeM: 10350,
+      onGround: false,
+    }),
+    10350,
+  );
+  assert.equal(
+    seenHeightM({ altitudeM: 10000, renderAltitudeM: 10350, onGround: false }),
+    10350,
+  );
+  assert.equal(
+    seenHeightM({ altitudeM: 0, renderAltitudeM: 1650, onGround: true }),
+    0,
+  );
+  assert.equal(seenHeightM({ noradId: 1, altitudeM: 550000 }), 550000);
+  assert.equal(seenHeightM({ lat: 1 }), 0);
+  assert.equal(seenHeightM({ altitudeM: 3000 }), 3000);
+});
