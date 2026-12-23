@@ -5335,5 +5335,6 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "Hidden in windows 640px tall or less": "高さ 640px 以下のウィンドウでは非表示"
 }

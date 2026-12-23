@@ -128,6 +128,7 @@ const allocationOptions = computed(() => [
       <span class="pp-icon">&#x25CE;</span>
       <span class="pp-label" translate="no">HUD</span>
     </UiButton>
+    <output id="hud-short-window-note" class="pp-hud-short-note" v-if="hud?.visible">{{ t('Hidden in windows 640px tall or less') }}</output>
     <div class="pp-slider-row" :class="{ visible: hud?.visible }" id="hud-layout-row">
       <span class="pp-slider-mini-label">{{ t('Layout') }}</span>
       <UiSelect id="hud-layout-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">

@@ -422,4 +422,16 @@ test('the HUD style select is shown for Tactical HUD and dispatches setHudStyle'
   });
   await nextTick();
   assert.equal($('hud-style-row').classList.contains('visible'), false);
+  assert.ok($('hud-short-window-note'));
+  assert.equal(
+    $('hud-short-window-note').textContent,
+    'Hidden in windows 640px tall or less',
+  );
+
+  store.publish({
+    ...base,
+    hud: { visible: false, variant: 'minimal', style: 'vault' },
+  });
+  await nextTick();
+  assert.equal($('hud-short-window-note'), null);
 });
