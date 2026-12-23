@@ -773,6 +773,143 @@ test('a zero from a layer still loading over an outline is not replaced by the f
   runner.dispose();
 });
 
+test('a zero from a layer still loading over an outline is replaced by the feed count inside the same outline', async () => {
+  const { runner } = await warmingVessels();
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Sweden' },
+  };
+  // What a tool that counts a named place inside its outline reports.
+  const inOutline = (areaId, coverage = null) =>
+    withToolCatalog(runner, async () => ({
+      get: (name) => name === 'vessels_in_area',
+      call: async () => ({
+        summary: '4 vessels in the Natural Earth outline of Sweden.',
+        data: {
+          total: 4,
+          counted_over: {
+            kind: 'place_outline',
+            place: 'Sweden',
+            source: 'Natural Earth',
+            area_id: areaId,
+            level: 'country',
+          },
+          coverage,
+        },
+      }),
+    }));
+  // The outline the analyst counted in: the feed's count is the answer.
+  const same = await inOutline('ne:country:sweden-sweden')(
+    'analyst_query',
+    asked,
+  );
+  assert.equal(same.ok, true, same.error);
+  assert.equal(same.areaId, 'ne:country:sweden-sweden');
+  assert.equal(same.count, 4);
+  assert.equal(same.loadedCount, 0);
+  assert.match(same.say, /^4 ships/);
+  assert.equal(
+    same.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden, the area asked about',
+  );
+  // Another outline of the same name: named, and not the answer.
+  const other = await inOutline('ne:state:elsewhere-sweden')(
+    'analyst_query',
+    asked,
+  );
+  assert.equal(other.ok, false);
+  assert.equal(other.code, 'NOT_READY');
+  assert.equal(other.count, undefined);
+  assert.equal(other.liveFeed.count, 4);
+  assert.equal(
+    other.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  // The regional fallback feed covers only part of the outline.
+  const regional = await inOutline(
+    'ne:country:sweden-sweden',
+    '250nm regional fallback',
+  )('analyst_query', asked);
+  assert.equal(regional.ok, false);
+  assert.equal(regional.code, 'NOT_READY');
+  assert.equal(regional.count, undefined);
+  assert.equal(regional.liveFeed.count, 4);
+  assert.equal(
+    regional.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  runner.dispose();
+});
+
+test('a feed count beside an answer names the state or province it was counted in with its country', async () => {
+  const run = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        {
+          layerKey: 'flights',
+          tool: 'aircraft_in_area',
+          args: { area: { place: 'Texas' } },
+          countedOver: 'a box around "Texas", not its outline',
+          sameScope: false,
+        },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => ({
+        summary: '9 aircraft.',
+        data: {
+          total: 9,
+          counted_over: {
+            kind: 'place_outline',
+            place: 'Texas',
+            country: 'United States of America',
+            source: 'Natural Earth',
+            area_id: 'ne:state:united-states-of-america-texas-tx',
+          },
+        },
+      }),
+    }),
+  );
+  const answer = await run('analyst_query', {});
+  assert.equal(
+    answer.liveFeed.countedOver,
+    'the Natural Earth outline of Texas, United States of America',
+  );
+  // A box stays as the search named it.
+  const boxed = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        {
+          layerKey: 'flights',
+          tool: 'aircraft_in_area',
+          args: { area: { place: 'Austin' } },
+          countedOver: 'a box around "Austin", not its outline',
+          sameScope: false,
+        },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => ({
+        summary: '3 aircraft.',
+        data: {
+          total: 3,
+          counted_over: { kind: 'place_box', place: 'Austin', bbox: [] },
+        },
+      }),
+    }),
+  );
+  assert.equal(
+    (await boxed('analyst_query', {})).liveFeed.countedOver,
+    'a box around "Austin", not its outline',
+  );
+});
+
 test('a layer already on that is asked on again does not restart its warm-up', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const { runner, state } = await warmingVessels();

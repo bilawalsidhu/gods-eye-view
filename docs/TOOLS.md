@@ -202,7 +202,23 @@ places inside the box its optional `bounds()` returns (`createToolServices`' `vi
 reads the view at each lookup with `viewBounds` in `src/voice/viewBounds.js`: the view rectangle, or
 with the horizon in frame a box around the camera, so a name over Austin finds the Austin place);
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
-is configured; `createRouteService` plans routes through `/api/route`.
+is configured; `createRouteService` plans routes through `/api/route`. A resolved place carries
+`types` when the geocoder says what kind of place it found (Google's type names; the keyless
+geocoder maps its own to them).
+
+The `outlines` service gives a place name its boundary: `resolve(name, { point, types, signal })`
+returns `{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or
+province, or null. The default set's, `createBundledOutlineService` in `src/tools/outlines.js`,
+reads the bundled Natural Earth packs: countries, states and provinces, and named seas and
+natural regions, matched by the same ladder as the app's area questions, so a name has the same
+area id in both. The packs load on the first lookup, fetched in a browser and read from disk under
+Node, so the local MCP server has them too. An outline answers only the place the geocoder found:
+its box must hold the geocoder's point, a name several units share ("Georgia") is the one that
+holds it, and a country's or a state's outline needs a place the geocoder types as one, so "New
+York" the city keeps its box. A country's outline also answers a place typed as a state that lies
+inside it (the packs have England and Puerto Rico as countries), and a natural region's answers no
+town, so "Ibiza" the town keeps its box. `aircraft_in_area` is the tool that counts by it; without the
+service, or without an outline for the name, a place name is counted over its box.
 
 ## Views
 
@@ -420,7 +436,7 @@ and the development server's internal routes. See SECURITY.md.
 | `get_earthquakes`             | `earthquakes`    | USGS M2.5+ events in the last 24 hours, strongest first                                                                                                                                                                                                                                                                                                                                                                       |
 | `get_active_fires`            | `fires`          | NASA FIRMS detections in an area, highest radiative power first                                                                                                                                                                                                                                                                                                                                                               |
 | `get_recent_launches`         | `launches`       | Launch Library 2 launches in the last 30 days, newest first                                                                                                                                                                                                                                                                                                                                                                   |
-| `aircraft_in_area`            | `aircraft`       | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match; a place name is counted over a box around it, not its outline, as the summary and `counted_over` say                                                                                                                                                                                  |
+| `aircraft_in_area`            | `aircraft`       | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match; a country, a state or province, or a named sea or natural region is counted inside its outline (the `outlines` service), any other place name over a box around it, as the summary and `counted_over` say                                                                             |
 | `find_aircraft`               | `aircraft`       | Aircraft anywhere by callsign, ICAO address or registration                                                                                                                                                                                                                                                                                                                                                                   |
 | `get_aircraft_track`          | `aircraft`       | Recent positions of one aircraft, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                                       |
 | `get_aircraft_info`           | `aircraft`       | Aircraft type and registration, and flight route, from adsbdb                                                                                                                                                                                                                                                                                                                                                                 |

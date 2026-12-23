@@ -46,7 +46,10 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
  * answer (`liveFeed`), saying what area it covered. The analyst answer itself
  * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
  * with no number from the feed, or one over a wider area than asked
- * (`sameScope` false), its refusal is the answer.
+ * (`sameScope` false), its refusal is the answer. A tool that counted a named
+ * place inside its outline says so (`counted_over`): the feed count names
+ * that outline, and inside the outline the analyst counted in it is the
+ * area asked about, unless the feed is regional and covers only part of it.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
@@ -75,16 +78,24 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
+  const over = found.data.counted_over;
+  const outline = over?.kind === 'place_outline' ? over : null;
+  // A regional fallback feed covers only part of a large outline.
+  const regional = /regional/i.test(found.data.coverage || '');
+  const sameOutline =
+    !regional && outline?.area_id != null && outline.area_id === rest.areaId;
   const liveFeed = {
     layer: search.layerKey,
     count: total,
-    countedOver: search.countedOver,
+    countedOver: outline
+      ? `the ${outline.source} outline of ${[outline.place, outline.country].filter(Boolean).join(', ')}${sameOutline ? ', the area asked about' : ''}`
+      : search.countedOver,
     source: `${search.tool}, the live feed`,
     summary: found.summary,
   };
   if (!loadingZero) return { ...rest, liveFeed };
   // A feed count over a wider area than asked (a region's box) is no answer.
-  if (!search.sameScope) return unanswered(liveFeed);
+  if (!search.sameScope && !sameOutline) return unanswered(liveFeed);
   // The loaded 0 was provisional: the answer, its spoken line and its card
   // give the feed's count (the area it covered rides in liveFeed).
   const fed = { ...rest, count: total, loadedCount: rest.count, liveFeed };

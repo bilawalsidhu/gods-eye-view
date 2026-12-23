@@ -106,7 +106,23 @@ function feedFor(services, military) {
   return services.military;
 }
 
+/** An outline by its own name; a state or province with its country. */
+const outlineName = (outline) =>
+  outline.country ? `${outline.name}, ${outline.country}` : outline.name;
+
 function countedOver(area, isPlace) {
+  if (area.outline)
+    return {
+      kind: 'place_outline',
+      // The outline's own name: the unit counted, whatever the geocoder
+      // called the place.
+      place: area.outline.name,
+      ...(area.outline.country ? { country: area.outline.country } : {}),
+      source: area.outline.source,
+      area_id: area.outline.id,
+      level: area.outline.level,
+      bbox: area.outline.bbox,
+    };
   const bbox = [area.west, area.south, area.east, area.north];
   if (isPlace) return { kind: 'place_box', place: area.label, bbox };
   if (area.center)
@@ -124,7 +140,10 @@ export const aircraftInArea = defineTool({
   title: 'Aircraft in an area',
   description:
     'Aircraft currently reported inside an area, nearest the center first. ' +
-    'A place name is counted over a box around it, not its outline; say so in the answer. ' +
+    'A country, a state or province, or a named sea or natural region is ' +
+    'counted inside its outline; any other place name over a box around it, ' +
+    'not its outline. counted_over and the summary say which; say so in the ' +
+    'answer. ' +
     'Optionally military aircraft only, airborne only, or within an altitude band. ' +
     'group_by counts every matched aircraft by airline (the ICAO designator ' +
     'in its callsign), operator, country or type, and ' +
@@ -157,7 +176,11 @@ export const aircraftInArea = defineTool({
   },
   requires: ['aircraft'],
   async run(args, { services, signal }) {
-    const area = await resolveArea(args.area, { services, signal });
+    const area = await resolveArea(args.area, {
+      services,
+      signal,
+      outline: true,
+    });
     const center = areaCenter(area);
     const snapshot = await feedFor(services, args.military).getSnapshot(
       { latitude: center.lat, longitude: center.lon },
@@ -181,10 +204,13 @@ export const aircraftInArea = defineTool({
       .sort((a, b) => a.distance_km - b.distance_km);
     const kind = args.military ? 'military aircraft' : 'aircraft';
     const isPlace = args.area.place != null;
-    // Name the box, so the count isn't taken for a count inside the outline.
-    const where = isPlace
-      ? `a box around ${area.label}, not its outline`
-      : area.label;
+    // Name the outline or the box, so a count over a box isn't taken for a
+    // count inside the outline.
+    const where = area.outline
+      ? `the ${area.outline.source} outline of ${outlineName(area.outline)}`
+      : isPlace
+        ? `a box around ${area.label}, not its outline`
+        : area.label;
     // A regional fallback feed covers only part of the world around the
     // area's center; say so rather than imply a worldwide answer.
     const regional = /regional/i.test(snapshot.coverage || '');
