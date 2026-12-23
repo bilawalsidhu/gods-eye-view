@@ -20,6 +20,7 @@ import {
   settle,
 } from '../../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
+import { setLocale, setMessageOverrides } from '../../i18n/index.js';
 
 afterEach(() => resetRecentImageryExtensionsForTests());
 
@@ -388,6 +389,146 @@ test('What am I seeing: a closed fold under SHOW with the chosen preset notes', 
   const ramp = notes().querySelector('.ri-seeing-ramp');
   assert.ok(ramp, 'the colour key shows');
   assert.equal(ramp.querySelectorAll('.ri-seeing-stop').length, 3);
+});
+
+const RADAR_KEY = {
+  rows: [
+    { swatch: '#e6e6e6', sees: 'Bright', means: 'Rough: ships, buildings' },
+    { swatch: '#1c1c1c', sees: 'Dark', means: 'Smooth: calm water' },
+  ],
+  caveat: 'Sees through cloud and at night.',
+};
+
+/** Two optical presets of a Sentinel-2 day: a plain one and an index. */
+function registerWithKeys({ plain = {}, index = {} } = {}) {
+  const optical = { kinds: ['optical'], products: ['S2'] };
+  registerRecentImageryExtensions({
+    displays: [
+      {
+        ...optical,
+        id: 'plain',
+        label: 'Plain',
+        default: true,
+        recipe: { type: 'tile' },
+        ...plain,
+      },
+      {
+        ...optical,
+        id: 'index',
+        label: 'Index',
+        recipe: { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp: RAMP },
+        ...index,
+      },
+    ],
+  });
+}
+
+/** The key's rows as drawn: [swatch colour or null, sees, means]. */
+const keyRows = (notes) => {
+  const means = [...notes.querySelectorAll('dl.ri-key > dd')];
+  return [...notes.querySelectorAll('dl.ri-key > dt')].map((term, index) => [
+    term
+      .querySelector('.ri-key-swatch')
+      ?.style.getPropertyValue('--ri-swatch') ?? null,
+    term.textContent.trim(),
+    means[index].textContent.trim(),
+  ]);
+};
+
+test('What am I seeing: a preset with a colour key shows its rows and caveat, not its notes', async (t) => {
+  registerWithKeys({
+    plain: { key: RADAR_KEY, notes: 'The long text.' },
+    index: { notes: 'Index notes.' },
+  });
+  const { $, notes, openNotes, pick, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  assert.equal($('#ri-seeing-fold').getAttribute('aria-expanded'), 'false');
+  assert.equal(notes().style.display, 'none', 'closed at first');
+  await openNotes();
+  assert.deepEqual(keyRows(notes()), [
+    ['#e6e6e6', 'Bright', 'Rough: ships, buildings'],
+    ['#1c1c1c', 'Dark', 'Smooth: calm water'],
+  ]);
+  for (const swatch of notes().querySelectorAll('.ri-key-swatch'))
+    assert.equal(swatch.getAttribute('aria-hidden'), 'true');
+  const lines = [...notes().querySelectorAll('.ri-seeing-text')];
+  assert.deepEqual(
+    lines.map((line) => [
+      line.textContent.trim(),
+      line.classList.contains('is-muted'),
+    ]),
+    [['Sees through cloud and at night.', true]],
+  );
+  assert.doesNotMatch(notes().textContent, /The long text/);
+  // A preset that has only notes still shows them.
+  await pick('Index');
+  assert.equal(notes().querySelector('.ri-key'), null);
+  assert.match(notes().textContent, /Index notes\./);
+});
+
+test('What am I seeing: an index key has its colour bar once, then its words', async (t) => {
+  registerWithKeys({
+    plain: { notes: 'Plain notes.' },
+    index: {
+      key: {
+        rows: [
+          { sees: 'Green', means: 'Plants' },
+          { sees: 'Blue', means: 'Water' },
+        ],
+      },
+    },
+  });
+  const { notes, openNotes, pick, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  await openNotes();
+  await pick('Index');
+  assert.deepEqual(keyRows(notes()), [
+    [null, 'Green', 'Plants'],
+    [null, 'Blue', 'Water'],
+  ]);
+  assert.deepEqual(
+    [...notes().children].map((el) => el.className),
+    ['ri-seeing-ramp', 'ri-key'],
+    'the bar, then the rows; no empty caveat line',
+  );
+});
+
+test('What am I seeing: the colour key follows the language', async (t) => {
+  setMessageOverrides({
+    de: {
+      Bright: 'Hell',
+      'Rough: ships, buildings': 'Rau: Schiffe, Gebäude',
+      'Sees through cloud and at night.': 'Sieht durch Wolken und nachts.',
+    },
+  });
+  t.after(async () => {
+    setMessageOverrides({});
+    await setLocale('en');
+  });
+  registerWithKeys({
+    plain: { key: RADAR_KEY },
+    index: { notes: 'Index notes.' },
+  });
+  const { notes, openNotes, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  await openNotes();
+  await setLocale('de');
+  await settle();
+  assert.deepEqual(keyRows(notes())[0], [
+    '#e6e6e6',
+    'Hell',
+    'Rau: Schiffe, Gebäude',
+  ]);
+  assert.match(notes().textContent, /Sieht durch Wolken und nachts\./);
 });
 
 test('choosing a preset is kept per kind', async (t) => {

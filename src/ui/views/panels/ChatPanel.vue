@@ -1,7 +1,8 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
+import { answerSlots } from '../../answerSlots.js';
 import { vOwnedValue } from '../../rail/ownedValue.js';
 import { useVoiceStore } from '../../stores/voice.js';
 import { ASSISTANT_NAME } from '../../../voice/control.js';
@@ -21,6 +22,20 @@ const { controls, chat: messages } = storeToRefs(store);
 const emit = (name, ...args) => controls.value?.emit(name, ...args);
 const list = ref(null);
 const layerChoice = ref('');
+// An application's line under each reply (answerSlots). A list, so that no
+// footer leaves no node in the markup; it sits on the line of the tag before
+// it, as a line break there would add a whitespace node.
+const footersFor = (message) =>
+  message.role === 'assistant' && answerSlots.replyFooter
+    ? [answerSlots.replyFooter]
+    : [];
+
+// What the draft carries: its attachments and a map item it refers to.
+const attachedCount = computed(
+  () =>
+    props.view.chat.attachments.length +
+    (props.view.chat.draftReferenceName ? 1 : 0),
+);
 
 // Keep the newest message in view as the conversation grows, while the
 // reader is at the bottom: one who scrolled up to read stays there until
@@ -91,15 +106,16 @@ function inlineRuns(value) {
       </div>
       <div v-for="message in messages" :key="message.id" class="gev-chat-message" :data-role="message.role">
         <small>{{ message.role === 'user' ? t('YOU') : ASSISTANT_NAME }}</small><span v-if="message.text || !message.results?.length"><template v-if="message.role === 'assistant'"><template v-for="(run, index) in inlineRuns(message.text)" :key="index"><strong v-if="run.bold">{{ run.text }}</strong><template v-else>{{ run.text }}</template></template></template><template v-else>{{ message.text }}</template></span>
-        <div v-if="message.results?.length" class="gev-chat-results"><ChatResultCard v-for="(result, index) in message.results" :key="result.callId ?? index" :result="result" /></div>
+        <div v-if="message.results?.length" class="gev-chat-results"><ChatResultCard v-for="(result, index) in message.results" :key="result.callId ?? index" :result="result" /></div><component :is="footer" v-for="footer in footersFor(message)" :key="'footer'" class="gev-chat-reply-footer" :results="message.toolResults ?? []" surface="chat" />
       </div>
     </div>
     <p id="gev-chat-status" role="status">{{ props.view.chat.status }}</p>
     <!-- Stays under the status for the whole conversation. -->
     <p v-if="props.view.chat.authNote" id="gev-chat-auth-note">{{ props.view.chat.authNote }}</p>
     <div id="gev-chat-attachments" :aria-label="t('Attachments')" :hidden="!props.view.chat.attachments.length && !props.view.chat.draftReferenceName">
+      <component :is="answerSlots.attachmentsNote" v-if="answerSlots.attachmentsNote && attachedCount" class="gev-chat-attachments-note" :count="attachedCount" />
       <span v-if="props.view.chat.draftReferenceName" class="chat-map-reference">{{ props.view.chat.draftReferenceName }}</span>
-      <UiButton v-for="item in props.view.chat.attachments" :key="item.key" :disabled="props.view.chat.locked" :aria-label="`${t('Remove attachment')}: ${item.name}`" @click="emit('chat-attachment-remove', item.key)">{{ item.name }} ×</UiButton>
+      <UiButton v-for="item in props.view.chat.attachments" :key="item.key" :disabled="props.view.chat.locked" :aria-label="`${t('Remove attachment')}: ${item.name}`" @click="emit('chat-attachment-remove', item.key)"><UiIcon v-if="item.icon" :name="item.icon" :size="null" />{{ item.name }} ×</UiButton>
     </div>
     <div id="gev-chat-attach-menu" :hidden="!props.view.chat.attachMenuOpen" @keydown="emit('chat-attach-keydown', $event)">
       <label for="gev-chat-layer">{{ t('Attach a map layer') }}</label>

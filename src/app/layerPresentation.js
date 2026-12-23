@@ -43,6 +43,7 @@ export class LayerPresentation {
       this._panel = new LayerPanel({
         weatherClock: this.weatherClock,
         getLayers: () => this.manager.getAll(),
+        getLayer: (id) => this.manager.getLayerRow(id),
         isEnabled: (id) => this.manager.isEnabled(id),
         setEnabled: (id, enabled, options) =>
           this.manager.setEnabled(id, enabled, options),

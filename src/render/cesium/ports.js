@@ -23,7 +23,11 @@ import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
-import { createCesiumQuery, queryCapabilities } from './query.js';
+import {
+  createCesiumQuery,
+  disposeCesiumQuery,
+  queryCapabilities,
+} from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
 import {
@@ -39,10 +43,11 @@ export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
 
 /**
- * The scale view sheets are decoded at: 0.5 on a device short of memory
- * (`isConstrainedMemoryClass`), else 1. A halved sheet keeps no mip levels,
- * so its texture is about a fifth of the whole one (aircraft: about 8 MiB,
- * not 39).
+ * The scale view sheets are drawn at: 0.5 on a device short of memory
+ * (`isConstrainedMemoryClass`), else 1. At 0.5 a sheet with a half-size copy
+ * (`halfImage`) is drawn from that copy, uploaded as it is with no mip
+ * levels, so its texture is about a fifth of the whole one (aircraft: about
+ * 8 MiB, not 39).
  * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
  * @returns {number}
  */
@@ -104,6 +109,8 @@ export function cesiumCapabilities(scene, only) {
     'lineBreaks',
     // Shape and line sets say when their latest write is drawn (`draw.js`).
     'setDrawn',
+    // Line sets built off the frame by Cesium's workers (`draw.js`).
+    'backgroundLines',
     // Floored points and icons tell the height they are drawn at
     // (`flooredItems.js`).
     'flooredItems',
@@ -596,7 +603,12 @@ export function createCesiumPorts(
    */
   async function capture({ type = 'png', quality, crop, scale = 1 } = {}) {
     if (disposed) throw destroyedError();
-    if (!frameKept()) scene.render(widget.clock.currentTime);
+    if (!frameKept()) {
+      // In request-render mode a scene draws only a frame asked for: asked
+      // here, the read below sees a drawn frame, not a cleared buffer.
+      scene.requestRender();
+      scene.render(widget.clock.currentTime);
+    }
     const out = document.createElement('canvas').getContext('2d');
     copyFrame(out, crop, scale);
     return new Promise((resolve, reject) =>
@@ -918,6 +930,7 @@ export function createCesiumPorts(
       effectsPart.dispose();
       globePart.dispose();
       qualityPart.dispose();
+      disposeCesiumQuery(query);
       for (const settle of [...pendingRenders]) settle(destroyedError());
     },
   };

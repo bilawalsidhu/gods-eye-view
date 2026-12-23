@@ -86,8 +86,45 @@ test('Auto resolves from the boot probe, including mobile, low-end Macs, and des
       resolved,
       available: true,
     });
-    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio }]);
+    // Touch-only devices draw without multisampling on Auto.
+    const msaa = browser.touchOnly === true ? 0 : patches[resolved].msaa;
+    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio, msaa }]);
   }
+});
+
+test('Auto on a touch-only device draws without multisampling; a preset picked there keeps its own', () => {
+  // A phone with 8 cores and no memory reported: Balanced, without MSAA.
+  const phone = {
+    touchOnly: true,
+    hardwareConcurrency: 8,
+    devicePixelRatio: 3,
+  };
+  const { store, applied } = fixture(phone);
+  assert.equal(store.quality.resolved, 'balanced');
+  assert.deepEqual(applied, [{ ...patches.balanced, msaa: 0 }]);
+  for (const preset of ['balanced', 'high', 'ultra', 'low']) {
+    store.act('setQualityPreset', preset);
+    assert.equal(applied.at(-1).msaa, patches[preset].msaa, preset);
+  }
+  store.act('setQualityPreset', 'auto');
+  assert.deepEqual(applied.at(-1), { ...patches.balanced, msaa: 0 });
+  // A desktop on Auto keeps its tier's.
+  assert.equal(fixture(desktop).applied[0].msaa, patches.high.msaa);
+  // A renderer that lists its sample counts gets none as one of them.
+  const listed = [];
+  createViewQuality({
+    store: useDisplayStore(createPinia()),
+    storage: memoryStorage(),
+    quality: {
+      probe: () => ({ browser: phone }),
+      knobs: () => [{ key: 'msaa', options: [0, 2, 4] }],
+      set(patch) {
+        listed.push(patch);
+        return [];
+      },
+    },
+  });
+  assert.deepEqual(listed, [{ msaa: 0 }]);
 });
 
 test('Auto picks Balanced on a desktop screen where High would draw more than 4 megapixels', () => {
