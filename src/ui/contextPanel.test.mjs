@@ -16954,6 +16954,38 @@ test('with a selection, no worldwide summary', async (t) => {
   assert.ok($('.view-context__tiles--counts'), 'back once let go');
 });
 
+test('an overview over a kept flight or mission omits Nothing selected', async (t) => {
+  const { $, cards, pinia } = fixture(t, [
+    flightsOn([flight('test01', HERE.lat, HERE.lon)]),
+  ]);
+  const eyebrow = () => $('.view-context__eyebrow').textContent;
+  cards.setView(localView());
+  cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
+  await nextTick();
+  requestOverview();
+  await nextTick();
+  assert.ok(cards.card);
+  assert.equal(eyebrow(), 'In view', 'overview over a flight');
+  cards.clear();
+  await nextTick();
+
+  showPadMission(pinia, HERE);
+  const missions = useSpaceMissionsStore(pinia);
+  missions.connect({ deselectMission: () => missions.publish(null) });
+  await nextTick();
+  requestOverview();
+  await nextTick();
+  assert.ok(missions.mission);
+  assert.equal(eyebrow(), 'In view', 'overview over a mission');
+
+  escKey($('.view-context'));
+  await nextTick();
+  assert.equal(cards.panelSurface, 'mission');
+  escKey($('#space-mission-panel'));
+  await nextTick();
+  assert.equal(eyebrow(), 'In view · Nothing selected');
+});
+
 test('a folded Flights card in the view counts aircraft that moved to Overhead', async (t) => {
   const { $, cards } = fixture(t, [
     flightsOn([

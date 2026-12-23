@@ -4,7 +4,7 @@ import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { createWorldAgeWatch } from '../../worldAgeWatch.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
-import { computed, defineComponent, h, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
@@ -66,6 +66,7 @@ const hasDataLayers = computed(() => Boolean(panels.value['data-panel']));
 const { view, viewWeather } = storeToRefs(store);
 const counts = useLayerCountsStore();
 const missions = useSpaceMissionsStore();
+const missionSetAside = inject('missionSetAside', computed(() => false));
 const props = defineProps({ listSearchMatches: Boolean, inlineCamera: Boolean, inlineSpatialCard: Boolean });
 const emit = defineEmits(['keyboardSelection']);
 const tick = ref(0);
@@ -1209,7 +1210,7 @@ function openSuggested() {
       <HeaderClock />
     </template>
     <template v-else>
-      <p class="view-context__eyebrow">{{ t('In view') }}<template v-if="!store.card"> · {{ t('Nothing selected') }}</template></p>
+      <p class="view-context__eyebrow">{{ t('In view') }}<template v-if="!store.card && !missionSetAside"> · {{ t('Nothing selected') }}</template></p>
       <h3 class="view-context__title view-context__title--place">
         <span>{{ placeName }}</span>
         <UiButton v-if="headerPin" class="view-context__pin" :pressed="headerPinned" pressed-class="is-on" :label="headerPinLabel" @click="toggleHeaderPin">
