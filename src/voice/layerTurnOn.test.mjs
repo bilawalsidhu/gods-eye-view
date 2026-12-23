@@ -1207,7 +1207,7 @@ test('a zero from a layer still loading over an outline is replaced by the feed 
     scope: { kind: 'region', name: 'Sweden' },
   };
   // What a tool that counts a named place inside its outline reports.
-  const inOutline = (areaId) =>
+  const inOutline = (areaId, coverage = null) =>
     withToolCatalog(runner, async () => ({
       get: (name) => name === 'vessels_in_area',
       call: async () => ({
@@ -1221,6 +1221,7 @@ test('a zero from a layer still loading over an outline is replaced by the feed 
             area_id: areaId,
             level: 'country',
           },
+          coverage,
         },
       }),
     }));
@@ -1249,6 +1250,19 @@ test('a zero from a layer still loading over an outline is replaced by the feed 
   assert.equal(other.liveFeed.count, 4);
   assert.equal(
     other.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  // The regional fallback feed covers only part of the outline.
+  const regional = await inOutline(
+    'ne:country:sweden-sweden',
+    '250nm regional fallback',
+  )('analyst_query', asked);
+  assert.equal(regional.ok, false);
+  assert.equal(regional.code, 'NOT_READY');
+  assert.equal(regional.count, undefined);
+  assert.equal(regional.liveFeed.count, 4);
+  assert.equal(
+    regional.liveFeed.countedOver,
     'the Natural Earth outline of Sweden',
   );
   runner.dispose();

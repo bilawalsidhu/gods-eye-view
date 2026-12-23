@@ -2338,8 +2338,9 @@ world clock away from live: the feed counts the present. For a plain count in
 the view, a region or a radius, voice also runs that call and adds its count
 beside the answer, with the area it covered: the outline when the tool counted
 inside one, marked as the area asked about when it is the outline the analyst
-counted in. A zero from a layer still loading is replaced by the feed's count
-over a radius, or inside that same outline. Voice offers the same queries next to its app
+counted in and the feed is not the regional fallback, which covers only part of
+it. A zero from a layer still loading is replaced by the feed's count
+over a radius, or inside an outline so marked. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
 catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
 MCP only for now because voice's Realtime prompt is at its size budget.
@@ -2356,8 +2357,9 @@ with its country) and `counted_over` is `place_outline` with the outline's
 name, source, level, box and `area_id`, the id `analyst_query` gives the same
 area, so for the same aircraft at the same positions the two counts agree. The
 outline answers only the place the geocoder found: one that holds the
-geocoder's point, and for a country or a state one the geocoder types as such,
-so a city that shares a name with its state ("New York") keeps its box. Any
+geocoder's point, and for a country or a state one the geocoder types as such
+(England, a country in the packs, may be typed as a state), so a city that
+shares a name with its state ("New York") or its island ("Ibiza") keeps its box. Any
 other place name, and a name the packs do not carry (they match English
 names), is counted over a box around it, and the summary says so ("in a box
 around Copenhagen, not its outline") with `counted_over` `place_box`.

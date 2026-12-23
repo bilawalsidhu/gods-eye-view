@@ -160,8 +160,9 @@ function explicitAdminName(text) {
 /**
  * Fail closed when a bundled unit's own name contradicts the requested unit.
  * With `aliases`, an ask the administrative matcher reads as naming this very
- * unit at its level ("State of Texas", "USA") also matches; the natural-region
- * check leaves it off, since "Great Britain" is not the United Kingdom.
+ * unit at its level ("State of Texas", "USA") also matches, and so does another
+ * name the pack gives a country ("Serbia"); the natural-region check leaves it
+ * off, since "Great Britain" is not the United Kingdom.
  */
 function bundledAdminIdentityRefusal(
   admin,
@@ -186,7 +187,11 @@ function bundledAdminIdentityRefusal(
       alias &&
       alias.level === emittedLevel &&
       alias.name === normalizeAdminName(admin.name),
-    );
+    ) ||
+    (aliases &&
+      (admin.altNames || []).some(
+        (name) => explicitAdminName(name).bare === requested.bare,
+      ));
   if (
     !named ||
     (source.level && expectedLevel && source.level !== expectedLevel) ||
