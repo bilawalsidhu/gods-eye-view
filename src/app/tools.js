@@ -90,6 +90,19 @@ import { overlayHost } from './layers/overlayHost.js';
  * opens: its splits, rows, list action or own component (see `./areaHost.js`). The
  * returned `keep` lets a host keep the person's shapes, files, groups and
  * ended runs across a reload (see `./keepHost.js`).
+ * `importPictures` takes PNG, JPEG and WebP pictures that carry no place, so
+ * the application can let the person put them on the map. It is
+ * `{ offered(), subscribe(listener), open(options), page }`: `offered` says
+ * whether Import takes new pictures now, and `subscribe` hears that change.
+ * `open({ file, state, visible, signal, changed })` answers
+ * `{ drawing, row(), state() }`: `drawing` has a settable `show`, `points()`
+ * (its footprint, `[lon, lat, height]`, none while it has no place) and
+ * `destroy()`; `row()` is what its line in Context ▸ Areas says,
+ * `{ note, warning, thumbnail }`; `state()` is the plain data `keep` stores
+ * and hands back to `open`. Calling `changed()` reads both again. `page` is the
+ * component its page draws, with the published `file` (`file.picture` is what
+ * `open` answered); it emits `toggle` (show or hide), `fly` (fly to it) and
+ * `remove`. Without it Import refuses pictures as before.
  * `voice.answerHost` (`{ presentResult, cardBodies, replyFooter,
  * attachmentsNote }`) is an application's own look at the answers: how a tool
  * result becomes a card, which component draws a card's body by its `kind`, a
@@ -109,6 +122,7 @@ export function createApplicationTools({
   drawMarkActions = [],
   areaPageSection = null,
   areaLayerDetail = null,
+  importPictures = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -348,6 +362,7 @@ export function createApplicationTools({
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
     layerDetail: areaLayerDetail,
+    picturePage: importPictures?.page ?? null,
   });
   defer(() => areaHost.destroy());
   const { answerHost = null, ...voice } = voiceOptions ?? {};
@@ -363,6 +378,10 @@ export function createApplicationTools({
     subscribeMapSource: (listener) => mapStackController?.subscribe?.(listener),
     publish: (view) => displayStore.publishGeoImport(view),
     connect: connectDisplay,
+    pictures: importPictures,
+    // Its Areas id (areaList.js `pictureAreaId`).
+    openPicture: (id) =>
+      useAreasStore(applicationPinia()).openArea(`picture:${id}`),
   });
   defer(() => geoFileImport?.destroy());
   // What a host keeps across a reload: shapes, files, groups, ended runs.

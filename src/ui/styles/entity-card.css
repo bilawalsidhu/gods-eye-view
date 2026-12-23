@@ -2049,6 +2049,18 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 2px;
   color: #36dcff;
 }
+.areas-row__thumbnail {
+  flex: none;
+  width: 54px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.areas-row__warning {
+  flex: none;
+  font-size: 16px;
+  color: var(--warning, #ffb547);
+}
 .areas-row--hidden .areas-row {
   opacity: 0.5;
 }
@@ -2062,7 +2074,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   width: auto;
   min-width: 0;
 }
-.view-context__block-rows .areas-rows__item > .areas-row__more {
+.view-context__block-rows .areas-rows__item > .areas-group__action {
   flex: none;
   width: 1.9rem;
   padding: 0;
@@ -2102,7 +2114,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   .areas-row__more {
     opacity: 1;
   }
-  .view-context__block-rows .areas-rows__item > .areas-row__more {
+  .view-context__block-rows .areas-rows__item > .areas-group__action {
     width: 44px;
     min-inline-size: 44px;
   }
@@ -2113,7 +2125,7 @@ body.mobile-shell .areas-row__more {
 body.mobile-shell
   .view-context__block-rows
   .areas-rows__item
-  > .areas-row__more {
+  > .areas-group__action {
   width: 44px;
   min-inline-size: 44px;
 }
