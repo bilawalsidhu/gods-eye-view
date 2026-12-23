@@ -47,6 +47,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -85,7 +86,8 @@
       "src/render/rendererOf.js",
       "src/sources/infrastructureData.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -639,6 +641,7 @@
       "src/globeInView.js",
       "src/maps/attribution.js",
       "src/render/cesium/applicationViewer.js",
+      "src/render/cesium/bandedUpload.js",
       "src/render/cesium/bufferReadCopies.js",
       "src/render/cesium/imageryLookAhead.js",
       "src/render/cesium/internals.js",
@@ -1663,6 +1666,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -1735,7 +1739,8 @@
       "src/ui/styleOrder.js",
       "src/ui/unitLabels.js",
       "src/i18n/supplements/command-ar.json",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -1955,6 +1960,7 @@
       "src/render/applicationHooks.js",
       "src/render/baseTilesets.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/camera.js",
       "src/render/cesium/cameraControls.js",
@@ -2273,7 +2279,9 @@
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
       "src/ui/worldAgeWatch.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/ui/followAboveSheet.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2426,6 +2434,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -2499,7 +2508,8 @@
       "src/ui/views/SceneShotList.vue",
       "src/ui/vueRuntime.js",
       "src/view/index.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush", "pinia", "vue", "vue-i18n"]
   },
@@ -2673,6 +2683,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -2726,7 +2737,8 @@
       "src/ui/dataAge.js",
       "src/ui/unitLabels.js",
       "src/i18n/supplements/command-ar.json",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2875,6 +2887,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -2928,7 +2941,8 @@
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
       "src/ui/unitLabels.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3092,6 +3106,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -3144,7 +3159,8 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3217,10 +3233,12 @@
       "src/render/baseTilesets.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/appRenderer.js",
       "src/render/cesium/applicationViewer.js",
+      "src/render/cesium/bandedUpload.js",
       "src/render/cesium/bufferReadCopies.js",
       "src/render/cesium/camera.js",
       "src/render/cesium/cameraControls.js",
@@ -3344,6 +3362,7 @@
       "src/render/baseTilesets.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -3410,7 +3429,8 @@
       "src/sky/icrf.js",
       "src/sky/stars.js",
       "src/sources/retryAfter.js",
-      "src/time/frameWait.js"
+      "src/time/frameWait.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -3593,6 +3613,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -3637,7 +3658,8 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/dataAge.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3756,6 +3778,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -3801,7 +3824,8 @@
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
       "src/ui/unitLabels.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush", "satellite.js"]
   },
@@ -3881,6 +3905,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -3922,7 +3947,8 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4009,6 +4035,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -4057,7 +4084,8 @@
       "src/sources/vectorTiles.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4132,6 +4160,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -4254,6 +4283,7 @@
       "src/render/baseTilesets.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -4319,7 +4349,8 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4376,6 +4407,7 @@
       "src/layers/bikeshare/viewport.js",
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/cameraControls.js",
@@ -4503,6 +4535,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -4555,7 +4588,8 @@
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -4671,6 +4705,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -4714,7 +4749,8 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -4796,6 +4832,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -4921,6 +4958,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -4966,7 +5004,8 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/ui/radioTunerModel.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -5031,6 +5070,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -5171,6 +5211,7 @@
       "src/render/baseTilesets.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -5225,7 +5266,8 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/sources/retryAfter.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -6504,6 +6546,7 @@
       "src/render/baseTilesets.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -7106,6 +7149,7 @@
       "src/time/ageUnit.js",
       "src/ui/dataAge.js",
       "src/ui/ageTick.js",
+      "src/ui/followAboveSheet.js",
       "src/layers/flights/trackedCues.js",
       "src/ui/worldAgeWatch.js",
       "src/agent/agentConsole.js",
@@ -7138,7 +7182,8 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8009,6 +8054,7 @@
       "src/render/baseTilesets.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -8164,7 +8210,8 @@
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
       "src/i18n/supplements/command-ar.json",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8261,6 +8308,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -8339,7 +8387,8 @@
       "src/sources/requestDeadline.js",
       "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
-      "src/sources/vectorTiles.js"
+      "src/sources/vectorTiles.js",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -8386,6 +8435,7 @@
       "src/input/dispatcher.js",
       "src/input/sensorPick.js",
       "src/render/camera/anchoredZoom.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/cameraControls.js",
@@ -8462,6 +8512,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -8492,7 +8543,8 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/ui/navigationController.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -8892,6 +8944,7 @@
       "src/layers/directions/index.js",
       "src/layers/directions/source.js",
       "src/render/camera/anchoredZoom.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/cameraControls.js",
@@ -9567,6 +9620,7 @@
       "src/reducedMotion.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -9636,7 +9690,8 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush", "pbf"]
   },
@@ -9751,6 +9806,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/camera/poseSignature.js",
       "src/render/cesium/anchoredZoom.js",
@@ -9803,7 +9859,8 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush", "pbf"]
   },
@@ -9947,6 +10004,7 @@
       "src/layers/perimeters/source.js",
       "src/overlays/worldOverlayTokens.js",
       "src/render/camera/anchoredZoom.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/cameraControls.js",
@@ -10138,6 +10196,7 @@
       "src/queries/heights.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/cesium/anchoredZoom.js",
       "src/render/cesium/camera.js",
@@ -10180,7 +10239,8 @@
       "src/sources/httpBody.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/i18n/supplements/command-ar.json"
+      "src/i18n/supplements/command-ar.json",
+      "src/render/cesium/bandedUpload.js"
     ],
     "external": ["cesium", "kdbush", "proj4"]
   },
@@ -10745,6 +10805,7 @@
       "src/layers/wind/streamlines.js",
       "src/render/camera/anchoredZoom.js",
       "src/render/camera/events.js",
+      "src/render/camera/followLift.js",
       "src/render/camera/followTransition.js",
       "src/render/color.js",
       "src/render/conformance/cameraRunner.js",
@@ -11146,7 +11207,37 @@
       "./sources/capability",
       "./sources/request-deadline",
       "./smart-layers/policy",
-      "./smart-layers/coverage"
+      "./smart-layers/coverage",
+      "./layers/cctv/atlas-styles",
+      "./layers/cctv/calibration",
+      "./layers/cctv/cards",
+      "./layers/cctv/catalog",
+      "./layers/cctv/controls",
+      "./layers/cctv/count-markers",
+      "./layers/cctv/draw-sets",
+      "./layers/cctv/frames",
+      "./layers/cctv/geometry",
+      "./layers/cctv/geometry-queue",
+      "./layers/cctv/ground",
+      "./layers/cctv/heading-confidence",
+      "./layers/cctv/health",
+      "./layers/cctv/hover",
+      "./layers/cctv/ingestion",
+      "./layers/cctv/lifecycle",
+      "./layers/cctv/model",
+      "./layers/cctv/model-specs",
+      "./layers/cctv/navigation",
+      "./layers/cctv/pick-ids",
+      "./layers/cctv/policy",
+      "./layers/cctv/presentation",
+      "./layers/cctv/projection",
+      "./layers/cctv/rendering",
+      "./layers/cctv/selection",
+      "./layers/cctv/source-policy",
+      "./layers/cctv/state",
+      "./layers/cctv/testing",
+      "./layers/cctv/video-playback",
+      "./app/layers/cctv"
     ],
     "modules": [
       "src/data/flightLevelRule.js",
@@ -11497,8 +11588,56 @@
       "src/layers/bikeshare/registry.js",
       "src/sources/retryAfter.js",
       "src/data/flowMatch.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/app/layers/cctv.js",
+      "src/browserStorage.js",
+      "src/cctvFocusRequest.js",
+      "src/cityPois.js",
+      "src/data/atlasMarkers.js",
+      "src/data/bytesKey.js",
+      "src/data/cameraFraming.js",
+      "src/data/cctvCalibrationWords.js",
+      "src/data/cctvCards.js",
+      "src/data/cctvCellCounts.js",
+      "src/data/cctvFootprint.js",
+      "src/data/cctvGizmo.js",
+      "src/data/cctvLod.js",
+      "src/data/cctvViewshed.js",
+      "src/data/geojsonPins.js",
+      "src/data/heldCameras.js",
+      "src/data/layerSteps.js",
+      "src/layers/cctv/atlasStyles.js",
+      "src/layers/cctv/calibration.js",
+      "src/layers/cctv/cards.js",
+      "src/layers/cctv/catalog.js",
+      "src/layers/cctv/controls.js",
+      "src/layers/cctv/countMarkers.js",
+      "src/layers/cctv/drawSets.js",
+      "src/layers/cctv/frames.js",
+      "src/layers/cctv/geometry.js",
+      "src/layers/cctv/geometryQueue.js",
+      "src/layers/cctv/ground.js",
+      "src/layers/cctv/headingConfidence.js",
+      "src/layers/cctv/health.js",
+      "src/layers/cctv/hover.js",
+      "src/layers/cctv/index.js",
+      "src/layers/cctv/ingestion.js",
+      "src/layers/cctv/lifecycle.js",
+      "src/layers/cctv/model.js",
+      "src/layers/cctv/modelSpecs.js",
+      "src/layers/cctv/navigation.js",
+      "src/layers/cctv/pickIds.js",
+      "src/layers/cctv/policy.js",
+      "src/layers/cctv/presentation.js",
+      "src/layers/cctv/projection.js",
+      "src/layers/cctv/rendering.js",
+      "src/layers/cctv/selection.js",
+      "src/layers/cctv/source.js",
+      "src/layers/cctv/sourcePolicy.js",
+      "src/layers/cctv/state.js",
+      "src/layers/cctv/testing.js",
+      "src/layers/cctv/videoPlayback.js"
     ],
-    "external": ["satellite.js"]
+    "external": ["satellite.js", "hls.js"]
   }
 }
