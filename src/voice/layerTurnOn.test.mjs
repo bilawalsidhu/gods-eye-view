@@ -1268,6 +1268,56 @@ test('a zero from a layer still loading over an outline is replaced by the feed 
   runner.dispose();
 });
 
+test('a regional feed count replaces the zero of a layer still loading only when its circle holds the whole outline', async () => {
+  const { runner } = await warmingVessels();
+  const asked = async (place, bbox, camera) =>
+    withToolCatalog(runner, async () => ({
+      get: (name) => name === 'vessels_in_area',
+      call: async () => ({
+        summary: `4 vessels in the Natural Earth outline of ${place}.`,
+        data: {
+          total: 4,
+          coverage: '250nm regional fallback',
+          view: { camera },
+          counted_over: {
+            kind: 'place_outline',
+            place,
+            source: 'Natural Earth',
+            area_id: `ne:country:${place.toLowerCase()}-${place.toLowerCase()}`,
+            level: 'country',
+            bbox,
+          },
+        },
+      }),
+    }))('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: place },
+    });
+  const whole = await asked('Switzerland', [5.95, 45.82, 10.49, 47.81], {
+    lat: 46.8,
+    lon: 8.2,
+  });
+  assert.equal(whole.ok, true, whole.error);
+  assert.equal(whole.areaId, 'ne:country:switzerland-switzerland');
+  assert.equal(whole.count, 4);
+  assert.equal(
+    whole.liveFeed.countedOver,
+    'the Natural Earth outline of Switzerland, the area asked about',
+  );
+  const part = await asked('Sweden', [11.1, 55.3, 24.2, 69.1], {
+    lat: 62.2,
+    lon: 17.6,
+  });
+  assert.equal(part.ok, false);
+  assert.equal(part.code, 'NOT_READY');
+  assert.equal(part.count, undefined);
+  assert.equal(
+    part.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  runner.dispose();
+});
+
 test('a feed count beside an answer names the state or province it was counted in with its country', async () => {
   const run = withToolCatalog(
     async () => ({

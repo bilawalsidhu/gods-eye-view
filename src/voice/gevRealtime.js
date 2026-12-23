@@ -104,18 +104,15 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
-  if (
-    search.foundPart &&
+  // A regional fallback feed may cover only part of a large outline.
+  const partial =
     /regional/i.test(found.data.coverage || '') &&
-    !regionalFeedCovers(found.data)
-  )
-    return unanswered();
+    !regionalFeedCovers(found.data);
+  if (search.foundPart && partial) return unanswered();
   const over = found.data.counted_over;
   const outline = over?.kind === 'place_outline' ? over : null;
-  // A regional fallback feed covers only part of a large outline.
-  const regional = /regional/i.test(found.data.coverage || '');
   const sameOutline =
-    !regional && outline?.area_id != null && outline.area_id === rest.areaId;
+    !partial && outline?.area_id != null && outline.area_id === rest.areaId;
   const liveFeed = {
     layer: search.layerKey,
     count: total,
