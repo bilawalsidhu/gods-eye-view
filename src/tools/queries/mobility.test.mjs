@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { toFunctionOutput } from '../functions.js';
 import { composeCatalog, coreTools } from '../index.js';
+import {
+  getTransitFeed,
+  publicTransitCatalog,
+} from '../../data/transitFeeds.js';
+import {
+  TEXT_TOOL_MAX_BYTES,
+  boundedToolResult,
+  jsonBytes,
+} from '../../voice/textProtocol.js';
 import { GBFS_CITY_REGISTRY } from '../../layers/bikeshare/registry.js';
 
 const system = (id, city, centerLat, centerLon) => ({
@@ -278,6 +288,7 @@ test('transit vehicles come from nearby feeds and can be limited to a route', as
   assert.deepEqual(source.requested, ['capmetro']);
   assert.deepEqual(all.data.rows[0], {
     feed: 'CapMetro',
+    feed_id: 'capmetro',
     id: 'v1',
     label: '1 North',
     route_id: '1',
@@ -293,6 +304,7 @@ test('transit vehicles come from nearby feeds and can be limited to a route', as
   });
   assert.deepEqual(all.data.feeds, [
     {
+      id: 'capmetro',
       name: 'CapMetro',
       status: 'current',
       operator: 'Capital Metro',
@@ -333,6 +345,302 @@ test('a transit vehicle a server placed from its timetable is marked so; an unkn
   assert.deepEqual([...byId.keys()].sort(), ['placed', 'reported']);
   assert.equal(byId.get('placed').position_source, 'schedule');
   assert.equal('position_source' in byId.get('reported'), false);
+});
+
+/** Rows of a transit query over one point where `fleets` ({feedId: vehicles}) run. */
+async function askTransit(fleets, query) {
+  const center = { lat: 47.3, lon: 5.04 };
+  const source = {
+    getFeeds: async () =>
+      Object.keys(fleets).map((id) => ({ ...feed, id, name: id, center })),
+    requestSnapshot: async (id) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        vehicles: fleets[id].map(([vehicleId, routeId, label]) => ({
+          ...center,
+          id: vehicleId,
+          routeId,
+          label,
+        })),
+      }),
+    }),
+  };
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: source, clock },
+  });
+  const result = await catalog.call('get_transit_vehicles', {
+    area: { ...center, radius_km: 2 },
+    ...query,
+  });
+  return result.data.rows.map((row) => row.id).sort();
+}
+
+test('a route is the line riders see, never another line whose internal id equals it', async () => {
+  const dijon = {
+    'divia-dijon': [
+      ['tram', '4-T1'],
+      ['other', 'x'],
+    ],
+  };
+  assert.deepEqual(await askTransit(dijon, { route: 't1' }), ['tram']);
+  // Lila Presqu'île sends line 10 as raw id 2 and line 2 as raw id 4.
+  const line10 = ['line-10', '2'];
+  const lila = 'lila-presquile-guerande';
+  assert.deepEqual(
+    await askTransit({ [lila]: [line10, ['line-2', '4']] }, { route: '2' }),
+    ['line-2'],
+  );
+  assert.deepEqual(await askTransit({ [lila]: [line10] }, { route: '2' }), []);
+  // A neighbour's match hides nothing.
+  assert.deepEqual(
+    await askTransit(
+      {
+        [lila]: [['line-2', '4']],
+        capmetro: [
+          ['bus-2', '2'],
+          ['bus-9', '9', '2'],
+        ],
+      },
+      { route: '2' },
+    ),
+    ['bus-2', 'bus-9', 'line-2'],
+  );
+});
+
+test('a route may be asked with or without "Line"; leading zeros count', async () => {
+  const cleveland = {
+    'gcrta-cleveland': [
+      ['train', '66'],
+      ['bus', '6'],
+    ],
+  };
+  for (const route of ['Red', 'red line'])
+    assert.deepEqual(await askTransit(cleveland, { route }), ['train'], route);
+  // Haguenau's lines are 01 to 05 and nothing else is "5".
+  const haguenau = {
+    'ritmo-haguenau': [
+      ['bus-05', 'zenbus:Line:726780019:LOC'],
+      ['bus-01', 'zenbus:Line:737930001:LOC'],
+    ],
+  };
+  for (const route of ['5', '05'])
+    assert.deepEqual(await askTransit(haguenau, { route }), ['bus-05'], route);
+  // Rio runs both a municipal bus 010 and a BRT line 10.
+  const rio = {
+    'smtr-rio-onibus': [['bus-010', 'O0010AAA0A']],
+    'smtr-rio-brt': [['brt-10', '20000101130']],
+  };
+  assert.deepEqual(await askTransit(rio, { route: '010' }), ['bus-010']);
+  assert.deepEqual(await askTransit(rio, { route: '10' }), ['brt-10']);
+});
+
+test('a route_id from an earlier answer finds that route again, in its own feed', async () => {
+  const long = 'r'.repeat(256);
+  const fleets = {
+    'glazgo-auray': [
+      ['line-a', '13'],
+      ['long', long],
+    ],
+    'kiceo-vannes': [['line-20', '13']],
+  };
+  assert.deepEqual(await askTransit(fleets, { route_id: '13' }), [
+    'line-20',
+    'line-a',
+  ]);
+  assert.deepEqual(
+    await askTransit(fleets, { route_id: '13', feed_id: 'glazgo-auray' }),
+    ['line-a'],
+  );
+  assert.deepEqual(await askTransit(fleets, { route_id: long }), ['long']);
+});
+
+test('a feed_id that is unknown or elsewhere is not reported as missing coverage', async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: transit(), clock },
+  });
+  const elsewhere = await catalog.call('get_transit_vehicles', {
+    area: downtown,
+    feed_id: 'far',
+  });
+  assert.equal(
+    elsewhere.summary,
+    'Far Away does not cover 2 km around 30.267, -97.743.',
+  );
+  await assert.rejects(
+    catalog.call('get_transit_vehicles', { area: downtown, feed_id: 'nope' }),
+    (error) => error.code === 'invalid_arguments' && /nope/.test(error.message),
+  );
+});
+
+test('a transit answer says when its count is not the whole area', async () => {
+  const at = Date.parse('2026-01-01T00:00:00Z');
+  const ask = (feeds, answers) =>
+    composeCatalog({
+      tools: coreTools,
+      services: {
+        clock: { now: () => at },
+        transit: {
+          getFeeds: async () => feeds,
+          requestSnapshot: async (id) => answers[id],
+        },
+      },
+    }).call('get_transit_vehicles', {
+      area: { ...feed.center, radius_km: 5 },
+    });
+  const empty = (extra) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ vehicles: [], fetchedAt: at }),
+    ...extra,
+  });
+  const two = [
+    { ...feed, id: 'a' },
+    { ...feed, id: 'b' },
+  ];
+  const down = { ok: false, status: 503 };
+  const old = empty({
+    headers: new Headers({ 'x-gev-cache': 'STALE-ERROR' }),
+  });
+  const holding = (vehicles, extra) =>
+    empty({
+      json: async () => ({ vehicles, fetchedAt: at, ...extra }),
+    });
+  const far = { id: 'v', lat: 0, lon: 0 };
+  const expired = { ...far, timestamp: at / 1000 - 3600 };
+  for (const [feeds, b, complete] of [
+    [two, empty(), true],
+    // Every position it still sends is too old to show.
+    [two, holding([expired]), false],
+    [two, holding([expired, { ...far, timestamp: at / 1000 }]), true],
+    // The decoder stopped at its entity ceiling.
+    [two, holding([], { truncated: true }), false],
+    [two, down, false],
+    [two, old, false],
+    [
+      Array.from({ length: 13 }, (_, n) => ({ ...feed, id: `f${n}` })),
+      0,
+      false,
+    ],
+    [[], 0, false],
+  ]) {
+    const answers = Object.fromEntries(feeds.map(({ id }) => [id, empty()]));
+    const result = await ask(feeds, b ? { ...answers, b } : answers);
+    assert.equal(result.data.total, 0);
+    assert.equal(result.data.complete, complete, result.summary);
+  }
+});
+
+test('a zero-padded raw route id finds the line it pads', async () => {
+  const edmonton = { 'ets-edmonton': [['bus', '005']] };
+  for (const route of ['5', '005'])
+    assert.deepEqual(await askTransit(edmonton, { route }), ['bus'], route);
+});
+
+test('a wide transit answer keeps its rows and credits within a chat reply, and names feeds left out by id', async () => {
+  const all = publicTransitCatalog();
+  const source = {
+    getFeeds: async () => all,
+    requestSnapshot: async (id) => {
+      const { center } = getTransitFeed(id);
+      const vehicles = Array.from({ length: 30 }, (_, index) => ({
+        id: `${id}-vehicle-${index}`,
+        lat: center.lat,
+        lon: center.lon,
+        routeId: `internal-route-key-${index}`,
+        tripId: `trip-${'x'.repeat(60)}-${index}`,
+        label: `Vehicle label ${index}`,
+        status: 'IN_TRANSIT_TO',
+        occupancy: 'FEW_SEATS_AVAILABLE',
+        timestamp: 1767225600,
+      }));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ vehicles, feedTimestamp: 1767225600 }),
+      };
+    },
+  };
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: source, clock },
+  });
+  const area = { lat: 46.6, lon: 2.4, radius_km: 500 };
+  const result = await catalog.call('get_transit_vehicles', { area });
+  for (const limit of [undefined, 26, 200]) {
+    const answer = await catalog.call('get_transit_vehicles', {
+      area,
+      ...(limit ? { limit } : {}),
+    });
+    assert.equal(answer.data.rows.length, limit ?? 25, 'other callers get all');
+    // As the typed chat sends it (textChat.js).
+    const kept = boundedToolResult({
+      ...boundedToolResult(toFunctionOutput('get_transit_vehicles', answer)),
+      responseGuidance: 'x'.repeat(500),
+    });
+    assert.ok(jsonBytes(kept) <= TEXT_TOOL_MAX_BYTES);
+    assert.ok(Array.isArray(kept.data.rows) && kept.data.rows.length > 5);
+    assert.equal(kept.data.returned, kept.data.rows.length);
+    assert.equal(kept.data.truncated, true);
+    assert.equal(kept.data.total, 12 * 30);
+    for (const row of kept.data.rows) {
+      const credit = kept.data.feeds.find((entry) => entry.id === row.feed_id);
+      assert.ok(credit.attribution && credit.license, row.feed_id);
+    }
+  }
+  const [left] = result.data.feeds_not_searched;
+  assert.ok(result.data.feeds_not_searched_total > 50);
+  assert.match(result.summary, /or give a feed_id/);
+  const next = await catalog.call('get_transit_vehicles', {
+    area,
+    feed_id: left.id,
+  });
+  assert.equal(next.data.feeds[0].name, left.name);
+});
+
+test('transit reads every feed over a dense city, and credits each as its licence asks', async () => {
+  const source = transit();
+  source.requestSnapshot = async (id) => {
+    source.requested.push(id);
+    const vehicles = [{ id: 'v', ...getTransitFeed(id).center }];
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ vehicles, feedTimestamp: 1767225600 }),
+    };
+  };
+  source.getFeeds = async () => publicTransitCatalog();
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { transit: source, clock },
+  });
+  const toyama = await catalog.call('get_transit_vehicles', {
+    area: { lat: 36.7, lon: 137.213, radius_km: 1 },
+  });
+  assert.ok(toyama.data.feeds.length > 3);
+  assert.ok(source.requested.includes('jp-manyosen'));
+  assert.deepEqual(toyama.data.feeds_not_searched, []);
+  const credit = async (area, name) =>
+    (await catalog.call('get_transit_vehicles', { area })).data.feeds.find(
+      (entry) => entry.name === name,
+    );
+  const fairfax = getTransitFeed('fairfax-connector');
+  assert.equal(
+    (await credit({ ...fairfax.center, radius_km: 1 }, fairfax.name))
+      .source_url,
+    fairfax.sourceUrl,
+  );
+  const nice = getTransitFeed('lignes-dazur-nice');
+  const niceCredit = await credit({ ...nice.center, radius_km: 1 }, nice.name);
+  assert.equal(niceCredit.license_url, nice.licenseUrl);
+  assert.equal(niceCredit.data_date, '2026-01-01');
+  const bilbao = getTransitFeed('metro-bilbao');
+  assert.equal(
+    (await credit({ ...bilbao.center, radius_km: 1 }, bilbao.name)).data_date,
+    '2026-01-01',
+  );
 });
 
 test('a transit bearing that rounds to 360 reads as 0', async () => {

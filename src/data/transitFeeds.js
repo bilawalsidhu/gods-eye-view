@@ -1,6 +1,10 @@
 import { greatCircleKm } from '../geoDistance.js';
 import { RIO_ROUTE_NAMES } from './rioRouteNames.js';
 import { railDrawsNorwayJourney } from './norwayTrainLines.js';
+import { CATALOGUE_TRANSIT_FEED_ROWS } from './transitFeedsCatalogue.js';
+import { FRANCE_TRANSIT_FEED_ROWS } from './transitFeedsFrance.js';
+import { JAPAN_TRANSIT_FEED_ROWS } from './transitFeedsJapan.js';
+import { FRANCE_ROUTE_NAMES } from './transitRouteNamesFrance.js';
 
 /**
  * @module transitFeeds
@@ -11,6 +15,10 @@ import { railDrawsNorwayJourney } from './norwayTrainLines.js';
  * `/api/transit/vehicles/<id>` for a registered id (see SECURITY.md: proxies
  * never fetch client-supplied URLs). Adding a feed means adding a row here,
  * a DATA_SOURCES.md row with its license, and a credit in dataCredits.js.
+ * The French networks listed on transport.data.gouv.fr are rows of the same
+ * shape in `transitFeedsFrance.js`, and feeds added from the open catalogues
+ * are in `transitFeedsCatalogue.js` and `transitFeedsJapan.js`; all are appended
+ * to the registry below.
  *
  * Admission rules for a feed:
  *  - No key, token, or registration required (identify-yourself headers are
@@ -25,6 +33,12 @@ import { railDrawsNorwayJourney } from './norwayTrainLines.js';
  * offered to the browser; it is here so the decision is visible and reversible
  * in one line. `terms` records the passage that decision rests on, so the next
  * reader does not have to take the licence string on faith.
+ *
+ * The exception is a keyless feed with no licence found, such as Metro Transit,
+ * Bucharest and the "Public realtime vehicle feed" rows of
+ * `transitFeedsCatalogue.js`: it ships on by the project owner's decision (the
+ * catalogue rows on 2026-12-22), its entry says so, and it is switched off if
+ * the operator objects.
  *
  * Pure data + pure helpers: imported by the browser layer, the Vite proxy, and
  * node:test. No Cesium, no Node built-ins.
@@ -925,6 +939,72 @@ function transitFeed(fields) {
 }
 
 /**
+ * A French network row (`transitFeedsFrance.js`) as a registry entry. Every
+ * one is a bus network unless its row says otherwise: `routeModes` names the
+ * route ids that are trams or boats, and a route id it does not name stays a
+ * default, never a resolved "bus". The licence name, record link and terms
+ * note are built from the row's `licence`, `record`, `vehicles` and `note`.
+ * A feed with a table in
+ * `transitRouteNamesFrance.js` reads its line names from it; an id missing
+ * from the table renders unchanged.
+ * @param {object} row
+ * @returns {Readonly<object>}
+ */
+function franceTransitFeed(row) {
+  const { routeModes, licence, record, vehicles, note, ...fields } = row;
+  const odbl = licence === 'odc-odbl';
+  const names = Object.hasOwn(FRANCE_ROUTE_NAMES, row.id)
+    ? FRANCE_ROUTE_NAMES[row.id]
+    : null;
+  return transitFeed({
+    defaultMode: 'bus',
+    ...fields,
+    license: odbl ? 'ODbL' : 'Licence Ouverte 2.0',
+    licenseUrl: `https://transport.data.gouv.fr/datasets/${record}`,
+    // Licence Ouverte 2.0 asks a credit for the date of the last update.
+    ...(odbl ? {} : { creditDated: true }),
+    terms: {
+      quote: `licence: ${licence}`,
+      note: [
+        `Dataset record’s licence field quoted; this is the record’s own GTFS-RT vehicle feed (${vehicles} vehicles on 2026-11-13).`,
+        odbl
+          ? names
+            ? 'ODbL asks for credit and share-alike on a derived database; the layer draws positions and archives none. The line names bundled for this feed are an extract of the record’s GTFS and stay under ODbL.'
+            : 'ODbL asks for credit and share-alike on a derived database; the layer draws positions and redistributes no database.'
+          : '',
+        note ?? '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    },
+    ...(routeModes
+      ? {
+          routeMode: (routeId) =>
+            routeId && Object.hasOwn(routeModes, routeId)
+              ? routeModes[routeId]
+              : 'unknown',
+        }
+      : {}),
+    ...(names
+      ? {
+          routeLabel: (routeId) =>
+            routeId && Object.hasOwn(names, routeId) ? names[routeId] : routeId,
+          zerosOptional: zerosAreOptional(Object.values(names)),
+        }
+      : {}),
+  });
+}
+
+/** Whether lines are padded (`05`) and none is named by the bare number. */
+function zerosAreOptional(names) {
+  const padded = names.filter((name) => /^0+\d/.test(name));
+  return (
+    padded.length > 0 &&
+    !padded.some((name) => names.includes(name.replace(/^0+/, '')))
+  );
+}
+
+/**
  * Registry of feeds. Order is presentation order in the stats/credit text.
  * `loadRadiusKm` is the distance from `center` inside which the feed is polled.
  * @type {ReadonlyArray<Readonly<{
@@ -935,7 +1015,7 @@ function transitFeed(fields) {
  *   defaultMode: string, routeMode?: (routeId: string|null) => string,
  *   routeCorrections?: Readonly<Record<string, string>>,
  *   speedUnit?: 'km/h', refreshMs?: number, sourceUrl?: string,
- *   creditDated?: boolean,
+ *   creditDated?: boolean, zerosOptional?: boolean,
  *   keepVehicle?: (mode: string, routeId: string|null, tripId: string|null) => boolean,
  * }>>}
  * `speedUnit` marks a feed that publishes km/h where the spec requires m/s;
@@ -943,6 +1023,8 @@ function transitFeed(fields) {
  * stretches the proxy's cache for an upstream that rate-limits below one
  * request per 15 s TTL. `sourceUrl` and `creditDated` add a link and a date
  * to the credit for licences that ask for them (`transitFeedCredit`).
+ * `zerosOptional` says a line `05` may be asked for as `5`: no other line of
+ * the feed has that name.
  * `routeCorrections` names the routes whose `route_type` the operator's own
  * routes.txt gets wrong, `route_id` to the mode they really are; a correction
  * outranks the route type, which would otherwise outrank the route hint.
@@ -2145,6 +2227,25 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     },
     defaultMode: 'tram',
   }),
+  ...FRANCE_TRANSIT_FEED_ROWS.map(franceTransitFeed),
+  ...[...CATALOGUE_TRANSIT_FEED_ROWS, ...JAPAN_TRANSIT_FEED_ROWS].map(
+    ({ routeModes, routeNames, unpadRouteIds, ...row }) =>
+      transitFeed({
+        defaultMode: 'bus',
+        ...row,
+        ...(routeModes ? { routeMode: routeModeTable(routeModes) } : {}),
+        ...(routeNames
+          ? {
+              routeLabel: (routeId) =>
+                routeId && Object.hasOwn(routeNames, routeId)
+                  ? routeNames[routeId]
+                  : unpadRouteIds && routeId
+                    ? routeId.replace(/^0+(?=\d)/, '')
+                    : routeId,
+            }
+          : {}),
+      }),
+  ),
 ]);
 
 /**
@@ -2358,6 +2459,8 @@ export function publicTransitCatalog() {
     license: feed.license,
     licenseUrl: feed.licenseUrl,
     attribution: feed.attribution,
+    ...(feed.sourceUrl ? { sourceUrl: feed.sourceUrl } : {}),
+    ...(feed.creditDated === true ? { creditDated: true } : {}),
     historyRetention: feed.historyRetention === true,
   }));
 }

@@ -45,8 +45,8 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
  * feed in that area is asked too, and its count rides beside the analyst
  * answer (`liveFeed`), saying what area it covered. The analyst answer itself
  * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
- * with no number from the feed, or one over a wider area than asked
- * (`sameScope` false), its refusal is the answer.
+ * with no number from the feed, one over a wider area than asked
+ * (`sameScope` false) or one that is not `complete`, its refusal is the answer.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
@@ -75,16 +75,23 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
+  // A feed there failed, is stale or was not read: the count is a part.
+  const partial = found.data.complete === false;
+  const credits = found.data.feeds?.filter?.((feed) => feed.attribution);
   const liveFeed = {
     layer: search.layerKey,
     count: total,
+    ...(partial ? { partial } : {}),
     countedOver: search.countedOver,
     source: `${search.tool}, the live feed`,
     summary: found.summary,
+    // The map may never load these feeds, so their credits ride here.
+    ...(credits?.length ? { credits } : {}),
   };
   if (!loadingZero) return { ...rest, liveFeed };
-  // A feed count over a wider area than asked (a region's box) is no answer.
-  if (!search.sameScope) return unanswered(liveFeed);
+  // A feed count over a wider area than asked (a region's box), or one that
+  // is not complete, is no answer.
+  if (!search.sameScope || partial) return unanswered(liveFeed);
   // The loaded 0 was provisional: the answer, its spoken line and its card
   // give the feed's count (the area it covered rides in liveFeed).
   const fed = { ...rest, count: total, loadedCount: rest.count, liveFeed };

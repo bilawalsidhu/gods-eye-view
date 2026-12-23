@@ -55,10 +55,12 @@ export function isTransitRedirectStatus(status) {
  * Admission window for upstream requests. One browser polls a feed every 15 s
  * (4/min); the allowance leaves room for a second tab and a manual reload, and
  * the global figure bounds what this process can ask of ALL operators at once.
+ * It covers the densest view a viewer can hold (around Toyama, two dozen feeds
+ * kept through a pan ask 80 times a minute), half again on top.
  */
 export const TRANSIT_ADMISSION_WINDOW_MS = 60_000;
 export const TRANSIT_ADMISSION_MAX_PER_FEED = 8;
-export const TRANSIT_ADMISSION_MAX_GLOBAL = 40;
+export const TRANSIT_ADMISSION_MAX_GLOBAL = 120;
 /**
  * Cooldown ladder after consecutive upstream failures, in ms. A cold feed that
  * is simply down must not be re-asked once per poll for the whole session: the

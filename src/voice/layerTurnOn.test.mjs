@@ -593,6 +593,60 @@ test('the live feed count rides beside the analyst answer, saying what it covere
   assert.deepEqual(superseded, view);
 });
 
+test('a live transit count carries the credits of the feeds it counted', async () => {
+  const credited = {
+    id: 'metro-bilbao',
+    name: 'Metro Bilbao',
+    status: 'current',
+    attribution: 'Consorcio de Transportes de Bizkaia (data.ctb.eus)',
+    license: 'CC BY 4.0',
+    data_date: '2026-12-22',
+  };
+  const run = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        { layerKey: 'transit', tool: 'get_transit_vehicles', args: {} },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => ({
+        summary: '15 transit vehicles in Bilbao.',
+        data: {
+          total: 15,
+          complete: true,
+          feeds: [credited, { id: 'b', name: 'B', status: 'current' }],
+        },
+      }),
+    }),
+  );
+  const { liveFeed } = await run('analyst_query', {});
+  assert.deepEqual(liveFeed.credits, [credited]);
+});
+
+test('an incomplete live count never replaces a provisional zero', async () => {
+  const { runner } = await warmingVessels();
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km: 50 },
+  };
+  const partial = withToolCatalog(runner, async () => ({
+    get: () => true,
+    call: async () => ({
+      summary: '0 found.',
+      data: { total: 0, complete: false },
+    }),
+  }));
+  const result = await partial('analyst_query', asked);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'NOT_READY');
+  assert.equal(result.count, undefined);
+  assert.equal(result.liveFeed.partial, true);
+  runner.dispose();
+});
+
 test('a live search that fails leaves the view answer and says why', async () => {
   const run = withToolCatalog(
     async () => ({

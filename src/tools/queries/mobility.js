@@ -14,24 +14,41 @@ import {
   distanceKm,
   resolveArea,
 } from '../area.js';
-import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
+import {
+  DEFAULT_LIMIT,
+  LIMIT_SCHEMA,
+  capRows,
+  countNoun,
+  isoTime,
+} from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
-import { isDrawnTransitPositionSource } from '../../data/transitFeeds.js';
+import {
+  getRegisteredTransitFeed,
+  isDrawnTransitPositionSource,
+  transitRouteLabel,
+} from '../../data/transitFeeds.js';
 import {
   FEED_STALE_AFTER_MS,
   isStaleVehicleFix,
 } from '../../data/transitPolicy.js';
 
 const MAX_SYSTEMS = 3;
+/**
+ * Transit feeds read for one answer. Networks of one city overlap in full
+ * (ten cover central Toyama), so a smaller area cannot separate them.
+ */
+const MAX_TRANSIT_FEEDS = 12;
+/** Transit feeds left out that an answer names; it counts the rest. */
+const MAX_SKIPPED_NAMED = 8;
 
 const round = (value, digits) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
 
 /**
  * Systems or feeds whose coverage reaches the area, nearest first: the
- * nearest MAX_SYSTEMS are read and the rest are returned as `skipped`.
+ * nearest `max` are read and the rest are returned as `skipped`.
  */
-function covering(area, entries, centerOf, radiusOf) {
+function covering(area, entries, centerOf, radiusOf, max = MAX_SYSTEMS) {
   const center = areaCenter(area);
   const reach = areaRadiusKm(area);
   const reaching = entries
@@ -40,8 +57,8 @@ function covering(area, entries, centerOf, radiusOf) {
     .sort((a, b) => a.distance - b.distance)
     .map(({ entry }) => entry);
   return {
-    selected: reaching.slice(0, MAX_SYSTEMS),
-    skipped: reaching.slice(MAX_SYSTEMS),
+    selected: reaching.slice(0, max),
+    skipped: reaching.slice(max),
   };
 }
 
@@ -147,6 +164,26 @@ export const getBikeShare = defineTool({
   },
 });
 
+/** A line name as compared: "Red Line" is "red". */
+const lineKey = (name) =>
+  String(name ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+line$/, '');
+
+/** What a transit feed's licence asks an answer to say with its vehicles. */
+const credit = (feed, { dataMs }) => ({
+  operator: feed.operator ?? null,
+  attribution: feed.attribution ?? null,
+  license: feed.license ?? null,
+  ...(feed.licenseUrl ? { license_url: feed.licenseUrl } : {}),
+  // The link and date some licences ask a credit to carry.
+  ...(feed.sourceUrl ? { source_url: feed.sourceUrl } : {}),
+  ...(feed.creditDated === true
+    ? { data_date: isoTime(dataMs)?.slice(0, 10) }
+    : {}),
+});
+
 export const getTransitVehicles = defineTool({
   name: 'get_transit_vehicles',
   title: 'Transit vehicles',
@@ -162,7 +199,21 @@ export const getTransitVehicles = defineTool({
         minLength: 1,
         maxLength: 64,
         description:
-          'Route id or vehicle label to match, such as "1" or "Red".',
+          'Line name or vehicle label riders see, such as "1" or "Red".',
+      },
+      route_id: {
+        type: 'string',
+        minLength: 1,
+        // The longest id the decoder keeps (GTFS_MAX_STRING_CHARS).
+        maxLength: 256,
+        description:
+          'Exact `route_id` from an earlier answer; give its `feed_id` too.',
+      },
+      feed_id: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 64,
+        description: '`feed_id` from an earlier answer: only that feed.',
       },
       limit: LIMIT_SCHEMA,
     },
@@ -172,16 +223,26 @@ export const getTransitVehicles = defineTool({
   requires: ['transit'],
   async run(args, { services, signal }) {
     const area = await resolveArea(args.area, { services, signal });
+    const known = await services.transit.getFeeds({ signal });
+    const asked = known.find((feed) => feed.id === args.feed_id);
+    if (args.feed_id && !asked)
+      throw new ToolError(
+        'invalid_arguments',
+        `No transit feed has the id ${args.feed_id}`,
+      );
     const { selected: feeds, skipped } = covering(
       area,
-      await services.transit.getFeeds({ signal }),
+      known.filter((feed) => !args.feed_id || feed.id === args.feed_id),
       (feed) => feed.center,
       (feed) => feed.loadRadiusKm ?? 0,
+      MAX_TRANSIT_FEEDS,
     );
     if (!feeds.length)
       return {
-        summary: `No supported transit feed covers ${area.label}.`,
-        data: { ...capRows([], args.limit), feeds: [] },
+        summary: asked
+          ? `${asked.name} does not cover ${area.label}.`
+          : `No supported transit feed covers ${area.label}.`,
+        data: { ...capRows([], args.limit), complete: false, feeds: [] },
       };
     const center = areaCenter(area);
     const now = services.clock?.now() ?? Date.now();
@@ -217,7 +278,14 @@ export const getTransitVehicles = defineTool({
         );
         return {
           stale,
+          dataMs: Number.isFinite(snapshot.feedTimestamp)
+            ? snapshot.feedTimestamp * 1000
+            : fetchedAt,
           expired: vehicles.length - current.length,
+          // No position is usable, or the feed was cut at the decoder's limit.
+          partial:
+            snapshot.truncated === true ||
+            (vehicles.length > 0 && !current.length),
           vehicles: current.map((vehicle) => ({ feed, vehicle })),
         };
       }),
@@ -228,24 +296,51 @@ export const getTransitVehicles = defineTool({
         'unavailable',
         'Transit feeds are unavailable right now',
       );
-    const wanted = args.route?.trim().toLowerCase();
-    const rows = results
+    const wanted = lineKey(args.route);
+    const inArea = results
       .flatMap((result) =>
         result.status === 'fulfilled' ? result.value.vehicles : [],
       )
-      .filter(({ vehicle }) => areaContains(area, vehicle))
       .filter(
         ({ vehicle }) =>
-          !wanted ||
-          [vehicle.routeId, vehicle.label].some(
-            (value) => String(value || '').toLowerCase() === wanted,
-          ),
+          areaContains(area, vehicle) &&
+          (!args.route_id || vehicle.routeId === args.route_id),
       )
       .map(({ feed, vehicle }) => ({
+        feed,
+        vehicle,
+        // The line a rider would say, where the feed sends internal keys.
+        route: transitRouteLabel(
+          getRegisteredTransitFeed(feed.id),
+          vehicle.routeId,
+        ),
+      }));
+    // The published name only: a raw id can equal another line's name, and
+    // `route_id` asks for one exactly.
+    const rows = inArea
+      .filter(
+        ({ feed, vehicle, route }) =>
+          !wanted ||
+          [
+            route,
+            vehicle.label,
+            // "5" for a line 05, where the network has no other line 5.
+            ...(getRegisteredTransitFeed(feed.id)?.zerosOptional
+              ? [route?.replace(/^0+(?=\d)/, '')]
+              : []),
+            // The raw id too where the line is only that id without its zeros.
+            ...(vehicle.routeId?.replace(/^0+/, '') === route
+              ? [vehicle.routeId]
+              : []),
+          ].some((name) => lineKey(name) === wanted),
+      )
+      .map(({ feed, vehicle, route }) => ({
         feed: feed.name,
+        feed_id: feed.id,
         id: vehicle.id,
         label: vehicle.label ?? null,
         route_id: vehicle.routeId ?? null,
+        ...(route && route !== vehicle.routeId ? { route } : {}),
         trip_id: vehicle.tripId ?? null,
         lat: vehicle.lat,
         lon: vehicle.lon,
@@ -278,20 +373,43 @@ export const getTransitVehicles = defineTool({
             `${countNoun(staleFeeds, 'feed')} stale; positions may be out of date`,
           ]
         : []),
-      ...skippedNote(skipped, (feed) => feed.name),
+      ...(skipped.length
+        ? [
+            `${skipped.length} more not searched: ` +
+              skipped
+                .slice(0, MAX_SKIPPED_NAMED)
+                .map((feed) => feed.name)
+                .join(', ') +
+              (skipped.length > MAX_SKIPPED_NAMED ? ' and others' : '') +
+              '; use a smaller area or give a feed_id',
+          ]
+        : []),
     ];
-    const what = args.route ? ` on route ${args.route}` : '';
+    const line = args.route ?? args.route_id;
+    const what = line ? ` on route ${line}` : '';
+    const summary =
+      `${countNoun(rows.length, 'transit vehicle')}${what} in ${area.label}` +
+      (notes.length ? ` (${notes.join('; ')}).` : '.');
+    const matched = new Set(rows.map((row) => row.feed_id));
     return {
-      summary:
-        `${countNoun(rows.length, 'transit vehicle')}${what} in ${area.label}` +
-        (notes.length ? ` (${notes.join('; ')}).` : '.'),
+      summary,
       data: {
         view: suggestView(services, { area, layers: ['transit'] }),
         ...capRows(rows, args.limit),
+        // Every feed covering the area answered, whole and with current data.
+        complete:
+          !failed &&
+          !staleFeeds &&
+          !skipped.length &&
+          !answered.some((feed) => feed.partial),
         stale: staleFeeds > 0,
         expired_positions_dropped: expired,
-        feeds_not_searched: skipped.map((feed) => feed.name),
+        feeds_not_searched_total: skipped.length,
+        feeds_not_searched: skipped
+          .slice(0, MAX_SKIPPED_NAMED)
+          .map(({ id, name }) => ({ id, name })),
         feeds: feeds.map((feed, index) => ({
+          id: feed.id,
           name: feed.name,
           status:
             results[index].status === 'rejected'
@@ -299,9 +417,8 @@ export const getTransitVehicles = defineTool({
               : results[index].value.stale
                 ? 'stale'
                 : 'current',
-          operator: feed.operator ?? null,
-          attribution: feed.attribution ?? null,
-          license: feed.license ?? null,
+          // A feed none of whose vehicles are counted needs no credit.
+          ...(matched.has(feed.id) ? credit(feed, results[index].value) : {}),
         })),
       },
     };

@@ -20,6 +20,12 @@ import {
 } from './transitFeeds.js';
 import { RIO_ROUTE_NAMES } from './rioRouteNames.js';
 
+/** The one key-like URL parameter a publisher prints for everyone, by feed. */
+const PUBLISHED_KEYS = {
+  'tbm-bordeaux': ['apiKey=opendata-bordeaux-metropole-flux-gtfs-rt'],
+  'azalys-blois': ['apiKey=7a0d1031460836674e76041e7a78011813347f04'],
+};
+
 test('every registered feed is keyless, https, licensed, and uniquely identified', () => {
   const ids = new Set();
   for (const feed of TRANSIT_FEED_REGISTRY) {
@@ -32,10 +38,12 @@ test('every registered feed is keyless, https, licensed, and uniquely identified
     ids.add(feed.id);
     const url = new URL(feed.url);
     assert.equal(url.protocol, 'https:', `${feed.id} fetches over https`);
-    assert.equal(
-      url.search.includes('key='),
-      false,
-      `${feed.id} carries no key in its URL`,
+    assert.deepEqual(
+      [...url.searchParams]
+        .filter(([name]) => /key|token|secret|auth|pass/i.test(name))
+        .map((pair) => pair.join('=')),
+      PUBLISHED_KEYS[feed.id] ?? [],
+      `${feed.id} carries no key in its URL unless its publisher prints it for everyone`,
     );
     assert.ok(
       feed.license && feed.licenseUrl && feed.attribution,
@@ -138,6 +146,16 @@ test('the public catalog exposes coverage and credit, never the upstream URL or 
       Number.isFinite(entry.center.lat) && Number.isFinite(entry.loadRadiusKm),
     );
   }
+});
+
+test('the public catalog carries the link and date a licence asks the credit for', () => {
+  const byId = new Map(publicTransitCatalog().map((feed) => [feed.id, feed]));
+  for (const feed of TRANSIT_ENABLED_FEEDS) {
+    assert.equal(byId.get(feed.id).sourceUrl, feed.sourceUrl, feed.id);
+    assert.equal(byId.get(feed.id).creditDated, feed.creditDated, feed.id);
+  }
+  assert.ok(byId.get('fairfax-connector').sourceUrl);
+  assert.equal(byId.get('metro-bilbao').creditDated, true);
 });
 
 test('the enabled set is a gate on the registry, not a copy of it', () => {
@@ -683,8 +701,13 @@ test('feeds that publish km/h are marked for conversion, and only those', () => 
     .map((f) => f.id)
     .sort();
   assert.deepEqual(kmh, [
+    'azalys-blois',
     'carris-metropolitana-lisboa',
+    'divia-dijon',
+    'maelis-montlucon',
     'mpm-toulon',
+    'rubis-bourg-en-bresse',
+    'setram-le-mans',
     'tam-montpellier',
   ]);
 });
