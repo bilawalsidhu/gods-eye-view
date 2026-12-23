@@ -196,16 +196,16 @@ function reportUncaught(error) {
  * @param {object} options.viewer Cesium viewer.
  * @param {() => object} options.getDataManager Layer lifecycle.
  * @param {object} options.pinia
- * @param {(viewer: object, x: number, y: number) => ({lat: number, lon: number}|null)} [options.pickWorld]
+ * @param {(viewer: object, x: number, y: number) => ({lat: number, lon: number, height?: number}|null)} [options.pickWorld]
  *   The ground under a normalized screen point; the view's centre falls back
  *   to the point under the camera without it.
- * @param {(viewer: object, points: Array<[number, number]>) => (Promise<Array<{lat: number, lon: number}|null>>|null)} [options.pickWorldAsync]
+ * @param {(viewer: object, points: Array<[number, number]>) => (Promise<Array<{lat: number, lon: number, height?: number}|null>>|null)} [options.pickWorldAsync]
  *   `pickWorld` at several points of one drawn frame without waiting on the
  *   GPU, answered a frame or two later; null where it cannot, and Inspect's
  *   view is then read with `pickWorld`. The answer is null when the renderer
  *   is gone; a failed read rejects, and the newest read then picks with
  *   `pickWorld`.
- * @param {{cachedGroundFloor: Function, warmGroundFloor: Function}} [options.groundFloors]
+ * @param {{cachedGroundFloor: Function, warmGroundFloor: Function, resolveGroundFloorCells: Function}} [options.groundFloors]
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -1572,12 +1572,62 @@ export function installEntityContext({
     }
     return null;
   }
-  /** The view's corners from `hitAt(x, y)`, the ground at a normalized point. */
-  function readScreenCorners(hitAt) {
-    const corners = SCREEN_CORNERS.map(([x, y]) => {
-      const hit = hitAt(x, y);
-      return hit ? { lat: hit.lat, lon: hit.lon } : null;
-    });
+  /**
+   * The camera frame of a view read, at the ground loaded by now. `drawnM`
+   * stands in for a ground floor cell not loaded yet (Google 3D), so nothing
+   * waits and the scene is not sampled. A settled view reads its ground again
+   * when the cells it asked for land.
+   */
+  function frameOnGround(pose, drawnM, settled) {
+    const cold = [];
+    const floors = groundFloors && {
+      cachedGroundFloor: groundFloors.cachedGroundFloor,
+      warmGroundFloor: (points) => cold.push(...points),
+    };
+    const frame = viewFrameOf(pose, (at) =>
+      viewGroundHeight(viewer, at, floors, drawnM),
+    );
+    if (cold.length && !settled) groundFloors.warmGroundFloor(cold);
+    else if (cold.length)
+      groundFloors.resolveGroundFloorCells(cold).then(() => {
+        // Asked again only after a cell landed: a failed one stays missing.
+        if (
+          cold.some(({ lat, lon }) =>
+            Number.isFinite(groundFloors.cachedGroundFloor(lat, lon)),
+          )
+        )
+          refreshGround();
+      });
+    return frame;
+  }
+  // The published view's frame at the ground loaded by now; null without one.
+  let readFrame = null;
+  /** Ground that loads under a still camera corrects the published view. */
+  function refreshGround() {
+    if (
+      disposed ||
+      !readFrame ||
+      motionPending.value ||
+      !inspectOpen() ||
+      !store.view
+    )
+      return;
+    const groundM = readGround(true);
+    const frustum = readFrame();
+    if (
+      groundM !== store.view.groundM ||
+      frustum?.groundM !== store.view.frustum?.groundM
+    )
+      store.setView({ ...store.view, groundM, frustum });
+  }
+  /**
+   * The view's corners: `hits` at SCREEN_CORNERS, and `hitAt(x, y)`, the
+   * ground at a normalized point, down a side whose top corner missed.
+   */
+  function readScreenCorners(hits, hitAt) {
+    const corners = hits.map((hit) =>
+      hit ? { lat: hit.lat, lon: hit.lon } : null,
+    );
     // A hit lower on a side keeps its plane. The horizon supplies the top edge.
     if (corners[1] && corners[2]) {
       for (const [i, x] of [
@@ -1686,22 +1736,26 @@ export function installEntityContext({
       north: 90,
     };
     groundPoint = inspect && middle ? center : null;
+    const corners = inspect ? SCREEN_CORNERS.map(([x, y]) => hitAt(x, y)) : [];
+    // The lowest of the middle and the bottom corners: one pick can be a roof
+    // or the followed aircraft.
+    const heights = [middle, corners[1], corners[2]]
+      .map((hit) => hit?.height)
+      .filter(Number.isFinite);
+    const drawnM = heights.length ? Math.min(...heights) : 0;
+    readFrame = inspect ? () => frameOnGround(pose, drawnM, true) : null;
     hasCameraSnapshot = true;
     store.setView(
       {
         center,
         rect,
         groundFootprint: footprint != null || middle != null,
-        corners: inspect ? readScreenCorners(hitAt) : null,
+        corners: inspect ? readScreenCorners(corners, hitAt) : null,
         heightM: pose.height,
         groundM: readGround(settled),
         // Horizon tests use the camera position even when the view is tilted.
         eye: { lat: pose.lat, lon: pose.lon },
-        frustum: inspect
-          ? viewFrameOf(pose, (at) =>
-              viewGroundHeight(viewer, at, groundFloors),
-            )
-          : null,
+        frustum: inspect ? frameOnGround(pose, drawnM, settled) : null,
         manualInputCount,
         // Keep the camera's orientation so the view can be pinned.
         pose: {
@@ -1785,17 +1839,7 @@ export function installEntityContext({
             nextVersion !== version || (pending && terrainPending === 0);
           pending = terrainPending > 0;
           version = nextVersion;
-          if (
-            !changed ||
-            !groundPoint ||
-            motionPending.value ||
-            !inspectOpen() ||
-            !store.view
-          )
-            return;
-          const groundM = readGround(true);
-          if (groundM !== store.view.groundM)
-            store.setView({ ...store.view, groundM });
+          if (changed) refreshGround();
         }),
       );
     }
@@ -1837,6 +1881,7 @@ export function installEntityContext({
     if (shown) readView();
     else {
       groundPoint = null;
+      readFrame = null;
       groundRead++;
     }
   };

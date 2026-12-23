@@ -291,6 +291,7 @@ export class StyleManager extends ShellFacade {
       groundFloors: {
         cachedGroundFloor: services.cachedGroundFloor,
         warmGroundFloor: services.warmGroundFloor,
+        resolveGroundFloorCells: services.resolveGroundFloorCells,
       },
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,

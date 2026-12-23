@@ -31,6 +31,7 @@ export function createSurfaceServices({
       GROUND_FLOOR_LIFT_M: groundFloor.GROUND_FLOOR_LIFT_M,
       meshFloorPreferred: groundFloor.meshFloorPreferred,
       warmGroundFloor: groundFloor.warmGroundFloor,
+      resolveGroundFloorCells: groundFloor.resolveGroundFloorCells,
       sampleMeshFloorCells: meshFloor.sampleMeshFloorCells,
     }),
   });
