@@ -345,7 +345,6 @@ test('consumer build includes only infrastructure code and resolves assets under
     'spriteOrder.js',
     'styleStages.js',
     'vector.js',
-    'viewFrame.js',
   ]);
   assert.deepEqual(entry.imports, [], 'it reaches no Cesium of its own');
   for (const name of ['datacenters', 'dams']) {

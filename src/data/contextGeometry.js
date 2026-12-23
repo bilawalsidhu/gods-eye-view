@@ -118,8 +118,6 @@ export function groundLineCrossing(corners, eye, heightM) {
   };
 }
 
-export { viewFrameTest as skyFrustumTest } from '../geo/viewFrame.js';
-
 /**
  * The footprint `footprintGroundDistance` measures to: its corners on the
  * unit sphere, its edges' planes, the camera's zenith and its horizon.

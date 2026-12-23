@@ -14,7 +14,6 @@ import {
   linePointInCap,
   linePointInRect,
   linePointWithinRadius,
-  skyFrustumTest,
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
@@ -42,6 +41,7 @@ import {
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
+import { viewFrameTest } from '../geo/viewFrame.js';
 import { KNOT_MPS } from './units.js';
 import { compassName } from './compass.js';
 
@@ -3141,7 +3141,7 @@ function cameraGroundPoint(eye, center) {
 
 /**
  * Test a position against the settled view used for Context counts and rows.
- * `skyFrustum` (a view with only sky in it, see `skyFrustumTest`) counts only
+ * `skyFrustum` (a view with only sky in it, see `viewFrameTest`) counts only
  * airborne points inside the camera's frame.
  */
 export function inViewTest(
@@ -3150,7 +3150,7 @@ export function inViewTest(
   { hemisphere, clipViewport, heightM, eye, corners, skyFrustum } = {},
 ) {
   if (skyFrustum) {
-    const test = skyFrustumTest(skyFrustum);
+    const test = viewFrameTest(skyFrustum);
     return (at, altitudeM) =>
       Boolean(test) &&
       Number.isFinite(altitudeM) &&
