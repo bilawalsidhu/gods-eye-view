@@ -1,5 +1,19 @@
 # God's Eye View Current State
 
+CABA Traffic Enforcement adds a default-off Infrastructure inventory layer for
+Buenos Aires Data's published fixed traffic enforcement locations. The local
+provider downloads the official CSV on demand with a 24-hour cache, decoding UTF-8 or the CDN's legacy Windows-1252 bytes without losing accents; the browser
+retains its loaded snapshot for the layer lifetime. Points expose address, device
+type, license and catalog retrieval time. Operating status and imagery are not
+provided by the source. Cameras enforcing exclusive public-transport lanes or
+entry to restricted areas are outside its declared coverage. See [CABA traffic enforcement](CABA-TRAFFIC-ENFORCEMENT.md) for acquisition,
+limits and validation; `scripts/qa-caba-traffic.mjs` covers the browser contract.
+The provisional CABA share token is `03`; S2 GhostMaps retains published `5`,
+air quality retains published `4` and GNSS retains published `3`. Reallocate
+only the unpublished CABA token against merge-time main if necessary.
+
+The CABA traffic enforcement layer and source labels support English, Spanish, Russian and Simplified Chinese (`zh-CN`). Provider and station names remain unchanged; numbers and dates follow the selected UI locale.
+
 This is the current runtime/source-of-truth snapshot for the project.
 Which module owns each part of the UI is in [UI ownership](UI-OWNERSHIP.md).
 

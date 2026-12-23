@@ -5334,5 +5334,8 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · 位置一覧",
+  "CABA inventory unavailable": "CABAの一覧を取得できません",
+  "CABA Traffic Enforcement": "CABA交通取締り"
 }

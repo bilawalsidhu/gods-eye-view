@@ -5704,5 +5704,8 @@
     "other": "נוספו {count} קבצים · {name} הומר מ-{system}."
   },
   "Converted from {system}": "הומר מ-{system}",
-  "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}"
+  "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · רשימת מיקומים",
+  "CABA inventory unavailable": "רשימת המיקומים של CABA אינה זמינה",
+  "CABA Traffic Enforcement": "אכיפת תנועה בבואנוס איירס"
 }

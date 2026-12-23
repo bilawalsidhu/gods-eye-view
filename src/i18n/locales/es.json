@@ -5704,5 +5704,8 @@
     "other": "Se añadieron {count} archivos · {name} convertido desde {system}."
   },
   "Converted from {system}": "Convertido desde {system}",
-  "Details from the file · first {kept} of {count}": "Detalles del archivo · los primeros {kept} de {count}"
+  "Details from the file · first {kept} of {count}": "Detalles del archivo · los primeros {kept} de {count}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · inventario de ubicaciones",
+  "CABA inventory unavailable": "Inventario de CABA no disponible",
+  "CABA Traffic Enforcement": "Fiscalización de tránsito de CABA"
 }

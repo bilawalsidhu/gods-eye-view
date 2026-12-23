@@ -5334,5 +5334,8 @@
     "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
   },
   "Converted from {system}": "已从 {system} 转换",
-  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · 位置清单",
+  "CABA inventory unavailable": "CABA 清单不可用",
+  "CABA Traffic Enforcement": "CABA 交通执法"
 }

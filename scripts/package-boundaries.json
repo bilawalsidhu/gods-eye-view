@@ -7126,7 +7126,10 @@
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
       "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/render/cesium/bandedUpload.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8153,7 +8156,10 @@
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
       "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/render/cesium/bandedUpload.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js"
     ],
     "external": [
       "@jtarrio/signals",

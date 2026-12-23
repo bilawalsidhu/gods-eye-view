@@ -109,7 +109,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // run_workflow's where names drawn ("my area").
     // run_workflow adds satellite, for a workflow whose Setup takes one.
     // analyst_query's drawn scope names "my area" and the selected one.
-    '6efd8708841be7aae5c30dcc7070d5b990f1c141d60ffa5a5551b2a5c95f9cf6',
+    '2d9f8246340c01dc73426cb96967e0be71991943fae984ce12fd49f25f2f5ef3',
   );
 });
 

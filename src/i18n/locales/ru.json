@@ -5889,5 +5889,8 @@
     "other": "Добавлено {count} файла · {name} преобразован из {system}."
   },
   "Converted from {system}": "Преобразовано из {system}",
-  "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}"
+  "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · реестр местоположений",
+  "CABA inventory unavailable": "Реестр CABA недоступен",
+  "CABA Traffic Enforcement": "Контроль дорожного движения CABA"
 }
