@@ -407,3 +407,51 @@ test('the bigger view of a pinned camera’s kept frame credits its provider and
   assert.match(caption.textContent, /Source\s*DelDOT/);
   assert.match(caption.textContent, /Operator\s*Partner Roads/);
 });
+
+test('the active camera card owns its external player and retitles a reused iframe', async (t) => {
+  const pinia = createPinia();
+  const store = useCctvStore(pinia);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let visible = true;
+  const app = createApp({
+    render: () =>
+      h(CctvPreview, {
+        cameraId: store.view?.activeCameraId,
+        pageShown: visible,
+      }),
+  }).use(pinia);
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+  });
+  const show = async (id) => {
+    store.publish({
+      enabled: true,
+      activeCameraId: id,
+      player: {
+        name: id,
+        feedType: 'embed',
+        embedUrl:
+          'https://www.youtube-nocookie.com/embed/r8Busmkpsh8?playsinline=1',
+      },
+    });
+    await nextTick();
+  };
+  await show('First');
+  const iframe = host.querySelector('iframe');
+  assert.ok(iframe);
+  await show('Second');
+  assertSameNode(host.querySelector('iframe'), iframe);
+  assert.match(iframe.title, /Second/);
+  visible = false;
+  await show('Second');
+  assert.equal(host.querySelector('iframe'), null);
+  visible = true;
+  await show('Second');
+  assert.ok(host.querySelector('iframe'));
+  store.publish({ enabled: false, activeCameraId: '' });
+  await nextTick();
+  assert.equal(host.querySelector('iframe'), null);
+});

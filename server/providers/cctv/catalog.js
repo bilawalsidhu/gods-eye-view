@@ -8,6 +8,8 @@ import {
 import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
+import { loadEncarnacionSources } from './encarnacion.js';
+import { loadAltoParanaSources } from './altoParana.js';
 import { loadIllinoisSources } from './illinois.js';
 import { loadLithuaniaSources } from './lithuania.js';
 import { loadLuxembourgSources } from './luxembourg.js';
@@ -179,6 +181,16 @@ const LIVE_PACKS = [
     name: 'nyc',
     enabled: () => envOptIn('CCTV_NYC_ENABLED'),
     load: loadNycSourcesFromOpenData,
+  },
+  {
+    name: 'encarnacion',
+    enabled: () => envOptIn('CCTV_ENCARNACION_ENABLED'),
+    load: loadEncarnacionSources,
+  },
+  {
+    name: 'alto-parana',
+    enabled: () => envOptIn('CCTV_ALTO_PARANA_ENABLED'),
+    load: loadAltoParanaSources,
   },
   {
     name: 'toronto',

@@ -299,7 +299,9 @@ export function createCalibration({
       viewer: layerState._viewer,
       render: services.render,
       getActiveRecord: () =>
-        layerState._enabled && layerState._calibrationMode
+        layerState._enabled &&
+        layerState._calibrationMode &&
+        parts.selection.getActiveRecord()?.camera?.feedType !== 'embed'
           ? parts.selection.getActiveRecord()
           : null,
       applyPatch: (patch, draggedRecord) => {
