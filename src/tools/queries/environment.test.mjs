@@ -731,7 +731,15 @@ test('brief sections use a named place at its own point', async () => {
     { area: { place: 'Tokyo' } },
   );
   assert.deepEqual(queries[0], { latitude: 35.6769, longitude: 139.7639 });
-  assert.match(result.data.sections.aircraft.summary, /in Tokyo, Japan\.$/);
+  assert.match(
+    result.data.sections.aircraft.summary,
+    /in a box around Tokyo, Japan, not its outline\.$/,
+  );
+  assert.deepEqual(result.data.sections.aircraft.data.counted_over, {
+    kind: 'place_box',
+    place: 'Tokyo, Japan',
+    bbox: [135, 20, 155, 36],
+  });
 });
 
 test('a fire perimeter enclosing the whole area is found', async () => {
