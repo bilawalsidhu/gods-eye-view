@@ -6849,8 +6849,9 @@ never looked up. A flight lookup (type, route or photo) whose source failed
 temporarily is asked again after a 60-second cool-down while the aircraft
 stays in view or tracked; an answer, found or not, and a permanent refusal
 stay final for the session. A lookup already waiting in the queue goes to its
-front when the aircraft is tracked or its card opens. A route belongs to the callsign it was looked up
-for, so a callsign change drops the old route. See `DATA_SOURCES.md`.
+front when the aircraft is tracked or its card opens. A route belongs to the
+callsign it was looked up for, so a callsign change drops the old route. See
+`DATA_SOURCES.md`.
 
 A selected vessel gets a photo from Wikimedia Commons, found by its IMO
 number or MMSI (`fetchCommonsVesselPhoto` in `src/sources/live/standalone.js`,

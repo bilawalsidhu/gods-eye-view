@@ -397,7 +397,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 .entity-card__destination {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0 0.5rem;
   margin: 0.5rem 0 0;
 }
