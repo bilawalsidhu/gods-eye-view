@@ -5912,7 +5912,8 @@ or vehicle) sits in the middle of the map left above the sheet, not behind it.
 It glides there as the sheet opens, changes height or closes, or the phone
 turns; with reduced motion asked for it goes at once. The shell reports how
 much of the screen the sheet covers and `src/ui/followAboveSheet.js` eases the
-camera's `followLift` to half of that. The view turns down and the eye stays, so
+camera's `followLift` to half of what that covers of the map (none, where a host
+ends the map at the sheet). The view turns down and the eye stays, so
 the distance, the side the thing is seen from, the gestures and a share link are
 as without a sheet. A sheet over more than three quarters of the screen leaves
 the thing in the middle of the screen. Looking straight down from more than

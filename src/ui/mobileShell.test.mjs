@@ -771,7 +771,8 @@ test("a place card's line, figures and lists take the full width of the phone ca
     new URL('./styles/mobile-shell.css', import.meta.url),
     'utf8',
   ).replace(/\s+/g, ' ');
-  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const selector =
+    'body.mobile-shell #entity-card > .place-details--ordered > * {';
   const start = css.indexOf(selector);
   assert.notEqual(start, -1, 'missing rule for the place card wrappers');
   const block = css.slice(start, css.indexOf('}', start));
@@ -1056,8 +1057,10 @@ test('the shell says how much of the screen the open sheet covers', () => {
     let body = null;
     globalThis.getComputedStyle = (node) => ({
       display:
-        node.id === 'right-context-rail' &&
-        body?.getAttribute('data-mobile-sheet') === 'context'
+        (node.id === 'right-context-rail' &&
+          body?.getAttribute('data-mobile-sheet') === 'context') ||
+        (node.id === 'left-panel-stack' &&
+          body?.getAttribute('data-mobile-sheet') === 'layers')
           ? 'flex'
           : 'none',
     });
@@ -1068,7 +1071,16 @@ test('the shell says how much of the screen the open sheet covers', () => {
     body = document.body;
     document.getElementById('right-context-rail').getBoundingClientRect =
       () => ({ top, height: 742 - top });
+    document.getElementById('left-panel-stack').getBoundingClientRect = () => ({
+      top,
+      height: 742 - top,
+    });
     assert.deepEqual(covers, [], 'none open, nothing to say');
+    shell.setSheet('context');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    // Another sheet as tall is said again: a host may lay the map out for it.
+    shell.setSheet('layers');
+    assert.deepEqual(covers.splice(0), [0.525]);
     shell.setSheet('context');
     assert.deepEqual(covers.splice(0), [0.525]);
     // The window changed height under a sheet that kept its own.

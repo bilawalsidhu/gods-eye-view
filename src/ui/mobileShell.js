@@ -112,8 +112,8 @@ function currentSheetOf(body) {
  * @param {(callback: () => void) => void} [input.afterPublish] Runs a callback
  *   once the sheet and tab bar have rendered, before choosing a focus target.
  * @param {(share: number) => void} [input.onSheetCover] Hears how much of the
- *   window's height the open sheet covers, 0 to 1, whenever that changes; 0
- *   with none open.
+ *   window's height the open sheet covers, 0 to 1, whenever that or the sheet
+ *   changes; 0 with none open.
  * @param {VisualViewport} [input.visualViewport] What the page shows of the
  *   layout viewport; the part a keyboard covers is the rest.
  * @param {Window} [input.windowRef] The window whose size a keyboard may
@@ -174,10 +174,14 @@ export function initMobileShell({
     body.style.setProperty(name, value);
   };
 
+  let coveredBy = null;
   let coveredShare = 0;
   const reportCover = (share) => {
-    if (share === coveredShare) return;
+    // Another sheet as tall may cover another share of the map.
+    const sheet = share > 0 ? currentSheetOf(body) : null;
+    if (share === coveredShare && sheet === coveredBy) return;
     coveredShare = share;
+    coveredBy = sheet;
     onSheetCover(share);
   };
 

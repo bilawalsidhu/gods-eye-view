@@ -64,6 +64,38 @@ test('with nothing followed, a follow that starts later finds the lift ready', (
   assert.equal(camera.followLift, 0.275);
 });
 
+test('only the part of the map a sheet covers counts', () => {
+  const { renderer, camera, above } = phone();
+  const { innerHeight } = globalThis;
+  globalThis.innerHeight = 844;
+  const map = (top, height) => {
+    renderer.canvas.getBoundingClientRect = () => ({
+      top,
+      height,
+      bottom: top + height,
+    });
+  };
+  try {
+    // The map fills the window: the sheet's share of either is the same.
+    map(0, 844);
+    above.setCover(0.5);
+    assert.equal(camera.followLift, 0.25);
+    // The host ends the map at the sheet, to the pixel: nothing is covered.
+    map(0, 422);
+    above.setCover(0.5);
+    assert.equal(camera.followLift, 0);
+    map(0, 422.4);
+    above.setCover(0.5);
+    assert.equal(camera.followLift, 0);
+    // A map that ends below the sheet's top is covered from there down.
+    map(0, 633);
+    above.setCover(0.5);
+    assert.ok(Math.abs(camera.followLift - 211 / 633 / 2) < 1e-12);
+  } finally {
+    globalThis.innerHeight = innerHeight;
+  }
+});
+
 test('a renderer that cannot lift a follow is left alone', () => {
   const { camera, above } = phone({ capabilities: [] });
   above.setCover(0.55);
