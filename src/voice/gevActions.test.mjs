@@ -9725,6 +9725,7 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
             workflowId: 'live_cameras',
             title: 'Live cameras here',
             phrases: ['live cameras'],
+            appliesTo: { scopes: ['scene'], geometry: [], layers: [] },
             controls: [],
           },
         ],

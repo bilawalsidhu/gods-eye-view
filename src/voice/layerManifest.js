@@ -96,6 +96,9 @@ const layers = [
         routeDestination: ['t'],
       },
       viewportLoaded: true,
+      // On the regional fallback feed a region or area count holds only the
+      // aircraft loaded around the view.
+      viewportAreas: true,
     },
   },
   {

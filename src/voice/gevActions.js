@@ -938,7 +938,8 @@ export function createGevActionRunner({
    * A count beyond the view (anywhere, a region, a far point or a
    * destination) over a layer that loads only around the view, which found
    * nothing or is still loading, says so and names the call that reads the
-   * same feed in that area.
+   * same feed in that area. So does a plain flights count inside an outline
+   * its load does not cover (`partOfArea`), though it found aircraft.
    */
   const withViewLoadedSearch = (answer, asked) => {
     if (!answer || answer.cancelled || asked.followUp) return answer;
@@ -973,7 +974,16 @@ export function createGevActionRunner({
         status === 'loading' ||
         status === 'empty' ||
         (answer.layersStillLoading || []).includes(layerKey);
-      if (!empty && !loading) return [];
+      const part =
+        !empty &&
+        !loading &&
+        search.partOfArea === true &&
+        plain &&
+        AREA_SCOPE_KINDS.has(kind) &&
+        // The card's note, there only when the load does not cover the
+        // outline (isViewportLimited), so the two always agree.
+        String(answer.coverage?.note || '').includes(VIEWPORT_COVERAGE_NOTE);
+      if (!empty && !loading && !part) return [];
       const area = viewBox
         ? { bbox: viewBox.map((deg) => Math.round(deg * 1e4) / 1e4) }
         : kind === 'region' && scope.name
@@ -1010,21 +1020,25 @@ export function createGevActionRunner({
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
           // Only a radius is the area asked about: the view is counted as a
           // circle around its centre and a region as its outline, while the
-          // feed reads a box, so those counts only ride beside.
+          // feed reads a box, so those counts only ride beside. A tool that
+          // has the region's outline counts inside it and says so; its count
+          // is then named and weighed by what it says (gevRealtime.js).
           sameScope: !viewBox && kind === 'radius',
-          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+          foundPart: part,
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : part ? ", so its count may be only part of the area's" : ''}; ${search.tool} reads the live feed ${part ? 'around that area' : 'in any area'}: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
     });
     if (!searches.length) return answer;
     const runnable = searches
       .filter((search) => search.runnable)
-      .map(({ layerKey, tool, args, countedOver, sameScope }) => ({
+      .map(({ layerKey, tool, args, countedOver, sameScope, foundPart }) => ({
         layerKey,
         tool,
         args,
         countedOver,
         sameScope,
+        ...(foundPart ? { foundPart } : {}),
       }));
     return {
       ...answer,
@@ -4579,6 +4593,11 @@ const VIEW_LOADED_SEARCH = Object.freeze({
   flights: Object.freeze({
     tool: 'aircraft_in_area',
     destinationFields: ['routeDestination'],
+    // On its regional fallback feed Flights loads a circle around the view,
+    // and a count inside an outline does not wait for one that covers it, as
+    // a vessel count does: one that found aircraft may be only part of the
+    // area's (flightsCoverOutline).
+    partOfArea: true,
   }),
   transit: Object.freeze({
     tool: 'get_transit_vehicles',
@@ -6025,7 +6044,7 @@ function summarizeSpotlightForModel(state, areaId = null) {
   };
 }
 
-function areaCoversTarget(area, target) {
+export function areaCoversTarget(area, target) {
   if (!target) return true;
   // `null` explicitly represents a global snapshot (every vessel).
   if (area === null) return true;
@@ -10365,24 +10384,46 @@ function effectiveAnalystScopeKind(args, coverage) {
 const AREA_SCOPE_KINDS = new Set(['region', 'area', 'drawn', 'annotation']);
 
 /**
- * Whether a layer's count in this scope holds only what its viewport loaded:
- * a radius or view count, or an area one for a layer that says so.
+ * Whether what Flights loaded reaches over a whole outline, wherever the
+ * view is: its snapshot is worldwide, as the live feed's is, or the circle
+ * its regional fallback loaded (`loadedCountArea`) holds the whole outline.
+ * False when the snapshot's coverage is not known, or when it is regional and
+ * the outline is not known (a follow-up that keeps its area has none:
+ * `rememberedFlightsLoad`).
+ * @param {object|undefined} stats The layer's getStats, as the count was made.
+ * @param {object|null} outline The scope the engine resolved.
+ * @returns {boolean}
  */
-function isViewportLimited(query, scopeKind) {
+function flightsCoverOutline(stats, outline) {
+  const area = stats?.loadedCountArea;
+  if (area === null) return true;
+  if (!area) return /^worldwide\b/i.test(stats?.coverage || '');
+  const target = extractTargetFromRegion(outline);
+  return target !== null && areaCoversTarget(area, target);
+}
+
+/**
+ * Whether a layer's count in this scope holds only what its viewport loaded:
+ * a radius or view count, or an area one for a layer that says so, unless
+ * Flights' load covers the area (`flightsCover`).
+ */
+function isViewportLimited(layerKey, scopeKind, flightsCover = false) {
+  const query = voiceLayer(layerKey)?.query;
   if (!query?.viewportLoaded) return false;
   if (scopeKind === 'radius' || scopeKind === 'view') return true;
+  if (layerKey === 'flights' && flightsCover) return false;
   return query.viewportAreas === true && AREA_SCOPE_KINDS.has(scopeKind);
 }
 
 /** Add the viewport qualification without replacing retained provenance. */
-function withViewportCoverageNote(coverage, scopeKind) {
+function withViewportCoverageNote(coverage, scopeKind, flightsCover) {
   if (!coverage) return coverage;
   const current = typeof coverage.note === 'string' ? coverage.note : '';
   const notes = new Set();
   for (const { layerKey } of coverage.layersQueried || []) {
-    const query = voiceLayer(layerKey)?.query;
-    if (isViewportLimited(query, scopeKind)) {
-      const note = query.viewportNote || VIEWPORT_COVERAGE_NOTE;
+    if (isViewportLimited(layerKey, scopeKind, flightsCover)) {
+      const note =
+        voiceLayer(layerKey).query.viewportNote || VIEWPORT_COVERAGE_NOTE;
       if (!current.includes(note)) notes.add(note);
     }
   }
@@ -10392,12 +10433,19 @@ function withViewportCoverageNote(coverage, scopeKind) {
 }
 
 /** Whether this query counts records from a viewport-loaded layer. */
-function isViewportScopedAnalystResult(args, coverage) {
+function isViewportScopedAnalystResult(args, coverage, flightsCover) {
   const scopeKind = effectiveAnalystScopeKind(args, coverage);
   return (coverage?.layersQueried || []).some((layer) =>
-    isViewportLimited(voiceLayer(layer.layerKey)?.query, scopeKind),
+    isViewportLimited(layer.layerKey, scopeKind, flightsCover),
   );
 }
+
+/**
+ * What the answer each engine remembers counted from Flights: the layer's
+ * stats then, and whether that load covered the scope. A follow-up counts
+ * those records, not what has loaded since.
+ */
+const rememberedFlightsLoad = new WeakMap();
 
 async function runAnalystQuery(
   analystEngine,
@@ -10418,6 +10466,15 @@ async function runAnalystQuery(
           : null;
   let entityWindow = null;
   let executionMeta = null;
+  // Read with the records: resolving the outline takes time, and a poll that
+  // lands meanwhile may cover another area. A follow-up's records came with
+  // the load remembered for them.
+  const remembered = args.followUp
+    ? rememberedFlightsLoad.get(analystEngine)
+    : null;
+  const flightsStats = remembered
+    ? remembered.stats
+    : dataManager.layers?.get?.('flights')?.module?.getStats?.();
   const result = await analystEngine.query(
     {
       layers: Array.isArray(args.layers) ? args.layers : undefined,
@@ -10548,16 +10605,30 @@ async function runAnalystQuery(
   }
   // A radius/view count over a viewport-loaded layer counts what is LOADED, and
   // the flights layer reloads as the camera moves — so this number can sit well
-  // under the Contacts cohort without either being wrong. Air quality says the
-  // same of its region and area counts.
+  // under the Contacts cohort without either being wrong. Ships and air quality
+  // say the same of their region and area counts, and Flights does when its
+  // load does not cover the area.
   const scopeKind = effectiveAnalystScopeKind(args, result.coverage);
-  const viewportScoped = isViewportScopedAnalystResult(args, result.coverage);
+  // Narrowing a set that was whole leaves it whole.
+  const flightsCover =
+    remembered?.covered === true ||
+    flightsCoverOutline(flightsStats, executionMeta?.resolvedScope);
+  rememberedFlightsLoad.set(analystEngine, {
+    stats: flightsStats,
+    covered: flightsCover,
+  });
+  const viewportScoped = isViewportScopedAnalystResult(
+    args,
+    result.coverage,
+    flightsCover,
+  );
   if (viewportScoped && result.coverage) {
     // The engine's follow-up memory retains this same object, so update its
     // note in place after deriving the qualified copy.
     result.coverage.note = withViewportCoverageNote(
       result.coverage,
       scopeKind,
+      flightsCover,
     ).note;
   }
   // ENTITY-CENTRED NEARBY: answered by the SAME engine that fills the Contacts

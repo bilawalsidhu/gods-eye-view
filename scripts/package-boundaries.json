@@ -10359,10 +10359,14 @@
   "tools-services": {
     "exports": ["./tools/services"],
     "modules": [
+      "src/data/adminBoundaries.js",
       "src/data/aircraftEmergency.js",
       "src/data/ambientLabelOverlay.js",
       "src/data/approxDistance.js",
       "src/data/archiveSatellites.js",
+      "src/data/areaGeometry.js",
+      "src/data/areaResolver.js",
+      "src/data/areaStore.js",
       "src/data/bundledJson.js",
       "src/data/commonsVesselPhoto.js",
       "src/data/displayText.js",
@@ -10370,9 +10374,15 @@
       "src/data/imageryExtensions.js",
       "src/data/imagingSensors.js",
       "src/data/installationNames.js",
+      "src/data/local_data/natural_earth/countries.json",
+      "src/data/local_data/natural_earth/marine.json",
+      "src/data/local_data/natural_earth/regions.json",
+      "src/data/local_data/natural_earth/states_provinces.json",
       "src/data/local_data/osm_military_names/names.json",
+      "src/data/local_data/us_census_counties/counties.json",
       "src/data/militaryInstallationData.js",
       "src/data/militaryNames.js",
+      "src/data/naturalEarthRegions.js",
       "src/data/photoUrl.js",
       "src/data/planespottersPhoto.js",
       "src/data/retryableLoad.js",
@@ -10456,9 +10466,11 @@
       "src/sources/vectorTiles.js",
       "src/sources/windBody.js",
       "src/tools/catalog.js",
+      "src/tools/outlines.js",
       "src/tools/places.js",
       "src/tools/schema.js",
-      "src/tools/services.js"
+      "src/tools/services.js",
+      "src/voice/areaCandidateContract.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
