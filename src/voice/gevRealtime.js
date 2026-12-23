@@ -1,6 +1,10 @@
 import { toFunctionOutput } from '../tools/functions.js';
 import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
-import { LOADING_ZERO_REFUSAL, createGevActionRunner } from './gevActions.js';
+import {
+  LOADING_ZERO_REFUSAL,
+  areaCoversTarget,
+  createGevActionRunner,
+} from './gevActions.js';
 import { analystHeadline } from './speech.js';
 import { createVoiceCommands } from './commands.js';
 import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
@@ -39,14 +43,36 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
 }
 
 /**
+ * Whether a regional feed's own circle holds the whole area it counted. The
+ * request is made around the area's centre, where the answer's view looks
+ * straight down; the server reads the fallback around that point snapped to
+ * 0.25° (as in layers/flights/ingestion.js). False when any of it is unknown.
+ */
+function regionalFeedCovers({ coverage, view, counted_over: over }) {
+  const radius = /^(\d+)nm regional fallback$/.exec(coverage || '');
+  const { lat, lon } = view?.camera || {};
+  if (!radius || !Array.isArray(over?.bbox)) return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  const centre = { lat: Math.round(lat * 4) / 4, lon: Math.round(lon * 4) / 4 };
+  return areaCoversTarget(
+    { ...centre, radiusKm: Number(radius[1]) * 1.852 },
+    { ...centre, bbox: over.bbox },
+  );
+}
+
+/**
  * A plain analyst count over the view's box, a named area or a radius, on a
  * layer that loads only around the view, that found nothing or is still
- * loading (`liveFeedSearches`): the catalog tool that reads the same live
+ * loading, or a flights count in a named region that its load does not cover
+ * (`liveFeedSearches`): the catalog tool that reads the same live
  * feed in that area is asked too, and its count rides beside the analyst
- * answer (`liveFeed`), saying what area it covered. The analyst answer itself
- * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
- * with no number from the feed, or one over a wider area than asked
- * (`sameScope` false), its refusal is the answer. A tool that counted a named
+ * answer (`liveFeed`), saying what area it covered. Beside a count that found
+ * records (`foundPart`), a feed count that is itself regional is left out
+ * unless its circle holds the whole area (`regionalFeedCovers`): otherwise
+ * each would hold only part of it. The analyst answer itself is unchanged,
+ * except a 0 from a layer still loading (LOADING_ZERO_REFUSAL): with no
+ * number from the feed, or one over a wider area than asked (`sameScope`
+ * false), its refusal is the answer. A tool that counted a named
  * place inside its outline says so (`counted_over`): the feed count names
  * that outline, and inside the outline the analyst counted in it is the
  * area asked about, unless the feed is regional and covers only part of it.
@@ -78,12 +104,15 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
+  // A regional fallback feed may cover only part of a large outline.
+  const partial =
+    /regional/i.test(found.data.coverage || '') &&
+    !regionalFeedCovers(found.data);
+  if (search.foundPart && partial) return unanswered();
   const over = found.data.counted_over;
   const outline = over?.kind === 'place_outline' ? over : null;
-  // A regional fallback feed covers only part of a large outline.
-  const regional = /regional/i.test(found.data.coverage || '');
   const sameOutline =
-    !regional && outline?.area_id != null && outline.area_id === rest.areaId;
+    !partial && outline?.area_id != null && outline.area_id === rest.areaId;
   const liveFeed = {
     layer: search.layerKey,
     count: total,

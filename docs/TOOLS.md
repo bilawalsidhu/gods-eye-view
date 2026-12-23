@@ -392,7 +392,10 @@ with images, link to the app, or repeat what voice's app actions answer
 and satellites overhead, which `analyst_query` covers). `aircraft_in_area`
 and `vessels_in_area` stay on voice: the flights and vessels layers load only
 around the view, and an `analyst_query` beyond the view that finds nothing
-there (or is still loading) names the area call in `loadedAroundView`.
+there (or is still loading) names the area call in `loadedAroundView`. So does
+a plain flights count in a region or area that found aircraft when the layer's
+regional fallback feed did not load all of it: it may be only part of the
+area's.
 
 In the browser, `initGevVoiceCommands({ toolCatalog })` takes a function that
 resolves a catalog. App action names go to the action runner; other names the

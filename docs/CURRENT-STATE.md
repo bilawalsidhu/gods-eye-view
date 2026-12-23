@@ -2351,13 +2351,23 @@ as well: the flights and vessels layers load only around the view, so an
 destination filter) that finds nothing or is still loading adds
 `loadedAroundView`, which says so and names the exact `aircraft_in_area` or
 `vessels_in_area` call for that area. A plain count in the view that finds
-nothing does the same over the view's box. A view box that spans the whole
+nothing does the same over the view's box. So does a plain flights count in a
+region or area that found aircraft when the layer's load does not cover it:
+the live feed is a worldwide snapshot, whose count is whole, but its regional
+fallback loads a circle around the view (`loadedCountArea`), and a count over
+an area reaching beyond that circle may be only part of the area's. The card of
+such a count, filtered or not, notes that the flights layer loads by viewport.
+A follow-up is judged by the load its records came from, not by what has loaded
+since. The feed's count, added as below, is left out when that feed is regional
+too and its own circle, around the area's centre, does not hold the whole area:
+each count would then hold only part of it.
+A view box that spans the whole
 globe is not asked, and neither is the feed for a layer that follows the
 world clock away from live: the feed counts the present. For a plain count in
 the view, a region or a radius, voice also runs that call and adds its count
 beside the answer, with the area it covered: the outline when the tool counted
 inside one, marked as the area asked about when it is the outline the analyst
-counted in and the feed is not the regional fallback, which covers only part of
+counted in and the feed, when it is the regional fallback, reaches over all of
 it. A zero from a layer still loading is replaced by the feed's count
 over a radius, or inside an outline so marked. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
