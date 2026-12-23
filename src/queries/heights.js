@@ -185,8 +185,9 @@ const sameView = (a, b) =>
  * aborts. Answers the last floor it waited for, for a camera that moves on
  * meanwhile to a cell not loaded yet, or null when it has left that view.
  * @param {object|undefined} host
- * @param {(groundAt: Function) => unknown} frameOn Builds the frame of the
- *   view as it is now, asking `groundAt` for each height (`viewFrameOf`).
+ * @param {(groundAt: Function) => {position: object, direction: object}|null} frameOn
+ *   Builds the frame of the view as it is now, or null, asking `groundAt` for
+ *   each height (`viewFrameOf`).
  * @param {{cachedGroundFloor: Function, resolveGroundFloorCellsBounded: Function}} [floors]
  * @param {AbortSignal|null} [signal]
  * @returns {Promise<number|null>}
