@@ -114,6 +114,7 @@ export const COUNT_TILE_FIELDS = Object.freeze([
   'shownText',
   'age',
   'worldwide',
+  'live',
   'on',
   'pending',
 ]);

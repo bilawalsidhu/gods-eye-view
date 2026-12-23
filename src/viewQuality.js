@@ -1,4 +1,5 @@
 /** Graphics quality in the Display panel. Auto resolves once per renderer boot. */
+const DEFAULT_QUALITY_PRESET = 'auto';
 const STORAGE_KEY = 'godsEyeView.qualityPreset';
 const PRESETS = {
   low: {
@@ -47,8 +48,7 @@ const isPreset = (value) =>
 /**
  * Resolve the automatic quality tier from boot-time browser/device facts.
  * - Touch-only devices (phones/tablets): `low` when memory/cores are modest or
- *   unknown, `balanced` on high-memory tablets; either draws without
- *   multisampling (`createViewQuality`).
+ *   unknown, `balanced` on high-memory tablets.
  * - Desktops: `low` on <=4 GB or <=4-core machines, `balanced` on modest 6–8
  *   core / <=8 GB laptops (e.g. base Airs where Safari omits `deviceMemory`),
  *   `high` on capable desktops (or when neither memory nor core count is
@@ -104,7 +104,7 @@ function broadcastQuality(preset, resolved) {
  * @param {Storage} [options.storage]
  */
 export function createViewQuality({ quality, store, storage }) {
-  let preset = 'auto';
+  let preset = DEFAULT_QUALITY_PRESET;
   try {
     storage ??= globalThis.localStorage;
     const saved = storage?.getItem(STORAGE_KEY);
@@ -138,11 +138,6 @@ export function createViewQuality({ quality, store, storage }) {
   const tier = resolveAutoQuality(browser);
   const auto =
     tier === 'high' && highPixels > AUTO_HIGH_MAX_PIXELS ? 'balanced' : tier;
-  // Auto on a touch-only device draws without multisampling, whichever tier
-  // it takes: each sample is another color and depth buffer the size of the
-  // canvas, memory a phone or tablet runs short of. A preset picked in the
-  // Display panel keeps its own.
-  const autoMsaa = browser?.touchOnly === true ? 0 : null;
   const knobs = probe?.knobs ?? quality?.knobs?.();
   let available = typeof quality?.set === 'function';
 
@@ -150,7 +145,6 @@ export function createViewQuality({ quality, store, storage }) {
     const resolved = preset === 'auto' ? auto : preset;
     const { dprCap, ...details } = PRESETS[resolved];
     const patch = { pixelRatio: Math.min(nativeDpr, dprCap), ...details };
-    if (preset === 'auto' && autoMsaa !== null) patch.msaa = autoMsaa;
     if (knobs) {
       for (const key of Object.keys(patch)) {
         const knob = knobs.find((item) => item.key === key);
@@ -171,16 +165,23 @@ export function createViewQuality({ quality, store, storage }) {
     broadcastQuality(preset, resolved);
   }
 
+  function choosePreset(next, force = false) {
+    if (!force && preset === next) return;
+    preset = next;
+    apply();
+    try {
+      storage?.setItem(STORAGE_KEY, preset);
+    } catch {
+      // The choice lasts this visit.
+    }
+  }
+
   const token = store.connect({
     setQualityPreset(next) {
-      if (!available || !isPreset(next) || preset === next) return;
-      preset = next;
-      apply();
-      try {
-        storage?.setItem(STORAGE_KEY, preset);
-      } catch {
-        // The choice lasts this visit.
-      }
+      if (available && isPreset(next)) choosePreset(next);
+    },
+    resetQualityPreset() {
+      choosePreset(DEFAULT_QUALITY_PRESET, true);
     },
   });
   apply();
