@@ -46,8 +46,9 @@ const SHIP = {
   lon: 0,
 };
 
-/** The card of one record of `layerId`. */
-async function show(t, layerId, record) {
+/** The card of one record of `layerId`; `routeStatus`, where the lookup of
+ *  its route stands, for a layer that looks routes up. */
+async function show(t, layerId, record, routeStatus) {
   t.mock.method(globalThis, 'fetch', () =>
     Promise.reject(new Error('offline')),
   );
@@ -58,7 +59,10 @@ async function show(t, layerId, record) {
     enabled: true,
     module: vessel
       ? { getContextRecord: () => record }
-      : { getAnalystRecords: () => [record] },
+      : {
+          getAnalystRecords: () => [record],
+          ...(routeStatus && { getAircraftRouteStatus: () => routeStatus }),
+        },
   };
   const dataManager = {
     layers: new Map([[layerId, layer]]),
@@ -87,6 +91,7 @@ async function show(t, layerId, record) {
   return {
     $,
     cards,
+    layer: layer.module,
     text: (selector) =>
       $(selector)?.textContent.replace(/\s+/g, ' ').trim() ?? null,
     details: () =>
@@ -95,7 +100,8 @@ async function show(t, layerId, record) {
       ),
   };
 }
-const flight = (t, extra) => show(t, 'flights', { ...FLIGHT, ...extra });
+const flight = (t, extra, routeStatus) =>
+  show(t, 'flights', { ...FLIGHT, ...extra }, routeStatus);
 const ship = (t, extra) => show(t, 'ais-live-vessels', { ...SHIP, ...extra });
 const nowSec = () => Math.round(Date.now() / 1000);
 
@@ -130,7 +136,7 @@ test('a known route shows above the buttons with the plane at the share of the w
     ends.compareDocumentPosition(card.$('.entity-card__actions')) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   );
-  assert.equal(card.$('.entity-card__route--unknown'), null);
+  assert.equal(card.$('.entity-card__route--missing'), null);
 });
 
 test('the plane stands on the line only when both airports and its own position are known', async (t) => {
@@ -153,20 +159,46 @@ test('a scheduled route that does not fit is marked and carries no plane', async
   assert.match(card.text('.entity-card__route-note'), /unverified/);
 });
 
-test('an aircraft with no route says so; an airport vehicle and a simulated contact do not', async (t) => {
-  const card = await flight(t);
-  assert.equal(card.text('.entity-card__route--unknown'), 'Route unknown');
+test('an aircraft whose lookup found no route says so; an airport vehicle and a simulated contact do not', async (t) => {
+  const card = await flight(t, {}, 'missing');
+  assert.equal(card.text('.entity-card__route--missing'), 'Route unknown');
   setLocale('ru');
   await nextTick();
-  assert.equal(card.text('.entity-card__route--unknown'), 'Маршрут неизвестен');
+  assert.equal(card.text('.entity-card__route--missing'), 'Маршрут неизвестен');
   setLocale('en');
   for (const extra of [
     { aircraftClass: 'vehicle' },
     { trackSource: 'simulated' },
   ]) {
-    const other = await flight(t, extra);
-    assert.equal(other.$('.entity-card__route--unknown'), null);
+    const other = await flight(t, extra, 'missing');
+    assert.equal(other.$('.entity-card__route'), null);
   }
+});
+
+test('the route line waits while the lookup runs, and is gone when it failed or never ran', async (t) => {
+  const card = await flight(t, {}, 'pending');
+  assert.equal(card.text('.entity-card__route--pending'), '…');
+  assert.equal(
+    card.$('.entity-card__route--pending > *').getAttribute('aria-label'),
+    'Loading',
+  );
+  card.layer.getAircraftRouteStatus = () => 'failed';
+  card.cards.refresh();
+  await nextTick();
+  assert.equal(card.$('.entity-card__route'), null);
+  // Out of its feed while the lookup ran: nothing is on its way any more.
+  const gone = await flight(t, {}, 'pending');
+  gone.layer.getAnalystRecords = () => [];
+  gone.cards.refresh();
+  await nextTick();
+  assert.equal(gone.cards.lost, true);
+  assert.equal(gone.$('.entity-card__route'), null);
+  // A light aircraft is never looked up, nor is a layer that looks none up.
+  const light = await flight(t);
+  assert.equal(light.$('.entity-card__route'), null);
+  const military = await show(t, 'military-flights', FLIGHT);
+  assert.equal(military.text('.entity-card__subtitle')?.length > 0, true);
+  assert.equal(military.$('.entity-card__route'), null);
 });
 
 test("a vessel's head says its flag state, IMO number, how old its position is and where it is bound", async (t) => {

@@ -688,12 +688,16 @@ const routeProgress = computed(() => {
 const routeChart = computed(() => (card.value?.kind === 'aircraft' ? routeProgress.value : null));
 // What the route line says of the craft's place on it.
 const routeShareLabel = computed(() => (routeChart.value ? t('{n}% flown', { n: formatNumber(Math.round(routeChart.value.share * 100)) }) : ''));
-// An aircraft with no route to show says so; what never flies one (an airport
-// vehicle, a ground station) and a simulated contact do not.
+// With no route to show, an aircraft's line says that its lookup runs or that
+// it found none; a failed lookup, or none, says nothing. What never flies a
+// route (an airport vehicle, a ground station) and a simulated contact have no
+// line.
 const ROUTELESS = new Set(['vehicle', 'station', 'testtransmitter']);
-const routeUnknown = computed(() => {
+const routeLookup = computed(() => {
   const current = card.value;
-  return current?.kind === 'aircraft' && current.basis === 'record' && !current.route && !current.simulated && !ROUTELESS.has(current.aircraftClass);
+  if (!current || current.route || current.simulated || ROUTELESS.has(current.aircraftClass)) return '';
+  if (current.routeStatus === 'pending') return lost.value ? '' : 'pending';
+  return current.routeStatus === 'missing' ? 'missing' : '';
 });
 
 // Each airport's city and state (or country), from its position, for the
@@ -850,7 +854,10 @@ watch(
               <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
             </p>
           </template>
-          <p v-else-if="routeUnknown && !contextNeedle" class="entity-card__route entity-card__route--unknown">{{ t('Route unknown') }}</p>
+          <p v-else-if="routeLookup && !contextNeedle" class="entity-card__route" :class="`entity-card__route--${routeLookup}`">
+            <span v-if="routeLookup === 'pending'" role="img" :aria-label="t('Loading')">…</span>
+            <template v-else>{{ t('Route unknown') }}</template>
+          </p>
           <p v-if="destination && !contextNeedle" class="entity-card__destination" :title="destination">
             <strong><UiIcon class="entity-card__destination-arrow" name="arrow_forward" :size="null" /><bdi>{{ destination }}</bdi></strong>
             <small>{{ t('Destination (as reported)') }}</small>

@@ -1760,6 +1760,23 @@ function cardPhoto(dataManager, layerId, record) {
 }
 
 /**
+ * Where the lookup of an aircraft's route stands: 'pending', 'found',
+ * 'missing' (answered, with no route) or 'failed'; null when its layer looks
+ * none up for it, or has not asked.
+ */
+function cardRouteStatus(dataManager, layerId, record) {
+  try {
+    return (
+      dataManager?.layers
+        ?.get?.(layerId)
+        ?.module?.getAircraftRouteStatus?.(text(record?.icao24)) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A reading the item's layer describes for its card (`describeReading`): a
  * value on a banded scale, or null when the layer has none for it.
  */
@@ -2072,6 +2089,11 @@ export function describeEntity(
               toAt: null,
             }
           : null,
+    // Where the lookup of that route stands, for an aircraft without one.
+    routeStatus:
+      kind.kind === 'aircraft'
+        ? cardRouteStatus(dataManager, layerId, record)
+        : null,
     observedAgeMs:
       fixAtMs !== null
         ? Math.max(0, nowMs - fixAtMs)

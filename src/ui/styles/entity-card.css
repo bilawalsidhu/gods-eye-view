@@ -373,7 +373,8 @@
   transform: translateY(-50%) rotate(90deg);
 }
 
-.entity-card__route--unknown {
+.entity-card__route--pending,
+.entity-card__route--missing {
   color: rgba(199, 214, 222, 0.6);
   font-family: inherit;
   font-size: 0.7rem;
@@ -391,8 +392,13 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   display: none;
 }
 
-/* Where a vessel reports it is bound, over what the line is. */
+/* Where a vessel reports it is bound, and what the line is: under it when
+   both do not fit in one row. */
 .entity-card__destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
   margin: 0.5rem 0 0;
 }
 
@@ -407,7 +413,6 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 }
 
 .entity-card__destination small {
-  display: block;
   line-height: 1.25;
   color: rgba(199, 214, 222, 0.6);
   font-size: 0.62rem;

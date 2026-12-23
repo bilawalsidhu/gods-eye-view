@@ -570,8 +570,8 @@ body.mobile-shell :is(.entity-card__route, .entity-card__destination) {
 }
 
 /* As tall as a route with its cities, so the buttons under it stay put when
-   the lookup answers. */
-body.mobile-shell .entity-card__route--unknown {
+   the lookup finds one. */
+body.mobile-shell .entity-card__route--pending {
   min-height: 2.1rem;
 }
 

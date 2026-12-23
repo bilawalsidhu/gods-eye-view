@@ -1551,8 +1551,12 @@ Above the buttons one line (`RouteLine.vue`) draws the route, with the plane
 at the share flown (the distance from the origin over that plus the distance
 left) only when both airports' positions and the aircraft's own are known and
 not in doubt. A scheduled route that does not fit is marked unverified there
-and carries no plane; with no route the line reads "Route unknown", except on
-an airport vehicle, a ground station and a simulated contact. A wide card
+and carries no plane. Without a route the line follows its lookup
+(`routeStatus` on the card, the layer's `getAircraftRouteStatus`): "…" while it
+runs, "Route unknown" when it answered with none, and no line when it failed or
+no route is ever looked up (a military contact, a callsign that is no
+airline's), nor on an airport vehicle, a ground station or a simulated contact.
+A card asks for the route before the type and the photo. A wide card
 hides the line when the route and altitude view is in the card; on a phone
 the line shows and that view leaves out its airports.
 A vessel's line under the name is its flag state and IMO number. The flag is
@@ -1560,7 +1564,7 @@ the record's own (`flag`, `countryCode`) or its MMSI's country digits
 (`countryCodeForMmsi` in `src/data/spotlight.js`), never shown for an aid to
 navigation, a station, a beacon or a SAR aircraft; an IMO number shows only
 when its check digit fits. The source line gives the age of the position
-(`positionEpochSec`), and the reported destination has its own line above the
+(`positionEpochSec`), and the reported destination has its own row above the
 buttons. A record that gives both ports of a voyage shows them as a route
 instead; no departure port is ever worked out from other data. MMSI, size and
 position time stay under More details.
@@ -6844,7 +6848,8 @@ photographer's credit, linked to the photo's page. Military aircraft and a conve
 never looked up. A flight lookup (type, route or photo) whose source failed
 temporarily is asked again after a 60-second cool-down while the aircraft
 stays in view or tracked; an answer, found or not, and a permanent refusal
-stay final for the session. A route belongs to the callsign it was looked up
+stay final for the session. A lookup already waiting in the queue goes to its
+front when the aircraft is tracked or its card opens. A route belongs to the callsign it was looked up
 for, so a callsign change drops the old route. See `DATA_SOURCES.md`.
 
 A selected vessel gets a photo from Wikimedia Commons, found by its IMO

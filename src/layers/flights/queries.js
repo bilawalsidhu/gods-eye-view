@@ -1360,6 +1360,17 @@ export function createQueries({
     },
 
     /**
+     * Where the lookup of an aircraft's route stands: 'pending', 'found',
+     * 'missing' (answered, with no route) or 'failed'; null when it was never
+     * asked for or is never looked up.
+     * @param {string} icao24
+     * @returns {?string}
+     */
+    getAircraftRouteStatus(icao24) {
+      return parts.enrichment._aircraftRouteStatus(icao24);
+    },
+
+    /**
      * Ask for an aircraft's type (its name, code and registration), as
      * tracking does; it lands on the record when the lookup answers.
      * @param {string} icao24
