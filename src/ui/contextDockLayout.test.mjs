@@ -622,3 +622,14 @@ test('without its search field, Context scrolls a focused card just below the he
   );
   assert.doesNotMatch(padding, /34px/);
 });
+
+test('a layer card reserves the folded height while loading or empty', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card'],
+    '<div class="view-context__cards"><div class="layer-card"></div></div>',
+  );
+  const card = css('.layer-card');
+  assert.equal(card.getPropertyValue('min-block-size'), '5.1375rem');
+  assert.equal(card.boxSizing, 'border-box');
+});

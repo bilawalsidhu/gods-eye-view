@@ -1286,7 +1286,7 @@ function openSuggested() {
       <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn" class="view-context__label">{{ t('Layers') }}</h4>
       <!-- Search status stays visible when search narrows the cards. The
            cards' box is the focus target when a row goes. -->
-      <div class="view-context__blocks" tabindex="-1">
+      <div class="view-context__blocks view-context__cards" tabindex="-1">
         <p v-if="searchStatus" class="view-context__empty" role="status">{{ searchStatus }}</p>
         <template v-for="card in layerSequence" :key="card.id">
         <!-- Radio, Space Missions and Cameras each have their own list. -->

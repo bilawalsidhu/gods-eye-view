@@ -588,3 +588,21 @@ test('two manual item layers stay open with two Smart Layers cards', async (t) =
   assert.equal(toggles.length, 4);
   for (const toggle of toggles) assert.equal(toggle.getAttribute('aria-expanded'), 'true');
 });
+
+test('a layer has its card while enabling and keeps it when ready', async (t) => {
+  const loading = {
+    ...itemsLayer('flights', 0, 0),
+    enabled: false,
+    lifecycleState: 'enabling',
+    stats: { loading: true },
+  };
+  const { view, publish } = fixture(t, () => [loading]);
+  await settle();
+  const card = () => view.host.querySelector('.layer-card[data-layer="flights"]');
+  const first = card();
+  assert.ok(first);
+  assert.match(first.textContent, /Loading|…/);
+  publish(layersOf(['flights']));
+  await settle();
+  assert.equal(card(), first);
+});

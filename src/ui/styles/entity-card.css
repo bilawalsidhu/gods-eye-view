@@ -1330,6 +1330,11 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 0.4rem;
 }
 
+.view-context__cards > .layer-card {
+  box-sizing: border-box;
+  min-block-size: 5.1375rem;
+}
+
 .view-context__block {
   padding: 0.5rem 0.6rem;
   background: rgba(255, 255, 255, 0.04);
