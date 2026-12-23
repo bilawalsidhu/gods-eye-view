@@ -14,6 +14,8 @@ import { horizonFrom } from './horizon.js';
 const finiteVector = (v) =>
   Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
 const usableGround = (m) => Number.isFinite(m) && m >= -500 && m <= 9000;
+/** The least an eye stands above the ground of its frame, metres. */
+const EYE_CLEARANCE_M = 2;
 // JSON writes negative zero as zero.
 const rounded = (n, scale) => Math.round(n * scale) / scale + 0;
 const vector = (v, scale) => ({
@@ -96,7 +98,11 @@ export function viewFrameOf(pose, groundAt = null) {
     // under the eye.
     if (groundM === null || pose.height < groundM)
       groundM = heightUnder(frame.position) ?? groundM;
-    frame.groundM = groundM ?? 0;
+    // An eye is never under the ground, whatever a coarse height says.
+    frame.groundM = Math.min(
+      groundM ?? 0,
+      rounded(pose.height - EYE_CLEARANCE_M, 1),
+    );
   }
   return isViewFrame(frame) ? frame : null;
 }

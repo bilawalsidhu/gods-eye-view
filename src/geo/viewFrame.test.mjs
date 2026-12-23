@@ -120,3 +120,18 @@ test('a frame with nothing loaded ahead uses the ground under the eye', () => {
   const surface = ({ lat }) => (Math.abs(lat - 39.74) < 0.05 ? 1600 : null);
   assert.equal(viewFrameOf(pose, surface)?.groundM, 1600);
 });
+
+for (const [name, lat, lon, eye, ground, groundM] of [
+  ['below the ellipsoid', 40.75, -73.98, -16, -15, -18],
+  ['on high ground', 39.74, -104.99, 1602, 1603, 1600],
+  ['with no ground known', 40.75, -73.98, -16, null, -18],
+]) {
+  test(`an eye is never under the ground of its frame: ${name}`, () => {
+    const frame = viewFrameOf(poseAt(lat, lon, eye, 0, -5), () => ground);
+    assert.equal(frame?.groundM, groundM);
+    const visible = viewFrameTest(frame);
+    const north = (m) => ({ lat: lat + m / 111195, lon });
+    for (const m of [300, 4000]) assert.equal(visible(north(m)), true);
+    assert.equal(visible(north(9000)), false);
+  });
+}
