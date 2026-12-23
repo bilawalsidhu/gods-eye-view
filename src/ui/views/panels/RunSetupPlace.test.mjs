@@ -278,3 +278,18 @@ test('opened again after a route, Setup starts empty and waits for From, so one 
   assert.equal(f.started.length, 1, 'To waits for its own');
   assert.equal(f.picks.length, 1);
 });
+
+test('on a touch screen the waiting pick asks to pick the place, not to click', async (t) => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  globalThis.matchMedia = (query) => ({ matches: /pointer:\s*coarse/.test(query), media: query });
+  t.after(() => {
+    if (had) Object.defineProperty(globalThis, 'matchMedia', had);
+    else delete globalThis.matchMedia;
+  });
+  const f = mount(t);
+  f.store.openSetup('route_here');
+  await settle();
+  const hint = text($('[data-place-picking]'));
+  assert.equal(/Pick From on the globe/.test(hint), true, hint);
+  assert.equal(/click/i.test(hint), false, hint);
+});

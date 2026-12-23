@@ -246,7 +246,9 @@ const modeOptions = computed(() =>
         v-show="seeingOpen"
         id="ri-seeing"
         class="ri-seeing"
-        ><p class="ri-seeing-text">{{ view.show.notes.text }}</p
+        ><p v-if="view.show.notes.text" class="ri-seeing-text">{{
+          view.show.notes.text
+        }}</p
         ><p v-if="view.show.notes.fallback" class="ri-seeing-text is-muted">{{
           view.show.notes.fallback
         }}</p
@@ -258,6 +260,26 @@ const modeOptions = computed(() =>
             :style="{ '--ri-stop': stop.colour }"
             >{{ stop.label }}</span
           ></div
+        ><template v-if="view.show.notes.key"
+          ><dl class="ri-key"
+            ><template
+              v-for="(row, index) in view.show.notes.key.rows"
+              :key="index"
+              ><dt class="ri-key-sees"
+                ><span
+                  v-if="row.swatch"
+                  class="ri-key-swatch"
+                  :style="{ '--ri-swatch': row.swatch }"
+                  aria-hidden="true"
+                ></span
+                >{{ row.sees }}</dt
+              ><dd class="ri-key-means">{{ row.means }}</dd></template
+            ></dl
+          ><p
+            v-if="view.show.notes.key.caveat"
+            class="ri-seeing-text is-muted"
+            >{{ view.show.notes.key.caveat }}</p
+          ></template
         ></div
       ></section
     ><div

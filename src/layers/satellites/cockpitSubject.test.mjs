@@ -30,6 +30,7 @@ import { createStationPanel } from './stationPanel.js';
 import { trackedStation } from './stationModels.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { reuseOnePoint } from '../../testSupport/reusedPoint.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import {
   clearFocusTarget,
@@ -1005,17 +1006,38 @@ test('on a station the Cockpit passes over every entry still counted as it', asy
   f.state._dockedCompanions = new Set();
   const iss = f.parts.rendering._pointPosition(ISS_NORAD);
   const near = { x: iss.x + 4_000, y: iss.y, z: iss.z };
-  const pointPosition = f.parts.rendering._pointPosition;
-  f.parts.rendering._pointPosition = (id) =>
-    id === GPS ? near : pointPosition(id);
+  const restoreDot = drawDotAt(f, GPS, near);
   // Both orbits at one instant put it 4 km off too, as tracking reckons.
   const restore = orbitOffset(f, GPS, 4_000);
   assert.ok(f.methods.getCockpitCompanions().includes(GPS));
   restore();
-  f.parts.rendering._pointPosition = pointPosition;
+  restoreDot();
   assert.ok(!f.methods.getCockpitCompanions().includes(GPS));
   assert.ok(!f.methods.getCockpitCompanions().includes(ISS_NORAD));
 });
+
+/**
+ * Draw `noradId`'s dot at `at`, for both of the rendering's reads
+ * (`_pointPosition` and `_pointPositionInto`).
+ * @returns {() => void} Restores the real dots.
+ */
+function drawDotAt(f, noradId, at) {
+  const rendering = f.parts.rendering;
+  const pointPosition = rendering._pointPosition;
+  const pointInto = rendering._pointPositionInto;
+  rendering._pointPosition = (id) => (id === noradId ? at : pointPosition(id));
+  rendering._pointPositionInto = (id, out) => {
+    if (id !== noradId) return pointInto(id, out);
+    out.x = at.x;
+    out.y = at.y;
+    out.z = at.z;
+    return true;
+  };
+  return () => {
+    rendering._pointPosition = pointPosition;
+    rendering._pointPositionInto = pointInto;
+  };
+}
 
 /**
  * Propagate `noradId` to `offsetM` metres east of the ISS at every instant.
@@ -1049,9 +1071,7 @@ test('an entry drawn near the station but apart from it at one instant is a sate
   // as the station, so Next must still offer it.
   const iss = f.parts.rendering._pointPosition(ISS_NORAD);
   const near = { x: iss.x + 7_000, y: iss.y, z: iss.z };
-  const pointPosition = f.parts.rendering._pointPosition;
-  f.parts.rendering._pointPosition = (id) =>
-    id === GPS ? near : pointPosition(id);
+  t.after(drawDotAt(f, GPS, near));
   t.after(orbitOffset(f, GPS, 7_000));
   assert.ok(!f.methods.getCockpitCompanions().includes(GPS));
 });
@@ -1373,13 +1393,40 @@ test('an entry 4 km off at one instant but drawn 12 km off is still a station co
   f.state._dockedCompanions = new Set();
   const iss = f.parts.rendering._pointPosition(ISS_NORAD);
   const far = { x: iss.x + 12_000, y: iss.y, z: iss.z };
-  const pointPosition = f.parts.rendering._pointPosition;
-  f.parts.rendering._pointPosition = (id) =>
-    id === GPS ? far : pointPosition(id);
+  t.after(drawDotAt(f, GPS, far));
   t.after(orbitOffset(f, GPS, 4_000));
   assert.equal(f.parts.tracking._dockedToStation(GPS), ISS_NORAD);
   assert.ok(f.methods.getCockpitCompanions().includes(GPS));
 });
+
+for (const xyz of [true, false]) {
+  test(`against one reused point (${xyz ? 'with' : 'without'} _pointPositionInto), the companions and the docked scan find what they did`, async (t) => {
+    const f = await fixture(t);
+    f.track(ISS_NORAD);
+    f.nextFrame();
+    f.methods.setCockpitSubject(String(ISS_NORAD));
+    const iss = f.parts.rendering._pointPosition(ISS_NORAD);
+    // Drawn 1 km off, and 4 km off at one instant: a companion of both.
+    t.after(drawDotAt(f, GPS, { x: iss.x + 1_000, y: iss.y, z: iss.z }));
+    t.after(orbitOffset(f, GPS, 4_000));
+    const run = () => {
+      f.state._dockedCompanions = new Set();
+      const companions = f.methods.getCockpitCompanions();
+      f.state._lastDockedScanMs = -Infinity;
+      const changed = f.parts.labels._refreshDockedCompanions(Date.now() + 1e9);
+      return {
+        companions: [...companions].sort((a, b) => a - b),
+        docked: [...f.state._dockedCompanions].sort((a, b) => a - b),
+        changed,
+      };
+    };
+    const want = run();
+    assert.ok(want.companions.includes(GPS), 'a companion is found');
+    assert.ok(want.docked.includes(GPS), 'the docked scan finds it');
+    reuseOnePoint(f.parts.rendering, { xyz });
+    assert.deepEqual(run(), want);
+  });
+}
 
 test('a satellite drawn 1 km off a non-station ride is not a companion', async (t) => {
   const f = await fixture(t);
@@ -1388,9 +1435,7 @@ test('a satellite drawn 1 km off a non-station ride is not a companion', async (
   f.methods.setCockpitSubject(String(GPS));
   const gps = f.parts.rendering._pointPosition(GPS);
   const near = { x: gps.x + 1000, y: gps.y, z: gps.z };
-  const pointPosition = f.parts.rendering._pointPosition;
-  f.parts.rendering._pointPosition = (id) =>
-    id === COMPANION ? near : pointPosition(id);
+  t.after(drawDotAt(f, COMPANION, near));
   f.state._lastDockedScanMs = -Infinity;
   f.parts.labels._refreshDockedCompanions(Date.now() + 1e9);
   assert.ok(

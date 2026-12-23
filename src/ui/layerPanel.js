@@ -6,7 +6,12 @@ import {
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
 import { layerFeedState } from '../data/feedState.js';
-import { FEED_STATE_LABEL_KEYS, staleAgeMs } from './layerRowState.js';
+import {
+  FEED_STATE_LABEL_KEYS,
+  cappedShown,
+  formatCappedCounts,
+  staleAgeMs,
+} from './layerRowState.js';
 import { ageChipText, updatedAgoText } from './dataAge.js';
 import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
 import { createWorldAgeWatch } from './worldAgeWatch.js';
@@ -311,30 +316,41 @@ export function controlsKeyColors(controls) {
   );
 }
 
-/** Qualify a loaded count when it does not mean items currently on screen. */
-function layerCountText(stats) {
-  if (typeof stats.countLabel === 'string' && stats.countLabel.trim())
-    return stats.countLabel;
-  return stats.count ? formatCount(stats.count) : '—';
+function cappedCountText(stats) {
+  // The old rows stay on screen while live and replay hand over.
+  if (Number.isFinite(stats.atMs) !== Number.isFinite(stats.appliedAtMs))
+    return '';
+  // Only the snapshot's own total describes the same poll as its rows.
+  const total = stats.totalCount;
+  const shown = cappedShown(stats, total);
+  if (shown === null) return '';
+  return t('{shown} of {total}', formatCappedCounts(shown, total));
 }
 
 /**
  * A row's count. Outside English a count phrase ("24 nearby · 2 on screen")
- * gets its own line (`countLine`), or it squeezes a longer translated name to
- * a word per line. "—" is marked `empty` so a wide status chip can replace it
- * (radio.css).
+ * gets its own line (`countLine`), or it squeezes a longer translated name to a
+ * word per line. "—" is marked `empty` so a wide status chip can replace it
+ * (radio.css). An enabled capped layer (`stats.capped`) counts what it shows of
+ * its own `totalCount` (`cap`), and its hint takes its own line in every
+ * locale; a status chip never hides that hint, which keeps its last value
+ * through a refresh.
  * @param {object} stats Layer stats.
- * @returns {{text: string, empty: boolean, countLine: boolean}}
+ * @param {{enabled?: boolean}} [options]
+ * @returns {{text: string, empty: boolean, countLine: boolean, cap: boolean}}
  */
-export function presentLayerCount(stats = {}) {
-  const text = layerCountText(stats);
+export function presentLayerCount(stats = {}, { enabled = true } = {}) {
+  const label =
+    typeof stats.countLabel === 'string' && stats.countLabel.trim()
+      ? stats.countLabel
+      : '';
+  const hint = !label && enabled ? cappedCountText(stats) : '';
+  const text = label || hint || (stats.count ? formatCount(stats.count) : '—');
   return {
     text,
     empty: text === '—',
-    countLine:
-      getLocale() !== 'en' &&
-      typeof stats.countLabel === 'string' &&
-      /\d/.test(stats.countLabel),
+    countLine: getLocale() !== 'en' && (Boolean(hint) || /\d/.test(label)),
+    cap: Boolean(hint),
   };
 }
 
@@ -424,6 +440,7 @@ const RECENT_IMAGERY_ID = 'recent-imagery';
 export class LayerPanel {
   constructor({
     getLayers,
+    getLayer,
     isEnabled,
     setEnabled,
     setLayerParams,
@@ -439,6 +456,9 @@ export class LayerPanel {
     this.finder = this._ownFinder;
     this.weatherClock = weatherClock;
     this.getAll = getLayers;
+    // One layer's row (as `getLayers` gives it, null for none), when the
+    // owner can make one alone: a paint then makes only the rows it presents.
+    this._getLayer = typeof getLayer === 'function' ? getLayer : null;
     this.isEnabled = isEnabled;
     this.setEnabled = setEnabled;
     this.setLayerParams = setLayerParams;
@@ -814,7 +834,11 @@ export class LayerPanel {
       return;
     }
     this._stale = null;
-    const layers = new Map(this.getAll().map((layer) => [layer.id, layer]));
+    // The rows it presents, each made alone when the owner can; else all,
+    // made at once. A row not presented anew shows the view it has.
+    const layers = this._getLayer
+      ? null
+      : new Map(this.getAll().map((layer) => [layer.id, layer]));
     // Each list renders its own rows: Data Layers, and any group's own list.
     const lists = new Map([[null, []]]);
     for (const id of this._groupContainers.keys()) lists.set(id, []);
@@ -822,11 +846,14 @@ export class LayerPanel {
       let item;
       if (row.heading) item = { key: row.key, heading: t(row.heading) };
       else {
-        const layer = layers.get(row.id);
-        if (
-          layer &&
-          (!present || present.has(row.id) || !this._rowViews.has(row.id))
-        ) {
+        const fresh =
+          !present || present.has(row.id) || !this._rowViews.has(row.id);
+        const layer = !fresh
+          ? null
+          : layers
+            ? layers.get(row.id)
+            : this._getLayer(row.id);
+        if (layer) {
           const world = Number.isFinite(layer.stats?.atMs);
           const { result, showsAge, dueAt } = collectShownAges(
             () => this._presentRow(row, layer),
@@ -987,7 +1014,9 @@ export class LayerPanel {
         ? null
         : presentMapSwatch(layer.mapSwatch),
       auto,
-      count: row.count ? presentLayerCount(layer.stats) : null,
+      count: row.count
+        ? presentLayerCount(layer.stats, { enabled: Boolean(layer.enabled) })
+        : null,
       toggle,
       meta: this._buildMetaText(layer),
       controls,

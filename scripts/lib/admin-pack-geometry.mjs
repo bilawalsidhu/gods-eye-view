@@ -1,10 +1,12 @@
+import { douglasPeucker } from '../../src/sources/featureGeometry.js';
+
 // ── geometry ────────────────────────────────────────────────────────────
 
 const EARTH_RADIUS_KM = 6371;
 const toRad = (d) => (d * Math.PI) / 180;
 
 /** Spherical ring area (km²); matches src/data/naturalEarthRegions.js. */
-function ringAreaKm2(ring) {
+export function ringAreaKm2(ring) {
   const n = ring.length;
   if (n < 3) return 0;
   let sum = 0;
@@ -18,67 +20,21 @@ function ringAreaKm2(ring) {
 }
 
 /** Signed planar (shoelace) area: positive counter-clockwise in lon/lat. */
-function signedArea(ring) {
+export function signedArea(ring) {
   let sum = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
     sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
   return sum / 2;
 }
 
-function segDist(p, a, b) {
-  let [x, y] = p;
-  const [x1, y1] = a;
-  const [x2, y2] = b;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  if (dx !== 0 || dy !== 0) {
-    const t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy);
-    if (t > 1) {
-      x -= x2;
-      y -= y2;
-      return Math.hypot(x, y);
-    }
-    if (t > 0) {
-      x -= x1 + dx * t;
-      y -= y1 + dy * t;
-      return Math.hypot(x, y);
-    }
-  }
-  return Math.hypot(x - x1, y - y1);
-}
-
-/** Iterative Douglas-Peucker over an open point list. */
-function douglasPeucker(points, tolerance) {
-  if (points.length <= 2) return points.slice();
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const stack = [[0, points.length - 1]];
-  while (stack.length) {
-    const [first, last] = stack.pop();
-    let maxDist = 0;
-    let index = -1;
-    for (let i = first + 1; i < last; i++) {
-      const d = segDist(points[i], points[first], points[last]);
-      if (d > maxDist) {
-        maxDist = d;
-        index = i;
-      }
-    }
-    if (maxDist > tolerance && index !== -1) {
-      keep[index] = 1;
-      stack.push([first, index], [index, last]);
-    }
-  }
-  return points.filter((_, i) => keep[i]);
-}
-
 /**
  * Simplify a closed ring to an OPEN rounded ring. The ring is split at its
  * farthest vertex from the start so Douglas-Peucker has two anchored halves
  * (a closed ring has no chord to measure against). Returns null when fewer
- * than the configured minimum of distinct vertices survive.
+ * than `minVertices` distinct vertices survive (four by default; a pack that
+ * keeps triangles passes three).
  */
-function simplifyRing(ring, tolerance, decimals, minVertices) {
+function simplifyRing(ring, tolerance, decimals, minVertices = 4) {
   let open = ring.slice();
   const first = open[0];
   const last = open[open.length - 1];
@@ -122,7 +78,7 @@ function simplifyRing(ring, tolerance, decimals, minVertices) {
  * area floors (the largest part always stays), orient outers
  * counter-clockwise and holes clockwise, sort parts by area descending.
  */
-function simplifyPolygons(polygons, params, tolerance, decimals) {
+export function simplifyPolygons(polygons, params, tolerance, decimals) {
   const minVertices = params.minRingVertices ?? 4;
   const parts = [];
   for (const poly of polygons) {
@@ -155,7 +111,7 @@ function simplifyPolygons(polygons, params, tolerance, decimals) {
  * and a fifth of the minimum tolerance, or failing that unsimplified at two
  * more decimals; the caller records `d`.
  */
-function unitTolerance(polygons, params) {
+export function unitTolerance(polygons, params) {
   const sourceArea = polygons.reduce(
     (sum, poly) => sum + ringAreaKm2(poly[0]),
     0,
@@ -169,7 +125,7 @@ function unitTolerance(polygons, params) {
   );
 }
 
-function simplifyUnit(polygons, params) {
+export function simplifyUnit(polygons, params) {
   const tolerance = unitTolerance(polygons, params);
   const coarse = simplifyPolygons(polygons, params, tolerance, params.decimals);
   if (coarse.length) return { polygons: coarse, decimals: params.decimals };
@@ -206,17 +162,19 @@ function encodeRing(ring, decimals) {
   return out;
 }
 
-function encodeUnit({ polygons, decimals }) {
+export function encodeUnit({ polygons, decimals }) {
   return polygons.map((poly) => poly.map((ring) => encodeRing(ring, decimals)));
 }
 
-function geojsonPolygons(geometry) {
+/** Returns the polygons of a GeoJSON Polygon or MultiPolygon, or an empty list for any other geometry. */
+export function geojsonPolygons(geometry) {
   if (geometry?.type === 'Polygon') return [geometry.coordinates];
   if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
   return [];
 }
 
-function bboxOf(polygons) {
+/** The [west, south, east, north] box around the outer rings of `polygons` (lon/lat). */
+export function bboxOf(polygons) {
   let w = Infinity;
   let s = Infinity;
   let e = -Infinity;
@@ -230,14 +188,3 @@ function bboxOf(polygons) {
     }
   return [w, s, e, n];
 }
-
-export {
-  ringAreaKm2,
-  signedArea,
-  simplifyPolygons,
-  unitTolerance,
-  simplifyUnit,
-  encodeUnit,
-  geojsonPolygons,
-  bboxOf,
-};

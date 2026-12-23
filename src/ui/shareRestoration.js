@@ -174,9 +174,12 @@ export class ShareRestoration {
     applyFollowOffset = null,
     syncTrackedCard = null,
     startLayers = [],
+    keepClearedStartLayers = () => false,
   }) {
     // The layers a bare address starts with; a link names its own.
     this._startLayers = startLayers;
+    // () => boolean: whether start layers the user switched off stay off.
+    this._keepClearedStartLayers = keepClearedStartLayers;
     Object.assign(this, {
       viewer,
       navigation,
@@ -522,6 +525,7 @@ export class ShareRestoration {
         this.shareLinkManager,
         {
           onDurableStateChange: (state) => this.syncModels3d(state),
+          keepClearedStartLayers: this._keepClearedStartLayers,
           onTrackingRestoreStatus: (result) =>
             this._handleShareTrackingRestoreStatus(result),
         },
@@ -541,7 +545,8 @@ export class ShareRestoration {
         shareCreatedAtMs: this._initialShareState?.sharedAtMs ?? null,
         // A link restores what it carries; a bare address is a clean start
         // with the default layers. Saved layer choices never come back on
-        // their own, so clearing the address always resets the view.
+        // their own, so clearing the address always resets the view. With
+        // Smart Layers off, the start layers the user cleared stay off.
         allowLocalState: false,
         startLayerIds: this._initialShareState ? [] : this._startLayers,
         ...(this._initialShareState?.layerOrigin
