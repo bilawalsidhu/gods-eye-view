@@ -6044,7 +6044,7 @@ function summarizeSpotlightForModel(state, areaId = null) {
   };
 }
 
-function areaCoversTarget(area, target) {
+export function areaCoversTarget(area, target) {
   if (!target) return true;
   // `null` explicitly represents a global snapshot (every vessel).
   if (area === null) return true;

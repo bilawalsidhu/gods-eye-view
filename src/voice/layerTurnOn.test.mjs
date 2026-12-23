@@ -666,6 +666,63 @@ test('a flights count over a country carries the live feed count inside the same
   runner.dispose();
 });
 
+test('a regional feed whose circle holds the whole country gives its count beside the loaded one', async () => {
+  // Over Switzerland the feed has three aircraft; the layer, last loaded
+  // around Paris, has one of them.
+  const feed = [
+    ['geneva', 46.2, 6.15],
+    ['bern', 46.95, 7.45],
+    ['zurich', 47.4, 8.5],
+    ['milan', 45.46, 9.19],
+  ].map(([id, latitude, longitude]) => ({ id, latitude, longitude }));
+  const flights = fakeLayer('flights', 'Flights', {
+    getStats: regionalStats(48.75, 2.25),
+    getAnalystRecords: () => [{ id: 'geneva', lat: 46.2, lon: 6.15 }],
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: {
+        getSnapshot: async () => ({
+          source: 'test',
+          coverage: '250nm regional fallback',
+          freshness: 'live',
+          observedAtMs: Date.now(),
+          records: feed,
+        }),
+      },
+      places: {
+        resolve: async () => ({
+          name: 'Switzerland',
+          point: { lat: 46.8182, lon: 8.2275 },
+          bounds: { west: 5.96, south: 45.82, east: 10.49, north: 47.81 },
+          types: ['country', 'political'],
+        }),
+      },
+      outlines: createBundledOutlineService(),
+    },
+  });
+  const counted = withToolCatalog(runner, async () => catalog);
+  const answer = await counted('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Switzerland' },
+  });
+  assert.equal(answer.count, 1, answer.error);
+  assert.equal(answer.coverage.note, 'the flights layer loads by viewport');
+  assert.equal(answer.liveFeed?.count, 3);
+  assert.equal(
+    answer.liveFeed.countedOver,
+    'the Natural Earth outline of Switzerland, the area asked about',
+  );
+  assert.match(
+    answer.liveFeed.summary,
+    /regional feed: 250nm regional fallback/,
+  );
+  runner.dispose();
+});
+
 test('a flights count inside an outline its load covers is whole: no note, no feed asked', async () => {
   const loaded = { count: 3, lastUpdate: Date.now() };
   for (const [load, getStats] of [
