@@ -90,6 +90,10 @@ test('an unknown part name or a part that is not a function is refused', () => {
       }),
     { name: 'TypeError', message: /catalog returned no part/ },
   );
+  assert.throws(
+    () => createCctvLayer({ services, source, parts: { state: () => null } }),
+    { name: 'TypeError', message: /state returned no part/ },
+  );
   // No replacements at all, null as much as absent.
   assert.equal(
     typeof createCctvLayer({ services, source, parts: null }).getStats,

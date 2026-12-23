@@ -85,16 +85,15 @@ export function createCctvLayer({
       ? replacements[name]
       : CCTV_PART_FACTORIES[name];
   // A replacement's part is checked; the layer's own factories return theirs.
-  const made = (name, part) => {
-    if (
-      Object.hasOwn(replacements, name) &&
-      (part === null || typeof part !== 'object')
-    )
+  const make = (name, args) => {
+    const replaced = Object.hasOwn(replacements, name);
+    const part = factoryOf(name)(args);
+    if (replaced && (part === null || typeof part !== 'object'))
       throw new TypeError(`Camera layer part ${name} returned no part`);
     return part;
   };
-  const build = (name) => made(name, factoryOf(name)(context));
-  const state = made('state', factoryOf('state')({ services }));
+  const build = (name) => make(name, context);
+  const state = make('state', { services });
   const parts = {};
   const context = { state, services, parts, source, presentation };
   parts.drawSets = build('drawSets');
