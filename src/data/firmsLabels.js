@@ -10,6 +10,13 @@ import { FRP_RAMP, hexToRgb } from './firmsIntensity.js';
 export const FIRMS_AMBIENT_COHORT_LIMIT = 18;
 export const FIRMS_OVERLAY_SOURCE_ID = 'firms';
 
+export function isFireDetectionKey(key) {
+  return (
+    typeof key === 'string' &&
+    (key.startsWith('firms:') || key.startsWith('conae-goes:'))
+  );
+}
+
 /** Refetch-stable identity for one FIRMS detection, including its source feed. */
 export function fireDetectionKey(fire) {
   const lat = Number.isFinite(fire?.lat) ? fire.lat.toFixed(4) : 'x';

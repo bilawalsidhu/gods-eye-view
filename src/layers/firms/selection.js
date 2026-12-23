@@ -2,6 +2,7 @@ import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
+  isFireDetectionKey,
 } from '../../data/firmsLabels.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
@@ -163,7 +164,7 @@ export function createSelection({
    */
   function pickById(id) {
     const key = String(id ?? '');
-    if (!layerState._enabled || !key.startsWith('firms:')) return false;
+    if (!layerState._enabled || !isFireDetectionKey(key)) return false;
     const [fire] = components.ingestion.firesWithKeys(new Set([key]));
     if (!fire) return false;
     if (fire !== layerState._selectedFire) selectFire(fire);

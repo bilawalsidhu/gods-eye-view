@@ -12,6 +12,7 @@ import { fireId } from './model.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
+  isFireDetectionKey,
   formatFrpMw,
 } from '../../data/firmsLabels.js';
 import {
@@ -174,7 +175,7 @@ export function createQueries({
         )
       : '';
     const confidence = numericConfidence(fire);
-    record.confidence = confidence ?? confidenceWord;
+    record.confidence = confidence ?? (confidenceWord || null);
     Object.defineProperty(record, 'presentation', {
       enumerable: false,
       value: {
@@ -343,7 +344,7 @@ export function createQueries({
     // identifies the observed fire even when another fire shares its position.
     getContextRecord(key) {
       const sprite = key.startsWith('firms-');
-      if (!sprite && !key.startsWith('firms:')) return undefined;
+      if (!sprite && !isFireDetectionKey(key)) return undefined;
       if (!layerState._enabled) return null;
       if (sprite) {
         const fire = layerState._pickIndexById.get(key);
