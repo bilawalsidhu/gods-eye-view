@@ -1,13 +1,15 @@
 # Bundled 3D Models
 
-Every 3D model shipped in this directory but two is one of the project's procedural
+Every 3D model shipped in this directory but five is one of the project's procedural
 fleet models under [`fleet/`](fleet/): aircraft, helicopters, ships, buoys,
 transit and rail vehicles, rockets, and a few other airborne and ground objects. They
 are generated from code by the project maintainers, contain no third-party
 artwork, and are covered by the repository's [MIT license](../../LICENSE)
 like the source code. The exceptions are the two space stations: NASA's model
 of the ISS, described in [its own section](#the-iss-model-issglb) below, and
-the project's own Tiangong model, [after it](#the-tiangong-model-tiangongglb).
+the project's own Tiangong model, [after it](#the-tiangong-model-tiangongglb), and
+the three detailed Starship models the live Starship card flies,
+[at the end](#the-starship-models-starship).
 
 | Path | What it holds |
 |---|---|
@@ -119,3 +121,25 @@ nears the station.
   `src/layers/satellites/tiangongJoints.js`): two Tianhe wing drives, four
   lab wing alpha + beta pairs, the antenna gimbal, seven joints per arm, two
   drives per ship, six dock markers.
+
+## The Starship models (`starship/`)
+
+`starship_ship.glb` (52.1 m), `super_heavy.glb` (72.3 m) and `starship.glb` (the
+full stack, 124.4 m) are "SpaceX Starship Block 3" by **Clarence365**
+([Sketchfab](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2)),
+licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the credit
+shows on the Starship card and in Data attribution. They are not MIT-licensed
+with the code.
+
+- **Changes:** from the author's `.blend` (opened with `--factory-startup
+  --disable-autoexec`): geometry nodes applied, the Raptor engines decimated to
+  15 % and other meshes over 30k faces to 35 %, the ship and booster exported
+  apart and together, turned into the fleet frame (nose toward glTF −X, heat
+  shield toward glTF −Y, +Y up, origin at the bounding-box centre, found from the
+  tile material), scaled to the published lengths, then recompressed with
+  glTF Transform (`optimize --compress meshopt --texture-compress webp`,
+  textures 1024 px for the ship, 512 px for the others).
+- **Size:** 46k, 143k and 189k faces; 1.3, 2.8 and 3.6 MB.
+- **Used by:** `src/starship/live.js`, which poses them with the model axes in
+  `src/starship/sim.js` (`modelAxes`): nose −Y and heat shield −Z once the
+  renderer has turned the file Z-up.
