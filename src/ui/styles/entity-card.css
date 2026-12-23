@@ -2051,6 +2051,18 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 2px;
   color: #36dcff;
 }
+.areas-row__thumbnail {
+  flex: none;
+  width: 54px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.areas-row__warning {
+  flex: none;
+  font-size: 16px;
+  color: var(--warning, #ffb547);
+}
 .areas-row--hidden .areas-row {
   opacity: 0.5;
 }

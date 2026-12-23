@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { formatDistanceText } from '../../../data/distanceFormat.js';
+import { importAccept } from '../../importAccept.js';
 import { useDisplayStore } from '../../stores/display.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -13,6 +14,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 const display = useDisplayStore();
 const { geoImport } = storeToRefs(display);
 const picker = ref(null);
+const takesPictures = computed(() => geoImport.value?.takesPictures === true);
 
 // The picker opens once the file import has presented itself, so a pick
 // always has somewhere to go.
@@ -101,7 +103,7 @@ function pick() {
       <UiIcon class="pp-icon" name="upload_file" :size="null" />
       <span class="pp-label">{{ t('Import') }}</span>
     </UiButton>
-    <input ref="picker" type="file" id="geo-import-input" accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg" multiple hidden @change="pick" :aria-label="t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')">
+    <input ref="picker" type="file" id="geo-import-input" :accept="importAccept(takesPictures)" multiple hidden @change="pick" :aria-label="takesPictures ? t('Choose map files or pictures') : t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')">
     <!-- The live line says what the card says, for a screen reader only. -->
     <span class="draw-hint geo-import-hint" id="geo-import-hint" aria-live="polite"><span v-if="over" class="geo-import-hint__spoken">{{ overText }}</span><template v-else>{{ geoImport?.hint ?? '' }}</template></span>
     <section v-if="over" ref="card" class="geo-import-over" data-geo-import-over role="group" aria-labelledby="geo-import-over-title" aria-describedby="geo-import-hint">

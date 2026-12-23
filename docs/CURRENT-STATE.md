@@ -1152,6 +1152,16 @@ point and when the page goes. The returned `areas.setAttention(on)` shows a smal
 tab ("something new here") until the application clears it; the tab's
 accessible name then ends ", with something new". The standalone shell
 passes no section, so the page and tab look as before.
+`importPictures` lets an application take pictures that carry no place (PNG,
+JPEG, WebP; at most 50 MiB, 16 megapixels and 8,192 pixels a side, read from
+the header before anything decodes them) and put them on the map itself: Import
+then takes them by pick, drop and paste (not into a text field), each is a row
+under Context ▸ Areas' summary with the application's thumbnail, note and
+warning, and its page is the application's component. Show/hide, Fly to and
+Remove work as for a file once it has a place, and `keep` stores the
+application's `state` with it. The contract is on `createApplicationTools`
+(`src/app/tools.js`). The standalone shell passes none, so pictures are refused
+as before.
 `areaLayerDetail(layerId)` shapes an opened row of What's inside now:
 `{ fields?, row? }` splits the layer's items into bars (starting on a field marked
 `start`, else the first) and says how an item

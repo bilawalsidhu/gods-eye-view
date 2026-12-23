@@ -5707,5 +5707,13 @@
   "Converted from {system}": "הומר מ-{system}",
   "Details from the file · first {kept} of {count}": "פרטים מהקובץ · {kept} הראשונים מתוך {count}",
   "Hidden in windows 640px tall or less": "מוסתר בחלונות בגובה 640px או פחות",
+  "{count} pictures": {
+    "one": "{count} תמונה",
+    "two": "{count} תמונות",
+    "other": "{count} תמונות"
+  },
+  "Choose map files or pictures": "בחירת קובצי מפה או תמונות",
+  "Only PNG, JPEG and WebP pictures can be added.": "ניתן להוסיף רק תמונות PNG, JPEG ו-WebP.",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "התמונה גדולה מדי: עד 16 מגה-פיקסל ו-8,192 פיקסלים לכל צד.",
   "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "ההרצה נמשכה יותר מ-{minutes} דקות והופסקה. אפשר לנסות שוב, או להריץ על אזור קטן יותר."
 }

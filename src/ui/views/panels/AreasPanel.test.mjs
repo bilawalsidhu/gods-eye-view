@@ -878,3 +878,64 @@ test('a converted file’s group says what it was converted from', async (t) => 
     $('[data-area-group="import-1"] .areas-group__head + [data-area-group-converted]'),
   );
 });
+
+const pictureFile = (id, { points = [], ...row } = {}) => ({
+  id,
+  name: `${id}.jpg`,
+  visible: true,
+  features: [],
+  picture: { drawing: { points: () => points } },
+  row: { note: 'Not placed yet', warning: null, thumbnail: null, ...row },
+});
+
+test('a picture the application places has a row of its own, and its page is the application’s', async (t) => {
+  const { display, calls, areas } = mount(t);
+  const Page = { props: ['file'], render: (page) => h('p', { id: 'host' }, page.file.name) };
+  areas.setPicturePage(Page);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    takesPictures: true,
+    files: [
+      pictureFile('import-1'),
+      pictureFile('import-2', { points: [[1, 2, 0]], warning: 'Weak' }),
+    ],
+  });
+  await settle();
+  assert.match($('[data-areas-picker]').accept, /\.png,\.jpg,\.jpeg,\.webp$/);
+  assert.equal($('[data-areas-empty]'), null);
+  assert.match($('[data-areas-summary]').textContent, /2 pictures/);
+  const rows = $$('[data-area-pictures] > li');
+  assert.match(rows[0].textContent, /Not placed yet/);
+  assert.equal(rows[0].querySelector('[data-area-visibility]'), null);
+  assert.equal(rows[0].querySelector('.areas-row__warning'), null);
+  assert.equal(
+    rows[1].querySelector('.areas-row__warning').getAttribute('aria-label'),
+    'Weak',
+  );
+  rows[1].querySelector('[data-area-visibility]').click();
+  assert.deepEqual(calls.at(-1), ['toggleGeoImport', 'import-2']);
+  rows[0].querySelector('[data-area-picture]').click();
+  await settle();
+  assert.equal($('#host').textContent, 'import-1.jpg');
+  // Removed while its page is open: the list is back.
+  display.publishGeoImport({ rows: [], hint: '', files: [] });
+  await settle();
+  assert.equal(areas.openId, null);
+  assert.ok($('[data-areas-empty]'));
+});
+
+test('Remove mode ticks a picture and removes it with the files', async (t) => {
+  const { display, calls } = mount(t);
+  display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  $('[data-area-picture]').click();
+  await settle();
+  $('[data-areas-remove]').click();
+  await settle();
+  assert.equal($('[data-areas-ask-file]').textContent, 'import-1.jpg');
+  $('[data-areas-confirm-remove]').click();
+  assert.deepEqual(calls.at(-1), ['removeGeoImport', 'import-1']);
+});
