@@ -60,14 +60,16 @@ const CCTV_PART_FACTORIES = Object.freeze({
  *
  * `parts` replaces parts by name (`catalog`, `lifecycle`, `rendering`…): each
  * replacement is called with the layer's context in place of the part's own
- * factory, which it may call and extend.
+ * factory, which it may call and extend; `state` is called with `{ services }`,
+ * as its own factory is. A replacement returns its part, an object.
  */
 export function createCctvLayer({
   services,
   source,
   presentation = null,
-  parts: replacements = {},
+  parts: given = null,
 }) {
+  const replacements = given ?? {};
   if (!CCTV_SOURCE_METHODS.every((key) => typeof source?.[key] === 'function'))
     throw new TypeError('A camera source is required');
   for (const [name, factory] of Object.entries(replacements)) {
@@ -82,8 +84,17 @@ export function createCctvLayer({
     Object.hasOwn(replacements, name)
       ? replacements[name]
       : CCTV_PART_FACTORIES[name];
-  const build = (name) => factoryOf(name)(context);
-  const state = factoryOf('state')({ services });
+  // A replacement's part is checked; the layer's own factories return theirs.
+  const made = (name, part) => {
+    if (
+      Object.hasOwn(replacements, name) &&
+      (part === null || typeof part !== 'object')
+    )
+      throw new TypeError(`Camera layer part ${name} returned no part`);
+    return part;
+  };
+  const build = (name) => made(name, factoryOf(name)(context));
+  const state = made('state', factoryOf('state')({ services }));
   const parts = {};
   const context = { state, services, parts, source, presentation };
   parts.drawSets = build('drawSets');

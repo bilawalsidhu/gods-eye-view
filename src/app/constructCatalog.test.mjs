@@ -518,11 +518,13 @@ test('a host builds the CCTV layer itself with the arguments the catalog would u
   const signal = new AbortController();
   t.after(() => signal.abort());
   let seen = null;
+  const presentation = { markerMode: 'glow' };
   const sources = fixtureSources([], []);
   const catalog = createApplicationCatalog({
     sources,
     signal: signal.signal,
     surface: fixtureSurface(signal.signal),
+    layerPresentation: { cctv: presentation },
     layerFactories: {
       cctv: (args) => {
         seen = args;
@@ -532,7 +534,7 @@ test('a host builds the CCTV layer itself with the arguments the catalog would u
   });
   assert.equal(seen.source, sources.cctv);
   assert.ok(seen.surface);
-  assert.ok(Object.hasOwn(seen, 'presentation'));
+  assert.equal(seen.presentation, presentation);
   assert.ok(Object.hasOwn(seen, 'placementProvider'));
   assert.equal(catalog.get('cctv')?.id, 'cctv');
 });
