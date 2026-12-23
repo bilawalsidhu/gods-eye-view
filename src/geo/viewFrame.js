@@ -14,7 +14,7 @@ import { horizonFrom } from './horizon.js';
 const finiteVector = (v) =>
   Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
 const usableGround = (m) => Number.isFinite(m) && m >= -500 && m <= 9000;
-/** The least an eye stands above the ground of its frame, metres. */
+/** About the least an eye stands above the ground of its frame, metres. */
 const EYE_CLEARANCE_M = 2;
 // JSON writes negative zero as zero.
 const rounded = (n, scale) => Math.round(n * scale) / scale + 0;
