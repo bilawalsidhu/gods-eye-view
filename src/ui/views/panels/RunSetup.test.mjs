@@ -58,7 +58,7 @@ function mount(t, { controls = [], geometry = ['polygon'], setupPanel } = {}) {
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
     ...(setupPanel ? { setupPanel } : {}),
   });
-  // As Next pass of a satellite: only the place's centre counts.
+  // As Satellite overhead pass: only the place's centre counts.
   registry.register({
     workflowId: 'next_pass',
     tool: 'find_ships',
@@ -732,7 +732,7 @@ test('shows Buffer for a drawn area, a line and a point, not for the view', asyn
   assert.equal(bufferSlider(), null, 'the view has none');
 });
 
-test('Buffer is hidden for Next pass of a satellite', async (t) => {
+test('Buffer is hidden for Satellite overhead pass', async (t) => {
   const { store, setPlaces } = mount(t);
   setPlaces([VIEW, AREA_A]);
   store.publishScopes([VIEW, AREA_A]);

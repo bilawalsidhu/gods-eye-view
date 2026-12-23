@@ -716,7 +716,7 @@ export async function candidatesFor(args, services, signal) {
 
 export const nextSatellitePass = defineTool({
   name: 'next_satellite_pass',
-  title: 'Next pass of a satellite',
+  title: 'Satellite overhead pass',
   description:
     'When a satellite next rises over an observer, with rise, peak and set ' +
     'times, peak elevation, rise direction and naked-eye visibility. Defaults ' +

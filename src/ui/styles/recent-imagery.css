@@ -584,6 +584,39 @@ html:not([lang='en'])
   font: 9px var(--font-mono);
   text-align: center;
 }
+/* A preset's colour key: swatch, what you see, what it is. The names line up
+   in one column, up to half the width, and long ones wrap. */
+.recent-imagery-readout .ri-key {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  gap: 5px 8px;
+  margin: 0;
+}
+.recent-imagery-readout .ri-key-sees {
+  display: flex;
+  gap: 8px;
+  color: rgba(199, 214, 222, 0.7);
+  font: 9px/15px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.recent-imagery-readout .ri-key-swatch {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-top: 2.5px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 2px;
+  background: var(--ri-swatch);
+}
+.recent-imagery-readout .ri-key-means {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font: 10.5px/15px var(--font-sans);
+  overflow-wrap: anywhere;
+}
 /* The kind switch (optical and the kinds an app registered): full width,
    one equal column per kind, first under the run title. */
 .recent-imagery-readout .ri-kind {

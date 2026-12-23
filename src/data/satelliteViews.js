@@ -18,6 +18,7 @@ const ISS_NAME = /^ISS\b/i;
 const SUBJECT_NAMES = Object.keys(manifest.subjects);
 const SHEET = Object.freeze({
   image: `/sprites/${manifest.image}?v=${manifest.revision}`,
+  halfImage: `/sprites/${manifest.halfImage}?v=${manifest.revision}`,
   cellPx: manifest.cellPx,
   columns: manifest.columns,
   rows: manifest.rows,
@@ -156,6 +157,7 @@ export function registerSatelliteViews(
     drawPort.views(SATELLITE_VIEWS.id, {
       ...sheet,
       image: resolveAsset(sheet.image),
+      halfImage: resolveAsset(sheet.halfImage),
     });
     registered.add(drawPort);
   }

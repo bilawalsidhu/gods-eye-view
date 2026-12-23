@@ -423,7 +423,7 @@ The Weather layers use the separate frame and snapshot sources above.
 `createApplicationControls` accepts an Inspector override in
 `services.fetchSpotWeather` with the same contract.
 
-`createApplicationTools` accepts `smartLayers`: omit it for Core defaults, pass `false` to disable Smart Layers completely (hiding the Data Layers switch and `AUTO` chips), or pass a host configuration object:
+`createApplicationTools` accepts `smartLayers`: omit it for Core defaults, pass `false` to disable Smart Layers completely (hiding the Data Layers switch and `AUTO` chips; such a host also passes `smartLayers: false` to `createApplicationControls`, so the start layers the user cleared stay off), or pass a host configuration object:
 
 ```ts
 smartLayers?: false | {

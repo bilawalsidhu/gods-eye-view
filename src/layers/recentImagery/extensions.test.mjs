@@ -201,6 +201,87 @@ test('a bad hint, group or swatch is refused', () => {
     );
 });
 
+const KEY = {
+  rows: [
+    { swatch: '#e6e6e6', sees: 'Bright', means: 'Rough: ships, buildings' },
+    { swatch: '#1c1c1c', sees: 'Dark', means: 'Smooth: calm water' },
+  ],
+  caveat: 'Sees through cloud.',
+};
+const RAMP_RECIPE = {
+  type: 'bands',
+  op: 'nd',
+  bands: ['nir', 'red'],
+  ramp: [
+    [-1, '#2b6cb0'],
+    [1, '#1a9641'],
+  ],
+};
+const registerDisplay = (over) => {
+  registerRecentImageryExtensions({
+    products: { X1: testProduct() },
+    displays: [testDisplay(over)],
+  });
+  return imageryExtensions().displays[0];
+};
+
+test('a display may carry a colour key, with or without notes', () => {
+  const both = registerDisplay({ key: KEY });
+  assert.deepEqual(both.key, KEY);
+  assert.equal(both.notes, 'Grey notes');
+  assert.ok(Object.isFrozen(both.key));
+  assert.ok(Object.isFrozen(both.key.rows));
+  assert.ok(Object.isFrozen(both.key.rows[0]));
+  resetRecentImageryExtensionsForTests();
+
+  const alone = registerDisplay({ key: KEY, notes: undefined });
+  assert.deepEqual(alone.key, KEY);
+  resetRecentImageryExtensionsForTests();
+
+  const noCaveat = registerDisplay({ key: { rows: KEY.rows } });
+  assert.deepEqual(noCaveat.key, { rows: KEY.rows });
+  resetRecentImageryExtensionsForTests();
+
+  assert.equal('key' in registerDisplay({}), false, 'notes alone still work');
+});
+
+test("a ramp preset's key has words only: its colour bar shows the colours", () => {
+  const optical = {
+    kinds: ['optical'],
+    products: ['S2'],
+    recipe: RAMP_RECIPE,
+  };
+  const rows = [{ sees: 'Green', means: 'Plants' }];
+  assert.deepEqual(registerDisplay({ ...optical, key: { rows } }).key, {
+    rows,
+  });
+  resetRecentImageryExtensionsForTests();
+  assert.throws(
+    () => registerDisplay({ ...optical, key: { rows: KEY.rows } }),
+    /display grey key row 1 swatch/,
+  );
+});
+
+test('a bad colour key is refused, and so is a display with neither', () => {
+  const row = KEY.rows[0];
+  for (const [over, pattern] of [
+    [{ notes: undefined }, /display grey needs notes or a key/],
+    [{ key: null, notes: undefined }, /needs notes or a key/],
+    [{ key: KEY, notes: '' }, /notes must be text/],
+    [{ key: 'Bright is rough' }, /key needs 1-3 rows/],
+    [{ key: {} }, /key needs 1-3 rows/],
+    [{ key: { rows: [] } }, /key needs 1-3 rows/],
+    [{ key: { rows: [row, row, row, row] } }, /key needs 1-3 rows/],
+    [{ key: { rows: [null] } }, /key row 1/],
+    [{ key: { rows: [{ ...row, swatch: 'white' }] } }, /key row 1 swatch/],
+    [{ key: { rows: [{ ...row, swatch: undefined }] } }, /key row 1 swatch/],
+    [{ key: { rows: [row, { ...row, sees: '' }] } }, /key row 2 needs sees/],
+    [{ key: { rows: [{ ...row, means: 4 }] } }, /key row 1 needs means/],
+    [{ key: { ...KEY, caveat: '' } }, /key caveat must be text/],
+  ])
+    assert.throws(() => registerDisplay(over), pattern);
+});
+
 test('a registered satellite keeps its short name for day cards', () => {
   registerRecentImageryExtensions({
     products: { X1: testProduct() },

@@ -59,6 +59,84 @@ test('a slot reads where iconMotion places its segment, bit for bit, and the cou
   });
 });
 
+test('a course is wrapped into [0, 360) as motionCourse wraps it, at the edges of the wrap', () => {
+  // The reader wraps without a remainder where it needs none: values at
+  // and about each edge, signed zeros and the infinities. (A course that
+  // is not a number is none, read as the slot's own or 0.)
+  const edges = [
+    -1e10,
+    -720,
+    -360.5,
+    -360,
+    -359.99999999999994,
+    -180,
+    -1e-20,
+    -0,
+    0,
+    1e-20,
+    179.5,
+    359.99999999999994,
+    360,
+    360.00000000000006,
+    719.9999999999999,
+    720,
+    1e10,
+    Infinity,
+    -Infinity,
+  ];
+  const source = new DetectionSource();
+  const reader = new DetectionRowReader();
+  const pos = { x: 4_400_000, y: 776_000, z: 4_480_000 };
+  const t0 = 1_000_000;
+  let n = 0;
+  for (const deg of edges) {
+    const kinds = [
+      { kind: 'hold', courseDeg: deg },
+      {
+        kind: 'lerp',
+        from: { x: 4_400_000, y: 776_000, z: 4_480_000 },
+        to: { x: 4_409_000, y: 772_000, z: 4_482_000 },
+        t0,
+        t1: t0 + 3_000,
+        course0Deg: deg,
+        courseSlopeDeg: 4,
+      },
+      {
+        kind: 'arc',
+        fix: { x: 4_400_000, y: 776_000, z: 4_480_000 },
+        t0,
+        minDtS: -2,
+        maxDtS: 30,
+        speedMps: 200,
+        trackDeg: deg,
+        turnRateDps: 0,
+        climbMps: 0,
+      },
+    ];
+    for (const seg of kinds) {
+      for (const glide of [
+        null,
+        { fromCourseDeg: deg, t0: t0 + 500, rateDps: 3 },
+        { fromCourseDeg: 300, t0: t0 + 500, rateDps: 0 },
+      ]) {
+        const slot = source.slotFor(`e${n++}`);
+        const own = seg.kind === 'hold' ? deg : 12;
+        source.setMotion(slot, seg, pos);
+        source.setCourse(slot, own, glide);
+        for (const t of [t0 + 400, t0 + 2_000]) {
+          source.beginFrame(t);
+          reader.course(source, slot);
+          assert.equal(
+            reader.out[OUT_COURSE],
+            motionCourse(seg, own, t, glide ?? undefined),
+            `${seg.kind} ${deg}, glide ${glide?.fromCourseDeg}, at ${t}`,
+          );
+        }
+      }
+    }
+  }
+});
+
 test('an icon is bracketed as IconSizer sizes it, turned above its threshold as sizeOrientedBracket turns it', () => {
   const source = new DetectionSource();
   source.setRecede(RECEDE, RECEDE_PARAMS);
