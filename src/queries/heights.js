@@ -141,6 +141,9 @@ export function loadedSurfaceHeight(host, point) {
       : undefined;
 }
 
+/** Google 3D is drawn in place of the globe. */
+const globeHidden = (host) => findGlobe(host)?.isGlobeVisible?.() === false;
+
 /**
  * The ground height a view's frame is tested at (`viewFrameOf`), one rule for
  * every count of what is in view. Google 3D draws roofs and trees too, so with
@@ -152,12 +155,41 @@ export function loadedSurfaceHeight(host, point) {
  * @returns {number|null|undefined}
  */
 export function viewGroundHeight(host, at, floors) {
-  if (floors && findGlobe(host)?.isGlobeVisible?.() === false) {
+  if (floors && globeHidden(host)) {
     const floor = floors.cachedGroundFloor(at.lat, at.lon);
     if (Number.isFinite(floor)) return floor;
     floors.warmGroundFloor([at]);
   }
   return loadedSurfaceHeight(host, at);
+}
+
+/**
+ * Load the ground floor cells `viewGroundHeight` reads for one view, for a
+ * caller that can wait. At most two bounded waits: the height at the first
+ * centre can move it into another cell. Returns at once with the globe shown
+ * or every cell loaded, and stops at the first deadline or when `signal`
+ * aborts.
+ * @param {object|undefined} host
+ * @param {(groundAt: Function) => unknown} frameOn Builds the view's frame,
+ *   asking `groundAt` for each height (`viewFrameOf`).
+ * @param {{cachedGroundFloor: Function, resolveGroundFloorCellsBounded: Function}} [floors]
+ * @param {AbortSignal|null} [signal]
+ */
+export async function loadViewGround(host, frameOn, floors, signal = null) {
+  if (!floors || !globeHidden(host)) return;
+  for (let pass = 0; pass < 2; pass++) {
+    const cold = [];
+    frameOn((at) => {
+      const floor = floors.cachedGroundFloor(at.lat, at.lon);
+      if (!Number.isFinite(floor)) cold.push(at);
+      return floor;
+    });
+    if (!cold.length) return;
+    const { late } = await floors.resolveGroundFloorCellsBounded(cold, {
+      signal,
+    });
+    if (late || signal?.aborted) return;
+  }
 }
 
 function createHeights(host) {

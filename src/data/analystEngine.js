@@ -27,8 +27,9 @@
  *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
  *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
  *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
- *   getViewContext() → {lat, lon, viewRadiusKm, frame?}  (lat/lon under the camera,
- *     viewRadiusKm only when viewFrameOf cannot supply a frame)
+ *   getViewContext({signal}?) → {lat, lon, viewRadiusKm, frame?}  (lat/lon under
+ *     the camera, viewRadiusKm only when viewFrameOf cannot supply a frame;
+ *     `frame` may be a promise, read only for a `view` scope)
  *
  * @module data/analystEngine
  */
@@ -1433,8 +1434,9 @@ export function createAnalystEngine(providers) {
       scopeAreaLevel = null;
       scopeDetail = scopeLabel;
     } else if (scope.kind === 'view') {
-      const view = providers.getViewContext();
-      const frame = view?.frame;
+      const view = providers.getViewContext({ signal });
+      const frame = await view?.frame;
+      if (signal?.aborted || !isCurrent()) return cancelled();
       inFrame = viewFrameTest(frame);
       if (inFrame) {
         resolvedScope = { frame };

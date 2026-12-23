@@ -12342,7 +12342,11 @@ for (const globeShown of [false, true]) {
           sampleHeightNow: (_, { against } = {}) =>
             (against === 'terrain') === globeShown ? 1600 : null,
         },
-        floorServices: { cachedGroundFloor: () => null, warmGroundFloor() {} },
+        floorServices: {
+          cachedGroundFloor: () => null,
+          warmGroundFloor() {},
+          resolveGroundFloorCellsBounded: async () => ({ late: null }),
+        },
       },
     );
     t.after(() => run.dispose());
@@ -12392,6 +12396,66 @@ for (const [name, eye, drawn, floorM] of [
     assert.equal(getSpotlightState().spec.region.frame.groundM, floorM);
   });
 }
+
+/** A tower at the centre of a Google 3D view whose ground floor is not loaded. */
+function coldTowerRunner(t, resolveGroundFloorCellsBounded) {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  let floorM = null;
+  const run = viewRunner(
+    poseAt(40.75, -73.98, 600, 0, -89),
+    'earthquakes',
+    [{ id: 'q', lat: 40.751, lon: -73.98 }],
+    {
+      globe: { isGlobeVisible: () => false },
+      query: { sampleHeightNow: () => 302 },
+      floorServices: {
+        cachedGroundFloor: () => floorM,
+        warmGroundFloor() {},
+        resolveGroundFloorCellsBounded: (points, options) =>
+          resolveGroundFloorCellsBounded(options, () => (floorM = -18)),
+      },
+    },
+  );
+  t.after(() => run.dispose());
+  return run;
+}
+
+test('the first in-view question over Google 3D waits for the ground', async (t) => {
+  let waits = 0;
+  const run = coldTowerRunner(t, async (_, load) => {
+    waits++;
+    load();
+    return { late: null };
+  });
+  const ask = (scope) =>
+    run('analyst_query', { layers: ['earthquakes'], scope, show: 'highlight' });
+  await run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'radius', km: 5 },
+  });
+  assert.equal(waits, 0, 'only a question about the view waits');
+  assert.equal((await ask({ kind: 'view' })).count, 1);
+  assert.equal(getSpotlightState().spec.region.frame.groundM, -18);
+  await ask({ kind: 'view' });
+  assert.equal(waits, 1);
+});
+
+test('a question cancelled while the ground loads is not answered', async (t) => {
+  const asked = new AbortController();
+  const run = coldTowerRunner(t, async ({ signal }) => {
+    asked.abort();
+    assert.equal(signal.aborted, true);
+    return { late: null };
+  });
+  const result = await run(
+    'analyst_query',
+    { layers: ['earthquakes'], scope: { kind: 'view' }, show: 'highlight' },
+    { signal: asked.signal },
+  );
+  assert.equal(result.code, 'CANCELLED');
+  assert.equal(getSpotlightState().spec, null);
+});
 
 test('the in-view count and highlight agree on 500 aircraft', () => {
   let seed = 42;

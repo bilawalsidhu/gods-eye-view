@@ -88,7 +88,7 @@ import {
 import { sphereFromPoints } from '../geo/sphere.js';
 import { eyeZoomed } from '../geo/eyeMoves.js';
 import { isViewFrame, viewFrameOf } from '../geo/viewFrame.js';
-import { viewGroundHeight } from '../queries/heights.js';
+import { loadViewGround, viewGroundHeight } from '../queries/heights.js';
 import {
   cameraOf,
   canvasOf,
@@ -1548,14 +1548,17 @@ export function createGevActionRunner({
         }),
       );
       const nearestIn = (scope) =>
-        nearestEngine.query({
-          layers: [layerId],
-          scope,
-          filters: [{ field: 'onGround', op: 'eq', value: false }],
-          sortBy: 'distance',
-          sortDir: 'asc',
-          limit: 1,
-        });
+        nearestEngine.query(
+          {
+            layers: [layerId],
+            scope,
+            filters: [{ field: 'onGround', op: 'eq', value: false }],
+            sortBy: 'distance',
+            sortDir: 'asc',
+            limit: 1,
+          },
+          { signal: runOptions.signal, isCurrent: current },
+        );
       let nearest = await nearestIn({ kind: 'view' });
       // A city view can hold no airborne aircraft while one is just beyond
       // it: the nearest within reach of the place itself is taken then.
@@ -10325,7 +10328,7 @@ function analystProviders(
         label: subject.label || subject.id || null,
       };
     },
-    getViewContext() {
+    getViewContext({ signal = null } = {}) {
       const pose = findCamera(viewer)?.pose?.();
       if (!pose) return null;
       const altKm = pose.height / 1000;
@@ -10336,8 +10339,9 @@ function analystProviders(
         lon: pose.lon,
         viewRadiusKm,
         get frame() {
-          return viewFrameOf(pose, (at) =>
-            viewGroundHeight(viewer, at, floorServices),
+          const frameOn = (groundAt) => viewFrameOf(pose, groundAt);
+          return loadViewGround(viewer, frameOn, floorServices, signal).then(
+            () => frameOn((at) => viewGroundHeight(viewer, at, floorServices)),
           );
         },
       };
