@@ -1680,6 +1680,20 @@ export function createQueries({
       };
     },
 
+    /**
+     * Publish the currently tracked aircraft to Contacts and the shared
+     * selection slot without changing camera ownership.
+     * @param {string} [origin='programmatic'] Selection origin.
+     * @returns {boolean} True when a tracked aircraft was published.
+     */
+    publishTrackedSelection(origin = 'programmatic') {
+      if (!flightState._trackedIcao) return false;
+      return parts.tracking._publishTrackedSelection(
+        flightState._trackedIcao,
+        origin,
+      );
+    },
+
     ...(FOCUS_EVIDENCE_DEV
       ? {
           __focusEvidence: Object.freeze({

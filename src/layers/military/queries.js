@@ -1099,6 +1099,20 @@ export function createQueries({
     },
 
     /**
+     * Publish the currently tracked aircraft to Contacts and the shared
+     * selection slot without changing camera ownership.
+     * @param {string} [origin='programmatic'] Selection origin.
+     * @returns {boolean} True when a tracked aircraft was published.
+     */
+    publishTrackedSelection(origin = 'programmatic') {
+      if (!flightState._trackedIcao) return false;
+      return parts.tracking._publishTrackedSelection(
+        flightState._trackedIcao,
+        origin,
+      );
+    },
+
+    /**
      * Return current layer health/status for the HUD status chip.
      * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|'unavailable'|null, timedReadFailed?: true, retryInSec: number}}
      */

@@ -4034,6 +4034,7 @@
   "Select one side of the dateline": "Não cruze a linha internacional de data",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "Selecione algo no mapa, desenhe uma forma ou mova a vista para executar um fluxo de trabalho.",
   "selected": "selecionada",
+  "Selected": "Selecionado",
   "Selected · near {name}": "Seleção · perto de {name}",
   "Selected data layers could not be cleared": "Não foi possível limpar as camadas de dados selecionadas",
   "Selected feature: {feature}. Choose an action.": "Elemento selecionado: {feature}. Escolha uma ação.",
