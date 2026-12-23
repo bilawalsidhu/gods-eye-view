@@ -2309,7 +2309,8 @@ be read.
 ### Worldwide count tiles
 
 With nothing selected, Context shows positive layer counts, and 0 for a layer
-that is on and has none, four to a page, with page dots for up to three pages.
+that is on and has none unless its feed is in trouble, four to a page, with page
+dots for up to three pages.
 Enabled layers lead. Within each group, Flights, Satellites and Cameras have
 priority, followed by the most recent counts. A tile uses a provider-wide count
 when available. A layer that is on
