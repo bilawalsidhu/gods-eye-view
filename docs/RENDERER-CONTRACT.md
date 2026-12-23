@@ -85,6 +85,15 @@ optional:
   target's east-north-up frame, or the identity. `setView` keeps that frame
   while it places a world pose. A share link's follow offset is
   re-expressed in it, satellites included.
+- `camera.followLift` (capability `followLift`) is how far above the canvas's
+  middle a follow shows its target, as a share of the canvas's height (0, the
+  middle, to under 0.5). The view turns down from the user's own eye, and only
+  where that would take it past straight down does the eye move too
+  (`render/camera/followLift.js`). `followOffset` stays the user's eye, which
+  looks at the target, and gestures act on it: the Cesium port gives it back
+  to the camera before each frame's input and shows the lifted one from the
+  end of the frame's updates. The application sets it above a phone's open
+  sheet (`src/ui/followAboveSheet.js`).
 - `camera.visiblePoints(points, horizonMarginM)` (capability `pointVisibility`)
   is whether any of the points may be on screen: `false` only when their
   bounding sphere is outside the view or all of them are below the horizon
