@@ -2323,10 +2323,14 @@ destination filter) that finds nothing or is still loading adds
 `loadedAroundView`, which says so and names the exact `aircraft_in_area` or
 `vessels_in_area` call for that area. A plain count in the view that finds
 nothing does the same over the view's box. So does a plain flights count in a
-region or area that found aircraft: Flights does not report the area it
-loaded, so the count cannot wait for a load that covers the area, as a vessel
-count does, and may be only part of the area's; its card notes that the
-flights layer loads by viewport. A view box that spans the whole
+region or area that found aircraft when the layer's load does not cover it:
+the live feed is a worldwide snapshot, whose count is whole, but its regional
+fallback loads a circle around the view (`loadedCountArea`), and a count over
+an area reaching beyond that circle may be only part of the area's. The card of
+such a count, filtered or not, notes that the flights layer loads by viewport.
+The feed's count, added as below, is left out when that feed is regional too:
+each would hold only part of the area.
+A view box that spans the whole
 globe is not asked, and neither is the feed for a layer that follows the
 world clock away from live: the feed counts the present. For a plain count in
 the view, a region or a radius, voice also runs that call and adds its count
