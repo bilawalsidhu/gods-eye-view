@@ -890,7 +890,17 @@ const pictureFile = (id, { points = [], ...row } = {}) => ({
 
 test('a picture the application places has a row of its own, and its page is the application’s', async (t) => {
   const { display, calls, areas } = mount(t);
-  const Page = { props: ['file'], render: (page) => h('p', { id: 'host' }, page.file.name) };
+  const Page = {
+    props: ['file'],
+    emits: ['toggle', 'fly', 'remove'],
+    render() {
+      return h(
+        'p',
+        { id: 'host', onClick: () => ['toggle', 'fly', 'remove'].forEach((name) => this.$emit(name)) },
+        this.file.name,
+      );
+    },
+  };
   areas.setPicturePage(Page);
   display.publishGeoImport({
     rows: [],
@@ -918,6 +928,12 @@ test('a picture the application places has a row of its own, and its page is the
   rows[0].querySelector('[data-area-picture]').click();
   await settle();
   assert.equal($('#host').textContent, 'import-1.jpg');
+  $('#host').click();
+  assert.deepEqual(calls.slice(-3), [
+    ['toggleGeoImport', 'import-1'],
+    ['flyToGeoImport', 'import-1'],
+    ['removeGeoImport', 'import-1'],
+  ]);
   // Removed while its page is open: the list is back.
   display.publishGeoImport({ rows: [], hint: '', files: [] });
   await settle();

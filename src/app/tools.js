@@ -101,7 +101,8 @@ import { overlayHost } from './layers/overlayHost.js';
  * `{ note, warning, thumbnail }`; `state()` is the plain data `keep` stores
  * and hands back to `open`. Calling `changed()` reads both again. `page` is the
  * component its page draws, with the published `file` (`file.picture` is what
- * `open` answered). Without it Import refuses pictures as before.
+ * `open` answered); it emits `toggle` (show or hide), `fly` (fly to it) and
+ * `remove`. Without it Import refuses pictures as before.
  * `voice.answerHost` (`{ presentResult, cardBodies, replyFooter,
  * attachmentsNote }`) is an application's own look at the answers: how a tool
  * result becomes a card, which component draws a card's body by its `kind`, a

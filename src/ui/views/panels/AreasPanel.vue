@@ -403,7 +403,7 @@ function pick() {
   <section class="areas-panel" :aria-label="t('Areas')">
     <div v-if="openPicture && picturePage" class="area-page" :data-picture-page="openPicture.id">
       <UiButton class="area-page__back" data-area-back @click="areas.closeArea()"><UiIcon name="chevron_left" :size="null" />{{ t('All areas') }}</UiButton>
-      <component :is="picturePage" :key="openPicture.id" :file="openPicture" />
+      <component :is="picturePage" :key="openPicture.id" :file="openPicture" @toggle="display.act('toggleGeoImport', openPicture.id)" @fly="display.act('flyToGeoImport', openPicture.id)" @remove="display.act('removeGeoImport', openPicture.id)" />
     </div>
     <AreaPage v-else-if="openId" :key="openId" :area-id="openId" />
     <div v-else class="areas-panel__list">
