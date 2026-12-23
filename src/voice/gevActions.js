@@ -187,6 +187,7 @@ import {
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
 import { runWorkflowAction } from './workflowActions.js';
+import { DRAWN_WORDS } from '../workflows/placeScope.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
   OSM_PLACES_CREDIT,
@@ -592,6 +593,7 @@ export function createGevActionRunner({
     annotations,
     placeSearch,
     annotationResolver,
+    openCard: () => useEntityCardStore(applicationPinia()).card,
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -3039,6 +3041,12 @@ export function createGevActionRunner({
         delete asked.spotlight;
         let queryArgs = asked;
         const scope = args.scope;
+        // "my area" sent as a named region: the drawn shape, not a place.
+        if (
+          scope?.kind === 'region' &&
+          DRAWN_WORDS.test(String(scope.name ?? '').trim())
+        )
+          queryArgs = { ...asked, scope: { kind: 'drawn' } };
         if (
           scope?.kind === 'radius' &&
           (scope.center === undefined || scope.center === null) &&
@@ -3571,10 +3579,13 @@ export function createGevActionRunner({
               preResolvedArea?.area?.name ||
               effectiveScope?.name ||
               null;
+            const approximateScope = Boolean(
+              (preResolvedRegion || preResolvedArea?.area)?.approximate,
+            );
             const scopeLevel =
               preResolvedRegion?.level || preResolvedArea?.area?.level || null;
             const scopeLabel = scopeName
-              ? `over ${scopeName}`
+              ? `over ${scopeName}${approximateScope ? ' (approximate outline)' : ''}`
               : 'in the requested area';
             const spotlight = applyAnalystSpotlight(
               dataManager,

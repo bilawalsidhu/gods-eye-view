@@ -559,13 +559,22 @@ export function formatHudFusionBusLine(
     return `▸ FUSION: ${statusOptions[0]}`.slice(0, HUD_MAX_LINE_CHARS);
   }
 
-  // Nominal enabled layers: minimum ingest packet age across polling feeds,
-  // or STATIC for purely static overlays (e.g. cables, bases).
+  // Youngest feed packet age; else LISTENING (browser SDR on ADS-B, nothing
+  // heard in the last minute); else STATIC (static overlays such as cables or bases).
   const ages = enabled
     .map((s) => s.ageSec)
     .filter((age) => age !== null && Number.isFinite(age));
   const suffix =
-    ages.length > 0 ? formatIngestDelta(Math.min(...ages)) : 'STATIC';
+    ages.length > 0
+      ? formatIngestDelta(Math.min(...ages))
+      : layers.some(
+            (l) =>
+              l.enabled &&
+              l.id === 'local-adsb' &&
+              l.stats?.receiverListening === true,
+          )
+        ? 'LISTENING'
+        : 'STATIC';
 
   for (
     let maxTags = Math.min(MAX_FUSION_TAGS, codes.length);

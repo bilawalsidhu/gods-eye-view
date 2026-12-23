@@ -4,7 +4,7 @@ import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createApp, defineComponent, h } from 'vue';
+import { createApp, defineComponent, h, nextTick, reactive } from 'vue';
 import { createPinia } from 'pinia';
 import ChatResultCard from './ChatResultCard.vue';
 import ChatPanel from './ChatPanel.vue';
@@ -262,4 +262,51 @@ test('installAnswerHost with nothing changes nothing', (t) => {
   assert.equal(answerSlots.replyFooter, null);
   assert.deepEqual(answerSlots.cardBodies, {});
   host.destroy();
+});
+
+test("the attachments' note counts what the draft carries, and goes with the last of it", async (t) => {
+  clear(t);
+  const Note = defineComponent({
+    props: { count: Number },
+    setup: (p) => () => h('p', { class: 'note' }, `${p.count} attached`),
+  });
+  const chat = reactive({
+    open: true,
+    empty: true,
+    attachments: [
+      { key: 'a', name: 'Yard', icon: 'crop_square' },
+      { key: 'b', name: 'notes.txt' },
+    ],
+    draftReferenceName: '',
+    layers: [],
+    suggestions: [],
+    miniReply: '',
+    status: '',
+    rows: 1,
+    draft: '',
+  });
+  const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } });
+  const box = el.querySelector('#gev-chat-attachments');
+  assert.equal(box.querySelector('.note'), null, 'none without a slot');
+  const chips = [...box.querySelectorAll('button')];
+  assert.equal(chips[0].querySelector('.ui-icon').textContent, 'crop_square');
+  assert.equal(chips[0].getAttribute('aria-label'), 'Remove attachment: Yard');
+  assert.equal(chips[1].querySelector('.ui-icon'), null);
+  assert.equal(chips[1].textContent, 'notes.txt ×');
+  const host = installAnswerHost({ attachmentsNote: Note });
+  await nextTick();
+  const note = box.querySelector('.note');
+  assert.equal(note.textContent, '2 attached');
+  assert.ok(note.classList.contains('gev-chat-attachments-note'));
+  assert.ok(box.firstElementChild.classList.contains('note'), 'over the chips');
+  chat.attachments = chat.attachments.slice(1);
+  chat.draftReferenceName = 'Spot';
+  await nextTick();
+  assert.equal(box.querySelector('.note').textContent, '2 attached', 'a map reference counts');
+  chat.attachments = [];
+  chat.draftReferenceName = '';
+  await nextTick();
+  assert.equal(box.querySelector('.note'), null);
+  host.destroy();
+  assert.equal(answerSlots.attachmentsNote, null);
 });

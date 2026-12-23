@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { Window } from 'happy-dom';
 import { StyleManager } from './applicationShell.js';
 import {
   MOBILE_SHEET_PANELS,
@@ -117,8 +118,10 @@ function fixture({
   expanded = [],
   afterPublish,
   visualViewport = null,
+  windowRef,
   canStepBack,
   stepBack,
+  onSheetCover,
 } = {}) {
   const document = new EventTarget();
   document.ids = new Map();
@@ -212,8 +215,10 @@ function fixture({
     publish,
     afterPublish,
     visualViewport,
+    windowRef,
     canStepBack,
     stepBack,
+    onSheetCover,
     matchMedia: () => media,
     MutationObserverImpl: FakeMutationObserver,
     ResizeObserverImpl: null,
@@ -303,6 +308,56 @@ test('one sheet at a time, presented with aria-expanded and a backdrop', () => {
   assert.equal(shell.getSheet(), null);
   assert.equal(document.body.getAttribute('data-mobile-sheet'), null);
   assert.equal(document.getElementById('mobile-sheet-backdrop').hidden, true);
+});
+
+// A tap on the map that opens a sheet (a camera picked on the globe) ends with
+// the browser's click, which lands on the backdrop the sheet just put under
+// the finger. That click closes nothing; the next tap on the backdrop does.
+test('the click ending the tap that opened a sheet does not close it', () => {
+  const { document, shell } = fixture();
+  const backdrop = document.getElementById('mobile-sheet-backdrop');
+  const canvas = element('canvas', document);
+  document.body.append(canvas);
+  const dispatch = (type, target) => {
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+  };
+  // The press starts on the map; the pick it makes opens Context.
+  dispatch('pointerdown', canvas);
+  shell.setSheet('context');
+  assert.equal(backdrop.hidden, false);
+  dispatch('click', backdrop);
+  assert.equal(shell.getSheet(), 'context');
+  // A tap of its own on the backdrop still closes the sheet.
+  dispatch('pointerdown', backdrop);
+  dispatch('click', backdrop);
+  assert.equal(shell.getSheet(), null);
+  canvas.remove();
+});
+
+// A host's own tab (or a guide) closes the open sheet by clicking the backdrop
+// itself, during a press that began on something else.
+test("a script's click on the backdrop closes the sheet", () => {
+  const { document, shell, press } = fixture();
+  const backdrop = document.getElementById('mobile-sheet-backdrop');
+  const hostTab = element('host-tab', document);
+  document.body.append(hostTab);
+  const dispatch = (type, target) => {
+    const event = new Event(type, { cancelable: true });
+    Object.defineProperty(event, 'target', { value: target });
+    document.dispatchEvent(event);
+  };
+  press('layers');
+  assert.equal(shell.getSheet(), 'layers');
+  dispatch('pointerdown', hostTab);
+  dispatch('click', backdrop);
+  assert.equal(shell.getSheet(), null);
+  // With no press at all, as from the keyboard.
+  press('layers');
+  dispatch('click', backdrop);
+  assert.equal(shell.getSheet(), null);
+  hostTab.remove();
 });
 
 test('sheets borrow panels and put them back exactly as they were', () => {
@@ -716,7 +771,8 @@ test("a place card's line, figures and lists take the full width of the phone ca
     new URL('./styles/mobile-shell.css', import.meta.url),
     'utf8',
   ).replace(/\s+/g, ' ');
-  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const selector =
+    'body.mobile-shell #entity-card > .place-details--ordered > * {';
   const start = css.indexOf(selector);
   assert.notEqual(start, -1, 'missing rule for the place card wrappers');
   const block = css.slice(start, css.indexOf('}', start));
@@ -962,6 +1018,11 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
       document.body.classList.contains('mobile-keyboard-open'),
       true,
     );
+    // The window kept its height: the keyboard covers the tab bar.
+    assert.equal(
+      document.body.classList.contains('mobile-keyboard-resized'),
+      false,
+    );
     // The page scrolled under the keyboard: the cover is what is below.
     viewport.offsetTop = 40;
     viewport.dispatchEvent(new Event('scroll'));
@@ -983,6 +1044,132 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
   } finally {
     globalThis.innerHeight = innerHeight;
   }
+});
+
+test('the shell says how much of the screen the open sheet covers', () => {
+  const { innerHeight, getComputedStyle } = globalThis;
+  const windowRef = new EventTarget();
+  const covers = [];
+  let top = 380;
+  try {
+    globalThis.innerHeight = 800;
+    // The stylesheet's part: a rail shows only while its sheet is open.
+    let body = null;
+    globalThis.getComputedStyle = (node) => ({
+      display:
+        (node.id === 'right-context-rail' &&
+          body?.getAttribute('data-mobile-sheet') === 'context') ||
+        (node.id === 'left-panel-stack' &&
+          body?.getAttribute('data-mobile-sheet') === 'layers')
+          ? 'flex'
+          : 'none',
+    });
+    const { document, shell, resize } = fixture({
+      windowRef,
+      onSheetCover: (share) => covers.push(share),
+    });
+    body = document.body;
+    document.getElementById('right-context-rail').getBoundingClientRect =
+      () => ({ top, height: 742 - top });
+    document.getElementById('left-panel-stack').getBoundingClientRect = () => ({
+      top,
+      height: 742 - top,
+    });
+    assert.deepEqual(covers, [], 'none open, nothing to say');
+    shell.setSheet('context');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    // Another sheet as tall is said again: a host may lay the map out for it.
+    shell.setSheet('layers');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    shell.setSheet('context');
+    assert.deepEqual(covers.splice(0), [0.525]);
+    // The window changed height under a sheet that kept its own.
+    globalThis.innerHeight = 600;
+    top = 180;
+    windowRef.dispatchEvent(new Event('resize'));
+    assert.deepEqual(covers.splice(0), [0.7]);
+    shell.setSheet(null);
+    assert.deepEqual(covers.splice(0), [0]);
+    shell.setSheet('context');
+    covers.length = 0;
+    resize(false);
+    assert.equal(covers.at(-1), 0, 'none on a desktop width');
+    shell.destroy();
+  } finally {
+    globalThis.innerHeight = innerHeight;
+    globalThis.getComputedStyle = getComputedStyle;
+  }
+});
+
+// An app's WebView shrinks the window itself for the keyboard, and the visual
+// viewport with it, so nothing is left out below the visual viewport.
+test('a keyboard that shrinks the window puts the tab bar away', () => {
+  for (const withViewport of [true, false]) {
+    const windowRef = new EventTarget();
+    Object.assign(windowRef, { innerWidth: 390, innerHeight: 844 });
+    const viewport = withViewport ? new EventTarget() : null;
+    const setWindow = (width, height) => {
+      Object.assign(windowRef, { innerWidth: width, innerHeight: height });
+      if (viewport) Object.assign(viewport, { height, offsetTop: 0 });
+      windowRef.dispatchEvent(new Event('resize'));
+      viewport?.dispatchEvent(new Event('resize'));
+    };
+    if (viewport) Object.assign(viewport, { height: 844, offsetTop: 0 });
+    const { document, field, shell, runFrames } = fixture({
+      visualViewport: viewport,
+      windowRef,
+    });
+    const has = (name) => document.body.classList.contains(name);
+    const state = () => [
+      has('mobile-keyboard-open'),
+      has('mobile-keyboard-resized'),
+    ];
+    const inset = () =>
+      document.body.style.values.get('--mobile-keyboard-inset');
+    field.focus();
+    document.dispatchEvent(new Event('focusin'));
+    assert.deepEqual(state(), [false, false]);
+    setWindow(390, 500);
+    assert.deepEqual(state(), [true, true]);
+    // The window already ends at the keyboard: nothing to lift over.
+    assert.equal(inset(), '0px');
+    // The keyboard went away with the field still in focus.
+    setWindow(390, 844);
+    assert.deepEqual(state(), [false, false]);
+    // A browser toolbar's change in height is not a keyboard.
+    setWindow(390, 790);
+    assert.deepEqual(state(), [false, false]);
+    setWindow(390, 500);
+    assert.deepEqual(state(), [true, true]);
+    field.blur();
+    document.dispatchEvent(new Event('focusout'));
+    runFrames();
+    assert.deepEqual(state(), [false, false]);
+    // A rotation starts the tallest afresh at the new width.
+    field.focus();
+    document.dispatchEvent(new Event('focusin'));
+    setWindow(844, 390);
+    assert.deepEqual(state(), [false, false]);
+    setWindow(844, 200);
+    assert.deepEqual(state(), [true, true]);
+    shell.destroy();
+    assert.deepEqual(state(), [false, false]);
+  }
+});
+
+test('the tab bar and its space step aside while the keyboard shrinks the window', () => {
+  const css = readFileSync(
+    new URL('./styles/mobile-shell.css', import.meta.url),
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  assert.match(
+    css,
+    /body\.mobile-shell\.mobile-keyboard-resized \{ --mobile-tab-space: 0px; \}/,
+  );
+  assert.match(
+    css,
+    /body\.mobile-shell\.mobile-keyboard-resized #mobile-tab-bar \{ display: none; \}/,
+  );
 });
 
 // The phone's back gesture on the Context sheet: a swipe across it steps back
@@ -1012,4 +1199,41 @@ test('a rightward swipe on the Context sheet steps back to the previous card', (
     assert.equal(shell.getSheet(), 'context', 'the sheet stays open');
     shell.destroy();
   }
+});
+
+test("the Layers sheet's open Tools and Authoring keep their height, so neither runs under the next", () => {
+  const read = (name) =>
+    readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
+  const page = new Window({ width: 360, height: 688 });
+  const doc = page.document;
+  const style = doc.createElement('style');
+  style.textContent = `${read('panel-surfaces.css')}
+${read('mobile-shell.css')}`;
+  doc.head.append(style);
+  doc.body.className = 'mobile-shell';
+  doc.body.dataset.mobileSheet = 'layers';
+  const stack = doc.createElement('div');
+  stack.id = 'left-panel-stack';
+  const panel = (id) => {
+    const el = doc.createElement('section');
+    el.id = id;
+    el.dataset.panelId = id;
+    const surface = doc.createElement('div');
+    surface.dataset.panelSurface = '';
+    el.append(surface);
+    stack.append(el);
+    return el;
+  };
+  const data = panel('data-panel');
+  const tools = panel('utilities-panel');
+  const authoring = panel('scene-panel');
+  doc.body.append(stack);
+  const shrink = (el) => page.getComputedStyle(el).flexShrink;
+  // Shrunk to fit the sheet, an open Tools list ran on under Authoring's header.
+  assert.equal(shrink(tools) === '0', true, `Tools shrinks: ${shrink(tools)}`);
+  assert.equal(shrink(authoring) === '0', true);
+  // Data Layers scrolls inside itself: it gives way, but keeps a few rows.
+  assert.equal(shrink(data) === '0', false);
+  assert.equal(page.getComputedStyle(data).minHeight === '240px', true);
+  page.close();
 });

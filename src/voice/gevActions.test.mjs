@@ -6555,7 +6555,11 @@ test('general satellite pass resolves once, refuses ambiguity, and preserves ISS
 
 function manifestRunner(
   modules,
-  { enabled = Object.keys(modules), areaOptions = null } = {},
+  {
+    enabled = Object.keys(modules),
+    areaOptions = null,
+    annotations = null,
+  } = {},
 ) {
   const viewer = {
     clock: { onTick: { addEventListener: () => () => {} } },
@@ -6591,6 +6595,7 @@ function manifestRunner(
       },
     },
     ...(areaOptions ? { areaOptions } : {}),
+    annotations,
   });
   return { runner, toggles };
 }
@@ -6636,6 +6641,78 @@ test('analyst_query counts the whole loaded set, not a 2,000-record slice', asyn
     'list length is reported as listed, not as data truncation',
   );
   assert.equal(result.listed, 1);
+});
+
+test('"my area" as a region counts in the selected drawn shape and looks up no place', async () => {
+  const box = (id, name, at) => ({
+    id,
+    name,
+    type: 'area',
+    manual: true,
+    origin: 'drawn',
+    ring: [
+      [at, at],
+      [at + 1, at],
+      [at + 1, at + 1],
+      [at, at + 1],
+    ],
+  });
+  const marks = [box('a1', 'Yard', 0), box('a2', 'Depot', 2)];
+  const flights = {
+    getStats: () => ({ count: 3, lastUpdate: Date.now() }),
+    getAnalystRecords: () => [
+      { id: 'F1', icao24: 'f1', lat: 0.5, lon: 0.5 },
+      { id: 'F2', icao24: 'f2', lat: 2.5, lon: 2.5 },
+      { id: 'F3', icao24: 'f3', lat: 2.6, lon: 2.6 },
+    ],
+  };
+  let selectedId = 'a1';
+  const lookedUp = [];
+  const { runner } = manifestRunner(
+    { flights },
+    {
+      annotations: { list: () => marks, getSelectedId: () => selectedId },
+      areaOptions: {
+        findRegion: async (name) => void lookedUp.push(name),
+        findAdminCandidates: async (name) => (lookedUp.push(name), []),
+      },
+    },
+  );
+  for (const scope of [
+    { kind: 'drawn' },
+    { kind: 'region', name: 'my area' },
+    { kind: 'region', name: ' The selected area ' },
+    { kind: 'region', name: 'this shape' },
+  ]) {
+    const result = await runner('analyst_query', {
+      layers: ['flights'],
+      scope,
+    });
+    assert.equal(result.ok, true, JSON.stringify(scope));
+    assert.equal(result.count, 1, JSON.stringify(scope));
+    assert.equal(result.scopeLabel, 'inside Yard');
+  }
+  // Nothing picked on the map: the shape whose card is open in Context.
+  selectedId = null;
+  const cards = useEntityCardStore(applicationPinia());
+  cards.card = { identity: { id: 'drawn:a1' } };
+  try {
+    const byCard = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'drawn' },
+    });
+    assert.equal(byCard.scopeLabel, 'inside Yard');
+  } finally {
+    cards.card = null;
+  }
+  marks.length = 0;
+  const none = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'the selection' },
+  });
+  assert.equal(none.code, 'NO_DRAWN_AREA');
+  assert.equal(none.error, 'Draw or select a shape first.');
+  assert.deepEqual(lookedUp, []);
 });
 
 test('analyst_query refusals carry their code and the allowed values', async () => {
@@ -14398,7 +14475,10 @@ test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial 
     {
       appliedArea: { lat: 41.12, lon: 29.08, radiusKm: 30 },
       region: {
-        name: 'Bosphorus Strait',
+        // Not "Bosphorus Strait": that spelling now finds the Natural Earth
+        // Bosporus polygon, which outranks a host gazetteer as every pack
+        // shape does.
+        name: 'Bosphorus northern approach',
         center: { lat: 41.12, lon: 29.08 },
         radiusKm: 50,
         bbox: [28.9, 40.96, 29.22, 41.28],
@@ -14428,6 +14508,9 @@ test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial 
     assert.equal(res.coverageStatus, status);
     assert.equal(res.complete, complete);
     assert.equal(res.count, count);
+    // An approximate area says so even while its layer is still loading.
+    if (region.approximate)
+      assert.match(res.scopeLabel, /\(approximate outline\)$/);
   }
 
   // 2) Suez Canal polygon (bbox without radiusKm) rejects a 10 km midpoint snapshot

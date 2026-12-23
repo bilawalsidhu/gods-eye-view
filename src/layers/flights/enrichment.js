@@ -14,8 +14,15 @@ import {
 
 /** A contact counts as on screen while a sphere this big around it is (m). */
 const AMBIENT_CULL_RADIUS_M = 1;
-/** Photo lookups whose outcome is remembered per session, oldest dropped first. */
-const PHOTO_CACHE_LIMIT = 500;
+/** Photo or route lookups whose outcome is remembered per session, oldest dropped first. */
+const LOOKUP_CACHE_LIMIT = 500;
+
+function rememberLookup(lookups, key, outcome) {
+  lookups.delete(key);
+  lookups.set(key, outcome);
+  if (lookups.size > LOOKUP_CACHE_LIMIT)
+    lookups.delete(lookups.keys().next().value);
+}
 
 /**
  * The layer's enrichment: lookups that add to a contact's record.
@@ -185,15 +192,30 @@ export function createEnrichment({
     );
   }
 
-  function _requestRouteEnrichment(icao24) {
+  /** Callsign → where its route lookup stands (`_aircraftRouteStatus`). */
+  const routeLookups = new Map();
+
+  /** The callsign an aircraft's route is looked up by, or '' when it has none:
+   *  airline-style only (LLL + digit); GA tails won't resolve. */
+  function _routeCallsign(icao24) {
     const cs = String(flightState.records.data.get(icao24)?.callsign || '')
       .trim()
       .toUpperCase();
-    if (!/^[A-Z]{3}\d/.test(cs)) return; // airline-style callsigns only (LLL + digit); GA tails won't resolve
-    _enqueueEnrich(
+    return /^[A-Z]{3}\d/.test(cs) ? cs : '';
+  }
+
+  function _requestRouteEnrichment(icao24) {
+    const cs = _routeCallsign(icao24);
+    if (!cs) return;
+    const queued = _enqueueEnrich(
       `r:${cs}`,
       { kind: 'route', id: cs },
       (data) => {
+        rememberLookup(
+          routeLookups,
+          cs,
+          data.origin && data.destination ? 'found' : 'missing',
+        );
         const meta = flightState.records.data.get(icao24);
         if (!meta) return;
         // A late answer for a callsign the plane no longer flies is dropped.
@@ -210,20 +232,36 @@ export function createEnrichment({
         if (icao24 === flightState._trackedIcao && flightState._trackedEntity)
           parts.tracking._updateTrackedLabelModel(icao24);
       },
-      true,
-    ); // route lookups only fire for the TRACKED plane — front of the queue
+      true, // only the tracked plane and an open card ask: front of the queue
+      null,
+      (error) => rememberLookup(routeLookups, cs, error ? 'failed' : 'missing'),
+    );
+    if (queued) rememberLookup(routeLookups, cs, 'pending');
+  }
+
+  /**
+   * Where the lookup of an aircraft's route stands: 'pending', 'found',
+   * 'missing' (answered, with no route) or 'failed'; null when it was never
+   * asked for, or is never looked up (no airline-style callsign).
+   * @param {string} icao24
+   * @returns {?string}
+   */
+  function _aircraftRouteStatus(icao24) {
+    const cs = _routeCallsign(
+      String(icao24 ?? '')
+        .trim()
+        .toLowerCase(),
+    );
+    const status = routeLookups.get(cs) ?? null;
+    // A lookup the queue dropped (the layer stopped) did not answer.
+    return status === 'pending' && !flightState._enrich.held(`r:${cs}`)
+      ? 'failed'
+      : status;
   }
 
   /** Hex → `{status, photo?}`: where each aircraft's photo lookup stands
    *  ('pending', 'found' or 'missing') and the photo it found. */
   const photoLookups = new Map();
-
-  function _rememberPhoto(id, entry) {
-    photoLookups.delete(id);
-    photoLookups.set(id, entry);
-    if (photoLookups.size > PHOTO_CACHE_LIMIT)
-      photoLookups.delete(photoLookups.keys().next().value);
-  }
 
   /** Whether the aircraft `id` (lower-case hex) is ever looked up for a photo. */
   function _photoLookedUp(id) {
@@ -247,15 +285,15 @@ export function createEnrichment({
       (data) => {
         const { src, width, height, photographer, link } = data;
         const photo = { src, width, height, photographer, link };
-        _rememberPhoto(id, { status: 'found', photo });
+        rememberLookup(photoLookups, id, { status: 'found', photo });
         const meta = flightState.records.data.get(id);
         if (meta) meta.photo = { ...photo };
       },
       true,
       parsePlanespottersPhoto,
-      () => _rememberPhoto(id, { status: 'missing' }),
+      () => rememberLookup(photoLookups, id, { status: 'missing' }),
     );
-    if (queued) _rememberPhoto(id, { status: 'pending' });
+    if (queued) rememberLookup(photoLookups, id, { status: 'pending' });
   }
 
   /**
@@ -404,6 +442,7 @@ export function createEnrichment({
     _enqueueEnrich,
     _requestTypeEnrichment,
     _requestRouteEnrichment,
+    _aircraftRouteStatus,
     _requestPhotoEnrichment,
     _aircraftPhoto,
     _aircraftPhotoStatus,
