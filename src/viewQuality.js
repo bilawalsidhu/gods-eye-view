@@ -61,12 +61,11 @@ export function resolveAutoQuality(browser) {
   const cores = Number.isFinite(browser.hardwareConcurrency)
     ? browser.hardwareConcurrency
     : undefined;
-  if (browser.touchOnly === true) {
-    if ((mem !== undefined && mem <= 4) || (cores !== undefined && cores <= 4))
-      return 'low';
-    if (mem === undefined && cores === undefined) return 'low';
-    return 'balanced';
-  }
+  // A touch-only device (a phone or tablet) takes High, as a desktop does:
+  // Low and Balanced drew a phone at a third or half of its screen's pixels,
+  // with coarser tiles, and it looked broken. Safari reports no memory and
+  // few cores, so those facts say nothing of its picture.
+  if (browser.touchOnly === true) return 'high';
   if (browser.touchOnly === false) {
     if ((mem !== undefined && mem <= 4) || (cores !== undefined && cores <= 4))
       return 'low';

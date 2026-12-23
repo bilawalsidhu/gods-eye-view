@@ -71,9 +71,10 @@ test('Auto resolves from the boot probe, including mobile, low-end Macs, and des
     [{ ...desktop, hardwareConcurrency: 4 }, 'low', 1],
     [{ ...desktop, deviceMemory: 4 }, 'low', 1],
     [{ ...desktop, deviceMemory: 8 }, 'balanced', 1.5],
-    [{ ...desktop, touchOnly: true, deviceMemory: 8 }, 'balanced', 1.5],
-    [{ ...desktop, touchOnly: true, deviceMemory: 4 }, 'low', 1],
-    [{ ...desktop, touchOnly: true }, 'low', 1],
+    [{ ...desktop, touchOnly: true, deviceMemory: 8 }, 'high', 2],
+    [{ ...desktop, touchOnly: true, deviceMemory: 4 }, 'high', 2],
+    [{ ...desktop, touchOnly: true }, 'high', 2],
+    [{ ...desktop, touchOnly: true, hardwareConcurrency: 4 }, 'high', 2],
     [{ ...desktop, devicePixelRatio: 1 }, 'high', 1],
     [{ devicePixelRatio: NaN }, 'balanced', 1],
   ]) {
@@ -196,7 +197,7 @@ test('manual presets and Auto survive reload, with Auto resolved anew on that bo
   assert.equal(probes(), 1);
   assert.equal(storage.getItem(key), 'auto');
   const reload = fixture({ ...desktop, touchOnly: true }, storage);
-  assert.equal(reload.store.quality.resolved, 'low');
+  assert.equal(reload.store.quality.resolved, 'high');
   assert.deepEqual(rates, [60, 120]);
   assert.equal(store.frameRate.fps, 120);
   view.destroy();
