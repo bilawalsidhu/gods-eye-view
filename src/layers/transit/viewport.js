@@ -52,8 +52,9 @@ export function createViewport({ state, services, parts, source }) {
 
   /**
    * Read the server's feed catalog once per layer instance, when the source
-   * has one (`getFeeds`), once the layer is on: its feeds are polled below
-   * the altitude gate and marked above it. A server may serve feeds this build does not
+   * has one (`getFeeds`), once the layer is on: its feeds are polled in range
+   * below the altitude gate, and marked on the globe until one is
+   * (`coverageShown`). A server may serve feeds this build does not
    * register; once the catalog answers, those it describes fully are
    * polled too (transitFeedsWithCatalog), and every registered feed stays
    * as it is. Until it answers, or when it fails, the registry's feeds are
