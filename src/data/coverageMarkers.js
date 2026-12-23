@@ -2,11 +2,12 @@ import { fromDegrees } from '../geo/ellipsoid.js';
 import { cameraOf, drawOf } from '../render/rendererOf.js';
 
 /**
- * One dot per feed a feed-based layer (Rail, Transit) covers, drawn while the
- * camera is too high for the layer to load any feed, so the globe shows where
- * its vehicles are. A click on one, passed in by the layer's own click
- * handler (`click`), flies straight down over the feed, low enough for it to
- * load. Bike Share marks its cities the same way.
+ * One dot per feed a feed-based layer (Rail, Transit) covers, drawn while no
+ * feed of the layer is in range: above the gate, and below it away from every
+ * feed while the camera is at least COVERAGE_FLY_MIN_M up. A click on one,
+ * passed in by the layer's own click handler (`click`), flies straight down
+ * over the feed, low enough for it to load. Bike Share marks its cities the
+ * same way.
  */
 
 /** A marker's size and white ring, as Bike Share's city markers. */
@@ -20,7 +21,11 @@ const COVERAGE_OUTLINE_COLOR = Object.freeze([1, 1, 1, 0.9]);
  */
 export const COVERAGE_HEIGHT_M = 5000;
 
-/** The lowest and highest a marker's flight ends (m). */
+/**
+ * The lowest and highest a marker's flight ends (m). The lowest is also the
+ * lowest camera the markers show from below a layer's gate: lower, a marker
+ * (COVERAGE_HEIGHT_M up) stands over the horizon.
+ */
 export const COVERAGE_FLY_MIN_M = 40_000;
 export const COVERAGE_FLY_MAX_M = 2_000_000;
 
@@ -44,6 +49,19 @@ export function coverageMarkerId(layerId, feedId) {
 export function coverageFlyHeightM(loadRadiusKm) {
   const height = Number.isFinite(loadRadiusKm) ? loadRadiusKm * 2000 : 0;
   return Math.min(COVERAGE_FLY_MAX_M, Math.max(COVERAGE_FLY_MIN_M, height));
+}
+
+/**
+ * Whether a layer's markers show: above its gate always; below it only while
+ * no feed is in range and the camera is at least COVERAGE_FLY_MIN_M up.
+ * @param {boolean} gateOpen - Whether the camera is below the layer's gate.
+ * @param {number} feedsInRange - How many feeds the view keeps active.
+ * @param {number} altitudeM - The camera's height (m).
+ * @returns {boolean}
+ */
+export function coverageShown(gateOpen, feedsInRange, altitudeM) {
+  if (!gateOpen) return true;
+  return feedsInRange === 0 && altitudeM >= COVERAGE_FLY_MIN_M;
 }
 
 /** A CSS `#rrggbb` colour as a renderer colour. */

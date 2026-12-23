@@ -13,6 +13,7 @@ import {
   CAMERA_DEBOUNCE_MS,
   RANGE_SLACK_KM,
 } from '../../data/transitPolicy.js';
+import { coverageShown } from '../../data/coverageMarkers.js';
 import { realClock, runAtOnce } from '../../data/layerClock.js';
 
 /** First wait before a failed feed catalog is asked for again (ms)... */
@@ -176,12 +177,9 @@ export function createViewport({ state, services, parts, source }) {
     const wasGateOpen = state._altitudeGateOpen;
     state._altitudeGateOpen = altitudeGateOpen(altitude);
     let changed = state._altitudeGateOpen !== wasGateOpen;
-    // The catalog's feeds are marked too, so it is asked for whatever the
-    // height.
+    // Mark every feed the layer can load, so ask for the catalog at any height.
     loadCatalog();
-    // Too high for vehicles: the globe marks every feed the layer can load.
     state._coverage?.place(pollableFeeds());
-    state._coverage?.show(!state._altitudeGateOpen);
     const center = state._altitudeGateOpen ? getCameraCenterLatLon() : null;
     const desired = new Map();
     if (center) {
@@ -208,6 +206,10 @@ export function createViewport({ state, services, parts, source }) {
     const held = state._vehicles.get(state._cockpitSubjectKey);
     if (held && state._activeFeeds.has(held.feedId))
       desired.set(held.feedId, state._activeFeeds.get(held.feedId));
+    // Shown until a feed is in range, down to the markers' floor.
+    state._coverage?.show(
+      coverageShown(state._altitudeGateOpen, desired.size, altitude),
+    );
     for (const feedId of [...state._activeFeeds.keys()]) {
       if (!desired.has(feedId)) {
         // A host that tracks its polls itself stops the feed's own way.
