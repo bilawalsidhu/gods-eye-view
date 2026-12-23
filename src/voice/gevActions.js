@@ -10550,8 +10550,8 @@ async function runAnalystQuery(
   }
   // A radius/view count over a viewport-loaded layer counts what is LOADED, and
   // the flights layer reloads as the camera moves — so this number can sit well
-  // under the Contacts cohort without either being wrong. Air quality says the
-  // same of its region and area counts.
+  // under the Contacts cohort without either being wrong. Flights, ships and
+  // air quality say the same of their region and area counts.
   const scopeKind = effectiveAnalystScopeKind(args, result.coverage);
   const viewportScoped = isViewportScopedAnalystResult(args, result.coverage);
   if (viewportScoped && result.coverage) {

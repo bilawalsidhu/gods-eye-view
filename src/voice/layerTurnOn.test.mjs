@@ -453,6 +453,61 @@ test('an area count on a layer loaded around the view also asks its live feed, f
   runner.dispose();
 });
 
+/**
+ * A runner over Fixture Land's outline and a layer holding what loaded around
+ * the view: two records inside the outline, one outside it.
+ */
+async function loadedInFixtureLand(id, name) {
+  const layer = fakeLayer(id, name, {
+    getAnalystRecords: () => [
+      { id: 'in-1', lat: 37.8, lon: -122.3 },
+      { id: 'in-2', lat: 37.75, lon: -122.2 },
+      { id: 'out', lat: 0, lon: -160 },
+    ],
+  });
+  const ring = [
+    [-122.5, 37.7],
+    [-122.1, 37.7],
+    [-122.1, 37.9],
+    [-122.5, 37.9],
+    [-122.5, 37.7],
+  ];
+  const { runner, dataManager } = await runnerWith([layer], {
+    areaOptions: {
+      annotationResolver: { resolveAnnotationTarget: async () => null },
+      resolveNamedScope: async () => ({ ring, approximate: true }),
+    },
+  });
+  await dataManager.setEnabled(id, true, { origin: 'test' });
+  return runner;
+}
+
+test('the card of a flights count inside an outline notes that the layer loads by viewport, in the UI language', async (t) => {
+  const runner = await loadedInFixtureLand('flights', 'Flights');
+  const region = { kind: 'region', name: 'Fixture Land' };
+  const found = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+  });
+  assert.equal(found.count, 2, found.error);
+  assert.equal(found.coverage.note, 'the flights layer loads by viewport');
+  // The note is about the scope, so a sorted count carries it too.
+  const sorted = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+    sortBy: 'altitudeM',
+  });
+  assert.equal(sorted.coverage.note, 'the flights layer loads by viewport');
+  await setLocale('sv');
+  t.after(() => setLocale('en'));
+  const { notes } = presentResult('analyst_query', found).display;
+  assert.ok(
+    notes.includes('lagret ”Liveflyg” laddar data för aktuell vy'),
+    notes.join(' | '),
+  );
+  runner.dispose();
+});
+
 const noVessels = () =>
   fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
     getAnalystRecords: () => [],

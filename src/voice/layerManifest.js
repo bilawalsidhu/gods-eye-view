@@ -96,6 +96,8 @@ const layers = [
         routeDestination: ['t'],
       },
       viewportLoaded: true,
+      // A region or area count holds only the aircraft loaded around the view.
+      viewportAreas: true,
     },
   },
   {
