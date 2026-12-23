@@ -1765,8 +1765,12 @@ settle with hysteresis.
 Below globe height and with nothing selected, every item layer reads
 **In view**: its count, breakdown and rows come from the viewport at every
 zoom, Flights included. Point records use the same camera frame and Earth
-limb test as voice and highlights (`viewFrameTest`), including while following.
-The test uses drawn height first, then reported altitude. Ground points share
+limb test as voice and highlights (`recordFrameTest`), including while following.
+Aircraft, vessels, transit vehicles and trains count where the layer draws
+them, even when their last report lies outside the view. Row positions,
+distances and order still use the report. When a layer supplies no drawn
+point, the test uses the row's position with its drawn height if available,
+otherwise its reported altitude. Ground points share
 one height sampled near the centre of the frame or under the camera when the
 centre misses. With the globe shown, the frame uses terrain height, which can
 be zero until terrain loads. With the globe hidden (Google 3D), it uses the
@@ -1882,14 +1886,14 @@ Weather.
 
 The Space Missions count tile opens its worldwide roster in Inspect.
 
-Both the in-view rows and the Nearby lists are remembered per layer
-(`readLayers` in `src/ui/stores/entityCard.js`): a layer is read again when
-the view (or, for Nearby, the centre, radius or search) changes, when it is
-turned on, or when its own data changes, never for another layer's refresh.
-Moving layers refresh on a cost-scaled interval while Inspect is visible.
-Nearby rows expire sooner. An expensive read waits during camera movement
-and refreshes when the view settles (`readLayers` in
-`src/ui/stores/entityCard.js`).
+`inspectorGroup` and `readLayers` in `src/ui/stores/entityCard.js` cache
+in-view rows and Nearby lists per layer. A layer is read again when the view
+(or, for Nearby, the centre, radius or search) changes, when it is turned
+on, or when its own data changes, never for another layer's refresh.
+While Inspect is visible, layers that supply drawn positions refresh their
+in-view counts between polls. The interval depends on the cost of the last
+read. Nearby rows expire sooner. An expensive read waits during camera
+movement and refreshes when the view settles.
 
 With Space Missions on and no item card showing, its list is Inspect's main
 content, right under the place and at every zoom (`NearbyMissions.vue`, on

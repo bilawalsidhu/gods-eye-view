@@ -3,11 +3,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
-import { useEntityCardStore } from './entityCard.js';
+import { MOVING_REFRESH_MS, useEntityCardStore } from './entityCard.js';
 import { poseAt, scenes, viewOf } from '../../testSupport/cameraPoses.mjs';
 import { destinationPoint, wrapLon } from '../../geoDistance.js';
-import { seenHeightM, viewFrameTest } from '../../geo/viewFrame.js';
-import { fromDegrees } from '../../geo/ellipsoid.js';
+import {
+  seenHeightM,
+  setDrawnPoint,
+  viewFrameTest,
+} from '../../geo/viewFrame.js';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 
 function harness(layers) {
   const rows = layers.map((layer) =>
@@ -679,4 +683,46 @@ test('indexed candidates retain every frame member across the date line and pole
       expected.map((row) => row.id).sort(),
     );
   }
+});
+
+test('only the moving count expires between polls while Inspect is visible', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let lat = 0;
+  let reads = 0;
+  setDrawnPoint('flights', (_record, _id, out) => {
+    reads++;
+    fromDegreesInto(0, lat, 1000, out);
+    return true;
+  });
+  t.after(() => setDrawnPoint('flights', () => false));
+  const ids = ['flights', 'earthquakes'];
+  const { store } = harness(
+    ids.map((id) => ({
+      id,
+      enabled: true,
+      stats: { count: 1 },
+      records: [point(id, 0, 0)],
+    })),
+  );
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView(viewOf(poseAt(0, 0, 5000)));
+  const read = () => store.inspectorGroups(ids, { list: true });
+  read();
+  t.mock.timers.tick(0);
+  const [flights, quakes] = read();
+  assert.equal(flights.count, 1);
+  assert.equal(quakes.count, 1);
+  lat = 0.4;
+  assert.equal(read()[0], flights);
+  t.mock.timers.tick(MOVING_REFRESH_MS);
+  const [moved, still] = read();
+  assert.equal(moved.count, 0);
+  assert.equal(moved.beyond[0].identity.id, 'flights');
+  assert.equal(still, quakes);
+  store.setViewContextShown(false, null);
+  const before = reads;
+  t.mock.timers.tick(MOVING_REFRESH_MS);
+  assert.deepEqual(read(), []);
+  assert.equal(reads, before);
 });

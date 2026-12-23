@@ -154,8 +154,8 @@ export function viewFrameTest(frame) {
 const drawnPoints = new Map();
 
 /**
- * Say where a layer draws its records. `read(record, id, out)` writes the
- * drawn point (ECEF) into `out` and answers true. For a record it is not
+ * Say where a layer draws its records. `read(record, id, out, wallMs)` writes
+ * the drawn point (ECEF) into `out` and answers true. For a record it is not
  * drawing it answers the place it has moved it on to (`{lat, lon}`), or false
  * to test it at its own. `record` is the layer's own or an analyst row; `id`,
  * when given, is the layer's own key.
@@ -164,17 +164,22 @@ export function setDrawnPoint(layerId, read) {
   drawnPoints.set(layerId, read);
 }
 
+export function hasDrawnPoint(layerId) {
+  return drawnPoints.has(layerId);
+}
+
 /**
  * Whether a layer's record is in the frame: tested where the layer draws it,
  * else at `at` (the record's own position by default) and its seen height.
- * One test for the voice count and the highlight.
+ * One test for the voice count, the highlight and the panel. A single scan can
+ * share a wall time. Leave it out for a live highlight.
  */
-export function recordFrameTest(frame) {
+export function recordFrameTest(frame, wallMs) {
   const tests = frameTests(frame);
   if (!tests) return null;
   const drawn = { x: 0, y: 0, z: 0 };
   return (layerId, record, id = null, at = record) => {
-    const read = drawnPoints.get(layerId)?.(record, id, drawn);
+    const read = drawnPoints.get(layerId)?.(record, id, drawn, wallMs);
     return read === true
       ? tests.drawn(drawn)
       : tests.place(read || at, seenHeightM(record));

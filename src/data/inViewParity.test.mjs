@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
+import { fromDegreesInto } from '../geo/ellipsoid.js';
+import { setDrawnPoint } from '../geo/viewFrame.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { poseAt, scenes, viewOf } from '../testSupport/cameraPoses.mjs';
 import { createAnalystEngine } from './analystEngine.js';
 import { buildSpotlightPredicate } from './spotlight.js';
 import { AWARENESS_RADIUS_M } from './militaryAwarenessEngine.js';
 
-function parity(name, { pose, records, expected }) {
+function parity(name, { pose, records, expected, drawn }) {
   test(name, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const where = viewOf(pose);
@@ -39,6 +41,10 @@ function parity(name, { pose, records, expected }) {
       getViewContext: () => ({ ...where.eye, viewRadiusKm: 25, frame }),
     });
     for (const [layer, ids] of Object.entries(expected)) {
+      if (drawn) {
+        setDrawnPoint(layer, drawn);
+        t.after(() => setDrawnPoint(layer, () => false));
+      }
       const read = () =>
         store.inspectorGroup(layer, undefined, { limit: 50, beyond: 3 });
       let panel = read();
@@ -139,3 +145,20 @@ parity('drawn altitude takes precedence even without a ground flag', {
   },
   expected: { flights: ['drawn', 'reported'] },
 });
+
+for (const layer of ['flights', 'military', 'ais-live-vessels', 'transit']) {
+  parity(`panel, voice and highlight follow ${layer} across both frame edges`, {
+    pose: poseAt(0, 0, 5000),
+    records: {
+      [layer]: [
+        { id: 'entered', lat: 0.4, lon: 0 },
+        { id: 'left', lat: 0, lon: 0 },
+      ],
+    },
+    drawn(record, _id, out) {
+      fromDegreesInto(0, record.id === 'entered' ? 0 : -0.4, 0, out);
+      return true;
+    },
+    expected: { [layer]: ['entered'] },
+  });
+}

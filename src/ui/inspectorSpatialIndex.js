@@ -652,9 +652,10 @@ export function createInspectorSpatialIndex() {
     },
     /**
      * The records in the bounds: the position cells' in cell order, then
-     * those with geometry in theirs. Its iterator reuses one result.
+     * those with geometry in theirs. With `all`, visit every cell in the
+     * same grid order. Its iterator reuses one result.
      */
-    points(bounds) {
+    points(bounds, all = false) {
       // 0 unread, 1 position cells, 2 records with geometry, 3 done.
       let phase = 0;
       let members, starts, list, geometry;
@@ -670,11 +671,12 @@ export function createInspectorSpatialIndex() {
             const scale = cellScale(bounds);
             const cells = cellsFor(scale);
             ({ members, starts } = cells);
-            list = listPackedCells(cells, bounds, scale, new CellList());
+            if (all) end = members.length;
+            else list = listPackedCells(cells, bounds, scale, new CellList());
             phase = 1;
           }
           if (phase === 1) {
-            while (i >= end && c < list.count) {
+            while (i >= end && list && c < list.count) {
               i = starts[list.cells[c]];
               end = starts[list.cells[c++] + 1];
             }
@@ -683,7 +685,10 @@ export function createInspectorSpatialIndex() {
               return result;
             }
             phase = 2;
-            geometry = geometryPoints.length ? geometryIn(bounds) : [];
+            geometry =
+              all || !geometryPoints.length
+                ? geometryPoints
+                : geometryIn(bounds);
           }
           if (phase === 2 && g < geometry.length) {
             result.value = geometry[g++];

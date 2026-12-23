@@ -22,8 +22,9 @@ import {
 } from '../../data/contextGeometry.js';
 import { EARTH_RADIUS_KM, greatCircleKm } from '../../geoDistance.js';
 import {
+  hasDrawnPoint,
   isViewFrame,
-  seenHeightM,
+  recordFrameTest,
   viewFrameReachKm,
 } from '../../geo/viewFrame.js';
 import { isAircraftLayer } from '../../data/aircraftLayerIds.js';
@@ -426,13 +427,16 @@ export function rememberedRows(
   if (skip) byId.add(skip);
   // Lines outside the view are refined to the view edge last, nearest first.
   const lineRecords = [];
+  const inFrame = measure?.frame && recordFrameTest(measure.frame, Date.now());
+  const drawn = inFrame && hasDrawnPoint(id);
   for (const record of seen) {
     if (record?.id === undefined || record.id === null) continue;
     // Listed or selected by its id: nothing to measure. (Its key, a FIRMS
     // getter, is read in admit, for contenders only.)
     if (byId.size && byId.has(String(record.id))) continue;
     const worst = best.length === keep ? best[keep - 1] : null;
-    const cutoff = worst ? worst.rank + (measure?.reachKm ?? 0) : Infinity;
+    const cutoff =
+      worst && !drawn ? worst.rank + (measure?.reachKm ?? 0) : Infinity;
     let { at, km } = nearestRecordPoint(center, record, { withinKm: cutoff });
     if (!at || !Number.isFinite(km)) continue;
     // A cable's line can pass nearer than its samples: bound it by its paths.
@@ -442,10 +446,10 @@ export function rememberedRows(
       for (const { bounds } of lines)
         nearKm = Math.min(nearKm, distanceToInspectorBounds(center, bounds));
     if (nearKm > cutoff) continue;
-    let inView = measure?.member(
-      at.lineAnchor ? { lat: at.lat, lon: at.lon } : at,
-      measure.frame && !at.lineAnchor ? seenHeightM(record) : undefined,
-    );
+    let inView =
+      inFrame && inspectorPointRecord(record)
+        ? inFrame(id, record, null, at)
+        : measure?.member(at.lineAnchor ? { lat: at.lat, lon: at.lon } : at);
     // The part nearest the centre can be outside while another part crosses the view.
     if (
       measure?.rect &&
@@ -1450,8 +1454,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     // `cache: false` reads without taking the shown card's answer slot.
     const cached = options.cache !== false;
     const previous = scopedAnswers.get(id);
-    if (cached && previous?.key === key) return previous.value;
+    const drawn = Boolean(frame && hasDrawnPoint(id));
     const now = Date.now();
+    if (
+      cached &&
+      previous?.key === key &&
+      (!drawn || now - previous.at < movingWait(previous.costMs))
+    )
+      return previous.value;
     if (
       cached &&
       viewMoving.value &&
@@ -1607,7 +1617,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         ...(source && {
           snapshot: {
             source: source.source,
-            points: source.index.points(bounds),
+            // A moving icon can enter the frame from outside any report bounds.
+            points: source.index.points(bounds, drawn),
           },
         }),
         ...(!source &&
