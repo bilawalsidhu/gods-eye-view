@@ -130,7 +130,8 @@ export function createControls({ state: layerState, services, parts, source }) {
   function _spotlightRecord(noradId, posOverride = null) {
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat) return null;
-    if (!getSpotlightState()?.spec?.region) return sat;
+    const region = getSpotlightState()?.spec?.region;
+    if (!region) return sat;
     const pos =
       posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
@@ -144,6 +145,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       lon: _spotlightGeo.lon,
       latitude: _spotlightGeo.lat,
       longitude: _spotlightGeo.lon,
+      ...(region.frame ? { altitudeM: toLonLatH(pos)?.height } : {}),
     };
   }
 

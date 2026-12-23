@@ -12,6 +12,7 @@ import {
   AIRCRAFT_CLASS_LABELS,
   classifyAircraft,
 } from './aircraftClass.js';
+import { seenHeightM, viewFrameTest } from '../geo/viewFrame.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
 import { vesselCategory, vesselKind } from './vesselTypes.js';
@@ -1856,7 +1857,10 @@ function compileSpotlightRegion(region) {
     };
   }
 
-  if (compiledPolys.length === 0 && !bbox && !circle) return null;
+  const inFrame = viewFrameTest(region.frame);
+  if ('frame' in region && !inFrame) return () => false;
+  if (compiledPolys.length === 0 && !bbox && !circle && !inFrame) return null;
+  const framePoint = inFrame ? { lat: 0, lon: 0 } : null;
 
   return (record) => {
     const lat =
@@ -1879,6 +1883,11 @@ function compileSpotlightRegion(region) {
               : NaN;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
 
+    if (inFrame) {
+      framePoint.lat = lat;
+      framePoint.lon = lon;
+      if (!inFrame(framePoint, seenHeightM(record))) return false;
+    }
     if (circle) {
       if (Math.abs(lat - circle.lat) > circle.latSpan) return false;
       let dLon = Math.abs(lon - circle.lon);
