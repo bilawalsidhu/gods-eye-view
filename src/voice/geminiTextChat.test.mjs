@@ -547,7 +547,7 @@ test('a list over the result limit keeps the rows that fit and the rest of its d
   const { rows: allRows, ...fullRest } = full.data;
   assert.ok(Array.isArray(rows), 'data keeps its rows');
   assert.ok(rows.length > 0 && rows.length < 40);
-  // The first rows, in order: a list comes nearest or newest first.
+  // The first rows, in the order the tool gave them.
   assert.deepEqual(rows, allRows.slice(0, rows.length));
   assert.deepEqual(rest, {
     ...fullRest,
@@ -598,7 +598,7 @@ test('rows that cannot make a result fit leave it reduced as before', () => {
   const wide = aircraftList(3);
   wide.data.coverage = 'x'.repeat(TEXT_TOOL_MAX_BYTES);
   assert.equal(boundedToolResult(wide).data, '[omitted oversized field]');
-  // Another field is the oversized one: the list is not the price for it.
+  // Another field is over the limit by itself: it is omitted, the list stays.
   const beside = { ...aircraftList(3), panel: 'x'.repeat(TEXT_TOOL_MAX_BYTES) };
   const out = boundedToolResult(beside);
   assert.equal(out.panel, '[omitted oversized field]');
