@@ -1764,16 +1764,25 @@ settle with hysteresis.
 
 Below globe height and with nothing selected, every item layer reads
 **In view**: its count, breakdown and rows come from the viewport at every
-zoom, Flights included. Empty wide-coverage point layers show up to three
+zoom, Flights included. Point records use the same camera frame and Earth
+limb test as voice and highlights (`viewFrameTest`), including while following.
+The test uses drawn height first, then reported altitude. Ground points share
+one height sampled near the centre of the frame or under the camera when the
+centre misses. With the globe shown, the frame uses terrain height, which can
+be zero until terrain loads. With the globe hidden (Google 3D), it uses the
+shared ground floor if the cell has loaded by the time the frame is read,
+otherwise the drawn surface. Uneven terrain can shift which points near a
+screen edge count. Without a usable frame the Inspector falls back to the
+ground footprint and horizon.
+Empty wide-coverage point layers show up to three
 items **Closest to view**, with distances measured to the view edge, within
 250 km or three times the view scale, whichever is greater; aircraft are
 looked for at any distance. A layer that loads by viewport shows
 **None in view** when empty. In a tilted low view that reaches much farther
 than the view scale, the Inspector shows three nearest visible items, and an
 airborne aircraft on screen counts also when the ground under it lies short of
-the visible ground. A view with only sky in it has no ground in view and shows
-**None in view**; airborne aircraft inside the frame still count (the camera's
-frustum, `viewFrameTest` in `src/geo/viewFrame.js`).
+the visible ground. In a sky-only view, airborne aircraft and satellites
+inside the frame still count.
 Satellites, Flights and Local ADS-B use the **Overhead range** below globe
 height. A satellite counts when its ground position lies within range of the
 visible ground, or of the view centre on a sky-only or whole-hemisphere view.
