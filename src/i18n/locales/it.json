@@ -4034,6 +4034,7 @@
   "Select one side of the dateline": "Seleziona un solo lato della linea del cambio di data",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "Seleziona qualcosa sulla mappa, disegna una forma o sposta la vista per eseguire un workflow.",
   "selected": "selezionata",
+  "Selected": "Selezionato",
   "Selected · near {name}": "Selezione · vicino a {name}",
   "Selected data layers could not be cleared": "Impossibile disattivare i livelli dati selezionati",
   "Selected feature: {feature}. Choose an action.": "Elemento selezionato: {feature}. Scegli un'azione.",
