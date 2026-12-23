@@ -1024,19 +1024,21 @@ export function createGevActionRunner({
           // has the region's outline counts inside it and says so; its count
           // is then named and weighed by what it says (gevRealtime.js).
           sameScope: !viewBox && kind === 'radius',
-          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : part ? ", so its count may be only part of the area's" : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+          foundPart: part,
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : part ? ", so its count may be only part of the area's" : ''}; ${search.tool} reads the live feed ${part ? 'around that area' : 'in any area'}: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
     });
     if (!searches.length) return answer;
     const runnable = searches
       .filter((search) => search.runnable)
-      .map(({ layerKey, tool, args, countedOver, sameScope }) => ({
+      .map(({ layerKey, tool, args, countedOver, sameScope, foundPart }) => ({
         layerKey,
         tool,
         args,
         countedOver,
         sameScope,
+        ...(foundPart ? { foundPart } : {}),
       }));
     return {
       ...answer,

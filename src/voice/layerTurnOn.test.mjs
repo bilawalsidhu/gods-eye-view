@@ -539,7 +539,7 @@ test('a flights count inside an outline that found aircraft says it holds only w
   assert.equal(found.count, 2);
   assert.equal(
     found.loadedAroundView,
-    'Flights holds only what was loaded around the view, so its count may be only part of the area\'s; aircraft_in_area reads the live feed in any area: aircraft_in_area {"area":{"place":"Fixture Land"}}.',
+    'Flights holds only what was loaded around the view, so its count may be only part of the area\'s; aircraft_in_area reads the live feed around that area: aircraft_in_area {"area":{"place":"Fixture Land"}}.',
   );
   assert.deepEqual(found.liveFeedSearches, [
     {
@@ -548,6 +548,7 @@ test('a flights count inside an outline that found aircraft says it holds only w
       args: { area: { place: 'Fixture Land' } },
       countedOver: 'a box around "Fixture Land", not its outline',
       sameScope: false,
+      foundPart: true,
     },
   ]);
   // The feed's count over the box rides beside; the loaded count stands.
@@ -591,6 +592,7 @@ test('a flights count over a country carries the live feed count inside the same
     ['oslo', 59.91, 10.75],
     ['turku', 60.45, 22.27],
   ].map(([id, latitude, longitude]) => ({ id, latitude, longitude }));
+  let feedCoverage = 'worldwide upstream snapshot';
   const flights = fakeLayer('flights', 'Flights', {
     getStats: regionalStats(58.25, 20.5),
     getAnalystRecords: () =>
@@ -610,6 +612,7 @@ test('a flights count over a country carries the live feed count inside the same
       aircraft: {
         getSnapshot: async () => ({
           source: 'test',
+          coverage: feedCoverage,
           freshness: 'live',
           observedAtMs: Date.now(),
           records: feed,
@@ -648,6 +651,18 @@ test('a flights count over a country carries the live feed count inside the same
     source: 'aircraft_in_area, the live feed',
     summary: '4 aircraft in the Natural Earth outline of Sweden.',
   });
+  // A feed that is regional too holds another part of Sweden: its count is
+  // left out, and the loaded one still says what it is.
+  feedCoverage = '250nm regional fallback';
+  const regional = await counted('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Sweden' },
+  });
+  assert.equal(regional.count, 2, regional.error);
+  assert.equal(regional.liveFeed, undefined);
+  assert.equal(regional.liveFeedSearches, undefined);
+  assert.equal(regional.coverage.note, 'the flights layer loads by viewport');
+  assert.match(regional.loadedAroundView, /may be only part of the area's/);
   runner.dispose();
 });
 

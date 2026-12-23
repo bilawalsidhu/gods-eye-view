@@ -41,10 +41,12 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
 /**
  * A plain analyst count over the view's box, a named area or a radius, on a
  * layer that loads only around the view, that found nothing or is still
- * loading, or a flights count in a named area that found aircraft
+ * loading, or a flights count in a named region that its load does not cover
  * (`liveFeedSearches`): the catalog tool that reads the same live
  * feed in that area is asked too, and its count rides beside the analyst
- * answer (`liveFeed`), saying what area it covered. The analyst answer itself
+ * answer (`liveFeed`), saying what area it covered. Beside a count that found
+ * records (`foundPart`), a feed count that is itself regional is left out:
+ * each would hold only part of the area. The analyst answer itself
  * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):
  * with no number from the feed, or one over a wider area than asked
  * (`sameScope` false), its refusal is the answer. A tool that counted a named
@@ -79,6 +81,8 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   }
   const total = found?.data?.total;
   if (stale() || !Number.isFinite(total)) return unanswered();
+  if (search.foundPart && /regional/i.test(found.data.coverage || ''))
+    return unanswered();
   const over = found.data.counted_over;
   const outline = over?.kind === 'place_outline' ? over : null;
   const sameOutline =
