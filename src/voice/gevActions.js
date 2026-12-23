@@ -10339,13 +10339,14 @@ function analystProviders(
         lon: pose.lon,
         viewRadiusKm,
         get frame() {
-          const frameOn = (groundAt) => viewFrameOf(pose, groundAt);
           // The ground can take seconds to load, and moving records are tested
-          // where they are drawn when it has: read the camera then too.
+          // where they are drawn when it has: read the camera each time.
+          const frameOn = (groundAt) =>
+            viewFrameOf(findCamera(viewer)?.pose?.(), groundAt);
           return loadViewGround(viewer, frameOn, floorServices, signal).then(
-            () =>
-              viewFrameOf(findCamera(viewer)?.pose?.(), (at) =>
-                viewGroundHeight(viewer, at, floorServices),
+            (waitedM) =>
+              frameOn((at) =>
+                viewGroundHeight(viewer, at, floorServices, waitedM),
               ),
           );
         },

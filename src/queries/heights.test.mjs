@@ -285,7 +285,12 @@ test('a view is tested at the ground floor under Google 3D, at what is drawn unt
   floor = null;
   assert.equal(viewGroundHeight(viewer, AUSTIN, floors), 302);
   assert.deepEqual(warmed, [AUSTIN]);
+  // A floor its caller waited for stands in before what is drawn.
+  calls.length = 0;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors, -20), -20);
+  assert.deepEqual([calls, warmed], [[], [AUSTIN, AUSTIN]]);
   floor = -18;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors, -20), -18);
   globeShown = true;
   assert.equal(viewGroundHeight(viewer, AUSTIN, floors), 302);
   assert.deepEqual(calls.at(-1), ['now', AUSTIN, { against: 'terrain' }]);
@@ -319,7 +324,7 @@ test('a view that waits for its ground is not tested at a roof', async () => {
   const { viewer, floors, asked, calls } = coldGround();
   const pose = poseAt(39.74, -104.99, 2400, 0, -45);
   const frameOn = (groundAt) => viewFrameOf(pose, groundAt);
-  await loadViewGround(viewer, frameOn, floors);
+  assert.equal(await loadViewGround(viewer, frameOn, floors), 1600);
   // The height at the first centre moved it to a second cell.
   assert.equal(asked.length, 2);
   const frame = frameOn((at) => viewGroundHeight(viewer, at, floors));
@@ -334,13 +339,14 @@ test('the wait for the ground of a view is bounded', async () => {
   const frameOn = (groundAt) => viewFrameOf(pose, groundAt);
   const asks = async (options, signal) => {
     const { viewer, floors, asked } = coldGround(options);
-    await loadViewGround(viewer, frameOn, floors, signal);
+    const waitedM = await loadViewGround(viewer, frameOn, floors, signal);
+    assert.equal(waitedM, options.answers ?? null);
     return asked.length;
   };
   assert.equal(await asks({ globeShown: true }), 0);
   assert.equal(await asks({ loads: false }), 2);
-  assert.equal(await asks({ late: Promise.resolve() }), 1);
-  assert.equal(await asks({}, AbortSignal.abort()), 1);
+  assert.equal(await asks({ late: Promise.resolve(), answers: 1600 }), 1);
+  assert.equal(await asks({ answers: 1600 }, AbortSignal.abort()), 1);
   await loadViewGround({}, frameOn, undefined);
 });
 

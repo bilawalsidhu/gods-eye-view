@@ -12532,6 +12532,55 @@ test('a view that moves while the ground loads is the one answered', async (t) =
   );
 });
 
+test('a view that keeps moving is tested at the last ground loaded, not at a roof', async (t) => {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  // Each wait takes the camera 167 m on, into another ground floor cell.
+  const poseAfter = (waits) => poseAt(40.75 + waits * 0.0015, -73.98, 600);
+  const camera = fakeCameraPort({ pose: poseAfter(0) });
+  const loaded = new Set();
+  const cell = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  let waits = 0;
+  const run = viewRunner(
+    null,
+    'earthquakes',
+    [
+      { id: 'under', lat: 40.753, lon: -73.98 },
+      { id: 'near-the-edge', lat: 40.7553, lon: -73.98 },
+      { id: 'left-behind', lat: 40.7495, lon: -73.98 },
+    ],
+    {
+      camera: camera.port,
+      globe: { isGlobeVisible: () => false },
+      query: { sampleHeightNow: () => 302 },
+      floorServices: {
+        cachedGroundFloor: (lat, lon) =>
+          loaded.has(cell(lat, lon)) ? 2 : null,
+        warmGroundFloor() {},
+        async resolveGroundFloorCellsBounded(points) {
+          for (const { lat, lon } of points) loaded.add(cell(lat, lon));
+          camera.setPose(poseAfter(++waits));
+          return { late: null };
+        },
+      },
+    },
+  );
+  t.after(() => run.dispose());
+  const result = await run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  });
+  const { frame } = getSpotlightState().spec.region;
+  assert.equal(waits, 2);
+  assert.equal(frame.groundM, 2);
+  assert.deepEqual(frame.position, viewFrameOf(poseAfter(2)).position);
+  assert.deepEqual(result.items.map((row) => row.id).sort(), [
+    'near-the-edge',
+    'under',
+  ]);
+});
+
 test('a question cancelled while the ground loads is not answered', async (t) => {
   const asked = new AbortController();
   const run = coldTowerRunner(t, async ({ signal }) => {

@@ -148,17 +148,20 @@ const globeHidden = (host) => findGlobe(host)?.isGlobeVisible?.() === false;
  * The ground height a view's frame is tested at (`viewFrameOf`), one rule for
  * every count of what is in view. Google 3D draws roofs and trees too, so with
  * the globe hidden the shared ground floor, where ground records are drawn,
- * comes first. A cell not loaded yet is asked for, and what is drawn stands in.
+ * comes first. A cell not loaded yet is asked for, and `waitedM` stands in,
+ * else what is drawn.
  * @param {object|undefined} host
  * @param {{lon: number, lat: number}} at Degrees.
  * @param {{cachedGroundFloor: Function, warmGroundFloor: Function}} [floors]
+ * @param {number|null} [waitedM] What `loadViewGround` answered.
  * @returns {number|null|undefined}
  */
-export function viewGroundHeight(host, at, floors) {
+export function viewGroundHeight(host, at, floors, waitedM = null) {
   if (floors && globeHidden(host)) {
     const floor = floors.cachedGroundFloor(at.lat, at.lon);
     if (Number.isFinite(floor)) return floor;
     floors.warmGroundFloor([at]);
+    if (Number.isFinite(waitedM)) return waitedM;
   }
   return loadedSurfaceHeight(host, at);
 }
@@ -168,15 +171,18 @@ export function viewGroundHeight(host, at, floors) {
  * caller that can wait. At most two bounded waits: the height at the first
  * centre can move it into another cell. Returns at once with the globe shown
  * or every cell loaded, and stops at the first deadline or when `signal`
- * aborts.
+ * aborts. Answers the last floor it waited for, or null: a camera that moves
+ * on meanwhile can look at a cell not loaded yet.
  * @param {object|undefined} host
- * @param {(groundAt: Function) => unknown} frameOn Builds the view's frame,
- *   asking `groundAt` for each height (`viewFrameOf`).
+ * @param {(groundAt: Function) => unknown} frameOn Builds the frame of the
+ *   view as it is now, asking `groundAt` for each height (`viewFrameOf`).
  * @param {{cachedGroundFloor: Function, resolveGroundFloorCellsBounded: Function}} [floors]
  * @param {AbortSignal|null} [signal]
+ * @returns {Promise<number|null>}
  */
 export async function loadViewGround(host, frameOn, floors, signal = null) {
-  if (!floors || !globeHidden(host)) return;
+  if (!floors || !globeHidden(host)) return null;
+  let waitedM = null;
   for (let pass = 0; pass < 2; pass++) {
     const cold = [];
     frameOn((at) => {
@@ -184,12 +190,15 @@ export async function loadViewGround(host, frameOn, floors, signal = null) {
       if (!Number.isFinite(floor)) cold.push(at);
       return floor;
     });
-    if (!cold.length) return;
+    if (!cold.length) break;
     const { late } = await floors.resolveGroundFloorCellsBounded(cold, {
       signal,
     });
-    if (late || signal?.aborted) return;
+    // The centre of the view is asked for first.
+    waitedM = floors.cachedGroundFloor(cold[0].lat, cold[0].lon) ?? waitedM;
+    if (late || signal?.aborted) break;
   }
+  return waitedM;
 }
 
 function createHeights(host) {
