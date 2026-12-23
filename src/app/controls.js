@@ -112,7 +112,11 @@ export function createApplicationControls({
   // The atmosphere, sun lighting, sun, moon, stars and Milky Way the user
   // chooses in the Display panel.
   const store = useDisplayStore(applicationPinia());
-  const viewSky = createViewSky(viewer, { store });
+  const viewSky = createViewSky(viewer, {
+    store,
+    milkyWayScale: () =>
+      1 - (styleManager.stages?.anime?.uniforms?.intensity ?? 0),
+  });
   defer(() => viewSky.destroy());
   // The most frames a second the globe draws, as the user sets it.
   const viewFrameRate = createViewFrameRate({ store });

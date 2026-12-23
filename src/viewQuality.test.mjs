@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPinia } from 'pinia';
+import { createStubRenderer } from './render/stub/index.js';
 import { memoryStorage } from './testSupport/memoryStorage.mjs';
 import { useDisplayStore } from './ui/stores/display.js';
 import { createViewFrameRate } from './viewFrameRate.js';
@@ -238,7 +239,58 @@ test('a partial renderer gets only its supported keys and sample counts, even if
   ]);
 });
 
-test('missing or wholly unsupported quality is disabled without overwriting a saved preference', () => {
+test('resetQualityPreset restores Auto and overwrites saved quality across tabs', (t) => {
+  const renderer = createStubRenderer();
+  const { quality } = renderer;
+  const store = useDisplayStore(createPinia());
+  const storage = memoryStorage();
+  const view = createViewQuality({ store, quality, storage });
+  t.after(() => {
+    view.destroy();
+    renderer.destroy();
+  });
+  store.act('setQualityPreset', 'low');
+  assert.equal(storage.getItem(key), 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(storage.getItem(key), 'auto');
+  storage.setItem(key, 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(storage.getItem(key), 'auto');
+});
+
+test('resetQualityPreset reapplies the resolved Auto tier patch', () => {
+  const store = useDisplayStore(createPinia());
+  const storage = memoryStorage();
+  const applied = [];
+  createViewQuality({
+    store,
+    storage,
+    quality: {
+      probe: () => ({
+        browser: {
+          touchOnly: true,
+          hardwareConcurrency: 8,
+          devicePixelRatio: 2,
+        },
+      }),
+      knobs: () => [{ key: 'msaa', options: [0, 2, 4] }],
+      set(patch) {
+        applied.push(patch);
+      },
+    },
+  });
+  store.act('setQualityPreset', 'high');
+  store.act('setQualityPreset', 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(store.quality.resolved, 'balanced');
+  assert.equal(storage.getItem(key), 'auto');
+  assert.equal(applied.at(-1).msaa, patches.balanced.msaa);
+});
+
+test('unsupported quality keeps the saved preference until an explicit reset', () => {
   for (const quality of [
     undefined,
     { knobs: () => [{ key: 'targetFps' }], set: assert.fail },
@@ -254,5 +306,9 @@ test('missing or wholly unsupported quality is disabled without overwriting a sa
     });
     store.act('setQualityPreset', 'ultra');
     assert.equal(storage.getItem(key), 'high');
+    store.act('resetQualityPreset');
+    assert.equal(store.quality.preset, 'auto');
+    assert.equal(store.quality.available, false);
+    assert.equal(storage.getItem(key), 'auto');
   }
 });
