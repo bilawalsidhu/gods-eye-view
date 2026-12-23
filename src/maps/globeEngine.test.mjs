@@ -467,3 +467,66 @@ test('a released imagery spec with a destroy of its own is told, once', () => {
   engine.release(own);
   assert.equal(engine.isDestroyed(own), true);
 });
+
+test('Google 3D left out at the start loads through the port when first chosen, once', async () => {
+  const { host, renderer } = scene(['photoreal']);
+  let loads = 0;
+  const controller = new MapSourceController(host, {
+    registry: createDefaultMapSources({
+      googleApiKey: 'key',
+      loadPhotoreal: () => {
+        loads += 1;
+        return engine.loadPhotoreal(host, { googleApiKey: 'key' });
+      },
+      engine,
+    }),
+    engine,
+    onError: () => {},
+  });
+  await controller.setStack('esri-imagery', { silent: true });
+  assert.equal(calls(renderer, 'setPhotoreal').length, 0, 'none at the start');
+  await controller.setStack('photoreal', { silent: true });
+  assert.equal(loads, 1);
+  assert.equal(controller.getState().activeId, 'photoreal');
+  assert.equal(engine.globeShown(host), false);
+  assert.equal(calls(renderer, 'setPhotoreal').at(-1).args[0]?.key, 'key');
+  await controller.setStack('esri-imagery', { silent: true });
+  assert.equal(calls(renderer, 'setPhotoreal').at(-1).args[0], null);
+  await controller.setStack('photoreal', { silent: true });
+  assert.equal(loads, 1, 'loaded once');
+  assert.equal(calls(renderer, 'setPhotoreal').at(-1).args[0]?.key, 'key');
+  controller.destroy();
+  assert.equal(calls(renderer, 'setPhotoreal').at(-1).args[0], null);
+});
+
+test('a Google 3D load the user moved on from is put away, not drawn over the map chosen meanwhile', async () => {
+  const { host, renderer } = scene(['photoreal']);
+  let open;
+  const gate = new Promise((done) => {
+    open = done;
+  });
+  const controller = new MapSourceController(host, {
+    registry: createDefaultMapSources({
+      googleApiKey: 'key',
+      loadPhotoreal: async () => {
+        await gate;
+        return engine.loadPhotoreal(host, { googleApiKey: 'key' });
+      },
+      engine,
+    }),
+    engine,
+    onError: () => {},
+  });
+  await controller.setStack('esri-imagery', { silent: true });
+  const loading = controller.setStack('photoreal', { silent: true });
+  await controller.setStack('osm', { silent: true });
+  open();
+  await loading;
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal(controller.getState().activeId, 'osm');
+  const switches = calls(renderer, 'setPhotoreal').map((call) => call.args[0]);
+  assert.equal(switches.length, 2, 'loaded once, then put away');
+  assert.equal(switches.at(-1), null);
+  assert.equal(engine.globeShown(host), true);
+  controller.destroy();
+});

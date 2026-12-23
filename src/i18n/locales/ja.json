@@ -5335,5 +5335,7 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "Start without Google 3D": "Google 3Dなしで起動",
+  "Applies from the next start; picking Google 3D still loads it.": "次回の起動から適用されます。Google 3Dを選ぶと、その時点で読み込まれます。"
 }

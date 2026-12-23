@@ -5,6 +5,7 @@ import { initCockpitCloudEffects } from '../cockpitCloudEffects.js';
 import { createViewSky } from '../viewSky.js';
 import { createViewFrameRate } from '../viewFrameRate.js';
 import { createViewQuality } from '../viewQuality.js';
+import { createViewGlobeSaver } from '../viewGlobeSaver.js';
 import { findGlobe } from '../render/rendererOf.js';
 import { readSmartLayersEnabled } from '../smartLayers/preference.js';
 import { useDisplayStore } from '../ui/stores/display.js';
@@ -51,6 +52,7 @@ export function createApplicationControls({
     mapStackController,
     operations,
     viewerDrawsEntity,
+    globeSaver,
   },
   loaderStatus,
   Controls = StyleManager,
@@ -102,6 +104,18 @@ export function createApplicationControls({
   defer(() => styleManager.orbitController.stop());
   defer(() => styleManager.hud.destroy());
   defer(() => styleManager.dispose());
+  // Saver mode holds for the start: the link this page opened with gives up
+  // its map when that map would load Google 3D (`photoreal`, which a link
+  // without a map means too, or a map the stack does not know), so the
+  // keyless globe stays until the user picks Google 3D. Claimed before the
+  // delayed restore can run; a later link, scene or voice choice loads it.
+  const linkMap = styleManager._initialShareState?.mapStack;
+  if (
+    globeSaver?.deferred &&
+    linkMap &&
+    (linkMap === 'photoreal' || !mapStackController?.getStack?.(linkMap))
+  )
+    styleManager.shareLinkManager?.claimRestoreLane?.('map');
   // Where the renderer draws weather, it draws the cockpit's clouds too.
   const cockpitCloudEffects = findGlobe(viewer)?.weather
     ? null
@@ -119,6 +133,12 @@ export function createApplicationControls({
   defer(() => viewFrameRate.destroy());
   const viewQuality = createViewQuality({ store, quality: renderer?.quality });
   defer(() => viewQuality.destroy());
+  // Start without Google 3D, under Map Source: kept for the next start.
+  const viewGlobeSaver = createViewGlobeSaver({
+    store,
+    available: globeSaver?.available === true,
+  });
+  defer(() => viewGlobeSaver.destroy());
 
   loaderStatus.textContent = styleManager.hasShareState
     ? t('Restoring shared view...')

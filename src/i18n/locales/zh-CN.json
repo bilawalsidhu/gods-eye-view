@@ -5335,5 +5335,7 @@
     "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
   },
   "Converted from {system}": "已从 {system} 转换",
-  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
+  "Start without Google 3D": "启动时不加载 Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "下次启动时生效；选择 Google 3D 时仍会加载。"
 }

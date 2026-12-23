@@ -5520,5 +5520,7 @@
     "other": "Lade till {count} filer · {name} konverterad från {system}."
   },
   "Converted from {system}": "Konverterad från {system}",
-  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}"
+  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}",
+  "Start without Google 3D": "Starta utan Google 3D",
+  "Applies from the next start; picking Google 3D still loads it.": "Gäller från nästa start – Google 3D laddas fortfarande när det väljs."
 }

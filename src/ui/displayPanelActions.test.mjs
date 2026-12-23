@@ -15,6 +15,8 @@ import DisplayControlsView from './views/DisplayControlsView.vue';
 import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 import DrawControls from './views/panels/DrawControls.vue';
 import DrawSettings from './views/panels/DrawSettings.vue';
+import { GLOBE_SAVER_STORAGE_KEY } from '../globeSaver.js';
+import { createViewGlobeSaver } from '../viewGlobeSaver.js';
 
 function mount(t) {
   document.body.replaceChildren();
@@ -317,6 +319,80 @@ test('the Visual panel’s scope opacity, reset and presets call their actions',
     presets.querySelector('[data-style="normal"]').getAttribute('aria-pressed'),
     'false',
   );
+});
+
+test('Start without Google 3D keeps the choice for the next start and leaves the map shown', async (t) => {
+  const store = mount(t);
+  const selected = [];
+  store.connectMapSource({ select: async (id) => selected.push(id) });
+  store.publishMapSource({
+    status: { text: 'ESRI', warn: false },
+    chips: [
+      { id: 'photoreal', label: 'Google 3D', available: true },
+      { id: 'esri-imagery', label: 'Esri', available: true, active: true },
+    ],
+  });
+  await nextTick();
+  assert.equal($('globe-saver-group'), null, 'no row until its owner shows it');
+  const saved = new Map();
+  const storage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: (key) => saved.delete(key),
+  };
+  const row = createViewGlobeSaver({ store, available: true, storage });
+  t.after(() => row.destroy());
+  await nextTick();
+  const box = () => $('globe-saver-toggle');
+  assert.equal(box().checked, false);
+  assert.equal(box().getAttribute('aria-describedby'), 'globe-saver-hint');
+  assert.ok($('globe-saver-hint').textContent.trim());
+  box().checked = true;
+  box().dispatchEvent(new Event('change', { bubbles: true }));
+  await nextTick();
+  assert.equal(saved.get(GLOBE_SAVER_STORAGE_KEY), 'on');
+  assert.equal(box().checked, true);
+  box().checked = false;
+  box().dispatchEvent(new Event('change', { bubbles: true }));
+  await nextTick();
+  assert.equal(saved.has(GLOBE_SAVER_STORAGE_KEY), false);
+  assert.equal(box().checked, false);
+  assert.deepEqual(selected, [], 'the map shown stays');
+  row.destroy();
+  await nextTick();
+  assert.equal($('globe-saver-group'), null);
+});
+
+test('Start without Google 3D is not shown where Google 3D has no credentials', async (t) => {
+  const store = mount(t);
+  const row = createViewGlobeSaver({
+    store,
+    available: false,
+    storage: { getItem: () => 'on', setItem() {}, removeItem() {} },
+  });
+  t.after(() => row.destroy());
+  await nextTick();
+  assert.equal($('globe-saver-group'), null);
+  assert.equal($('globe-saver-toggle'), null);
+});
+
+test('a refused Start without Google 3D shows the stored choice again', async (t) => {
+  const store = mount(t);
+  const storage = {
+    getItem: () => null,
+    setItem() {
+      throw new Error('blocked');
+    },
+    removeItem() {},
+  };
+  const row = createViewGlobeSaver({ store, available: true, storage });
+  t.after(() => row.destroy());
+  await nextTick();
+  $('globe-saver-toggle').checked = true;
+  $('globe-saver-toggle').dispatchEvent(new Event('change', { bubbles: true }));
+  await nextTick();
+  await nextTick();
+  assert.equal($('globe-saver-toggle').checked, false);
 });
 
 test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {

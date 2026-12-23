@@ -130,6 +130,14 @@ export const useDisplayStore = defineStore('gev-display', () => {
   /** The map source controls whose `select(id)` a chip calls; null to disconnect. */
   const [mapSourceControls, connectMapSource] = presented();
 
+  /**
+   * The Start without Google 3D row under Map Source, `{on}`: the choice kept
+   * for the next start (src/globeSaver.js); null where Google 3D has no
+   * credentials or the page has no storage to keep it in. Its change calls
+   * act('setGlobeSaver', on).
+   */
+  const [globeSaver, publishGlobeSaver] = presented();
+
   // DisplayBindings answers the Display controls and the dock's style
   // buttons, the draw tool and the file import their own.
   const { connect, detach, act } = createOwners();
@@ -183,6 +191,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     connectMapSource,
     mapLayers,
     publishMapLayer,
+    globeSaver,
+    publishGlobeSaver,
     connect,
     detach,
     act,
