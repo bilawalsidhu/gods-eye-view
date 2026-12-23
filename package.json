@@ -169,6 +169,7 @@
     "./ui/panels": "./src/ui/panelDisclosure.js",
     "./ui/surfaces": "./src/ui/surfaceKeyboard.js",
     "./ui/layout": "./src/ui/panelRails.js",
+    "./ui/imagery-split": "./src/ui/imagerySplit.js",
     "./ui/input": "./src/ui/visualInput.js",
     "./ui/display": "./src/ui/displayControls.js",
     "./ui/display/groups": "./src/ui/displayGroups.js",

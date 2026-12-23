@@ -6262,5 +6262,16 @@
   "Converted from {system}": "حُوِّل من {system}",
   "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
   "Hidden in windows 640px tall or less": "مخفي في النوافذ بارتفاع 640px أو أقل",
+  "{count} pictures": {
+    "zero": "{count} صورة",
+    "one": "{count} صورة",
+    "two": "{count} صورة",
+    "few": "{count} صور",
+    "many": "{count} صورة",
+    "other": "{count} صورة"
+  },
+  "Choose map files or pictures": "اختر ملفات خرائط أو صورًا",
+  "Only PNG, JPEG and WebP pictures can be added.": "لا يمكن إضافة سوى صور PNG وJPEG وWebP.",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "هذه الصورة كبيرة جدًا: الحد الأقصى 16 ميغابكسل و8192 بكسل لكل جانب.",
   "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر."
 }
