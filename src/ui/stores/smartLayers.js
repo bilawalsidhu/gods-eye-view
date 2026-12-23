@@ -10,6 +10,10 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
   const enabled = ref(false);
   const autoIds = shallowRef(new Set());
 
+  const arrival = new Map();
+  let seq = 0;
+  const autoRank = (id) => (autoIds.value.has(id) ? (arrival.get(id) ?? 0) : 0);
+
   let actions = null;
   let token = 0;
 
@@ -18,6 +22,7 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
     token += 1;
     available.value = Boolean(actions);
     if (!actions) {
+      arrival.clear();
       enabled.value = false;
       autoIds.value = new Set();
     }
@@ -26,6 +31,7 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
 
   function detach(ownerToken) {
     if (ownerToken !== token) return;
+    arrival.clear();
     actions = null;
     available.value = false;
     enabled.value = false;
@@ -34,7 +40,10 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
 
   function publish({ enabled: nextEnabled, autoActiveIds }) {
     enabled.value = Boolean(nextEnabled);
-    autoIds.value = new Set(autoActiveIds || []);
+    const next = new Set(autoActiveIds || []);
+    for (const id of arrival.keys()) if (!next.has(id)) arrival.delete(id);
+    for (const id of next) if (!arrival.has(id)) arrival.set(id, ++seq);
+    autoIds.value = next;
   }
 
   function setEnabled(next) {
@@ -49,6 +58,7 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
     available,
     enabled,
     autoIds,
+    autoRank,
     connect,
     detach,
     publish,

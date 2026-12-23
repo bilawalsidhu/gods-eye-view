@@ -13,6 +13,7 @@ import { nearestCity } from '../../../data/wikidataCities.js';
 import { isTimeZone, zonedParts } from '../../../data/railTimeZones.js';
 import { weatherPoint } from '../../viewWeather.js';
 import ViewWeather from './ViewWeather.vue';
+import { useSmartLayersStore } from '../../stores/smartLayers.js';
 import { composeViewRows, viewMeasure, INSPECTOR_PULSE_MS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import { frameMissing, layerColorScale, overlayStatus, readViewGroups } from '../../viewGroups.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
@@ -56,6 +57,7 @@ import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 // The Inspector refreshes after the camera settles and while it is visible.
 // Data Layers owns layer switches.
 const store = useEntityCardStore();
+const smart = useSmartLayersStore();
 // A layer whose filters live in its card (FIRMS) shows them under its list.
 const finder = useLayerFinderStore();
 const chrome = usePanelChromeStore();
@@ -537,7 +539,7 @@ function tileScopeLabel(tile) {
 }
 // Rows keep their place while counts change (see countLayerRank).
 const layerRank = (id) => countLayerRank(id, liveLayers.value);
-const tileOrder = (a, b) => layerRank(a.id) - layerRank(b.id);
+const tileOrder = (a, b) => smart.autoRank(a.id) - smart.autoRank(b.id) || layerRank(a.id) - layerRank(b.id);
 const tiles = computed(() => {
   if (!store.inspector.shown) return [];
   if (globeView.value)
@@ -759,6 +761,7 @@ const CAMERAS_ENTRY = Object.freeze({ id: 'cctv', cameras: true });
 const listsOn = computed(() => missions.enabled || store.inspectorRows.some((row) => row.enabled && (row.id === 'radio' || row.id === 'cctv')));
 const layerSequence = computed(() => {
   const entries = [RADIO_ENTRY, ...(missions.enabled ? [MISSIONS_ENTRY] : []), CAMERAS_ENTRY, ...layerCards.value];
+  if (smart.autoRank('cctv')) entries.sort((a, b) => smart.autoRank(a.id) - smart.autoRank(b.id));
   const lead = entries.find((entry) => entry.id === store.leadLayer);
   return lead ? [lead, ...entries.filter((entry) => entry !== lead)] : entries;
 });
@@ -777,8 +780,9 @@ const listPageKey = computed(() => {
   const at = view.value?.center;
   return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(view.value.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
 });
-// With three or more layers on, the cards start folded to their head and bar.
-const collapseCards = computed(() => layerCards.value.length >= 3);
+const collapseCards = computed(() =>
+  liveLayers.value.filter(({ id }) => layerKind(id) === 'items' && !smart.autoRank(id)).length >= 3,
+);
 // Own row focus in the view so it survives a switch between list layouts.
 const viewBox = ref(null);
 function selectRow(item, event) {

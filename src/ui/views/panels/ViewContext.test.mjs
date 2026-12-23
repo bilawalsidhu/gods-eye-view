@@ -9,6 +9,7 @@ import { createApp, h, nextTick } from 'vue';
 import { createPinia, disposePinia } from 'pinia';
 import { readFileSync } from 'node:fs';
 import { INSPECTOR_PULSE_MS, useEntityCardStore } from '../../stores/entityCard.js';
+import { useSmartLayersStore } from '../../stores/smartLayers.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { resetListCardMemory } from '../../kit/ContextListCard.vue';
 import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS } from '../../keepShown.js';
@@ -51,7 +52,7 @@ const THREE = SIX.slice(0, 3);
 const layersOf = (ids, ageMs = 10 * MINUTE) => ids.map((id, i) => itemsLayer(id, i + 1, ageMs));
 
 /** Inspect over the layers `build` makes, at a regional view, its tick under the test's clock. */
-function fixture(t, build, { heightM = 40_000 } = {}) {
+function fixture(t, build, { heightM = 40_000, slots } = {}) {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: START });
   const rows = build();
   resetListCardMemory();
@@ -84,7 +85,7 @@ function fixture(t, build, { heightM = 40_000 } = {}) {
   const mount = (onUpdate) => {
     const host = document.body.appendChild(document.createElement('div'));
     const app = createApp({
-      render: () => h(ViewContext, { onVnodeUpdated: onUpdate }),
+      render: () => h(ViewContext, { onVnodeUpdated: onUpdate }, slots),
     }).use(pinia);
     if (onUpdate)
       app.mixin({
@@ -105,6 +106,7 @@ function fixture(t, build, { heightM = 40_000 } = {}) {
   });
   return {
     cards,
+    smart: useSmartLayersStore(pinia),
     view,
     remount() {
       apps.pop().unmount();
@@ -555,4 +557,34 @@ test('a card opened from its tile still leads when Inspect mounts again', async 
   remount();
   await settle();
   assert.equal(cardOrder(view.host)[0], 'satellites');
+});
+
+test('Smart Layers cards follow manual layers in arrival order', async (t) => {
+  const { smart, view } = fixture(t, () => layersOf(THREE));
+  smart.publish({ enabled: true, autoActiveIds: ['satellites'] });
+  await settle();
+  assert.deepEqual(cardOrder(view.host), ['flights', 'ais-live-vessels', 'satellites']);
+  smart.publish({ enabled: true, autoActiveIds: ['satellites', 'flights'] });
+  await nextTick();
+  assert.deepEqual(cardOrder(view.host), ['ais-live-vessels', 'satellites', 'flights']);
+});
+
+test('Smart Layers keeps the Cameras list between earlier and later arrivals', async (t) => {
+  const slots = { cameras: () => h('div', { class: 'layer-card', 'data-layer': 'cctv' }) };
+  const { smart, view } = fixture(t, () => layersOf([...THREE, 'cctv']), { slots });
+  smart.publish({ enabled: true, autoActiveIds: ['satellites', 'cctv'] });
+  await settle();
+  assert.deepEqual(cardOrder(view.host), ['flights', 'ais-live-vessels', 'satellites', 'cctv']);
+  smart.publish({ enabled: true, autoActiveIds: ['satellites', 'cctv', 'flights'] });
+  await nextTick();
+  assert.deepEqual(cardOrder(view.host), ['ais-live-vessels', 'satellites', 'cctv', 'flights']);
+});
+
+test('two manual item layers stay open with two Smart Layers cards', async (t) => {
+  const { smart, view } = fixture(t, () => layersOf(SIX.slice(0, 4)));
+  smart.publish({ enabled: true, autoActiveIds: SIX.slice(2, 4) });
+  await settle();
+  const toggles = [...view.host.querySelectorAll('.layer-card[data-layer] .layer-card__toggle')];
+  assert.equal(toggles.length, 4);
+  for (const toggle of toggles) assert.equal(toggle.getAttribute('aria-expanded'), 'true');
 });
