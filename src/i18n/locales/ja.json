@@ -1832,6 +1832,8 @@
   "fire intensity filter|All": "すべて",
   "fire perimeter": "延焼範囲",
   "Fire Perimeters": "火災の延焼範囲",
+  "Fireballs (Recent)": "火球（最近）",
+  "Fireball source unavailable": "火球データの取得元が利用できません",
   "Fire power": "火災放射強度",
   "Fires {target}": "火災 · {target}",
   "Newest low-cloud day for this box": "この範囲で雲の少ない最新の日",

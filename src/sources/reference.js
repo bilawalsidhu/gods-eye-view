@@ -1,4 +1,5 @@
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
+import { createFireballSource } from '../layers/fireballs/source.js';
 import { createAirQualitySource } from '../layers/airQuality/providers.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createDroneAirspaceSource } from '../layers/droneAirspace/source.js';
@@ -36,6 +37,7 @@ function createReferenceAirQualitySource() {
 export function createReferenceSources() {
   return {
     earthquakes: createUsgsEarthquakeSource(),
+    fireballs: createFireballSource(),
     'air-quality': createReferenceAirQualitySource(),
     'fire-perimeters': createWfigsPerimeterSource(),
     'drone-airspace': createDroneAirspaceSource(),

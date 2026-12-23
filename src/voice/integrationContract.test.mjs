@@ -722,10 +722,11 @@ test('the Realtime prompt stays within its size budget', () => {
   // semantic spotlight adds spotlight_entities, clear_spotlight, and
   // analyst_query.spotlight. Raised to 61,300 for run_workflow (581 chars),
   // to 61,500 for its areaId and buffer_km (190 chars), and to 61,600 for its
-  // satellite (89 chars).
+  // satellite (89 chars). Raised to 61,800 for the Fireballs layer's entries in
+  // the generated layer enums.
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 61_600, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 61_600, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 61_800, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 61_800, `with Overpass ${size(true)} chars`);
 });

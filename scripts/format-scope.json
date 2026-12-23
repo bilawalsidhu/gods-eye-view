@@ -144,6 +144,7 @@
   "src/data/spaceProviderRequests.js",
   "src/tooling/spaceProviders.test.mjs",
   "src/tooling/ll2Integration.test.mjs",
+  "src/tooling/fireballsProxy.test.mjs",
   "server/providers/terrain.js",
   "server/providers/traffic.js",
   "server/providers/firms.js",

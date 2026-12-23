@@ -5,6 +5,7 @@ import {
   amateurSatellitesProxy,
   celestrakProxy,
   rocketLaunchesProxy,
+  fireballsProxy,
 } from './space.js';
 import { issTelemetryProxy } from './space/issTelemetry.js';
 import { tomtomProxy } from './traffic.js';
@@ -73,6 +74,7 @@ function localProviderPlugins({
     tomtomProxy(),
     withCount('local-firms', firmsProxy()),
     rocketLaunchesProxy(),
+    fireballsProxy(),
     terrainHeightsProxy(),
     adsbdbProxy(),
     overpassProxy(),
