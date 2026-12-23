@@ -1231,6 +1231,7 @@ export function createVoiceAreas({
     resolveAreaAction,
     resolveAreaScope,
     resolveRegion,
+    viewCenter,
     drawArea,
     dispose: () => resolver.dispose(),
   };

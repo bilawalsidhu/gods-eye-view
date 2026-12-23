@@ -582,6 +582,7 @@
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
       "src/ui/ageTick.js",
+      "src/ui/importAccept.js",
       "src/ui/worldAgeWatch.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
@@ -1202,6 +1203,32 @@
       "src/ui/rightPanelRail.js"
     ],
     "external": []
+  },
+  "imagery-split": {
+    "exports": ["./ui/imagery-split"],
+    "modules": [
+      "src/i18n/index.js",
+      "src/i18n/locale.js",
+      "src/i18n/locales/ar.json",
+      "src/i18n/locales/de.json",
+      "src/i18n/locales/es.json",
+      "src/i18n/locales/fr.json",
+      "src/i18n/locales/he.json",
+      "src/i18n/locales/it.json",
+      "src/i18n/locales/ja.json",
+      "src/i18n/locales/pt.json",
+      "src/i18n/locales/ru.json",
+      "src/i18n/locales/sv.json",
+      "src/i18n/locales/uk.json",
+      "src/i18n/locales/zh-CN.json",
+      "src/i18n/locales/zh-Hant.json",
+      "src/i18n/shippedLocales.js",
+      "src/ui/i18n.js",
+      "src/ui/imagerySplit.js",
+      "src/ui/stores/imagerySplit.js",
+      "src/ui/vueRuntime.js"
+    ],
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "visual-input": {
     "exports": ["./ui/input"],
@@ -5575,6 +5602,7 @@
       "src/data/geoImportFeatures.js",
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
+      "src/data/geoImportPictures.js",
       "src/data/geoImportPins.js",
       "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
@@ -7290,6 +7318,7 @@
       "src/data/geoImportFeatures.js",
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
+      "src/data/geoImportPictures.js",
       "src/data/geoImportPins.js",
       "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",
@@ -10046,6 +10075,7 @@
       "src/data/geoImportFeatures.js",
       "src/data/geoImportFit.js",
       "src/data/geoImportImages.js",
+      "src/data/geoImportPictures.js",
       "src/data/geoImportPins.js",
       "src/data/geoImportProjection.js",
       "src/data/geoImportShapefile.js",

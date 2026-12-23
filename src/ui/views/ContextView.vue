@@ -8,6 +8,7 @@ import StreetLevelViewer from './panels/StreetLevelViewer.vue';
 import StreetLevelConsentNotice from './panels/StreetLevelConsentNotice.vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../i18n/index.js';
+import { waitForSignal } from '../../sources/requestDeadline.js';
 import RailPanel from '../rail/RailPanel.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useBhoteKoshiPanelStore } from '../stores/bhoteKoshiPanel.js';
@@ -730,6 +731,10 @@ function camerasNearPlace(near) {
   if (!name || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
   return { name, lat, lon };
 }
+const weatherNavigation = ref(0);
+function supersedeWeatherReveal() {
+  weatherNavigation.value++;
+}
 function showView(event) {
   if (event?.detail?.camerasNear) {
     const near = camerasNearPlace(event.detail.camerasNear);
@@ -746,6 +751,10 @@ function showView(event) {
     // A tool whose settings live here (Draw) opens the panel too.
     if (event.detail.reveal === true) openContextPanel();
     if (event.detail.overview === true) {
+      // Record the switch to the unfiltered overview before a weather retry
+      // gives the user time to navigate elsewhere.
+      if (event.detail.section === 'weather')
+        event.detail.navigated = !viewContextPresent.value || Boolean(shownCameraId.value) || contextSearchOpen.value;
       const doc = globalThis.document;
       const focused = doc?.activeElement;
       const inPanel = focused?.closest?.('#global-context-panel');
@@ -770,15 +779,55 @@ function showView(event) {
       missionFollowGeneration.value = null;
     }
     selectTab('inspect');
+    supersedeWeatherReveal();
     if (event.detail.overview === true) event.detail.shown = viewContextPresent.value;
-    if (event.detail.overview === true && event.detail.section)
-      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail.section));
+    if (event.detail.overview === true && event.detail.section) {
+      const navigation = weatherNavigation.value;
+      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail, navigation));
+    }
   }
 }
-// A section asked for by name, scrolled into the panel once Inspect has rendered.
-function revealSection(section) {
-  const target = contextScroller.value?.querySelector(`[data-context-section="${section}"]`);
-  if (!target) return false;
+// Scroll a named overview section into view once Inspect renders it.
+// For Weather, wait for an async centre sample or due/active retry, stopping
+// if navigation, search, panel visibility, or the caller's signal supersedes it.
+async function revealSection({ section, isCurrent, signal }, navigation) {
+  const weather = section === 'weather';
+  const canRevealWeather = () =>
+    weatherNavigation.value === navigation &&
+    inspectorShown.value &&
+    !contextSearchOpen.value &&
+    !contextNeedle.value &&
+    !signal?.aborted &&
+    isCurrent?.() !== false;
+  if (weather && !canRevealWeather()) return false;
+  const findSection = () => contextScroller.value?.querySelector(
+    `${weather ? '#context-tab-view > .view-context ' : ''}[data-context-section="${section}"]`,
+  );
+  let target = findSection();
+  if (!target && weather) {
+    // Layer rows can also mount Weather while the point retry waits.
+    const retry = entityCards.refreshViewWeather();
+    let stop;
+    const rendered = new Promise((resolve) => {
+      stop = watch(
+        () => [weatherNavigation.value, inspectorShown.value, entityCards.inspectorRows, entityCards.viewWeather],
+        () => { if (!canRevealWeather() || findSection()) resolve(); },
+        { flush: 'post' },
+      );
+    });
+    try {
+      // Stop waiting on cancellation while Inspect keeps its shared retry.
+      await waitForSignal(Promise.race([rendered, retry]), signal);
+    } catch (error) {
+      if (signal?.aborted) return false;
+      throw error;
+    } finally {
+      stop();
+    }
+    await nextTick();
+    target = findSection();
+  }
+  if (!target || (weather && !canRevealWeather())) return false;
   target.scrollIntoView?.({ block: 'nearest' });
   return true;
 }
@@ -820,11 +869,29 @@ const contextSurfaceShown = computed(() =>
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
 provide('contextViewShown', contextViewShown);
+provide('supersedeWeatherReveal', supersedeWeatherReveal);
 provide('missionSetAside', missionSetAside);
 provide('returnToSetAsideMission', returnToMission);
 watchEffect(() => entityCards.coverRadiusRing(railCovered.value));
 const inspectorShown = computed(() =>
   inspectorMount.value !== null && viewContextPresent.value && contextViewShown.value,
+);
+// A pending Weather reveal may only scroll the overview it opened.
+watch(
+  [
+    contextOpen,
+    tab,
+    cardSetAside,
+    missionSetAside,
+    cameraListScope,
+    shownCameraId,
+    () => entityCards.selectionGeneration(),
+    () => missions.mission?.id,
+    contextSearchOpen,
+    contextNeedle,
+  ],
+  supersedeWeatherReveal,
+  { flush: 'sync' },
 );
 const inspectorTab = ref(null);
 let keyboardOrigin = null;
@@ -1270,7 +1337,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               </UiButton>
               <MissionDetail v-if="missionVisible" standalone :back-name="missionBack ? missionBack.title : entityCard && entityCard.layerId !== 'rocket-launches' && entityCard.place?.missionId !== missions.mission?.id ? entityCard.title : ''" @back="missionDetailBack" />
               <EntityCard v-else-if="!inlineCameraId && !cardSetAside && !missionSetAside" />
-              <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection">
+              <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
                 <template #cameras><div ref="cameraListHost"></div></template>

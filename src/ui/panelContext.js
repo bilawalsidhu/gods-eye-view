@@ -1055,11 +1055,7 @@ async function conditionsAt(
   };
 }
 
-/**
- * The count tiles: a worldwide count from the provider when there is one,
- * else what the layer has loaded, else the last loaded count kept for a
- * layer that is off, each with its scope and age.
- */
+/** The count tiles that selectCountTiles picks (provider, loaded, or kept), with their scope and age. */
 function countTiles(cards, counts, lastLoaded, now) {
   if (cards.card) return [];
   return selectCountTiles(cards.inspectorRows || [], {
@@ -1764,6 +1760,7 @@ async function buildPanelContext(cards, options) {
   );
   const hideWeather =
     query ||
+    published?.failed ||
     !cards.scopeTier ||
     cards.scopeTier.globe ||
     (anyOn && !showsPointWeather(cards.scopeTier));
