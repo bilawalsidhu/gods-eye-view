@@ -87,12 +87,13 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   satellite: an `entity` scope with `moving: true`) from being where it runs.
   `scopeFits(def, scope)` says whether a scope will do. A workflow that takes
   `aoi` takes a buffer (`buffers: true` on the definition) unless it says
-  `buffer: false`, as Next pass of a satellite does: only the place's centre
+  `buffer: false`, as Satellite overhead pass does: only the place's centre
   counts there.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
   their defaults. A control with `when: { param, value }` shows only while
   another control holds that value. `toArgs(params, scope)` builds the tool's arguments
-  (default: the params). `collect(result, { params, scope })` returns
+  (default: the params). `toolFor(params)` names the tool a run with those
+  params calls when it is not `tool`; returning nothing keeps `tool`. `collect(result, { params, scope })` returns
   `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
   run's frozen input (default: those keys of `result.data`). `setupPanel:
   { component, params }` adds a panel of the workflow's own under Setup's
@@ -106,7 +107,9 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
-  order. A host registers its own the same way. `findWorkflow(defs, name)`
+  order. A host registers its own the same way, and `replace(def)` puts its
+  own version in the place of a registered workflow with the same id (it
+  returns the undo). `findWorkflow(defs, name)`
   finds one by id, English title or phrase.
 - `createRuns({ registry, catalog, artifacts })` starts and keeps runs for the
   session. `catalog` is the full tool catalog or a loader for it, not the
@@ -155,7 +158,7 @@ In the application, `createApplicationTools` installs workflows only when the
 host passes `workflowCatalog` (a loader of the full catalog; the standalone
 app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
 registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here,
-Imaging passes and Next pass of a satellite) and returns `workflows`: `{ registry, runs, scopes, start,
+Imaging passes and Satellite overhead pass) and returns `workflows`: `{ registry, runs, scopes, start,
 forSelected, openSetup, destroy }`. A host registers more on
 `workflows.registry`; `forSelected()` lists the workflows that fit the
 selected item and `openSetup(workflowId)` opens one's Setup on it (false
@@ -234,12 +237,25 @@ minutes (an older one, such as a host remounting the panel, only arms);
 KartaView and Panoramax, which do not bill per image, open at once. A link
 that follows an entity ignores `sl`.
 
+A view with the `recent-imagery` layer on can name its area and up to two
+picked days: `recent_imagery` is `{ west, south, east, north, days }` in
+degrees, with days as the layer names them (`S30:2026-09-28`; products `S2`,
+`S30`, `L30` and `VIIRS`). One day shows alone, two open side by side (A / B),
+and none lets the layer pick. `get_recent_imagery` answers with the area it
+searched and the day it shows. Links carry it in the layer's own options
+(`w`, `s`, `e`, `n`, `a`, `b`, `m`), so there is no new parameter. `createView`
+leaves out an area a link cannot carry and days that do not exist, and the
+layer still refuses an area over 1,000 km. A view posted into the embedded app
+sets them before the layer turns on (`recentImageryOptions`), without saving
+them as the visitor's choice.
+
 Tools take a view as `VIEW_ARGUMENTS`: an `area` to frame from above, or a
 `camera`, plus `layers`, `style`, `map`, `follow`, `annotations` and
 `street_level`. A tilted camera over an area looks at its center from behind;
 camera fields given with an area override its framing. A passed-through
 view's `street_level` point moves with a new `area` or camera position (a
-turned camera keeps it). `resolveViewArguments` turns them into a view. The
+turned camera keeps it); its `recent_imagery` is left out then, and when
+`layers` leaves the layer out. `resolveViewArguments` turns them into a view. The
 app's own links (the address bar, Copy Link, `/share/<code>`) do not carry
 `sl`; see `docs/SHARE-LINK-FORMAT.md`.
 
@@ -269,7 +285,9 @@ MCP server requests the path from the app's server and returns the response,
 compressed and in parts when large.
 The same path works in every host. Only
 map imagery, tiles and fonts load directly, from the providers the
-resource's `csp` lists. `panel_request` refuses Provider Settings
+resource's `csp` lists, Recent Imagery's catalogs and pictures among them
+(NASA CMR, GIBS and Worldview Snapshots, Earth Search and its Sentinel-2
+files, each host by name). `panel_request` refuses Provider Settings
 (`/api/setup`), credential and model endpoints (`/api/realtime`,
 `/api/openai`), `/mcp` and the development server's internal routes, in any
 letter case, encoding or dot suffix.

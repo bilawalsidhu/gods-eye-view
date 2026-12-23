@@ -31,8 +31,8 @@ import { normalizeAdminName } from '../src/data/adminBoundaries.js';
 import { douglasPeucker } from '../src/sources/featureGeometry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
-const NE_BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson`;
+export const NE_COMMIT = 'ca96624a56bd078437bca8184e78163e5039ad19';
+export const NE_BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_COMMIT}/geojson`;
 
 export const SOURCES = Object.freeze({
   countries: {
@@ -40,6 +40,9 @@ export const SOURCES = Object.freeze({
     sha256: '239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255',
   },
   mapUnits: {
+    // Only the UK's four countries.
+    nameField: 'GEOUNIT',
+    keep: (properties) => properties.ADM0_A3 === 'GBR',
     url: `${NE_BASE}/ne_10m_admin_0_map_units.geojson`,
     sha256: '57da82be755f4afccd8f3b14251bb2752f5df1395f47d2d86f817470c4a48862',
   },
@@ -304,13 +307,15 @@ export function encodeUnit({ polygons, decimals }) {
   return polygons.map((poly) => poly.map((ring) => encodeRing(ring, decimals)));
 }
 
-function geojsonPolygons(geometry) {
+/** Returns the polygons of a GeoJSON Polygon or MultiPolygon, or an empty list for any other geometry. */
+export function geojsonPolygons(geometry) {
   if (geometry?.type === 'Polygon') return [geometry.coordinates];
   if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
   return [];
 }
 
-function bboxOf(polygons) {
+/** The [west, south, east, north] box around the outer rings of `polygons` (lon/lat). */
+export function bboxOf(polygons) {
   let w = Infinity;
   let s = Infinity;
   let e = -Infinity;
@@ -496,10 +501,10 @@ async function buildCountries() {
   }
   for (const { properties: p, geometry } of JSON.parse(mapUnits.bytes)
     .features) {
-    if (p.ADM0_A3 !== 'GBR') continue;
+    if (!SOURCES.mapUnits.keep(p)) continue;
     const unit = simplifyUnit(geojsonPolygons(geometry), params);
     features.push({
-      name: p.GEOUNIT,
+      name: p[SOURCES.mapUnits.nameField],
       country: p.ADMIN,
       iso: p.GU_A3,
       iso2: 'GB',
@@ -512,7 +517,10 @@ async function buildCountries() {
   return {
     meta: {
       title: 'Natural Earth admin-0 countries',
-      mapUnits: SOURCES.mapUnits,
+      mapUnits: {
+        url: SOURCES.mapUnits.url,
+        sha256: SOURCES.mapUnits.sha256,
+      },
       source: 'ne_10m_admin_0_countries',
       url: SOURCES.countries.url,
       sha256: source.digest,

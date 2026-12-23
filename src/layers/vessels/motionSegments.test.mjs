@@ -345,7 +345,11 @@ test('on a renderer that draws view sheets a vessel is a view of its hull, an ai
   assert.deepEqual(draw.viewSheets, [
     [
       VESSEL_VIEWS.id,
-      { ...VESSEL_VIEWS.sheet, image: '/gev/sprites/vessel-views.webp' },
+      {
+        ...VESSEL_VIEWS.sheet,
+        image: '/gev/sprites/vessel-views.webp',
+        halfImage: '/gev/sprites/vessel-views-half.webp',
+      },
     ],
   ]);
   const set = icons();

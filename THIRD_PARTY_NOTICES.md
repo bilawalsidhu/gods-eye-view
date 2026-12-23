@@ -3,7 +3,7 @@
 The project depends on third-party npm packages whose own licenses apply. This
 file records the packages added for the browser-local SDR feature, the
 Street Level viewer, the Data Library's GeoParquet reader, the GNSS Integrity
-layer's hexagon grid, Recent Imagery's Sentinel-2 reader and workflow buffers; the complete resolved dependency inventory remains in
+layer's hexagon grid, Recent Imagery's Sentinel-2 reader, workflow buffers and projected Shapefile import; the complete resolved dependency inventory remains in
 `package-lock.json`.
 
 ## Web RTL-SDR
@@ -94,3 +94,73 @@ layer's hexagon grid, Recent Imagery's Sentinel-2 reader and workflow buffers; t
 - Source: <https://github.com/countertype/clipper2-ts>
 - License: Boost Software License 1.0
 - License text: <https://www.boost.org/LICENSE_1_0.txt>
+
+## proj4
+
+- Package: `proj4` 2.23.0, loaded only when a Shapefile in a projected
+  coordinate system is imported
+- Author: Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard,
+  Stephen Irons, Olivier Terral and Calvin Metcalf
+- Source: <https://github.com/proj4js/proj4js>
+- License: MIT (text below)
+- Dependencies: `wkt-parser` 1.9.0 (<https://github.com/proj4js/wkt-parser>,
+  MIT, the same license text as proj4) and `mgrs` 1.0.0
+  (<https://github.com/proj4js/mgrs>, MIT, its own text below).
+
+License text of proj4 and wkt-parser (`LICENSE.md`):
+
+```text
+## Proj4js -- Javascript reprojection library.
+
+Authors:
+- Mike Adair madairATdmsolutions.ca
+- Richard Greenwood richATgreenwoodmap.com
+- Didier Richard didier.richardATign.fr
+- Stephen Irons stephen.ironsATclear.net.nz
+- Olivier Terral oterralATgmail.com
+- Calvin Metcalf cmetcalfATappgeo.com
+
+Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral and Calvin Metcalf
+
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of this software and associated documentation files (the "Software"),
+ to deal in the Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ and/or sell copies of the Software, and to permit persons to whom the
+ Software is furnished to do so, subject to the following conditions:
+
+ The above copyright notice and this permission notice shall be included
+ in all copies or substantial portions of the Software.
+
+ _THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE._
+```
+
+License text of mgrs 1.0.0 (`license.md`):
+
+```text
+Copyright (c) 2012, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral, Calvin Metcalf
+
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of this software and associated documentation files (the "Software"),
+ to deal in the Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ and/or sell copies of the Software, and to permit persons to whom the
+ Software is furnished to do so, subject to the following conditions:
+
+ The above copyright notice and this permission notice shall be included
+ in all copies or substantial portions of the Software.
+
+ _THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+ OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE._
+```

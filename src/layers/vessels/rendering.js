@@ -1113,14 +1113,18 @@ export function createRendering({
   }
 
   /**
-   * Take the category tally of a visibility pass; the row is painted again
-   * when it changed.
+   * Publish the tallies from the visibility pass. A selected ship can
+   * change the cap hint without changing the chip counts.
    * @param {Map<string, number>} counts
+   * @param {number} shownShips
    */
-  function setCategoryCounts(counts) {
+  function setCategoryCounts(counts, shownShips) {
     const previous = vesselState.categoryCounts;
+    const previousShownShips = vesselState.shownShipCount;
     vesselState.categoryCounts = counts;
+    vesselState.shownShipCount = shownShips;
     if (
+      (state.feed.countCap && shownShips !== previousShownShips) ||
       previous.size !== counts.size ||
       [...counts].some(([category, count]) => previous.get(category) !== count)
     )
@@ -2390,7 +2394,7 @@ export function createRendering({
       if (regularPass) {
         if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
         updateClusteredLabels([]);
-        setCategoryCounts(new Map());
+        setCategoryCounts(new Map(), 0);
         if (
           layerMatchesSpotlightTarget('ais-live-vessels') &&
           !state.feed?.loading
@@ -2437,6 +2441,7 @@ export function createRendering({
       let cameIntoView = false;
       // The chips' counts, taken in the pass that visits every record.
       const categoryCounts = new Map();
+      let shownShips = 0;
       const all = state.records.all;
       const total = all.length;
 
@@ -2735,12 +2740,21 @@ export function createRendering({
             !thinned &&
             !spotlightHidden &&
             isVisible(visual.cullPosition, occluder, record);
+        const seen = seenYet(record);
+        if (
+          record.inSnapshot &&
+          cls.kind === null &&
+          seen &&
+          !spotlightHidden &&
+          categoryShown(record, visual, cls)
+        )
+          shownShips++;
         // A vessel the time drawn reaches (or leaves), a buoy crossing the
         // 45 km altitude ceiling, a contact crossing an altitude-thinning
         // tier, or a spotlight isolate/exclude flip shows (or hides) its icon.
         if (
           !movedOnReveal &&
-          (visual.seen !== seenYet(record) ||
+          (visual.seen !== seen ||
             visual.aidHidden !== aidHidden ||
             thinFlipped ||
             spotlightHiddenFlipped ||
@@ -2761,7 +2775,7 @@ export function createRendering({
       }
       if (anySpotlightVisibilityFlip) modelCandidatesAtMs = -Infinity;
       if (cameIntoView) placeNow();
-      setCategoryCounts(categoryCounts);
+      setCategoryCounts(categoryCounts, shownShips);
       updateClusteredLabels(labelCandidates);
     }
     if (focusPass && query && pose) {

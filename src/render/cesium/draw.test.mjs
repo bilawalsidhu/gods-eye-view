@@ -5936,6 +5936,254 @@ test('a line with a depth-fail colour draws it behind the surface, and moves in 
     assert.equal(scene.added.length, 0);
   }));
 
+/**
+ * `primitive` loaded as Cesium loads one (`Primitive` `loadSynchronous`,
+ * `createVertexArray` and `_updateBoundingVolumes`): its vertices made
+ * from its own geometry by Cesium's pipeline, held in stand-in buffers
+ * that keep what is written to them.
+ */
+function loadAsCesium(primitive, scene) {
+  const instance = primitive.geometryInstances;
+  const projection = scene.frameState.mapProjection;
+  const combined = Cesium.PrimitivePipeline.combineGeometry({
+    instances: [
+      new Cesium.GeometryInstance({
+        geometry: Cesium.PolylineGeometry.createGeometry(instance.geometry),
+        id: instance.id,
+      }),
+    ],
+    ellipsoid: projection.ellipsoid,
+    projection,
+    elementIndexUintSupported: scene.context.elementIndexUint,
+    scene3DOnly: scene.frameState.scene3DOnly,
+    vertexCacheOptimize: primitive.vertexCacheOptimize,
+    compressVertices: primitive.compressVertices,
+    modelMatrix: primitive.modelMatrix,
+    createPickOffsets: false,
+  });
+  const buffer = (values) => ({
+    sizeInBytes: values.byteLength,
+    bytes: new Uint8Array(
+      values.buffer,
+      values.byteOffset,
+      values.byteLength,
+    ).slice(),
+    copyFromArrayView(view, offset) {
+      assert.equal(offset, 0);
+      assert.equal(view.byteLength, this.sizeInBytes);
+      this.bytes = new Uint8Array(
+        view.buffer,
+        view.byteOffset,
+        view.byteLength,
+      ).slice();
+    },
+  });
+  primitive._attributeLocations = combined.attributeLocations;
+  primitive._va = combined.geometries.map((geometry) => {
+    const attributes = Object.entries(geometry.attributes)
+      .filter(([, attribute]) => attribute?.values)
+      .map(([name, attribute]) => ({
+        name,
+        index: combined.attributeLocations[name],
+        vertexBuffer: buffer(attribute.values),
+      }));
+    return {
+      numberOfAttributes: attributes.length,
+      getAttribute: (k) => attributes[k],
+      indexBuffer: geometry.indices ? buffer(geometry.indices) : undefined,
+      destroy() {},
+    };
+  });
+  for (const geometry of combined.geometries) {
+    const sphere = Cesium.BoundingSphere.clone(geometry.boundingSphere);
+    primitive._boundingSpheres.push(sphere);
+    primitive._boundingSphereWC.push(
+      Cesium.BoundingSphere.transform(sphere, primitive.modelMatrix),
+    );
+    if (scene.frameState.scene3DOnly) continue;
+    const cv = geometry.boundingSphereCV;
+    const { x, y, z } = cv.center;
+    cv.center = new Cesium.Cartesian3(z, x, y);
+    primitive._boundingSphereCV.push(Cesium.BoundingSphere.clone(cv));
+    primitive._boundingSphere2D.push(Cesium.BoundingSphere.clone(cv));
+    primitive._boundingSphereMorph.push(
+      Cesium.BoundingSphere.union(primitive._boundingSphereWC.at(-1), cv),
+    );
+  }
+  primitive._ready = true;
+}
+
+/** What a loaded primitive draws: its buffers' bytes and its bounds. */
+function drawnBy(primitive) {
+  return {
+    buffers: primitive._va.map((va) => ({
+      attributes: Array.from({ length: va.numberOfAttributes }, (_, k) => [
+        va.getAttribute(k).name,
+        va.getAttribute(k).vertexBuffer.bytes,
+      ]),
+      indices: va.indexBuffer?.bytes,
+    })),
+    spheres: [
+      primitive._boundingSphereWC,
+      primitive._boundingSphereCV,
+      primitive._boundingSphere2D,
+      primitive._boundingSphereMorph,
+    ].map((list) =>
+      list.map((s) => [s.center.x, s.center.y, s.center.z, s.radius]),
+    ),
+  };
+}
+
+test('a drawn depth-fail line that moves is moved in place, drawing as one built anew there', () =>
+  withImageClasses(() => {
+    const head = (height, extra = {}) => ({
+      id: 'gev-trail:head',
+      positions: [
+        Cesium.Cartesian3.fromDegrees(-73.78, 40.64, 100),
+        Cesium.Cartesian3.fromDegrees(-73.77, 40.65, height),
+      ],
+      widthPx: 3,
+      mode: '3d',
+      style: { kind: 'solid', color: [1, 0, 1, 0.9] },
+      depthFail: { kind: 'solid', color: [1, 0, 1, 0.45] },
+      meta: height,
+      ...extra,
+    });
+    const over = () => {
+      const { scene, draw } = drawOver();
+      scene.context = { elementIndexUint: true };
+      scene.frameState = {
+        mapProjection: new Cesium.GeographicProjection(),
+        scene3DOnly: false,
+      };
+      return { scene, set: draw.lines({ id: 'head' }) };
+    };
+    const { scene, set } = over();
+    set.set([head(200)]);
+    // The set's collection of lines with a primitive each.
+    const deepOf = (host) => {
+      for (let i = 0; i < host.length; i++)
+        if (host.get(i) instanceof Cesium.PrimitiveCollection)
+          return host.get(i);
+      return null;
+    };
+    const deep = () => deepOf(scene.added[0]);
+    const first = deep().get(0);
+    loadAsCesium(first, scene);
+    const id = first.geometryInstances?.id;
+    const before = drawnBy(first);
+
+    set.upsert([head(300)]);
+    assert.equal(deep().length, 1);
+    assert.ok(deep().get(0) === first, 'the same primitive');
+    assert.equal(id.meta, 300, 'with its new meta');
+    // Built anew there, and loaded as Cesium loads it, it draws the same.
+    const fresh = over();
+    fresh.set.set([head(300)]);
+    const built = deepOf(fresh.scene.added[0]).get(0);
+    loadAsCesium(built, fresh.scene);
+    assert.deepEqual(drawnBy(first), drawnBy(built));
+    assert.notDeepEqual(drawnBy(first), before, 'it moved');
+
+    // Making no line (its contact at its last point): hidden in place, and
+    // moved and shown once it makes one again, drawing as one built anew.
+    set.upsert([
+      head(300, {
+        positions: [head(300).positions[1], head(300).positions[1]],
+      }),
+    ]);
+    assert.equal(deep().length, 1);
+    assert.ok(deep().get(0) === first, 'hidden in place');
+    assert.equal(first.show, false);
+    set.upsert([head(300)]);
+    assert.ok(deep().get(0) === first, 'shown again in place');
+    assert.equal(first.show, true);
+    assert.deepEqual(drawnBy(first), drawnBy(built));
+    // Hidden as it moves: still in place.
+    set.upsert([head(350, { show: false })]);
+    assert.ok(deep().get(0) === first, 'still in place');
+    assert.equal(first.show, false);
+    set.upsert([head(360)]);
+    assert.equal(first.show, true);
+
+    // More vertices than its buffers hold: built anew.
+    set.upsert([
+      head(400, {
+        positions: [
+          Cesium.Cartesian3.fromDegrees(-73.79, 40.63, 50),
+          ...head(400).positions,
+        ],
+      }),
+    ]);
+    const rebuilt = deep().get(0);
+    assert.ok(rebuilt !== first, 'built anew');
+    // Not drawn yet: built anew.
+    set.upsert([head(410)]);
+    assert.ok(deep().get(0) !== rebuilt, 'built anew');
+    set.dispose();
+  }));
+
+test('only the last drawn solid or dashed depth-fail line moves in place, keeping draw order', () =>
+  withImageClasses(() => {
+    const line = (id, height, extra = {}) => ({
+      id,
+      positions: [
+        Cesium.Cartesian3.fromDegrees(-73.78, 40.64, 100),
+        Cesium.Cartesian3.fromDegrees(-73.77, 40.65, height),
+      ],
+      widthPx: 3,
+      mode: '3d',
+      style: { kind: 'dash', color: [1, 0, 1, 0.9], length: 16 },
+      depthFail: { kind: 'solid', color: [1, 0, 1, 0.45] },
+      ...extra,
+    });
+    const { scene, draw } = drawOver();
+    scene.context = { elementIndexUint: true };
+    scene.frameState = {
+      mapProjection: new Cesium.GeographicProjection(),
+      scene3DOnly: true,
+    };
+    const set = draw.lines({ id: 'pair' });
+    set.set([line('a', 200), line('b', 300)]);
+    // The set's collection of lines with a primitive each (a new look
+    // builds the set anew).
+    let deep = null;
+    const find = () => {
+      const host = scene.added[0];
+      for (let i = 0; i < host.length; i++)
+        if (host.get(i) instanceof Cesium.PrimitiveCollection)
+          deep = host.get(i);
+    };
+    find();
+    const [a, b] = [deep.get(0), deep.get(1)];
+    loadAsCesium(a, scene);
+    loadAsCesium(b, scene);
+    // Not the last: built anew, and added last, as before.
+    set.upsert([line('a', 250)]);
+    assert.ok(deep.get(1) !== a, 'built anew: deep.get(1)');
+    assert.ok(deep.get(0) === b, 'kept: deep.get(0)');
+    const a2 = deep.get(1);
+    loadAsCesium(a2, scene);
+    // The last, drawn: moved in place, the order kept.
+    set.upsert([line('a', 260)]);
+    assert.ok(deep.get(1) === a2, 'kept: deep.get(1)');
+    assert.ok(deep.get(0) === b, 'kept: deep.get(0)');
+    // A patterned one, last and drawn (an image may not be in its look's
+    // text): built anew.
+    const patterned = (height) =>
+      line('a', height, {
+        style: { kind: 'pattern', image: 'a.png', repeat: 2 },
+      });
+    set.set([patterned(270)]);
+    find();
+    const p = deep.get(0);
+    assert.equal(deep.length, 1);
+    loadAsCesium(p, scene);
+    set.upsert([patterned(280)]);
+    assert.ok(deep.get(0) !== p, 'built anew: the patterned one');
+    set.dispose();
+  }));
+
 test('a dashed depth-fail style dashes the parts behind the surface, in its colour', () =>
   withImageClasses(() => {
     const { scene, draw } = drawOver();

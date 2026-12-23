@@ -106,6 +106,90 @@ const entity = {
   position: { lat: 30.27, lon: -97.74 },
 };
 
+test('a workflow that picks its tool per run calls the one its params name', async () => {
+  const tool = (name) =>
+    defineTool({
+      name,
+      title: name,
+      description: `Answers as ${name}.`,
+      inputSchema: { type: 'object', additionalProperties: true },
+      run: (args) => ({
+        summary: `${name}: ${args.satellite ?? 'all'}`,
+        data: {},
+      }),
+    });
+  const catalog = composeCatalog({ tools: [tool('every'), tool('named')] });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'passes',
+    tool: 'every',
+    toolFor: (params) => (params.satellite ? 'named' : undefined),
+    title: 'Passes',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity'] },
+  });
+  let id = 0;
+  const runs = createRuns({
+    registry,
+    catalog,
+    now: () => 1_700_000_000_000,
+    newId: () => `run-${(id += 1)}`,
+  });
+  const named = runs.start({
+    workflowId: 'passes',
+    params: { satellite: 'Sentinel-2' },
+    scope: entity,
+  });
+  const done = await runs.done(named.runId);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+  assert.equal(done.summary, 'named: Sentinel-2');
+  const every = runs.start({ workflowId: 'passes', params: {}, scope: entity });
+  assert.equal((await runs.done(every.runId)).summary, 'every: all');
+});
+
+test('a toolFor that throws fails its run, and the next run still starts', async () => {
+  const catalog = composeCatalog({
+    tools: [
+      defineTool({
+        name: 'every',
+        title: 'every',
+        description: 'Answers as every.',
+        inputSchema: { type: 'object', additionalProperties: true },
+        run: () => ({ summary: 'every', data: {} }),
+      }),
+    ],
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'passes',
+    tool: 'every',
+    // Throws when a run comes without a satellite.
+    toolFor: (params) => (params.satellite.trim() ? 'every' : undefined),
+    title: 'Passes',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity'] },
+  });
+  let id = 0;
+  const runs = createRuns({
+    registry,
+    catalog,
+    now: () => 1_700_000_000_000,
+    newId: () => `run-${(id += 1)}`,
+  });
+  const first = runs.start({ workflowId: 'passes', params: {}, scope: entity });
+  const ended = await Promise.race([
+    runs.done(first.runId),
+    new Promise((resolve) => setTimeout(() => resolve(null), 300)),
+  ]);
+  assert.equal(ended?.status, 'failed');
+  const second = runs.start({
+    workflowId: 'passes',
+    params: { satellite: 'ISS' },
+    scope: entity,
+  });
+  assert.equal((await runs.done(second.runId)).status, 'succeeded');
+});
+
 test('a run calls its tool with the frozen scope and records what it found', async () => {
   const h = setup();
   const seen = [];
