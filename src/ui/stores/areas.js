@@ -76,7 +76,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
   const pageSection = shallowRef(null);
   // A host's splits for an opened layer row in What's inside now
   // (createApplicationTools' `areaLayerDetail`), or null: called with a
-  // layer id, it gives `{fields?, row?, component?}` or null.
+  // layer id, it gives `{fields?, row?, action?, component?}` or null.
   /** @type {import('vue').ShallowRef<Function | null>} */
   const layerDetail = shallowRef(null);
   // Setup's "Select area…": the workflow (and the run an Edit changes)

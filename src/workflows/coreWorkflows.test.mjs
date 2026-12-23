@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
-import { createWorkflowRegistry, defaultParams } from './registry.js';
+import {
+  createWorkflowRegistry,
+  defaultParams,
+  findWorkflow,
+} from './registry.js';
 import { createRuns } from './runs.js';
 import { setLocale } from '../i18n/index.js';
 import { formatRunTime, nextPassOf, runText } from './runText.js';
@@ -12,6 +16,27 @@ import {
   satellitePassWorkflow,
   scopePoint,
 } from './coreWorkflows.js';
+
+test('the sky-watching workflow is Satellite overhead pass; its old name still finds it', () => {
+  assert.equal(satellitePassWorkflow.title, 'Satellite overhead pass');
+  assert.equal(satellitePassWorkflow.icon, 'satellite_alt');
+  for (const said of ['next pass of a satellite', 'satellite overhead pass'])
+    assert.equal(
+      findWorkflow(CORE_WORKFLOWS, said)?.workflowId,
+      'satellite_pass',
+      said,
+    );
+});
+
+test('Imaging passes calls its name box Satellite (optional)', () => {
+  const passes = CORE_WORKFLOWS.find(
+    (def) => def.workflowId === 'satellite_passes',
+  );
+  assert.equal(
+    passes.controls.find((control) => control.param === 'satellite').label,
+    'Satellite (optional)',
+  );
+});
 
 const cameras = [
   {
@@ -500,7 +525,7 @@ test('with only visible passes asked for, none to see says so, not "no pass"', a
   assert.equal(runText(done.summary), 'No visible pass in the next 1 hour');
 });
 
-test('Next pass of a satellite does not start from a moving item', () => {
+test('Satellite overhead pass does not start from a moving item', () => {
   const runs = setup();
   assert.throws(
     () =>
@@ -566,7 +591,7 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
   );
 });
 
-test('satellite passes asks for a category it can list; Starlink and Any are left to Next pass of a satellite, Telecom has none low enough', async () => {
+test('satellite passes asks for a category it can list; Starlink and Any are left to Satellite overhead pass, Telecom has none low enough', async () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );
@@ -1463,7 +1488,7 @@ test('live cameras round a buffered pin search the disc, not its box', async () 
   );
 });
 
-test('Next pass of a satellite says it lists every pass in the window, not only the next', () => {
+test('Satellite overhead pass says it lists every pass in the window, not only the next', () => {
   assert.match(satellitePassWorkflow.summary, /every pass/i);
   assert.doesNotMatch(satellitePassWorkflow.summary, /next rises/);
 });
@@ -1489,7 +1514,7 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
       false,
     );
   }
-  // Next pass of a satellite: one goes as category, several as categories,
+  // Satellite overhead pass: one goes as category, several as categories,
   // nothing or everything ticked as any category (Setup's grey ISS).
   const passArgs = (category, satellite = '') =>
     pass.toArgs({ category, satellite }, scope);
@@ -1533,7 +1558,7 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
   );
 });
 
-test('Next pass of a satellite warns before a run with Starlink or every category, and only with no name typed', () => {
+test('Satellite overhead pass warns before a run with Starlink or every category, and only with no name typed', () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );
@@ -1573,7 +1598,7 @@ test('Next pass of a satellite warns before a run with Starlink or every categor
   );
 });
 
-test('Next pass of a satellite with every category or none ticked searches all of them, the ISS only when named', () => {
+test('Satellite overhead pass with every category or none ticked searches all of them, the ISS only when named', () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );
@@ -1677,7 +1702,7 @@ function starlinkSet(count) {
   return text;
 }
 
-test('Next pass of a satellite: the slow-run card counts the satellites the run will check', async () => {
+test('Satellite overhead pass: the slow-run card counts the satellites the run will check', async () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );

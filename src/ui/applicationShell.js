@@ -128,6 +128,8 @@ export class StyleManager extends ShellFacade {
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {() => boolean} [options.keepClearedStartLayers] - whether the
+   *   start layers the user switched off stay off on a bare address.
    * @param {?Function} [options.entityLookup] - the host's lookup of things
    *   anywhere for the search box (createApplicationControls in
    *   src/app/controls.js).
@@ -144,6 +146,7 @@ export class StyleManager extends ShellFacade {
       localePicker = true,
       homeView = null,
       startLayers = [],
+      keepClearedStartLayers,
     } = {},
   ) {
     super();
@@ -283,6 +286,7 @@ export class StyleManager extends ShellFacade {
       getDataManager: () => this._dataManager,
       pinia,
       pickWorld: services.pickWorldFromScreen,
+      pickWorldAsync: services.pickWorldFromScreenAsync,
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
@@ -363,6 +367,7 @@ export class StyleManager extends ShellFacade {
         );
       },
       startLayers,
+      keepClearedStartLayers,
     });
 
     this._visualSettings = new VisualSettings({
@@ -1592,6 +1597,24 @@ export class StyleManager extends ShellFacade {
    */
   setDetection(...args) {
     return this._visualSettings.setDetection(...args);
+  }
+
+  /**
+   * Suspends detection for `reason`: nothing of it is solved, painted or
+   * drawn until `resumeDetection(reason)`, whatever else resumes it: for a
+   * while the world overlay (detection's boxes and labels) is hidden.
+   * @param {string} reason
+   */
+  suspendDetection(reason) {
+    this.services.suspendDetection(reason);
+  }
+
+  /**
+   * Resumes detection after `suspendDetection(reason)`.
+   * @param {string} reason
+   */
+  resumeDetection(reason) {
+    this.services.resumeDetection(reason);
   }
 
   /**

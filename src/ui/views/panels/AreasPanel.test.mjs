@@ -97,7 +97,11 @@ test('upload imports the picked files', async (t) => {
   const input = $('[data-areas-picker]');
   assert.equal(input.type, 'file');
   assert.equal(input.multiple, true);
-  assert.equal(input.accept, '.geojson,.json,.kml,.kmz,.gpx');
+  // A Shapefile comes zipped or as its parts picked together.
+  assert.equal(
+    input.accept,
+    '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg',
+  );
   let picked = 0;
   input.click = () => (picked += 1);
   $('[data-areas-action="import"]').click();
@@ -782,4 +786,95 @@ test('the new group’s name field keeps Escape and Enter to itself, and waits f
   await settle();
   assert.equal(enter.defaultPrevented, true);
   assert.deepEqual(seen, ['Enter'], 'only the composing Enter reached the page');
+});
+
+test('a file with fields of its own offers Choose lines for this file in its ⋮', async (t) => {
+  const { display, calls } = mount(t);
+  const plain = importFile('import-1', 1);
+  const withFields = {
+    ...importFile('import-2', 2),
+    lines: [],
+  };
+  withFields.features = withFields.features.map((f, i) => ({
+    ...f,
+    fields: [
+      ['KIND', 'port'],
+      ['DEPTH', 10 + i],
+    ],
+  }));
+  display.publishGeoImport({ rows: [], hint: '', files: [plain, withFields] });
+  await settle();
+  $('[data-area-group="import-1"] [data-area-more]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-area-menu="lines"]'), null);
+  $('[data-area-group="import-2"] [data-area-more]').click();
+  await settle();
+  const item = $('[data-area-group="import-2"] [data-area-menu="lines"]');
+  assert.match(item.textContent, /Choose lines for this file$/);
+  item.click();
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-2"] [data-area-menu="lines"]'),
+    null,
+    'the menu gives way',
+  );
+  const boxes = $$('[data-area-group="import-2"] [data-line-field]');
+  assert.deepEqual(
+    boxes.map((box) => box.dataset.lineField),
+    ['KIND', 'DEPTH'],
+  );
+  boxes[1].checked = true;
+  boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
+  assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'import-2', ['DEPTH']]);
+});
+
+test('closing the lines picker hands the focus back to the file’s ⋮', async (t) => {
+  const { display } = mount(t);
+  const file = { ...importFile('import-1', 1), lines: [] };
+  file.features = file.features.map((f) => ({ ...f, fields: [['KIND', 'port']] }));
+  display.publishGeoImport({ rows: [], hint: '', files: [file] });
+  await settle();
+  const more = $('[data-area-group="import-1"] [data-area-more]');
+  more.click();
+  await settle();
+  $('[data-area-group="import-1"] [data-area-menu="lines"]').click();
+  await settle();
+  $('[data-area-group="import-1"] [data-lines-picker-done]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-lines-picker]'), null);
+  assert.ok(document.activeElement === more, 'the focus is back on the ⋮');
+});
+
+test('a simplified file is marked on its group', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [{ ...importFile('import-1', 2), simplified: 270 }],
+  });
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-1"] [data-area-group-note]').textContent.trim(),
+    'simplified ~270 m',
+  );
+});
+
+test('a converted file’s group says what it was converted from', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      { ...importFile('import-1', 2), convertedFrom: 'British National Grid' },
+      importFile('import-2', 1),
+    ],
+  });
+  await settle();
+  assert.deepEqual(
+    $$('[data-area-group-converted]').map((note) => note.textContent.trim()),
+    ['Converted from British National Grid'],
+  );
+  assert.ok(
+    $('[data-area-group="import-1"] .areas-group__head + [data-area-group-converted]'),
+  );
 });

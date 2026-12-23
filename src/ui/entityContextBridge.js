@@ -1,5 +1,5 @@
 import { layerKindOf } from './layerRowState.js';
-import { ref, shallowRef, watch } from 'vue';
+import { nextTick, ref, shallowRef, watch } from 'vue';
 import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
 import {
@@ -75,7 +75,9 @@ import {
   isContextRailCovered,
   isContextSelectionBlocked,
   isContextSurfaceVisible,
+  MOBILE_SHEET_ATTR,
 } from './mobileSheets.js';
+import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useVoiceStore } from './stores/voice.js';
 import { recordLoadedCounts } from './contextLists.js';
 import { contextRadiusKm, contextRadiusVisible } from './contextRadius.js';
@@ -133,6 +135,24 @@ const DEFAULT_RANGE = 8_000;
 const UNKNOWN_GROUND_RANGE = 7_000;
 /** How near a drawn pin, line or area edge a click still picks it, CSS px. */
 const DRAWN_SHAPE_REACH_PX = 8;
+/** The screen's corners, normalized: top left, then anticlockwise. */
+const SCREEN_CORNERS = [
+  [0, 0],
+  [0, 1],
+  [1, 1],
+  [1, 0],
+];
+/** Where down a side a missed top corner looks for the ground, in order. */
+const SIDE_ROWS = [0.25, 0.5, 0.75];
+/**
+ * Every point Inspect's view read can pick: the centre, the corners and the
+ * side rows, read together where the renderer reads them without waiting.
+ */
+const VIEW_POINTS = [
+  [0.5, 0.5],
+  ...SCREEN_CORNERS,
+  ...[0, 1].flatMap((x) => SIDE_ROWS.map((y) => [x, y])),
+];
 /**
  * Items the camera can follow: their layers follow through the camera port
  * with a key naming the item (src/data/followed.js).
@@ -153,6 +173,20 @@ function cardHeightM(card) {
 }
 
 /**
+ * An error with no caller to take it, reported as the browser reports an
+ * uncaught one: what the camera port does with a listener's throw.
+ * @param {unknown} error
+ */
+function reportUncaught(error) {
+  if (typeof globalThis.reportError === 'function')
+    globalThis.reportError(error);
+  else
+    queueMicrotask(() => {
+      throw error;
+    });
+}
+
+/**
  * Connects the Context panel's entity card to the globe: a click on anything a
  * layer can identify opens its card, and the card's actions fly to it, follow
  * it or ask GEV about it. Layers keep their own click behaviour; this listens
@@ -164,6 +198,12 @@ function cardHeightM(card) {
  * @param {(viewer: object, x: number, y: number) => ({lat: number, lon: number}|null)} [options.pickWorld]
  *   The ground under a normalized screen point; the view's centre falls back
  *   to the point under the camera without it.
+ * @param {(viewer: object, points: Array<[number, number]>) => (Promise<Array<{lat: number, lon: number}|null>>|null)} [options.pickWorldAsync]
+ *   `pickWorld` at several points of one drawn frame without waiting on the
+ *   GPU, answered a frame or two later; null where it cannot, and Inspect's
+ *   view is then read with `pickWorld`. The answer is null when the renderer
+ *   is gone; a failed read rejects, and the newest read then picks with
+ *   `pickWorld`.
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -184,6 +224,7 @@ export function installEntityContext({
   getDataManager,
   pinia,
   pickWorld,
+  pickWorldAsync,
   regionalBrief,
   spotWeather,
   manualCameraInputCount,
@@ -215,6 +256,12 @@ export function installEntityContext({
   const inspectOpen = () => isOpen() && context.inspectorTab === 'inspect';
   const doc = globalThis.document;
   const contextShown = () => isOpen() && isContextSurfaceVisible(doc?.body);
+  /**
+   * Whether Inspect is on screen. The phone shell leaves Context's disclosure
+   * open (as the desktop layout set it) and shows it only on its Context sheet.
+   */
+  const inspectShown = () =>
+    inspectOpen() && isContextSurfaceVisible(doc?.body);
   let disposed = false;
   let dockedCardPick = null;
   // The renderer's camera; looked up on use, as a renderer can be bound
@@ -1106,12 +1153,14 @@ export function installEntityContext({
   const RING_FOLLOW_MS = 4000;
   let ringFollowTimer = null;
   let ringFrameFollowOff = null;
+  let ringCameraOff = null;
   function ringFollowsCard() {
     return Boolean(store.card?.moving) && ringKey === store.card.key;
   }
   function followRing() {
     if ((!ringPositions && !ringVolume) || !ringCentre || !ringFollowsCard())
       return;
+    readRingPixels();
     setRadiusRing({ ...ringCentre, key: ringKey }, ringRadiusKm);
   }
   function sameApex(at) {
@@ -1126,6 +1175,63 @@ export function installEntityContext({
       at.z === ringDrawnPos.z &&
       onGround === ringDrawnOnGround
     );
+  }
+  /**
+   * Whether the ring, drawn around the subject where it was, would move by
+   * less than half a pixel on screen around where it is now. Its points move
+   * by no more than the subject did, and are no nearer the eye than the
+   * eye's height above them, so they turn by at most that move over that
+   * height, seen from the eye; a turn at the frustum's corner moves a point
+   * on screen the most, by the focal length over the corner's cos² per
+   * radian (`ringPixelsPerRadian`, times the canvas's rows, read each
+   * frame). The ring is then left as drawn.
+   */
+  const RING_STEP_PX = 0.5;
+  // Per canvas row: read when the ring starts to follow, when the camera
+  // changes, on the ring's four-second follow, and at least every
+  // `RING_LENS_MS` while it is left as drawn.
+  let ringPixelsPerRadian = 0;
+  function readRingPixels() {
+    const pose = camera()?.pose?.();
+    const half = Math.tan((pose?.fovy ?? 0) / 2);
+    const aspect = pose?.aspectRatio > 0 ? pose.aspectRatio : 1;
+    // The corner's tan², and 1/cos² = 1 + tan².
+    const corner = half * half * (1 + aspect * aspect);
+    ringPixelsPerRadian = half > 0 ? (1 + corner) / (2 * half) : 0;
+  }
+  // Pixels per radian are read again at most this often while the ring
+  // follows: a field of view or canvas shape changed moves no camera.
+  const RING_LENS_MS = 100;
+  let ringLensAt = -Infinity;
+  // Past this latitude the ring's far side moves much more than its centre.
+  const RING_STEP_MAX_LAT = 80;
+  function ringMoveUnseen(at, onGround) {
+    if (!ringDrawnValid || onGround !== ringDrawnOnGround) return false;
+    const now = performance.now();
+    if (now - ringLensAt >= RING_LENS_MS) {
+      ringLensAt = now;
+      readRingPixels();
+    }
+    const rows = rendererOf(viewer)?.canvas?.height;
+    if (!(ringPixelsPerRadian > 0) || !(rows > 0)) return false;
+    const lat = Math.abs(ringCentre?.lat ?? 90);
+    if (!(lat < RING_STEP_MAX_LAT)) return false;
+    // A ring point on the poleward side moves by up to (1 + r/R·tan φ) times
+    // the centre's move (fixed bearings from a centre moved east).
+    const spread =
+      1 + ((ringRadiusKm * 1000) / 6_356_752) * Math.tan((lat * Math.PI) / 180);
+    const movedM =
+      spread *
+      Math.hypot(
+        at.x - ringDrawnPos.x,
+        at.y - ringDrawnPos.y,
+        at.z - ringDrawnPos.z,
+      );
+    // The ring now and where it would be drawn are both no higher than this.
+    const topM = Math.max(ringCentre?.altitudeM ?? 0, 0) + movedM;
+    const nearestM = (camera()?.eyeHeight?.() ?? Number.NaN) - topM;
+    if (!(nearestM > 0)) return false;
+    return (movedM / nearestM) * ringPixelsPerRadian * rows < RING_STEP_PX;
   }
   function followRingFrame() {
     if (ringCovered || !ringFollowsCard()) return;
@@ -1151,6 +1257,7 @@ export function installEntityContext({
         ? drawnSubject.onGround
         : ringCentre?.onGround === true;
     if (sameDrawnPos(drawnAt, onGround)) return;
+    if (ringMoveUnseen(drawnAt, onGround)) return;
     const ground = toLonLatH(drawnAt);
     if (!ground) return;
     const aircraft = isAircraftCard(store.card);
@@ -1186,12 +1293,18 @@ export function installEntityContext({
       ringFollowTimer = null;
     }
     const perFrame = wanted && (Boolean(ringVolume) || hasDrawnSubjectReader());
-    if (perFrame && !ringFrameFollowOff)
+    if (perFrame && !ringFrameFollowOff) {
       ringFrameFollowOff =
         findFrame(viewer)?.on?.('preRender', followRingFrame) ?? null;
-    else if (!perFrame && ringFrameFollowOff) {
-      ringFrameFollowOff();
+      if (ringFrameFollowOff && !ringCameraOff) {
+        readRingPixels();
+        ringCameraOff = camera()?.on?.('changed', readRingPixels) ?? null;
+      }
+    } else if (!perFrame) {
+      ringFrameFollowOff?.();
       ringFrameFollowOff = null;
+      ringCameraOff?.();
+      ringCameraOff = null;
     }
   }
   const stopRingFollow = watch(
@@ -1441,14 +1554,10 @@ export function installEntityContext({
     }
     return null;
   }
-  function readScreenCorners() {
-    const corners = [
-      [0, 0],
-      [0, 1],
-      [1, 1],
-      [1, 0],
-    ].map(([x, y]) => {
-      const hit = pickWorld?.(viewer, x, y);
+  /** The view's corners from `hitAt(x, y)`, the ground at a normalized point. */
+  function readScreenCorners(hitAt) {
+    const corners = SCREEN_CORNERS.map(([x, y]) => {
+      const hit = hitAt(x, y);
       return hit ? { lat: hit.lat, lon: hit.lon } : null;
     });
     // A hit lower on a side keeps its plane. The horizon supplies the top edge.
@@ -1458,8 +1567,8 @@ export function installEntityContext({
         [3, 1],
       ]) {
         if (corners[i]) continue;
-        for (const y of [0.25, 0.5, 0.75]) {
-          const hit = pickWorld?.(viewer, x, y);
+        for (const y of SIDE_ROWS) {
+          const hit = hitAt(x, y);
           if (!hit) continue;
           corners[i] = { lat: hit.lat, lon: hit.lon, edge: true };
           break;
@@ -1496,6 +1605,11 @@ export function installEntityContext({
       tanX: tanY * pose.aspectRatio,
     };
   }
+  // Each read is numbered; an answer from the GPU publishes only if no read
+  // came after it. A camera change after a settled read's request leaves its
+  // answer unsettled: the camera is moving again.
+  let viewRead = 0;
+  let cameraChanges = 0;
   const readView = ({ settled = !moving && quiet === null } = {}) => {
     // The opening flies the camera in from far out. Reading the view picks the
     // screen's centre and corners from the GPU and redraws Context, which cost
@@ -1503,17 +1617,71 @@ export function installEntityContext({
     // opening ends (stopOpeningWatch below).
     if (openingPlaying()) return;
     const port = camera();
-    const inspect = inspectOpen();
+    const inspect = inspectShown();
     if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
       return;
     const pose = port.pose();
     // An invalid pose keeps the previous snapshot and leaves the motion fence set.
     if (![pose.lat, pose.lon, pose.height].every(Number.isFinite)) return;
-    const middle = pickWorld?.(viewer, 0.5, 0.5);
+    const read = ++viewRead;
+    const footprint = port.viewRectangle();
+    const manualInputCount = manualCameraInputCount?.() ?? 0;
+    // Inspect's centre and corners come from one drawn frame, read without
+    // waiting on the GPU where the renderer can.
+    const pending = inspect ? pickWorldAsync?.(viewer, VIEW_POINTS) : null;
+    if (!pending) {
+      const hitAt = (x, y) => pickWorld?.(viewer, x, y);
+      publishView(
+        { pose, footprint, manualInputCount, inspect, settled },
+        hitAt,
+      );
+      return;
+    }
+    const changes = cameraChanges;
+    // A later read publishes instead; a hidden Inspect is read again when it
+    // shows. Either way this answer, or its failure, is dropped.
+    const dropped = () => disposed || read !== viewRead || !inspectShown();
+    const publish = (hitAt) =>
+      publishView(
+        {
+          pose,
+          footprint,
+          manualInputCount,
+          inspect,
+          settled: settled && changes === cameraChanges,
+        },
+        hitAt,
+      );
+    pending
+      .then(
+        (hits) => {
+          // Null: the renderer went away first.
+          if (!hits || dropped()) return;
+          const byPoint = new Map(
+            VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
+          );
+          publish((x, y) => byPoint.get(`${x},${y}`));
+        },
+        () => {
+          // A failed read: the newest picks synchronously, point by point as
+          // the synchronous read does (side rows only for a missed top corner).
+          if (dropped()) return;
+          publish((x, y) => pickWorld?.(viewer, x, y));
+        },
+      )
+      // Publishing throws as on the synchronous path, where the camera
+      // port reports a listener's throw as uncaught.
+      .catch(reportUncaught);
+  };
+  /** Publish a view read: its camera, and the ground from `hitAt(x, y)`. */
+  function publishView(
+    { pose, footprint, manualInputCount, inspect, settled },
+    hitAt,
+  ) {
+    const middle = hitAt(0.5, 0.5);
     const center = middle
       ? { lat: middle.lat, lon: middle.lon }
       : { lat: pose.lat, lon: pose.lon };
-    const footprint = port.viewRectangle();
     const rect = footprint ?? {
       west: -180,
       south: -90,
@@ -1527,14 +1695,14 @@ export function installEntityContext({
         center,
         rect,
         groundFootprint: footprint != null || middle != null,
-        corners: inspect ? readScreenCorners() : null,
+        corners: inspect ? readScreenCorners(hitAt) : null,
         heightM: pose.height,
         groundM: readGround(settled),
         // Horizon tests use the camera position even when the view is tilted.
         eye: { lat: pose.lat, lon: pose.lon },
         // The camera's frame, for aircraft in a view with only sky in it.
         frustum: inspect ? viewFrustum(pose) : null,
-        manualInputCount: manualCameraInputCount?.() ?? 0,
+        manualInputCount,
         // Keep the camera's orientation so the view can be pinned.
         pose: {
           lon: pose.lon,
@@ -1549,7 +1717,7 @@ export function installEntityContext({
     );
     // Release the weather motion fence only after a valid settled snapshot.
     if (settled) motionPending.value = false;
-  };
+  }
   let lastRead = 0;
   let trailing = null;
   let quiet = null;
@@ -1559,6 +1727,7 @@ export function installEntityContext({
     quiet = null;
   };
   const onChanged = () => {
+    cameraChanges++;
     motionPending.value = true;
     clearTimeout(trailing);
     stopQuiet();
@@ -1590,6 +1759,7 @@ export function installEntityContext({
     if (!port || cameraOff.length) return;
     cameraOff = [
       port.on('moveStart', () => {
+        cameraChanges++;
         moving = true;
         motionPending.value = true;
         stopQuiet();
@@ -1644,14 +1814,39 @@ export function installEntityContext({
   const stopOpeningWatch = subscribeOpeningState((active) => {
     if (!active) readView();
   });
-  // Returning to Inspect refreshes its footprint even if the camera is now still.
-  const stopViewWatch = watch(inspectOpen, (shown) => {
+  // Returning to Inspect, or Inspect coming on screen (the phone's Context
+  // sheet, a covering mode or the event panel going), refreshes its footprint
+  // even if the camera is now still. The body's mode classes and sheet are not
+  // reactive: an observer counts their changes. The event panel's class on the
+  // rail follows its store after the render, so each change is looked at
+  // again once the DOM is updated.
+  const bodyModes = ref(0);
+  const bhote = useBhoteKoshiPanelStore(pinia);
+  const bodyWatch =
+    doc?.body && globalThis.MutationObserver
+      ? new MutationObserver(() => bodyModes.value++)
+      : null;
+  bodyWatch?.observe(doc.body, {
+    attributeFilter: ['class', MOBILE_SHEET_ATTR],
+  });
+  let wasShown = inspectShown();
+  const checkShown = () => {
+    const shown = inspectShown();
+    if (disposed || shown === wasShown) return;
+    wasShown = shown;
     if (shown) readView();
     else {
       groundPoint = null;
       groundRead++;
     }
-  });
+  };
+  const stopViewWatch = watch(
+    () => [inspectOpen(), bodyModes.value, bhote.visiblePanel],
+    () => {
+      checkShown();
+      nextTick(checkShown);
+    },
+  );
 
   const stopInspectorWatchers = [];
   let weather;
@@ -2315,6 +2510,7 @@ export function installEntityContext({
     offFollow();
     offCardFollow();
     stopViewWatch();
+    bodyWatch?.disconnect();
     stopOpeningWatch();
     offCardSelection();
     offRevealedFire();

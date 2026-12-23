@@ -2,6 +2,7 @@ import path from 'node:path';
 import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
 import { admitSameSite } from '../common/same-site.js';
 import { defaultSourceRoot } from '../common/source-root.js';
+import { normalizeLocale } from '../../../src/i18n/locale.js';
 import { naturalRegionAtPoint } from '../../../src/data/naturalEarthRegions.js';
 import {
   nominatimToGeocodeResult,
@@ -167,6 +168,17 @@ function coarseBounds(bounds) {
 }
 
 /**
+ * Nominatim inserts the bare language after a regional tag unless the header
+ * already lists it (zh-CN → zh-CN, zh, en), and OSM's `name:zh` often holds
+ * both scripts ("大倫敦;大伦敦"). Listing `zh` last keeps it behind English.
+ * Simplified names are tagged `name:zh-Hans`.
+ */
+const ACCEPT_LANGUAGE = Object.freeze({
+  'zh-CN': 'zh-Hans,zh-CN,en,zh',
+  'zh-Hant': 'zh-Hant,en,zh',
+});
+
+/**
  * Construct the forward search adapter over the shared gate.
  *
  * The policy asks that results be cached, and warns that a client repeating
@@ -181,14 +193,20 @@ export function createNominatimSearchProvider({
   const inFlight = new Map();
   const currentGate = () => (typeof gate === 'function' ? gate() : gate);
 
-  return async function fetchNominatimSearch(query, bounds, { signal } = {}) {
+  return async function fetchNominatimSearch(
+    query,
+    bounds,
+    { signal, language = null } = {},
+  ) {
     const coarse = coarseBounds(bounds);
+    const lang = normalizeLocale(language);
     const params = new URLSearchParams({
       format: 'jsonv2',
       q: upstreamQuery(query),
       addressdetails: '1',
       limit: '1',
-      'accept-language': 'en',
+      'accept-language':
+        ACCEPT_LANGUAGE[lang] || (lang && lang !== 'en' ? `${lang},en` : 'en'),
     });
     const viewbox = nominatimViewboxFromBounds(coarse);
     if (viewbox) params.set('viewbox', viewbox);
@@ -475,6 +493,7 @@ export function geocodeProxy({
     try {
       const payload = await search(query, url.searchParams.get('bounds'), {
         signal,
+        language: url.searchParams.get('lang'),
       });
       sendJson(
         res,

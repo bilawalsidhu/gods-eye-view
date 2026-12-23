@@ -373,7 +373,11 @@ test('on a renderer that draws view sheets, local aircraft draw their view along
   assert.deepEqual(draw.viewSheets, [
     [
       AIRCRAFT_VIEWS.id,
-      { ...AIRCRAFT_VIEWS.sheet, image: '/gev/sprites/aircraft-views.webp' },
+      {
+        ...AIRCRAFT_VIEWS.sheet,
+        image: '/gev/sprites/aircraft-views.webp',
+        halfImage: '/gev/sprites/aircraft-views-half.webp',
+      },
     ],
   ]);
   receiver.set({
