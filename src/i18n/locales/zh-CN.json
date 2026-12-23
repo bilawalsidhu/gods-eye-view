@@ -5335,5 +5335,10 @@
     "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
   },
   "Converted from {system}": "已从 {system} 转换",
-  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
+  "NOAA SWPC solar wind": "NOAA SWPC 太阳风",
+  "extrapolated": "外推",
+  "Solar wind feed unavailable": "太阳风数据源不可用",
+  "Field lines not re-traced · previous lines kept": "磁力线未重新追踪 · 保留先前的磁力线",
+  "Magnetosphere": "磁层"
 }

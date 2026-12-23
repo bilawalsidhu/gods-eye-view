@@ -5335,5 +5335,10 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "NOAA SWPC solar wind": "NOAA SWPC 太陽風",
+  "extrapolated": "外挿",
+  "Solar wind feed unavailable": "太陽風フィードを利用できません",
+  "Field lines not re-traced · previous lines kept": "磁力線は再追跡されていません · 前の磁力線を保持",
+  "Magnetosphere": "磁気圏"
 }

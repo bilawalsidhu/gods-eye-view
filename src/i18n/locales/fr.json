@@ -5705,5 +5705,10 @@
     "other": "{count} fichiers ajoutés · {name} converti depuis {system}."
   },
   "Converted from {system}": "Converti depuis {system}",
-  "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}"
+  "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}",
+  "NOAA SWPC solar wind": "Vent solaire NOAA SWPC",
+  "extrapolated": "extrapolé",
+  "Solar wind feed unavailable": "Flux de vent solaire indisponible",
+  "Field lines not re-traced · previous lines kept": "Lignes de champ non retracées · lignes précédentes conservées",
+  "Magnetosphere": "Magnétosphère"
 }
