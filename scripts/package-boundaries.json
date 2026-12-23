@@ -578,6 +578,9 @@
       "src/ui/views/panels/FileLinesPicker.vue",
       "src/data/geoImportShared.js",
       "src/annotations/drawMode.js",
+      "src/ui/cctvEmbed.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js",
       "src/ui/dataAge.js",
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
@@ -908,7 +911,8 @@
       "src/localRequestGate.mjs",
       "src/sources/cctvTypes.js",
       "src/sources/httpBody.js",
-      "src/sources/rateLimit.js"
+      "src/sources/rateLimit.js",
+      "src/sources/youtube.js"
     ],
     "external": []
   },
@@ -4556,7 +4560,9 @@
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/render/cesium/bandedUpload.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -7126,7 +7132,9 @@
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
       "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/render/cesium/bandedUpload.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8153,7 +8161,9 @@
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
       "src/time/timedReads.js",
-      "src/render/cesium/bandedUpload.js"
+      "src/render/cesium/bandedUpload.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8915,7 +8925,7 @@
   },
   "cctv-types-source": {
     "exports": ["./sources/cctv-types"],
-    "modules": ["src/sources/cctvTypes.js"],
+    "modules": ["src/sources/cctvTypes.js", "src/sources/youtube.js"],
     "external": []
   },
   "regional-source": {
@@ -11558,7 +11568,9 @@
       "src/layers/cctv/sourcePolicy.js",
       "src/layers/cctv/state.js",
       "src/layers/cctv/testing.js",
-      "src/layers/cctv/videoPlayback.js"
+      "src/layers/cctv/videoPlayback.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": ["satellite.js", "hls.js"]
   }

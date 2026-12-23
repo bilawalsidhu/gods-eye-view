@@ -110,7 +110,7 @@ export function createControls({
       const targetRecord = targetCameraId
         ? layerState._recordById.get(targetCameraId)
         : null;
-      if (targetRecord) {
+      if (targetRecord && targetRecord.camera.feedType !== 'embed') {
         if (calibrationCfg.reset) {
           // Restore the default pose, delete the saved calibration and clear
           // the dirty flag.
@@ -163,7 +163,9 @@ export function createControls({
       }
     }
     if (typeof params.calibrationMode === 'boolean') {
-      layerState._calibrationMode = params.calibrationMode;
+      layerState._calibrationMode =
+        params.calibrationMode &&
+        parts.selection.getActiveRecord()?.camera?.feedType !== 'embed';
       if (layerState._calibrationMode) {
         parts.calibration.ensureGizmo();
         layerState._gizmo?.setEnabled(true);

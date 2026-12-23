@@ -334,6 +334,8 @@ export function presentCctvSourceBadge(
 ) {
   if (!enabled || !activeCamera)
     return { label: t('SOURCE · UNKNOWN'), state: 'idle' };
+  if (activeCamera.feedType === 'embed')
+    return { label: t('PUBLIC PLAYER · EXTERNAL'), state: 'external' };
   // A live video is OK only once its frames are drawn.
   if (live && liveState === 'stalled')
     return { label: t('VIDEO · STALLED'), state: 'error' };
