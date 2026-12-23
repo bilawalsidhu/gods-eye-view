@@ -7,8 +7,8 @@ export const MOBILE_SHEET_ATTR = 'data-mobile-sheet';
  */
 export const MOBILE_SHEET_PANELS = Object.freeze({
   layers: Object.freeze(['data-panel']),
-  // Radio, Missions and Cameras are in Context's Inspect view. Weather,
-  // News and Recent Imagery have their own list tabs inside Context.
+  // Inspect shows Radio, Missions, Cameras, Weather and the Recent Imagery row.
+  // News is in Lists. Recent Imagery runs are in Runs.
   context: Object.freeze(['global-context-panel']),
   more: Object.freeze(['pp-toggles']),
 });

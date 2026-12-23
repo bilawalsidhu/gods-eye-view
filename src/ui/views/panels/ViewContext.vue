@@ -500,8 +500,8 @@ function stateText(layer) {
 
 // Refresh the enabled layers' nearest rows on the Inspector tick. The
 // store's readLayers owns the per-layer cache and expiry.
-// The range slider shows while a read uses it: satellites always, other sky
-// layers only with a ground footprint in view (not a hemisphere). Search does not use it.
+// The slider starts at Regional for Satellites and aircraft. Aircraft also
+// need a ground footprint smaller than a hemisphere. Search hides the slider.
 const showRange = computed(() => !contextNeedle.value && !globeView.value && placeScale.value && !props.inlineSpatialCard &&
   liveLayers.value.some(({ id }) => isOverheadLayer(id) &&
     (id === 'satellites' || aircraftOverheadView(view.value))));
@@ -1268,7 +1268,7 @@ function openSuggested() {
     </div>
     <template v-if="!anyOn">
       <AltitudeGraph v-if="Number.isFinite(view?.heightM)" class="view-context__camera" :altitude-m="view.heightM" :tick="cameraTick" :label="t('Camera height')" unit="metric" compact />
-      <!-- Radio and Cameras count as no layer here, but their lists still show. -->
+      <!-- Keep the Radio and Cameras hosts mounted while both are off. -->
       <template v-if="!inlineCamera">
         <slot name="lead" />
         <NearbyMissions :feed="missionsFeed" />
