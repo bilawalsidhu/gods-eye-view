@@ -104,9 +104,44 @@ test('a host section shows on an item’s card with the item, under its actions,
   assert.equal(host.querySelector('.host-section'), null, 'gone once removed');
 });
 
-test('only a component can be added; removing twice is harmless', () => {
+test('a host section placed at the head shows under the name, above the figures and the actions', async (t) => {
+  t.after(addContextCardSection(Section, { place: 'head' }));
+  const { host, cards, select } = mountCard(t);
+  select();
+  await nextTick();
+  cards.card = markRaw({
+    ...cards.card,
+    warnings: ['A warning'],
+    tiles: [{ field: 'speed', label: 'Speed', value: '12 kt' }],
+  });
+  await nextTick();
+  const order = [
+    '.entity-card__head',
+    '.entity-card__warning',
+    '.host-section',
+    '.entity-card__tiles',
+    '.entity-card__actions',
+  ].map((selector) => {
+    const element = host.querySelector(selector);
+    assert.ok(element, selector);
+    return element;
+  });
+  for (const [i, element] of order.slice(1).entries())
+    assert.ok(
+      order[i].compareDocumentPosition(element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      `${element.className} is after ${order[i].className}`,
+    );
+  assert.equal(host.querySelectorAll('.host-section').length, 1);
+});
+
+test('only a component can be added, at a known place; removing twice is harmless', () => {
   assert.throws(() => addContextCardSection(null), TypeError);
   assert.throws(() => addContextCardSection('p'), TypeError);
+  assert.throws(
+    () => addContextCardSection(Section, { place: 'top' }),
+    TypeError,
+  );
   const remove = addContextCardSection(Section);
   remove();
   remove();
