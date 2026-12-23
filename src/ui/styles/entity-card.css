@@ -882,6 +882,10 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   font-size: 0.7rem;
 }
 
+.view-context__return-live {
+  margin: 0.35rem 0 0.2rem;
+}
+
 /* A scheduled route that does not fit the plane's position: amber, dashed,
    with a note, so it cannot pass for the flight's actual route. */
 .entity-card__route--unverified strong {
@@ -1036,6 +1040,13 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   font-size: 0.75rem;
 }
 
+.view-context__weather-note {
+  color: rgba(199, 214, 222, 0.85);
+  font-size: 0.68rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .view-context__weather .spot-conditions__weather-facts {
   grid-column: auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1182,6 +1193,9 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   font-family: var(--font-mono);
   font-size: 0.52rem;
   overflow-wrap: anywhere;
+}
+.view-context__tile-age-value {
+  white-space: nowrap;
 }
 
 .view-context__tile {
