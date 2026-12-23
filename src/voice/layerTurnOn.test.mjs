@@ -508,6 +508,99 @@ test('the card of a flights count inside an outline notes that the layer loads b
   runner.dispose();
 });
 
+test('a flights count inside an outline that found aircraft says it holds only what loaded around the view, and asks the live feed', async () => {
+  const runner = await loadedInFixtureLand('flights', 'Flights');
+  const asked = {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Fixture Land' },
+  };
+  const found = await runner('analyst_query', asked);
+  assert.equal(found.ok, true, found.error);
+  assert.equal(found.count, 2);
+  assert.equal(
+    found.loadedAroundView,
+    'Flights holds only what was loaded around the view, so its count may be only part of the area\'s; aircraft_in_area reads the live feed in any area: aircraft_in_area {"area":{"place":"Fixture Land"}}.',
+  );
+  assert.deepEqual(found.liveFeedSearches, [
+    {
+      layerKey: 'flights',
+      tool: 'aircraft_in_area',
+      args: { area: { place: 'Fixture Land' } },
+      countedOver: 'a box around "Fixture Land", not its outline',
+      sameScope: false,
+    },
+  ]);
+  // The feed's count over the box rides beside; the loaded count stands.
+  const calls = [];
+  const counted = withToolCatalog(runner, async () => ({
+    get: (name) => name === 'aircraft_in_area',
+    call: async (name, args) => {
+      calls.push({ name, args });
+      return {
+        summary: '157 aircraft in a box around Fixture Land, not its outline.',
+        data: { total: 157 },
+      };
+    },
+  }));
+  const answer = await counted('analyst_query', asked);
+  assert.deepEqual(calls, [
+    { name: 'aircraft_in_area', args: { area: { place: 'Fixture Land' } } },
+  ]);
+  assert.equal(answer.count, 2);
+  assert.match(answer.say, /^2 aircraft/);
+  assert.deepEqual(answer.liveFeed, {
+    layer: 'flights',
+    count: 157,
+    countedOver: 'a box around "Fixture Land", not its outline',
+    source: 'aircraft_in_area, the live feed',
+    summary: '157 aircraft in a box around Fixture Land, not its outline.',
+  });
+  runner.dispose();
+});
+
+test('a filtered or sorted flights count that found aircraft, and one beyond an outline, ask no feed', async () => {
+  const runner = await loadedInFixtureLand('flights', 'Flights');
+  const region = { kind: 'region', name: 'Fixture Land' };
+  const sorted = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+    sortBy: 'altitudeM',
+  });
+  assert.equal(sorted.count, 2, sorted.error);
+  assert.equal(sorted.liveFeedSearches, undefined);
+  assert.equal(sorted.loadedAroundView, undefined);
+  const filtered = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+    filters: [{ field: 'onGround', op: 'eq', value: false }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  assert.equal(filtered.loadedAroundView, undefined);
+  const anywhere = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(anywhere.count, 3, anywhere.error);
+  assert.equal(anywhere.liveFeedSearches, undefined);
+  assert.equal(anywhere.loadedAroundView, undefined);
+  runner.dispose();
+});
+
+test('a vessel count inside an outline that found ships adds nothing: its layer waits for a load that covers the area', async () => {
+  const runner = await loadedInFixtureLand(
+    'ais-live-vessels',
+    'Live AIS Vessels',
+  );
+  const found = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Fixture Land' },
+  });
+  assert.equal(found.count, 2, found.error);
+  assert.equal(found.liveFeedSearches, undefined);
+  assert.equal(found.loadedAroundView, undefined);
+  runner.dispose();
+});
+
 const noVessels = () =>
   fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
     getAnalystRecords: () => [],

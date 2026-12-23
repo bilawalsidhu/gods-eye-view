@@ -41,7 +41,8 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
 /**
  * A plain analyst count over the view's box, a named area or a radius, on a
  * layer that loads only around the view, that found nothing or is still
- * loading (`liveFeedSearches`): the catalog tool that reads the same live
+ * loading, or a flights count in a named area that found aircraft
+ * (`liveFeedSearches`): the catalog tool that reads the same live
  * feed in that area is asked too, and its count rides beside the analyst
  * answer (`liveFeed`), saying what area it covered. The analyst answer itself
  * is unchanged, except a 0 from a layer still loading (LOADING_ZERO_REFUSAL):

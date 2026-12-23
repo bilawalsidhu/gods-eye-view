@@ -938,7 +938,9 @@ export function createGevActionRunner({
    * A count beyond the view (anywhere, a region, a far point or a
    * destination) over a layer that loads only around the view, which found
    * nothing or is still loading, says so and names the call that reads the
-   * same feed in that area.
+   * same feed in that area. So does a plain count inside an outline that
+   * found records, on a layer that cannot tell whether its load covers the
+   * outline (`partOfArea`).
    */
   const withViewLoadedSearch = (answer, asked) => {
     if (!answer || answer.cancelled || asked.followUp) return answer;
@@ -973,7 +975,13 @@ export function createGevActionRunner({
         status === 'loading' ||
         status === 'empty' ||
         (answer.layersStillLoading || []).includes(layerKey);
-      if (!empty && !loading) return [];
+      const part =
+        !empty &&
+        !loading &&
+        search.partOfArea === true &&
+        plain &&
+        AREA_SCOPE_KINDS.has(kind);
+      if (!empty && !loading && !part) return [];
       const area = viewBox
         ? { bbox: viewBox.map((deg) => Math.round(deg * 1e4) / 1e4) }
         : kind === 'region' && scope.name
@@ -1014,7 +1022,7 @@ export function createGevActionRunner({
           // has the region's outline counts inside it and says so; its count
           // is then named and weighed by what it says (gevRealtime.js).
           sameScope: !viewBox && kind === 'radius',
-          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : part ? ", so its count may be only part of the area's" : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
     });
@@ -4581,6 +4589,10 @@ const VIEW_LOADED_SEARCH = Object.freeze({
   flights: Object.freeze({
     tool: 'aircraft_in_area',
     destinationFields: ['routeDestination'],
+    // Flights does not report the area it loaded, so a count inside an
+    // outline cannot wait for a load that covers it, as a vessel count does:
+    // one that found aircraft may still be only part of the area's.
+    partOfArea: true,
   }),
   transit: Object.freeze({
     tool: 'get_transit_vehicles',
