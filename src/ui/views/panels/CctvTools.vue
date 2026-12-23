@@ -61,7 +61,7 @@ const CAL_ROWS = [
       <section class="cctv-tools__group" :aria-label="t('View')">
         <h5 class="cctv-tools__head">{{ t('View') }}</h5>
         <div class="cctv-tools__toggles">
-          <UiButton id="cctv-projection-btn" class="gev-tool-toggle" :pressed="projectionOn" pressed-class="is-on" :disabled="view?.toggleDisabled">
+          <UiButton id="cctv-projection-btn" class="gev-tool-toggle" :pressed="projectionOn" pressed-class="is-on" :disabled="view?.toggleDisabled || view?.embedded">
             <span class="gev-tool-toggle__switch" aria-hidden="true"></span>{{ t('Projection') }}
           </UiButton>
           <UiButton id="cctv-coverage-btn" class="gev-tool-toggle" :pressed="Boolean(view?.coverage.active)" pressed-class="is-on" :title="t('Off, on, then viewshed')" :disabled="view?.toggleDisabled">

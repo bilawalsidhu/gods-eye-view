@@ -2,6 +2,10 @@ import { clamp } from '../../geo/vector.js';
 import { normalizeHeading } from '../../data/headingDegrees.js';
 import { CAMERA_SEEDS } from './policy.js';
 import {
+  normalizeCctvEmbedUrl,
+  normalizeCctvSourcePageUrl,
+} from '../../sources/cctvTypes.js';
+import {
   lookupModelSpec,
   horizontalFovRangeDeg,
   fixedHorizontalFovDeg,
@@ -232,6 +236,9 @@ export function createCatalog({ state: layerState, services, parts, source }) {
         feedType,
         ...(feedKind ? { feedKind } : {}),
         hasSnapshot: source.hasSnapshot === true,
+        embedUrl: normalizeCctvEmbedUrl(source.embedUrl),
+        sourcePageUrl: normalizeCctvSourcePageUrl(source.sourcePageUrl),
+        locationNote: String(source.locationNote || ''),
         feedConfigured: typeof source.url === 'string' && !!source.url.trim(),
         lat,
         lon,
