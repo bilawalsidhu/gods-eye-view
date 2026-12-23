@@ -1,15 +1,21 @@
-// Rail's covered feeds on the globe: above the height trains load at, every
-// feed the layer can poll has a marker, so the globe says where trains are,
-// and a click on one flies straight down over its feed.
+// Rail's covered feeds on the globe: until a feed is in range, every feed the
+// layer can poll has a marker, so the globe says where trains are, and a click
+// on one flies straight down over its feed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { _resetSelectionForTest } from '../../data/clickSelect.js';
 import {
+  COVERAGE_FLY_MIN_M,
   coverageFlyHeightM,
   coverageMarkerId,
 } from '../../data/coverageMarkers.js';
 import { ACTIVATION_ENTER_ALTITUDE_M } from '../../data/transitPolicy.js';
-import { railLayerHarness } from '../../testSupport/railLayerHarness.mjs';
+import {
+  BOSTON,
+  railLayerHarness,
+  railTrain,
+} from '../../testSupport/railLayerHarness.mjs';
+import { railTrainKey } from './policy.js';
 
 const ORBITAL_M = 7_500_000;
 
@@ -105,7 +111,7 @@ test('a marker belongs to the layer and its click flies straight down over its f
   assert.ok(destination.height < ACTIVATION_ENTER_ALTITUDE_M);
 });
 
-test('below the gate the markers stay down to 40 km until a feed is in range, and a click on one still flies', async (t) => {
+test('below the gate the markers stay down to 30 km until a feed is in range, and a click on one still flies', async (t) => {
   const app = harness(t, { altitude: ORBITAL_M, catalog: railCatalog() });
   await app.enable();
   const set = coverageOf(app);
@@ -132,10 +138,33 @@ test('below the gate the markers stay down to 40 km until a feed is in range, an
   await app.moveCamera({ lat: 44.4, lon: -71.06, altitude: 100_000 });
   assert.equal(set.show, true);
 
-  await app.moveCamera({ lat: 44.4, lon: -71.06, altitude: 39_000 });
-  assert.equal(set.show, false, 'under 40 km a dot would stand over the horizon');
-  await app.moveCamera({ lat: 44.4, lon: -71.06, altitude: 40_000 });
+  // A pan toward the equator lowers the camera a little: the globe is wider
+  // there. From the lowest flight's end the markers must still show.
+  await app.moveCamera({
+    lat: 44.4,
+    lon: -71.06,
+    altitude: COVERAGE_FLY_MIN_M - 200,
+  });
+  assert.equal(set.show, true, 'panned away from where a click landed');
+  await app.moveCamera({ lat: 44.4, lon: -71.06, altitude: 29_000 });
+  assert.equal(set.show, false, 'under 30 km none shows');
+  await app.moveCamera({ lat: 44.4, lon: -71.06, altitude: 30_000 });
   assert.equal(set.show, true);
+});
+
+test('below the gate a feed held for the selected train counts as in range', async (t) => {
+  const app = harness(t, { catalog: railCatalog() });
+  app.feeds.set('mbta-rail', () => [railTrain('T1', BOSTON.lat, BOSTON.lon)]);
+  await app.enable();
+  app.parts().selection.selectTrain(railTrainKey('mbta-rail', 'T1'));
+  await app.recheck();
+  await app.moveCamera({ lat: 44.4, lon: -71.06, altitude: 100_000 });
+  assert.equal(app.state()._heldFeedId, 'mbta-rail');
+  assert.equal(coverageOf(app).show, false);
+
+  app.parts().selection.clearSelection();
+  await app.recheck();
+  assert.equal(coverageOf(app).show, true, 'let go, the markers are back');
 });
 
 test('in range of a feed a marker click does nothing: the markers are hidden', async (t) => {
