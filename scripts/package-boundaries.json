@@ -514,6 +514,7 @@
       "src/ui/views/panels/ReadingHero.vue",
       "src/ui/views/panels/RenderFailure.vue",
       "src/ui/views/panels/RouteGlobe.vue",
+      "src/ui/views/panels/RouteLine.vue",
       "src/ui/views/panels/RouteProfile.vue",
       "src/ui/views/panels/RunDetail.vue",
       "src/ui/views/panels/RunPassList.vue",
