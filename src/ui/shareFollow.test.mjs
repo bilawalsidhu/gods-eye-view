@@ -4,12 +4,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { applyShareFollowOffset, placeFollowEye } from './shareFollow.js';
+import {
+  applyShareFollowOffset,
+  placeFollowEye,
+  readShareFollowSubject,
+} from './shareFollow.js';
 import { followOffsetToEnu } from '../share/viewCodec.js';
 import { withEntityRecord } from '../data/entityRecords.js';
 import { entityFollowTarget, followedOf } from '../data/followed.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
-import { findCamera, rendererOf } from '../render/rendererOf.js';
+import { bindRenderer, findCamera, rendererOf } from '../render/rendererOf.js';
+import { createStubRenderer } from '../render/stub/index.js';
 
 function realCamera() {
   const scene = {
@@ -187,4 +192,26 @@ test('placing the follow eye does nothing on a camera that cannot say its frame'
     false,
   );
   samePose(snapshot(viewer.camera), before);
+});
+
+test('a link made with the follow lifted above a phone sheet carries the user’s own view', () => {
+  const renderer = createStubRenderer({
+    viewport: { width: 390, height: 844 },
+  });
+  const viewer = {};
+  bindRenderer(viewer, renderer);
+  const { camera, testing } = renderer;
+  // Nearly straight down, where a lift moves the eye on screen too.
+  const own = { range: 6000, heading: 0, pitch: -88 };
+  const { east, north, up } = followOffsetToEnu(own);
+  camera.follow({
+    key: 'flights:a1b2c3',
+    position: () => ({ x: TARGET.x, y: TARGET.y, z: TARGET.z }),
+    frame: 'enu',
+    viewFrom: { x: east, y: north, z: up },
+  });
+  testing.tick();
+  camera.followLift = 0.3;
+  testing.tick();
+  assert.deepEqual(readShareFollowSubject({ viewer }).offset, own);
 });

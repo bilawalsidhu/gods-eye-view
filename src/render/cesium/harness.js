@@ -29,6 +29,7 @@ export const CESIUM_CHECKS = new Set([
   'camera.controls.settings',
   'camera.follow',
   'camera.follow.autodetect',
+  'camera.followLift',
   'camera.followFrame',
   'camera.trace.a cancelled flight stops where it was',
   'camera.flight.callbacks',

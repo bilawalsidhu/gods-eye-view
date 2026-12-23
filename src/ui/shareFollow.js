@@ -147,6 +147,17 @@ function selectedVesselSubject(cameraPosition, vessel, nowMs) {
 }
 
 /**
+ * Where the eye the user orbits a followed thing with is. A phone's open
+ * sheet can lift the follow, and looking steeply down that moves the eye on
+ * screen: the link is of the user's own.
+ */
+function followEyePosition(camera) {
+  const offset = camera?.followLift > 0 ? camera.followOffset.get() : null;
+  const frame = offset && eyeFrame(camera);
+  return frame ? framePoint(frame, offset) : camera?.pose().position;
+}
+
+/**
  * The entity a share link made now names, as
  * `{ kind, id, offset, lastKnown, followed? }` (`followed` for a vessel the
  * camera follows):
@@ -162,9 +173,12 @@ export function readShareFollowSubject({
   nowMs = Date.now(),
   readSelectedVessel = null,
 }) {
-  const cameraPosition = viewer ? findCamera(viewer)?.pose().position : null;
-  if (!cameraPosition) return null;
+  const camera = viewer ? findCamera(viewer) : null;
   const followed = followedOf(viewer);
+  const cameraPosition = followed
+    ? followEyePosition(camera)
+    : camera?.pose().position;
+  if (!cameraPosition) return null;
   if (!followed) {
     const vessel = readSelectedVessel?.() ?? null;
     return vessel ? selectedVesselSubject(cameraPosition, vessel, nowMs) : null;
