@@ -1977,5 +1977,8 @@
   "src/keyholeFade.test.mjs",
   "src/cyberSonarSample.test.mjs",
   "src/data/detectionAllocation.test.mjs",
-  "src/data/detectionRowsReleased.test.mjs"
+  "src/data/detectionRowsReleased.test.mjs",
+  "scripts/build-argentina-dams.mjs",
+  "src/data/argentinaDams.test.mjs",
+  "src/data/infrastructureSupplements.test.mjs"
 ]

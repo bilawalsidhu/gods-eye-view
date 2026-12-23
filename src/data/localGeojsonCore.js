@@ -24,6 +24,7 @@ import { heightsOf } from '../queries/heights.js';
 import {
   layerTitle,
   mapAnalystRecord,
+  loadInfrastructureFeatures,
   parseGeojsonLinesAsync,
 } from '../sources/infrastructureData.js';
 import { createInfrastructureOverlayEntry } from './infrastructureOverlayEntry.js';
@@ -1615,7 +1616,9 @@ export function createLocalGeoJsonLayer(
             id: `${id}:${recordId}`,
             layerId: id,
             layerName: name,
-            source,
+            source:
+              mapAnalystRecord({ id: recordId, properties }, id).source ||
+              source,
             label: featureLabelFromProperties(properties, id),
             properties,
             latitude: Number(lat.toFixed(6)),
@@ -1998,7 +2001,7 @@ export function createLocalGeoJsonLayer(
     Object.defineProperty(record, CONTEXT_FEATURE, {
       value: {
         layerName: name,
-        source,
+        source: record.source || source,
         properties,
         geometryType: feature.geometry?.type,
       },
@@ -2253,6 +2256,14 @@ export function createLocalGeoJsonLayer(
                 if (!Array.isArray(features))
                   throw new Error('dataset unavailable');
                 _cachedFeatures = features;
+              } else if (!features && Array.isArray(url)) {
+                const result = await loadInfrastructureFeatures(url, {
+                  signal: loadController.signal,
+                });
+                if (_destroyed) return;
+                features = result.features;
+                if (result.error) _error = localDatasetError(result.error);
+                else _cachedFeatures = features;
               } else if (!features) {
                 let text = _cachedText;
                 if (text === null) {

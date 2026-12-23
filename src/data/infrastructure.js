@@ -1,6 +1,9 @@
 import { createLocalGeoJsonLayer } from './localGeojsonCore.js';
 import { INFRA_FOOTPRINT_MIN_PX } from './localGeojsonLod.js';
-import { INFRASTRUCTURE_DATA_URLS } from '../sources/infrastructureData.js';
+import {
+  INFRASTRUCTURE_DATA_URLS,
+  infrastructureDataUrls,
+} from '../sources/infrastructureData.js';
 
 const farColor = (style, color) =>
   (style.globeDotsLimit > 0 && style.globeDotColor) || color;
@@ -19,7 +22,7 @@ const farColor = (style, color) =>
  */
 export function createInfrastructureLayers(services, presentation = {}) {
   const datacentersUrl = INFRASTRUCTURE_DATA_URLS['local-datacenters'];
-  const damsUrl = INFRASTRUCTURE_DATA_URLS['local-dams'];
+  const damsUrl = infrastructureDataUrls('local-dams');
   const dcStyle = presentation?.datacenters || {};
   const damStyle = presentation?.dams || {};
   const dcColor = dcStyle.color ?? '#00d4ff';
@@ -61,7 +64,8 @@ export function createInfrastructureLayers(services, presentation = {}) {
       name: 'Dams',
       color: damColor,
       icon: '▰',
-      source: 'OpenStreetMap / OpenInfraMap',
+      source: 'OpenStreetMap / OpenInfraMap · IGN Argentina',
+      osmDerived: true,
       labels: true,
       labelMax: 900,
       labelGridPx: 132,
