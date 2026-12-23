@@ -2906,7 +2906,7 @@ test('clearing a pick leaves the view where it was scrolled while on screen', as
 });
 
 for (const scrolled of [false, true]) {
-  test(`closing a camera ${scrolled ? 'leaves a list scrolled since' : 'returns the list to its scroll position'}`, async (t) => {
+  test(`closing a camera${scrolled ? ' scrolled since' : ''} returns the list to its scroll position`, async (t) => {
     const { $, cards } = fixture(t, [
       {
         id: 'cctv',
@@ -2931,9 +2931,60 @@ for (const scrolled of [false, true]) {
     cards.clear();
     await nextTick();
     await turn();
-    assert.equal(panel.scrollTop, scrolled ? 900 : 300);
+    assert.equal(panel.scrollTop, 300);
   });
 }
+
+test('after several picks in a row the panel returns to where the view was with nothing picked', async (t) => {
+  const { $, cards } = fixture(t, [
+    {
+      id: 'cctv',
+      name: 'Cameras',
+      enabled: true,
+      records: ['cam1', 'cam2'].map((id) => ({ id, name: id, ...HERE })),
+    },
+    flightsOn([flight('test01', 30.3, -97.7), flight('test02', 30.4, -97.7)]),
+  ]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const panel = $('.global-context-panel-inner');
+  t.mock.method(panel, 'scrollTo', ({ top }) => {
+    panel.scrollTop = top;
+  });
+  const pickThenScroll = async (layerId, id, top) => {
+    cards.select({ layerId, id }, { follow: false, fly: false });
+    await nextTick();
+    await turn();
+    assert.equal(panel.scrollTop, 0, `${id} opens at the top`);
+    panel.scrollTop = top;
+  };
+  for (const second of [
+    ['cctv', 'cam2'],
+    ['flights', 'test01'],
+  ]) {
+    panel.scrollTop = 300;
+    await pickThenScroll('cctv', 'cam1', 900);
+    await pickThenScroll(...second, 40);
+    cards.clear();
+    await nextTick();
+    await turn();
+    assert.equal(panel.scrollTop, 300, `a camera, then ${second[1]}`);
+  }
+
+  await pickThenScroll('flights', 'test01', 130);
+  globalThis.dispatchEvent(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+      detail: { inspect: true, overview: true },
+    }),
+  );
+  await nextTick();
+  panel.scrollTop = 900;
+  await pickThenScroll('flights', 'test02', 130);
+  cards.clear();
+  await nextTick();
+  await turn();
+  assert.equal(panel.scrollTop, 300, 'an overview, then a flight');
+});
 
 test('a request for Inspect shows its overview over the open card, and Back returns to the card', async (t) => {
   const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);

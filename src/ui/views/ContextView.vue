@@ -665,6 +665,7 @@ const panelScroller = () => {
   const el = contextScroller.value;
   return el?.closest('body.mobile-shell #right-context-rail') ?? el?.closest('.global-context-panel-inner') ?? null;
 };
+// Where the view was with nothing picked: clearing the pick returns there.
 let viewScrollTop = null;
 
 // A new pick starts at the top of the panel, not wherever the last one was
@@ -866,14 +867,16 @@ const miniPlayerTo = stickyTeleportTarget(
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
 const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
-watch([unselectedView, viewContextPresent], async ([present], [was, wasShown]) => {
+const overviewShown = computed(() => cardSetAside.value || missionSetAside.value);
+watch([unselectedView, overviewShown], async ([present], [was, wasOverview]) => {
   if (was && !present && showInspect.value) {
     viewScrollTop = panelScroller()?.scrollTop ?? null;
   } else if (present && !was && viewScrollTop !== null) {
     const top = viewScrollTop;
     viewScrollTop = null;
-    // Scrolled while it stayed on screen (a camera, an overview): it stays there.
-    if (wasShown && panelScroller()?.scrollTop > 0) return;
+    // An overview over the pick, scrolled since, stays where it is. A camera's
+    // card does not: the panel's height changes as the card goes.
+    if (wasOverview && panelScroller()?.scrollTop > 0) return;
     await nextTick();
     panelScroller()?.scrollTo({ top, behavior: 'instant' });
   }
