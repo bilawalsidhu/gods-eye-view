@@ -79,7 +79,8 @@ export function flightsFeedStatus(tile, now = Date.now()) {
 export const CONTEXT_EXEMPT = Object.freeze(['radio', 'directions']);
 export const MISSIONS_LAYER = 'rocket-launches';
 
-const rowOn = (row) => row.enabled || row.lifecycleState === 'enabling';
+/** A layer counts as on while its first load is still in progress. */
+export const rowOn = (row) => row.enabled || row.lifecycleState === 'enabling';
 
 export function inspectorLayerRows(rows) {
   return rows.filter((row) => rowOn(row) && !CONTEXT_EXEMPT.includes(row.id));
@@ -91,8 +92,7 @@ export function shownApart(id, missionsEnabled) {
 
 export function inspectorHasLayers(rows, missionsEnabled) {
   return (
-    missionsEnabled ||
-    rows.some((row) => rowOn(row) && row.id !== 'directions')
+    missionsEnabled || rows.some((row) => rowOn(row) && row.id !== 'directions')
   );
 }
 

@@ -910,3 +910,31 @@ test('a layer on whose snapshot covers the world counts with each poll, not the 
     5,
   );
 });
+
+test('an enabling layer uses its live count or worldwide summary as an On tile', () => {
+  const tiles = selectCountTiles(
+    [
+      { id: 'flights', enabled: false, lifecycleState: 'enabling' },
+      {
+        id: 'satellites',
+        enabled: false,
+        lifecycleState: 'enabling',
+        stats: { count: 12, lastUpdate: 2000 },
+      },
+    ],
+    {
+      worldwide: { flights: { count: 30, at: 1000 } },
+      recent: () => null,
+      now: 2000,
+      toneOf: () => 'loading',
+      kindOf: () => 'items',
+    },
+  );
+  assert.deepEqual(
+    tiles.map(({ id, on, count }) => [id, on, count]),
+    [
+      ['flights', true, 30],
+      ['satellites', true, 12],
+    ],
+  );
+});

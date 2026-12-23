@@ -929,11 +929,13 @@ const countTiles = computed((previous) => {
   });
   return keepItems(previous, tiles.map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
-    if (count === null) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
+    const icon = metadata?.icon ?? tileIcon(id);
+    const name = metadata ? t(metadata.label) : shownLayerName(row.name, id);
+    if (count === null) return { id, icon, name, hint: '', count: '—', at: null, age: '', worldwide, on, pending };
     return {
       id,
-      icon: metadata?.icon ?? tileIcon(id),
-      name: metadata ? t(metadata.label) : shownLayerName(row.name, id),
+      icon,
+      name,
       hint: worldwide && metadata?.hint ? t(metadata.hint) : '',
       count: formatNumber(count),
       live: worldwide && liveMark.value,

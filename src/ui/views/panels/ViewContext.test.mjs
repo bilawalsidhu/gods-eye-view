@@ -596,15 +596,22 @@ test('a layer has its card while enabling and keeps it when ready', async (t) =>
     lifecycleState: 'enabling',
     stats: { loading: true },
   };
-  const { view, publish } = fixture(t, () => [loading]);
+  const others = layersOf(SIX.slice(1, 5));
+  const { view, publish } = fixture(t, () => [loading, ...others]);
   await settle();
   const card = () => view.host.querySelector('.layer-card[data-layer="flights"]');
   const first = card();
   assert.ok(first);
   assert.match(first.textContent, /Loading|…/);
-  publish(layersOf(['flights']));
+  const firstTile = () => view.host.querySelector('[data-count-layer]');
+  assert.equal(firstTile().dataset.countLayer, 'flights');
+  assert.equal(firstTile().querySelector('.view-context__tile-on').textContent, 'On');
+  assert.equal(firstTile().querySelector('strong').textContent, '—');
+  publish([...layersOf(['flights']), ...others]);
   await settle();
   assert.equal(card(), first);
+  assert.equal(firstTile().dataset.countLayer, 'flights');
+  assert.equal(firstTile().querySelector('strong').textContent, '1');
 });
 
 test('a folded card stays folded when only the closest rows are available', async (t) => {
