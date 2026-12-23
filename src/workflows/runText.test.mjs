@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
-import { nextPassOf, runName, runRanAt, runSettingsText, runStatusText } from './runText.js';
+import { satellitePassWorkflow } from './coreWorkflows.js';
+import { createWorkflowRegistry } from './registry.js';
+import { createRuns } from './runs.js';
+import { nextPassOf, runName, runRanAt, runSettingsText, runStatusText, runText } from './runText.js';
 
 const failed = (code, message) => ({
   status: 'failed',
@@ -141,4 +144,33 @@ test('a run’s settings leave out a control for unbuffered runs when it had a b
   const def = { controls: [{ param: 'radiusKm', kind: 'number', label: 'Radius', default: 2, unbuffered: true }] };
   assert.equal(runSettingsText(def, { radiusKm: 10, buffer_km: 1 }), 'Buffer +1 km');
   assert.equal(runSettingsText(def, { radiusKm: 10 }), 'Radius 10');
+});
+
+test('a Satellite overhead pass run kept under its former title still reads in French', async (t) => {
+  t.after(() => setLocale('en'));
+  const registry = createWorkflowRegistry();
+  registry.register(satellitePassWorkflow);
+  const runs = createRuns({ registry, catalog: { get: () => null }, now: () => 1 });
+  runs.restore([
+    {
+      runId: 'old-1',
+      workflowId: 'satellite_pass',
+      title: 'Next pass of a satellite',
+      name: null,
+      placeName: 'Paris',
+      status: 'succeeded',
+      createdAt: 1,
+      endedAt: 2,
+      resolvedInput: {
+        params: {},
+        scope: { kind: 'scene', bounds: { west: 4, south: 51, east: 5, north: 52 } },
+        at: 1,
+      },
+      steps: [{ label: { text: 'Next pass of a satellite' }, status: 'succeeded' }],
+    },
+  ]);
+  await setLocale('fr');
+  const record = runs.get('old-1');
+  assert.equal(runName(record), 'Paris · Prochain passage d’un satellite');
+  assert.equal(runText(record.steps[0].label), 'Prochain passage d’un satellite');
 });

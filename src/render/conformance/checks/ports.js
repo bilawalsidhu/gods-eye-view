@@ -1127,6 +1127,68 @@ export function portChecks() {
       { capability: 'setDrawn' },
     ),
     check(
+      'draw.lines.background',
+      'a line set built in the background is ready once each write is built, hidden too; any other set is always ready',
+      async (h, r) => {
+        await overAustin(h, r, 20000);
+        const d = 0.01;
+        const line = (id, dLon) => ({
+          id,
+          positions: [
+            h.toEcef({ lon: AUSTIN.lon + dLon, lat: AUSTIN.lat - d }),
+            h.toEcef({ lon: AUSTIN.lon + dLon, lat: AUSTIN.lat + d }),
+          ],
+          widthPx: 2,
+          mode: 'draped',
+          style: { kind: 'solid', color: [1, 1, 1, 1] },
+        });
+        // Frames until the set is ready, for at most 20 s.
+        const readyWithin = async (set) => {
+          const deadline = Date.now() + 20000;
+          while (!set.ready && Date.now() < deadline) await drawn(h, r, 1);
+          return set.ready;
+        };
+        const errors = [];
+        const offError = r.on('error', (e) => errors.push(e));
+        const set = r.draw.lines({
+          id: 'conf:background',
+          clampTo: 'overlay',
+          build: 'background',
+          show: false,
+          alpha: 0,
+        });
+        const sync = r.draw.lines({ id: 'conf:sync', clampTo: 'overlay' });
+        try {
+          equal(set.ready, true, 'nothing written: ready');
+          set.set([line('a', -0.02), line('b', 0.02)]);
+          ok(await readyWithin(set), 'built while hidden');
+          set.show = true;
+          set.setOptions({ alpha: 1 });
+          set.set([line('c', 0)]);
+          ok(await readyWithin(set), 'a write built anew is ready again');
+          set.set([]);
+          equal(set.ready, true, 'a write that draws nothing is ready at once');
+          sync.set([line('a', 0)]);
+          equal(sync.ready, true, 'a set built at once is always ready');
+          // Disposed while it builds, it leaves nothing to finish.
+          const gone = r.draw.lines({
+            id: 'conf:background-gone',
+            clampTo: 'overlay',
+            build: 'background',
+          });
+          gone.set([line('d', 0)]);
+          gone.dispose();
+          await drawn(h, r, 4);
+          deepEqual(errors, [], 'no errors');
+        } finally {
+          offError();
+          set.dispose();
+          sync.dispose();
+        }
+      },
+      { capability: 'backgroundLines' },
+    ),
+    check(
       'draw.field.rasterShell',
       "a shell draws its image, and its 'drawn' comes once per change, never while hidden",
       async (h, r) => {

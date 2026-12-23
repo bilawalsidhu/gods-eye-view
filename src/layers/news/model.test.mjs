@@ -389,6 +389,7 @@ test('filters default to significant news and map to a last-24-hours query', () 
     section: 'conflicts',
     hours: null,
     range: null,
+    area: null,
   });
   assert.equal(
     normalizeFilters({ section: 'local' }, hotspots).section,

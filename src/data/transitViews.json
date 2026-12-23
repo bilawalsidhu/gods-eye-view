@@ -1,5 +1,6 @@
 {
   "image": "transit-views.webp",
+  "halfImage": "transit-views-half.webp",
   "cellPx": 64,
   "columns": 64,
   "rows": 62,

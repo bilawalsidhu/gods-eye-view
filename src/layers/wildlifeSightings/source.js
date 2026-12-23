@@ -258,7 +258,7 @@ export function createWildlifeSightingsSource({
       payload.upstreamStatus = upstreamStatus;
     }
     if (grid) {
-      if (!wildlifeMeasure('tile-decode', () => validProjectedGrid(payload)))
+      if (!wildlifeMeasure('tile-decode', validProjectedGrid, payload))
         throw new Error('Malformed iNaturalist grid response');
       return payload;
     }

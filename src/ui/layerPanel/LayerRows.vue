@@ -103,7 +103,13 @@ onBeforeUpdate(() => {
             >{{ item.auto.text }}</UiButton
           ><RowText
             v-if="item.count"
-            :class="['data-count', { 'data-count-empty': item.count.empty }]"
+            :class="[
+              'data-count',
+              {
+                'data-count-empty': item.count.empty,
+                'data-count-cap': item.count.cap,
+              },
+            ]"
             :text="item.count.text"
           /><UiButton
             :class="['data-toggle-btn', item.toggle.classes]"

@@ -27,6 +27,7 @@
     "HDG {value}°",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "Landsat 8/9",
     "M {n}",
@@ -69,6 +70,7 @@
     "▲ {frp} MW",
     "{n} MW",
     "HUD",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC",
     "SMN · {station} · {distance}"
   ],
@@ -136,6 +138,7 @@
     "Hybrid",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Index",
     "Indie",
     "International",
@@ -351,6 +354,7 @@
     "{h} h {m} min",
     "{n} min",
     "{n} ac",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "es": [
@@ -418,6 +422,7 @@
     "House",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Indie",
     "Inspector scope|Total",
     "Ironbow",
@@ -576,7 +581,8 @@
     "{time} UTC",
     "Visible",
     "Visual",
-    "{n} ac"
+    "{n} ac",
+    "{area} · {span}"
   ],
   "fr": [
     "1 min/s",
@@ -663,6 +669,7 @@
     "ICAO24",
     "IMAGE",
     "Image",
+    "IMO",
     "Indie",
     "Inspector scope|Total",
     "Ironbow",
@@ -885,6 +892,7 @@
     "HUD",
     "Guide",
     "Style",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "it": [
@@ -959,6 +967,7 @@
     "House",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Indie",
     "Iran–Hormuz",
     "Ironbow",
@@ -1170,6 +1179,7 @@
     "REPLAY",
     "HUD",
     "{n} ac",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC",
     "SMN · {station} · {distance}"
   ],
@@ -1205,6 +1215,7 @@
     "HDG {value}°",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "KT",
     "Landsat 8/9",
@@ -1280,6 +1291,7 @@
     "Wikidata",
     "Wikipedia",
     "HUD",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "pt": [
@@ -1350,6 +1362,7 @@
     "House",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Indie",
     "Inspector scope|Total",
     "Ironbow",
@@ -1513,6 +1526,7 @@
     "Status",
     "HUD",
     "{n} ac",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC",
     "SMN · {station} · {distance}"
   ],
@@ -1533,6 +1547,7 @@
     "GEO",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "Landsat 8/9",
     "M {n}",
@@ -1572,7 +1587,8 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "KEYHOLE"
+    "KEYHOLE",
+    "{area} · {span}"
   ],
   "sv": [
     "1 min/s",
@@ -1628,6 +1644,7 @@
     "Hybrid",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Index",
     "Indie",
     "Iran–Hormuz",
@@ -1794,7 +1811,8 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC"
+    "{time} UTC",
+    "{area} · {span}"
   ],
   "uk": [
     "1900–1945",
@@ -1812,6 +1830,7 @@
     "FL{n}",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "Landsat 8/9",
     "M {n}",
@@ -1846,6 +1865,7 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC",
     "SMN · {station} · {distance}"
   ],
@@ -1878,6 +1898,7 @@
     "HDG {value}°",
     "House",
     "ICAO24",
+    "IMO",
     "Ironbow",
     "KTS",
     "Landsat 8/9",
@@ -1951,6 +1972,7 @@
     "{value} km²",
     "km²",
     "{n} mm",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC",
     "SMN · {station} · {distance}"
   ],
@@ -1983,6 +2005,7 @@
     "HDG {value}°",
     "House",
     "ICAO24",
+    "IMO",
     "Ironbow",
     "KTS",
     "Landsat 8/9",
@@ -2056,6 +2079,7 @@
     "{value} km²",
     "km²",
     "{n} mm",
+    "{area} · {span}",
     "NATURAL EARTH · OPEN-METEO · UTC",
     "SMN · {station} · {distance}"
   ],
@@ -2098,6 +2122,7 @@
     "HGT",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Intel Picture",
     "Iran Kinetic",
     "Iran Picture",
@@ -2182,6 +2207,7 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{area} · {span}"
   ]
 }
