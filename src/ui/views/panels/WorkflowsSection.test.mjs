@@ -8,7 +8,8 @@ import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { CORE_WORKFLOWS } from '../../../workflows/coreWorkflows.js';
-import { createWorkflowRegistry } from '../../../workflows/registry.js';
+import { readFileSync } from 'node:fs';
+import { createWorkflowRegistry, WORKFLOW_SECTIONS } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
 import { useRunsStore } from '../../stores/runs.js';
 import WorkflowsSection from './WorkflowsSection.vue';
@@ -506,6 +507,12 @@ test('Setup’s given place is Setup’s own: a typed run does not take it, and 
   store.openSetup('satellite_pass');
   await nextTick();
   assert.deepEqual(keys(store.scopeOptions), ['selected', 'view']);
+});
+
+test('every section a workflow may name has its place in the panel, in that order', () => {
+  const view = readFileSync(new URL('../LayerPanelsView.vue', import.meta.url), 'utf8');
+  const placed = [...view.matchAll(/<WorkflowsSection section="(\w+)"/g)].map(([, name]) => name);
+  assert.deepEqual(placed, [...WORKFLOW_SECTIONS]);
 });
 
 test('a workflow lists only under the section it names', async (t) => {

@@ -89,6 +89,10 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   `aoi` takes a buffer (`buffers: true` on the definition) unless it says
   `buffer: false`, as Satellite overhead pass does: only the place's centre
   counts there.
+  `section` names its group in TOOLS (`WORKFLOW_SECTIONS`: `map`, `imagery`,
+  `movement`, `heat`, `places` or `cameras`); without it the row is under
+  Workflows. `inTools: false` gives it no row, for a workflow that only a
+  button elsewhere starts.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
   their defaults. A control with `when: { param, value }` shows only while
   another control holds that value. `toArgs(params, scope)` builds the tool's arguments
