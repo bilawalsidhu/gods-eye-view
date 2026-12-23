@@ -3824,6 +3824,7 @@
   "Select one side of the dateline": "请只选择日界线的一侧",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "在地图上选择对象、绘制形状或移动视野，即可运行工作流。",
   "selected": "所选",
+  "Selected": "已选择",
   "Selected · near {name}": "已选中 · {name} 附近",
   "Selected data layers could not be cleared": "无法清除已选数据图层",
   "Selected feature: {feature}. Choose an action.": "已选要素：{feature}。请选择动作。",

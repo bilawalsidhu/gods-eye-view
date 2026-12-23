@@ -98,6 +98,10 @@ onBeforeUnmount(() => store.dropViewSaver(saveView));
 // the item they are on: no position the card withholds or blurs.
 const hostSections = shallowRef(_contextCardSections());
 onBeforeUnmount(_onContextCardSections((list) => (hostSections.value = list)));
+const hostSectionsAt = (place) =>
+  card.value?.place?.drawn || contextNeedle.value || props.embedded
+    ? []
+    : hostSections.value.filter((section) => section.place === place);
 const hostItem = computed(() => {
   if (!card.value) return null;
   const exact = !locationWithheld.value && !card.value.obscured;
@@ -825,6 +829,7 @@ watch(
             <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
           </div>
 
+          <component :is="section.component" v-for="section in hostSectionsAt('head')" :key="section.key" :item="hostItem" />
           <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :after="placeAfterEl" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="head" />
           <div v-if="stripTiles.length && !contextNeedle && !hazard" class="entity-card__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${stripTiles.length}, minmax(0, 1fr))` }">
@@ -898,7 +903,7 @@ watch(
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
-          <template v-if="!card.place?.drawn && !contextNeedle && !embedded"><component :is="section.component" v-for="section in hostSections" :key="section.key" :item="hostItem" /></template>
+          <component :is="section.component" v-for="section in hostSectionsAt('actions')" :key="section.key" :item="hostItem" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>

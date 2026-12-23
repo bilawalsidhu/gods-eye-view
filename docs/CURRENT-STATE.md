@@ -2334,6 +2334,9 @@ See [tools and the MCP server](TOOLS.md).
 Aircraft altitude-band queries require a reported barometric or geometric altitude
 for each match, so a grounded contact that reports none is left out of a band too.
 Queries without an altitude band retain unknown-altitude contacts.
+`aircraft_in_area` counts a place name over a box around it, not its outline;
+the summary says so ("in a box around Sweden, not its outline") and
+`counted_over` gives the area counted.
 `find_submarine_cables` lists and counts each cable once: TeleGeography splits
 a few cables (2Africa, Echo) into several features under one id, and such a
 cable matches when any of its parts crosses the area.
@@ -11560,8 +11563,11 @@ apply to `public/` assets or built-preview serving.
   layers going off, restores the pre-Contacts layers but keeps the ridden one
   and the view; Live Signals then drops the rows Contacts built and shows
   `CONTEXT STANDBY`. The visible Cockpit actions, double-click and voice use the
-  same gate. Voice entry, like the COCKPIT button, never turns Contacts or
-  detection on. A voice entry that names a layer or class ("a military
+  same gate. `control_cockpit` entry (voice, chat, embed), like the COCKPIT
+  button, never turns Contacts or detection on. With Contacts on, entering an
+  aircraft Cockpit makes the ridden aircraft the Contacts subject and shared
+  selection when Contacts has no subject or another one.
+  A voice entry that names a layer or class ("a military
   helicopter") searches the aircraft that layer shows under the person's
   filters, nearest first, from the followed aircraft or the ground under the
   camera, and follows the nearest match (the followed aircraft counts when it
@@ -11572,7 +11578,7 @@ apply to `public/` assets or built-preview serving.
   unchanged. With `enableLayers: true` it switches that layer on as a plain
   layer the person can switch off, waits for its first data before searching,
   and switches it off again if entry then fails; a layer that was already on
-  stays on. Contacts stays as it is.
+  stays on. The Contacts switch keeps its setting.
   The ship bridge and the orbital view use the same gate with their own layer
   (`isBridgeEntryAllowed`, `isOrbitEntryAllowed` in
   `src/ui/cockpitCoordinator.js`; see [Ship bridge view](#ship-bridge-view) and
@@ -12218,9 +12224,12 @@ without configured countries. `node scripts/qa-radio.mjs --url http://localhost:
 
 ## Local SDR and Local ADS-B
 
-Radio's Data Layers row shows a Local SDR card while Local receiver is
-chosen. Its receiver
-selector offers RTL-SDR and HackRF One. One browser WebUSB session
+Radio's Data Layers row shows a Local SDR card while Radio is on and Local
+receiver is chosen; while a receiver is connected the card stays on the row
+with Radio off, so DISCONNECT stays reachable. With Local receiver chosen,
+the row reads `Local receiver · Selected` while Radio is on, even before
+connecting, and `Local receiver · Radio off` while Radio is off.
+The receiver selector offers RTL-SDR and HackRF One. One browser WebUSB session
 (`src/sdr/controller.js`) opens the selected receiver when the user presses
 CONNECT in desktop Chrome or Edge on localhost or HTTPS. The HackRF One
 receive adapter (`src/sdr/hackrfOne.js`) converts signed IQ bytes to the
@@ -12268,7 +12277,10 @@ reception does not interrupt internet radio.
   AMP off. Changes apply during reception. FM and ADS-B share the settings,
   which the browser saves in `gev:sdr:hackrf:gain:v1`.
 - **Receiver stats (ADS-B).** CRC-valid messages per second, aircraft heard,
-  aircraft with a fresh position and the IQ level.
+  aircraft with a fresh position and the IQ level. When Local ADS-B is on
+  and the browser receiver streams ADS-B but hears no aircraft
+  (`receiverListening`), the HUD fusion line ends in `LISTENING` unless
+  an enabled feed has a warning or a packet age to show.
 - **Error text.** A receiver error sets two fields (`errorState()` in
   `src/sdr/controller.js`): `message` is the UI language for the Radio card,
   `errorText` is the English text the Local ADS-B layer reports as its stats

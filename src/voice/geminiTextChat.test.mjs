@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGeminiTextChat } from './geminiTextChat.js';
-import { boundedToolResult } from './textProtocol.js';
+import {
+  boundedToolResult,
+  jsonBytes,
+  TEXT_TOOL_MAX_BYTES,
+  textProtocols,
+} from './textProtocol.js';
+import { toFunctionOutput } from '../tools/functions.js';
+import { capRows } from '../tools/results.js';
 import { createTextChat } from './textChat.js';
 import { createVoiceSession } from './session.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
@@ -494,6 +501,108 @@ test('result reduction stays bounded JSON when essential details or serializatio
   const cycle = { ok: true };
   cycle.self = cycle;
   assert.equal(boundedToolResult(cycle).ok, false);
+});
+
+// A catalog list as typed chat receives it: toFunctionOutput over capRows.
+const aircraftRow = (i) => ({
+  id: `a${i}`,
+  callsign: `TST${1000 + i}`,
+  lat: 30.12345,
+  lon: -97.54321,
+  altitude_m: 10668,
+  on_ground: false,
+  speed_mps: 231.5,
+  course_deg: 271,
+  vertical_rate_mps: 0,
+  type_code: 'B738',
+  registration: `N${10000 + i}`,
+  operator: 'Test Air Lines',
+  origin_country: 'United States',
+  last_contact: '2026-01-01T00:00:00.000Z',
+  distance_km: i + 0.5,
+});
+const aircraftList = (matched, limit = matched) =>
+  toFunctionOutput('aircraft_in_area', {
+    summary: `${matched} aircraft in the test area.`,
+    data: {
+      view: { layers: ['flights'], url: null },
+      ...capRows(
+        Array.from({ length: matched }, (_, i) => aircraftRow(i)),
+        limit,
+      ),
+      source: 'test feed',
+      coverage: 'global',
+      observed_at: '2026-01-01T00:00:00.000Z',
+      freshness: 'fresh',
+    },
+  });
+
+test('a list over the result limit keeps the rows that fit and the rest of its data', () => {
+  const full = aircraftList(40);
+  assert.ok(jsonBytes(full) > TEXT_TOOL_MAX_BYTES, 'the fixture is over');
+  const out = boundedToolResult(full);
+  assert.ok(jsonBytes(out) <= TEXT_TOOL_MAX_BYTES);
+  assert.equal(out.summary, full.summary);
+  const { rows, ...rest } = out.data;
+  const { rows: allRows, ...fullRest } = full.data;
+  assert.ok(Array.isArray(rows), 'data keeps its rows');
+  assert.ok(rows.length > 0 && rows.length < 40);
+  // The first rows, in the order the tool gave them.
+  assert.deepEqual(rows, allRows.slice(0, rows.length));
+  assert.deepEqual(rest, {
+    ...fullRest,
+    returned: rows.length,
+    truncated: true,
+  });
+  assert.equal(out.truncated, true);
+  // As many as fit: one more row is over the limit.
+  out.data.rows = allRows.slice(0, rows.length + 1);
+  out.data.returned = rows.length + 1;
+  assert.ok(jsonBytes(out) > TEXT_TOOL_MAX_BYTES);
+});
+
+test('a fitted list still fits, with rows, once the reply guidance is added', () => {
+  // As textChat sends a tool result.
+  const out = boundedToolResult({
+    ...boundedToolResult(aircraftList(200)),
+    responseGuidance: 'x'.repeat(400),
+  });
+  assert.ok(jsonBytes(out) <= TEXT_TOOL_MAX_BYTES);
+  assert.equal(out.data.total, 200);
+  assert.equal(out.data.returned, out.data.rows.length);
+  assert.ok(out.data.rows.length > 20);
+  assert.equal(out.responseGuidance.length, 400);
+});
+
+test('a list from an earlier turn keeps its total and the rows that fit', () => {
+  const [item] = textProtocols.openai.results([
+    { call: { id: 'call-1' }, result: boundedToolResult(aircraftList(200)) },
+  ]);
+  const compact = textProtocols.openai.compactResult(item, 1500);
+  assert.ok(jsonBytes(compact.content) <= 1500 + 2);
+  const { data } = JSON.parse(compact.content);
+  assert.equal(data.total, 200);
+  assert.equal(data.truncated, true);
+  assert.ok(data.rows.length >= 1 && data.rows.length < 10);
+  assert.equal(data.returned, data.rows.length);
+});
+
+test('a list under the result limit is sent as it is', () => {
+  const list = aircraftList(60, 25);
+  assert.ok(jsonBytes(list) <= TEXT_TOOL_MAX_BYTES, 'the fixture is under');
+  assert.deepEqual(boundedToolResult(list), list);
+});
+
+test('rows that cannot make a result fit leave it reduced as before', () => {
+  // Fields outside the list are over the limit by themselves.
+  const wide = aircraftList(3);
+  wide.data.coverage = 'x'.repeat(TEXT_TOOL_MAX_BYTES);
+  assert.equal(boundedToolResult(wide).data, '[omitted oversized field]');
+  // Another field is over the limit by itself: it is omitted, the list stays.
+  const beside = { ...aircraftList(3), panel: 'x'.repeat(TEXT_TOOL_MAX_BYTES) };
+  const out = boundedToolResult(beside);
+  assert.equal(out.panel, '[omitted oversized field]');
+  assert.deepEqual(out.data, beside.data);
 });
 
 test('OpenAI native tool pairs round-trip malformed arguments and incomplete usage', async () => {
