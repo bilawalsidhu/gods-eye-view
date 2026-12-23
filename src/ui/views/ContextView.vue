@@ -866,12 +866,14 @@ const miniPlayerTo = stickyTeleportTarget(
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
 const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
-watch(unselectedView, async (present, was) => {
-  if (was && !viewContextPresent.value && showInspect.value) {
+watch([unselectedView, viewContextPresent], async ([present], [was, wasShown]) => {
+  if (was && !present && showInspect.value) {
     viewScrollTop = panelScroller()?.scrollTop ?? null;
   } else if (present && !was && viewScrollTop !== null) {
     const top = viewScrollTop;
     viewScrollTop = null;
+    // Scrolled while it stayed on screen (a camera, an overview): it stays there.
+    if (wasShown && panelScroller()?.scrollTop > 0) return;
     await nextTick();
     panelScroller()?.scrollTo({ top, behavior: 'instant' });
   }

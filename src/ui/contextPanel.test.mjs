@@ -2879,6 +2879,62 @@ test('a Weather overview keeps its section and only clearing the pick restores t
   assert.equal(panel.scrollTop, 300);
 });
 
+test('clearing a pick leaves the view where it was scrolled while on screen', async (t) => {
+  const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const panel = $('.global-context-panel-inner');
+  t.mock.method(panel, 'scrollTo', ({ top }) => {
+    panel.scrollTop = top;
+  });
+  panel.scrollTop = 300;
+  cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
+  await nextTick();
+  await turn();
+  assert.equal(panel.scrollTop, 0);
+  globalThis.dispatchEvent(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+      detail: { inspect: true, overview: true },
+    }),
+  );
+  await nextTick();
+  panel.scrollTop = 800;
+  cards.clear();
+  await nextTick();
+  await turn();
+  assert.equal(panel.scrollTop, 800);
+});
+
+for (const scrolled of [false, true]) {
+  test(`closing a camera ${scrolled ? 'leaves a list scrolled since' : 'returns the list to its scroll position'}`, async (t) => {
+    const { $, cards } = fixture(t, [
+      {
+        id: 'cctv',
+        name: 'Cameras',
+        enabled: true,
+        records: [{ id: 'cam1', name: 'I-35 @ 12th', ...HERE }],
+      },
+    ]);
+    cards.setView(localView());
+    await settleInspectorIndex();
+    const panel = $('.global-context-panel-inner');
+    t.mock.method(panel, 'scrollTo', ({ top }) => {
+      panel.scrollTop = top;
+    });
+    panel.scrollTop = 300;
+    cards.select({ layerId: 'cctv', id: 'cam1' }, { fly: false });
+    await nextTick();
+    await turn();
+    assert.ok($('.view-context'), 'the list stays on screen');
+    assert.equal(panel.scrollTop, 0);
+    if (scrolled) panel.scrollTop = 900;
+    cards.clear();
+    await nextTick();
+    await turn();
+    assert.equal(panel.scrollTop, scrolled ? 900 : 300);
+  });
+}
+
 test('a request for Inspect shows its overview over the open card, and Back returns to the card', async (t) => {
   const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
   cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
