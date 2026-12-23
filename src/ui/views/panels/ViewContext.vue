@@ -20,7 +20,7 @@ import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNa
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
 import { entityKind, recordRow } from '../../../data/entityContext.js';
 import { placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
-import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
+import { beyondOnlyHead, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { WEATHER_PANEL_LAYER_IDS, imageryDayButton, imageryInInspect, lastLoadedCounts, waitForImageryDay, waitForImageryInInspect } from '../../contextLists.js';
@@ -535,11 +535,9 @@ function tileScopeLabel(tile) {
   const known = Number.isFinite(tile.totalAt) && age >= LAYER_COUNTS_REFETCH_MS && t('Last known {age}', { age: contextAgeText(age) });
   return [scope, liveMark.value, known].filter(Boolean).join(' · ');
 }
-// Items in range, then rows only past the range, then empty layers.
-const scopeRank = (tile) => cardScopeRank(tile.scope, tile.list?.beyond?.length);
 // Rows keep their place while counts change (see countLayerRank).
 const layerRank = (id) => countLayerRank(id, liveLayers.value);
-const tileOrder = (a, b) => scopeRank(a) - scopeRank(b) || layerRank(a.id) - layerRank(b.id);
+const tileOrder = (a, b) => layerRank(a.id) - layerRank(b.id);
 const tiles = computed(() => {
   if (!store.inspector.shown) return [];
   if (globeView.value)
@@ -750,8 +748,6 @@ const layerCardsInOrder = computed((previous) => {
     };
   }), sameCard);
 });
-// The layer last opened from its count tile leads the list.
-onBeforeUnmount(() => { store.leadLayer = ''; });
 // An Air Quality card with no station rows is a row in the weather card instead.
 const foldedCard = (card) => isFolded(card) && !card.rows.length && !card.beyond.length;
 const layerCards = computed(() => layerCardsInOrder.value.filter((card) => !foldedCard(card)));

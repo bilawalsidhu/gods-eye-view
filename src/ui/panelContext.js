@@ -32,7 +32,6 @@ import {
 } from './placeCard.js';
 import {
   beyondOnlyHead,
-  cardScopeRank,
   isOverheadLayer,
   overheadFold,
 } from './inspectorOverhead.js';
@@ -1285,12 +1284,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
         ...(sentence && { detail: sentence }),
       };
     })
-    .sort(
-      (a, b) =>
-        cardScopeRank(a.scope, a.beyond.length) -
-          cardScopeRank(b.scope, b.beyond.length) ||
-        rank(a.layerId) - rank(b.layerId),
-    );
+    .sort((a, b) => rank(a.layerId) - rank(b.layerId));
   if (cards.leadLayer) {
     const lead = lists.findIndex((list) => list.layerId === cards.leadLayer);
     if (lead > 0) lists.unshift(...lists.splice(lead, 1));

@@ -992,9 +992,9 @@ test('the layer opened from its count tile leads the view export past the layer 
     inspectorGroups: () =>
       layers.map(({ id }, i) => ({
         layerId: id,
-        scope: 'view',
-        count: 900 - 100 * i,
-        items: [{ title: id, identity: { layerId: id, id } }],
+        scope: i === 0 ? 'none' : 'view',
+        count: i === 0 ? 0 : 900 - 100 * i,
+        items: i === 0 ? [] : [{ title: id, identity: { layerId: id, id } }],
       })),
   });
   const ordinary = await readPanelContext(c, opts());

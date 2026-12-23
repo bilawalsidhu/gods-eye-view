@@ -1403,7 +1403,7 @@ test('ordinary Inspect lists the nearest civilian flight past the view, with dis
   assert.deepEqual(
     tileIds(),
     ['flights', 'town-parks', 'town-ponds'],
-    'places with results precede empty layers in their existing order',
+    'Flights leads, then the other layers in panel order',
   );
   assert.doesNotMatch(tile().textContent, /No nearby aircraft/);
   assert.match(button().textContent, /TOWN01/);
@@ -17280,7 +17280,7 @@ test('picking a flight and closing it with × returns to the view with the searc
   assert.equal(cards.panelSurface, 'view');
   assert.equal(cards.card, null);
   assert.ok(cards.wasDismissed(key));
-  assert.equal(cards.leadLayer, '');
+  assert.equal(cards.leadLayer, 'flights');
   assert.ok($('.view-context__tiles--counts'));
   assert.equal(
     $('.view-context__eyebrow').textContent,

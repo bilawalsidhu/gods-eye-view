@@ -106,6 +106,10 @@ function fixture(t, build, { heightM = 40_000 } = {}) {
   return {
     cards,
     view,
+    remount() {
+      apps.pop().unmount();
+      view.host = mount();
+    },
     // Republish the layers, as the bridge does after a data poll.
     publish(next) {
       current = next;
@@ -525,4 +529,30 @@ test('replay minute updates redraw HeaderClock without re-rendering ViewContext 
   assert.match(header().textContent, /13:26 UTC/);
   assert.equal(scene.view.updates, 0);
   assert.equal(scene.view.children.LayerCard ?? 0, 0);
+});
+
+const cardOrder = (host) =>
+  [...host.querySelectorAll('.layer-card[data-layer]')].map((card) => card.dataset.layer);
+
+function distantFlights() {
+  const row = itemsLayer('flights', 1, MINUTE);
+  row.module.getAnalystRecords()[0].lat += 20;
+  return row;
+}
+
+test('flights beyond the view keep their place ahead of layers in view', async (t) => {
+  const { view } = fixture(t, () => [distantFlights(), ...layersOf(THREE.slice(1))]);
+  await settle();
+  assert.deepEqual(cardOrder(view.host), THREE);
+});
+
+test('a card opened from its tile still leads when Inspect mounts again', async (t) => {
+  const { view, remount } = fixture(t, () => layersOf(THREE));
+  await settle();
+  view.host.querySelector('[data-count-layer="satellites"]').click();
+  await nextTick();
+  assert.equal(cardOrder(view.host)[0], 'satellites');
+  remount();
+  await settle();
+  assert.equal(cardOrder(view.host)[0], 'satellites');
 });
