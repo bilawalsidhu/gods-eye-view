@@ -14,6 +14,8 @@ import {
 import { turns } from '../testSupport/until.mjs';
 import { worldClock } from '../time/worldClock.js';
 import { setLocale } from '../i18n/index.js';
+import { composeCatalog, coreTools } from '../tools/index.js';
+import { createBundledOutlineService } from '../tools/outlines.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -554,6 +556,77 @@ test('a flights count inside an outline that found aircraft says it holds only w
     countedOver: 'a box around "Fixture Land", not its outline',
     source: 'aircraft_in_area, the live feed',
     summary: '157 aircraft in a box around Fixture Land, not its outline.',
+  });
+  runner.dispose();
+});
+
+test('a flights count over a country carries the live feed count inside the same outline', async () => {
+  // The feed has four aircraft over Sweden and three more inside a box
+  // around it; the flights layer has loaded two of the four, around the view.
+  const feed = [
+    ['stockholm', 59.33, 18.07],
+    ['visby', 57.63, 18.29],
+    ['kiruna', 67.85, 20.22],
+    ['gothenburg', 57.71, 11.97],
+    ['copenhagen', 55.62, 12.65],
+    ['oslo', 59.91, 10.75],
+    ['turku', 60.45, 22.27],
+  ].map(([id, latitude, longitude]) => ({ id, latitude, longitude }));
+  const flights = fakeLayer('flights', 'Flights', {
+    getAnalystRecords: () =>
+      feed
+        .filter(({ id }) => ['stockholm', 'visby', 'copenhagen'].includes(id))
+        .map(({ id, latitude, longitude }) => ({
+          id,
+          lat: latitude,
+          lon: longitude,
+        })),
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: {
+        getSnapshot: async () => ({
+          source: 'test',
+          freshness: 'live',
+          observedAtMs: Date.now(),
+          records: feed,
+        }),
+      },
+      places: {
+        resolve: async () => ({
+          name: 'Sweden',
+          point: { lat: 62, lon: 15 },
+          bounds: { west: 10.6, south: 55.1, east: 24.2, north: 69.1 },
+          types: ['country', 'political'],
+        }),
+      },
+      outlines: createBundledOutlineService(),
+    },
+  });
+  const counted = withToolCatalog(runner, async () => catalog);
+  const answer = await counted('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Sweden' },
+  });
+  assert.equal(answer.ok, true, answer.error);
+  // The loaded count stands, and says what it is.
+  assert.equal(answer.count, 2);
+  assert.match(answer.say, /^2 aircraft over Sweden/);
+  assert.equal(answer.coverage.note, 'the flights layer loads by viewport');
+  assert.match(
+    answer.loadedAroundView,
+    /^Flights holds only what was loaded around the view, so its count may be only part of the area's; /,
+  );
+  // The feed's count is for the same outline, not a box around the country.
+  assert.deepEqual(answer.liveFeed, {
+    layer: 'flights',
+    count: 4,
+    countedOver: 'the Natural Earth outline of Sweden, the area asked about',
+    source: 'aircraft_in_area, the live feed',
+    summary: '4 aircraft in the Natural Earth outline of Sweden.',
   });
   runner.dispose();
 });
