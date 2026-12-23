@@ -674,8 +674,9 @@ function makeHarness({
         ring = r;
       },
       _trackedDotState: () => trackedDotState,
+      // The rendering copies the position into its dot's own.
       _movePoint(id, pos) {
-        points.set(id, pos);
+        points.set(id, { x: pos.x, y: pos.y, z: pos.z });
       },
     },
     labels: { _syncIssOverlay: onSyncIssOverlay },
@@ -713,37 +714,58 @@ function makeHarness({
   };
 }
 
-test('leaving a distance band edge never flashes upward to full opacity', () => {
+test('a payload is drawn as its silhouette or its dot, never held between the two', () => {
+  const at = (m) => ({ x: 6_800_000 + m, y: 0, z: 0 });
+  const imager = {
+    name: 'LANDSAT-9',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  };
+  const h = makeHarness({ eye: at(0) });
+  h.catalog.set(40001, imager);
+  const settle = (m, ms) => {
+    h.setWorldMs(ms);
+    h.points.set(40001, at(m));
+    h.vs._updateViewSprites(ms);
+    h.vs._updateViewSprites(ms + 500);
+    return [h.drawn.get('40001')?.alpha ?? 0, h.dotAlphas.get(40001) ?? 1];
+  };
+  assert.deepEqual(settle(2_400_000, 1000), [0, 1], 'outside: the dot');
+  assert.deepEqual(settle(2_340_000, 2000), [1, 0], 'inside: the silhouette');
+  assert.deepEqual(settle(2_490_000, 3000), [1, 0], 'held to the reach');
+  // Past it, the dissolve fades out from what was drawn, never flashing up.
+  h.points.set(40001, at(2_510_000));
+  h.vs._updateViewSprites(4000);
+  h.vs._updateViewSprites(4110);
+  const mid = h.drawn.get('40001').alpha;
+  assert.ok(mid > 0.2 && mid < 0.8, `${mid}`);
+  assert.deepEqual(settle(2_510_000, 4400), [0, 1]);
+});
+
+test('a custom payloadSpriteReachM draws payload silhouettes further out and updates a stationary scene', () => {
   const h = makeHarness({ eye: { x: 6_800_000, y: 0, z: 0 } });
-  const posNearEdge = { x: 6_800_000 + 2_450_000, y: 0, z: 0 };
-  h.points.set(40001, posNearEdge);
+  h.points.set(40001, { x: 6_800_000 + 5_500_000, y: 0, z: 0 });
   h.catalog.set(40001, {
     name: 'LANDSAT-9',
     satelliteClass: 'imaging',
     group: 'resource',
   });
-
-  // Enter and complete wall-clock dissolve while near the outer edge (distWeight ~ 0.023).
+  // Settle stationary scene at default 2,500 km reach: dot only.
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1500);
-  const edgeAlpha = h.drawn.get('40001')?.alpha ?? 0;
-  assert.ok(
-    edgeAlpha > 0.005 && edgeAlpha < 0.08,
-    `small edge alpha: ${edgeAlpha}`,
-  );
+  assert.equal(h.drawn.has('40001'), false);
 
-  // Move just outside 2,500 km: exit alpha must NEVER exceed edgeAlpha.
-  h.points.set(40001, { x: 6_800_000 + 2_510_000, y: 0, z: 0 });
-  h.vs._updateViewSprites(1502);
-  const exiting = h.drawn.get('40001');
-  if (exiting) {
-    assert.ok(
-      exiting.alpha <= edgeAlpha + 1e-6,
-      `exit alpha ${exiting.alpha} must stay <= ${edgeAlpha}`,
-    );
-  }
-  // Finish dissolve-out cleanly.
-  h.vs._updateViewSprites(1600);
+  // Expanding reach while paused/stationary must invalidate the stationary gate.
+  h.state._params.payloadSpriteReachM = 7_000_000;
+  h.vs._updateViewSprites(2000);
+  h.vs._updateViewSprites(2500);
+  assert.equal(h.drawn.get('40001')?.alpha, 1);
+  assert.equal(h.dotAlphas.get(40001), 0);
+
+  // Non-positive or unset reach falls back to NEARBY_PAYLOAD_MAX_M.
+  h.state._params.payloadSpriteReachM = 0;
+  h.vs._updateViewSprites(3000);
+  h.vs._updateViewSprites(3500);
   assert.equal(h.drawn.has('40001'), false);
   assert.equal(h.dotAlphas.get(40001), 1);
 });
@@ -1877,7 +1899,9 @@ const ON_ISS = 39_002;
  * cockpit hold and a Spotlight, over frames with a moving eye. Returns every
  * renderer call in order, with the dot alphas and ring after each frame, as
  * JSON. `xyz` offers the rendering's `_pointXYZ`: 'exact', the dot's own
- * numbers; 'nonfinite', a coordinate that is not a number for each dot.
+ * numbers; 'nonfinite', a coordinate that is not a number for each dot;
+ * 'into', `_pointPositionInto` in its place, copying the dot into the
+ * caller's vector.
  */
 function scanSceneLog({ xyz = null } = {}) {
   const classes = [
@@ -1917,7 +1941,16 @@ function scanSceneLog({ xyz = null } = {}) {
     probes: true,
   };
   const numbers = new Map();
-  if (xyz)
+  if (xyz === 'into')
+    h.parts.rendering._pointPositionInto = (id, out) => {
+      const pos = h.points.get(id);
+      if (!pos) return false;
+      out.x = pos.x;
+      out.y = pos.y;
+      out.z = pos.z;
+      return true;
+    };
+  else if (xyz)
     h.parts.rendering._pointXYZ = (id) => {
       const pos = h.points.get(id);
       if (!pos) return null;
@@ -2016,15 +2049,15 @@ test('a numeric position that is not finite is not trusted: the dot is measured'
   assert.equal(scanSceneLog({ xyz: 'nonfinite' }), scanSceneLog());
 });
 
+test('dots copied into vectors of the scan draw the busy scene as the dots themselves do', () => {
+  assert.equal(scanSceneLog({ xyz: 'into' }), scanSceneLog());
+});
+
 test('numeric positions measure exactly the distance the dots do, at the edge of the sprite band', () => {
   const eye = { x: 6_800_000, y: 0, z: 0 };
+  // A payload's sprite comes in at this share of its reach.
   const weightAt = (x) =>
-    satelliteSpriteDistanceWeight({
-      noradId: 40_001,
-      satelliteClass: 'imaging',
-      distanceM: Math.hypot(x - eye.x, 0, 0),
-      tracked: false,
-    });
+    Math.hypot(x - eye.x, 0, 0) < NEARBY_PAYLOAD_MAX_M * 0.94 ? 1 : 0;
   // The farthest representable x whose weight is still drawn: the next
   // double past it is not.
   let near = eye.x + 1_000_000;

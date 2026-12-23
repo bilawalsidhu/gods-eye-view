@@ -796,6 +796,45 @@ body.gev-geo-import-drag #cesiumContainer {
   outline: 2px dashed var(--accent);
   outline-offset: -6px;
 }
+/* A file over the import's limits: an amber card under Import with its
+   counts and the ways on, stacked; the primary button is Simplify. */
+.geo-import-over {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 4px;
+  padding: 10px 12px 12px;
+  background: rgba(255, 181, 71, 0.06);
+  border: 1px solid rgba(255, 181, 71, 0.45);
+  border-radius: 8px;
+}
+.geo-import-over__title {
+  margin: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+}
+.geo-import-over__text {
+  margin: 0 0 4px;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.geo-import-over .geo-import-over__choice {
+  width: 100%;
+  padding: 8px 10px;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: normal;
+  line-height: 1.5;
+}
+.geo-import-over .geo-import-over__choice.ui-button--action:not(:hover) {
+  color: var(--gev-tool-text);
+}
 
 /* Proximity / All segmented control under the 3D toggle */
 #models3d-mode-row {

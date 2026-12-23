@@ -268,6 +268,10 @@ export async function osmQuery(
     // area they were found in, as an analyst count over that area would.
     // A capped list stays capped: follow-ups count a floor, with the caveat.
     const cappedCaveat = `listed the first ${limit}; there are more`;
+    const display = {
+      ...(area?.level ? { areaLevel: area.level } : {}),
+      ...(complete ? {} : { caveat: cappedCaveat }),
+    };
     rememberResults(
       records,
       {
@@ -278,7 +282,7 @@ export async function osmQuery(
               areaId: args.areaId,
             }
           : { scopeLabel: 'in view', coverageScope: 'view' }),
-        ...(complete ? {} : { display: { caveat: cappedCaveat } }),
+        ...(Object.keys(display).length ? { display } : {}),
       },
       { truncated: !complete },
     );

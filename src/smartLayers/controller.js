@@ -571,6 +571,16 @@ export function createSmartLayersController({
   const readRows = () =>
     typeof manager?.getAll === 'function' ? manager.getAll() || [] : [];
 
+  /**
+   * The row `readRows().find((entry) => entry.id === id)` finds, made alone
+   * (`getLayerRow`) rather than with every other layer's.
+   */
+  const readRow = (id) =>
+    typeof manager?.getAll === 'function' &&
+    typeof manager.getLayerRow === 'function'
+      ? (manager.getLayerRow(id) ?? undefined)
+      : readRows().find((entry) => entry.id === id);
+
   const isRowSettledEnabled = (row) => Boolean(row && row.enabled === true);
 
   const isRowActive = (row) => {
@@ -590,7 +600,7 @@ export function createSmartLayersController({
   };
 
   const isLayerEnabledOrEnabling = (id) => {
-    const row = readRows().find((entry) => entry.id === id);
+    const row = readRow(id);
     if (row) return isRowActive(row);
     return Boolean(manager?.isEnabled?.(id));
   };
@@ -1042,7 +1052,7 @@ export function createSmartLayersController({
       if (markStartup) startupOwnedIds.add(id);
       if (autoActiveIds.has(id)) continue;
       autoActiveIds.add(id);
-      const row = readRows().find((entry) => entry.id === id);
+      const row = readRow(id);
       if (row ? row.enabled === true : manager?.isEnabled?.(id) === true) {
         markHydrated(id);
         pendingHydrationEpochs.delete(id);
@@ -2803,7 +2813,7 @@ export function createSmartLayersController({
             if (inFlightSmartEnables.has(id)) {
               if (readProfile() !== 'constrained') continue;
               cancelEnable(id);
-              const row = readRows().find((entry) => entry.id === id);
+              const row = readRow(id);
               if (!isRowSettledEnabled(row)) {
                 abortedEnableIds.add(id);
                 if (autoActiveIds.delete(id)) emitChange();
@@ -3424,9 +3434,7 @@ export function createSmartLayersController({
             // the user's adopted layer stays ON and never gets locked off.
             if (change.adopted === true && change.enabled === true) {
               markUndoSuperseded(change.layerId);
-              const row = readRows().find(
-                (entry) => entry.id === change.layerId,
-              );
+              const row = readRow(change.layerId);
               const disableInFlight =
                 hasInFlightDisable(change.layerId) ||
                 row?.lifecycleState === 'disabling';
@@ -3552,7 +3560,7 @@ export function createSmartLayersController({
           }
 
           if (change.origin === SMART_LAYER_ORIGIN && change.enabled === true) {
-            const row = readRows().find((entry) => entry.id === id);
+            const row = readRow(id);
             if (isRowSettledEnabled(row)) {
               // Abort/error cleanup failed, leaving the layer ON: keep or
               // re-adopt AUTO ownership and schedule one silent reconcile if

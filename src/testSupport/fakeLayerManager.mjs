@@ -11,6 +11,7 @@ export const PRESENCE_DELAY_MS = 16;
 
 export function fakeLayerManager(t, rows, { viewer = null } = {}) {
   const listeners = new Set();
+  const activityListeners = new Set();
   const switched = [];
   const timers = new Set();
   t.after(() => {
@@ -21,6 +22,9 @@ export function fakeLayerManager(t, rows, { viewer = null } = {}) {
   const announce = (change) => {
     for (const listener of listeners) listener(change);
   };
+  const announceActivity = (change) => {
+    for (const listener of activityListeners) listener(change);
+  };
   const manager = {
     viewer,
     layers: new Map(rows.map((row) => [row.id, row])),
@@ -29,6 +33,10 @@ export function fakeLayerManager(t, rows, { viewer = null } = {}) {
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    subscribeActivity(listener) {
+      activityListeners.add(listener);
+      return () => activityListeners.delete(listener);
     },
     async setEnabled(id, enabled, { origin = 'programmatic' } = {}) {
       switched.push({ id, enabled, origin });
@@ -54,5 +62,5 @@ export function fakeLayerManager(t, rows, { viewer = null } = {}) {
       return true;
     },
   };
-  return { manager, announce, switched };
+  return { manager, announce, announceActivity, switched };
 }

@@ -233,12 +233,15 @@ export function createTracking({ state: layerState, services, parts, source }) {
     const noradId = layerState._trackedNorad;
     const sat = noradId ? layerState._catalog.get(noradId) : null;
     if (!sat) return false;
+    // The flight reads the orbit on later frames: keep the satrec (kept alive
+    // an id), not the entry, which is valid only until the catalog's next read.
+    const satrec = sat.satrec;
     return centerOnClick(
       layerState._viewer,
       (aheadMs) => {
-        const p = sat.satrec
+        const p = satrec
           ? parts.orbits.propagatePosition(
-              sat.satrec,
+              satrec,
               new Date(layerState.now() + aheadMs),
             )
           : null;
@@ -353,10 +356,11 @@ export function createTracking({ state: layerState, services, parts, source }) {
    */
 
   function _contextSubjectMetadata(noradId, position = null) {
-    const sat = layerState._catalog.get(noradId);
-    if (!sat) return null;
+    if (!layerState._catalog.has(noradId)) return null;
     const pos = position || _getTrackedFramePosition();
     if (!pos) return null;
+    // Read after the frame's sample, which reads the catalog itself.
+    const sat = layerState._catalog.get(noradId);
     const name = sat.name?.trim() || `SAT-${noradId}`;
     const altitudeKm = Number.isFinite(pos.altitude)
       ? Math.round(pos.altitude / 1000)
@@ -571,15 +575,17 @@ export function createTracking({ state: layerState, services, parts, source }) {
     if (STATIONS.some((station) => station.norad === noradId)) return null;
     const sat = layerState._catalog.get(noradId);
     if (!sat?.satrec || sat.group === 'dense') return null;
+    // Its satrec, not its entry: each station's entry read below ends it.
+    const satrec = sat.satrec;
     const date = new Date(layerState.now());
     const at = (p) => fromDegrees(p.longitude, p.latitude, p.altitude);
     let own = null;
     for (const station of STATIONS) {
-      const entry = layerState._catalog.get(station.norad);
-      if (!entry?.satrec) continue;
-      own ??= parts.orbits.propagatePosition(sat.satrec, date);
+      const stationSatrec = layerState._catalog.get(station.norad)?.satrec;
+      if (!stationSatrec) continue;
+      own ??= parts.orbits.propagatePosition(satrec, date);
       if (!own) return null;
-      const there = parts.orbits.propagatePosition(entry.satrec, date);
+      const there = parts.orbits.propagatePosition(stationSatrec, date);
       // Judged docked, it stays so until well clear (UNDOCK_RADIUS_FACTOR).
       const radius =
         station.companionRadiusM *
@@ -658,8 +664,8 @@ export function createTracking({ state: layerState, services, parts, source }) {
   ) {
     _clearTracking(false, { origin });
 
-    const sat = layerState._catalog.get(noradId);
-    if (!layerState._points.has(noradId) || !sat) return;
+    if (!layerState._points.has(noradId) || !layerState._catalog.has(noradId))
+      return;
 
     layerState._trackedNorad = noradId;
     layerState._trackedFrameNumber = -1;
@@ -673,7 +679,12 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Whether it is docked to a station, its orbital path, and GNSS sibling highlight.
     _syncTrackedDocking();
     _showTrackedOrbit();
-    parts.rendering._setConstellationHighlight?.(sat.constellation ?? null);
+    // Its fields, read after docking and the orbit (which read other
+    // entries) and before the highlight (which walks the catalog).
+    const sat = layerState._catalog.get(noradId);
+    const { constellation, satrec, satelliteClass, group } = sat;
+    const untrimmedName = sat.name;
+    parts.rendering._setConstellationHighlight?.(constellation ?? null);
 
     // The tracked position propagates per evaluation through the per-frame
     // cache (WS-D2) — dot, host readout, and camera share one SGP4 epoch per frame.
@@ -685,7 +696,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
         : parts.rendering._pointPosition(noradId);
     };
 
-    const name = sat.name.trim();
+    const name = untrimmedName.trim();
 
     // Comfortable tracking landing: ~726 km back for LEO (user-validated
     // "slightly zoomed out" framing — no stutter, label reads cleanly), ~2.2 Mm
@@ -693,21 +704,21 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // and its nadir 3D sensor cone / ground footprint clear the bottom dock,
     // and scaled up for MEO/GEO so high-orbit rings stay in frame.
     const initialPos = parts.orbits.propagatePosition(
-      sat.satrec,
+      satrec,
       new Date(layerState.now()),
     );
     const isHighOrbit =
       Boolean(initialPos) && initialPos.altitude > HIGH_ORBIT_ALTITUDE_M;
     const viewFrom = isHighOrbit
       ? scale(TRACK_VIEW_FROM_LEO, TRACK_VIEW_FROM_HIGH_SCALE)
-      : sat.satelliteClass === 'imaging'
+      : satelliteClass === 'imaging'
         ? TRACK_VIEW_FROM_IMAGING
         : TRACK_VIEW_FROM_LEO;
 
     layerState._trackedEntity = parts.rendering._addTrackedEntity({
       position: trackedPosition,
       // Its own dot's colour: tracking never recolours a satellite.
-      color: parts.controls._pointStyleFor(noradId, sat.group).color,
+      color: parts.controls._pointStyleFor(noradId, group).color,
       viewFrom,
     });
     entityRecord(layerState._trackedEntity).selectionOrigin = origin;

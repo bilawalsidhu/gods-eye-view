@@ -1,0 +1,1 @@
+- When a vessel feed reaches its row limit and reports its total, Data Layers shows how many of those ships are loaded and shown after filters, and keeps that count shown while the feed refreshes. Context shows that count alongside the worldwide total only when the same response reports that total (manjunath22466, #2540).
