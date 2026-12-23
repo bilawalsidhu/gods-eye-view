@@ -2338,7 +2338,7 @@ world clock away from live: the feed counts the present. For a plain count in
 the view, a region or a radius, voice also runs that call and adds its count
 beside the answer, with the area it covered: the outline when the tool counted
 inside one, marked as the area asked about when it is the outline the analyst
-counted in and the feed is not the regional fallback, which covers only part of
+counted in and the feed, when it is the regional fallback, reaches over all of
 it. A zero from a layer still loading is replaced by the feed's count
 over a radius, or inside an outline so marked. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
