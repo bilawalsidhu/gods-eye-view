@@ -134,6 +134,10 @@ export function cesiumCapabilities(scene, only) {
       : []),
     // The anchored wheel zoom reads the scene's own controller.
     ...(scene?.screenSpaceCameraController ? ['zoomAnchor'] : []),
+    // A lifted follow gives that controller the user's own eye (`follow.js`).
+    ...(scene?.screenSpaceCameraController && scene?.postUpdate
+      ? ['followLift']
+      : []),
     ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
     'cluster',

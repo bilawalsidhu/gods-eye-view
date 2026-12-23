@@ -139,6 +139,8 @@ export function createCesiumRendererPlugin({
           !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
         )
           caps.delete('zoomAnchor');
+        if (caps.has('followLift') && !('followLift' in ports.camera))
+          caps.delete('followLift');
         capabilities = new ReadonlySet(caps);
         input = createCesiumInput(viewer, {
           query: ports.query,
