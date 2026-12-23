@@ -3,6 +3,7 @@
 // as it was (no re-render, no layout read), and a changed count or age shows
 // exactly as a fresh mount shows it.
 import '../../../testSupport/registerDom.mjs';
+import { assertSameNode } from '../../../testSupport/domAssert.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
@@ -712,4 +713,16 @@ test('an enabling item layer without a worldwide summary has an On tile', async 
   assert.ok(tile);
   assert.match(tile.querySelector('.view-context__tile-label').textContent, /Earthquakes/);
   assert.equal(tile.querySelector('.view-context__tile-on').textContent, 'On');
+});
+
+test('focus on the Overhead range moves to the cards when the range turns idle', async (t) => {
+  const { cards, view } = fixture(t, () => layersOf(['satellites']), { heightM: 500_000 });
+  await settle();
+  const input = view.host.querySelector('.view-context__radius input');
+  input.focus();
+  assertSameNode(document.activeElement, input);
+  cards.setView({ center: HERE, heightM: 3_000_000 });
+  await settle();
+  assert.ok(view.host.querySelector('.view-context__radius--idle'));
+  assertSameNode(document.activeElement, view.host.querySelector('.view-context__cards'));
 });

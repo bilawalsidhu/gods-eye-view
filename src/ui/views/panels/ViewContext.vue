@@ -515,6 +515,11 @@ const showRange = computed(() => !contextNeedle.value && !globeView.value && pla
 // Keep the cards below in place as zoom changes the slider's availability.
 const rangeSlot = computed(() => !contextNeedle.value && !props.inlineSpatialCard &&
   liveLayers.value.some(({ id }) => isOverheadLayer(id)));
+// The dimmed slider cannot hold focus: it moves to the cards before it dims.
+watch(showRange, (shown) => {
+  if (!shown && globalThis.document?.activeElement?.matches('.view-context__radius input'))
+    rowFallback(viewBox.value)?.focus({ preventScroll: true });
+});
 // Refresh the enabled layers' nearest rows on the Inspector tick. The
 // store's readLayers owns the per-layer cache and expiry.
 function readGroups(query) {
@@ -820,7 +825,7 @@ onBeforeUpdate(() => {
   if (!heldFocus && active.matches('[data-imagery-row]')) heldFocus = { fallback: rowFallback(viewBox.value) };
   // Back to live goes when live returns or Timeline coverage comes back.
   if (!heldFocus && active.matches('[data-return-live]')) heldFocus = { fallback: viewBox.value, preventScroll: true };
-  if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
+  if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title')) {
     heldFocus = { fallback: active };
   }
 });
