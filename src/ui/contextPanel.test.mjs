@@ -1,4 +1,8 @@
-import { ownerFlagStyle, preloadOwnerFlags } from './ownerFlag.js';
+import {
+  _resetOwnerFlagsForTest,
+  ownerFlagStyle,
+  preloadOwnerFlags,
+} from './ownerFlag.js';
 // src/ui/contextPanel.test.mjs — the Context panel: what is picked, led by
 // its hero, or situational awareness of the layers that are on, over
 // happy-dom.
@@ -15116,10 +15120,12 @@ test('the card store hears layer changes from a data manager that arrives after 
 });
 
 test('aircraft and satellite cards use bundled flags with a named fallback', async (t) => {
+  // An earlier test's vessel card may have started the load.
+  _resetOwnerFlagsForTest();
   const { $, cards } = fixture(t, [
     flightsOn([
       flight('a00001', 30, -97),
-      { ...flight('f00001', 31, -97), originCountry: 'Cayman Islands' },
+      { ...flight('f00001', 31, -97), originCountry: 'Jersey' },
     ]),
     {
       id: 'satellites',
@@ -15136,8 +15142,8 @@ test('aircraft and satellite cards use bundled flags with a named fallback', asy
   };
   const registration = () => $('.entity-card__subtitle [role="img"]');
   await pick('flights', 'f00001');
-  assert.equal(registration()?.textContent, 'KY');
-  assert.equal(registration().getAttribute('aria-label'), 'Cayman Islands');
+  assert.equal(registration()?.textContent, 'JE');
+  assert.equal(registration().getAttribute('aria-label'), 'Jersey');
   const failedSheet = {};
   preloadOwnerFlags({ createImage: () => failedSheet });
   await pick('flights', 'a00001');

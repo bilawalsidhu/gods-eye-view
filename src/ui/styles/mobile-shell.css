@@ -557,6 +557,33 @@ body.mobile-shell
   height: 6.5rem;
 }
 
+/* An aircraft's route or a vessel's destination shows above the buttons, so
+   its preview and the gaps around the buttons give up the room: with a route,
+   both rows of buttons read without scrolling at 390 x 844. Any lower, the
+   preview's buttons would cover its caption. */
+body.mobile-shell
+  #entity-card:is([data-kind='aircraft'], [data-kind='vessel'])
+  > .entity-hero:has(> .entity-card__preview-switch) {
+  height: 5rem;
+}
+
+body.mobile-shell
+  #entity-card:is([data-kind='aircraft'], [data-kind='vessel'])
+  .entity-card__actions {
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+body.mobile-shell :is(.entity-card__route, .entity-card__destination) {
+  margin-top: 0;
+}
+
+/* As tall as a route with its cities, so the buttons under it stay put when
+   the lookup finds one. */
+body.mobile-shell .entity-card__route--pending {
+  min-height: 1.9rem;
+}
+
 body.mobile-shell
   #entity-card:has(> .entity-hero > .entity-card__preview-switch)
   > .entity-card__head {

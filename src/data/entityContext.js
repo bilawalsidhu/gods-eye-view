@@ -31,6 +31,7 @@ import {
   VESSEL_CATEGORY_LABELS,
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
+import { resolveRecordFlagIso } from './spotlight.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
 import { firePassesFilter } from './firmsIntensity.js';
 import { fireDetectionKey } from './firmsLabels.js';
@@ -305,6 +306,7 @@ const FACT_ORDER = [
   'callsign',
   'registration',
   'operator',
+  'typeName',
   'aircraftClass',
   'routeOrigin',
   'routeDestination',
@@ -360,6 +362,7 @@ const FACT_LABELS = Object.freeze({
   callsign: msg('Callsign'),
   registration: msg('Registration'),
   operator: msg('Operator'),
+  typeName: msg('Aircraft type'),
   aircraftClass: msg('Aircraft class'),
   routeOrigin: msg('From'),
   routeDestination: msg('To'),
@@ -421,6 +424,7 @@ const FACT_LABELS = Object.freeze({
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
   mmsi: msg('MMSI'),
+  imo: msg('IMO'),
   icao24: msg('ICAO24'),
   capacity: msg('Capacity'),
   output: msg('Output'),
@@ -1019,12 +1023,13 @@ const VESSEL_FACT_FIELDS = [
   'courseDeg',
   'destination',
   'mmsi',
+  'imo',
   'length',
   'beam',
   'positionEpochSec',
 ];
 
-/** Type, Speed and Course always show. Destination, MMSI, Size (or Beam)
+/** Type, Speed and Course always show. Destination, MMSI, IMO, Size (or Beam)
  * and Position time show when known. Type and size carry words for translation.
  */
 function vesselCardFacts(record) {
@@ -1046,6 +1051,7 @@ function vesselCardFacts(record) {
     ],
     ['destination', msg('Destination'), { value: facts.destination }],
     ['mmsi', msg('MMSI'), { value: facts.mmsi }],
+    ['imo', msg('IMO'), { value: facts.imo }],
     facts.lengthM === null && facts.beamM !== null
       ? ['beam', msg('Beam'), formatFact('beamM', facts.beamM)]
       : ['size', msg('Size'), vesselSizeFact(facts) ?? { value: '' }],
@@ -1058,6 +1064,16 @@ function vesselCardFacts(record) {
   return entries
     .filter(([, , shown]) => shown.value)
     .map(([field, label, shown]) => ({ field, label, ...shown }));
+}
+
+/**
+ * When a vessel's position was fixed, epoch ms (its record gives seconds, as
+ * `vesselFacts` reads them), or null when it does not say.
+ */
+function vesselFixAtMs(record) {
+  const seconds = finite(record?.lastPositionEpoch ?? record?.positionEpochSec);
+  const atMs = seconds === null ? null : seconds * 1000;
+  return isEpochMs(atMs) ? atMs : null;
 }
 
 /**
@@ -1744,6 +1760,23 @@ function cardPhoto(dataManager, layerId, record) {
 }
 
 /**
+ * Where the lookup of an aircraft's route stands: 'pending', 'found',
+ * 'missing' (answered, with no route) or 'failed'; null when its layer looks
+ * none up for it, or has not asked.
+ */
+function cardRouteStatus(dataManager, layerId, record) {
+  try {
+    return (
+      dataManager?.layers
+        ?.get?.(layerId)
+        ?.module?.getAircraftRouteStatus?.(text(record?.icao24)) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A reading the item's layer describes for its card (`describeReading`): a
  * value on a banded scale, or null when the layer has none for it.
  */
@@ -1929,6 +1962,7 @@ export function describeEntity(
         ],
       })
     : null;
+  const fixAtMs = vessel ? vesselFixAtMs(record) : null;
   const fromStore = stored ? propertyFacts(stored.properties) : null;
   const facts = [
     ...(vessel ? vesselCardFacts(record) : []),
@@ -2015,9 +2049,17 @@ export function describeEntity(
     outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
-    // The country it is registered in (ISO code), when that can be told.
+    // The type as its source names it ("Airbus A320"); null when unknown.
+    typeName: kind.kind === 'aircraft' ? text(record?.typeName) || null : null,
+    // The country it is registered in (ISO code), when that can be told: a
+    // vessel's flag as its record names it, else its MMSI's country digits.
+    // What is on the vessels layer but is no vessel flies no flag.
     countryCode:
-      kind.kind === 'aircraft' && record ? aircraftCountryCode(record) : null,
+      kind.kind === 'aircraft' && record
+        ? aircraftCountryCode(record)
+        : vessel && !vesselFacts(record).mark
+          ? resolveRecordFlagIso(layerId, record)
+          : null,
     insights:
       kind.kind === 'aircraft' ? aircraftInsights(record, { nowMs }) : [],
     operator: text(record?.operator) || null,
@@ -2047,8 +2089,16 @@ export function describeEntity(
               toAt: null,
             }
           : null,
-    observedAgeMs: fromRecord?.observedAgeMs ?? null,
-    observedAtMs: fromRecord?.observedAtMs ?? null,
+    // Where the lookup of that route stands, for an aircraft without one.
+    routeStatus:
+      kind.kind === 'aircraft'
+        ? cardRouteStatus(dataManager, layerId, record)
+        : null,
+    observedAgeMs:
+      fixAtMs !== null
+        ? Math.max(0, nowMs - fixAtMs)
+        : (fromRecord?.observedAgeMs ?? null),
+    observedAtMs: fixAtMs ?? fromRecord?.observedAtMs ?? null,
     // What the item's data says it is, as a paragraph; null when it says
     // nothing.
     description: recordDescription(record, stored?.properties),

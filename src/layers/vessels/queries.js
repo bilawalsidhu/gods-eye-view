@@ -508,7 +508,7 @@ export function createQueries({
    * cannot be derived client-side.
    * @param {Object|null|undefined} record - `state.records.byId`/`state.records.all` entry.
    * @returns {{id: string|null, vesselId: string|null, mmsi: string|null,
-   *   name: string|null,
+   *   imo?: string, name: string|null,
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
    *   length: number|null, beam: number|null, destination: string|null,
@@ -525,12 +525,14 @@ export function createQueries({
     const vesselId = text(record?.id);
     const mmsi = text(record?.mmsi);
     const name = text(record?.name);
+    const imo = text(record?.imo);
     return {
       // A display label, as every layer's analyst `id` is; `vesselId` is the
       // key and `mmsi` the vessel's MMSI when known.
       id: name || mmsi || vesselId,
       vesselId,
       mmsi,
+      ...(imo && { imo }),
       name,
       lat: num(record?.lat),
       lon: num(record?.lon),
