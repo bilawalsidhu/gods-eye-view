@@ -661,6 +661,13 @@ function onEscape(event) {
   if (leaving || !event.target.isConnected) contextScroller.value?.focus({ preventScroll: true });
 }
 
+const panelScroller = () => {
+  const el = contextScroller.value;
+  return el?.closest('body.mobile-shell #right-context-rail') ?? el?.closest('.global-context-panel-inner') ?? null;
+};
+// Where the view was with nothing picked: clearing the pick returns there.
+let viewScrollTop = null;
+
 // A new pick starts at the top of the panel, not wherever the last one was
 // scrolled to, and shows on Inspect.
 watch(
@@ -859,6 +866,21 @@ const miniPlayerTo = stickyTeleportTarget(
 );
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
+const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
+const overviewShown = computed(() => cardSetAside.value || missionSetAside.value);
+watch([unselectedView, overviewShown], async ([present], [was, wasOverview]) => {
+  if (was && !present && showInspect.value) {
+    viewScrollTop = panelScroller()?.scrollTop ?? null;
+  } else if (present && !was && viewScrollTop !== null) {
+    const top = viewScrollTop;
+    viewScrollTop = null;
+    // An overview over the pick that is not at its top stays where it is. A
+    // camera's card does not: the panel's height changes as the card goes.
+    if (wasOverview && panelScroller()?.scrollTop > 0) return;
+    await nextTick();
+    panelScroller()?.scrollTo({ top, behavior: 'instant' });
+  }
+});
 const contextSurfaceShown = computed(() =>
   contextOpen.value &&
   pageVisible.value &&
@@ -1340,7 +1362,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
-                <template #cameras><div ref="cameraListHost"></div></template>
+                <template #cameras><div ref="cameraListHost" class="view-context__cameras"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>

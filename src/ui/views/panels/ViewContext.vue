@@ -1,10 +1,18 @@
+<script>
+import { shallowRef } from 'vue';
+
+// Keep the heading at its measured height when the view returns after a pick.
+const place = shallowRef(null);
+let placeRequest = null;
+</script>
+
 <script setup>
 import { useAgeTick } from '../../useAgeTick.js';
 import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { createWorldAgeWatch } from '../../worldAgeWatch.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
-import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
@@ -13,6 +21,7 @@ import { nearestCity } from '../../../data/wikidataCities.js';
 import { isTimeZone, zonedParts } from '../../../data/railTimeZones.js';
 import { weatherPoint } from '../../viewWeather.js';
 import ViewWeather from './ViewWeather.vue';
+import { useSmartLayersStore } from '../../stores/smartLayers.js';
 import { composeViewRows, viewMeasure, INSPECTOR_PULSE_MS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import { frameMissing, layerColorScale, overlayStatus, readViewGroups } from '../../viewGroups.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
@@ -20,7 +29,7 @@ import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNa
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
 import { entityKind, recordRow } from '../../../data/entityContext.js';
 import { placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
-import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
+import { beyondOnlyHead, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { WEATHER_PANEL_LAYER_IDS, imageryDayButton, imageryInInspect, lastLoadedCounts, waitForImageryDay, waitForImageryInInspect } from '../../contextLists.js';
@@ -56,6 +65,7 @@ import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 // The Inspector refreshes after the camera settles and while it is visible.
 // Data Layers owns layer switches.
 const store = useEntityCardStore();
+const smart = useSmartLayersStore();
 // A layer whose filters live in its card (FIRMS) shows them under its list.
 const finder = useLayerFinderStore();
 const chrome = usePanelChromeStore();
@@ -108,8 +118,6 @@ const pointWeather = computed(() => showsPointWeather(store.scopeTier, props.inl
 
 // The city at (or nearest to) the middle of the view, from the bundled cities
 // pack: no place service is asked.
-const place = shallowRef(null);
-let placeRequest = null;
 const placeKey = (center) => `${center.lat.toFixed(2)},${center.lon.toFixed(2)}`;
 watch(
   view,
@@ -120,7 +128,9 @@ watch(
     const request = { key };
     placeRequest = request;
     const city = await nearestCity(current.center.lat, current.center.lon).catch(() => null);
-    if (placeRequest === request) place.value = { key, city };
+    if (placeRequest !== request) return;
+    place.value = { key, city };
+    if (!city) placeRequest = null;
   },
   { immediate: true },
 );
@@ -497,13 +507,21 @@ function stateText(layer) {
   return layer.toneText;
 }
 
-// Refresh the enabled layers' nearest rows on the Inspector tick. The
-// store's readLayers owns the per-layer cache and expiry.
 // The slider starts at Regional for Satellites and aircraft. Aircraft also
 // need a ground footprint smaller than a hemisphere. Search hides the slider.
 const showRange = computed(() => !contextNeedle.value && !globeView.value && placeScale.value && !props.inlineSpatialCard &&
   liveLayers.value.some(({ id }) => isOverheadLayer(id) &&
     (id === 'satellites' || aircraftOverheadView(view.value))));
+// Keep the cards below in place as zoom changes the slider's availability.
+const rangeSlot = computed(() => !contextNeedle.value && !props.inlineSpatialCard &&
+  liveLayers.value.some(({ id }) => isOverheadLayer(id)));
+// The dimmed slider cannot hold focus: it moves to the cards before it dims.
+watch(showRange, (shown) => {
+  if (!shown && globalThis.document?.activeElement?.matches('.view-context__radius input'))
+    rowFallback(viewBox.value)?.focus({ preventScroll: true });
+});
+// Refresh the enabled layers' nearest rows on the Inspector tick. The
+// store's readLayers owns the per-layer cache and expiry.
 function readGroups(query) {
   if (!store.inspector.shown) return [];
   void store.layerRevision;
@@ -535,11 +553,9 @@ function tileScopeLabel(tile) {
   const known = Number.isFinite(tile.totalAt) && age >= LAYER_COUNTS_REFETCH_MS && t('Last known {age}', { age: contextAgeText(age) });
   return [scope, liveMark.value, known].filter(Boolean).join(' · ');
 }
-// Items in range, then rows only past the range, then empty layers.
-const scopeRank = (tile) => cardScopeRank(tile.scope, tile.list?.beyond?.length);
 // Rows keep their place while counts change (see countLayerRank).
 const layerRank = (id) => countLayerRank(id, liveLayers.value);
-const tileOrder = (a, b) => scopeRank(a) - scopeRank(b) || layerRank(a.id) - layerRank(b.id);
+const tileOrder = (a, b) => smart.autoRank(a.id) - smart.autoRank(b.id) || layerRank(a.id) - layerRank(b.id);
 const tiles = computed(() => {
   if (!store.inspector.shown) return [];
   if (globeView.value)
@@ -733,11 +749,10 @@ const layerCardsInOrder = computed((previous) => {
     // under its name; the headline keeps the count.
     const sentence = layerKind(tile.id) === 'items' && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countState(fold.both ? { ...card, count: fold.count } : card)?.sentence);
     // Nothing in view but the nearest past it listed: the head counts those
-    // rows (not 0), says none is in view, and the card opens on them.
+    // rows and says none is in view.
     const beyondOnly = beyondOnlyHead({ globe: globeView.value, settled: !tile.loading && !tile.readFailed, count, rows: rows.length, beyond: beyond.length, fold, headline: summaries.value[tile.id]?.headline });
     return {
       ...tile,
-      beyondOnly,
       headline: beyondOnly ? formatNumber(beyond.length) : sentence ? formatNumber(Number.isFinite(count) ? count : 0) : headline,
       scopeText: layerKind(tile.id) === 'overlay' ? [overlayWhat(tile.id), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
       rows,
@@ -750,8 +765,6 @@ const layerCardsInOrder = computed((previous) => {
     };
   }), sameCard);
 });
-// The layer last opened from its count tile leads the list.
-onBeforeUnmount(() => { store.leadLayer = ''; });
 // An Air Quality card with no station rows is a row in the weather card instead.
 const foldedCard = (card) => isFolded(card) && !card.rows.length && !card.beyond.length;
 const layerCards = computed(() => layerCardsInOrder.value.filter((card) => !foldedCard(card)));
@@ -763,6 +776,7 @@ const CAMERAS_ENTRY = Object.freeze({ id: 'cctv', cameras: true });
 const listsOn = computed(() => missions.enabled || store.inspectorRows.some((row) => row.enabled && (row.id === 'radio' || row.id === 'cctv')));
 const layerSequence = computed(() => {
   const entries = [RADIO_ENTRY, ...(missions.enabled ? [MISSIONS_ENTRY] : []), CAMERAS_ENTRY, ...layerCards.value];
+  if (smart.autoRank('cctv')) entries.sort((a, b) => smart.autoRank(a.id) - smart.autoRank(b.id));
   const lead = entries.find((entry) => entry.id === store.leadLayer);
   return lead ? [lead, ...entries.filter((entry) => entry !== lead)] : entries;
 });
@@ -775,14 +789,11 @@ const fieldSummaries = computed(() => {
     return !carded.has(id) && (summary?.items?.length || summary?.bands?.some((band) => band.count > 0));
   });
 });
-// A list moves to page one when the view it is measured from settles
-// somewhere new, or the overhead range changes.
-const listPageKey = computed(() => {
-  const at = view.value?.center;
-  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(view.value.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
-});
-// With three or more layers on, the cards start folded to their head and bar.
-const collapseCards = computed(() => layerCards.value.length >= 3);
+// Only a new search or Overhead range resets the page.
+const listPageKey = computed(() => `${overheadRangeKm.value},${contextNeedle.value}`);
+const collapseCards = computed(() =>
+  liveLayers.value.filter(({ id }) => layerKind(id) === 'items' && !smart.autoRank(id)).length >= 3,
+);
 // Own row focus in the view so it survives a switch between list layouts.
 const viewBox = ref(null);
 function selectRow(item, event) {
@@ -813,7 +824,7 @@ onBeforeUpdate(() => {
   if (!heldFocus && active.matches('[data-imagery-row]')) heldFocus = { fallback: rowFallback(viewBox.value) };
   // Back to live goes when live returns or Timeline coverage comes back.
   if (!heldFocus && active.matches('[data-return-live]')) heldFocus = { fallback: viewBox.value, preventScroll: true };
-  if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
+  if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title')) {
     heldFocus = { fallback: active };
   }
 });
@@ -933,11 +944,13 @@ const countTiles = computed((previous) => {
   });
   return keepItems(previous, tiles.map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
-    if (count === null) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
+    const icon = metadata?.icon ?? tileIcon(id);
+    const name = metadata ? t(metadata.label) : shownLayerName(row.name, id);
+    if (count === null) return { id, icon, name, hint: '', count: '—', at: null, age: '', worldwide, on, pending };
     return {
       id,
-      icon: metadata?.icon ?? tileIcon(id),
-      name: metadata ? t(metadata.label) : shownLayerName(row.name, id),
+      icon,
+      name,
       hint: worldwide && metadata?.hint ? t(metadata.hint) : '',
       count: formatNumber(count),
       live: worldwide && liveMark.value,
@@ -1248,12 +1261,6 @@ function openSuggested() {
       </div>
     </template>
 
-    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
-      <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
-      <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
-      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
-    </UiButton>
-
     <p v-if="!anyOn && contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
     <div v-if="!anyOn || placeFacts.length" class="view-context__tiles view-context__tiles--facts">
       <div v-for="fact in placeFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
@@ -1274,19 +1281,14 @@ function openSuggested() {
     </template>
 
     <template v-else>
-      <!-- The weather where the view looks, from the reading that also gives
-           the local time. -->
-      <!-- A camera opened in the view takes the weather above its details. -->
-      <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
-
-      <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
+      <ContextRadius v-if="rangeSlot" :class="{ 'view-context__radius--idle': !showRange }" :inert="!showRange || undefined" :aria-hidden="!showRange || undefined" :label="t('Overhead range')" overhead />
 
       <!-- The shapes the person drew, before the layers' lists. -->
 
       <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn" class="view-context__label">{{ t('Layers') }}</h4>
       <!-- Search status stays visible when search narrows the cards. The
            cards' box is the focus target when a row goes. -->
-      <div class="view-context__blocks" tabindex="-1">
+      <div class="view-context__blocks view-context__cards" tabindex="-1">
         <p v-if="searchStatus" class="view-context__empty" role="status">{{ searchStatus }}</p>
         <template v-for="card in layerSequence" :key="card.id">
         <!-- Radio, Space Missions and Cameras each have their own list. -->
@@ -1318,7 +1320,7 @@ function openSuggested() {
           :end="card.end"
           :rows-label="card.rowsLabel"
           :nearest-badge="!globeView"
-          :collapsed="collapseCards && !card.beyondOnly"
+          :collapsed="collapseCards"
           :page-key="listPageKey"
           :expanded="Boolean(contextNeedle)"
           :select-item="selectRow"
@@ -1412,10 +1414,20 @@ function openSuggested() {
           <ContextSummary :center="view?.center || null" :layer-id="layer.id" :summary="summaries[layer.id]" :caption="summaries[layer.id].caption || ''" @pick="(item, event) => openSummaryItem(layer.id, item, event)" />
         </div>
       </template>
+      <!-- The weather where the view looks, from the reading that also gives
+           the local time. -->
+      <!-- A camera opened in the view takes the weather above its details. -->
+      <ViewWeather v-if="!inlineCamera" v-bind="weatherCard" />
       <p v-for="layer in problems" :key="layer.id" class="view-context__problem" :class="{ 'view-context__problem--quiet': layer.problemQuiet }">{{ layer.name }} · {{ layer.problem }}</p>
 
       <p v-if="globeView" class="view-context__hint">{{ t('Click anything on the globe to see its card.') }}</p>
     </template>
+    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
+      <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
+      <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
+      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
+    </UiButton>
+
     <SuggestedLayers v-if="hasDataLayers" :layers="suggestions" @open="openSuggested" />
     <UiButton v-if="hasDataLayers && !dataLayersOpen && (contextNeedle || (!anyOn && !suggestions.length))" class="view-context__pointer" @click="openDataLayers">
       <UiIcon name="layers" :size="null" />

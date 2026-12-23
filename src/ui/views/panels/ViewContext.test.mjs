@@ -3,16 +3,20 @@
 // as it was (no re-render, no layout read), and a changed count or age shows
 // exactly as a fresh mount shows it.
 import '../../../testSupport/registerDom.mjs';
+import { assertSameNode } from '../../../testSupport/domAssert.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia, disposePinia } from 'pinia';
 import { readFileSync } from 'node:fs';
 import { INSPECTOR_PULSE_MS, useEntityCardStore } from '../../stores/entityCard.js';
+import { useSmartLayersStore } from '../../stores/smartLayers.js';
+import { loadCities } from '../../../data/wikidataCities.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { resetListCardMemory } from '../../kit/ContextListCard.vue';
 import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS } from '../../keepShown.js';
 import ViewContext from './ViewContext.vue';
+import ViewWeather from './ViewWeather.vue';
 
 const HERE = { lat: 30.27, lon: -97.74 };
 const MINUTE = 60_000;
@@ -51,7 +55,7 @@ const THREE = SIX.slice(0, 3);
 const layersOf = (ids, ageMs = 10 * MINUTE) => ids.map((id, i) => itemsLayer(id, i + 1, ageMs));
 
 /** Inspect over the layers `build` makes, at a regional view, its tick under the test's clock. */
-function fixture(t, build, { heightM = 40_000 } = {}) {
+function fixture(t, build, { heightM = 40_000, slots } = {}) {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: START });
   const rows = build();
   resetListCardMemory();
@@ -84,7 +88,7 @@ function fixture(t, build, { heightM = 40_000 } = {}) {
   const mount = (onUpdate) => {
     const host = document.body.appendChild(document.createElement('div'));
     const app = createApp({
-      render: () => h(ViewContext, { onVnodeUpdated: onUpdate }),
+      render: () => h(ViewContext, { onVnodeUpdated: onUpdate }, slots),
     }).use(pinia);
     if (onUpdate)
       app.mixin({
@@ -105,7 +109,12 @@ function fixture(t, build, { heightM = 40_000 } = {}) {
   });
   return {
     cards,
+    smart: useSmartLayersStore(pinia),
     view,
+    remount() {
+      apps.pop().unmount();
+      view.host = mount();
+    },
     // Republish the layers, as the bridge does after a data poll.
     publish(next) {
       current = next;
@@ -525,4 +534,195 @@ test('replay minute updates redraw HeaderClock without re-rendering ViewContext 
   assert.match(header().textContent, /13:26 UTC/);
   assert.equal(scene.view.updates, 0);
   assert.equal(scene.view.children.LayerCard ?? 0, 0);
+});
+
+const cardOrder = (host) =>
+  [...host.querySelectorAll('.layer-card[data-layer]')].map((card) => card.dataset.layer);
+
+function distantFlights() {
+  const row = itemsLayer('flights', 1, MINUTE);
+  row.module.getAnalystRecords()[0].lat += 20;
+  return row;
+}
+
+test('flights beyond the view keep their place ahead of layers in view', async (t) => {
+  const { view } = fixture(t, () => [distantFlights(), ...layersOf(THREE.slice(1))]);
+  await settle();
+  assert.deepEqual(cardOrder(view.host), THREE);
+});
+
+test('a card opened from its tile still leads when Inspect mounts again', async (t) => {
+  const { view, remount } = fixture(t, () => layersOf(THREE));
+  await settle();
+  view.host.querySelector('[data-count-layer="satellites"]').click();
+  await nextTick();
+  assert.equal(cardOrder(view.host)[0], 'satellites');
+  remount();
+  await settle();
+  assert.equal(cardOrder(view.host)[0], 'satellites');
+});
+
+test('Smart Layers cards follow manual layers in arrival order', async (t) => {
+  const { smart, view } = fixture(t, () => layersOf(THREE));
+  smart.publish({ enabled: true, autoActiveIds: ['satellites'] });
+  await settle();
+  assert.deepEqual(cardOrder(view.host), ['flights', 'ais-live-vessels', 'satellites']);
+  smart.publish({ enabled: true, autoActiveIds: ['satellites', 'flights'] });
+  await nextTick();
+  assert.deepEqual(cardOrder(view.host), ['ais-live-vessels', 'satellites', 'flights']);
+});
+
+test('Smart Layers keeps the Cameras list between earlier and later arrivals', async (t) => {
+  const slots = { cameras: () => h('div', { class: 'layer-card', 'data-layer': 'cctv' }) };
+  const { smart, view } = fixture(t, () => layersOf([...THREE, 'cctv']), { slots });
+  smart.publish({ enabled: true, autoActiveIds: ['satellites', 'cctv'] });
+  await settle();
+  assert.deepEqual(cardOrder(view.host), ['flights', 'ais-live-vessels', 'satellites', 'cctv']);
+  smart.publish({ enabled: true, autoActiveIds: ['satellites', 'cctv', 'flights'] });
+  await nextTick();
+  assert.deepEqual(cardOrder(view.host), ['ais-live-vessels', 'satellites', 'cctv', 'flights']);
+});
+
+test('two manual item layers stay open with two Smart Layers cards', async (t) => {
+  const { smart, view } = fixture(t, () => layersOf(SIX.slice(0, 4)));
+  smart.publish({ enabled: true, autoActiveIds: SIX.slice(2, 4) });
+  await settle();
+  const toggles = [...view.host.querySelectorAll('.layer-card[data-layer] .layer-card__toggle')];
+  assert.equal(toggles.length, 4);
+  for (const toggle of toggles) assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+});
+
+test('a layer has its card while enabling and keeps it when ready', async (t) => {
+  const loading = {
+    ...itemsLayer('flights', 0, 0),
+    enabled: false,
+    lifecycleState: 'enabling',
+    stats: { loading: true },
+  };
+  const others = layersOf(SIX.slice(1, 5));
+  const { view, publish } = fixture(t, () => [loading, ...others]);
+  await settle();
+  const card = () => view.host.querySelector('.layer-card[data-layer="flights"]');
+  const first = card();
+  assert.ok(first);
+  assert.match(first.textContent, /Loading|…/);
+  const firstTile = () => view.host.querySelector('[data-count-layer]');
+  assert.equal(firstTile().dataset.countLayer, 'flights');
+  assert.equal(firstTile().querySelector('.view-context__tile-on').textContent, 'On');
+  assert.equal(firstTile().querySelector('strong').textContent, '—');
+  publish([...layersOf(['flights']), ...others]);
+  await settle();
+  assert.equal(card(), first);
+  assert.equal(firstTile().dataset.countLayer, 'flights');
+  assert.equal(firstTile().querySelector('strong').textContent, '1');
+});
+
+test('a folded card stays folded when only the closest rows are available', async (t) => {
+  const { cards, view } = fixture(t, () => {
+    const rows = layersOf(SIX.slice(0, 5));
+    for (const quake of rows[4].module.getAnalystRecords()) quake.lat += 3;
+    return rows;
+  });
+  cards.setView({
+    center: HERE,
+    heightM: 40_000,
+    rect: { west: HERE.lon - 1, east: HERE.lon + 1, south: HERE.lat - 1, north: HERE.lat + 1 },
+  });
+  await settle();
+  assert.equal(cardOrder(view.host).length, 5);
+  const card = view.host.querySelector('.layer-card[data-layer="earthquakes"]');
+  assert.match(card.textContent, /None in view/);
+  assert.equal(card.querySelector('.layer-card__toggle').getAttribute('aria-expanded'), 'false');
+});
+
+test('a small zoom keeps the second page of a layer card', async (t) => {
+  const { cards, view } = fixture(t, () => [itemsLayer('earthquakes', 12, MINUTE)], { heightM: 200_000 });
+  await settle();
+  const range = () => view.host.querySelector('.layer-card [data-list-range]').textContent;
+  view.host.querySelector('.layer-card [data-list-next]').click();
+  await nextTick();
+  assert.equal(range(), '6–10 of 12');
+  cards.setView({ center: HERE, heightM: 198_000 });
+  await settle();
+  assert.equal(range(), '6–10 of 12');
+});
+
+test('weather and recent imagery follow the layer cards', async (t) => {
+  const { cards, view } = fixture(t, () => layersOf(THREE));
+  cards.publishViewImagery({ day: '2026-12-03', resolutionM: 30 });
+  await settle();
+  const layers = view.host.querySelector('.view-context__cards');
+  for (const selector of ['.view-context__weather', '[data-imagery-row]']) {
+    const row = view.host.querySelector(selector);
+    assert.ok(row, selector);
+    assert.ok(layers.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING, selector);
+  }
+});
+
+test('an idle Overhead range keeps an inert slot at country scale', async (t) => {
+  const { view } = fixture(t, () => layersOf(['satellites']), { heightM: 3_000_000 });
+  await settle();
+  const range = view.host.querySelector('.view-context__radius--idle');
+  assert.ok(range);
+  assert.ok(range.hasAttribute('inert'));
+  assert.equal(range.getAttribute('aria-hidden'), 'true');
+});
+
+test('point weather keeps one block while reading and when loaded', async (t) => {
+  const host = document.createElement('div');
+  const app = createApp({
+    data: () => ({ weatherNow: null }),
+    render() {
+      return h(ViewWeather, { pointWeather: true, weatherNow: this.weatherNow });
+    },
+  });
+  const weather = app.mount(host);
+  t.after(() => app.unmount());
+  const point = host.querySelector('.view-context__weather-point');
+  assert.ok(point);
+  assert.ok(point.querySelector('.spot-conditions__weather-wait'));
+  weather.weatherNow = { temperature: '18 °C', conditions: 'Clear', facts: [] };
+  await nextTick();
+  assert.ok(point.querySelector('.spot-conditions__weather-now'));
+  assert.equal(host.querySelector('.view-context__weather-point'), point);
+});
+
+test('the first render after remount already shows the last place name', async (t) => {
+  const center = { lat: 37.77, lon: -122.42 };
+  await loadCities(async () => Response.json({
+    rows: [['San Francisco', center.lat, center.lon, 800000, 'US', 'Q62']],
+  }));
+  const { view, cards, remount } = fixture(t, () => []);
+  cards.setView({ center, heightM: 40_000 });
+  await settle();
+  const title = () => view.host.querySelector('.view-context__title--place span').textContent;
+  assert.equal(title(), 'Near San Francisco, United States');
+  remount();
+  assert.equal(title(), 'Near San Francisco, United States');
+});
+
+test('an enabling item layer without a worldwide summary has an On tile', async (t) => {
+  const { view } = fixture(t, () => [{
+    ...itemsLayer('earthquakes', 0, 0),
+    enabled: false,
+    lifecycleState: 'enabling',
+    stats: { loading: true },
+  }]);
+  await settle();
+  const tile = view.host.querySelector('[data-count-layer="earthquakes"]');
+  assert.ok(tile);
+  assert.match(tile.querySelector('.view-context__tile-label').textContent, /Earthquakes/);
+  assert.equal(tile.querySelector('.view-context__tile-on').textContent, 'On');
+});
+
+test('focus on the Overhead range moves to the cards when the range turns idle', async (t) => {
+  const { cards, view } = fixture(t, () => layersOf(['satellites']), { heightM: 500_000 });
+  await settle();
+  const input = view.host.querySelector('.view-context__radius input');
+  input.focus();
+  assertSameNode(document.activeElement, input);
+  cards.setView({ center: HERE, heightM: 3_000_000 });
+  await settle();
+  assert.ok(view.host.querySelector('.view-context__radius--idle'));
+  assertSameNode(document.activeElement, view.host.querySelector('.view-context__cards'));
 });

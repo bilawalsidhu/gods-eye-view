@@ -222,27 +222,23 @@
   outline-offset: 2px;
 }
 
-.entity-card-enter-active,
-.entity-card-leave-active {
+.entity-card-enter-active {
   transition:
     opacity 200ms ease,
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.entity-card-enter-from,
-.entity-card-leave-to {
+.entity-card-enter-from {
   opacity: 0;
   transform: translateY(-6px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entity-card-enter-active,
-  .entity-card-leave-active {
+  .entity-card-enter-active {
     transition: opacity 120ms ease;
   }
 
-  .entity-card-enter-from,
-  .entity-card-leave-to {
+  .entity-card-enter-from {
     transform: none;
   }
 }
@@ -1007,7 +1003,6 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   margin-bottom: 0.4rem;
 }
 
-/* Reserve a minimum height for the Inspector weather card as its spot changes. */
 .spot-conditions__weather.view-context__weather {
   box-sizing: border-box;
   block-size: auto;
@@ -1015,7 +1010,15 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 0.5rem;
   margin-top: 0.6rem;
   padding: 0.6rem 0.65rem;
-  min-block-size: 6.6rem;
+}
+
+/* Reserve the temperature and facts while reading. A note adds its own line. */
+.view-context__weather-point {
+  --weather-point-block: 4.33125rem;
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-block-size: var(--weather-point-block);
 }
 
 .view-context__temperature {
@@ -1124,6 +1127,10 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   margin-top: 0.7rem;
   padding-top: 0.6rem;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.view-context__radius--idle {
+  opacity: 0.4;
 }
 
 .view-context__radius-head {
@@ -1328,6 +1335,15 @@ body.mobile-shell .entity-card__route .airport-link__flag {
      instead of widening the column. */
   grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
+}
+
+.view-context__cameras:empty {
+  display: none;
+}
+
+.view-context__cards > .layer-card {
+  box-sizing: border-box;
+  min-block-size: 5.1375rem;
 }
 
 .view-context__block {

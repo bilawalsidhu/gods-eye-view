@@ -910,3 +910,48 @@ test('a layer on whose snapshot covers the world counts with each poll, not the 
     5,
   );
 });
+
+test('an enabling layer uses its live count or worldwide summary as an On tile', () => {
+  const tiles = selectCountTiles(
+    [
+      { id: 'flights', enabled: false, lifecycleState: 'enabling' },
+      {
+        id: 'satellites',
+        enabled: false,
+        lifecycleState: 'enabling',
+        stats: { count: 12, lastUpdate: 2000 },
+      },
+    ],
+    {
+      worldwide: { flights: { count: 30, at: 1000 } },
+      recent: () => null,
+      now: 2000,
+      toneOf: () => 'loading',
+      kindOf: () => 'items',
+    },
+  );
+  assert.deepEqual(
+    tiles.map(({ id, on, count }) => [id, on, count]),
+    [
+      ['flights', true, 30],
+      ['satellites', true, 12],
+    ],
+  );
+});
+
+test('a layer that is on keeps its tile at zero, unless its feed is in trouble', () => {
+  const tilesAt = (tone) =>
+    selectCountTiles(
+      [{ id: 'bikeshare', enabled: true, stats: { count: 0 } }],
+      {
+        worldwide: {},
+        recent: () => null,
+        now: 2000,
+        toneOf: () => tone,
+        kindOf: () => 'items',
+      },
+    ).map(({ id, count }) => [id, count]);
+  assert.deepEqual(tilesAt('nominal'), [['bikeshare', 0]]);
+  assert.deepEqual(tilesAt('loading'), [['bikeshare', 0]]);
+  assert.deepEqual(tilesAt('unavailable'), []);
+});

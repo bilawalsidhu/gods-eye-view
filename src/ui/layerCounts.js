@@ -1,6 +1,11 @@
 import { msg } from '../i18n/index.js';
 import { keepsFullLoad } from './contextNearby.js';
-import { canPairWorldwide, cappedShown } from './layerRowState.js';
+import {
+  canPairWorldwide,
+  cappedShown,
+  feedTroubled,
+  rowOn,
+} from './layerRowState.js';
 
 /** The layers that get a count tile, in this order: feeds not billed per request. */
 export const COUNT_TILE_LAYERS = Object.freeze([
@@ -84,12 +89,13 @@ const tileless = (row) =>
 function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const { id, stats } = row;
   if (tileless(row)) return null;
-  const live = row.enabled ? stats : null;
+  const on = rowOn(row);
+  const live = on ? stats : null;
   const worldwideCount = selectWorldwideCount(id, tone, live, worldwide[id]);
-  const kept = row.enabled ? null : recent(id, now);
+  const kept = on ? null : recent(id, now);
   // The summary covers only the core groups. Older versions also saved
   // partial loads, so only a verified complete load outranks the summary.
-  const loadWins = row.enabled
+  const loadWins = on
     ? usesLoadedCount(id, tone)
     : keepsFullLoad(id) && kept?.complete === true;
   const known = worldwideCount?.count > 0 && !loadWins ? worldwideCount : null;
@@ -97,10 +103,14 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const count = known?.count ?? remembered?.count ?? live?.count;
   if (
     !Number.isFinite(count) ||
-    count <= 0 ||
-    (!known && row.enabled && kind !== 'items')
-  )
+    (count <= 0 && (!row.enabled || feedTroubled(tone))) ||
+    (!known && on && kind !== 'items')
+  ) {
+    const core = TILE_IDS.has(id);
+    if (row.lifecycleState === 'enabling' && (kind === 'items' || core))
+      return { count: null, at: null, worldwide: core, pending: true };
     return null;
+  }
   const stamp = known
     ? known.at
     : remembered
@@ -157,14 +167,14 @@ export function selectCountTiles(
       kind: kindOf(id),
     });
     if (!tile) continue;
-    const on = Boolean(row.enabled);
+    const on = rowOn(row);
     byId.set(id, { id, row, ...tile, on });
   }
   // Placeholders fill the row to four; a layer the server answered is no longer pending.
   for (const { id } of COUNT_TILE_LAYERS) {
     if (byId.size >= COUNT_TILE_PAGE) break;
     const row = rows.find((candidate) => candidate.id === id);
-    if (byId.has(id) || !row || row.enabled || tileless(row)) continue;
+    if (byId.has(id) || !row || rowOn(row) || tileless(row)) continue;
     byId.set(id, {
       id,
       row,
