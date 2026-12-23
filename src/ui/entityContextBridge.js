@@ -163,6 +163,25 @@ const FOLLOWABLE = new Set([
   'satellites',
   'ais-live-vessels',
 ]);
+// Residual camera drift beyond the renderer's rounding tolerance (sameEye)
+// can keep a move open indefinitely without moveEnd. Sample while a move is
+// open and settle after three quiet intervals (750 ms, one interval past
+// MOVE_END_WAIT_MS so a real moveEnd settles first), stepping down to a slow
+// idle poll while waiting for a late moveEnd or new motion.
+const CAMERA_SETTLE_SAMPLE_MS = 250;
+const CAMERA_SETTLE_IDLE_SAMPLE_MS = 2_000;
+const CAMERA_SETTLE_REST_SAMPLES = 3;
+const CAMERA_SETTLE_IDLE_AFTER_SAMPLES = 40;
+const CAMERA_SETTLE_POSITION_TOLERANCE_M = 1e-3;
+const CAMERA_SETTLE_DIRECTION_TOLERANCE = 1e-5;
+const CAMERA_SETTLE_LENS_TOLERANCE = 1e-9;
+const nearVector = (a, b, tolerance) =>
+  Math.abs(a.x - b.x) <= tolerance &&
+  Math.abs(a.y - b.y) <= tolerance &&
+  Math.abs(a.z - b.z) <= tolerance;
+const nearNumber = (a, b, tolerance) =>
+  a === b ||
+  (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tolerance);
 
 /**
  * A card item's height: a locator pin's, else its reported altitude, else
@@ -1722,16 +1741,124 @@ export function installEntityContext({
   let trailing = null;
   let quiet = null;
   let moving = false;
+  let settleTimer = null;
+  let settleLast = null;
+  let settleRestSamples = 0;
+  let settleSettled = false;
   const stopQuiet = () => {
     clearTimeout(quiet);
     quiet = null;
+  };
+  const readPoseSample = (port) => {
+    const pose = port?.pose?.();
+    const position = vector(pose?.position);
+    const direction = vector(pose?.direction);
+    if (!position || !direction) return null;
+    return {
+      position,
+      direction,
+      up: vector(pose?.up),
+      fovy: Number.isFinite(pose?.fovy) ? pose.fovy : null,
+      aspectRatio: Number.isFinite(pose?.aspectRatio) ? pose.aspectRatio : null,
+    };
+  };
+  const samePoseSample = (a, b) =>
+    Boolean(
+      a &&
+      b &&
+      nearVector(a.position, b.position, CAMERA_SETTLE_POSITION_TOLERANCE_M) &&
+      nearVector(a.direction, b.direction, CAMERA_SETTLE_DIRECTION_TOLERANCE) &&
+      ((a.up === null && b.up === null) ||
+        (a.up !== null &&
+          b.up !== null &&
+          nearVector(a.up, b.up, CAMERA_SETTLE_DIRECTION_TOLERANCE))) &&
+      nearNumber(a.fovy, b.fovy, CAMERA_SETTLE_LENS_TOLERANCE) &&
+      nearNumber(a.aspectRatio, b.aspectRatio, CAMERA_SETTLE_LENS_TOLERANCE),
+    );
+  const stopSettleWatch = () => {
+    clearTimeout(settleTimer);
+    settleTimer = null;
+    settleLast = null;
+    settleRestSamples = 0;
+    settleSettled = false;
+  };
+  const scheduleSettleWatch = (delayMs) => {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(sampleSettle, delayMs);
+  };
+  const unsettleWatch = () => {
+    if (!settleSettled) return;
+    settleSettled = false;
+    moving = true;
+    motionPending.value = true;
+    stopQuiet();
+  };
+  const rearmSettleWatch = () => {
+    settleRestSamples = 0;
+    const sample = readPoseSample(camera());
+    if (!sample) {
+      stopSettleWatch();
+      return;
+    }
+    settleLast = sample;
+    unsettleWatch();
+    scheduleSettleWatch(CAMERA_SETTLE_SAMPLE_MS);
+  };
+  const sampleSettle = () => {
+    settleTimer = null;
+    if (disposed) return;
+    const port = camera();
+    const sample = readPoseSample(port);
+    if (!sample) {
+      stopSettleWatch();
+      return;
+    }
+    if (openingPlaying() || port.flying) {
+      settleLast = sample;
+      settleRestSamples = 0;
+      unsettleWatch();
+      scheduleSettleWatch(CAMERA_SETTLE_SAMPLE_MS);
+      return;
+    }
+    const atRest = settleLast !== null && samePoseSample(sample, settleLast);
+    if (atRest) {
+      if (settleRestSamples < CAMERA_SETTLE_IDLE_AFTER_SAMPLES) {
+        settleRestSamples += 1;
+      }
+      if (settleRestSamples >= CAMERA_SETTLE_REST_SAMPLES && !settleSettled) {
+        settleSettled = true;
+        moving = false;
+        clearTimeout(trailing);
+        trailing = null;
+        stopQuiet();
+        readView({ settled: true });
+      }
+    } else {
+      settleLast = sample;
+      settleRestSamples = 0;
+      unsettleWatch();
+    }
+    scheduleSettleWatch(
+      settleSettled && settleRestSamples >= CAMERA_SETTLE_IDLE_AFTER_SAMPLES
+        ? CAMERA_SETTLE_IDLE_SAMPLE_MS
+        : CAMERA_SETTLE_SAMPLE_MS,
+    );
+  };
+  const startSettleWatch = () => {
+    stopSettleWatch();
+    const sample = readPoseSample(camera());
+    if (!sample) return;
+    settleLast = sample;
+    scheduleSettleWatch(CAMERA_SETTLE_SAMPLE_MS);
   };
   const onChanged = () => {
     cameraChanges++;
     motionPending.value = true;
     clearTimeout(trailing);
     stopQuiet();
-    // A view jump can settle without moveEnd. An ongoing move needs moveEnd.
+    if (settleTimer !== null) rearmSettleWatch();
+    // A view jump can settle without moveEnd; an ongoing move settles on moveEnd
+    // or the drift-tolerant watcher.
     if (!moving) {
       quiet = setTimeout(() => {
         quiet = null;
@@ -1764,13 +1891,26 @@ export function installEntityContext({
         motionPending.value = true;
         stopQuiet();
         readView();
+        startSettleWatch();
       }),
       port.on('moveEnd', () => {
+        stopSettleWatch();
         moving = false;
         motionPending.value = true;
         clearTimeout(trailing);
+        trailing = null;
         stopQuiet();
         readView();
+      }),
+      port.on('flightEnd', () => {
+        clearTimeout(trailing);
+        trailing = null;
+        stopQuiet();
+        const flying = Boolean(camera()?.flying);
+        if (flying) motionPending.value = true;
+        if (settleTimer !== null) rearmSettleWatch();
+        else if (moving || flying) startSettleWatch();
+        readView(flying ? { settled: false } : undefined);
       }),
       port.on('changed', onChanged),
     ];
@@ -2505,6 +2645,7 @@ export function installEntityContext({
     offCard();
     offSelection();
     for (const off of cameraOff) off?.();
+    stopSettleWatch();
     clearTimeout(trailing);
     clearTimeout(quiet);
     offFollow();

@@ -97,21 +97,37 @@ const viewBand = computed(() => store.scopeTier?.band ?? 0);
 const placeScale = computed(() => viewBand.value >= 3);
 const pointWeather = computed(() => showsPointWeather(store.scopeTier, props.inlineCamera));
 
+const PLACE_RETRY_MS = 15_000;
+const monotonicNow = () => globalThis.performance?.now?.() ?? Date.now();
 // The city at (or nearest to) the middle of the view, from the bundled cities
 // pack: no place service is asked.
 const place = shallowRef(null);
 let placeRequest = null;
+let placeRetry = null;
 const placeKey = (center) => `${center.lat.toFixed(2)},${center.lon.toFixed(2)}`;
 watch(
-  view,
-  async (current) => {
-    if (!current) return;
+  [view, globeView, () => store.inspectorPulse],
+  async ([current, globe]) => {
+    if (!current || globe) return;
     const key = placeKey(current.center);
     if (key === placeRequest?.key) return;
+    if (placeRetry?.key === key) {
+      const elapsed = monotonicNow() - placeRetry.at;
+      if (elapsed >= 0 && elapsed < PLACE_RETRY_MS) return;
+    }
     const request = { key };
     placeRequest = request;
-    const city = await nearestCity(current.center.lat, current.center.lon).catch(() => null);
-    if (placeRequest === request) place.value = { key, city };
+    placeRetry = null;
+    try {
+      const city = await nearestCity(current.center.lat, current.center.lon);
+      if (placeRequest === request) place.value = { key, city };
+    } catch {
+      if (placeRequest === request) {
+        placeRequest = null;
+        placeRetry = { key, at: monotonicNow() };
+        place.value = { key, city: null };
+      }
+    }
   },
   { immediate: true },
 );
